@@ -60,6 +60,12 @@ pub struct SalasApi {
     transcritor: Arc<std::sync::OnceLock<Option<Arc<dyn Transcritor>>>>,
     /// Salas que o agente está ouvindo (F49.7).
     escutando: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// F49.15: controle remoto da tela do dono (só com `ZYLOS_SALA_CONTROLE=1`).
+    controle: Option<Arc<crate::sala_controle::ControleDaSala>>,
+    /// F49.14: salas com gravação em curso.
+    gravando: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// F49.18: salas cifradas ponta a ponta (o servidor não vê nem ouve).
+    cifradas: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Falas transcritas de cada sala, para a ata (F49.8).
     transcricoes: Arc<Mutex<HashMap<String, Vec<FalaRegistrada>>>>,
     /// Quem escreve a ata (o modelo de um bot), se configurado.
@@ -68,6 +74,18 @@ pub struct SalasApi {
     atas: Arc<Mutex<HashMap<String, (serde_json::Value, String)>>>,
     /// Salas com ata sendo escrita (uma por vez).
     gerando_ata: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Quem responde quando o agente é chamado pelo nome (F49.11).
+    respondedor: Option<Arc<dyn Redator>>,
+    /// API de voz da resposta (F49.11), lida do ambiente na primeira vez.
+    falador: Arc<std::sync::OnceLock<Option<Arc<dyn crate::sala_voz::Falador>>>>,
+    /// Última foto de tela mostrada ao agente em cada sala (F49.11).
+    telas: Arc<Mutex<HashMap<String, crate::sala_tela::Tela>>>,
+    /// Salas com o agente respondendo (uma resposta por vez).
+    respondendo: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Reuniões marcadas (F49.9).
+    agendas: Arc<crate::sala_agenda::Agendas>,
+    /// Motor das execuções: acorda os bots da reunião e posta a ata no projeto (F49.9).
+    motor: Option<crate::execucoes_api::ExecucoesState>,
 }
 
 /// Falas guardadas por sala (as mais antigas saem).
@@ -88,12 +106,141 @@ fn erro(mensagem: impl std::fmt::Display) -> Message {
     texto(&json!({ "tipo": "erro", "mensagem": mensagem.to_string() }))
 }
 
+/// A vez de uma sala com o agente respondendo; sai da lista ao cair.
+struct VezDeResponder(Arc<Mutex<std::collections::HashSet<String>>>, String);
+
+impl Drop for VezDeResponder {
+    fn drop(&mut self) {
+        travar(&self.0).remove(&self.1);
+    }
+}
+
 impl SalasApi {
+    /// F49.18: a sala é cifrada ponta a ponta?
+    pub(crate) fn cifrada(&self, sala: &str) -> bool {
+        travar(&self.cifradas).contains(sala)
+    }
+
     /// F49.8: a ata é escrita pelo modelo do bot `ZYLOS_SALA_ATA_BOT`.
     pub fn com_modelo(mut self, cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client) -> Self {
+        self.respondedor = crate::sala_voz::bot_do_agente().map(|bot| {
+            Arc::new(RedatorDoBot::do_bot(cfg.clone(), cliente.clone(), bot)) as Arc<dyn Redator>
+        });
         self.redator =
             RedatorDoBot::do_ambiente(cfg, cliente).map(|r| Arc::new(r) as Arc<dyn Redator>);
         self
+    }
+
+    /// F49.9: agenda guardada em arquivo e o motor que acorda os bots.
+    pub fn com_agenda(
+        mut self,
+        agendas: crate::sala_agenda::Agendas,
+        motor: crate::execucoes_api::ExecucoesState,
+    ) -> Self {
+        self.agendas = Arc::new(agendas);
+        self.motor = Some(motor);
+        self
+    }
+
+    /// F49.15: liga o controle remoto da tela do dono.
+    pub fn com_controle(
+        mut self,
+        controle: Option<Arc<crate::sala_controle::ControleDaSala>>,
+    ) -> Self {
+        self.controle = controle;
+        self
+    }
+
+    /// F49.15: o vigia confere o prazo do controle e o mouse do dono; quando o controle
+    /// acaba, avisa a sala.
+    pub fn ligar_controle(&self) {
+        let Some(controle) = self.controle.clone() else {
+            return;
+        };
+        let api = self.clone();
+        tokio::spawn(async move {
+            let mut relogio = tokio::time::interval(crate::sala_controle::VIGIA);
+            loop {
+                relogio.tick().await;
+                for (sala, m) in controle.vigiar() {
+                    api.avisar_controle(&sala, m);
+                }
+            }
+        });
+    }
+
+    /// F49.15: põe a mudança do controle na tela de quem precisa saber.
+    fn avisar_controle(&self, sala: &str, m: crate::sala_controle::Mudanca) {
+        use crate::sala_controle::Mudanca;
+        let pessoas = self.salas().participantes(sala);
+        let nome = |id: &str| {
+            pessoas
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.nome.clone())
+                .unwrap_or_default()
+        };
+        let a = |id: &str, msg: serde_json::Value| {
+            if let Some(tx) = travar(&self.conexoes).get(&(sala.to_string(), id.to_string())) {
+                let _ = tx.send(texto(&msg));
+            }
+        };
+        match m {
+            Mudanca::Pedido { quem } => {
+                if let Some(dono) = pessoas.iter().find(|p| p.papel == Papel::Dono) {
+                    a(
+                        &dono.id,
+                        json!({ "tipo": "controle_pedido", "quem": quem, "nome": nome(&quem) }),
+                    );
+                }
+            }
+            Mudanca::Concedido { para, segundos } => self.a_todos(
+                sala,
+                &texto(&json!({
+                    "tipo": "controle",
+                    "para": para,
+                    "nome": nome(&para),
+                    "segundos": segundos,
+                })),
+            ),
+            Mudanca::Devolvido { motivo, .. } => self.a_todos(
+                sala,
+                &texto(&json!({ "tipo": "controle", "para": null, "motivo": motivo })),
+            ),
+            Mudanca::Recusado { quem } => a(
+                &quem,
+                json!({ "tipo": "controle", "para": null, "motivo": "o dono não aceitou o pedido de controle" }),
+            ),
+            Mudanca::Nada => {}
+        }
+    }
+
+    pub(crate) fn agendas(&self) -> &crate::sala_agenda::Agendas {
+        &self.agendas
+    }
+
+    pub(crate) fn motor(&self) -> Option<&crate::execucoes_api::ExecucoesState> {
+        self.motor.as_ref()
+    }
+
+    /// Cria (ou completa) a sala de uma reunião marcada.
+    pub(crate) fn restaurar(&self, r: &zylos_live_comm::reunioes::ReuniaoMarcada) {
+        self.salas().restaurar(r);
+    }
+
+    /// A reunião acabou ou foi desmarcada: a sala fecha quando esvaziar.
+    pub(crate) fn desmarcar_sala(&self, sala: &str) {
+        self.salas().desmarcar(sala);
+    }
+
+    /// Manda um aviso a quem está na chamada da sala.
+    pub(crate) fn avisar_sala(&self, sala: &str, valor: &serde_json::Value) {
+        self.a_todos(sala, &texto(valor));
+    }
+
+    /// F49.13: esquece a ata em memória de uma sala cujos arquivos venceram.
+    pub(crate) fn esquecer_ata(&self, sala: &str) {
+        travar(&self.atas).remove(sala);
     }
 
     /// Manda `msg` a quem está na chamada da sala.
@@ -142,17 +289,19 @@ impl SalasApi {
             }
         }
         self.a_todos(sala, &texto(&json!({ "tipo": "ata_em_andamento" })));
+        let tenant = self.salas().tenant_de(sala);
         let (api, sala, tx) = (self.clone(), sala.to_string(), tx.clone());
         tokio::spawn(async move {
             let gerada = sala_ata::gerar(redator.as_ref(), &falas, &nomes).await;
             travar(&api.gerando_ata).remove(&sala);
             match gerada {
                 Ok((ata, md)) => {
-                    if let Err(e) = sala_ata::salvar(&sala, &ata, &md) {
+                    if let Err(e) = sala_ata::salvar(&sala, tenant.as_deref(), &ata, &md) {
                         tracing::warn!("sala: ata não foi salva: {e}");
                     }
                     let valor = serde_json::to_value(&ata).unwrap_or_default();
                     let msg = texto(&json!({ "tipo": "ata", "ata": valor, "markdown": md }));
+                    crate::sala_agenda::ata_ao_projeto(&api, &sala, &md);
                     travar(&api.atas).insert(sala.clone(), (valor, md));
                     api.a_todos(&sala, &msg);
                 }
@@ -219,6 +368,10 @@ impl SalasApi {
     /// F49.7: o agente ouve a sala enquanto o dono quiser (só ele liga e desliga); a
     /// escuta acompanha essa escolha.
     fn ajustar_escuta(&self, sala: &str) {
+        // Agente desligado esquece a tela que viu (F49.11).
+        if !self.salas().escutando(sala) {
+            travar(&self.telas).remove(sala);
+        }
         let (Some(sfu), Some(transcritor)) = (self.sfu(), self.transcritor()) else {
             return;
         };
@@ -254,6 +407,86 @@ impl SalasApi {
         });
     }
 
+    /// F49.14: grava enquanto todos na chamada consentem (F49.5) e o SFU está no ar. Quem
+    /// entra depois volta o pedido a "pendente", e a gravação pausa até essa pessoa aceitar
+    /// (cada retomada é uma gravação nova, com seu manifesto).
+    fn ajustar_gravacao(&self, sala: &str) {
+        let Some(sfu) = self.sfu() else {
+            return;
+        };
+        let liberada = self.salas().pode_gravar(sala).is_ok();
+        let mut gravando = travar(&self.gravando);
+        if liberada == gravando.contains(sala) {
+            return;
+        }
+        if !liberada {
+            gravando.remove(sala);
+            sfu.enviar(Comando::PararDeGravar {
+                sala: sala.to_string(),
+            });
+            return;
+        }
+        // O id da sala é hexadecimal (gerado pelo servidor); nada de `..` ou barras.
+        if sala.is_empty() || !sala.chars().all(|c| c.is_ascii_hexdigit()) {
+            return;
+        }
+        let pasta = crate::sala_ata::pasta(sala);
+        let nomes = {
+            let (salas, sala) = (self.salas.clone(), sala.to_string());
+            Box::new(move |id: &str| {
+                travar(&salas)
+                    .participantes(&sala)
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.nome)
+                    .unwrap_or_default()
+            }) as Box<dyn Fn(&str) -> String + Send>
+        };
+        let max =
+            crate::sala_gravacao::max_bytes_de(std::env::var("ZYLOS_SALA_GRAVACAO_MAX_MB").ok());
+        let gravacao = match crate::sala_gravacao::Gravacao::nova(&pasta, sala, max, nomes) {
+            Ok(g) => g,
+            Err(e) => {
+                tracing::warn!(sala, "a gravação não começou: {e}");
+                return;
+            }
+        };
+        if let Some(t) = self.salas().tenant_de(sala) {
+            let dono = json!({ "tenant": t }).to_string();
+            if let Err(e) = std::fs::write(pasta.join(crate::sala_guarda::ARQUIVO_DONO), dono) {
+                tracing::warn!(sala, "gravação: dono da pasta não foi anotado: {e}");
+            }
+        }
+        gravando.insert(sala.to_string());
+        let (tx, pacotes) = mpsc::unbounded_channel();
+        let (tx_fim, fim) = tokio::sync::oneshot::channel();
+        sfu.enviar(Comando::Gravar {
+            sala: sala.to_string(),
+            tx,
+        });
+        crate::sala_gravacao::gravar(gravacao, pacotes, tx_fim);
+        tracing::info!(sala, "gravação começou");
+        let (api, sala) = (self.clone(), sala.to_string());
+        tokio::spawn(async move {
+            let Ok(m) = fim.await else { return };
+            tracing::info!(sala = %sala, trilhas = m.trilhas.len(), "gravação guardada");
+            let dono = api
+                .salas()
+                .participantes(&sala)
+                .into_iter()
+                .find(|p| p.papel == Papel::Dono);
+            if let Some(dono) = dono {
+                if let Some(tx) = travar(&api.conexoes).get(&(sala.clone(), dono.id)) {
+                    let _ = tx.send(texto(&json!({
+                        "tipo": "gravacao_salva",
+                        "trilhas": m.trilhas.len(),
+                        "cortada": m.cortada,
+                    })));
+                }
+            }
+        });
+    }
+
     /// Manda a fala transcrita a quem está na chamada, com o nome de quem falou. Confere de
     /// novo: uma fala que chega depois de o dono desligar o agente não sai.
     fn publicar_fala(&self, sala: &str, fala: Fala) {
@@ -285,12 +518,161 @@ impl SalasApi {
             });
         }
         let aviso = texto(&json!({ "tipo": "transcricao", "quem": nome, "texto": fala.texto }));
-        let conexoes = travar(&self.conexoes);
-        for id in aprovados {
-            if let Some(tx) = conexoes.get(&(sala.to_string(), id)) {
-                let _ = tx.send(aviso.clone());
+        {
+            let conexoes = travar(&self.conexoes);
+            for id in aprovados {
+                if let Some(tx) = conexoes.get(&(sala.to_string(), id)) {
+                    let _ = tx.send(aviso.clone());
+                }
             }
         }
+        let chamou =
+            zylos_live_comm::agente_sala::chamado(&fala.texto, &crate::sala_voz::nome_do_agente());
+        if let Some(pergunta) = chamou {
+            self.responder(sala, &nome, pergunta);
+        }
+    }
+
+    /// F49.11: chegou a foto inteira da tela de `quem`; vale para o agente da sala se ele
+    /// estiver ligado, e todos são avisados.
+    fn guardar_tela(&self, sala: &str, quem: &str, base64: String) -> Result<(), String> {
+        let nome = {
+            let salas = self.salas();
+            if !salas.escutando(sala) {
+                return Err("ligue o agente antes de mostrar a tela a ele".into());
+            }
+            salas
+                .participantes(sala)
+                .into_iter()
+                .find(|p| p.id == quem)
+                .map(|p| p.nome)
+                .ok_or("só quem está na chamada mostra a tela")?
+        };
+        travar(&self.telas).insert(
+            sala.to_string(),
+            crate::sala_tela::Tela {
+                base64,
+                quem: nome.clone(),
+                em: std::time::Instant::now(),
+            },
+        );
+        self.a_todos(
+            sala,
+            &texto(&json!({ "tipo": "tela_com_agente", "quem": nome })),
+        );
+        Ok(())
+    }
+
+    fn falador(&self) -> Option<&Arc<dyn crate::sala_voz::Falador>> {
+        self.falador
+            .get_or_init(|| {
+                crate::sala_voz::ConfigFala::do_ambiente().map(|c| {
+                    Arc::new(crate::sala_voz::FaladorHttp::new(c))
+                        as Arc<dyn crate::sala_voz::Falador>
+                })
+            })
+            .as_ref()
+    }
+
+    /// F49.11: alguém chamou o agente pelo nome; ele responde (texto e, com a API de voz,
+    /// áudio) a todos na chamada. Uma resposta por vez em cada sala.
+    fn responder(&self, sala: &str, quem: &str, pergunta: String) {
+        let Some(respondedor) = self.respondedor.clone() else {
+            return;
+        };
+        if !travar(&self.respondendo).insert(sala.to_string()) {
+            return;
+        }
+        let falas = travar(&self.transcricoes)
+            .get(sala)
+            .cloned()
+            .unwrap_or_default();
+        let mut pedido = zylos_live_comm::agente_sala::pedido(quem, &pergunta, &falas);
+        let tela = travar(&self.telas)
+            .get(sala)
+            .filter(|t| t.valida(std::time::Instant::now()))
+            .cloned();
+        if let Some(t) = &tela {
+            pedido.push_str(&format!(
+                "\nA imagem junto é a tela que {} mostrou ao agente; use-a se a pergunta for sobre ela.",
+                t.quem
+                    .chars()
+                    .take(64)
+                    .filter(|c| !c.is_control() && !matches!(c, '<' | '>'))
+                    .collect::<String>()
+            ));
+        }
+        let imagem = tela.map(|t| t.base64);
+        let falador = self.falador().cloned();
+        let (api, sala) = (self.clone(), sala.to_string());
+        tokio::spawn(async move {
+            // Solta a vez da sala em qualquer saída, até num pânico.
+            let _vez = VezDeResponder(api.respondendo.clone(), sala.clone());
+            let inicio = std::time::Instant::now();
+            let resposta = tokio::time::timeout(
+                crate::sala_voz::PRAZO_RESPOSTA,
+                respondedor.redigir_vendo(
+                    zylos_live_comm::agente_sala::SISTEMA,
+                    &pedido,
+                    imagem.as_deref(),
+                ),
+            )
+            .await
+            .map_err(|_| "o modelo demorou demais".to_string())
+            .and_then(|r| r);
+            let texto_resposta =
+                match resposta.map(|r| zylos_live_comm::agente_sala::limpar_resposta(&r)) {
+                    Ok(Some(t)) => t,
+                    Ok(None) => return,
+                    Err(e) => {
+                        tracing::warn!("sala: o agente não respondeu: {e}");
+                        return;
+                    }
+                };
+            let audio = match &falador {
+                Some(f) => match f.falar(&texto_resposta).await {
+                    Ok(a) => Some(base64::Engine::encode(
+                        &base64::engine::general_purpose::STANDARD,
+                        a,
+                    )),
+                    Err(e) => {
+                        tracing::warn!("sala: a voz do agente falhou: {e}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            let ms = inicio.elapsed().as_millis() as u64;
+            tracing::info!(sala = %sala, ms, "sala: o agente respondeu");
+            {
+                let mut t = travar(&api.transcricoes);
+                let lista = t.entry(sala.clone()).or_default();
+                if lista.len() >= MAX_FALAS_GUARDADAS {
+                    lista.remove(0);
+                }
+                lista.push(FalaRegistrada {
+                    quem: crate::sala_voz::nome_do_agente(),
+                    texto: texto_resposta.clone(),
+                    em: Utc::now(),
+                });
+            }
+            drop(_vez);
+            // A escuta pode ter sido desligada enquanto o modelo pensava.
+            if !api.salas().escutando(&sala) {
+                return;
+            }
+            api.a_todos(
+                &sala,
+                &texto(&json!({
+                    "tipo": "agente_fala",
+                    "nome": crate::sala_voz::nome_do_agente(),
+                    "texto": texto_resposta,
+                    "audio": audio,
+                    "formato": "mp3",
+                    "ms": ms,
+                })),
+            );
+        });
     }
 
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
@@ -305,8 +687,25 @@ impl SalasApi {
                 let ice = turn.servidores_ice(&format!("{sala}/{voce}"), VIDA_CREDENCIAL);
                 let _ = tx.send(texto(&ice));
             }
+            // F49.18: quem entra numa sala cifrada monta o grupo de chaves antes da mídia.
+            if matches!(aviso, Aviso::Aprovado { .. }) && self.cifrada(sala) {
+                let _ = tx.send(texto(&json!({ "tipo": "cifrada" })));
+            }
             if matches!(aviso, Aviso::Aprovado { .. }) && self.sfu().is_some() {
                 let _ = tx.send(texto(&json!({ "tipo": "modo", "sfu": true })));
+            }
+            // F49.15: quem entra fica sabendo que pode pedir o controle da tela do dono.
+            if matches!(aviso, Aviso::Aprovado { .. }) && self.controle.is_some() {
+                let _ = tx.send(texto(&json!({ "tipo": "controle_disponivel" })));
+            }
+            if matches!(
+                aviso,
+                Aviso::Aprovado {
+                    papel: Papel::Dono,
+                    ..
+                }
+            ) {
+                let _ = tx.send(texto(&precos_json(precos())));
             }
             let _ = tx.send(texto(&aviso));
             if aviso == Aviso::Recusado {
@@ -314,6 +713,42 @@ impl SalasApi {
             }
         }
     }
+}
+
+/// F49.12: preços da estimativa de custo, de `ZYLOS_SALA_PRECO_BANDA_GB`,
+/// `_TRANSCRICAO_MIN`, `_GPU_HORA`, `_ARMAZENAMENTO_GB_MES` e `_ATA` (dólares). Valor
+/// ausente, negativo ou que não é número fica no padrão.
+pub fn precos_de(ler: impl Fn(&str) -> Option<String>) -> zylos_contrato::sala_custo::Precos {
+    let padrao = zylos_contrato::sala_custo::Precos::default();
+    let v = |nome: &str, p: f64| {
+        ler(&format!("ZYLOS_SALA_PRECO_{nome}"))
+            .and_then(|t| t.trim().replace(',', ".").parse::<f64>().ok())
+            .filter(|x| x.is_finite() && *x >= 0.0)
+            .unwrap_or(p)
+    };
+    zylos_contrato::sala_custo::Precos {
+        banda_gb: v("BANDA_GB", padrao.banda_gb),
+        transcricao_min: v("TRANSCRICAO_MIN", padrao.transcricao_min),
+        gpu_hora: v("GPU_HORA", padrao.gpu_hora),
+        armazenamento_gb_mes: v("ARMAZENAMENTO_GB_MES", padrao.armazenamento_gb_mes),
+        ata: v("ATA", padrao.ata),
+    }
+}
+
+fn precos() -> &'static zylos_contrato::sala_custo::Precos {
+    static P: std::sync::OnceLock<zylos_contrato::sala_custo::Precos> = std::sync::OnceLock::new();
+    P.get_or_init(|| precos_de(|n| std::env::var(n).ok()))
+}
+
+fn precos_json(p: &zylos_contrato::sala_custo::Precos) -> serde_json::Value {
+    json!({
+        "tipo": "precos",
+        "banda_gb": p.banda_gb,
+        "transcricao_min": p.transcricao_min,
+        "gpu_hora": p.gpu_hora,
+        "armazenamento_gb_mes": p.armazenamento_gb_mes,
+        "ata": p.ata,
+    })
 }
 
 fn resposta_erro(e: ErroSala) -> Response {
@@ -328,15 +763,90 @@ fn link(sala: &str, token: &str) -> String {
     format!("/sala/{sala}#convite={token}")
 }
 
-async fn criar_sala(State(api): State<SalasApi>, quem: Identidade) -> Response {
+#[derive(Deserialize, Default)]
+struct PedidoSala {
+    /// F49.18: sala cifrada ponta a ponta.
+    #[serde(default)]
+    cifrada: bool,
+}
+
+async fn criar_sala(
+    State(api): State<SalasApi>,
+    quem: Identidade,
+    corpo: Option<Json<PedidoSala>>,
+) -> Response {
+    let pedido = corpo.map(|Json(p)| p).unwrap_or_default();
     let criada = api.salas().criar(&quem.tenant, &quem.dono, Utc::now());
     match criada {
         Ok((sala, token)) => {
-            Json(json!({ "sala": sala, "link_dono": link(&sala, &token) })).into_response()
+            if pedido.cifrada {
+                travar(&api.cifradas).insert(sala.clone());
+            }
+            Json(json!({
+                "sala": sala,
+                "link_dono": link(&sala, &token),
+                "cifrada": pedido.cifrada,
+            }))
+            .into_response()
         }
         Err(e) => resposta_erro(e),
     }
 }
+
+/// F49.18: mensagem do grupo de chaves (MLS), repassada sem ser lida.
+#[derive(Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+enum PedidoMls {
+    Mls { para: Option<String>, dados: String },
+}
+
+/// Maior mensagem do grupo de chaves aceita.
+const MAX_MLS: usize = 256 * 1024;
+
+/// F49.18: repassa uma mensagem do grupo de chaves a um destinatário (ou a todos
+/// os outros na chamada). O servidor não abre `dados`.
+fn repassar_mls(
+    api: &SalasApi,
+    sala: &str,
+    de: &str,
+    para: Option<String>,
+    dados: String,
+) -> Result<(), String> {
+    if !api.cifrada(sala) {
+        return Err("esta sala não é cifrada".into());
+    }
+    let base64 = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    if dados.is_empty() || dados.len() > MAX_MLS || !dados.bytes().all(base64) {
+        return Err("mensagem do grupo inválida".into());
+    }
+    let destinos: Vec<String> = {
+        let salas = api.salas();
+        if !salas.aprovado(sala, de) {
+            return Err("só quem está na chamada".into());
+        }
+        match para {
+            Some(p) if salas.aprovado(sala, &p) => vec![p],
+            Some(_) => return Err("destinatário não está na chamada".into()),
+            None => salas
+                .participantes(sala)
+                .into_iter()
+                .filter(|p| p.id != de)
+                .map(|p| p.id)
+                .collect(),
+        }
+    };
+    let msg = texto(&json!({ "tipo": "mls", "de": de, "dados": dados }));
+    let conexoes = travar(&api.conexoes);
+    for d in destinos {
+        if let Some(tx) = conexoes.get(&(sala.to_string(), d)) {
+            let _ = tx.send(msg.clone());
+        }
+    }
+    Ok(())
+}
+
+/// F49.18: o que o servidor não faz numa sala cifrada (ele não vê nem ouve a mídia).
+const SALA_CIFRADA: &str = "sala cifrada: o servidor não vê nem ouve a reunião, então não grava, não transcreve, não faz ata e o agente não participa";
 
 #[derive(Deserialize, Default)]
 struct PedidoConvite {
@@ -387,6 +897,14 @@ async fn ler_ata(
 pub fn rotas_api(api: SalasApi) -> Router {
     Router::new()
         .route("/salas", post(criar_sala))
+        .route(
+            "/salas/agenda",
+            post(crate::sala_agenda::marcar).get(crate::sala_agenda::listar),
+        )
+        .route(
+            "/salas/agenda/:id",
+            axum::routing::delete(crate::sala_agenda::desmarcar),
+        )
         .route("/salas/:id/convites", post(criar_convite))
         .route("/salas/:id/ata", get(ler_ata))
         .with_state(api)
@@ -471,9 +989,60 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     };
 
     let mut no_sfu = false;
+    let mut montagem = crate::sala_tela::Montagem::default();
     while let Some(t) = proximo_texto(&mut do_cliente).await {
+        if let Ok(crate::sala_tela::PedidoTela::TelaParte { n, total, dados }) =
+            serde_json::from_str(&t)
+        {
+            let pronta = if api.cifrada(&sala) {
+                Err(SALA_CIFRADA.into())
+            } else if api.salas().aprovado(&sala, &id) {
+                montagem.por(n, total, dados)
+            } else {
+                Err("só quem está na chamada mostra a tela".into())
+            };
+            let guardada = match pronta {
+                Ok(Some(foto)) => api.guardar_tela(&sala, &id, foto),
+                Ok(None) => Ok(()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = guardada {
+                let _ = tx.send(erro(e));
+            }
+            continue;
+        }
+        if let Ok(pedido) = serde_json::from_str::<crate::sala_controle::PedidoControle>(&t) {
+            let papel = api
+                .salas()
+                .participantes(&sala)
+                .into_iter()
+                .find(|p| p.id == id)
+                .map(|p| p.papel);
+            let r = match (&api.controle, papel) {
+                (None, _) => Err("o controle remoto está desligado neste zylos".to_string()),
+                (Some(_), None) => Err("só quem está na chamada pede o controle".to_string()),
+                (Some(c), Some(papel)) => c.pedido(&sala, &id, papel == Papel::Dono, pedido),
+            };
+            match r {
+                Ok(m) => api.avisar_controle(&sala, m),
+                Err(e) => {
+                    let _ = tx.send(erro(e));
+                }
+            }
+            continue;
+        }
+        if let Ok(PedidoMls::Mls { para, dados }) = serde_json::from_str(&t) {
+            if let Err(e) = repassar_mls(&api, &sala, &id, para, dados) {
+                let _ = tx.send(erro(e));
+            }
+            continue;
+        }
         if serde_json::from_str::<PedidoAta>(&t).is_ok() {
-            api.gerar_ata(&sala, &id, &tx);
+            if api.cifrada(&sala) {
+                let _ = tx.send(erro(SALA_CIFRADA));
+            } else {
+                api.gerar_ata(&sala, &id, &tx);
+            }
             continue;
         }
         if let Ok(sinal) = serde_json::from_str::<SinalSfu>(&t) {
@@ -484,6 +1053,15 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
             let _ = tx.send(erro("mensagem inválida: esperado um pedido em JSON"));
             continue;
         };
+        if api.cifrada(&sala)
+            && matches!(
+                pedido,
+                Pedido::PedirGravacao | Pedido::Escuta { ligada: true }
+            )
+        {
+            let _ = tx.send(erro(SALA_CIFRADA));
+            continue;
+        }
         let aprovar = matches!(pedido, Pedido::Aprovar { .. });
         let decidido = api.salas().decidir(&sala, &id, pedido);
         match decidido {
@@ -491,6 +1069,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
                 let turn = if aprovar { api.turn().await } else { None };
                 api.entregar(&sala, envios, turn);
                 api.ajustar_escuta(&sala);
+                api.ajustar_gravacao(&sala);
             }
             Err(e) => {
                 let _ = tx.send(erro(e));
@@ -506,12 +1085,23 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         });
     }
     travar(&api.conexoes).remove(&(sala.clone(), id.clone()));
+    if let Some(c) = api.controle.clone() {
+        let dono = api
+            .salas()
+            .participantes(&sala)
+            .into_iter()
+            .any(|p| p.id == id && p.papel == Papel::Dono);
+        let m = c.saiu(&sala, &id, dono);
+        api.avisar_controle(&sala, m);
+    }
     let saida = api.salas().sair(&sala, &id);
     api.entregar(&sala, saida, None);
     api.ajustar_escuta(&sala);
+    api.ajustar_gravacao(&sala);
     // Sala vazia: a transcrição não fica guardada (a ata, se houver, fica).
     if api.salas().participantes(&sala).is_empty() {
         travar(&api.transcricoes).remove(&sala);
+        travar(&api.telas).remove(&sala);
     }
 }
 
@@ -569,4 +1159,24 @@ fn entrar(
     travar(&api.conexoes).insert((sala.to_string(), id.clone()), tx.clone());
     api.entregar(sala, envios, turn);
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precos_vem_do_ambiente_e_valor_ruim_fica_no_padrao() {
+        let p = precos_de(|n| match n {
+            "ZYLOS_SALA_PRECO_BANDA_GB" => Some("0,12".into()),
+            "ZYLOS_SALA_PRECO_GPU_HORA" => Some("-3".into()),
+            "ZYLOS_SALA_PRECO_ATA" => Some("abc".into()),
+            _ => None,
+        });
+        let d = zylos_contrato::sala_custo::Precos::default();
+        assert_eq!(p.banda_gb, 0.12);
+        assert_eq!(p.gpu_hora, d.gpu_hora);
+        assert_eq!(p.ata, d.ata);
+        assert_eq!(precos_json(&p)["tipo"], "precos");
+    }
 }

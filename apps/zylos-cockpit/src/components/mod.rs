@@ -37,6 +37,7 @@ pub mod quadros;
 pub mod rastreios_panel;
 pub mod rastro_visual;
 pub mod sala;
+pub mod sala_cifra;
 pub mod spaces_rail;
 pub mod tokens_panel;
 pub mod versoes;

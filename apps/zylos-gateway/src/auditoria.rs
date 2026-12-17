@@ -90,6 +90,21 @@ impl Auditoria {
             .as_ref()
     }
 
+    /// Para testes: (ação, alvo) dos registros do tenant, mais novos primeiro.
+    #[cfg(test)]
+    pub(crate) async fn registros(&self, tenant: &str) -> Vec<(String, String)> {
+        match self.loja().await {
+            Some(l) => l
+                .listar(Some(tenant), None, 100)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| (r.acao, r.alvo))
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
     /// Grava um registro. Falha vira só um log: a auditoria não derruba o pedido.
     pub async fn registrar(&self, tenant: &str, ator: &str, acao: &str, alvo: &str, status: u16) {
         tracing::info!(tenant, ator, acao, alvo, status, "auditoria de acesso");

@@ -20,6 +20,17 @@ pub const PRAZO: Duration = Duration::from_secs(110);
 #[async_trait::async_trait]
 pub trait Redator: Send + Sync {
     async fn redigir(&self, sistema: &str, pedido: &str) -> Result<String, String>;
+
+    /// F49.11: com uma imagem (JPEG em base64) junto do pedido. Quem não vê imagem só
+    /// recebe o texto.
+    async fn redigir_vendo(
+        &self,
+        sistema: &str,
+        pedido: &str,
+        _jpeg_base64: Option<&str>,
+    ) -> Result<String, String> {
+        self.redigir(sistema, pedido).await
+    }
 }
 
 /// O modelo de um bot do zylos escreve a ata.
@@ -37,12 +48,27 @@ impl RedatorDoBot {
             .to_string();
         (!bot.is_empty()).then_some(Self { cfg, cliente, bot })
     }
+
+    /// O modelo de um bot qualquer (F49.11: o agente que responde na reunião).
+    pub fn do_bot(cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client, bot: String) -> Self {
+        Self { cfg, cliente, bot }
+    }
 }
 
 #[async_trait::async_trait]
 impl Redator for RedatorDoBot {
     async fn redigir(&self, sistema: &str, pedido: &str) -> Result<String, String> {
+        self.redigir_vendo(sistema, pedido, None).await
+    }
+
+    async fn redigir_vendo(
+        &self,
+        sistema: &str,
+        pedido: &str,
+        jpeg_base64: Option<&str>,
+    ) -> Result<String, String> {
         use zylos_agente::Cerebro;
+        use zylos_pensar::conversa::{Mensagem, Parte};
         let (cfg, bot) = (self.cfg.clone(), self.bot.clone());
         let pronto = tokio::task::spawn_blocking(move || {
             zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &bot)
@@ -51,9 +77,14 @@ impl Redator for RedatorDoBot {
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
         let cerebro = zylos_agente::CerebroProvedor::novo(self.cliente.clone(), &pronto);
-        let mensagens = [zylos_pensar::conversa::Mensagem::usuario(
-            pedido.to_string(),
-        )];
+        let mut partes = vec![Parte::texto(pedido.to_string())];
+        if let Some(b) = jpeg_base64 {
+            partes.push(Parte::Imagem {
+                mime: "image/jpeg".into(),
+                base64: b.to_string(),
+            });
+        }
+        let mensagens = [Mensagem::Usuario { partes }];
         let resposta = cerebro
             .pensar(sistema, &mensagens, &[])
             .await
@@ -92,8 +123,9 @@ pub fn pasta(sala: &str) -> PathBuf {
         .join(sala)
 }
 
-/// Guarda a ata em Markdown e JSON; devolve o caminho do Markdown.
-pub fn salvar(sala: &str, ata: &Ata, md: &str) -> std::io::Result<PathBuf> {
+/// Guarda a ata em Markdown e JSON; devolve o caminho do Markdown. `tenant` vai em
+/// `sala.json`, para a auditoria saber de quem era quando o prazo de guarda apagar (F49.13).
+pub fn salvar(sala: &str, tenant: Option<&str>, ata: &Ata, md: &str) -> std::io::Result<PathBuf> {
     // O id da sala é hexadecimal (gerado pelo servidor); nada de `..` ou barras.
     if sala.is_empty() || !sala.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(std::io::Error::other("id de sala inválido"));
@@ -105,6 +137,11 @@ pub fn salvar(sala: &str, ata: &Ata, md: &str) -> std::io::Result<PathBuf> {
     std::fs::write(&caminho, md)?;
     let json = serde_json::to_vec_pretty(ata).map_err(std::io::Error::other)?;
     std::fs::write(dir.join(format!("{base}.json")), json)?;
+    if let Some(t) = tenant {
+        let dono = serde_json::to_vec(&serde_json::json!({ "tenant": t }))
+            .map_err(std::io::Error::other)?;
+        std::fs::write(dir.join(crate::sala_guarda::ARQUIVO_DONO), dono)?;
+    }
     Ok(caminho)
 }
 
@@ -155,7 +192,7 @@ mod tests {
             decisoes: vec![],
             tarefas: vec![],
         };
-        assert!(salvar("../x", &ata, "").is_err());
-        assert!(salvar("", &ata, "").is_err());
+        assert!(salvar("../x", None, &ata, "").is_err());
+        assert!(salvar("", None, &ata, "").is_err());
     }
 }

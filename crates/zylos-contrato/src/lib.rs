@@ -143,3 +143,158 @@ mod testes {
         );
     }
 }
+
+/// F49.12: estimativa de custo por hora de reunião, igual no gateway e no cockpit.
+///
+/// A conta é por hora com a sala do jeito que está agora: quantas pessoas, se a mídia passa
+/// pelo servidor (SFU), se a gravação e o agente que transcreve estão ligados.
+pub mod sala_custo {
+    /// Vídeo mais áudio que cada pessoa manda, em Mbit/s (720p moderado + Opus).
+    pub const MBPS_POR_PESSOA: f64 = 1.24;
+
+    /// Preços em dólar (configuráveis no gateway).
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Precos {
+        /// Saída de dados do servidor, por GB.
+        pub banda_gb: f64,
+        /// Transcrição, por minuto de áudio.
+        pub transcricao_min: f64,
+        /// GPU própria ligada para transcrever, por hora (0 quando é um provedor).
+        pub gpu_hora: f64,
+        /// Guardar gravação, por GB por mês.
+        pub armazenamento_gb_mes: f64,
+        /// Cada ata escrita pelo modelo.
+        pub ata: f64,
+    }
+
+    impl Default for Precos {
+        fn default() -> Self {
+            Self {
+                banda_gb: 0.09,
+                transcricao_min: 0.006,
+                gpu_hora: 0.0,
+                armazenamento_gb_mes: 0.023,
+                ata: 0.01,
+            }
+        }
+    }
+
+    /// Como a sala está.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Situacao {
+        /// Pessoas na chamada.
+        pub pessoas: u32,
+        /// A mídia passa pelo servidor (SFU). Sem ele (P2P) o servidor não paga banda.
+        pub sfu: bool,
+        /// Gravação ligada.
+        pub gravando: bool,
+        /// Agente ouvindo e transcrevendo.
+        pub agente: bool,
+    }
+
+    /// Custo estimado de uma hora.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Estimativa {
+        /// GB que saem do servidor por hora.
+        pub banda_gb: f64,
+        /// Dólares de banda.
+        pub usd_banda: f64,
+        /// Dólares de transcrição (provedor ou GPU).
+        pub usd_transcricao: f64,
+        /// GB gravados por hora.
+        pub gravacao_gb: f64,
+        /// Dólares para guardar a gravação de uma hora por um mês.
+        pub usd_gravacao_mes: f64,
+        /// Dólares da ata.
+        pub usd_ata: f64,
+        /// Soma (banda, transcrição, um mês de gravação e a ata).
+        pub usd_total: f64,
+    }
+
+    fn gb_por_hora(mbps: f64) -> f64 {
+        mbps * 3600.0 / 8.0 / 1000.0
+    }
+
+    /// Estima uma hora de reunião.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use zylos_contrato::sala_custo::{estimar, Precos, Situacao};
+    /// let e = estimar(&Precos::default(), Situacao { pessoas: 2, sfu: true, gravando: false, agente: false });
+    /// assert!(e.usd_banda > 0.0 && e.usd_transcricao == 0.0);
+    /// ```
+    pub fn estimar(p: &Precos, s: Situacao) -> Estimativa {
+        let n = f64::from(s.pessoas);
+        // No SFU cada pessoa recebe as outras n-1 do servidor.
+        let banda_gb = if s.sfu && s.pessoas > 1 {
+            gb_por_hora(n * (n - 1.0) * MBPS_POR_PESSOA)
+        } else {
+            0.0
+        };
+        let usd_banda = banda_gb * p.banda_gb;
+        let usd_transcricao = if s.agente {
+            60.0 * p.transcricao_min + p.gpu_hora
+        } else {
+            0.0
+        };
+        let gravacao_gb = if s.gravando {
+            gb_por_hora(n * MBPS_POR_PESSOA)
+        } else {
+            0.0
+        };
+        let usd_gravacao_mes = gravacao_gb * p.armazenamento_gb_mes;
+        let usd_ata = if s.agente { p.ata } else { 0.0 };
+        Estimativa {
+            banda_gb,
+            usd_banda,
+            usd_transcricao,
+            gravacao_gb,
+            usd_gravacao_mes,
+            usd_ata,
+            usd_total: usd_banda + usd_transcricao + usd_gravacao_mes + usd_ata,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn quatro_pessoas_no_sfu_com_agente_e_gravacao() {
+            let e = estimar(
+                &Precos::default(),
+                Situacao {
+                    pessoas: 4,
+                    sfu: true,
+                    gravando: true,
+                    agente: true,
+                },
+            );
+            // 4 × 3 × 1,24 Mbit/s por uma hora = 6,696 GB.
+            assert!((e.banda_gb - 6.696).abs() < 1e-9);
+            assert!((e.usd_transcricao - 0.36).abs() < 1e-9);
+            assert!((e.gravacao_gb - 2.232).abs() < 1e-9);
+            // 6,696 × 0,09 + 0,36 + 2,232 × 0,023 + 0,01.
+            assert!((e.usd_total - 1.023976).abs() < 1e-9, "{}", e.usd_total);
+        }
+
+        #[test]
+        fn p2p_e_sozinho_nao_pagam_banda() {
+            let p = Precos::default();
+            let s = Situacao {
+                pessoas: 5,
+                sfu: false,
+                gravando: false,
+                agente: false,
+            };
+            assert_eq!(estimar(&p, s).usd_total, 0.0);
+            let s = Situacao {
+                pessoas: 1,
+                sfu: true,
+                ..s
+            };
+            assert_eq!(estimar(&p, s).banda_gb, 0.0);
+        }
+    }
+}

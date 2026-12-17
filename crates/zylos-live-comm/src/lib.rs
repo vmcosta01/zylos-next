@@ -4,6 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+/// F49.11: o agente da reunião responde quando chamado pelo nome.
+pub mod agente_sala;
+pub mod controle;
 pub mod agui;
 /// Módulo approval.
 pub mod approval;
@@ -37,6 +40,8 @@ pub mod openapi;
 pub mod outcome;
 /// Módulo rate limit.
 pub mod rate_limit;
+/// F49.9: reuniões marcadas (agenda, lembretes, agentes acordados com a pauta).
+pub mod reunioes;
 /// Rotas HTTP e endpoints da API live-comm.
 pub mod routes;
 /// F49.3: convites fortes e DTLS-SRTP obrigatório da sala de reunião.

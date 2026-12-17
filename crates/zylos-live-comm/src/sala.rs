@@ -171,6 +171,25 @@ impl Convites {
         Ok(convite.sala.clone())
     }
 
+    /// F49.9: põe um convite já emitido antes (só o hash, de uma reunião marcada que é
+    /// refeita depois de um reinício). Não troca um que já existe (os usos ficam).
+    pub fn registrar_hash(
+        &mut self,
+        sala: &str,
+        hash: &str,
+        usos_max: u32,
+        expira_em: DateTime<Utc>,
+    ) {
+        self.por_hash
+            .entry(hash.to_ascii_lowercase())
+            .or_insert_with(|| Convite {
+                sala: sala.to_string(),
+                usos_max,
+                usos: 0,
+                expira_em,
+            });
+    }
+
     /// Revoga um convite pelo token; `true` se existia.
     pub fn revogar(&mut self, token: &str) -> bool {
         self.por_hash
