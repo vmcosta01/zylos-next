@@ -394,11 +394,14 @@ pub fn canonico_e_digest(xml: &str) -> Result<(String, String, String), ErroNfse
         .and_then(|(_, r)| r.split('"').next())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ErroNfse::Dados("elemento sem Id".into()))?;
-    if !xml.contains(&format!("</{nome}>")) {
-        return Err(ErroNfse::Dados(format!("{nome} sem fechamento")));
-    }
-    // canônico = nome + xmlns explícito + resto da abertura original
-    let canonico = format!("<{nome} xmlns=\"{NS}\"{}", &abert[1 + nome.len()..]);
+    let fecho = format!("</{nome}>");
+    let f = xml[i..]
+        .find(&fecho)
+        .ok_or_else(|| ErroNfse::Dados(format!("{nome} sem fechamento")))?
+        + i
+        + fecho.len();
+    // canônico = o elemento inteiro, com o xmlns explícito logo depois do nome
+    let canonico = format!("<{nome} xmlns=\"{NS}\"{}", &xml[i + 1 + nome.len()..f]);
     let digest = B64.encode(Sha256::digest(canonico.as_bytes()));
     Ok((id.to_string(), canonico, digest))
 }
@@ -592,6 +595,7 @@ mod testes {
         let (_, x) = montar_dps(Ambiente::Producao, &emitente(), &pedido("H"), dt()).unwrap();
         let (_, c, dg) = canonico_e_digest(&x).unwrap();
         assert!(c.starts_with("<infDPS xmlns=\"http://www.sped.fazenda.gov.br/nfse\" Id=\""));
+        assert!(c.ends_with("</infDPS>") && c.contains("<vServ>"));
         assert_eq!(dg, STANDARD.encode(Sha256::digest(c.as_bytes())));
     }
     #[test]
