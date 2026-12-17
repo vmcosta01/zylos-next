@@ -59,6 +59,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod patch;
 pub mod pontos;
 pub mod previa;
 pub mod programa;
@@ -67,6 +68,9 @@ pub mod programador;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;
+pub mod skills_importar;
+pub mod skills_lock;
+pub mod skills_varredura;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -151,6 +155,8 @@ impl Capacidades {
         let mut v = Vec::new();
         for k in &self.campos_de_caminho {
             match &argumentos[k.as_str()] {
+                // F46.4: o patch leva os caminhos dentro do texto.
+                Value::String(s) if k == "patch" => v.extend(crate::patch::caminhos_do_patch(s)),
                 Value::String(s) => v.push(s.clone()),
                 Value::Array(l) => v.extend(
                     l.iter()
@@ -1126,6 +1132,7 @@ mod tests {
             crate::arquivos::Escrever::default().perfil().clone(),
             crate::arquivos::Editar::default().perfil().clone(),
             crate::repositorio::EditarVarios::default().perfil().clone(),
+            crate::patch::AplicarPatch::default().perfil().clone(),
         ];
         for p in &gravam {
             assert!(
@@ -1135,7 +1142,7 @@ mod tests {
             );
             assert!(
                 !p.capacidades
-                    .caminhos(&serde_json::json!({"caminho": "a", "edicoes": [{"caminho": "a"}]}))
+                    .caminhos(&serde_json::json!({"caminho": "a", "edicoes": [{"caminho": "a"}], "patch": "*** Update File: a"}))
                     .is_empty(),
                 "{}",
                 p.nome

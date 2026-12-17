@@ -50,6 +50,11 @@ pub mod esclarecer;
 pub mod especificacao;
 pub mod estimador;
 pub mod experiencia;
+pub mod f52_armazem;
+pub mod f52_detectores;
+pub mod f52_estagnacao;
+pub mod f52_fatos;
+pub mod f52_sombra;
 pub mod ferramentas_texto;
 pub mod fidelidade;
 pub mod fila;
@@ -97,6 +102,7 @@ pub mod subagentes;
 pub mod tarefas_spec;
 pub mod tipos;
 pub mod trajetorias;
+pub mod trava_teste;
 pub mod trechos;
 pub mod verificador;
 pub mod worktree;
@@ -555,6 +561,8 @@ pub struct Agente {
     governanca: Arc<dyn governanca::Governanca>,
     /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
     instantaneos: Option<std::path::PathBuf>,
+    /// Pasta dos fatos aprendidos pela F52, um arquivo por bot (ver [`f52_armazem`]).
+    fatos_projeto: Option<std::path::PathBuf>,
     /// Onde guardar as imagens que as ferramentas devolvem (F25.1m). `None` = desligado.
     capturas: Option<std::path::PathBuf>,
     /// Valores de `{{cofre:NOME}}` para as ferramentas (`http.*`, `api.*`).
@@ -693,6 +701,7 @@ impl Agente {
             economico: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             instantaneos: None,
+            fatos_projeto: None,
             capturas: None,
             segredos: Default::default(),
             politica_http: Default::default(),
@@ -1188,6 +1197,7 @@ impl Agente {
             ganchos: self.ganchos.clone(),
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
+            teste_falhou: e.laco_testes.teste_falhou,
         })
     }
 
@@ -1514,6 +1524,14 @@ impl Agente {
         self
     }
 
+    /// F52: guarda nesta pasta o que cada bot aprendeu (fatos do projeto, envelope). Ao fim de
+    /// cada execução aprende em sombra; o bloco de fatos só vai ao modelo com
+    /// `ZYLOS_F52_FATOS=1`, e `ZYLOS_F52_FATOS=0` desliga tudo (ver [`f52_armazem`]).
+    pub fn com_fatos_projeto(mut self, pasta: impl Into<std::path::PathBuf>) -> Self {
+        self.fatos_projeto = Some(pasta.into());
+        self
+    }
+
     /// Guarda instantâneos do espaço de trabalho por passo nesta pasta (ver [`instantaneos`]).
     pub fn com_instantaneos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.instantaneos = Some(raiz.into());
@@ -1834,6 +1852,7 @@ impl Agente {
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
             self.lembrar_experiencias(e).await;
+            self.mostrar_fatos_projeto(e).await;
             self.mostrar_catalogo_memoria(e).await;
             self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
@@ -2315,6 +2334,7 @@ impl Agente {
             e.resposta = Some(resumo::parcial(e));
         }
         self.guardar_experiencia(e).await;
+        self.aprender_fatos_projeto(e).await;
         self.emitir(
             &EventoAgente::Terminou {
                 estado,
@@ -4456,6 +4476,7 @@ impl Agente {
                 e.fontes_lidas.extend(lidas_filha.drain(..));
             }
             if let Some(p) = passou {
+                e.laco_testes.teste_falhou = !p;
                 if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
                 {
                     e.laco_testes.pendente = !p;
@@ -5166,6 +5187,52 @@ impl Agente {
             e.catalogo_memoria = n as u32;
             e.mensagens.push(Mensagem::usuario(b));
         }
+    }
+
+    /// F52.1: com `ZYLOS_F52_FATOS=1`, os fatos ativos do bot entram no início (até 4 fatos e
+    /// 150 tokens). Em sombra (padrão) nada vai ao modelo.
+    async fn mostrar_fatos_projeto(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        if f52_sombra::modo("fatos") != f52_sombra::Modo::Ligado {
+            return;
+        }
+        let ap = f52_armazem::carregar(pasta, &e.bot).await;
+        let Some(bloco) = f52_sombra::protegido("52.1", || ap.fatos.bloco()).flatten() else {
+            return;
+        };
+        let n = ap.fatos.injetar().len();
+        e.mensagens.push(Mensagem::usuario(bloco));
+        let anuncio = f52_sombra::Anuncio {
+            item: "52.1",
+            acao: format!("{n} fato(s) do projeto no início"),
+            agiu: true,
+        };
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [anuncio.linha()] }));
+        e.fechar_passo(i);
+    }
+
+    /// F52: ao terminar, aprende com a execução (fatos, espiral, envelope) e guarda por bot.
+    /// O que faria vira um passo com as linhas de anúncio; nada disso vai ao modelo.
+    async fn aprender_fatos_projeto(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        if f52_sombra::modo("fatos") == f52_sombra::Modo::Desligado {
+            return;
+        }
+        let p = f52_armazem::aprender_e_guardar(pasta, e).await;
+        if p.anuncios.is_empty() {
+            return;
+        }
+        let linhas: Vec<String> = p.anuncios.iter().map(f52_sombra::Anuncio::linha).collect();
+        tracing::info!(execucao = %e.id, linhas = ?linhas, "F52");
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "f52": linhas, "economia_liquida": p.balanco.liquida() }),
+        );
+        e.fechar_passo(i);
     }
 
     /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.

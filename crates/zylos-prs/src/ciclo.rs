@@ -40,6 +40,12 @@ pub trait Repositorio: Bancada {
         let _ = (sha, caminho);
         None
     }
+    /// F58.3: arquivos que mudaram entre dois commits (caminhos com `/`). `None` quando não
+    /// dá para saber.
+    fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        let _ = (de, ate);
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -60,6 +66,9 @@ impl Repositorio for GitLocal {
     }
     fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
         GitLocal::ler_no_commit(self, sha, caminho)
+    }
+    fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        GitLocal::arquivos_mudados(self, de, ate)
     }
 }
 
@@ -610,7 +619,14 @@ async fn rodar_dentro(
                                 };
                                 if !estado.avisados.contains(&marca)
                                     && (cfg.simular
-                                        || forja.comentar(pr.numero, &texto).await.is_ok())
+                                        || crate::conversa::falar(
+                                            forja,
+                                            pr.numero,
+                                            &cfg.logins_victor,
+                                            &texto,
+                                        )
+                                        .await
+                                        .is_ok())
                                 {
                                     estado.avisados.insert(marca);
                                 }
@@ -629,9 +645,10 @@ async fn rodar_dentro(
                     if estado.avisar_uma_vez(format!("{}:{}:zero:{nome}", pr.numero, pr.sha))
                         && !cfg.simular
                     {
-                        let _ = forja
-                            .comentar(
+                        let _ = crate::conversa::falar(
+                                forja,
                                 pr.numero,
+                                &cfg.logins_victor,
                                 &format!("O check **{nome}** ficou verde sem rodar nenhum teste (ZERO-RUN). Verde sem teste não vale: o PR fica fora da fila até o job rodar os testes de verdade."),
                             )
                             .await;
@@ -714,6 +731,14 @@ async fn rodar_dentro(
             Decisao::PorRegra { .. } => {
                 if let Some(rev) = revisor_codigo {
                     let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
+                    // F58.3: push que mexeu na superfície reabre achados já resolvidos.
+                    for m in
+                        crate::revisao::reabrir_por_superficie(estado, pr.numero, &pr.sha, &|de| {
+                            repo.arquivos_mudados(de, &pr.sha)
+                        })
+                    {
+                        tracing::info!("#{}: {m}", pr.numero);
+                    }
                     let abertos = estado
                         .achados_abertos
                         .get(&pr.numero)
@@ -773,6 +798,17 @@ async fn rodar_dentro(
                                 "#{}: marcador de revisão não foi comentado: {e}",
                                 pr.numero
                             );
+                        }
+                    }
+                    // F50.3/50.4: o laço da revisão ou uma contestação pede o Victor.
+                    if let Some(pergunta) = &reg.pergunta {
+                        if estado.avisar_uma_vez(format!("{}:{}:laco", pr.numero, pr.sha)) {
+                            let txt = format!(
+                                "A revisão do PR #{} \"{}\" precisa de você: {pergunta}.",
+                                pr.numero, pr.titulo
+                            );
+                            avisos.avisar(&Aviso::texto(txt.clone())).await;
+                            r.avisos.push(txt);
                         }
                     }
                     if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
@@ -887,9 +923,10 @@ async fn rodar_dentro(
     for (pr, motivo) in &saida.culpados {
         r.culpados.push((pr.numero, motivo.clone()));
         if estado.avisar_uma_vez(format!("{}:{}:culpado", pr.numero, pr.sha)) && !cfg.simular {
-            let _ = forja
-                .comentar(
+            let _ = crate::conversa::falar(
+                    forja,
                     pr.numero,
+                    &cfg.logins_victor,
                     &format!(
                         "A fila testou este PR junto com o master e os outros do lote, e ele quebra os testes. Ficou fora do lote; os outros seguiram.\n\n```\n{motivo}\n```"
                     ),
@@ -910,7 +947,7 @@ async fn rodar_dentro(
             {
                 texto.push_str(&extra);
             }
-            let _ = forja.comentar(pr.numero, &texto).await;
+            let _ = crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await;
         }
     }
 
@@ -962,7 +999,10 @@ async fn rodar_dentro(
                         {
                             texto.push_str(&extra);
                         }
-                        if let Err(e) = forja.comentar(pr.numero, &texto).await {
+                        if let Err(e) =
+                            crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto)
+                                .await
+                        {
                             r.erros
                                 .push(format!("#{}: não comentei o conflito: {e}", pr.numero));
                         }
@@ -1223,6 +1263,22 @@ async fn congelar_se_master_vermelho(
     }
 }
 
+/// Corpo do PR de reversão (F58.3): como todo PR do zylos, começa pelo bloco "o que o Victor
+/// precisa olhar". Sem a lista de arquivos, o bloco pede a leitura do diff inteiro.
+fn corpo_da_reversao(numero: u64, sha: &str, mudados: Option<&[String]>) -> String {
+    let bloco = match mudados {
+        Some(m) => crate::olhar::gerar(m),
+        None => format!(
+            "{}\n### O que o Victor precisa olhar\n- `*`: não consegui listar os arquivos desta reversão; leia o diff inteiro antes do sim.\n{}\n\n",
+            crate::olhar::INICIO,
+            crate::olhar::FIM
+        ),
+    };
+    format!(
+        "{bloco}O master ficou vermelho depois do merge do #{numero} ({sha}). Esta reversão desfaz aquele merge. Ela também só entra com o seu sim."
+    )
+}
+
 /// Confere se o master continuou verde depois dos merges da fila; se ficou vermelho de
 /// verdade, abre a reversão (o merge da reversão também precisa do sim).
 async fn conferir_master(
@@ -1282,12 +1338,11 @@ async fn conferir_master(
                 if !real || cfg.simular {
                     continue;
                 }
+                // Primeiro pai: vale para o squash da fila e para merge feito à mão.
+                let mudados = repo.arquivos_mudados(&format!("{}^1", m.sha), &m.sha);
                 match repo.reverter(&m.sha, m.numero) {
                     Ok(ramo) => {
-                        let corpo = format!(
-                            "O master ficou vermelho depois do merge do #{} ({}). Esta reversão desfaz aquele merge. Ela também só entra com o seu sim.",
-                            m.numero, m.sha
-                        );
+                        let corpo = corpo_da_reversao(m.numero, &m.sha, mudados.as_deref());
                         match forja
                             .abrir_pr(
                                 &ramo,
@@ -1446,6 +1501,26 @@ mod tests {
         RevisorFalso {
             chamadas: AtomicUsize::new(0),
         }
+    }
+
+    #[test]
+    fn reversao_traz_o_bloco_olhar() {
+        let mudados = vec![
+            ".github/workflows/ci.yml".to_string(),
+            "crates/a/src/lib.rs".to_string(),
+        ];
+        let corpo = corpo_da_reversao(7, "abc123", Some(&mudados));
+        assert!(
+            crate::olhar::conferir(&corpo, &mudados, true).is_empty(),
+            "{corpo}"
+        );
+        assert!(corpo.contains("ci.yml") && corpo.contains("#7"));
+        let corpo = corpo_da_reversao(9, "abc123", None);
+        assert!(
+            crate::olhar::conferir(&corpo, &[], true).is_empty(),
+            "{corpo}"
+        );
+        assert!(corpo.contains("leia o diff inteiro"));
     }
 
     #[tokio::test]

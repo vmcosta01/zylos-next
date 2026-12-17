@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod indisponivel;
 pub mod stdio;
 
 use std::collections::HashMap;

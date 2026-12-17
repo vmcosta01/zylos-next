@@ -24,6 +24,7 @@ pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
 mod redirecionamento;
+pub mod ritmo;
 pub mod rodizio;
 pub mod sse;
 pub mod texto;

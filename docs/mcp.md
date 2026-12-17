@@ -147,3 +147,9 @@ Opções de `zylos-cli mcp`: `--bot X` (só o bot X), `--ferramentas a,b` (só e
 ## 6. Diagnóstico
 
 Ver `runbooks/rb-zylos-servidor-mcp.md`.
+
+Quando o zylos não consegue subir com `--mcp-stdio` (configuração inválida, banco travado por
+outro processo, pasta de dados sem permissão), o servidor MCP sobe assim mesmo (F61.16): o
+`initialize` responde normalmente, `tools/list` mostra só `zylos.estado`, e qualquer chamada
+devolve `isError` com o motivo e o que fazer, em vez de a conexão cair sem explicação. Depois
+de corrigir, reinicie o servidor no cliente.

@@ -23,6 +23,7 @@ mod autoinicio;
 mod avaliar;
 mod canais;
 mod contexto;
+mod desinstalar;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -48,7 +49,9 @@ mod rotina;
 mod sem_tela;
 mod servico;
 mod sessao;
+mod skills;
 mod spec;
+mod versao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -246,6 +249,17 @@ enum Commands {
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
     },
+    /// Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só
+    /// as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a
+    /// pasta de dados se ela for provadamente do zylos. Sem --sim só mostra o plano.
+    Desinstalar {
+        /// Aplica o plano (sem isto, nada muda)
+        #[arg(long)]
+        sim: bool,
+        /// Apaga também a pasta de dados (nunca a apontada por ZYLOS_DADOS)
+        #[arg(long)]
+        apagar_dados: bool,
+    },
     /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
     Contexto {
         #[command(subcommand)]
@@ -283,6 +297,8 @@ enum Commands {
         #[command(subcommand)]
         acao: execucao::ExecucaoAcao,
     },
+    /// Skills: grava e confere o skills.lock (impressão digital de cada skill instalada)
+    Skills(skills::ArgsSkills),
     /// Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
     Mods(mods::ArgsMods),
     /// Prepara executores de código (runtimes WASM, distro WSL)
@@ -407,6 +423,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Logout
             | Commands::Doutor { .. }
             | Commands::Problema { .. }
+            | Commands::Desinstalar { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
@@ -416,6 +433,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
             | Commands::Exportar(_)
+            | Commands::Skills(_)
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -513,6 +531,7 @@ async fn principal() -> Result<()> {
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,
+        Commands::Skills(a) => skills::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
@@ -692,6 +711,9 @@ async fn principal() -> Result<()> {
                 banco.as_deref(),
             )
             .await?
+        }
+        Commands::Desinstalar { sim, apagar_dados } => {
+            desinstalar::desinstalar(sim, apagar_dados, cli.format == "json").await?
         }
         Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {

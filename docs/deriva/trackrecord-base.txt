@@ -154,17 +154,12 @@
 57.11 amarelo-sem-local-ou-aceite
 57.13 amarelo-sem-local-ou-aceite
 57.14 amarelo-sem-local-ou-aceite
-57.15 amarelo-sem-local-ou-aceite
 57.16 amarelo-sem-local-ou-aceite
 58.1 amarelo-sem-local-ou-aceite
 58.10 amarelo-sem-local-ou-aceite
 58.11 amarelo-sem-local-ou-aceite
 58.12 amarelo-sem-local-ou-aceite
-58.14 amarelo-sem-local-ou-aceite
-58.2 amarelo-sem-local-ou-aceite
-58.3 amarelo-sem-local-ou-aceite
 58.4 amarelo-sem-local-ou-aceite
-58.5 amarelo-sem-local-ou-aceite
 58.8 amarelo-sem-local-ou-aceite
 58.9 amarelo-sem-local-ou-aceite
 C0 amarelo-sem-local-ou-aceite

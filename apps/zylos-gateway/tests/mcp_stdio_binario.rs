@@ -155,3 +155,64 @@ async fn embutido_sai_quando_a_cli_some() {
         .unwrap();
     assert!(st.success(), "{st}");
 }
+
+/// F61.16: com a configuração quebrada o binário não morre; responde MCP e diz o motivo.
+#[tokio::test]
+async fn sem_o_motor_o_binario_responde_o_motivo() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let cfg = p.join("ruim.toml");
+    std::fs::write(&cfg, "isto não é toml [[[").unwrap();
+    let mut filho = Command::new(env!("CARGO_BIN_EXE_zylos-gateway"))
+        .arg("--mcp-stdio")
+        .current_dir(p)
+        .env("HOME", p)
+        .env("USERPROFILE", p)
+        .env("ZYLOS_CONFIG", &cfg)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("o binário do gateway sobe");
+    let mut entrada = filho.stdin.take().unwrap();
+    let mut saida = BufReader::new(filho.stdout.take().unwrap()).lines();
+    for m in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+            "capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"matematica.calcular","arguments":{}}}),
+    ] {
+        entrada
+            .write_all(format!("{m}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    async fn ler(saida: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>) -> Value {
+        let l = tokio::time::timeout(Duration::from_secs(60), saida.next_line())
+            .await
+            .expect("o servidor respondeu")
+            .unwrap()
+            .expect("uma linha");
+        serde_json::from_str::<Value>(&l).unwrap()
+    }
+    let init = ler(&mut saida).await;
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .unwrap_or("")
+            .contains("ZYLOS_CONFIG"),
+        "{init}"
+    );
+    let r = ler(&mut saida).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(r["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("indisponível"));
+    drop(entrada);
+    let fim = tokio::time::timeout(Duration::from_secs(20), filho.wait())
+        .await
+        .expect("sai quando a entrada fecha")
+        .unwrap();
+    assert!(fim.success(), "{fim:?}");
+}

@@ -291,7 +291,9 @@ impl Tradutor {
                         "type": "RUN_FINISHED",
                         "threadId": thread(e),
                         "runId": run,
-                        "result": {"resposta": e.resposta.as_deref().map(tela::limpar), "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
+                        "result": {"resposta": e.resposta.as_deref().map(tela::limpar), "motivo": motivo, "resposta_estruturada": e.resposta_estruturada,
+                            // F58.2: o selo sai com o fim para o cockpit mostrar.
+                            "selo_verde": crate::contaminacoes::selo_verde(&e.contaminacoes), "selo": crate::contaminacoes::selo(&e.contaminacoes)},
                     }));
                 } else {
                     let code = match motivo {
@@ -459,6 +461,9 @@ mod tests {
         assert_eq!(todos[7]["delta"], r#"{"expressao":"1+1"}"#);
         assert!(todos.iter().all(|v| v["timestamp"].is_i64()));
         assert!(e_fim(todos.last().unwrap()));
+        // F58.2: sem contaminação, o fim leva o selo verde.
+        assert_eq!(todos.last().unwrap()["result"]["selo_verde"], true);
+        assert_eq!(todos.last().unwrap()["result"]["selo"], "verde");
     }
 
     /// F37.24: o raciocínio vira os eventos REASONING_* do AG-UI, numerados à parte.

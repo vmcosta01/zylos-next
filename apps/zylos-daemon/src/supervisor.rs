@@ -8,7 +8,9 @@
 //!
 //! Atualização coordenada: um binário novo colocado em `<dados>/atualizacao/` é detectado na
 //! vigia; o supervisor pede backup (F18.4), encerra limpo (F18.7), guarda o atual como
-//! `.anterior`, troca e sobe. Se o novo não subir, volta o anterior sozinho.
+//! `.anterior`, troca e sobe. Se o novo não subir, volta o anterior sozinho. Cada passo da
+//! troca fica anotado em `atualizacao/troca.json` (F57.3): se o processo morrer no meio, a
+//! próxima subida deixa o anterior ou o novo inteiro, nunca nenhum.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -24,6 +26,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::{watch, RwLock};
 use tracing::{error, info, warn};
 use zylos_contrato::gateway::{env, rotas};
+
+use crate::troca;
 
 /// Configuração do supervisor.
 #[derive(Debug, Clone)]
@@ -259,6 +263,23 @@ pub async fn rodar(
     // binário deixaria de apontar para ele.
     if let Ok(abs) = std::path::absolute(&cfg.binario) {
         cfg.binario = abs;
+    }
+    match troca::arrumar_troca_pela_metade(&cfg.binario, &cfg.pasta_atualizacao) {
+        Ok(a @ (troca::Arrumacao::VoltouAnterior | troca::Arrumacao::ManteveNovo)) => {
+            let msg = if a == troca::Arrumacao::VoltouAnterior {
+                "uma troca de versão parou no meio; voltou a versão anterior"
+            } else {
+                "uma troca de versão parou no fim; ficou a versão nova"
+            };
+            warn!("{msg}");
+            atualizar_estado(&estado, |e| e.ultima_atualizacao = Some(msg.into())).await;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            let msg = format!("não deu para arrumar a troca de versão que parou no meio: {e}");
+            warn!("{msg}");
+            atualizar_estado(&estado, |e| e.ultima_atualizacao = Some(msg)).await;
+        }
     }
 
     let mut contador = ContadorQuedas::novo(cfg.janela_reinicios);
@@ -622,45 +643,71 @@ async fn atualizar_gateway(
     let versao_antiga = gw.versao.clone().unwrap_or_else(|| "?".into());
     info!("binário novo do gateway em {}; atualizando", novo.display());
 
-    // 1. Backup (F18.4). Sem backup, não troca.
+    // 1. Arquivos conferidos contra SHA256SUMS (F57.3) e backup (F18.4). Sem os dois, não troca.
     let url = format!(
         "http://127.0.0.1:{}{}",
         gw.porta,
         rotas::completa(rotas::BACKUP)
     );
-    let backup = match cliente(Duration::from_secs(120)).post(&url).send().await {
-        Ok(r) if r.status().is_success() => Ok(()),
-        Ok(r) => Err(format!("o backup respondeu {}", r.status())),
-        Err(e) => Err(format!("o backup falhou: {e}")),
+    let conferido = troca::conferir_somas(&cfg.pasta_atualizacao)
+        .and_then(|_| troca::sha256_arquivo(novo).map_err(|e| format!("{}: {e}", novo.display())));
+    let sha256_novo = match conferido {
+        Err(motivo) => Err(motivo),
+        Ok(sha) => match cliente(Duration::from_secs(120)).post(&url).send().await {
+            Ok(r) if r.status().is_success() => Ok(sha),
+            Ok(r) => Err(format!("o backup respondeu {}", r.status())),
+            Err(e) => Err(format!("o backup falhou: {e}")),
+        },
     };
-    if let Err(motivo) = backup {
-        let recusado = novo.with_extension("recusado");
-        let _ = fs::remove_file(&recusado).await;
-        let _ = mover(novo, &recusado).await;
-        let msg = format!(
-            "atualização recusada ({motivo}); o novo binário ficou em {}",
-            recusado.display()
-        );
-        warn!("{msg}");
-        atualizar_estado(estado, |e| {
-            e.ultima_atualizacao = Some(msg);
-            e.situacao = Situacao::Rodando;
-        })
-        .await;
-        return Ok(gw);
-    }
+    let sha256_novo = match sha256_novo {
+        Ok(sha) => sha,
+        Err(motivo) => {
+            let recusado = novo.with_extension("recusado");
+            let _ = fs::remove_file(&recusado).await;
+            let _ = mover(novo, &recusado).await;
+            let msg = format!(
+                "atualização recusada ({motivo}); o novo binário ficou em {}",
+                recusado.display()
+            );
+            warn!("{msg}");
+            atualizar_estado(estado, |e| {
+                e.ultima_atualizacao = Some(msg);
+                e.situacao = Situacao::Rodando;
+            })
+            .await;
+            return Ok(gw);
+        }
+    };
 
-    // 2. Encerra o atual e troca os arquivos.
+    // 2. Encerra o atual e troca os arquivos, anotando cada passo no diário (F57.3).
     encerrar_gateway_limpo(cfg, &mut gw).await;
-    let anterior = PathBuf::from(format!("{}.anterior", cfg.binario.display()));
+    let pasta = &cfg.pasta_atualizacao;
+    let mut diario = troca::Diario {
+        fase: troca::Fase::GuardandoAnterior,
+        sha256_novo,
+        iniciado_em: Utc::now().to_rfc3339(),
+    };
+    let anterior = troca::caminho_anterior(&cfg.binario);
     let _ = fs::remove_file(&anterior).await;
-    if let Err(e) = mover(&cfg.binario, &anterior).await {
+    let guardado = match troca::anotar(pasta, &diario) {
+        Ok(()) => mover(&cfg.binario, &anterior).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = guardado {
+        troca::concluir(pasta);
         let msg = format!("não deu para guardar o binário atual: {e}");
         atualizar_estado(estado, |e| e.ultima_atualizacao = Some(msg.clone())).await;
         return Err(msg);
     }
-    if let Err(e) = mover(novo, &cfg.binario).await {
+    diario.fase = troca::Fase::InstalandoNovo;
+    let instalado = match troca::anotar(pasta, &diario) {
+        Ok(()) => mover(novo, &cfg.binario).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = instalado {
+        let _ = fs::remove_file(&cfg.binario).await;
         let _ = mover(&anterior, &cfg.binario).await;
+        troca::concluir(pasta);
         let msg = format!("não deu para instalar o binário novo: {e}");
         atualizar_estado(estado, |e| e.ultima_atualizacao = Some(msg.clone())).await;
         return Err(msg);
@@ -670,6 +717,7 @@ async fn atualizar_gateway(
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&cfg.binario, std::fs::Permissions::from_mode(0o755));
     }
+    troca::concluir(pasta);
 
     // 3. Sobe o novo; se não subir, volta ao anterior.
     let porta = escolher_porta(cfg.porta_preferida);
