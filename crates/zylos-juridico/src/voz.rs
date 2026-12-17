@@ -182,8 +182,9 @@ pub fn avaliar_com(texto: &str, ignorar: &[&str]) -> Voz {
         let mut contagem: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
         for m in re.find_iter(&s) {
-            let v = m.as_str().trim().to_string();
-            if ignorar.iter().any(|i| i.trim() == v) {
+            // Sem caixa: "Art. 12" e "art. 12" são a mesma âncora.
+            let v = m.as_str().trim().to_lowercase();
+            if ignorar.iter().any(|i| i.trim().to_lowercase() == v) {
                 continue;
             }
             *contagem.entry(v).or_insert(0) += 1;
@@ -330,7 +331,11 @@ fn conteudo_da_frase(frase_norm: &str) -> Option<&str> {
 
 /// Achados do tipo "atribuicao": a alegação da fonte virou fato na peça.
 pub fn perda_de_atribuicao(fonte: &str, peca: &str) -> Vec<Achado> {
-    let peca_norm = normaliza(peca);
+    // Espaços colapsados: a chave é montada com um espaço só entre as palavras.
+    let peca_norm = normaliza(peca)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     let peca_chars: Vec<char> = peca_norm.chars().collect();
     let mut achados: Vec<Achado> = Vec::new();
     for bruta in fonte.split(['.', '!', '?', ';', '\n']) {
@@ -355,7 +360,9 @@ pub fn perda_de_atribuicao(fonte: &str, peca: &str) -> Vec<Achado> {
         let Some(idx) = peca_norm.find(&chave) else {
             continue;
         };
-        let vizinho: String = peca_chars[idx.saturating_sub(JANELA)..idx].iter().collect();
+        // `find` dá posição em bytes; a janela é em caracteres.
+        let ci = peca_norm[..idx].chars().count();
+        let vizinho: String = peca_chars[ci.saturating_sub(JANELA)..ci].iter().collect();
         if eh_atribuicao(&vizinho) {
             continue;
         }
@@ -384,6 +391,14 @@ mod testes_atribuicao {
             achados[0].trecho,
             "A autora alega que pagou todas as parcelas do contrato em dia"
         );
+    }
+
+    #[test]
+    fn funcao_acento_e_simbolo_antes_nao_quebram() {
+        let fonte = "A autora alega que pagou todas as parcelas do contrato em dia.";
+        let peca = "Nos termos do § 2º — já citado — a autora pagou todas as parcelas\n do contrato   em dia.";
+        let achados = perda_de_atribuicao(fonte, peca);
+        assert_eq!(achados.len(), 1);
     }
 
     #[test]
