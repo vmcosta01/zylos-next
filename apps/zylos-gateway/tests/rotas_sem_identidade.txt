@@ -25,6 +25,7 @@ soar_api::post_webhook  # sem login: a assinatura HMAC da origem (no cofre do te
 approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 execucoes_api::post_evento  # link assinado de eventos (37.19): a execução e o tenant vêm da assinatura
+execucoes_api::get_ver  # link de visitante (F61.14): a execução e o tenant vêm da assinatura; só leitura, revogável
 
 # Fora do gateway (o teste varre todos os crates e apps). Rotas de outros crates que o gateway
 # monta ficam atrás de uma trava no lib.rs do gateway, e o teste `eventos_e_skills_da_instalacao`
