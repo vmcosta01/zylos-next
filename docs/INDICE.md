@@ -14,8 +14,8 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
-| Manifesto | 36 | manifesto 1, regras do agente 2, skill 33 |
-| Referência (fora das famílias) | 714 | guias, README de pacote, pesquisa, histórico |
+| Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
+| Referência (fora das famílias) | 715 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -33,12 +33,12 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: POPs e POTs](#operação-pops-e-pots) (45)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (35)
-- [Skills documentais](#skills-documentais) (33)
+- [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (106)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (382)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
-- [Outros documentos](#outros-documentos) (20)
+- [Outros documentos](#outros-documentos) (21)
 
 ## Manifesto e regras do agente
 
@@ -440,7 +440,6 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [APP_FLOW Author Skill](../skills/app-flow-author/SKILL.md) · `skills/app-flow-author/SKILL.md`
 - [Architecture Author Skill](../skills/architecture-author/SKILL.md) · `skills/architecture-author/SKILL.md`
 - [Continuous Monitoring Skill](../skills/continuous-monitoring/SKILL.md) · `skills/continuous-monitoring/SKILL.md`
-- [Coordenar subagentes](../skills/coordenar-subagentes/SKILL.md) · `skills/coordenar-subagentes/SKILL.md`
 - [Dashboard Author Skill](../skills/dashboard-author/SKILL.md) · `skills/dashboard-author/SKILL.md`
 - [Design System Author Skill](../skills/design-system-author/SKILL.md) · `skills/design-system-author/SKILL.md`
 - [Handoff Author Skill](../skills/handoff-author/SKILL.md) · `skills/handoff-author/SKILL.md`
@@ -1131,4 +1130,5 @@ Arquivos que ainda não têm seção própria.
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [373.md](trackrecord.d/373.md) · `docs/trackrecord.d/373.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

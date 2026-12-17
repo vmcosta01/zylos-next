@@ -274,7 +274,13 @@ pub fn achar(fonte: &Path, nome: Option<&str>) -> Result<PathBuf, String> {
     }
     let caminhos: Vec<String> = achadas
         .iter()
-        .map(|p| p.strip_prefix(fonte).unwrap_or(p).display().to_string())
+        // Com `/` também no Windows: é o que a pessoa digita em `--nome` (aceita os dois).
+        .map(|p| {
+            p.strip_prefix(fonte)
+                .unwrap_or(p)
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
         .collect();
     Err(format!(
         "{} skills diferentes chamadas {nome}; escolha pelo caminho (--nome <caminho>): {}",

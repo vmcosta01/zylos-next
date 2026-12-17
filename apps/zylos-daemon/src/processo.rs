@@ -586,36 +586,48 @@ mod tests {
         assert!(matches!(r1, ResultadoSinal::Recusado { .. }));
     }
 
+    /// Processo falso do teste abaixo: o próprio binário de testes, rodando só este teste com a
+    /// variável ligada, fica dormindo. Sem a variável não faz nada.
+    #[cfg(unix)]
+    #[test]
+    fn dorme_como_gateway_falso() {
+        if std::env::var("ZYLOS_TESTE_DORMIR").is_ok() {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn identifica_e_encerra_processo_zylos_simulado() {
-        // Verifica se /bin/sleep existe; se não, pula o teste
-        if !Path::new("/bin/sleep").exists() {
-            eprintln!("Pulando teste: /bin/sleep não encontrado neste sistema");
-            return;
-        }
-
+        // O processo falso é o próprio binário de testes com o nome `zylos-gateway`. Antes era
+        // uma cópia de /bin/sleep, mas no Ubuntu 26.04 (coreutils em Rust) ele é um binário
+        // único que escolhe o utilitário pelo nome: chamado de `zylos-gateway`, saía na hora e
+        // o teste caía às vezes (exe ilegível de um zumbi, ou processo já morto na recusa).
+        let exe = std::env::current_exe().expect("binário de testes");
         let tempdir = tempfile::tempdir().expect("falha ao criar tempdir");
-        // Caminho canônico: no macOS o tempdir fica em /var, que é link para /private/var,
-        // e o sistema devolve o executável pelo caminho real.
+        // Caminho canônico: no macOS a pasta pode passar por link (/var → /private/var), e o
+        // sistema devolve o executável pelo caminho real.
         let pasta = std::fs::canonicalize(tempdir.path()).expect("tempdir canônico");
         let fake_gateway = pasta.join("zylos-gateway");
-        std::fs::copy("/bin/sleep", &fake_gateway).expect("falha ao copiar /bin/sleep");
-
-        // Torna executável (copia deve preservar, mas garantimos)
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(&fake_gateway, perms).ok();
-        }
+        // Cópia, não link físico: com link físico o macOS pode devolver o outro nome do arquivo.
+        std::fs::copy(&exe, &fake_gateway).expect("falha ao copiar o binário de testes");
 
         // ETXTBSY: outro teste do mesmo binário pode fazer fork enquanto a cópia ainda está
         // aberta para escrita; o filho dele herda o descritor até o exec e o nosso exec recebe
         // "Text file busy". Passa em milissegundos: tenta de novo só nesse erro.
         let mut tentativas = 0;
         let mut child = loop {
-            match Command::new(&fake_gateway).arg("30").spawn() {
+            match Command::new(&fake_gateway)
+                .args([
+                    "--exact",
+                    "processo::tests::dorme_como_gateway_falso",
+                    "--test-threads=1",
+                ])
+                .env("ZYLOS_TESTE_DORMIR", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
                 Ok(c) => break c,
                 Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tentativas < 50 => {
                     tentativas += 1;

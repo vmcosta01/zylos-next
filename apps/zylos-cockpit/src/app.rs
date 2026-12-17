@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::empresas_panel::PainelEmpresas;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
@@ -481,16 +480,20 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
         Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Grafos => view! { <ExtraHost tab=Tab::Grafos /> }.into_any(),
-        Tab::Empresas => view! {
+        Tab::Empresas => {
+            let (empresas_aberto, set_empresas_aberto) = signal(false);
+            view! {
             <div class="tab-panel tab-panel-empresas">
                 <PainelProjetos />
-                <details class="projetos-empresas">
+                // Fica no módulo extras (limite de 1 MB do principal); só carrega ao abrir.
+                <details class="projetos-empresas" on:toggle=move |_| set_empresas_aberto.set(true)>
                     <summary>{crate::t!("Empresas: organograma, quadro e orçamento", "Companies: org chart, board and budget")}</summary>
-                    <PainelEmpresas />
+                    {move || empresas_aberto.get().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="empresas" /> })}
                 </details>
             </div>
+            }
+            .into_any()
         }
-        .into_any(),
         Tab::Preferencias => view! {
             <div class="tab-panel tab-panel-preferencias">
                 <crate::components::preferencias::PainelPreferencias />
