@@ -38,12 +38,34 @@ pub enum ErroAcervo {
     },
 }
 
+/// O que a primeira linha da norma disse sobre ela mesma (revogação, versão do texto, fonte).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MetaNorma {
+    pub revogada: bool,
+    pub versao_texto: Option<String>,
+    pub fonte: Option<String>,
+}
+
+/// Onde o trecho está no acervo: caminho, linhas e hash do arquivo que o guarda.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Referencia {
+    pub caminho: String,
+    pub linhas: (usize, usize),
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
 /// As normas do acervo: id → (chave do artigo → texto).
 #[derive(Debug, Default, Clone)]
 pub struct Acervo {
     normas: HashMap<String, HashMap<String, String>>,
     linha_de_base: HashMap<String, usize>,
     linhas_invalidas: Vec<(String, usize)>,
+    /// Metadados da norma: id → metadados.
+    meta: HashMap<String, MetaNorma>,
+    /// Referências de trecho: (id, chave) → referência.
+    refs: HashMap<(String, String), Referencia>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +73,18 @@ struct LinhaJsonl {
     artigo: serde_json::Value,
     // Dispositivo sem texto (`null`) conta como ausente.
     texto: Option<String>,
+    #[serde(default)]
+    revogada: bool,
+    #[serde(default)]
+    versao_texto: Option<String>,
+    #[serde(default)]
+    fonte: Option<String>,
+    #[serde(default)]
+    caminho: Option<String>,
+    #[serde(default)]
+    linhas: Option<(usize, usize)>,
+    #[serde(default)]
+    sha256: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +138,15 @@ impl Acervo {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
+        // O commit da coleta, quando a pasta traz, vai em todas as referências.
+        if let Ok(c) = fs::read_to_string(pasta.join("ctresb-commit.txt")) {
+            let c = c.trim().to_string();
+            if !c.is_empty() {
+                for r in acervo.refs.values_mut() {
+                    r.commit = Some(c.clone());
+                }
+            }
+        }
         Ok(acervo)
     }
 
@@ -111,16 +154,54 @@ impl Acervo {
         let texto = fs::read_to_string(arquivo)?;
         let mut invalidas = Vec::new();
         let mapa = self.normas.entry(id.to_string()).or_default();
+        let id = id.to_string();
         for (i, ln) in texto.lines().enumerate() {
             if ln.trim().is_empty() {
                 continue;
             }
             match serde_json::from_str::<LinhaJsonl>(ln) {
-                Ok(LinhaJsonl {
-                    artigo,
-                    texto: Some(t),
-                }) if !t.is_empty() => {
-                    mapa.insert(chave_do_acervo(&artigo), t);
+                Ok(linha) if !linha.texto.as_deref().unwrap_or_default().is_empty() => {
+                    let LinhaJsonl {
+                        artigo,
+                        texto: t,
+                        revogada,
+                        versao_texto,
+                        fonte,
+                        caminho,
+                        linhas,
+                        sha256,
+                    } = linha;
+                    let chave = chave_do_acervo(&artigo);
+                    if let Some(t) = t {
+                        mapa.insert(chave.clone(), t);
+                    }
+                    // A primeira linha que traz os campos guarda a meta da norma.
+                    if !self.meta.contains_key(&id)
+                        && (revogada || versao_texto.is_some() || fonte.is_some())
+                    {
+                        self.meta.insert(
+                            id.clone(),
+                            MetaNorma {
+                                revogada,
+                                versao_texto,
+                                fonte,
+                            },
+                        );
+                    }
+                    // Com caminho, linhas e sha256 dá para apontar o trecho exato na fonte.
+                    if let (Some(caminho), Some((de, ate)), Some(sha256)) =
+                        (caminho, linhas, sha256)
+                    {
+                        self.refs.insert(
+                            (id.clone(), chave),
+                            Referencia {
+                                caminho,
+                                linhas: (de, ate),
+                                sha256,
+                                commit: None,
+                            },
+                        );
+                    }
                 }
                 Ok(_) => {}
                 Err(_) => invalidas.push((nome.to_string(), i + 1)),
@@ -133,6 +214,16 @@ impl Acervo {
     /// As linhas do acervo que não são JSON válido: (arquivo, número da linha).
     pub fn linhas_invalidas(&self) -> &[(String, usize)] {
         &self.linhas_invalidas
+    }
+
+    /// Os metadados que a primeira linha da norma trouxe (revogação, versão do texto, fonte).
+    pub fn meta(&self, id: &str) -> Option<&MetaNorma> {
+        self.meta.get(id)
+    }
+
+    /// A referência de trecho que a linha guardou: caminho, linhas e sha256.
+    pub fn referencia(&self, id: &str, chave: &str) -> Option<&Referencia> {
+        self.refs.get(&(id.to_string(), chave.to_string()))
     }
 
     /// Acervo montado na memória (testes, ou um acervo vindo de outro lugar).
