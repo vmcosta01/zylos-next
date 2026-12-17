@@ -99,6 +99,12 @@ fn apagar_isencoes(s: &str) -> String {
 /// Avalia o texto. Pesos: preâmbulo 3, clichê 2, excesso de conectivos 2, transição vazia e
 /// hedging 1 cada.
 pub fn avaliar(texto: &str) -> Voz {
+    avaliar_com(texto, &[])
+}
+
+/// Como `avaliar`, mas os valores de `ignorar` (ex.: o número do próprio processo) nunca contam
+/// como âncora repetida.
+pub fn avaliar_com(texto: &str, ignorar: &[&str]) -> Voz {
     let Some(p) = padroes() else {
         // Sem os padrões não dá para dizer que está limpo.
         return Voz {
@@ -155,6 +161,42 @@ pub fn avaliar(texto: &str) -> Voz {
     if let Some(m) = p.hedge.find(&s) {
         achado("hedge", m);
     }
+    // Anti-estilo: travessão como conector, retórica inflada e citação genérica.
+    const ANTI_ESTILO: [&str; 4] = [
+        r"(?i)\p{L}\s*[—–]\s*\p{L}",
+        r"(?i)cumpre esclarecer que|insta salientar|urge ressaltar|mister se faz",
+        r"(?i)a doutrina (?:majoritária )?entende|a jurisprudência é pacífica|matéria pacificada|todos os tribunais",
+        r"(?i)\bà (?:partir|vossa excelência|ele|ela)\b",
+    ];
+    for fonte in ANTI_ESTILO {
+        if let Ok(re) = regex::Regex::new(fonte) {
+            for m in re.find_iter(&s) {
+                achado("anti-estilo", m);
+            }
+        }
+    }
+    // Âncora repetida: o mesmo valor concreto reaparecendo é muleta de redação.
+    if let Ok(re) = regex::Regex::new(
+        r"(?i)R\$\s?\d{1,3}(?:\.\d{3})*,\d{2}|\b\d{2}/\d{2}/\d{4}\b|\bart\.\s*\d+",
+    ) {
+        let mut contagem: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for m in re.find_iter(&s) {
+            let v = m.as_str().trim().to_string();
+            if ignorar.iter().any(|i| i.trim() == v) {
+                continue;
+            }
+            *contagem.entry(v).or_insert(0) += 1;
+        }
+        for (v, n) in contagem {
+            if n >= 6 {
+                achados.push(Achado {
+                    tipo: "ancora-repetida",
+                    trecho: format!("{v} {n}×"),
+                });
+            }
+        }
+    }
     let conectivos = p.transicao.find_iter(&s).count();
     if conectivos >= 3 {
         achados.push(Achado {
@@ -182,9 +224,37 @@ mod tests {
     }
 
     #[test]
+    fn ancora_repetida() {
+        let seis = "R$ 1.234,56\n".repeat(6);
+        let cinco = "R$ 1.234,56\n".repeat(5);
+        let tem = |t: &str| {
+            super::avaliar(t)
+                .achados
+                .iter()
+                .any(|a| a.tipo == "ancora-repetida")
+        };
+        assert!(tem(&seis));
+        assert!(!tem(&cinco));
+        assert!(!super::avaliar_com(&seis, &["R$ 1.234,56"])
+            .achados
+            .iter()
+            .any(|a| a.tipo == "ancora-repetida"));
+    }
+
+    #[test]
     fn texto_limpo() {
         let v = avaliar("Julgo procedente o pedido. Condeno a ré ao pagamento de R$ 1.000,00.");
         assert_eq!(v.pontos, 0);
+    }
+
+    #[test]
+    fn anti_estilo() {
+        let tem = |t: &str| avaliar(t).achados.iter().any(|a| a.tipo == "anti-estilo");
+        assert!(tem("Cumpre esclarecer que o prazo venceu."));
+        assert!(tem("O réu — citado — não veio."));
+        assert!(!tem("Veja fls. 12–18."));
+        assert!(!tem("A partir de hoje."));
+        assert!(tem("Requer à Vossa Excelência."));
     }
 
     #[test]
