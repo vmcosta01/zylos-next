@@ -478,21 +478,27 @@ impl Execucao {
     /// avaliador diz que ela foi cumprida (ou falha quando ele diz que é impossível).
     pub fn pedir_condicao(&mut self, condicao: &str) -> Result<(), String> {
         let c = condicao::condicao_valida(condicao)?;
+        // F38.9: o objetivo pode trazer a entrega numa linha `Entrega: a.md, b.md`. Confere
+        // antes de mexer em qualquer coisa, para uma recusa não deixar meio objetivo fixado.
+        let ent = match (&self.entrega, entrega::do_texto(&c)) {
+            (None, Some(r)) => Some(r?),
+            _ => None,
+        };
         self.sistema.push_str("\n\n");
         self.sistema.push_str(&condicao::instrucao(&c));
-        // F38.9: o objetivo pode trazer a entrega numa linha `Entrega: a.md, b.md`.
-        if self.entrega.is_none() {
-            if let Some(ent) = entrega::do_texto(&c) {
-                self.fixar_entrega(ent?);
-            }
+        if let Some(ent) = ent {
+            self.fixar_entrega(ent);
         }
         self.condicao_termino = Some(c);
         Ok(())
     }
 
     /// Declara a entrega (F38.9): a execução só conclui quando esses arquivos existirem, com
-    /// conteúdo, na pasta da execução. Erro = lista recusada (mensagem para a pessoa).
+    /// conteúdo, na pasta da execução. Erro = lista recusada ou entrega já declarada.
     pub fn pedir_entrega(&mut self, arquivos: &[String]) -> Result<(), String> {
+        if self.entrega.is_some() {
+            return Err("a entrega desta execução já foi declarada".into());
+        }
         let ent = entrega::declarar(arquivos)?;
         self.fixar_entrega(ent);
         Ok(())

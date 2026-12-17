@@ -4998,3 +4998,16 @@ async fn tarefa_grande_comeca_no_modo_plano_e_teste_rapido_passa_registrado() {
         .iter()
         .any(|p| p.detalhe["teste_rapido"] == true && p.detalhe["resumo_antes"] == false));
 }
+
+#[test]
+fn entrega_recusada_no_objetivo_nao_deixa_meio_objetivo_e_nao_declara_duas_vezes() {
+    let mut e = Execucao::nova(pedido("x"));
+    let antes = e.sistema.clone();
+    assert!(e
+        .pedir_condicao("relatório pronto\nEntrega: ../fora.md")
+        .is_err());
+    assert_eq!(e.sistema, antes);
+    assert!(e.condicao_termino.is_none());
+    e.pedir_entrega(&["a.md".to_string()]).unwrap();
+    assert!(e.pedir_entrega(&["b.md".to_string()]).is_err());
+}
