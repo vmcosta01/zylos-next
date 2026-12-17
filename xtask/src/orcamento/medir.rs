@@ -66,12 +66,22 @@ pub async fn rodada(op: &Opcoes) -> Result<BTreeMap<String, f64>> {
     );
 
     sleep_until((inicio + Duration::from_secs(cpu_ini)).into()).await;
-    let (antes, t) = (cpu_ms(&mut sys, pid), Instant::now());
+    let (antes, trocas_antes, t) = (
+        cpu_ms(&mut sys, pid),
+        trocas_de_contexto(pid),
+        Instant::now(),
+    );
     sleep_until((inicio + Duration::from_secs(cpu_fim)).into()).await;
     if let (Some(c0), Some(c1)) = (antes, cpu_ms(&mut sys, pid)) {
         // Porcentagem de um núcleo.
         let pct = c1.saturating_sub(c0) as f64 / ms(t.elapsed()) * 100.0;
         mapa.insert("gateway_cpu_parado_pct".into(), pct);
+    }
+    // F62.8: trocas de contexto por segundo parado (só no Linux; serve à comparação, o
+    // orçamento não cobra).
+    if let (Some(a), Some(b)) = (trocas_antes, trocas_de_contexto(pid)) {
+        let por_s = b.saturating_sub(a) as f64 / t.elapsed().as_secs_f64().max(0.001);
+        mapa.insert("gateway_trocas_contexto_por_s".into(), por_s);
     }
 
     let memoria = com_uma_sessao(&base, sessao, || memoria_mb(&mut sys, pid)).await?;
@@ -235,4 +245,42 @@ fn memoria_mb(sys: &mut System, pid: u32) -> Option<f64> {
 
 fn cpu_ms(sys: &mut System, pid: u32) -> Option<u64> {
     atualizar(sys, pid).map(|p| p.accumulated_cpu_time())
+}
+
+/// Trocas de contexto do processo até agora (voluntárias + forçadas), somando todas as
+/// threads (`/proc/<pid>/task/*/status`; o `status` do processo só conta a principal).
+/// `None` fora do Linux.
+fn trocas_de_contexto(pid: u32) -> Option<u64> {
+    let tarefas = std::fs::read_dir(format!("/proc/{pid}/task")).ok()?;
+    let mut total = None;
+    for t in tarefas.flatten() {
+        let status = std::fs::read_to_string(t.path().join("status")).ok();
+        if let Some(n) = status.as_deref().and_then(trocas_do_status) {
+            *total.get_or_insert(0) += n;
+        }
+    }
+    total
+}
+
+fn trocas_do_status(status: &str) -> Option<u64> {
+    let mut total = None;
+    for l in status.lines() {
+        if let Some(v) = l
+            .strip_prefix("voluntary_ctxt_switches:")
+            .or_else(|| l.strip_prefix("nonvoluntary_ctxt_switches:"))
+        {
+            *total.get_or_insert(0) += v.trim().parse::<u64>().ok()?;
+        }
+    }
+    total
+}
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn trocas_de_contexto_somam_as_duas_linhas() {
+        let s = "Name:\tzylos\nvoluntary_ctxt_switches:\t120\nnonvoluntary_ctxt_switches:\t7\n";
+        assert_eq!(super::trocas_do_status(s), Some(127));
+        assert_eq!(super::trocas_do_status("Name:\tx\n"), None);
+    }
 }

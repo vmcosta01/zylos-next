@@ -5,7 +5,13 @@
 //! falha se alguma métrica passou do limite ou não foi medida. Se a máquina já estava ocupada
 //! por outros programas antes ou depois da rodada, a rodada não vale e é repetida sozinha.
 //! Roda toda noite no runner do PC (`noturno.yml`, job "Orçamento de desempenho").
+//!
+//! F62.8, `--antes PASTA --depois PASTA [--rodadas N]`: em vez do orçamento, compara duas
+//! versões na mesma máquina, alternando as rodadas ([`comparar`]); grava
+//! `target/orcamento/comparacao.md`. Não reprova: mostra diferença, ruído e se as versões
+//! são o mesmo binário.
 
+mod comparar;
 mod medir;
 mod regras;
 
@@ -22,6 +28,13 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     let tsv = crate::opcao(&mut args, "--tsv")?
         .map(PathBuf::from)
         .unwrap_or_else(|| raiz.join("target").join("orcamento").join("orcamento.tsv"));
+    let antes = crate::opcao(&mut args, "--antes")?.map(PathBuf::from);
+    let depois = crate::opcao(&mut args, "--depois")?.map(PathBuf::from);
+    let rodadas = crate::opcao(&mut args, "--rodadas")?
+        .map(|n| n.parse::<usize>().context("--rodadas N: um número"))
+        .transpose()?
+        .unwrap_or(3)
+        .max(2);
     let binarios = raiz.join("target").join("release");
     let exe = |nome: &str| binarios.join(format!("{nome}{}", std::env::consts::EXE_SUFFIX));
     let op = medir::Opcoes {
@@ -35,6 +48,11 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     };
     if let Some(a) = args.first() {
         bail!("argumento desconhecido: {a}");
+    }
+    match (antes, depois) {
+        (Some(a), Some(d)) => return comparar_versoes(&a, &d, rodadas, op.rapido, &raiz).await,
+        (None, None) => {}
+        _ => bail!("--antes e --depois vão juntos (uma pasta com os binários de cada versão)"),
     }
     let texto =
         std::fs::read_to_string(&arquivo).with_context(|| format!("ler {}", arquivo.display()))?;
@@ -88,6 +106,72 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
         "máquina ocupada nas {} tentativas: nenhuma rodada valeu",
         orc.tentativas
     )
+}
+
+/// F62.8: mede as duas versões alternando (A, B, A, B…) e mostra a comparação.
+async fn comparar_versoes(
+    antes: &std::path::Path,
+    depois: &std::path::Path,
+    rodadas: usize,
+    rapido: bool,
+    raiz: &std::path::Path,
+) -> Result<()> {
+    let nome = |n: &str| format!("{n}{}", std::env::consts::EXE_SUFFIX);
+    let (gw, dm) = (nome("zylos-gateway"), nome("zylos-daemon"));
+    let opcoes = |pasta: &std::path::Path| medir::Opcoes {
+        gateway: pasta.join(&gw),
+        daemon: pasta.join(&dm),
+        rapido,
+    };
+    let (op_a, op_b) = (opcoes(antes), opcoes(depois));
+    for op in [&op_a, &op_b] {
+        for b in [&op.gateway, &op.daemon] {
+            if !b.exists() {
+                bail!("{} não existe", b.display());
+            }
+        }
+    }
+    let iguais = comparar::identicas(antes, depois, &[&gw, &dm]);
+    if iguais {
+        println!("AVISO: as duas pastas têm os mesmos binários; a diferença será só ruído.");
+    }
+    let (mut ra, mut rb) = (Vec::new(), Vec::new());
+    for i in 0..rodadas {
+        // Alterna quem vai primeiro: o que a máquina faz entre rodadas cai nas duas.
+        let ordem = if i % 2 == 0 {
+            [(&op_a, true), (&op_b, false)]
+        } else {
+            [(&op_b, false), (&op_a, true)]
+        };
+        for (op, e_antes) in ordem {
+            println!(
+                "rodada {}/{rodadas}: {}",
+                i + 1,
+                if e_antes { "antes" } else { "depois" }
+            );
+            let m = medir::rodada(op).await?;
+            if e_antes {
+                ra.push(m)
+            } else {
+                rb.push(m)
+            }
+        }
+    }
+    let mut md = format!(
+        "# Antes × depois na mesma máquina\n\nAntes: `{}`. Depois: `{}`.\n\n",
+        antes.display(),
+        depois.display()
+    );
+    if iguais {
+        md.push_str("**Aviso:** as duas versões são o mesmo binário.\n\n");
+    }
+    md.push_str(&comparar::tabela(&comparar::comparar(&ra, &rb), rodadas));
+    let arquivo = raiz.join("target").join("orcamento").join("comparacao.md");
+    std::fs::create_dir_all(arquivo.parent().unwrap_or(raiz))?;
+    std::fs::write(&arquivo, &md)?;
+    print!("{md}");
+    println!("comparação: {}", arquivo.display());
+    Ok(())
 }
 
 /// Acrescenta ao TSV, com o cabeçalho quando o arquivo é novo.

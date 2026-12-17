@@ -20,8 +20,14 @@
 //! pelo Chrome, sem servidor, e só a saúde do gateway responde (telas sempre iguais).
 //! `--imprimir-novas` escreve no log as capturas que mudaram, em base64, e `--do-log ARQUIVO`
 //! (com `--comparar`) as tira de um log do CI e grava na PASTA.
+//!
+//! F62.9: cada foto aprovada tem procedência em `PASTA/PROCEDENCIA.tsv` (sha256, commit,
+//! máquina do CI, navegador e execução). `--aprovar` e `--do-log` exigem `--execucao N`, e
+//! foto trocada sem promoção reprova. `--taxa-maxima PCT` aceita até PCT% dos pixels mudados
+//! (para comparar com fotos de outro sistema); a taxa de cada tela sai no `comparacao.md`.
 
 mod comparacao;
+mod procedencia;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -48,15 +54,29 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     let mut saude_falsa = crate::chave(&mut args, "--saude-falsa");
     let comparar = crate::opcao(&mut args, "--comparar")?.map(PathBuf::from);
     let aprovar = crate::chave(&mut args, "--aprovar");
+    let execucao = crate::opcao(&mut args, "--execucao")?
+        .map(|n| {
+            n.parse::<u64>()
+                .context("--execucao N: o número da execução do CI")
+        })
+        .transpose()?;
+    let taxa_maxima = crate::opcao(&mut args, "--taxa-maxima")?
+        .map(|n| n.parse::<f64>().context("--taxa-maxima PCT: um número"))
+        .transpose()?
+        .unwrap_or(0.0);
     let imprimir = crate::chave(&mut args, "--imprimir-novas");
     let do_log = crate::opcao(&mut args, "--do-log")?.map(PathBuf::from);
     let dist = crate::opcao(&mut args, "--dist")?.map(PathBuf::from);
     if let Some(a) = args.first() {
         bail!("argumento desconhecido: {a}");
     }
+    // F62.9: foto aprovada só muda por promoção com o número da execução de onde veio.
+    if (aprovar || do_log.is_some()) && execucao.is_none() {
+        bail!("--aprovar e --do-log precisam de --execucao N (o número da execução do CI)");
+    }
     if let Some(log) = do_log {
         let base = comparar.context("--do-log precisa de --comparar PASTA")?;
-        return comparacao::extrair_do_log(&log, &base);
+        return comparacao::extrair_do_log(&log, &base, execucao.unwrap_or_default());
     }
     if (aprovar || imprimir) && comparar.is_none() {
         bail!("--aprovar e --imprimir-novas só valem com --comparar PASTA");
@@ -75,7 +95,8 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     })
     .await
     .context("abrir o Chrome (instale o Chrome/Chromium ou passe --navegador)")?;
-    println!("navegador: {}", nav.versao().await.unwrap_or_default());
+    let versao = nav.versao().await.unwrap_or_default();
+    println!("navegador: {versao}");
     let mut registro = Vec::new();
     // Sem --comparar, uma série só, no tema que o Chrome der (como sempre foi).
     let temas: &[Option<&str>] = if comparar.is_some() {
@@ -174,7 +195,13 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
             .iter()
             .filter_map(|r| r["arquivo"].as_str().map(str::to_string))
             .collect();
-        return comparacao::conferir(&saida, &base, &nomes, aprovar, imprimir);
+        let op = comparacao::Opcoes {
+            aprovar: execucao.filter(|_| aprovar),
+            imprimir,
+            taxa_maxima,
+            origem: procedencia::Origem::daqui(&versao),
+        };
+        return comparacao::conferir(&saida, &base, &nomes, &op);
     }
     Ok(())
 }
