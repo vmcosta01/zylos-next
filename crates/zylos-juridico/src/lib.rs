@@ -49,6 +49,7 @@ pub mod hashes;
 pub mod importar;
 pub mod indice;
 pub mod indice_autos;
+pub mod nfse;
 pub mod normas;
 pub mod prosa;
 pub mod protocolo;
