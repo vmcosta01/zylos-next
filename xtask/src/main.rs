@@ -18,6 +18,7 @@ mod imagem_diff;
 mod manifesto;
 mod olhar;
 mod orcamento;
+mod origem;
 mod plugins;
 mod provas;
 mod quarentena;
@@ -131,6 +132,10 @@ cargo xtask <comando>
       com o número da issue). Toda trava tem issue e teste; com o corpo do PR, «Mitiga» exige
       a trava e o teste, e «Corrige» exige que a trava saia e o teste vire raiz-teste.
 
+  origem [--diff ARQ]
+      Tabelas de porte do assimilador (F59.9): confere os PORTE.toml dos plugins e mostra o
+      resumo; com o `git diff` do projeto de origem, diz que parte portada cada mudança afeta.
+
   ajuda
       Mostra esta lista.
 ";
@@ -189,6 +194,7 @@ fn main() -> Result<()> {
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
         "travas" => travas::rodar(args),
+        "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
         "guardas" => guardas::rodar(args),
