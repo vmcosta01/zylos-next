@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 315 de 789 tarefas auditadas; 250 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -113,8 +113,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
+| F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **315** | **250** | **219** | | |
+| **Total** | **804** | **315** | **250** | **234** | | |
 
 ---
 
@@ -1350,6 +1351,28 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
 | 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ✅ | #323 | `deny.toml` bane `zylos-modelo-falso` fora de `zylos-pensar`/`zylos-gateway` e as features de teste; teste `xtask/src/dubles.rs` (`dubles_so_em_teste`); `cargo deny check bans` reprova ao pôr o dublê no daemon | — |
+
+### F68 — Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores)
+
+Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seção F68. Análise: `docs/reverse-engineering/motor-local-2026-12-17.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais: llmfit (… | ⬜ | — | — | — |
+| 68.2 | Modelo MoE grande (Qwen 35B-A3B ou o equivalente mais novo) rodando só na CPU e… | ⬜ | — | — | — |
+| 68.3 | Encolher o modelo para ~2 a 2,5 bits protegendo os experts que fazem o modelo pa… | ⬜ | — | — | — |
+| 68.4 | Crate `zylos-motor`, armário de experts: cada expert num bloco contínuo no arqui… | ⬜ | — | — | — |
+| 68.5 | Cache de experts em camadas: lugares reservados por camada ajustados pela taxa d… | ⬜ | — | — | — |
+| 68.6 | Adivinhador de experts em degraus: v1 por tabelas (camada anterior e token anter… | ⬜ | — | — | — |
+| 68.7 | Menos experts quando dá: palavra fácil usa metade dos experts e a importante usa… | ⬜ | — | — | — |
+| 68.8 | Rascunho rápido com o próprio modelo (versão menor ou só os experts já em cache)… | ⬜ | — | — | — |
+| 68.9 | Memória de conversa paginada com prefixo compartilhado e compactação para o SSD… | ⬜ | — | — | — |
+| 68.10 | Caminho de GPU opcional: só com a trava térmica e de energia (D.10) e o ok do Vi… | ⬜ | — | — | — |
+| 68.11 | Esteira de dados dos professores da GhostCLI: gerar e auditar em chamadas separa… | ⬜ | — | — | — |
+| 68.12 | Treino só dos experts do assunto (5 a 15%), com travas contra esquecer (replay g… | ⬜ | — | — | — |
+| 68.13 | Controles de pensamento na geração: orçamento de pensamento, penalidade de troca… | ⬜ | — | — | — |
+| 68.14 | Laço de pensamento por adaptador em modelo pronto, preservando o original (com u… | ⬜ | — | — | — |
+| 68.15 | Ideias de agente: documento enorme lido por código como variável, validador de c… | ⬜ | — | — | — |
 
 ---
 
@@ -3997,6 +4020,12 @@ Alvo real (2026-12-15, PC): `exemplo-rag-e5.toml` com 3 tentativas (opus-5-5 pro
 - `especificacao::teste_passou` virou a única regra de "teste passou" (conferência da 56.7 e tarefas).
 - Evidência: 9 testes de unidade novos e 1 de ponta a ponta com o binário (`apps/zylos-cli/tests/spec_tarefas.rs`); testes da 56.7, 60.2 e 60.4 continuam passando; clippy limpo.
 - Processo: rascunhos GLM-5.3 (GPTAstra com 502), simplificador MiMo (1 ajuda aplicada), revisão DeepSeek-V4.1 (Opus e Fable com 502): 8 achados, 4 corrigidos, 4 de baixo valor deixados.
+
+### 2026-12-17 — F68: motor local próprio
+
+- ✅ Leitura do código de 32 repositórios e de 70 artigos pela GhostCLI (Opus, Fable, GPTAstra e Sonnet em rodízio, um pacote por pedido); relatório revisado pelo Opus (contas de memória a 2,5 e 4 bits, prefill na CPU, riscos de privacidade, custo e aquecimento corrigidos).
+- ✅ 2026-12-17: Victor aprovou os 15 itens. F68 no fim do PLANO-100 e no TRACKRECORD (total 804, 234 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda (68.1, 68.2 e 68.3 primeiro).
 
 ### 2026-12-15 — F62: aprender com o GPUI do Zed (PR #311)
 
