@@ -223,6 +223,7 @@ pub fn esquemas() -> Value {
         "agente": {"type": "object", "required": ["bot", "tarefa"], "properties": {
             "bot": texto("Nome do bot"),
             "tarefa": texto("O que o bot deve fazer; aceita {{no.campo}}"),
+            "etapa": texto("Pasta da etapa (com CONTEXT.md) na pasta fixa do bot; a etapa só passa se gravar check.md com pass (F45)"),
             "limites": {"type": "object", "properties": {
                 "max_passos": {"type": "integer"}, "max_segundos": {"type": "integer"},
                 "max_custo_usd": {"type": "number"}
@@ -512,6 +513,12 @@ fn traduzir(tipo: TipoNo, c: &Value) -> (String, String, Value) {
     match tipo {
         TipoNo::Agente => {
             let mut p = json!({"tarefa": s("tarefa")});
+            if let Some(e) = c
+                .get("etapa")
+                .filter(|e| e.as_str().is_some_and(|t| !t.is_empty()))
+            {
+                p["etapa"] = e.clone();
+            }
             if let Some(l) = c.get("limites") {
                 p["limites"] = l.clone();
             }
@@ -833,5 +840,19 @@ mod tests {
         assert!(p[0].mensagem.starts_with("expressao:"));
         f.nos.last_mut().unwrap().config = json!({});
         assert!(validar(&f)[0].mensagem.contains("falta o campo valor"));
+    }
+
+    #[test]
+    fn agente_com_etapa_leva_a_etapa_no_dag() {
+        let (_, _, p) = traduzir(
+            TipoNo::Agente,
+            &json!({"bot": "b", "tarefa": "t", "etapa": "etapas/02"}),
+        );
+        assert_eq!(p["etapa"], "etapas/02");
+        let (_, _, p) = traduzir(
+            TipoNo::Agente,
+            &json!({"bot": "b", "tarefa": "t", "etapa": ""}),
+        );
+        assert!(p.get("etapa").is_none());
     }
 }

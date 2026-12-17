@@ -1444,6 +1444,9 @@ struct PedidoExecutar {
     /// Condição de término (F37.8, `/objetivo`): a execução só conclui com ela cumprida.
     #[serde(default)]
     objetivo: Option<String>,
+    /// F45: pasta da etapa (com `CONTEXT.md`) na pasta fixa do bot.
+    #[serde(default)]
+    etapa: Option<String>,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1616,6 +1619,8 @@ pub(crate) struct FimPedido {
     pub(crate) negar: Vec<String>,
     /// Worktree própria do subagente (F37.15, `isolar`).
     pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
+    /// F45: pasta da etapa (com `CONTEXT.md`) dentro da pasta fixa do bot.
+    pub(crate) etapa: Option<String>,
 }
 
 /// O que o cliente AG-UI (CopilotKit) manda além da conversa (F25.1j).
@@ -3178,6 +3183,22 @@ pub(crate) async fn iniciar_ajustado(
             )));
         }
     }
+    // F45: a etapa só vale com pasta fixa e um contrato que se lê; erro aparece antes de rodar.
+    if let Some(etapa) = pedido.fim.etapa.as_deref() {
+        let lido = match m.agente.pasta_da(&execucao) {
+            Some(raiz) => zylos_agente::contrato::carregar(&raiz, etapa).map(|_| ()),
+            None => Err("a etapa precisa de um bot com pasta fixa".into()),
+        };
+        if let Err(msg) = lido {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "etapa-invalida",
+                "Contrato da etapa recusado",
+                msg,
+            )));
+        }
+        execucao.etapa = Some(etapa.to_string());
+    }
     if let Some(c) = pedido.fim.objetivo.as_deref() {
         if let Err(m) = execucao.pedir_condicao(c) {
             return Err(Box::new(problema_simples(
@@ -4027,6 +4048,7 @@ async fn post_executar(
             papel: None,
             negar: interruptores.negar(),
             worktree: None,
+            etapa: pedido.etapa,
         },
     };
     match iniciar(&st, &nome, inicio).await {

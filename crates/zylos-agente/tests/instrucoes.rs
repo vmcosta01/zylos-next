@@ -83,6 +83,19 @@ fn pedido() -> PedidoExecucao {
     }
 }
 
+fn procura(padrao: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: format!("procurar-{padrao}"),
+            nome: "arquivos.procurar".into(),
+            argumentos: json!({ "padrao": padrao }),
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: None,
+    }
+}
+
 fn resultados(e: &Execucao) -> Vec<String> {
     e.mensagens
         .iter()
@@ -233,4 +246,57 @@ async fn bifurcacao_nao_repete_o_comeco() {
         "{}",
         copia.sistema
     );
+}
+
+/// F45.1/45.2: com uma etapa, o agente recebe só o contrato dela e as entradas declaradas; o
+/// que está em "Não carregue" é barrado mesmo que o modelo peça.
+#[tokio::test]
+async fn etapa_leva_so_o_contrato_e_barra_o_excluido() {
+    let repo = tempfile::tempdir().unwrap();
+    let r = repo.path();
+    escreve(
+        r,
+        "etapas/02/CONTEXT.md",
+        "## Entradas\n- docs/brief.md\n## Processo\nESCREVA-O-RASCUNHO\n## Não carregue\n- segredos/**\n",
+    );
+    escreve(
+        r,
+        "etapas/01/CONTEXT.md",
+        "## Processo\nCONTRATO-DE-OUTRA-ETAPA\n",
+    );
+    escreve(r, "docs/brief.md", "TEXTO-DO-BRIEF");
+    escreve(r, "docs/outro.md", "TEXTO-NAO-DECLARADO");
+    escreve(r, "segredos/chave.txt", "SEGREDO-PLANTADO");
+
+    let roteiro = Arc::new(Roteiro::default());
+    roteiro
+        .falas
+        .lock()
+        .unwrap()
+        .extend([le("segredos/chave.txt"), procura("PLANTADO")]);
+    let agente = Agente::novo(roteiro.clone(), registro()).com_pasta_fixa(r);
+    let mut e = Execucao::nova(pedido());
+    e.etapa = Some("etapas/02".into());
+    agente
+        .executar_existente(&mut e, CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+
+    let sistema = roteiro.sistemas.lock().unwrap()[0].clone();
+    assert!(sistema.contains("ESCREVA-O-RASCUNHO"), "{sistema}");
+    assert!(sistema.contains("TEXTO-DO-BRIEF"), "{sistema}");
+    for fora in [
+        "CONTRATO-DE-OUTRA-ETAPA",
+        "TEXTO-NAO-DECLARADO",
+        "SEGREDO-PLANTADO",
+    ] {
+        assert!(!sistema.contains(fora), "{fora} entrou:\n{sistema}");
+    }
+    let res = resultados(&e);
+    assert_eq!(res.len(), 2);
+    for r in &res {
+        assert!(!r.contains("SEGREDO-PLANTADO"), "{r}");
+        assert!(r.contains("Não carregue"), "{r}");
+    }
+    assert_eq!(e.etapa_excluir, vec!["segredos/**".to_string()]);
 }

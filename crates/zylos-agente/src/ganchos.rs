@@ -288,6 +288,8 @@ pub struct GovernancaComGanchos {
     pub pasta: Option<PathBuf>,
     /// Um teste falhou nesta execução (F51.1): mudar arquivo de teste pede aprovação.
     pub teste_falhou: bool,
+    /// F45.2: "Não carregue" do contrato da etapa: caminhos barrados mesmo se o modelo pedir.
+    pub etapa_excluir: Vec<String>,
 }
 
 #[async_trait]
@@ -320,6 +322,21 @@ impl Governanca for GovernancaComGanchos {
                     motivo: format!(
                         "{PREFIXO_BLOQUEIO} o agente não pode mudar as regras (ganchos) nem as \
                          aprovações delas; quem muda é o dono, com `zylos-cli ganchos`"
+                    ),
+                },
+                ..d
+            };
+        }
+        if let Some(c) = crate::contrato::barrada(
+            &self.etapa_excluir,
+            perfil,
+            &chamada.argumentos,
+            self.pasta.as_deref(),
+        ) {
+            return Decisao {
+                veredito: Veredito::Bloquear {
+                    motivo: format!(
+                        "{PREFIXO_BLOQUEIO} {c} está em \"Não carregue\" no contrato desta etapa"
                     ),
                 },
                 ..d

@@ -38,6 +38,7 @@ pub mod condicao;
 pub mod conselheiro;
 pub mod contaminacoes;
 pub mod contexto;
+pub mod contrato;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod decisao_forma;
@@ -445,6 +446,8 @@ impl Execucao {
             instrucoes_carregadas: Vec::new(),
             instrucoes_iniciais: false,
             instrucoes_tocadas: Vec::new(),
+            etapa: None,
+            etapa_excluir: Vec::new(),
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
             negadas_risco: Default::default(),
@@ -1198,6 +1201,7 @@ impl Agente {
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
             teste_falhou: e.laco_testes.teste_falhou,
+            etapa_excluir: e.etapa_excluir.clone(),
         })
     }
 
@@ -1718,6 +1722,7 @@ impl Agente {
     /// sistema, uma vez por execução.
     fn carregar_instrucoes(&self, e: &mut Execucao) {
         self.carregar_simplicidade(e);
+        self.carregar_contrato(e);
         let Some(o) = &self.instrucoes else { return };
         if e.instrucoes_iniciais {
             return;
@@ -1729,6 +1734,27 @@ impl Agente {
             &mut e.instrucoes_carregadas,
         );
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
+    }
+
+    /// F45.1: o contrato da etapa (e só ele, com as entradas declaradas) vai para a mensagem
+    /// de sistema, uma vez; os padrões de "Não carregue" ficam na execução para a governança.
+    fn carregar_contrato(&self, e: &mut Execucao) {
+        let (Some(etapa), Some(raiz)) = (e.etapa.clone(), self.pasta_fixa.as_deref()) else {
+            return;
+        };
+        if e.sistema.contains(&format!("\n# Etapa {etapa}\n")) {
+            return;
+        }
+        match contrato::carregar(raiz, &etapa) {
+            Ok(c) => {
+                e.sistema.push_str(&c.bloco(raiz));
+                e.etapa_excluir = c.excluir;
+            }
+            Err(m) => e.sistema.push_str(&format!(
+                "\n\n# Etapa {etapa}\nO contrato da etapa não pôde ser lido ({m}). Não faça a \
+                 etapa: explique o problema e pare.\n"
+            )),
+        }
     }
 
     /// As regras do simplificador entram no começo da tarefa de código, uma vez por execução:
@@ -4359,6 +4385,24 @@ impl Agente {
             }
             for n in notas {
                 partes.push(Parte::texto(n));
+            }
+            // F45.2: busca no projeto não devolve linhas de arquivos em "Não carregue".
+            if !e.etapa_excluir.is_empty() {
+                let mut fora = 0;
+                for p in partes.iter_mut() {
+                    if let Parte::Texto { texto } = p {
+                        fora += contrato::filtrar_linhas(
+                            &e.etapa_excluir,
+                            texto,
+                            self.pasta_fixa.as_deref(),
+                        );
+                    }
+                }
+                if fora > 0 {
+                    partes.push(Parte::texto(format!(
+                        "({fora} linha(s) de arquivos em \"Não carregue\" foram tiradas do resultado.)"
+                    )));
+                }
             }
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a

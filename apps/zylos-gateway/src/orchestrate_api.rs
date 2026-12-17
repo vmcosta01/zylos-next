@@ -622,6 +622,12 @@ pub(crate) async fn rodar_agente(
     // A execução herda o nível da cadeia de gatilhos por evento, para o `TaskCompleted`
     // do fim carregar o nível certo (0 fora de gatilho por evento). Não é subagente:
     // fica sem pai.
+    let etapa = p
+        .get("etapa")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(String::from);
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento,
@@ -637,8 +643,12 @@ pub(crate) async fn rodar_agente(
         cliente: Default::default(),
         modo: None,
         escolha: Default::default(),
-        fim: Default::default(),
+        fim: crate::execucoes_api::FimPedido {
+            etapa: etapa.clone(),
+            ..Default::default()
+        },
     };
+    let inicio_em = std::time::SystemTime::now();
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
         Ok(x) => x,
         Err(r) => {
@@ -669,6 +679,14 @@ pub(crate) async fn rodar_agente(
         "passos": e.passos.len(),
     });
     match e.estado {
+        // F45.3: a etapa só passa com check.md novo dizendo pass; fail para o fluxo aqui.
+        EstadoExecucao::Concluida if etapa.is_some() => {
+            let pasta = entrada.agente.as_ref().and_then(|a| a.pasta_da(&e));
+            match portao_da_etapa(pasta.as_deref(), etapa.as_deref().unwrap_or(""), inicio_em) {
+                Ok(()) => Ok(saida),
+                Err(motivo) => Err((format!("a checagem da etapa reprovou: {motivo}"), saida)),
+            }
+        }
         EstadoExecucao::Concluida => Ok(saida),
         EstadoExecucao::Falhou => Err((
             e.erro.clone().unwrap_or_else(|| "a execução falhou".into()),
@@ -680,6 +698,29 @@ pub(crate) async fn rodar_agente(
             saida,
         )),
     }
+}
+
+/// F45.3: lê `<pasta>/<etapa>/check.md`, gravado depois de `desde` (um `pass` velho de uma
+/// rodada anterior não vale).
+fn portao_da_etapa(
+    pasta: Option<&std::path::Path>,
+    etapa: &str,
+    desde: std::time::SystemTime,
+) -> Result<(), String> {
+    let arq = pasta
+        .and_then(|p| zylos_agente::contrato::caminho_checagem(p, etapa))
+        .ok_or_else(|| "a etapa não tem pasta".to_string())?;
+    let nova = std::fs::metadata(&arq)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t >= desde);
+    if !nova {
+        return Err(format!(
+            "a etapa não gravou {} nesta rodada",
+            zylos_agente::contrato::CHECAGEM
+        ));
+    }
+    let texto = std::fs::read_to_string(&arq).map_err(|e| e.to_string())?;
+    zylos_agente::contrato::ler_checagem(&texto)
 }
 
 /// Nó `ferramenta`: chamada direta, só para ferramenta que não pede aprovação.
@@ -1691,5 +1732,29 @@ mod tests {
             .unwrap();
         assert_eq!(r["agreed"], true, "{r}");
         assert_eq!(r["valid_count"], 2, "{r}");
+    }
+
+    #[test]
+    fn portao_da_etapa_so_passa_com_pass_novo() {
+        let d = tempfile::tempdir().unwrap();
+        let etapa = d.path().join("etapas/02");
+        std::fs::create_dir_all(&etapa).unwrap();
+        let antes = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+        let r = super::portao_da_etapa(Some(d.path()), "etapas/02", antes);
+        assert!(r.unwrap_err().contains("não gravou"));
+        std::fs::write(etapa.join("check.md"), "fail: faltou a fonte").unwrap();
+        assert_eq!(
+            super::portao_da_etapa(Some(d.path()), "etapas/02", antes),
+            Err("faltou a fonte".into())
+        );
+        std::fs::write(etapa.join("check.md"), "pass\n").unwrap();
+        assert_eq!(
+            super::portao_da_etapa(Some(d.path()), "etapas/02", antes),
+            Ok(())
+        );
+        // Um pass de antes desta rodada não vale.
+        let depois = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        assert!(super::portao_da_etapa(Some(d.path()), "etapas/02", depois).is_err());
+        assert!(super::portao_da_etapa(None, "etapas/02", antes).is_err());
     }
 }

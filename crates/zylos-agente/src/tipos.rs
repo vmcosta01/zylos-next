@@ -580,6 +580,12 @@ pub struct Execucao {
     /// toque.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instrucoes_tocadas: Vec<String>,
+    /// F45.1: pasta da etapa (relativa à pasta fixa) cujo `CONTEXT.md` define o que entra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etapa: Option<String>,
+    /// F45.2: os padrões de "Não carregue" do contrato da etapa, barrados pela governança.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub etapa_excluir: Vec<String>,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
