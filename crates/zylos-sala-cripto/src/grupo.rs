@@ -2,6 +2,11 @@
 //! `Membro`; o servidor só repassa pacotes de chaves, commits e welcomes, que
 //! não consegue abrir. A chave de mídia de cada remetente sai do segredo da
 //! época (`export_secret`) e muda quando alguém entra ou sai.
+//!
+//! Limites conhecidos (RFC 9605, seção 9): todos do grupo conhecem as chaves de
+//! todos, então um membro poderia forjar quadros em nome de outro; e o servidor
+//! poderia trocar o pacote de chaves de quem entra. Contra o segundo, todos
+//! comparam o `codigo_de_seguranca` em voz alta.
 
 use openmls::prelude::tls_codec::*;
 use openmls::prelude::*;
@@ -138,6 +143,9 @@ impl Membro {
     }
 
     pub fn remover(&mut self, indice: u32) -> Result<Vec<u8>, ErroGrupo> {
+        if Some(indice) == self.meu_indice() {
+            return Err(ErroGrupo::Mls("para sair da sala, feche a conexão".into()));
+        }
         let grupo = self.grupo.as_mut().ok_or(ErroGrupo::SemGrupo)?;
         let (commit, _welcome, _info) = grupo
             .remove_members(
@@ -180,6 +188,23 @@ impl Membro {
             .map_err(mls)?;
         let chave: [u8; 32] = segredo.try_into().map_err(mls)?;
         Ok(ChaveBase::nova(chave))
+    }
+
+    /// Código que todos veem igual quando ninguém (nem o servidor) se infiltrou no
+    /// grupo: as pessoas comparam em voz alta. Muda a cada entrada ou saída.
+    pub fn codigo_de_seguranca(&self) -> Option<String> {
+        let bytes = self.grupo.as_ref()?.epoch_authenticator().as_slice();
+        let valor = bytes
+            .get(..5)?
+            .iter()
+            .fold(0u64, |v, b| (v << 8) | u64::from(*b));
+        let n = valor % 1_000_000_000_000;
+        Some(format!(
+            "{:04} {:04} {:04}",
+            n / 100_000_000,
+            n / 10_000 % 10_000,
+            n % 10_000
+        ))
     }
 
     /// Identificador da chave de `indice` na época atual (época nos bits altos).
@@ -233,6 +258,10 @@ mod tests {
         assert_eq!(bia.epoca(), Some(epoca));
         assert_eq!(caio.epoca(), Some(epoca));
         assert_eq!(ana.indices().len(), 3);
+        let codigo = ana.codigo_de_seguranca().unwrap();
+        assert_eq!(codigo.len(), 14);
+        assert_eq!(bia.codigo_de_seguranca().as_ref(), Some(&codigo));
+        assert_eq!(caio.codigo_de_seguranca(), Some(codigo));
         let indice_ana = ana.meu_indice().unwrap();
         let sframe = quadro_de(&ana, b"ola, grupo!");
         for outro in [&bia, &caio] {
@@ -250,7 +279,13 @@ mod tests {
         let mut leitor_velho_da_bia = leitor(&bia, indice_ana);
         let kid_velho = ana.kid(indice_ana).unwrap();
 
+        assert!(
+            ana.remover(indice_ana).is_err(),
+            "remover a si mesmo é recusado"
+        );
+        let codigo_antes = ana.codigo_de_seguranca();
         let commit = ana.remover(bia.meu_indice().unwrap()).unwrap();
+        assert_ne!(ana.codigo_de_seguranca(), codigo_antes);
         caio.processar(&commit).unwrap();
         bia.processar(&commit).unwrap();
         assert_eq!(bia.epoca(), None, "Bia saiu do grupo");
