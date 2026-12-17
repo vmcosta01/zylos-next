@@ -90,6 +90,7 @@ fn diferenca(a: &Medida, b: &Medida) -> f64 {
         (a.g - b.g).abs(),
         (a.b - b.b).abs(),
         (a.p10 - b.p10).abs(),
+        (a.p50 - b.p50).abs(),
         (a.p90 - b.p90).abs(),
     ]
     .into_iter()
