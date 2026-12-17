@@ -1,0 +1,24 @@
+<!-- modelo: claude-opus-5-5 -->
+## 1) Técnicas concretas com números
+- **LookAtMyQuant** (`ShinMegamiBoson/lookatmyquant`, 1350★): compilador que mede **KL divergence** contra o modelo em precisão total e escolhe um código por pedaço para caber num orçamento de tamanho. Números: **KL 12× menor que `Q4_K_M`** no mesmo tamanho de arquivo (Gemma 4 E2B); alocação ponderada por trace de raciocínio atinge **2,52–3,39× a acurácia do holdout** vs. alocação só-KL abaixo de 2,5 bits/peso (Qwen3.5-4B); **26,4B MoE em 3,9 GB** de memória de celular; *speculative decoding* 4-bit *bit-exact* a **368 tok/s** (M5 Max) e **1.175 tok/s** (H100). No **Qwen4-35B-A3B** especificamente: 69,06 GB de pesos transformer, **111,04 GB no total** (1,02 GB de embedding + **40,96 GB de tabela de fatos n-gram Layer-1 com 160M linhas**), com **10 builds medidos de 3,5 GB de pico de RAM (streaming do disco) até 18,6 GB** de paridade; o build de 11,8 GB ocupa 19,77 GB em disco.
+- **Legion** (`eelgaev/Legion`, Rust): "MoE muito maior que a VRAM mantém os especialistas na RAM, com os quentes em cache na VRAM por calor", **mínimo sm_70**, e aceita **Qwen4-35B-A3B**; prefix cache tipo radix por padrão; prompt repetido de 5,8K tokens passa de **3,6 s → 0,07 s**.
+- **AEON-7/Qwen3.6-35B-A3B-NVFP4-DFlash**: rascunho de **~905 MB** com `num_speculative_tokens: 11`; aceite por domínio: math 48%, reasoning 46%, coding 33%, NL 32%, JSON 28%, **prosa 24%**; decode 75,2–123,6 tok/s (~97 de média).- **airace**: proxy com **Qwen2.5-0.5B** encurtando prompts antes do modelo ver; 138→**507** requisições em 900 s; score 0,2327→0,8727. Tese central: o recurso escasso é espaço de KV; cada MB gasto em outro lugar evicta contexto que terá que ser recalculado.
+- **mini-infer**: chunked prefill reduz picos de ITL em **57–67%**; prefix cache **−22%** TTFT; CUDA Graph **−28,9%** de latência (bs=1); spec decoding (0,5B→7B) com **55,85%** de aceite; flash decoding **3,31×**.
+- **obliterate-model**: editar em formato nativo 4-bit com *grid-aware* dá **99,82%** de sobrevida da edição vs **36,9%** do round-to-nearest ingênuo, com **>97% dos pesos bit-idênticos**; custo medido **351→333 tok/s (−4,9%)** e Seq-KL 0,098 nats (PPL 1,23).- **twinspark**: DSpark = **2,74×** sobre o piso de banda (27→**75 tok/s**). **Jakiro** (ACL 2026, arXiv 2502.06282): cabeças desacopladas via MoE para rascunho; só figura comparativa com EAGLE-2 (RTX 4090, Vicuna-7B), sem número no texto.
+
+## 2) O que funciona na prática (e o que falhou)
+
+Nesta fatia (só GitHub, parte 1/6) **não há comentários de usuários**: todos os números são autodeclarados pelos próprios repos — trate como hipótese a reproduzir. Funcionando: offload híbrido RAM/VRAM por calor + prefix cache (Legion, airace) e rascunho pequeno com muitos tokens especulativos (AEON). Falhando: a imagem AEON **não roda em Hopper, Ampere, B200** — e a RTX 3050 é Ampere; TP=2 em mini-infer deu só igualdade de saída, **sem ganho de throughput**; em twinspark, NCCL caindo para TCP **colapsa o decode**. Sinal de alerta: na tabela DeepSeek do lookatmyquant a concordância não é monótona (tier de 27 GB: 93,78% > tier de 99 GB: 91,74%).
+
+## 3) O que o zylos deve copiar/combinar
+
+- **Esqueleto**: Legion — Rust, sm_70+, especialistas na RAM com quentes em VRAM, GGUF *e* safetensors sem conversão, e rascunhos de arquivo separado (o próprio repo mistura alvo NVFP4 + rascunho DFlash BF16). É o único desenho que casa com 6 GB + 23,7 GB + NVMe.
+- **Quant**: alocação por pedaço guiada por KL (lookatmyquant) **+** calibração por tarefa (é o que rendeu 2,52–3,39×). Orçamento: transformer ~4 bits, mantendo atenção/router/embedding mais precisos, e a **tabela de fatos de 40,96 GB streaming do SSD** (é onde os 3,5 GB de pico de RAM se ganham).
+- **Rascunho**: DFlash-like ~900 MB + MTP/n-gram como fallback (Legion suporta MTP, n-gram, EAGLE-3, DFlash); como o aceite cai a 24% em prosa, **rotear o número de tokens especulativos** por domínio.
+- **Roteador**: o proxy de 0,5B do airace — escolher tier de quant/reasoning effort e quanto da tabela fazer stream, com a regra "KV primeiro".
+- **Decompilador**: usar a lição do obliterate-model como primitiva de reescrita (passar direto nos códigos do grid, não dequant→editar→round), com portão de aceite medido (Seq-KL, % de pesos bit-idênticos) e **concordância de próximo token vs. referência** (métrica do lookatmyquant, 10.518 tokens).
+
+## 4) Hype / não serve no nosso PC
+1.175 tok/s em H100, 368 em M5 Max, 313 GB em 4×PRO 6000, H200 com 200 GB de RAM de offload, allreduce por QSFP 400G, contexto de 250k–1M, pool de 710k tokens, tabelas Engram de 104–203 GB: nada disso escala para 6 GB. TP e PD-disaggregation são inúteis em GPU única (conclusão do próprio mini-infer). Ignorar "cartridge.jpg", apelos a café e a promessa de "melhor que tudo"; e nada aqui foi validado por terceiros.
+
+— claude-opus-5-5 via GhostCLI · entrada 15751 / saída 5875 tokens
