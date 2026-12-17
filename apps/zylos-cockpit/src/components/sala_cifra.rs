@@ -89,7 +89,12 @@ impl Cifra {
                 let Ok((commit, welcome)) = self.membro.adicionar(&bytes) else {
                     return Vec::new();
                 };
-                if let Some(i) = self.membro.indices().into_iter().find(|i| !antes.contains(i)) {
+                if let Some(i) = self
+                    .membro
+                    .indices()
+                    .into_iter()
+                    .find(|i| !antes.contains(i))
+                {
                     self.indice_de.insert(de.to_string(), i);
                 }
                 self.atualizar();
@@ -164,5 +169,75 @@ impl Cifra {
     /// Código que todos devem ver igual (comparar em voz alta).
     pub fn codigo(&self) -> Option<String> {
         self.membro.codigo_de_seguranca()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// Faz o papel do servidor: repassa as mensagens do grupo até acabarem.
+    fn entregar(pessoas: &mut [(String, Cifra)], de: &str, envios: Vec<Envio>) {
+        let mut fila: VecDeque<(String, Option<String>, String)> = envios
+            .into_iter()
+            .map(|(p, d)| (de.to_string(), p, d))
+            .collect();
+        while let Some((rem, para, dados)) = fila.pop_front() {
+            let destinos: Vec<String> = match para {
+                Some(p) => pessoas
+                    .iter()
+                    .filter(|(n, _)| *n == p)
+                    .map(|(n, _)| n.clone())
+                    .collect(),
+                None => pessoas
+                    .iter()
+                    .map(|(n, _)| n.clone())
+                    .filter(|n| *n != rem)
+                    .collect(),
+            };
+            for destino in destinos {
+                if let Some((_, cifra)) = pessoas.iter_mut().find(|(n, _)| *n == destino) {
+                    for (p, d) in cifra.mensagem(&rem, &dados) {
+                        fila.push_back((destino.clone(), p, d));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tres_pessoas_cifram_e_quem_sai_nao_le() {
+        assert!(Cifra::nova("x")
+            .unwrap()
+            .cifrar(true, true, b"0123456789abc")
+            .is_none());
+        let mut pessoas: Vec<(String, Cifra)> = ["dono", "bia", "caio"]
+            .iter()
+            .map(|n| (n.to_string(), Cifra::nova(n).unwrap()))
+            .collect();
+        pessoas[0].1.aprovado("sala", true, "dono");
+        for i in 1..3 {
+            let e = pessoas[i].1.aprovado("sala", false, "dono");
+            let n = pessoas[i].0.clone();
+            entregar(&mut pessoas, &n, e);
+        }
+        let codigo = pessoas[0].1.codigo().unwrap();
+        assert_eq!(pessoas[1].1.codigo().as_ref(), Some(&codigo));
+        assert_eq!(pessoas[2].1.codigo().as_ref(), Some(&codigo));
+
+        let q = b"0123456789abcdefgh";
+        let c = pessoas[0].1.cifrar(true, true, q).unwrap();
+        assert_eq!(&c[..10], &q[..10]);
+        assert_ne!(c, q.to_vec());
+        assert_eq!(pessoas[1].1.decifrar(true, true, &c), Some(q.to_vec()));
+        assert_eq!(pessoas[2].1.decifrar(true, true, &c), Some(q.to_vec()));
+
+        let e = pessoas[0].1.saiu("bia");
+        let (_, mut bia) = pessoas.remove(1);
+        entregar(&mut pessoas, "dono", e);
+        let c2 = pessoas[0].1.cifrar(true, true, q).unwrap();
+        assert_eq!(pessoas[1].1.decifrar(true, true, &c2), Some(q.to_vec()));
+        assert!(bia.decifrar(true, true, &c2).is_none());
     }
 }
