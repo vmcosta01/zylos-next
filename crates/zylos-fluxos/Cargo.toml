@@ -11,6 +11,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"
 chrono = { workspace = true }
+notify = "9"
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

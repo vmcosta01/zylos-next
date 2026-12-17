@@ -531,16 +531,22 @@ impl Anfitriao for AnfitriaoPasta {
                     leitores.push(tokio::spawn(async move {
                         let mut fluxo = fluxo;
                         let mut b = vec![0u8; 8192];
+                        // Um "ç" cortado entre duas leituras não vira "�" (F59.5).
+                        let mut utf8 = crate::terminal::DecodificadorUtf8::default();
                         while let Ok(n) = fluxo.read(&mut b).await {
                             if n == 0 {
                                 break;
                             }
                             if let Ok(mut g) = s.lock() {
-                                g.0.push_str(&String::from_utf8_lossy(&b[..n]));
+                                g.0.push_str(&utf8.decodificar(&b[..n]));
                                 if cortar_inicio(&mut g.0, limite) {
                                     g.1 = true;
                                 }
                             }
+                        }
+                        // Caractere cortado no fim do fluxo: vira "�" em vez de sumir.
+                        if let Ok(mut g) = s.lock() {
+                            g.0.push_str(&utf8.terminar());
                         }
                     }));
                 }

@@ -1,0 +1,10 @@
+# Tabela de porte do hermes-xlsx-csv (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/NousResearch/hermes-agent"
+commit = "5578674c9566af37fb24e190cfc236aa2579abb2"
+
+[[arquivo]]
+caminho = "skills/productivity/microsoft-office/scripts/xlsx_to_csv.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/hermes-xlsx-csv/src/xlsx.rs", "crates/zylos-sandbox/plugins/hermes-xlsx-csv/src/zip.rs"]
+teste = "crates/zylos-assimilator/tests/hermes_lote1.rs::porte_wasm_do_xlsx_to_csv_passa_no_portao"

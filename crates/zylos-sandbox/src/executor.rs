@@ -334,16 +334,8 @@ pub fn caminho_simples(p: &std::path::Path) -> String {
 /// Procura um programa no PATH (com as extensões do Windows).
 pub fn achar_no_path(programa: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
-            .split(';')
-            .map(|s| s.to_ascii_lowercase())
-            .chain(std::iter::once(String::new()))
-            .collect()
-    } else {
-        vec![String::new()]
-    };
+    let exts = zylos_egress::sistema::Sistema::ATUAL
+        .extensoes_do_path(std::env::var("PATHEXT").ok().as_deref());
     for dir in std::env::split_paths(&path) {
         for ext in &exts {
             let p = dir.join(format!("{programa}{ext}"));

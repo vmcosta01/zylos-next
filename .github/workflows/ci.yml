@@ -1024,6 +1024,56 @@ jobs:
           path: target/navegador/
           retention-days: 7
 
+  telas:
+    # F59.3: cada aba do cockpit (claro e escuro) comparada com a foto aprovada em
+    # docs/capturas-base/. O cockpit compilado é servido pelo próprio Chrome (sem gateway, só a
+    # saúde responde), então a tela não depende de dados. Tela mudada: job vermelho, com
+    # diff-*.png no artefato e a captura nova em base64 no log (`cargo xtask capturas
+    # --do-log LOG --comparar docs/capturas-base --execucao N` grava de volta). F62.9: a
+    # foto aprovada só muda por essa promoção com o número N desta execução (fica em
+    # procedencia.json, com commit, imagem do runner e Chrome); o relatório avisa quando a
+    # máquina mudou.
+    name: Telas iguais à foto aprovada
+    # Imagem fixa: fontes e suavização mudam com a imagem do runner, e a foto aprovada junto.
+    runs-on: ubuntu-24.04
+    needs: [wasm-build]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: xtask
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+      - name: Cockpit compilado (do job WASM Build)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cockpit-wasm
+          path: apps/zylos-cockpit/dist/
+      - name: Chrome fixo (a foto aprovada depende da versão)
+        id: chrome
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1
+        with:
+          chrome-version: "159"
+      - name: Comparar as telas
+        run: >-
+          cargo xtask capturas --navegador "${{ steps.chrome.outputs.chrome-path }}"
+          --dist apps/zylos-cockpit/dist --comparar docs/capturas-base --imprimir-novas
+      - name: Relatório
+        if: always()
+        run: cat target/capturas/comparacao.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: telas
+          path: target/capturas/
+          retention-days: 7
+
   wasm-size-check:
     name: WASM Size Check (<5MB gzipped)
     runs-on: ubuntu-latest

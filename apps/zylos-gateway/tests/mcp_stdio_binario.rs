@@ -195,7 +195,10 @@ async fn sem_o_motor_o_binario_responde_o_motivo() {
             .expect("uma linha");
         serde_json::from_str::<Value>(&l).unwrap()
     }
-    let init = ler(&mut saida).await;
+    // O servidor atende as mensagens em paralelo: a resposta do tools/call pode chegar antes
+    // da do initialize. Separa pelo id.
+    let (a, b) = (ler(&mut saida).await, ler(&mut saida).await);
+    let (init, r) = if a["id"] == 1 { (a, b) } else { (b, a) };
     assert!(
         init["result"]["instructions"]
             .as_str()
@@ -203,7 +206,6 @@ async fn sem_o_motor_o_binario_responde_o_motivo() {
             .contains("ZYLOS_CONFIG"),
         "{init}"
     );
-    let r = ler(&mut saida).await;
     assert_eq!(r["result"]["isError"], true, "{r}");
     assert!(r["result"]["content"][0]["text"]
         .as_str()

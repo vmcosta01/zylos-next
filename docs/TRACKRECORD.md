@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 318 de 789 tarefas auditadas; 273 com código no master esperando teste real; 193 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 39 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 319 de 789 tarefas auditadas; 283 com código no master esperando teste real; 182 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 40 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -109,12 +109,12 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 9 | 7 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327, #334 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 8 | 7 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292, #330 |
-| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #314 |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 1 | 10 | 0 | 🔵 | #298 (plano), #321, #377, #380, #381, #383, #386, #387 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
-| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
+| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 6 | 4 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **318** | **273** | **193** | | |
+| **Total** | **789** | **319** | **283** | **182** | | |
 
 ---
 
@@ -1276,16 +1276,16 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 59.1 | TRACKRECORD que se confere sozinho: `cargo xtask trackrecord` no CI reprova stat… | 🟡 | #314 | `xtask/src/trackrecord.rs` (`cargo xtask trackrecord [--gerar] [--base]`), catraca `docs/deriva/trackrecord-base.txt` (217 linhas antigas: 🟡 sem «aceite:» e 3 ✅ sem evidência); 10 testes, um por defeito; `trackrecord_do_repositorio_passa` põe a checagem no CI pelo `cargo test -p xtask`. A primeira rodada achou 13 linhas quebradas (corrigidas) e o ⬜ da 54.4 escondido | aceite: CI do PR verde com o teste do repositório; depois, um PR que suje uma linha fica vermelho |
-| 59.2 | Orçamento de desempenho que reprova: `orcamentos.toml` com alvo e margem por mét… | ⬜ | — | — | — |
-| 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | ⬜ | — | — | — |
+| 59.2 | Orçamento de desempenho que reprova: `orcamentos.toml` com alvo e margem por mét… | 🟡 | #321 | `xtask/src/orcamento.rs` + `docs/orcamentos.toml` + job noturno em `.github/workflows/noturno.yml`; rodado na nuvem com binários debug: 7 métricas dentro, alvo baixo deixa o comando vermelho; `docs/BENCHMARKS.md` corrigido | aceite: primeira rodada noturna no PC grava o TSV e os alvos são recalibrados com ela |
+| 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | 🟡 | #321 | `xtask/src/capturas/comparacao.rs` + `xtask/src/imagem_diff.rs` + job "Telas iguais à foto aprovada" em `.github/workflows/ci.yml`; na nuvem 3 rodadas seguidas iguais nas 94 telas e uma cor de fundo trocada acusou 72 telas | aceite: fotos-base geradas pelo CI e job verde com elas |
 | 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | 🟡 | #314 | `Cargo.toml` `[workspace.lints.clippy]` com os 3 lints como `deny`; os 25 pacotes que não herdavam os lints do workspace passam a herdar; 157 `allow` com `reason`; SAFETY nos `unsafe` do Windows que faltavam; `unsafe_code` liberado por módulo onde há FFI. Clippy do workspace e do app desktop verdes no Linux (nuvem) | aceite: clippy do CI verde, inclusive o job Desktop no Windows (código só do Windows não compila no Linux) |
-| 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | ⬜ | — | — | — |
-| 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | ⬜ | — | — | — |
-| 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
-| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
-| 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
-| 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | ⬜ | — | — | — |
-| 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | ⬜ | — | — | — |
+| 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | 🟡 | #377 | `crates/zylos-acp/src/terminal.rs` (testes `marca_cortada_em_duas_leituras`, `marca_sem_o_codigo_nao_e_confiavel`, `ce_cedilha_cortado_nao_vira_substituto`); aceite: usar o leitor nos terminais persistentes da 32.13 | — |
+| 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | 🟡 | #386 | `crates/zylos-fluxos/src/vigia.rs` (janela 75 ms, criar+apagar anulam, pasta apagada engole filhos) + `apps/zylos-gateway/src/gatilhos_api.rs` (vigia por projeto, volta à varredura com aviso em `problemas`); testes rajada de 200 arquivos = 1 disparo e pasta recriada volta a disparar | aceite: gatilho de arquivo real no PC (Windows) com checkout grande |
+| 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | 🟡 | #380 | `crates/zylos-mods/src/gerente.rs` (`Gerente::fixar`, teste `mod_recarregado_no_meio_nao_muda_a_execucao`); aceite: ver no cockpit o aviso ao atualizar um mod com execução rodando | — |
+| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | 🟡 | #380 | `crates/zylos-egress/src/sistema.rs` (teste `npm_vira_npm_cmd_so_no_windows`); aceite: levar aspas do shell e nome do serviço para o `Sistema` | — |
+| 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ✅ | #387 | `xtask/src/origem.rs` (`cargo xtask origem [--diff ARQ]`: confere os `PORTE.toml` e diz que parte portada cada mudança da origem afeta) + `PORTE.toml` nos 13 plugins portados (9 do Qwen-MM-Plugins e 4 do Hermes Agent, ex.: `crates/zylos-sandbox/plugins/qwen-mm-edu3/PORTE.toml`); testes tabela do edu3 completa e diff de teste nas linhas certas; rodado contra o Qwen-MM-Plugins atual | — |
+| 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | 🟡 | #383 | `xtask/src/trava_tela.rs` (teste `dois_testes_de_tela_rodam_um_depois_do_outro`); aceite: usar a trava na primeira rodada de tela no PC | — |
+| 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | 🟡 | #381 | `crates/zylos-acp/src/rastro.rs` (ACP, MCP por stdio e por HTTP, cliente A2A; testes `metodo_inexistente_nao_derruba_a_sessao_e_conta`, `http_com_sessao_e_sse`, `rastro_do_fio_grava_pedido_e_resposta`); contagem em `GET /api/v1/protocolos/metodos-que-faltam` e no painel de integrações; aceite: ver a contagem no cockpit numa sessão real com um servidor que pede método que o zylos não tem | — |
 
 ### F60 — Especificar antes de programar (spec-kit)
 
@@ -1344,8 +1344,8 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.5 | Atalhos por contexto no cockpit: o atalho depende de onde está o foco, com prece… | ⬜ | — | — | — |
 | 62.6 | Conversa longa sem travar e sem pular: lista que só desenha o que aparece, para… | ⬜ | — | — | — |
 | 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, pá… | ✅ | #323 | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`, `documentos.importar` e `apps/zylos-gateway/src/modelos_api.rs`; 6 testes | — |
-| 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | ⬜ | — | — | — |
-| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | ⬜ | — | — | — |
+| 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | 🟡 | #375 | `xtask/src/orcamento.rs` (`--antes PASTA --depois PASTA`: média, variação e diferença com piso de ruído de 10%; trocas de contexto do gateway parado no Linux); aceite: contar instruções (`perf_event`) e alocações (alocador contador no gateway) | — |
+| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | 🟡 | #375 | `xtask/src/capturas/procedencia.rs` (`procedencia.json` com commit, imagem do runner, Chrome e sistema; `--aprovar`/`--do-log` exigem `--execucao N`; teste `fotos_aprovadas_tem_procedencia`); aceite: primeira promoção real das fotos-base a partir de uma execução do CI | — |
 | 62.10 | Ouvintes que podem se descadastrar no meio do disparo sem pular ninguém nem disp… | ✅ | #323 | barramento (`crates/zylos-live-comm/src/event_bus.rs`) e ganchos conferidos; teste `ouvinte_que_sai_no_meio_nao_atrapalha_os_outros` | — |
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
@@ -4314,3 +4314,73 @@ Rascunho: GLM-5.3 (GhostCLI, 54.5) e Claude (coordenação, demais itens). Simpl
 - A sala de reunião (#338, F49) saiu do lote 39 (escolha do Victor): o `cargo deny` acusou 5 falhas conhecidas na cifra da sala (openmls 0.6 → hpke-rs 0.2: RUSTSEC-2026-0069, -0070, -0071, -0072; crypto-bigint 0.5.5: RUSTSEC-2026-0387) e o teste de tradução do cockpit reprovou com 24 textos da tela da sala. Volta quando o openmls for atualizado e os textos passarem pelo tradutor.
 - `deny.toml`: exceção RUSTSEC-2026-0555 (chrono-tz sem mantenedor; não é vulnerabilidade). Tarefa: trocar chrono-tz por jiff nos agendamentos (`zylos-fluxos`, `zylos-live-comm`).
 - `scripts/e2e-servico.sh`: o estado do daemon é gravado antes de ser mostrado (com `pipefail`, `tee | head` dava SIGPIPE 141 no Windows).
+
+### 2026-12-15 — PR #321: F59.3 (telas comparadas com a foto aprovada) e F59.2 (orçamento de desempenho)
+
+- 59.3: `cargo xtask capturas --dist apps/zylos-cockpit/dist --comparar PASTA` (a pasta das fotos aprovadas, que o CI vai gerar). Cada aba do cockpit no tema claro e no escuro (94 telas). O cockpit compilado é servido pelo próprio Chrome (interceptação do CDP), e só a saúde do gateway responde, então a tela não depende de dados. Comparação pixel a pixel com limiar zero. A suavização de fonte (critério do pixelmatch) e o ruído de até 2 níveis por canal (medido entre rodadas iguais) contam à parte. Avisos flutuantes, animações e o desfoque do cabeçalho ficam desligados só no modo de comparar.
+- 59.3, fotos-base: precisam sair do Chrome 159 do CI (a nuvem do agente tem o 158 e outras fontes). Sem a pasta das fotos aprovadas, é a primeira rodada: passa e imprime as telas no log; `--do-log` grava as fotos de volta no repositório.
+- 59.3, medido na nuvem: 3 rodadas seguidas saíram iguais nas 94 telas; trocar `--color-bg-secondary` no CSS acusou 72 telas.
+- 59.2: `cargo xtask orcamento` mede de fora do processo (sysinfo), com pasta de dados e portas próprias: o gateway sozinho e depois o daemon com o gateway dele. Métricas: pronto, memória parado e com um fluxo de eventos aberto, CPU parado aos 60-90 s, tempo para fechar e memória do daemon. Compara com `docs/orcamentos.toml` (alvo × (1 + margem)), acrescenta ao TSV e falha acima do limite ou se a métrica faltar. Uma rodada com a máquina ocupada antes ou depois não vale e é repetida (até `tentativas`). Job noturno no PC, depois dos outros jobs do PC.
+- 59.2: `docs/BENCHMARKS.md` deixou de prometer um portão Criterion e limites que nenhum workflow conferia. Agora lista os portões de verdade.
+- 59.2, medido na nuvem (binários debug, `--rapido`): as 7 métricas ficaram dentro, e um alvo de 1 MB deixou o comando vermelho. Os alvos iniciais têm folga e devem ser recalibrados com as primeiras rodadas do PC.
+- Rascunhos e revisão pela GhostCLI: GLM-5.3 escreveu `orcamento/regras.rs` e `orcamento/medir.rs` e fez a simplificação da 59.3 (as 2 sugestões não compilariam e ficaram de fora). O MiMo revisou as duas partes. Achados corrigidos: estabilizar só ao comparar, ramo morto, mensagens, imagem fixa do runner, gateway filho morto pelo pid quando o daemon cai e espera antes de medir a carga. O GPTAstra e o DeepSeek deram tempo esgotado.
+- Resumo do F59 no TRACKRECORD conta só este PR sobre o master. Se o #314 entrar antes, recalcule o resumo com o gerador do TRACKRECORD que o #314 traz.
+
+### 2026-12-16 — PR #375: F62.9 (fotos de tela com procedência) e F62.8 (comparar versões sem ruído)
+
+- Empilhado no #321: completa o 59.3 e o 59.2. As linhas 62.8 e 62.9 do TRACKRECORD chegam com o #311; quando ele entrar, marcar as duas como 🟡 #375.
+- 62.9: cada rodada de comparação grava `procedencia.json` (commit, imagem do runner, Chrome, sistema). `--aprovar` e `--do-log` exigem `--execucao N`, que fica gravado na procedência das fotos aprovadas; um teste reprova fotos aprovadas sem procedência ou sem execução. O relatório avisa quando a máquina do CI mudou. Entre sistemas diferentes, até 1% de pixels mudados por tela passa como "parecida". Aceite: falta a primeira promoção real a partir de uma execução do CI (junto com as fotos-base do #321).
+- 62.8: `cargo xtask orcamento --antes PASTA --depois PASTA` alterna as duas versões, mostra média, variação e diferença, com piso de ruído de 10% (duas rodadas do mesmo binário na nuvem já deram 8% no tempo para ficar pronto). Binários idênticos geram aviso. Trocas de contexto do gateway parado no Linux (todas as threads). Faltam contagem de instruções (`perf_event`, código `unsafe`) e de alocações (alocador contador no gateway): item fica 🟡.
+- Revisão MiMo-V2.6-Pro. Corrigidos: telas "parecidas" também são aprovadas e impressas no log, para a base não ficar com fotos de dois sistemas; `--gateway`/`--daemon` recusados no modo comparação. Descartados: teste que passa sem a pasta das fotos (a pasta ainda não existe, de propósito), espera de carga com uma tentativa só (mesmo comportamento do orçamento), taxa na coluna de pixels (já aparece no resultado). O Opus pela GhostCLI gastou a resposta pensando e não devolveu nada; o GPTAstra deu tempo esgotado no rascunho, e o GLM-5.3 escreveu `procedencia.rs`.
+
+### 2026-12-16 — PR #377: F59.5 (receita do terminal de agente)
+
+- `crates/zylos-acp/src/terminal.rs`: `DecodificadorUtf8` (cauda UTF-8 entre pedaços) e `LeitorDeMarcas` (marcas OSC 633/133 separadas da saída, cortadas entre leituras, limite de 10 MB por marca, posição desde o início do histórico, linha de comando confiável só com o código secreto da abertura).
+- O `terminal/*` do cliente ACP cortava acentos a cada leitura de 8 KB (`String::from_utf8_lossy` por pedaço) e agora usa o decodificador.
+- Fica 🟡: os terminais persistentes da 32.13 ainda não existem; o aceite é usar o leitor neles.
+- Revisão MiMo-V2.6-Pro: corrigidos o limite exato de 10 MB, a cauda no fim do fluxo, `\x` com dois dígitos hexadecimais e a posição calculada ao fechar a marca. Posição conta as cores (elas ficam na saída): documentado.
+- Resumo do F59 no TRACKRECORD conta só este PR sobre o master; com o #314/#321 juntos, recalcule com o gerador do TRACKRECORD.
+
+### 2026-12-16 — PR #380: F59.7 (mod fixo durante a execução) e F59.8 (regras de sistema testadas no Linux)
+
+- 59.7, como era: cada gancho de mod procurava o mod pelo nome na hora de rodar, então recarregar no meio de uma execução trocava o código. Agora `Gerente::fixar` (`crates/zylos-mods/src/gerente.rs`) fotografa os mods no começo; o gateway usa o `GerenteFixo`; o recarregar avisa que a versão nova vale da próxima execução. Limite: o estado guardado continua um arquivo por nome de mod.
+- 59.8: `crates/zylos-egress/src/sistema.rs` com `Sistema` (npm/npx, python, pasta pessoal, extensões do PATH); programador, `achar_no_path` e executor nativo usam `Sistema::ATUAL`. Faltam aspas do shell, nome do serviço e os outros `cfg!(windows)`.
+- Revisão MiMo-V2.6-Pro: nenhum bug; estado compartilhado entre versões documentado.
+- Resumo do F59 no TRACKRECORD conta só este PR sobre o master; com #314/#321/#377 juntos, recalcule com o gerador do TRACKRECORD.
+
+### 2026-12-16 — PR #381: F59.11 (rastro do fio por sessão)
+
+- `crates/zylos-acp/src/rastro.rs`: `ZYLOS_RASTRO_FIO=<pasta>` grava cada conexão ACP (`rpc::Conexao`) e cada sessão do cliente MCP por stdio num `.jsonl` próprio; `contar_falta`/`metodos_que_faltam` somam os métodos pedidos que o zylos não atende (-32601, a sessão segue).
+- Revisão MiMo-V2.6-Pro: falta de A2A/HTTP registrada; alerta de `id` nulo em notificação era falso.
+- Resumo do F59 no TRACKRECORD conta só este PR sobre o master; recalcule com o gerador quando os outros PRs da F59 entrarem.
+- Depois: rastro também no MCP por HTTP (o que sai, a resposta JSON e cada evento SSE) e no cliente A2A (pedido, resposta e cada item do fluxo); `rastro::usar_pasta` liga o rastro sem a variável (usado nos testes). `zylos-a2a` passa a depender do `zylos-acp` (leve: serde, tokio, tracing).
+- Revisão MiMo-V2.6-Pro: corrigidos linha vazia no fluxo A2A e pasta do teste reaproveitada. O alerta de nome de arquivo vindo do cartão não procede (`Rastro::em` já limpa o nome); no fluxo A2A o rastro guarda o item lido, não a linha SSE crua (documentado).
+- Contagem visível: `GET /api/v1/protocolos/metodos-que-faltam` (só quem administra a instalação) e a seção "Pedidos que o zylos ainda não atende" no painel de integrações (módulo extras do cockpit, não pesa no wasm principal).
+- Fica 🟡: ver a contagem no cockpit numa sessão real.
+
+### 2026-12-16 — PR #383: F59.10 (trava de tela no PC)
+
+- `xtask/src/trava_tela.rs`: `cargo xtask trava-tela -- COMANDO`; `cargo xtask capturas` pega a trava sozinho. Trava criada já cheia (temporário + `hard_link`), dono = pid + início do processo, órfã tomada, aviso único de espera.
+- Fica 🟡: nenhum job do PC abre janela hoje; aceite na primeira rodada de tela no PC.
+- Revisão MiMo-V2.6-Pro: corrigidos trava lida pela metade, arquivo vazio em erro e pid reaproveitado.
+- Resumo do F59 no TRACKRECORD conta só este PR sobre o master; recalcule com o gerador quando os outros PRs da F59 entrarem.
+
+### 2026-12-16 — PR #386: F59.6 (vigia de arquivos para os gatilhos)
+
+- `crates/zylos-fluxos/src/vigia.rs`: `Juntador` (janela fixa de 75 ms a partir do primeiro aviso; criar+apagar se anulam, apagar+criar vira alterado, apagar pasta engole os filhos) e `Vigia` sobre o crate `notify` 9 (raiz sem descer + pastas de primeiro nível não ignoradas com tudo dentro, para `target/` e `node_modules/` não gastarem vigias; pasta nova de primeiro nível entra ao colher).
+- `apps/zylos-gateway/src/gatilhos_api.rs`: cada projeto com gatilho de arquivo usa uma `Vigia`; pasta apagada mata a vigia e outra nasce quando a pasta volta; se o sistema recusar (limite de vigias ou outro erro), volta à varredura de 5 s e o motivo aparece em `problemas` no `GET /api/v1/gatilhos` (cockpit). Nada derruba o gateway.
+- Testes de aceite: rajada de 200 arquivos = 1 disparo; pasta apagada e recriada volta a disparar.
+- Fica 🟡: aceite com checkout grande num projeto real no PC (Windows).
+- Resumo do F59 no TRACKRECORD conta só este PR sobre o master; recalcule com o gerador quando os outros PRs da F59 entrarem.
+- Revisão MiMo-V2.6-Pro: corrigidos arquivos de pasta nova perdidos antes da vigia começar e mudanças perdidas enquanto a vigia estava morta. Apagar seguir sem disparar é de propósito (como na varredura); o pânico em `duration_since` não procede (`Instant` satura).
+
+### 2026-12-16 — PR #387: F59.9 (tabela de portes do assimilador)
+
+- `xtask/src/origem.rs`: `cargo xtask origem` confere todas as tabelas `PORTE.toml` dos plugins (status portado, conferido, fora com motivo e teste, não se aplica; parte e teste existem; commit igual ao do NOTICE.md) e mostra o resumo. `--diff ARQ` recebe um `git diff` da origem e diz, por arquivo mudado, que linha de que tabela é afetada e o trecho de cada mudança; arquivo mudado na pasta de um porte e sem linha na tabela aparece para decidir.
+- `crates/zylos-sandbox/plugins/qwen-mm-edu3/PORTE.toml`: os 16 arquivos de origem (o `_shared.py` e os 15 checks), todos conferidos pelo portão do assimilador.
+- Teste do xtask confere as tabelas do repositório (catraca no CI).
+- Rodado contra o Qwen-MM-Plugins de verdade (do commit portado até o atual): a única mudança na pasta é um arquivo que nenhuma tabela cobre ainda, e ele foi listado.
+- Tabelas também nos outros 8 plugins do Qwen-MM-Plugins e nos 4 do Hermes Agent (commit completo do Hermes conferido no repositório de origem). Arquivos copiados só para o original rodar na gravação entram como "não se aplica"; arquivo portado em parte diz em `falta` o que não veio. Todo `caminho` foi conferido contra a árvore da origem no commit portado.
+- Rodado de novo contra o Qwen-MM-Plugins atual: a mudança em `env_config.py` agora cai na linha do `qwen-mm-edu-render`.
+- ✅: o aceite (tabela do edu3 completa e diff de teste nas linhas certas) é coberto pelos testes do xtask.
+- Revisão MiMo-V2.6-Pro: o teste de um arquivo "fora" agora precisa citar o arquivo de origem; trecho de arquivo novo aponta a linha do lado novo; resumo não corta o commit por bytes.
