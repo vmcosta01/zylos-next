@@ -2046,7 +2046,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 62.3, 62.2, depois 62.1 e 62.4 juntos (mesmo relógio controlado); o resto junto com os itens que complementa (62.8 com 59.2, 62.9 com 59.3).
 
-## F69. Raspagem mais forte: ler qualquer página, PDF e sites que bloqueiam robôs (proposta de 2026-12-17, 4 itens, ~32 dias)
+## F69. Raspagem mais forte: ler qualquer página, PDF e sites que bloqueiam robôs (aprovada pelo Victor em 2026-12-17, 4 itens, ~32 dias)
 
 **Objetivo.** O zylos já lê, busca e rastreia: `web.ler` (`crates/zylos-ferramentas/src/web.rs`) baixa com `reqwest`, passa pelo `resolver_seguro` anti-SSRF, confere `robots_permite`, corta em 5 MB e converte para markdown com `html_para_markdown` (links numerados); `web.buscar` usa SearXNG, Brave, Tavily e Exa (`crates/zylos-search-mcp`); `web.rastrear` (`crates/zylos-rastreador`) respeita robots e sitemap, segue o melhor link primeiro (BM25), retoma, vai até 5000 páginas, extrai com `Extracao::Llm` (JSON Schema) ou `Extracao::Seletores`, e já abre o navegador próprio (`renderizador`, CDP de `crates/zylos-browser`) quando `extrair.rs` marca `precisa_js` e o pedido liga `renderizar_js`. Falta: o `web.ler` não cai no navegador quando a página precisa de JavaScript; nenhum crate lê PDF ou DOCX (o `web.ler` responde "ainda não é lido"); e não há nada contra bloqueio de robôs (o agente se apresenta como "zylos/x.y", sem impersonação TLS, sem modo furtivo, sem proxy). Ideias do Firecrawl (AGPL-3.0: **só ideias, nenhum código**) e do Scrapling (BSD-3: pode adaptar com crédito), ambos lidos pelo código em 2026-12-17; comparação em `docs/reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md`.
 
