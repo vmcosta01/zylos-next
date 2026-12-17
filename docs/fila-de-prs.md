@@ -81,7 +81,7 @@ O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai pa
 |---|---|
 | `zylos prs preparar <url>` | Clona o repositório na pasta da fila (uma vez). |
 | `zylos prs rodar --simular` | Mostra o que faria, sem merge, push, comentário nem rerun. |
-| `zylos prs rodar` | Uma rodada de verdade. |
+| `zylos prs rodar` | Uma rodada de verdade. Com `--jornadas`, repete depois a jornada (48.6) dos PRs prontos que ainda não têm prova no commit atual. |
 | `zylos prs sim <n>` | Dá o sim para o PR no commit atual dele. |
 | `zylos prs nao <n>` | Retira o sim. |
 | `zylos prs estado` | Sims, merges conferidos e gasto do dia. |
@@ -107,7 +107,7 @@ worktree própria (`<dados>/prs/jornadas/<n>`, conferida contra armadilhas antes
 cada passo como Bash na sandbox da escada de executores (`ZYLOS_CODIGO_EXECUTORES`; no nativo,
 sem rede e com a pasta do PR como pasta de trabalho), para no primeiro que falha e grava a
 prova em `<dados>/prs/jornadas/<n>-<commit>.md`: cada passo com ✅ ou ❌, o motivo, o código de
-saída e o fim da saída. Ainda não entra sozinha na rodada da fila nem tira foto da tela.
+saída e o fim da saída. `zylos prs rodar --jornadas` faz isso sozinho para os PRs prontos, uma vez por commit. Ainda não tira foto da tela.
 
 ## Prova de pronto
 

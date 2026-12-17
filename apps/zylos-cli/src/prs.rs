@@ -27,6 +27,10 @@ pub enum PrsAcao {
         /// Só mostra o que faria (sem merge, push, comentário nem rerun)
         #[arg(long)]
         simular: bool,
+        /// Depois da rodada, repete a jornada (48.6) dos PRs que ainda não têm prova no
+        /// commit atual
+        #[arg(long)]
+        jornadas: bool,
     },
     /// Dá o sim para o PR entrar no master (vale só para o commit atual dele)
     Sim { numero: u64 },
@@ -85,6 +89,44 @@ pub enum PrsAcao {
         #[arg(long)]
         portao: Option<String>,
     },
+}
+
+/// 48.6 na rodada da fila: repete a jornada dos PRs prontos que ainda não têm prova no
+/// commit atual. Cada falha vira uma linha; a rodada não para por causa dela.
+async fn jornadas_pendentes() {
+    let montado = ler_config().and_then(|c| {
+        arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)
+    });
+    let (forja, _) = match montado {
+        Ok(x) => x,
+        Err(e) => return eprintln!("jornadas: {e:#}"),
+    };
+    let prs = match forja.prs_abertos().await {
+        Ok(p) => p,
+        Err(e) => return eprintln!("jornadas: não deu para listar os PRs: {e:#}"),
+    };
+    for pr in prs.into_iter().filter(|p| !p.rascunho && !p.de_fork) {
+        let n = pr.numero;
+        let prova = pasta()
+            .join("jornadas")
+            .join(format!("{n}-{}.md", &pr.sha[..pr.sha.len().min(12)]));
+        if prova.exists() {
+            continue;
+        }
+        match forja.pr(n).await {
+            Ok(Some((_, corpo))) if zylos_prs::jornada::ler(&corpo).is_some() => {}
+            Ok(_) => continue,
+            Err(e) => {
+                eprintln!("jornada #{n}: erro: {e:#}");
+                continue;
+            }
+        }
+        match jornada(n, false, 600).await {
+            Ok(0) => println!("jornada #{n}: passou"),
+            Ok(_) => println!("jornada #{n}: falhou"),
+            Err(e) => eprintln!("jornada #{n}: erro: {e:#}"),
+        }
+    }
 }
 
 /// 48.6: roda a jornada do corpo do PR numa worktree própria, passo a passo na sandbox,
@@ -287,7 +329,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             }
             println!("Clone da fila pronto em {}.", destino.display());
         }
-        PrsAcao::Rodar { simular } => {
+        PrsAcao::Rodar { simular, jornadas } => {
             let mut c = ler_config()?;
             c.fila.simular |= simular;
             let token = token()?;
@@ -324,6 +366,9 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&r)?);
             } else {
                 println!("{}", r.texto());
+            }
+            if jornadas && !simular {
+                jornadas_pendentes().await;
             }
         }
         PrsAcao::Sim { numero } => {
