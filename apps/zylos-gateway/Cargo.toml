@@ -66,7 +66,7 @@ zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 async-trait = "0.1"
-reqwest = { version = "0.12", features = ["json", "multipart"] }
+reqwest = { version = "0.12", features = ["json"] }
 tokio = { workspace = true }
 axum = { workspace = true }
 tower = { workspace = true }
@@ -102,15 +102,9 @@ chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 sha2 = { workspace = true }
 hmac = "0.12"
-sha1 = "0.10"
 hex = { workspace = true }
 ed25519-dalek = "2"
 rand = { workspace = true }
-# F49.10: servidor TURN/STUN embutido para a sala (webrtc-rs, MIT/Apache-2.0).
-turn = "0.17.4"
-util = { package = "webrtc-util", version = "0.17.4", default-features = false, features = ["conn", "vnet"] }
-str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
-opus-decoder = "0.1.1"
 base64 = "0.22"
 
 [dev-dependencies]

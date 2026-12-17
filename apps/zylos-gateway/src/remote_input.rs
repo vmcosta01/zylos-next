@@ -88,11 +88,6 @@ pub fn pode_injetar(c: Option<&zylos_auth::Claims>) -> bool {
 pub trait InjetorEntrada: Send + Sync {
     fn clique(&self, x: i32, y: i32, botao: &str) -> Result<(), String>;
     fn tecla(&self, tecla: &str, apertada: bool) -> Result<(), String>;
-    /// Onde o mouse está agora (coordenadas do sistema), se o injetor sabe ler. A sala usa
-    /// para notar que o dono mexeu no mouse (F49.15).
-    fn posicao(&self) -> Option<(i32, i32)> {
-        None
-    }
 }
 
 /// Por que um evento foi recusado (texto curto, vai para o cockpit).
@@ -488,11 +483,6 @@ impl InjetorEntrada for InjetorReal {
             .lock()
             .map_err(|_| "injetor travado".to_string())?;
         e.key(k, dir).map_err(|e| e.to_string())
-    }
-
-    fn posicao(&self) -> Option<(i32, i32)> {
-        use enigo::Mouse;
-        self.enigo.lock().ok()?.location().ok()
     }
 }
 
