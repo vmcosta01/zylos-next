@@ -311,6 +311,40 @@ pub fn chamada_bloqueada(
     None
 }
 
+/// F45.2: tira do resultado de uma ferramenta as linhas que começam por um caminho de
+/// "não carregue" (busca devolve `caminho:linha: texto`; listagem devolve só o caminho).
+/// Cada prefixo do primeiro pedaço da linha que termina antes de um `:` é testado, para
+/// aceitar `C:\pasta\a.md:3: texto` no Windows. Devolve quantas linhas saíram.
+pub fn filtrar_linhas(padroes: &[String], texto: &mut String, pasta: Option<&Path>) -> usize {
+    if padroes.is_empty() {
+        return 0;
+    }
+    let base = pasta.map(|p| normalizar(&p.to_string_lossy()));
+    let barrada = |linha: &str| {
+        let Some(pedaco) = linha.split_whitespace().next() else {
+            return false;
+        };
+        let cortes = pedaco
+            .match_indices(':')
+            .map(|(i, _)| &pedaco[..i])
+            .chain(std::iter::once(pedaco));
+        cortes.filter(|c| !c.is_empty()).any(|c| {
+            let caminho = match &base {
+                Some(base) if !e_absoluto(c) => normalizar(&format!("{base}/{c}")),
+                _ => normalizar(c),
+            };
+            padroes.iter().any(|padrao| casa(padrao, &caminho))
+        })
+    };
+    let antes = texto.lines().count();
+    let mantidas: Vec<&str> = texto.lines().filter(|l| !barrada(l)).collect();
+    let fora = antes - mantidas.len();
+    if fora > 0 {
+        *texto = mantidas.join("\n");
+    }
+    fora
+}
+
 impl Contrato {
     /// O padrão de "não carregue" casa com `caminho` (relativo à pasta da
     /// etapa, com `/`).
@@ -426,6 +460,20 @@ Texto livre (várias linhas) dizendo o que fazer.
 ## Checagem
 Texto livre: como a etapa é conferida. A etapa grava check.md com `pass` ou `fail: motivo` na primeira linha.
 ";
+
+    #[test]
+    fn filtra_linhas_de_busca_e_listagem_barradas() {
+        let padroes = vec!["/raiz/segredos".to_string(), "/raiz/*.env".to_string()];
+        let mut texto = "docs/a.md:3: ok\nsegredos/chave.txt:1: XYZ\n/raiz/segredos/b.md:2: W\n\
+                         segredos/c.md\n.env:1: K=1\ndocs/b.md"
+            .to_string();
+        let fora = filtrar_linhas(&padroes, &mut texto, Some(Path::new("/raiz")));
+        assert_eq!(fora, 4);
+        assert_eq!(texto, "docs/a.md:3: ok\ndocs/b.md");
+        let mut intacto = "nada a ver".to_string();
+        assert_eq!(filtrar_linhas(&[], &mut intacto, None), 0);
+        assert_eq!(intacto, "nada a ver");
+    }
 
     fn contrato(entradas: &[&str], nao_carregar: &[&str]) -> Contrato {
         Contrato {

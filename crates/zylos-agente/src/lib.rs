@@ -4227,6 +4227,25 @@ impl Agente {
                     }
                 }
             }
+            // F45.2: busca ou listagem não devolve linhas de arquivos em "não carregue".
+            if !e.limites.nao_carregar.is_empty() {
+                let pasta = self.pasta_da(e);
+                let mut fora = 0;
+                for p in partes.iter_mut() {
+                    if let Parte::Texto { texto } = p {
+                        fora += crate::contrato::filtrar_linhas(
+                            &e.limites.nao_carregar,
+                            texto,
+                            pasta.as_deref(),
+                        );
+                    }
+                }
+                if fora > 0 {
+                    notas.push(format!(
+                        "({fora} linha(s) de arquivos em \"não carregue\" saíram do resultado.)"
+                    ));
+                }
+            }
             for n in notas {
                 partes.push(Parte::texto(n));
             }
