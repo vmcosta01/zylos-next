@@ -64,15 +64,15 @@ const LIMITE_SEGORO: f64 = 0.85;
 /// Memória de fato utilizável: RAM livre e, só se a GPU estiver ligada, a VRAM.
 fn disponivel(maq: &Maquina) -> f64 {
     let vram = if maq.gpu_ligada { maq.vram_gb } else { 0.0 };
-    (maq.ram_livre_gb + vram).max(0.0)
+    (maq.ram_livre_gb.min(maq.ram_total_gb) + vram).max(0.0)
 }
 
 /// Camadas que realmente guardam KV cache.
 fn camadas_de_kv(m: &Modelo) -> u32 {
-    m.camadas_com_kv.unwrap_or(m.camadas)
+    m.camadas_com_kv.unwrap_or(m.camadas).min(m.camadas)
 }
 
-/// Bytes lidos por token gerado: só os pesos ATIVOS (MoE lê os ativos uma vez).
+/// GB lidos por token gerado (bilhões de parâmetros × bytes por peso): só os pesos ATIVOS (MoE lê os ativos uma vez).
 fn bytes_ativos_por_token(m: &Modelo) -> f64 {
     m.parametros_ativos_b * m.bits_por_peso / 8.0
 }
@@ -109,13 +109,13 @@ pub fn planejar(m: &Modelo, maq: &Maquina, p: &Pedido) -> Plano {
 
     let motivo = match veredito {
         Veredito::Cabe => format!(
-            "Cabe: {} GB de {} GB disponíveis, sobrando folga de {:.1} GB.",
+            "Cabe: {:.1} GB de {:.1} GB disponíveis, sobrando {:.1} GB.",
             total_gb,
             disp,
             disp - total_gb
         ),
         Veredito::Aperta => format!(
-            "Aperta: pede {:.1} GB e há {:.1} GB; quase sem folga.",
+            "Aperta: pede {:.1} GB e há {:.1} GB; passa da margem de segurança.",
             total_gb, disp
         ),
         Veredito::NaoCabe => format!(
@@ -200,7 +200,7 @@ mod testes {
         assert!(quase(p.folga_gb, 1.5));
         assert!(quase(p.total_gb, p.pesos_gb + p.kv_gb + 1.5));
         assert_eq!(p.veredito, Veredito::Cabe);
-        assert!(p.motivo.contains("GB"));
+        assert!(p.motivo.starts_with("Cabe:"));
     }
 
     #[test]
@@ -216,10 +216,18 @@ mod testes {
     }
 
     #[test]
+    fn camadas_com_kv_nao_passam_do_total() {
+        let m = maquina(26.0, 0.0, false);
+        let cheio = planejar(&modelo(4.5, None), &m, &pedido());
+        let exagero = planejar(&modelo(4.5, Some(500)), &m, &pedido());
+        assert!(quase(cheio.kv_gb, exagero.kv_gb));
+    }
+
+    #[test]
     fn testa_16_gb_livres_nao_cabe() {
         let p = planejar(&modelo(4.5, None), &maquina(16.0, 0.0, false), &pedido());
         assert_eq!(p.veredito, Veredito::NaoCabe);
-        assert!(!p.motivo.is_empty());
+        assert!(p.motivo.starts_with("Não cabe:"));
     }
 
     #[test]
