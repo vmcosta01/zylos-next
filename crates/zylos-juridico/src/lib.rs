@@ -30,6 +30,7 @@
 //! assert_eq!(r.confirmadas, 1);
 //! ```
 
+pub mod acervo_ctresb;
 pub mod ato;
 pub mod audiencia;
 pub mod autos;
