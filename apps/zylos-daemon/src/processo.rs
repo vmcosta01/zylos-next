@@ -280,7 +280,10 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "proc_pidpath grava num buffer fixo de 4096, como a Apple documenta"
+)]
 fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // SAFETY: proc_pidpath é uma chamada POSIX segura do libSystem do macOS.
     // O buffer tem tamanho fixo PROC_PIDPATHINFO_MAXSIZE (4096) conforme documentação da Apple.
@@ -325,7 +328,7 @@ fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos")))]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "kill com sinal 0 só testa se o processo existe")]
 fn identificar_unix_generico(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // SAFETY: kill com sinal 0 apenas verifica existência/permissões sem enviar sinal real.
     // É a forma POSIX padrão de checar se um PID existe quando não há /proc nem proc_pidpath.
@@ -348,7 +351,10 @@ fn identificar_unix_generico(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "OpenProcess com acesso limitado; handle nulo é conferido antes do uso"
+)]
 fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE};
     use windows_sys::Win32::System::Threading::{
@@ -406,7 +412,10 @@ fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 // ---------------------------------------------------------------------------
 
 #[cfg(unix)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "SIGTERM só depois de confirmar que o PID é do zylos"
+)]
 fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
     // SAFETY: Já validamos que o PID é do zylos e não é especial/auto.
     // SIGTERM é o sinal POSIX padrão para pedido gracioso de encerramento.
@@ -428,7 +437,10 @@ fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "handle com PROCESS_TERMINATE aberto depois de conferir a identidade do PID"
+)]
 fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
@@ -574,36 +586,48 @@ mod tests {
         assert!(matches!(r1, ResultadoSinal::Recusado { .. }));
     }
 
+    /// Processo falso do teste abaixo: o próprio binário de testes, rodando só este teste com a
+    /// variável ligada, fica dormindo. Sem a variável não faz nada.
+    #[cfg(unix)]
+    #[test]
+    fn dorme_como_gateway_falso() {
+        if std::env::var("ZYLOS_TESTE_DORMIR").is_ok() {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn identifica_e_encerra_processo_zylos_simulado() {
-        // Verifica se /bin/sleep existe; se não, pula o teste
-        if !Path::new("/bin/sleep").exists() {
-            eprintln!("Pulando teste: /bin/sleep não encontrado neste sistema");
-            return;
-        }
-
+        // O processo falso é o próprio binário de testes com o nome `zylos-gateway`. Antes era
+        // uma cópia de /bin/sleep, mas no Ubuntu 26.04 (coreutils em Rust) ele é um binário
+        // único que escolhe o utilitário pelo nome: chamado de `zylos-gateway`, saía na hora e
+        // o teste caía às vezes (exe ilegível de um zumbi, ou processo já morto na recusa).
+        let exe = std::env::current_exe().expect("binário de testes");
         let tempdir = tempfile::tempdir().expect("falha ao criar tempdir");
-        // Caminho canônico: no macOS o tempdir fica em /var, que é link para /private/var,
-        // e o sistema devolve o executável pelo caminho real.
+        // Caminho canônico: no macOS a pasta pode passar por link (/var → /private/var), e o
+        // sistema devolve o executável pelo caminho real.
         let pasta = std::fs::canonicalize(tempdir.path()).expect("tempdir canônico");
         let fake_gateway = pasta.join("zylos-gateway");
-        std::fs::copy("/bin/sleep", &fake_gateway).expect("falha ao copiar /bin/sleep");
-
-        // Torna executável (copia deve preservar, mas garantimos)
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(&fake_gateway, perms).ok();
-        }
+        // Cópia, não link físico: com link físico o macOS pode devolver o outro nome do arquivo.
+        std::fs::copy(&exe, &fake_gateway).expect("falha ao copiar o binário de testes");
 
         // ETXTBSY: outro teste do mesmo binário pode fazer fork enquanto a cópia ainda está
         // aberta para escrita; o filho dele herda o descritor até o exec e o nosso exec recebe
         // "Text file busy". Passa em milissegundos: tenta de novo só nesse erro.
         let mut tentativas = 0;
         let mut child = loop {
-            match Command::new(&fake_gateway).arg("30").spawn() {
+            match Command::new(&fake_gateway)
+                .args([
+                    "--exact",
+                    "processo::tests::dorme_como_gateway_falso",
+                    "--test-threads=1",
+                ])
+                .env("ZYLOS_TESTE_DORMIR", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
                 Ok(c) => break c,
                 Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tentativas < 50 => {
                     tentativas += 1;
