@@ -360,6 +360,37 @@ versao_texto: \"compilada (texto vigente)\"
     }
 
     #[test]
+    fn orfaos_so_do_ctresb() {
+        let raiz = TempDir::new().expect("tmp");
+        let acervo = raiz.path().join("acervo");
+        let sumulas = acervo.join("jsonl/sumulas/stj-sumulas-anotadas.jsonl");
+        let velha = acervo.join("jsonl/federal/lei-velha.jsonl");
+        fs::create_dir_all(sumulas.parent().unwrap()).expect("cria sumulas");
+        fs::create_dir_all(velha.parent().unwrap()).expect("cria federal");
+        fs::write(&sumulas, "{\"id\":\"anotada\"}\n").expect("órfão alheio");
+        fs::write(&velha, "{\"id\":\"velha\"}\n").expect("órfão do ctresb");
+        fs::write(
+            acervo.join("corpus-baseline.json"),
+            "{\"normas\":{\"lei-velha\":3}}",
+        )
+        .expect("baseline");
+        importar(
+            &montar_clone(raiz.path()),
+            &acervo,
+            &[Recorte::Constituicao, Recorte::Codigos],
+        )
+        .expect("importa");
+        assert!(sumulas.exists(), "órfão fora do recorte sobrevive");
+        assert!(!velha.exists(), "órfão do recorte é apagado");
+        let texto = fs::read_to_string(acervo.join("corpus-baseline.json")).expect("baseline");
+        let baseline: Baseline = serde_json::from_str(&texto).expect("lê baseline");
+        assert!(
+            !baseline.normas.contains_key("lei-velha"),
+            "baseline sem o órfão apagado"
+        );
+    }
+
+    #[test]
     fn sem_git_e_importacao_completa() {
         let raiz = TempDir::new().expect("tmp");
         let acervo = raiz.path().join("acervo");

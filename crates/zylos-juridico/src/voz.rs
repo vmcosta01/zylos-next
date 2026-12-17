@@ -65,6 +65,37 @@ fn padroes() -> Option<&'static Padroes> {
     .as_ref()
 }
 
+const FORMULAS: &[&str] = &[
+    "in verbis",
+    "data venia",
+    "ex positis",
+    "termos em que pede deferimento",
+    "nestes termos",
+    "requer a vossa excelência",
+    "senão vejamos",
+    "a saber",
+    "ipsis litteris",
+];
+
+/// Troca por espaços (mesmo número de bytes) cada fórmula de `FORMULAS` e cada intervalo
+/// numérico ("12–18", "1º–5º"), sem diferenciar caixa.
+fn apagar_isencoes(s: &str) -> String {
+    let mut out = s.to_string();
+    for f in FORMULAS {
+        if let Ok(re) = regex::Regex::new(&format!("(?i){}", regex::escape(f))) {
+            out = re
+                .replace_all(&out, |c: &regex::Captures| " ".repeat(c[0].len()))
+                .into_owned();
+        }
+    }
+    if let Ok(re) = regex::Regex::new(r"(?i)\d+[º°ª]?\s*[–—-]\s*\d+") {
+        out = re
+            .replace_all(&out, |c: &regex::Captures| " ".repeat(c[0].len()))
+            .into_owned();
+    }
+    out
+}
+
 /// Avalia o texto. Pesos: preâmbulo 3, clichê 2, excesso de conectivos 2, transição vazia e
 /// hedging 1 cada.
 pub fn avaliar(texto: &str) -> Voz {
@@ -84,7 +115,18 @@ pub fn avaliar(texto: &str) -> Voz {
             .replace_all(&s, |c: &regex::Captures| " ".repeat(c[0].len()))
             .into_owned();
     }
+    let baixo = s.to_lowercase();
     let mut achados = Vec::new();
+    for f in FORMULAS {
+        let n = baixo.matches(*f).count();
+        if n >= 3 {
+            achados.push(Achado {
+                tipo: "formula-repetida",
+                trecho: format!("{f} {n}×"),
+            });
+        }
+    }
+    s = apagar_isencoes(&s);
     let mut achado = |tipo, m: regex::Match| {
         achados.push(Achado {
             tipo,
