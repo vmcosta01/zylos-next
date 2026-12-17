@@ -79,31 +79,8 @@ impl AuditLog {
     }
 }
 
-/// Rota da sala de reunião (F49.1): a única onde o navegador pode pedir câmera e microfone.
-pub const ROTA_SALA: &str = "/sala";
-
-/// Permissions-Policy padrão: câmera, microfone, localização e pagamento negados.
-pub const PERMISSOES_PADRAO: &str = "camera=(), microphone=(), geolocation=(), payment=()";
-
-/// Permissions-Policy da sala: câmera, microfone e captura de tela só da própria origem.
-pub const PERMISSOES_SALA: &str =
-    "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()";
-
-/// Permissions-Policy para o caminho pedido: libera mídia só em `/sala` e abaixo de `/sala/`.
-pub fn permissoes_para(caminho: &str) -> &'static str {
-    let na_sala = caminho
-        .strip_prefix(ROTA_SALA)
-        .is_some_and(|resto| resto.is_empty() || resto.starts_with('/'));
-    if na_sala {
-        PERMISSOES_SALA
-    } else {
-        PERMISSOES_PADRAO
-    }
-}
-
 /// Security headers middleware — adds CSP, HSTS, X-Frame-Options, etc.
 pub async fn security_headers_middleware(request: Request, next: Next) -> Response {
-    let caminho = request.uri().path().to_owned();
     let mut response = next.run(request).await;
 
     let headers = response.headers_mut();
@@ -137,10 +114,10 @@ pub async fn security_headers_middleware(request: Request, next: Next) -> Respon
         HeaderValue::from_static("strict-origin-when-cross-origin"),
     );
 
-    // Permissions-Policy: mídia negada fora da sala (F49.1)
+    // Permissions-Policy: disable unnecessary browser features
     headers.insert(
         HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static(permissoes_para(&caminho)),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
 
     // Cache-Control for API responses: no-store prevents sensitive data caching
@@ -276,15 +253,6 @@ pub fn detect_path_traversal(input: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn permissoes_so_na_sala() {
-        assert_eq!(permissoes_para("/sala"), PERMISSOES_SALA);
-        assert_eq!(permissoes_para("/sala/abc"), PERMISSOES_SALA);
-        assert_eq!(permissoes_para("/salada"), PERMISSOES_PADRAO);
-        assert_eq!(permissoes_para("/api/sala"), PERMISSOES_PADRAO);
-        assert_eq!(permissoes_para("/"), PERMISSOES_PADRAO);
-    }
 
     #[test]
     fn test_sanitize_input_strips_null_bytes() {

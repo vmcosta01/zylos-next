@@ -57,9 +57,3 @@ crates/zylos-egress/src/mitm.rs  # Só monta certificados; a rede aparece no tes
 crates/zylos-sandbox/src/ponte/mod.rs  # Ponte do Windows (F56.12): só repassa bytes do cano para a porta do proxy local, que já registra cada pedido.
 apps/zylos-gateway/src/computer_view_api.rs  # Rotas de API local com trechos exibidos sendo puramente testes unitários.
 crates/zylos-browser-takeover/src/lib.rs  # Trechos exibidos são testes acessando banco SQLite local e mocks de WebSocket.
-
-# == Sala de reunião (F49): só abrem soquetes no próprio gateway para quem está na chamada; nada vai a terceiros.
-apps/zylos-gateway/src/sala_api.rs  # F49.4/49.10: sinalização da sala e escuta UDP do TURN no próprio gateway; não envia dados a nenhum serviço de fora.
-apps/zylos-gateway/src/sala_sfu.rs  # F49.6: SFU embutido escuta UDP local e repassa a mídia só entre as pessoas da mesma sala.
-apps/zylos-gateway/src/sala_turn.rs  # F49.10: servidor TURN próprio; escuta UDP e retransmite só para as pessoas da sala (redes internas bloqueadas).
-apps/zylos-gateway/src/sala_turn/tcp.rs  # F49.10: TURN por TCP/TLS no próprio gateway; só repassa ao UDP local do TURN e do SFU.

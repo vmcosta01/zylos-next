@@ -88,8 +88,7 @@ fn csp_para(index: &str) -> String {
     let scripts = hashes_dos_scripts(index).join(" ");
     format!(
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {scripts}; \
-         style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; \
-         font-src 'self' data:; \
+         style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
          connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; \
          frame-src http://localhost:* http://127.0.0.1:*; \
          frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -186,14 +185,6 @@ mod testes {
         assert_eq!(h.len(), 2, "{h:?}");
         let esperado = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(b"a()"));
         assert_eq!(h[0], format!("'sha256-{esperado}'"));
-    }
-
-    #[test]
-    fn csp_deixa_tocar_a_voz_do_agente_da_sala() {
-        // F49.11: a voz do agente chega como `data:audio/mpeg`.
-        let csp = csp_para("<html></html>");
-        assert!(csp.contains("media-src 'self' data: blob:"), "{csp}");
-        assert!(csp.contains("default-src 'self'"));
     }
 
     #[test]
