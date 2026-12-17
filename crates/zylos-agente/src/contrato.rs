@@ -336,8 +336,24 @@ pub fn filtrar_linhas(padroes: &[String], texto: &mut String, pasta: Option<&Pat
             padroes.iter().any(|padrao| casa(padrao, &caminho))
         })
     };
+    // Busca agrupada por arquivo (`rg --heading`): o caminho vem sozinho numa linha e as
+    // linhas achadas vêm depois como `12:texto` ou `12-texto`; elas saem junto do caminho.
+    let linha_do_grupo = |linha: &str| {
+        let digitos = linha.chars().take_while(char::is_ascii_digit).count();
+        digitos > 0 && matches!(linha[digitos..].chars().next(), Some(':' | '-'))
+    };
     let antes = texto.lines().count();
-    let mantidas: Vec<&str> = texto.lines().filter(|l| !barrada(l)).collect();
+    let mut no_grupo_barrado = false;
+    let mut mantidas: Vec<&str> = Vec::new();
+    for linha in texto.lines() {
+        if no_grupo_barrado && linha_do_grupo(linha) {
+            continue;
+        }
+        no_grupo_barrado = barrada(linha);
+        if !no_grupo_barrado {
+            mantidas.push(linha);
+        }
+    }
     let fora = antes - mantidas.len();
     if fora > 0 {
         *texto = mantidas.join("\n");
@@ -470,6 +486,12 @@ Texto livre: como a etapa é conferida. A etapa grava check.md com `pass` ou `fa
         let fora = filtrar_linhas(&padroes, &mut texto, Some(Path::new("/raiz")));
         assert_eq!(fora, 4);
         assert_eq!(texto, "docs/a.md:3: ok\ndocs/b.md");
+        let mut agrupado = "segredos/chave.txt\n1:XYZ\n2-ABC\ndocs/a.md\n3:ok".to_string();
+        assert_eq!(
+            filtrar_linhas(&padroes, &mut agrupado, Some(Path::new("/raiz"))),
+            3
+        );
+        assert_eq!(agrupado, "docs/a.md\n3:ok");
         let mut intacto = "nada a ver".to_string();
         assert_eq!(filtrar_linhas(&[], &mut intacto, None), 0);
         assert_eq!(intacto, "nada a ver");
