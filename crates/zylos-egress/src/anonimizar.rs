@@ -32,6 +32,12 @@ fn re_oab() -> Option<&'static Regex> {
     .as_ref()
 }
 
+fn re_marca() -> Option<&'static Regex> {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?i)\[{0,2}\s*(PROCESSO|OAB|PARTE)_(\d+)\s*\]{0,2}").ok())
+        .as_ref()
+}
+
 fn re_qualificacao() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
     R.get_or_init(|| {
@@ -193,11 +199,21 @@ impl Anonimizador {
         if self.de_marca.is_empty() {
             return texto.to_string();
         }
-        let mut s = texto.to_string();
-        for (marca, valor) in &self.de_marca {
-            s = s.replace(marca, valor);
-        }
-        s
+        let Some(re) = re_marca() else {
+            let mut s = texto.to_string();
+            for (marca, valor) in &self.de_marca {
+                s = s.replace(marca, valor);
+            }
+            return s;
+        };
+        re.replace_all(texto, |caps: &regex::Captures| {
+            let canonica = format!("[[{}_{}]]", caps[1].to_uppercase(), &caps[2]);
+            match self.de_marca.get(&canonica) {
+                Some(valor) => valor.clone(),
+                None => caps[0].to_string(),
+            }
+        })
+        .into_owned()
     }
 
     /// [`Self::desmascarar`] em todas as strings de um JSON.
@@ -234,6 +250,20 @@ impl Anonimizador {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desmascarar_pega_a_marca_escrita_de_jeito_errado() {
+        let mut an = Anonimizador::novo();
+        an.observar(AUTOS);
+        let _mascarado = an.mascarar(AUTOS);
+        let volta = an.desmascarar("[PARTE_1] e PARTE_1 e [[ parte_1 ]] e [[PARTE_99]]");
+        assert_eq!(
+            volta.matches("Maria Exemplo da Silva").count(),
+            3,
+            "{volta}"
+        );
+        assert!(volta.contains("[[PARTE_99]]"), "{volta}");
+    }
 
     const AUTOS: &str = "Processo 0000000-00.2026.8.99.0000, em segredo de justiça.\n\
         Autora: Maria Exemplo da Silva\nRéu: João Teste\n\

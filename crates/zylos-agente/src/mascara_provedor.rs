@@ -204,7 +204,7 @@ impl Cerebro for CerebroMascarado {
                 Parte::Raciocinio { texto, .. } => {
                     *texto = m.desmascarar(&a.desmascarar(texto));
                 }
-                _ => {}
+                Parte::Imagem { .. } => {}
             }
         }
         for c in r.chamadas.iter_mut() {
@@ -470,8 +470,13 @@ mod testes {
             .await
             .unwrap();
         // Na ida, o número não chega ao provedor.
+        assert_eq!(falso.visto.lock().unwrap().len(), 1);
         let visto = falso.visto.lock().unwrap()[0].clone();
-        assert!(!visto.contains("0000000-00.2026"), "{visto}");
+        assert!(
+            !visto.contains("0000000-00.2026.8.99.0000")
+                && !visto.contains("Maria Exemplo da Silva"),
+            "{visto}"
+        );
         // Na volta, o raciocínio mostrado na tela sai com o número real, não com a marca.
         assert_eq!(r.partes.len(), 1);
         match &r.partes[0] {
