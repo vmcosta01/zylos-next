@@ -6,7 +6,6 @@
 
 /// F49.11: o agente da reunião responde quando chamado pelo nome.
 pub mod agente_sala;
-pub mod controle;
 pub mod agui;
 /// Módulo approval.
 pub mod approval;
@@ -18,6 +17,7 @@ pub mod auth;
 pub mod cache;
 /// Módulo cockpit.
 pub mod cockpit;
+pub mod controle;
 /// Módulo equivalence approval.
 pub mod equivalence_approval;
 /// Tipos e estruturas de erros para live-comm.

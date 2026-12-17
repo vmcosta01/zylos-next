@@ -3,7 +3,7 @@
 //! Lógica pura (sem I/O nem relógio próprio: `agora` vem de quem chama), para a
 //! sinalização da sala (F49.4) usar. Convites têm 256 bits aleatórios, uso limitado,
 //! validade e limite de tentativas erradas por origem; só o sha256 do token fica guardado.
-//! Toda oferta/resposta SDP passa por `exigir_dtls_srtp`: mídia sem criptografia,
+//! Toda oferta/resposta SDP passa por [`exigir_dtls_srtp`](crate::sala::exigir_dtls_srtp): mídia sem criptografia,
 //! fingerprint fraca ou chave SDES em texto são recusadas com erro claro.
 
 use std::collections::HashMap;

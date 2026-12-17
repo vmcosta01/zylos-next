@@ -159,9 +159,22 @@ impl TranscritorHttp {
     }
 }
 
+/// F54.3: toda saída com dados da pessoa (aqui, a fala) passa pelo recibo antes do envio.
+fn recibo_de_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), String> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::ProvedorIa, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 #[async_trait::async_trait]
 impl Transcritor for TranscritorHttp {
     async fn transcrever(&self, wav: Vec<u8>) -> Result<String, String> {
+        recibo_de_saida(&self.cfg.url, &wav, "ZYLOS_TRANSCRICAO_URL")?;
         let arquivo = reqwest::multipart::Part::bytes(wav)
             .file_name("fala.wav")
             .mime_str("audio/wav")
