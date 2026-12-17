@@ -4,9 +4,9 @@
 //! ```text
 //! <!-- zylos:jornada -->
 //! ### Jornada para conferir
-//! - `cargo run -q -p exemplo -- ola` → `Olá`
+//! - `./meu-app ola` → `Olá`
 //! - `test -f saida.txt`
-//! - `exemplo --quebrar` ✗ → `erro:`
+//! - `./meu-app --quebrar` ✗ → `erro:`
 //! <!-- /zylos:jornada -->
 //! ```
 //!
@@ -337,7 +337,7 @@ mod tests {
     #[tokio::test]
     async fn jornada_passa_no_pr_bom_e_falha_no_quebrado() {
         let corpo = format!(
-            "{INICIO}\n- `exemplo ola` → `Olá`\n- `exemplo --quebrar` ✗ → `erro:`\n- `test -f saida.txt`\n{FIM}"
+            "{INICIO}\n- `exemplo ola` → `Olá`\n- `./meu-app --quebrar` ✗ → `erro:`\n- `test -f saida.txt`\n{FIM}"
         );
         let passos = ler(&corpo).unwrap().unwrap();
         // O "app" do PR: no bom, `ola` cumprimenta; no quebrado, sai com 1.

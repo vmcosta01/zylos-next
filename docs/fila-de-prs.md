@@ -94,9 +94,9 @@ O corpo do PR pode descrever, em passos, como provar que a mudança funciona:
 ```text
 <!-- zylos:jornada -->
 ### Jornada para conferir
-- `cargo run -q -p exemplo -- ola` → `Olá`
+- `./meu-app ola` → `Olá`
 - `test -f saida.txt`
-- `exemplo --quebrar` ✗ → `erro:`
+- `./meu-app --quebrar` ✗ → `erro:`
 <!-- /zylos:jornada -->
 ```
 
