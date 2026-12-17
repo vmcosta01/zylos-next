@@ -50,6 +50,10 @@ pub fn rodar(a: ArgsAutos, json: bool) -> Result<i32> {
     let bytes = std::fs::read(&a.arquivo)
         .with_context(|| format!("não li o PDF {}", a.arquivo.display()))?;
     let pags = paginas(&a.arquivo)?;
+    // O texto tem de ser do mesmo PDF cujos bytes viram prova: trocado no meio, para.
+    if std::fs::read(&a.arquivo).ok().as_deref() != Some(bytes.as_slice()) {
+        bail!("o PDF mudou durante a leitura; rode de novo");
+    }
     let (sistema, pecas) = autos::pecas(&pags);
     let remissoes = autos::remissoes(&pecas, &pags);
     let revisao = prova::forense_revisao(&bytes);
@@ -59,19 +63,26 @@ pub fn rodar(a: ArgsAutos, json: bool) -> Result<i32> {
     if a.hashes {
         let quando = chrono::Utc::now().to_rfc3339();
         let novos = hashes_dos_autos(&bytes, &pags, &pecas, &quando);
-        let caminho = PathBuf::from(format!("{}.hashes.json", a.arquivo.display()));
-        if caminho.exists() {
+        let mut nome = a.arquivo.as_os_str().to_os_string();
+        nome.push(".hashes.json");
+        let caminho = PathBuf::from(nome);
+        let texto =
+            serde_json::to_string_pretty(&novos).context("falha ao serializar os hashes")?;
+        // create_new: o primeiro registro é a prova e nunca é sobrescrito, nem em corrida.
+        let novo = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&caminho);
+        if let Ok(mut f) = novo {
+            std::io::Write::write_all(&mut f, texto.as_bytes())
+                .with_context(|| format!("não gravei {}", caminho.display()))?;
+        } else {
             let antes = std::fs::read_to_string(&caminho)
                 .with_context(|| format!("não li {}", caminho.display()))?;
             let antes: HashesAutos =
                 serde_json::from_str(&antes).context("registro de hashes inválido")?;
             diferenca = Some(comparar(&antes, &novos));
             mudou = diferenca.as_ref().is_some_and(|d| !d.nenhuma());
-        } else {
-            let texto =
-                serde_json::to_string_pretty(&novos).context("falha ao serializar os hashes")?;
-            std::fs::write(&caminho, texto)
-                .with_context(|| format!("não gravei {}", caminho.display()))?;
         }
         hashes = Some(novos);
     }
@@ -144,9 +155,15 @@ pub fn rodar(a: ArgsAutos, json: bool) -> Result<i32> {
 
 /// O texto de cada página (o `pdftotext` separa as páginas com form feed).
 fn paginas(arquivo: &Path) -> Result<Vec<String>> {
+    // Nome começando com "-" seria lido como opção do pdftotext.
+    let arquivo = if arquivo.is_relative() {
+        Path::new(".").join(arquivo)
+    } else {
+        arquivo.to_path_buf()
+    };
     let saida = Command::new("pdftotext")
         .args(["-layout", "-enc", "UTF-8"])
-        .arg(arquivo)
+        .arg(&arquivo)
         .arg("-")
         .output()
         .context("não achei o pdftotext: instale o poppler")?;

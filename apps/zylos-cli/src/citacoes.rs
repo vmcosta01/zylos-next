@@ -147,6 +147,9 @@ pub fn rodar(a: ArgsCitacoes, json: bool) -> Result<i32> {
     } else {
         print!("{}", zylos_juridico::relatorio_texto(&r));
     }
+    if a.conferir_referencia && a.clone.is_none() {
+        anyhow::bail!("--conferir-referencia precisa de --clone (ou ZYLOS_LEIS_CLONE)");
+    }
     let mut ruim = r.tem_inexistente();
     if a.conferir_referencia {
         for item in &r.itens {

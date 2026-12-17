@@ -79,7 +79,8 @@ fn credenciais() -> Result<(String, String)> {
 // F66.16: aprovação do dono, envio mTLS e registro local
 /// Pede a confirmação digitada. Sem terminal (pipe, robô, modelo), recusa: aprovação é do dono.
 fn aprovar(resumo: &str, impressao: &str, palavra: &str) -> Result<bool> {
-    if !std::io::stdin().is_terminal() {
+    // O dono tem de VER a impressão que vai digitar: entrada e saída no terminal.
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         bail!("a aprovação precisa de um terminal com o dono presente");
     }
     let curto: String = impressao.chars().take(8).collect();
@@ -144,6 +145,8 @@ fn registrar(caminho: &std::path::Path, linha: &serde_json::Value) -> Result<()>
         .with_context(|| format!("não foi possível abrir o registro {}", caminho.display()))?;
     writeln!(arquivo, "{}", linha)?;
     arquivo.flush()?;
+    // O registro é a prova do envio: vai para o disco antes de seguir.
+    arquivo.sync_all()?;
     Ok(())
 }
 /// Roda e devolve o código de saída.
@@ -212,10 +215,22 @@ pub async fn rodar(a: ArgsNfse) -> Result<i32> {
     };
     // registro prévio e envio
     registrar(&a.registro, &reg)?;
-    let (status, resposta) = enviar(amb, &alvo, &corpo, &chave_pem, &cert_pem).await?;
-    let resp_reg = serde_json::json!({"quando": agora.to_rfc3339(), "acao": "resposta", "id": id, "status": status, "resposta": resposta});
-    registrar(&a.registro, &resp_reg)?;
+    let (status, resposta) = match enviar(amb, &alvo, &corpo, &chave_pem, &cert_pem).await {
+        Ok(r) => r,
+        Err(erro) => {
+            // O pedido pode ter chegado: fica registrado para não repetir às cegas.
+            let falha = serde_json::json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "falha", "id": id, "erro": format!("{erro:#}")});
+            if let Err(e) = registrar(&a.registro, &falha) {
+                eprintln!("⚠️ não consegui registrar a falha: {e:#}");
+            }
+            return Err(erro.context("o envio falhou; confira no portal antes de tentar de novo"));
+        }
+    };
     println!("status: {status}");
     println!("{resposta}");
+    let resp_reg = serde_json::json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "resposta", "id": id, "status": status, "resposta": resposta});
+    if let Err(e) = registrar(&a.registro, &resp_reg) {
+        eprintln!("⚠️ a resposta acima não foi registrada: {e:#}");
+    }
     Ok(if (200..300).contains(&status) { 0 } else { 1 })
 }

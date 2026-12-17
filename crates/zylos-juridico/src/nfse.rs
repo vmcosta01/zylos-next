@@ -78,6 +78,11 @@ pub enum ErroNfse {
 }
 /// Escapa & < > para texto em XML.
 fn esc(s: &str) -> String {
+    // Caracteres de controle são ilegais em XML 1.0 (fora tab e quebras): saem do texto.
+    let s: String = s
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .collect();
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -164,6 +169,9 @@ pub fn validar(e: &Emitente, p: &Pedido, hoje: chrono::NaiveDate) -> Result<(), 
     if p.competencia > hoje {
         return Err(ErroNfse::Dados("competencia nao pode ser futura".into()));
     }
+    if p.numero == 0 || p.numero > 999_999_999_999_999 {
+        return Err(ErroNfse::Dados("número da DPS: 1 a 15 dígitos".into()));
+    }
     let serie = p.serie.trim();
     if serie.is_empty() || serie.len() > 5 || !serie.bytes().all(|c| c.is_ascii_digit()) {
         return Err(ErroNfse::Dados("serie: 1 a 5 digitos".into()));
@@ -243,7 +251,10 @@ pub fn montar_dps(
     s.push_str("<prest>");
     s.push_str(&t("CNPJ", &cnpj));
     if let Some(im) = &e.inscricao_municipal {
-        s.push_str(&t("IM", &digitos(im)));
+        let im = digitos(im);
+        if !im.is_empty() {
+            s.push_str(&t("IM", &im));
+        }
     }
     s.push_str("<regTrib>");
     s.push_str(&t("opSimpNac", &e.op_simples));
