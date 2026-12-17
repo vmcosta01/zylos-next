@@ -37,6 +37,7 @@ pub mod autos;
 pub mod calendario;
 pub mod caso;
 pub mod cnj;
+pub mod contraditorio;
 pub mod datajud;
 pub mod djen;
 pub mod exner;
