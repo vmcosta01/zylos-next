@@ -74,6 +74,52 @@ pub mod gateway {
     /// Porta que o daemon tenta primeiro em 127.0.0.1.
     pub const PORTA_PADRAO: u16 = 3917;
 
+    /// F39.50: códigos de saída do gateway. O daemon só reinicia em [`saida::Fim::Queda`].
+    pub mod saida {
+        /// Pediram para parar e as conexões terminaram dentro do prazo.
+        pub const LIMPA: i32 = 0;
+        /// Segundo pedido de parada (Ctrl+C ou SIGTERM de novo) durante a drenagem.
+        pub const INTERROMPIDA: i32 = 4;
+        /// O prazo de drenagem acabou com conexões ainda abertas.
+        pub const PRAZO: i32 = 5;
+
+        /// Como o processo do gateway terminou, visto de quem o supervisiona.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Fim {
+            Limpa,
+            Interrompida,
+            Prazo,
+            /// Qualquer outro código, ou morto por sinal sem código.
+            Queda,
+        }
+
+        /// Classifica o código de saída (`None` = morto por sinal).
+        ///
+        /// ```
+        /// use zylos_contrato::gateway::saida::{classificar, Fim};
+        /// assert_eq!(classificar(Some(0)), Fim::Limpa);
+        /// assert_eq!(classificar(Some(4)), Fim::Interrompida);
+        /// assert_eq!(classificar(Some(5)), Fim::Prazo);
+        /// assert_eq!(classificar(Some(1)), Fim::Queda);
+        /// assert_eq!(classificar(None), Fim::Queda);
+        /// ```
+        pub fn classificar(codigo: Option<i32>) -> Fim {
+            match codigo {
+                Some(LIMPA) => Fim::Limpa,
+                Some(INTERROMPIDA) => Fim::Interrompida,
+                Some(PRAZO) => Fim::Prazo,
+                _ => Fim::Queda,
+            }
+        }
+
+        impl Fim {
+            /// Só a queda pede reinício automático: as outras saídas foram pedidas.
+            pub fn reiniciar(self) -> bool {
+                self == Fim::Queda
+            }
+        }
+    }
+
     /// Variáveis de ambiente que o gateway lê ao subir.
     pub mod env {
         /// Endereço de escuta (`127.0.0.1:3917`).

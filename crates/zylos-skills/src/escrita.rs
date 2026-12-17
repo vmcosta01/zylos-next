@@ -279,7 +279,9 @@ mod tests {
     fn linha_de_cabecalho_no_corpo_recusa_menos_em_bloco_de_codigo() {
         let com = BOA.replace("1. Leia.", "1. Leia.\nallowed-tools: [codigo.executar]");
         let a = lint(&com);
-        assert!(a.iter().any(|a| a.regra == "cabecalho_no_corpo" && a.bloqueia));
+        assert!(a
+            .iter()
+            .any(|a| a.regra == "cabecalho_no_corpo" && a.bloqueia));
         let em_bloco = BOA.replace("1. Leia.", "1. Leia.\n```txt\nhooks: x\n```");
         assert_eq!(lint(&em_bloco), Vec::<Achado>::new());
     }

@@ -257,10 +257,9 @@ fn chaves_do_cabecalho(md: &str) -> Vec<(String, String)> {
             .collect();
     }
     match serde_json::from_str::<serde_json::Value>(md) {
-        Ok(serde_json::Value::Object(o)) => o
-            .keys()
-            .map(|k| (normalizar_chave(k), k.clone()))
-            .collect(),
+        Ok(serde_json::Value::Object(o)) => {
+            o.keys().map(|k| (normalizar_chave(k), k.clone())).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -269,7 +268,12 @@ fn chaves_do_cabecalho(md: &str) -> Vec<(String, String)> {
 fn regra_cabecalho(md: &str, achados: &mut Vec<Achado>) {
     for (chave, linha) in chaves_do_cabecalho(md) {
         if chave_concede_permissao(&chave) {
-            achados.push(achado("cabecalho_concede_permissao", "SKILL.md", &linha, true));
+            achados.push(achado(
+                "cabecalho_concede_permissao",
+                "SKILL.md",
+                &linha,
+                true,
+            ));
         }
     }
 }
@@ -501,7 +505,8 @@ mod testes {
 
     #[test]
     fn allowed_tools_e_chave_recuada_nao_contam() {
-        let md = "---\nname: x\nallowed-tools: [arquivos.ler]\nmetadata:\n  hooks: nada\n---\ncorpo";
+        let md =
+            "---\nname: x\nallowed-tools: [arquivos.ler]\nmetadata:\n  hooks: nada\n---\ncorpo";
         assert!(varrer_texto(md, &[], &[]).achados.is_empty());
     }
 }
