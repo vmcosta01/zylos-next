@@ -83,14 +83,15 @@ impl Verificador {
                 Err(_) => false,
             },
             Verificador::Numero { valor, tolerancia } => {
-                ultimo_numero(limpo).map_or(false, |n| (n - valor).abs() <= tolerancia.abs())
+                ultimo_numero(limpo).is_some_and(|n| (n - valor).abs() <= tolerancia.abs())
             }
-            Verificador::Json { campos } => match serde_json::from_str::<serde_json::Value>(limpo).ok().or_else(|| {
-                primeiro_bloco(limpo).and_then(|b| serde_json::from_str(b).ok())
-            }) {
+            Verificador::Json { campos } => match serde_json::from_str::<serde_json::Value>(limpo)
+                .ok()
+                .or_else(|| primeiro_bloco(limpo).and_then(|b| serde_json::from_str(b).ok()))
+            {
                 Some(serde_json::Value::Object(obj)) => campos
                     .iter()
-                    .all(|campo| obj.get(campo.as_str()).map_or(false, |v| !v.is_null())),
+                    .all(|campo| obj.get(campo.as_str()).is_some_and(|v| !v.is_null())),
                 _ => false,
             },
             Verificador::Escolha { certa } => {
@@ -98,7 +99,9 @@ impl Verificador {
                 match texto_apos_resposta(limpo) {
                     Some(t) if !t.is_empty() => t.to_uppercase() == certa,
                     Some(_) => false,
-                    None => letra_isolada(limpo).map_or(false, |l| l.to_uppercase().to_string() == certa),
+                    None => {
+                        letra_isolada(limpo).is_some_and(|l| l.to_uppercase().to_string() == certa)
+                    }
                 }
             }
         }
@@ -139,7 +142,7 @@ fn ultimo_numero(texto: &str) -> Option<f64> {
         while j < c.len() && c[j].is_ascii_digit() {
             j += 1;
         }
-        if c.get(j) == Some(&',') && c.get(j + 1).map_or(false, char::is_ascii_digit) {
+        if c.get(j) == Some(&',') && c.get(j + 1).is_some_and(char::is_ascii_digit) {
             j += 1;
             while j < c.len() && c[j].is_ascii_digit() {
                 j += 1;
@@ -218,6 +221,15 @@ mod testes {
     use super::*;
 
     #[test]
+    fn corpus_dourado_tem_36_tarefas_em_6_categorias() {
+        let tarefas =
+            ler_corpus(include_str!("../corpus/dourado-pt.jsonl")).expect("corpus válido");
+        assert_eq!(tarefas.len(), 36);
+        let categorias: HashSet<&str> = tarefas.iter().map(|t| t.categoria.as_str()).collect();
+        assert_eq!(categorias.len(), 6);
+    }
+
+    #[test]
     fn contem_todos_os_termos() {
         let v = Verificador::Contem {
             termos: vec!["Rust".into(), "corpus".into()],
@@ -242,12 +254,10 @@ mod testes {
         };
         assert!(v.confere("12 km"));
         assert!(!v.confere("doze quilômetros"));
-        assert!(
-            !Verificador::Regex {
-                padrao: r"^([".into()
-            }
-            .confere("qualquer")
-        );
+        assert!(!Verificador::Regex {
+            padrao: r"^([".into()
+        }
+        .confere("qualquer"));
     }
 
     #[test]

@@ -186,7 +186,9 @@ mod testes {
 
     // Única chamada dependente do corpus: ajuste aqui se o construtor for outro.
     fn verificador_qualquer() -> Verificador {
-        Verificador::Contem { termos: vec!["ok".into()] }
+        Verificador::Contem {
+            termos: vec!["ok".into()],
+        }
     }
 
     fn tarefa_de_exemplo(sistema: Option<&str>) -> Tarefa {
@@ -240,7 +242,7 @@ mod testes {
             &tarefa_de_exemplo(Some("você é um agente")),
             &enchimento,
         );
-        let mensagens = corpo["mensagens"].as_array().cloned().unwrap_or_default();
+        let mensagens = corpo["messages"].as_array().cloned().unwrap_or_default();
         assert_eq!(mensagens.len(), 2);
         let primeira = mensagens[0]["content"].as_str().unwrap_or("");
         assert_eq!(mensagens[0]["role"], serde_json::json!("system"));
@@ -266,7 +268,7 @@ mod testes {
             &tarefa_de_exemplo(None),
             "só enchimento",
         );
-        let mensagens = corpo["mensagens"].as_array().cloned().unwrap_or_default();
+        let mensagens = corpo["messages"].as_array().cloned().unwrap_or_default();
         assert_eq!(mensagens.len(), 2);
         assert_eq!(mensagens[0]["content"], serde_json::json!("só enchimento"));
     }

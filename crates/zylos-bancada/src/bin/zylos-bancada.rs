@@ -1,16 +1,11 @@
 //! Comando de linha da bancada: medir, resumir, comparar e planejar.
 
-use std::env;
-use std::fs;
-use std::io::Write;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
-use zylos_bancada::corpus::Tarefa;
+use zylos_bancada::corpus::ler_corpus;
 use zylos_bancada::medicao::{Alvo, Medida};
-use zylos_bancada::planejador::{Maquina, Modelo, Pedido, planejar};
-use zylos_bancada::relatorio::{comparar, resumir};
+use zylos_bancada::relatorio::resumir;
 
 #[derive(Parser)]
 #[command(name = "zylos-bancada", version, about = "Bancada de medição do zylos")]
@@ -22,29 +17,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Comando {
     /// Mede alvos contra o corpus e grava cada medida em JSONL
-    Medir {
-        #[arg(long)]
-        endereco: String,
-        #[arg(long)]
-        modelo: String,
-        /// Nome da variável de ambiente com a chave (nunca a chave em si)
-        #[arg(long)]
-        chave_env: Option<String>,
-        #[arg(long)]
-        corpus: PathBuf,
-        #[arg(long, default_value = "0,2000,8000")]
-        enchimentos: String,
-        #[arg(long, default_value_t = 3)]
-        rodadas: u32,
-        #[arg(long, default_value_t = 1)]
-        aquecimento: u32,
-        #[arg(long)]
-        categorias: Option<String>,
-        #[arg(long)]
-        limite: Option<usize>,
-        #[arg(long)]
-        saida: PathBuf,
-    },
+    Medir(ArgsMedir),
     /// Resume um arquivo JSONL em markdown
     Resumir {
         #[arg(long)]
@@ -64,9 +37,9 @@ enum Comando {
         #[arg(long)]
         maquina_json: PathBuf,
         #[arg(long)]
-        contexto: usize,
-        #[arg(long, default_value_t = 16)]
-        bits_kv: u32,
+        contexto: u32,
+        #[arg(long, default_value_t = 16.0)]
+        bits_kv: f64,
     },
 }
 
@@ -103,11 +76,34 @@ fn lista_usize(texto: &str) -> Result<Vec<usize>, String> {
     }
     Ok(saida)
 }
+
+#[derive(clap::Args)]
+struct ArgsMedir {
+    #[arg(long)]
+    endereco: String,
+    #[arg(long)]
+    modelo: String,
+    /// Nome da variável de ambiente com a chave (nunca a chave em si)
+    #[arg(long)]
+    chave_env: Option<String>,
+    #[arg(long)]
+    corpus: PathBuf,
+    #[arg(long, default_value = "0,2000,8000")]
+    enchimentos: String,
+    #[arg(long, default_value_t = 3)]
+    rodadas: u32,
+    #[arg(long, default_value_t = 1)]
+    aquecimento: u32,
+    #[arg(long)]
+    categorias: Option<String>,
+    #[arg(long)]
+    limite: Option<usize>,
+    #[arg(long)]
+    saida: PathBuf,
+}
+
 /// Roda o subcomando `medir`: grava cada `Medida` em JSONL assim que ela termina.
-/// Campos de `ArgsMedir`: endereco, modelo, chave_env, corpus, enchimentos,
-/// categorias, saida (`String`/`Option<String>`), limite (`Option<usize>`),
-/// rodadas e aquecimento (`u32`).
-async fn cmd_medir(args: ArgsMedir) -> Result<(), String> {
+async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
     use std::io::Write;
     use std::time::Duration;
     let enchimentos = lista_usize(&args.enchimentos)?;
@@ -122,16 +118,19 @@ async fn cmd_medir(args: ArgsMedir) -> Result<(), String> {
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty())
         .collect();
-    let tarefas: Vec<_> = ler_corpus(&args.corpus)?
-        .into_iter()
-        .filter(|t| {
-            categorias.is_empty()
-                || categorias
-                    .iter()
-                    .any(|c| c.as_str() == t.categoria.as_str())
-        })
-        .take(args.limite.unwrap_or(usize::MAX))
-        .collect();
+    let tarefas: Vec<_> = ler_corpus(
+        &std::fs::read_to_string(&args.corpus)
+            .map_err(|e| format!("não li o corpus {}: {e}", args.corpus.display()))?,
+    )?
+    .into_iter()
+    .filter(|t| {
+        categorias.is_empty()
+            || categorias
+                .iter()
+                .any(|c| c.as_str() == t.categoria.as_str())
+    })
+    .take(args.limite.unwrap_or(usize::MAX))
+    .collect();
     if tarefas.is_empty() {
         return Err("o corpus não tem tarefas para essas categorias".to_string());
     }
@@ -156,14 +155,8 @@ async fn cmd_medir(args: ArgsMedir) -> Result<(), String> {
         .append(true)
         .open(caminho)
         .map_err(|e| format!("não deu para abrir {}: {e}", caminho.display()))?;
-    let taxa = |m: &Medida| -> f64 {
-        let v = serde_json::to_value(m).ok()?;
-        ["palavras_por_segundo", "palavras_por_s", "velocidade"]
-            .iter()
-            .filter_map(|k| v.get(*k).and_then(|x| x.as_f64()))
-            .next()
-    };
-    let total = enchimentos.len() * tarefas.len();
+    let taxa = |m: &Medida| m.tempos.geracao_tok_s().unwrap_or(0.0);
+    let total = enchimentos.len() * tarefas.len() * (args.rodadas + args.aquecimento) as usize;
     let mut passo = 0usize;
     let mut medidas: Vec<Medida> = Vec::new();
     for enchimento in &enchimentos {
@@ -175,9 +168,15 @@ async fn cmd_medir(args: ArgsMedir) -> Result<(), String> {
                     args.rodadas
                 };
                 for i in 0..rodadas {
-                    let medida =
-                        medicao::medir(&cliente, &alvo, tarefa, *enchimento, i + 1, aquecimento)
-                            .await;
+                    let medida = zylos_bancada::medicao::medir(
+                        &cliente,
+                        &alvo,
+                        tarefa,
+                        *enchimento,
+                        i + 1,
+                        aquecimento,
+                    )
+                    .await;
                     let linha = serde_json::to_string(&medida)
                         .map_err(|e| format!("falha ao serializar a medida: {e}"))?;
                     arquivo
@@ -205,11 +204,14 @@ async fn main() {
     let cli = Cli::parse();
     let resultado = match cli.comando {
         Comando::Medir(m) => cmd_medir(&m).await,
-        Comando::Resumir(r) => cmd_resumir(&r.entrada),
-        Comando::Comparar(c) => cmd_comparar(&c.a, &c.b),
-        Comando::Planejar(p) => {
-            cmd_planejar(&p.modelo_json, &p.maquina_json, p.contexto, p.bits_kv)
-        }
+        Comando::Resumir { entrada } => cmd_resumir(&entrada),
+        Comando::Comparar { a, b } => cmd_comparar(&a, &b),
+        Comando::Planejar {
+            modelo_json,
+            maquina_json,
+            contexto,
+            bits_kv,
+        } => cmd_planejar(&modelo_json, &maquina_json, contexto, bits_kv),
     };
     if let Err(mensagem) = resultado {
         eprintln!("erro: {mensagem}");
@@ -217,9 +219,9 @@ async fn main() {
     }
 }
 
-fn cmd_resumir(entrada: &str) -> Result<(), String> {
-    let texto =
-        std::fs::read_to_string(entrada).map_err(|_| format!("não li o arquivo {entrada}"))?;
+fn cmd_resumir(entrada: &Path) -> Result<(), String> {
+    let texto = std::fs::read_to_string(entrada)
+        .map_err(|_| format!("não li o arquivo {}", entrada.display()))?;
     let medidas = ler_medidas(&texto)?;
     println!(
         "{}",
@@ -228,13 +230,12 @@ fn cmd_resumir(entrada: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_comparar(entrada_a: &str, entrada_b: &str) -> Result<(), String> {
-    let a = ler_medidas(
-        &std::fs::read_to_string(entrada_a).map_err(|_| format!("não li o arquivo {entrada_a}"))?,
-    )?;
-    let b = ler_medidas(
-        &std::fs::read_to_string(entrada_b).map_err(|_| format!("não li o arquivo {entrada_b}"))?,
-    )?;
+fn cmd_comparar(entrada_a: &Path, entrada_b: &Path) -> Result<(), String> {
+    let ler = |c: &Path| {
+        std::fs::read_to_string(c).map_err(|_| format!("não li o arquivo {}", c.display()))
+    };
+    let a = ler_medidas(&ler(entrada_a)?)?;
+    let b = ler_medidas(&ler(entrada_b)?)?;
     println!(
         "{}",
         zylos_bancada::relatorio::comparar(&a, &b).em_markdown()
@@ -243,12 +244,14 @@ fn cmd_comparar(entrada_a: &str, entrada_b: &str) -> Result<(), String> {
 }
 
 fn cmd_planejar(
-    modelo_json: &str,
-    maquina_json: &str,
-    contexto: usize,
-    bits_kv: u32,
+    modelo_json: &Path,
+    maquina_json: &Path,
+    contexto: u32,
+    bits_kv: f64,
 ) -> Result<(), String> {
-    let ler = |c: &str| std::fs::read_to_string(c).map_err(|_| format!("não li o arquivo {c}"));
+    let ler = |c: &Path| {
+        std::fs::read_to_string(c).map_err(|_| format!("não li o arquivo {}", c.display()))
+    };
     let modelo: zylos_bancada::planejador::Modelo = serde_json::from_str(&ler(modelo_json)?)
         .map_err(|e| format!("modelo-json inválido: {e}"))?;
     let maquina: zylos_bancada::planejador::Maquina = serde_json::from_str(&ler(maquina_json)?)
@@ -263,37 +266,6 @@ fn cmd_planejar(
         serde_json::to_string_pretty(&plano).map_err(|e| e.to_string())?
     );
     Ok(())
-}
-
-/// Lê medidas em JSONL (uma por linha), ignorando linhas vazias.
-fn ler_medidas(texto: &str) -> Result<Vec<zylos_bancada::medicao::Medida>, String> {
-    let mut medidas = Vec::new();
-    for (i, linha) in texto.lines().enumerate() {
-        let linha = linha.trim();
-        if linha.is_empty() {
-            continue;
-        }
-        medidas.push(
-            serde_json::from_str(linha).map_err(|e| format!("linha {} inválida: {e}", i + 1))?,
-        );
-    }
-    Ok(medidas)
-}
-
-/// Converte "0,2000,8000" em lista de números, sem aceitar sobras.
-fn lista_usize(texto: &str) -> Result<Vec<usize>, String> {
-    let mut lista = Vec::new();
-    for parte in texto.split(',') {
-        let parte = parte.trim();
-        match parte.parse::<usize>() {
-            Ok(valor) => lista.push(valor),
-            Err(_) => return Err(format!("não é número: {parte:?}")),
-        }
-    }
-    if lista.is_empty() {
-        return Err("lista vazia".to_string());
-    }
-    Ok(lista)
 }
 
 #[cfg(test)]
@@ -313,7 +285,7 @@ mod testes {
 
     #[test]
     fn ler_medidas_vazio_e_ruim() {
-        assert_eq!(ler_medidas("\n \n").unwrap(), Vec::new());
+        assert!(ler_medidas("\n \n").unwrap().is_empty());
         assert!(ler_medidas("{ }\nlixo").is_err());
     }
 }

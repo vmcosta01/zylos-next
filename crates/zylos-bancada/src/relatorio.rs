@@ -1,5 +1,5 @@
 use crate::estatistica::{
-    Intervalo, LIMITE_REGRESSAO, Tendencia, bootstrap_mediana, comparar_velocidade, mcnemar_exato,
+    bootstrap_mediana, comparar_velocidade, mcnemar_exato, Intervalo, Tendencia, LIMITE_REGRESSAO,
 };
 use crate::medicao::Medida;
 use serde::{Deserialize, Serialize};
@@ -139,6 +139,7 @@ pub fn comparar(a: &[Medida], b: &[Medida]) -> Comparacao {
     let (mapa_a, mapa_b) = (resultado(a), resultado(b));
     let mut chaves: Vec<Chave> = mapa_a.keys().chain(mapa_b.keys()).cloned().collect();
     chaves.sort();
+    chaves.dedup();
     let (mut so_a, mut so_b) = (0u64, 0u64);
     for chave in &chaves {
         match (mapa_a.get(chave), mapa_b.get(chave)) {
@@ -340,11 +341,9 @@ mod testes {
         assert_eq!(c.velocidade[0].0, 0);
         let md = c.em_markdown();
         assert!(md.contains("contexto") && md.contains(&format!("{:.3}", c.valor_p)));
-        assert!(
-            ["piorou", "igual", "melhorou"]
-                .iter()
-                .any(|p| md.contains(p))
-        );
+        assert!(["piorou", "igual", "melhorou"]
+            .iter()
+            .any(|p| md.contains(p)));
     }
 
     #[test]

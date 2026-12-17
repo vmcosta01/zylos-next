@@ -142,12 +142,12 @@ pub fn bits_que_cabem(m: &Modelo, maq: &Maquina, p: &Pedido, opcoes: &[f64]) -> 
         .copied()
         .filter(|b| {
             planejar(
-                m,
-                maq,
-                &Pedido {
-                    bits_kv: *b,
-                    ..p.clone()
+                &Modelo {
+                    bits_por_peso: *b,
+                    ..m.clone()
                 },
+                maq,
+                p,
             )
             .veredito
                 == Veredito::Cabe

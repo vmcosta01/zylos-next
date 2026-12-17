@@ -147,7 +147,7 @@ mod testes {
         );
         leitor.alimentar("data: {\"choices\":[{\"delta\":{\"cont", 140.0);
         leitor.alimentar(
-  "ent\":\" mundo\"}]}\ndata: [DONE]\n\ndata: {\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":5}}\n",
+  "ent\":\" mundo\"}}]}\ndata: [DONE]\n\ndata: {\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":5}}\n",
 300.0,
 );
         let t = leitor.terminar(300.0);
