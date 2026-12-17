@@ -50,6 +50,7 @@ pub mod prosa;
 pub mod protocolo;
 pub mod prova;
 pub mod verificar;
+pub mod vigencia;
 pub mod voz;
 
 pub use extrair::{extrair_citacoes, mencoes_nao_classificadas, Citacao, Tipo};
