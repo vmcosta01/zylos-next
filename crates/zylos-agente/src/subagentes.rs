@@ -244,18 +244,23 @@ impl Delegacao {
                         .collect()
                 })
                 .unwrap_or_default();
+            // 63.8: `verificar` liga o juiz imutável no fechamento; só corredor de testes.
+            let verificar = argumentos["verificar"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if let Some(v) = &verificar {
+                crate::juiz_imutavel::comando_permitido(v)
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+            }
             let mut w = tokio::task::spawn_blocking(move || {
                 crate::worktree::criar_com_escopo(&raiz, &nome, escopo)
             })
             .await
             .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
             .map_err(ErroFerramenta::falhou)?;
-            // 63.8: `verificar` liga o juiz imutável no fechamento (se o dono ligou o juiz).
-            w.verificar = argumentos["verificar"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
+            w.verificar = verificar;
             pedido.worktree = Some(w);
         }
         let worktree = pedido.worktree.clone();

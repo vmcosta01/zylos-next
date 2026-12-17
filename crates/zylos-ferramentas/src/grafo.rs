@@ -53,6 +53,7 @@ async fn desde_a_ultima_leitura(pasta: &Path, g: &GrafoCodigo) -> Vec<Achado> {
         .join(format!("{}.json", &chave[..16]));
     tokio::task::spawn_blocking(move || {
         let achados = match Retrato::ler(&caminho) {
+            Ok(Some(_)) if agora.arquivos.is_empty() => vec![],
             Ok(Some(antes)) => comparar_retratos(&antes, &agora),
             Ok(None) => vec![],
             Err(e) => {
@@ -60,6 +61,11 @@ async fn desde_a_ultima_leitura(pasta: &Path, g: &GrafoCodigo) -> Vec<Achado> {
                 vec![]
             }
         };
+        // Leitura vazia (pasta errada, nada legível) não apaga o retrato bom: senão a próxima
+        // leitura acusaria tudo como sumido.
+        if agora.arquivos.is_empty() {
+            return achados;
+        }
         if let Err(e) = agora.gravar(&caminho) {
             tracing::warn!(%e, "não gravei o retrato do grafo");
         }

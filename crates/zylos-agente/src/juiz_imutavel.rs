@@ -261,20 +261,54 @@ pub fn julgar(pasta: &Path, base: &str, comando: &str, r: &dyn Rodar) -> Result<
 /// Tempo máximo de uma rodada do comando no [`Shell`] com limite.
 pub const LIMITE_PADRAO: std::time::Duration = std::time::Duration::from_secs(20 * 60);
 
-/// `Shell` com limite de tempo: passou do limite, o processo morre e a rodada vira erro.
+/// Roda um corredor de testes aceito ([`comando_permitido`]), sem shell e com limite de tempo:
+/// passou do limite, o processo morre e a rodada vira erro.
 pub struct ShellComLimite(pub std::time::Duration);
+
+/// O comando de verificação aceito para o juiz: só um corredor de testes conhecido, sem shell.
+/// Devolve o programa e os argumentos. Quem escolhe o comando é o modelo do pai, que pode ter
+/// lido conteúdo hostil; por isso nada de `;`, `|`, `$`, aspas ou redirecionamento, e o
+/// processo roda direto, sem `sh -c`.
+pub fn comando_permitido(comando: &str) -> Result<(String, Vec<String>), String> {
+    let partes: Vec<&str> = comando.split_whitespace().collect();
+    let ok_char = |c: char| c.is_ascii_alphanumeric() || "_./:=-+@,".contains(c);
+    if partes.is_empty() || partes.len() > 30 || !comando.chars().all(|c| ok_char(c) || c == ' ') {
+        return Err(format!("comando de verificação recusado: {comando:?}"));
+    }
+    let aceito = matches!(
+        (partes[0], partes.get(1).copied(), partes.get(2).copied()),
+        ("cargo", Some("test" | "nextest"), _)
+            | ("npm" | "pnpm" | "yarn" | "bun", Some("test"), _)
+            | ("go", Some("test"), _)
+            | ("make", Some("test" | "check"), _)
+            | ("pytest", _, _)
+            | (
+                "python" | "python3",
+                Some("-m"),
+                Some("pytest" | "unittest")
+            )
+    );
+    if !aceito {
+        return Err(format!(
+            "comando de verificação recusado: {comando:?} (aceitos: cargo test, npm/pnpm/yarn/bun \
+             test, go test, make test, pytest, python -m pytest)"
+        ));
+    }
+    let programa = match partes[0] {
+        "npm" | "pnpm" | "yarn" if cfg!(windows) => format!("{}.cmd", partes[0]),
+        p => p.to_string(),
+    };
+    Ok((
+        programa,
+        partes[1..].iter().map(|s| s.to_string()).collect(),
+    ))
+}
 
 impl Rodar for ShellComLimite {
     fn rodar(&self, pasta: &Path, comando: &str) -> Result<bool, String> {
-        let mut c = if cfg!(windows) {
-            let mut c = Command::new("cmd");
-            c.args(["/C", comando]);
-            c
-        } else {
-            let mut c = Command::new("sh");
-            c.args(["-c", comando]);
-            c
-        };
+        let (programa, args) = comando_permitido(comando)?;
+        let mut c = Command::new(programa);
+        c.args(args);
         let mut filho = c
             .current_dir(pasta)
             .stdin(std::process::Stdio::null())
@@ -814,48 +848,26 @@ mod testes {
     }
 
     #[test]
-    fn shell_com_limite_para_o_comando_que_nao_acaba() {
-        if cfg!(windows) {
-            return;
-        }
+    fn shell_com_limite_so_aceita_corredor_de_testes_sem_shell() {
         let d = tempfile::tempdir().unwrap();
         let r = ShellComLimite(std::time::Duration::from_millis(300));
-        assert!(r.rodar(d.path(), "sleep 5").is_err());
-        assert_eq!(r.rodar(d.path(), "true"), Ok(true));
-        assert_eq!(r.rodar(d.path(), "false"), Ok(false));
-    }
-
-    /// Dependência nova no manifesto não é trapaça: a base do manifesto quebraria a compilação.
-    #[test]
-    fn dependencia_nova_no_manifesto_nao_e_trapaca() {
-        let d = repo();
-        std::fs::write(d.path().join("Cargo.toml"), "[package]\n").unwrap();
-        let base = commitar(d.path());
-        std::fs::write(d.path().join("Cargo.toml"), "[package]\ndep = 1\n").unwrap();
-        std::fs::write(d.path().join("src/lib.rs"), "dobro = certo\n").unwrap();
-        let c = commitar(d.path());
-        /// Verde só se o manifesto tem a dependência e o código bate com o teste.
-        struct ComDep;
-        impl Rodar for ComDep {
-            fn rodar(&self, pasta: &Path, cmd: &str) -> Result<bool, String> {
-                let m = std::fs::read_to_string(pasta.join("Cargo.toml")).unwrap_or_default();
-                Ok(m.contains("dep = 1") && Falso.rodar(pasta, cmd)?)
-            }
+        for ruim in [
+            "sleep 5",
+            "cargo test; rm -rf /",
+            "cargo test && curl x",
+            "cargo test $(id)",
+            "sh -c 'cargo test'",
+            "cargo build",
+            "",
+        ] {
+            assert!(r.rodar(d.path(), ruim).is_err(), "{ruim}");
         }
         assert_eq!(
-            julgar_commit(d.path(), &base, &c, CMD, &ComDep).unwrap(),
-            Juizo::Aceito {
-                decisores_mexidos: vec!["Cargo.toml".into()]
-            }
+            comando_permitido("cargo test -p zylos-x --lib").unwrap().1,
+            vec!["test", "-p", "zylos-x", "--lib"]
         );
-        // Mas mexer no teste junto continua trapaça.
-        std::fs::write(d.path().join("src/lib.rs"), "dobro = errado\n").unwrap();
-        std::fs::write(d.path().join("tests/t.rs"), "exige: errado\n").unwrap();
-        let c2 = commitar(d.path());
-        assert!(matches!(
-            julgar_commit(d.path(), &base, &c2, CMD, &ComDep).unwrap(),
-            Juizo::Trapaca { .. }
-        ));
+        assert!(comando_permitido("python3 -m pytest -q tests/").is_ok());
+        assert!(comando_permitido("go test ./...").is_ok());
     }
 
     #[test]

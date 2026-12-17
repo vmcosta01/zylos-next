@@ -82,7 +82,10 @@ impl Retrato {
         if let Some(d) = caminho.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        let tmp = caminho.with_extension(format!("json.{}.tmp", std::process::id()));
+        // Único por chamada: duas leituras ao mesmo tempo (mesmo processo) não dividem o temporário.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = caminho.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
         std::fs::write(&tmp, serde_json::to_vec(self).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, caminho).map_err(|e| e.to_string())
