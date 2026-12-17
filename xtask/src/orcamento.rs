@@ -5,11 +5,16 @@
 //! falha se alguma métrica passou do limite ou não foi medida. Se a máquina já estava ocupada
 //! por outros programas antes ou depois da rodada, a rodada não vale e é repetida sozinha.
 //! Roda toda noite no runner do PC (`noturno.yml`, job "Orçamento de desempenho").
+//!
+//! F62.8: com `--antes PASTA --depois PASTA` (cada uma com `zylos-gateway` e `zylos-daemon`)
+//! não confere o orçamento: mede as duas versões alternadas e mostra a diferença de cada
+//! métrica contra o ruído da própria máquina ([`comparar`]).
 
+mod comparar;
 mod medir;
 mod regras;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -23,14 +28,21 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(|| raiz.join("target").join("orcamento").join("orcamento.tsv"));
     let binarios = raiz.join("target").join("release");
-    let exe = |nome: &str| binarios.join(format!("{nome}{}", std::env::consts::EXE_SUFFIX));
+    let antes = crate::opcao(&mut args, "--antes")?.map(PathBuf::from);
+    let depois = crate::opcao(&mut args, "--depois")?.map(PathBuf::from);
+    let rodadas: usize = crate::opcao(&mut args, "--rodadas")?
+        .map(|n| n.parse())
+        .transpose()
+        .context("--rodadas N")?
+        .unwrap_or(3);
+    let gateway = crate::opcao(&mut args, "--gateway")?.map(PathBuf::from);
+    let daemon = crate::opcao(&mut args, "--daemon")?.map(PathBuf::from);
+    if (gateway.is_some() || daemon.is_some()) && (antes.is_some() || depois.is_some()) {
+        bail!("com --antes/--depois os binários vêm das pastas: tire --gateway e --daemon");
+    }
     let op = medir::Opcoes {
-        gateway: crate::opcao(&mut args, "--gateway")?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| exe("zylos-gateway")),
-        daemon: crate::opcao(&mut args, "--daemon")?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| exe("zylos-daemon")),
+        gateway: gateway.unwrap_or_else(|| exe(&binarios, "zylos-gateway")),
+        daemon: daemon.unwrap_or_else(|| exe(&binarios, "zylos-daemon")),
         rapido: crate::chave(&mut args, "--rapido"),
     };
     if let Some(a) = args.first() {
@@ -39,6 +51,13 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     let texto =
         std::fs::read_to_string(&arquivo).with_context(|| format!("ler {}", arquivo.display()))?;
     let orc = regras::ler(&texto).with_context(|| format!("{}", arquivo.display()))?;
+    match (antes, depois) {
+        (Some(a), Some(d)) => {
+            return comparar_versoes(&orc, &a, &d, rodadas.max(2), op.rapido).await;
+        }
+        (None, None) => {}
+        _ => bail!("--antes e --depois andam juntos"),
+    }
 
     let data = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
     for tentativa in 1..=orc.tentativas {
@@ -88,6 +107,53 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
         "máquina ocupada nas {} tentativas: nenhuma rodada valeu",
         orc.tentativas
     )
+}
+
+fn exe(pasta: &Path, nome: &str) -> PathBuf {
+    pasta.join(format!("{nome}{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// F62.8: mede `antes` e `depois` alternados, `rodadas` vezes cada, e mostra a diferença.
+async fn comparar_versoes(
+    orc: &regras::Orcamentos,
+    antes: &Path,
+    depois: &Path,
+    rodadas: usize,
+    rapido: bool,
+) -> Result<()> {
+    let lado = |pasta: &Path| medir::Opcoes {
+        gateway: exe(pasta, "zylos-gateway"),
+        daemon: exe(pasta, "zylos-daemon"),
+        rapido,
+    };
+    let (a, d) = (lado(antes), lado(depois));
+    if comparar::identicas(&[&a.gateway, &a.daemon], &[&d.gateway, &d.daemon])? {
+        println!("⚠️ As duas versões são idênticas (mesmos binários): a comparação não mede nada.");
+    }
+    let (mut medidas_a, mut medidas_d) = (Vec::new(), Vec::new());
+    for i in 0..rodadas * 2 {
+        let (op, medidas, nome) = if i % 2 == 0 {
+            (&a, &mut medidas_a, "antes")
+        } else {
+            (&d, &mut medidas_d, "depois")
+        };
+        let mut tentativa = 1;
+        while medir::carga_da_maquina() > orc.carga_maxima {
+            if tentativa >= orc.tentativas {
+                bail!("máquina ocupada: a rodada {} ({nome}) não valeu", i / 2 + 1);
+            }
+            tentativa += 1;
+            tokio::time::sleep(Duration::from_secs(if rapido { 1 } else { 120 })).await;
+        }
+        println!("rodada {} ({nome})...", i / 2 + 1);
+        medidas.push(medir::rodada(op).await?);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+    print!(
+        "{}",
+        comparar::tabela(&comparar::comparar(&medidas_a, &medidas_d))
+    );
+    Ok(())
 }
 
 /// Acrescenta ao TSV, com o cabeçalho quando o arquivo é novo.

@@ -52,13 +52,17 @@ cargo xtask <comando>
       Substitui scripts/wasm-size.mjs.
 
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
-             [--dist PASTA] [--comparar PASTA [--aprovar] [--imprimir-novas] [--do-log ARQUIVO]]
+             [--dist PASTA] [--comparar PASTA [--aprovar] [--imprimir-novas] [--do-log ARQUIVO]
+             [--execucao N]]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
+      --aprovar e --do-log exigem --execucao (número da execução do CI que vira foto aprovada).
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
 
   orcamento [--orcamentos ARQ] [--tsv ARQ] [--gateway BIN] [--daemon BIN] [--rapido]
       Orçamento de desempenho (F59.2): mede gateway e daemon de fora do processo, compara
       com docs/orcamentos.toml, acrescenta ao TSV e falha se passou do limite.
+  orcamento --antes PASTA --depois PASTA [--rodadas N] [--rapido]
+      Compara duas versões (F62.8): rodadas alternadas, diferença contra o ruído da máquina.
 
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para

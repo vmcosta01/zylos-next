@@ -20,8 +20,15 @@
 //! pelo Chrome, sem servidor, e só a saúde do gateway responde (telas sempre iguais).
 //! `--imprimir-novas` escreve no log as capturas que mudaram, em base64, e `--do-log ARQUIVO`
 //! (com `--comparar`) as tira de um log do CI e grava na PASTA.
+//!
+//! F62.9, procedência: cada rodada grava `procedencia.json` (commit, imagem da máquina do CI,
+//! navegador, sistema). A foto aprovada só muda por promoção com o número da execução do CI
+//! (`--execucao N`, obrigatório com `--aprovar` e `--do-log`); o relatório avisa quando a
+//! máquina mudou em vez de culpar o código, e entre sistemas diferentes compara pela taxa de
+//! pixels mudados.
 
 mod comparacao;
+mod procedencia;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -51,15 +58,21 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     let imprimir = crate::chave(&mut args, "--imprimir-novas");
     let do_log = crate::opcao(&mut args, "--do-log")?.map(PathBuf::from);
     let dist = crate::opcao(&mut args, "--dist")?.map(PathBuf::from);
+    let execucao = crate::opcao(&mut args, "--execucao")?;
     if let Some(a) = args.first() {
         bail!("argumento desconhecido: {a}");
     }
     if let Some(log) = do_log {
         let base = comparar.context("--do-log precisa de --comparar PASTA")?;
-        return comparacao::extrair_do_log(&log, &base);
+        let execucao = execucao
+            .context("--do-log precisa de --execucao N (o número da execução do CI do log)")?;
+        return comparacao::extrair_do_log(&log, &base, &execucao);
     }
     if (aprovar || imprimir) && comparar.is_none() {
         bail!("--aprovar e --imprimir-novas só valem com --comparar PASTA");
+    }
+    if aprovar && execucao.is_none() {
+        bail!("a foto aprovada só muda por promoção com o número da execução do CI: passe --execucao N");
     }
     // Com o cockpit servido do disco, o gateway não existe: só a saúde responde.
     saude_falsa |= dist.is_some();
@@ -75,7 +88,8 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
     })
     .await
     .context("abrir o Chrome (instale o Chrome/Chromium ou passe --navegador)")?;
-    println!("navegador: {}", nav.versao().await.unwrap_or_default());
+    let versao = nav.versao().await.unwrap_or_default();
+    println!("navegador: {versao}");
     let mut registro = Vec::new();
     // Sem --comparar, uma série só, no tema que o Chrome der (como sempre foi).
     let temas: &[Option<&str>] = if comparar.is_some() {
@@ -174,7 +188,17 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
             .iter()
             .filter_map(|r| r["arquivo"].as_str().map(str::to_string))
             .collect();
-        return comparacao::conferir(&saida, &base, &nomes, aprovar, imprimir);
+        let agora = procedencia::atual(&versao);
+        procedencia::gravar(&saida, &agora)?;
+        return comparacao::conferir(
+            &saida,
+            &base,
+            &nomes,
+            &agora,
+            execucao.as_deref(),
+            aprovar,
+            imprimir,
+        );
     }
     Ok(())
 }
