@@ -196,10 +196,13 @@ async fn sem_o_motor_o_binario_responde_o_motivo() {
         serde_json::from_str::<Value>(&l).unwrap()
     }
     let init = ler(&mut saida).await;
-    assert!(init["result"]["instructions"]
-        .as_str()
-        .unwrap_or("")
-        .contains("ZYLOS_CONFIG"));
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .unwrap_or("")
+            .contains("ZYLOS_CONFIG"),
+        "{init}"
+    );
     let r = ler(&mut saida).await;
     assert_eq!(r["result"]["isError"], true, "{r}");
     assert!(r["result"]["content"][0]["text"]
