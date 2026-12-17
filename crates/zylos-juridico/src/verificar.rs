@@ -298,6 +298,9 @@ pub struct Item {
     pub citacao: Citacao,
     /// O id da norma no acervo, quando o nome foi reconhecido.
     pub norma_id: Option<String>,
+    /// A referência no acervo, quando o veredito é Confirmada.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referencia: Option<Referencia>,
     #[serde(flatten)]
     pub veredito: Veredito,
 }
@@ -333,7 +336,7 @@ fn fora(motivo: impl Into<String>) -> Veredito {
     }
 }
 
-fn veredito_da_sumula(c: &Citacao, acervo: &Acervo) -> Veredito {
+fn veredito_da_sumula(c: &Citacao, acervo: &Acervo) -> (Option<(String, String)>, Veredito) {
     let num = c.artigo.as_deref().unwrap_or_default();
     let tribunal = c.norma.as_deref().unwrap_or_default();
     let (alvo, chave) = if c.vinculante {
@@ -343,13 +346,19 @@ fn veredito_da_sumula(c: &Citacao, acervo: &Acervo) -> Veredito {
     } else if tribunal == "TST" {
         ("tst-livro-completo", format!("SUM-{num}"))
     } else {
-        return fora("súmula sem tribunal identificável (ou do STF e não vinculante)");
+        return (
+            None,
+            fora("súmula sem tribunal identificável (ou do STF e não vinculante)"),
+        );
     };
     let mapa = acervo.normas.get(alvo);
     if let Some(t) = mapa.and_then(|m| m.get(&chave)) {
-        return Veredito::Confirmada {
-            trecho: primeiros(t, 220),
-        };
+        return (
+            Some((alvo.to_string(), chave.clone())),
+            Veredito::Confirmada {
+                trecho: primeiros(t, 220),
+            },
+        );
     }
     // Compilação de súmulas é uma fotografia parcial: a ausência nunca acusa.
     let prefixo = chave.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -359,10 +368,13 @@ fn veredito_da_sumula(c: &Citacao, acervo: &Acervo) -> Veredito {
         .filter_map(|k| k.strip_prefix(prefixo)?.parse::<u64>().ok())
         .max();
     let teto = teto.map_or_else(|| "?".to_string(), |t| t.to_string());
-    fora(format!(
-        "{chave} não consta na compilação coletada (teto {prefixo}{teto}; pode ser recente, \
-         cancelada ou fora da cobertura); conferir na fonte"
-    ))
+    (
+        None,
+        fora(format!(
+            "{chave} não consta na compilação coletada (teto {prefixo}{teto}; pode ser recente, \
+ cancelada ou fora da cobertura); conferir na fonte"
+        )),
+    )
 }
 
 fn veredito_do_artigo(
@@ -457,17 +469,33 @@ pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
     let itens: Vec<Item> = citacoes
         .into_iter()
         .map(|c| {
-            let (norma_id, veredito) = match c.tipo {
+            let (norma_id, referencia, veredito) = match c.tipo {
                 Tipo::Generica => (
+                    None,
                     None,
                     fora("menção genérica, sem artigo específico; conferir na fonte"),
                 ),
-                Tipo::Sumula => (None, veredito_da_sumula(&c, acervo)),
-                Tipo::Artigo => veredito_do_artigo(&c, acervo, &abaixo),
+                Tipo::Sumula => {
+                    let (achada, veredito) = veredito_da_sumula(&c, acervo);
+                    let referencia =
+                        achada.and_then(|(id, chave)| acervo.referencia(&id, &chave).cloned());
+                    (None, referencia, veredito)
+                }
+                Tipo::Artigo => {
+                    let (norma_id, veredito) = veredito_do_artigo(&c, acervo, &abaixo);
+                    let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
+                    let referencia = norma_id.as_deref().and_then(|id| {
+                        variantes_milhar(&chave)
+                            .iter()
+                            .find_map(|v| acervo.referencia(id, v).cloned())
+                    });
+                    (norma_id, referencia, veredito)
+                }
             };
             Item {
                 citacao: c,
                 norma_id,
+                referencia,
                 veredito,
             }
         })
