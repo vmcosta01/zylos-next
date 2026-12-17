@@ -1,0 +1,16 @@
+<!-- modelo: claude-fable-5.2 -->
+**Aviso prévio:** o trecho é *prosa de README*, não fonte. Nada aqui é verificável; números são alegações do autor. Não há código de quantização no trecho.## 1. O que este texto faz de verdade
+Descreve um **runtime empacotado**: CLI `lamq` (`generate`, `chat`, `serve`, `info`), Python `runtime_mlx.load()` → `(model, tokenizer)` compatível com `mlx_lm`, e a classe `Runtime` (`.load()`, `.stream()`). Formatos reconhecidos: `opgraph-packed-1`, `inkling2-packed`, `inkling2-split-v2`, `turbo4-packed-1`, `lamq.json`. Repackers citados por nome: `repack_qwen4_to_unified_lru_split` (`runtime_cuda.qwen4.codec`) e `repack_inkling_to_unified_lru_split` (`runtime_mlx.inkling.split`) — cache LRU de experts compartilhado entre camadas. Verificadores de árvore: `verify_gdn_tree_dfs_mlx`, `verify_gdn_tree_dfs`. Tunning via env: `LAMQ_SPLIT_CACHE_MB`, `LAMQ_QWEN4_COLD_EXPERTS`, `LAMQ_QWEN4_PINNED_EXPERT_MB`.
+## 2. Quantização, calibração, bits, qualidade
+**Quase nada.** Não há algoritmo de calibração, nenhum critério de alocação de bits por tensor/layer, nenhum protocolo de holdout. KL aparece **só como coluna** na tabela Sentinel ("KL vs. 16-bit base, nats"), sem receita. "Formato" = nomes de packs, sem especificação de layout de pesos. Velocidade: só números de inferência; zero custo de quantização. Ou seja: para "quantizar e melhorar o modelo nós mesmos", este repositório **não fornece nada copiável** — zylos precisará de GPTQ/AWQ-style (erro por bloco, ponderado por ativações de calibração).## 3. CPU vs GPU
+GPU (CUDA/MLX) faz prefill, decode, kernels. CPU/RAM/NVMe ficam com: **streaming de experts do disco**, cache LRU de experts, KV `host_q8` via memória *pinned* (UVA zero-copy, com fallback de cópia staged), e chunking de prefill sob orçamento de memória. Onde a quantização em si roda: **não dito**.
+
+## 4. Números concretos
+Qwen4-35B-A3B: 14,0 GB all-in-memory; MTP nativo 373,6 MB; tabela BF16 40,96 GB; split 3,5 GB RAM + 17,1 GB disco. Prefill em chunks de 512 tokens, atenção a ≤2.048 tokens selecionados + grupo de 4 tokens. Em H100: 3,27 GB de VRAM com streaming vs 12,54 GB com todos os experts. KV: 8,1 GiB a 500K; K2V1 1,55 GiB; LRU 4.096 slots = 68 MiB; reserva de 1,5 GiB. `bounded_recall`: 32 B/tok de código + 4 B de ID, ZCA-whitened Hadamard, MaxSim ~1–4 ms, replay de ≤10 trechos. Codec `latin`: −81.562 linhas (−40,8%), 48–79 MB, +3–4%.
+
+## 5. Para o zylos
+**Copiar (ideias):** split MoE disco+RAM com experts quentes residuais e **orçamento em MiB** (`LAMQ_SPLIT_CACHE_MB`) — é exatamente o "não travar o PC"; LRU compartilhado entre camadas; prefill chunkado por orçamento; prefetch NVMe 2 camadas à frente; pinned host + zero-copy com fallback staged; escada `bf16→q8_0→q4_0→host_q8` automática por VRAM; `lamq info` (inspecionar formato sem carregar pesos); `--stats` reportando motivo da escolha; **KL em nats vs. base 16-bit** como métrica de aceite da quantização; `--retry-full-context` (passagem barata, fallback de atenção completa uma vez).
+
+**Não serve:** MLX/Apple; Machete/Marlin e NVFP4 (SM90 — sua 3050 é Ampere SM86); contextos 500K e os 8,1 GiB de KV; Sentinel/drafters como núcleo (comem VRAM que não existe); e toda pretensão de "quantizar melhor" — aqui não há método.
+
+— claude-fable-5.2 via GhostCLI · entrada 7802 / saída 2587 tokens
