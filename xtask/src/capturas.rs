@@ -236,6 +236,19 @@ async fn estabilizar(aba: &Aba) -> Result<()> {
     Ok(())
 }
 
+/// Troca o `Date` da página: "agora" é 2026-01-15 15:00 UTC mais o tempo real desde a carga
+/// (o relógio anda, para timers e esperas, mas a hora mostrada é sempre a mesma).
+const RELOGIO_FIXO: &str = r#"(() => {
+  const BASE = Date.UTC(2026, 0, 15, 15, 0, 0);
+  const agora = () => BASE + performance.now();
+  const Nativo = window.Date;
+  class RelogioFixo extends Nativo {
+    constructor(...a) { if (a.length === 0) { super(agora()); } else { super(...a); } }
+    static now() { return agora(); }
+  }
+  window.Date = RelogioFixo;
+})();"#;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Interceptar {
     Nada,
@@ -255,6 +268,18 @@ async fn preparar(
     aba.comando(
         "Emulation.setDeviceMetricsOverride",
         json!({"width": LARGURA, "height": ALTURA, "deviceScaleFactor": 1, "mobile": false}),
+    )
+    .await?;
+    // Relógio fixo: a saudação do chat ("Bom dia"/"Boa noite") e as datas dependem da hora,
+    // e a foto aprovada não pode mudar com a hora em que o CI roda.
+    aba.comando(
+        "Emulation.setTimezoneOverride",
+        json!({"timezoneId": "UTC"}),
+    )
+    .await?;
+    aba.comando(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({"source": RELOGIO_FIXO, "runImmediately": true}),
     )
     .await?;
     if let Some(t) = tema {
