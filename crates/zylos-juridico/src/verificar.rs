@@ -425,8 +425,25 @@ fn veredito_do_artigo(
     };
     let veredito = match motivo {
         Some(m) => fora(m),
-        None => Veredito::Inexistente {
-            motivo: format!("art. {chave} não consta em {id} (redação vigente)"),
+        None => match acervo.meta(&id) {
+            Some(m) if m.revogada => fora(format!(
+                "a norma {id} está marcada como revogada no acervo; conferir na fonte"
+            )),
+            Some(m)
+                if m.versao_texto.as_deref().is_some_and(|v| {
+                    let l = v.to_lowercase();
+                    !l.contains("vigente") && !l.contains("compilad")
+                }) =>
+            {
+                let v = m.versao_texto.as_deref().unwrap_or_default();
+                fora(format!(
+                    "o acervo guarda a redação \"{v}\" de {id}, não o texto compilado vigente; \
+  conferir na fonte"
+                ))
+            }
+            _ => Veredito::Inexistente {
+                motivo: format!("art. {chave} não consta em {id} (redação vigente)"),
+            },
         },
     };
     (Some(id), veredito)
