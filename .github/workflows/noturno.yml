@@ -98,6 +98,31 @@ jobs:
           cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || echo "::warning::há guardas mortas (lista no resumo)"
           cat guardas.md >> "$GITHUB_STEP_SUMMARY"
 
+  miri:
+    # F58.12: Miri (interpretador que acha comportamento indefinido) nos testes do RAG. Runner do
+    # GitHub, sem chave. Fica fora: dois testes que abrem servidor (o Miri não tem socket), um que
+    # chama o OpenSSL (função em C) e o da conversão de pesos u8→i8, que roda a multiplicação de
+    # matrizes do tract-linalg 0.23.11: ali o Miri acha escrita por ponteiro tirado de referência
+    # compartilhada (`scratch.rs`, `as_ptr()` usado como `*mut`), defeito da biblioteca, não do
+    # zylos. O índice em si (`indice.rs`, feature `local`) é SQLite em C, que o Miri não executa.
+    name: Miri no RAG
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust nightly com Miri
+        run: rustup toolchain install nightly --profile minimal --component miri,rust-src
+      - name: Testes do RAG no Miri
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
+        run: >-
+          cargo +nightly miri test -p zylos-rag --lib --
+          --skip arquivo_trocado_nao_entra --skip baixa_e_confere_o_hash
+          --skip sem_modelo_e_sem_download_explica --skip pesos_u8_viram_i8_sem_mudar_o_produto
+
   anneal:
     # F58.14: prova formal de crates/zylos-provado com o google/anneal (alfa). Runner do GitHub
     # (Linux), sem chave e sem root: o anneal isola o Lean com Landlock + seccomp, que só vale

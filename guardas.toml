@@ -206,3 +206,75 @@ arquivo = "crates/zylos-risco-comando/src/leitura.rs"
 antes = '    "rm",'
 depois = '    "rm_x",'
 porque = "rm poderia passar pelo atalho de comando só de leitura."
+
+# Segunda leva (2026-12-16): aprovação e sandbox (rascunho GLM-5.3, conferido rodando a mutação).
+
+[[guarda]]
+nome = "nivel-de-seguranca-vem-primeiro"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = "ordenadas.sort_by_key(|r| r.nivel());"
+depois = "let _ = &mut ordenadas;"
+porque = "Sem a ordem por nível, uma regra pessoal poderia aprovar por cima de um limite de segurança."
+
+[[guarda]]
+nome = "argumentos-entram-no-hash"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = "h.update(estavel(argumentos, 0).as_bytes());"
+depois = 'h.update(b"arg");'
+porque = "Pedidos com argumentos diferentes pareceriam o mesmo e cairiam na mesma permissão."
+
+[[guarda]]
+nome = "campos-volateis-fora-do-hash"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = ".filter(|(k, _)| !CAMPOS_VOLATEIS.contains(&k.as_str()))"
+depois = ".filter(|(k, _)| k.starts_with(\"__nunca__\"))"
+porque = "Campos que mudam a cada chamada entrariam ou sairiam do hash sem critério."
+
+[[guarda]]
+nome = "alvo-da-regra-confere-objeto"
+arquivo = "crates/zylos-approval/src/regras.rs"
+antes = "(a, b) => a == b,"
+depois = "(_, _) => true,"
+porque = "Uma regra \"sempre permitir neste alvo\" passaria a valer para qualquer valor."
+
+[[guarda]]
+nome = "recusa-http-e-falha"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = "400..=499 => Resultado::Falha,"
+depois = "400..=499 => Resultado::Sucesso,"
+porque = "Uma ação que o serviço recusou seria registrada como feita."
+
+[[guarda]]
+nome = "segredo-so-para-host-permitido"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = "let permitido = entrada.hosts.iter().any(|h| host_casa(h, host));"
+depois = "let permitido = true;"
+porque = "O segredo real seria posto em pedido para qualquer servidor."
+
+[[guarda]]
+nome = "uso-proibido-de-segredo-registrado"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = "if presente_em_cabecalho || presente_em_corpo {"
+depois = "if false {"
+porque = "Tentativa de mandar segredo a host proibido deixaria de ser notada."
+
+[[guarda]]
+nome = "resposta-com-segredo-mascarada"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = "if entrada.valor_real.len() >= 8 {"
+depois = "if false {"
+porque = "Resposta que ecoa o valor real do segredo chegaria crua ao programa."
+
+[[guarda]]
+nome = "curinga-com-rotulo-invalido-recusado"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = ".any(|r| r.is_empty() || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))"
+depois = ".any(|_| false)"
+porque = "Curinga com rótulo vazio ou caractere estranho (`*.a..com`, `*.a b.com`) liberaria o segredo para hosts que não são do domínio."
+
+[[guarda]]
+nome = "sandbox-em-uso-nao-desce"
+arquivo = "crates/zylos-sandbox/src/niveis.rs"
+antes = "if estado.em_uso {"
+depois = "if false {"
+porque = "Sandbox no meio de um turno poderia ser congelado."

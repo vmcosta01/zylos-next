@@ -32,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 pub mod rfb;
+pub mod roteiro_gravacao;
 pub mod schema;
 pub mod session;
 

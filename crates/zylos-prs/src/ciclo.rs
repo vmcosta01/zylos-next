@@ -709,22 +709,44 @@ async fn rodar_dentro(
         let origem = cfg.origem(pr);
         let mut decisao = regras::avaliar(&origem, &arquivos, &cfg.regras);
         // F58.11: PR de bot que afrouxa teste não entra por regra; pede o sim com o motivo.
+        let mexe_em_spec = arquivos
+            .iter()
+            .any(|a| crate::eco::e_spec_ou_skill(&a.caminho));
         if matches!(decisao, Decisao::PorRegra { .. })
             && matches!(origem, Origem::Bot(_) | Origem::TrilhaD)
-            && arquivos.iter().any(|a| a.caminho.ends_with(".rs"))
+            && (mexe_em_spec || arquivos.iter().any(|a| a.caminho.ends_with(".rs")))
         {
-            let afrouxa = match repo.contexto_revisao(pr) {
-                Some((_, _, diff)) => crate::eco::classificar(&diff),
-                None => (crate::eco::Mudanca::Neutra, Vec::new()),
-            };
-            if afrouxa.0 == crate::eco::Mudanca::Afrouxamento {
-                decisao = Decisao::PedirSim {
-                    motivos: afrouxa
-                        .1
+            let diff = repo
+                .contexto_revisao(pr)
+                .map(|(_, _, d)| d)
+                .unwrap_or_default();
+            let (classe, afrouxos) = crate::eco::classificar(&diff);
+            let mut motivos: Vec<String> = Vec::new();
+            if classe == crate::eco::Mudanca::Afrouxamento {
+                motivos.extend(
+                    afrouxos
                         .into_iter()
-                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}"))
-                        .collect(),
-                };
+                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}")),
+                );
+            }
+            motivos.extend(
+                crate::eco::polaridade(&diff)
+                    .into_iter()
+                    .map(|m| format!("teste escrito por bot (F58.11): {m}")),
+            );
+            if mexe_em_spec {
+                let corpo = forja
+                    .corpo(pr.numero)
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                let mudados: Vec<String> = arquivos.iter().map(|a| a.caminho.clone()).collect();
+                motivos
+                    .extend(crate::eco::fontes(&corpo, &mudados).map(|m| format!("(F58.11) {m}")));
+            }
+            if !motivos.is_empty() {
+                decisao = Decisao::PedirSim { motivos };
             }
         }
         match decisao {
