@@ -324,6 +324,31 @@ mod tests {
         }
     }
 
+    /// Vetores de cabeçalho da RFC 9605 (implementação de referência do grupo SFrame).
+    #[test]
+    fn cabecalho_vetores_da_rfc() {
+        let m = u64::MAX;
+        let casos: [(u64, u64, &str); 10] = [
+            (0, 0, "00"),
+            (0, 7, "07"),
+            (7, 0, "70"),
+            (7, 7, "77"),
+            (0, 8, "0808"),
+            (8, 0, "8008"),
+            (8, 8, "880808"),
+            (m, 0, "f0ffffffffffffffff"),
+            (0, m, "0fffffffffffffffff"),
+            (m, m, "ffffffffffffffffffffffffffffffffff"),
+        ];
+        for (kid, ctr, esperado) in casos {
+            let hex: String = escrever_cabecalho(kid, ctr)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, esperado, "kid {kid} ctr {ctr}");
+        }
+    }
+
     #[test]
     fn byte_alterado_tag_invalida() {
         let mut c = Cifrador::novo(&chave(1), KID_A);
