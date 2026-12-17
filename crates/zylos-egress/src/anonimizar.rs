@@ -34,8 +34,15 @@ fn re_oab() -> Option<&'static Regex> {
 
 fn re_marca() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"(?i)\[{0,2}\s*(PROCESSO|OAB|PARTE)_(\d+)\s*\]{0,2}").ok())
-        .as_ref()
+    R.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)\[\[\s*(?P<t1>PROCESSO|OAB|PARTE)_(?P<n1>\d+)\s*\]\]",
+            r"|\[\s*(?P<t2>PROCESSO|OAB|PARTE)_(?P<n2>\d+)\s*\]",
+            r"|\b(?P<t3>PROCESSO|OAB|PARTE)_(?P<n3>\d+)\b"
+        ))
+        .ok()
+    })
+    .as_ref()
 }
 
 fn re_qualificacao() -> Option<&'static Regex> {
@@ -207,7 +214,23 @@ impl Anonimizador {
             return s;
         };
         re.replace_all(texto, |caps: &regex::Captures| {
-            let canonica = format!("[[{}_{}]]", caps[1].to_uppercase(), &caps[2]);
+            let tipo = caps
+                .name("t1")
+                .or_else(|| caps.name("t2"))
+                .or_else(|| caps.name("t3"));
+            let Some(tipo) = tipo else {
+                return caps[0].to_string();
+            };
+            let bruto = caps
+                .name("n1")
+                .or_else(|| caps.name("n2"))
+                .or_else(|| caps.name("n3"))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let canonica = match bruto.parse::<u64>() {
+                Ok(n) => format!("[[{}_{}]]", tipo.as_str().to_uppercase(), n),
+                Err(_) => return caps[0].to_string(),
+            };
             match self.de_marca.get(&canonica) {
                 Some(valor) => valor.clone(),
                 None => caps[0].to_string(),
@@ -250,6 +273,21 @@ impl Anonimizador {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desmascarar_respeita_fronteira_e_zeros() {
+        let mut an = Anonimizador::novo();
+        an.observar(AUTOS);
+        let _ = an.mascarar(AUTOS);
+        // zeros a esquerda normalizam para a marca canonica
+        assert_eq!(an.desmascarar("[PARTE_01]"), "Maria Exemplo da Silva");
+        // fronteira de palavra: PARTE_1 nao pode casar dentro de parte_1_nome
+        assert_eq!(an.desmascarar("parte_1_nome"), "parte_1_nome");
+        // colchetes descasados nunca sao consumidos: a marca troca, os colchetes ficam
+        assert_eq!(an.desmascarar("PARTE_1]]"), "Maria Exemplo da Silva]]");
+        // marca sem contraparte no registro permanece intacta
+        assert_eq!(an.desmascarar("[[PARTE_10]]"), "[[PARTE_10]]");
+    }
 
     #[test]
     fn desmascarar_pega_a_marca_escrita_de_jeito_errado() {
