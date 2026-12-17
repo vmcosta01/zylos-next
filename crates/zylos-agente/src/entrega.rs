@@ -42,11 +42,22 @@ pub fn declarar(arquivos: &[String]) -> Result<Entrega, String> {
                 "a entrega usa caminhos relativos à pasta da tarefa, não {a}"
             ));
         }
-        if a.split(['/', '\\']).any(|p| p == "..") {
-            return Err(format!("a entrega não pode sair da pasta da tarefa ({a})"));
+        let mut partes = Vec::new();
+        for parte in a.split(['/', '\\']) {
+            match parte {
+                "" | "." => {}
+                ".." => return Err(format!("a entrega não pode sair da pasta da tarefa ({a})")),
+                p => partes.push(p),
+            }
         }
-        if !lista.iter().any(|x| x == a) {
-            lista.push(a.to_string());
+        if partes.is_empty() {
+            return Err(format!(
+                "a entrega precisa nomear um arquivo, não a pasta toda ({a})"
+            ));
+        }
+        let normal = partes.join("/");
+        if !lista.contains(&normal) {
+            lista.push(normal);
         }
     }
     if lista.is_empty() {
@@ -61,8 +72,9 @@ pub fn declarar(arquivos: &[String]) -> Result<Entrega, String> {
     Ok(Entrega { arquivos: lista })
 }
 
-/// Acha uma linha `Entrega:` (ou `Entregas:`) no texto da tarefa ou do objetivo.
-pub fn do_texto(texto: &str) -> Option<Entrega> {
+/// Acha uma linha `Entrega:` (ou `Entregas:`) no texto da tarefa ou do objetivo. `None` =
+/// não há linha assim; `Some(Err)` = há, mas a lista foi recusada (mensagem para a pessoa).
+pub fn do_texto(texto: &str) -> Option<Result<Entrega, String>> {
     texto.lines().find_map(|linha| {
         let l = linha.trim_start();
         let minuscula = l.to_lowercase();
@@ -74,7 +86,7 @@ pub fn do_texto(texto: &str) -> Option<Entrega> {
             .map(|s| s.trim().trim_matches('`').trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        declarar(&itens).ok()
+        Some(declarar(&itens))
     })
 }
 
@@ -84,7 +96,9 @@ pub fn faltando(e: &Entrega, pasta: &Path) -> Vec<String> {
         .iter()
         .filter(|a| {
             let p = pasta.join(a);
-            match std::fs::metadata(&p) {
+            // Link simbólico não conta: apontaria para fora da pasta (ou para qualquer coisa).
+            match std::fs::symlink_metadata(&p) {
+                Ok(m) if m.file_type().is_symlink() => true,
                 Ok(m) if m.is_dir() => std::fs::read_dir(&p)
                     .map(|mut d| d.next().is_none())
                     .unwrap_or(true),
@@ -157,18 +171,22 @@ mod testes {
         assert!(declarar(&s(&["C:\\x.txt"])).is_err());
         let muitos: Vec<String> = (0..21).map(|i| format!("f{i}.md")).collect();
         assert!(declarar(&muitos).is_err());
-        let e = declarar(&s(&[" a.md ", "a.md", "b/c.txt"])).unwrap();
+        assert!(declarar(&s(&["."])).is_err());
+        assert!(declarar(&s(&["./"])).is_err());
+        let e = declarar(&s(&[" a.md ", "./a.md", "a.md/", "b\\c.txt"])).unwrap();
         assert_eq!(e.arquivos, s(&["a.md", "b/c.txt"]));
     }
 
     #[test]
     fn do_texto_acha_a_linha_de_entrega() {
-        let e = do_texto("Faça o relatório.\nEntrega: `a.md`, b/c.txt\n").unwrap();
+        let e = do_texto("Faça o relatório.\nEntrega: `a.md`, b/c.txt\n")
+            .unwrap()
+            .unwrap();
         assert_eq!(e.arquivos, s(&["a.md", "b/c.txt"]));
-        let e = do_texto("  ENTREGAS: x; y").unwrap();
+        let e = do_texto("  ENTREGAS: x; y").unwrap().unwrap();
         assert_eq!(e.arquivos, s(&["x", "y"]));
         assert!(do_texto("sem declaração; a entrega é amanhã").is_none());
-        assert!(do_texto("Entrega: ../fora").is_none());
+        assert!(do_texto("Entrega: ../fora").unwrap().is_err());
     }
 
     #[test]
@@ -218,6 +236,17 @@ mod testes {
                 Some(Decisao::Falhar(format!("entrega ausente: {nome}")))
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_nao_conta_como_entrega() {
+        let d = tempfile::tempdir().unwrap();
+        let fora = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(fora.path(), "conteúdo de fora").unwrap();
+        std::os::unix::fs::symlink(fora.path(), d.path().join("r.md")).unwrap();
+        let e = declarar(&s(&["r.md"])).unwrap();
+        assert_eq!(faltando(&e, d.path()), s(&["r.md"]));
     }
 
     #[test]

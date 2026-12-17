@@ -483,7 +483,7 @@ impl Execucao {
         // F38.9: o objetivo pode trazer a entrega numa linha `Entrega: a.md, b.md`.
         if self.entrega.is_none() {
             if let Some(ent) = entrega::do_texto(&c) {
-                self.fixar_entrega(ent);
+                self.fixar_entrega(ent?);
             }
         }
         self.condicao_termino = Some(c);
@@ -1688,7 +1688,9 @@ impl Agente {
         self.conferir_porte(e);
         // F38.9: a tarefa pode declarar a entrega numa linha `Entrega: ...`.
         if e.entrega.is_none() {
-            if let Some(ent) = entrega::do_texto(&e.tarefa) {
+            // Linha recusada aqui não para a tarefa: fica sem entrega, como antes da regra
+            // (pelo pedido e pelo `/objetivo`, a recusa volta para a pessoa).
+            if let Some(Ok(ent)) = entrega::do_texto(&e.tarefa) {
                 e.fixar_entrega(ent);
             }
         }
