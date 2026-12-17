@@ -48,6 +48,7 @@ pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod esclarecer;
 pub mod especificacao;
+pub mod estado_compacto;
 pub mod estimador;
 pub mod experiencia;
 pub mod f52_armazem;
@@ -70,6 +71,7 @@ pub mod instrucoes;
 pub mod juiz;
 pub mod legendas;
 pub mod leitor_offline;
+pub mod lembranca;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
 pub mod minerador;
@@ -1902,16 +1904,40 @@ impl Agente {
     /// roda de novo com a mesma chave só se a ferramenta for idempotente; senão para em
     /// `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa confirmar.
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, true).await;
+    }
+
+    /// Como [`Agente::recuperar`], para uma cópia bifurcada de um passo: o zylos não caiu,
+    /// então a nota de retomada (43.8) não entra.
+    pub async fn seguir_copia(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, false).await;
+    }
+
+    async fn seguir_do_checkpoint(
+        &self,
+        e: &mut Execucao,
+        cancelar: CancellationToken,
+        caiu: bool,
+    ) {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
-            duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
+            duravel::Retomada::Continuar => {
+                if caiu {
+                    duravel::anotar_retomada(e);
+                }
+                self.continuar(e, &cancelar).await;
+            }
             duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
                 let base = e.gasto.base_relogio();
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
+                }
+                // Depois dos resultados: eles têm que vir logo após o pedido do modelo.
+                if caiu {
+                    duravel::anotar_retomada(e);
                 }
                 self.continuar(e, &cancelar).await;
             }
@@ -2446,6 +2472,12 @@ impl Agente {
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
             self.compactar_observacoes(e);
+            // F44.6: pedido novo depois da compactação traz de volta os trechos arquivados que
+            // casam com ele (desligado por padrão até o 57.7 no PC).
+            if lembranca::renovar(e) {
+                let i = e.novo_passo(TipoPasso::Coordenacao, json!({"lembranca": true}));
+                e.fechar_passo(i);
+            }
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
             // F41: `inicio_turno` (só contexto, não barra).
@@ -2537,6 +2569,7 @@ impl Agente {
                                 segundos: a.segundos,
                                 ate: a.ate,
                                 motivo: a.motivo,
+                                desde: a.desde,
                             };
                             self.avisar(&ev, &*e).await;
                         }
@@ -5559,6 +5592,8 @@ impl Agente {
             tirar_raciocinio(e);
             // F56.4: o grafo de trabalho atravessa a compactação inteiro.
             dobras::renovar_nota_do_grafo(e);
+            // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
+            estado_compacto::renovar(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({

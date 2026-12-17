@@ -119,6 +119,9 @@ pub struct PedidoRevisao {
     pub base: String,
     /// merge-base entre base e head; "" se não deu para saber.
     pub merge_base: String,
+    /// 54.8: hash da árvore do head (`git rev-parse {sha}^{tree}`); "" se não deu para saber.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub arvore: String,
     pub arquivos: Vec<ArquivoMudado>,
     /// Diff entre o merge-base e o head (já mascarado e cortado em [`TETO_DIFF`]); "" se não
     /// deu para ler.
@@ -128,6 +131,10 @@ pub struct PedidoRevisao {
     /// 48.1: instruções do repositório para os arquivos do PR; não entram na chave da revisão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instrucoes: Vec<String>,
+    /// 54.7: conteúdo dos arquivos mudados no head (caminho, texto), para conferir âncoras e
+    /// citações dos achados. Não vai ao revisor.
+    #[serde(skip)]
+    pub conteudos: Vec<(String, String)>,
 }
 
 impl PedidoRevisao {
@@ -694,9 +701,11 @@ mod testes {
             sha: "abc123".to_string(),
             base: "b0".to_string(),
             merge_base: "m0".to_string(),
+            arvore: String::new(),
             diff: String::new(),
             abertos: vec![],
             instrucoes: vec![],
+            conteudos: Vec::new(),
             arquivos: vec![ArquivoMudado {
                 caminho: "src/lib.rs".to_string(),
                 adicionadas: 10,
@@ -1182,6 +1191,7 @@ mod testes {
             texto: "texto".into(),
             fontes: vec![],
             rebaixado: false,
+            recusa: None,
         }
     }
 

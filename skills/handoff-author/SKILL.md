@@ -28,6 +28,7 @@ metadata:
 ## Regras
 - Handoff é artefato salvo em disco, nunca verbal (Conceito #8)
 - Agente receptor confirma entendimento antes de executar
+- O handoff começa com data e hora (UTC) e manda conferir branches e PRs abertos antes de agir (54.17)
 - Track-record medido alimenta escolha de agentes (agent-track)
 - Cross-link: HANDOFF_[fase].md → IMPLEMENTATION_PLAN.md, → MEMORY.md
 

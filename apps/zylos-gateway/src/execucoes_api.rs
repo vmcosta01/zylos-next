@@ -1350,6 +1350,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
+        .route("/resumo", get(crate::meu_mes::get_resumo))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
@@ -1474,6 +1475,7 @@ pub(crate) fn escolha_do_pedido(
         raciocinio,
         rapido,
         temporaria: false,
+        conselheiro: None,
     })
 }
 
@@ -2145,7 +2147,8 @@ async fn montar(
         agente = agente.com_cerebro_economico(c);
     }
     // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
-    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
+    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre, escolha.conselheiro.as_deref(), tenant)
+    {
         agente = agente.com_conselheiro(Arc::new(c));
     }
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
@@ -2890,9 +2893,21 @@ fn conselheiro_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
+    escolhido: Option<&str>,
+    tenant: &str,
 ) -> Option<zylos_agente::conselheiro::Conselheiro> {
     let modelos = &pronto.bot.agente.modelos;
-    let alvo = modelos.conselheiro.as_deref()?.trim();
+    // `/conselheiro <modelo>` (F47.10): outro tenant só usa os modelos que o bot deixa escolher.
+    let escolhido = escolhido.map(str::trim).filter(|a| {
+        let ok = crate::identidade::eh_tenant_da_instalacao(tenant)
+            || modelo_permitido(pronto, a)
+            || modelos.conselheiro.as_deref().map(str::trim) == Some(*a);
+        if !ok {
+            tracing::warn!(bot = %pronto.bot.nome, alvo = %a, "conselheiro do /conselheiro não permitido para o tenant; uso o do bot");
+        }
+        ok
+    });
+    let alvo = escolhido.or(modelos.conselheiro.as_deref())?.trim();
     if alvo.is_empty() {
         return None;
     }
@@ -3831,7 +3846,7 @@ pub(crate) async fn bifurcar_com(
     }
     let novo = e.id.clone();
     let entrada = lancar(st, m, e, Vec::new(), |agente, mut e, cancelar| async move {
-        agente.recuperar(&mut e, cancelar).await;
+        agente.seguir_copia(&mut e, cancelar).await;
         e
     });
     Ok((novo, entrada, passos))
@@ -3926,7 +3941,7 @@ async fn post_executar(
             )
         }
     };
-    let escolha = match escolha_do_pedido(
+    let mut escolha = match escolha_do_pedido(
         pedido.modelo.as_deref(),
         pedido.raciocinio.as_deref(),
         pedido.rapido,
@@ -3987,6 +4002,35 @@ async fn post_executar(
     // roteiro de um não vira o outro.
     let tarefa = crate::simplificacao::expandir(tarefa);
     let tarefa = crate::podar_testes::expandir(crate::desembaracar::expandir(tarefa));
+    // F47.10: `/enviar` e `/vigiar` viram roteiros da fila de PRs; `/conselheiro <modelo>`
+    // troca o conselheiro só nesta execução.
+    let tarefa = crate::atalhos_pr::expandir(tarefa);
+    let tarefa = match crate::atalhos_pr::conselheiro(&tarefa) {
+        None => tarefa,
+        Some(Ok((modelo, resto))) => {
+            if !alvo_de_modelo_valido(&modelo) {
+                return problema_simples(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "modelo-invalido",
+                    "Modelo inválido",
+                    format!(
+                        "\"{}\" não é um nome de modelo",
+                        modelo.chars().take(60).collect::<String>()
+                    ),
+                );
+            }
+            escolha.conselheiro = Some(modelo);
+            resto
+        }
+        Some(Err(motivo)) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "conselheiro-invalido",
+                "Comando /conselheiro incompleto",
+                motivo,
+            )
+        }
+    };
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,
@@ -4201,6 +4245,29 @@ async fn get_execucoes(
     let limite = f.limite.unwrap_or(50).min(200);
     let itens: Vec<Value> = lista.into_iter().take(limite).map(|(_, v)| v).collect();
     Json(json!({ "execucoes": itens })).into_response()
+}
+
+impl ExecucoesState {
+    /// Os contadores das execuções que `quem` pode ver, no fuso dado ("Meu mês", F47.7).
+    pub(crate) fn registros_para_resumo(
+        &self,
+        quem: &Identidade,
+        fuso: &chrono::FixedOffset,
+    ) -> Vec<crate::meu_mes::Registro> {
+        self.execucoes
+            .iter()
+            .filter_map(|kv| {
+                let e = kv.value().execucao.lock().ok()?;
+                quem.pode_ver(&e.tenant).then(|| crate::meu_mes::Registro {
+                    quando: e.criada_em.with_timezone(fuso),
+                    bot: e.bot.clone(),
+                    conversa: e.conversa_id.clone(),
+                    tarefa: e.tarefa.clone(),
+                    custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
+                })
+            })
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]

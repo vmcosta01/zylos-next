@@ -150,7 +150,6 @@
 56.1 amarelo-sem-local-ou-aceite
 56.13 amarelo-sem-local-ou-aceite
 56.6 verde-sem-evidencia
-57.10 amarelo-sem-local-ou-aceite
 57.11 amarelo-sem-local-ou-aceite
 57.13 amarelo-sem-local-ou-aceite
 57.14 amarelo-sem-local-ou-aceite

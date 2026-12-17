@@ -310,6 +310,27 @@ async fn cota_esgotada_nao_martela_o_provedor() {
 }
 
 #[tokio::test]
+async fn sem_saldo_vira_cartao_e_429_nao() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (_, c) = cerebro_com(vec![
+        (429, "rate limit", Some("0")),
+        (402, "{\"error\":\"payment required\"}", Some("0")),
+    ])
+    .await;
+    let r = cerebro::AVISOS_ESPERA
+        .scope(tx, c.pensar("s", &[], &[]))
+        .await;
+    assert!(r.is_ok(), "{r:?}");
+    let mut avisos = Vec::new();
+    while let Ok(a) = rx.try_recv() {
+        avisos.push(a);
+    }
+    let saldo: Vec<_> = avisos.iter().filter(|a| a.motivo == "sem_saldo").collect();
+    assert_eq!(saldo.len(), 1, "só o 402 marca, o 429 não");
+    assert!(saldo[0].desde.as_deref().is_some_and(|d| d.contains(':')));
+}
+
+#[tokio::test]
 async fn reset_longe_demais_sobe_na_hora() {
     let (s, c) = cerebro_com(vec![(429, "devagar", Some("3600"))]).await;
     let t = std::time::Instant::now();

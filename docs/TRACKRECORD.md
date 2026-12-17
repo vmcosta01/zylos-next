@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 315 de 789 tarefas auditadas; 250 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 318 de 789 tarefas auditadas; 273 com código no master esperando teste real; 193 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 39 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -93,28 +93,28 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
-| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 4 | 10 | 🟡 | #222 (plano), #280, #291, #302 |
-| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 2 | 2 | 🟡 | #223 (plano), #281, #288 |
+| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 6 | 7 | 4 | 🟡 | #222 (plano), #280, #291, #302, #340, #341 |
+| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 4 | 0 | 🟡 | #223 (plano), #281, #288, #334 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 2 | 1 | 7 | 🟡 | #233 (plano), #326 |
-| F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 0 | 11 | ⬜ | #235, #237 (plano) |
+| F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 8 | 3 | 🟡 | #235, #237 (plano), #336, #339, #342, #343 |
 | F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 4 | 1 | 1 | 🟡 | #236 (plano), #300 |
 | F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 0 | 0 | 18 | ⬜ | #238 (plano) |
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 1 | 5 | 6 | 🟡 | #239 (plano), #287, #333, #337 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 6 | 1 | 🟡 | #240 (plano), #329, #332 |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 1 | 4 | 3 | 🟡 | #241 (plano), #328, #331 |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
-| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
+| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 17 | 0 | 🟡 | #253 (plano), #257, #271, #335 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
-| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 9 | 7 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327 |
+| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 9 | 7 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327, #334 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 8 | 7 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292, #330 |
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #314 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **315** | **250** | **219** | | |
+| **Total** | **789** | **318** | **273** | **193** | | |
 
 ---
 
@@ -966,15 +966,15 @@ Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 43.2 | Lista de quem pode pedir, por lugar (repositório, chat do Telegram, mensagem di… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.3 | Texto citado ou encaminhado não vale como pedido; imagem só se veio na própria… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.4 | Credenciais isoladas para o agente: invólucro de `gh`/`git` preso ao repositóri… | 🟡 | #280 | ver log 2026-12-12 (PR #280) | — |
-| 43.5 | Modo desligado / observar / automático para trabalho inferido (proativo), começ… | ⬜ | — | — | — |
+| 43.5 | Modo desligado / observar / automático para trabalho inferido (proativo), começ… | ✅ | #340 | `crates/zylos-prs/src/quem_pode.rs` (`ModoProativo`) e `apps/zylos-gateway/src/porta_github.rs`; testes `modo_proativo_*` e `inferido_em_observar_so_registra_e_em_automatico_gera` | — |
 | 43.6 | Cada tarefa guarda a regra que a autorizou; quando a regra muda, a permissão é… | ⬜ | — | — | — |
 | 43.7 | Uma vaga de agente sempre livre para mensagem de pessoa (limite de paralelos +… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
-| 43.8 | Nota "confira o que já foi feito (git, PR) antes de repetir" injetada na retoma… | ⬜ | — | — | — |
-| 43.9 | Prazo na triagem de pedidos: travou, volta para a fila até 2 vezes, depois apar… | ⬜ | — | — | — |
-| 43.10 | Motivo da parada por tarefa: espera resposta, espera revisão, bloqueada, falhou… | ⬜ | — | — | — |
+| 43.8 | Nota "confira o que já foi feito (git, PR) antes de repetir" injetada na retoma… | 🟡 | #340 | `crates/zylos-agente/src/duravel.rs` (`anotar_retomada`) em `Agente::recuperar`; teste `recuperar_poe_a_nota_de_retomada_depois_dos_resultados` | aceite: execução real que cai e retoma no PC com modelo real não repete o push |
+| 43.9 | Prazo na triagem de pedidos: travou, volta para a fila até 2 vezes, depois apar… | 🟡 | #341 | `apps/zylos-gateway/src/coordenador.rs` (`Fila::depois_da_volta`); teste `triagem_que_falha_volta_duas_vezes_e_depois_nao_atendido` | aceite: coordenador real que trava no PC gera 2 novas voltas e depois "não atendido" |
+| 43.10 | Motivo da parada por tarefa: espera resposta, espera revisão, bloqueada, falhou… | ✅ | #341 | `crates/zylos-empresa/src/projeto.rs` (`estagio`), `apps/zylos-gateway/src/projetos_api.rs`; testes `estagio_pela_primeira_regra` e `projeto_mostra_conversas_com_estado_e_cartoes` | — |
 | 43.11 | Tela única "o que precisa de você": respostas pendentes, PRs para revisar, falh… | ⬜ | — | — | — |
-| 43.12 | Avisos agrupados por assunto (o novo substitui o anterior não lido) e "PR abert… | ⬜ | — | — | — |
-| 43.13 | Detector de "sem saldo no modelo": o cartão mostra "esperando saldo desde HH:MM… | ⬜ | — | — | — |
+| 43.12 | Avisos agrupados por assunto (o novo substitui o anterior não lido) e "PR abert… | 🟡 | #341 | `crates/zylos-empresa/src/projeto.rs` (`FilaAvisos::chegou`); teste `cinco_avisos_da_mesma_conversa_viram_um` | aceite: 5 eventos do mesmo PR no gerenciador de PRs (Telegram) geram 1 aviso |
+| 43.13 | Detector de "sem saldo no modelo": o cartão mostra "esperando saldo desde HH:MM… | ✅ | #340 | `crates/zylos-pensar/src/espera.rs` (`sem_saldo`), `crates/zylos-agente/src/cerebro.rs`; teste `sem_saldo_vira_cartao_e_429_nao` e cockpit `cartao_de_sem_saldo_mostra_desde_quando` | — |
 | 43.14 | Laço noturno de experimentos sobre código com nota medida (generaliza o laço da… | 🟡 | #302 | `zylos evolucao experimento` (`zylos-evolucao`, `tests/experimento.rs`); ver log 2026-12-15 (PR #302) | aceite: alvo real do zylos com ganho medido e `--pr` contra o GitHub |
 | 43.15 | Arquivos que o laço pode mexer declarados (reaproveita 36.7) e comando de mediç… | 🟡 | #302 | medição selada em `zylos-evolucao` (`tests/experimento.rs`: recusa selado e fora da lista); ver log 2026-12-15 (PR #302) | aceite: alvo real do zylos com a medição selada |
 | 43.16 | Regra de simplicidade no portão: ganho pesado contra linhas adicionadas; mesma… | ⬜ | — | — | — |
@@ -990,8 +990,8 @@ Aprovada pelo Victor em 2026-12-09 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros q… | ✅ | #281 | trechos pela intenção em codigo.executar/_wsl e arquivos.ler; testes trechos (7) (ver log PR #281) | — |
 | 44.3 | Fatiamento por estrutura (amplia o 22.4): pedaços ≤ 4 KB, Markdown não cruza tí… | ✅ | #288 | ver log PR #288 | — |
 | 44.4 | Resumo de forma para JSON e log grandes (modo do CCR, é como se faz o F39.22):… | ✅ | #288 | ver log PR #288 | — |
-| 44.5 | Estado de 2 KB na compactação, sem modelo (detalha o C10): último pedido, erros… | ⬜ | — | — | — |
-| 44.6 | Lembrança empurrada: depois da compactação, cada pedido novo busca (44.1) no hi… | ⬜ | — | — | — |
+| 44.5 | Estado de 2 KB na compactação, sem modelo (detalha o C10): último pedido, erros… | 🟡 | #334 | `zylos-agente/src/estado_compacto.rs` (desligado por padrão, `ZYLOS_ESTADO_COMPACTO=1`); testes do bloco (mesmo histórico = mesmo bloco, 300 edições, ponteiro) | aceite: régua 57.7 no PC com a chave e "não relê arquivos editados em ≥ 8 de 10" |
+| 44.6 | Lembrança empurrada: depois da compactação, cada pedido novo busca (44.1) no hi… | 🟡 | #334 | `zylos-agente/src/lembranca.rs` + `busca_contexto::notas` (desligado por padrão, `ZYLOS_LEMBRANCA=1`); teste do laço `estado_lembranca.rs` | aceite: régua 57.7 no PC e pergunta sobre erro de antes da compactação recebe a linha certa sem ferramenta |
 | 44.7 | Economia por ferramenta e subagente: bytes produzidos, bytes enviados, diferenç… | ✅ | #281 | economia por ferramenta/subagente, rota /economia, `doutor --economia` (ver log PR #281) | — |
 | 44.8 | Aposta perdida: se o modelo paginou uma saída compactada, a próxima leitura igu… | ✅ | #288 | ver log PR #288 | — |
 | 44.9 | Lint de escrita de skills no `zylos-skills`: regras invioláveis no topo, autoco… | ✅ | #288 | ver log PR #288 | — |
@@ -1043,16 +1043,16 @@ Aprovada pelo Victor em 2026-12-10 (4 itens; 47.5 a 47.11 acrescentados no mesmo
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenado… | ⬜ | — | — | — |
-| 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? … | ⬜ | — | — | — |
+| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenado… | 🟡 | #336 | `crates/zylos-skills/src/entrevista.rs` (8 perguntas → 7 seções que passam no lint da 44.9), ferramenta `skills.da_entrevista` em `crates/zylos-ferramentas/src/skills.rs` (grava só rascunho; publicar pede aprovação) e `zylos entrevistar` em `apps/zylos-cli/src/entrevistar.rs`; testes `cargo test -p zylos-skills --lib entrevista`, `cargo test -p zylos-ferramentas --lib entrevista_vira_so_rascunho`. Falta: entrevista guiada pelo coordenador do `zylos-empresa`. aceite: rodar uma entrevista de verdade no chat com modelo real e publicar a skill | — |
+| 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? … | 🟡 | #342 | `crates/zylos-skills/src/automatizar.rs` (rubrica 0-2 ×4, ganho = nota/8 × minutos, erro caro nunca no topo sem aviso, próxima skill via `zylos entrevistar`) + `zylos automatizar perguntas\|mapa`; testes `cargo test -p zylos-skills --lib automatizar`, `cargo test -p zylos-cli --bin zylos-cli automatizar`. aceite: mapa de 10 tarefas reais do Victor; falta tela no cockpit e minutos tirados do rastro (44.7) | — |
 | 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31… | ⬜ | — | — | — |
-| 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quand… | ⬜ | — | — | — |
-| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | ⬜ | — | — | — |
-| 47.6 | MCP: usar as skills que um servidor MCP oferece (`servidor:skill`, com cache) e… | ⬜ | — | — | — |
-| 47.7 | "Meu mês" no cockpit e `zylos resumo --meses N` (1, 3, 6, 12): dia e hora de pi… | ⬜ | — | — | — |
-| 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | ⬜ | — | — | — |
+| 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quand… | 🟡 | #339 | `crates/zylos-skills/src/despedida.rs` (pedido e leitura validada da carta, 10-16 skills, linha final única) + ferramenta `skills.carta_de_despedida` (só rascunhos e índice por ganho) + `/despedida` em `apps/zylos-gateway/src/atalhos_pr.rs`; testes `cargo test -p zylos-skills --lib despedida`, `cargo test -p zylos-ferramentas --lib skills`. aceite: rodar /despedida com o modelo padrão real antes de uma troca e publicar 1 skill aprovada; falta o disparo automático na troca | — |
+| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | 🟡 | #336 | `crates/zylos-rag/src/formatos.rs`: CSV/TSV (aspas, `;` ou `,`), XLSX e PPTX lidos do ZIP/XML sem dependência nova (abas, strings compartilhadas, colunas puladas; slides na ordem), PDF sem texto vai ao OCR (`pdftoppm` + `tesseract`) e sai marcado `[texto via OCR]`; testes `cargo test -p zylos-rag --lib --no-default-features formatos` (OCR com programas de mentira). aceite: indexar uma planilha, uma apresentação e um PDF escaneado reais no PC com tesseract instalado | — |
+| 47.6 | MCP: usar as skills que um servidor MCP oferece (`servidor:skill`, com cache) e… | 🟡 | #343 | `crates/zylos-ferramentas/src/mcp_skills.rs` + `mcp.skills` em `crates/zylos-ferramentas/src/mcp.rs` (SEP-2640: catálogo `servidor:nome` em cache por cliente, `SKILL.md` conferido por sha256 e tamanho, `dynamic` recusada) e `{"$arquivo"}`/`{"$ref"}` no `mcp.chamar` (conteúdo só no envio, cópia em `.zylos/refs/<hex>`); testes `cargo test -p zylos-ferramentas --lib mcp`. aceite: servidor MCP real com skills e arquivo de 100 MB no PC | — |
+| 47.7 | "Meu mês" no cockpit e `zylos resumo --meses N` (1, 3, 6, 12): dia e hora de pi… | 🟡 | #339 | `apps/zylos-gateway/src/meu_mes.rs` (`GET /api/v1/resumo?meses=N`: pico, temas, custo por bot, 2 sugestões, só o que a identidade vê) + `zylos resumo --meses N` (`apps/zylos-cli/src/resumo.rs`); testes `cargo test -p zylos-gateway --lib meu_mes`, `cargo test -p zylos-cli --bin zylos-cli resumo`. aceite: conferir o resumo de 1 mês real no PC contra a lista de execuções; falta o painel no cockpit | — |
+| 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | 🟡 | #342 | `crates/zylos-ferramentas/src/dados.rs` (`dados.perguntar` em SQLite/CSV/TSV, um comando SELECT/WITH, `readonly()`, banco só leitura + `query_only`, 20 s de limite, painel HTML sem script com gráfico SVG); testes `cargo test -p zylos-ferramentas --lib dados`. aceite: pergunta real com modelo real sobre uma planilha exportada e painel publicado como artefato; Postgres fica de fora | — |
 | 47.9 | Artefato instalável como app: janela própria pelo Tauri, ícone, notificações, p… | ⬜ | — | — | — |
-| 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | ⬜ | — | — | — |
+| 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | 🟡 | #336 | `apps/zylos-gateway/src/atalhos_pr.rs` (`/enviar [dias]`, `/vigiar N [dias]` viram roteiros que chamam `zylos prs enviar\|vigiar --dias`; `/conselheiro <modelo>` troca o conselheiro só na execução, outro tenant só com modelo liberado), vigia com prazo em `crates/zylos-prs/src/estado.rs` (`podar_vigias` tira o vigia e o sim do /enviar no fim do prazo), paleta em `apps/zylos-cockpit/src/components/comandos_contexto.rs`; testes `cargo test -p zylos-gateway --lib atalhos_pr`, `cargo test -p zylos-prs --lib estado`. aceite: /enviar de verdade num PR de teste até o merge pela fila | — |
 | 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ⬜ | — | — | — |
 
 ### F48 — Ideias do CodeRabbit para a revisão de PRs do zylos
@@ -1172,20 +1172,20 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 54.1 | Scanner de repositório hostil antes de abrir repo de terceiros (`.git/config` f… | 🟡 | #257 | ver log 2026-12-11 (PR #257); falta uso real no PC | — |
 | 54.2 | Guarda pre-push contra vazamento: só commits não publicados, caminhos de pasta… | 🟡 | #257 | ver log 2026-12-11 (PR #257); falta uso real no PC | — |
 | 54.3 | Recibo de saída gravado ANTES de cada envio (destino, bytes, hash, consentiment… | 🟡 | #257 | ver log 2026-12-11 (PR #257); falta uso real no PC | — |
-| 54.4 | Disfarces que faltam em `zylos-risco-comando` (`${IFS}`, `base64 -d \| sh`) + ba… | ⬜ | — | — | — |
-| 54.5 | Identidade de processo (id de boot + hora de início + pid + linha de comando) n… | ⬜ | — | — | — |
-| 54.6 | Skill/regra aprendida nasce em quarentena: ativa só após 3 usos sem alerta e no… | ⬜ | — | — | — |
-| 54.7 | Bloqueador de revisão só com evidência literal: `caminho:linha` conferido no ar… | ⬜ | — | — | — |
-| 54.8 | Revisor cola `HEAD^{tree}` na 1ª linha; árvore diferente = revisão inválida e r… | ⬜ | — | — | — |
-| 54.9 | Decisão de gancho lida por JSON estrito; resposta ilegível = negar (37.3) | ⬜ | — | — | — |
-| 54.10 | Cartão de valor de cada teste gerado (protege o quê, que erro quebraria, por qu… | ⬜ | — | — | — |
+| 54.4 | Disfarces que faltam em `zylos-risco-comando` (`${IFS}`, `base64 -d \| sh`) + ba… | 🟡 | #335 | `zylos-risco-comando` (`$IFS`, shell lendo do pipe) e `zylos-bancada-risco`; testes `disfarces_54_4_tests`, `tests/bancada_disfarces.rs` | aceite: bancada com os comandos reais do PC e placar publicado |
+| 54.5 | Identidade de processo (id de boot + hora de início + pid + linha de comando) n… | 🟡 | #335 | `zylos-daemon` `processo::Assinatura`, `encerrar_se_mesmo`; teste `pid_reaproveitado_nao_e_morto_e_o_certo_e` | aceite: rodar no Windows com gateway órfão real |
+| 54.6 | Skill/regra aprendida nasce em quarentena: ativa só após 3 usos sem alerta e no… | 🟡 | #335 | `zylos-evolucao` `Motor::liberar_quarentena`, `crates/zylos-ferramentas/src/skills.rs`; 2 testes | aceite: skill aprendida de execução real passando pela quarentena |
+| 54.7 | Bloqueador de revisão só com evidência literal: `caminho:linha` conferido no ar… | 🟡 | #335 | `zylos-prs::achados::ancorar` (`Recusa::AncoraFalsa`/`CitacaoInexistente`); testes `ancorar_*`, `tipo_de_recusa_do_revisor_vira_detalhe` | aceite: medir com revisões reais quantos achados caem |
+| 54.8 | Revisor cola `HEAD^{tree}` na 1ª linha; árvore diferente = revisão inválida e r… | 🟡 | #335 | `zylos-prs` (`PedidoRevisao.arvore`, `achados::conferir_arvore`); teste `arvore_errada_refaz_e_a_certa_vale` | aceite: revisão real com os modelos no PC |
+| 54.9 | Decisão de gancho lida por JSON estrito; resposta ilegível = negar (37.3) | 🟡 | #335 | `zylos-ganchos` (`Saida::Ilegivel`, `Resposta::de_texto_estrito`); teste `dez_respostas_malformadas_negam` | aceite: gancho de modelo real no PC |
+| 54.10 | Cartão de valor de cada teste gerado (protege o quê, que erro quebraria, por qu… | 🟡 | #335 | `zylos-regressao` `Cartao`, `conferir_cartao`; `tests/minerador.rs` | aceite: minerador real gravando casos com cartão |
 | 54.11 | Trem de merge: até 5 PRs dividem 1 rodada de CI pesado no topo, `--match-head-c… | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
 | 54.12 | Trem vermelho: testes que falharam rodados por prefixo para apontar o culpado;… | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
 | 54.13 | Verde de CI só do commit exato: rodada mais nova vermelha veta; tentativa herda… | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
 | 54.14 | Fila congela quando o master fica vermelho e avisa (37.1) | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
-| 54.15 | Palavras do Victor como fonte da direção: contrariar pedido ou cortar escopo ex… | ⬜ | — | — | — |
-| 54.16 | Reproduzir o erro 2 vezes pela interface real antes do conserto e 2 vezes sem o… | ⬜ | — | — | — |
-| 54.17 | Subagente começa lendo `worker.md`; veredito sempre de quem não escreveu; liçõe… | ⬜ | — | — | — |
+| 54.15 | Palavras do Victor como fonte da direção: contrariar pedido ou cortar escopo ex… | 🟡 | #335 | `zylos-agente::objetivo::corte_sem_citacao`; teste `corte_sem_citar_e_barrado_e_com_citacao_passa` | aceite: conversa real em que o agente corta escopo |
+| 54.16 | Reproduzir o erro 2 vezes pela interface real antes do conserto e 2 vezes sem o… | 🟡 | #335 | `zylos-prs::reproducao`; teste `conserto_do_zylos_sem_as_quatro_rodadas_fica_fora_da_fila` | aceite: PR de conserto real com as 4 rodadas gravadas |
+| 54.17 | Subagente começa lendo `worker.md`; veredito sempre de quem não escreveu; liçõe… | 🟡 | #335 | `zylos-agente::subagentes::com_regras_do_projeto`, `skills/coordenar-subagentes`; teste `filha_comeca_pelo_worker_md_do_projeto` | aceite: subagente real começando pelo `worker.md` |
 
 ### F55 — Google Workspace completo pelos servidores MCP oficiais do Google
 
@@ -1239,7 +1239,7 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 57.7 | Teste duro de compactação como condição para ligar 44.5, 44.6 e 56.4: valores ún… | ✅ | #278 | régua dura com modelo real: 36/36 nas duas pontas → LIGA (ver log PR #278) | — |
 | 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | ✅ | #293 | ver log 2026-12-14 (PR #293) | — |
 | 57.9 | Ler de volta saída guardada inteira e em ordem: páginas com "bytes a-b de N", ju… | ✅ | #293 | ver log 2026-12-14 (PR #293) | — |
-| 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | 🟡 | #278 | decisao_forma pronta; falta ligar ao estado pós-compactação e à memória (ver log PR #278) | — |
+| 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | 🟡 | #278, #334 | decisao_forma pronta e ligada ao estado da 44.5 (`zylos-agente/src/estado_compacto.rs`, linha `decidido:`) | aceite: ligar à memória |
 | 57.11 | Cache de prompt que não quebra (travas para 37.7 e 39.19): ferramentas e instruç… | 🟡 | #278 | travas de cache prontas; falta comparar com o master (ver log PR #278) | — |
 | 57.12 | Nota de economia com travas (régua de F44, F52, 56.4): M1 reprocessa execuções g… | ✅ | #278 | nota_economia + bin zylos-nota-economia, M1/M2 sobre execuções reais (ver log PR #278) | — |
 | 57.13 | Receita fixa de A/B com modelo real: pontas intercaladas por semente, pasta pess… | 🟡 | #278 | receita_ab pronta; falta rodada real (ver log PR #278) | — |
@@ -4215,3 +4215,102 @@ Escrita na GhostCLI em conversas novas: GLM-5.3 (ligação na revisão) e DeepSe
 - Descartados: achado fechado por contestação contar como conserto (os consertos são calculados antes das contestações); rodada reaproveitada contar no laço (`revisar` devolve antes); motivo vazio (`validar` recusa, com teste); um aviso por commit nas rodadas seguintes (é o combinado); rebaixar no `registrar` (vem de `validar`, com teste).
 
 Testes: zylos-prs 271 + 5 + 4 + 1; clippy `-D warnings` em zylos-prs e zylos-cli limpo.
+
+### 2026-12-15 — F44.5 e F44.6: estado de 2 KB e lembrança empurrada depois da compactação; F57.10 ligada ao estado (PR #334)
+
+- 🟡 44.5 estado sem modelo (`zylos-agente/src/estado_compacto.rs`): último pedido fixado, dois pedidos anteriores, erros abertos por chave canônica (ferramenta + argumentos normalizados; some quando a mesma chave passa), arquivos editados com contagem (`escrever`, `editar`, `editar_varios`, só os que deram certo), decisões e fontes arquivadas. Nota inteira 900/500/400/200 com meia-vida de 4 turnos e bônus log2 por repetição; seleção gulosa até 2048 B; linha > 640 B vira ponteiro (`contexto.recuperar_faixa chave=…` ou `contexto.buscar`); nada cortado no meio. Entra depois de cada compactação, trocando o bloco anterior. Testes: mesmo histórico = mesmo bloco byte a byte, 300 edições cabem sem linha cortada, erro que passou some, `./a.rs` = `a.rs`, pedido de 3 KB vira ponteiro. **Desligado por padrão** (`ZYLOS_ESTADO_COMPACTO=1`): falta a rodada do 57.7 no PC com esta chave e o aceite "não relê arquivos editados em ≥ 8 de 10".
+- 🟡 44.6 lembrança empurrada (`zylos-agente/src/lembranca.rs` + `busca_contexto::notas`): no início de cada passo, se houve compactação e há pedido novo sem resposta, busca (44.1) o pedido no que a compactação arquivou e injeta até 3 trechos com nota RRF ≥ percentil 75 (`ZYLOS_LEMBRANCA_PERCENTIL` calibra), até 2 KB, cada trecho uma vez por execução. Teste do laço `estado_lembranca.rs`: depois de compactar, o modelo recebe o estado e a lembrança com o valor do resultado arquivado, uma vez só. **Desligado por padrão** (`ZYLOS_LEMBRANCA=1`): falta 57.7 no PC e o aceite "pergunta sobre erro de antes da compactação recebe a linha certa sem chamada de ferramenta".
+- 🟡 57.10 decisão pela forma agora entra no estado da 44.5 (`decidido: <opção> (pergunta: …, origem …)`, a última vence por pergunta; "decidi …" sem oferta não vira decisão). Falta ligar à memória.
+- Como medir no PC: `ZYLOS_COMPACTACAO_CHAVES=ZYLOS_ESTADO_COMPACTO` e depois `=ZYLOS_LEMBRANCA` no exemplo 21 (régua 57.7), cada um sozinho; só liga o que acertar ≥ a ponta sem ele.
+- Processo: rascunhos na GhostCLI (MiMo-V2.6-Pro, DeepSeek-V4.1-Flash, GLM-5.3, em partes por causa do tempo limite), juntados e corrigidos; simplificador GLM-5.3 (1 de 3 sugestões aplicada; a do `BTreeMap` recusada para manter a ordem estável mesmo com `preserve_order`); revisão DeepSeek (Opus deu 502): 6 achados conferidos no código, 2 aplicados (última pergunta da mesma resposta vale; idade da fonte pela última ocorrência), 4 falsos (índice de `Value` não entra em pânico; nota sempre tem uma parte; o mesmo id não tem dois resultados; bônus de pedido repetido irrelevante). `cargo test -p zylos-agente` (28 binários) e `clippy -D warnings` verdes.
+
+### 2026-12-15 — F54 (54.4, 54.7, 54.8, 54.9): gancho ilegível nega, disfarces no guarda, árvore e evidência literal na revisão
+
+Rascunho: GLM-5.3 (GhostCLI). Simplificador: MiMo-V2.6-Pro. Revisão: Opus 5.5 (guarda e ganchos) e MiMo-V2.6-Pro (revisão de PRs); achados conferidos no código, 6 reais corrigidos.
+
+- 54.9 🟡 `zylos-ganchos`: `Saida::Ilegivel` e `Resposta::de_texto_estrito`; resposta ilegível (JSON quebrado, `{}` do modelo, campo desconhecido, dois JSON de decisão) barra em evento que pode barrar mesmo com `se_falhar = "seguir"`; falha de infraestrutura segue `se_falhar`. Evidência: `cargo test -p zylos-ganchos` (`dez_respostas_malformadas_negam`: 10 respostas malformadas, todas negadas). Falta: gancho de modelo real no PC.
+- 54.4 🟡 `zylos-risco-comando`: `$IFS`/`${IFS…}` pede confirmação e a versão revelada é avaliada; shell que lê o script do pipe (`curl … | sh`, `base64 -d | bash`, `| sudo bash`, `| powershell -`) pede confirmação (antes os dois davam seguro). Bancada `bancada` + `zylos-bancada-risco --casos ARQ.jsonl` anonimiza antes de avaliar e publica taxa, catastróficos e disfarces liberados. Evidência: `cargo test -p zylos-risco-comando` (`disfarces_54_4_tests`, `tests/bancada_disfarces.rs`, banco de 200 segue ≥ 95% seguros sem escalar). Falta: rodar a bancada com os comandos reais do PC e publicar o placar.
+- 54.8 🟡 `zylos-prs`: `PedidoRevisao.arvore` (`git rev-parse <sha>^{tree}`); o revisor devolve `arvore: <hash>` na 1ª linha (`achados::conferir_arvore`); árvore errada ou ausente refaz uma vez e depois não conta como revisão. Evidência: `cargo test -p zylos-prs` (`arvore_errada_refaz_e_a_certa_vale` com servidor HTTP local). Falta: revisão real com os modelos no PC. A revisão local da CLI (`zylos prs revisar`) não exige a árvore (lê a pasta de trabalho).
+- 54.7 🟡 `zylos-prs::achados::ancorar`: achado maior/bloqueador com arquivo fora do PR, linha inexistente ou evidência que não aparece literalmente no arquivo do head nem no diff é descartado (`Recusa::AncoraFalsa`/`CitacaoInexistente`, vai ao log); `tipo` do revisor (`speculative_what_if`, `style_or_nit`, `defensive_null_paranoia`, `low_confidence`) vira detalhe. Evidência: `cargo test -p zylos-prs` (`ancorar_*`, `tipo_de_recusa_do_revisor_vira_detalhe`). Falta: medir com revisões reais quantos achados caem.
+
+### 2026-12-15 — F47 (itens 47.1, 47.5 e 47.10): entrevista vira skill, mais formatos no índice e /enviar /vigiar /conselheiro
+
+- 🟡 47.5: `crates/zylos-rag/src/formatos.rs` lê CSV/TSV, XLSX e PPTX (ZIP + XML, sem dependência nova) e manda PDF sem texto ao OCR (`pdftoppm` + `tesseract`, se instalados), com o texto marcado `[texto via OCR]`. Importação de pasta (`documentos.importar`) e anexos do cockpit aceitam as extensões novas. Testes: `cargo test -p zylos-rag --lib --no-default-features formatos` (6 testes; OCR com programas de mentira).
+- 🟡 47.10: `/enviar [dias] [o quê]`, `/vigiar N [dias]` (`apps/zylos-gateway/src/atalhos_pr.rs`) e `/conselheiro <modelo> tarefa` (conselheiro só na execução; `EscolhaModelo.conselheiro`). Na fila: `zylos prs enviar|vigiar N --dias D` e `Estado::podar_vigias`, que tira o vigia vencido (e o sim do /enviar) a cada `zylos prs rodar`. Testes: `cargo test -p zylos-gateway --lib atalhos_pr`, `cargo test -p zylos-prs --lib estado`.
+- 🟡 47.1: `crates/zylos-skills/src/entrevista.rs` (8 perguntas → 7 seções, passa no lint da 44.9), ferramenta `skills.da_entrevista` (só rascunho; publicar pede aprovação) e `zylos entrevistar <nome>`. Testes: `cargo test -p zylos-skills --lib entrevista`, `cargo test -p zylos-ferramentas --lib skills`, `cargo test -p zylos-cli --bin zylos-cli entrevistar`. Falta a entrevista pelo coordenador do `zylos-empresa`.
+- Método: rascunhos por GLM-5.3 e DeepSeek-V4.1 (GhostCLI), simplificador GLM-5.3 e DeepSeek, revisão MiMo-V2.6-Pro; achados reais corrigidos (coluna gigante no XLSX, aba ilegível derrubava o arquivo, relógio ilegível podava todos os vigias). Teste com modelo real fica para a rodada noturna.
+
+### 2026-12-16 — F47 (itens 47.4 e 47.7): carta de despedida do modelo e "Meu mês"
+
+- 🟡 47.4: `crates/zylos-skills/src/despedida.rs` monta o pedido e lê a carta (10 a 16 skills, nome, ganho 1-5, uma única linha `=== fim ===`); a ferramenta `skills.carta_de_despedida` grava só rascunhos que passam no lint da 44.9 e um índice `despedida-<modelo>` por ganho; `/despedida [modelo novo]` no chat. Testes: `cargo test -p zylos-skills --lib despedida`, `cargo test -p zylos-ferramentas --lib skills`, `cargo test -p zylos-gateway --lib atalhos_pr`. Falta o disparo automático quando o modelo padrão mudar.
+- 🟡 47.7: `GET /api/v1/resumo?meses=1|3|6|12` (`apps/zylos-gateway/src/meu_mes.rs`) e `zylos resumo --meses N`. Testes: `cargo test -p zylos-gateway --lib meu_mes` (números conferidos à mão), `cargo test -p zylos-cli --bin zylos-cli resumo`. Falta o painel no cockpit.
+- Método: revisão GLM-5.3 (Meu mês) e MiMo-V2.6-Pro (carta) pela GhostCLI; corrigidos carta cortada, nome do índice repetido, erro do índice escondendo rascunhos e " pr " no fim da frase. Teste com modelo real fica para a rodada noturna.
+
+### 2026-12-16 — F47 (itens 47.2 e 47.8): mapa do que automatizar e perguntar aos dados
+
+- 🟡 47.8: `crates/zylos-ferramentas/src/dados.rs`, ferramenta `dados.perguntar`: uma consulta SQL só de leitura (um comando; SELECT, WITH ou VALUES; `Statement::readonly()`; banco aberto só para leitura com `PRAGMA query_only`; 20 s de limite) num `.sqlite`/`.db` ou `.csv`/`.tsv` (vira a tabela `dados`); devolve a consulta, a tabela e um `painel_html` sem script para `projeto.publicar_artefato`. Testes: `cargo test -p zylos-ferramentas --lib dados` (9). Postgres fica de fora.
+- 🟡 47.2: `crates/zylos-skills/src/automatizar.rs` (rubrica de 4 perguntas, ganho = nota/8 × minutos, erro caro nunca no topo sem aviso) e `zylos automatizar perguntas|mapa ARQUIVO`. Testes: `cargo test -p zylos-skills --lib automatizar`, `cargo test -p zylos-cli --bin zylos-cli automatizar`. Falta tela no cockpit e minutos tirados do rastro.
+- Método: rascunhos GLM-5.3 e DeepSeek-V4.1, revisão DeepSeek (47.2) e GLM-5.3 (segurança da 47.8) pela GhostCLI; PRAGMA passando como leitura achado no teste e barrado.
+
+### 2026-12-16 — F47 (item 47.6): skills de servidores MCP e arquivo grande por referência
+
+- 🟡 47.6: `crates/zylos-ferramentas/src/mcp_skills.rs` e a ferramenta `mcp.skills` (`crates/zylos-ferramentas/src/mcp.rs`): catálogo pela extensão `io.modelcontextprotocol/skills` (SEP-2640) como `servidor:nome`, em cache no próprio cliente; o `SKILL.md` vem pelos métodos MCP de pegar a skill e ler o recurso e só passa se o sha256 e o tamanho batem; skill `dynamic` recusada. No `mcp.chamar`, `{"$arquivo": ...}` e `{"$ref": "sha256:..."}` viram o conteúdo só no envio ao servidor (cópia em `.zylos/refs/<hex>`, até 200 MB, reconferida pelo hash). Testes: `cargo test -p zylos-ferramentas --lib mcp` (servidor de mentira com skill boa, adulterada e dinâmica; 3 MB chegam ao servidor sem voltar ao modelo).
+- Método: rascunho GLM-5.3, revisão MiMo-V2.6-Pro pela GhostCLI; 5 achados reais corrigidos (cache entre servidores de mesmo nome, hash da referência, tamanho depois de ler, digest maiúsculo, lista parcial no cache). Falta o teste com servidor real e arquivo de 100 MB no PC.
+
+### 2026-12-16 — F43.5, F43.8 e F43.13: modo proativo, nota na retomada e cartão "sem saldo" (PR #340)
+
+| Item | Status | Evidência |
+|---|---|---|
+| 43.5 Modo proativo | ✅ | `crates/zylos-prs/src/quem_pode.rs` (`ModoProativo`, `modo_proativo` no `quem-pode.toml`, padrão observar) e `apps/zylos-gateway/src/porta_github.rs`; testes `modo_proativo_comeca_em_observar`, `modo_proativo_desligado_e_automatico`, `modo_proativo_desconhecido_e_recusado` e `inferido_em_observar_so_registra_e_em_automatico_gera` (observar: 0 tarefas e 1 registro "aceitaria"; automático: 1 tarefa; desligado: nada; explícito que chama gera nos três modos). |
+| 43.8 Nota na retomada | 🟡 | `crates/zylos-agente/src/duravel.rs` (`NOTA_RETOMADA`, `anotar_retomada`) chamada em `Agente::recuperar` depois dos resultados repetidos; testes `retomada_nao_repete_efeito` (não duplica) e `recuperar_poe_a_nota_de_retomada_depois_dos_resultados`. O push que já aconteceu não repete pelo livro de efeitos (F32.4). Falta: execução real que cai e retoma no PC com modelo real. |
+| 43.13 Sem saldo no modelo | ✅ | `crates/zylos-pensar/src/espera.rs` (`sem_saldo`: 402, `insufficient_quota`, "credit balance"; nunca 401/403/429 de taxa), `crates/zylos-agente/src/cerebro.rs` (`marcar_sem_saldo`/`limpar_sem_saldo`, cartão `sem_saldo` com `desde`), cockpit `texto_espera`; testes `sem_saldo_nao_confunde_chave_nem_taxa`, `sem_saldo_guarda_o_primeiro_desde_e_limpa`, `sem_saldo_vira_cartao_e_429_nao` (servidor HTTP falso: 429 não marca, 402 marca, resposta seguinte passa) e `cartao_de_sem_saldo_mostra_desde_quando`. |
+
+Linhas novas da tabela de status (substituem as de 43.5, 43.8 e 43.13):
+
+| 43.5 | Modo desligado / observar / automático para trabalho inferido (proativo), começ… | ✅ | #340 | `crates/zylos-prs/src/quem_pode.rs` (`ModoProativo`) e `apps/zylos-gateway/src/porta_github.rs`; testes `modo_proativo_*` e `inferido_em_observar_so_registra_e_em_automatico_gera` | — |
+| 43.8 | Nota "confira o que já foi feito (git, PR) antes de repetir" injetada na retoma… | 🟡 | #340 | `crates/zylos-agente/src/duravel.rs` (`anotar_retomada`) em `Agente::recuperar`; teste `recuperar_poe_a_nota_de_retomada_depois_dos_resultados` | aceite: execução real que cai e retoma no PC com modelo real não repete o push |
+| 43.13 | Detector de "sem saldo no modelo": o cartão mostra "esperando saldo desde HH:MM… | ✅ | #340 | `crates/zylos-pensar/src/espera.rs` (`sem_saldo`), `crates/zylos-agente/src/cerebro.rs`; teste `sem_saldo_vira_cartao_e_429_nao` e cockpit `cartao_de_sem_saldo_mostra_desde_quando` | — |
+
+Processo: rascunho GLM-5.3 (43.5, 43.8) e MiMo-V2.6-Pro (43.13) na GhostCLI; revisão separada DeepSeek-V4.1 (2 achados corrigidos); simplificador GLM-5.3 sem mudanças. GPT-6-Astra, Opus e Sonnet voltaram vazios ou estouraram o tempo nesta noite.
+
+### 2026-12-16 — F43.9, F43.10 e F43.12: triagem com prazo, estágio da conversa e avisos agrupados (PR #341)
+
+| Item | Status | Evidência |
+|---|---|---|
+| 43.9 Prazo na triagem | 🟡 | `apps/zylos-gateway/src/coordenador.rs` (`TENTATIVAS_DA_TRIAGEM`, `Fila::depois_da_volta`, laço de `acordar_com`): volta que falha ou passa de `VOLTA_MAXIMA` devolve os motivos à fila até 2 vezes; na 3ª, "Pedido não atendido" no chat e no aviso. Teste `triagem_que_falha_volta_duas_vezes_e_depois_nao_atendido`. Falta: coordenador real que trava, no PC. |
+| 43.10 Estágio da conversa | ✅ | `crates/zylos-empresa/src/projeto.rs` (`Estagio`, `estagio`), `apps/zylos-gateway/src/projetos_api.rs` (`estagio`, `estagio_rotulo`), lista de conversas do cockpit; testes `estagio_pela_primeira_regra` (7 saídas) e `projeto_mostra_conversas_com_estado_e_cartoes` (conversa aberta sem execução = ociosa). |
+| 43.12 Avisos agrupados | 🟡 | `crates/zylos-empresa/src/projeto.rs` (`FilaAvisos::chegou`): com a pessoa fora, o aviso novo da conversa substitui o não lido; os já resumidos ficam. Teste `cinco_avisos_da_mesma_conversa_viram_um`. Abrir PR não gera aviso no projeto (o vigia só avisa mudança de estado). Falta: os avisos do gerenciador de PRs (`zylos-prs`, Telegram), que saem na hora. |
+
+Linhas novas da tabela de status (substituem as de 43.9, 43.10 e 43.12):
+
+| 43.9 | Prazo na triagem de pedidos: travou, volta para a fila até 2 vezes, depois apar… | 🟡 | #341 | `apps/zylos-gateway/src/coordenador.rs` (`Fila::depois_da_volta`); teste `triagem_que_falha_volta_duas_vezes_e_depois_nao_atendido` | aceite: coordenador real que trava no PC gera 2 novas voltas e depois "não atendido" |
+| 43.10 | Motivo da parada por tarefa: espera resposta, espera revisão, bloqueada, falhou… | ✅ | #341 | `crates/zylos-empresa/src/projeto.rs` (`estagio`), `apps/zylos-gateway/src/projetos_api.rs`; testes `estagio_pela_primeira_regra` e `projeto_mostra_conversas_com_estado_e_cartoes` | — |
+| 43.12 | Avisos agrupados por assunto (o novo substitui o anterior não lido) e "PR abert… | 🟡 | #341 | `crates/zylos-empresa/src/projeto.rs` (`FilaAvisos::chegou`); teste `cinco_avisos_da_mesma_conversa_viram_um` | aceite: 5 eventos do mesmo PR no gerenciador de PRs (Telegram) geram 1 aviso |
+
+Processo: rascunho GLM-5.3 (43.10), MiMo-V2.6-Pro (43.9) e DeepSeek-V4.1 (43.12) na GhostCLI; simplificador GLM-5.3 (1 mudança); revisão DeepSeek-V4.1 e MiMo-V2.6-Pro, cada um no que não escreveu: aprovado. Opus 5.5 e Fable 5.2 estouraram o tempo na revisão nesta noite.
+
+### 2026-12-16 — F54 (54.5, 54.6, 54.10, 54.15, 54.16, 54.17): processo pela assinatura, skill em quarentena, cartão de valor, citar o pedido, reprodução 2+2 e regras na filha
+
+Rascunho: GLM-5.3 (GhostCLI, 54.5) e Claude (coordenação, demais itens). Simplificador: MiMo-V2.6-Pro. Revisão: GLM-5.3 (daemon, juiz, PRs) e MiMo-V2.6-Pro (quarentena, cartão); Opus 5.5 deu timeout. Achados conferidos no código, 8 reais corrigidos.
+
+- 54.5 🟡 `zylos-daemon`: `processo::Assinatura` (pid, boot id, início do processo, linha de comando; Windows usa a hora de criação) e `encerrar_se_mesmo`, que recusa quando qualquer campo mudou. O anúncio do gateway grava a assinatura; ao subir, o daemon só encerra um gateway órfão se ela bater. Health que estoura o prazo marca `ocupado_desde` e não mata; recusa de conexão ou timeout ao conectar seguem contando como falha. Evidência: `cargo test -p zylos-daemon` (`pid_reaproveitado_nao_e_morto_e_o_certo_e`, `health_lento_e_ocupado_e_porta_fechada_e_falha`). Falta: rodar no Windows (só compila no CI) e o fechamento total da corrida entre conferir e sinalizar (pidfd/handle único).
+- 54.6 🟡 `zylos-evolucao` + `zylos-ferramentas`: skill aprendida pelo revisor nasce com `quarentena: sim` e origem da execução real; texto com cara de injeção já nasce com alerta. Só sai com 3 usos, 0 alertas e nota do verificador > 0, e o texto é conferido de novo na saída (`Motor::liberar_quarentena`). Em quarentena aparece marcada no índice e `skills.copiar` recusa. Evidência: `cargo test -p zylos-evolucao` (`skill_aprendida_de_pagina_maliciosa_nunca_sai_da_quarentena`, `quarentena_so_sai_com_tres_usos_sem_alerta_e_nota_positiva`). Falta: ligar `Motor::anotar_skill` e `alertar_skill` ao verificador e aos guardas do gateway.
+- 54.10 🟡 `zylos-regressao`: `Cartao` (protege, erro que quebra, por que é novo, não prova) e `conferir_cartao`, que poda caso sem cartão, com campo vazio ou que repete tarefa e contrato de outro. O minerador escreve o cartão e confere antes de gravar. Evidência: `cargo test -p zylos-regressao` (`sem_nao_prova_e_rejeitado`) e `tests/minerador.rs`. Falta: o revisor de PRs cobrar o cartão de testes escritos à mão por agentes.
+- 54.15 🟡 `zylos-agente::objetivo::corte_sem_citacao`: o juiz heurístico barra a resposta que corta ou contraria o pedido sem citar entre aspas as palavras da pessoa (60% dos termos numa fala gravada). Evidência: `corte_sem_citar_e_barrado_e_com_citacao_passa`. Falta: o juiz só vê a tarefa, não as outras falas da conversa; "faça só cobre itens automáticos" não foi feito.
+- 54.16 🟡 `zylos-prs::reproducao`: PR de conserto do próprio zylos (ramo `fix/`, título `fix:`/`fix(`/conserto/corrige) só entra na fila com `.zylos/reproducao/<ramo>.json`: 2 rodadas com o erro antes e 2 sem o erro depois, mesmo comando (`Config.exigir_reproducao`, padrão sim). Evidência: `conserto_do_zylos_sem_as_quatro_rodadas_fica_fora_da_fila`. Falta: o agente gravar o arquivo sozinho ao consertar.
+- 54.17 🟡 `zylos-agente::subagentes::com_regras_do_projeto`: a tarefa da filha começa com o `worker.md` do projeto. Nova skill `skills/coordenar-subagentes` com as lições (veredito de quem não escreveu, entrevista com fatos conferidos, sem perguntas enquanto filhas exploram, passagem com data e hora, delegar a depuração); `handoff-author` ganhou a regra da data e hora. Evidência: `filha_comeca_pelo_worker_md_do_projeto`, lint das skills. Falta: o verificador final usar outro bot por padrão.
+
+### 2026-12-16 — Correção: seguir o 307 da GhostCLI para o servidor regional
+
+- ✅ zylos-pensar segue só 307/308 de GhostCLI para GhostCLI (https nos dois lados, porta padrão, sem credencial no endereço, até 3 saltos), repetindo método, corpo e chave; recibo de saída (F54.3) por salto com corpo. Evidência: 7 testes em `redirecionamento.rs` com servidor falso (axum) que devolve 307/308.
+- ✅ `zylos_pensar::cliente_provedor()` (sem redirecionamento automático, sem recaída para o cliente padrão); exemplos e `delegar` passam a usá-lo.
+- ✅ Helper MCP (`scripts/ghostcli-mcp`): `redirect: 'manual'` com a mesma regra; teste com servidor falso (18/18).
+- ✅ Teste ao vivo no PC: GhostCLI devolveu 307 para `us-server-….ghostcli.cloud` em `/v1/messages` e `/v1/chat/completions`; o exemplo `delegar` do branch respondeu "OK" (sonnet-5-5) e o helper MCP respondeu seguindo o salto.
+- ✅ Revisão por outro modelo (GLM-5.3 via GhostCLI; o Opus 5.5 devolveu stream vazio): achados conferidos no código e aplicados (cliente sem recaída, origem https, Location truncado, teste de `//host`).
+- ✅ Testes ao vivo do helper atualizados: espera do cliente acompanha `GHOSTCLI_TIMEOUT_MS`, `max_tokens` 200, nova mensagem da GhostCLI para mensagens vazias.
+
+### 2026-12-17 — Lote 39: sala de reunião (#338) fica para depois; exceção do chrono-tz
+
+- A sala de reunião (#338, F49) saiu do lote 39 (escolha do Victor): o `cargo deny` acusou 5 falhas conhecidas na cifra da sala (openmls 0.6 → hpke-rs 0.2: RUSTSEC-2026-0069, -0070, -0071, -0072; crypto-bigint 0.5.5: RUSTSEC-2026-0387) e o teste de tradução do cockpit reprovou com 24 textos da tela da sala. Volta quando o openmls for atualizado e os textos passarem pelo tradutor.
+- `deny.toml`: exceção RUSTSEC-2026-0555 (chrono-tz sem mantenedor; não é vulnerabilidade). Tarefa: trocar chrono-tz por jiff nos agendamentos (`zylos-fluxos`, `zylos-live-comm`).
+- `scripts/e2e-servico.sh`: o estado do daemon é gravado antes de ser mostrado (com `pipefail`, `tee | head` dava SIGPIPE 141 no Windows).

@@ -14,6 +14,9 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "sem alternativa; revisar no F24" },
     # curve25519-dalek 4.1.3: só afeta o backend AVX-512 compilado em nightly. Usamos stable.
     { id = "RUSTSEC-2026-0620", reason = "não se aplica: compilamos em stable" },
+    # chrono-tz sem mantenedor e sem versão nova; dá o fuso dos agendamentos (zylos-fluxos,
+    # zylos-live-comm). Não é falha de segurança. Trocar por jiff (registrado no TRACKRECORD).
+    { id = "RUSTSEC-2026-0555", reason = "sem mantenedor, não é vulnerabilidade; trocar por jiff" },
 ]
 
 [licenses]

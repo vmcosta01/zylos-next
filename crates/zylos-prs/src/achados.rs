@@ -28,6 +28,45 @@ impl Gravidade {
     }
 }
 
+/// 54.7: por que um achado foi descartado ou rebaixado (recusa tipada).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recusa {
+    /// Arquivo fora do PR e ilegível, ou linha que não existe no arquivo.
+    AncoraFalsa,
+    /// A evidência não aparece literalmente nem no arquivo nem no diff.
+    CitacaoInexistente,
+    SpeculativeWhatIf,
+    StyleOrNit,
+    DefensiveNullParanoia,
+    LowConfidence,
+}
+
+impl Recusa {
+    pub fn nome(self) -> &'static str {
+        match self {
+            Recusa::AncoraFalsa => "ancora_falsa",
+            Recusa::CitacaoInexistente => "citacao_inexistente",
+            Recusa::SpeculativeWhatIf => "speculative_what_if",
+            Recusa::StyleOrNit => "style_or_nit",
+            Recusa::DefensiveNullParanoia => "defensive_null_paranoia",
+            Recusa::LowConfidence => "low_confidence",
+        }
+    }
+
+    /// O `tipo` que o revisor pôs no próprio achado; outro valor = ignorado.
+    fn de_tipo(t: &str) -> Option<Recusa> {
+        [
+            Recusa::SpeculativeWhatIf,
+            Recusa::StyleOrNit,
+            Recusa::DefensiveNullParanoia,
+            Recusa::LowConfidence,
+        ]
+        .into_iter()
+        .find(|r| r.nome() == t.trim())
+    }
+}
+
 /// Um problema apontado por um revisor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Achado {
@@ -45,6 +84,9 @@ pub struct Achado {
     /// true quando era Bloqueador sem local ou evidência e virou Maior.
     #[serde(default)]
     pub rebaixado: bool,
+    /// 54.7: o próprio revisor marcou como especulação, estilo, etc. (virou detalhe).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recusa: Option<Recusa>,
 }
 
 /// Como terminou a resposta do modelo (`choices[0].finish_reason`).
@@ -104,6 +146,9 @@ struct AchadoBruto {
     evidencia: String,
     #[serde(default)]
     texto: String,
+    /// 54.7: tipo de recusa marcado pelo próprio revisor.
+    #[serde(default)]
+    tipo: Option<String>,
 }
 
 fn cortar(s: &str, max: usize) -> String {
@@ -165,8 +210,12 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
         let arquivo = b.arquivo.filter(|s| !s.trim().is_empty());
         let sem_prova = arquivo.is_none() || b.evidencia.trim().is_empty();
         let rebaixado = gravidade == Gravidade::Bloqueador && sem_prova;
+        // 54.7: o que o revisor marcou como especulação, estilo etc. não impede.
+        let recusa = b.tipo.as_deref().and_then(Recusa::de_tipo);
         achados.push(Achado {
-            gravidade: if rebaixado {
+            gravidade: if recusa.is_some() {
+                Gravidade::Detalhe
+            } else if rebaixado {
                 Gravidade::Maior
             } else {
                 gravidade
@@ -177,6 +226,7 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
             texto: cortar(&b.texto, TETO_TEXTO),
             fontes: Vec::new(),
             rebaixado,
+            recusa,
         });
     }
     // F50.10: elogio não é achado.
@@ -449,14 +499,112 @@ pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>)
     (ficam, termos)
 }
 
+/// 54.8: a resposta é deste pedido e deste estado do código? A primeira linha não vazia tem de
+/// ser `arvore: <hash>` (ou `árvore:`, sem diferenciar maiúsculas) com o hash pedido. Devolve o
+/// resto do texto, para [`ler_resposta`]. `esperada` vazia = nada a exigir.
+pub fn conferir_arvore<'a>(texto: &'a str, esperada: &str) -> Result<&'a str, String> {
+    if esperada.is_empty() {
+        return Ok(texto);
+    }
+    let mut inicio = 0;
+    for linha in texto.split_inclusive('\n') {
+        inicio += linha.len();
+        let limpa = linha.trim().trim_matches(['`', '*']).trim();
+        if limpa.is_empty() {
+            continue;
+        }
+        let veio = limpa.split_once(':').and_then(|(rotulo, hash)| {
+            matches!(rotulo.trim().to_lowercase().as_str(), "arvore" | "árvore")
+                .then(|| hash.trim().to_ascii_lowercase())
+        });
+        return match veio {
+            None => break,
+            Some(h) if h == esperada.to_ascii_lowercase() => Ok(&texto[inicio..]),
+            Some(h) => Err(format!(
+                "revisão de outra árvore: veio {}, esperada {} (54.8)",
+                cortar(&h, 12),
+                cortar(esperada, 12)
+            )),
+        };
+    }
+    Err("a resposta não começa com a árvore do head (54.8)".into())
+}
+
+/// Linha de evidência, do arquivo ou do diff, sem o marcador do diff e sem espaços nas pontas.
+fn linha_limpa(l: &str) -> &str {
+    l.strip_prefix(['+', '-', ' ']).unwrap_or(l).trim()
+}
+
+fn em_sequencia(agulha: &[&str], palheiro: &[&str]) -> bool {
+    !agulha.is_empty() && palheiro.windows(agulha.len()).any(|j| j == agulha)
+}
+
+/// 54.7: confere a âncora (arquivo e linha) e a citação (evidência literal) de cada achado que
+/// impede (maior ou bloqueador) e tem arquivo; detalhe e achado sem arquivo passam. A
+/// evidência, linha a linha, tem de aparecer em sequência no arquivo do head ou no diff.
+/// Devolve (mantidos, descartados) na ordem original.
+pub fn ancorar(
+    achados: Vec<Achado>,
+    arquivos_mudados: &[String],
+    diff: &str,
+    conteudo: &dyn Fn(&str) -> Option<String>,
+) -> (Vec<Achado>, Vec<(Achado, Recusa)>) {
+    let linhas_diff: Vec<&str> = diff.lines().map(linha_limpa).collect();
+    let (mut mantidos, mut descartados) = (Vec::new(), Vec::new());
+    for a in achados {
+        let Some(arquivo) = a
+            .arquivo
+            .as_deref()
+            .filter(|_| a.gravidade >= Gravidade::Maior)
+        else {
+            mantidos.push(a);
+            continue;
+        };
+        let texto = conteudo(arquivo);
+        let linhas_arquivo: Vec<&str> = texto
+            .as_deref()
+            .unwrap_or("")
+            .lines()
+            .map(linha_limpa)
+            .collect();
+        let existe = texto.is_some() || arquivos_mudados.iter().any(|c| c == arquivo);
+        let linha_ok = match (a.linha, &texto) {
+            (Some(n), Some(_)) => n >= 1 && n as usize <= linhas_arquivo.len(),
+            _ => true,
+        };
+        let evidencia: Vec<&str> = a
+            .evidencia
+            .lines()
+            .map(linha_limpa)
+            .filter(|l| !l.is_empty() && !l.starts_with("```"))
+            .collect();
+        let no_diff = em_sequencia(&evidencia, &linhas_diff);
+        // Linha além do fim do head pode ser de linha removida: vale se a citação está no diff.
+        let recusa = if !existe || (!linha_ok && !no_diff) {
+            Some(Recusa::AncoraFalsa)
+        } else if !evidencia.is_empty() && !no_diff && !em_sequencia(&evidencia, &linhas_arquivo) {
+            Some(Recusa::CitacaoInexistente)
+        } else {
+            None
+        };
+        match recusa {
+            Some(r) => descartados.push((a, r)),
+            None => mantidos.push(a),
+        }
+    }
+    (mantidos, descartados)
+}
+
 /// Formato pedido ao revisor (F50.10 + F58.13), para o fim do prompt de sistema.
 pub const INSTRUCOES_FORMATO: &str = "Comece pelo erro: sem elogio, sem desculpa, sem resumo do PR. \
 Gravidades: \"bloqueador\" (quebra, falha de segurança, perda de dados, teste que não testa), \
 \"maior\" (erro provável ou regra do projeto violada), \"detalhe\" (o resto). \
 Todo bloqueador precisa de arquivo, linha e evidência copiada exatamente do diff; sem isso ele conta como maior. \
+Arquivo, linha e evidência são conferidos no código: achado maior ou bloqueador com linha que não existe ou citação que não está lá é descartado. \
+Se o achado é especulação, estilo, checagem defensiva de nulo ou de baixa confiança, marque \"tipo\": \"speculative_what_if\", \"style_or_nit\", \"defensive_null_paranoia\" ou \"low_confidence\" (vira detalhe). \
 Se não conseguiu ler ou revisar o diff inteiro, responda {\"revisado\": false, \"achados\": []}. \
-Responda só o JSON, neste formato: \
-{\"revisado\": true, \"achados\": [{\"gravidade\": \"bloqueador|maior|detalhe\", \"arquivo\": \"caminho\", \"linha\": 12, \"evidencia\": \"trecho do diff\", \"texto\": \"o problema em uma frase\"}], \"resolvidos\": [\"id de achado anterior que este commit corrigiu\"]}";
+Responda só o JSON (depois da linha da árvore, se o pedido trouxer uma), neste formato: \
+{\"revisado\": true, \"achados\": [{\"gravidade\": \"bloqueador|maior|detalhe\", \"arquivo\": \"caminho\", \"linha\": 12, \"evidencia\": \"trecho do diff\", \"texto\": \"o problema em uma frase\", \"tipo\": \"opcional\"}], \"resolvidos\": [\"id de achado anterior que este commit corrigiu\"]}";
 
 #[cfg(test)]
 mod testes {
@@ -471,6 +619,7 @@ mod testes {
             texto: txt.into(),
             fontes: vec![],
             rebaixado: false,
+            recusa: None,
         }
     }
 
@@ -800,6 +949,33 @@ mod testes {
     }
 
     #[test]
+    fn conferir_arvore_aceita_o_hash_pedido() {
+        let h = "a".repeat(40);
+        let t = format!("arvore: {h}\n{{\"achados\":[]}}");
+        assert_eq!(conferir_arvore(&t, &h).unwrap(), "{\"achados\":[]}");
+        let t = format!("**Árvore: {}**\r\njson", h.to_uppercase());
+        assert_eq!(conferir_arvore(&t, &h).unwrap(), "json");
+        let t = format!("\n\n   `arvore: {h}`\nresto");
+        assert_eq!(conferir_arvore(&t, &h).unwrap(), "resto");
+        assert_eq!(conferir_arvore(&format!("arvore: {h}"), &h).unwrap(), "");
+        assert_eq!(conferir_arvore("qualquer", "").unwrap(), "qualquer");
+    }
+
+    #[test]
+    fn conferir_arvore_recusa_sem_linha_ou_com_outro_hash() {
+        let h = "b".repeat(40);
+        let m = conferir_arvore("{\"achados\":[]}", &h).unwrap_err();
+        assert!(m.contains("não começa com a árvore"), "{m}");
+        let outra = "c".repeat(40);
+        let m = conferir_arvore(&format!("arvore: {outra}\nresto"), &h).unwrap_err();
+        assert!(
+            m.contains("outra árvore") && m.contains(&outra[..12]),
+            "{m}"
+        );
+        assert!(!m.contains(&outra[..13]), "hash não é cortado: {m}");
+    }
+
+    #[test]
     fn resumo_corta_a_evidencia() {
         let a = ach(
             Gravidade::Bloqueador,
@@ -822,6 +998,7 @@ mod testes {
             texto: texto.into(),
             fontes: vec![],
             rebaixado: false,
+            recusa: None,
         }
     }
 
@@ -864,5 +1041,124 @@ mod testes {
     #[test]
     fn instrucoes_proibem_elogio_e_desculpa() {
         assert!(INSTRUCOES_FORMATO.starts_with("Comece pelo erro: sem elogio, sem desculpa"));
+    }
+
+    #[test]
+    fn ancorar_confere_arquivo_e_linha() {
+        let arqs = ["src/a.rs".to_string()];
+        let ler = |c: &str| (c == "src/a.rs").then(|| "a\nb\nc\n".to_string());
+        let (m, d) = ancorar(
+            vec![ach(Gravidade::Maior, "src/a.rs", 2, "b", "x")],
+            &arqs,
+            "",
+            &ler,
+        );
+        assert_eq!((m.len(), d.len()), (1, 0));
+        let (_, d) = ancorar(
+            vec![ach(Gravidade::Maior, "src/nada.rs", 1, "b", "x")],
+            &arqs,
+            "",
+            &ler,
+        );
+        assert_eq!(d[0].1, Recusa::AncoraFalsa);
+        let (_, d) = ancorar(
+            vec![ach(Gravidade::Bloqueador, "src/a.rs", 999, "b", "x")],
+            &arqs,
+            "",
+            &ler,
+        );
+        assert_eq!(d[0].1, Recusa::AncoraFalsa);
+    }
+
+    #[test]
+    fn ancorar_confere_a_citacao_no_arquivo_ou_no_diff() {
+        let diff = "+    let x = 1;\n-let y = 2;\n contexto\n";
+        let arqs = ["src/a.rs".to_string()];
+        let nada = |_: &str| None;
+        for ev in [
+            "let x = 1;",
+            "+    let x = 1;",
+            "let y = 2;",
+            "```\nlet x = 1;\n```",
+        ] {
+            let (m, _) = ancorar(
+                vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, ev, "x")],
+                &arqs,
+                diff,
+                &nada,
+            );
+            assert_eq!(m.len(), 1, "{ev}");
+        }
+        let (_, d) = ancorar(
+            vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, "let z = 9;", "x")],
+            &arqs,
+            diff,
+            &nada,
+        );
+        assert_eq!(d[0].1, Recusa::CitacaoInexistente);
+        // Fora de ordem não vale.
+        let (_, d) = ancorar(
+            vec![ach(
+                Gravidade::Maior,
+                "src/a.rs",
+                1,
+                "contexto\nlet x = 1;",
+                "x",
+            )],
+            &arqs,
+            diff,
+            &nada,
+        );
+        assert_eq!(d[0].1, Recusa::CitacaoInexistente);
+    }
+
+    #[test]
+    fn ancorar_aceita_linha_removida_citada_no_diff() {
+        let arqs = ["src/a.rs".to_string()];
+        let ler = |_: &str| Some("a\n".to_string());
+        let diff = "-let velho = 1;\n";
+        let (m, _) = ancorar(
+            vec![ach(
+                Gravidade::Bloqueador,
+                "src/a.rs",
+                120,
+                "let velho = 1;",
+                "x",
+            )],
+            &arqs,
+            diff,
+            &ler,
+        );
+        assert_eq!(m.len(), 1);
+    }
+
+    #[test]
+    fn ancorar_deixa_passar_detalhe_e_maior_sem_evidencia() {
+        let (m, d) = ancorar(
+            vec![ach(Gravidade::Detalhe, "src/fora.rs", 999, "nada", "x")],
+            &[],
+            "",
+            &|_| None,
+        );
+        assert_eq!((m.len(), d.len()), (1, 0));
+        let arqs = ["src/a.rs".to_string()];
+        let (m, _) = ancorar(
+            vec![ach(Gravidade::Maior, "src/a.rs", 1, "", "x")],
+            &arqs,
+            "",
+            &|_| None,
+        );
+        assert_eq!(m.len(), 1);
+    }
+
+    #[test]
+    fn tipo_de_recusa_do_revisor_vira_detalhe() {
+        let j = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t","tipo":"speculative_what_if"},{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t","tipo":"outra"}]}"#;
+        let a = revisado(ler_resposta(j, Fim::Completo));
+        assert_eq!(
+            (a[0].gravidade, a[0].recusa),
+            (Gravidade::Detalhe, Some(Recusa::SpeculativeWhatIf))
+        );
+        assert_eq!((a[1].gravidade, a[1].recusa), (Gravidade::Bloqueador, None));
     }
 }

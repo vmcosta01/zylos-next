@@ -46,6 +46,26 @@ pub fn classificar(status: u16, trecho: &str) -> TipoRecusa {
     TipoRecusa::Outra
 }
 
+/// F43.13: a recusa é falta de saldo/crédito na conta do provedor? 401/403 (chave) e 429 de
+/// taxa nunca contam; 429 só conta com texto de saldo (o `insufficient_quota` da OpenAI).
+pub fn sem_saldo(status: u16, trecho: &str) -> bool {
+    if matches!(status, 401 | 403) {
+        return false;
+    }
+    let minusculo = trecho.to_lowercase();
+    status == 402
+        || [
+            "insufficient_quota",
+            "credit balance",
+            "insufficient balance",
+            "insufficient_balance",
+            "payment required",
+            "saldo insuficiente",
+        ]
+        .iter()
+        .any(|m| minusculo.contains(m))
+}
+
 /// Converte uma data HTTP IMF-fixdate para `DateTime<Utc>`.
 pub fn data_http(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc2822(s)
@@ -277,6 +297,19 @@ pub fn quando_volta(espera: Duration, agora_local: DateTime<Local>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sem_saldo_nao_confunde_chave_nem_taxa() {
+        assert!(sem_saldo(402, ""));
+        assert!(sem_saldo(
+            429,
+            "You exceeded your current quota: insufficient_quota"
+        ));
+        assert!(sem_saldo(400, "Your credit balance is too low"));
+        assert!(!sem_saldo(429, "rate limit reached"));
+        assert!(!sem_saldo(401, "billing"));
+        assert!(!sem_saldo(403, "insufficient_quota"));
+    }
+
     use super::*;
     use chrono::{TimeZone, Utc};
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue};

@@ -51,6 +51,7 @@ pub mod pedido;
 pub mod portao;
 pub mod quem_pode;
 pub mod regras;
+pub mod reproducao;
 pub mod revisao;
 pub mod revisor;
 pub mod revisor_codigo;
