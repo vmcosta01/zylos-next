@@ -238,6 +238,11 @@ mod tests {
     use super::*;
     use crate::sframe::{Cifrador, Decifrador};
 
+    #[test]
+    fn suite_usa_a_mesma_assinatura_da_chave_propria() {
+        assert_eq!(SUITE.signature_algorithm(), SignatureScheme::ED25519);
+    }
+
     /// Ana cria a sala; Bia e Caio entram (Bia aplica o commit da entrada do Caio).
     fn tres() -> (Membro, Membro, Membro) {
         let mut ana = Membro::novo("Ana").unwrap();

@@ -190,8 +190,11 @@ pub fn ler_inicio(inicio: &str, fuso: &str) -> Result<DateTime<Utc>, ErroAgenda>
     let Ok(local) = local else {
         return invalida("início deve ser AAAA-MM-DDTHH:MM, no horário do fuso");
     };
+    let Ok(ano) = i16::try_from(local.year()) else {
+        return invalida("início deve ser AAAA-MM-DDTHH:MM, no horário do fuso");
+    };
     let Ok(civil) = jiff::civil::DateTime::new(
-        i16::try_from(local.year()).unwrap_or(i16::MAX),
+        ano,
         local.month() as i8,
         local.day() as i8,
         local.hour() as i8,
