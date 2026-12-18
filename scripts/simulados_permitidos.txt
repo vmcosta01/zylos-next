@@ -9,3 +9,6 @@
 crates/zylos-integrations/src/executor.rs | In production | 1 | checagem de egress local em vez do sentinela | F14
 crates/zylos-memory-system/src/memory_kind.rs | placeholder implementation | 1 | classificação de memória provisória | F22
 crates/zylos-verification/src/guardrail.rs | TODO | 1 | não é pendência: o detector procura a palavra TODO em respostas | permanente
+crates/zylos-agente/src/esbocos.rs | TODO | 3 | não é pendência: o detector de esboço (CÓRTEX C6) procura estas palavras no código editado | permanente
+crates/zylos-agente/src/esbocos.rs | todo! | 3 | não é pendência: o detector de esboço (CÓRTEX C6) procura estas palavras no código editado | permanente
+crates/zylos-agente/src/esbocos.rs | unimplemented! | 3 | não é pendência: o detector de esboço (CÓRTEX C6) procura estas palavras no código editado | permanente

@@ -10,12 +10,12 @@
 ///
 /// Regras:
 /// - `.rs`: `todo!(` ou `unimplemented!(`; a procura para na primeira linha que,
-/// sem espaços nas pontas, começa com `#[cfg(test)]`.
+///   sem espaços nas pontas, começa com `#[cfg(test)]`.
 /// - `.py`: `raise NotImplementedError`.
 /// - `.js`, `.ts`, `.tsx`, `.jsx`: `throw new Error("not implemented")` ou
-/// `throw new Error('not implemented')` (sem diferenciar maiúsculas).
+///   `throw new Error('not implemented')` (sem diferenciar maiúsculas).
 /// - Qualquer extensão: comentário com `TODO: implementar` ou `TODO: implement`
-/// (sem diferenciar maiúsculas).
+///   (sem diferenciar maiúsculas).
 ///
 /// Uma linha cujo início (sem espaços) é `//` nunca conta para a regra da
 /// extensão: nela só vale a regra do comentário `TODO:`.
@@ -61,7 +61,7 @@ pub fn stubs_no_texto(caminho: &str, texto: &str) -> Vec<(usize, String)> {
 }
 fn extensao_de(caminho: &str) -> String {
     let nome = caminho
-        .rsplit(|c| c == '/' || c == '\\')
+        .rsplit(['/', '\\'])
         .next()
         .unwrap_or("");
     match nome.rsplit_once('.') {

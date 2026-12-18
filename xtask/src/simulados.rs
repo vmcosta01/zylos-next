@@ -24,7 +24,7 @@ pub fn marcadores_simulado(texto: &str) -> Vec<(usize, Option<u64>)> {
         let Some(posicao) = linha.find(MARCADOR) else {
             continue;
         };
-        let bytes = linha[posicao + MARCADOR.len()..].as_bytes();
+        let bytes = &linha.as_bytes()[posicao + MARCADOR.len()..];
 
         let mut issue = None;
         let mut i = 0;

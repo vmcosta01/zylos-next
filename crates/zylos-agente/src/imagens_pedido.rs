@@ -97,7 +97,7 @@ mod testes {
 
     fn base64s(msgs: &[Mensagem]) -> Vec<String> {
         msgs.iter()
-            .flat_map(|m| partes_de(m))
+            .flat_map(partes_de)
             .filter_map(|p| match p {
                 Parte::Imagem { base64, .. } => Some(base64.clone()),
                 _ => None,
@@ -107,7 +107,7 @@ mod testes {
 
     fn resumo(msgs: &[Mensagem]) -> Vec<String> {
         msgs.iter()
-            .flat_map(|m| partes_de(m))
+            .flat_map(partes_de)
             .map(|p| match p {
                 Parte::Texto { texto } => format!("T:{texto}"),
                 Parte::Imagem { base64, .. } => format!("I:{base64}"),
@@ -118,7 +118,7 @@ mod testes {
 
     fn contar_notas(msgs: &[Mensagem]) -> usize {
         msgs.iter()
-            .flat_map(|m| partes_de(m))
+            .flat_map(partes_de)
             .filter(|p| matches!(p, Parte::Texto { texto } if texto == NOTA_IMAGEM_ANTIGA))
             .count()
     }
