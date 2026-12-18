@@ -2963,6 +2963,16 @@ impl Agente {
                         }
                     }
                     // F38.9: com entrega declarada, só encerra quando ela existe.
+                    if let (Some(_), None) = (&e.entrega, self.pasta_da(e)) {
+                        // Sem pasta não há como conferir: falha fechada, nunca conclui no escuro.
+                        e.resposta = Some(texto);
+                        e.erro = Some(
+                            "entrega declarada, mas a execução não tem pasta para conferir".into(),
+                        );
+                        return self
+                            .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEntrega)
+                            .await;
+                    }
                     if let (Some(ent), Some(pasta)) = (e.entrega.clone(), self.pasta_da(e)) {
                         let d = entrega::decidir(&ent, &pasta, &mut e.avisos_entrega);
                         if d != entrega::Decisao::Encerrar {

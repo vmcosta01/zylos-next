@@ -5011,3 +5011,15 @@ fn entrega_recusada_no_objetivo_nao_deixa_meio_objetivo_e_nao_declara_duas_vezes
     e.pedir_entrega(&["a.md".to_string()]).unwrap();
     assert!(e.pedir_entrega(&["b.md".to_string()]).is_err());
 }
+
+#[tokio::test]
+async fn entrega_sem_pasta_para_conferir_falha_fechada() {
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Pronto.")]),
+        Registro::com_embutidas(),
+    );
+    let mut e = Execucao::nova(pedido("x"));
+    e.pedir_entrega(&["r.md".to_string()]).unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEntrega));
+}
