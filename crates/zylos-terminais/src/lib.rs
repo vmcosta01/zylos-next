@@ -27,7 +27,7 @@ pub struct Gerente {
     extras: Vec<Manifesto>,
     /// Máximo de terminais vivos ao mesmo tempo.
     limite: usize,
-    /// Contador dos ids "t-<n>": cresce e nunca repete.
+    /// Contador dos ids `t-<n>`: cresce e nunca repete.
     seq: AtomicU64,
 }
 
@@ -52,7 +52,7 @@ impl Gerente {
         self.terminais.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Abre um terminal com id "t-<n>" crescente; passou do limite → Err.
+    /// Abre um terminal com id `t-<n>` crescente; passou do limite → Err.
     /// A trava fica tomada durante a abertura para dois pedidos juntos não passarem do limite.
     pub fn abrir(&self, p: Pedido) -> Result<Info, String> {
         let mut lista = self.lista();
