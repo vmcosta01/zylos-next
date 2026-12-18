@@ -27,6 +27,7 @@ pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod capturas;
 pub mod catalogo_memoria;
+pub mod catraca;
 pub mod ccr;
 pub mod cerebro;
 pub mod cerebro_agente;
@@ -67,11 +68,13 @@ pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
 pub mod humano;
+pub mod imagens_pedido;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
 pub mod legendas;
 pub mod leitor_offline;
+pub mod leituras;
 pub mod lembranca;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
@@ -436,6 +439,7 @@ impl Execucao {
             previas: Default::default(),
             pesquisa: None,
             fontes_lidas: Default::default(),
+            leituras: Default::default(),
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -803,6 +807,39 @@ impl Agente {
     }
 
     /// A pasta da execução, canônica, se já existe.
+    /// C4: a leitura `c` (`arquivos.ler`) devolveu o mesmo que uma leitura anterior ainda
+    /// visível na conversa? Devolve a nota que substitui o conteúdo.
+    fn ja_lido(&self, e: &mut Execucao, c: &ChamadaFerramenta, partes: &[Parte]) -> Option<String> {
+        let [Parte::Texto { texto }] = partes else {
+            return None;
+        };
+        let caminho = c.argumentos["caminho"].as_str()?;
+        let chave = format!(
+            "{caminho}|{}|{}",
+            c.argumentos["inicio_linha"], c.argumentos["max_linhas"]
+        );
+        let passo = e.passos.len() as u32;
+        let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
+        let ainda_visivel = e.mensagens.iter().any(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => partes
+                .iter()
+                .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
+            _ => false,
+        });
+        ainda_visivel.then_some(nota)
+    }
+
+    /// Catraca de asserções (C1) nos arquivos que a execução gravou.
+    fn catraca_editados(&self, e: &Execucao) -> Vec<String> {
+        if e.pre_parada.editados.is_empty() {
+            return Vec::new();
+        }
+        match self.raiz_canonica(e) {
+            Some(raiz) => catraca::conferir_editados(&raiz, &e.pre_parada.editados),
+            None => Vec::new(),
+        }
+    }
+
     /// Esboços (C6) nos arquivos que a execução gravou, como `arquivo:linha: texto`.
     fn esbocos_editados(&self, e: &Execucao) -> Vec<String> {
         if e.pre_parada.editados.is_empty() {
@@ -2555,7 +2592,18 @@ impl Agente {
                 .await;
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
+            // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
             let historico = nomes.no_historico(&e.mensagens);
+            let historico = if imagens_pedido::contar_imagens(&historico)
+                > imagens_pedido::MAX_IMAGENS_NO_PEDIDO
+            {
+                std::borrow::Cow::Owned(imagens_pedido::so_as_ultimas_imagens(
+                    historico.into_owned(),
+                    imagens_pedido::MAX_IMAGENS_NO_PEDIDO,
+                ))
+            } else {
+                historico
+            };
             let usa_especificacoes = e.aprovacao.modo == ModoPermissao::Plano
                 && self
                     .pasta_da(e)
@@ -3033,6 +3081,33 @@ impl Agente {
                             texto.push_str(&format!("\n\n⚠️ Aviso: {aviso}"));
                         }
                         None => {}
+                    }
+                    // CÓRTEX C1: teste apagado, asserção a menos ou `assert!(true)` novo nos
+                    // arquivos editados impede concluir.
+                    let piores = self.catraca_editados(e);
+                    if !piores.is_empty() {
+                        let i = e.novo_passo(TipoPasso::Verificacao, json!({"catraca": &piores}));
+                        e.fechar_passo(i);
+                        if e.pre_parada.avisos_catraca >= pre_parada::MAX_AVISOS {
+                            e.resposta = Some(texto);
+                            e.erro = Some(format!(
+                                "encerrou com testes mais fracos que no último commit: {}",
+                                piores.join("; ")
+                            ));
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
+                                .await;
+                        }
+                        e.pre_parada.avisos_catraca += 1;
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "{} Ainda não pode terminar: os testes ficaram mais fracos que no \
+                             último commit ({}). Devolva os testes e as asserções, ou troque por \
+                             asserções que provem o comportamento novo. Se o teste estava \
+                             errado, diga isso com clareza na resposta.",
+                            catraca::NOTA_CATRACA,
+                            piores.join("; ")
+                        )));
+                        continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
                     let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
@@ -4306,6 +4381,13 @@ impl Agente {
             let produzidos = economia_ferramentas::bytes_texto(&partes);
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
+            }
+            // CÓRTEX C4: reler o mesmo trecho sem mudança, com a leitura anterior ainda na
+            // conversa, devolve só a nota "já lido".
+            if !erro && c.nome == "arquivos.ler" {
+                if let Some(nota) = self.ja_lido(e, &c, &partes) {
+                    partes = vec![Parte::texto(nota)];
+                }
             }
             // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
             // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.

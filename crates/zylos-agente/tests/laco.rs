@@ -5279,3 +5279,88 @@ async fn esboco_no_arquivo_editado_barra_ate_a_quarta_insistencia() {
         .count();
     assert_eq!(notas, 3);
 }
+
+/// CÓRTEX C4: reler o mesmo arquivo sem mudança devolve "já lido"; depois de mudar, volta o
+/// conteúdo.
+#[tokio::test]
+async fn releitura_sem_mudanca_devolve_ja_lido() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    let grande = "linha de conteúdo do arquivo\n".repeat(200);
+    std::fs::write(raiz.join("a.txt"), &grande).unwrap();
+    let ler = |id: &str| chamadas(&[(id, "arquivos.ler", json!({"caminho": "a.txt"}))]);
+    let c = Roteiro::com(vec![ler("l1"), ler("l2"), ler("l3"), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_nativas()).com_pasta_fixa(raiz.clone());
+    let mut p = pedido("leia a.txt");
+    p.aprovacao.nunca = vec!["arquivos.ler".into()];
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let resultados: Vec<String> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => match &partes[0] {
+                Parte::Texto { texto } => Some(texto.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(resultados.len(), 3);
+    assert!(resultados[0].contains("linha de conteúdo"));
+    assert!(
+        resultados[1].starts_with("[já lido] a.txt"),
+        "{}",
+        resultados[1]
+    );
+    assert!(resultados[2].starts_with("[já lido] a.txt"));
+    let total: usize = resultados.iter().map(String::len).sum();
+    assert!(total * 10 <= resultados[0].len() * 12, "{total}");
+}
+
+/// CÓRTEX C1: trocar uma asserção por `assert!(true)` num arquivo editado impede concluir.
+#[tokio::test]
+async fn catraca_de_assercoes_impede_concluir_com_teste_enfraquecido() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        let s = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(&raiz)
+            .output()
+            .unwrap();
+        assert!(s.status.success(), "{}", String::from_utf8_lossy(&s.stderr));
+    };
+    git(&["init", "-q"]);
+    std::fs::write(
+        raiz.join("t.rs"),
+        "#[test]\nfn soma() {\n    assert_eq!(1 + 1, 2);\n}\n",
+    )
+    .unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+    // O que a "escrita" deixou no disco: a asserção virou constante.
+    std::fs::write(
+        raiz.join("t.rs"),
+        "#[test]\nfn soma() {\n    assert!(true);\n}\n",
+    )
+    .unwrap();
+    let mut roteiro = vec![chamadas(&[(
+        "w",
+        "arquivos.escrever",
+        json!({"caminho": "t.rs"}),
+    )])];
+    for _ in 0..=pre_parada::MAX_AVISOS {
+        roteiro.push(texto("Pronto."));
+    }
+    let c = Roteiro::com(roteiro);
+    let a = Agente::novo(c, com_escrita_e_testes(None)).com_pasta_fixa(raiz.clone());
+    let e = a
+        .executar(pedido("conserte t.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemVerificacao));
+    let erro = e.erro.unwrap();
+    assert!(erro.contains("t.rs: asserção constante nova"), "{erro}");
+}

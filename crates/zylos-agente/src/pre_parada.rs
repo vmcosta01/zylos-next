@@ -138,6 +138,9 @@ pub struct Estado {
     /// Vezes que o agente quis terminar com esboço nos arquivos editados (C6).
     #[serde(default)]
     pub insistencias_esboco: u32,
+    /// Vezes que o agente quis terminar com testes mais fracos que no último commit (C1).
+    #[serde(default)]
+    pub avisos_catraca: u32,
 }
 
 /// Teto de arquivos lembrados em [`Estado::editados`].

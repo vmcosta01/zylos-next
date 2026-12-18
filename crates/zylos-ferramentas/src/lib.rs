@@ -67,6 +67,7 @@ pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod recorte_leitura;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;

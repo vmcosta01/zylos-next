@@ -635,6 +635,9 @@ pub struct Execucao {
     /// URLs lidas com `web.ler` nesta execução e nos subagentes (normalizadas).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub fontes_lidas: std::collections::BTreeSet<String>,
+    /// Leituras de arquivo desta execução (CÓRTEX C4): reler sem mudança devolve "já lido".
+    #[serde(default, skip_serializing_if = "crate::leituras::Leituras::vazio")]
+    pub leituras: crate::leituras::Leituras,
     /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citacoes: Option<crate::pesquisa::Conferencia>,
