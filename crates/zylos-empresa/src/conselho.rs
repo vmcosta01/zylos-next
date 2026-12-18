@@ -206,13 +206,12 @@ pub fn chave_escolha(resposta: &str) -> String {
                 .trim_start_matches(['*', '#', '-', '>', ' '])
                 .to_lowercase(),
         );
-        let Some(rotulo) = ROTULOS.iter().find(|r| chave.starts_with(**r)) else {
-            continue;
-        };
-        if !chave[rotulo.len()..]
-            .trim_start_matches(['*', ' '])
-            .starts_with(':')
-        {
+        let rotulada = ROTULOS.iter().any(|r| {
+            chave
+                .strip_prefix(r)
+                .is_some_and(|s| s.trim_start_matches(['*', ' ']).starts_with(':'))
+        });
+        if !rotulada {
             continue;
         }
         if let Some((_, valor)) = linha.split_once(':') {

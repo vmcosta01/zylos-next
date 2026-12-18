@@ -169,18 +169,16 @@ fn licenca(pasta: &Path, campos: &[(String, String)]) -> Option<String> {
         .take(5)
         .find(|p| p.join(".git").exists())
         .unwrap_or(pasta);
-    for p in pasta.ancestors() {
-        let achada = nomes
-            .iter()
-            .find_map(|n| std::fs::read_to_string(p.join(n)).ok());
-        if let Some(t) = achada {
-            return Some(spdx_do_texto(&t));
-        }
-        if p == raiz {
-            break;
-        }
-    }
-    None
+    pasta
+        .ancestors()
+        .take_while(|p| *p != raiz)
+        .chain(std::iter::once(raiz))
+        .find_map(|p| {
+            nomes
+                .iter()
+                .find_map(|n| std::fs::read_to_string(p.join(n)).ok())
+        })
+        .map(|t| spdx_do_texto(&t))
 }
 
 /// O identificador SPDX a partir do texto da licença (as mais comuns); o resto vai como a
