@@ -38,6 +38,7 @@ Commands:
   problema     Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem dado pessoal (nada é enviado: só mostra)
   acp          Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
   citacoes     Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
+  caso         O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
   autos        Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF
   djen         Consulta o Diário de Justiça Eletrônico pela OAB e avisa as comunicações novas
   portao       Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
