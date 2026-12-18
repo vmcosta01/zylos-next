@@ -141,6 +141,17 @@ async fn pagina(
         ("pagina", n.to_string()),
         ("itensPorPagina", djen::ITENS_POR_PAGINA.to_string()),
     ];
+    {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::Conector, djen::URL_API),
+            format!("numeroOab={oab}&ufOab={uf}").as_bytes(),
+            Consentimento::Aprovacao {
+                id: "zylos djen".into(),
+            },
+        )
+        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
+    }
     for tentativa in 0..2 {
         let r = cliente
             .get(djen::URL_API)

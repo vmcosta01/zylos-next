@@ -41,6 +41,14 @@ pub struct Grafo {
     pub afirmacoes: Vec<Afirmacao>,
     #[serde(default)]
     pub fontes: Vec<Fonte>,
+    #[serde(default)]
+    pub contraditorio: crate::contraditorio::Contraditorio,
+    /// A peça vai ser protocolada (F66.10): liga o portão mecânico de protocolo.
+    #[serde(default)]
+    pub protocolar: bool,
+    /// Páginas dos autos, para conferir as remissões a fls.
+    #[serde(default)]
+    pub paginas_dos_autos: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -461,6 +469,36 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             detalhe: ruins.join(" | "),
         });
     }
+    let mut apoios: Vec<String> = Vec::new();
+    for a in &g.afirmacoes {
+        // A afirmação em si não apoia o próprio número: só a evidência dela.
+        if let Some(e) = &a.evidencia {
+            if !e.detalhe.is_empty() {
+                apoios.push(e.detalhe.clone());
+            }
+        }
+    }
+    for f in &g.fontes {
+        apoios.push(f.citacao.clone());
+    }
+    let sem = crate::prosa::sem_apoio(&texto(&blocos), &apoios);
+    provas.push(prova(
+        "datas e valores com apoio no grafo",
+        sem.is_empty(),
+        sem.iter()
+            .map(|n| n.bruto.clone())
+            .collect::<Vec<_>>()
+            .join(", "),
+    ));
+
+    if g.protocolar {
+        let p = crate::protocolo::portao(&texto(&blocos), g.paginas_dos_autos);
+        provas.push(prova(
+            "portão antes de protocolar",
+            p.is_empty(),
+            p.join("; "),
+        ));
+    }
     let voz = crate::voz::avaliar(&texto(&blocos));
     provas.push(prova(
         "voz sem marca de máquina",
@@ -471,14 +509,33 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             .collect::<Vec<_>>()
             .join(", "),
     ));
-    for item in [
-        "espelho: o agente leu a peça gerada e ela diz o grafo",
-        "contraditório: agentes independentes tentaram derrubar os argumentos",
-    ] {
+    provas.push(Prova {
+        item: "espelho: o agente leu a peça gerada e ela diz o grafo".into(),
+        estado: "pendente",
+        detalhe: "o agente faz e registra; ainda não registrado".into(),
+    });
+    let item_contraditorio =
+        "contraditório: agentes independentes tentaram derrubar os argumentos".to_string();
+    if g.contraditorio.rodadas.is_empty() {
         provas.push(Prova {
-            item: item.into(),
+            item: item_contraditorio,
             estado: "pendente",
             detalhe: "o agente faz e registra; ainda não registrado".into(),
+        });
+    } else if g.contraditorio.fechado() {
+        provas.push(Prova {
+            item: item_contraditorio,
+            estado: "observado",
+            detalhe: format!(
+                "juiz e adversário rodaram em modelos diferentes; {} divergência(s) respondida(s)",
+                g.contraditorio.divergencias.len()
+            ),
+        });
+    } else {
+        provas.push(Prova {
+            item: item_contraditorio,
+            estado: "falhou",
+            detalhe: g.contraditorio.falta().join("; "),
         });
     }
     let estado = if provas

@@ -94,6 +94,15 @@ fn mascarar_partes(m: &mut dyn Mascarador, partes: &[Parte]) -> Vec<Parte> {
             Parte::Texto { texto } => Parte::Texto {
                 texto: m.texto(texto),
             },
+            Parte::Raciocinio {
+                texto,
+                assinatura,
+                cifrado,
+            } => Parte::Raciocinio {
+                texto: m.texto(texto),
+                assinatura: assinatura.clone(),
+                cifrado: cifrado.clone(),
+            },
             outra => outra.clone(),
         })
         .collect()
@@ -187,8 +196,15 @@ impl Cerebro for CerebroMascarado {
         let m = self.mascara.lock().unwrap_or_else(|e| e.into_inner());
         let a = self.anonimizador.lock().unwrap_or_else(|e| e.into_inner());
         for p in r.partes.iter_mut() {
-            if let Parte::Texto { texto } = p {
-                *texto = m.desmascarar(&a.desmascarar(texto));
+            match p {
+                Parte::Texto { texto } => {
+                    *texto = m.desmascarar(&a.desmascarar(texto));
+                }
+                // F66.11: o raciocínio aparece na tela; também volta com os dados reais.
+                Parte::Raciocinio { texto, .. } => {
+                    *texto = m.desmascarar(&a.desmascarar(texto));
+                }
+                Parte::Imagem { .. } => {}
             }
         }
         for c in r.chamadas.iter_mut() {
@@ -237,6 +253,45 @@ mod testes {
                     nome: "formulario.enviar".into(),
                     argumentos: json!({ "valores": marcas }),
                 }],
+                motivo_parada: MotivoParada::Ferramenta,
+                uso: None,
+            })
+        }
+    }
+
+    /// Provedor falso que responde com um raciocínio contendo a primeira marca que viu.
+    struct GravadorRaciocinio {
+        visto: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl Cerebro for GravadorRaciocinio {
+        fn provedor(&self) -> &str {
+            "falso"
+        }
+        fn modelo(&self) -> &str {
+            "falso"
+        }
+        async fn pensar(
+            &self,
+            sistema: &str,
+            mensagens: &[Mensagem],
+            _f: &[DefinicaoFerramenta],
+        ) -> Result<RespostaConversa, ErroProvedor> {
+            let tudo = format!("{sistema}\n{}", serde_json::to_string(mensagens).unwrap());
+            let marca = tudo
+                .match_indices("[[")
+                .next()
+                .and_then(|(i, _)| tudo[i..].find("]]").map(|f| tudo[i..i + f + 2].to_string()))
+                .unwrap_or_default();
+            self.visto.lock().unwrap().push(tudo);
+            Ok(RespostaConversa {
+                partes: vec![Parte::Raciocinio {
+                    texto: format!("raciocinei sobre {marca}"),
+                    assinatura: None,
+                    cifrado: None,
+                }],
+                chamadas: vec![],
                 motivo_parada: MotivoParada::Ferramenta,
                 uso: None,
             })
@@ -401,6 +456,39 @@ mod testes {
         .await
         .unwrap();
         assert!(falso.visto.lock().unwrap()[1].contains("0000000-00.2026.8.99.0000"));
+    }
+
+    #[tokio::test]
+    async fn raciocinio_da_volta_volta_com_o_numero_real() {
+        let falso = Arc::new(GravadorRaciocinio {
+            visto: Mutex::new(vec![]),
+        });
+        let c = CerebroMascarado::novo(falso.clone(), Segredos::novo());
+        let autos = "Processo 0000000-00.2026.8.99.0000 em segredo de justiça. Autora: Maria Exemplo da Silva.";
+        let r = c
+            .pensar("", &[Mensagem::usuario(autos.to_string())], &[])
+            .await
+            .unwrap();
+        // Na ida, o número não chega ao provedor.
+        assert_eq!(falso.visto.lock().unwrap().len(), 1);
+        let visto = falso.visto.lock().unwrap()[0].clone();
+        assert!(
+            !visto.contains("0000000-00.2026.8.99.0000")
+                && !visto.contains("Maria Exemplo da Silva"),
+            "{visto}"
+        );
+        // Na volta, o raciocínio mostrado na tela sai com o número real, não com a marca.
+        assert_eq!(r.partes.len(), 1);
+        match &r.partes[0] {
+            Parte::Raciocinio { texto, .. } => {
+                assert!(
+                    texto.contains("0000000-00.2026.8.99.0000"),
+                    "raciocínio sem o número real: {texto}"
+                );
+                assert!(!texto.contains("[["));
+            }
+            _ => panic!("esperava Raciocinio na resposta"),
+        }
     }
 
     #[tokio::test]

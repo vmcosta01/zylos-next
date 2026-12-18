@@ -556,6 +556,30 @@ impl Caso {
         Ok(v)
     }
 
+    /// Textos do caso que apoiam números da peça (F66.8): valor e trecho de cada declaração.
+    pub fn apoios(&self) -> Result<Vec<String>, ErroCaso> {
+        let mut st = self
+            .db
+            .prepare("SELECT valor, trecho FROM declaracoes ORDER BY id")?;
+        let linhas = st
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut saida = Vec::new();
+        for (valor, trecho) in linhas {
+            let mut linha = valor;
+            if let Some(t) = trecho {
+                if !t.is_empty() {
+                    linha.push(' ');
+                    linha.push_str(&t);
+                }
+            }
+            saida.push(linha);
+        }
+        Ok(saida)
+    }
+
     /// Quem sabia de uma declaração: os confirmados e os que só estavam no evento.
     pub fn quem_sabia(&self, declaracao: &str) -> Result<QuemSabia, ErroCaso> {
         let mut st = self.db.prepare(

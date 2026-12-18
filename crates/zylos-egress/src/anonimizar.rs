@@ -32,6 +32,19 @@ fn re_oab() -> Option<&'static Regex> {
     .as_ref()
 }
 
+fn re_marca() -> Option<&'static Regex> {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)\[\[\s*(?P<t1>PROCESSO|OAB|PARTE)_(?P<n1>\d+)\s*\]\]",
+            r"|\[\s*(?P<t2>PROCESSO|OAB|PARTE)_(?P<n2>\d+)\s*\]",
+            r"|\b(?P<t3>PROCESSO|OAB|PARTE)_(?P<n3>\d+)\b"
+        ))
+        .ok()
+    })
+    .as_ref()
+}
+
 fn re_qualificacao() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
     R.get_or_init(|| {
@@ -193,11 +206,37 @@ impl Anonimizador {
         if self.de_marca.is_empty() {
             return texto.to_string();
         }
-        let mut s = texto.to_string();
-        for (marca, valor) in &self.de_marca {
-            s = s.replace(marca, valor);
-        }
-        s
+        let Some(re) = re_marca() else {
+            let mut s = texto.to_string();
+            for (marca, valor) in &self.de_marca {
+                s = s.replace(marca, valor);
+            }
+            return s;
+        };
+        re.replace_all(texto, |caps: &regex::Captures| {
+            let tipo = caps
+                .name("t1")
+                .or_else(|| caps.name("t2"))
+                .or_else(|| caps.name("t3"));
+            let Some(tipo) = tipo else {
+                return caps[0].to_string();
+            };
+            let bruto = caps
+                .name("n1")
+                .or_else(|| caps.name("n2"))
+                .or_else(|| caps.name("n3"))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let canonica = match bruto.parse::<u64>() {
+                Ok(n) => format!("[[{}_{}]]", tipo.as_str().to_uppercase(), n),
+                Err(_) => return caps[0].to_string(),
+            };
+            match self.de_marca.get(&canonica) {
+                Some(valor) => valor.clone(),
+                None => caps[0].to_string(),
+            }
+        })
+        .into_owned()
     }
 
     /// [`Self::desmascarar`] em todas as strings de um JSON.
@@ -234,6 +273,35 @@ impl Anonimizador {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desmascarar_respeita_fronteira_e_zeros() {
+        let mut an = Anonimizador::novo();
+        an.observar(AUTOS);
+        let _ = an.mascarar(AUTOS);
+        // zeros a esquerda normalizam para a marca canonica
+        assert_eq!(an.desmascarar("[PARTE_01]"), "Maria Exemplo da Silva");
+        // fronteira de palavra: PARTE_1 nao pode casar dentro de parte_1_nome
+        assert_eq!(an.desmascarar("parte_1_nome"), "parte_1_nome");
+        // colchetes descasados nunca sao consumidos: a marca troca, os colchetes ficam
+        assert_eq!(an.desmascarar("PARTE_1]]"), "Maria Exemplo da Silva]]");
+        // marca sem contraparte no registro permanece intacta
+        assert_eq!(an.desmascarar("[[PARTE_10]]"), "[[PARTE_10]]");
+    }
+
+    #[test]
+    fn desmascarar_pega_a_marca_escrita_de_jeito_errado() {
+        let mut an = Anonimizador::novo();
+        an.observar(AUTOS);
+        let _mascarado = an.mascarar(AUTOS);
+        let volta = an.desmascarar("[PARTE_1] e PARTE_1 e [[ parte_1 ]] e [[PARTE_99]]");
+        assert_eq!(
+            volta.matches("Maria Exemplo da Silva").count(),
+            3,
+            "{volta}"
+        );
+        assert!(volta.contains("[[PARTE_99]]"), "{volta}");
+    }
 
     const AUTOS: &str = "Processo 0000000-00.2026.8.99.0000, em segredo de justiça.\n\
         Autora: Maria Exemplo da Silva\nRéu: João Teste\n\
