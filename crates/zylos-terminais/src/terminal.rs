@@ -1,0 +1,269 @@
+//! Um PTY vivo: o programa roda dentro, a saída fica guardada e o estado vem do manifesto.
+
+use crate::estado::{Detector, Estado, Manifesto};
+use crate::saida::Saida;
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// Bytes guardados da saída de cada terminal.
+const LIMITE: usize = 1024 * 1024;
+/// Bytes da cauda usados na detecção de estado.
+const CAUDA: usize = 2048;
+
+/// Pedido de abertura de um terminal.
+pub struct Pedido {
+    pub programa: String,
+    pub args: Vec<String>,
+    pub pasta: std::path::PathBuf,
+    pub env: Vec<(String, String)>,
+    pub linhas: u16,
+    pub colunas: u16,
+}
+
+/// Resumo de um terminal para o painel.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Info {
+    pub id: String,
+    pub programa: String,
+    pub pasta: String,
+    pub manifesto: String,
+    pub estado: Estado,
+    pub fim: u64,
+    pub codigo_saida: Option<i32>,
+    pub criado_em_s: u64,
+}
+
+/// Um terminal vivo: PTY, filho rodando e saída acumulada.
+pub struct Terminal {
+    id: String,
+    programa: String,
+    pasta: String,
+    manifesto: String,
+    detector: Detector,
+    criado_em_s: u64,
+    saida: Arc<Mutex<Saida>>,
+    ultimo: Arc<Mutex<Instant>>,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    writer: Mutex<Box<dyn Write + Send>>,
+    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    codigo: Arc<Mutex<Option<i32>>>,
+    terminou: Arc<AtomicBool>,
+}
+
+impl Terminal {
+    /// Abre o PTY, roda o programa e põe threads de leitura e de espera do filho.
+    pub fn abrir(id: String, p: Pedido, manifesto: Manifesto) -> Result<Self, String> {
+        let par = native_pty_system()
+            .openpty(PtySize {
+                rows: p.linhas.max(1),
+                cols: p.colunas.max(1),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("abrir pty: {e}"))?;
+        let mut cmd = CommandBuilder::new(&p.programa);
+        for a in &p.args {
+            cmd.arg(a);
+        }
+        cmd.cwd(&p.pasta);
+        for (k, v) in &p.env {
+            cmd.env(k, v);
+        }
+        let mut filho = par
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| format!("rodar {}: {e}", p.programa))?;
+        let killer = filho.clone_killer();
+        drop(par.slave);
+        let leitor = par
+            .master
+            .try_clone_reader()
+            .map_err(|e| format!("ler pty: {e}"))?;
+        let escritor = par
+            .master
+            .take_writer()
+            .map_err(|e| format!("escrever no pty: {e}"))?;
+        let saida = Arc::new(Mutex::new(Saida::nova(LIMITE)));
+        let ultimo = Arc::new(Mutex::new(Instant::now()));
+        let codigo = Arc::new(Mutex::new(None));
+        let terminou = Arc::new(AtomicBool::new(false));
+        std::thread::Builder::new()
+            .name(format!("saida-{id}"))
+            .spawn({
+                let (s, u) = (Arc::clone(&saida), Arc::clone(&ultimo));
+                move || {
+                    let mut r = leitor;
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        match r.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                s.lock().unwrap().escrever(&buf[..n]);
+                                *u.lock().unwrap() = Instant::now();
+                            }
+                        }
+                    }
+                }
+            })
+            .map_err(|e| format!("thread de saída: {e}"))?;
+        std::thread::Builder::new()
+            .name(format!("espera-{id}"))
+            .spawn({
+                let (c, t) = (Arc::clone(&codigo), Arc::clone(&terminou));
+                move || {
+                    let cod = filho.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
+                    *c.lock().unwrap() = Some(cod);
+                    t.store(true, Ordering::SeqCst);
+                }
+            })
+            .map_err(|e| format!("thread de espera: {e}"))?;
+        let detector =
+            Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
+        Ok(Self {
+            id,
+            programa: p.programa,
+            pasta: p.pasta.to_string_lossy().into_owned(),
+            manifesto: manifesto.nome,
+            detector,
+            criado_em_s: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            saida,
+            ultimo,
+            master: Mutex::new(par.master),
+            writer: Mutex::new(escritor),
+            killer: Mutex::new(killer),
+            codigo,
+            terminou,
+        })
+    }
+
+    /// Envia bytes do teclado para o programa dentro do PTY.
+    pub fn escrever(&self, bytes: &[u8]) -> Result<(), String> {
+        let mut w = self
+            .writer
+            .lock()
+            .map_err(|_| "writer indisponível".to_string())?;
+        w.write_all(bytes)
+            .and_then(|_| w.flush())
+            .map_err(|e| format!("escrever: {e}"))
+    }
+
+    /// Muda o tamanho do PTY para o programa notar o novo tamanho.
+    pub fn redimensionar(&self, linhas: u16, colunas: u16) -> Result<(), String> {
+        self.master
+            .lock()
+            .map_err(|_| "master indisponível".to_string())?
+            .resize(PtySize {
+                rows: linhas.max(1),
+                cols: colunas.max(1),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("redimensionar: {e}"))
+    }
+
+    /// Bytes da saída a partir de uma posição absoluta.
+    pub fn ler(&self, desde: u64, max: usize) -> (Vec<u8>, u64, bool) {
+        self.saida.lock().unwrap().ler(desde, max)
+    }
+
+    /// Estado atual, calculado pela cauda limpa da saída.
+    pub fn info(&self) -> Info {
+        let (cauda, fim) = {
+            let s = self.saida.lock().unwrap();
+            (s.cauda_texto(CAUDA), s.fim())
+        };
+        let parado_s = self.ultimo.lock().unwrap().elapsed().as_secs();
+        Info {
+            id: self.id.clone(),
+            programa: self.programa.clone(),
+            pasta: self.pasta.clone(),
+            manifesto: self.manifesto.clone(),
+            estado: self
+                .detector
+                .estado(&cauda, parado_s, self.terminou.load(Ordering::SeqCst)),
+            fim,
+            codigo_saida: *self.codigo.lock().unwrap(),
+            criado_em_s: self.criado_em_s,
+        }
+    }
+
+    /// Mata o programa do terminal sem fechar o PTY nesta thread.
+    pub fn matar(&self) -> Result<(), String> {
+        self.killer
+            .lock()
+            .map_err(|_| "killer indisponível".to_string())?
+            .kill()
+            .map_err(|e| format!("matar: {e}"))
+    }
+}
+
+use portable_pty::ChildKiller;
+#[cfg(test)]
+mod testes {
+    use crate::estado::{embutidos, Estado, Manifesto};
+    use crate::terminal::{Pedido, Terminal};
+    use std::time::{Duration, Instant};
+
+    /// Espera até `lim` ver `pred`; devolve se alcançou.
+    fn esperar(lim: Duration, mut pred: impl FnMut() -> bool) -> bool {
+        let inicio = Instant::now();
+        loop {
+            if pred() {
+                return true;
+            }
+            if inicio.elapsed() >= lim {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pty_espera_pergunta_responde_e_encerra() {
+        let manifesto: Manifesto = embutidos()
+            .into_iter()
+            .find(|m| m.nome == "claude")
+            .expect("manifesto embutido claude");
+        let pedido = Pedido {
+            programa: "/bin/sh".to_string(),
+            args: vec![
+                "-c".to_string(),
+                "printf 'Do you want to proceed? (y/n) '; read r; echo resp=$r".to_string(),
+            ],
+            pasta: std::env::temp_dir(),
+            env: Vec::new(),
+            linhas: 24,
+            colunas: 80,
+        };
+        let t = Terminal::abrir("t-teste".to_string(), pedido, manifesto).expect("abre o PTY");
+
+        // 1) o agente pergunta e o manifesto reconhece EsperandoVoce.
+        let viu_pergunta = esperar(Duration::from_secs(5), || {
+            t.info().estado == Estado::EsperandoVoce
+        });
+        assert!(
+            viu_pergunta,
+            "não chegou em EsperandoVoce; estado = {:?}",
+            t.info().estado
+        );
+
+        // 2) responde "s" e o sh encerra.
+        t.escrever(b"s\n").expect("escreve a resposta");
+        let viu_fim = esperar(Duration::from_secs(5), || {
+            t.info().estado == Estado::Terminou
+        });
+        assert!(viu_fim, "não terminou; estado = {:?}", t.info().estado);
+
+        // 3) a saída ecoada tem a resposta lida.
+        let (bytes, _, _) = t.ler(0, 1 << 20);
+        let texto = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(texto.contains("resp=s"), "saída sem resp=s: {texto:?}");
+    }
+}
