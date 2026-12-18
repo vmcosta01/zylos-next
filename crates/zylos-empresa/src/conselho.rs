@@ -200,17 +200,20 @@ fn sem_acento(texto: &str) -> String {
 /// coisa só se somam quando dizem a escolha.
 pub fn chave_escolha(resposta: &str) -> String {
     for linha in resposta.lines().rev() {
-        let chave = sem_acento(
-            &linha
-                .trim()
-                .trim_start_matches(['*', '#', '-', '>', ' '])
+        // O rótulo é o que vem antes do `:`, sem marcadores de lista ou de ênfase, e pode
+        // levar até duas palavras depois ("Decisão final:", "Opção escolhida:").
+        let Some((antes, _)) = linha.split_once(':') else {
+            continue;
+        };
+        let rotulo = sem_acento(
+            &antes
+                .trim_start_matches(|c: char| "*#->•—–. ".contains(c) || c.is_ascii_digit())
+                .replace('*', "")
                 .to_lowercase(),
         );
-        let rotulada = ROTULOS.iter().any(|r| {
-            chave
-                .strip_prefix(r)
-                .is_some_and(|s| s.trim_start_matches(['*', ' ']).starts_with(':'))
-        });
+        let rotulo = rotulo.trim();
+        let rotulada =
+            rotulo.split_whitespace().count() <= 3 && ROTULOS.iter().any(|r| rotulo.starts_with(r));
         if !rotulada {
             continue;
         }
@@ -377,7 +380,7 @@ mod tests {
             "B é mais barata.\nDECISÃO: opção B",
             "Pesando o risco, fico com B.\n**Decisão:** Opção B.",
             "decisão: opção b",
-            "## Escolha: OPÇÃO B\nobs: revisar depois",
+            "1. • Decisão final: opção B\nobs: revisar depois",
             "A é mais segura.\nDECISÃO: opção A",
         ];
         let votos: Vec<Voto> = assentos
