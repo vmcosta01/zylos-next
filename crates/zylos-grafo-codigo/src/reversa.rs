@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{ErroGrafo, GrafoCodigo, OpcoesGrafo, TipoSimbolo};
 
@@ -49,10 +49,71 @@ fn jaccard(a: &BTreeSet<&str>, b: &BTreeSet<&str>) -> f64 {
     a.intersection(b).count() as f64 / uniao as f64
 }
 
+/// O índice que se guarda entre leituras: os símbolos de cada arquivo (é tudo o que a
+/// comparação usa; o grafo inteiro com arestas seria muito maior).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Retrato {
+    pub arquivos: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Retrato {
+    pub fn de(g: &GrafoCodigo) -> Self {
+        Retrato {
+            arquivos: simbolos_por_arquivo(g)
+                .into_iter()
+                .map(|(a, s)| (a.to_string(), s.into_iter().map(str::to_string).collect()))
+                .collect(),
+        }
+    }
+
+    /// Lê o retrato guardado; sem arquivo = `None`, ilegível = erro (não vira "tudo sumiu").
+    pub fn ler(caminho: &Path) -> Result<Option<Self>, String> {
+        match std::fs::read(caminho) {
+            Ok(b) => serde_json::from_slice(&b)
+                .map(Some)
+                .map_err(|e| format!("retrato do grafo ilegível: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Grava (temporário + troca, para quem lê nunca pegar meio arquivo).
+    pub fn gravar(&self, caminho: &Path) -> Result<(), String> {
+        if let Some(d) = caminho.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        // Único por chamada: duas leituras ao mesmo tempo (mesmo processo) não dividem o temporário.
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = caminho.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_vec(self).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, caminho).map_err(|e| e.to_string())
+    }
+}
+
 /// Compara o índice guardado com o grafo de agora.
 pub fn comparar(indice: &GrafoCodigo, atual: &GrafoCodigo) -> Vec<Achado> {
-    let antes = simbolos_por_arquivo(indice);
-    let agora = simbolos_por_arquivo(atual);
+    comparar_retrato(&Retrato::de(indice), atual)
+}
+
+/// Compara um [`Retrato`] guardado com o grafo de agora.
+pub fn comparar_retrato(indice: &Retrato, atual: &GrafoCodigo) -> Vec<Achado> {
+    comparar_retratos(indice, &Retrato::de(atual))
+}
+
+/// Compara dois [`Retrato`]s: o guardado e o de agora.
+pub fn comparar_retratos(indice: &Retrato, atual: &Retrato) -> Vec<Achado> {
+    let antes: BTreeMap<&str, BTreeSet<&str>> = indice
+        .arquivos
+        .iter()
+        .map(|(a, s)| (a.as_str(), s.iter().map(String::as_str).collect()))
+        .collect();
+    let agora: BTreeMap<&str, BTreeSet<&str>> = atual
+        .arquivos
+        .iter()
+        .map(|(a, s)| (a.as_str(), s.iter().map(String::as_str).collect()))
+        .collect();
     let novos: Vec<(&str, &BTreeSet<&str>)> = agora
         .iter()
         .filter(|(a, _)| !antes.contains_key(*a))
@@ -191,5 +252,22 @@ mod testes {
             matches!(&a[..], [Achado::Sumiu { arquivo }] if arquivo.ends_with("x.rs")),
             "{a:?}"
         );
+    }
+
+    #[test]
+    fn retrato_gravado_compara_igual_ao_grafo() {
+        let antes = g(&[
+            ("src/a.rs", "fn um() {}\nfn dois() {}\n"),
+            ("src/b.rs", "fn tres() {}\n"),
+        ]);
+        let depois = g(&[("src/novo.rs", "fn um() {}\nfn dois() {}\n")]);
+        let d = tempfile::tempdir().unwrap();
+        let c = d.path().join("r/retrato.json");
+        assert_eq!(Retrato::ler(&c).unwrap(), None);
+        Retrato::de(&antes).gravar(&c).unwrap();
+        let lido = Retrato::ler(&c).unwrap().unwrap();
+        assert_eq!(comparar_retrato(&lido, &depois), comparar(&antes, &depois));
+        std::fs::write(&c, "{").unwrap();
+        assert!(Retrato::ler(&c).is_err());
     }
 }

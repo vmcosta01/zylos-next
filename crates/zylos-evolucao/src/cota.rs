@@ -52,6 +52,42 @@ pub const VALIDADE_MINUTOS: i64 = 60;
 pub struct Medida {
     pub medido_em: chrono::DateTime<chrono::Utc>,
     pub janelas: Vec<Janela>,
+    /// Gravada sozinha a partir dos cabeçalhos das respostas (não por alguém que mediu).
+    #[serde(default)]
+    pub automatica: bool,
+}
+
+/// A medida a partir das últimas respostas dos provedores ([`zylos_pensar::limites`]), só
+/// com as levas dentro da validade. Janela com o nome do provedor na frente
+/// (`anthropic/tokens`). `None`: nenhuma leva recente com cota legível.
+pub fn medida_dos_cabecalhos(
+    levas: &[zylos_pensar::limites::Leva],
+    agora: chrono::DateTime<chrono::Utc>,
+) -> Option<Medida> {
+    let mut janelas = Vec::new();
+    let mut mais_velha: Option<chrono::DateTime<chrono::Utc>> = None;
+    for l in levas {
+        let idade = agora - l.quando;
+        if idade > chrono::Duration::minutes(VALIDADE_MINUTOS)
+            || idade < -chrono::Duration::minutes(5)
+        {
+            continue;
+        }
+        let js = janelas_de_cabecalhos(&l.cabecalhos);
+        if js.is_empty() {
+            continue;
+        }
+        mais_velha = Some(mais_velha.map_or(l.quando, |m| m.min(l.quando)));
+        janelas.extend(js.into_iter().map(|mut j| {
+            j.nome = format!("{}/{}", l.provedor, j.nome);
+            j
+        }));
+    }
+    Some(Medida {
+        medido_em: mais_velha?,
+        janelas,
+        automatica: true,
+    })
 }
 
 /// Grava a medida (temporário + troca, para quem lê nunca pegar meio arquivo).
@@ -208,6 +244,7 @@ mod testes {
             &Medida {
                 medido_em: agora,
                 janelas: j.clone(),
+                automatica: false,
             },
         )
         .unwrap();
@@ -297,5 +334,26 @@ mod testes {
             assert!(matches!(f, Freio::NaoMedido { .. }), "{f:?}");
             assert!(!f.livre());
         }
+    }
+
+    #[test]
+    fn medida_dos_cabecalhos_so_com_levas_recentes() {
+        use zylos_pensar::limites::Leva;
+        let agora = chrono::Utc::now();
+        let leva = |p: &str, min: i64, resta: &str| Leva {
+            provedor: p.into(),
+            quando: agora - chrono::Duration::minutes(min),
+            cabecalhos: vec![
+                ("anthropic-ratelimit-tokens-limit".into(), "100".into()),
+                ("anthropic-ratelimit-tokens-remaining".into(), resta.into()),
+            ],
+        };
+        assert_eq!(medida_dos_cabecalhos(&[leva("a", 90, "1")], agora), None);
+        let m = medida_dos_cabecalhos(&[leva("a", 10, "40"), leva("b", 90, "1")], agora).unwrap();
+        assert!(m.automatica);
+        assert_eq!(m.janelas.len(), 1);
+        assert_eq!(m.janelas[0].nome, "a/tokens");
+        assert!((m.janelas[0].usado_fracao.unwrap() - 0.6).abs() < 1e-9);
+        assert_eq!(m.medido_em, agora - chrono::Duration::minutes(10));
     }
 }
