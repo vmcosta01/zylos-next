@@ -43,6 +43,7 @@ dirs = "5"
 zylos-migracoes = { workspace = true }
 zylos-approval = { path = "../../crates/zylos-approval" }
 zylos-acp = { workspace = true }
+zylos-juridico = { workspace = true }
 async-trait = "0.1"
 tracing = { workspace = true }
 serde = { workspace = true }

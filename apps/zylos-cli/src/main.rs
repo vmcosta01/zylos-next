@@ -23,6 +23,7 @@ mod autoinicio;
 mod automatizar;
 mod avaliar;
 mod canais;
+mod citacoes;
 mod contexto;
 mod desinstalar;
 mod doutor;
@@ -313,6 +314,8 @@ enum Commands {
         #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
         bot: String,
     },
+    /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
+    Citacoes(citacoes::ArgsCitacoes),
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
@@ -452,6 +455,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
+            | Commands::Citacoes(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
             | Commands::Mobile(_)
@@ -555,6 +559,7 @@ async fn principal() -> Result<()> {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,

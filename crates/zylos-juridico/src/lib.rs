@@ -1,0 +1,28 @@
+//! Rotinas jurídicas do zylos (F64).
+//!
+//! Por enquanto, a conferência de citações: dado um texto (peça, minuta, resposta de modelo),
+//! acha cada citação de lei ou súmula e confere contra um acervo local de normas em JSONL.
+//!
+//! - ✅ **confirmada**: o artigo existe no acervo. Só isso: não prova que a frase ao redor diz o
+//!   que o artigo diz.
+//! - 🔴 **inexistente**: a norma está no acervo, completa, e o artigo não existe nela.
+//! - ⚠️ **fora do corpus**: não dá para afirmar nem negar. Na dúvida, é sempre ⚠️.
+//!
+//! Tudo é determinístico: sem modelo, sem rede. O acervo é só lido, nunca escrito.
+//!
+//! # Examples
+//!
+//! ```
+//! use zylos_juridico::{Acervo, verificar};
+//!
+//! let acervo = Acervo::de_memoria(vec![("codigo-civil", vec![("186", "Aquele que, por ação...")])]);
+//! let r = verificar("Nos termos do art. 186 do Código Civil.", &acervo);
+//! assert_eq!(r.confirmadas, 1);
+//! ```
+
+pub mod extrair;
+pub mod normas;
+pub mod verificar;
+
+pub use extrair::{extrair_citacoes, mencoes_nao_classificadas, Citacao, Tipo};
+pub use verificar::{relatorio_texto, verificar, Acervo, ErroAcervo, Relatorio, Veredito};
