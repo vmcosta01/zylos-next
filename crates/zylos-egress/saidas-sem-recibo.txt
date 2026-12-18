@@ -57,3 +57,4 @@ crates/zylos-egress/src/mitm.rs  # Só monta certificados; a rede aparece no tes
 crates/zylos-sandbox/src/ponte/mod.rs  # Ponte do Windows (F56.12): só repassa bytes do cano para a porta do proxy local, que já registra cada pedido.
 apps/zylos-gateway/src/computer_view_api.rs  # Rotas de API local com trechos exibidos sendo puramente testes unitários.
 crates/zylos-browser-takeover/src/lib.rs  # Trechos exibidos são testes acessando banco SQLite local e mocks de WebSocket.
+crates/zylos-pensar/src/corpo.rs  # Só lê o corpo de respostas que já passaram pelo recibo; o reqwest::get é do teste unitário contra servidor local.
