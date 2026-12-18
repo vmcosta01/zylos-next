@@ -9,7 +9,6 @@
 //! - `ganchos aprovar <arquivo>`: mostra as regras e pede confirmação (ou `--sim`).
 //! - `ganchos remover <arquivo>`: tira a aprovação (as regras dele param de valer).
 
-use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -99,7 +98,10 @@ pub fn rodar(a: ArgsGanchos) -> Result<()> {
                 return Ok(());
             }
             if !sim
-                && !confirmar("\nAprovar estas regras? Comandos delas rodam nesta máquina. [s/N] ")?
+                && !crate::pergunta::confirmar(
+                    "\nAprovar estas regras? Comandos delas rodam nesta máquina. [s/N] ",
+                    "use --sim para aprovar",
+                )?
             {
                 bail!("não aprovado");
             }
@@ -171,17 +173,6 @@ fn absoluto(p: &Path) -> Result<PathBuf> {
         return Ok(p.to_path_buf());
     }
     Ok(std::env::current_dir()?.join(p))
-}
-
-fn confirmar(pergunta: &str) -> Result<bool> {
-    print!("{pergunta}");
-    std::io::stdout().flush()?;
-    let mut linha = String::new();
-    std::io::stdin().lock().read_line(&mut linha)?;
-    Ok(matches!(
-        linha.trim().to_lowercase().as_str(),
-        "s" | "sim" | "y" | "yes"
-    ))
 }
 
 /// Uma regra em português simples (a mesma frase do cockpit).

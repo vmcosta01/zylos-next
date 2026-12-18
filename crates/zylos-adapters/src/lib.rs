@@ -715,7 +715,10 @@ impl FrameworkAdapter for ClaudeSdkAdapter {
 pub struct CrewAiAdapter {
     base_url: String,
     client: reqwest::Client,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "api_key fica na assinatura igual à dos outros adaptadores"
+    )]
     api_key: Option<String>,
 }
 
@@ -863,7 +866,10 @@ impl FrameworkAdapter for CrewAiAdapter {
 pub struct LangGraphAdapter {
     base_url: String,
     client: reqwest::Client,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "api_key fica na assinatura igual à dos outros adaptadores"
+    )]
     api_key: Option<String>,
 }
 
@@ -1051,7 +1057,10 @@ impl FrameworkAdapter for LangGraphAdapter {
 pub struct LlamaIndexAdapter {
     base_url: String,
     client: reqwest::Client,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "api_key fica na assinatura igual à dos outros adaptadores"
+    )]
     api_key: Option<String>,
 }
 

@@ -517,6 +517,7 @@ impl SecaoHttp {
 /// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
 /// juiz = "ghostcli/claude-sonnet-5-5"
 /// legendas = "openai/gpt-4o-mini"
+/// economico = "ghostcli/zai-org/GLM-5.3-Flash"
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -562,6 +563,11 @@ pub struct SecaoModelos {
     /// Modelo com visão que descreve imagens quando o principal não vê (F39.91).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legendas: Option<String>,
+    /// F61.6: modelo barato para o fim do orçamento. Perto do teto de gasto (80%), as
+    /// chamadas passam a ele, com aviso no rastro. Sem ele, vale a reserva mais barata que o
+    /// principal pela tabela de preços; sem preços, não troca.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economico: Option<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).

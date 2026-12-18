@@ -26,6 +26,8 @@ const MAX_LIDO: u64 = 256 * 1024;
 pub enum Saida {
     Resposta(Resposta),
     Falhou(String),
+    /// A resposta chegou, mas não é a decisão esperada (F54.9): ilegível = negar.
+    Ilegivel(String),
 }
 
 fn cortar(b: &[u8]) -> String {
@@ -43,7 +45,7 @@ pub fn de_stdout(stdout: &str) -> Saida {
     if t.starts_with('{') {
         return match serde_json::from_str::<Resposta>(t) {
             Ok(r) => Saida::Resposta(r),
-            Err(e) => Saida::Falhou(format!("a resposta em JSON não é a esperada: {e}")),
+            Err(e) => Saida::Ilegivel(format!("a resposta em JSON não é a esperada: {e}")),
         };
     }
     let c: String = t.chars().take(MAX_SAIDA).collect();
@@ -222,6 +224,18 @@ pub async fn rodar_http(g: &Gancho, entrada: &Entrada) -> Saida {
     }
     match serde_json::from_str::<Resposta>(&corpo) {
         Ok(r) => Saida::Resposta(r),
-        Err(e) => Saida::Falhou(format!("POST {url}: resposta não é o JSON esperado ({e})")),
+        Err(e) => Saida::Ilegivel(format!("POST {url}: resposta não é o JSON esperado ({e})")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // F54.9: começou com `{` mas não é a decisão esperada = ilegível, não falha.
+    #[test]
+    fn json_esperado_que_nao_desserializa_e_ilegivel() {
+        assert!(matches!(de_stdout("{\"decisao\": 1}"), Saida::Ilegivel(_)));
+        assert!(matches!(de_stdout(""), Saida::Resposta(_)));
     }
 }

@@ -6,7 +6,7 @@
 //! Então: aqui fora, um cano nomeado que só a capability deste sandbox abre, ligado à porta
 //! do proxy; lá dentro, um prelúdio da linguagem (`sitecustomize.py` ou `--require` no Node)
 //! escuta numa porta local e leva cada conexão pelo cano. O código só vê o endereço local.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "o cano nomeado do Windows exige FFI")]
 
 use std::ffi::c_void;
 use std::path::Path;
@@ -27,11 +27,13 @@ const PONTE_JS: &str = include_str!("ponte.js");
 
 /// Descritor de segurança do cano (memória do `LocalAlloc`, solta no `Drop`).
 struct Descritor(PSECURITY_DESCRIPTOR);
-// O ponteiro só é lido pelo `CreateNamedPipeW`, de uma tarefa de cada vez.
+// SAFETY: o ponteiro só é lido pelo `CreateNamedPipeW`, de uma tarefa de cada vez.
 unsafe impl Send for Descritor {}
+// SAFETY: idem; ninguém escreve no descritor depois de criado.
 unsafe impl Sync for Descritor {}
 impl Drop for Descritor {
     fn drop(&mut self) {
+        // SAFETY: `self.0` veio do `LocalAlloc` do Windows e é solto só aqui, uma vez.
         unsafe { LocalFree(self.0 as _) };
     }
 }
@@ -40,6 +42,7 @@ impl Descritor {
     fn de_sddl(sddl: &str) -> Result<Self, String> {
         let largo: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `largo` termina em zero e vive até o fim da chamada; `sd` é saída.
         let ok = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 largo.as_ptr(),
@@ -65,6 +68,7 @@ impl Descritor {
         };
         // `first_pipe_instance`: se outro processo já criou um cano com esse nome, falha em
         // vez de dividir o nome com ele.
+        // SAFETY: `sa` e o descritor que ele aponta vivem até o fim da chamada.
         unsafe {
             ServerOptions::new()
                 .first_pipe_instance(primeiro)

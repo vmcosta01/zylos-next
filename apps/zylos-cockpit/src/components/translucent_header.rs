@@ -11,7 +11,10 @@
 
 use leptos::prelude::*;
 
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "imports usados conforme o alvo (wasm ou nativo)"
+)]
 use crate::components::{pending_approvals_count_where, AuthHeaderButton, ThemeToggle};
 use crate::tabs::Tab;
 

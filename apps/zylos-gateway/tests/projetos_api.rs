@@ -120,6 +120,9 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
         json!(EstadoConversa::Trabalhando)
     );
     assert_eq!(v["conversas"][0]["rotulo"], "trabalhando");
+    // 43.10: aberta e sem execução rodando = ociosa.
+    assert_eq!(v["conversas"][0]["estagio"], "ociosa", "{v}");
+    assert_eq!(v["conversas"][0]["estagio_rotulo"], "ociosa");
 
     // Um cartão aberto põe a conversa em "precisa de você" e aparece no chat dela.
     let (s, c) = pedir(

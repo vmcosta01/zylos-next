@@ -226,9 +226,15 @@ struct SandboxState {
 pub struct WasmSandbox {
     id: SandboxId,
     config: SandboxConfig,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "guardado para pausar e retomar, não lido no caminho atual"
+    )]
     engine: Engine,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "guardado para pausar e retomar, não lido no caminho atual"
+    )]
     module: Module,
     store: Store<SandboxState>,
     instance: Instance,

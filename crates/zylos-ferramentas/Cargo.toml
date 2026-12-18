@@ -17,6 +17,7 @@ zylos-acp = { workspace = true }
 zylos-a2a = { workspace = true }
 uuid = { workspace = true }
 zylos-egress = { workspace = true }
+zylos-prs = { workspace = true }
 zylos-grafo-codigo = { workspace = true }
 zylos-assinatura = { workspace = true }
 serde = { workspace = true }
@@ -25,6 +26,7 @@ thiserror = { workspace = true }
 jsonschema = { workspace = true }
 chrono = { workspace = true }
 async-trait = "0.1"
+rusqlite = { workspace = true }
 tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"

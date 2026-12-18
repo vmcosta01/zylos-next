@@ -135,6 +135,76 @@ impl Resposta {
         None
     }
 
+    /// Varre o texto e acha TODOS os objetos JSON que desserializam como [`Resposta`] (F54.9).
+    fn objetos_json(t: &str) -> Vec<Resposta> {
+        let b = t.as_bytes();
+        let mut achados = Vec::new();
+        let mut inicio = 0;
+        while let Some(i) = t[inicio..].find('{').map(|i| i + inicio) {
+            let mut nivel = 0i32;
+            let mut em_texto = false;
+            let mut escape = false;
+            for (j, &c) in b.iter().enumerate().skip(i) {
+                if em_texto {
+                    match c {
+                        _ if escape => escape = false,
+                        b'\\' => escape = true,
+                        b'"' => em_texto = false,
+                        _ => {}
+                    }
+                    continue;
+                }
+                match c {
+                    b'"' => em_texto = true,
+                    b'{' => nivel += 1,
+                    b'}' => {
+                        nivel -= 1;
+                        if nivel == 0 {
+                            if let Ok(r) = serde_json::from_str::<Resposta>(&t[i..=j]) {
+                                achados.push(r);
+                            }
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            inicio = i + 1;
+        }
+        achados
+    }
+
+    /// Tira uma cerca ```json ... ``` (ou ``` ... ```) opcional das pontas do texto.
+    fn sem_cerca(t: &str) -> &str {
+        let t = t.trim();
+        if let Some(r) = t.strip_prefix("```") {
+            let r = r.strip_prefix("json").unwrap_or(r);
+            let r = r.trim_start_matches(['\r', '\n']);
+            if let Some((corpo, _fim)) = r.rsplit_once("```") {
+                if !corpo.contains("```") {
+                    return corpo.trim();
+                }
+            }
+        }
+        t
+    }
+
+    /// Leitura estrita da decisão (F54.9): o texto todo (depois de tirar uma cerca opcional)
+    /// é um objeto JSON que desserializa, ou há exatamente um objeto JSON de decisão no
+    /// texto. Dois ou mais objetos (contraditórios ou não) = ilegível.
+    pub fn de_texto_estrito(t: &str) -> Result<Resposta, String> {
+        let sem = Self::sem_cerca(t);
+        if let Ok(r) = serde_json::from_str::<Resposta>(sem) {
+            return Ok(r);
+        }
+        let mut todos = Self::objetos_json(t);
+        match todos.len() {
+            1 => Ok(todos.remove(0)),
+            0 => Err("sem o JSON esperado".into()),
+            _ => Err("mais de um JSON de decisão na resposta".into()),
+        }
+    }
+
     /// Diz alguma coisa (um veredito, uma reescrita ou uma nota); `{}` solto não diz nada.
     pub fn decide(&self) -> bool {
         self.ok.is_some()
@@ -371,6 +441,24 @@ impl Ganchos {
                     r.avisos.push(m);
                     continue;
                 }
+                // F54.9: resposta ilegível = negar, ignorando `se_falhar`; no fim do turno
+                // (ou em evento que não pode barrar) vira aviso e segue.
+                Saida::Ilegivel(m) => {
+                    if ev == Evento::FimTurno {
+                        r.avisos.push(format!(
+                            "o gancho '{}' respondeu algo ilegível no fim do turno ({m}); o turno terminou mesmo assim",
+                            g.nome
+                        ));
+                        continue;
+                    }
+                    let m = format!("o gancho '{}' respondeu algo ilegível: {m}", g.nome);
+                    if g.evento.pode_bloquear() {
+                        r.bloquear = Some(m);
+                        return r;
+                    }
+                    r.avisos.push(m);
+                    continue;
+                }
             };
             let motivo = resp
                 .motivo
@@ -493,15 +581,15 @@ impl Ganchos {
                 }
             }
         };
-        match Resposta::de_texto(&texto) {
+        match Resposta::de_texto_estrito(&texto) {
             // Para wasm, um `{}` vale como "liberar" (o mod é código determinístico, não modelo).
-            Some(r) if g.tipo == Tipo::Wasm => Saida::Resposta(r),
+            Ok(r) if g.tipo == Tipo::Wasm => Saida::Resposta(r),
             // Do modelo, só vale uma resposta que diz algo (um `{}` solto não libera).
-            Some(r) if r.decide() => Saida::Resposta(r),
-            Some(_) => Saida::Falhou("o modelo respondeu um JSON vazio".into()),
-            None => {
+            Ok(r) if r.decide() => Saida::Resposta(r),
+            Ok(_) => Saida::Ilegivel("o modelo respondeu um JSON vazio".into()),
+            Err(m) => {
                 let t: String = texto.chars().take(200).collect();
-                Saida::Falhou(format!("resposta sem o JSON esperado: {t}"))
+                Saida::Ilegivel(format!("{m}: {t}"))
             }
         }
     }
@@ -547,6 +635,7 @@ pub fn explicar(g: &Gancho) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::VecDeque;
 
     fn g(nome: &str, ev: Evento, tipo: Tipo) -> Gancho {
         Gancho {
@@ -680,11 +769,11 @@ mod tests {
         assert!(matches!(rodar::de_stdout(""), rodar::Saida::Resposta(_)));
         assert!(matches!(
             rodar::de_stdout("{\"decisao\": \"bloqeuar\"}"),
-            rodar::Saida::Falhou(_)
+            rodar::Saida::Ilegivel(_)
         ));
         assert!(matches!(
             rodar::de_stdout("{\"decisão\": \"bloquear\"}"),
-            rodar::Saida::Falhou(_)
+            rodar::Saida::Ilegivel(_)
         ));
         assert!(matches!(
             rodar::de_stdout("só um texto"),
@@ -898,6 +987,54 @@ mod tests {
             r.continuar,
             r.avisos
         );
+    }
+
+    /// Devolve respostas em fila, uma por chamada (F54.9).
+    struct Fila(std::sync::Mutex<VecDeque<String>>);
+
+    impl Fila {
+        fn proxima(&self) -> Result<String, String> {
+            let mut fila = self.0.lock().unwrap();
+            fila.pop_front().ok_or_else(|| "acabou a fila".to_string())
+        }
+    }
+
+    #[async_trait]
+    impl Avaliadores for Fila {
+        async fn modelo(&self, _: &Gancho, _: &Entrada) -> Result<String, String> {
+            self.proxima()
+        }
+        async fn verificador(&self, _: &Gancho, _: &Entrada) -> Result<String, String> {
+            self.proxima()
+        }
+    }
+
+    // F54.9: resposta ilegível do modelo nega, mesmo com `se_falhar = seguir`.
+    #[tokio::test]
+    async fn dez_respostas_malformadas_negam() {
+        let respostas = vec![
+            "".to_string(),
+            "ok".into(),
+            "{".into(),
+            "{\"decisao\": \"talvez\"}".into(),
+            "{\"ok\": true, \"extra\": 1}".into(),
+            "{}".into(),
+            "sim, pode liberar".into(),
+            "```json\n{\"ok\": tru}\n```".into(),
+            "{\"ok\": true} e também {\"ok\": false}".into(),
+            "[\"ok\"]".into(),
+        ];
+        let mut gancho = g("m", Evento::AntesFerramenta, Tipo::Modelo);
+        gancho.se_falhar = Some(SeFalhar::Seguir);
+        let ganchos = Ganchos::de(vec![gancho])
+            .com_avaliadores(Arc::new(Fila(std::sync::Mutex::new(respostas.into()))));
+        for _ in 0..10 {
+            let r = ganchos
+                .disparar(&entrada(Evento::AntesFerramenta), None)
+                .await;
+            assert!(r.bloquear.is_some(), "esperava bloqueio, veio {r:?}");
+            assert!(r.bloquear.unwrap().contains("ilegível"));
+        }
     }
 
     #[test]

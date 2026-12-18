@@ -94,7 +94,10 @@ pub enum RbacLevel {
 
 impl RbacLevel {
     /// Função from str.
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str aqui lê o nível de RBAC, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "owner" => Self::Owner,
@@ -306,20 +309,29 @@ impl MultiTierRateLimiter {
     }
 
     /// Função check global.
-    #[allow(clippy::result_unit_err)]
+    #[allow(
+        clippy::result_unit_err,
+        reason = "Result de unidade mantido para os chamadores do limite de taxa"
+    )]
     pub fn check_global(&self) -> Result<(), ()> {
         self.global.check().map_err(|_| ())
     }
 
     /// Função check tenant.
-    #[allow(clippy::result_unit_err)]
+    #[allow(
+        clippy::result_unit_err,
+        reason = "Result de unidade mantido para os chamadores do limite de taxa"
+    )]
     pub fn check_tenant(&self, tenant_id: &str) -> Result<(), ()> {
         let key = tenant_id.to_string();
         self.per_tenant.check_key(&key).map_err(|_| ())
     }
 
     /// Função check user.
-    #[allow(clippy::result_unit_err)]
+    #[allow(
+        clippy::result_unit_err,
+        reason = "Result de unidade mantido para os chamadores do limite de taxa"
+    )]
     pub fn check_user(&self, user_id: &str) -> Result<(), ()> {
         let key = user_id.to_string();
         self.per_user.check_key(&key).map_err(|_| ())
@@ -525,7 +537,10 @@ pub struct HealthResponse {
 #[derive(Clone)]
 /// Estrutura ReadinessChecker.
 pub struct ReadinessChecker {
-    #[allow(clippy::type_complexity)]
+    #[allow(
+        clippy::type_complexity,
+        reason = "lista de pares nome e função assíncrona, complexa por natureza"
+    )]
     checks: Arc<
         Vec<(
             &'static str,

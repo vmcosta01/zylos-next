@@ -123,6 +123,8 @@ pub struct Conexao {
     proximo: Arc<AtomicI64>,
     /// A leitura acabou: ninguém mais vai responder.
     fechada: Arc<AtomicBool>,
+    /// Rastro do fio desta sessão (F59.11), quando `ZYLOS_RASTRO_FIO` está ligado.
+    rastro: Option<Arc<crate::rastro::Rastro>>,
 }
 
 impl Conexao {
@@ -137,16 +139,35 @@ impl Conexao {
         L: AsyncRead + Unpin + Send + 'static,
         E: AsyncWrite + Unpin + Send + 'static,
     {
+        let rastro = crate::rastro::Rastro::do_ambiente("acp", "sessao");
+        Self::iniciar_com_rastro(leitor, escritor, tratador, rastro)
+    }
+
+    /// Como [`Conexao::iniciar`], com o rastro do fio escolhido por quem chama.
+    pub fn iniciar_com_rastro<L, E>(
+        leitor: L,
+        escritor: E,
+        tratador: Arc<dyn Tratador>,
+        rastro: Option<Arc<crate::rastro::Rastro>>,
+    ) -> (Conexao, tokio::task::JoinHandle<()>)
+    where
+        L: AsyncRead + Unpin + Send + 'static,
+        E: AsyncWrite + Unpin + Send + 'static,
+    {
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         let conexao = Conexao {
             saida: tx,
             pendentes: Arc::new(Mutex::new(HashMap::new())),
             proximo: Arc::new(AtomicI64::new(0)),
             fechada: Arc::new(AtomicBool::new(false)),
+            rastro: rastro.clone(),
         };
         let mut escritor = escritor;
         tokio::spawn(async move {
             while let Some(linha) = rx.recv().await {
+                if let Some(r) = &rastro {
+                    r.saiu(&linha);
+                }
                 if escritor.write_all(linha.as_bytes()).await.is_err()
                     || escritor.write_all(b"\n").await.is_err()
                     || escritor.flush().await.is_err()
@@ -173,6 +194,9 @@ impl Conexao {
                 let l = texto.trim();
                 if l.is_empty() {
                     continue;
+                }
+                if let Some(r) = &c.rastro {
+                    r.chegou(l);
                 }
                 match serde_json::from_str::<Value>(l) {
                     Ok(Value::Array(lote)) => {
@@ -219,6 +243,11 @@ impl Conexao {
                 let params = m.get("params").cloned().unwrap_or(Value::Null);
                 tokio::spawn(async move {
                     let r = t.pedido(&c, &metodo, params).await;
+                    // Método que o zylos não atende: erro tipado, a sessão segue, e a
+                    // contagem diz o que falta implementar (F59.11).
+                    if matches!(&r, Err(e) if e.codigo == -32601) {
+                        crate::rastro::contar_falta("acp", &metodo);
+                    }
                     let resposta = match r {
                         Ok(v) => json!({"jsonrpc": "2.0", "id": id, "result": v}),
                         Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": e.para_json()}),
@@ -306,5 +335,56 @@ mod testes_rpc {
         assert_eq!(buf, b"ok\n");
         buf.clear();
         assert_eq!(ler_linha(&mut l, &mut buf).await.unwrap(), None);
+    }
+
+    struct SoPing;
+    #[async_trait]
+    impl Tratador for SoPing {
+        async fn pedido(&self, _: &Conexao, m: &str, _: Value) -> Result<Value, ErroRpc> {
+            match m {
+                "ping" => Ok(json!({})),
+                _ => Err(ErroRpc::metodo_desconhecido(m)),
+            }
+        }
+        async fn notificacao(&self, _: &Conexao, _: &str, _: Value) {}
+    }
+
+    /// F59.11: o outro lado chama um método que não existe; a sessão segue viva, a contagem
+    /// sobe e o rastro grava as duas direções.
+    #[tokio::test]
+    async fn metodo_inexistente_nao_derruba_a_sessao_e_conta() {
+        let dir = tempfile::tempdir().unwrap();
+        let rastro = crate::rastro::Rastro::em(dir.path(), "acp", "teste").unwrap();
+        let (a, b) = tokio::io::duplex(64 * 1024);
+        let (a_le, a_escreve) = tokio::io::split(a);
+        let (b_le, b_escreve) = tokio::io::split(b);
+        let (_zylos, _) =
+            Conexao::iniciar_com_rastro(a_le, a_escreve, Arc::new(SoPing), Some(rastro));
+        let (outro, _) = Conexao::iniciar(b_le, b_escreve, Arc::new(Nada));
+        let antes = crate::rastro::metodos_que_faltam()
+            .get("acp:metodo/inexistente")
+            .copied()
+            .unwrap_or(0);
+
+        let erro = outro
+            .pedir("metodo/inexistente", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(erro.codigo, -32601);
+        assert_eq!(outro.pedir("ping", Value::Null).await.unwrap(), json!({}));
+        assert_eq!(
+            crate::rastro::metodos_que_faltam()["acp:metodo/inexistente"],
+            antes + 1
+        );
+        let arquivo = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .next()
+            .unwrap()
+            .path();
+        let texto = std::fs::read_to_string(arquivo).unwrap();
+        assert_eq!(texto.lines().count(), 4, "{texto}");
+        assert!(texto.contains("metodo/inexistente"));
+        assert!(texto.contains(r#""dir":"saiu""#));
     }
 }

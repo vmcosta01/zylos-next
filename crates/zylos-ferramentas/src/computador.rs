@@ -160,7 +160,7 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     (
         "clicar",
         "Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print \
-         depois do clique.",
+         depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado).",
         Efeito::EscritaLocal,
     ),
     (

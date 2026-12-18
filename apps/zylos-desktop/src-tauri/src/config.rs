@@ -220,6 +220,7 @@ mod tests {
                 ligado: true,
                 apps_por_bot: [("escritor".to_string(), vec!["notepad".to_string()])].into(),
                 titulos_bloqueados: vec!["senha".into()],
+                prazo_min: 15,
             },
             celular: true,
         };

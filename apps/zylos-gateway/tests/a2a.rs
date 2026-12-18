@@ -4,6 +4,11 @@
 //!
 //! Binário próprio: liga `ZYLOS_A2A_BOTS` no processo.
 
+#![allow(
+    unsafe_code,
+    reason = "set_var no processo deste binário, que tem um teste só"
+)]
+
 use std::sync::Arc;
 use std::time::Duration;
 
