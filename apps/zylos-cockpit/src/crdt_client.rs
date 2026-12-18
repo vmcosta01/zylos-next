@@ -320,7 +320,10 @@ impl CrdtClient {
     }
 
     /// Frame de ping (RTT) — usado por ferramentas de diagnóstico (POT sync-tuning).
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "quadro de diagnóstico usado só pelo POT de ajuste de sincronização"
+    )]
     pub fn ping(seq: u32) -> Vec<u8> {
         Message::Custom(PING_TAG, seq.to_le_bytes().to_vec()).encode_v1()
     }

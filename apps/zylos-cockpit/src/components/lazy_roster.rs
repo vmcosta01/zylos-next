@@ -17,7 +17,10 @@ pub struct RosterFilter {
     pub tenant: Option<String>,
 }
 
-#[allow(clippy::derivable_impls)]
+#[allow(
+    clippy::derivable_impls,
+    reason = "Default escrito à mão deixa explícitos os opcionais vazios"
+)]
 impl Default for RosterFilter {
     fn default() -> Self {
         Self {

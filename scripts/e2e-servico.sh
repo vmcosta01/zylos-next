@@ -55,7 +55,9 @@ esperar 60 curl -fsS "http://127.0.0.1:$(campo porta)/api/v1/health"
 echo "   voltou com o pid $PID2"
 
 echo "3. estado pelo daemon e pela CLI"
-"$DAEMON" estado --json | tee "$CASA/estado.json" | head -c 600; echo
+# Sem `tee | head`: com pipefail, o head fechando antes do tee acabar vira SIGPIPE (141).
+"$DAEMON" estado --json >"$CASA/estado.json"
+head -c 600 "$CASA/estado.json"; echo
 grep -q '"situacao": *"rodando"' "$CASA/estado.json"
 grep -q '"reinicios_total": *1' "$CASA/estado.json"
 if [ -x "$CLI" ]; then "$CLI" servico estado --json >/dev/null && echo "   zylos servico estado ok"; fi

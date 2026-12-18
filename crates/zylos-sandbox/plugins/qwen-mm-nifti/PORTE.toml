@@ -1,0 +1,26 @@
+# Tabela de porte do qwen-mm-nifti (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/QwenLM/Qwen-MM-Plugins"
+commit = "eea016154bf6e85a9a2d45331e7ae4e786a412c1"
+
+[[arquivo]]
+caminho = "src/capabilities/nifti/qwen_mm_plugins_nifti/renderers/nifti.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-nifti/src/leitor.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/afim.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/orientacao.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/voxels.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/fatias.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/intensidade.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/render.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/arrayprint.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/texto.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_nifti.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/nifti/qwen_mm_plugins_nifti/metadata.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-nifti/src/cabecalho.rs", "crates/zylos-sandbox/plugins/qwen-mm-nifti/src/texto.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_nifti_leitor.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/shared/__init__.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/shared/env.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"

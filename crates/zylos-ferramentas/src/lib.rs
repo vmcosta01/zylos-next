@@ -19,8 +19,10 @@ pub mod auditoria_externa;
 pub mod codigo;
 pub mod computador;
 pub(crate) mod corte;
+pub mod dados;
 pub mod design;
 pub mod diff;
+pub mod em_voo;
 pub mod embutidas;
 pub mod fundo;
 pub mod gh;
@@ -45,6 +47,7 @@ pub mod interface;
 pub mod mcp;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
+pub mod mcp_skills;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 pub mod normaliza;
@@ -58,6 +61,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod patch;
 pub mod pontos;
 pub mod previa;
 pub mod programa;
@@ -66,6 +70,9 @@ pub mod programador;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;
+pub mod skills_importar;
+pub mod skills_lock;
+pub mod skills_varredura;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -150,6 +157,8 @@ impl Capacidades {
         let mut v = Vec::new();
         for k in &self.campos_de_caminho {
             match &argumentos[k.as_str()] {
+                // F46.4: o patch leva os caminhos dentro do texto.
+                Value::String(s) if k == "patch" => v.extend(crate::patch::caminhos_do_patch(s)),
                 Value::String(s) => v.push(s.clone()),
                 Value::Array(l) => v.extend(
                     l.iter()
@@ -645,6 +654,9 @@ impl Registro {
         for f in design::todas() {
             r.registrar_arc(f).expect("design é válida");
         }
+        for f in dados::todas() {
+            r.registrar_arc(f).expect("dados é válida");
+        }
         r
     }
 
@@ -845,13 +857,14 @@ impl Registro {
     pub async fn chamar(
         &self,
         nome: &str,
-        argumentos: Value,
+        mut argumentos: Value,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
         let e = self
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
+        booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
         validar_com(&e.validador, &argumentos)?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
@@ -943,6 +956,36 @@ pub async fn orcar_imagens(saida: Saida) -> Saida {
     Saida {
         partes,
         dados: saida.dados,
+    }
+}
+
+/// Modelos às vezes mandam `"True"`/`"false"` no lugar do booleano; no primeiro nível,
+/// onde o esquema pede `boolean`, o texto vira o valor (sem isso o passo se perde).
+fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
+    let Some(props) = esquema.get("properties").and_then(Value::as_object) else {
+        return;
+    };
+    let Some(args) = argumentos.as_object_mut() else {
+        return;
+    };
+    for (k, v) in args.iter_mut() {
+        // `type` pode ser "boolean" ou uma lista, como ["boolean", "null"].
+        let pede_bool = match props.get(k).and_then(|p| p.get("type")) {
+            Some(Value::String(t)) => t == "boolean",
+            Some(Value::Array(ts)) => ts.iter().any(|t| t == "boolean"),
+            _ => false,
+        };
+        let Some(t) = v.as_str() else {
+            continue;
+        };
+        if !pede_bool {
+            continue;
+        }
+        match t.trim().to_ascii_lowercase().as_str() {
+            "true" => *v = Value::Bool(true),
+            "false" => *v = Value::Bool(false),
+            _ => {}
+        }
     }
 }
 
@@ -1066,6 +1109,24 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
+        let esq = serde_json::json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
+        let mut a = serde_json::json!({"enter": "True", "texto": "true"});
+        booleanos_em_texto(&esq, &mut a);
+        assert_eq!(a, serde_json::json!({"enter": true, "texto": "true"}));
+        let mut b = serde_json::json!({"enter": "talvez"});
+        booleanos_em_texto(&esq, &mut b);
+        assert_eq!(b, serde_json::json!({"enter": "talvez"}));
+        let mut c = serde_json::json!({"enter": " FALSE "});
+        booleanos_em_texto(&esq, &mut c);
+        assert_eq!(c, serde_json::json!({"enter": false}));
+        let anulavel = serde_json::json!({"properties": {"enter": {"type": ["boolean", "null"]}}});
+        let mut d = serde_json::json!({"enter": "true"});
+        booleanos_em_texto(&anulavel, &mut d);
+        assert_eq!(d, serde_json::json!({"enter": true}));
+    }
+
     /// As ferramentas embutidas declaram o que as listas de nomes do agente diziam (C1).
     #[cfg(feature = "codigo")]
     #[test]
@@ -1076,6 +1137,7 @@ mod tests {
             crate::arquivos::Escrever::default().perfil().clone(),
             crate::arquivos::Editar::default().perfil().clone(),
             crate::repositorio::EditarVarios::default().perfil().clone(),
+            crate::patch::AplicarPatch::default().perfil().clone(),
         ];
         for p in &gravam {
             assert!(
@@ -1085,7 +1147,7 @@ mod tests {
             );
             assert!(
                 !p.capacidades
-                    .caminhos(&serde_json::json!({"caminho": "a", "edicoes": [{"caminho": "a"}]}))
+                    .caminhos(&serde_json::json!({"caminho": "a", "edicoes": [{"caminho": "a"}], "patch": "*** Update File: a"}))
                     .is_empty(),
                 "{}",
                 p.nome

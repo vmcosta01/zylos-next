@@ -424,7 +424,7 @@ fn quebrar_em_tokens(cfg: &Config, n: u32) -> Vec<String> {
 
 #[derive(Deserialize)]
 struct SleepQuery {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "level vem no pedido mas o modelo falso o ignora")]
     level: Option<u32>,
 }
 

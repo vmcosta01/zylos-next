@@ -315,6 +315,42 @@ mod tests {
         v.iter().map(|p| p.numero).collect()
     }
 
+    /// F62.1: filas aleatórias (tamanho, lote, culpados e conflitos sorteados pela semente).
+    /// Com teto folgado, todo PR sai em exatamente um lugar: culpados e conflitos são os
+    /// sorteados e o resto entra na ordem. Falhou? Repita com o `ZYLOS_SEED` impresso.
+    #[test]
+    fn fila_sorteada_bate_com_a_semente() {
+        zylos_relogio::semente::para_cada(200, |_, g| {
+            let n = 1 + g.ate(12);
+            let prs: Vec<Pr> = (1..=n).map(pr).collect();
+            let (mut quebrados, mut conflitantes) = (vec![], vec![]);
+            for p in &prs {
+                match g.ate(10) {
+                    0 => quebrados.push(p.numero),
+                    1 => conflitantes.push(p.numero),
+                    _ => {}
+                }
+            }
+            let op = Opcoes {
+                tamanho_lote: 1 + g.ate(6) as usize,
+                max_testes: 10_000,
+            };
+            let s = processar(&prs, op, &mut falsa(&quebrados, &conflitantes));
+
+            let mut culpados: Vec<u64> = s.culpados.iter().map(|(p, _)| p.numero).collect();
+            let mut conflitos: Vec<u64> = s.conflitos.iter().map(|(p, _)| p.numero).collect();
+            culpados.sort_unstable();
+            conflitos.sort_unstable();
+            assert_eq!(culpados, quebrados);
+            assert_eq!(conflitos, conflitantes);
+            assert!(s.adiados.is_empty());
+            let esperado: Vec<u64> = (1..=n)
+                .filter(|x| !quebrados.contains(x) && !conflitantes.contains(x))
+                .collect();
+            assert_eq!(numeros(&s.aprovados), esperado);
+        });
+    }
+
     #[test]
     fn lote_verde_entra_inteiro_com_um_teste() {
         let prs: Vec<Pr> = (1..=5).map(pr).collect();

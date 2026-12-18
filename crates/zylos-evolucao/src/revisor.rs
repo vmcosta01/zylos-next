@@ -22,7 +22,7 @@ use zylos_pensar::conversa::Mensagem;
 
 use crate::autonomia::Acao;
 use crate::conhecimento::{Escrita, Mudanca, Origem};
-use crate::curador::{Contadores, Dono};
+use crate::curador::Contadores;
 use crate::erro::{ErroEvolucao, Resultado};
 use crate::evolucao::{Desfecho, Evolucao};
 use crate::memoria;
@@ -472,7 +472,16 @@ impl Revisor {
                             if matches!(d, Desfecho::Aplicada { .. }) {
                                 if let Some(cont) = contadores {
                                     let mut g = cont.lock().unwrap_or_else(|e| e.into_inner());
-                                    g.criada(&nome, Dono::Agente, c.quando);
+                                    // 54.6: começa em quarentena; a origem vem da execução
+                                    // real, e texto com cara de injeção já nasce com alerta.
+                                    g.aprendida(
+                                        &nome,
+                                        &format!("execucao {}", c.execucao_id),
+                                        c.quando,
+                                    );
+                                    if skill_suspeita(&sk) {
+                                        g.alerta(&nome, c.quando);
+                                    }
                                     g.salvar()?;
                                 }
                             }
@@ -544,10 +553,16 @@ pub fn nome_de_skill(n: &str) -> Option<String> {
     (s.len() >= 3).then_some(s)
 }
 
+/// Texto da skill com sinais de injeção de instruções (54.6): nunca sai da quarentena.
+fn skill_suspeita(sk: &SkillAchada) -> bool {
+    let texto = format!("{}\n{}\n{}", sk.nome, sk.descricao, sk.passos.join("\n"));
+    zylos_egress::injecao::avaliar(&texto).suspeita()
+}
+
 fn skill_md(nome: &str, sk: &SkillAchada, c: &Conversa, recibo: &ReciboDeTrecho) -> String {
     let desc = sk.descricao.replace('\n', " ");
     let mut s = format!(
-        "---\nname: {nome}\ndescription: {desc}\ndono: agente\norigem: execucao {}\nrecibo: {}\ncriada: {}\n---\n\n# {nome}\n\n{desc}\n\n## Passos\n\n",
+        "---\nname: {nome}\ndescription: {desc}\ndono: agente\nquarentena: sim\norigem: execucao {}\nrecibo: {}\ncriada: {}\n---\n\n# {nome}\n\n{desc}\n\n## Passos\n\n",
         c.execucao_id,
         recibo.em_texto(),
         c.quando.format("%Y-%m-%d")

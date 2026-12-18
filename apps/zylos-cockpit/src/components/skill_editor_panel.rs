@@ -71,7 +71,10 @@ impl StepType {
         }
     }
 
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "classe CSS dos tipos de passo pronta, ainda não aplicada"
+    )]
     pub fn css_class(&self) -> &'static str {
         match self {
             Self::Action => "step-type-action",

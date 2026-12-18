@@ -55,3 +55,6 @@ tokio-test = "0.4"
 tempfile = "3"
 mockall = "0.13"
 axum = { workspace = true }
+
+[lints]
+workspace = true

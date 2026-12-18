@@ -16,7 +16,10 @@ use zylos_cockpit::{
     auth, chat_store, components, gateway_config, gateway_http, i18n, nativo, spaces, tabs,
     ui_error,
 };
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "macros de tradução reexportadas para os outros módulos"
+)]
 use zylos_cockpit::{t, tf};
 
 fn main() {

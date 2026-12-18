@@ -179,3 +179,42 @@ test('protocolo: initialize, tools/list, ping, método desconhecido, JSON invál
     assert.equal(novas[0].error.code, -32700);
   } finally { c.fechar(); }
 });
+
+// ── 307 da GhostCLI (2026-12-16): segue para o servidor regional, mantendo método, corpo e chave ──
+test('redirecionamento: segue 307 com método, corpo e chave; recusa sem a regra; para no limite', async () => {
+  const g = await falsa((req, _c, res) => {
+    if (req.url === '/v1/messages') { res.writeHead(307, { location: '/regional/v1/messages' }); return res.end(); }
+    if (req.url === '/laco/v1/messages') { res.writeHead(308, { location: '/laco/v1/messages' }); return res.end(); }
+    responde(200, OK)(req, _c, res);
+  });
+  try {
+    // Com a regra de teste (local → local), segue uma vez e responde.
+    let c = subir({ GHOSTCLI_BASE_URL: g.base, GHOSTCLI_API_KEY: CHAVE, GHOSTCLI_SALTO_LOCAL: '1' });
+    let r = await c.chamar('perguntar', { prompt: 'diga OK' });
+    c.fechar();
+    assert.equal(r.erro, false, r.texto);
+    assert.equal(g.vistos.length, 2);
+    assert.equal(g.vistos[1].url, '/regional/v1/messages');
+    assert.equal(g.vistos[1].headers['x-api-key'], CHAVE);
+    assert.equal(g.vistos[1].headers.authorization, `Bearer ${CHAVE}`);
+    assert.deepEqual(g.vistos[1].corpo, g.vistos[0].corpo);
+
+    // Sem a regra (127.0.0.1 não é a GhostCLI), não segue: erro legível, sem a chave.
+    g.vistos.length = 0;
+    c = subir({ GHOSTCLI_BASE_URL: g.base, GHOSTCLI_API_KEY: CHAVE });
+    r = await c.chamar('perguntar', { prompt: 'diga OK' });
+    c.fechar();
+    assert.equal(r.erro, true);
+    assert.ok(r.texto.includes('HTTP 307') && r.texto.includes('não seguido'), r.texto);
+    assert.ok(!r.texto.includes(CHAVE));
+    assert.equal(g.vistos.length, 1);
+
+    // Laço de 308: para depois de 3 saltos.
+    g.vistos.length = 0;
+    c = subir({ GHOSTCLI_BASE_URL: `${g.base}/laco`, GHOSTCLI_API_KEY: CHAVE, GHOSTCLI_SALTO_LOCAL: '1' });
+    r = await c.chamar('perguntar', { prompt: 'diga OK' });
+    c.fechar();
+    assert.equal(r.erro, true);
+    assert.equal(g.vistos.length, 4);
+  } finally { g.fechar(); }
+});

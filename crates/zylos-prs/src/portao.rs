@@ -119,6 +119,7 @@ mod tests {
             texto: texto.into(),
             fontes: vec!["m1".into()],
             rebaixado: false,
+            recusa: None,
         }
     }
 

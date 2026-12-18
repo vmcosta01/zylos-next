@@ -38,6 +38,9 @@ pub struct Caso {
     /// As falhas do contrato no código de antes da correção (o lado "fail" do fail-to-pass).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub falhou_antes: Vec<String>,
+    /// Cartão de valor (54.10): obrigatório em caso gerado por agente ou minerador.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cartao: Option<crate::cartao::Cartao>,
 }
 
 fn um() -> u32 {
@@ -248,5 +251,6 @@ pub fn caso_de_execucao(
         decisoes,
         contrato,
         falhou_antes: Vec::new(),
+        cartao: None,
     }
 }
