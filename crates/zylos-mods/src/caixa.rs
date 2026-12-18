@@ -186,6 +186,7 @@ pub fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String
             "mais de {MAX_CABECALHOS} cabeçalhos não é permitido"
         ));
     }
+    let mut vistos: Vec<String> = Vec::with_capacity(cabecalhos.len());
     for (nome, valor) in cabecalhos {
         let nome_ok = !nome.is_empty()
             && nome.len() <= 64
@@ -193,25 +194,41 @@ pub fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String
         if !nome_ok {
             return Err(format!("cabeçalho com nome inválido: {nome}"));
         }
-        if valor.len() > 1024 || valor.contains(['\r', '\n']) {
+        // Só ASCII visível, espaço e tab: nada de CR/LF nem outros bytes de controle.
+        let valor_ok = valor.len() <= 1024
+            && valor.chars().all(|c| c == '\t' || (' '..='~').contains(&c));
+        if !valor_ok {
             return Err(format!("cabeçalho com valor inválido: {nome}"));
         }
         let minusculo = nome.to_lowercase();
         let proibido = matches!(
             minusculo.as_str(),
-            "authorization"
-                | "cookie"
+            "cookie"
+                | "cookie2"
+                | "set-cookie"
                 | "host"
-                | "x-api-key"
                 | "content-length"
                 | "transfer-encoding"
                 | "connection"
                 | "te"
                 | "upgrade"
-        );
-        if proibido || minusculo.starts_with("proxy-") {
+                | "expect"
+                | "forwarded"
+                | "via"
+        ) || minusculo.starts_with("proxy-")
+            || minusculo.starts_with("x-forwarded-")
+            || minusculo == "x-real-ip"
+            // Credenciais com nomes variados (Authorization, X-Auth-Token, Api-Key, X-Goog-Api-Key...).
+            || ["auth", "token", "secret", "api-key", "apikey", "session"]
+                .iter()
+                .any(|t| minusculo.contains(t));
+        if proibido {
             return Err(format!("o mod não pode mandar o cabeçalho {nome}"));
         }
+        if vistos.contains(&minusculo) {
+            return Err(format!("cabeçalho repetido: {nome}"));
+        }
+        vistos.push(minusculo);
     }
     Ok(())
 }
@@ -535,6 +552,13 @@ mod testes_cabecalhos {
             ("Transfer-Encoding", "chunked"),
             ("Nome Ruim", "x"),
             ("X-Teste", "linha1\nlinha2"),
+            ("X-Teste", "nulo\u{0}"),
+            ("X-Teste", "acentuação"),
+            ("X-Auth-Token", "x"),
+            ("Api-Key", "x"),
+            ("X-Goog-Api-Key", "x"),
+            ("X-Forwarded-For", "10.0.0.1"),
+            ("Set-Cookie", "a=b"),
         ] {
             assert!(conferir_cabecalhos(&um(nome, valor)).is_err(), "{nome}");
         }
@@ -542,5 +566,8 @@ mod testes_cabecalhos {
             .map(|i| (format!("X-Cab-{i}"), "v".to_string()))
             .collect();
         assert!(conferir_cabecalhos(&muitos).is_err());
+        let mut repetido = um("Content-Type", "a");
+        repetido.extend(um("content-type", "b"));
+        assert!(conferir_cabecalhos(&repetido).is_err());
     }
 }

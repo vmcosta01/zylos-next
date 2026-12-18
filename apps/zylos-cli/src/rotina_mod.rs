@@ -21,6 +21,7 @@ pub const WASM_CONECTOR_SITE: &[u8] =
 const ARQUIVO_CONECTOR: &str = "conector.json";
 
 /// "site-" + a rotina em minúsculas, só com letras, números e '-' (até 40 caracteres).
+/// Uma rotina sem nenhum desses caracteres vira "site-rotina".
 pub fn nome_do_mod(rotina: &str) -> String {
     let limpo: String = rotina
         .to_lowercase()
@@ -28,6 +29,7 @@ pub fn nome_do_mod(rotina: &str) -> String {
         .map(|c| if c == '_' { '-' } else { c })
         .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
         .collect();
+    let limpo = if limpo.trim_matches('-').is_empty() { "rotina".to_string() } else { limpo };
     format!("site-{limpo}").chars().take(40).collect()
 }
 
@@ -372,6 +374,7 @@ mod testes {
         assert_eq!(nome_do_mod("Fluxo_Demo"), "site-fluxo-demo");
         assert_eq!(nome_do_mod("a!b@c"), "site-abc");
         assert_eq!(nome_do_mod(&"x".repeat(60)).len(), 40);
+        assert_eq!(nome_do_mod("çã!"), "site-rotina");
     }
 
     #[test]
