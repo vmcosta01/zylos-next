@@ -34,7 +34,10 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 /// A pasta dos instantâneos do tenant da execução (a mesma que o agente usa).
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn raiz(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<std::path::PathBuf, Response> {
     let entrada = visivel(st, quem, id).ok_or_else(|| nao_encontrada(id))?;
     let tenant = entrada

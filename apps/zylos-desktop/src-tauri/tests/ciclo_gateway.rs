@@ -1,6 +1,11 @@
 //! Ciclo de vida do gateway embutido contra um processo de verdade (o gateway falso).
 //! `cargo test -p zylos-desktop-app --features teste`
 
+#![allow(
+    unsafe_code,
+    reason = "kill com sinal 0 do libc para ver se o processo vive; o bloco tem SAFETY"
+)]
+
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -76,6 +81,7 @@ async fn ate(g: &GatewayControle, fase: Fase, prazo: Duration) {
 
 #[cfg(unix)]
 fn vivo(pid: u32) -> bool {
+    // SAFETY: sinal 0 só pergunta se o processo existe; não mexe em memória.
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
@@ -252,12 +258,21 @@ async fn versao_nova_que_nao_sobe_devolve_os_bancos_de_antes() {
     let mut op = rapidas();
     op.versao_gateway = "1.1.0".into();
     let g = GatewayControle::iniciar(embutido(&c, falso()), op, cliente_http());
-    // Simula a migração assim que a cópia existe.
+    // Simula a migração assim que a cópia termina. A pasta `backups` aparece antes de os
+    // bancos serem copiados (no Windows, mais lento, a "migração" chegava a entrar na cópia);
+    // o arquivo de versão dentro dela é a última coisa escrita.
     let copias = c.caminhos.dados.join("backups");
+    let copia_pronta = || {
+        std::fs::read_dir(&copias).is_ok_and(|it| {
+            it.filter_map(Result::ok)
+                .any(|e| e.path().join("versao-do-gateway").is_file())
+        })
+    };
     let inicio = Instant::now();
-    while !copias.exists() && inicio.elapsed() < Duration::from_secs(5) {
+    while !copia_pronta() && inicio.elapsed() < Duration::from_secs(5) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(copia_pronta(), "a cópia dos bancos não terminou em 5 s");
     std::fs::write(bancos.join("memory.db"), "migrado pela 1.1.0").unwrap();
     ate(&g, Fase::Falhou, Duration::from_secs(15)).await;
     let msg = g.situacao().mensagem.unwrap_or_default();

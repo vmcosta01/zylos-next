@@ -1,4 +1,4 @@
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -231,17 +231,6 @@ fn absoluto(p: &Path) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join(p))
 }
 
-fn confirmar(pergunta: &str) -> Result<bool> {
-    print!("{pergunta}");
-    std::io::stdout().flush()?;
-    let mut linha = String::new();
-    std::io::stdin().lock().read_line(&mut linha)?;
-    Ok(matches!(
-        linha.trim().to_lowercase().as_str(),
-        "s" | "sim" | "y" | "yes"
-    ))
-}
-
 fn ler_chave_privada(casa: &Path) -> Result<Option<Chave>> {
     let caminho = casa.join("mods-chave-privada.hex");
     if !caminho.exists() {
@@ -461,11 +450,11 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
                 zylos_mods::Situacao::NuncaAprovado { .. } => {}
             }
 
-            let aprovar = if sim {
-                true
-            } else {
-                confirmar("Aprovar? O mod só poderá fazer o que está listado acima. [s/N] ")?
-            };
+            let aprovar = sim
+                || crate::pergunta::confirmar(
+                    "Aprovar? O mod só poderá fazer o que está listado acima. [s/N] ",
+                    "use --sim para aprovar",
+                )?;
 
             if aprovar {
                 aprovacoes.aprovar(&pacote).map_err(|e| anyhow!(e))?;

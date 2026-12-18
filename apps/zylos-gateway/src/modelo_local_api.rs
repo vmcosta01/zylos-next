@@ -104,7 +104,10 @@ fn mapear_erro_ciclo(e: ErroCiclo) -> Response {
     }
 }
 
-#[allow(clippy::result_large_err)]
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn validar_pedido(p: &Pedido) -> Result<Duration, Response> {
     let s = p.prazo_s.unwrap_or(PRAZO_PADRAO_S);
     if s == 0 || s > PRAZO_MAXIMO_S {
@@ -118,7 +121,10 @@ fn validar_pedido(p: &Pedido) -> Result<Duration, Response> {
     Ok(Duration::from_secs(s))
 }
 
-#[allow(clippy::result_large_err)]
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 async fn achar_provedor(st: &BotsState, nome: &str) -> Result<InfoProvedor, Response> {
     if !zylos_pensar::provedores::nome_simples(nome) {
         return Err(erro(

@@ -21,6 +21,8 @@ reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"
 # `cargo xtask telas-mobile`: desenha as telas de avaliação do F29 (29.D1).
 image = { version = "0.25", default-features = false, features = ["png"] }
+# `cargo xtask orcamento` (F59.2): memória e CPU dos processos medidos, de fora.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 ab_glyph = "0.2"
 # `cargo xtask plugins`: transforma o módulo do plugin em componente sem imports WASI.
 wit-component = "0.247"

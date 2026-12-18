@@ -2,7 +2,7 @@
 //!
 //! Sobe o router `crdt_sync` numa porta aleatória e oferece um cliente Yjs
 //! nativo (yrs + tokio-tungstenite) que fala o protocolo y-websocket.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "auxiliares comuns que nem todo teste usa")]
 
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;

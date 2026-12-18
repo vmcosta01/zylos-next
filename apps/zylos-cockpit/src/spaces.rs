@@ -21,7 +21,13 @@ pub struct SpaceView {
 
 /// Id do Space padrão (aberto).
 pub const GENERAL_ID: &str = "geral";
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        dead_code,
+        reason = "chave lida só no wasm; no nativo o espaço ativo não vem do localStorage"
+    )
+)]
 const STORAGE_KEY: &str = "zylos-active-space";
 
 /// O agente tem acesso ao Space? Sem Space carregado, tudo passa (não esconde dados por falha de rede).
@@ -80,7 +86,13 @@ impl SpacesCtx {
 const NAMES_KEY: &str = "zylos-space-names";
 
 /// Guarda `id → nome` para o módulo extras mostrar nomes em vez de ids.
-#[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        unused_variables,
+        reason = "parâmetro usado só no bloco wasm; fora dele a função não faz nada"
+    )
+)]
 fn store_names(list: &[SpaceView]) {
     #[cfg(target_arch = "wasm32")]
     {

@@ -414,10 +414,15 @@ impl Conferencia {
     }
 }
 
+/// O `teste` de um cenário passou: o nome em `TESTE:` casa com o nome completo
+/// (`modulo::teste`) ou com o fim dele (`::teste`), porque a saída do `cargo test` mostra o
+/// caminho dentro do binário de teste.
+pub fn teste_passou(teste: &str, passaram: &BTreeSet<String>) -> bool {
+    let sufixo = format!("::{teste}");
+    passaram.iter().any(|p| p == teste || p.ends_with(&sufixo))
+}
+
 /// Confere que cada cenário acrescentado ou alterado tem um teste que passou.
-///
-/// O nome em `TESTE:` casa com o nome completo (`modulo::teste`) ou com o fim dele
-/// (`::teste`), porque a saída do `cargo test` mostra o caminho dentro do binário de teste.
 pub fn conferir(deltas: &[(String, Delta)], passaram: &BTreeSet<String>) -> Conferencia {
     let mut c = Conferencia::default();
     for (cap, d) in deltas {
@@ -427,9 +432,7 @@ pub fn conferir(deltas: &[(String, Delta)], passaram: &BTreeSet<String>) -> Conf
                 match &cen.teste {
                     None => c.sem_teste.push(chave),
                     Some(t) => {
-                        let ok = passaram
-                            .iter()
-                            .any(|p| p == t || p.ends_with(&format!("::{t}")));
+                        let ok = teste_passou(t, passaram);
                         let item = (chave.0, chave.1, chave.2, t.clone());
                         if ok {
                             c.provados.push(item);

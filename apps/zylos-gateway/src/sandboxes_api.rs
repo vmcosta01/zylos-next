@@ -98,7 +98,10 @@ fn erro(e: ErroSandbox) -> Response {
     problema_simples(status, tipo, "Sandbox", e.to_string())
 }
 
-#[allow(clippy::result_large_err)]
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn gerente(st: &ExecucoesState) -> Result<Arc<Gerente>, Response> {
     st.areas.sandboxes.gerente.clone().ok_or_else(|| {
         problema_simples(
@@ -110,7 +113,10 @@ fn gerente(st: &ExecucoesState) -> Result<Arc<Gerente>, Response> {
     })
 }
 
-#[allow(clippy::result_large_err)]
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn pode_mexer(quem: &Identidade) -> Result<(), Response> {
     if quem.pode_executar() {
         Ok(())

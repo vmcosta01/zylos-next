@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use zylos_empresa::projeto::Autor;
 use zylos_prs::forja::Forja;
 use zylos_prs::pedido::{self, Evento, Separado};
-use zylos_prs::quem_pode::{Decisao, Pedinte, QuemPode};
+use zylos_prs::quem_pode::{Decisao, ModoProativo, Nivel, Pedinte, QuemPode};
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, Papel};
@@ -163,7 +163,11 @@ pub(crate) async fn uma_rodada(
         };
         let decisao = quem_pode.decidir(&lugar, &pedinte, chamou);
         let gera = decisao.gera_tarefa;
-        if chamou || gera {
+        // Inferido entra no registro mesmo sem tarefa (o "aceitaria" do modo observar, 43.5);
+        // com o modo desligado, não.
+        let inferido =
+            decisao.nivel == Nivel::Inferido && quem_pode.modo_proativo != ModoProativo::Desligado;
+        if chamou || gera || inferido {
             registros.push(Registro {
                 quando: agora.to_string(),
                 repo: repo.to_string(),
@@ -489,9 +493,19 @@ mod testes {
 
     /// Uma rodada; devolve os registros e quantas tarefas foram criadas.
     async fn rodada(forja: &ForjaFalsa, estado: &mut EstadoRepo) -> (Vec<Registro>, u32) {
-        let lista =
-            "[[regra]]\nlugar = \"github:d/r\"\npessoa = \"victor\"\nnivel = \"explicito\"\n";
-        let quem_pode = QuemPode::do_toml(lista).unwrap();
+        rodada_com(forja, estado, "").await
+    }
+
+    /// `extra` vai antes da lista (ex.: `modo_proativo`) e pode trazer mais regras.
+    async fn rodada_com(
+        forja: &ForjaFalsa,
+        estado: &mut EstadoRepo,
+        extra: &str,
+    ) -> (Vec<Registro>, u32) {
+        let lista = format!(
+            "{extra}\n[[regra]]\nlugar = \"github:d/r\"\npessoa = \"victor\"\nnivel = \"explicito\"\n"
+        );
+        let quem_pode = QuemPode::do_toml(&lista).unwrap();
         let mut criadas = 0;
         let mut criar = |_: &Evento, _: &Separado| {
             criadas += 1;
@@ -548,6 +562,30 @@ mod testes {
             .map(|r| (r.evento.as_str(), r.decisao.gera_tarefa))
             .collect();
         assert_eq!(vistos, [("comentario:3", false), ("comentario:4", false)]);
+    }
+
+    #[tokio::test]
+    async fn inferido_em_observar_so_registra_e_em_automatico_gera() {
+        let inferida =
+            "[[regra]]\nlugar = \"github:d/r\"\npessoa = \"ana\"\nnivel = \"inferido\"\n";
+        let f = forja(vec![evento(
+            "comentario:5",
+            "ana",
+            "o teste X está falhando",
+        )]);
+        let (registros, criadas) = rodada_com(&f, &mut estado(), inferida).await;
+        assert_eq!(criadas, 0);
+        assert!(f.fio.lock().unwrap().is_empty());
+        assert_eq!(registros.len(), 1);
+        assert!(registros[0].decisao.motivo.contains("aceitaria"));
+
+        let desligado = format!("modo_proativo = \"desligado\"\n{inferida}");
+        let (registros, criadas) = rodada_com(&f, &mut estado(), &desligado).await;
+        assert_eq!((registros.len(), criadas), (0, 0));
+
+        let automatico = format!("modo_proativo = \"automatico\"\n{inferida}");
+        let (_, criadas) = rodada_com(&f, &mut estado(), &automatico).await;
+        assert_eq!(criadas, 1);
     }
 
     #[tokio::test]

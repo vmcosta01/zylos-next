@@ -32,6 +32,18 @@ pub enum PrsAcao {
     Sim { numero: u64 },
     /// Retira o sim de um PR
     Nao { numero: u64 },
+    /// Dá o sim e vigia o PR até o merge, no máximo `dias` (F47.10, `/enviar`)
+    Enviar {
+        numero: u64,
+        #[arg(long, default_value_t = 7)]
+        dias: u32,
+    },
+    /// Só vigia um PR já aberto, sem dar sim (F47.10, `/vigiar`)
+    Vigiar {
+        numero: u64,
+        #[arg(long, default_value_t = 7)]
+        dias: u32,
+    },
     /// Mostra sims, merges conferidos e gasto do dia
     Estado,
     /// Gancho pre-push (F54.2): recusa push com caminho pessoal, id interno ou segredo
@@ -52,6 +64,21 @@ pub enum PrsAcao {
         /// Por que o achado está errado
         #[arg(long)]
         motivo: String,
+    },
+    /// O autor responde a um achado aberto: consertar, contestar, escalar ou recusar (F50.3)
+    Triar {
+        /// Número do PR
+        pr: u64,
+        /// Id do achado
+        id: String,
+        /// consertar | contestar | escalar | recusar
+        decisao: String,
+        /// Por quê (obrigatório fora de consertar)
+        #[arg(long, default_value = "")]
+        motivo: String,
+        /// Gravidade que o autor vê (só pode subir): detalhe | maior | bloqueador
+        #[arg(long)]
+        gravidade: Option<String>,
     },
     /// Junta as lições da semana em `.zylos/revisao.toml` e abre um PR com elas (48.2)
     LicoesSemana {
@@ -123,6 +150,48 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             );
             return Ok(());
         }
+        PrsAcao::Triar {
+            pr,
+            id,
+            decisao,
+            motivo,
+            gravidade,
+        } => {
+            use zylos_prs::achados::Gravidade;
+            use zylos_prs::triagem_autor::{Decisao, Triagem};
+            let decisao = match decisao.as_str() {
+                "consertar" => Decisao::Consertar,
+                "contestar" => Decisao::Contestar { motivo },
+                "escalar" => Decisao::Escalar { motivo },
+                "recusar" => Decisao::Recusar { motivo },
+                outra => anyhow::bail!(
+                    "decisão desconhecida: {outra} (use consertar, contestar, escalar ou recusar)"
+                ),
+            };
+            let gravidade = match gravidade.as_deref() {
+                None => None,
+                Some("detalhe") => Some(Gravidade::Detalhe),
+                Some("maior") => Some(Gravidade::Maior),
+                Some("bloqueador") => Some(Gravidade::Bloqueador),
+                Some(g) => {
+                    anyhow::bail!("gravidade desconhecida: {g} (use detalhe, maior ou bloqueador)")
+                }
+            };
+            let mut estado = Estado::ler(&estado_arq)?;
+            let msg = zylos_prs::triagem_autor::registrar(
+                &mut estado,
+                pr,
+                Triagem {
+                    id,
+                    decisao,
+                    gravidade,
+                },
+            )
+            .map_err(anyhow::Error::msg)?;
+            estado.gravar(&estado_arq)?;
+            println!("{msg}");
+            return Ok(());
+        }
         PrsAcao::LicoesSemana { simular } => {
             return licoes_semana(&estado_arq, simular).await;
         }
@@ -173,6 +242,9 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 arquivo::montar(&c, &pasta(), &token).map_err(anyhow::Error::msg)?;
             let mut estado = Estado::ler(&estado_arq)?;
             let agora = chrono::Utc::now().to_rfc3339();
+            for n in estado.podar_vigias(&agora) {
+                println!("Vigia do #{n} acabou (prazo).");
+            }
             let (revisor, falha_revisor) =
                 zylos_prs::revisor::montar(c.fila.revisor.clone(), &|k| std::env::var(k).ok());
             let (revisao_codigo, falha_revisao) =
@@ -204,23 +276,21 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 println!("{}", r.texto());
             }
         }
-        PrsAcao::Sim { numero } => {
-            let c = ler_config()?;
-            let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
-            let pr = f
-                .prs_abertos()
-                .await?
-                .into_iter()
-                .find(|p| p.numero == numero)
-                .with_context(|| format!("o PR #{numero} não está aberto"))?;
+        PrsAcao::Sim { numero } => dar_sim_cli(numero, &estado_arq).await?,
+        PrsAcao::Enviar { numero, dias } => {
+            let ate = prazo(dias)?;
+            dar_sim_cli(numero, &estado_arq).await?;
             let mut estado = Estado::ler(&estado_arq)?;
-            estado.dar_sim(numero, &pr.sha, "cli", &chrono::Utc::now().to_rfc3339());
+            estado.vigiar(numero, &ate, true);
             estado.gravar(&estado_arq)?;
-            println!(
-                "Sim registrado para o #{numero} \"{}\" no commit {}. Se alguém mandar um commit novo, o sim deixa de valer.",
-                pr.titulo,
-                &pr.sha[..pr.sha.len().min(10)]
-            );
+            println!("Vigiando o #{numero} até {ate}; se não entrar até lá, o sim sai.");
+        }
+        PrsAcao::Vigiar { numero, dias } => {
+            let ate = prazo(dias)?;
+            let mut estado = Estado::ler(&estado_arq)?;
+            estado.vigiar(numero, &ate, false);
+            estado.gravar(&estado_arq)?;
+            println!("Vigiando o #{numero} até {ate}.");
         }
         PrsAcao::Nao { numero } => {
             let mut estado = Estado::ler(&estado_arq)?;
@@ -264,9 +334,43 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                     );
                 }
                 println!("Gasto hoje: US$ {:.2}", estado.gasto_do_dia(&hoje));
+                println!("Vigias: {}", estado.vigias.len());
+                for (n, v) in &estado.vigias {
+                    let sim = if v.enviar { " com sim" } else { "" };
+                    println!("  #{n} até {}{sim}", v.ate);
+                }
             }
         }
     }
+    Ok(())
+}
+
+/// Fim do vigia: agora + `dias` (de 1 a 90).
+fn prazo(dias: u32) -> Result<String> {
+    if !(1..=90).contains(&dias) {
+        bail!("--dias tem que ficar entre 1 e 90");
+    }
+    Ok((chrono::Utc::now() + chrono::Duration::days(i64::from(dias))).to_rfc3339())
+}
+
+/// Dá o sim pela CLI para o commit atual do PR.
+async fn dar_sim_cli(numero: u64, estado_arq: &std::path::Path) -> Result<()> {
+    let c = ler_config()?;
+    let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+    let pr = f
+        .prs_abertos()
+        .await?
+        .into_iter()
+        .find(|p| p.numero == numero)
+        .with_context(|| format!("o PR #{numero} não está aberto"))?;
+    let mut estado = Estado::ler(estado_arq)?;
+    estado.dar_sim(numero, &pr.sha, "cli", &chrono::Utc::now().to_rfc3339());
+    estado.gravar(estado_arq)?;
+    println!(
+       "Sim registrado para o #{numero} \"{}\" no commit {}. Se alguém mandar um commit novo, o sim deixa de valer.",
+       pr.titulo,
+       &pr.sha[..pr.sha.len().min(10)]
+   );
     Ok(())
 }
 
@@ -336,16 +440,24 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         }
         None => Vec::new(),
     };
+    // 54.7: a revisão local lê os arquivos da pasta de trabalho.
+    let conteudos = caminhos
+        .iter()
+        .filter_map(|c| Some((c.to_string(), ler_disco(c)?)))
+        .collect();
     let pedido = PedidoRevisao {
         numero: 0,
         titulo: "revisão local".into(),
         sha: git(&["rev-parse", "HEAD"])?.trim().to_string(),
         merge_base: git(&["merge-base", &base, "HEAD"])?.trim().to_string(),
         base,
+        // A revisão local lê a pasta de trabalho, que pode não ser a árvore do HEAD.
+        arvore: String::new(),
         arquivos,
         diff,
         abertos: Vec::new(),
         instrucoes,
+        conteudos,
     };
     let (autor, _) = revisor.parecer(Papel::Autor, &pedido).await;
     let (auditor, _) = revisor.parecer(Papel::Auditor, &pedido).await;

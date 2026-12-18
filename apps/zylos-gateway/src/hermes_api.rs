@@ -227,7 +227,10 @@ enum DispatchTaskRequest {
 
 /// Valida e normaliza o pedido de dispatch-task, retornando os DagNodes prontos
 /// para o `execute_dag` e metadados derivados (label, rollback).
-#[allow(clippy::type_complexity)]
+#[allow(
+    clippy::type_complexity,
+    reason = "a tupla junta os nós do DAG e os metadados, usada num lugar só"
+)]
 fn normalize_dispatch_request(
     req: DispatchTaskRequest,
 ) -> Result<

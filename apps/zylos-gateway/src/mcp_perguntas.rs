@@ -159,6 +159,31 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/mcp/perguntas", get(get_perguntas))
         .route("/mcp/perguntas/:id", post(post_resposta))
+        .route(
+            "/protocolos/metodos-que-faltam",
+            get(get_metodos_que_faltam),
+        )
+}
+
+/// F59.11: métodos que um servidor MCP, um agente ACP ou um agente A2A pediu e o zylos não
+/// atende (a sessão respondeu -32601 e seguiu), contados desde que o gateway subiu. Só quem
+/// administra a instalação vê: diz o que falta implementar, não é dado de um tenant.
+async fn get_metodos_que_faltam(quem: Identidade) -> Response {
+    if !quem.administra_a_instalacao() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"erro": "só quem administra a instalação vê isto"})),
+        )
+            .into_response();
+    }
+    let lista: Vec<Value> = mcp::rastro::metodos_que_faltam()
+        .into_iter()
+        .map(|(chave, vezes)| {
+            let (protocolo, metodo) = chave.split_once(':').unwrap_or(("", chave.as_str()));
+            json!({"protocolo": protocolo, "metodo": metodo, "vezes": vezes})
+        })
+        .collect();
+    Json(json!({"metodos": lista})).into_response()
 }
 
 async fn get_perguntas(quem: Identidade) -> Json<Value> {
@@ -253,6 +278,24 @@ async fn post_resposta(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn metodos_que_faltam_so_para_quem_administra() {
+        mcp::rastro::contar_falta("mcp", "teste/metodoQueNaoExiste");
+        let r = get_metodos_que_faltam(Identidade::local()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let corpo = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let v: Value = serde_json::from_slice(&corpo).unwrap();
+        assert!(v["metodos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["protocolo"] == "mcp" && m["metodo"] == "teste/metodoQueNaoExiste"));
+        let mut outro = Identidade::local();
+        outro.tenant = "outro".into();
+        let r = get_metodos_que_faltam(outro).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    }
 
     #[test]
     fn esquema_vira_campos_e_resposta_e_ajustada() {

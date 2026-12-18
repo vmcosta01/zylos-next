@@ -393,10 +393,10 @@ mod tests {
 
     #[test]
     fn roda_por_tamanho_e_por_dia_e_apaga_o_velho() {
-        static mut DIA: i64 = 0;
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static DIA: AtomicI64 = AtomicI64::new(0);
         fn relogio() -> i64 {
-            // SAFETY: só este teste mexe no valor, sem threads.
-            unsafe { DIA }
+            DIA.load(Ordering::SeqCst)
         }
         let dir = tempfile::tempdir().unwrap();
         let base = dias_de(2026, 11, 1);
@@ -407,8 +407,7 @@ mod tests {
             "recente",
         )
         .unwrap();
-        // SAFETY: `DIA` é local a este teste; o relógio a lê na mesma thread, então não há acesso concorrente.
-        unsafe { DIA = base };
+        DIA.store(base, Ordering::SeqCst);
         let a = ArquivoDiario::com(dir.path().to_path_buf(), "d", 20, relogio);
         assert!(!dir.path().join(nome_do_arquivo("d", base - 8, 0)).exists());
         assert!(dir.path().join(nome_do_arquivo("d", base - 6, 0)).exists());
@@ -419,8 +418,7 @@ mod tests {
         assert!(dir.path().join(nome_do_arquivo("d", base, 1)).exists());
 
         // Vira o dia: arquivo novo e limpeza (o de base-6 agora tem 7 dias).
-        // SAFETY: `DIA` é local a este teste; o relógio a lê na mesma thread, então não há acesso concorrente.
-        unsafe { DIA = base + 1 };
+        DIA.store(base + 1, Ordering::SeqCst);
         a.linha("amanha");
         assert!(dir.path().join(nome_do_arquivo("d", base + 1, 0)).exists());
         assert!(!dir.path().join(nome_do_arquivo("d", base - 6, 0)).exists());

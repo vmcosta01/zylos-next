@@ -1998,3 +1998,50 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 60.14 | **Nada trava sem tela.** Um modo não interativo para o CLI inteiro, com respostas padrão documentadas. Sem tela, a pergunta "sim/não" para na hora e aponta a opção para responder na linha de comando; fim da entrada conta como "não". | P2 | 2 |
 
 **Ordem.** 60.2 e 60.4, depois 60.1 e 60.3, depois 60.5 e 60.6, depois o resto. Tudo depende do PR #290 (56.7) no `master`.
+
+## F61. Terminar direito e lembrar melhor: rodada de 26 repositórios (aprovada pelo Victor em 2026-12-15, 16 itens, ~56 dias)
+
+**Objetivo.** Ideias tiradas do código de 24 repositórios (moss, zifamem, tela, genericagent, sculta, ultron, tailremote, heard, cpui, Arke, hindsight, t3code, argus, mobile-agent-testers, nedo, graphzero, grafeo, RPG-ZeroRepo, make-it-heavy, jido, Shannon, master-css, teaql-agent-kit, VoiceOS): o bot confere o trabalho antes de dizer "pronto", a memória ganha força e histórico, o gasto se ajusta sozinho e tarefas de tela se repetem sem modelo. Conferido no master 43ea450: o zylos já tem orientação durante a execução (32.11), `resultado_desconhecido` (32.4), detecção de contradição com decaimento (`zylos-memory-system/src/contradiction.rs`), gancho `FimTurno` (37.3) e rastro virando teste (34.2); falta o que está abaixo. Só ideias de repositórios AGPL/GPL (tela, tailremote, Arke, sculta) e do zifamem (sem licença): nenhum código copiado. Análise em `docs/reverse-engineering/rodada-26-repos-2026-12-15.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 61.1 | Regra no 37.8/38.9: se o bot mexeu em arquivos, a condição de término inclui build e testes passando (até 3 rodadas; nova edição invalida a conferência). Usa o gancho `FimTurno` que já existe. (Origem: teaql.) | P1 | 3 |
+| 61.2 | "Promete e não faz", no pacote 56.16: 3 respostas seguidas dizendo "vou fazer" sem usar ferramenta disparam uma recuperação (refaz a visão mantendo as instruções do Victor). (Origem: teaql.) | P1 | 2 |
+| 61.3 | Resposta "não lida" em todos os canais: o resultado final fica marcado até o Victor abrir no cockpit, celular ou Telegram, e o canal que ficou offline recebe de novo (o 46.6 só cobre o desktop reiniciado). (Origem: jido.) | P2 | 2 |
+| 61.4 | Memória com força: cada lembrança ganha força que cai com o tempo e sobe quando é usada ou repetida; quase iguais se fundem; as frias são arquivadas. Soma ao ciclo de vida do 52.1. (Origem: zifamem, ultron.) | P1 | 4 |
+| 61.5 | Memória que guarda a mudança: quando um fato novo contradiz um antigo, fica "antes X, agora Y" com quantas provas cada um tem, e o resumo é refeito ao apagar algo. Liga o `contradiction.rs` que já existe ao 56.3. (Origem: hindsight, zifamem.) | P1 | 4 |
+| 61.6 | Perto do teto de gasto, trocar sozinho para um modelo mais barato, avisando no rastro (em vez de parar). Estende 35.2 e 32.16. (Origem: Shannon.) | P1 | 4 |
+| 61.7 | Ritmo por provedor: limite de pedidos e tokens por minuto declarado por provedor, com espera calculada; junta com o rodízio de chaves 56.9. (Origem: Shannon.) | P2 | 3 |
+| 61.8 | Avisos que não incomodam: evento simples vira aviso pronto sem modelo, só o importante passa por um modelo barato; eventos de vários bots do mesmo projeto viram um aviso só. (Origem: heard.) | P1 | 4 |
+| 61.9 | Gravar e repetir: tarefa de celular ou navegador resolvida uma vez vira roteiro repetível sem modelo, pelo nome do elemento; se falhar, diz o motivo sem expor o conteúdo da tela. Estende 53.15 e 34.24. (Origem: mobile-agent-testers.) | P1 | 8 |
+| 61.10 | Robô explorador sem modelo: percorre o app, evita botões perigosos (apagar, pagar, sair) e chama o modelo só onde travou. (Origem: mobile-agent-testers.) | P2 | 6 |
+| 61.11 | Conferir clique pela mudança na tela (captura antes e depois): sinal barato de que o clique funcionou, no PC e no celular. (Origem: genericagent.) | P1 | 2 |
+| 61.12 | Teste de acessibilidade do cockpit: botões sem nome, alvos pequenos e simulação de daltonismo nas capturas do 59.3. (Origem: mobile-agent-testers, cpui.) | P2 | 3 |
+| 61.13 | Orçamento de bytes por rota no CI: o PR que fizer o fluxo de eventos ou a API mandar bytes demais é reprovado. Estende 59.2. (Origem: t3code.) | P2 | 3 |
+| 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expira e pode ser revogado. (Origem: t3code.) | P2 | 4 |
+| 61.15 | Acordar o PC pela rede (Wake-on-LAN) pelo celular, via outro aparelho ligado na mesma casa, para os runners e o acesso remoto. (Origem: tailremote.) | P2 | 3 |
+| 61.16 | Servidor MCP que sobe mesmo sem um recurso e responde "indisponível, faça X" em vez de derrubar a conexão. (Origem: RPG-ZeroRepo.) | P2 | 1 |
+
+**Ordem.** 61.1, 61.2, 61.11, depois 61.4 e 61.5, depois 61.6, 61.8, 61.9; o resto quando a frente de cada um andar (61.9 e 61.10 com a F29/F53, 61.15 com o acesso remoto 32.12).
+
+## F62. Aprender com o GPUI do Zed: testes que se repetem, CI enxuto e travamentos à vista (aprovada pelo Victor em 2026-12-15, 13 itens, ~56 dias)
+
+**Objetivo.** Trazer do código do zed-industries/gpui (@ae35287, Apache-2.0, a biblioteca de telas do editor Zed) os métodos de teste, CI e medição que fazem um projeto grande em Rust andar sem quebrar. A tela **não** é trocada: o Leptos e o Tauri continuam, porque a versão web do GPUI desenha num canvas sem leitor de tela (nenhum uso do AccessKit em `gpui_platform_web`), não abre a janela de escolher arquivo (`prompt_for_paths is not supported on the web`), não entrega arquivo arrastado, não tem plataforma Android e ainda está antes da 1.0. Reavaliar só se o GPUI ganhar 1.0, Android e leitor de tela na web. Conferido no master 43ea450: o zylos já tem mola de animação com troca de alvo e "reduzir movimento" (`apps/zylos-cockpit/src/spring.rs`), teclado WAI-ARIA em listas e abas (`teclado.rs`, 56.17), aviso único por execução travada (`gateway/src/coordenador.rs`) e licenças no `deny.toml`; falta o que está abaixo. Análise em `docs/reverse-engineering/gpui-2026-12-15.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 62.1 | Testes que falham sempre do mesmo jeito: relógio de teste controlado e número-semente (`ZYLOS_SEED`, `ITERATIONS`) nos testes de fila, retomada, daemon e execuções; teste instável se reproduz pela semente antes de corrigir, e nunca se aumenta repetição para esconder falha. (Origem: `gpui_scheduler/src/test_scheduler.rs`, `gpui/src/seeds.rs`, skill `gpui-test`.) | P1 | 8 |
+| 62.2 | CI que roda só o que mudou: um passo rápido lê os arquivos alterados e liga só os trabalhos necessários, com lista explícita de motivos para pular; um trabalho final confere que cada pulo foi de propósito e vira o único check exigido pela fila. (Origem: `run_tests.yml`, jobs `changes` e `tests_pass`.) | P1 | 3 |
+| 62.3 | Cache e ações do CI mais seguros: cache gravado só no `master` (PR só lê), todas as ações fixadas por SHA (inclusive `rust-cache` e `rust-toolchain`) e workflows checados por actionlint e zizmor. (Origem: `daily.yml`, job `check_scripts`.) | P1 | 1,5 |
+| 62.4 | Vigia de travamento do gateway e do daemon: mede quanto tempo o laço principal ficou bloqueado e relata o pior trecho, descontando o tempo em que o PC dormiu (dois relógios). Soma ao aviso de execução travada que já existe. (Origem: `profiler/hang.rs`, `profiler/journal.rs`.) | P1 | 6 |
+| 62.5 | Atalhos por contexto no cockpit: o atalho depende de onde está o foco, com precedência clara (contexto mais fundo ganha) e atalhos do usuário por cima dos padrões; o painel de atalhos mostra o que vale ali. (Origem: `keymap/context.rs`, `key_dispatch.rs`.) | P2 | 6 |
+| 62.6 | Conversa longa sem travar e sem pular: lista que só desenha o que aparece, para conversa e linhas do tempo, seguindo o fim enquanto a resposta chega e mantendo a posição quando um bloco cresce. (Origem: `elements/list.rs`, `FollowState::Tail`, `remeasure_items`.) | P2 | 10 |
+| 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, página, resposta de provedor) esperam a mesma busca; se cancelada, resultado velho é ignorado. (Origem: `asset_cache.rs`.) | P2 | 3 |
+| 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e alocações, e comparador antes/depois que alterna as duas versões na mesma máquina, mostra a variação e avisa quando as versões são idênticas. Soma ao 59.2. (Origem: `bench_metrics`, `script/gpui-bench-compare`.) | P2 | 5 |
+| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do CI; a foto aprovada só muda por promoção manual com o número da execução; entre sistemas compara a taxa de diferença. Soma ao 59.3. (Origem: `gpui_visual_tests/src/manifest.rs`, `compare.rs`, `visual.yml`.) | P2 | 3 |
+| 62.10 | Ouvintes que podem se descadastrar no meio do disparo sem pular ninguém nem disparar duas vezes (ganchos e atualização ao vivo); conferir o código atual antes de mexer. (Origem: `subscription.rs`.) | P2 | 3 |
+| 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI (o 13.4 só exige que compilem). (Origem: `check_docs.yml`, job `testing-guide`.) | P2 | 2 |
+| 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessões, execuções e assinaturas foram soltas, com o rastro de quem ainda segura. (Origem: `app/entity_map.rs`, `LeakDetector`.) | P3 | 4 |
+| 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gateway, daemon e bancadas puxem `zylos-modelo-falso` ou features de teste. (Origem: skill `gpui-bench-contributing`.) | P3 | 1 |
+
+**Ordem.** 62.3, 62.2, depois 62.1 e 62.4 juntos (mesmo relógio controlado); o resto junto com os itens que complementa (62.8 com 59.2, 62.9 com 59.3).

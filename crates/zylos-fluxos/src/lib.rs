@@ -11,6 +11,7 @@ pub mod agenda;
 pub mod expressao;
 pub mod gatilhos;
 pub mod langflow;
+pub mod vigia;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 

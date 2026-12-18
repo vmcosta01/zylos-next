@@ -11,6 +11,7 @@ pub mod api_auth;
 pub mod apis_api;
 pub mod approvals_api;
 pub mod assimilador_api;
+pub mod atalhos_pr;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
@@ -80,6 +81,7 @@ pub mod mcp_projetos;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod meu_mes;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;
@@ -637,7 +639,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let computer_view_base = computer_view_api::ComputerViewHandle::new()
         .with_vnc_permitidos(computer_view_api::vnc_permitidos_do_ambiente());
     let auth_state = auth_api::AuthState::from_env();
-    #[cfg_attr(not(feature = "input-injection"), allow(unused_mut))]
+    #[cfg_attr(
+        not(feature = "input-injection"),
+        allow(
+            unused_mut,
+            reason = "o mut só é preciso com a feature input-injection ligada"
+        )
+    )]
     let mut relay_state = webrtc_relay::WebRtcRelayState::new()
         // Logout e token vencido derrubam a entrada de uma conexão que já estava aberta.
         .with_verificador(auth_state.token_service());
