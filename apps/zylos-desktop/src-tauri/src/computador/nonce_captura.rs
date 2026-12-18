@@ -50,7 +50,11 @@ pub fn inserir(png: &[u8], nonce: &str) -> Option<Vec<u8>> {
     if &png[12..16] != b"IHDR" {
         return None;
     }
-    let fim_ihdr = 8usize + 4 + 4 + tam_ihdr + 4;
+    if tam_ihdr != 13 || ler(png).is_some() {
+        // IHDR fora do padrão, ou o print já tem nonce: não grava um segundo.
+        return None;
+    }
+    let fim_ihdr = 16usize.checked_add(tam_ihdr)?.checked_add(4)?;
     if png.len() < fim_ihdr {
         return None;
     }

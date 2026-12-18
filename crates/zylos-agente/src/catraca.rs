@@ -156,7 +156,12 @@ pub fn conferir_editados(
         let Ok(abs) = zylos_ferramentas::arquivos::resolver(raiz, rel) else {
             continue;
         };
-        let depois = std::fs::read_to_string(&abs).unwrap_or_default();
+        // Arquivo apagado conta como zero testes; erro de leitura não vira piora falsa.
+        let depois = match std::fs::read(&abs) {
+            Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(_) => continue,
+        };
         let Some(antes) = versao_do_commit(raiz, rel) else {
             continue;
         };

@@ -31,9 +31,13 @@ pub fn endereco_local(endereco: &str) -> bool {
     if texto.is_empty() {
         return false;
     }
+    // `127.0.0.1:11434` e `localhost:11434` (sem esquema) também valem.
     let url = match url::Url::parse(texto) {
-        Ok(url) => url,
-        Err(_) => return false,
+        Ok(url) if url.host().is_some() => url,
+        _ => match url::Url::parse(&format!("http://{texto}")) {
+            Ok(url) => url,
+            Err(_) => return false,
+        },
     };
     match url.host() {
         Some(url::Host::Domain(dominio)) => {
@@ -45,13 +49,10 @@ pub fn endereco_local(endereco: &str) -> bool {
         None => false,
     }
 }
-/// Nome conhecido sem endereço também vale (padrão local); nome local com endereço
-/// da internet não vale — um "ollama" apontando para a nuvem não é sigilo.
-pub fn eh_local(nome_provedor: &str, endereco: &str) -> bool {
-    let nome = nome_provedor.trim().to_ascii_lowercase();
-    let conhecido = crate::bots::PROVEDORES_LOCAIS.contains(&nome.as_str());
-    let sem_endereco = endereco.trim().is_empty();
-    endereco_local(endereco) || (conhecido && sem_endereco)
+/// Local é o endereço, não o nome: um "ollama" sem endereço ou apontando para a nuvem não vale
+/// (com sigilo, falha fechado). O nome fica no parâmetro para a mensagem e para o futuro.
+pub fn eh_local(_nome_provedor: &str, endereco: &str) -> bool {
+    endereco_local(endereco)
 }
 
 /// Recusa o provedor quando o bot tem sigilo e o provedor não é local.
@@ -87,7 +88,9 @@ mod testes {
     }
     #[test]
     fn nomes_de_provedor() {
-        assert!(eh_local("ollama", ""));
+        assert!(!eh_local("ollama", ""));
+        assert!(eh_local("ollama", "localhost:11434"));
+        assert!(endereco_local("127.0.0.1:11434"));
         assert!(!eh_local("ollama", "https://ollama.com/api"));
         assert!(!eh_local("openai", "https://api.openai.com/v1"));
         assert!(eh_local("meu", "http://localhost:9000"));
