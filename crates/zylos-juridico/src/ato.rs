@@ -1,0 +1,526 @@
+//! O arco do ato judicial (F64.6): sentença, decisão ou voto só ficam prontos quando cada
+//! portão abre, e o manifesto diz qual falta.
+//!
+//! 1. **Portão da decisão**: cada questão precisa de uma decisão registrada. Quem decide é a IA,
+//!    de forma imparcial, como no CÓRTEX: não há decisão humana obrigatória. Toda decisão diz quem
+//!    a registrou (o modelo ou o agente), para o histórico, e decisão errada se corrige por
+//!    acréscimo: a antiga fica marcada como corrigida, com o motivo.
+//! 2. **Cobertura das teses** (CPC, art. 489, § 1º, IV): toda tese de cada parte, com o trecho
+//!    dos autos de onde veio, precisa ser enfrentada por alguma seção do ato.
+//! 3. **Ancoragem**: cada seção declarada tem de estar no documento, com o marcador abrindo uma
+//!    linha e o trecho literal (pelo menos 24 caracteres) presente.
+//! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota; nenhuma menção que o
+//!    verificador não leu; acervo em ordem.
+//! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
+//!
+//! O estado é um JSON simples, para o agente e a pessoa lerem e versionarem.
+
+use serde::{Deserialize, Serialize};
+
+use crate::prova::normaliza;
+use crate::verificar::{verificar, Acervo, Veredito};
+
+/// Menor trecho que ancora uma seção no documento.
+pub const TRECHO_MINIMO: usize = 24;
+
+/// Erro de uso do arco.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("{0}")]
+pub struct ErroAto(pub String);
+
+fn erro<T>(m: impl Into<String>) -> Result<T, ErroAto> {
+    Err(ErroAto(m.into()))
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Questao {
+    pub id: String,
+    pub enunciado: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tese {
+    pub id: String,
+    pub questao: String,
+    /// autor, réu, MP...
+    pub parte: String,
+    pub texto: String,
+    /// O trecho dos autos de onde a tese veio (proveniência obrigatória).
+    pub origem: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decisao {
+    pub questao: String,
+    pub resultado: String,
+    /// Quem registrou a decisão (o modelo, o agente ou uma pessoa).
+    pub por: String,
+    /// Corrigida por uma decisão posterior (fica no histórico).
+    #[serde(default)]
+    pub corrigida: bool,
+    /// O motivo, quando esta decisão corrige outra.
+    #[serde(default)]
+    pub corrige_porque: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Secao {
+    pub id: String,
+    /// O texto que abre a linha da seção no documento ("II - FUNDAMENTAÇÃO", "2.1").
+    pub marcador: String,
+    /// Um trecho literal da seção no documento.
+    pub trecho: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conferencia {
+    /// A citação como aparece no relatório de citações.
+    pub citacao: String,
+    pub por: String,
+    pub nota: String,
+}
+
+/// O estado do ato.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ato {
+    #[serde(default)]
+    pub questoes: Vec<Questao>,
+    #[serde(default)]
+    pub teses: Vec<Tese>,
+    #[serde(default)]
+    pub decisoes: Vec<Decisao>,
+    #[serde(default)]
+    pub secoes: Vec<Secao>,
+    /// (seção, tese).
+    #[serde(default)]
+    pub enfrentamentos: Vec<(String, String)>,
+    #[serde(default)]
+    pub conferencias: Vec<Conferencia>,
+}
+
+/// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
+fn identificado(por: &str) -> bool {
+    por.chars().filter(|c| c.is_alphanumeric()).count() >= 2
+}
+
+impl Ato {
+    fn tem_questao(&self, q: &str) -> bool {
+        self.questoes.iter().any(|x| x.id == q)
+    }
+
+    pub fn adicionar_questao(&mut self, id: &str, enunciado: &str) -> Result<(), ErroAto> {
+        if id.is_empty() || self.tem_questao(id) {
+            return erro(format!("questão '{id}' vazia ou repetida"));
+        }
+        self.questoes.push(Questao {
+            id: id.into(),
+            enunciado: enunciado.into(),
+        });
+        Ok(())
+    }
+
+    pub fn adicionar_tese(&mut self, t: Tese) -> Result<(), ErroAto> {
+        if !self.tem_questao(&t.questao) {
+            return erro(format!("questão '{}' não existe", t.questao));
+        }
+        if t.origem.trim().is_empty() {
+            return erro("tese sem o trecho dos autos de onde veio");
+        }
+        if t.id.is_empty() || self.teses.iter().any(|x| x.id == t.id) {
+            return erro(format!("tese '{}' vazia ou repetida", t.id));
+        }
+        self.teses.push(t);
+        Ok(())
+    }
+
+    fn decisao_ativa(&self, q: &str) -> Option<usize> {
+        self.decisoes
+            .iter()
+            .rposition(|d| d.questao == q && !d.corrigida)
+    }
+
+    /// Registra a decisão de uma questão (normalmente pela IA, que decide de forma imparcial).
+    pub fn decidir(&mut self, questao: &str, resultado: &str, por: &str) -> Result<(), ErroAto> {
+        if !self.tem_questao(questao) {
+            return erro(format!("questão '{questao}' não existe"));
+        }
+        if !identificado(por) {
+            return erro("diga quem registrou a decisão (o modelo ou o agente)");
+        }
+        if resultado.trim().is_empty() {
+            return erro("diga o resultado da decisão");
+        }
+        if self.decisao_ativa(questao).is_some() {
+            return erro("a questão já tem decisão: para mudar, use corrigir");
+        }
+        self.decisoes.push(Decisao {
+            questao: questao.into(),
+            resultado: resultado.into(),
+            por: por.trim().into(),
+            ..Decisao::default()
+        });
+        Ok(())
+    }
+
+    /// Corrige a decisão de uma questão por acréscimo; a anterior fica no histórico.
+    pub fn corrigir(
+        &mut self,
+        questao: &str,
+        resultado: &str,
+        por: &str,
+        motivo: &str,
+    ) -> Result<(), ErroAto> {
+        if !identificado(por) {
+            return erro("diga quem registrou a correção");
+        }
+        if motivo.trim().is_empty() {
+            return erro("diga o motivo da correção");
+        }
+        if resultado.trim().is_empty() {
+            return erro("diga o resultado da decisão");
+        }
+        let Some(i) = self.decisao_ativa(questao) else {
+            return erro("a questão ainda não tem decisão para corrigir");
+        };
+        self.decisoes[i].corrigida = true;
+        self.decisoes.push(Decisao {
+            questao: questao.into(),
+            resultado: resultado.into(),
+            por: por.trim().into(),
+            corrigida: false,
+            corrige_porque: Some(motivo.into()),
+        });
+        Ok(())
+    }
+
+    /// As questões sem decisão.
+    pub fn pendencias(&self) -> Vec<String> {
+        self.questoes
+            .iter()
+            .filter(|q| self.decisao_ativa(&q.id).is_none())
+            .map(|q| q.id.clone())
+            .collect()
+    }
+
+    /// O portão abre com pelo menos uma questão e todas decididas.
+    pub fn portao_aberto(&self) -> bool {
+        !self.questoes.is_empty() && self.pendencias().is_empty()
+    }
+
+    pub fn declarar_secao(&mut self, s: Secao) -> Result<(), ErroAto> {
+        if s.trecho.trim().chars().count() < TRECHO_MINIMO {
+            return erro(format!(
+                "o trecho da seção precisa de pelo menos {TRECHO_MINIMO} caracteres"
+            ));
+        }
+        if s.marcador.trim().is_empty() {
+            return erro("a seção precisa do marcador que abre a linha no documento");
+        }
+        self.secoes.retain(|x| x.id != s.id);
+        self.secoes.push(s);
+        Ok(())
+    }
+
+    pub fn enfrentar(&mut self, secao: &str, tese: &str) -> Result<(), ErroAto> {
+        if !self.secoes.iter().any(|s| s.id == secao) {
+            return erro(format!("seção '{secao}' não declarada"));
+        }
+        if !self.teses.iter().any(|t| t.id == tese) {
+            return erro(format!("tese '{tese}' não existe"));
+        }
+        let par = (secao.to_string(), tese.to_string());
+        if !self.enfrentamentos.contains(&par) {
+            self.enfrentamentos.push(par);
+        }
+        Ok(())
+    }
+
+    pub fn conferir(&mut self, citacao: &str, por: &str, nota: &str) -> Result<(), ErroAto> {
+        if !identificado(por) {
+            return erro("diga quem conferiu");
+        }
+        if nota.trim().chars().count() < 6 {
+            return erro("diga o que foi conferido (onde, qual redação)");
+        }
+        self.conferencias.push(Conferencia {
+            citacao: citacao.trim().into(),
+            por: por.trim().into(),
+            nota: nota.trim().into(),
+        });
+        Ok(())
+    }
+
+    /// As teses que nenhuma seção enfrenta.
+    pub fn teses_orfas(&self) -> Vec<String> {
+        self.teses
+            .iter()
+            .filter(|t| !self.enfrentamentos.iter().any(|(_, x)| *x == t.id))
+            .map(|t| t.id.clone())
+            .collect()
+    }
+}
+
+/// A seção está no documento? Marcador abrindo uma linha (seguido de fim, espaço ou
+/// pontuação, para "2" não casar com "20") e o trecho presente.
+pub fn secao_ancorada(s: &Secao, documento: &str) -> bool {
+    let m = s.marcador.trim();
+    let abre_linha = documento.lines().any(|l| {
+        l.trim_start()
+            .strip_prefix(m)
+            .is_some_and(|resto| resto.chars().next().is_none_or(|c| !c.is_alphanumeric()))
+    });
+    abre_linha && normaliza(documento).contains(&normaliza(&s.trecho))
+}
+
+/// O manifesto: o que está pronto e o que falta, num só lugar.
+#[derive(Debug, Clone, Serialize)]
+pub struct Manifesto {
+    pub portao_aberto: bool,
+    pub questoes_pendentes: Vec<String>,
+    pub teses_orfas: Vec<String>,
+    pub secoes_sem_ancora: Vec<String>,
+    pub citacoes_inexistentes: Vec<String>,
+    pub citacoes_a_conferir: Vec<String>,
+    pub mencoes_nao_lidas: usize,
+    pub acervo_degradado: bool,
+    pub voz_pontos: u32,
+    /// Tudo verde.
+    pub pronto: bool,
+    /// O que falta, em frases.
+    pub falta: Vec<String>,
+}
+
+/// Monta o manifesto do documento contra o estado do ato e o acervo de normas.
+pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
+    let questoes_pendentes = ato.pendencias();
+    let teses_orfas = ato.teses_orfas();
+    let secoes_sem_ancora: Vec<String> = ato
+        .secoes
+        .iter()
+        .filter(|s| !secao_ancorada(s, documento))
+        .map(|s| s.id.clone())
+        .collect();
+    let r = verificar(documento, acervo);
+    let conferida = |c: &str| ato.conferencias.iter().any(|x| x.citacao == c.trim());
+    let mut citacoes_inexistentes = Vec::new();
+    let mut citacoes_a_conferir = Vec::new();
+    for i in &r.itens {
+        match &i.veredito {
+            Veredito::Inexistente { .. } => citacoes_inexistentes.push(i.citacao.texto.clone()),
+            Veredito::ForaDoCorpus { .. } if !conferida(&i.citacao.texto) => {
+                citacoes_a_conferir.push(i.citacao.texto.clone())
+            }
+            _ => {}
+        }
+    }
+    citacoes_a_conferir.dedup();
+    let voz = crate::voz::avaliar(documento);
+    let mut falta = Vec::new();
+    if ato.questoes.is_empty() {
+        falta.push("nenhuma questão mapeada".to_string());
+    }
+    if !questoes_pendentes.is_empty() {
+        falta.push(format!(
+            "decisão do magistrado nas questões: {}",
+            questoes_pendentes.join(", ")
+        ));
+    }
+    if ato.secoes.is_empty() {
+        falta.push("nenhuma seção declarada no documento".to_string());
+    }
+    if !teses_orfas.is_empty() {
+        falta.push(format!("teses não enfrentadas: {}", teses_orfas.join(", ")));
+    }
+    if !secoes_sem_ancora.is_empty() {
+        falta.push(format!(
+            "seções que não estão no documento: {}",
+            secoes_sem_ancora.join(", ")
+        ));
+    }
+    if !citacoes_inexistentes.is_empty() {
+        falta.push(format!(
+            "{} citação(ões) de artigo que não existe",
+            citacoes_inexistentes.len()
+        ));
+    }
+    if !citacoes_a_conferir.is_empty() {
+        falta.push(format!(
+            "{} citação(ões) fora do acervo sem conferência",
+            citacoes_a_conferir.len()
+        ));
+    }
+    if !r.nao_classificadas.is_empty() {
+        falta.push(format!(
+            "{} menção(ões) que o verificador não leu",
+            r.nao_classificadas.len()
+        ));
+    }
+    if r.acervo_degradado {
+        falta.push("acervo de normas degradado: a conferência não vale".to_string());
+    }
+    if voz.pontos > 0 {
+        falta.push(format!(
+            "marcas de texto de máquina ({} ponto(s))",
+            voz.pontos
+        ));
+    }
+    Manifesto {
+        portao_aberto: ato.portao_aberto(),
+        pronto: falta.is_empty(),
+        questoes_pendentes,
+        teses_orfas,
+        secoes_sem_ancora,
+        citacoes_inexistentes,
+        citacoes_a_conferir,
+        mencoes_nao_lidas: r.nao_classificadas.len(),
+        acervo_degradado: r.acervo_degradado,
+        voz_pontos: voz.pontos,
+        falta,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn acervo() -> Acervo {
+        let nums: Vec<String> = (1..=200).map(|i| i.to_string()).collect();
+        let arts = nums.iter().map(|n| (n.as_str(), "texto")).collect();
+        Acervo::de_memoria(vec![("codigo-civil", arts)])
+    }
+
+    fn ato() -> Result<Ato, ErroAto> {
+        let mut a = Ato::default();
+        a.adicionar_questao("q1", "Houve dano moral?")?;
+        a.adicionar_tese(Tese {
+            id: "t1".into(),
+            questao: "q1".into(),
+            parte: "autor".into(),
+            texto: "Houve dano pela negativação indevida.".into(),
+            origem: "A negativação foi indevida (fls. 3).".into(),
+        })?;
+        a.declarar_secao(Secao {
+            id: "fund".into(),
+            marcador: "II - FUNDAMENTAÇÃO".into(),
+            trecho: "a negativação indevida gera dano moral presumido".into(),
+        })?;
+        a.enfrentar("fund", "t1")?;
+        Ok(a)
+    }
+
+    const DOC: &str = "I - RELATÓRIO\nO autor pede indenização.\n\nII - FUNDAMENTAÇÃO\n\
+        Nos termos do art. 186 do Código Civil, a negativação indevida gera dano moral \
+        presumido.\n\nIII - DISPOSITIVO\nJulgo procedente o pedido.";
+
+    #[test]
+    fn a_ia_decide_sem_pessoa_obrigatoria() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        // Sem dizer quem registrou, ou sem resultado, não vale.
+        assert!(a.decidir("q1", "procedente", "").is_err());
+        assert!(a.decidir("q1", "  ", "zylos").is_err());
+        assert!(!a.portao_aberto());
+        // A IA decide sozinha, sem ninguém aprovar.
+        a.decidir("q1", "procedente", "zylos (modelo)")?;
+        assert!(a.portao_aberto());
+        assert!(a.decidir("q1", "improcedente", "zylos (modelo)").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn correcao_por_acrescimo() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        a.decidir("q1", "procedente", "Juíza Fulana")?;
+        a.corrigir(
+            "q1",
+            "parcialmente procedente",
+            "Juíza Fulana",
+            "valor reduzido",
+        )?;
+        assert_eq!(a.decisoes.len(), 2);
+        assert!(a.decisoes[0].corrigida);
+        assert!(a.portao_aberto());
+        Ok(())
+    }
+
+    #[test]
+    fn pronto_so_com_tudo_verde() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        let m = manifesto(&a, DOC, &acervo());
+        assert!(!m.pronto);
+        assert_eq!(m.questoes_pendentes, ["q1"]);
+        a.decidir("q1", "procedente", "Juíza Fulana")?;
+        let m = manifesto(&a, DOC, &acervo());
+        assert!(m.pronto, "{:?}", m.falta);
+        Ok(())
+    }
+
+    #[test]
+    fn cada_portao_bloqueia() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        a.decidir("q1", "procedente", "Juíza Fulana")?;
+        // Tese sem enfrentamento.
+        a.adicionar_tese(Tese {
+            id: "t2".into(),
+            questao: "q1".into(),
+            parte: "réu".into(),
+            texto: "Inscrição devida.".into(),
+            origem: "O débito existia (fls. 20).".into(),
+        })?;
+        assert_eq!(manifesto(&a, DOC, &acervo()).teses_orfas, ["t2"]);
+        a.enfrentar("fund", "t2")?;
+        // Citação de artigo inexistente.
+        let doc = DOC.replace("art. 186", "art. 9999");
+        assert!(!manifesto(&a, &doc, &acervo())
+            .citacoes_inexistentes
+            .is_empty());
+        // Citação fora do acervo: bloqueia até alguém conferir.
+        let doc = format!("{DOC}\nVer também o art. 5º da CF.");
+        let m = manifesto(&a, &doc, &acervo());
+        assert_eq!(m.citacoes_a_conferir, ["art. 5º da CF"]);
+        a.conferir(
+            "art. 5º da CF",
+            "Juíza Fulana",
+            "conferido na redação vigente",
+        )?;
+        assert!(manifesto(&a, &doc, &acervo()).pronto);
+        // Seção que não está no documento.
+        let sem = DOC.replace("II - FUNDAMENTAÇÃO", "II. FUNDAMENTOS");
+        assert_eq!(manifesto(&a, &sem, &acervo()).secoes_sem_ancora, ["fund"]);
+        // Voz de máquina.
+        let voz = DOC.replace("Julgo procedente", "Em conclusão, julgo procedente");
+        assert!(manifesto(&a, &voz, &acervo()).voz_pontos > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn regras_de_entrada() {
+        let mut a = Ato::default();
+        assert!(a
+            .declarar_secao(Secao {
+                id: "x".into(),
+                marcador: "I".into(),
+                trecho: "curto".into(),
+            })
+            .is_err());
+        assert!(a
+            .adicionar_tese(Tese {
+                id: "t".into(),
+                questao: "nada".into(),
+                ..Tese::default()
+            })
+            .is_err());
+        let s = Secao {
+            id: "s".into(),
+            marcador: "2".into(),
+            trecho: "texto da seção com mais de vinte e quatro letras".into(),
+        };
+        assert!(!secao_ancorada(
+            &s,
+            "20 - outra coisa\ntexto da seção com mais de vinte e quatro letras"
+        ));
+        assert!(secao_ancorada(
+            &s,
+            "2 - seção\ntexto da seção com mais de vinte e quatro letras"
+        ));
+    }
+}

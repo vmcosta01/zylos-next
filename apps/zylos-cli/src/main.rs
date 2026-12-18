@@ -19,18 +19,24 @@
 
 mod acp;
 mod aprovacoes;
+mod ato;
 mod autoinicio;
 mod automatizar;
+mod autos;
 mod avaliar;
 mod canais;
+mod caso;
+mod citacoes;
 mod contexto;
 mod desinstalar;
+mod djen;
 mod doutor;
 mod entrevistar;
 mod evidencias;
 mod evolucao;
 mod execucao;
 mod executar;
+mod exner;
 mod experimento;
 mod exportar;
 mod ganchos;
@@ -313,6 +319,18 @@ enum Commands {
         #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
         bot: String,
     },
+    /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
+    Citacoes(citacoes::ArgsCitacoes),
+    /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
+    Exner(exner::ArgsExner),
+    /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
+    Ato(ato::ArgsAto),
+    /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
+    Caso(caso::ArgsCaso),
+    /// Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF
+    Autos(autos::ArgsAutos),
+    /// Consulta o Diário de Justiça Eletrônico pela OAB e avisa as comunicações novas
+    Djen(djen::ArgsDjen),
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
@@ -452,6 +470,12 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
+            | Commands::Citacoes(_)
+            | Commands::Exner(_)
+            | Commands::Ato(_)
+            | Commands::Caso(_)
+            | Commands::Autos(_)
+            | Commands::Djen(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
             | Commands::Mobile(_)
@@ -555,6 +579,12 @@ async fn principal() -> Result<()> {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
+        Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
+        Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
+        Commands::Autos(a) => autos::rodar(a, cli.format == "json")?,
+        Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,
