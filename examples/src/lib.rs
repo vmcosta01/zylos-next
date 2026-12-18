@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod tarefas_celular;
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -130,7 +132,10 @@ pub fn cerebro(roteiro: Arc<CerebroRoteiro>) -> Arc<dyn Cerebro> {
                 "(usando o modelo real {}/{})",
                 bot.provedor.nome, bot.modelo
             );
-            Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot))
+            Arc::new(CerebroProvedor::novo(
+                zylos_pensar::cliente_provedor().expect("cliente HTTP do provedor"),
+                &bot,
+            ))
         }
         _ => roteiro,
     }

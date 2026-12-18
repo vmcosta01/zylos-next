@@ -145,7 +145,10 @@ impl From<&str> for ErroNo {
 }
 
 /// Atalho para pedir a resposta humana dentro de um nó.
-#[allow(non_snake_case)]
+#[allow(
+    non_snake_case,
+    reason = "Interromper é um atalho com nome em maiúscula de propósito"
+)]
 pub fn Interromper(pergunta: Value) -> ErroNo {
     ErroNo::Interromper(pergunta)
 }

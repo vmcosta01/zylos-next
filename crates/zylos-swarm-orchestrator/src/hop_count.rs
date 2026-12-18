@@ -261,7 +261,10 @@ mod tests {
             assert_eq!(guard.current(), 1);
             // Simular erro early return
             Err("simulated error")?;
-            #[allow(unreachable_code)]
+            #[allow(
+                unreachable_code,
+                reason = "o teste usa ? para exercitar o retorno cedo"
+            )]
             Ok(())
         })();
 

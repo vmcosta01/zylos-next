@@ -108,6 +108,49 @@ pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
     }
 }
 
+/// Por que a conversa está onde está (43.10): um estágio só, que o cockpit mostra ao lado
+/// do estado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Estagio {
+    EsperaResposta,
+    EsperaRevisao,
+    Bloqueada,
+    Falhou,
+    Trabalhando,
+    Ociosa,
+    Concluida,
+}
+
+impl Estagio {
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            Estagio::EsperaResposta => "espera resposta",
+            Estagio::EsperaRevisao => "espera revisão",
+            Estagio::Bloqueada => "bloqueada",
+            Estagio::Falhou => "falhou",
+            Estagio::Trabalhando => "trabalhando",
+            Estagio::Ociosa => "ociosa",
+            Estagio::Concluida => "concluída",
+        }
+    }
+}
+
+/// O estágio pela primeira regra que casa: precisa de você = espera resposta; pronta para
+/// revisão = espera revisão; parada = bloqueada; falhou; concluída; e "trabalhando" só com a
+/// execução rodando de verdade, senão ociosa.
+pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
+    match estado {
+        EstadoConversa::PrecisaDeVoce => Estagio::EsperaResposta,
+        EstadoConversa::ProntaParaRevisao => Estagio::EsperaRevisao,
+        EstadoConversa::Parada => Estagio::Bloqueada,
+        EstadoConversa::Falhou => Estagio::Falhou,
+        EstadoConversa::Concluida => Estagio::Concluida,
+        EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
+        EstadoConversa::Trabalhando => Estagio::Ociosa,
+    }
+}
+
 /// Conversas paradas cujo lembrete venceu (voltam para a lista).
 pub fn lembretes_vencidos(tarefas: &[Tarefa], agora: DateTime<Utc>) -> Vec<&Tarefa> {
     tarefas
@@ -604,9 +647,18 @@ pub struct FilaAvisos {
 }
 
 impl FilaAvisos {
-    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera.
+    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera, e
+    /// substitui o aviso da mesma conversa que ainda não saiu num resumo (43.12).
     pub fn chegou(&mut self, a: Aviso, fora: bool) -> Option<Aviso> {
         if fora {
+            let lidos = self.ja_resumidos.min(self.pendentes.len());
+            if let Some(i) = a.tarefa.and_then(|t| {
+                self.pendentes[lidos..]
+                    .iter()
+                    .position(|p| p.tarefa == Some(t))
+            }) {
+                self.pendentes.remove(lidos + i);
+            }
             self.pendentes.push(a);
             None
         } else {
@@ -626,6 +678,12 @@ impl FilaAvisos {
     /// `quieto_min` minutos (para não mandar um resumo a cada aviso). Os avisos continuam
     /// na fila para o resumo de quando a pessoa voltar.
     pub fn resumo_de_fora(&mut self, agora: DateTime<Utc>, quieto_min: i64) -> Option<String> {
+        resumo(&self.de_fora(agora, quieto_min)?)
+    }
+
+    /// Como [`FilaAvisos::resumo_de_fora`], mas devolve os avisos (para o 61.8 decidir se o
+    /// resumo passa por um modelo barato) e marca-os como resumidos.
+    pub fn de_fora(&mut self, agora: DateTime<Utc>, quieto_min: i64) -> Option<Vec<Aviso>> {
         let novos = self
             .pendentes
             .get(self.ja_resumidos.min(self.pendentes.len())..)?;
@@ -633,11 +691,39 @@ impl FilaAvisos {
         if ler_data(&ultimo.em).is_some_and(|u| (agora - u).num_minutes() < quieto_min) {
             return None;
         }
-        let r = resumo(novos);
+        let novos = novos.to_vec();
         self.ja_resumidos = self.pendentes.len();
-        r
+        Some(novos)
     }
 }
+
+/// F61.8: aviso que pede a pessoa ou conta uma falha. Só um lote com algum destes passa por um
+/// modelo barato; o resto sai pronto pelo [`resumo`], sem modelo.
+pub fn importante(a: &Aviso) -> bool {
+    matches!(
+        a.estado,
+        EstadoConversa::PrecisaDeVoce | EstadoConversa::Falhou
+    )
+}
+
+/// F61.8: o pedido ao modelo barato para escrever o aviso de um lote importante, ou `None`
+/// quando o lote só tem avisos simples (aí vale o [`resumo`] pronto). O modelo recebe o
+/// resumo pronto e só o reescreve curto: não pode trazer fato que não esteja nele.
+pub fn pedido_de_aviso(projeto: &str, avisos: &[Aviso]) -> Option<String> {
+    if !avisos.iter().any(importante) {
+        return None;
+    }
+    let base = resumo(avisos)?;
+    Some(format!(
+        "Reescreva este resumo do projeto \"{projeto}\" como um aviso de celular curto, em \
+         português simples, com no máximo 3 linhas. Comece pelo que precisa da pessoa ou pelo \
+         que falhou e por quê; junte o resto numa frase. Use só o que está no resumo, sem \
+         inventar nada, e responda só com o texto do aviso.\n\n{base}"
+    ))
+}
+
+/// Tamanho máximo do aviso escrito pelo modelo; maior que isso, vale o resumo pronto.
+pub const MAX_AVISO_MODELO: usize = 600;
 
 /// Junta avisos num resumo. Vale o último aviso de cada conversa; a ordem é "precisa de
 /// você", "pronta para revisão", "falhou", "concluída", e o resto vira uma contagem.
@@ -903,7 +989,7 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Sem novidade (resultado, bloqueio ou pergunta), não fale; progresso vai no checklist.\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
-     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu.\n\
+     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu. Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -2404,6 +2490,18 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estagio_pela_primeira_regra() {
+        use EstadoConversa as E;
+        assert_eq!(estagio(E::PrecisaDeVoce, true), Estagio::EsperaResposta);
+        assert_eq!(estagio(E::ProntaParaRevisao, false), Estagio::EsperaRevisao);
+        assert_eq!(estagio(E::Parada, true), Estagio::Bloqueada);
+        assert_eq!(estagio(E::Falhou, false), Estagio::Falhou);
+        assert_eq!(estagio(E::Concluida, false), Estagio::Concluida);
+        assert_eq!(estagio(E::Trabalhando, true), Estagio::Trabalhando);
+        assert_eq!(estagio(E::Trabalhando, false), Estagio::Ociosa);
+    }
     use crate::{Quadro, TarefaNova};
 
     #[test]
@@ -2803,6 +2901,7 @@ mod tests {
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
+            assert!(p.contains("escopo ou de segurança e privacidade nunca se adivinha"));
             assert!(p.contains("palpite"));
             assert!(p.contains("nunca aprovação"));
         }
@@ -3208,6 +3307,54 @@ mod tests {
         assert!(a
             .marcar("2026-12-03T00:00:00Z", "demais", "eu", agora)
             .is_err());
+    }
+
+    #[test]
+    fn so_lote_importante_vai_ao_modelo() {
+        let aviso = |estado, texto: &str| Aviso {
+            em: "2026-12-15T10:00:00Z".into(),
+            tarefa: Some(1),
+            titulo: "Relatório".into(),
+            estado,
+            texto: texto.into(),
+        };
+        let simples = vec![aviso(EstadoConversa::Concluida, "pronto")];
+        assert!(pedido_de_aviso("x", &simples).is_none());
+        let mut lote = simples.clone();
+        lote.push(Aviso {
+            tarefa: Some(2),
+            titulo: "Deploy".into(),
+            ..aviso(EstadoConversa::Falhou, "sem acesso ao servidor")
+        });
+        let p = pedido_de_aviso("x", &lote).unwrap();
+        assert!(
+            p.contains("Falhou (1):") && p.contains("sem acesso ao servidor"),
+            "{p}"
+        );
+        assert!(p.contains("sem inventar"), "{p}");
+    }
+
+    #[test]
+    fn cinco_avisos_da_mesma_conversa_viram_um() {
+        use EstadoConversa as E;
+        let mut f = FilaAvisos::default();
+        for estado in [E::Trabalhando, E::PrecisaDeVoce, E::Trabalhando] {
+            assert!(f.chegou(aviso(1, "Login", estado), true).is_none());
+        }
+        f.chegou(aviso(2, "Relatório", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        let vistos: Vec<_> = f.pendentes.iter().map(|a| (a.tarefa, a.estado)).collect();
+        assert_eq!(vistos, [(Some(2), E::Trabalhando), (Some(1), E::Falhou)]);
+
+        // O que já saiu num resumo de fora fica; o novo só substitui o não lido.
+        let depois = ler_data(&agora()).unwrap() + chrono::Duration::hours(1);
+        assert!(f.resumo_de_fora(depois, 10).is_some());
+        f.chegou(aviso(1, "Login", E::Concluida), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        assert_eq!(f.pendentes.len(), 3);
+        assert_eq!(f.pendentes[1].estado, E::Falhou);
+        assert_eq!(f.pendentes[2].estado, E::Falhou);
     }
 
     #[test]

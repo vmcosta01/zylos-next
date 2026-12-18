@@ -9,10 +9,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Família | Ferramentas |
 | --- | --- |
 | [`agente`](#agente) | 2 |
-| [`arquivos`](#arquivos) | 7 |
+| [`arquivos`](#arquivos) | 8 |
 | [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
 | [`contexto`](#contexto) | 3 |
+| [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
@@ -31,7 +32,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
-| [`skills`](#skills) | 6 |
+| [`skills`](#skills) | 9 |
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
@@ -48,6 +49,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `arquivos.aplicar` | escrita local, aprovação obrigatória | — | Aplica as mudanças pendentes da sobreposição ao disco. Só funciona quando [espaco] modo = "sobreposicao". Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). Devolve o resumo das mudanças antes de gravar. |
+| `arquivos.aplicar_patch` | escrita local | `patch`* | Muda vários arquivos de uma vez no formato `*** Begin Patch` ... `*** End Patch` (`*** Add File:`, `*** Delete File:`, `*** Update File:` com trechos `@@` e linhas ' '/'-'/'+', `*** Move to:`). Tudo ou nada: se um trecho não bater ou uma escrita falhar, nenhum arquivo muda. |
 | `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
@@ -79,7 +81,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `computador.capturar_tela` | leitura, pede aprovação | — | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. |
-| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique. |
+| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). |
 | `computador.digitar` | escrita local, pede aprovação | `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
@@ -92,6 +94,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `contexto.buscar` | leitura | `consulta`*, `pagina` | Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou. |
 | `contexto.recuperar` | leitura | `a_partir_de`, `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate), uma busca por texto, ou a saída inteira em ordem com a_partir_de (byte; comece em 0 e siga o número que a resposta der). Use quando o resumo não bastar. |
 | `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
+
+## dados
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `dados.perguntar` | leitura | `arquivo`*, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
 
 ## design
 
@@ -162,9 +170,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `memoria.buscar` | leitura | `consulta`*, `etiqueta`, `limite` | Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. |
+| `memoria.buscar` | leitura | `consulta`*, `etiqueta`, `incluir_arquivadas`, `limite` | Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. |
 | `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
-| `memoria.lembrar` | escrita local | `etiquetas`, `origem`, `texto`*, `validade_horas` | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. |
+| `memoria.lembrar` | escrita local | `chave`, `etiquetas`, `fontes`, `origem`, `substitui`, `texto`*, `validade_horas` | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico ("antes X, agora Y"). Num resumo, `fontes` lista os ids resumidos. |
 | `memoria.liberar` | leitura, pede aprovação | `ids`* | Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas. |
 
 ## mobile
@@ -174,7 +182,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.abrir` | escrita local | `aparelho`, `app`, `limpar`, `reiniciar`, `url` | Abre um app pelo pacote (com.exemplo.app) ou uma URL / deep link. |
 | `mobile.captura` | leitura | `aparelho` | Tira uma foto da tela do celular. |
 | `mobile.deslizar` | escrita local | `aparelho`, `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. |
-| `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. |
+| `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `limpar`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
 | `mobile.fluxo` | escrita local, sai (egress) | `aparelho`, `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
 | `mobile.parear_wifi` | escrita externa, sai (egress) | `codigo`, `endereco`*, `endereco_pareamento` | Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local. |
@@ -251,7 +259,10 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `skills.carta_de_despedida` | escrita local | `carta`*, `modelo_antigo`* | Guarda a carta de despedida do modelo (F47.4): de 10 a 16 skills no formato `=== skill: nome \| ganho: 1-5 \| descrição ===` + corpo, terminando em `=== fim ===`. Cada skill vira RASCUNHO e o índice por ganho também; nada fica ativo sem skills.publicar e aprovação humana. |
 | `skills.copiar` | escrita local | `nome`* | Copia os arquivos de uma skill para skills/<nome>/ no espaço de trabalho, para rodar com codigo.executar. |
+| `skills.copiar_aprovado` | escrita local, aprovação obrigatória | `nome`* | Como skills.copiar, para a skill de terceiros com scripts ou que a varredura mandou revisar. Sempre pede aprovação da pessoa. |
+| `skills.da_entrevista` | escrita local | `descricao`*, `nome`*, `respostas`* | Transforma uma tarefa explicada pela pessoa num RASCUNHO de skill (F47.1). Faça as 8 perguntas da descrição de `respostas`, UMA POR VEZ, esperando cada resposta, e depois chame esta ferramenta com as respostas dela, sem inventar. O rascunho só vira skill com skills.publicar e aprovação humana. |
 | `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
 | `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
 | `skills.melhorar` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`* | Propõe nova versão de uma skill existente como rascunho, guardando a versão anterior. Exige aprovação via skills.publicar. |

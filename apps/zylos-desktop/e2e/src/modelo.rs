@@ -214,16 +214,21 @@ fn conversa(conteudo: Value, ferramentas: Option<Value>, modelo: &Value) -> Valu
     })
 }
 
+/// Começo de `zylos_agente::duravel::NOTA_RETOMADA`.
+const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução";
+
 /// O que responder a um pedido de `/chat/completions`.
 pub fn responder(pedido: &Value) -> Resposta {
     let vazio = Vec::new();
     let msgs = pedido["messages"].as_array().unwrap_or(&vazio);
     let modelo = pedido.get("model").cloned().unwrap_or_else(|| json!("m"));
+    // A nota que o zylos põe ao voltar de uma queda (43.8) não é pergunta da pessoa.
     let pergunta = msgs
         .iter()
         .rev()
-        .find(|m| m["role"] == "user")
+        .filter(|m| m["role"] == "user")
         .map(texto)
+        .find(|t| !t.contains(NOTA_RETOMADA))
         .unwrap_or_default();
     if pergunta.to_lowercase().contains("falhe") {
         return Resposta::Erro;
@@ -425,6 +430,21 @@ mod tests {
             "ERRO: o Windows não deixou focar"
         )))
         .starts_with("Parei"));
+    }
+
+    #[test]
+    fn nota_de_retomada_nao_e_a_pergunta() {
+        let pedido = json!({"messages": [
+            {"role": "user", "content": "Por favor demore 12 e responda"},
+            {"role": "user", "content": format!("{NOTA_RETOMADA} e voltou.")},
+        ]});
+        match responder(&pedido) {
+            Resposta::Depois(d, v) => {
+                assert_eq!(d, Duration::from_secs(12));
+                assert_eq!(v["choices"][0]["message"]["content"], "Esperei 12 s.");
+            }
+            _ => panic!("a nota virou a pergunta"),
+        }
     }
 
     #[test]

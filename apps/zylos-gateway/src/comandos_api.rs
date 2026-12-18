@@ -64,6 +64,14 @@ pub const RESERVADOS: &[&str] = &[
     "desfazer",
     "rewind",
     "undo",
+    "enviar",
+    "ship",
+    "vigiar",
+    "watch",
+    "conselheiro",
+    "advisor",
+    "despedida",
+    "farewell",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

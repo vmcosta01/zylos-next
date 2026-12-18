@@ -44,6 +44,8 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
+        // Empresas dentro da aba Projetos: saiu do módulo principal pelo limite de 1 MB.
+        "empresas" => view! { <zylos_cockpit::components::empresas_panel::PainelEmpresas /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />

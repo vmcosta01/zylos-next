@@ -49,7 +49,10 @@ pub struct ResultadoModo {
 }
 
 /// Roda os candidatos no modo dado, respeitando o sub-teto do laço.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "rodar precisa de modo, avaliador, candidatos, casos, laço e regras"
+)]
 pub async fn rodar(
     modo: ModoLaco,
     av: &dyn Avaliador,
@@ -79,7 +82,10 @@ pub async fn rodar(
 }
 
 /// Como [`rodar`], mas com a base já conhecida (retomada, 36.9): não roda nem cobra a base.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a retomada recebe os mesmos parâmetros de rodar"
+)]
 pub async fn rodar_com_base(
     modo: ModoLaco,
     base: Option<Placar>,
@@ -152,7 +158,10 @@ fn cobrar_base(orc: &mut OrcamentoLaco, base: &Placar, usd_por_milhao: f64) -> f
     usd
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "rodar_paralelo espalha candidatos e casos entre tarefas"
+)]
 async fn rodar_paralelo(
     base_conhecida: Option<Placar>,
     av: &dyn Avaliador,
@@ -246,7 +255,10 @@ async fn rodar_paralelo(
     res
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "rodar_sequencial recebe avaliador, candidatos, casos, laço e regras"
+)]
 async fn rodar_sequencial(
     base_conhecida: Option<Placar>,
     av: &dyn Avaliador,

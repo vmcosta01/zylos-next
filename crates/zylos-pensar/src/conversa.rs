@@ -17,8 +17,8 @@ use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
 
 use crate::chaves::Segredo;
 use crate::linguas::{
-    cliente_da_ficha, cortar, erro_de_rede_com, por_chave, sem_chave, ErroProvedor,
-    MAX_TOKENS_ANTHROPIC, VERSAO_ANTHROPIC,
+    cliente_da_ficha, erro_de_rede_com, por_chave, sem_chave, ErroProvedor, MAX_TOKENS_ANTHROPIC,
+    VERSAO_ANTHROPIC,
 };
 use crate::provedores::{Lingua, Provedor};
 use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
@@ -775,24 +775,36 @@ pub async fn conversar(
     let consentimento = Consentimento::Configuracao {
         chave: format!("provedor:{}", p.provedor.nome),
     };
-    if let Err(e) = recibo::registrar(&destino, &bytes, consentimento) {
+    if let Err(e) = recibo::registrar(&destino, &bytes, consentimento.clone()) {
         return Err(ErroProvedor::Recusou {
             status: 0,
             trecho: format!("saída bloqueada antes do envio: {e:?}"),
             espera_s: None,
         });
     }
-    let resp = cliente
-        .post(&url)
-        .headers(cab)
-        .timeout(p.tempo_limite)
-        // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
+    // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
+    // Um 307/308 dentro da GhostCLI é seguido com recibo novo para o novo destino.
+    let resp = crate::redirecionamento::enviar(
+        &cliente,
+        crate::redirecionamento::Envio {
+            metodo: reqwest::Method::POST,
+            url: &url,
+            cab,
+            corpo: Some(bytes),
+            tempo_limite: p.tempo_limite,
+            consentimento,
+        },
+        |trecho| ErroProvedor::Recusou {
+            status: 0,
+            trecho,
+            espera_s: None,
+        },
+        |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    let cab_resp = resp.headers().clone();
     let texto = resp
         .text()
         .await
@@ -800,7 +812,7 @@ pub async fn conversar(
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, p.chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
         });
     }

@@ -13,6 +13,7 @@ pub mod chaves;
 pub mod ciclo_local;
 pub mod conversa;
 pub mod descoberta;
+pub mod donos;
 pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
@@ -22,9 +23,14 @@ pub mod permissoes;
 pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
+mod redirecionamento;
+pub mod ritmo;
 pub mod rodizio;
 pub mod sse;
 pub mod texto;
+
+/// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
+pub use reqwest;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -39,6 +45,18 @@ use crate::provedores::{Catalogo, Lingua, Provedor};
 pub const TEMPO_LIMITE_PADRAO: Duration = Duration::from_secs(120);
 /// Tamanho máximo de uma pergunta.
 pub const LIMITE_PERGUNTA: usize = 32 * 1024;
+
+/// O cliente HTTP para falar com provedores: não segue redirecionamento sozinho.
+///
+/// O `reqwest` padrão seguiria qualquer 3xx e, ao trocar de host, tiraria a chave do pedido
+/// (o 307 regional da GhostCLI viraria 401). Aqui o único salto aceito é o da GhostCLI,
+/// feito por `redirecionamento::enviar` com a chave e o recibo de saída. Sem recaída para
+/// `Client::new()` se o construtor falhar: esse cliente seguiria redirecionamentos.
+pub fn cliente_provedor() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
 
 /// A pasta de dados do zylos (F18.1): `ZYLOS_DADOS` quando definida (o app desktop e o
 /// serviço apontam para a pasta deles), senão `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`;

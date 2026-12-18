@@ -803,6 +803,10 @@ pub fn achar_binario() -> PathBuf {
 }
 
 #[cfg(unix)]
+#[allow(
+    unsafe_code,
+    reason = "prctl e kill do libc no processo filho; cada bloco tem SAFETY"
+)]
 mod sistema {
     use tokio::process::{Child, Command};
 
@@ -833,6 +837,10 @@ mod sistema {
 }
 
 #[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "Job Object do Windows por FFI; cada bloco tem SAFETY"
+)]
 mod sistema {
     use std::sync::OnceLock;
     use tokio::process::{Child, Command};

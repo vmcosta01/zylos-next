@@ -21,9 +21,9 @@
     },
     {
       "nome": "mensagens_vazias",
-      "origem": "capturada 2026-12-02",
-      "resposta": { "status": 400, "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages: at least one message is required\"}}" },
-      "esperado": ["HTTP 400", "at least one message is required"]
+      "origem": "capturada 2026-12-02; mensagem trocada pela GhostCLI em 2026-12-16",
+      "resposta": { "status": 400, "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"A requisição foi recusada. Ajuste o conteúdo e tente de novo.\"}}" },
+      "esperado": ["HTTP 400", "A requisição foi recusada"]
     },
     {
       "nome": "json_invalido",

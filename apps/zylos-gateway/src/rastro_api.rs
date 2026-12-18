@@ -6,13 +6,15 @@
 //! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
 //!   desta execução, inteira e em ordem, uma página por vez (57.9)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
+//! - `GET /api/v1/fatos/:bot` → fatos do projeto que a F52 aprendeu para o bot (52.1)
+//! - `DELETE /api/v1/fatos/:bot/:id` → esquece um fato; ele não é reaprendido (52.1)
 
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{delete, get};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -30,6 +32,8 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/execucoes/:id/contexto/:chave", get(get_contexto))
         .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
+        .route("/fatos/:bot", get(get_fatos))
+        .route("/fatos/:bot/:id", delete(delete_fato))
 }
 
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
@@ -283,6 +287,9 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         .into_iter()
         .take(10)
         .collect::<Vec<_>>(),
+        // F52.6: a F52 em sombra, por bot, sobre todo o histórico (fatos que aprenderia,
+        // espirais, envelope e economia líquida estimada; nada disso foi ao modelo).
+        "f52_sombra": f52_sombra(execucoes),
         "conclusoes_por_bot": conclusoes_bot
             .into_iter()
             .filter(|(_, p)| p.terminadas > 0)
@@ -293,6 +300,102 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
             })
             .collect::<Vec<_>>(),
     })
+}
+
+/// F52.6: reprocessa o histórico de cada bot em sombra e soma a economia líquida.
+fn f52_sombra(execucoes: &[Execucao]) -> Value {
+    let mut por_bot: BTreeMap<&str, Vec<&Execucao>> = BTreeMap::new();
+    for e in execucoes {
+        por_bot.entry(e.bot.as_str()).or_default().push(e);
+    }
+    let mut total = zylos_agente::f52_sombra::Balanco::default();
+    let bots: Vec<Value> = por_bot
+        .into_iter()
+        .map(|(bot, es)| {
+            let r = zylos_agente::f52_sombra::reprocessar(es);
+            total.somar(&r.balanco);
+            let mut v = json!(r);
+            v["bot"] = json!(bot);
+            v
+        })
+        .collect();
+    json!({
+        "economia_tokens": total.economia_tokens,
+        "custo_tokens": total.custo_tokens,
+        "economia_liquida": total.liquida(),
+        "por_bot": bots,
+    })
+}
+
+/// Pasta dos fatos aprendidos do tenant (a mesma que o agente usa).
+pub(crate) fn pasta_fatos(st: &ExecucoesState, tenant: &str) -> std::path::PathBuf {
+    st.espacos_do_tenant(tenant).join(".fatos")
+}
+
+/// 52.1: os fatos que a F52 aprendeu para o bot, o modo e o bloco que iria ao modelo.
+async fn get_fatos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(bot): Path<String>,
+) -> Response {
+    let ap = zylos_agente::f52_armazem::carregar(&pasta_fatos(&st, &quem.tenant), &bot).await;
+    let fatos: Vec<Value> = ap
+        .fatos
+        .itens
+        .values()
+        .map(|f| {
+            json!({
+                "id": f.id,
+                "texto": f.texto,
+                "estado": f.estado,
+                "alto_risco": f.alto_risco,
+                "confirmacoes": f.confirmacoes,
+                "contradicoes": f.contradicoes,
+                "pertinentes": f.pertinentes,
+                "evitou": f.evitou,
+            })
+        })
+        .collect();
+    Json(json!({
+        "bot": bot,
+        "modo": zylos_agente::f52_sombra::modo("fatos"),
+        "execucoes": ap.execucoes,
+        "fatos": fatos,
+        "esquecidos": ap.fatos.esquecidos.len(),
+        "bloco": ap.fatos.bloco(),
+    }))
+    .into_response()
+}
+
+/// 52.1: esquece um fato do bot (quem só lê ou só aprova não pode).
+async fn delete_fato(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((bot, id)): Path<(String, String)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return problema_simples(
+            StatusCode::FORBIDDEN,
+            "proibido",
+            "Sem permissão",
+            "esquecer fato exige papel de operador, admin ou dono".into(),
+        );
+    }
+    match zylos_agente::f52_armazem::esquecer(&pasta_fatos(&st, &quem.tenant), &bot, &id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => problema_simples(
+            StatusCode::NOT_FOUND,
+            "fato-inexistente",
+            "Fato não existe",
+            format!("nenhum fato {id} no bot {bot}"),
+        ),
+        Err(erro) => problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "fatos-nao-gravados",
+            "Não gravou os fatos",
+            erro.to_string(),
+        ),
+    }
 }
 
 async fn get_custos(
@@ -353,6 +456,46 @@ mod tests {
         assert_eq!(v["por_bot"][0]["bot"], "b");
         assert_eq!(v["por_bot"][1]["execucoes"], 2);
         assert_eq!(v["por_dia"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn f52_em_sombra_aprende_por_bot() {
+        let agora = Utc::now();
+        let tropeco = |bot: &str, n: i64| {
+            let mut e = exec(bot, 0.0, agora - Duration::minutes(10 - n));
+            e.id = format!("{bot}{n}");
+            for (codigo, erro) in [("pytest", true), ("python -m pytest", false)] {
+                let mut d = json!({
+                    "nome": "codigo.executar",
+                    "argumentos": {"linguagem": "bash", "codigo": codigo},
+                    "erro": erro,
+                });
+                if erro {
+                    d["erro_texto"] = json!("bash: pytest: command not found");
+                }
+                e.passos.push(zylos_agente::Passo {
+                    numero: e.passos.len() as u32 + 1,
+                    tipo: zylos_agente::TipoPasso::Ferramenta,
+                    inicio: agora,
+                    fim: Some(agora),
+                    uso: None,
+                    custo_usd: None,
+                    detalhe: d,
+                });
+            }
+            e
+        };
+        // 3 tropeços no bot "a" ativam o fato; 2 no "b" não (fatos não passam de bot a bot).
+        let es: Vec<Execucao> = (0..3)
+            .map(|n| tropeco("a", n))
+            .chain((0..2).map(|n| tropeco("b", n)))
+            .collect();
+        let v = custos(&es, agora - Duration::days(7));
+        let bots = &v["f52_sombra"]["por_bot"];
+        assert_eq!(bots[0]["bot"], "a");
+        assert_eq!(bots[0]["ativos"], 1);
+        assert_eq!(bots[1]["ativos"], 0);
+        assert_eq!(v["f52_sombra"]["economia_liquida"], 0);
     }
 
     #[test]

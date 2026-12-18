@@ -38,6 +38,16 @@ recusado como malformado (400, 413, 422) não troca, porque outro provedor recus
 Cada passo do rastro diz quem respondeu, e o custo usa o preço desse modelo. Uma reserva
 mal configurada fica de fora com um aviso no log.
 
+### Modelo econômico no fim do orçamento (F61.6)
+
+Com `max_custo_usd` e um modelo mais barato, o bot não gasta o fim do orçamento no principal:
+quando o gasto passa de 80% do teto, as próximas voltas vão ao modelo econômico, e o rastro
+ganha um passo `{"aviso": "modelo_economico", "de", "para", "gasto_usd", "teto_usd"}`. O
+modelo vem de `[modelos] economico = "provedor/modelo"`; sem ele, é a reserva mais barata que o
+principal pela tabela de preços (sem preços, não troca). A troca acontece uma vez por execução,
+o aviso de "termine agora" por custo passa a vir só aos 95%, e o teto segue valendo: passou
+dele, a execução para como antes.
+
 ### Roteador (`rotear`)
 
 Com `rotear = "ordem" | "custo" | "latencia" | "tarefa"` em `[modelos]`, o roteador escolhe a
@@ -320,6 +330,7 @@ No transporte HTTP, a resposta SSE é lida evento a evento: o progresso renova a
 - **Login.** Servidor HTTP que responde 401 pede login: `zylos-cli mcp login <servidor>` descobre o servidor de autorização (metadados do recurso protegido e do servidor de autorização), registra o zylos sozinho quando o servidor aceita (senão use `oauth_client_id` no `[[servidor]]`), abre o navegador e recebe a volta em `127.0.0.1`. Os tokens ficam em `~/.zylos/mcp-oauth/<servidor>.json` (ou `ZYLOS_MCP_OAUTH_DIR`), só para o usuário. O cliente põe o token e renova sozinho quando vence; `zylos-cli mcp logout <servidor>` esquece o login. Um `Authorization` fixo nos `cabecalhos` tem prioridade.
 - **Perguntas do servidor à pessoa.** Quando o gateway está ligado, o zylos anuncia `elicitation` e a pergunta do servidor (`elicitation/create`) aparece num cartão no chat, com o formulário dos campos pedidos. A pessoa responde, recusa ou deixa para depois; sem resposta em 10 min, a pergunta é cancelada. A resposta é conferida contra o esquema do servidor. Se duas execuções de tenants diferentes usam o mesmo servidor ao mesmo tempo e não dá para saber quem perguntou, a pergunta é recusada. API: `GET /api/v1/mcp/perguntas` e `POST /api/v1/mcp/perguntas/:id` (`{acao: aceitar|recusar|cancelar, conteudo}`).
 - **Servidores do repositório.** Um repositório pode trazer `.zylos/mcp.toml` (mesmo formato). Ligar roda comandos no computador, então só vale depois que um admin aprova aquele conteúdo para aquele repositório: na primeira execução numa pasta real com o arquivo, o chat mostra o que cada servidor vai rodar, com Aprovar e Recusar. A decisão vale para a impressão SHA-256 do arquivo: se ele mudar, pede de novo, e a recusa é lembrada. As decisões ficam em `~/.zylos/mcp-projetos.json` (ou `ZYLOS_MCP_PROJETOS_FILE`). Como os servidores MCP valem para o gateway inteiro, só o tenant local (o dono do computador) lê esse arquivo; os outros tenants não. Nome repetido com o `mcp.toml` global não entra (vale o global). API: `GET /api/v1/mcp/projetos` e `POST /api/v1/mcp/projetos/decidir` (`{pasta, hash, aprovar}`).
+- **Rastro do fio (F59.11).** Com `ZYLOS_RASTRO_FIO=<pasta>`, cada sessão do cliente MCP (stdio ou HTTP), cada cliente A2A e cada conexão ACP grava tudo o que vai e vem em `<pasta>/<protocolo>-<nome>-<pid>-<n>.jsonl`, uma linha por mensagem (`ms`, `dir` = `saiu` ou `chegou`, `linha`). No MCP por HTTP, cada evento SSE é uma linha; no fluxo A2A, cada item lido (o JSON do item, sem o envelope SSE). O processo também pode ligar o rastro sozinho com `zylos_acp::rastro::usar_pasta`. Guarda as mensagens como estão, inclusive conteúdo de arquivos: é para depurar na própria máquina. Desligado, não custa nada. Um método que o servidor ou o agente pede e o zylos não atende recebe erro -32601, a sessão continua, e a contagem por `protocolo:método` (`zylos_acp::rastro::metodos_que_faltam`) diz o que falta implementar; `GET /api/v1/protocolos/metodos-que-faltam` devolve essa contagem (só para quem administra a instalação) e o painel de integrações do cockpit a mostra quando há algum.
 
 ## O zylos como servidor MCP
 
@@ -379,6 +390,8 @@ Login (sucesso e falha), criar e revogar token pessoal, decisões de aprovação
 ## Memória
 
 `memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca também acha por significado com o modelo local (`zylos modelos baixar`, ver [documentos.md](documentos.md)): "locação da sala comercial" acha o que foi guardado sobre o aluguel. Só entram lembranças perto da melhor, para não trazer fatos sem relação.
+
+Força e histórico (F61.4 e F61.5, `zylos-memory-system/src/forca.rs`): cada lembrança tem uma força, `(1 + 0,5·usos + repetições) · 0,5^(dias sem uso / 30)`. Achar a lembrança numa busca com consulta conta um uso; guardar de novo o mesmo fato (ou quase o mesmo: 80% das palavras iguais, sem "não" nem número na diferença) conta mais uma prova em vez de duplicar. Abaixo de 0,25 (uns 60 dias sem uso nem repetição) ela fica arquivada: some da busca normal e do prompt automático, mas não é apagada; `memoria.buscar {incluir_arquivadas: true}` traz de volta, e usar a reaquece. No empate de palavras a mais forte vem antes, e o prompt automático põe as mais fortes primeiro. Quando um fato muda, `memoria.lembrar {texto, chave}` com a mesma `chave` (o assunto, ex. "horário do deploy") ou `{texto, substitui: id}` troca o texto no mesmo nó e guarda o antigo no histórico com as provas dele; a busca mostra `agora (1 prova); antes: "…" (3 provas, até 2026-12-10)`. Voltar a uma versão antiga soma as provas dela. Um resumo guardado com `origem: resumo` e `fontes: [ids]` fica marcado como desatualizado quando uma dessas fontes é apagada, e `memoria.esquecer` avisa o agente para refazê-lo (com `substitui` = id do resumo). A troca usa `ContradictionDetector::detect_replaced` (mesma `claim_key`, texto novo, mais recente vence).
 
 ### Memória de trabalho e memória experiencial (F40.4)
 
@@ -695,6 +708,8 @@ Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos
 
 Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
 
+F61.1: `testes.rodar` que termina com código 0 mas cujo log mostra que **nenhum teste rodou** (`test result: ... 0 passed; 0 failed` do cargo, ou o resumo do nextest) conta como falha, com o aviso "nenhum teste rodou (zero casos)"; os dados trazem `testes` (quantos rodaram) e `zero_testes`. Vale para esta regra e para o laço de testes do modo programador (F25.1l). E com `/objetivo` (F37.8) a condição de término inclui testes verdes depois da última mudança **mesmo com `testar = false`**: enquanto os arquivos estão sujos, o avaliador da condição nem é chamado; o modelo recebe a nota (até 3 avisos, contados junto com os desta regra) e depois a execução falha com `sem_verificacao`.
+
 ```toml
 [encerrar]
 testar = true            # padrão
@@ -722,6 +737,15 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   encerram o turno com uma resposta honesta (`motivo_fim = ids_inventados`), em vez de o
   modelo continuar chutando identificadores. O aviso de mudar de abordagem (F40.1) vem antes,
   aos 3 erros seguidos.
+- **Promete e não faz (F61.2, ideia do teaql-agent-kit):** uma resposta final sem ferramenta
+  que termina prometendo agir ("vou rodar os testes", "deixe-me olhar", "let me check") não
+  encerra: volta ao modelo com o aviso `[promessa sem ação]`. Na 3ª promessa seguida sem usar
+  ferramenta, a conversa é refeita: o texto das promessas vira "(resposta retirada: prometia
+  agir sem agir)", as mensagens da pessoa ficam e entra a nota `[visão refeita]`. Prometer de
+  novo depois disso, sem usar ferramenta, encerra com `sem_progresso`. Pergunta à pessoa
+  ("se quiser, vou criar o arquivo?") não conta, nem promessa no meio de um relatório (só os
+  últimos ~300 caracteres). Só vale para bots com ferramentas; cada aviso é um passo
+  `verificacao` com `promessa_sem_acao`.
 - **Busca sem fato novo:** voltas só de leitura (`Leitura` ou `Rede`) cujo resultado já foi
   visto (espaços não contam) avisam na 2ª seguida e encerram na 4ª (`sem_progresso`). Uma
   volta que escreve zera a conta.
@@ -1440,4 +1464,26 @@ Com `isolar: true`, o subagente trabalha numa worktree própria do repositório:
 - A worktree fica em `.zylos/worktrees/<nome>`, numa branch `zylos/<nome>`, e o caminho entra no `.git/info/exclude` (não aparece no `git status`). Os ganchos do repositório não rodam nesses comandos.
 - Ao fim do subagente, o que ele mudou vira um commit na branch, e o pai recebe o texto com a branch e o comando para juntar (`git merge zylos/<nome>`, depois `git worktree remove` e `git branch -d`). Se nada mudou, a worktree e a branch são apagadas.
 - O gateway só usa a worktree se ela estiver dentro das pastas liberadas do tenant (as de `ZYLOS_PASTAS_APROVADAS`, só para o tenant da instalação, ou o espaço de trabalho do tenant). Numa worktree dentro do espaço descartável, ganchos e instruções da pasta não são lidos.
+
+## Experimentos noturnos (F43.14/43.15)
+
+De vez em quando o zylos tenta melhorar um pedaço de si mesmo sozinho: um bot propõe uma
+mudança pequena, o zylos mede se ficou melhor e só mantém o que melhorou de verdade. Cada
+tentativa vira um commit num ramo próprio, e nada é mexido fora dos arquivos liberados.
+
+O que pode ser mudado fica descrito num arquivo toml (o "alvo"). O exemplo é o 22.9, que quer
+deixar o modelo local de vetores mais rápido em CPU: `docs/experimentos/exemplo-rag-e5.toml`.
+Nesse alvo, só `crates/zylos-rag/src/embeddings_onnx.rs` pode mudar; o programa que mede o
+tempo (`crates/zylos-rag/examples/perfil_modelo.rs`) é selado, para ninguém "arrumar" a régua.
+
+Para rodar (no PC, com os bots configurados):
+
+```
+zylos evolucao experimento --alvo docs/experimentos/exemplo-rag-e5.toml --propositor <bot> [--revisor <outro-bot>] [--pr]
+```
+
+O que sai: uma tabela no terminal e, em `<casa zylos>/evolucao/experimentos/<nome>/`, o
+`resultados.tsv`, o `relatorio.json` e o nome do ramo criado no repositório. Com `--pr`, se
+algo foi mantido, o zylos faz push do ramo e abre um PR em rascunho para uma pessoa revisar.
+Sem melhoria, não abre PR nenhum.
 

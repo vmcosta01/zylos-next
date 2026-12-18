@@ -26,3 +26,6 @@ simulado = []
 [dev-dependencies]
 tempfile = { workspace = true }
 axum = { workspace = true }
+
+[lints]
+workspace = true
