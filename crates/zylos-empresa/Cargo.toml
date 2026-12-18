@@ -20,3 +20,6 @@ zylos-fluxos = { workspace = true }
 tokio = { workspace = true }
 tempfile = { workspace = true }
 zylos-pensar = { workspace = true }
+
+[lints]
+workspace = true

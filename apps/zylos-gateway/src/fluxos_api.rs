@@ -577,7 +577,10 @@ fn sem_permissao() -> Response {
 }
 
 /// Para mudar ou apagar: o fluxo é do tenant (senão 404) e quem pede pode mexer (senão 403).
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn pode_mexer(fl: &Fluxos, quem: &Identidade, id: &str) -> Result<(), Response> {
     match fl.dono(id) {
         None => Err(nao_achou(id)),

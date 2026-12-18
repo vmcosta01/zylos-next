@@ -50,6 +50,9 @@ async fn main() -> anyhow::Result<()> {
         .with(camada)
         .init();
 
+    // F62.4: vigia de travamento do laço (aparece em /api/v1/health/detalhada).
+    zylos_gateway::saude::iniciar_vigia();
+
     // F18.1: bancos de versões antigas (`./data/<nome antigo>`) vêm para a pasta de dados.
     zylos_gateway::dados::migrar_legado_do_ambiente();
 
@@ -77,7 +80,18 @@ async fn main() -> anyhow::Result<()> {
     let config_path = std::env::var("ZYLOS_CONFIG")
         .map(std::path::PathBuf::from)
         .ok();
-    let cfg = GatewayConfig::load(config_path.as_deref())?;
+    let cfg = match GatewayConfig::load(config_path.as_deref()) {
+        Ok(c) => c,
+        Err(e) => {
+            return sem_motor(
+                mcp_stdio.is_some(),
+                format!("a configuração do gateway não abriu ({e})"),
+                "corrija o arquivo apontado por ZYLOS_CONFIG ou apague a variável",
+                e,
+            )
+            .await
+        }
+    };
 
     info!(
         listen = %cfg.server.listen_addr,
@@ -108,7 +122,17 @@ async fn main() -> anyhow::Result<()> {
     // gatilho de incidente, evidência no livro (chave no cofre). Não há motor separado.
 
     // F18.1/18.2: bancos na pasta de dados (`ZYLOS_DADOS`, senão ~/.zylos).
-    let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
+    let (swarm, api_handles) =
+        match zylos_gateway::dados::abrir_bancos().await {
+            Ok(b) => b,
+            Err(e) => return sem_motor(
+                mcp_stdio.is_some(),
+                format!("os bancos de dados não abriram ({e})"),
+                "feche outro zylos aberto e confira a permissão da pasta de dados (ZYLOS_DADOS)",
+                e,
+            )
+            .await,
+        };
     // F54.3: recibo de cada envio para fora, gravado antes do envio e encadeado.
     match zylos_egress::recibo::LivroArquivo::abrir(zylos_gateway::dados::caminho(
         zylos_gateway::livro::RECIBOS_SAIDA,
@@ -143,10 +167,15 @@ async fn main() -> anyhow::Result<()> {
     let app = roteadores.principal;
 
     if let Some(opcoes) = mcp_stdio {
-        let st = zylos_gateway::ESTADO_EXECUCOES
-            .get()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("estado das execuções não montado"))?;
+        let Some(st) = zylos_gateway::ESTADO_EXECUCOES.get().cloned() else {
+            return sem_motor(
+                true,
+                "o motor das execuções não montou".into(),
+                "veja o log do gateway (stderr) e reinicie",
+                anyhow::anyhow!("estado das execuções não montado"),
+            )
+            .await;
+        };
         drop(app);
         ready.store(true, std::sync::atomic::Ordering::Relaxed);
         zylos_gateway::mcp_servidor_api::servir_stdio(st, opcoes).await?;
@@ -322,6 +351,26 @@ async fn main() -> anyhow::Result<()> {
         .await
         .ok();
     info!("zylos-gateway stopped cleanly");
+    Ok(())
+}
+
+/// F61.16: com `--mcp-stdio`, a falha na subida não derruba a conexão do cliente: o servidor
+/// MCP sobe assim mesmo e cada chamada responde o motivo e o que fazer. Sem MCP, é erro comum.
+async fn sem_motor(
+    mcp: bool,
+    motivo: String,
+    como_resolver: &str,
+    erro: anyhow::Error,
+) -> anyhow::Result<()> {
+    if !mcp {
+        return Err(erro);
+    }
+    tracing::error!(erro = %erro, "zylos indisponível; servidor MCP só explica o motivo");
+    let b = Arc::new(zylos_mcp_servidor::indisponivel::Indisponivel {
+        motivo,
+        como_resolver: como_resolver.into(),
+    });
+    zylos_mcp_servidor::stdio::servir(b, tokio::io::stdin(), tokio::io::stdout()).await?;
     Ok(())
 }
 

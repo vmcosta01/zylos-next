@@ -241,6 +241,12 @@ A cada 20 segundos o gateway confere os projetos:
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
   resumo completo continua em `POST /presenca`.
+  Os avisos de todas as conversas (bots) do projeto saem juntos num aviso só. Lote só com
+  coisas simples (concluído, pronto para revisão) sai pronto, sem modelo; com algo que
+  precisa de você ou falhou, o modelo barato do coordenador (`[modelos] resumo` do bot do
+  chefe) reescreve o resumo em até 3 linhas, começando pelo que precisa de você, sem
+  acrescentar fato (F61.8). Sem esse modelo, com erro, demora de 30 s ou resposta longa, vai
+  o resumo pronto.
 
 **Cópia git por conversa.** Quando uma das `pastas` do projeto é um repositório git, cada
 conversa ganha na primeira execução uma cópia própria (`git worktree`) em

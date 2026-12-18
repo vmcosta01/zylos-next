@@ -1174,6 +1174,30 @@ async fn recuperar_repete_leitura() {
 }
 
 #[tokio::test]
+async fn recuperar_poe_a_nota_de_retomada_depois_dos_resultados() {
+    let c = Roteiro::com(vec![texto("deu 2")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = Execucao::nova(pedido("conta"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "m1".into(),
+            nome: "matematica.calcular".into(),
+            argumentos: json!({"expressao": "1+1"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let pos = |f: &dyn Fn(&Mensagem) -> bool| e.mensagens.iter().position(f).unwrap();
+    let resultado = pos(
+        &|m| matches!(m, Mensagem::ResultadoFerramenta { id_chamada, .. } if id_chamada == "m1"),
+    );
+    let nota = pos(&|m| *m == Mensagem::usuario(zylos_agente::duravel::NOTA_RETOMADA));
+    assert_eq!(nota, resultado + 1);
+}
+
+#[tokio::test]
 async fn plano_muda_e_vira_evento() {
     struct Planos(Mutex<Vec<usize>>);
     #[async_trait]
@@ -3650,6 +3674,96 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
 }
 
 #[tokio::test]
+async fn objetivo_exige_testes_verdes_mesmo_com_testar_desligado() {
+    use condicao::EstadoCondicao::*;
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        texto("Pronto."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Pronto, testes verdes."),
+    ]);
+    let desligado = pre_parada::Config {
+        testar: false,
+        exigir_mudanca: false,
+        simplificar: false,
+        podar_testes: false,
+    };
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])))
+        .com_pre_parada(desligado)
+        .com_avaliador_condicao(Arc::new(condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![aval(Cumprida, "ok")],
+        )));
+    let mut e = Execucao::nova(pedido("mude a.rs"));
+    e.pedir_condicao("a.rs mudado").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Pronto, testes verdes."));
+    assert_eq!(e.pre_parada.avisos, 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.contains("inclui compilar e testar"))
+    )));
+}
+
+// ---- F61.2: promete e não faz ----
+
+#[tokio::test]
+async fn promessa_sem_ferramenta_volta_ao_modelo() {
+    let c = Roteiro::com(vec![
+        texto("Entendi. Vou rodar os testes agora."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Rodei: tudo verde."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Rodei: tudo verde."));
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos[1].iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.starts_with(reforcos::NOTA_PROMESSA))
+    )));
+}
+
+#[tokio::test]
+async fn promessas_repetidas_refazem_a_visao_e_depois_param() {
+    let c = Roteiro::com(vec![
+        texto("Entendi o pedido. Vou rodar os testes agora para conferir."),
+        texto("Certo. Vou rodar os testes agora para conferir tudo."),
+        texto("Entendido. Vou rodar os testes agora e conferir."),
+        texto("Ok, vou rodar os testes agora."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemProgresso));
+    let vistos = c.vistos.lock().unwrap();
+    let depois_da_recuperacao = &vistos[3];
+    assert!(depois_da_recuperacao.iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.starts_with("[visão refeita]"))
+    )));
+    let retiradas = depois_da_recuperacao
+        .iter()
+        .filter(|m| matches!(
+            m,
+            Mensagem::Assistente { partes, .. } if matches!(&partes[..], [Parte::Texto { texto }]
+                if texto == reforcos::PROMESSA_RETIRADA)
+        ))
+        .count();
+    assert_eq!(retiradas, 3);
+}
+
+#[tokio::test]
 async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
     let c = Roteiro::com(vec![
         texto("Já está feito."),
@@ -4924,4 +5038,204 @@ async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {
     );
     let e = a.executar(pedido("leia"), CancellationToken::new()).await;
     assert!(resultados(&e)[0].1.contains("<<ccr:"));
+}
+
+/// F61.6: o mesmo roteiro com outro nome de modelo (o "econômico").
+struct Nomeado(Arc<Roteiro>, &'static str);
+
+#[async_trait]
+impl Cerebro for Nomeado {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        self.1
+    }
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.0.pensar(sistema, mensagens, ferramentas).await
+    }
+}
+
+/// Principal a US$ 0,0045 por volta; o econômico custa um décimo.
+struct PrecoPorModelo;
+impl Precificador for PrecoPorModelo {
+    fn custo_usd(&self, _provedor: &str, modelo: &str, u: &UsoConversa) -> Option<f64> {
+        let base = (u.entrada as f64 * 3.0 + u.saida as f64 * 15.0) / 1e6;
+        Some(if modelo == "barato" {
+            base / 10.0
+        } else {
+            base
+        })
+    }
+}
+
+/// F61.6: perto do teto, troca para o modelo barato (no rastro) em vez de parar.
+#[tokio::test]
+async fn perto_do_teto_troca_para_o_modelo_economico() {
+    let calc = |i: u32| {
+        chamadas(&[(
+            "x",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}")}),
+        )])
+    };
+    let principal = Roteiro::com(vec![calc(1), calc(2), calc(3)]);
+    let barato = Roteiro::com(vec![calc(4), calc(5), texto("pronto")]);
+    let a = Agente::novo(principal.clone(), Registro::com_embutidas())
+        .com_precificador(Arc::new(PrecoPorModelo))
+        .com_cerebro_economico(Arc::new(Nomeado(barato.clone(), "barato")));
+    let mut p = pedido("gasta");
+    // Duas voltas do principal (0,009) passam de 80% de 0,01: a terceira já vai ao barato.
+    p.limites.max_custo_usd = Some(0.01);
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Resposta), "{:?}", e.erro);
+    assert!(e.modelo_economico);
+    assert_eq!(principal.vistos.lock().unwrap().len(), 2);
+    assert_eq!(barato.vistos.lock().unwrap().len(), 3);
+    let troca = e
+        .passos
+        .iter()
+        .find(|p| p.detalhe["aviso"] == "modelo_economico")
+        .expect("troca no rastro");
+    let trocas = e
+        .passos
+        .iter()
+        .filter(|p| p.detalhe["aviso"] == "modelo_economico")
+        .count();
+    assert_eq!(trocas, 1, "troca uma vez só");
+    assert_eq!(troca.detalhe["de"], "falso/modelo-falso");
+    assert_eq!(troca.detalhe["para"], "falso/barato");
+    let modelos: Vec<&str> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.detalhe["modelo"].as_str())
+        .collect();
+    assert_eq!(modelos.last(), Some(&"barato"));
+    // Sem econômico, o mesmo gasto não troca nada (e o teto segue valendo).
+    let sem = Agente::novo(
+        Roteiro::com(vec![calc(1), calc(2), calc(3), calc(4)]),
+        Registro::com_embutidas(),
+    )
+    .com_precificador(Arc::new(PrecoPorModelo));
+    let mut p = pedido("gasta");
+    p.limites.max_custo_usd = Some(0.01);
+    let e = sem.executar(p, CancellationToken::new()).await;
+    assert!(!e.modelo_economico);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Orcamento));
+}
+
+/// Ferramentas falsas da trava de teste (F51.1): um "rodar testes" que diz se passou e um
+/// "gravar" que anota o caminho.
+struct TesteFalso {
+    perfil: Perfil,
+    passa: bool,
+}
+
+#[async_trait]
+impl Ferramenta for TesteFalso {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(
+            Saida::texto(if self.passa { "ok" } else { "assertion failed" })
+                .com_dados(json!({"passou": self.passa})),
+        )
+    }
+}
+
+struct GravarFalso {
+    perfil: Perfil,
+    feitas: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl Ferramenta for GravarFalso {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let c = a["caminho"].as_str().unwrap_or_default().to_string();
+        self.feitas.lock().unwrap().push(c);
+        Ok(Saida::texto("gravado"))
+    }
+}
+
+fn com_testes(passa: bool) -> (Registro, Arc<Mutex<Vec<String>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::novo();
+    r.registrar(TesteFalso {
+        perfil: Perfil::novo(
+            "testes.rodar",
+            "roda",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        ),
+        passa,
+    })
+    .unwrap();
+    r.registrar(GravarFalso {
+        perfil: Perfil::novo(
+            "arq.gravar",
+            "grava",
+            json!({"type":"object","properties":{"caminho":{"type":"string"}},"required":["caminho"]}),
+            Efeito::EscritaLocal,
+        )
+        .que_grava(&["caminho"]),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    (r, feitas)
+}
+
+#[tokio::test]
+async fn trava_de_teste_pede_aprovacao_para_mudar_teste_depois_de_falha() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[("g1", "arq.gravar", json!({"caminho": "tests/conta.rs"}))]),
+        texto("ajustei o teste"),
+    ]);
+    let (r, feitas) = com_testes(false);
+    let a = Agente::novo(c, r);
+    let e = a
+        .executar(pedido("conserte"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty(), "barrado até a aprovação");
+    assert!(e.laco_testes.teste_falhou);
+}
+
+#[tokio::test]
+async fn trava_de_teste_nao_pesa_sem_falha_nem_em_arquivo_comum() {
+    // Teste passou: editar teste segue sem aprovação.
+    let c = Roteiro::com(vec![
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[("g1", "arq.gravar", json!({"caminho": "tests/conta.rs"}))]),
+        chamadas(&[("t2", "testes.rodar", json!({}))]),
+        texto("pronto"),
+    ]);
+    let (r, feitas) = com_testes(true);
+    let e = Agente::novo(c, r)
+        .executar(pedido("conserte"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*feitas.lock().unwrap(), vec!["tests/conta.rs".to_string()]);
+
+    // Teste falhou, mas a edição é no código: grava sem esperar aprovação.
+    let c = Roteiro::com(vec![
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[("g1", "arq.gravar", json!({"caminho": "src/conta.rs"}))]),
+        texto("corrigi o código"),
+    ]);
+    let (r, feitas) = com_testes(false);
+    let e = Agente::novo(c, r)
+        .executar(pedido("conserte"), CancellationToken::new())
+        .await;
+    assert_ne!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(*feitas.lock().unwrap(), vec!["src/conta.rs".to_string()]);
 }

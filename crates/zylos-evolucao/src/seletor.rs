@@ -105,7 +105,10 @@ pub struct Escolha {
 }
 
 /// Avalia e decide entre os candidatos, no modo indicado.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "selecionar recebe candidatos, casos, laço, regras e base"
+)]
 pub async fn selecionar(
     av: &dyn Avaliador,
     candidatos: &[Candidato],

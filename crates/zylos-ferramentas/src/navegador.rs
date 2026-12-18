@@ -391,26 +391,37 @@ async fn fazer_acoes(aba: &Aba, acoes: &[AcaoPagina]) -> Result<(), ErroFerramen
             }
             AcaoPagina::Clicar {
                 seletor,
+                texto_visivel,
                 vezes,
                 espera_ms,
                 opcional,
             } => {
+                let (sel, txt) = crate::roteiro::alvo(seletor, texto_visivel);
                 for k in 0..(*vezes).clamp(1, 100) {
-                    match aba.localizar(Some(seletor), None).await {
+                    match aba.localizar(sel, txt).await {
                         Ok(el) => aba.clicar(&el).await.map_err(falha)?,
                         Err(_) if k > 0 || *opcional => break,
                         Err(e) => {
                             return Err(ErroFerramenta::falhou(format!(
-                                "ação {n} (clicar {seletor}): {e}"
+                                "ação {n} (clicar {}): {e}",
+                                crate::roteiro::descrever_alvo(seletor, texto_visivel)
                             )))
                         }
                     }
                     tokio::time::sleep(Duration::from_millis((*espera_ms).min(10_000))).await;
                 }
             }
-            AcaoPagina::Digitar { seletor, texto } => {
-                let el = aba.localizar(Some(seletor), None).await.map_err(|e| {
-                    ErroFerramenta::falhou(format!("ação {n} (digitar em {seletor}): {e}"))
+            AcaoPagina::Digitar {
+                seletor,
+                texto_visivel,
+                texto,
+            } => {
+                let (sel, txt) = crate::roteiro::alvo(seletor, texto_visivel);
+                let el = aba.localizar(sel, txt).await.map_err(|e| {
+                    ErroFerramenta::falhou(format!(
+                        "ação {n} (digitar em {}): {e}",
+                        crate::roteiro::descrever_alvo(seletor, texto_visivel)
+                    ))
                 })?;
                 aba.digitar(&el, texto, true).await.map_err(falha)?;
             }

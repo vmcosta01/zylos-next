@@ -219,7 +219,7 @@ fn lista(con: &Connection, tabela: &'static str, expr: &str) -> rusqlite::Result
 }
 
 /// As duas listas juntas por RRF, da maior nota para a menor (empate: o bloco que vem antes).
-fn fundidos(con: &Connection, palavras: &[String]) -> rusqlite::Result<Vec<i64>> {
+fn fundidos_com_nota(con: &Connection, palavras: &[String]) -> rusqlite::Result<Vec<(i64, f64)>> {
     let por_palavra = lista(con, "palavras", &expressao(palavras.iter()))?;
     let longas = palavras.iter().filter(|p| p.chars().count() >= 3);
     let por_trigrama = lista(con, "trigramas", &expressao(longas))?;
@@ -231,7 +231,50 @@ fn fundidos(con: &Connection, palavras: &[String]) -> rusqlite::Result<Vec<i64>>
     }
     let mut v: Vec<(i64, f64)> = notas.into_iter().collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    Ok(v.into_iter().map(|(id, _)| id).collect())
+    Ok(v)
+}
+
+/// Só os ids de [`fundidos_com_nota`].
+fn fundidos(con: &Connection, palavras: &[String]) -> rusqlite::Result<Vec<i64>> {
+    Ok(fundidos_com_nota(con, palavras)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// Um trecho achado, com a nota RRF.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Achado {
+    pub nota: f64,
+    pub fonte: String,
+    pub rotulo: String,
+    pub texto: String,
+}
+
+/// Os trechos que casam com `consulta`, da maior nota para a menor, sem correção de digitação
+/// (a lembrança empurrada da 44.6 decide pelo corte da nota).
+pub fn notas(fontes: &[Fonte], consulta: &str) -> Result<Vec<Achado>, String> {
+    let con = indexar(fontes).map_err(|e| e.to_string())?;
+    let palavras: Vec<String> = termos(consulta).into_iter().map(|(t, _)| t).collect();
+    fundidos_com_nota(&con, &palavras)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(id, nota)| {
+            con.query_row(
+                "SELECT fonte, rotulo, texto FROM blocos WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(Achado {
+                        nota,
+                        fonte: r.get(0)?,
+                        rotulo: r.get(1)?,
+                        texto: r.get(2)?,
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())
+        })
+        .collect()
 }
 
 /// Cada palavra vira a do vocabulário do índice mais perto dela (até 2 letras de distância).
@@ -278,6 +321,19 @@ mod testes {
             nome: nome.into(),
             texto: texto.into(),
         }
+    }
+
+    #[test]
+    fn notas_vem_em_ordem_e_com_nota() {
+        let fs = [
+            f("a (1)", "log de inicializacao do servidor"),
+            f("b (2)", "deploy falhou: timeout no servico pagamentos"),
+            f("c (3)", "timeout curto"),
+        ];
+        let r = notas(&fs, "deploy pagamentos timeout").expect("busca");
+        assert_eq!(r[0].fonte, "b (2)", "{r:?}");
+        assert!(r.windows(2).all(|p| p[0].nota >= p[1].nota), "{r:?}");
+        assert!(r.iter().all(|a| a.nota > 0.0) && r.iter().all(|a| a.fonte != "a (1)"));
     }
 
     #[test]

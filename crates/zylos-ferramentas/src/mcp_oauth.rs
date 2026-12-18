@@ -417,7 +417,10 @@ fn erro_oauth(v: &Value, status: reqwest::StatusCode) -> String {
 }
 
 /// URL que a pessoa abre no navegador.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a URL de autorização leva todos os parâmetros do PKCE e do escopo"
+)]
 pub fn url_autorizacao(
     meta: &Metadados,
     client_id: &str,
@@ -477,7 +480,10 @@ fn expira(v: &Value) -> Option<i64> {
 }
 
 /// Troca o código de autorização pelos tokens.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "trocar o código precisa de metadados, cliente, código, verificador e retorno"
+)]
 pub async fn trocar_codigo(
     cliente: &reqwest::Client,
     meta: &Metadados,
@@ -957,8 +963,10 @@ mod tests {
     /// Servidor MCP com OAuth de mentira, de ponta a ponta: 401, descoberta, registro,
     /// autorização com PKCE, troca, renovação e o cliente MCP usando o token.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    // A trava da variável de ambiente fica de propósito durante todo o teste.
-    #[allow(clippy::await_holding_lock)]
+    #[allow(
+        clippy::await_holding_lock,
+        reason = "a trava do ambiente fica de propósito durante todo o teste"
+    )]
     async fn login_de_ponta_a_ponta_e_renovacao() {
         use axum::extract::{Form, Query, State};
         use axum::http::{HeaderMap, StatusCode};

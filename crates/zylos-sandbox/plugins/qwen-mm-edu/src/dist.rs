@@ -136,7 +136,7 @@ impl Dist {
     }
 
     /// Path(rel).stat().st_size de um arquivo: bytes UTF-8 do texto, sem traduzir newlines.
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "módulo incluído por vários plugins, nem todos chamam esta função")]
     pub fn tamanho(&self, rel: &str) -> Option<usize> {
         let norm = normalizar_rel(rel);
         if norm.starts_with("../") || norm == ".." {

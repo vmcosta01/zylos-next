@@ -30,3 +30,6 @@ tracing = { workspace = true }
 tempfile = "3"
 hyper = { version = "1", features = ["server", "http1"] }
 tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

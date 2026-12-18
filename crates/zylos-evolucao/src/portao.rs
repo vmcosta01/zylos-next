@@ -345,7 +345,10 @@ pub enum Decisao {
 }
 
 /// Decide um candidato (função pura sobre os placares).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "decidir é função pura sobre o contexto completo do laço"
+)]
 pub fn decidir(
     c: &Candidato,
     casos: &[CasoAval],

@@ -19,7 +19,11 @@ pub const REFATOR: u8 = 2;
 pub const APERTO: u8 = 3;
 pub const AFROUXAMENTO: u8 = 4;
 
-#[allow(clippy::too_many_arguments, clippy::if_same_then_else)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::if_same_then_else,
+    reason = "a classificação usa todos os contadores e ramos iguais por clareza"
+)]
 pub fn classe_da_mudanca(
     asserts_tirados: u32,
     asserts_postos: u32,

@@ -42,6 +42,8 @@ jobs:
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.pronto.outputs.rodar == 'sim'
+        with:
+          persist-credentials: false
       - name: Ambiente
         if: steps.pronto.outputs.rodar == 'sim'
         run: |
@@ -56,10 +58,11 @@ jobs:
         if: steps.pronto.outputs.rodar == 'sim'
         env:
           IDS: ${{ inputs.tarefas }}
+          MODELO: ${{ inputs.modelo }}
         run: |
           cargo build -q -p zylos-e2e --example bench_regras || cargo build -q -j 1 -p zylos-e2e --example bench_regras
           # shellcheck disable=SC2086
-          "$CARGO_TARGET_DIR/debug/examples/bench_regras" ghostcli "${{ inputs.modelo }}" $IDS | tee resultado.json
+          "$CARGO_TARGET_DIR/debug/examples/bench_regras" ghostcli "$MODELO" $IDS | tee resultado.json
           if [ -z "$IDS" ]; then grep -q '"aceite_10_de_10": true' resultado.json; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.pronto.outputs.rodar == 'sim'

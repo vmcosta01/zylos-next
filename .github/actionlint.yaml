@@ -1,0 +1,4 @@
+# Configuração do actionlint (F62.3). O runner do PC do Victor usa o rótulo próprio abaixo.
+self-hosted-runner:
+  labels:
+    - zylos-noturno

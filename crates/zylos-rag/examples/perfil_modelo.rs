@@ -44,4 +44,6 @@ async fn main() {
         carga.as_secs_f64(),
         cada.as_secs_f64()
     );
+    // Nota lida pelo `zylos evolucao experimento` (alvo rag-e5): tempo por trecho, em ms.
+    println!("nota: {}", cada.as_millis());
 }
