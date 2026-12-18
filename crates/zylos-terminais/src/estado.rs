@@ -35,10 +35,7 @@ fn ocioso_padrao() -> u64 {
 
 /// Arquivo sem pasta nem extensão, em minúsculas.
 fn base_nome(programa: &str) -> String {
-    let sem_pasta = programa
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(programa);
+    let sem_pasta = programa.rsplit(['/', '\\']).next().unwrap_or(programa);
     match sem_pasta.rfind('.') {
         Some(i) if i > 0 => sem_pasta[..i].to_lowercase(),
         _ => sem_pasta.to_lowercase(),

@@ -13,7 +13,6 @@ pub use estado::{embutidos, escolher, ler_pasta, sem_ansi, Detector, Estado, Man
 pub use saida::Saida;
 pub use terminal::{Info, Pedido, Terminal};
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -22,10 +21,8 @@ const LIMITE_PADRAO: usize = 16;
 
 /// O dono dos terminais vivos: abre, lista, pega e fecha.
 pub struct Gerente {
-    /// Terminais vivos, chaveados pelo id.
-    terminais: Mutex<HashMap<String, Arc<Terminal>>>,
-    /// Ids na ordem de criação (`HashMap` não guarda ordem).
-    ordem: Mutex<Vec<String>>,
+    /// Terminais vivos na ordem de criação (uma trava só: limite e ordem não se separam).
+    terminais: Mutex<Vec<(String, Arc<Terminal>)>>,
     /// Manifestos vindos de TOML; têm prioridade sobre os embutidos.
     extras: Vec<Manifesto>,
     /// Máximo de terminais vivos ao mesmo tempo.
@@ -43,63 +40,57 @@ impl Gerente {
     /// Gerente com limite próprio de terminais vivos (mínimo 1).
     pub fn com_limite(extras: Vec<Manifesto>, limite: usize) -> Self {
         Gerente {
-            terminais: Mutex::new(HashMap::new()),
-            ordem: Mutex::new(Vec::new()),
-
+            terminais: Mutex::new(Vec::new()),
             extras,
             limite: limite.max(1),
             seq: AtomicU64::new(0),
         }
     }
 
-    /// Trava o mapa dos terminais.
-    fn mapa(&self) -> MutexGuard<'_, HashMap<String, Arc<Terminal>>> {
-        self.terminais.lock().expect("mapa de terminais travado")
+    /// Trava a lista; uma trava envenenada continua usável (um pânico não derruba o serviço).
+    fn lista(&self) -> MutexGuard<'_, Vec<(String, Arc<Terminal>)>> {
+        self.terminais.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Abre um terminal com id"t-<n>" crescente; passou do limite → Err.
+    /// Abre um terminal com id "t-<n>" crescente; passou do limite → Err.
+    /// A trava fica tomada durante a abertura para dois pedidos juntos não passarem do limite.
     pub fn abrir(&self, p: Pedido) -> Result<Info, String> {
-        if self.mapa().len() >= self.limite {
+        let mut lista = self.lista();
+        if lista.len() >= self.limite {
             return Err("limite de terminais".to_string());
         }
         let manifesto = escolher(&p.programa, &self.extras);
         let n = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
         let t = Terminal::abrir(format!("t-{n}"), p, manifesto)?;
         let info = t.info();
-        self.mapa().insert(info.id.clone(), Arc::new(t));
-        self.ordem
-            .lock()
-            .expect("ordem travada")
-            .push(info.id.clone());
+        lista.push((info.id.clone(), Arc::new(t)));
         Ok(info)
     }
 
     /// Info de todos os terminais, na ordem de criação.
     pub fn listar(&self) -> Vec<Info> {
-        let mapa = self.mapa();
-        let ids = self.ordem.lock().expect("ordem travada");
-        ids.iter()
-            .filter_map(|id| mapa.get(id).map(|t| t.info()))
-            .collect()
+        self.lista().iter().map(|(_, t)| t.info()).collect()
     }
 
     /// O terminal com esse id, se ainda está vivo.
     pub fn pegar(&self, id: &str) -> Option<Arc<Terminal>> {
-        self.mapa().get(id).cloned()
+        self.lista()
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, t)| Arc::clone(t))
     }
 
-    /// Mata o terminal e o tira do mapa.
+    /// Tira o terminal da lista e mata o programa (se matar falhar, o `Drop` tenta de novo).
     pub fn fechar(&self, id: &str) -> Result<(), String> {
-        let t = self
-            .mapa()
-            .remove(id)
-            .ok_or_else(|| format!("sem terminal {id}"))?;
-        t.matar()?;
-        self.ordem
-            .lock()
-            .expect("ordem travada")
-            .retain(|i| i != id);
-        Ok(())
+        let t = {
+            let mut lista = self.lista();
+            let pos = lista
+                .iter()
+                .position(|(i, _)| i == id)
+                .ok_or_else(|| format!("sem terminal {id}"))?;
+            lista.remove(pos).1
+        };
+        t.matar()
     }
 }
 

@@ -56,6 +56,9 @@ pub struct Terminal {
 impl Terminal {
     /// Abre o PTY, roda o programa e põe threads de leitura e de espera do filho.
     pub fn abrir(id: String, p: Pedido, manifesto: Manifesto) -> Result<Self, String> {
+        // Antes do PTY: um manifesto ruim não pode deixar processo vivo sem dono.
+        let detector =
+            Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
         let par = native_pty_system()
             .openpty(PtySize {
                 rows: p.linhas.max(1),
@@ -76,16 +79,16 @@ impl Terminal {
             .slave
             .spawn_command(cmd)
             .map_err(|e| format!("rodar {}: {e}", p.programa))?;
-        let killer = filho.clone_killer();
+        let mut killer = filho.clone_killer();
         drop(par.slave);
-        let leitor = par
-            .master
-            .try_clone_reader()
-            .map_err(|e| format!("ler pty: {e}"))?;
-        let escritor = par
-            .master
-            .take_writer()
-            .map_err(|e| format!("escrever no pty: {e}"))?;
+        let leitor = par.master.try_clone_reader().map_err(|e| {
+            let _ = killer.kill();
+            format!("ler pty: {e}")
+        })?;
+        let escritor = par.master.take_writer().map_err(|e| {
+            let _ = killer.kill();
+            format!("escrever no pty: {e}")
+        })?;
         let saida = Arc::new(Mutex::new(Saida::nova(LIMITE)));
         let ultimo = Arc::new(Mutex::new(Instant::now()));
         let codigo = Arc::new(Mutex::new(None));
@@ -101,27 +104,33 @@ impl Terminal {
                         match r.read(&mut buf) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => {
-                                s.lock().unwrap().escrever(&buf[..n]);
-                                *u.lock().unwrap() = Instant::now();
+                                s.lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .escrever(&buf[..n]);
+                                *u.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                             }
                         }
                     }
                 }
             })
-            .map_err(|e| format!("thread de saída: {e}"))?;
+            .map_err(|e| {
+                let _ = killer.kill();
+                format!("thread de saída: {e}")
+            })?;
         std::thread::Builder::new()
             .name(format!("espera-{id}"))
             .spawn({
                 let (c, t) = (Arc::clone(&codigo), Arc::clone(&terminou));
                 move || {
                     let cod = filho.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
-                    *c.lock().unwrap() = Some(cod);
+                    *c.lock().unwrap_or_else(|e| e.into_inner()) = Some(cod);
                     t.store(true, Ordering::SeqCst);
                 }
             })
-            .map_err(|e| format!("thread de espera: {e}"))?;
-        let detector =
-            Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
+            .map_err(|e| {
+                let _ = killer.kill();
+                format!("thread de espera: {e}")
+            })?;
         Ok(Self {
             id,
             programa: p.programa,
@@ -169,16 +178,24 @@ impl Terminal {
 
     /// Bytes da saída a partir de uma posição absoluta.
     pub fn ler(&self, desde: u64, max: usize) -> (Vec<u8>, u64, bool) {
-        self.saida.lock().unwrap().ler(desde, max)
+        self.saida
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ler(desde, max)
     }
 
     /// Estado atual, calculado pela cauda limpa da saída.
     pub fn info(&self) -> Info {
         let (cauda, fim) = {
-            let s = self.saida.lock().unwrap();
+            let s = self.saida.lock().unwrap_or_else(|e| e.into_inner());
             (s.cauda_texto(CAUDA), s.fim())
         };
-        let parado_s = self.ultimo.lock().unwrap().elapsed().as_secs();
+        let parado_s = self
+            .ultimo
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
+            .as_secs();
         Info {
             id: self.id.clone(),
             programa: self.programa.clone(),
@@ -188,7 +205,7 @@ impl Terminal {
                 .detector
                 .estado(&cauda, parado_s, self.terminou.load(Ordering::SeqCst)),
             fim,
-            codigo_saida: *self.codigo.lock().unwrap(),
+            codigo_saida: *self.codigo.lock().unwrap_or_else(|e| e.into_inner()),
             criado_em_s: self.criado_em_s,
         }
     }
@@ -204,6 +221,15 @@ impl Terminal {
 }
 
 use portable_pty::ChildKiller;
+impl Drop for Terminal {
+    /// Terminal descartado não deixa programa vivo sem dono (fechar o master solta a leitura).
+    fn drop(&mut self) {
+        if !self.terminou.load(Ordering::SeqCst) {
+            let _ = self.matar();
+        }
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use crate::estado::{embutidos, Estado, Manifesto};
