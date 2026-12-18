@@ -47,7 +47,7 @@ pub trait SearchProvider: Send + Sync {
 
 /// A mock provider for testing that returns deterministic results.
 ///
-/// SIMULADO: só existe em testes ou com a feature `simulado`. Não faz busca nenhuma.
+/// SIMULADO(teste): só existe em testes ou com a feature `simulado`. Não faz busca nenhuma.
 #[cfg(any(test, feature = "simulado"))]
 pub struct MockProvider {
     name: String,
@@ -84,7 +84,7 @@ impl SearchProvider for MockProvider {
 
 /// A failing provider for testing error handling.
 ///
-/// SIMULADO: só existe em testes ou com a feature `simulado`.
+/// SIMULADO(teste): só existe em testes ou com a feature `simulado`.
 #[cfg(any(test, feature = "simulado"))]
 pub struct FailingProvider {
     name: String,
@@ -108,8 +108,8 @@ impl SearchProvider for FailingProvider {
     async fn search(&self, query: &str, _max_results: usize) -> Result<Vec<SearchResult>> {
         Err(crate::error::SearchError::ProviderFailed(
             self.name.clone(),
-            // SIMULADO: provedor que sempre falha, só em testes ou com a feature `simulado`.
-            format!("Simulated failure for query: {}", query), // SIMULADO: idem
+            // SIMULADO(teste): provedor que sempre falha, só em testes ou com a feature `simulado`.
+            format!("Simulated failure for query: {}", query), // SIMULADO(teste): idem
         ))
     }
 }

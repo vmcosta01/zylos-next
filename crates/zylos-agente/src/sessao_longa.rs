@@ -410,7 +410,9 @@ pub fn encerrar_sessao(raiz: &Path, sessao: &str, nota: &str) -> Result<String, 
         [] => format!("sessão {sessao}: progresso"),
         m => format!("sessão {sessao}: {} passa(m)", m.join(", ")),
     };
-    git(raiz, &["commit", "-q", "-m", &titulo, "-m", nota.trim()])?;
+    // CÓRTEX C22: o commit leva o id da execução (a sessão é a execução).
+    let corpo = zylos_ferramentas::trailer::com_trailer_execucao(nota.trim(), sessao);
+    git(raiz, &["commit", "-q", "-m", &titulo, "-m", &corpo])?;
     // Trava que fica para trás segura a próxima sessão até vencer: avisa.
     if let Err(e) = std::fs::remove_file(pasta(raiz).join(TRAVA)) {
         if e.kind() != std::io::ErrorKind::NotFound {
