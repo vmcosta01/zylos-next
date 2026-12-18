@@ -36,6 +36,7 @@ Commands:
   acp          Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
   portao       Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
   ganchos      Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+  politicas    Políticas em camadas (`politicas.toml`): confere os arquivos e os exemplos
   execucao     Execuções do agente: descrever ou listar direto do banco local (sem gateway)
   skills       Skills: grava e confere o skills.lock (impressão digital de cada skill instalada)
   mods         Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
