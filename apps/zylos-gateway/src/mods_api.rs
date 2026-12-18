@@ -13,7 +13,10 @@
 //! - `GET  /mods/temas`, `GET /mods/estilos`  temas e estilos de resposta
 //!
 //! Os erros já saem como `Response` pronta, o mesmo padrão das outras rotas.
-#![allow(clippy::result_large_err)]
+#![allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};

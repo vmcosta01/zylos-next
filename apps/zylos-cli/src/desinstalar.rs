@@ -1,0 +1,575 @@
+//! `zylos-cli desinstalar` (F57.4 e F39.55) e a varredura de restos do `doutor`.
+//!
+//! Desligar: cria o marcador `parar-daemon` na pasta de dados; o daemon termina a resposta em
+//! curso e sai. Configs de outros programas: tira só as entradas `zylos`/`zylos-*` (o resto
+//! do arquivo do usuário fica como estava). Pasta de dados: só é apagada com `--apagar-dados`
+//! e se provadamente é do zylos (`pasta_e_do_zylos`); pasta apontada por `ZYLOS_DADOS` nunca.
+//! A varredura de restos só lê e mostra arquivo e motivo; o que não atrapalha é aviso.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use clap::ValueEnum;
+use serde::Serialize;
+use serde_json::Value;
+use zylos_contrato::instalacao::{MARCADOR_PARAR, SENTINELA_PASTA};
+
+use crate::mcp_inscrever::{arquivo, Cliente};
+
+/// Tira comentários `//` e `/* */` fora de strings e a vírgula antes de `}` ou `]`, para ler
+/// com `serde_json` as configs com comentários (VS Code, Zed).
+pub fn tirar_comentarios(texto: &str) -> String {
+    let mut sem = String::with_capacity(texto.len());
+    let mut cs = texto.chars().peekable();
+    let mut em_string = false;
+    while let Some(c) = cs.next() {
+        if em_string {
+            sem.push(c);
+            match c {
+                '\\' => sem.extend(cs.next()),
+                '"' => em_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match (c, cs.peek()) {
+            ('"', _) => {
+                em_string = true;
+                sem.push(c);
+            }
+            ('/', Some('/')) => while cs.next_if(|&c| c != '\n').is_some() {},
+            ('/', Some('*')) => {
+                cs.next();
+                let mut antes = ' ';
+                for c in cs.by_ref() {
+                    if antes == '*' && c == '/' {
+                        break;
+                    }
+                    antes = c;
+                }
+            }
+            (',', _) => {
+                // Vírgula final: a próxima coisa que não é espaço fecha o bloco.
+                let proxima = cs.clone().find(|c| !c.is_whitespace());
+                if !matches!(proxima, Some('}' | ']')) {
+                    sem.push(c);
+                }
+            }
+            _ => sem.push(c),
+        }
+    }
+    sem
+}
+
+/// Algo do zylos que ficou na máquina.
+#[derive(Debug, Clone, Serialize)]
+pub struct Resto {
+    pub onde: String,
+    pub motivo: String,
+    /// Falso = só aviso.
+    pub atrapalha: bool,
+}
+
+fn raiz(cliente: Cliente) -> &'static str {
+    match cliente {
+        Cliente::Vscode => "servers",
+        Cliente::Zed => "context_servers",
+        _ => "mcpServers",
+    }
+}
+
+fn e_do_zylos(nome: &str) -> bool {
+    nome == "zylos" || nome.starts_with("zylos-")
+}
+
+/// Entradas `zylos`/`zylos-*` de uma config, com o comando de cada uma (`command`, ou
+/// `command.path` no Zed). `Err` = arquivo que não se lê como JSON.
+fn entradas_zylos(cliente: Cliente, texto: &str) -> Result<Vec<(String, Option<String>)>, String> {
+    let v: Value = serde_json::from_str(&tirar_comentarios(texto))
+        .map_err(|e| format!("não deu para ler como JSON: {e}"))?;
+    let Some(mapa) = v.get(raiz(cliente)).and_then(Value::as_object) else {
+        return Ok(Vec::new());
+    };
+    Ok(mapa
+        .iter()
+        .filter(|(n, _)| e_do_zylos(n))
+        .map(|(n, e)| {
+            let cmd = e["command"]
+                .as_str()
+                .or_else(|| e["command"]["path"].as_str())
+                .map(str::to_string);
+            (n.clone(), cmd)
+        })
+        .collect())
+}
+
+/// Configs dos clientes MCP que existem nesta máquina.
+fn configs(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+    pasta_atual: &Path,
+) -> Vec<(Cliente, PathBuf, String)> {
+    Cliente::value_variants()
+        .iter()
+        .filter_map(|&c| {
+            let p = arquivo(c, ambiente, pasta_atual).ok()?;
+            let texto = std::fs::read_to_string(&p).ok()?;
+            Some((c, p, texto))
+        })
+        .collect()
+}
+
+/// O pid ainda roda? No Linux olha `/proc`; nos outros sistemas não dá para saber sem código
+/// inseguro, então diz que sim (o anúncio velho não vira aviso por engano).
+pub fn pid_vivo(pid: u32) -> bool {
+    if cfg!(target_os = "linux") {
+        Path::new(&format!("/proc/{pid}")).exists()
+    } else {
+        true
+    }
+}
+
+/// Varredura só de leitura dos restos do zylos.
+pub fn restos(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+    pasta_atual: &Path,
+    dados: &Path,
+    existe_binario: &dyn Fn(&Path) -> bool,
+    pid_vivo: &dyn Fn(u32) -> bool,
+) -> Vec<Resto> {
+    let mut achados = Vec::new();
+    let mut achar = |onde: &Path, motivo: String, atrapalha: bool| {
+        achados.push(Resto {
+            onde: onde.display().to_string(),
+            motivo,
+            atrapalha,
+        })
+    };
+    for (cliente, caminho, texto) in configs(ambiente, pasta_atual) {
+        match entradas_zylos(cliente, &texto) {
+            Err(motivo) => achar(&caminho, motivo, false),
+            Ok(entradas) => {
+                for (nome, cmd) in entradas {
+                    // Comando sem caminho (achado no PATH) não dá para conferir aqui.
+                    let sumiu =
+                        |c: &String| Path::new(c).is_absolute() && !existe_binario(Path::new(c));
+                    if let Some(cmd) = cmd.filter(sumiu) {
+                        achar(
+                            &caminho,
+                            format!(
+                                "entrada MCP {nome} aponta para um programa que não existe mais: {cmd}"
+                            ),
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+        let (Some(pasta), Some(nome)) = (caminho.parent(), caminho.file_name()) else {
+            continue;
+        };
+        let prefixo = format!("{}.bak", nome.to_string_lossy());
+        for e in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with(&prefixo) {
+                achar(
+                    &e.path(),
+                    "cópia de segurança deixada pelo zylos".into(),
+                    false,
+                );
+            }
+        }
+    }
+    let atualizacao = dados.join("atualizacao");
+    for e in std::fs::read_dir(&atualizacao)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let nome = e.file_name().to_string_lossy().into_owned();
+        if nome.ends_with(".recusado") {
+            achar(&e.path(), "binário de atualização recusado".into(), false);
+        } else if nome == "troca.json" {
+            achar(
+                &e.path(),
+                "troca de versão pela metade (o daemon arruma ao subir)".into(),
+                false,
+            );
+        }
+    }
+    let anuncio = dados.join("gateway.json");
+    let pid = std::fs::read_to_string(&anuncio)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["pid"].as_u64())
+        .and_then(|p| u32::try_from(p).ok());
+    if pid.is_some_and(|p| !pid_vivo(p)) {
+        achar(&anuncio, "anúncio de gateway antigo".into(), false);
+    }
+    achados
+}
+
+pub fn formatar_restos(restos: &[Resto]) -> String {
+    let mut s = String::from("\nRestos de instalações\n");
+    if restos.is_empty() {
+        s.push_str("  nenhum resto encontrado\n");
+        return s;
+    }
+    for r in restos {
+        let marca = if r.atrapalha { "!!" } else { "aviso" };
+        s.push_str(&format!("  [{marca}] {}: {}\n", r.onde, r.motivo));
+    }
+    if restos.iter().any(|r| r.atrapalha) {
+        s.push_str("       rode: zylos-cli desinstalar (mostra o plano; --sim aplica)\n");
+    }
+    s
+}
+
+/// A pasta pode ser apagada? Só se não veio de `ZYLOS_DADOS`, chama `.zylos`, tem o arquivo
+/// sentinela que o daemon grava, não é link simbólico e não é a casa do usuário nem acima
+/// dela.
+pub fn pasta_e_do_zylos(
+    pasta: &Path,
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    if ambiente("ZYLOS_DADOS").is_some_and(|v| !v.trim().is_empty()) {
+        return Err("pasta apontada pela variável ZYLOS_DADOS: nunca é apagada".into());
+    }
+    if pasta.file_name().is_none_or(|n| n != ".zylos") {
+        return Err("o nome da pasta não é .zylos".into());
+    }
+    if let Some(casa) = ambiente("USERPROFILE").or_else(|| ambiente("HOME")) {
+        if Path::new(&casa).starts_with(pasta) {
+            return Err("é a pasta do usuário ou fica acima dela".into());
+        }
+    }
+    match std::fs::symlink_metadata(pasta) {
+        Ok(m) if m.file_type().is_symlink() => return Err("é um link simbólico".into()),
+        Ok(m) if !m.is_dir() => return Err("não é uma pasta".into()),
+        Ok(_) => {}
+        Err(e) => return Err(format!("não deu para olhar a pasta: {e}")),
+    }
+    if !pasta.join(SENTINELA_PASTA).is_file() {
+        return Err(format!(
+            "falta o arquivo {SENTINELA_PASTA} que prova que a pasta é do zylos"
+        ));
+    }
+    Ok(())
+}
+
+/// O que `desinstalar` vai fazer.
+#[derive(Debug, Serialize)]
+pub struct Plano {
+    pub parar_daemon: bool,
+    /// (cliente, arquivo de config, entradas do zylos)
+    pub entradas_mcp: Vec<(String, PathBuf, Vec<String>)>,
+    pub apagar_pasta: Option<PathBuf>,
+    /// Por que a pasta de dados fica.
+    pub pasta_mantida: Option<String>,
+}
+
+fn comando_do_zylos(cmd: &str) -> bool {
+    Path::new(cmd)
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("zylos"))
+}
+
+fn nome_cliente(c: Cliente) -> String {
+    c.to_possible_value()
+        .map(|v| v.get_name().to_string())
+        .unwrap_or_default()
+}
+
+pub fn planejar(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+    pasta_atual: &Path,
+    dados: &Path,
+    apagar_dados: bool,
+) -> Plano {
+    let entradas_mcp = configs(ambiente, pasta_atual)
+        .into_iter()
+        .filter_map(|(c, p, texto)| {
+            // Só as que o `mcp inscrever` gravaria: comando é um programa do zylos.
+            let nomes: Vec<String> = entradas_zylos(c, &texto)
+                .ok()?
+                .into_iter()
+                .filter(|(_, cmd)| cmd.as_deref().is_some_and(comando_do_zylos))
+                .map(|(n, _)| n)
+                .collect();
+            (!nomes.is_empty()).then(|| (nome_cliente(c), p, nomes))
+        })
+        .collect();
+    let (apagar_pasta, pasta_mantida) = match (apagar_dados, dados.exists()) {
+        (_, false) => (None, None),
+        (false, true) => (None, Some("use --apagar-dados para apagar".into())),
+        (true, true) => match pasta_e_do_zylos(dados, ambiente) {
+            Ok(()) => (Some(dados.to_path_buf()), None),
+            Err(motivo) => (None, Some(motivo)),
+        },
+    };
+    Plano {
+        parar_daemon: dados.exists(),
+        entradas_mcp,
+        apagar_pasta,
+        pasta_mantida,
+    }
+}
+
+fn formatar_plano(p: &Plano) -> String {
+    let mut s = String::from("Plano da desinstalação\n");
+    if p.parar_daemon {
+        s.push_str("  desligar o daemon (termina a resposta em curso)\n");
+    }
+    for (cliente, arquivo, nomes) in &p.entradas_mcp {
+        s.push_str(&format!(
+            "  tirar {} de {cliente} ({}); o resto do arquivo fica\n",
+            nomes.join(", "),
+            arquivo.display()
+        ));
+    }
+    match (&p.apagar_pasta, &p.pasta_mantida) {
+        (Some(pasta), _) => s.push_str(&format!("  apagar {}\n", pasta.display())),
+        (None, Some(motivo)) => s.push_str(&format!("  a pasta de dados fica: {motivo}\n")),
+        (None, None) => {}
+    }
+    s
+}
+
+/// Espera até `prazo` o anúncio do gateway sumir (o daemon apaga ao sair).
+fn esperar_sumir(anuncio: &Path, prazo: Duration) -> bool {
+    let fim = Instant::now() + prazo;
+    while anuncio.exists() {
+        if Instant::now() >= fim {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    true
+}
+
+pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()> {
+    let ambiente = |k: &str| std::env::var(k).ok();
+    let pasta_atual = std::env::current_dir()?;
+    let dados = zylos_pensar::casa_zylos(&ambiente);
+    let plano = planejar(&ambiente, &pasta_atual, &dados, apagar_dados);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&plano)?);
+    } else {
+        print!("{}", formatar_plano(&plano));
+    }
+    if !sim {
+        println!("nada foi mudado; rode de novo com --sim");
+        return Ok(());
+    }
+
+    // O daemon anuncia sempre em ~/.zylos (mesmo com ZYLOS_DADOS).
+    let anuncio = dirs::home_dir().map(|c| c.join(".zylos").join("gateway.json"));
+    let rodando = anuncio.as_deref().is_some_and(Path::exists);
+    if plano.parar_daemon && rodando {
+        std::fs::write(dados.join(MARCADOR_PARAR), "")?;
+        let anuncio = anuncio.as_deref().unwrap_or(&dados);
+        if !esperar_sumir(anuncio, Duration::from_secs(30)) {
+            let _ = std::fs::remove_file(dados.join(MARCADOR_PARAR));
+            anyhow::bail!(
+                "o zylos ainda está rodando depois de 30 s; nada foi tirado. Feche o zylos \
+                 (ou `zylos-daemon parar`) e rode de novo"
+            );
+        }
+        println!("daemon desligado");
+    }
+    for (nome_c, arq, nomes) in &plano.entradas_mcp {
+        let Some(&cliente) = Cliente::value_variants()
+            .iter()
+            .find(|&&c| nome_cliente(c) == *nome_c)
+        else {
+            continue;
+        };
+        for nome in nomes {
+            let bot = nome.strip_prefix("zylos-");
+            if let Err(e) = crate::mcp_inscrever::inscrever(cliente, bot, true, Some(arq.clone())) {
+                println!(
+                    "[aviso] não deu para tirar {nome} de {}: {e}",
+                    arq.display()
+                );
+            }
+        }
+    }
+    let daemon = std::env::current_exe()?.with_file_name(if cfg!(windows) {
+        "zylos-daemon.exe"
+    } else {
+        "zylos-daemon"
+    });
+    if daemon.is_file() {
+        match std::process::Command::new(&daemon).arg("remover").output() {
+            Ok(s) if s.status.success() => print!("{}", String::from_utf8_lossy(&s.stdout)),
+            Ok(s) => println!(
+                "[aviso] zylos-daemon remover falhou: {}",
+                String::from_utf8_lossy(&s.stderr).trim()
+            ),
+            Err(e) => println!("[aviso] não deu para rodar zylos-daemon remover: {e}"),
+        }
+    }
+    if let Some(pasta) = &plano.apagar_pasta {
+        // Confere de novo: entre o plano e agora a pasta pode ter mudado.
+        pasta_e_do_zylos(pasta, &ambiente).map_err(anyhow::Error::msg)?;
+        std::fs::remove_dir_all(pasta)?;
+        println!("apagada {}", pasta.display());
+    }
+    print!(
+        "{}",
+        formatar_restos(&restos(
+            &ambiente,
+            &pasta_atual,
+            &dados,
+            &|p| p.exists(),
+            &pid_vivo
+        ))
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    fn casa(tmp: &TempDir) -> impl Fn(&str) -> Option<String> + '_ {
+        move |k| (k == "HOME").then(|| tmp.path().display().to_string())
+    }
+
+    #[test]
+    fn tira_comentarios_e_virgula_final() {
+        let t = "{\n // nota\n \"a\": \"http://x//y\", /* b */\n \"c\": [1, 2,],\n}";
+        let v: Value = serde_json::from_str(&tirar_comentarios(t)).unwrap();
+        assert_eq!(v["a"], "http://x//y");
+        assert_eq!(v["c"], serde_json::json!([1, 2]));
+        assert_eq!(
+            tirar_comentarios(r#"{"a":"x\"//,}"}"#),
+            r#"{"a":"x\"//,}"}"#
+        );
+    }
+
+    #[test]
+    fn acha_entrada_do_zylos_sem_programa_e_ignora_outras() {
+        let tmp = TempDir::new().unwrap();
+        // Caminho absoluto nos dois sistemas (no Windows "/x" não é absoluto).
+        let sumiu = tmp.path().join("sumiu").display().to_string();
+        let cfg = serde_json::json!({"mcpServers": {
+            "zylos": {"command": sumiu},
+            "zylos-b": {"command": "zylos-cli"},
+            "outro": {"command": tmp.path().join("tambem").display().to_string()},
+        }});
+        fs::write(tmp.path().join(".claude.json"), cfg.to_string()).unwrap();
+        fs::write(tmp.path().join(".claude.json.bak-1"), "{}").unwrap();
+        let r = restos(
+            &casa(&tmp),
+            tmp.path(),
+            tmp.path(),
+            &|p| p.exists(),
+            &|_| true,
+        );
+        assert_eq!(r.len(), 2, "{r:?}");
+        assert!(r[0].atrapalha && r[0].motivo.contains("entrada MCP zylos"));
+        assert!(!r[1].atrapalha && r[1].motivo.contains("cópia de segurança"));
+        let texto = formatar_restos(&r);
+        assert!(texto.contains("[!!]") && texto.contains("desinstalar"));
+    }
+
+    #[test]
+    fn avisa_recusado_troca_e_anuncio_velho() {
+        let tmp = TempDir::new().unwrap();
+        let at = tmp.path().join("atualizacao");
+        fs::create_dir_all(&at).unwrap();
+        fs::write(at.join("zylos-gateway.recusado"), "").unwrap();
+        fs::write(at.join("troca.json"), "{}").unwrap();
+        fs::write(tmp.path().join("gateway.json"), r#"{"pid": 4242}"#).unwrap();
+        let r = restos(&casa(&tmp), tmp.path(), tmp.path(), &|_| true, &|_| false);
+        assert_eq!(r.len(), 3, "{r:?}");
+        assert!(r.iter().all(|x| !x.atrapalha));
+    }
+
+    #[test]
+    fn so_apaga_pasta_provadamente_do_zylos() {
+        let tmp = TempDir::new().unwrap();
+        let amb = casa(&tmp);
+        let dados = tmp.path().join(".zylos");
+        fs::create_dir_all(&dados).unwrap();
+        assert!(pasta_e_do_zylos(&dados, &amb)
+            .unwrap_err()
+            .contains("falta"));
+        fs::write(dados.join(SENTINELA_PASTA), "").unwrap();
+        assert!(pasta_e_do_zylos(&dados, &amb).is_ok());
+        let outra = tmp.path().join("dados");
+        fs::create_dir_all(&outra).unwrap();
+        fs::write(outra.join(SENTINELA_PASTA), "").unwrap();
+        assert!(pasta_e_do_zylos(&outra, &amb).is_err());
+        let var = |k: &str| (k == "ZYLOS_DADOS").then(|| dados.display().to_string());
+        assert!(pasta_e_do_zylos(&dados, &var)
+            .unwrap_err()
+            .contains("ZYLOS_DADOS"));
+        // A casa do usuário chamada .zylos, com sentinela, também não.
+        let casa_zylos = |k: &str| (k == "HOME").then(|| dados.display().to_string());
+        assert!(pasta_e_do_zylos(&dados, &casa_zylos).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_nao_e_apagado() {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        fs::create_dir_all(&real).unwrap();
+        fs::write(real.join(SENTINELA_PASTA), "").unwrap();
+        let link = tmp.path().join(".zylos");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(pasta_e_do_zylos(&link, &casa(&tmp))
+            .unwrap_err()
+            .contains("link"));
+    }
+
+    #[test]
+    fn plano_tira_so_o_zylos_e_mantem_pasta_da_variavel() {
+        let tmp = TempDir::new().unwrap();
+        let cursor = tmp.path().join(".cursor/mcp.json");
+        fs::create_dir_all(cursor.parent().unwrap()).unwrap();
+        fs::write(
+            &cursor,
+            r#"{"mcpServers":{"zylos":{"command":"/bin/zylos-cli"},"zylos-b1":{"command":"zylos-cli.exe"},"zylos-meu":{"command":"node"},"outro":{}}}"#,
+        )
+        .unwrap();
+        let dados = tmp.path().join(".zylos");
+        fs::create_dir_all(&dados).unwrap();
+        fs::write(dados.join(SENTINELA_PASTA), "").unwrap();
+        let p = planejar(&casa(&tmp), tmp.path(), &dados, true);
+        assert_eq!(p.entradas_mcp.len(), 1);
+        assert_eq!(p.entradas_mcp[0].0, "cursor");
+        assert_eq!(p.entradas_mcp[0].2, ["zylos", "zylos-b1"]);
+        assert_eq!(p.apagar_pasta.as_deref(), Some(dados.as_path()));
+
+        let var = |k: &str| match k {
+            "HOME" => Some(tmp.path().display().to_string()),
+            "ZYLOS_DADOS" => Some(dados.display().to_string()),
+            _ => None,
+        };
+        let p = planejar(&var, tmp.path(), &dados, true);
+        assert!(p.apagar_pasta.is_none());
+        assert!(p.pasta_mantida.unwrap().contains("ZYLOS_DADOS"));
+        let p = planejar(&casa(&tmp), tmp.path(), &dados, false);
+        assert!(p.pasta_mantida.unwrap().contains("--apagar-dados"));
+    }
+
+    #[test]
+    fn tirar_a_entrada_mantem_o_resto_do_arquivo() {
+        // F39.55: desinstalar não apaga a config do usuário.
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join("mcp.json");
+        fs::write(
+            &cfg,
+            "{\n  // meu comentário\n  \"mcpServers\": {\n    \"zylos\": {\"command\": \"x\"},\n    \"meu\": {\"command\": \"y\"}\n  }\n}\n",
+        )
+        .unwrap();
+        crate::mcp_inscrever::inscrever(Cliente::Cursor, None, true, Some(cfg.clone())).unwrap();
+        let depois = fs::read_to_string(&cfg).unwrap();
+        assert!(depois.contains("// meu comentário") && depois.contains("\"meu\""));
+        assert!(entradas_zylos(Cliente::Cursor, &depois).unwrap().is_empty());
+    }
+}

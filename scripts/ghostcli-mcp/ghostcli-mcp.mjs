@@ -69,6 +69,33 @@ export function juntarSSE(txt) {
   return r;
 }
 
+// Desde 2026-12-16 a GhostCLI responde 307 a todo POST em ghostcli.cloud/v1 e manda para um servidor
+// regional (us-server-….ghostcli.cloud). O fetch não segue por conta própria (redirect: 'manual'):
+// segue aqui só 307/308, de GhostCLI para GhostCLI por https, sem credencial no endereço, até MAX_SALTOS,
+// repetindo método, corpo e chave. Qualquer outro 3xx volta como erro. O TIMEOUT_MS de `chamar` vale
+// para a chamada inteira (todos os saltos juntos): é o tempo que quem pediu aceita esperar.
+const MAX_SALTOS = 3;
+const ehGhostcli = (h) => h === 'ghostcli.cloud' || h.endsWith('.ghostcli.cloud');
+const ehLocal = (h) => h === '127.0.0.1';
+function saltoPermitido(origem, destino) {
+  // Só para os testes: entre servidores falsos locais (nunca leva a chave para fora da máquina).
+  if (process.env.GHOSTCLI_SALTO_LOCAL === '1' && ehLocal(origem.hostname) && ehLocal(destino.hostname)) return true;
+  return origem.protocol === 'https:' && ehGhostcli(origem.hostname) && ehGhostcli(destino.hostname) && destino.protocol === 'https:' &&
+    destino.port === '' && destino.username === '' && destino.password === '';
+}
+
+async function buscar(url, opcoes) {
+  for (let saltos = 0; ; saltos++) {
+    const r = await fetch(url, { ...opcoes, redirect: 'manual' });
+    if (saltos >= MAX_SALTOS || (r.status !== 307 && r.status !== 308)) return r;
+    let destino;
+    try { destino = new URL(r.headers.get('location') || '', url); } catch { return r; }
+    if (!saltoPermitido(new URL(url), destino)) return r;
+    await r.body?.cancel();
+    url = destino.href;
+  }
+}
+
 async function chamar(caminho, corpo) {
   const k = chave();
   if (!k) throw new Error('GHOSTCLI_API_KEY ausente no ambiente e no registro do usuário.');
@@ -76,7 +103,7 @@ async function chamar(caminho, corpo) {
   const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   let r;
   try {
-    r = await fetch(BASE + caminho, {
+    r = await buscar(BASE + caminho, {
       method: corpo ? 'POST' : 'GET',
       headers: { 'x-api-key': k, authorization: `Bearer ${k}`, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: corpo ? JSON.stringify(corpo) : undefined,
@@ -86,6 +113,7 @@ async function chamar(caminho, corpo) {
     if (!r.ok) {
       let msg = txt.slice(0, 400);
       try { const j = JSON.parse(txt); msg = j?.error?.message || msg; } catch { /* corpo não-JSON: fica o texto */ }
+      if (r.status >= 300 && r.status < 400) msg = `redirecionamento não seguido para ${(r.headers.get('location') || '(sem destino)').slice(0, 200)}`;
       const dica = DICAS[r.status] ? ` (${DICAS[r.status]})` : '';
       throw new Error(`GhostCLI HTTP ${r.status}: ${msg}${dica}`);
     }

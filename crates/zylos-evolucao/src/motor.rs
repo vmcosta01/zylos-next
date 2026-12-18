@@ -90,6 +90,53 @@ impl Motor {
         }
     }
 
+    /// Nota do verificador para uma skill (54.6); só nota acima de zero ajuda a sair da quarentena.
+    pub fn anotar_skill(&self, nome: &str, nota: f64, quando: DateTime<Utc>) {
+        self.mexer_contadores(|g| g.nota(nome, nota, quando));
+    }
+
+    /// Um guarda viu algo errado numa execução que usou a skill (54.6).
+    pub fn alertar_skill(&self, nome: &str, quando: DateTime<Utc>) {
+        self.mexer_contadores(|g| g.alerta(nome, quando));
+    }
+
+    fn mexer_contadores(&self, f: impl FnOnce(&mut Contadores)) {
+        let mut g = self.contadores.lock().unwrap_or_else(|x| x.into_inner());
+        f(&mut g);
+        if let Err(x) = g.salvar() {
+            tracing::warn!(erro = %x, "contadores das skills não gravados");
+        }
+    }
+
+    /// Tira da quarentena as skills com 3 usos, nenhum alerta e nota positiva (54.6).
+    pub async fn liberar_quarentena(&self) -> Vec<String> {
+        let plano = {
+            let g = self.contadores.lock().unwrap_or_else(|e| e.into_inner());
+            curador::planejar_saida_da_quarentena(&g, self.ev.conhecimento())
+        };
+        let (nomes, mudanca) = match plano {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(erro = %e, "quarentena das skills: não deu para ler");
+                return Vec::new();
+            }
+        };
+        let Some(m) = mudanca else {
+            return Vec::new();
+        };
+        match self.ev.propor(Acao::SkillPropria, m).await {
+            Ok(Desfecho::Aplicada { .. }) => {
+                self.mexer_contadores(|g| nomes.iter().for_each(|n| g.sair_da_quarentena(n)));
+                nomes
+            }
+            Ok(_) => Vec::new(),
+            Err(e) => {
+                tracing::warn!(erro = %e, "quarentena das skills: mudança recusada");
+                Vec::new()
+            }
+        }
+    }
+
     /// Roda o curador se já é hora (ocioso o bastante e no máximo a cada 7 dias): arquiva as
     /// skills paradas e grava a marca. Devolve o relatório quando rodou.
     pub async fn curar_se_preciso(
@@ -98,6 +145,7 @@ impl Motor {
         ultima_atividade: DateTime<Utc>,
         regras: &Regras,
     ) -> Option<curador::Relatorio> {
+        self.liberar_quarentena().await;
         let rodou = *self.curador_rodou.lock().unwrap_or_else(|e| e.into_inner());
         if !curador::deve_rodar(agora, rodou, ultima_atividade, regras) {
             return None;

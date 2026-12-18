@@ -232,36 +232,18 @@ impl Gerente {
 
     pub fn ganchos(&self) -> Vec<Gancho> {
         let guarda = self.mods.read().expect("lock envenenado");
-        let mut resultado = Vec::new();
-        for (nome, c) in guarda.iter() {
-            let pacote = c.caixa.pacote();
-            for g in &pacote.gancho {
-                let valor_evento = serde_json::Value::String(g.evento.clone());
-                let evento: Evento = match serde_json::from_value(valor_evento) {
-                    Ok(e) => e,
-                    Err(_) => {
-                        tracing::warn!(mod_nome = %nome, evento = %g.evento, "evento inválido no mod");
-                        continue;
-                    }
-                };
-                resultado.push(Gancho {
-                    nome: format!("{}: {}", nome, g.nome),
-                    evento,
-                    ferramentas: g.ferramentas.clone(),
-                    tipo: Tipo::Wasm,
-                    comando: None,
-                    url: None,
-                    instrucao: None,
-                    bot: None,
-                    tempo_limite_s: Some(g.tempo_limite_s.unwrap_or(10)),
-                    se_falhar: None,
-                    modulo: Some(nome.clone()),
-                    pausa: false,
-                    fonte: format!("mod:{}", nome),
-                });
-            }
+        ganchos_de(&guarda)
+    }
+
+    /// Fotografia dos mods carregados agora, para uma execução (F59.7): recarregar ou
+    /// atualizar um mod depois disso não muda o que esta execução usa; a versão nova vale da
+    /// próxima execução.
+    pub fn fixar(self: &Arc<Self>) -> GerenteFixo {
+        let mods = self.mods.read().expect("lock envenenado").clone();
+        GerenteFixo {
+            gerente: Arc::clone(self),
+            mods,
         }
-        resultado
     }
 
     pub fn recarregar(&self) -> (Vec<String>, Vec<(String, &'static str)>) {
@@ -393,6 +375,10 @@ impl Gerente {
             let estado = ler_estado(&caminho_estado, nome, &mut avisos);
 
             let acao = if antigos.contains_key(nome) {
+                avisos.push(format!(
+                    "mod {nome}: versão nova carregada; execuções que já estão rodando terminam \
+                     com a anterior, a nova vale da próxima"
+                ));
                 "recarregado"
             } else {
                 "carregado"
@@ -449,7 +435,16 @@ impl Gerente {
                     .ok_or_else(|| format!("o mod {} não está carregado", nome))?,
             )
         };
+        self.evento_em(&carregado, nome, tipo, entrada)
+    }
 
+    fn evento_em(
+        &self,
+        carregado: &Carregado,
+        nome: &str,
+        tipo: &str,
+        entrada: &str,
+    ) -> Result<String, String> {
         let mut ctx = Contexto {
             pasta_projeto: self.opcoes.projeto.clone(),
             estado: {
@@ -576,6 +571,46 @@ pub fn validar_pasta(pasta: &Path, casa: &Path) -> Relatorio {
 
 pub struct GerenteCompartilhado(pub Arc<Gerente>);
 
+/// Os mods de uma execução, fixos desde o começo dela (ver [`Gerente::fixar`]).
+pub struct GerenteFixo {
+    gerente: Arc<Gerente>,
+    mods: BTreeMap<String, Arc<Carregado>>,
+}
+
+impl GerenteFixo {
+    /// Os ganchos dos mods fixados (os mesmos que [`ExecutorWasm::chamar`] vai rodar).
+    pub fn ganchos(&self) -> Vec<Gancho> {
+        ganchos_de(&self.mods)
+    }
+
+    /// Versão de cada mod fixado.
+    pub fn versoes(&self) -> BTreeMap<String, u64> {
+        self.mods
+            .iter()
+            .map(|(n, c)| (n.clone(), c.caixa.pacote().versao))
+            .collect()
+    }
+}
+
+#[async_trait]
+impl ExecutorWasm for GerenteFixo {
+    async fn chamar(&self, g: &Gancho, entrada: &Entrada) -> Result<String, String> {
+        let nome = g
+            .modulo
+            .clone()
+            .ok_or_else(|| "gancho sem módulo definido".to_string())?;
+        let carregado =
+            Arc::clone(self.mods.get(&nome).ok_or_else(|| {
+                format!("o mod {nome} não estava carregado no começo da execução")
+            })?);
+        let json = serde_json::to_string(entrada).map_err(|e| e.to_string())?;
+        let gerente = Arc::clone(&self.gerente);
+        tokio::task::spawn_blocking(move || gerente.evento_em(&carregado, &nome, "gancho", &json))
+            .await
+            .map_err(|e| format!("falha no spawn_blocking: {}", e))?
+    }
+}
+
 #[async_trait]
 impl ExecutorWasm for GerenteCompartilhado {
     async fn chamar(&self, g: &Gancho, entrada: &Entrada) -> Result<String, String> {
@@ -591,6 +626,39 @@ impl ExecutorWasm for GerenteCompartilhado {
             .await
             .map_err(|e| format!("falha no spawn_blocking: {}", e))?
     }
+}
+
+fn ganchos_de(mods: &BTreeMap<String, Arc<Carregado>>) -> Vec<Gancho> {
+    let mut resultado = Vec::new();
+    for (nome, c) in mods.iter() {
+        let pacote = c.caixa.pacote();
+        for g in &pacote.gancho {
+            let valor_evento = serde_json::Value::String(g.evento.clone());
+            let evento: Evento = match serde_json::from_value(valor_evento) {
+                Ok(e) => e,
+                Err(_) => {
+                    tracing::warn!(mod_nome = %nome, evento = %g.evento, "evento inválido no mod");
+                    continue;
+                }
+            };
+            resultado.push(Gancho {
+                nome: format!("{}: {}", nome, g.nome),
+                evento,
+                ferramentas: g.ferramentas.clone(),
+                tipo: Tipo::Wasm,
+                comando: None,
+                url: None,
+                instrucao: None,
+                bot: None,
+                tempo_limite_s: Some(g.tempo_limite_s.unwrap_or(10)),
+                se_falhar: None,
+                modulo: Some(nome.clone()),
+                pausa: false,
+                fonte: format!("mod:{}", nome),
+            });
+        }
+    }
+    resultado
 }
 
 /// Estado guardado do mod. Ilegível começa vazio, mas avisa: senão o mod perde o que tinha

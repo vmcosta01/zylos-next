@@ -2,7 +2,7 @@
 
 ## Visão Geral
 
-Este documento define a metodologia de benchmarking, métricas-alvo, baselines de comparação e instruções de reprodução para o workspace Zylos-Next. Os benchmarks validam que o sistema atende aos requisitos de performance definidos no plano original e fornecem regressão contínua contra frameworks concorrentes.
+Este documento define a metodologia de benchmarking, métricas-alvo, baselines de comparação e instruções de reprodução para o workspace Zylos-Next. Os benchmarks validam que o sistema atende aos requisitos de performance definidos no plano original. O portão de regressão de verdade é o orçamento noturno (`docs/orcamentos.toml`, seção "Regressão e Gates de CI").
 
 **Última atualização**: 2026-11-04
 **Toolchain**: Rust 1.82+, Criterion 0.5, tokio 1.40
@@ -453,43 +453,41 @@ Os seguintes scripts devem existir em `scripts/`:
 
 ## Regressão e Gates de CI
 
-### Gates Obrigatórios (PR merge block)
+Correção (F59.2, 2026-12-15): versões anteriores deste documento prometiam um portão Criterion
+(">10% mais lento bloqueia o merge"), RAM idle < 30 MB e bundle < 200 KB bloqueando PR. Nenhum
+workflow rodava isso. O que de fato reprova hoje:
 
-| Gate | Limite | Ação em Falha |
-|------|--------|---------------|
-| Criterion regression | >10% slower vs baseline | Bloqueia merge, requer justificativa |
-| RAM idle | >30 MB | Bloqueia merge |
-| Bundle cockpit | >200 KB gzipped | Bloqueia merge |
-| clippy warnings | >0 | Bloqueia merge |
-| Test failures | >0 | Bloqueia merge |
+| Portão | Onde roda | Limite | Falha |
+|--------|-----------|--------|-------|
+| `cargo clippy -D warnings` e testes | CI de todo PR (`ci.yml`) | 0 avisos, 0 falhas | Bloqueia o merge |
+| Tamanho do WASM do cockpit | CI de todo PR (`ci.yml`, "WASM Size Check") | 5 MB gzip por módulo; 1 MB gzip no principal | Bloqueia o merge |
+| Telas iguais à foto aprovada (F59.3) | CI de todo PR (`ci.yml`, "Telas iguais à foto aprovada") | 0 pixel mudado fora da suavização de fonte | Bloqueia o merge |
+| Orçamento de desempenho (F59.2) | Toda noite no PC (`noturno.yml`, "Orçamento de desempenho") | alvo × (1 + margem) de cada métrica em `docs/orcamentos.toml` | Job noturno vermelho |
 
-### Gates Informativos (warning only)
+O orçamento noturno (`cargo xtask orcamento`) mede de fora do processo, com os binários de
+release: tempo até o gateway responder, memória do gateway e do daemon parados e com um fluxo de
+eventos aberto, CPU do gateway parado entre 60 e 90 s e tempo para fechar. Se a máquina já está
+ocupada por outros programas, a rodada não vale e é repetida sozinha (até `tentativas`). As
+linhas vão para um TSV no artefato do job.
 
-| Gate | Limite | Ação em Falha |
-|------|--------|---------------|
-| TTFD | >50 ms | Warning no PR, não bloqueia |
-| TTI 4G | >1.5 s | Warning no PR, não bloqueia |
-| Lighthouse | <95 | Warning no PR, não bloqueia |
+Para saber se uma mudança deixou o sistema mais lento (F62.8), compare as duas versões na mesma
+máquina: `cargo xtask orcamento --antes PASTA --depois PASTA --rodadas 3`, cada pasta com o
+`zylos-gateway` e o `zylos-daemon` de uma versão. As rodadas se alternam (antes, depois, antes,
+...) e a tabela mostra a média, a variação entre rodadas de cada lado e a diferença; diferença
+menor que o dobro da variação, ou menor que 10%, sai como "dentro do ruído". Duas rodadas do mesmo
+binário na nuvem já deram 8% de diferença no tempo para ficar pronto, daí o piso. Binários
+idênticos nas duas pastas geram um aviso: a comparação não mede nada. No Linux entra também o
+número de trocas de contexto do gateway parado.
 
-### Configuração Sugerida para CI
+As fotos de tela aprovadas (F62.9) guardam a procedência em `procedencia.json`: commit, imagem
+da máquina do CI, versão do Chrome, sistema e o número da execução do CI de onde foram
+promovidas. Elas só mudam por essa promoção (`--execucao N`). Quando a máquina do CI muda, o
+relatório diz isso em vez de culpar o código. Entre sistemas diferentes, a comparação aceita até
+1% de pixels mudados por tela.
 
-```yaml
-# .github/workflows/bench.yml (exemplo)
-name: Benchmarks
-on: [pull_request]
-jobs:
-  bench:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo bench --workspace --profile release -- --noplot
-      - run: python scripts/bench_export.py --input target/criterion/ --output results.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bench-results
-          path: results.json
-```
+Os benchmarks Criterion deste documento continuam valendo para medir à mão
+(`cargo bench -p <crate>`), mas não são portão de nada. As metas de TTFD, TTI e Lighthouse
+são metas, sem job que as confira.
 
 ---
 

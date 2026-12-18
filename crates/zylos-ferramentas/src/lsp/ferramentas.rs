@@ -326,7 +326,10 @@ impl Default for Definicao {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "repassa cliente, documento, método, parâmetros e posição do LSP"
+)]
 async fn pedir_posicoes(
     cliente: &Arc<ClienteLsp>,
     caminho: &Path,

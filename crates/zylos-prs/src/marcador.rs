@@ -590,6 +590,7 @@ mod testes_registro {
             base: String::new(),
             merge_base: String::new(),
             achados: vec![],
+            pergunta: None,
         };
         let m = de_registro(&reg, &["crates/a/src/lib.rs".into(), "Cargo.lock".into()]);
         let texto = renderizar(&m);

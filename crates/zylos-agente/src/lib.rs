@@ -16,6 +16,7 @@ pub mod ablacao;
 pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
+pub mod analise_spec;
 pub mod arquivo_contexto;
 pub mod arriscada;
 pub mod assinaturas;
@@ -29,6 +30,7 @@ pub mod catalogo_memoria;
 pub mod ccr;
 pub mod cerebro;
 pub mod cerebro_agente;
+pub mod checklist_requisito;
 pub mod circuito;
 pub mod cliente;
 pub mod conclusao;
@@ -44,9 +46,16 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+pub mod esclarecer;
 pub mod especificacao;
+pub mod estado_compacto;
 pub mod estimador;
 pub mod experiencia;
+pub mod f52_armazem;
+pub mod f52_detectores;
+pub mod f52_estagnacao;
+pub mod f52_fatos;
+pub mod f52_sombra;
 pub mod ferramentas_texto;
 pub mod fidelidade;
 pub mod fila;
@@ -62,10 +71,12 @@ pub mod instrucoes;
 pub mod juiz;
 pub mod legendas;
 pub mod leitor_offline;
+pub mod lembranca;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
 pub mod minerador;
 pub mod minificar;
+pub mod modelo_economico;
 pub mod modos;
 pub mod objetivo;
 pub mod observacoes;
@@ -90,8 +101,10 @@ pub mod roteador;
 pub mod sessao_longa;
 pub mod skills_uso;
 pub mod subagentes;
+pub mod tarefas_spec;
 pub mod tipos;
 pub mod trajetorias;
+pub mod trava_teste;
 pub mod trechos;
 pub mod verificador;
 pub mod worktree;
@@ -449,10 +462,12 @@ impl Execucao {
             grafo_trabalho: Default::default(),
             apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
+            modelo_economico: false,
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             ids_inventados: 0,
+            promessas: Default::default(),
             progresso: Default::default(),
             catalogo_memoria: 0,
             programa_ligado: false,
@@ -542,10 +557,14 @@ pub struct Agente {
     profundidade: u32,
     /// Modelo barato que resume os resultados antigos na compactação (`[modelos] resumo`).
     resumidor: Option<Arc<dyn Cerebro>>,
+    /// F61.6: modelo mais barato para o fim do orçamento (ver [`modelo_economico`]).
+    economico: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
     /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
     instantaneos: Option<std::path::PathBuf>,
+    /// Pasta dos fatos aprendidos pela F52, um arquivo por bot (ver [`f52_armazem`]).
+    fatos_projeto: Option<std::path::PathBuf>,
     /// Onde guardar as imagens que as ferramentas devolvem (F25.1m). `None` = desligado.
     capturas: Option<std::path::PathBuf>,
     /// Valores de `{{cofre:NOME}}` para as ferramentas (`http.*`, `api.*`).
@@ -629,6 +648,46 @@ impl Agente {
         self
     }
 
+    /// F61.6: perto do teto de gasto (`limites.max_custo_usd`), as chamadas passam a este
+    /// modelo mais barato em vez de o agente gastar o resto do orçamento no principal.
+    pub fn com_cerebro_economico(mut self, c: Arc<dyn Cerebro>) -> Self {
+        self.economico = Some(c);
+        self
+    }
+
+    /// O modelo das chamadas desta execução: o econômico depois da troca (F61.6).
+    fn cerebro_da(&self, e: &Execucao) -> Arc<dyn Cerebro> {
+        match (&self.economico, e.modelo_economico) {
+            (Some(c), true) => c.clone(),
+            _ => self.cerebro.clone(),
+        }
+    }
+
+    /// F61.6: troca para o econômico quando o gasto chega perto do teto, uma vez, e anota no
+    /// rastro de qual para qual modelo e com quanto gasto.
+    fn trocar_para_economico(&self, e: &mut Execucao) {
+        let Some(c) = &self.economico else {
+            return;
+        };
+        if !modelo_economico::deve_trocar(e)
+            || (c.provedor(), c.modelo()) == (self.cerebro.provedor(), self.cerebro.modelo())
+        {
+            return;
+        }
+        e.modelo_economico = true;
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({
+                "aviso": "modelo_economico",
+                "de": format!("{}/{}", self.cerebro.provedor(), self.cerebro.modelo()),
+                "para": format!("{}/{}", c.provedor(), c.modelo()),
+                "gasto_usd": e.gasto.custo_usd,
+                "teto_usd": e.limites.max_custo_usd,
+            }),
+        );
+        e.fechar_passo(i);
+    }
+
     pub fn novo(cerebro: Arc<dyn Cerebro>, ferramentas: Registro) -> Self {
         Agente {
             cerebro,
@@ -641,8 +700,10 @@ impl Agente {
             delegador: None,
             profundidade: 0,
             resumidor: None,
+            economico: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             instantaneos: None,
+            fatos_projeto: None,
             capturas: None,
             segredos: Default::default(),
             politica_http: Default::default(),
@@ -1138,6 +1199,7 @@ impl Agente {
             ganchos: self.ganchos.clone(),
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
+            teste_falhou: e.laco_testes.teste_falhou,
         })
     }
 
@@ -1464,6 +1526,14 @@ impl Agente {
         self
     }
 
+    /// F52: guarda nesta pasta o que cada bot aprendeu (fatos do projeto, envelope). Ao fim de
+    /// cada execução aprende em sombra; o bloco de fatos só vai ao modelo com
+    /// `ZYLOS_F52_FATOS=1`, e `ZYLOS_F52_FATOS=0` desliga tudo (ver [`f52_armazem`]).
+    pub fn com_fatos_projeto(mut self, pasta: impl Into<std::path::PathBuf>) -> Self {
+        self.fatos_projeto = Some(pasta.into());
+        self
+    }
+
     /// Guarda instantâneos do espaço de trabalho por passo nesta pasta (ver [`instantaneos`]).
     pub fn com_instantaneos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.instantaneos = Some(raiz.into());
@@ -1784,6 +1854,7 @@ impl Agente {
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
             self.lembrar_experiencias(e).await;
+            self.mostrar_fatos_projeto(e).await;
             self.mostrar_catalogo_memoria(e).await;
             self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
@@ -1833,16 +1904,40 @@ impl Agente {
     /// roda de novo com a mesma chave só se a ferramenta for idempotente; senão para em
     /// `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa confirmar.
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, true).await;
+    }
+
+    /// Como [`Agente::recuperar`], para uma cópia bifurcada de um passo: o zylos não caiu,
+    /// então a nota de retomada (43.8) não entra.
+    pub async fn seguir_copia(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, false).await;
+    }
+
+    async fn seguir_do_checkpoint(
+        &self,
+        e: &mut Execucao,
+        cancelar: CancellationToken,
+        caiu: bool,
+    ) {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
-            duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
+            duravel::Retomada::Continuar => {
+                if caiu {
+                    duravel::anotar_retomada(e);
+                }
+                self.continuar(e, &cancelar).await;
+            }
             duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
                 let base = e.gasto.base_relogio();
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
+                }
+                // Depois dos resultados: eles têm que vir logo após o pedido do modelo.
+                if caiu {
+                    duravel::anotar_retomada(e);
                 }
                 self.continuar(e, &cancelar).await;
             }
@@ -2265,6 +2360,7 @@ impl Agente {
             e.resposta = Some(resumo::parcial(e));
         }
         self.guardar_experiencia(e).await;
+        self.aprender_fatos_projeto(e).await;
         self.emitir(
             &EventoAgente::Terminou {
                 estado,
@@ -2359,6 +2455,7 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
+            self.trocar_para_economico(e);
             if !avisou_fechamento {
                 if let Some(nota) = aviso_de_fechamento(e) {
                     avisou_fechamento = true;
@@ -2375,6 +2472,12 @@ impl Agente {
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
             self.compactar_observacoes(e);
+            // F44.6: pedido novo depois da compactação traz de volta os trechos arquivados que
+            // casam com ele (desligado por padrão até o 57.7 no PC).
+            if lembranca::renovar(e) {
+                let i = e.novo_passo(TipoPasso::Coordenacao, json!({"lembranca": true}));
+                e.fechar_passo(i);
+            }
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
             // F41: `inicio_turno` (só contexto, não barra).
@@ -2445,6 +2548,7 @@ impl Agente {
             let comparacao = e.cache_prompt.comparar(sis_uso, msgs_uso);
             let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
             let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
+            let cerebro_volta = self.cerebro_da(e);
             // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar.
             let resposta = {
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
@@ -2452,7 +2556,7 @@ impl Agente {
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        self.cerebro.pensar(sis_uso, msgs_uso, &definicoes_volta),
+                        cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -2465,6 +2569,7 @@ impl Agente {
                                 segundos: a.segundos,
                                 ate: a.ate,
                                 motivo: a.motivo,
+                                desde: a.desde,
                             };
                             self.avisar(&ev, &*e).await;
                         }
@@ -2541,7 +2646,7 @@ impl Agente {
                 e.gasto.somar_uso(u);
                 self.precificador
                     .as_ref()
-                    .and_then(|p| p.custo_usd(self.cerebro.provedor(), self.cerebro.modelo(), u))
+                    .and_then(|p| p.custo_usd(cerebro_volta.provedor(), cerebro_volta.modelo(), u))
             });
             if let Some(c) = custo {
                 e.gasto.somar_custo(c);
@@ -2552,8 +2657,8 @@ impl Agente {
                 p.detalhe = json!({
                     "motivo_parada": resposta.motivo_parada,
                     "chamadas": resposta.chamadas.len(),
-                    "provedor": self.cerebro.provedor(),
-                    "modelo": self.cerebro.modelo(),
+                    "provedor": cerebro_volta.provedor(),
+                    "modelo": cerebro_volta.modelo(),
                     "minificacao": relatorio_min.map(|r| json!({
                         "nivel": nivel_min,
                         "caracteres_antes": r.caracteres_antes,
@@ -2836,6 +2941,46 @@ impl Agente {
                         continue;
                     }
                 }
+                // F61.2: resposta que só promete agir ("vou rodar os testes") não encerra.
+                if !recusa && self.ferramentas.nomes().next().is_some() {
+                    let acao = e.promessas.decidir(&e.mensagens);
+                    let retiradas = if acao == reforcos::AcaoPromessa::Recuperar {
+                        reforcos::refazer_visao(&mut e.mensagens)
+                    } else {
+                        0
+                    };
+                    if acao != reforcos::AcaoPromessa::Seguir {
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"promessa_sem_acao": format!("{acao:?}"), "retiradas": retiradas}),
+                        );
+                        e.fechar_passo(i);
+                    }
+                    match acao {
+                        reforcos::AcaoPromessa::Seguir => {}
+                        reforcos::AcaoPromessa::Avisar(n) => {
+                            e.mensagens
+                                .push(Mensagem::usuario(reforcos::aviso_promessa(n)));
+                            continue;
+                        }
+                        reforcos::AcaoPromessa::Recuperar => {
+                            e.mensagens
+                                .push(Mensagem::usuario(reforcos::nota_visao_refeita()));
+                            continue;
+                        }
+                        reforcos::AcaoPromessa::Parar => {
+                            e.resposta = Some(texto);
+                            e.erro = Some(
+                                "prometeu agir de novo sem usar ferramenta, mesmo depois de a \
+                                 conversa ser refeita"
+                                    .into(),
+                            );
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemProgresso)
+                                .await;
+                        }
+                    }
+                }
                 // F37.3: uma regra do dono pode mandar continuar antes do juiz.
                 if !recusa {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
@@ -3057,6 +3202,7 @@ impl Agente {
             }
             // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
             e.rejeicoes_objetivo = 0;
+            e.promessas.usou_ferramenta();
             e.continuacoes_gancho = 0;
             // F39.3: um corte depois de voltar a usar ferramentas é um corte novo.
             truncadas = 0;
@@ -4363,6 +4509,7 @@ impl Agente {
                 e.fontes_lidas.extend(lidas_filha.drain(..));
             }
             if let Some(p) = passou {
+                e.laco_testes.teste_falhou = !p;
                 if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
                 {
                     e.laco_testes.pendente = !p;
@@ -5075,6 +5222,52 @@ impl Agente {
         }
     }
 
+    /// F52.1: com `ZYLOS_F52_FATOS=1`, os fatos ativos do bot entram no início (até 4 fatos e
+    /// 150 tokens). Em sombra (padrão) nada vai ao modelo.
+    async fn mostrar_fatos_projeto(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        if f52_sombra::modo("fatos") != f52_sombra::Modo::Ligado {
+            return;
+        }
+        let ap = f52_armazem::carregar(pasta, &e.bot).await;
+        let Some(bloco) = f52_sombra::protegido("52.1", || ap.fatos.bloco()).flatten() else {
+            return;
+        };
+        let n = ap.fatos.injetar().len();
+        e.mensagens.push(Mensagem::usuario(bloco));
+        let anuncio = f52_sombra::Anuncio {
+            item: "52.1",
+            acao: format!("{n} fato(s) do projeto no início"),
+            agiu: true,
+        };
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [anuncio.linha()] }));
+        e.fechar_passo(i);
+    }
+
+    /// F52: ao terminar, aprende com a execução (fatos, espiral, envelope) e guarda por bot.
+    /// O que faria vira um passo com as linhas de anúncio; nada disso vai ao modelo.
+    async fn aprender_fatos_projeto(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        if f52_sombra::modo("fatos") == f52_sombra::Modo::Desligado {
+            return;
+        }
+        let p = f52_armazem::aprender_e_guardar(pasta, e).await;
+        if p.anuncios.is_empty() {
+            return;
+        }
+        let linhas: Vec<String> = p.anuncios.iter().map(f52_sombra::Anuncio::linha).collect();
+        tracing::info!(execucao = %e.id, linhas = ?linhas, "F52");
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "f52": linhas, "economia_liquida": p.balanco.liquida() }),
+        );
+        e.fechar_passo(i);
+    }
+
     /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.
     async fn guardar_experiencia(&self, e: &Execucao) {
         const LEMBRAR: &str = barreira_memoria::LEMBRAR;
@@ -5157,6 +5350,30 @@ impl Agente {
     /// condição ou cumprida (pode concluir).
     async fn conferir_condicao(&self, e: &mut Execucao, texto: &str) -> Option<FimCondicao> {
         let cond = e.condicao_termino.clone()?;
+        // F61.1: a condição inclui testes verdes depois da última mudança, mesmo com
+        // `[encerrar] testar = false`; o avaliador só é chamado depois disso.
+        let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+        if let Some(motivo) = pre_parada::falta_para_objetivo(&e.pre_parada, tem_testes) {
+            if e.pre_parada.avisos >= pre_parada::MAX_AVISOS {
+                e.erro = Some(format!(
+                    "a condição do objetivo inclui testes verdes: {motivo}, mesmo depois de {} \
+                     avisos",
+                    pre_parada::MAX_AVISOS
+                ));
+                return Some(FimCondicao::Parar(MotivoFim::SemVerificacao));
+            }
+            e.pre_parada.avisos += 1;
+            let i = e.novo_passo(
+                TipoPasso::Verificacao,
+                json!({"condicao": cond, "antes_de_conferir": e.pre_parada.detalhe()}),
+            );
+            e.fechar_passo(i);
+            return Some(FimCondicao::Continuar(format!(
+                "{} A condição de término inclui compilar e testar o que mudou: {motivo}. Rode \
+                 `testes.rodar`, corrija o que falhar e só então responda.",
+                condicao::NOTA_CONDICAO
+            )));
+        }
         let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
         let avaliador: Arc<dyn condicao::AvaliadorCondicao> = match &self.avaliador_condicao {
             Some(a) => a.clone(),
@@ -5375,6 +5592,8 @@ impl Agente {
             tirar_raciocinio(e);
             // F56.4: o grafo de trabalho atravessa a compactação inteiro.
             dobras::renovar_nota_do_grafo(e);
+            // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
+            estado_compacto::renovar(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({
@@ -5628,7 +5847,13 @@ fn rel_de(raiz: &std::path::Path, abs: &std::path::Path) -> String {
 pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
     let mut partes: Vec<String> = Vec::new();
     if let (Some(gasto), Some(max)) = (e.gasto.custo_usd, e.limites.max_custo_usd) {
-        if max > 0.0 && gasto >= 0.8 * max {
+        // F61.6: com o modelo econômico já em uso, sobra mais orçamento antes de fechar.
+        let fracao = if e.modelo_economico {
+            modelo_economico::FRACAO_FECHAMENTO_ECONOMICO
+        } else {
+            0.8
+        };
+        if max > 0.0 && gasto >= fracao * max {
             partes.push(format!(
                 "o orçamento está quase no fim (US$ {gasto:.4} de US$ {max:.4})"
             ));

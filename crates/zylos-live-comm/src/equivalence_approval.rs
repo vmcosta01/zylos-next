@@ -422,7 +422,10 @@ impl EquivalenceApprovalService {
 
     /// Submit an approval request. If an equivalent one exists and is still valid,
     /// reuse it instead of creating a duplicate.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a assinatura reflete os campos obrigatórios da aprovação"
+    )]
     pub fn submit_approval(
         &self,
         actor_id: &str,

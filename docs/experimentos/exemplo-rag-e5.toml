@@ -1,0 +1,29 @@
+# Alvo do experimento F43.14 (o 22.9): deixar o modelo local de vetores mais rápido em CPU.
+# Cada campo em linguagem simples:
+
+# Nome curto do experimento; vira o nome do ramo e da pasta de resultados.
+nome = "rag-e5"
+
+# O que o experimento quer conseguir; o propositor lê isso antes de cada tentativa.
+objetivo = "deixar o modelo local de vetores (embeddings) mais rápido em CPU"
+
+# "menor" significa: nota menor é melhor (aqui, a nota é o tempo em milissegundos).
+direcao = "menor"
+
+# Comando que mede a nota; a última linha que começa com o prefixo_nota vale a nota.
+comando = ["cargo", "run", "--release", "-q", "-p", "zylos-rag", "--example", "perfil_modelo"]
+
+# O que o comando imprime antes do número da nota.
+prefixo_nota = "nota:"
+
+# Se a medição passar desse tempo (em segundos), a tentativa é descartada.
+tempo_limite_s = 1800
+
+# Quantas tentativas o propositor pode fazer por noite.
+max_tentativas = 20
+
+# Arquivos que o propositor PODE mudar.
+editaveis = ["crates/zylos-rag/src/embeddings_onnx.rs"]
+
+# Arquivos que o propositor NÃO pode mudar (a medição tem de ficar honesta).
+selados = ["crates/zylos-rag/examples/perfil_modelo.rs"]

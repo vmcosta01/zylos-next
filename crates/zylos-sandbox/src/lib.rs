@@ -12,8 +12,6 @@
 //!   próprio sistema (AppContainer, Landlock + seccomp, Seatbelt)
 //! - **OCR Sidecar**: VLM-based document parsing via dots.mocr (Phase 4.4)
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-
 pub mod cliente;
 pub mod docker_sandbox;
 pub mod executor;

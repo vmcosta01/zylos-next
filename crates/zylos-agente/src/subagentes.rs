@@ -13,6 +13,30 @@ use zylos_pensar::conversa::ChamadaFerramenta;
 
 use crate::{EstadoExecucao, Gasto, LimitesPedidos};
 
+/// Onde o projeto guarda as regras para quem trabalha nele (54.17), na ordem de preferência.
+pub const ARQUIVOS_WORKER: &[&str] = &[".zylos/worker.md", "worker.md", "WORKER.md"];
+
+/// Teto do `worker.md` levado à filha.
+pub const MAX_WORKER: usize = 8_000;
+
+/// 54.17: regras que só carregam por comando não chegam ao subagente; então a tarefa da filha
+/// começa com o `worker.md` do projeto (o primeiro que existir na pasta de trabalho).
+pub fn com_regras_do_projeto(pasta: Option<&std::path::Path>, tarefa: String) -> String {
+    let Some(regras) = pasta.and_then(|p| {
+        ARQUIVOS_WORKER
+            .iter()
+            .find_map(|a| std::fs::read_to_string(p.join(a)).ok())
+            .filter(|t| !t.trim().is_empty())
+    }) else {
+        return tarefa;
+    };
+    let regras: String = regras.chars().take(MAX_WORKER).collect();
+    format!(
+        "Regras do projeto (worker.md). Leia antes de começar e siga durante todo o trabalho:\n\n{}\n\n---\n\nSua tarefa:\n{tarefa}",
+        regras.trim()
+    )
+}
+
 /// Profundidade máxima: o pai, a filha e a neta.
 pub const MAX_PROFUNDIDADE: u32 = 2;
 
@@ -150,7 +174,10 @@ impl Delegacao {
 
     /// Cria a filha, avisa (para o cockpit desenhar a árvore), espera e devolve o resultado
     /// com `dados` {execucao_id, estado, custo_usd, segundos_parado, falhou}.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "delegar precisa de chamada, argumentos, pai, orçamento e registro"
+    )]
     pub async fn delegar(
         &self,
         id_chamada: &str,
@@ -198,6 +225,7 @@ impl Delegacao {
         } else {
             tarefa
         };
+        let tarefa = com_regras_do_projeto(self.pasta.as_deref(), tarefa);
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
             bot_pai: pai.bot.clone(),
@@ -349,6 +377,27 @@ impl Drop for GuardaWorktree {
                 let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod testes_54_17 {
+    use super::*;
+
+    #[test]
+    fn filha_comeca_pelo_worker_md_do_projeto() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(com_regras_do_projeto(Some(dir.path()), "t".into()), "t");
+        assert_eq!(com_regras_do_projeto(None, "t".into()), "t");
+        std::fs::write(dir.path().join("worker.md"), "nunca use unwrap").unwrap();
+        let t = com_regras_do_projeto(Some(dir.path()), "corrija o bug".into());
+        assert!(t.starts_with("Regras do projeto (worker.md)"), "{t}");
+        assert!(t.contains("nunca use unwrap") && t.ends_with("Sua tarefa:\ncorrija o bug"));
+        // O de `.zylos/` tem preferência.
+        std::fs::create_dir_all(dir.path().join(".zylos")).unwrap();
+        std::fs::write(dir.path().join(".zylos/worker.md"), "regra zylos").unwrap();
+        let t = com_regras_do_projeto(Some(dir.path()), "x".into());
+        assert!(t.contains("regra zylos") && !t.contains("unwrap"));
     }
 }
 
