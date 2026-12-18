@@ -29,6 +29,8 @@ regexes = [
   '''^SEU_TOKEN$''',
   # Texto de plano ("token no keystore, biometria/PIN"), não um valor
   '''^biometria/''',
+  # Nome de pacote no Cargo.lock ("libcrux-secrets", da cifra da sala), não um valor
+  '''^libcrux-[a-z0-9-]+$''',
 ]
 
 [[allowlists]]
