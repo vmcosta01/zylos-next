@@ -60,10 +60,7 @@ pub fn stubs_no_texto(caminho: &str, texto: &str) -> Vec<(usize, String)> {
     achados
 }
 fn extensao_de(caminho: &str) -> String {
-    let nome = caminho
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("");
+    let nome = caminho.rsplit(['/', '\\']).next().unwrap_or("");
     match nome.rsplit_once('.') {
         Some((_, e)) => e.to_lowercase(),
         None => String::new(),
