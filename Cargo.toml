@@ -186,6 +186,16 @@ opt-level = 3
 lto = true
 codegen-units = 1
 
+# Pouca informação de depuração no dev/test (aprovado pelo Victor em 2026-12-18).
+# Com debuginfo completo, cada binário de teste do gateway passava de 1,3 GB (.pdb) e uma
+# pasta de compilação da aceitação chegou a 428 GB em 60 h. "line-tables-only" mantém
+# arquivo e linha nos backtraces do nosso código; as dependências ficam sem debuginfo.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # O modelo de embeddings local (F22) roda na CPU dentro dos testes: sem otimizar, o tract
 # fica dezenas de vezes mais lento e a avaliação de 200 perguntas não cabe no CI.
 [profile.dev.package.tract-linalg]
