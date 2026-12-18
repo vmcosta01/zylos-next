@@ -1,0 +1,12 @@
+# F61.13: orçamento de bytes por rota. O teste `bytes_por_rota_dentro_do_orcamento`
+# (tests/execucoes_api.rs) roda a mesma execução de calculadora e mede o tamanho cru de cada
+# resposta. Passar de alvo × (1 + margem) reprova o PR. Se o aumento for de propósito, suba o
+# alvo aqui no mesmo PR e diga por quê na descrição.
+margem = 0.25
+
+[alvo]
+# Medido em 2026-12-15 (Linux): 3960, 547, 2932 e 332.
+execucao = 4000
+lista = 600
+eventos = 3000
+recibos = 350

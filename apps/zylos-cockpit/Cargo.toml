@@ -36,3 +36,6 @@ hydrate = ["leptos/hydrate"]
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3.80"
+
+[lints]
+workspace = true

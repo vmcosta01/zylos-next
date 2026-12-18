@@ -38,6 +38,7 @@ apps/zylos-gateway/src/coordenador.rs  # Só lê do GitHub o estado do PR (dono/
 apps/zylos-gateway/src/crawl_api.rs  # Faz rastreamento e busca pública na web (crawl) sem enviar dados pessoais no corpo.
 apps/zylos-gateway/src/federation_api.rs  # Consulta status e versão de nós federados públicos.
 crates/zylos-agente/src/cerebro.rs  # Só guarda o cliente HTTP; o envio ao provedor passa por zylos_pensar::conversar, que grava o recibo.
+crates/zylos-evolucao/src/experimento/bots.rs  # Só guarda o cliente HTTP; o envio ao provedor passa por zylos_pensar::perguntar, que grava o recibo (linguas::recibo_saida).
 crates/zylos-ferramentas/src/mcp_oauth.rs  # Realiza fluxo OAuth (registro, discovery e token) contra endpoints públicos de autorização.
 crates/zylos-integrations/src/oauth/mod.rs  # Apenas constrói o cliente HTTP usado para trocas de token OAuth padrão.
 crates/zylos-mods/src/caixa.rs  # Baixa caixas e scripts de módulos públicos da rede.
@@ -49,6 +50,7 @@ crates/zylos-egress/src/proxy_saida.rs  # Proxy do código do sandbox (F56.12): 
 crates/zylos-sandbox/src/executor_wsl.rs  # Baixa checksums e binários para configurar ambiente WSL local.
 crates/zylos-pensar/src/precos.rs  # F56.14: GET da lista pública de modelos e preços (OpenRouter); não envia nada da pessoa nem chave.
 apps/zylos-gateway/src/precos.rs  # F56.14: agenda o mesmo GET público semanal da tabela de preços; sem dados da pessoa.
+apps/zylos-cli/src/versao.rs  # F57.3: GET público da lista de versões publicadas no GitHub (só lê as tags); não envia nada da pessoa nem chave.
 
 # == Rede só em testes.
 crates/zylos-egress/src/mitm.rs  # Só monta certificados; a rede aparece no teste do aperto de mão local.

@@ -80,7 +80,10 @@ impl std::fmt::Display for GoalStatus {
 
 impl GoalStatus {
     /// Parse a lowercase string into a [`GoalStatus`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "draft" => Ok(Self::Draft),
@@ -118,7 +121,10 @@ impl std::fmt::Display for Priority {
 
 impl Priority {
     /// Parse a lowercase string into a [`Priority`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "low" => Ok(Self::Low),
@@ -182,7 +188,10 @@ impl std::fmt::Display for MetricType {
 
 impl MetricType {
     /// Parse a lowercase string into a [`MetricType`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "percentage" => Ok(Self::Percentage),
@@ -219,7 +228,10 @@ impl std::fmt::Display for KrStatus {
 
 impl KrStatus {
     /// Parse a lowercase string into a [`KrStatus`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "not_started" => Ok(Self::NotStarted),
@@ -275,7 +287,10 @@ impl std::fmt::Display for MilestoneStatus {
 
 impl MilestoneStatus {
     /// Parse a lowercase string into a [`MilestoneStatus`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "pending" => Ok(Self::Pending),
@@ -342,7 +357,10 @@ impl std::fmt::Display for WatcherSourceType {
 
 impl WatcherSourceType {
     /// Parse a lowercase string into a [`WatcherSourceType`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "skill_execution" => Ok(Self::SkillExecution),
@@ -427,7 +445,10 @@ impl GoalStore {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         Self::run_migrations(&conn)?;
         Ok(Self {
-            #[allow(clippy::arc_with_non_send_sync)]
+            #[allow(
+                clippy::arc_with_non_send_sync,
+                reason = "a conexão do rusqlite não é Send; o Mutex cuida do acesso"
+            )]
             conn: Arc::new(Mutex::new(conn)),
         })
     }
@@ -438,7 +459,10 @@ impl GoalStore {
         conn.execute_batch("PRAGMA foreign_keys=ON;")?;
         Self::run_migrations(&conn)?;
         Ok(Self {
-            #[allow(clippy::arc_with_non_send_sync)]
+            #[allow(
+                clippy::arc_with_non_send_sync,
+                reason = "a conexão do rusqlite não é Send; o Mutex cuida do acesso"
+            )]
             conn: Arc::new(Mutex::new(conn)),
         })
     }
@@ -732,7 +756,10 @@ impl GoalStore {
 
     // -- Audit Log --
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "grava todos os campos do registro de auditoria"
+    )]
     fn log_audit_sync(
         &self,
         conn: &Connection,

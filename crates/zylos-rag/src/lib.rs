@@ -8,8 +8,6 @@
 //!   cosseno, fundidos por posição recíproca).
 //! - [`formatos`]: lê Markdown, texto, HTML, DOCX e PDF.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-
 #[cfg(feature = "local")]
 pub mod embeddings_onnx;
 pub mod formatos;

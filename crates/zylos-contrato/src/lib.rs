@@ -59,6 +59,15 @@ pub mod historico {
     pub const PAPEL_ASSISTENTE: &str = "assistente";
 }
 
+/// Arquivos que a instalação, o daemon e a CLI combinam (F57.4).
+pub mod instalacao {
+    /// Criado na pasta de dados para pedir ao daemon que termine a resposta em curso e saia.
+    pub const MARCADOR_PARAR: &str = "parar-daemon";
+    /// Gravado pelo daemon na pasta de dados que ele usa: prova que a pasta é do zylos e
+    /// pode ser apagada pelo desinstalador.
+    pub const SENTINELA_PASTA: &str = ".zylos-pasta";
+}
+
 /// Como subir e falar com o gateway: porta, variáveis de ambiente e rotas que o daemon, a CLI,
 /// o app desktop e os crates usam de fora (desembaraço C7). O gateway lê os mesmos nomes.
 pub mod gateway {

@@ -3,7 +3,10 @@
 //! Implements the VectorStore trait using Qdrant as the backend.
 //! Enabled via the `qdrant` feature flag.
 
-#![allow(deprecated)]
+#![allow(
+    deprecated,
+    reason = "o cliente do Qdrant marca como obsoletas APIs ainda usadas aqui"
+)]
 
 use std::collections::HashMap;
 

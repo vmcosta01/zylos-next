@@ -1,5 +1,6 @@
 //! Cliente A2A (27.18): descobre o agente pelo cartão e fala JSON-RPC, com SSE no fluxo.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -34,6 +35,8 @@ pub struct ClienteA2a {
     token: Option<String>,
     /// Limite de cada pedido comum; o fluxo SSE só tem o limite de conexão.
     tempo: Duration,
+    /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+    rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
 }
 
 /// Tamanho máximo de um evento SSE (o agente remoto não pode encher a memória).
@@ -132,7 +135,9 @@ impl ClienteA2a {
                 url.origin().ascii_serialization()
             )));
         }
+        let rastro = zylos_acp::rastro::Rastro::do_ambiente("a2a", &cartao.name);
         Ok(ClienteA2a {
+            rastro,
             http: cliente,
             cartao,
             url: url.to_string(),
@@ -162,6 +167,9 @@ impl ClienteA2a {
         let bytes = serde_json::to_vec(&corpo_json)
             .map_err(|e| ErroCliente::Protocolo(format!("falha ao serializar JSON: {e}")))?;
         Self::recibo_egresso(&self.url, &bytes)?;
+        if let Some(r) = &self.rastro {
+            r.saiu(&String::from_utf8_lossy(&bytes));
+        }
         let mut r = self
             .http
             .post(&self.url)
@@ -185,7 +193,11 @@ impl ClienteA2a {
             .send()
             .await?;
         let status = r.status();
-        let v: Value = r.json().await.map_err(|e| {
+        let corpo = r.text().await?;
+        if let Some(r) = &self.rastro {
+            r.chegou(&corpo);
+        }
+        let v: Value = serde_json::from_str(&corpo).map_err(|e| {
             ErroCliente::Protocolo(format!("{metodo}: HTTP {status} sem JSON ({e})"))
         })?;
         resultado(v)
@@ -222,7 +234,7 @@ impl ClienteA2a {
     pub async fn enviar_fluxo(
         &self,
         pedido: &PedidoEnvio,
-        aviso: impl FnMut(&ItemFluxo),
+        mut aviso: impl FnMut(&ItemFluxo),
     ) -> Result<RespostaEnvio, ErroCliente> {
         let r = self
             .post(metodos::ENVIAR_FLUXO, json!(pedido))?
@@ -237,13 +249,25 @@ impl ClienteA2a {
             .to_string();
         if !tipo.starts_with("text/event-stream") {
             // Erro JSON-RPC antes de abrir o fluxo.
-            let v: Value = r
-                .json()
-                .await
+            let corpo = r.text().await?;
+            if let Some(r) = &self.rastro {
+                r.chegou(&corpo);
+            }
+            let v: Value = serde_json::from_str(&corpo)
                 .map_err(|e| ErroCliente::Protocolo(format!("fluxo sem SSE ({e})")))?;
             return resultado::<RespostaEnvio>(v);
         }
-        ler_sse(r.bytes_stream(), aviso).await
+        // No fluxo, o rastro guarda cada item já lido (o JSON do item, sem o envelope SSE).
+        let rastro = self.rastro.clone();
+        ler_sse(r.bytes_stream(), move |item: &ItemFluxo| {
+            if let Some(r) = &rastro {
+                if let Ok(linha) = serde_json::to_string(item) {
+                    r.chegou(&linha);
+                }
+            }
+            aviso(item)
+        })
+        .await
     }
 }
 
@@ -364,6 +388,64 @@ mod tests {
         assert!(conferir_transporte(&u("http://127.0.0.1:9/a"), true).is_ok());
         assert!(conferir_transporte(&u("http://[::1]:9/a"), true).is_ok());
         assert!(conferir_transporte(&u("http://localhost/a"), true).is_ok());
+    }
+
+    /// Rastro do fio (F59.11) no cliente A2A: o pedido que saiu e a resposta que chegou.
+    #[tokio::test]
+    async fn rastro_do_fio_grava_pedido_e_resposta() {
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
+        let app = Router::new()
+            .route(
+                CAMINHO_CARTAO,
+                get(|| async {
+                    Json(json!({
+                        "name": "rastreado", "description": "x", "version": "1",
+                        "supportedInterfaces": [{"url": "/rpc",
+                            "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+                        "capabilities": {}, "defaultInputModes": [], "defaultOutputModes": [],
+                        "skills": []
+                    }))
+                }),
+            )
+            .route(
+                "/rpc",
+                post(|Json(m): Json<Value>| async move {
+                    Json(json!({"jsonrpc": "2.0", "id": m["id"],
+                        "error": {"code": -32001, "message": "tarefa sumiu"}}))
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let pasta = std::env::temp_dir().join(format!("zylos-a2a-rastro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        zylos_acp::rastro::usar_pasta(Some(pasta.clone()));
+        let c = ClienteA2a::descobrir(&format!("http://{end}"), None, Duration::from_secs(5)).await;
+        zylos_acp::rastro::usar_pasta(None);
+        let e = c.unwrap().obter("t1").await.unwrap_err();
+        assert!(e.to_string().contains("tarefa sumiu"), "{e}");
+        let rastro: String = std::fs::read_dir(&pasta)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("a2a-rastreado-")
+            })
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect();
+        let _ = std::fs::remove_dir_all(&pasta);
+        assert!(
+            rastro.contains(r#""dir":"saiu""#) && rastro.contains(metodos::OBTER),
+            "{rastro}"
+        );
+        assert!(
+            rastro.contains(r#""dir":"chegou""#) && rastro.contains("tarefa sumiu"),
+            "{rastro}"
+        );
     }
 
     #[tokio::test]

@@ -399,7 +399,10 @@ fn largo(texto: &str) -> Vec<u16> {
 
 /// Concede o direito "Fazer logon como serviço" (`SeServiceLogonRight`) à conta via LSA.
 /// Sem ele o SCM recusa iniciar o serviço com a conta do usuário (erro 1069).
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "FFI do LSA com ponteiros liberados logo em seguida"
+)]
 fn conceder_direito_logon_servico(conta: &str) -> anyhow::Result<()> {
     use windows_sys::Win32::Security::Authentication::Identity::{
         LsaAddAccountRights, LsaClose, LsaNtStatusToWinError, LsaOpenPolicy, LSA_OBJECT_ATTRIBUTES,

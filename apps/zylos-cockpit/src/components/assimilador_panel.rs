@@ -22,7 +22,10 @@ fn txt(v: &Value) -> String {
 
 /// Corpo de `POST /skills/:nome/assimilate`. `entradas` e `regras` são JSON (listas); `args` e
 /// `arquivos` são separados por espaço.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "o formulário espelha campo a campo o POST; uma struct só esconderia o mapeamento"
+)]
 pub fn pedido_gravacao(
     programa: &str,
     args: &str,

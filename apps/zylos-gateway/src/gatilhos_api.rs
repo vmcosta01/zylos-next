@@ -1,7 +1,9 @@
 //! Gatilhos do projeto (F34.12): `.zylos/gatilhos.toml` em cada pasta aprovada
 //! (`ZYLOS_PASTAS_APROVADAS`) diz que bot roda, com que pedido, quando algo acontece.
 //!
-//! - arquivo mudou: varredura das datas de modificação a cada [`INTERVALO`];
+//! - arquivo mudou: o sistema avisa ([`zylos_fluxos::vigia`], F59.6) e o lote é colhido a cada
+//!   [`INTERVALO`]; se o sistema não deixar vigiar, volta à varredura das datas de modificação,
+//!   com um aviso em `problemas` (aparece no cockpit);
 //! - horário: cron de 5 campos, uma vez por minuto;
 //! - bot terminou: as execuções do tenant local avisam ao terminar ([`ParaGatilhos`]);
 //! - `POST /api/v1/gatilhos/webhook/:id/:segredo`: o corpo vira `{corpo}`;
@@ -27,6 +29,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use zylos_agente::tipos::{EventoAgente, Execucao};
 use zylos_fluxos::gatilhos::{self, ArquivoGatilhos, Disparo, Evento};
+use zylos_fluxos::vigia::{Mudanca, Vigia};
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, Papel};
@@ -48,6 +51,76 @@ struct Projeto {
     problemas: Vec<String>,
     lido_em: Option<SystemTime>,
     datas: HashMap<String, SystemTime>,
+    vigia: Option<Vigia>,
+    /// Por que a vigia não está ligada (a varredura está no lugar dela).
+    aviso_vigia: Option<String>,
+    /// Já houve uma vigia antes desta (a primeira só prepara).
+    ja_vigiou: bool,
+}
+
+impl Projeto {
+    /// Problemas do `gatilhos.toml` mais o aviso da vigia, para o cockpit.
+    fn todos_os_problemas(&self) -> Vec<String> {
+        self.problemas
+            .iter()
+            .cloned()
+            .chain(self.aviso_vigia.clone())
+            .collect()
+    }
+
+    /// Arquivos que mudaram: pelos avisos do sistema, ou pela varredura se a vigia não pôde
+    /// começar. A primeira vez só prepara (a vigia, ou as datas).
+    fn mudancas(&mut self) -> Vec<String> {
+        if self.vigia.as_ref().is_some_and(|v| !v.viva()) {
+            self.vigia = None;
+        }
+        if self.vigia.is_none() && self.pasta.is_dir() {
+            match Vigia::nova(&self.pasta, &IGNORAR) {
+                Ok(v) => {
+                    self.vigia = Some(v);
+                    self.aviso_vigia = None;
+                    self.datas.clear();
+                    // A vigia anterior morreu (pasta apagada e recriada, ou erro do sistema):
+                    // o que mudou nesse meio não deu aviso, então tudo conta como mudado.
+                    if std::mem::replace(&mut self.ja_vigiou, true) {
+                        return datas_da_pasta(&self.pasta).into_keys().collect();
+                    }
+                    return Vec::new();
+                }
+                Err(e) => {
+                    if self.aviso_vigia.is_none() {
+                        tracing::warn!(pasta = %self.pasta.display(), "{e}: usando varredura");
+                    }
+                    self.aviso_vigia = Some(format!(
+                        "{e}: usando varredura a cada {} s",
+                        INTERVALO.as_secs()
+                    ));
+                }
+            }
+        }
+        if let Some(v) = &self.vigia {
+            // Apagar não dispara "arquivo mudou" (a varredura de antes também não via).
+            // `+ JANELA`: o lote em aberto também sai (a pausa entre colheitas já é longa).
+            let agora = Instant::now() + zylos_fluxos::vigia::JANELA;
+            return v
+                .colher(agora)
+                .into_iter()
+                .filter(|(_, m)| *m != Mudanca::Apagado)
+                .map(|(c, _)| c)
+                .collect();
+        }
+        let novas = datas_da_pasta(&self.pasta);
+        let mut mudou = Vec::new();
+        if !self.datas.is_empty() {
+            for (c, t) in &novas {
+                if self.datas.get(c) != Some(t) {
+                    mudou.push(c.clone());
+                }
+            }
+        }
+        self.datas = novas;
+        mudou
+    }
 }
 
 /// O estado dos gatilhos (um por gateway).
@@ -197,7 +270,8 @@ impl Gatilhos {
         saem
     }
 
-    /// Arquivos que mudaram desde a última varredura (a primeira só anota as datas).
+    /// Arquivos que mudaram desde a última colheita, em todas as pastas que têm gatilho de
+    /// arquivo (a primeira só prepara).
     fn mudancas(&self) -> Vec<String> {
         let Ok(mut ps) = self.projetos.lock() else {
             return Vec::new();
@@ -211,17 +285,12 @@ impl Gatilhos {
             });
             if !olha_arquivo {
                 p.datas.clear();
+                p.vigia = None;
+                p.aviso_vigia = None;
+                p.ja_vigiou = false;
                 continue;
             }
-            let novas = datas_da_pasta(&p.pasta);
-            if !p.datas.is_empty() {
-                for (c, t) in &novas {
-                    if p.datas.get(c) != Some(t) {
-                        mudou.push(c.clone());
-                    }
-                }
-            }
-            p.datas = novas;
+            mudou.extend(p.mudancas());
         }
         mudou
     }
@@ -371,7 +440,7 @@ async fn get_gatilhos(quem: Identidade) -> Response {
                 json!({
                     "pasta": p.pasta.display().to_string(),
                     "gatilhos": p.arquivo.as_ref().map(|a| &a.gatilhos),
-                    "problemas": p.problemas,
+                    "problemas": p.todos_os_problemas(),
                 })
             })
             .collect::<Vec<_>>()
@@ -493,12 +562,85 @@ mod tests {
         f.set_modified(SystemTime::now() + Duration::from_secs(60))
             .unwrap();
         std::fs::write(raiz.join("target/b.rs"), "x").unwrap();
-        let m = g.mudancas();
+        let m = esperar_mudancas(&g);
         assert_eq!(m, vec!["src/a.rs".to_string()]);
         let ds = g.casar(&Evento::ArquivoMudou { caminho: &m[0] });
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].1.bot, "revisor");
         assert!(ds[0].1.prompt.contains("src/a.rs"));
+    }
+
+    /// Colhe até aparecer alguma mudança (os avisos do sistema chegam em outra thread).
+    fn esperar_mudancas(g: &Gatilhos) -> Vec<String> {
+        let fim = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < fim {
+            std::thread::sleep(Duration::from_millis(150));
+            let m = g.mudancas();
+            if !m.is_empty() {
+                std::thread::sleep(Duration::from_millis(300));
+                let mut m = m;
+                m.extend(g.mudancas());
+                m.sort();
+                m.dedup();
+                return m;
+            }
+        }
+        Vec::new()
+    }
+
+    fn projeto_com_gatilho_rs() -> (tempfile::TempDir, PathBuf, Gatilhos) {
+        let t = tempfile::tempdir().unwrap();
+        let raiz = t.path().join("proj");
+        std::fs::create_dir_all(raiz.join(".zylos")).unwrap();
+        std::fs::create_dir_all(raiz.join("src")).unwrap();
+        std::fs::write(
+            raiz.join(gatilhos::CAMINHO),
+            "[[gatilho]]\nid = \"rs\"\nquando = { arquivo = \"src/**/*.rs\" }\nbot = \"revisor\"\nprompt = \"mudou {arquivo}\"\n",
+        )
+        .unwrap();
+        let g = Gatilhos::default();
+        g.recarregar(std::slice::from_ref(&raiz));
+        assert!(g.mudancas().is_empty(), "a primeira vez só prepara");
+        (t, raiz, g)
+    }
+
+    /// Aceite do 59.6: um checkout que toca 200 arquivos dispara o gatilho uma vez só.
+    #[test]
+    fn rajada_de_200_arquivos_dispara_uma_vez() {
+        let (_t, raiz, g) = projeto_com_gatilho_rs();
+        for i in 0..200 {
+            std::fs::write(raiz.join(format!("src/m{i}.rs")), "fn x() {}").unwrap();
+        }
+        let m = esperar_mudancas(&g);
+        assert!(m.len() > 1, "{m:?}");
+        let ds: Vec<_> = m
+            .iter()
+            .flat_map(|c| g.casar(&Evento::ArquivoMudou { caminho: c }))
+            .collect();
+        assert_eq!(g.filtrar(ds, Instant::now()).len(), 1);
+    }
+
+    /// Aceite do 59.6: a pasta apagada e recriada volta a ser vigiada.
+    #[test]
+    fn pasta_recriada_volta_a_disparar() {
+        let (_t, raiz, g) = projeto_com_gatilho_rs();
+        let gatilho = std::fs::read(raiz.join(gatilhos::CAMINHO)).unwrap();
+        std::fs::remove_dir_all(&raiz).unwrap();
+        assert!(g.mudancas().is_empty());
+        std::fs::create_dir_all(raiz.join(".zylos")).unwrap();
+        std::fs::create_dir_all(raiz.join("src")).unwrap();
+        std::fs::write(raiz.join(gatilhos::CAMINHO), gatilho).unwrap();
+        std::fs::write(raiz.join("src/a.rs"), "fn a() {}").unwrap();
+        let m = g.mudancas();
+        assert!(
+            m.contains(&"src/a.rs".to_string()),
+            "o que veio junto com a pasta conta: {m:?}"
+        );
+        std::fs::write(raiz.join("src/b.rs"), "fn b() {}").unwrap();
+        // No Windows o aviso de criação do a.rs pode chegar de novo pelo
+        // vigia novo; o que importa é que o b.rs, escrito depois, dispara.
+        let m = esperar_mudancas(&g);
+        assert!(m.contains(&"src/b.rs".to_string()), "{m:?}");
     }
 
     #[test]

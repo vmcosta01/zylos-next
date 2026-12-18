@@ -5,7 +5,7 @@
 //! Este é o único lugar do crate que fala direto com a API Win32; todo `unsafe` aqui é uma
 //! chamada FFI com ponteiros para buffers que vivem até o fim da chamada (ou até o fim de
 //! `rodar`, no caso da lista de atributos e dos SIDs).
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "chamadas à API Win32 por FFI")]
 
 use std::ffi::{c_void, OsStr, OsString};
 use std::mem::{size_of, zeroed};
@@ -161,6 +161,7 @@ pub fn sid_perfil() -> Result<Sid, String> {
 pub fn sddl_cano(pasta: &Path) -> Result<String, String> {
     let cap = sid_capability(&nome_capability_pasta(pasta))?;
     let mut texto: *mut u16 = null_mut();
+    // SAFETY: `cap` vive até o fim; o texto do Windows termina em zero e é solto com LocalFree.
     let sid = unsafe {
         if ConvertSidToStringSidW(cap.ptr(), &mut texto) == 0 {
             return Err(erro_win("ConvertSidToStringSidW"));

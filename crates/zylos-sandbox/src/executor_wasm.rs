@@ -129,7 +129,10 @@ fn sha256_hex(b: &[u8]) -> String {
 
 /// Compila (ou lê do cache em memória/disco) um módulo já conferido.
 // O único `unsafe` é ler o cache que este mesmo motor gravou (ver o SAFETY abaixo).
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "lê o cache gravado pelo próprio motor, chaveado por sha"
+)]
 pub(crate) fn modulo(
     bytes: &[u8],
     sha: &str,

@@ -151,3 +151,68 @@ async fn esperar_ver_diz_se_o_esperado_apareceu() {
     .await;
     assert_eq!(dados["verificacao"]["alvo_esperado_visto"], false, "{t}");
 }
+
+#[tokio::test]
+async fn sem_arvore_a_tela_vem_da_captura() {
+    let d = tempfile::tempdir().unwrap();
+    let reg = montar(d.path(), "web");
+    // Tela que não para de animar: o uiautomator não devolve a árvore.
+    std::fs::write(
+        d.path().join("tela-sem.xml"),
+        "ERROR: could not get idle state.\n",
+    )
+    .unwrap();
+    std::fs::write(d.path().join("captura-sem.png"), PNG_WEB).unwrap();
+    std::fs::write(d.path().join("atual"), "sem").unwrap();
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        ..Default::default()
+    };
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    let t = match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    };
+    assert!(t.contains("Texto lido pela captura (OCR)"), "{t}");
+    assert!(t.contains("\"Aceitar todos\" em (136, 1090)"), "{t}");
+
+    // Filtro que não acha nada ainda diz de onde veio a leitura.
+    let s = reg
+        .chamar("mobile.tela", json!({"contendo": "Carrinho"}), &ctx)
+        .await
+        .unwrap();
+    let t = match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    };
+    assert!(t.contains("(nenhum texto lido)"), "{t}");
+}
+
+#[tokio::test]
+async fn sem_arvore_o_toque_acha_pelo_ocr_e_confere_pelas_capturas() {
+    let d = tempfile::tempdir().unwrap();
+    let reg = montar(d.path(), "sem2");
+    // As duas telas não param de animar: nem antes nem depois do toque há árvore.
+    for t in ["sem", "sem2"] {
+        std::fs::write(
+            d.path().join(format!("tela-{t}.xml")),
+            "ERROR: could not get idle state.\n",
+        )
+        .unwrap();
+    }
+    std::fs::write(d.path().join("captura-sem.png"), PNG_WEB).unwrap();
+    std::fs::write(d.path().join("captura-sem2.png"), b"\x89PNG\r\n\x1a\nsem2").unwrap();
+    std::fs::write(d.path().join("atual"), "sem").unwrap();
+    let (t, dados) = tocar(&reg, d.path(), json!({"texto": "Aceitar todos"})).await;
+    assert_eq!(dados["fonte"], "ocr", "{t}");
+    assert_eq!(dados["ponto"], json!([136, 1090]));
+    assert_eq!(dados["verificacao"]["tela_mudou"], true, "{t}");
+
+    // Por coordenada, sem árvore e sem OCR que ajude, o toque também não vira erro.
+    std::fs::write(d.path().join("atual"), "sem").unwrap();
+    std::fs::write(d.path().join("depois"), "sem").unwrap();
+    let (t, dados) = tocar(&reg, d.path(), json!({"x": 10, "y": 10})).await;
+    assert!(t.starts_with("Toquei em"), "{t}");
+    assert_eq!(dados["verificacao"]["tela_mudou"], false, "{t}");
+}

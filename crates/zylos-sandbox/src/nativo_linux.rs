@@ -3,7 +3,10 @@
 //!
 //! Veja `docs/sandbox-nativo.md` (seção Linux). Tudo o que aloca memória é preparado no
 //! processo pai; no filho, entre o `fork` e o `exec`, só há chamadas de sistema diretas.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "seccomp e fork/exec exigem chamadas de sistema diretas"
+)]
 
 use std::ffi::CString;
 use std::io::Read;
@@ -372,7 +375,10 @@ fn proibidas() -> Vec<libc::c_long> {
 /// quebraria `shutil.copy` (que copia o modo); o `fchmod` (por fd, que o Landlock já
 /// controlou ao abrir) continua valendo.
 fn chmod_por_caminho() -> Vec<libc::c_long> {
-    #[allow(unused_mut)]
+    #[allow(
+        unused_mut,
+        reason = "a lista só precisa de mut no x86_64, que acrescenta SYS_chmod"
+    )]
     let mut v = vec![libc::SYS_fchmodat, 452 /* fchmodat2 */];
     #[cfg(target_arch = "x86_64")]
     v.push(libc::SYS_chmod);
