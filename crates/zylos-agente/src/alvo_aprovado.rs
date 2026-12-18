@@ -50,9 +50,12 @@ pub fn impressao(raiz: &std::path::Path, caminhos: &[String]) -> String {
     alvos.sort_unstable();
     alvos.dedup();
 
+    // O resolvedor compara com a raiz canônica (no Windows, `\\?\C:\...`); sem isto todo alvo
+    // cairia como "fora" e a impressão não mudaria com o conteúdo.
+    let raiz = std::fs::canonicalize(raiz).unwrap_or_else(|_| raiz.to_path_buf());
     let mut hash = Sha256::new();
     for caminho in alvos {
-        alimentar(&mut hash, raiz, caminho);
+        alimentar(&mut hash, &raiz, caminho);
     }
     hex::encode(hash.finalize())
 }
