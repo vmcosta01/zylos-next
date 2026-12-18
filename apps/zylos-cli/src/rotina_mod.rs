@@ -29,7 +29,11 @@ pub fn nome_do_mod(rotina: &str) -> String {
         .map(|c| if c == '_' { '-' } else { c })
         .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
         .collect();
-    let limpo = if limpo.trim_matches('-').is_empty() { "rotina".to_string() } else { limpo };
+    let limpo = if limpo.trim_matches('-').is_empty() {
+        "rotina".to_string()
+    } else {
+        limpo
+    };
     format!("site-{limpo}").chars().take(40).collect()
 }
 

@@ -195,8 +195,8 @@ pub fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String
             return Err(format!("cabeçalho com nome inválido: {nome}"));
         }
         // Só ASCII visível, espaço e tab: nada de CR/LF nem outros bytes de controle.
-        let valor_ok = valor.len() <= 1024
-            && valor.chars().all(|c| c == '\t' || (' '..='~').contains(&c));
+        let valor_ok =
+            valor.len() <= 1024 && valor.chars().all(|c| c == '\t' || (' '..='~').contains(&c));
         if !valor_ok {
             return Err(format!("cabeçalho com valor inválido: {nome}"));
         }
