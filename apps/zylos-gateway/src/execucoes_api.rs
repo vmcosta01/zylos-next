@@ -2397,7 +2397,7 @@ pub(crate) fn terminadas_recentes(st: &ExecucoesState, limite: usize) -> Vec<Exe
     v
 }
 
-/// F33: execução que terminou (concluída ou com falha) conta os usos de skill; se é de
+/// F33: execução que terminou (concluída, com falha ou cancelada) conta os usos de skill; se é de
 /// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
 /// pessoa ficam de fora (voltam a rodar depois).
 async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
@@ -2408,11 +2408,8 @@ async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
     if fim.escolha.temporaria {
         return;
     }
-    if !matches!(
-        fim.estado,
-        zylos_agente::tipos::EstadoExecucao::Concluida
-            | zylos_agente::tipos::EstadoExecucao::Falhou
-    ) {
+    // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
+    if !fim.estado.terminou() {
         return;
     }
     // Subexecuções contam uso de skill, mas a revisão é da conversa de primeiro nível.
@@ -4919,6 +4916,7 @@ pub(crate) async fn decidir(
         let (i, a, m) = (id.to_string(), decisao.aprovar, decisao.motivo.clone());
         tokio::spawn(async move { p.decidido_na_execucao(&i, a, m).await });
     }
+    let st2 = st.clone();
     tokio::spawn(async move {
         let Some(agente) = entrada.agente.clone() else {
             return;
@@ -4936,6 +4934,9 @@ pub(crate) async fn decidir(
         let _ = agente
             .retomar(&mut e, decisao, entrada.cancelar.clone())
             .await;
+        // Terminou depois da decisão (aprovada ou recusada): rastro bruto e revisor também,
+        // como no fim de uma execução que não parou.
+        revisar_se_terminou(&st2, &e).await;
         if let Ok(mut g) = entrada.execucao.lock() {
             *g = e;
         }

@@ -165,6 +165,66 @@ pub struct Apuracao {
     pub precisa_juiz: bool,
 }
 
+/// Pedido acrescentado à pergunta de cada bot, para os votos poderem ser somados pela escolha.
+pub const INSTRUCAO_DECISAO: &str = "Termine a resposta com uma linha só `DECISÃO: <sua escolha em poucas palavras>`; quem concorda com outra resposta escreve a mesma escolha.";
+
+/// Rótulos que abrem uma linha de decisão (já em minúsculas e sem acento).
+const ROTULOS: [&str; 7] = [
+    "decisao",
+    "escolha",
+    "resposta final",
+    "opcao",
+    "decision",
+    "choice",
+    "answer",
+];
+
+fn sem_acento(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| match c {
+            'ã' | 'á' | 'â' | 'à' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' => 'u',
+            'ç' => 'c',
+            _ => c,
+        })
+        .collect()
+}
+
+/// A escolha de uma resposta, que decide em que grupo o voto cai: a última linha
+/// `DECISÃO: ...` (ou escolha, opção, resposta final, decision, choice, answer), normalizada.
+/// Sem essa linha, a resposta inteira normalizada: textos diferentes que escolhem a mesma
+/// coisa só se somam quando dizem a escolha.
+pub fn chave_escolha(resposta: &str) -> String {
+    for linha in resposta.lines().rev() {
+        let chave = sem_acento(
+            &linha
+                .trim()
+                .trim_start_matches(['*', '#', '-', '>', ' '])
+                .to_lowercase(),
+        );
+        let Some(rotulo) = ROTULOS.iter().find(|r| chave.starts_with(**r)) else {
+            continue;
+        };
+        if !chave[rotulo.len()..]
+            .trim_start_matches(['*', ' '])
+            .starts_with(':')
+        {
+            continue;
+        }
+        if let Some((_, valor)) = linha.split_once(':') {
+            let valor = valor.trim().trim_matches('*').trim();
+            if !valor.is_empty() {
+                return crate::enxame::normalizar(valor);
+            }
+        }
+    }
+    crate::enxame::normalizar(resposta)
+}
+
 /// Apura os votos do conselho aplicando as regras de quórum e maioria estrita.
 pub fn apurar(c: &Conselho, votos: &[Voto]) -> Apuracao {
     let mut grupos: Vec<Grupo> = Vec::new();
@@ -178,14 +238,14 @@ pub fn apurar(c: &Conselho, votos: &[Voto]) -> Apuracao {
             Some(r) => r,
             None => continue,
         };
-        let norm = crate::enxame::normalizar(resp);
+        let norm = chave_escolha(resp);
         if norm.is_empty() {
             continue;
         }
         respondidos += 1;
         if let Some(g) = grupos
             .iter_mut()
-            .find(|g| crate::enxame::normalizar(&g.resposta) == norm)
+            .find(|g| chave_escolha(&g.resposta) == norm)
         {
             g.assentos.push(v.assento.clone());
             if !g.provedores.contains(&v.assento.provedor) {
@@ -298,6 +358,43 @@ mod tests {
             bot: bot.to_string(),
             provedor: provedor.to_string(),
         }
+    }
+
+    #[test]
+    fn mesma_escolha_com_textos_diferentes_forma_quorum() {
+        let assentos = vec![
+            assento("b1", "a"),
+            assento("b2", "a"),
+            assento("b3", "b"),
+            assento("b4", "b"),
+            assento("b5", "c"),
+        ];
+        let c = Conselho {
+            assentos: assentos.clone(),
+            quorum: 0.5,
+            limite_por_provedor: 2,
+        };
+        let textos = [
+            "B é mais barata.\nDECISÃO: opção B",
+            "Pesando o risco, fico com B.\n**Decisão:** Opção B.",
+            "decisão: opção b",
+            "## Escolha: OPÇÃO B\nobs: revisar depois",
+            "A é mais segura.\nDECISÃO: opção A",
+        ];
+        let votos: Vec<Voto> = assentos
+            .into_iter()
+            .zip(textos)
+            .map(|(assento, t)| Voto {
+                assento,
+                resposta: Some(t.to_string()),
+                erro: None,
+            })
+            .collect();
+        let a = apurar(&c, &votos);
+        assert!(a.decisao.is_some(), "{a:?}");
+        assert_eq!(a.votos_vencedores, 4);
+        assert_eq!(a.grupos.len(), 2);
+        assert_eq!(chave_escolha("Só texto."), "só texto");
     }
 
     #[test]
