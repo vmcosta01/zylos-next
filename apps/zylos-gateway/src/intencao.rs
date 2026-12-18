@@ -1,0 +1,324 @@
+//! Pedido sem a barra (F64.0): descobre qual comando a pessoa pediu quando ela não digitou `/`.
+//!
+//! "revisa o código do PR 12" vira `/revisao revisa o código do PR 12`, e a expansão de comando
+//! que já existe roda com o pedido como argumento. A barra continua valendo e passa reto por aqui.
+//!
+//! O classificador é determinístico, sem modelo: radicais da mensagem contra os do nome, da
+//! descrição e dos exemplos de cada comando. É conservador de propósito, porque sequestrar uma
+//! conversa comum é pior do que deixar de reconhecer um pedido: exige que a mensagem cite o nome
+//! do comando (por radical), ignora textos longos, e quando dois comandos empatam não escolhe,
+//! só deixa uma nota para o agente perguntar. `ZYLOS_INTENCAO=0` desliga.
+
+use std::collections::HashSet;
+
+/// Mensagem com mais palavras que isto é conversa ou texto colado, não pedido de comando.
+const MAX_PALAVRAS: usize = 60;
+/// Pontos mínimos para um comando ser reconhecido.
+const MIN_PONTOS: usize = 4;
+
+/// Um comando que a mensagem pode estar pedindo.
+#[derive(Debug, Clone)]
+pub struct Candidato {
+    pub nome: String,
+    pub descricao: String,
+    pub exemplos: Vec<String>,
+}
+
+/// O que a mensagem pediu.
+#[derive(Debug, PartialEq)]
+pub enum Reconhecido {
+    Comando(String),
+    Duvida(Vec<String>),
+    Nenhum,
+}
+
+fn candidato(nome: &str, descricao: &str, exemplos: &[&str]) -> Candidato {
+    Candidato {
+        nome: nome.into(),
+        descricao: descricao.into(),
+        exemplos: exemplos.iter().map(|e| (*e).into()).collect(),
+    }
+}
+
+/// Os comandos embutidos do gateway (os roteiros de `revisao`, `simplificacao`, ...).
+pub fn embutidos() -> Vec<Candidato> {
+    vec![
+        candidato(
+            "revisao",
+            "revisão de código",
+            &[
+                "revisa o código do pull request",
+                "faz uma revisão de código",
+                "revisar as minhas mudanças",
+            ],
+        ),
+        candidato(
+            "simplificar",
+            "simplificar código sem mudar o comportamento",
+            &[
+                "simplifica essa função",
+                "simplifica esse arquivo",
+                "deixa esse módulo mais simples",
+                "simplificar o código",
+            ],
+        ),
+        candidato(
+            "desembaracar",
+            "desembaraçar e organizar código confuso",
+            &[
+                "desembaraça esse arquivo bagunçado",
+                "organiza esse código confuso",
+                "desembaraçar a estrutura do projeto",
+            ],
+        ),
+        candidato(
+            "podar-testes",
+            "tirar testes que não guardam comportamento",
+            &[
+                "tira os testes inúteis",
+                "poda os testes que não testam nada",
+                "remove testes redundantes",
+            ],
+        ),
+    ]
+}
+
+/// Os comandos do usuário e do bot (nome e descrição; sem exemplos).
+pub fn do_usuario(cs: &[crate::comandos_api::Comando]) -> Vec<Candidato> {
+    cs.iter()
+        .map(|c| Candidato {
+            nome: c.nome.clone(),
+            descricao: c.descricao.clone(),
+            exemplos: Vec::new(),
+        })
+        .collect()
+}
+
+const STOPWORDS: &[&str] = &[
+    "the", "and", "uma", "uns", "umas", "dos", "das", "nos", "nas", "por", "para", "pra", "pro",
+    "com", "sem", "que", "mas", "como", "onde", "quando", "qual", "quais", "este", "esta", "esse",
+    "essa", "isso", "isto", "aquilo", "aqui", "ali", "tudo", "todo", "toda", "bem", "sim", "nao",
+    "meu", "minha", "seu", "sua", "ele", "ela", "eles", "elas", "voce", "sobre", "entre", "mais",
+    "menos", "muito", "desta", "deste", "dessa", "desse", "nesta", "neste", "dia", "boa", "bom",
+    "favor", "pode", "poderia", "quero", "queria",
+];
+
+/// Tira os acentos do português (o resto passa como está).
+fn sem_acento(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        outro => outro,
+    }
+}
+
+/// As palavras do texto, em minúsculas e sem acento.
+fn palavras(texto: &str) -> Vec<String> {
+    texto
+        .to_lowercase()
+        .chars()
+        .map(sem_acento)
+        .collect::<String>()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Radical simples: corta os sufixos comuns enquanto sobrarem pelo menos 4 letras, para que
+/// "revisa", "revisão" e "revisar" virem a mesma coisa.
+fn radical(palavra: &str) -> String {
+    const SUFIXOS: &[&str] = &[
+        "coes", "cao", "mente", "ando", "endo", "indo", "ar", "er", "ir", "s", "a", "e", "o",
+    ];
+    let mut s = palavra.to_string();
+    loop {
+        let Some(suf) = SUFIXOS
+            .iter()
+            .find(|suf| s.ends_with(*suf) && s.chars().count() - suf.chars().count() >= 4)
+        else {
+            return s;
+        };
+        s.truncate(s.len() - suf.len());
+    }
+}
+
+/// Radicais das palavras úteis do texto (sem stopwords nem palavras de menos de 3 letras).
+fn radicais(texto: &str) -> HashSet<String> {
+    palavras(texto)
+        .into_iter()
+        .filter(|p| p.chars().count() >= 3 && !STOPWORDS.contains(&p.as_str()))
+        .map(|p| radical(&p))
+        .collect()
+}
+
+/// Pontos do candidato para esta mensagem: 3 por radical do nome, 1 por radical da descrição ou
+/// dos exemplos. `None` quando a mensagem não cita o nome.
+fn pontos(msg: &HashSet<String>, c: &Candidato) -> Option<usize> {
+    let nome: HashSet<String> = c.nome.split(['-', '_']).flat_map(radicais).collect();
+    let do_nome = nome.iter().filter(|r| msg.contains(*r)).count();
+    if do_nome == 0 {
+        return None;
+    }
+    let mut resto = radicais(&c.descricao);
+    for e in &c.exemplos {
+        resto.extend(radicais(e));
+    }
+    let do_resto = resto
+        .iter()
+        .filter(|r| !nome.contains(*r) && msg.contains(*r))
+        .count();
+    Some(do_nome * 3 + do_resto)
+}
+
+/// Qual comando a mensagem pede, se pede algum.
+pub fn reconhecer(texto: &str, cands: &[Candidato]) -> Reconhecido {
+    let t = texto.trim_start();
+    if t.starts_with('/') || palavras(t).len() > MAX_PALAVRAS {
+        return Reconhecido::Nenhum;
+    }
+    let msg = radicais(t);
+    let mut ranking: Vec<(usize, &str)> = cands
+        .iter()
+        .filter_map(|c| pontos(&msg, c).map(|p| (p, c.nome.as_str())))
+        .filter(|(p, _)| *p >= MIN_PONTOS)
+        .collect();
+    // Mais pontos primeiro; no empate, ordem de nome (o resultado não depende da ordem da lista).
+    ranking.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    match ranking.as_slice() {
+        [] => Reconhecido::Nenhum,
+        [(p1, n1), (p2, n2), ..] if p2 * 5 >= p1 * 4 => {
+            Reconhecido::Duvida(vec![(*n1).to_string(), (*n2).to_string()])
+        }
+        [(_, n1), ..] => Reconhecido::Comando((*n1).to_string()),
+    }
+}
+
+/// `ZYLOS_INTENCAO=0` (ou "nao", "false") desliga o reconhecimento.
+pub fn desligado() -> bool {
+    std::env::var("ZYLOS_INTENCAO").is_ok_and(|v| {
+        matches!(
+            v.trim().to_lowercase().as_str(),
+            "0" | "nao" | "não" | "false"
+        )
+    })
+}
+
+/// A tarefa com o comando reconhecido na frente, ou com a nota de dúvida no fim.
+pub fn aplicar(tarefa: String, cands: &[Candidato]) -> String {
+    if desligado() {
+        return tarefa;
+    }
+    match reconhecer(&tarefa, cands) {
+        Reconhecido::Comando(n) => format!("/{n} {tarefa}"),
+        Reconhecido::Duvida(ns) => {
+            let opcoes: Vec<String> = ns.iter().map(|n| format!("/{n}")).collect();
+            format!(
+                "{tarefa}\n\n(Nota do zylos: este pedido pode ser um dos comandos {}. Se for, \
+                 pergunte à pessoa qual ela quer antes de seguir.)",
+                opcoes.join(" ou ")
+            )
+        }
+        Reconhecido::Nenhum => tarefa,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cands() -> Vec<Candidato> {
+        let mut cs = embutidos();
+        cs.push(candidato(
+            "citacoes",
+            "confere as citações de lei de um texto",
+            &[],
+        ));
+        cs
+    }
+
+    fn comando(t: &str) -> Reconhecido {
+        reconhecer(t, &cands())
+    }
+
+    #[test]
+    fn reconhece_os_embutidos_sem_a_barra() {
+        assert_eq!(
+            comando("revisa o código do PR 12"),
+            Reconhecido::Comando("revisao".into())
+        );
+        assert_eq!(
+            comando("simplifica esse arquivo"),
+            Reconhecido::Comando("simplificar".into())
+        );
+        assert_eq!(
+            comando("tira os testes inúteis"),
+            Reconhecido::Comando("podar-testes".into())
+        );
+    }
+
+    #[test]
+    fn reconhece_comando_do_usuario_pela_descricao() {
+        assert_eq!(
+            comando("confere as citações desta sentença"),
+            Reconhecido::Comando("citacoes".into())
+        );
+    }
+
+    #[test]
+    fn conversa_comum_nao_vira_comando() {
+        assert_eq!(comando("bom dia, tudo bem?"), Reconhecido::Nenhum);
+        assert_eq!(comando("qual a capital da França?"), Reconhecido::Nenhum);
+        // Cita a palavra mas não chega ao mínimo de pontos.
+        assert_eq!(comando("testes"), Reconhecido::Nenhum);
+        // Cita o radical do nome em outro sentido ("revisar" um contrato): não basta.
+        assert_eq!(
+            comando("preciso revisar meu contrato de aluguel"),
+            Reconhecido::Nenhum
+        );
+    }
+
+    #[test]
+    fn texto_longo_e_barra_passam_reto() {
+        let longo = vec!["revisa o código"; 30].join(" ");
+        assert_eq!(comando(&longo), Reconhecido::Nenhum);
+        assert_eq!(comando("/revisao"), Reconhecido::Nenhum);
+    }
+
+    #[test]
+    fn empate_vira_duvida() {
+        match comando("revisa e simplifica o código") {
+            Reconhecido::Duvida(ns) => {
+                assert!(ns.contains(&"revisao".to_string()), "{ns:?}");
+                assert!(ns.contains(&"simplificar".to_string()), "{ns:?}");
+            }
+            outro => panic!("esperava dúvida, veio {outro:?}"),
+        }
+    }
+
+    #[test]
+    fn aplicar_poe_a_barra_ou_a_nota() {
+        let cs = cands();
+        assert_eq!(
+            aplicar("revisa o código do PR 12".into(), &cs),
+            "/revisao revisa o código do PR 12"
+        );
+        let d = aplicar("revisa e simplifica o código".into(), &cs);
+        assert!(
+            d.starts_with("revisa e simplifica o código\n\n(Nota do zylos"),
+            "{d}"
+        );
+        assert_eq!(aplicar("bom dia".into(), &cs), "bom dia");
+    }
+
+    #[test]
+    fn radical_junta_as_flexoes() {
+        assert_eq!(radical("revisa"), radical("revisao"));
+        assert_eq!(radical("revisar"), radical("revisao"));
+        assert_eq!(radical("citacoes"), radical("citacao"));
+    }
+}
