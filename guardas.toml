@@ -206,3 +206,27 @@ arquivo = "crates/zylos-risco-comando/src/leitura.rs"
 antes = '    "rm",'
 depois = '    "rm_x",'
 porque = "rm poderia passar pelo atalho de comando só de leitura."
+
+# CÓRTEX C8: as proteções do CÓRTEX entram no catálogo; apagar a linha deixa o CI vermelho
+# (`cargo xtask guardas`) e a mutação tem de ser pega por um teste (noturno).
+
+[[guarda]]
+nome = "trailer-execucao-no-commit"
+arquivo = "crates/zylos-ferramentas/src/programador.rs"
+antes = "let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);"
+depois = "let mensagem = mensagem.clone();"
+porque = "Commit do agente deixaria de levar o id da execução (CÓRTEX C22)."
+
+[[guarda]]
+nome = "alvo-mudou-derruba-aprovacao"
+arquivo = "crates/zylos-agente/src/lib.rs"
+antes = "            if !mudaram.is_empty() {"
+depois = "            if false && !mudaram.is_empty() {"
+porque = "Aprovação valeria para um arquivo que mudou depois do pedido (CÓRTEX C2)."
+
+[[guarda]]
+nome = "catraca-de-assercoes"
+arquivo = "crates/zylos-agente/src/catraca.rs"
+antes = "        if let Some(m) = piorou(rel, contar(rel, &antes), contar(rel, &depois)) {"
+depois = "        if let Some(m) = None::<String> {"
+porque = "Apagar teste ou asserção deixaria de impedir o \"concluída\" (CÓRTEX C1)."

@@ -863,8 +863,14 @@ impl Agente {
         if guardadas.is_empty() {
             return Vec::new();
         }
+        // Sem a pasta para conferir, a aprovação não vale às cegas: todos contam como mudados.
         let Some(raiz) = self.raiz_canonica(e) else {
-            return Vec::new();
+            return e
+                .pendentes
+                .iter()
+                .filter(|c| guardadas.contains_key(&c.id))
+                .flat_map(|c| self.alvos_da(c))
+                .collect();
         };
         let atuais: Vec<(String, String)> = e
             .pendentes

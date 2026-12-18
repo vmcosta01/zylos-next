@@ -8,6 +8,9 @@
 /// Máximo, em bytes, permitido ao ler um arquivo inteiro sem pedir faixa de linhas.
 pub const MAX_LEITURA_SEM_FAIXA: usize = 20_000;
 
+/// Bytes guardados do orçamento para o aviso de corte (o aviso tem menos de 200 bytes).
+pub const RESERVA_NOTA: usize = 200;
+
 /// Recorta `texto` para caber em `limite` bytes.
 ///
 /// Devolve `None` quando `texto.len() <= limite`, isto é, quando não há nada a recortar.
@@ -17,8 +20,8 @@ pub const MAX_LEITURA_SEM_FAIXA: usize = 20_000;
 /// A primeira linha sempre entra: se ela sozinha passar de `limite`, entra cortada na
 /// maior fronteira de caractere UTF-8 válida que caiba em `limite`. Em seguida é
 /// acrescentada uma linha de aviso com o número de linhas mostradas, o total de linhas
-/// e a quantidade de bytes usados. As linhas, sozinhas, nunca passam de `limite`
-/// bytes; o aviso final fica fora desse orçamento.
+/// e a quantidade de bytes usados. As linhas ocupam até `limite - RESERVA_NOTA` bytes, para
+/// que linhas e aviso juntos nunca passem de `limite`.
 pub fn recortar_sem_faixa(texto: &str, limite: usize) -> Option<String> {
     // Cabe inteiro: não há recorte a fazer.
     if texto.len() <= limite {
@@ -28,6 +31,7 @@ pub fn recortar_sem_faixa(texto: &str, limite: usize) -> Option<String> {
     let total = texto.lines().count();
     let tamanho = texto.len();
 
+    let orcamento = limite.saturating_sub(RESERVA_NOTA);
     let mut recorte = String::with_capacity(limite.min(tamanho));
     let mut usado = 0usize;
     let mut mostradas = 0usize;
@@ -35,14 +39,14 @@ pub fn recortar_sem_faixa(texto: &str, limite: usize) -> Option<String> {
     // `split_inclusive` já traz o `\n` junto da linha, então `pedaco.len()`
     // é exatamente o custo da linha com o seu final de linha.
     for pedaco in texto.split_inclusive('\n') {
-        if usado + pedaco.len() <= limite {
+        if usado + pedaco.len() <= orcamento {
             recorte.push_str(pedaco);
             usado += pedaco.len();
             mostradas += 1;
         } else if mostradas == 0 {
             // A primeira linha estoura o limite sozinha: entra ao menos um pedaço
             // dela, retrocedendo até uma fronteira válida de caractere UTF-8.
-            let mut fim = limite.min(tamanho);
+            let mut fim = orcamento.min(tamanho);
             while !texto.is_char_boundary(fim) {
                 fim -= 1;
             }
@@ -88,19 +92,19 @@ mod testes {
         let saida = recortar_sem_faixa(&texto, MAX_LEITURA_SEM_FAIXA)
             .expect("texto de 100 KB deve ser recortado");
 
-        // 20_000 / 100 = 200 linhas exatas, usando exatamente o orçamento.
-        let nota = "\n[recortado: mostrando as linhas 1-200 de 1000 (20000 de 100000 bytes); leia o resto com inicio_linha e max_linhas]";
+        // (20_000 - 200) / 100 = 198 linhas exatas; com o aviso, a saída cabe em 20 KB.
+        assert!(saida.len() <= MAX_LEITURA_SEM_FAIXA);
+        let nota = "\n[recortado: mostrando as linhas 1-198 de 1000 (19800 de 100000 bytes); leia o resto com inicio_linha e max_linhas]";
         assert!(saida.ends_with(nota), "aviso final ausente ou errado");
 
         let recorte = &saida[..saida.len() - nota.len()];
-        assert_eq!(recorte.len(), 20_000);
-        assert!(recorte.len() <= MAX_LEITURA_SEM_FAIXA);
-        assert_eq!(recorte.lines().count(), 200);
+        assert_eq!(recorte.len(), 19_800);
+        assert_eq!(recorte.lines().count(), 198);
         assert!(
             recorte.ends_with('\n'),
             "recorte deve terminar em linha inteira"
         );
-        assert_eq!(recorte, linha.repeat(200));
+        assert_eq!(recorte, linha.repeat(198));
     }
 
     #[test]
@@ -109,14 +113,15 @@ mod testes {
         let texto = "ç".repeat(50_000);
         assert_eq!(texto.len(), 100_000);
 
-        // 999 é ímpar: cai no meio de um "ç". O corte recua para 998 bytes.
+        // 999 - 200 = 799 é ímpar: cai no meio de um "ç". O corte recua para 798 bytes.
         let saida = recortar_sem_faixa(&texto, 999).expect("deve recortar");
-        let nota = "\n[recortado: mostrando as linhas 1-1 de 1 (998 de 100000 bytes); leia o resto com inicio_linha e max_linhas]";
+        assert!(saida.len() <= 999);
+        let nota = "\n[recortado: mostrando as linhas 1-1 de 1 (798 de 100000 bytes); leia o resto com inicio_linha e max_linhas]";
         assert!(saida.ends_with(nota), "aviso final ausente ou errado");
 
         let recorte = &saida[..saida.len() - nota.len()];
-        assert_eq!(recorte.len(), 998);
-        assert_eq!(recorte.chars().count(), 499);
+        assert_eq!(recorte.len(), 798);
+        assert_eq!(recorte.chars().count(), 399);
         assert!(recorte.chars().all(|c| c == 'ç'));
         assert!(recorte.len() <= 999);
     }
@@ -131,7 +136,7 @@ mod testes {
         let mais_um = linha.clone() + "\n";
         let saida = recortar_sem_faixa(&mais_um, MAX_LEITURA_SEM_FAIXA)
             .expect("um byte acima do limite deve recortar");
-        let nota = "\n[recortado: mostrando as linhas 1-1 de 2 (20000 de 20001 bytes); leia o resto com inicio_linha e max_linhas]";
+        let nota = "\n[recortado: mostrando as linhas 1-1 de 2 (19800 de 20001 bytes); leia o resto com inicio_linha e max_linhas]";
         assert!(saida.ends_with(nota), "aviso final ausente ou errado");
     }
 }

@@ -16,20 +16,25 @@ const PASTA: &str = "<pasta>";
 /// Alvo ausente ou ilegível conta como `<ausente>`; caminho recusado por `resolver`
 /// conta como `<fora>`; diretório conta como `<pasta>`.
 fn alimentar(hash: &mut Sha256, raiz: &std::path::Path, caminho: &str) {
+    // Caminho e conteúdo entram com o tamanho na frente e um byte de tipo (arquivo ou marca):
+    // assim nenhum conteúdo imita outro caminho nem uma das marcas.
+    hash.update((caminho.len() as u64).to_le_bytes());
     hash.update(caminho.as_bytes());
-    hash.update(b"\0");
+    let mut marca = |m: &str| {
+        hash.update(b"M");
+        hash.update(m.as_bytes());
+    };
     match zylos_ferramentas::arquivos::resolver(raiz, caminho) {
-        Err(_) => hash.update(FORA.as_bytes()),
-        Ok(alvo) => {
-            if alvo.is_dir() {
-                hash.update(PASTA.as_bytes());
-            } else {
-                match std::fs::read(&alvo) {
-                    Ok(conteudo) => hash.update(&conteudo),
-                    Err(_) => hash.update(AUSENTE.as_bytes()),
-                }
+        Err(_) => marca(FORA),
+        Ok(alvo) if alvo.is_dir() => marca(PASTA),
+        Ok(alvo) => match std::fs::read(&alvo) {
+            Ok(conteudo) => {
+                hash.update(b"F");
+                hash.update((conteudo.len() as u64).to_le_bytes());
+                hash.update(&conteudo);
             }
-        }
+            Err(_) => marca(AUSENTE),
+        },
     }
 }
 
