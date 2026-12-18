@@ -113,8 +113,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 6 | 4 | 🟡 | #311 (plano), #315, #319, #323, #375 |
+| F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **319** | **283** | **182** | | |
+| **Total** | **801** | **319** | **283** | **194** | | |
 
 ---
 
@@ -1350,6 +1351,24 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
 | 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ✅ | #323 | `deny.toml` bane `zylos-modelo-falso` fora de `zylos-pensar`/`zylos-gateway` e as features de teste; teste `xtask/src/dubles.rs` (`dubles_so_em_teste`); `cargo deny check bans` reprova ao pôr o dublê no daemon | — |
+
+### F70 — Explicar falhas com prova (ideias do NVIDIA AutoFA)
+Aprovada pelo Victor em 2026-12-18 (12 itens). Plano: `docs/PLANO-100.md`, seção F70. Análise: `docs/reverse-engineering/autofa-2026-12-18.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 70.1 | Coorte com identidade: cada teste roda exatamente o conjunto de tarefas que dec… | ⬜ | — | — | — |
+| 70.2 | Escopo da evidência: o juiz só recebe campos permitidos (`Escopo::SoRastro`/`Co… | ⬜ | — | — | — |
+| 70.3 | Janelas com recibo de omissão: estender `rastro.rs::Fatia` para registrar o que… | ⬜ | — | — | — |
+| 70.4 | Recibo de prova e "não sei": checagem determinística antes do juiz (rastro ause… | ⬜ | — | — | — |
+| 70.5 | Rubrica versionada: critérios de avaliação em TOML com hash canônico (corpo, cr… | ⬜ | — | — | — |
+| 70.6 | Veredito tirado dos critérios: o juiz informa o status de cada critério (apoiad… | ⬜ | — | — | — |
+| 70.7 | Triagem de trapaça sem modelo: procurar no rastro acesso à resposta (git log/sh… | ⬜ | — | — | — |
+| 70.8 | Vitória suja fora do placar: separar ato de trapaça de exposição acidental; pas… | ⬜ | — | — | — |
+| 70.9 | Citação conferida: cada afirmação do juiz aponta passo + hash do rastro; citaçã… | ⬜ | — | — | — |
+| 70.10 | Controles negativos: o contrato fail-to-pass do minerador ganha casos que NÃO d… | ⬜ | — | — | — |
+| 70.11 | Lista de tipos de falha: código fixo e lado (modelo, harness, avaliador) contad… | ⬜ | — | — | — |
+| 70.12 | Julgamento guardado: cache por sha256(rubrica + modelo + conteúdo da execução);… | ⬜ | — | — | — |
 
 ---
 
