@@ -50,7 +50,7 @@ dele, a execução para como antes.
 
 ### Roteador (`rotear`)
 
-Com `rotear = "ordem" | "custo" | "latencia" | "tarefa"` em `[modelos]`, o roteador escolhe a
+Com `rotear = "ordem" | "custo" | "latencia" | "tarefa" | "recompensa"` em `[modelos]`, o roteador escolhe a
 cada volta qual dos modelos (o principal e as reservas) responde:
 
 - `ordem`: o principal, depois as reservas (como sem `rotear`).
@@ -58,6 +58,12 @@ cada volta qual dos modelos (o principal e as reservas) responde:
 - `latencia`: o mais rápido primeiro (média móvel do tempo de resposta).
 - `tarefa`: volta leve (conversa curta sem resultado de ferramenta para ler) vai ao mais
   barato; o resto segue a ordem.
+- `recompensa` (F32.16): a tarefa vira um vetor de palavras e o roteador olha as 8 tarefas mais
+  parecidas já feitas nesta instalação. Põe na frente o modelo mais barato cuja nota esperada
+  fica a até 0,05 da melhor. Sem histórico parecido (confiança abaixo de 0,6) segue a ordem
+  (exploração). No fim de cada execução a nota é anotada em `<dados>/roteador-recompensa.jsonl`
+  (até 2.000 casos): 1 concluída, 0 falhou por culpa do modelo; cancelada, orçamento ou
+  provedor fora não contam.
 
 A saúde dos modelos vale para a instalação inteira: um modelo que caiu fica de lado por 30 s e
 as próximas execuções nem tentam nele. `GET /api/v1/modelos/telemetria` mostra, por modelo,

@@ -1637,6 +1637,8 @@ struct Montado {
     profundidade_evento: u32,
     vaga: Arc<Mutex<Option<Arc<Entrada>>>>,
     pronto: zylos_pensar::BotPronto,
+    /// F32.16: com `[modelos] rotear = "recompensa"`, a rota que anota o resultado no fim.
+    rota: Option<Arc<zylos_agente::roteador::Rota>>,
 }
 
 /// Pastas que um bot pode usar como espaço fixo: `ZYLOS_PASTAS_APROVADAS`, separadas
@@ -2029,7 +2031,8 @@ async fn montar(
         }
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
+    let rota = rota_do_bot(&pronto);
+    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre, rota.clone());
     // F61.6: escolhido antes de o principal ir para o agente.
     let economico = economico_do_bot(st, &pronto, &cofre, cerebro.as_ref());
     // O egress desta execução também conhece os valores do cofre do tenant.
@@ -2274,7 +2277,55 @@ async fn montar(
         agente: Arc::new(agente),
         vaga,
         pronto,
+        rota,
     })
+}
+
+/// F32.16: memória de recompensa da instalação (`<dados>/roteador-recompensa.jsonl`),
+/// lida uma vez e regravada a cada execução anotada.
+fn memoria_recompensa() -> (
+    Arc<Mutex<zylos_agente::recompensa::Memoria>>,
+    std::path::PathBuf,
+) {
+    static MEMORIA: std::sync::OnceLock<(
+        Arc<Mutex<zylos_agente::recompensa::Memoria>>,
+        std::path::PathBuf,
+    )> = std::sync::OnceLock::new();
+    MEMORIA
+        .get_or_init(|| {
+            let arquivo = crate::dados::caminho("roteador-recompensa.jsonl");
+            let memoria = zylos_agente::recompensa::Memoria::abrir(&arquivo).unwrap_or_else(|e| {
+                tracing::warn!(erro = %e, "memória de recompensa ilegível; começando vazia");
+                Default::default()
+            });
+            (Arc::new(Mutex::new(memoria)), arquivo)
+        })
+        .clone()
+}
+
+/// A rota desta execução, só com `[modelos] rotear = "recompensa"`.
+fn rota_do_bot(pronto: &zylos_pensar::BotPronto) -> Option<Arc<zylos_agente::roteador::Rota>> {
+    use zylos_agente::roteador::{Politica, Rota};
+    let r = pronto.bot.agente.modelos.rotear.as_deref()?;
+    (Politica::de_texto(r) == Some(Politica::Recompensa)).then(|| {
+        let (memoria, arquivo) = memoria_recompensa();
+        Arc::new(Rota::nova(memoria, Some(arquivo)))
+    })
+}
+
+/// A nota de uma execução terminada para a memória de recompensa: 1 concluída, 0 quando o
+/// modelo falhou na tarefa; `None` (sem sinal) quando o fim não diz nada sobre o modelo
+/// (cancelada, orçamento, provedor fora).
+fn nota_da_execucao(fim: &Execucao) -> Option<f32> {
+    use zylos_agente::MotivoFim as M;
+    match fim.estado {
+        EstadoExecucao::Concluida => Some(1.0),
+        EstadoExecucao::Falhou => match fim.motivo_fim {
+            Some(M::Orcamento | M::Cancelada | M::ErroProvedor) | None => None,
+            Some(_) => Some(0.0),
+        },
+        _ => None,
+    }
 }
 
 /// `ZYLOS_INSTRUCOES=desligado` desliga a leitura de `ZYLOS.md`/`AGENTS.md`/`CLAUDE.md` (F37.2).
@@ -2296,6 +2347,7 @@ where
     Fut: std::future::Future<Output = Execucao> + Send + 'static,
 {
     let prof_evento = m.profundidade_evento;
+    let rota = m.rota.clone();
     let entrada = Arc::new(Entrada::nova(
         execucao.clone(),
         Some(m.agente.clone()),
@@ -2319,6 +2371,11 @@ where
         let _vez = e2.vez.lock().await;
         let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
+        if let Some(r) = &rota {
+            if fim.estado.terminou() {
+                r.anotar_fim(nota_da_execucao(&fim));
+            }
+        }
         revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim.clone();
@@ -2452,7 +2509,7 @@ pub(crate) async fn cerebro_do_bot(
     })
     .await
     .map_err(|e| e.to_string())??;
-    Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+    Ok(cerebros_do_bot(st, &pronto, &cofre, None).0)
 }
 
 /// F61.8: o modelo barato (`[modelos] resumo`) de um bot, mascarado; `None` sem ele.
@@ -2479,7 +2536,7 @@ pub(crate) async fn resumidor_do_bot(
     .await
     .ok()??;
     pronto.bot.agente.modelos.resumo.as_ref()?;
-    cerebros_do_bot(st, &pronto, &cofre).1
+    cerebros_do_bot(st, &pronto, &cofre, None).1
 }
 
 /// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
@@ -2732,6 +2789,7 @@ pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
+    rota: Option<Arc<zylos_agente::roteador::Rota>>,
 ) -> CerebrosDoBot {
     let amb = &crate::bots_api::ambiente;
     let do_cofre = |k: &str| cofre.get(k).cloned();
@@ -2780,7 +2838,11 @@ pub(crate) fn cerebros_do_bot(
                     cerebro: c,
                 })
                 .collect();
-            Arc::new(CerebroRoteado::novo(opcoes, politica))
+            let roteado = CerebroRoteado::novo(opcoes, politica);
+            Arc::new(match rota {
+                Some(r) if politica == Politica::Recompensa => roteado.com_rota(r),
+                _ => roteado,
+            })
         }
         None => zylos_agente::CerebroComReserva::ou_unico(todos),
     };
@@ -4960,6 +5022,36 @@ mod tests {
     }
 
     /// F39.78: passado o teto, o painel ainda recebe aprovação, pergunta e fim, e fica
+    /// F32.16: só o que diz algo sobre o modelo vira nota da memória de recompensa.
+    #[test]
+    fn nota_da_execucao_so_conta_o_que_e_do_modelo() {
+        use zylos_agente::MotivoFim as M;
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: "s".into(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        e.estado = EstadoExecucao::Concluida;
+        assert_eq!(nota_da_execucao(&e), Some(1.0));
+        e.estado = EstadoExecucao::Falhou;
+        for (motivo, nota) in [
+            (M::SemEvidencia, Some(0.0)),
+            (M::LimitePassos, Some(0.0)),
+            (M::Orcamento, None),
+            (M::ErroProvedor, None),
+        ] {
+            e.motivo_fim = Some(motivo);
+            assert_eq!(nota_da_execucao(&e), nota);
+        }
+        e.estado = EstadoExecucao::Cancelada;
+        assert_eq!(nota_da_execucao(&e), None);
+    }
+
     /// sabendo (uma vez) que faltam eventos.
     #[test]
     fn eventos_acima_do_teto_guardam_os_essenciais_e_avisam() {
