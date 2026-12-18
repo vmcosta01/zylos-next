@@ -17256,6 +17256,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-juridico",
  "zylos-migracoes",
  "zylos-mods",
  "zylos-pensar",
@@ -17859,6 +17860,19 @@ dependencies = [
  "zylos-agent-shield",
  "zylos-egress",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-juridico"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

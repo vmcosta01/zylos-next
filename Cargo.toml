@@ -54,6 +54,7 @@ members = [
     "crates/zylos-personalities",
     "crates/zylos-contrato",
     "crates/zylos-rag",
+    "crates/zylos-juridico",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
     "crates/zylos-repo-armadilha",
@@ -173,6 +174,7 @@ zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-grafo = { path = "crates/zylos-grafo" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
+zylos-juridico = { path = "crates/zylos-juridico" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }
