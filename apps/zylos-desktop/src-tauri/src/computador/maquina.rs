@@ -29,6 +29,10 @@ pub trait Maquina: Send + Sync {
     fn focar(&self, janela: &Janela) -> Result<(), String>;
     /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
     fn campo_senha_em_foco(&self) -> bool;
+    /// A pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema agora?
+    fn modificador_apertado(&self) -> bool {
+        false
+    }
 }
 
 /// Teclas que o modelo pode pedir.
@@ -226,9 +230,17 @@ impl Maquina for Real {
     fn campo_senha_em_foco(&self) -> bool {
         sistema::campo_senha_em_foco()
     }
+
+    fn modificador_apertado(&self) -> bool {
+        sistema::modificador_apertado()
+    }
 }
 
 #[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "API Win32 de janelas e teclado por FFI; cada bloco tem SAFETY"
+)]
 mod sistema {
     use super::Janela;
     use windows_sys::Win32::Foundation::HWND;
@@ -240,6 +252,17 @@ mod sistema {
 
     /// `ES_PASSWORD` dos controles de edição do Win32.
     const ES_PASSWORD: i32 = 0x0020;
+
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
+
+    pub fn modificador_apertado() -> bool {
+        // SAFETY: GetAsyncKeyState só lê o estado do teclado; um código inválido só devolve 0.
+        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
+    }
 
     pub fn focar(j: &Janela) -> Result<(), String> {
         use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
@@ -357,6 +380,11 @@ mod sistema {
         // O macOS liga a "entrada segura" em campos de senha: nada digitado chega lá.
         false
     }
+
+    pub fn modificador_apertado() -> bool {
+        // sem leitura do teclado físico aqui
+        false
+    }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -385,6 +413,11 @@ mod sistema {
     }
 
     pub fn campo_senha_em_foco() -> bool {
+        false
+    }
+
+    pub fn modificador_apertado() -> bool {
+        // sem leitura do teclado físico aqui
         false
     }
 }

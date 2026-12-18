@@ -105,7 +105,7 @@ impl PluginSkill {
 
     /// Chama `chamar(entrada)`. Devolve o resultado da skill (`Ok(json)` ou
     /// `Err((tipo, mensagem))`) e o host de volta, com o que ele gravou.
-    #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity, reason = "devolve junto o resultado e o host")]
     pub fn chamar(
         &self,
         entrada: &str,

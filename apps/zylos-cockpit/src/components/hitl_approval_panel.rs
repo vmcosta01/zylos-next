@@ -626,11 +626,23 @@ fn approvals_tick() -> Option<RwSignal<u32>> {
     crate::approvals_sync::use_approvals_tick()
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        dead_code,
+        reason = "constante lida só no wasm; no nativo o relógio de expiração não existe"
+    )
+)]
 const DAY_MS: i64 = 86_400_000;
 
 /// Milissegundos até `expires_at` (RFC 3339), se ainda estiver no futuro e a menos de 24 h.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        dead_code,
+        reason = "o aviso de expiração só roda no wasm; no nativo fica sem chamador"
+    )
+)]
 pub(crate) fn expiry_delay_ms(expires_at: &str, now: chrono::DateTime<chrono::Utc>) -> Option<u32> {
     let exp = chrono::DateTime::parse_from_rfc3339(expires_at).ok()?;
     let delta = exp.signed_duration_since(now).num_milliseconds();

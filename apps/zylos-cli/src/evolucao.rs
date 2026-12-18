@@ -115,6 +115,9 @@ pub enum EvolucaoAcao {
         #[arg(long)]
         descartar: Option<String>,
     },
+    /// F43.14: roda agora um experimento de evolução, local, sem gateway: propõe, mede e
+    /// mantém só o que melhora a nota; com --pr, abre PR rascunho se algo foi mantido
+    Experimento(crate::experimento::Opcoes),
 }
 
 fn linhas_lacos(v: &Value) -> String {
@@ -634,6 +637,12 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
         } => {
             let v = post(base, &format!("lacos/{}/descartar", id.trim()), json!({})).await?;
             (v, format!("laço {} descartado\n", id.trim()))
+        }
+        EvolucaoAcao::Experimento(o) => {
+            // F43.14: o experimento roda local, no repositório, sem gateway. Box::pin: o futuro
+            // do laço é grande e ficaria na pilha do main.
+            Box::pin(crate::experimento::rodar_experimento(&o)).await?;
+            return Ok(());
         }
     };
     if json_saida {

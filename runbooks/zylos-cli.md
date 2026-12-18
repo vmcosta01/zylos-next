@@ -58,12 +58,13 @@ Comércio de alternativas rejeitado: não há login por senha no gateway (`/auth
 | `zylos-cli evidencias verificar` | Confere a cadeia do livro de evidências nesta máquina |
 | `zylos-cli execucao ver <id>` / `listar` | Consulta direta ao banco local de execuções, sem gateway |
 | `zylos-cli contexto ler <chave> --execucao <id>` | A saída guardada `<<ccr:CHAVE>>`, inteira e em ordem |
-| `zylos-cli doutor` | Diagnóstico desta máquina (executores, bancos) |
+| `zylos-cli doutor` | Diagnóstico desta máquina (executores, bancos, ganchos, restos de instalações e versão atrasada) |
 | `zylos-cli crawl <url>` | Rastreia um site nesta máquina |
 | `zylos-cli mobile ...` | Fluxos de teste YAML num Android |
 | `zylos-cli mcp` | O zylos como servidor MCP por stdio |
 | `zylos-cli acp --bot <nome>` | Um bot dentro de Zed, JetBrains, Neovim ou Emacs |
 | `zylos-cli problema...` | Relatório de problema pronto para issue, sem dado pessoal (nada é enviado) |
+| `zylos-cli desinstalar [--sim] [--apagar-dados]` | Mostra o plano de remoção; com `--sim` desliga o daemon (marcador `parar-daemon`), tira só as entradas do zylos das configs de outros programas e, com `--apagar-dados`, apaga `~/.zylos` se tiver o arquivo `.zylos-pasta` (nunca a pasta de `ZYLOS_DADOS`) |
 
 ### Variáveis de ambiente
 

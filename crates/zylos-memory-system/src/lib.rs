@@ -14,6 +14,7 @@ pub mod context_room;
 pub mod contradiction;
 pub mod document_spaces;
 pub mod error;
+pub mod forca;
 #[cfg(feature = "lancedb")]
 pub mod lancedb_adapter;
 pub mod lifecycle;

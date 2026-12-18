@@ -1,0 +1,141 @@
+{
+  "versao": 1,
+  "skills": {
+    "acceptance-criteria-author": {
+      "impressao": "29caa59e1b4ef747d2c9c34e6d8d224481db21c8c5323b07df6ecaf80b376493",
+      "origem": "nao_verificada"
+    },
+    "access-control-author": {
+      "impressao": "baadf1aaf3755916f7f653488c96a1d2cd7e8982465ec9d762f7e721daffaf68",
+      "origem": "nao_verificada"
+    },
+    "agents-rules-author": {
+      "impressao": "cb66daff7f98919b9b632b22d8c5007be5a6a2e2973abd2f263dccdf2301daed",
+      "origem": "nao_verificada"
+    },
+    "aiops-observability": {
+      "impressao": "c0bf028e05b8a8f289f478a0180bd503ff12c339645e6dd40e28d1ee7e78ed24",
+      "origem": "nao_verificada"
+    },
+    "anti-slop-filter": {
+      "impressao": "81a62e3584117229d1048254bdf8868d931364e084d53150511939cce1db58aa",
+      "origem": "nao_verificada"
+    },
+    "app-flow-author": {
+      "impressao": "845f8d57fe916ac99a712abf708f08e6399828b568dc8ef2a4a82399fcdead8a",
+      "origem": "nao_verificada"
+    },
+    "architecture-author": {
+      "impressao": "401898ed1bee398006cee08e706819a77be284449c35f4eff4f7f9412e5dbea7",
+      "origem": "nao_verificada"
+    },
+    "continuous-monitoring": {
+      "impressao": "e6637a267d28a411a85ce2fea1d735244a25d46c3852d00f2e0a4142cab5d107",
+      "origem": "nao_verificada"
+    },
+    "coordenar-subagentes": {
+      "impressao": "8dfce414111e4d91a208bd7f55c990af6691d6339a23288c967ee9013f2fc03c",
+      "origem": "nao_verificada"
+    },
+    "dashboard-author": {
+      "impressao": "781ec5df16ec5a143862a5138a6a5e3b6d93e6ccc1f5536b9e3d84380441920d",
+      "origem": "nao_verificada"
+    },
+    "design-system-author": {
+      "impressao": "8546f9926fff96b570c1be2fc38a120c661ec28d122fb59b3e17491a90cc2e06",
+      "origem": "nao_verificada"
+    },
+    "finance-csv": {
+      "impressao": "0301df97f7ea737166b28544226ab5ddee09c33ffa48423b3c04446645b22536",
+      "origem": "nao_verificada"
+    },
+    "handoff-author": {
+      "impressao": "ca68d602e14cb2d6cfbe514f419dd42dcef2158e8424220f711a81e40941ba3e",
+      "origem": "nao_verificada"
+    },
+    "implementation-plan-author": {
+      "impressao": "0de92ad12e15b4869b2ac289b83e4f5194b89bcb54f0878de46da27f418210cf",
+      "origem": "nao_verificada"
+    },
+    "isolated-audit": {
+      "impressao": "0bc9926ef321338f67e41feff073ac5f3a72d83f16274f24bfc65960a281ebed",
+      "origem": "nao_verificada"
+    },
+    "mordida-protocol": {
+      "impressao": "520b3a96dba45137f0c85019b16f917a72dc594631552aceab5f7674b2826ddb",
+      "origem": "nao_verificada"
+    },
+    "playbook-author": {
+      "impressao": "b783de673ec1230ec4c8d28668eb57fb64ecefd3ead27acd1372180fd1a8d3ad",
+      "origem": "nao_verificada"
+    },
+    "pop-author": {
+      "impressao": "29aad51739e17da04d13267414b58965308c41a927730d4bbbd8e3949dc8c42e",
+      "origem": "nao_verificada"
+    },
+    "pot-author": {
+      "impressao": "5b00b20ccb4d0d7f9fcb2e0815efa96fc8b4cfd117ecd9846bf3bd68ee4a4979",
+      "origem": "nao_verificada"
+    },
+    "prd-author": {
+      "impressao": "840854aa0f1f67ec2445ff17429c7db0b5ea0230be8981230139cfe570c4f9d1",
+      "origem": "nao_verificada"
+    },
+    "professional-loop": {
+      "impressao": "a988fa39b89d0a7a4b2c22780636669c2aa813476b644a666d39406d1ef9642f",
+      "origem": "nao_verificada"
+    },
+    "project-memory-author": {
+      "impressao": "bad1c4d1aaebac5b2d8b3bfda0647c41c0d6885975d0fac26d0b85bc19840483",
+      "origem": "nao_verificada"
+    },
+    "project-structure-author": {
+      "impressao": "654235cea2173c6e734e4748f30665af0d56fe5a7626fb26b08c0f5b6fb87503",
+      "origem": "nao_verificada"
+    },
+    "review-prompts": {
+      "impressao": "a4acf5c9c272fc905ac4190974f694d7836a05d78f8d98e725be2a6235089019",
+      "origem": "nao_verificada"
+    },
+    "runbook-builder": {
+      "impressao": "a569e6987b5988d4b9f33d1d75e1910f8f2acb6a78c24258b71c2919928ee5a7",
+      "origem": "nao_verificada"
+    },
+    "soar-orchestration": {
+      "impressao": "c45663775e78cfb05dd6631c88d000fe8714aa1ee8deb30965b6037196e7bfcc",
+      "origem": "nao_verificada"
+    },
+    "sop-author": {
+      "impressao": "5a5e02c75a96150f1e0815044002ef08e074139eda36596041d067d9c9d3f8c8",
+      "origem": "nao_verificada"
+    },
+    "spec-author": {
+      "impressao": "8e7a11ce2dbe09ecdf37169fe284ccde7ca8a6662992ff762582f575201fb25c",
+      "origem": "nao_verificada"
+    },
+    "staged-deploy-author": {
+      "impressao": "b8272c7a5fdf41b822022122b540070099fc0570996191b9dff8ea53e4d6b4aa",
+      "origem": "nao_verificada"
+    },
+    "subagent-driven-dev": {
+      "impressao": "ea8f3f3c6e6016e69868466c33f39c1c560098535a866f330e960ee1b5d343e2",
+      "origem": "nao_verificada"
+    },
+    "testing-checklist-author": {
+      "impressao": "d726e315f6937b210e554ced8f955ccd96635e711d598d6405152f16f77676e0",
+      "origem": "nao_verificada"
+    },
+    "web-research-exa": {
+      "impressao": "c16661324e8855e2eabf06a58d80eafd96003ea7dd0dc13cc076e2e595845d01",
+      "origem": "nao_verificada"
+    },
+    "web-research-firecrawl": {
+      "impressao": "f83f8eba83089e8a7601c25813327bcb05a3111e8ca6a0d6c956a1fc11c23ecb",
+      "origem": "nao_verificada"
+    },
+    "web-research-parallel": {
+      "impressao": "ff085a4fe5146809d5f260dac3d76140cd470c012253af0f2a2aa94fe91fe082",
+      "origem": "nao_verificada"
+    }
+  }
+}

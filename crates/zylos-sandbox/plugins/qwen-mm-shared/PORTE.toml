@@ -1,0 +1,25 @@
+# Tabela de porte do qwen-mm-shared (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/QwenLM/Qwen-MM-Plugins"
+commit = "eea016154bf6e85a9a2d45331e7ae4e786a412c1"
+
+[[arquivo]]
+caminho = "src/shared/image.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-shared/src/imagem.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_shared.rs::porte_wasm_do_shared_passa_no_portao"
+falta = "o resto do arquivo (portado só norm_to_pixel, budget_to_pixels e smart_resize)"
+
+[[arquivo]]
+caminho = "src/shared/video.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-shared/src/tempo.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_shared.rs::porte_wasm_do_shared_passa_no_portao"
+falta = "o resto do arquivo (portado só parse_time, format_timestamp e compute_dynamic_fps)"
+
+[[arquivo]]
+caminho = "src/capabilities/api/qwen_mm_plugins_api/vl/grounding.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-shared/src/grounding.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_shared.rs::porte_wasm_do_shared_passa_no_portao"
+falta = "o resto do arquivo (portado só o parse_grounding)"

@@ -223,7 +223,10 @@ fn remover_pasta(pasta: &Path) {
             }
             let mut perm = meta.permissions();
             if perm.readonly() {
-                #[allow(clippy::permissions_set_readonly_false)]
+                #[allow(
+                    clippy::permissions_set_readonly_false,
+                    reason = "apagar a pasta exige tirar o somente-leitura de arquivos no Windows"
+                )]
                 perm.set_readonly(false);
                 let _ = std::fs::set_permissions(e.path(), perm);
             }

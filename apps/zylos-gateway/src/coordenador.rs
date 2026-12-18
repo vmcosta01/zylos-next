@@ -54,6 +54,9 @@ const FALHAS_NO_PEDIDO: usize = 10;
 const VOLTA_MAXIMA: Duration = Duration::from_secs(30 * 60);
 /// Quanto tempo o vigia acompanha uma conversa (ela pode esperar uma pessoa por horas).
 const VIGIA_MAXIMO: Duration = Duration::from_secs(24 * 3600);
+/// Quantas vezes um motivo volta para a fila quando a volta do coordenador falha ou passa do
+/// tempo (43.9); depois disso ele aparece como "não atendido".
+const TENTATIVAS_DA_TRIAGEM: u32 = 2;
 /// A resposta do coordenador que quer dizer "nada a dizer à pessoa".
 use zylos_empresa::projeto::SEM_RESPOSTA;
 
@@ -155,6 +158,8 @@ struct Fila {
     motivos: Mutex<Vec<String>>,
     respostas: Mutex<Vec<Resposta>>,
     rodando: AtomicBool,
+    /// Falhas seguidas de cada motivo (43.9).
+    falhas: Mutex<std::collections::HashMap<String, u32>>,
 }
 
 impl Fila {
@@ -170,6 +175,35 @@ impl Fila {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .is_empty()
+    }
+
+    /// Depois de uma volta: com sucesso, os motivos dela zeram; com falha, cada um volta para
+    /// a fila até [`TENTATIVAS_DA_TRIAGEM`] vezes. Devolve os que esgotaram (não atendidos).
+    fn depois_da_volta(&self, motivos: Vec<String>, ok: bool) -> Vec<String> {
+        let mut falhas = self.falhas.lock().unwrap_or_else(|e| e.into_inner());
+        if ok {
+            for m in &motivos {
+                falhas.remove(m);
+            }
+            return Vec::new();
+        }
+        let mut voltam = Vec::new();
+        let mut esgotados = Vec::new();
+        for m in motivos {
+            let n = falhas.entry(m.clone()).or_insert(0);
+            *n += 1;
+            if *n <= TENTATIVAS_DA_TRIAGEM {
+                voltam.push(m);
+            } else {
+                falhas.remove(&m);
+                esgotados.push(m);
+            }
+        }
+        self.motivos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(voltam);
+        esgotados
     }
 }
 
@@ -424,6 +458,14 @@ fn acordar_com(
                 continue;
             }
             let r = uma_volta(&p, &motivos).await;
+            for m in fila.depois_da_volta(motivos, r.is_ok()) {
+                let texto = format!(
+                    "Pedido não atendido depois de {} tentativas: {m}",
+                    TENTATIVAS_DA_TRIAGEM + 1
+                );
+                let _ = p.postar(Autor::Sistema, &texto, None, None);
+                aviso_do_projeto(&p, zylos_empresa::projeto::EstadoConversa::Falhou, &texto).await;
+            }
             for tx in respostas {
                 let _ = tx.send(r.clone());
             }
@@ -1487,7 +1529,8 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
             n += checkins(st, &loja, &quem, &e.nome, agora).await;
-            resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
+            let chefe = e.chefe_geral().map(|c| c.bot.clone());
+            resumo_de_fora(st, &loja, &quem, &e.nome, chefe.as_deref(), agora).await;
         }
     }
     n
@@ -2047,6 +2090,7 @@ async fn resumo_de_fora(
     loja: &Loja,
     quem: &Identidade,
     nome: &str,
+    chefe: Option<&str>,
     agora: chrono::DateTime<chrono::Utc>,
 ) {
     if !crate::canais_api::telegram_para_avisos(st, quem) {
@@ -2055,21 +2099,67 @@ async fn resumo_de_fora(
     if crate::projetos_api::pessoa_presente(st, quem, nome) {
         return;
     }
-    let r = {
+    let avisos = {
         let _g = st.areas.empresas.trava.lock().await;
         let mut f = loja.avisos(nome);
-        let r = f.resumo_de_fora(agora, quieto_min());
-        if r.is_some() {
+        let avisos = f.de_fora(agora, quieto_min());
+        if avisos.is_some() {
             if let Err(m) = loja.gravar_avisos(nome, &f) {
                 tracing::warn!(projeto = %nome, erro = %m, "resumo não marcado");
                 return;
             }
         }
-        r
+        avisos
     };
-    if let Some(r) = r {
-        crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{r}")).await;
-    }
+    let Some(avisos) = avisos else {
+        return;
+    };
+    // F61.8: os avisos de todas as conversas (bots) do projeto viram um aviso só. Lote
+    // simples sai pronto, sem modelo; com algo que pede a pessoa ou falhou, o modelo barato
+    // do coordenador reescreve curto (sem ele, ou se falhar, vale o pronto).
+    let Some(pronto) = zylos_empresa::projeto::resumo(&avisos) else {
+        return;
+    };
+    let texto = match zylos_empresa::projeto::pedido_de_aviso(nome, &avisos) {
+        Some(pedido) => match chefe {
+            Some(bot) => aviso_pelo_modelo(st, &quem.tenant, bot, &pedido)
+                .await
+                .unwrap_or(pronto),
+            None => pronto,
+        },
+        None => pronto,
+    };
+    crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{texto}")).await;
+}
+
+/// F61.8: o modelo barato (`[modelos] resumo`) do bot do coordenador escreve o aviso.
+/// `None` sem modelo barato, com erro, demora (30 s) ou resposta vazia ou longa demais.
+async fn aviso_pelo_modelo(
+    st: &ExecucoesState,
+    tenant: &str,
+    bot: &str,
+    pedido: &str,
+) -> Option<String> {
+    let cerebro = crate::execucoes_api::resumidor_do_bot(st, tenant, bot).await?;
+    let mensagens = [zylos_pensar::conversa::Mensagem::usuario(
+        pedido.to_string(),
+    )];
+    let resposta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        cerebro.pensar(
+            "Você escreve avisos curtos e fiéis ao que recebe.",
+            &mensagens,
+            &[],
+        ),
+    )
+    .await
+    .ok()?
+    .map_err(|e| tracing::debug!(erro = ?e, "aviso sem modelo"))
+    .ok()?;
+    let texto = resposta.texto();
+    let texto = texto.trim();
+    (!texto.is_empty() && texto.chars().count() <= zylos_empresa::projeto::MAX_AVISO_MODELO)
+        .then(|| texto.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -3749,6 +3839,23 @@ pub(crate) async fn escolha_para_a_conversa(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn triagem_que_falha_volta_duas_vezes_e_depois_nao_atendido() {
+        let f = Fila::default();
+        for _ in 0..TENTATIVAS_DA_TRIAGEM {
+            assert!(f.depois_da_volta(vec!["pedido".into()], false).is_empty());
+            assert_eq!(f.tirar().0, ["pedido"]);
+        }
+        assert_eq!(f.depois_da_volta(vec!["pedido".into()], false), ["pedido"]);
+        assert!(f.vazia());
+        // Contagem zerada: o mesmo motivo mais tarde ganha as tentativas de novo.
+        assert!(f.depois_da_volta(vec!["pedido".into()], false).is_empty());
+        f.tirar();
+        assert!(f.depois_da_volta(vec!["pedido".into()], true).is_empty());
+        assert!(f.vazia());
+        assert!(f.falhas.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn pr_aberto_vem_do_resultado_sem_erro_do_abrir_pr() {

@@ -30,3 +30,6 @@ axum = { workspace = true }
 [[example]]
 name = "modelo_falso"
 test = true
+
+[lints]
+workspace = true

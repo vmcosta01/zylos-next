@@ -3,7 +3,8 @@
 //! `GET /api/v1/health` continua público e curto (só diz que o gateway responde). O detalhe
 //! (`GET /api/v1/health/detalhada`) conta o que existe na instalação, então só quem a
 //! administra lê: `{versao, uptime_s, pasta_dados, bancos: {nome: "ok" | "erro: ..."},
-//! executores, provedores_configurados, pendentes_aprovacao}`. Provedores saem só pelo nome.
+//! executores, provedores_configurados, pendentes_aprovacao, vigia}`. Provedores saem só pelo nome.
+//! `vigia` (F62.4) diz se o laço do gateway travou: `{voltas, travamentos, pior_atraso_ms, dormido_s}`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +15,31 @@ use axum::{extract::State, routing::get, Json, Router};
 use serde_json::{json, Value};
 
 static INICIO: OnceLock<Instant> = OnceLock::new();
+static VIGIA: OnceLock<zylos_relogio::vigia::VigiaAtivo> = OnceLock::new();
+
+/// F62.4: começa a vigiar o laço do gateway (a primeira chamada vale). Precisa do runtime.
+pub fn iniciar_vigia() {
+    VIGIA.get_or_init(|| {
+        zylos_relogio::vigia::iniciar(
+            "gateway",
+            Arc::new(zylos_relogio::RelogioSistema),
+            zylos_relogio::vigia::Config::default(),
+        )
+    });
+}
+
+/// O relatório do vigia em JSON: travamentos, pior atraso e quanto o PC dormiu.
+pub fn vigia_json() -> Value {
+    VIGIA.get().map_or(Value::Null, |v| {
+        let r = v.relatorio();
+        json!({
+            "voltas": r.voltas,
+            "travamentos": r.travamentos,
+            "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
+            "dormido_s": r.dormido.as_secs(),
+        })
+    })
+}
 
 /// Marca a subida do gateway (a primeira chamada vale).
 pub fn marcar_inicio() {
@@ -78,6 +104,7 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         "executores": executores,
         "provedores_configurados": provedores,
         "pendentes_aprovacao": pendentes,
+        "vigia": vigia_json(),
     }))
 }
 

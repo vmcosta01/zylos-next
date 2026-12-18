@@ -466,6 +466,19 @@ impl Observador for Gravador {
     }
 }
 
+/// F43.8: vai para o modelo quando uma execução caída continua sozinha.
+pub const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução e voltou. Antes de repetir \
+     qualquer ação, confira o que já foi feito (git status/log, PRs e comentários, arquivos \
+     gravados, mensagens enviadas) e não repita o que já aconteceu.";
+
+/// Põe a [`NOTA_RETOMADA`] no fim da conversa, sem duplicar em quedas seguidas.
+pub fn anotar_retomada(e: &mut Execucao) {
+    let nota = Mensagem::usuario(NOTA_RETOMADA);
+    if e.mensagens.last() != Some(&nota) {
+        e.mensagens.push(nota);
+    }
+}
+
 /// O que fazer com uma execução que estava rodando quando o processo caiu.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Retomada {
@@ -850,5 +863,10 @@ mod tests {
         // Nada pendente.
         let mut e = execucao();
         assert_eq!(preparar_retomada(&mut e, &reg, None), Retomada::Continuar);
+
+        anotar_retomada(&mut e);
+        anotar_retomada(&mut e);
+        assert_eq!(e.mensagens.last(), Some(&Mensagem::usuario(NOTA_RETOMADA)));
+        assert_eq!(e.mensagens.len(), 2);
     }
 }

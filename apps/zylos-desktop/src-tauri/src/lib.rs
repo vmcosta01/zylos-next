@@ -7,8 +7,6 @@
 //!   para o cockpit saber onde está o gateway;
 //! - vive na bandeja ([`bandeja`]), abre uma instância só e lembra tamanho e posição da janela.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-
 pub mod atalhos;
 pub mod atualizacao;
 pub mod backup_gateway;

@@ -1,5 +1,5 @@
 // Teste contra a GhostCLI DE VERDADE. Só roda com GHOSTCLI_API_KEY (no CI: runner do PC do Victor,
-// porque a chave só aceita o IP dele). Sem chave, pula. Gasta poucos tokens (respostas de até 20).
+// porque a chave só aceita o IP dele). Sem chave, pula. Gasta poucos tokens (respostas de até 200).
 // Além do caminho feliz, confere que as falhas gravadas em falhas-reais.json continuam iguais na
 // GhostCLI: se ela mudar o formato do erro, este teste avisa antes de os testes sem chave mentirem.
 import { test } from 'node:test';
@@ -24,7 +24,7 @@ test('ao vivo: modelos lista o modelo padrão', { skip: pular }, async () => {
 test('ao vivo: perguntar responde pela GhostCLI', { skip: pular, timeout: 180_000 }, async () => {
   const c = subir({ GHOSTCLI_API_KEY: CHAVE, GHOSTCLI_TIMEOUT_MS: '150000' });
   try {
-    const r = await c.chamar('perguntar', { prompt: 'Responda só com a palavra OK.', max_tokens: 20 });
+    const r = await c.chamar('perguntar', { prompt: 'Responda só com a palavra OK.', max_tokens: 200 });
     assert.equal(r.erro, false, r.texto);
     assert.match(r.texto, /OK/i);
     assert.match(r.texto, /via GhostCLI · entrada \d+ \/ saída \d+ tokens/);

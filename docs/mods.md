@@ -37,6 +37,9 @@ com `mod.toml`, `mod.wasm`, a assinatura e os recursos precisa ir para
 Se o mod mudar as permissões, a aprovação antiga deixa de valer (a aprovação
 guarda o hash das permissões em `<casa>/mods-aprovados.json`).
 
+Sem terminal (script, CI) ou com `ZYLOS_SEM_TELA=1`, `mods aprovar` não espera resposta: para na
+hora e pede `--sim` (F60.14).
+
 ## mod.toml
 
 ```toml

@@ -27,7 +27,10 @@ pub enum SubagentState {
 }
 
 impl SubagentState {
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "serialização do estado para logs e API; a tela ainda não a consome"
+    )]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Queued => "queued",

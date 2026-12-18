@@ -343,7 +343,10 @@ mod testes {
 
     /// As funções `sqlx` rodam dentro de handlers do axum: o futuro tem de ser `Send`.
     #[cfg(feature = "sqlx")]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "função que só compila para provar que os futuros são Send"
+    )]
     fn futuros_sao_send(pool: &'static sqlx::SqlitePool) {
         fn send<T: Send>(_: T) {}
         send(aplicar_sqlx(pool, &[V1]));

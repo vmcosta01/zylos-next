@@ -8,6 +8,8 @@ description = "A2A (Agent2Agent) 1.0 no zylos: tipos do protocolo, mapeamento de
 
 [dependencies]
 zylos-egress = { workspace = true }
+# F59.11: rastro do fio por sessão (`ZYLOS_RASTRO_FIO`).
+zylos-acp = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

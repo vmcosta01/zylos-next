@@ -4,6 +4,14 @@ on:
   pull_request:
     branches: [ "main", "master" ]
     types: [opened, synchronize, reopened]
+    # F62.2: PR só de documentação não gera prévia do cockpit (mesma lista do job
+    # "O que mudou" do ci.yml).
+    paths-ignore:
+      - 'docs/**'
+      - 'analises/**'
+      - 'reports/**'
+      - '*.md'
+      - 'LICENSE'
 
 # Só a prévia do último push do PR interessa (ver ci.yml).
 concurrency:
@@ -12,8 +20,6 @@ concurrency:
 
 permissions:
   contents: read
-  deployments: write
-  pull-requests: write
 
 jobs:
   build-cockpit:
@@ -21,12 +27,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install trunk
-        uses: taiki-e/install-action@trunk
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: trunk
       - name: Install wasm-opt dependencies
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build cockpit WASM (release)
@@ -42,6 +54,10 @@ jobs:
   deploy-preview:
     name: Deploy to Cloudflare Pages Preview
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: write
     needs: [build-cockpit]
     outputs:
       preview-url: ${{ steps.deploy.outputs.deployment-url }}
@@ -59,7 +75,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=zylos-cockpit-preview --branch=${{ github.head_ref }}
       - name: Comment PR with preview URL
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const url = '${{ steps.deploy.outputs.deployment-url }}';
