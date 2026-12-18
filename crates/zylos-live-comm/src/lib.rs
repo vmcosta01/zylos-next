@@ -4,16 +4,20 @@
 
 #![forbid(unsafe_code)]
 
-/// Eventos e streaming AG-UI para comunicação em tempo real.
+/// F49.11: o agente da reunião responde quando chamado pelo nome.
+pub mod agente_sala;
 pub mod agui;
 /// Módulo approval.
 pub mod approval;
+/// Eventos e streaming AG-UI para comunicação em tempo real.
+pub mod ata;
 /// Módulo auth.
 pub mod auth;
 /// Módulo cache.
 pub mod cache;
 /// Módulo cockpit.
 pub mod cockpit;
+pub mod controle;
 /// Módulo equivalence approval.
 pub mod equivalence_approval;
 /// Tipos e estruturas de erros para live-comm.
@@ -36,8 +40,14 @@ pub mod openapi;
 pub mod outcome;
 /// Módulo rate limit.
 pub mod rate_limit;
+/// F49.9: reuniões marcadas (agenda, lembretes, agentes acordados com a pauta).
+pub mod reunioes;
 /// Rotas HTTP e endpoints da API live-comm.
 pub mod routes;
+/// F49.3: convites fortes e DTLS-SRTP obrigatório da sala de reunião.
+pub mod sala;
+/// F49.4: sala de espera e sinalização da sala de reunião.
+pub mod salas;
 /// Módulo security.
 pub mod security;
 /// Módulo sentinel.

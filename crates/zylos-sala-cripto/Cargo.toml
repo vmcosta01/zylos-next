@@ -1,0 +1,19 @@
+[package]
+name = "zylos-sala-cripto"
+version = "0.1.0"
+license.workspace = true
+edition = "2021"
+description = "F49.18: criptografia ponta a ponta da sala (cifra por quadro no estilo SFrame e grupo de chaves), pura e compilável para wasm"
+
+[dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+hkdf = "0.12"
+sha2 = "0.10"
+thiserror = "2"
+openmls = { version = "0.6", features = ["js"] }
+openmls_rust_crypto = "0.3"
+openmls_basic_credential = "0.3"
+openmls_traits = "0.3"
+
+[lints]
+workspace = true

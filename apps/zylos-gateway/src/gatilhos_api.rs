@@ -389,7 +389,7 @@ pub fn ligar(st: ExecucoesState) {
                     for c in &mudou {
                         ds.extend(g.casar(&Evento::ArquivoMudou { caminho: c }));
                     }
-                    let agora = chrono::Local::now().naive_local();
+                    let agora = chrono::Local::now().fixed_offset();
                     let m = agora.format("%Y%m%d%H%M").to_string();
                     let novo_minuto = g.minuto.lock().map(|mut x| {
                         let n = *x != m;
