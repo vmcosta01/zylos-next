@@ -1366,7 +1366,7 @@ mod navegador {
             let _ = h.replace_state_with_url(&JsValue::NULL, "", Some(&caminho));
         }
         let (Some(sala), Some(convite)) = (sala, convite) else {
-            return view! { <div class="sala"><h1>"Sala de reunião"</h1><p>"Link inválido ou incompleto."</p></div> }
+            return view! { <div class="sala"><h1>{crate::t!("Sala de reunião", "Meeting room")}</h1><p>{crate::t!("Link inválido ou incompleto.", "Invalid or incomplete link.")}</p></div> }
                 .into_any();
         };
         let url = super::url_sinal(&local.origin().unwrap_or_default(), &sala);
@@ -1422,20 +1422,20 @@ mod navegador {
             .is_some_and(|ua| super::eh_celular(&ua));
         view! {
             <div class="sala">
-                <h1>"Sala de reunião"</h1>
+                <h1>{crate::t!("Sala de reunião", "Meeting room")}</h1>
                 <Show when=move || celular>
                     <p class="sala-aviso-celular">{super::AVISO_CELULAR}</p>
                 </Show>
                 <Show when=move || tela.cifrada.get()>
                     <p class="sala-cifrada">
-                        "Sala cifrada ponta a ponta: o servidor não vê nem ouve a reunião. Código de segurança: "
+                        {crate::t!("Sala cifrada ponta a ponta: o servidor não vê nem ouve a reunião. Código de segurança: ", "End-to-end encrypted room: the server can neither see nor hear the meeting. Safety code: ")}
                         <strong class="sala-codigo">{move || tela.codigo.get().unwrap_or_else(|| "preparando…".into())}</strong>
-                        " (confiram em voz alta: tem que ser igual para todos)."
+                        {crate::t!(" (confiram em voz alta: tem que ser igual para todos).", " (read it aloud: it must be the same for everyone).")}
                     </p>
                 </Show>
                 <Show when=move || tela.fase.get() == Fase::Inicio>
-                    <label>"Seu nome " <input prop:value=nome on:input=move |e| nome.set(event_target_value(&e))/></label>
-                    <button on:click=entrar.clone()>"Entrar"</button>
+                    <label>{crate::t!("Seu nome ", "Your name ")} <input prop:value=nome on:input=move |e| nome.set(event_target_value(&e))/></label>
+                    <button on:click=entrar.clone()>{crate::t!("Entrar", "Join")}</button>
                 </Show>
                 <p>{move || match tela.fase.get() {
                     Fase::Entrando => "Entrando…".to_string(),
@@ -1452,33 +1452,33 @@ mod navegador {
                     {move || tela.pedido_gravacao.get().map(|por| view! {
                         <div class="sala-consentimento" role="alertdialog">
                             <p>{format!("{por} quer gravar a reunião. A gravação só acontece se todos aceitarem.")}</p>
-                            <button on:click=move |_| responder_gravacao(true)>"Aceito ser gravado"</button>
-                            <button on:click=move |_| responder_gravacao(false)>"Não aceito"</button>
+                            <button on:click=move |_| responder_gravacao(true)>{crate::t!("Aceito ser gravado", "I agree to be recorded")}</button>
+                            <button on:click=move |_| responder_gravacao(false)>{crate::t!("Não aceito", "I do not agree")}</button>
                         </div>
                     })}
                     {move || tela.alerta.get().map(|m| view! { <p class="sala-alerta" role="alert">{m}</p> })}
                     <Show when=move || tela.escuta.get()>
-                        <p class="sala-escuta" role="status">"O agente do dono está ouvindo e transcrevendo."</p>
+                        <p class="sala-escuta" role="status">{crate::t!("O agente do dono está ouvindo e transcrevendo.", "The owner's agent is listening and transcribing.")}</p>
                         <button on:click=move |_| {
                             tela.alerta.set(None);
                             mostrar_tela(tela);
-                        }>"Mostrar minha tela ao agente"</button>
+                        }>{crate::t!("Mostrar minha tela ao agente", "Show my screen to the agent")}</button>
                     </Show>
                     <Show when=move || tela.controle_disponivel.get() && !tela.sou_dono.get() && tela.controle.get().is_none()>
                         <button on:click=move |_| {
                             ligar_teclado_do_controle();
                             enviar(json!({ "tipo": "controle_pedir" }));
                             tela.alerta.set(Some("Pedido de controle enviado ao dono.".into()));
-                        }>"Pedir controle da tela do dono"</button>
+                        }>{crate::t!("Pedir controle da tela do dono", "Ask to control the owner's screen")}</button>
                     </Show>
                     {move || tela.pedido_controle.get().map(|(_, nome)| view! {
                         <p class="sala-controle-pedido" role="alert">
                             {format!("{nome} pede o controle da sua tela (mouse e teclado). ")}
-                            <button on:click=move |_| enviar(json!({ "tipo": "controle_responder", "aceito": true, "minutos": 5 }))>"Permitir por 5 min"</button>
+                            <button on:click=move |_| enviar(json!({ "tipo": "controle_responder", "aceito": true, "minutos": 5 }))>{crate::t!("Permitir por 5 min", "Allow for 5 min")}</button>
                             <button on:click=move |_| {
                                 enviar(json!({ "tipo": "controle_responder", "aceito": false }));
                                 tela.pedido_controle.set(None);
-                            }>"Recusar"</button>
+                            }>{crate::t!("Recusar", "Decline")}</button>
                         </p>
                     })}
                     {move || tela.controle.get().map(|(para, nome, segundos)| {
@@ -1487,7 +1487,7 @@ mod navegador {
                             <p class="sala-controle" role="status">
                                 {super::texto_controle(&nome, eu, segundos)}
                                 <Show when=move || eu || tela.sou_dono.get()>
-                                    <button on:click=move |_| enviar(json!({ "tipo": "controle_devolver" }))>"Devolver o controle"</button>
+                                    <button on:click=move |_| enviar(json!({ "tipo": "controle_devolver" }))>{crate::t!("Devolver o controle", "Give control back")}</button>
                                 </Show>
                             </p>
                         }
@@ -1500,7 +1500,7 @@ mod navegador {
                         <button disabled=move || tela.gerando_ata.get() on:click=move |_| {
                             tela.alerta.set(None);
                             enviar(json!({ "tipo": "gerar_ata" }));
-                        }>"Gerar ata"</button>
+                        }>{crate::t!("Gerar ata", "Write minutes")}</button>
                     </Show>
                     {move || {
                         let p = tela.precos.get()?;
@@ -1519,18 +1519,18 @@ mod navegador {
                         })
                     }}
                     <Show when=move || tela.gerando_ata.get()>
-                        <p class="sala-ata-andamento" role="status">"Escrevendo a ata da reunião…"</p>
+                        <p class="sala-ata-andamento" role="status">{crate::t!("Escrevendo a ata da reunião…", "Writing the meeting minutes…")}</p>
                     </Show>
                     {move || tela.ata.get().map(|ata| view! {
-                        <section class="sala-ata" aria-label="Ata da reunião">
-                            <h2>"Ata da reunião"</h2>
+                        <section class="sala-ata" aria-label=crate::t!("Ata da reunião", "Meeting minutes")>
+                            <h2>{crate::t!("Ata da reunião", "Meeting minutes")}</h2>
                             <p>{ata.resumo}</p>
                             <Show when={let n = ata.decisoes.len(); move || n > 0}>
-                                <h3>"Decisões"</h3>
+                                <h3>{crate::t!("Decisões", "Decisions")}</h3>
                             </Show>
                             <ul>{ata.decisoes.into_iter().map(|d| view! { <li>{d}</li> }).collect_view()}</ul>
                             <Show when={let n = ata.tarefas.len(); move || n > 0}>
-                                <h3>"Tarefas"</h3>
+                                <h3>{crate::t!("Tarefas", "Tasks")}</h3>
                             </Show>
                             <ul class="sala-ata-tarefas">{ata.tarefas.into_iter().map(|t| {
                                 let quem = t.responsavel.unwrap_or_else(|| "sem responsável".into());
@@ -1540,7 +1540,7 @@ mod navegador {
                         </section>
                     })}
                     <Show when=move || !tela.falas.get().is_empty()>
-                        <ol class="sala-transcricao" aria-live="polite" aria-label="Transcrição">
+                        <ol class="sala-transcricao" aria-live="polite" aria-label=crate::t!("Transcrição", "Transcript")>
                             {move || tela.falas.get().into_iter().map(|(quem, texto)| view! {
                                 <li><strong>{quem}": "</strong>{texto}</li>
                             }).collect_view()}
@@ -1551,8 +1551,8 @@ mod navegador {
                     <For each=move || tela.na_espera.get() key=|(id, _)| id.clone() let:pessoa>
                         <li>
                             {pessoa.1.clone()} " quer entrar "
-                            <button on:click={let id = pessoa.0.clone(); move |_| decidir("aprovar", id.clone())}>"Aprovar"</button>
-                            <button on:click={let id = pessoa.0.clone(); move |_| decidir("recusar", id.clone())}>"Recusar"</button>
+                            <button on:click={let id = pessoa.0.clone(); move |_| decidir("aprovar", id.clone())}>{crate::t!("Aprovar", "Approve")}</button>
+                            <button on:click={let id = pessoa.0.clone(); move |_| decidir("recusar", id.clone())}>{crate::t!("Recusar", "Decline")}</button>
                         </li>
                     </For>
                 </ul>

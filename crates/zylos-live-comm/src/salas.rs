@@ -1202,7 +1202,6 @@ mod tests {
         use crate::reunioes::{Agenda, NovaReuniao};
         let agora = Utc::now();
         let inicio = (agora + Duration::hours(2))
-            .with_timezone(&chrono_tz::UTC)
             .format("%Y-%m-%dT%H:%M")
             .to_string();
         let mut agenda = Agenda::default();
