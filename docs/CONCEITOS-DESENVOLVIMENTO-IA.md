@@ -8,7 +8,7 @@
 >
 > **Regra sem verificação é sugestão.** Toda regra traz uma linha **"Como se verifica"**: comando ou CI automático quando existir; senão "revisão por outro modelo"; senão "checagem no fechamento da fase" (auditoria `isolated-audit` com Fable). Onde deveria existir ferramenta e não existe, a regra está marcada como **LACUNA**.
 >
-> Fontes: Vibe Coding MD Files Guide · Vibe Coding Complete Guide (33 steps) · App Planning Guide (4 Prompts) · Beginner Template Pack · vibe-coding-context-kit · criar_estrutura.py · estrutura-projeto-agente-ia.md · Requisitos Victor Costa · LICOES.md · CLAUDE.md · lições do projeto zylos-next (11–12/2026).
+> Fontes: Vibe Coding MD Files Guide · Vibe Coding Complete Guide (33 steps) · App Planning Guide (4 Prompts) · Beginner Template Pack · vibe-coding-context-kit · criar_estrutura.py · estrutura-projeto-agente-ia.md · Requisitos do Victor · LICOES.md · CLAUDE.md · lições do projeto zylos-next (11–12/2026).
 >
 > CÓRTEX (sistema antigo, em JavaScript) é citado apenas como fonte histórica de ideias. Nenhuma ferramenta dele é usada ou exigida aqui.
 >
@@ -160,7 +160,7 @@ Os 22 conceitos mantêm a numeração #1..#22. Cada um traz **Regra**, **Arquivo
 **Regra:** Isolamento por tenant (identidade) é aplicado no servidor, no gateway. Nunca só no cliente: UI que esconde botão não é autorização. Toda decisão "quem pode fazer o quê" é documentada e tem teste do caso de acesso negado.
 **Arquivo:** `SECURITY.md`
 **Fonte:** Requisito Victor
-**Como se verifica:** os testes de isolamento do gateway rodam no `ci.yml`; `cargo xtask aneis` confere as fronteiras entre crates. Skill `access-control-author` ao escrever.
+**Como se verifica:** os testes de isolamento por tenant do gateway rodam na suíte de testes do `ci.yml`. Regra de acesso nova: revisão por outro modelo (skill `access-control-author` ao escrever).
 **Contra-exemplo:** Tenant A lê dados do tenant B porque o filtro foi feito na tela.
 
 ### 14. Cockpit como Sistema Operacional Vivo
@@ -341,7 +341,7 @@ Colunas F1–F7 como na v3.1. A última coluna deixou de ser "Diferencial CÓRTE
 | #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit` |
 | #11 Monitoramento | | ✓ | | | | | ✓ | `noturno.yml`. LACUNA: relatório diário no cockpit |
 | #12 Segurança | | ✓ | ✓ | | | | | CI: `segredos.yml`, `manifesto`, `guardas` |
-| #13 Multiusuário | | | | | | | | CI: testes de isolamento do gateway, `aneis` |
+| #13 Multiusuário | | | | | | | | CI: testes de isolamento por tenant do gateway (suíte de testes do `ci.yml`) |
 | #14 Cockpit vivo | | | | | | | | `desktop-e2e.yml`, `capturas`. LACUNA: frescor dos dados |
 | #15 Git | ✓ | ✓ | | | ✓ | | | CI em todo PR; `olhar` |
 | #16 Entrega em estágios | | ✓ | | | | | ✓ | `release.yml`, `deploy-*.yml`, aceite no PC |
@@ -377,7 +377,8 @@ Só existem aqui as ferramentas abaixo. As ferramentas do sistema antigo em Java
 - `cargo xtask casos` → #18 (casos ao vivo tocados).
 - `cargo xtask origem` → tabelas de porte do assimilador.
 - `cargo xtask orcamento` → #22 (orçamento de desempenho).
-- `cargo xtask trava-tela`, `telas-mobile`, `wasm-peso`, `icones`, `plugins` → #3, #14, #18.
+- `cargo xtask trava-tela`, `telas-mobile`, `wasm-peso` → #3, #18.
+- `cargo xtask icones`, `plugins` → inventários de apoio, sem conceito próprio.
 
 **Workflows:** `ci.yml` (todo PR) · `revisao.yml` ("Revisão com prova", #9) · `segredos.yml` (gitleaks, #12) · `noturno.yml` (rodada noturna, #11) · `delegar.yml` (manda trabalho à GhostCLI pela máquina de testes, camada 11) · `release.yml`, `deploy-preview.yml`, `deploy-prod.yml`, `desktop-e2e.yml`, `mobile-android.yml` (#16) · `bench-*.yml` (#22).
 
@@ -522,7 +523,7 @@ Os comandos com "/" continuam, mas os bots reconhecem a intenção em linguagem 
 ### 11.16 Máquina de testes
 Limitar compilações paralelas (RAM), limpar pastas de build e nunca deixar o runner self-hosted rodar workflow de PR (repositório público).
 **Por quê:** runner self-hosted em repositório público executaria código de estranhos, e builds em paralelo derrubam a máquina.
-**Como se verifica:** workflows de PR não usam o runner self-hosted (revisão de todo PR que toca workflow, que é arquivo sensível pela regra 11.11).
+**Como se verifica:** todo PR que toca workflow é revisado (arquivo sensível, regra 11.11) e conferido no fechamento de fase. LACUNA: nenhuma checagem automática impede um workflow de PR de usar o runner self-hosted.
 
 ### 11.17 Documento e código não divergem
 Todo pacote tem documento operacional. Documento que diz o contrário do código é defeito, corrigido no mesmo PR.
