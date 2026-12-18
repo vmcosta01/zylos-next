@@ -5239,3 +5239,43 @@ async fn trava_de_teste_nao_pesa_sem_falha_nem_em_arquivo_comum() {
     assert_ne!(e.estado, EstadoExecucao::AguardandoAprovacao);
     assert_eq!(*feitas.lock().unwrap(), vec!["src/conta.rs".to_string()]);
 }
+
+/// CÓRTEX C6: esboço no arquivo editado barra o "terminei" três vezes e libera na quarta,
+/// com o aviso na resposta.
+#[tokio::test]
+async fn esboco_no_arquivo_editado_barra_ate_a_quarta_insistencia() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("a.rs"), "fn f() {\n    todo!()\n}\n").unwrap();
+    let mut roteiro = vec![chamadas(&[(
+        "w",
+        "arquivos.escrever",
+        json!({"caminho": "a.rs"}),
+    )])];
+    for _ in 0..=zylos_agente::esbocos::MAX_INSISTENCIAS_ESBOCO {
+        roteiro.push(texto("Pronto."));
+    }
+    let c = Roteiro::com(roteiro);
+    let a =
+        Agente::novo(c.clone(), com_escrita_e_testes(None)).com_pasta_fixa(d.path().to_path_buf());
+    let e = a
+        .executar(pedido("mude a.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let resposta = e.resposta.unwrap();
+    assert!(resposta.starts_with("Pronto."), "{resposta}");
+    assert!(resposta.contains("a.rs:2: todo!()"), "{resposta}");
+    let vistos = c.vistos.lock().unwrap();
+    let notas = vistos
+        .last()
+        .unwrap()
+        .iter()
+        .filter(|m| match m {
+            Mensagem::Usuario { partes } => matches!(
+                &partes[0],
+                Parte::Texto { texto } if texto.starts_with(zylos_agente::esbocos::NOTA_ESBOCO)
+            ),
+            _ => false,
+        })
+        .count();
+    assert_eq!(notas, 3);
+}

@@ -46,6 +46,7 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+pub mod esbocos;
 pub mod esclarecer;
 pub mod especificacao;
 pub mod estado_compacto;
@@ -802,6 +803,29 @@ impl Agente {
     }
 
     /// A pasta da execução, canônica, se já existe.
+    /// Esboços (C6) nos arquivos que a execução gravou, como `arquivo:linha: texto`.
+    fn esbocos_editados(&self, e: &Execucao) -> Vec<String> {
+        if e.pre_parada.editados.is_empty() {
+            return Vec::new();
+        }
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return Vec::new();
+        };
+        let mut achados = Vec::new();
+        for rel in &e.pre_parada.editados {
+            let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) else {
+                continue;
+            };
+            let Ok(texto) = std::fs::read_to_string(&abs) else {
+                continue;
+            };
+            for (linha, trecho) in esbocos::stubs_no_texto(rel, &texto) {
+                achados.push(format!("{rel}:{linha}: {trecho}"));
+            }
+        }
+        achados
+    }
+
     fn raiz_canonica(&self, e: &Execucao) -> Option<std::path::PathBuf> {
         self.pasta_da(e).and_then(|p| p.canonicalize().ok())
     }
@@ -2679,7 +2703,7 @@ impl Agente {
                 self.emitir(&EventoAgente::Raciocinio { texto: pensado }, e)
                     .await;
             }
-            let texto = resposta.texto();
+            let mut texto = resposta.texto();
             if !texto.trim().is_empty() {
                 self.emitir(
                     &EventoAgente::Texto {
@@ -2987,6 +3011,28 @@ impl Agente {
                         self.descartar_texto(e, &texto, "gancho").await;
                         e.mensagens.push(Mensagem::usuario(nota));
                         continue;
+                    }
+                    // CÓRTEX C6: esboço nos arquivos editados barra o "terminei" (libera
+                    // na 4ª insistência, com aviso na resposta).
+                    let achados = self.esbocos_editados(e);
+                    match esbocos::conferir_esbocos(&mut e.pre_parada.insistencias_esboco, &achados)
+                    {
+                        Some(esbocos::Esbocos::Barra(nota)) => {
+                            let i =
+                                e.novo_passo(TipoPasso::Verificacao, json!({"esbocos": &achados}));
+                            e.fechar_passo(i);
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
+                        }
+                        Some(esbocos::Esbocos::Libera(aviso)) => {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"esbocos": &achados, "aviso": &aviso}),
+                            );
+                            e.fechar_passo(i);
+                            texto.push_str(&format!("\n\n⚠️ Aviso: {aviso}"));
+                        }
+                        None => {}
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
                     let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
@@ -4274,6 +4320,16 @@ impl Agente {
                     erro,
                     passou_teste,
                 );
+                // C6/C1: o que foi gravado é conferido antes de encerrar.
+                if rodou && !erro {
+                    if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                        for cam in coordenacao::caminhos_gravados(p, &c.argumentos) {
+                            if e.pre_parada.editados.len() < pre_parada::MAX_EDITADOS {
+                                e.pre_parada.editados.insert(cam);
+                            }
+                        }
+                    }
+                }
                 // Quem já chamou o simplificador (pelo /simplificar ou por conta própria)
                 // não recebe o pedido de novo.
                 if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {
