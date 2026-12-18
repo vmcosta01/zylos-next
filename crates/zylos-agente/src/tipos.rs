@@ -629,6 +629,10 @@ pub struct Execucao {
     /// aprovação mostra isto antes de qualquer arquivo mudar.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub previas: std::collections::BTreeMap<String, String>,
+    /// Impressão do conteúdo dos alvos de cada chamada pendente de aprovação (CÓRTEX C2),
+    /// por id da chamada.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub alvos_aprovacao: std::collections::BTreeMap<String, String>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,

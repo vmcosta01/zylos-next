@@ -5364,3 +5364,38 @@ async fn catraca_de_assercoes_impede_concluir_com_teste_enfraquecido() {
     let erro = e.erro.unwrap();
     assert!(erro.contains("t.rs: asserção constante nova"), "{erro}");
 }
+
+/// CÓRTEX C2: o arquivo mudou entre o pedido de aprovação e a aprovação: a escrita não roda.
+#[tokio::test]
+async fn alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    std::fs::write(raiz.join("a.txt"), "v1").unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "w",
+            "arquivos.escrever",
+            json!({"caminho": "a.txt", "conteudo": "do agente"}),
+        )]),
+        texto("ok"),
+    ]);
+    let a = Agente::novo(c, Registro::com_nativas()).com_pasta_fixa(raiz.clone());
+    let mut p = pedido("grave a.txt");
+    p.aprovacao.sempre = vec!["arquivos.escrever".into()];
+    let mut e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.alvos_aprovacao.len(), 1);
+    // Alguém muda um byte antes da aprovação.
+    std::fs::write(raiz.join("a.txt"), "v2").unwrap();
+    a.retomar(&mut e, aprovar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(raiz.join("a.txt")).unwrap(), "v2");
+    let aprov = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .unwrap();
+    assert_eq!(aprov.detalhe["decisao"], "negada");
+    assert!(aprov.detalhe["motivo"].as_str().unwrap().contains("a.txt"));
+}

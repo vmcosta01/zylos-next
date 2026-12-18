@@ -16,6 +16,7 @@ pub mod ablacao;
 pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
+pub mod alvo_aprovado;
 pub mod analise_spec;
 pub mod arquivo_contexto;
 pub mod arriscada;
@@ -440,6 +441,7 @@ impl Execucao {
             pesquisa: None,
             fontes_lidas: Default::default(),
             leituras: Default::default(),
+            alvos_aprovacao: Default::default(),
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -827,6 +829,59 @@ impl Agente {
             _ => false,
         });
         ainda_visivel.then_some(nota)
+    }
+
+    /// Os caminhos que a chamada grava (C2).
+    fn alvos_da(&self, c: &ChamadaFerramenta) -> Vec<String> {
+        self.ferramentas
+            .perfil(&c.nome)
+            .map(|p| coordenacao::caminhos_gravados(p, &c.argumentos))
+            .unwrap_or_default()
+    }
+
+    /// Guarda a impressão dos alvos das chamadas pendentes, no momento do pedido (C2).
+    fn guardar_alvos(&self, e: &mut Execucao) {
+        e.alvos_aprovacao.clear();
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return;
+        };
+        for c in &e.pendentes {
+            let alvos = self.alvos_da(c);
+            if !alvos.is_empty() {
+                e.alvos_aprovacao
+                    .insert(c.id.clone(), alvo_aprovado::impressao(&raiz, &alvos));
+            }
+        }
+    }
+
+    /// Os alvos (caminhos) das chamadas pendentes cuja impressão mudou desde o pedido (C2).
+    fn alvos_que_mudaram(
+        &self,
+        e: &Execucao,
+        guardadas: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<String> {
+        if guardadas.is_empty() {
+            return Vec::new();
+        }
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return Vec::new();
+        };
+        let atuais: Vec<(String, String)> = e
+            .pendentes
+            .iter()
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    alvo_aprovado::impressao(&raiz, &self.alvos_da(c)),
+                )
+            })
+            .collect();
+        let ids = alvo_aprovado::mudaram(guardadas, &atuais);
+        e.pendentes
+            .iter()
+            .filter(|c| ids.contains(&c.id))
+            .flat_map(|c| self.alvos_da(c))
+            .collect()
     }
 
     /// Catraca de asserções (C1) nos arquivos que a execução gravou.
@@ -2020,7 +2075,7 @@ impl Agente {
     pub async fn retomar(
         &self,
         e: &mut Execucao,
-        decisao: Decisao,
+        mut decisao: Decisao,
         cancelar: CancellationToken,
     ) -> Result<(), ErroAgente> {
         if !e.estado.aguardando() {
@@ -2072,6 +2127,19 @@ impl Agente {
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
                 return Ok(());
+            }
+        }
+        // CÓRTEX C2: arquivo que mudou entre o pedido e a aprovação derruba a aprovação.
+        let guardadas = std::mem::take(&mut e.alvos_aprovacao);
+        if decisao.aprovar {
+            let mudaram = self.alvos_que_mudaram(e, &guardadas);
+            if !mudaram.is_empty() {
+                decisao.aprovar = false;
+                decisao.motivo = Some(format!(
+                    "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
+                     conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
+                    mudaram.join(", ")
+                ));
             }
         }
         let pendentes = std::mem::take(&mut e.pendentes);
@@ -2895,6 +2963,7 @@ impl Agente {
                         e.motivos_aprovacao = Default::default();
                         e.pendentes = vec![chamada];
                         e.estado = EstadoExecucao::AguardandoAprovacao;
+                        self.guardar_alvos(e);
                         let chamadas = e.pendentes.clone();
                         return self
                             .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -3452,6 +3521,7 @@ impl Agente {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
+                self.guardar_alvos(e);
                 let chamadas = e.pendentes.clone();
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -3473,6 +3543,7 @@ impl Agente {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
+                self.guardar_alvos(e);
                 let chamadas = e.pendentes.clone();
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
