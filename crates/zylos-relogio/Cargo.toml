@@ -1,0 +1,28 @@
+[package]
+name = "zylos-relogio"
+description = "Dois relógios (acordado e total), relógio falso e sementes para testes reprodutíveis, e o vigia de travamento (F62.1 e F62.4)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Laço do vigia sobre o tokio (gateway e daemon). Sem a feature, só a máquina de estados.
+tokio = ["dep:tokio", "dep:tracing"]
+
+[dependencies]
+tokio = { workspace = true, features = ["time", "rt"], optional = true }
+tracing = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_WindowsProgramming"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["time", "rt", "macros", "test-util"] }
+
+[lints]
+workspace = true

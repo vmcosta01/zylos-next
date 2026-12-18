@@ -1,0 +1,10 @@
+# Tabela de porte do hermes-docx-read (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/NousResearch/hermes-agent"
+commit = "5578674c9566af37fb24e190cfc236aa2579abb2"
+
+[[arquivo]]
+caminho = "skills/productivity/microsoft-office/scripts/docx_read.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/hermes-docx-read/src/modelo.rs", "crates/zylos-sandbox/plugins/hermes-docx-read/src/entrada.rs", "crates/zylos-sandbox/plugins/hermes-docx-read/src/zip.rs"]
+teste = "crates/zylos-assimilator/tests/hermes_lote2.rs::porte_wasm_do_docx_read_passa_no_portao"

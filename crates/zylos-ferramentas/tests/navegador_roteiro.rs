@@ -83,6 +83,7 @@ async fn rola_clica_isola_cookies_e_loga_no_perfil() {
             },
             AcaoPagina::Clicar {
                 seletor: "button.mais".into(),
+                texto_visivel: None,
                 vezes: 10,
                 espera_ms: 100,
                 opcional: false,
@@ -104,6 +105,7 @@ async fn rola_clica_isola_cookies_e_loga_no_perfil() {
     let r = Roteiro {
         acoes: vec![AcaoPagina::Clicar {
             seletor: "#nao-existe".into(),
+            texto_visivel: None,
             vezes: 1,
             espera_ms: 10,
             opcional: false,
@@ -154,14 +156,17 @@ async fn rola_clica_isola_cookies_e_loga_no_perfil() {
         vec![
             AcaoPagina::Digitar {
                 seletor: "#usuario".into(),
+                texto_visivel: None,
                 texto: "ana".into(),
             },
             AcaoPagina::Digitar {
                 seletor: "#senha".into(),
+                texto_visivel: None,
                 texto: senha.into(),
             },
             AcaoPagina::Clicar {
                 seletor: "#entrar".into(),
+                texto_visivel: None,
                 vezes: 1,
                 espera_ms: 500,
                 opcional: false,

@@ -554,6 +554,9 @@ pub struct Execucao {
     /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub ids_inventados: u32,
+    /// F61.2: respostas que prometiam agir sem agir (detector "promete e não faz").
+    #[serde(default, skip_serializing_if = "crate::reforcos::Promessas::vazio")]
+    pub promessas: crate::reforcos::Promessas,
     /// F56.16: resultados de leitura já vistos, para parar a busca sem fato novo.
     #[serde(skip)]
     pub progresso: crate::reforcos::Progresso,
@@ -705,6 +708,9 @@ pub struct Execucao {
     /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub apostas_perdidas: std::collections::BTreeSet<String>,
+    /// F61.6: perto do teto de gasto o agente passou para o modelo econômico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modelo_economico: bool,
     /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
     #[serde(
         default,
@@ -727,6 +733,9 @@ pub struct EscolhaModelo {
     /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub temporaria: bool,
+    /// Conselheiro só desta execução (`/conselheiro <modelo>`, F47.10); vazio = o do bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
 }
 
 impl EscolhaModelo {
@@ -735,6 +744,7 @@ impl EscolhaModelo {
             && self.raciocinio.is_none()
             && self.rapido.is_none()
             && !self.temporaria
+            && self.conselheiro.is_none()
     }
 }
 
@@ -751,11 +761,15 @@ pub struct LacoTestes {
     /// Houve edição desde a última vez que os testes rodaram.
     #[serde(default)]
     pub editou: bool,
+    /// O último teste que rodou (qualquer ferramenta que diz se passou) falhou (F51.1): mudar
+    /// arquivo de teste pede aprovação até um teste passar.
+    #[serde(default)]
+    pub teste_falhou: bool,
 }
 
 impl LacoTestes {
     pub fn vazio(&self) -> bool {
-        !self.pendente && self.rodadas == 0 && !self.editou
+        !self.pendente && self.rodadas == 0 && !self.editou && !self.teste_falhou
     }
 }
 
@@ -845,8 +859,11 @@ pub enum EventoAgente {
     EsperandoProvedor {
         segundos: u64,
         ate: String,
-        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada`, `rede` ou `sem_saldo`.
         motivo: String,
+        /// Só em `sem_saldo` (F43.13): "HH:MM" de quando o saldo acabou.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desde: Option<String>,
     },
     /// O plano mudou.
     Plano {

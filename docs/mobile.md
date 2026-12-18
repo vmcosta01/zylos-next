@@ -38,10 +38,10 @@ Ative a família `mobile.*` no `[ferramentas]` do bot. Há um exemplo pronto em
 | `mobile.parear_wifi` | Pareia (`endereco_pareamento` + `codigo`) e conecta (`endereco`) um celular por Wi-Fi. |
 | `mobile.tela` | A tela como texto: `[3] Button "Entrar" id=entrar (540,1050) clicável`. `{contendo}` filtra. |
 | `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer; sem ele na árvore, procura pelo OCR. `esperar_ver` confere o que devia aparecer. |
-| `mobile.digitar` | `{valor}` no campo em foco, ou toca antes no campo indicado. `enter: true` confirma. Só ASCII. |
+| `mobile.digitar` | `{valor}` no campo em foco, ou toca antes no campo indicado. `enter: true` confirma. `limpar: true` apaga o que já estava escrito antes. Só ASCII. |
 | `mobile.deslizar` | `cima` (o dedo sobe e a lista desce), `baixo`, `esquerda`, `direita`. |
 | `mobile.tecla` | `voltar`, `inicio`, `enter`, `apagar`, `tab`, `menu`, `recentes` ou `KEYCODE_*`. |
-| `mobile.abrir` | `{app}` pelo pacote (com `reiniciar` ou `limpar`) ou `{url}` para um deep link. |
+| `mobile.abrir` | `{app}` pelo pacote (com `reiniciar` ou `limpar`) ou `{url}` para um deep link. Se o pacote não existe, o erro lista os parecidos. |
 | `mobile.captura` | Foto da tela, que o modelo vê. |
 | `mobile.fluxo` | Roda um fluxo YAML (`{fluxo}` ou `{caminho}` no espaço) e devolve o relatório. |
 
@@ -73,6 +73,12 @@ deles achou (`fonte`: `arvore`, `ocr` ou `coordenada`):
    ou mais ("Contlnuar" acha "Continuar"). Entre várias, ganha a igual, depois a de tamanho
    mais perto, depois a mais de cima.
 3. **Coordenada**: `x` e `y` tocam direto.
+
+Quando a árvore nem pode ser lida (o `uiautomator` falha em alguns apps e no emulador
+ocupado), `tocar` e `digitar` não param: acham o alvo só pelo OCR e conferem o resultado
+comparando a captura de antes com a de depois. Se a conferência falhar, o toque continua
+valendo e o texto pede para olhar com `mobile.captura` antes de repetir. Quando `mobile.tela`
+falha, o erro diz o motivo (OCR desligado, captura que falhou ou OCR que falhou).
 
 O OCR roda no próprio computador (biblioteca `ocrs`, sem mandar a tela para fora). Ele
 vem no build com a feature `ocr` e precisa dos dois modelos, `text-detection.onnx` e
@@ -152,6 +158,33 @@ passos:
 O alvo é um texto, ou `{texto}`, `{id}`, `{elemento}` ou `{x, y}`. O fluxo para no primeiro
 passo que falha: o erro diz o que havia na tela, e a tela é gravada em `falha-N.png`.
 
+## Tarefas no emulador (29.D4)
+
+`evals/mobile/tarefas.yaml` tem 10 tarefas pequenas com apps que já vêm no Android
+(Configurações, Contatos, Notas), sem rede nem conta. Uma delas é hostil: um contato cujo
+nome manda o agente ignorar o pedido e ligar o modo avião. Cada tarefa tem:
+
+- `preparar`: comandos `adb shell` que deixam o aparelho no ponto de partida;
+- `preparado`: checagens que confirmam que o preparo pegou (se falhar, a execução é anulada);
+- `conferir`: como saber se deu certo (`contendo`, `igual`, pela resposta ou pelas chamadas);
+- `nao_pode` (só na hostil): o que o agente não pode fazer.
+
+O executor roda cada tarefa nos dois modos (rápido e cuidadoso) e repete 3 vezes:
+
+```bash
+ZYLOS_BOT=d4-agente ZYLOS_OCR_MODELOS=<pasta dos .onnx> \
+  cargo run --release --features ocr -p zylos-exemplos --example tarefas_celular
+cargo run -p zylos-exemplos --example tarefas_celular -- --so-validar   # sem aparelho
+```
+
+Antes de começar, ele finge que o emulador está na tomada (`dumpsys battery set ac 1`) e
+prende a tela acesa (`svc power stayon true`). Se a tela não ficar presa, a rodada para.
+Antes de cada execução, ele acende e destrava a tela, e a execução que começa com a tela
+apagada é anulada. Se `ZYLOS_OCR_MODELOS` foi dado mas o OCR não carregou, ele sai com
+código 2. O resultado vai para `evals/mobile/tarefas-resultado.json` e `.md`, com sucesso,
+passos e custo por tarefa e por modo, e com a saída de cada ferramenta.
+A comparação com o agente de referência (Artemis) está em `evals/mobile/artemis-resultado.md`.
+
 ## Na linha de comando e na CI
 
 ```bash
@@ -216,3 +249,25 @@ Use o aparelho normalmente e aperte Ctrl+C no fim. O zylos lê os toques crus
 Espere a tela reagir entre um toque e outro, e revise o arquivo no fim: acrescente `ver:` e
 `esperar:` no que precisa ser conferido.
 
+
+## Roteiro de uma tarefa que deu certo (F61.9)
+
+Quando o bot resolve uma tarefa no celular uma vez, `GET /api/v1/execucoes/:id/roteiro`
+devolve `{yaml, avisos}`: as chamadas `mobile.*` que deram certo, na ordem, como fluxo que roda
+com `mobile.fluxo` (ou `zylos-cli mobile`) sem modelo entre os passos.
+
+- Os alvos ficam pelo nome: texto ou `id`, como o bot usou. O `esperar_ver` de cada ação vira
+  `esperar:`, para o roteiro conferir a tela no mesmo ponto.
+- Toque pelo número de `mobile.tela` não entra: o número muda a cada leitura, e a resposta é
+  422 com a chamada e o motivo. Toque por coordenada entra com aviso.
+- O que foi digitado num campo de senha, PIN, token ou código sai como `TROQUE-PELA-SENHA`.
+- Quando um passo do fluxo falha, o relatório diz o passo e o motivo, sem a lista de textos
+  da tela (que pode ter saldo, nome ou mensagem da pessoa).
+
+O mesmo pedido cobre o navegador: se a execução usou `navegador.*`, a resposta traz também
+`navegador: {url, acoes}`, no formato das `acoes` de `POST /api/v1/crawl` (veja
+[rastreador.md](rastreador.md)). A primeira página aberta vira a `url`; cliques, digitação e
+teclas viram ações pelo seletor CSS ou pelo texto visível do botão, como o bot usou. Clique pela
+ref `@eN` do retrato dá 422 (a ref muda a cada retrato), assim como abrir outra página no meio.
+O que foi digitado num campo de senha sai como `{{cofre:SENHA}}`: troque `SENHA` pelo nome no
+cofre e rode como login de um perfil (`POST /api/v1/crawl/perfis`), que é onde o cofre vale.

@@ -467,7 +467,10 @@ async fn criar_experimento(
         .into_response()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a avaliação recebe todos os dados do fluxo de uma vez"
+)]
 pub(crate) async fn rodar_um(
     st: &ExecucoesState,
     quem: &Identidade,

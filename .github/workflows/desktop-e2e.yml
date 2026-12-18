@@ -29,6 +29,10 @@ concurrency:
   group: desktop-e2e-${{ github.ref }}
   cancel-in-progress: true
 
+# Só leitura por padrão (F62.3); job que precisa de mais pede no próprio job.
+permissions:
+  contents: read
+
 jobs:
   e2e-windows:
     name: App instalado (Windows ${{ matrix.arq }})
@@ -51,11 +55,14 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: desktop-e2e-${{ matrix.arq }}
       # O `ring` precisa do clang para ARM64 no Windows.
       - name: clang (ARM64)
@@ -67,7 +74,7 @@ jobs:
             if (-not (Test-Path "$llvm\clang.exe")) { choco install llvm -y --no-progress }
             Add-Content $env:GITHUB_PATH $llvm
           }
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-binstall
       - name: trunk, tauri-cli e tauri-driver
@@ -123,7 +130,8 @@ jobs:
         working-directory: apps/zylos-desktop/src-tauri
         shell: bash
         run: |
-          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/teste.key")"
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/teste.key")"
+          export TAURI_SIGNING_PRIVATE_KEY
           export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
           for v in 1.0.0 1.0.1; do
             cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
