@@ -4,7 +4,7 @@
 //! com a chave "zylos-nonce", o nonce da corrida (variável ZYLOS_NONCE_CAPTURA,
 //! ou um gerado na subida do app). Quem usa o print como prova (o E2E) só
 //! aceita print com o nonce da corrida dele: captura de outra corrida é recusada.
-//! Só biblioteca padrão, sem crates: o módulo entra por #[path] em dois binários.
+//! Só biblioteca padrão, sem crates: o módulo entra por `#[path]` em dois binários.
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::time::{SystemTime, UNIX_EPOCH};
