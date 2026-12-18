@@ -48,7 +48,7 @@ pub enum Parte {
         cifrado: Option<String>,
     },
     /// Bloco da resposta que o zylos não conhece (tipo novo da API, ferramenta do
-    /// servidor etc.). Volta ao provedor Anthropic exatamente como veio; não é texto
+    /// servidor etc.). Volta ao provedor Anthropic com o mesmo conteúdo (a ordem das chaves pode mudar, o que a API ignora); não é texto
     /// da resposta nem vai para provedores OpenAI.
     Bloco {
         bruto: Value,
@@ -304,7 +304,7 @@ fn partes_anthropic(partes: &[Parte]) -> Vec<Value> {
                 "type": "image",
                 "source": {"type": "base64", "media_type": mime, "data": base64}
             })),
-            // Desconhecido: volta byte a byte. O que veio, volta.
+            // Desconhecido: volta com o mesmo conteúdo que veio.
             Parte::Bloco { bruto } => Some(bruto.clone()),
             // Volta como veio: a API confere a assinatura e descarta, sem cobrar, o bloco que
             // o modelo atual não lê (outro modelo). Sem assinatura (veio de um provedor
