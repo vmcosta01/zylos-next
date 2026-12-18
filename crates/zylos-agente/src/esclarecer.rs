@@ -161,20 +161,15 @@ fn e_secao_de_duvidas(linha: &str) -> bool {
 }
 
 /// As linhas da seção `## Dúvidas` (número da linha a partir de 1, texto), sem linhas vazias
-/// nem comentários HTML (`<!--` até a linha com `-->`), até o próximo `## `.
+/// nem comentários HTML (`<!--` até a linha com `-->`), até o próximo `## `. Comentário aberto
+/// e não fechado dentro da seção vira uma linha fora do formato (senão esconderia dúvidas).
 fn linhas_da_secao(proposta: &str) -> Vec<(usize, &str)> {
+    const SEM_FECHAR: &str = "comentário <!-- sem --> de fechamento";
     let mut out = Vec::new();
     let mut na_secao = false;
-    let mut em_comentario = false;
+    let mut comentario_desde: Option<usize> = None;
     for (i, bruta) in proposta.lines().enumerate() {
         let texto = bruta.trim();
-        if em_comentario || texto.starts_with("<!--") {
-            em_comentario = !texto.contains("-->");
-            continue;
-        }
-        if texto.is_empty() {
-            continue;
-        }
         if !na_secao {
             na_secao = e_secao_de_duvidas(texto);
             continue;
@@ -182,7 +177,16 @@ fn linhas_da_secao(proposta: &str) -> Vec<(usize, &str)> {
         if matches!(classificar(texto), Linha::FimDaSecao) {
             break;
         }
-        out.push((i + 1, texto));
+        if comentario_desde.is_some() || texto.starts_with("<!--") {
+            comentario_desde = (!texto.contains("-->")).then(|| comentario_desde.unwrap_or(i + 1));
+            continue;
+        }
+        if !texto.is_empty() {
+            out.push((i + 1, texto));
+        }
+    }
+    if let Some(n) = comentario_desde {
+        out.push((n, SEM_FECHAR));
     }
     out
 }
@@ -373,6 +377,13 @@ mod testes {
         // O exemplo de formato dentro do comentário não vira dúvida.
         let modelo = "## Dúvidas\n\n<!-- regra\n### D1 [escopo] P?\n- a) x (recomendada)\n-->\n";
         assert!(ler_duvidas(modelo).is_empty());
+        // Comentário sem fechar não esconde as dúvidas sem aviso.
+        let aberto = "## Dúvidas\n\n<!-- esqueci\n### D1 [escopo] P?\n\n## Outra\n";
+        let ps = linhas_fora_do_formato(aberto);
+        assert!(
+            ps.len() == 1 && ps[0].contains("linha 3") && ps[0].contains("sem -->"),
+            "{ps:?}"
+        );
     }
 
     const EXEMPLO: &str = "## Dúvidas\n\n### D1 [escopo] A exportação inclui arquivos apagados?\n- a) Não, só os ativos (recomendada)\n- b) Sim, todos\n- Resposta: a\n";
