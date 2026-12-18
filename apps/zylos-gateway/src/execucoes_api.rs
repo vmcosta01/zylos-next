@@ -1724,6 +1724,26 @@ fn ganchos_do_bot(
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
 }
 
+/// F32.8: as políticas em camadas que valem para o bot: `<dados>/politicas.toml`,
+/// `<pasta>/.zylos/politicas.toml` (com pasta fixa) e `<bots>/<bot>/politicas.toml`.
+fn politicas_do_bot(
+    pasta_bots: &std::path::Path,
+    bot: &str,
+    projeto: Option<&std::path::Path>,
+) -> Result<zylos_pensar::politicas::Politicas, String> {
+    use zylos_pensar::politicas::{Camada, Politicas};
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let mut camadas = vec![(Camada::Instalacao, casa.join("politicas.toml"))];
+    if let Some(projeto) = projeto {
+        camadas.push((
+            Camada::Projeto,
+            projeto.join(".zylos").join("politicas.toml"),
+        ));
+    }
+    camadas.push((Camada::Bot, pasta_bots.join(bot).join("politicas.toml")));
+    Politicas::carregar(&camadas).map_err(|e| e.to_string())
+}
+
 /// Liga os ganchos dos mods (F41) aos do dono. Sem mods (o comum), não muda nada.
 fn juntar_mods(
     ganchos: zylos_ganchos::Ganchos,
@@ -2199,6 +2219,18 @@ async fn montar(
         agente = agente.com_verificador_final(Arc::new(
             zylos_agente::verificador::VerificadorSubagente::novo(delegador.clone(), profundidade),
         ));
+    }
+    // F32.8: políticas em camadas; a mais restritiva vence.
+    match politicas_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref()) {
+        Ok(p) => p.aplicar(&mut pronto.bot.agente.aprovacao),
+        Err(m) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "politicas-invalidas",
+                "Políticas inválidas",
+                format!("{m}; confira com `zylos-cli politicas testar`"),
+            )))
+        }
     }
     // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
     let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
