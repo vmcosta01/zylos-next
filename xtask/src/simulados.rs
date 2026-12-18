@@ -33,7 +33,9 @@ pub fn marcadores_simulado(texto: &str) -> Vec<(usize, Option<u64>)> {
                 let mut j = i + 1;
                 let mut valor = 0u64;
                 while j < bytes.len() && bytes[j].is_ascii_digit() {
-                    valor = valor.saturating_mul(10) + u64::from(bytes[j] - b'0');
+                    valor = valor
+                        .saturating_mul(10)
+                        .saturating_add(u64::from(bytes[j] - b'0'));
                     j += 1;
                 }
                 if j > i + 1 {
@@ -103,7 +105,15 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     }
     let raiz = crate::raiz();
     let saida = std::process::Command::new("git")
-        .args(["ls-files", "-z", "apps", "crates"])
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "apps",
+            "crates",
+        ])
         .current_dir(&raiz)
         .output()
         .context("rodar git ls-files")?;
@@ -124,8 +134,12 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
         if !olhado(&nome) {
             continue;
         }
-        let Ok(texto) = std::fs::read_to_string(raiz.join(&nome)) else {
-            continue;
+        let texto = match std::fs::read_to_string(raiz.join(&nome)) {
+            Ok(t) => t,
+            Err(e) => {
+                problemas.push(format!("{nome}: não deu para ler: {e}"));
+                continue;
+            }
         };
         let marcas = marcadores_simulado(&texto);
         total += marcas.len();
@@ -190,6 +204,12 @@ mod testes {
             conferir_simulados("a.rs", texto, &abertas),
             vec!["a.rs:1: // SIMULADO: issue #7 não está aberta".to_string()]
         );
+    }
+
+    #[test]
+    fn numero_enorme_nao_entra_em_panico() {
+        let texto = "// SIMULADO: ver #99999999999999999999999";
+        assert_eq!(marcadores_simulado(texto), vec![(1usize, Some(u64::MAX))]);
     }
 
     #[test]

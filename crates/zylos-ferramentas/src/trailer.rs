@@ -4,8 +4,8 @@
 /// Anexa um trailer `Execucao: <id_execucao>` ao final de `mensagem`.
 ///
 /// Se `id_execucao` for vazio (ou só espaços), `mensagem` é devolvida sem alteração.
-/// Se `mensagem` já contiver uma linha exatamente igual a `Execucao: <id_execucao>`,
-/// nada é adicionado, evitando duplicidade do trailer.
+/// Se `mensagem` já tiver um trailer `Execucao:` (de qualquer execução), nada é
+/// adicionado: o commit nunca fica com duas chaves `Execucao`.
 ///
 /// Um bloco de trailers é colado sem linha em branco intermediária; caso contrário,
 /// o trailer é separado do corpo por uma linha em branco.
@@ -16,10 +16,12 @@ pub fn com_trailer_execucao(mensagem: &str, id_execucao: &str) -> String {
     }
 
     let trailer = format!("Execucao: {id}");
-    if mensagem
-        .lines()
-        .any(|linha| linha.trim() == trailer.as_str())
-    {
+    // Já tem um `Execucao:` (desta ou de outra execução): não põe um segundo.
+    if mensagem.lines().any(|linha| {
+        linha
+            .split_once(':')
+            .is_some_and(|(chave, _)| chave.trim().eq_ignore_ascii_case("Execucao"))
+    }) {
         return mensagem.to_string();
     }
 
@@ -77,6 +79,12 @@ mod testes {
             com_trailer_execucao(base, "z9"),
             "Corpo\n\nCo-Authored-By: Ana <ana@ex.com>\nExecucao: z9"
         );
+    }
+
+    #[test]
+    fn outro_id_nao_vira_segundo_trailer() {
+        let base = "Corpo\n\nExecucao: antigo";
+        assert_eq!(com_trailer_execucao(base, "novo"), base);
     }
 
     #[test]
