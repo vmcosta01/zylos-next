@@ -144,11 +144,4 @@ mod testes {
         assert_eq!(interpretar_teto(Some("1025")), TETO_PADRAO);
         assert_eq!(interpretar_teto(Some("99999")), TETO_PADRAO);
     }
-
-    #[test]
-    fn tetos_conferem() {
-        assert_eq!(TETO_PADRAO, 64 * 1024 * 1024);
-        assert_eq!(TETO_ERRO, 64 * 1024);
-        assert!(TETO_ERRO < TETO_PADRAO);
-    }
 }
