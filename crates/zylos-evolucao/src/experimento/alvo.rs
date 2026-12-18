@@ -38,6 +38,29 @@ pub struct Alvo {
     /// Arquivos que a medição lê (script, dados); não podem ser editados.
     #[serde(default)]
     pub selados: Vec<String>,
+    /// Ganho relativo exigido por linha líquida adicionada (43.16): com o padrão 0,0005,
+    /// +20 linhas só ficam se a nota melhorar pelo menos 1% (0.0..=0.1).
+    #[serde(default = "padrao_ganho_por_linha")]
+    pub ganho_por_linha: f64,
+    /// Rodadas seguidas sem ganho que encerram o experimento (43.17; 1..=200).
+    #[serde(default = "padrao_paciencia")]
+    pub paciencia: u32,
+    /// Rodadas seguidas sem ganho que contam como "empacou": o laço pede uma direção nova
+    /// ao propositor antes de a paciência acabar (43.17; 1..=paciencia).
+    #[serde(default = "padrao_empacou")]
+    pub empacou_em: u32,
+}
+
+fn padrao_ganho_por_linha() -> f64 {
+    0.0005
+}
+
+fn padrao_paciencia() -> u32 {
+    8
+}
+
+fn padrao_empacou() -> u32 {
+    3
 }
 
 fn padrao_tempo() -> u64 {
@@ -104,6 +127,15 @@ impl Alvo {
         }
         if self.max_tentativas < 1 || self.max_tentativas > 200 {
             return Err("max_tentativas precisa estar entre 1 e 200".into());
+        }
+        if !(0.0..=0.1).contains(&self.ganho_por_linha) {
+            return Err("ganho_por_linha precisa estar entre 0 e 0,1".into());
+        }
+        if self.paciencia < 1 || self.paciencia > 200 {
+            return Err("paciencia precisa estar entre 1 e 200".into());
+        }
+        if self.empacou_em < 1 || self.empacou_em > self.paciencia {
+            return Err("empacou_em precisa estar entre 1 e a paciência".into());
         }
         if self.editaveis.is_empty() {
             return Err("lista de editáveis não pode ficar vazia".into());
@@ -259,11 +291,30 @@ selados = ["bench/dado.txt"]
         let alvo = Alvo::ler(&caminho).unwrap();
         assert_eq!(alvo.tempo_limite_s, 300);
         assert_eq!(alvo.max_tentativas, 20);
+        assert_eq!(
+            (alvo.ganho_por_linha, alvo.paciencia, alvo.empacou_em),
+            (0.0005, 8, 3)
+        );
     }
 
     #[test]
     fn recusa_entradas_ruins() {
         let casos: Vec<(&str, Alvo)> = vec![
+            (
+                "ganho por linha alto demais",
+                Alvo {
+                    ganho_por_linha: 0.5,
+                    ..alvo_base()
+                },
+            ),
+            (
+                "empacou depois da paciência",
+                Alvo {
+                    paciencia: 4,
+                    empacou_em: 5,
+                    ..alvo_base()
+                },
+            ),
             (
                 "nome ruim",
                 Alvo {

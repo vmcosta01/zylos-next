@@ -194,6 +194,9 @@ mod testes {
             max_tentativas: 20,
             editaveis: vec!["src/".into()],
             selados: vec![],
+            ganho_por_linha: 0.0005,
+            paciencia: 8,
+            empacou_em: 3,
         }
     }
 

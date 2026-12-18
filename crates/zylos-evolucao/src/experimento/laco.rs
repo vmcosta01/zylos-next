@@ -24,6 +24,13 @@ pub enum Desfecho {
     Mantida,
     /// Não melhorou e a mudança foi desfeita.
     Desfeita,
+    /// Mesma nota com menos código: fica (43.16).
+    Simplificada,
+    /// Melhorou pouco para as linhas que acrescenta e foi desfeita (43.16).
+    PoucoGanho {
+        /// Ganho e linhas acrescentadas.
+        motivo: String,
+    },
     /// A medição quebrou e a mudança foi desfeita.
     Quebrou,
     /// A medição passou do tempo e a mudança foi desfeita.
@@ -73,6 +80,11 @@ pub struct Contexto<'a> {
     pub linhas: &'a [Linha],
     /// Conteúdo atual dos arquivos editáveis (caminho relativo, texto).
     pub arquivos: Vec<(String, String)>,
+    /// O experimento empacou (ideias repetidas ou rodadas sem ganho): o propositor deve
+    /// tentar uma direção nova (43.17).
+    pub trocar_estrategia: bool,
+    /// Descrições das tentativas anteriores, as mais recentes por último (até 20).
+    pub ideias_tentadas: Vec<String>,
 }
 
 /// Quem propõe as mudanças de cada tentativa.
@@ -102,6 +114,94 @@ pub struct Relatorio {
     pub direcao: Direcao,
     /// Todas as linhas, da base à última tentativa.
     pub linhas: Vec<Linha>,
+    /// Tentativas em que o laço pediu uma direção nova porque empacou (43.17).
+    #[serde(default)]
+    pub trocas_de_estrategia: Vec<u32>,
+}
+
+/// Como uma tentativa conta para a paciência e para o "empacou" (43.17).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Rodada {
+    Ganhou,
+    SemGanho,
+    Repetiu,
+    Parar,
+}
+
+/// O que fazer com uma tentativa medida (43.16).
+#[derive(Debug, Clone, PartialEq)]
+enum Decisao {
+    Manter,
+    Simplificar,
+    PoucoGanho(String),
+    Desfazer,
+}
+
+/// Linhas que a proposta acrescenta (negativo quando apaga).
+fn linhas_liquidas(blocos: &[Bloco]) -> i64 {
+    blocos
+        .iter()
+        .map(|b| b.depois.lines().count() as i64 - b.antes.lines().count() as i64)
+        .sum()
+}
+
+/// Regra de simplicidade: o ganho tem de pagar as linhas acrescentadas, e a mesma nota com
+/// menos código também é vitória.
+fn decidir(direcao: Direcao, novo: f64, atual: f64, linhas: i64, ganho_por_linha: f64) -> Decisao {
+    let diferenca = match direcao {
+        Direcao::Menor => atual - novo,
+        Direcao::Maior => novo - atual,
+    };
+    let ganho = if atual == 0.0 {
+        diferenca
+    } else {
+        diferenca / atual.abs()
+    };
+    if ganho.abs() <= 1e-12 {
+        return if linhas < 0 {
+            Decisao::Simplificar
+        } else {
+            Decisao::Desfazer
+        };
+    }
+    if ganho < 0.0 {
+        return Decisao::Desfazer;
+    }
+    if linhas > 0 && ganho < linhas as f64 * ganho_por_linha {
+        return Decisao::PoucoGanho(format!(
+            "ganho de {:.2}% não paga +{} linhas",
+            ganho * 100.0,
+            linhas
+        ));
+    }
+    Decisao::Manter
+}
+
+/// Descrição comparável: minúsculas e espaços juntados.
+fn normalizar_ideia(descricao: &str) -> String {
+    descricao
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Uma ideia já vista: descrição normalizada e blocos (arquivo, antes, depois) sem espaços
+/// nas pontas.
+type Ideia = (String, Vec<(String, String, String)>);
+
+/// Blocos comparáveis: sem espaços nas pontas.
+fn normalizar_blocos(blocos: &[Bloco]) -> Vec<(String, String, String)> {
+    blocos
+        .iter()
+        .map(|b| {
+            (
+                b.arquivo.clone(),
+                b.antes.trim().to_string(),
+                b.depois.trim().to_string(),
+            )
+        })
+        .collect()
 }
 
 /// Troca tabs e quebras de linha por espaço, para caber numa linha só.
@@ -114,20 +214,14 @@ fn cortar(texto: &str) -> String {
     texto.chars().take(TETO_DESCRICAO).collect()
 }
 
-/// A nota nova é estritamente melhor que a atual, pela direção do alvo.
-fn melhorou(direcao: Direcao, novo: f64, atual: f64) -> bool {
-    match direcao {
-        Direcao::Menor => novo < atual,
-        Direcao::Maior => novo > atual,
-    }
-}
-
-/// Texto curto do desfecho, para o tsv e a tabela.
-fn texto_do_desfecho(d: &Desfecho) -> String {
+/// Texto curto do desfecho, para o tsv, a tabela e a pergunta do propositor.
+pub(crate) fn texto_do_desfecho(d: &Desfecho) -> String {
     match d {
         Desfecho::Base => "base".into(),
         Desfecho::Mantida => "mantida".into(),
         Desfecho::Desfeita => "desfeita".into(),
+        Desfecho::Simplificada => "simplificada (mesma nota, menos código)".into(),
+        Desfecho::PoucoGanho { motivo } => format!("pouco ganho: {}", limpar(motivo)),
         Desfecho::Quebrou => "quebrou".into(),
         Desfecho::Estourou => "passou do tempo".into(),
         Desfecho::Recusada { motivo } => format!("recusada: {}", limpar(motivo)),
@@ -353,6 +447,7 @@ pub async fn rodar(
         melhor: 0.0,
         direcao: alvo.direcao,
         linhas: Vec::new(),
+        trocas_de_estrategia: Vec::new(),
     };
 
     // Linha 0: a base.
@@ -378,116 +473,181 @@ pub async fn rodar(
     gravar_saidas(pasta_saida, &r)?;
 
     let mut erros_seguidos: u32 = 0;
+    // 43.17: rodadas seguidas sem ganho (paciência e "empacou") e as ideias já vistas.
+    let mut sem_ganho: u32 = 0;
+    let mut desde_a_troca: u32 = 0;
+    let mut trocar_estrategia = false;
+    let mut vistas: Vec<Ideia> = Vec::new();
     for n in 1..=alvo.max_tentativas {
+        if sem_ganho >= alvo.paciencia {
+            break;
+        }
         let arquivos = juntar_arquivos(raiz, alvo);
+        let ideias_tentadas: Vec<String> = r
+            .linhas
+            .iter()
+            .skip(1)
+            .map(|l| l.descricao.clone())
+            .rev()
+            .take(20)
+            .rev()
+            .collect();
         let contexto = Contexto {
             alvo: &alvo_trabalho,
             tentativa: n,
             melhor: r.melhor,
             linhas: &r.linhas,
             arquivos,
+            trocar_estrategia,
+            ideias_tentadas,
         };
-
-        // Propor; 3 erros seguidos do propositor encerram o experimento.
-        let proposta = match propositor.propor(&contexto).await {
-            Ok(p) => {
-                erros_seguidos = 0;
-                p
-            }
-            Err(motivo) => {
-                erros_seguidos += 1;
-                registrar_recusa(
-                    &mut r,
-                    n,
-                    format!("o propositor falhou: {}", limpar(&motivo)),
-                    "sem proposta",
-                    pasta_saida,
-                )?;
-                if erros_seguidos >= 3 {
-                    break;
+        let rodada = 'tentativa: {
+            // Propor; 3 erros seguidos do propositor encerram o experimento.
+            let proposta = match propositor.propor(&contexto).await {
+                Ok(p) => {
+                    erros_seguidos = 0;
+                    p
                 }
-                continue;
-            }
-        };
+                Err(motivo) => {
+                    erros_seguidos += 1;
+                    registrar_recusa(
+                        &mut r,
+                        n,
+                        format!("o propositor falhou: {}", limpar(&motivo)),
+                        "sem proposta",
+                        pasta_saida,
+                    )?;
+                    if erros_seguidos >= 3 {
+                        break 'tentativa Rodada::Parar;
+                    }
+                    break 'tentativa Rodada::SemGanho;
+                }
+            };
 
-        // Toque proibido: recusa sem rodar nada e sem aplicar.
-        if let Err(motivo) = alvo_trabalho.conferir_toque(&tocados(&proposta.blocos)) {
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
-            continue;
-        }
-
-        // Revisor recusou: recusa sem aplicar.
-        if let Some(revisor) = revisor {
-            if let Err(motivo) = revisor.revisar(&contexto, &proposta).await {
-                let motivo = format!("o revisor recusou: {}", limpar(&motivo));
+            // 43.17: ideia já tentada não roda de novo; o laço pede uma direção nova.
+            let ideia = (
+                normalizar_ideia(&proposta.descricao),
+                normalizar_blocos(&proposta.blocos),
+            );
+            if let Some(k) = vistas
+                .iter()
+                .position(|(d, b)| *d == ideia.0 || *b == ideia.1)
+            {
+                let motivo = format!("ideia repetida da tentativa {}", k + 1);
                 registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
-                continue;
+                vistas.push(ideia);
+                break 'tentativa Rodada::Repetiu;
             }
-        }
+            vistas.push(ideia);
 
-        // Aplicar; erro na aplicação descarta tudo.
-        if let Err(motivo) = aplicar(raiz, &proposta.blocos) {
-            if let Err(e) = repo.descartar() {
-                return Err(format!("não consegui limpar a tentativa {}: {}", n, e));
+            // Toque proibido: recusa sem rodar nada e sem aplicar.
+            if let Err(motivo) = alvo_trabalho.conferir_toque(&tocados(&proposta.blocos)) {
+                registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+                break 'tentativa Rodada::SemGanho;
             }
-            let motivo = format!("não deu para aplicar a proposta: {}", limpar(&motivo));
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
-            continue;
-        }
 
-        let mensagem = format!(
-            "experimento {} #{}: {}",
-            alvo.nome,
-            n,
-            cortar(&proposta.descricao)
-        );
-        let commit = match repo.commitar(&mensagem) {
-            Ok(c) => c,
-            Err(motivo) => {
+            // Revisor recusou: recusa sem aplicar.
+            if let Some(revisor) = revisor {
+                if let Err(motivo) = revisor.revisar(&contexto, &proposta).await {
+                    let motivo = format!("o revisor recusou: {}", limpar(&motivo));
+                    registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+                    break 'tentativa Rodada::SemGanho;
+                }
+            }
+
+            // Aplicar; erro na aplicação descarta tudo.
+            if let Err(motivo) = aplicar(raiz, &proposta.blocos) {
                 if let Err(e) = repo.descartar() {
                     return Err(format!("não consegui limpar a tentativa {}: {}", n, e));
                 }
-                let motivo = format!("não deu para commitar: {}", limpar(&motivo));
+                let motivo = format!("não deu para aplicar a proposta: {}", limpar(&motivo));
                 registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
-                continue;
+                break 'tentativa Rodada::SemGanho;
+            }
+
+            let mensagem = format!(
+                "experimento {} #{}: {}",
+                alvo.nome,
+                n,
+                cortar(&proposta.descricao)
+            );
+            let commit = match repo.commitar(&mensagem) {
+                Ok(c) => c,
+                Err(motivo) => {
+                    if let Err(e) = repo.descartar() {
+                        return Err(format!("não consegui limpar a tentativa {}: {}", n, e));
+                    }
+                    let motivo = format!("não deu para commitar: {}", limpar(&motivo));
+                    registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+                    break 'tentativa Rodada::SemGanho;
+                }
+            };
+
+            // O selo tem de continuar igual depois do commit.
+            let selo_agora = alvo.selo(raiz, arquivo_do_alvo)?;
+            if selo_agora != selo_inicial {
+                repo.desfazer_ultimo()?;
+                let motivo = "a medição foi mexida durante a tentativa (o selo mudou)".to_string();
+                registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+                break 'tentativa Rodada::SemGanho;
+            }
+
+            // Medir e decidir: fica o que melhora o bastante para as linhas que acrescenta, ou
+            // o que mantém a nota com menos código (43.16).
+            let linhas = linhas_liquidas(&proposta.blocos);
+            let (nota, desfecho) = match medir(alvo, raiz) {
+                Medida::Nota { valor, .. } => (
+                    Some(valor),
+                    match decidir(alvo.direcao, valor, r.melhor, linhas, alvo.ganho_por_linha) {
+                        Decisao::Manter => {
+                            r.melhor = valor;
+                            Desfecho::Mantida
+                        }
+                        Decisao::Simplificar => Desfecho::Simplificada,
+                        Decisao::PoucoGanho(motivo) => Desfecho::PoucoGanho { motivo },
+                        Decisao::Desfazer => Desfecho::Desfeita,
+                    },
+                ),
+                Medida::Quebrou { .. } => (None, Desfecho::Quebrou),
+                Medida::Estourou { .. } => (None, Desfecho::Estourou),
+            };
+            let ganhou = matches!(desfecho, Desfecho::Mantida | Desfecho::Simplificada);
+            if !ganhou {
+                repo.desfazer_ultimo()?;
+            }
+            r.linhas.push(Linha {
+                n,
+                commit: Some(commit),
+                nota,
+                melhor_ate_aqui: r.melhor,
+                desfecho,
+                descricao: proposta.descricao.clone(),
+            });
+            gravar_saidas(pasta_saida, &r)?;
+            if ganhou {
+                Rodada::Ganhou
+            } else {
+                Rodada::SemGanho
             }
         };
-
-        // O selo tem de continuar igual depois do commit.
-        let selo_agora = alvo.selo(raiz, arquivo_do_alvo)?;
-        if selo_agora != selo_inicial {
-            repo.desfazer_ultimo()?;
-            let motivo = "a medição foi mexida durante a tentativa (o selo mudou)".to_string();
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
-            continue;
+        match rodada {
+            Rodada::Parar => break,
+            Rodada::Ganhou => {
+                sem_ganho = 0;
+                desde_a_troca = 0;
+                trocar_estrategia = false;
+            }
+            Rodada::Repetiu | Rodada::SemGanho => {
+                sem_ganho += 1;
+                desde_a_troca += 1;
+                let repetiu = rodada == Rodada::Repetiu;
+                if !trocar_estrategia && (repetiu || desde_a_troca >= alvo.empacou_em) {
+                    trocar_estrategia = true;
+                    desde_a_troca = 0;
+                    r.trocas_de_estrategia.push(n + 1);
+                }
+            }
         }
-
-        // Medir e decidir: só mantém quando a nota melhorou.
-        let (nota, desfecho) = match medir(alvo, raiz) {
-            Medida::Nota { valor, .. } => (
-                Some(valor),
-                if melhorou(alvo.direcao, valor, r.melhor) {
-                    r.melhor = valor;
-                    Desfecho::Mantida
-                } else {
-                    Desfecho::Desfeita
-                },
-            ),
-            Medida::Quebrou { .. } => (None, Desfecho::Quebrou),
-            Medida::Estourou { .. } => (None, Desfecho::Estourou),
-        };
-        if desfecho != Desfecho::Mantida {
-            repo.desfazer_ultimo()?;
-        }
-        r.linhas.push(Linha {
-            n,
-            commit: Some(commit),
-            nota,
-            melhor_ate_aqui: r.melhor,
-            desfecho,
-            descricao: proposta.descricao.clone(),
-        });
-        gravar_saidas(pasta_saida, &r)?;
     }
 
     Ok(r)
@@ -509,13 +669,31 @@ mod testes {
     }
 
     #[test]
-    fn compara_pela_direcao() {
-        assert!(melhorou(Direcao::Menor, 8.0, 10.0));
-        assert!(!melhorou(Direcao::Menor, 10.0, 10.0));
-        assert!(!melhorou(Direcao::Menor, 12.0, 10.0));
-        assert!(melhorou(Direcao::Maior, 12.0, 10.0));
-        assert!(!melhorou(Direcao::Maior, 10.0, 10.0));
-        assert!(!melhorou(Direcao::Maior, 8.0, 10.0));
+    fn decide_pelo_ganho_e_pelas_linhas() {
+        use Decisao::*;
+        // Menor é melhor: 10 → 9,99 é 0,1% de ganho; +20 linhas pedem 1%.
+        assert!(matches!(
+            decidir(Direcao::Menor, 9.99, 10.0, 20, 0.0005),
+            PoucoGanho(_)
+        ));
+        assert_eq!(decidir(Direcao::Menor, 9.5, 10.0, 20, 0.0005), Manter);
+        assert_eq!(decidir(Direcao::Menor, 9.99, 10.0, 0, 0.0005), Manter);
+        assert_eq!(decidir(Direcao::Menor, 10.0, 10.0, -3, 0.0005), Simplificar);
+        assert_eq!(decidir(Direcao::Menor, 10.0, 10.0, 1, 0.0005), Desfazer);
+        assert_eq!(decidir(Direcao::Menor, 12.0, 10.0, -5, 0.0005), Desfazer);
+        assert_eq!(decidir(Direcao::Maior, 12.0, 10.0, 3, 0.0005), Manter);
+        assert_eq!(decidir(Direcao::Maior, 8.0, 10.0, -3, 0.0005), Desfazer);
+    }
+
+    #[test]
+    fn linhas_que_a_proposta_acrescenta() {
+        let b = |antes: &str, depois: &str| Bloco {
+            arquivo: "a.rs".into(),
+            antes: antes.into(),
+            depois: depois.into(),
+        };
+        assert_eq!(linhas_liquidas(&[b("a\nb\nc", "a"), b("", "x\ny")]), 0);
+        assert_eq!(linhas_liquidas(&[b("a", "a\nb\nc")]), 2);
     }
 
     #[test]
@@ -525,6 +703,7 @@ mod testes {
             base: 10.0,
             melhor: 8.0,
             direcao: Direcao::Menor,
+            trocas_de_estrategia: vec![],
             linhas: vec![
                 linha(0, Desfecho::Base, Some(10.0), 10.0),
                 linha(1, Desfecho::Mantida, Some(8.0), 8.0),
@@ -553,6 +732,7 @@ mod testes {
             melhor: 8.0,
             direcao: Direcao::Menor,
             linhas: vec![],
+            trocas_de_estrategia: vec![],
         };
         // menor é melhor: de 10 para 8 é ganho de 20%
         assert!((ganho_percentual(&r) - 20.0).abs() < 1e-9);

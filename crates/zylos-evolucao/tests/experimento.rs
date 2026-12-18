@@ -263,3 +263,133 @@ async fn laco_rodando_as_sete_tentativas() {
     assert!(t.contains("passou do tempo"), "tabela: {}", t);
     assert!(t.contains("recusada: o revisor recusou"), "tabela: {}", t);
 }
+
+/// Repositório git temporário com `valor.txt` (a nota), `extra.txt` (código que não
+/// muda a nota) e o script de medição selado. Devolve (raiz, fora, alvo, caminho do alvo).
+fn preparar(extra_toml: &str) -> (tempfile::TempDir, tempfile::TempDir, Alvo, PathBuf) {
+    let dir_raiz = tempfile::tempdir().unwrap();
+    let raiz = dir_raiz.path();
+    let dir_fora = tempfile::tempdir().unwrap();
+    let base = if cfg!(windows) {
+        ALVO_TOML_WINDOWS
+    } else {
+        ALVO_TOML_UNIX
+    };
+    std::fs::write(raiz.join("valor.txt"), "10\n").unwrap();
+    std::fs::write(raiz.join("extra.txt"), "a\nb\nc\nd\n").unwrap();
+    std::fs::write(raiz.join("medir.sh"), MEDIR_SH).unwrap();
+    std::fs::write(raiz.join("medir.cmd"), MEDIR_CMD).unwrap();
+    let toml = base
+        .replace(
+            "editaveis = [\"valor.txt\"]",
+            "editaveis = [\"valor.txt\", \"extra.txt\"]",
+        )
+        .replace("max_tentativas = 7", extra_toml);
+    let alvo_caminho = dir_fora.path().join("alvo.toml");
+    std::fs::write(&alvo_caminho, toml).unwrap();
+    let alvo = Alvo::ler(&alvo_caminho).unwrap();
+    git_ok(raiz, &["init", "-b", "main"]);
+    git_ok(raiz, &["add", "-A"]);
+    git_ok(raiz, &["commit", "-m", "inicial"]);
+    (dir_raiz, dir_fora, alvo, alvo_caminho)
+}
+
+#[tokio::test]
+async fn simplificacao_que_mantem_a_nota_fica() {
+    if !tem_git() {
+        return;
+    }
+    let (dir_raiz, dir_fora, alvo, alvo_caminho) = preparar("max_tentativas = 2");
+    let raiz = dir_raiz.path();
+    let repo = GitLocal {
+        raiz: raiz.to_path_buf(),
+    };
+    let propositor = PropositorRoteirizado::novo(vec![
+        proposta(
+            "apaga código morto",
+            vec![bloco("extra.txt", "b\nc\nd\n", "")],
+        ),
+        proposta(
+            "acrescenta sem ganho",
+            vec![bloco("extra.txt", "a\n", "a\nx\ny\n")],
+        ),
+    ]);
+    let r = rodar(
+        &alvo,
+        &alvo_caminho,
+        &repo,
+        raiz,
+        &propositor,
+        None,
+        &dir_fora.path().join("saida"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.linhas[1].desfecho, Desfecho::Simplificada);
+    assert_eq!(r.linhas[2].desfecho, Desfecho::Desfeita);
+    assert_eq!(r.melhor, 10.0);
+    assert_eq!(ler(&raiz.join("extra.txt")), "a\n");
+    assert!(tabela_markdown(&r).contains("simplificada"));
+}
+
+/// Propõe sempre a mesma mudança (que piora a nota) e anota o que o laço pediu.
+struct PropositorTeimoso {
+    pedidos: Mutex<Vec<(u32, bool, usize)>>,
+}
+
+#[async_trait]
+impl Propositor for PropositorTeimoso {
+    async fn propor(&self, c: &Contexto<'_>) -> Result<Proposta, String> {
+        self.pedidos.lock().unwrap().push((
+            c.tentativa,
+            c.trocar_estrategia,
+            c.ideias_tentadas.len(),
+        ));
+        Ok(proposta(
+            "sobe para onze",
+            vec![bloco("valor.txt", "10", "11")],
+        ))
+    }
+}
+
+#[tokio::test]
+async fn ideia_repetida_troca_a_estrategia_antes_da_paciencia() {
+    if !tem_git() {
+        return;
+    }
+    let (dir_raiz, dir_fora, alvo, alvo_caminho) =
+        preparar("max_tentativas = 20\npaciencia = 6\nempacou_em = 3");
+    let raiz = dir_raiz.path();
+    let repo = GitLocal {
+        raiz: raiz.to_path_buf(),
+    };
+    let propositor = PropositorTeimoso {
+        pedidos: Mutex::new(Vec::new()),
+    };
+    let r = rodar(
+        &alvo,
+        &alvo_caminho,
+        &repo,
+        raiz,
+        &propositor,
+        None,
+        &dir_fora.path().join("saida"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.linhas[1].desfecho, Desfecho::Desfeita);
+    assert_eq!(
+        r.linhas[2].desfecho,
+        Desfecho::Recusada {
+            motivo: "ideia repetida da tentativa 1".into()
+        }
+    );
+    // A troca de estratégia vem na tentativa 3, antes de a paciência (6) parar o laço.
+    assert_eq!(r.trocas_de_estrategia.first(), Some(&3));
+    let pedidos = propositor.pedidos.lock().unwrap().clone();
+    assert_eq!(pedidos[0], (1, false, 0));
+    assert!(pedidos[2].1, "{pedidos:?}");
+    assert!(pedidos[2].2 >= 2, "{pedidos:?}");
+    // 6 rodadas sem ganho e o laço para: base + 6 tentativas.
+    assert_eq!(r.linhas.len(), 7);
+}

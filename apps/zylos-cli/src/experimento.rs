@@ -71,9 +71,11 @@ fn git(raiz: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&s.stdout).trim().to_string())
 }
 
-/// Com `--pr`: push do ramo e PR rascunho, só quando houve ao menos uma Mantida.
+/// Com `--pr`: push do ramo e PR rascunho, só quando alguma mudança ficou (melhorou ou
+/// simplificou, 43.16).
 async fn abrir_pr(o: &Opcoes, raiz: &Path, alvo: &Alvo, r: &Relatorio) -> Result<()> {
-    if !r.linhas.iter().any(|l| l.desfecho == Desfecho::Mantida) {
+    let ficou = |d: &Desfecho| matches!(d, Desfecho::Mantida | Desfecho::Simplificada);
+    if !r.linhas.iter().any(|l| ficou(&l.desfecho)) {
         println!("nada foi mantido: sem push e sem PR");
         return Ok(());
     }

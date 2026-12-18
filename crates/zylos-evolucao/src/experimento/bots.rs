@@ -2,7 +2,7 @@
 
 use super::alvo::Direcao;
 use super::blocos::Bloco;
-use super::laco::{Contexto, Desfecho, Propositor, Proposta, Revisor};
+use super::laco::{Contexto, Propositor, Proposta, Revisor};
 use async_trait::async_trait;
 use zylos_pensar::{Config, Resposta};
 
@@ -100,27 +100,13 @@ fn ultimas_linhas(c: &Contexto<'_>) -> String {
     let mut s = String::from("Últimas linhas do diário (n, nota, melhor, desfecho, descrição):\n");
     for l in &c.linhas[inicio..] {
         let nota = l.nota.map(|v| v.to_string()).unwrap_or_else(|| "-".into());
-        let desfecho = texto_do_desfecho(&l.desfecho);
+        let desfecho = super::laco::texto_do_desfecho(&l.desfecho);
         s.push_str(&format!(
             "| {} | {} | {} | {} | {} |\n",
             l.n, nota, l.melhor_ate_aqui, desfecho, l.descricao
         ));
     }
     s
-}
-
-/// Texto curto do desfecho, igual ao do laço.
-fn texto_do_desfecho(d: &Desfecho) -> String {
-    match d {
-        Desfecho::Base => "base".into(),
-        Desfecho::Mantida => "mantida".into(),
-        Desfecho::Desfeita => "desfeita".into(),
-        Desfecho::Quebrou => "quebrou".into(),
-        Desfecho::Estourou => "passou do tempo".into(),
-        Desfecho::Recusada { motivo } => {
-            format!("recusada: {}", motivo.replace(['\t', '\n', '\r'], " "))
-        }
-    }
 }
 
 /// Texto da direção da nota.
@@ -159,6 +145,21 @@ fn conteudo_dos_arquivos(arquivos: &[(String, String)], aparados: &[Option<Strin
     s
 }
 
+/// 43.17: quando o laço empacou, pede uma direção diferente de todas as já tentadas.
+fn pedido_de_direcao_nova(c: &Contexto<'_>) -> String {
+    if !c.trocar_estrategia {
+        return String::new();
+    }
+    let mut s = String::from(
+        "\nO experimento empacou: as últimas tentativas repetiram ideias ou não ganharam \
+         nada. Proponha uma DIREÇÃO NOVA, diferente de todas estas já tentadas:\n",
+    );
+    for ideia in &c.ideias_tentadas {
+        s.push_str(&format!("- {}\n", ideia.replace(['\t', '\n', '\r'], " ")));
+    }
+    s
+}
+
 /// Monta a pergunta do propositor; o teto é em bytes. Se passar, aparar
 /// primeiro o conteúdo dos maiores arquivos (guardando o começo, em
 /// fronteira de char), depois a tabela das últimas linhas e, por fim, a
@@ -180,7 +181,7 @@ Melhor nota até agora: {}.\n\n",
         "Regra \"Simplicidade desde o início\": a mesma nota com menos código é a vitória.\n\n",
     );
     let pode = lista_de_pode(c);
-    let linhas = ultimas_linhas(c);
+    let linhas = ultimas_linhas(c) + &pedido_de_direcao_nova(c);
     let formato = String::from(
 "\nResponda EXATAMENTE neste formato:\n\
 - A primeira linha: `DESCRICAO: <o que a mudança faz>`\n\
@@ -426,6 +427,9 @@ mod testes {
             comando: vec!["medir".into()],
             prefixo_nota: "nota:".into(),
             tempo_limite_s: 60,
+            ganho_por_linha: 0.0005,
+            paciencia: 8,
+            empacou_em: 3,
         };
         let alvo: &'static Alvo = Box::leak(Box::new(alvo));
         Contexto {
@@ -434,6 +438,8 @@ mod testes {
             melhor: 10.0,
             linhas: &[],
             arquivos,
+            trocar_estrategia: false,
+            ideias_tentadas: vec![],
         }
     }
 
@@ -509,6 +515,17 @@ mod testes {
         assert!(pergunta.contains("--- acento.txt ---\nação\nação\n"));
         assert!(pergunta.contains("[... cortado ...]"));
         assert!(pergunta.contains("Responda EXATAMENTE neste formato"));
+    }
+
+    #[test]
+    fn empacado_pede_direcao_nova_com_as_ideias_tentadas() {
+        let mut c = contexto_arquivos(vec![]);
+        assert!(!montar_pergunta_propositor(&c).contains("DIREÇÃO NOVA"));
+        c.trocar_estrategia = true;
+        c.ideias_tentadas = vec!["troca o laço por iterador".into()];
+        let p = montar_pergunta_propositor(&c);
+        assert!(p.contains("DIREÇÃO NOVA"), "{p}");
+        assert!(p.contains("- troca o laço por iterador"), "{p}");
     }
 
     #[test]
