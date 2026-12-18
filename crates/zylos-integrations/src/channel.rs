@@ -179,7 +179,10 @@ pub mod wechat_work {
     ///
     /// Uses the WeChat Work API with OAuth2 PKCE authentication.
     /// Supports sending messages, listing users/departments, and basic user info.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "adaptador do WeChat Work ainda fora do registro de canais"
+    )]
     pub struct WeChatWorkAdapter {
         client: Client,
         corp_id: String,
@@ -503,7 +506,10 @@ pub mod feishu {
     ///
     /// Uses the Feishu Open Platform API with tenant_access_token authentication.
     /// Supports sending messages, listing chats/users, departments, and calendar events.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "adaptador do Feishu ainda fora do registro de canais"
+    )]
     pub struct FeishuAdapter {
         client: Client,
         app_id: String,

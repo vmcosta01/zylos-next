@@ -30,7 +30,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -52,10 +51,14 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Bibliotecas do sistema
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Auditor de deriva
         run: |
           cargo run -q -p xtask -- deriva --relatorio deriva.md --json deriva.json || echo "::warning::deriva nova (a catraca do CI também pega)"
@@ -81,10 +84,14 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Bibliotecas do sistema
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Rodar as mutações
         run: |
           cargo build -q -p xtask
@@ -110,6 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Instalar o anneal
@@ -160,6 +168,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
         env:
@@ -184,10 +194,62 @@ jobs:
       - name: codigo.executar pelo nativo
         run: cargo test -j 1 -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
 
+  orcamento:
+    # F59.2: orçamento de desempenho que reprova. Mede o gateway e o daemon de release de fora
+    # do processo (pronto, memória parado e com 1 sessão, CPU parado aos 60-90 s, tempo para
+    # fechar) e compara com docs/orcamentos.toml. Roda depois dos outros jobs do PC para a
+    # máquina estar quieta; se mesmo assim estiver ocupada, o xtask repete a rodada sozinho.
+    # Sem segredos. O TSV fica no artefato e no resumo.
+    name: Orçamento de desempenho (PC do Victor)
+    needs: [sandbox-nativo, ao-vivo]
+    if: always() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && (github.event_name == 'schedule' || inputs.alvo == 'tudo')
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC.
+        with:
+          persist-credentials: false
+        env:
+          HOME: ${{ runner.temp }}
+      - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-orcamento"
+      - name: Gateway e daemon de release
+        run: cargo build -j 1 --release -p zylos-gateway -p zylos-daemon
+      - name: Medir e comparar com o orçamento
+        run: >-
+          cargo run -q -j 1 -p xtask -- orcamento
+          --gateway "$env:CARGO_TARGET_DIR\release\zylos-gateway.exe"
+          --daemon "$env:CARGO_TARGET_DIR\release\zylos-daemon.exe"
+          --tsv "$env:RUNNER_TEMP\orcamento.tsv"
+      - name: Resumo
+        if: always()
+        run: |
+          if (Test-Path "$env:RUNNER_TEMP\orcamento.tsv") {
+            "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
+            Get-Content "$env:RUNNER_TEMP\orcamento.tsv" | Add-Content $env:GITHUB_STEP_SUMMARY
+            "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: orcamento-${{ github.run_id }}
+          path: ${{ runner.temp }}/orcamento.tsv
+          if-no-files-found: ignore
+
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
     runs-on: [self-hosted, Windows, zylos-noturno]
+    permissions:
+      contents: read
+      issues: write
     defaults:
       run:
         # No PC do Victor, `bash` resolve para C:\Windows\System32\bash.exe (o
@@ -249,6 +311,8 @@ jobs:
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
         env:
@@ -384,6 +448,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         env:
           HOME: ${{ runner.temp }}
+        with:
+          persist-credentials: false
       - name: Bots da medição
         run: |
           if [ -z "$CHAVE" ]; then echo "::error::sem ZYLOS_TESTE_GHOSTCLI_KEY"; exit 1; fi

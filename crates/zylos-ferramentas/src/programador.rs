@@ -14,6 +14,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::process::Command;
+use zylos_egress::sistema::Sistema;
 
 use crate::arquivos::{raiz, resolver};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
@@ -539,11 +540,11 @@ pub struct Corredor {
 }
 
 /// O `npm` desta máquina. No Windows ele é `npm.cmd`: o `CreateProcess` não acha o script sem
-/// extensão e `testes.rodar` dava "program not found" (aceite de 2026-12-08).
-pub const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
-/// O Python desta máquina: no Windows o instalador põe `python` (o `python3` costuma ser só o
-/// atalho da loja, que abre a Microsoft Store em vez de rodar).
-pub const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+/// extensão e `testes.rodar` dava "program not found" (aceite de 2026-12-08). A regra dos três
+/// sistemas fica em [`Sistema::npm`], testada no CI Linux (F59.8).
+pub const NPM: &str = Sistema::ATUAL.npm();
+/// O Python desta máquina (ver [`Sistema::python`]).
+pub const PYTHON: &str = Sistema::ATUAL.python();
 
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
@@ -720,23 +721,41 @@ impl Ferramenta for Testes {
                 "passou do tempo-limite de {limite} s"
             )));
         }
-        let passou = codigo == Some(0);
         let tudo = p.saida();
+        // F61.1: código 0 sem nenhum teste rodado não é verificação.
+        let testes = zylos_prs::ci::testes_rodados(&tudo);
+        let zero_testes = testes == Some(0);
+        let passou = codigo == Some(0) && !zero_testes;
+        let resumo = if zero_testes {
+            "nenhum teste rodou (zero casos): isso não conta como verificação; confira o filtro \
+             ou se os testes existem"
+        } else if passou {
+            "ok"
+        } else {
+            "com falhas"
+        };
         let texto = format!(
             "{} ({}): {} em {:.1} s, código {}.\n{}",
             if passou { "Passou" } else { "Falhou" },
             comando,
-            if passou { "ok" } else { "com falhas" },
+            resumo,
             inicio.elapsed().as_secs_f64(),
             codigo.map(|c| c.to_string()).unwrap_or_else(|| "?".into()),
             cortar_fim(tudo.trim())
         );
-        Ok(Saida::texto(texto).com_dados(json!({
+        let mut dados = json!({
             "passou": passou,
             "codigo": codigo,
             "corredor": cr.nome,
             "segundos": inicio.elapsed().as_secs_f64(),
-        })))
+        });
+        if let Some(n) = testes {
+            dados["testes"] = json!(n);
+        }
+        if zero_testes {
+            dados["zero_testes"] = json!(true);
+        }
+        Ok(Saida::texto(texto).com_dados(dados))
     }
 }
 
@@ -842,7 +861,7 @@ mod tests {
 
     #[tokio::test]
     async fn testes_python_sem_pytest_caem_no_unittest() {
-        let py = if cfg!(windows) { "python" } else { "python3" };
+        let py = PYTHON;
         if std::process::Command::new(py)
             .arg("--version")
             .output()
@@ -881,7 +900,7 @@ mod tests {
         assert_eq!(corredor(d.path(), Some("pytest")).unwrap().programa, PYTHON);
         // No Windows o npm é `npm.cmd`; sem a extensão o processo não acha o programa.
         let npm = corredor(d.path(), Some("npm")).unwrap().programa;
-        assert_eq!(npm, if cfg!(windows) { "npm.cmd" } else { "npm" });
+        assert_eq!(npm, Sistema::ATUAL.npm());
         let cr = corredor(d.path(), Some("pytest")).unwrap();
         let sh = comando_shell(&cr, Some("test_x"));
         assert!(
@@ -925,6 +944,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.comuns().passou, Some(false));
+    }
+
+    #[tokio::test]
+    async fn zero_testes_rodados_nao_conta_como_verde() {
+        let tem_make = std::process::Command::new("make")
+            .arg("--version")
+            .output()
+            .is_ok();
+        if !tem_make {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("Makefile"),
+            "test:\n\t@echo 'test result: ok. 0 passed; 0 failed; 0 ignored'\n",
+        )
+        .unwrap();
+        let s = Testes::default()
+            .executar(json!({}), &ctx(d.path()))
+            .await
+            .unwrap();
+        assert_eq!(s.comuns().passou, Some(false));
+        assert!(texto(&s).contains("nenhum teste rodou"), "{}", texto(&s));
+        let dados = s.dados.as_ref().unwrap();
+        assert_eq!(dados["testes"], 0);
+        assert_eq!(dados["zero_testes"], true);
     }
 }
 

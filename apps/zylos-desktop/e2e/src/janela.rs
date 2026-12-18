@@ -5,7 +5,10 @@
 
 // A API de janelas do Windows só existe como FFI; cada bloco diz por que é seguro.
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "a API de janelas do Windows só existe por FFI; cada bloco tem SAFETY"
+)]
 mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{

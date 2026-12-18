@@ -3,43 +3,51 @@ Zylos-Next CLI
 Usage: zylos-cli [OPTIONS] [COMMAND]
 
 Commands:
-  status      Check gateway and subsystem health
-  login       Guarda um token pessoal (lido da entrada padrão) em ~/.zylos/cli.toml
-  logout      Apaga o token guardado pelo login
-  sessao      Sessões portáteis: listar, renomear, exportar, importar e link zylos://
-  canais      Telegram e links de aprovação: vincular a conta do canal a você
-  aprovacoes  Aprovações assinadas com a chave deste computador (F39.48)
-  agent       Manage agents
-  task        Manage tasks
-  config      Show or validate configuration
-  servico     O zylos como serviço do sistema: instalar, remover, iniciar, parar, estado
-  soar        Manage SOAR playbooks and events
-  instrucoes  Instruções de projeto (ZYLOS.md, AGENTS.md, CLAUDE.md e .zylos/regras)
-  bot         Perguntar a um bot (o zylos pensa sozinho)
-  provedores  Provedores de IA: quais existem, se a chave está pronta, quais modelos oferecem
-  eval        Datasets e experimentos A/B de bots
-  crawl       Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
-  mobile      Roda fluxos de teste YAML num Android pelo adb (sem modelo)
-  rotina      Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
-  custo       Quanto as execuções do agente gastaram
-  evidencias  Livro de evidências: listar, verificar a cadeia nesta máquina, exportar
-  evolucao    O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
-  spec        Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
-  prs         Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
-  rastros     Rastros das execuções do agente
-  modelos     Modelos locais (embeddings e reordenador da busca por significado)
-  doutor      Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos
-  contexto    Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
-  problema    Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem dado pessoal (nada é enviado: só mostra)
-  acp         Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
-  portao      Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
-  ganchos     Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
-  execucao    Execuções do agente: descrever ou listar direto do banco local (sem gateway)
-  mods        Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
-  sandbox     Prepara executores de código (runtimes WASM, distro WSL)
-  mcp         O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed); `mcp login|logout <servidor>` faz o login OAuth num servidor MCP remoto (37.16)
-  logs        Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
-  help        Print this message or the help of the given subcommand(s)
+  status       Check gateway and subsystem health
+  login        Guarda um token pessoal (lido da entrada padrão) em ~/.zylos/cli.toml
+  logout       Apaga o token guardado pelo login
+  sessao       Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+  canais       Telegram e links de aprovação: vincular a conta do canal a você
+  aprovacoes   Aprovações assinadas com a chave deste computador (F39.48)
+  agent        Manage agents
+  task         Manage tasks
+  config       Show or validate configuration
+  servico      O zylos como serviço do sistema: instalar, remover, iniciar, parar, estado
+  soar         Manage SOAR playbooks and events
+  instrucoes   Instruções de projeto (ZYLOS.md, AGENTS.md, CLAUDE.md e .zylos/regras)
+  bot          Perguntar a um bot (o zylos pensa sozinho)
+  provedores   Provedores de IA: quais existem, se a chave está pronta, quais modelos oferecem
+  eval         Datasets e experimentos A/B de bots
+  crawl        Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
+  mobile       Roda fluxos de teste YAML num Android pelo adb (sem modelo)
+  rotina       Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
+  custo        Quanto as execuções do agente gastaram
+  evidencias   Livro de evidências: listar, verificar a cadeia nesta máquina, exportar
+  evolucao     O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
+  spec         Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
+  exportar     Exporta as skills para outro agente de código (60.6): claude-code, codex, copilot, gemini
+  resumo       "Meu mês" (47.7): execuções, conversas, pico, temas, custo por bot e 2 sugestões
+  automatizar  Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
+  entrevistar  Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
+  prs          Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
+  rastros      Rastros das execuções do agente
+  modelos      Modelos locais (embeddings e reordenador da busca por significado)
+  doutor       Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos
+  desinstalar  Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a pasta de dados se ela for provadamente do zylos. Sem --sim só mostra o plano
+  contexto     Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
+  problema     Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem dado pessoal (nada é enviado: só mostra)
+  acp          Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
+  citacoes     Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
+  djen         Consulta o Diário de Justiça Eletrônico pela OAB e avisa as comunicações novas
+  portao       Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
+  ganchos      Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+  execucao     Execuções do agente: descrever ou listar direto do banco local (sem gateway)
+  skills       Skills: grava e confere o skills.lock (impressão digital de cada skill instalada)
+  mods         Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
+  sandbox      Prepara executores de código (runtimes WASM, distro WSL)
+  mcp          O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed); `mcp login|logout <servidor>` faz o login OAuth num servidor MCP remoto (37.16)
+  logs         Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
       --gateway-url <GATEWAY_URL>    Gateway URL (overrides ZYLOS_GATEWAY_URL) Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão http://localhost:3000 [env: ZYLOS_GATEWAY_URL=]

@@ -73,6 +73,8 @@ a cada porta aberta. Não usa mDNS: nenhum desses servidores se anuncia por mDNS
 | `suporta_visao` | `true`/`false` | `false` = imagens viram `[imagem]` |
 | `suporta_streaming` | `true`/`false` | informativo |
 | `janela_contexto` | tokens | o laço compacta antes de passar dela (padrão 100 mil) |
+| `pedidos_por_minuto` | número | ritmo (F61.7): o pedido espera a vez do lado de cá, com aviso `ritmo` no cartão de espera, em vez de levar 429 |
+| `tokens_por_minuto` | número | ritmo (F61.7): soma a entrada estimada (~4 caracteres por token) e a saída pedida numa janela de 60 s |
 
 `suporta_ferramentas` também pode ir no `bot.toml` e vence o da ficha (o mesmo Ollama serve
 modelos com e sem ferramentas).

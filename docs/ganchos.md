@@ -30,7 +30,8 @@ zylos-cli ganchos aprovar ~/.zylos/ganchos.toml
 zylos-cli ganchos remover ~/.zylos/ganchos.toml
 ```
 
-O `aprovar` mostra cada regra em português e pergunta antes. A aprovação guarda uma **cópia**
+O `aprovar` mostra cada regra em português e pergunta antes. Sem terminal (script, CI) ou com `ZYLOS_SEM_TELA=1`, ele não espera
+resposta: para na hora e pede `--sim` (F60.14). A aprovação guarda uma **cópia**
 do arquivo em `ganchos-aprovados.json`, e é essa cópia que vale. Se o arquivo mudar depois
 (até pelo próprio agente), continua valendo a versão aprovada até você aprovar a nova. Se o
 arquivo for apagado, a versão aprovada continua valendo até você usar `remover`. Assim o agente

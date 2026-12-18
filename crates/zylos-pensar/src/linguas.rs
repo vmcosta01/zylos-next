@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 
 use crate::chaves::Segredo;
 use crate::provedores::{Lingua, Provedor};
+use crate::redirecionamento::{self, Envio};
+use reqwest::Method;
 
 /// Versão da API da Anthropic enviada no cabeçalho `anthropic-version`.
 pub const VERSAO_ANTHROPIC: &str = "2023-06-01";
@@ -247,23 +249,34 @@ pub async fn perguntar(
     let bytes = serde_json::to_vec(&corpo).map_err(|e| ErroProvedor::Rede {
         motivo: e.to_string(),
     })?;
-    recibo_saida(&url, &bytes, &format!("provedor:{}", p.provedor.nome))?;
-    let resp = cliente
-        .post(&url)
-        .headers(cab)
-        .timeout(p.tempo_limite)
-        .header("content-type", "application/json")
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede(e, &p))?;
+    let chave_recibo = format!("provedor:{}", p.provedor.nome);
+    recibo_saida(&url, &bytes, &chave_recibo)?;
+    let mut cab = cab;
+    cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let resp = redirecionamento::enviar(
+        &cliente,
+        Envio {
+            metodo: Method::POST,
+            url: &url,
+            cab,
+            corpo: Some(bytes),
+            tempo_limite: p.tempo_limite,
+            consentimento: zylos_egress::recibo::Consentimento::Configuracao {
+                chave: chave_recibo,
+            },
+        },
+        |motivo| ErroProvedor::Rede { motivo },
+        |e| erro_de_rede(e, &p),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    let cab_resp = resp.headers().clone();
     let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, p.chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
         });
     }
@@ -291,7 +304,7 @@ pub(crate) fn erro_de_rede_com(
     } else {
         // `without_url`: o texto não leva o endereço; `sem_chave` por garantia.
         ErroProvedor::Rede {
-            motivo: sem_chave(&e.without_url().to_string(), chave),
+            motivo: crate::falhas::trecho_seguro(&e.without_url().to_string(), chave),
         }
     }
 }
@@ -345,15 +358,25 @@ pub async fn listar_modelos(
 ) -> Result<Vec<String>, ErroProvedor> {
     let (url, cab) = montar_listagem(provedor, chave)?;
     let cliente = cliente_da_ficha(cliente, provedor).await?;
-    let resp = cliente
-        .get(&url)
-        .headers(cab)
-        .timeout(tempo_limite)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
+    let resp = redirecionamento::enviar(
+        &cliente,
+        Envio {
+            metodo: Method::GET,
+            url: &url,
+            cab,
+            corpo: None,
+            tempo_limite,
+            consentimento: zylos_egress::recibo::Consentimento::Configuracao {
+                chave: format!("provedor:{}", provedor.nome),
+            },
+        },
+        |motivo| ErroProvedor::Rede { motivo },
+        |e| erro_de_rede_com(e, chave, tempo_limite),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    let cab_resp = resp.headers().clone();
     let texto = resp
         .text()
         .await
@@ -361,7 +384,7 @@ pub async fn listar_modelos(
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, chave, &cab_resp),
             espera_s,
         });
     }

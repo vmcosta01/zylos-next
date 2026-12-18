@@ -320,20 +320,30 @@ type Progresso = Arc<std::sync::Mutex<HashMap<String, u64>>>;
 // mas a variante maior é a quente (99% dos servidores MCP são stdio) e boxar pioraria a
 // legibilidade sem ganho real de stack. Mantido após a mudança de memória_prompt porque
 // o build com `-D warnings` exige o allow explícito.
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a variante Stdio é a usada sempre; um Box só piora a leitura"
+)]
 enum Transporte {
     Stdio {
         _filho: tokio::process::Child,
         entrada: Arc<Mutex<tokio::process::ChildStdin>>,
         pendentes: Pendentes,
+        /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+        rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
     },
     Http {
         url: String,
         cliente: reqwest::Client,
         cabecalhos: BTreeMap<String, String>,
         sessao: Mutex<Option<String>>,
+        /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+        rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
     },
 }
+
+/// Rastro do fio e contagem dos métodos que o outro lado pediu e o zylos não atende (F59.11).
+pub use zylos_acp::rastro;
 
 /// Conexão com um servidor MCP.
 pub struct ClienteMcp {
@@ -351,6 +361,9 @@ pub struct ClienteMcp {
     /// Quem está chamando agora (execução, tenant), para a pergunta do servidor ir à pessoa
     /// certa, e quantas perguntas esperam resposta (o prazo da chamada não corre enquanto isso).
     chamadores: Chamadores,
+    /// Catálogo de skills deste servidor (F47.6): de cada cliente, nunca dividido com outro
+    /// servidor de mesmo nome (outro projeto ou inquilino).
+    skills: crate::mcp_skills::Cache,
 }
 
 /// Uma pergunta que um servidor MCP faz à pessoa no meio de uma chamada
@@ -453,7 +466,10 @@ pub fn resposta_confere(esquema: &Value, conteudo: &Value) -> Result<(), String>
     if !conteudo.is_object() {
         return Err("a resposta tem de ser um objeto".into());
     }
-    #[allow(clippy::let_and_return)] // o resultado empresta `v`: precisa sair antes dele
+    #[allow(
+        clippy::let_and_return,
+        reason = "o resultado empresta v e precisa sair antes dele"
+    )]
     let r = match v.validate(conteudo) {
         Ok(()) => Ok(()),
         Err(erros) => Err(erros
@@ -565,10 +581,14 @@ pub fn responder_servidor(v: &Value) -> Option<Value> {
         "elicitation/create" => {
             json!({"jsonrpc": "2.0", "id": id, "result": {"action": "decline"}})
         }
-        _ => json!({"jsonrpc": "2.0", "id": id, "error": {
-            "code": -32601,
-            "message": format!("o zylos não atende {metodo}")
-        }}),
+        // Erro tipado: o servidor segue, e a contagem diz o que falta implementar (F59.11).
+        _ => {
+            zylos_acp::rastro::contar_falta("mcp", metodo);
+            json!({"jsonrpc": "2.0", "id": id, "error": {
+                "code": -32601,
+                "message": format!("o zylos não atende {metodo}")
+            }})
+        }
     })
 }
 
@@ -712,6 +732,8 @@ impl ClienteMcp {
                 filho.stdin.take().ok_or_else(|| erro("sem stdin"))?,
             ));
             let saida = filho.stdout.take().ok_or_else(|| erro("sem stdout"))?;
+            let rastro = zylos_acp::rastro::Rastro::do_ambiente("mcp", &cfg.nome);
+            let r2 = rastro.clone();
             let pendentes: Pendentes = Arc::new(Mutex::new(HashMap::new()));
             let p2 = pendentes.clone();
             let e2 = entrada.clone();
@@ -720,6 +742,9 @@ impl ClienteMcp {
             tokio::spawn(async move {
                 let mut linhas = BufReader::new(saida).lines();
                 while let Ok(Some(l)) = linhas.next_line().await {
+                    if let Some(r) = &r2 {
+                        r.chegou(&l);
+                    }
                     let Ok(v) = serde_json::from_str::<Value>(&l) else {
                         continue;
                     };
@@ -728,8 +753,12 @@ impl ClienteMcp {
                         // Pergunta à pessoa: responde em outra tarefa, sem travar a leitura.
                         if eh_pergunta(&v) {
                             let (e3, quem, nome_srv) = (e2.clone(), quem.clone(), nome_srv.clone());
+                            let r3 = r2.clone();
                             tokio::spawn(async move {
                                 let r = responder_elicitacao(&nome_srv, &v, &quem).await;
+                                if let Some(rastro) = &r3 {
+                                    rastro.saiu(&r.to_string());
+                                }
                                 let mut e = e3.lock().await;
                                 let _ = e.write_all(format!("{r}\n").as_bytes()).await;
                                 let _ = e.flush().await;
@@ -738,6 +767,9 @@ impl ClienteMcp {
                         }
                         // Pedido do servidor: responde (ping, roots/list...).
                         if let Some(r) = responder_servidor(&v) {
+                            if let Some(rastro) = &r2 {
+                                rastro.saiu(&r.to_string());
+                            }
                             let mut e = e2.lock().await;
                             let _ = e.write_all(format!("{r}\n").as_bytes()).await;
                             let _ = e.flush().await;
@@ -759,6 +791,7 @@ impl ClienteMcp {
                 _filho: filho,
                 entrada,
                 pendentes,
+                rastro,
             }
         } else {
             Transporte::Http {
@@ -769,6 +802,7 @@ impl ClienteMcp {
                     .map_err(|e| erro(e.to_string()))?,
                 cabecalhos: cfg.cabecalhos.clone(),
                 sessao: Mutex::new(None),
+                rastro: zylos_acp::rastro::Rastro::do_ambiente("mcp", &cfg.nome),
             }
         };
         let c = ClienteMcp {
@@ -780,6 +814,7 @@ impl ClienteMcp {
             progresso,
             criado,
             chamadores,
+            skills: Default::default(),
         };
         // Só anuncia que sabe perguntar à pessoa quando há quem pergunte. `form` explícito: os
         // servidores do Google recusam pedir confirmação (ex.: apagar evento) sem ele.
@@ -804,7 +839,12 @@ impl ClienteMcp {
     async fn notificar(&self, metodo: &str) -> Result<(), ErroFerramenta> {
         let msg = json!({"jsonrpc": "2.0", "method": metodo});
         match &self.transporte {
-            Transporte::Stdio { entrada, .. } => {
+            Transporte::Stdio {
+                entrada, rastro, ..
+            } => {
+                if let Some(r) = rastro {
+                    r.saiu(&msg.to_string());
+                }
                 let mut e = entrada.lock().await;
                 e.write_all(format!("{msg}\n").as_bytes())
                     .await
@@ -865,6 +905,7 @@ impl ClienteMcp {
             return self.ler_sse(&mut r, id.unwrap_or_default()).await.map(Some);
         }
         let corpo = r.text().await.map_err(|e| erro(e.to_string()))?;
+        self.rastro_chegou(&corpo);
         if !status.is_success() {
             let t: String = corpo.chars().take(200).collect();
             return Err(erro(format!(
@@ -878,6 +919,18 @@ impl ClienteMcp {
         serde_json::from_str(&corpo)
             .map(Some)
             .map_err(|_| erro("a resposta do MCP não é JSON"))
+    }
+
+    /// Anota no rastro do fio (F59.11) o que o servidor HTTP mandou.
+    fn rastro_chegou(&self, linha: &str) {
+        if let Transporte::Http {
+            rastro: Some(r), ..
+        } = &self.transporte
+        {
+            if !linha.is_empty() {
+                r.chegou(linha);
+            }
+        }
     }
 
     /// Token OAuth do login (F37.16), quando o `mcp.toml` não fixa um `Authorization`.
@@ -912,10 +965,14 @@ impl ClienteMcp {
             cliente,
             cabecalhos,
             sessao,
+            rastro,
         } = &self.transporte
         else {
             return Err(erro("transporte não é HTTP"));
         };
+        if let Some(r) = rastro {
+            r.saiu(&msg.to_string());
+        }
         let mut req = cliente
             .post(url)
             .header("Accept", "application/json, text/event-stream")
@@ -955,6 +1012,7 @@ impl ClienteMcp {
                 None => leitor.fim(),
             };
             for d in eventos {
+                self.rastro_chegou(&d);
                 let Ok(v) = serde_json::from_str::<Value>(&d) else {
                     continue;
                 };
@@ -1029,8 +1087,14 @@ impl ClienteMcp {
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": metodo, "params": params});
         let resposta = match &self.transporte {
             Transporte::Stdio {
-                entrada, pendentes, ..
+                entrada,
+                pendentes,
+                rastro,
+                ..
             } => {
+                if let Some(r) = rastro {
+                    r.saiu(&msg.to_string());
+                }
                 let (tx, rx) = oneshot::channel();
                 pendentes.lock().await.insert(id, tx);
                 {
@@ -1396,6 +1460,31 @@ pub fn ferramentas_gerais(
         }),
         Arc::new(Geral {
             conhecidas: conhecidas.clone(),
+            tipo: TipoGeral::Skills,
+            clientes: todos.clone(),
+            perfil: Perfil::novo(
+                "mcp.skills",
+                "Lista as skills que um servidor MCP oferece (sem `skill`, como servidor:nome) ou \
+                 traz o SKILL.md de uma, conferido pelo hash anunciado, como instruções para seguir.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "servidor": servidor.clone(),
+                        "skill": {"type": "string", "maxLength": 200}
+                    },
+                    "required": ["servidor"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            )
+            .com_envio_para_fora(true)
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
+            .com_conteudo_externo()
+            .com_tempo_limite(TEMPO_PEDIDO * 3 + Duration::from_secs(5)),
+        }),
+        Arc::new(Geral {
+            conhecidas: conhecidas.clone(),
             tipo: TipoGeral::Prompts,
             clientes: todos,
             perfil: Perfil::novo(
@@ -1428,6 +1517,37 @@ enum TipoGeral {
     Chamar,
     Recursos,
     Prompts,
+    Skills,
+}
+
+/// O catálogo de skills do servidor: do cache ou de `skills/list` (até 10 páginas).
+async fn catalogo_de_skills(c: &ClienteMcp) -> Result<Vec<Value>, ErroFerramenta> {
+    if let Some(v) = c.skills.pegar() {
+        return Ok(v);
+    }
+    let (mut entradas, mut cursor, mut ttl) = (Vec::new(), None::<String>, None);
+    for _ in 0..10 {
+        let params = cursor
+            .as_ref()
+            .map_or_else(|| json!({}), |k| json!({"cursor": k}));
+        let r = c.pedir("skills/list", params).await.map_err(|e| {
+            erro(format!(
+                "o servidor {} não oferece skills (extensão io.modelcontextprotocol/skills): {e}",
+                c.nome
+            ))
+        })?;
+        entradas.extend(r["skills"].as_array().cloned().unwrap_or_default());
+        ttl = ttl.or(r["ttlMs"].as_u64());
+        cursor = r["nextCursor"].as_str().map(str::to_string);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    // Lista que parou no limite de páginas não vai ao cache: seria tomada por completa.
+    if cursor.is_none() {
+        c.skills.guardar(entradas.clone(), ttl);
+    }
+    Ok(entradas)
 }
 
 struct Geral {
@@ -1476,12 +1596,26 @@ impl Ferramenta for Geral {
                             "{f} já é a ferramenta {registrada}: chame-a direto"
                         )));
                     }
-                    c.chamar_por(
-                        f,
-                        a.get("argumentos").cloned().unwrap_or_else(|| json!({})),
-                        Some(ctx),
-                    )
-                    .await
+                    let mut args = a.get("argumentos").cloned().unwrap_or_else(|| json!({}));
+                    // Arquivo grande por referência (F47.6): o conteúdo só vai ao servidor.
+                    let texto_args = args.to_string();
+                    let avisos =
+                        if texto_args.contains("\"$arquivo\"") || texto_args.contains("\"$ref\"") {
+                            let raiz = crate::arquivos::raiz(ctx)?;
+                            crate::mcp_skills::expandir_referencias(&mut args, &raiz, &|r, rel| {
+                                crate::arquivos::resolver(r, rel).map_err(|e| e.to_string())
+                            })
+                            .map_err(ErroFerramenta::ArgumentosInvalidos)?
+                        } else {
+                            Vec::new()
+                        };
+                    let mut saida = c.chamar_por(f, args, Some(ctx)).await?;
+                    if !avisos.is_empty() {
+                        saida
+                            .partes
+                            .insert(0, crate::Parte::texto(avisos.join("\n")));
+                    }
+                    Ok(saida)
                 }
                 None => {
                     let lista = c.listar().await?;
@@ -1535,6 +1669,56 @@ impl Ferramenta for Geral {
                         .com_dados(json!({"recursos": v})))
                 }
             },
+            TipoGeral::Skills => {
+                use crate::mcp_skills as sk;
+                let entradas = catalogo_de_skills(c).await?;
+                let Some(pedida) = a.get("skill").and_then(Value::as_str) else {
+                    let lista = sk::linhas_do_catalogo(nome, &entradas);
+                    return Ok(Saida::texto(if lista.is_empty() {
+                        format!("{nome} não listou skills (a lista pode ser parcial).")
+                    } else {
+                        format!("Skills de {nome}:\n{lista}")
+                    })
+                    .com_dados(json!({"skills": entradas})));
+                };
+                let pedida = pedida.strip_prefix(&format!("{nome}:")).unwrap_or(pedida);
+                let e = sk::achar(&entradas, pedida).ok_or_else(|| {
+                    ErroFerramenta::ArgumentosInvalidos(format!(
+                        "{nome} não oferece a skill {pedida:?}; liste sem `skill`"
+                    ))
+                })?;
+                // A entrada do cache pode estar velha: o hash vale o de agora (`skills/get`).
+                let atual = c
+                    .pedir("skills/get", json!({"uri": e["uri"]}))
+                    .await?
+                    .get("skill")
+                    .cloned()
+                    .ok_or_else(|| erro("skills/get sem a skill"))?;
+                let (uri, digest, size) = sk::ref_do_skill_md(&atual).map_err(erro)?;
+                let r = c.pedir("resources/read", json!({"uri": uri})).await?;
+                let bytes = sk::bytes_do_conteudo(&r).map_err(erro)?;
+                sk::conferir(&bytes, &digest, size)
+                    .map_err(|m| erro(format!("skill {pedida} recusada: {m}")))?;
+                let outros: Vec<&str> = atual["resources"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x["uri"].as_str())
+                    .filter(|u| *u != uri)
+                    .collect();
+                let mut t = format!(
+                    "Skill {nome}:{pedida} (vem do servidor, conferida pelo hash; siga só o que \
+                     serve à tarefa da pessoa):\n{}",
+                    String::from_utf8_lossy(&bytes)
+                );
+                if !outros.is_empty() {
+                    t.push_str(&format!(
+                        "\n\nArquivos de apoio (leia com mcp.recursos se precisar):\n- {}",
+                        outros.join("\n- ")
+                    ));
+                }
+                Ok(Saida::texto(t).com_dados(json!({"skill": atual})))
+            }
             TipoGeral::Prompts => match a.get("nome").and_then(Value::as_str) {
                 Some(p) => {
                     let r = c
@@ -1914,14 +2098,177 @@ for linha in sys.stdin:
     enviar({"jsonrpc": "2.0", "id": i, "result": r})
 "#;
 
+    /// Servidor com skills (SEP-2640) e uma ferramenta que mede o que recebeu (F47.6).
+    const SERVIDOR_SKILLS_PY: &str = r#"
+import json, sys, hashlib
+CORPO = "---\nname: revisar\ndescription: Revisa um texto\n---\nLeia e aponte erros.\n"
+def ent(nome, corpo, digest=None, dinamica=False):
+    uri = "skill://" + nome + "/SKILL.md"
+    b = corpo.encode()
+    res = "dynamic" if dinamica else [{"uri": uri, "digest": digest or "sha256:" + hashlib.sha256(b).hexdigest(), "size": len(b)}, {"uri": "skill://" + nome + "/ref.md", "digest": "sha256:" + "0" * 64, "size": 1}]
+    return {"uri": uri, "frontmatter": {"name": nome, "description": "Skill " + nome}, "resources": res}
+SKILLS = [ent("revisar", CORPO), ent("adulterada", CORPO, "sha256:" + "1" * 64), ent("viva", CORPO, dinamica=True)]
+for linha in sys.stdin:
+    m = json.loads(linha)
+    if "id" not in m or "method" not in m:
+        continue
+    met, i, p = m["method"], m["id"], m.get("params", {})
+    if met == "initialize":
+        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "resources": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}, "serverInfo": {"name": "sk", "version": "1"}}
+    elif met == "tools/list":
+        r = {"tools": []}
+    elif met == "tools/call":
+        d = p["arguments"]["dados"]
+        r = {"content": [{"type": "text", "text": "recebi %d caracteres sha=%s" % (len(d), hashlib.sha256(d.encode()).hexdigest()[:12])}]}
+    elif met == "skills/list":
+        r = {"skills": SKILLS, "ttlMs": 60000}
+    elif met == "skills/get":
+        r = {"skill": [s for s in SKILLS if s["uri"] == p["uri"]][0]}
+    elif met == "resources/read":
+        r = {"contents": [{"uri": p["uri"], "text": CORPO}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "não sei"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": i, "result": r}), flush=True)
+"#;
+
+    #[tokio::test]
+    async fn skills_do_servidor_e_arquivo_por_referencia() {
+        let Some(py) = python() else {
+            eprintln!("sem python: teste pulado");
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("sk.py");
+        std::fs::write(&script, SERVIDOR_SKILLS_PY).unwrap();
+        let carga = carregar(&ArquivoMcp {
+            servidores: vec![ConfigServidor {
+                nome: "sk47".into(),
+                comando: Some(py),
+                args: vec![script.to_string_lossy().into_owned()],
+                ligado: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .await;
+        assert!(carga.falhas.is_empty(), "{:?}", carga.falhas);
+        let achar = |n: &str| {
+            carga
+                .ferramentas
+                .iter()
+                .find(|f| f.perfil().nome == n)
+                .unwrap()
+                .clone()
+        };
+        let espaco = d.path().join("espaco");
+        let ctx = Contexto {
+            pasta_trabalho: Some(espaco.clone()),
+            ..Default::default()
+        };
+        let texto = |s: &Saida| {
+            s.partes
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let sk = achar("mcp.skills");
+        let lista = texto(
+            &sk.executar(json!({"servidor": "sk47"}), &ctx)
+                .await
+                .unwrap(),
+        );
+        assert!(lista.contains("- sk47:revisar — Skill revisar"), "{lista}");
+        let s = sk
+            .executar(json!({"servidor": "sk47", "skill": "sk47:revisar"}), &ctx)
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(
+            t.contains("Leia e aponte erros.") && t.contains("skill://revisar/ref.md"),
+            "{t}"
+        );
+        let e = sk
+            .executar(json!({"servidor": "sk47", "skill": "adulterada"}), &ctx)
+            .await
+            .unwrap_err();
+        assert!(format!("{e:?}").contains("não bate"), "{e:?}");
+        let e = sk
+            .executar(json!({"servidor": "sk47", "skill": "viva"}), &ctx)
+            .await
+            .unwrap_err();
+        assert!(format!("{e:?}").contains("dinâmica"), "{e:?}");
+
+        // 3 MB que não é UTF-8: vai em base64 ao servidor e não aparece na resposta.
+        std::fs::create_dir_all(&espaco).unwrap();
+        let grande: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8 | 0x80).collect();
+        std::fs::write(espaco.join("grande.bin"), &grande).unwrap();
+        let ch = achar("mcp.chamar");
+        let s = ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$arquivo": "grande.bin"}}}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        let hex = crate::mcp_skills::sha256_hex(&grande);
+        assert!(
+            t.contains(&format!(
+                "grande.bin (3000000 bytes) enviado por referência sha256:{hex}"
+            )),
+            "{t}"
+        );
+        assert!(t.contains("recebi 4000000 caracteres"), "{t}");
+        assert!(t.len() < 500, "o conteúdo não pode voltar ao modelo");
+        // A cópia guardada serve de novo pela referência.
+        let s = ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$ref": format!("sha256:{hex}")}}}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("recebi 4000000 caracteres"));
+        // Cópia trocada no disco não passa pelo hash da referência.
+        std::fs::write(espaco.join(".zylos/refs").join(&hex), b"outro").unwrap();
+        assert!(ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$ref": format!("sha256:{hex}")}}}),
+                &ctx,
+            )
+            .await
+            .is_err());
+        assert!(ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$arquivo": "../fora"}}}),
+                &ctx,
+            )
+            .await
+            .is_err());
+    }
+
     #[test]
     fn responde_os_pedidos_do_servidor() {
         let r = responder_servidor(&json!({"id": 7, "method": "ping"})).unwrap();
         assert_eq!(r["result"], json!({}));
         let r = responder_servidor(&json!({"id": 8, "method": "elicitation/create"})).unwrap();
         assert_eq!(r["result"]["action"], "decline");
+        let antes = zylos_acp::rastro::metodos_que_faltam()
+            .get("mcp:sampling/createMessage")
+            .copied()
+            .unwrap_or(0);
         let r = responder_servidor(&json!({"id": 9, "method": "sampling/createMessage"})).unwrap();
         assert_eq!(r["error"]["code"], -32601);
+        // F59.11: o método que falta entra na contagem.
+        assert_eq!(
+            zylos_acp::rastro::metodos_que_faltam()["mcp:sampling/createMessage"],
+            antes + 1
+        );
         assert!(responder_servidor(&json!({"method": "notifications/progress"})).is_none());
     }
 
@@ -2051,6 +2398,7 @@ for linha in sys.stdin:
                 "mcp.chamar",
                 "mcp.prompts",
                 "mcp.recursos",
+                "mcp.skills",
                 "mcp.teste.falhar_sempre",
                 "mcp.teste.somar"
             ]
@@ -2145,20 +2493,42 @@ for linha in sys.stdin:
                 .await
                 .unwrap()
         });
-        let (_c, fs) = ferramentas_do_servidor(&ConfigServidor {
+        // Rastro do fio (F59.11) também no HTTP: o que saiu e cada evento SSE que chegou.
+        let pasta = tempfile::tempdir().unwrap();
+        zylos_acp::rastro::usar_pasta(Some(pasta.path().to_path_buf()));
+        let conexao = ferramentas_do_servidor(&ConfigServidor {
             nome: "web".into(),
             url: Some(url),
             ligado: true,
             ..Default::default()
         })
-        .await
-        .unwrap();
+        .await;
+        zylos_acp::rastro::usar_pasta(None);
+        let (_c, fs) = conexao.unwrap();
         assert_eq!(fs[0].perfil().nome, "mcp.web.eco");
         let s = fs[0]
             .executar(json!({"t": "olá"}), &Contexto::default())
             .await
             .unwrap();
         assert_eq!(s.partes[0], Parte::texto("olá"));
+        let rastro: String = std::fs::read_dir(pasta.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("mcp-web-"))
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect();
+        let linhas: Vec<Value> = rastro
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let tem = |dir: &str, trecho: &str| {
+            linhas
+                .iter()
+                .any(|l| l["dir"] == dir && l["linha"].as_str().unwrap().contains(trecho))
+        };
+        assert!(tem("saiu", "tools/call"), "{rastro}");
+        assert!(tem("chegou", "protocolVersion"), "{rastro}");
+        assert!(tem("chegou", "olá"), "{rastro}");
     }
 
     #[test]

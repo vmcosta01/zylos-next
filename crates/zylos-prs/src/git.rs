@@ -222,6 +222,22 @@ impl GitLocal {
         Some(String::from_utf8_lossy(&bytes[..fim]).into_owned())
     }
 
+    /// 54.8: hash da árvore de um commit (`git rev-parse {sha}^{tree}`), em minúsculas. Sha
+    /// vazio ou começando com `-`, commit desconhecido ou saída estranha → None.
+    pub fn arvore(&self, sha: &str) -> Option<String> {
+        if sha.is_empty() || sha.starts_with('-') {
+            return None;
+        }
+        let alvo = format!("{sha}^{{tree}}");
+        let hash = self
+            .git(&["rev-parse", "--verify", "--quiet", &alvo])
+            .ok()?
+            .trim()
+            .to_ascii_lowercase();
+        let valido = matches!(hash.len(), 40 | 64) && hash.chars().all(|c| c.is_ascii_hexdigit());
+        valido.then_some(hash)
+    }
+
     /// Como [`GitLocal::git`], mas devolve a saída em bytes (nomes de arquivo podem não ser UTF-8).
     fn git_bytes(&self, args: &[&str]) -> Result<Vec<u8>, ErroGit> {
         let s = self
@@ -539,6 +555,24 @@ impl GitLocal {
         let destino = format!("HEAD:refs/heads/{ramo}");
         self.wt(&["push", "--quiet", &self.remoto, &destino])?;
         Ok(ramo)
+    }
+
+    /// F58.3: arquivos que mudaram entre dois commits (`git diff --name-only`). `None` quando o
+    /// git falha (commit ausente, por exemplo).
+    pub fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        if [de, ate].iter().any(|r| r.is_empty() || r.starts_with('-')) {
+            return None;
+        }
+        let saida = self
+            .git(&["diff", "--name-only", "--no-renames", de, ate, "--"])
+            .ok()?;
+        Some(
+            saida
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
     }
 
     /// `true` se o ramo existe no remoto (depois de `buscar`).

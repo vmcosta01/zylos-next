@@ -2,7 +2,7 @@
 //! conversões, arredondamento e formatação), compartilhada pelos plugins `qwen-mm-*`
 //! (F39.109). Cada plugin inclui este arquivo com `#[path = "../../comum/py.rs"] mod py;`.
 //! Rascunho por DeepSeek-V4.1 via GhostCLI; conferido contra o Python por testes de vetores.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "módulo incluído por vários plugins, cada um usa uma parte")]
 
 use serde_json::Value;
 

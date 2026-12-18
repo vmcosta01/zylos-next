@@ -106,12 +106,65 @@ pub fn marcar(content: &mut Value, origem: Origem, valida_ate: Option<DateTime<U
     }
 }
 
+/// F61.5: ids das memórias de que um resumo foi feito.
+pub const CAMPO_FONTES: &str = "fontes";
+/// F61.5: aviso gravado no resumo quando uma fonte dele foi apagada.
+pub const CAMPO_DESATUALIZADO: &str = "desatualizado";
+
+/// Ids das fontes de um resumo.
+pub fn fontes(content: &Value) -> Vec<String> {
+    content
+        .get(CAMPO_FONTES)
+        .and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Uma fonte do resumo foi apagada: tira o id das fontes e grava o aviso para o resumo ser
+/// refeito. Devolve `false` (e não muda nada) se o resumo não usava essa fonte.
+pub fn marcar_desatualizado(content: &mut Value, id_apagado: &str) -> bool {
+    let restantes: Vec<String> = fontes(content)
+        .into_iter()
+        .filter(|f| f != id_apagado)
+        .collect();
+    let Value::Object(mapa) = content else {
+        return false;
+    };
+    let tinha = mapa
+        .get(CAMPO_FONTES)
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.len() != restantes.len());
+    if tinha {
+        mapa.insert(CAMPO_FONTES.to_string(), serde_json::json!(restantes));
+        mapa.insert(
+            CAMPO_DESATUALIZADO.to_string(),
+            Value::String(format!("a fonte {id_apagado} foi apagada")),
+        );
+    }
+    tinha
+}
+
+/// O aviso de resumo desatualizado, se houver.
+pub fn desatualizado(content: &Value) -> Option<&str> {
+    content.get(CAMPO_DESATUALIZADO)?.as_str()
+}
+
 /// Texto curto para mostrar junto da memória: a origem e, se houver prazo, até quando vale
 /// (ou desde quando venceu, com o aviso).
 pub fn descrever(content: &Value, agora: DateTime<Utc>) -> String {
-    let rotulo = origem_de(content).map_or("origem desconhecida", Origem::rotulo);
+    let mut rotulo = origem_de(content)
+        .map_or("origem desconhecida", Origem::rotulo)
+        .to_string();
+    if let Some(motivo) = desatualizado(content) {
+        rotulo.push_str(&format!("; desatualizado ({motivo}): refaça este resumo"));
+    }
     match valida_ate(content) {
-        None => rotulo.to_string(),
+        None => rotulo,
         Some(dt) if dt <= agora => format!(
             "{rotulo}; vencida em {} UTC: confira antes de usar",
             dt.format("%Y-%m-%d %H:%M")
@@ -183,6 +236,20 @@ mod tests {
         let p1 = prazo(agora, MAX_VALIDADE_HORAS);
         let p2 = prazo(agora, MAX_VALIDADE_HORAS + 10_000);
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn apagar_uma_fonte_marca_o_resumo_desatualizado() {
+        let mut v = serde_json::json!({"texto": "r", "origem": "resumo", "fontes": ["a", "b"]});
+        assert!(!marcar_desatualizado(&mut v, "c"));
+        assert!(desatualizado(&v).is_none());
+        assert!(marcar_desatualizado(&mut v, "a"));
+        assert_eq!(fontes(&v), vec!["b".to_string()]);
+        let d = descrever(&v, Utc::now());
+        assert!(
+            d.contains("desatualizado (a fonte a foi apagada): refaça este resumo"),
+            "{d}"
+        );
     }
 
     #[test]

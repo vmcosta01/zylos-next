@@ -140,7 +140,7 @@ pub fn cientifico(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "os parâmetros espelham as opções de formatação do numpy")]
 fn cientifico_montado(
     sinal: &str,
     ip: &str,

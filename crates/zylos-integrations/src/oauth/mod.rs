@@ -58,7 +58,10 @@ pub struct OAuthSession {
 
 /// Manages OAuth2 PKCE flows for all registered providers.
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "sessões PKCE só usadas quando um provedor é configurado"
+)]
 pub struct OAuthFlow {
     db: TokenStore,
     pending_sessions: Arc<RwLock<std::collections::HashMap<String, PendingSession>>>,

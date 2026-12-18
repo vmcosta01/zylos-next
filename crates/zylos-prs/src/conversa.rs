@@ -32,14 +32,17 @@ pub enum Acao {
     Editar { id: u64, texto: String },
 }
 
-/// `comentarios` em ordem de criação. `texto` é o que o zylos quer dizer agora.
-pub fn plano_comentario(comentarios: &[Comentario], dono: &str, texto: &str) -> Acao {
+/// `comentarios` em ordem de criação; `donos` são os logins de quem manda na conversa. `texto` é o que o zylos quer dizer agora.
+pub fn plano_comentario(comentarios: &[Comentario], donos: &[String], texto: &str) -> Acao {
     let corpo = format!("{MARCA}\n{}", texto.trim());
-    let meu = comentarios.iter().rposition(|c| c.corpo.contains(MARCA));
-    let dono_falou_depois = comentarios
+    let e_dono = |autor: &str| donos.iter().any(|d| autor.eq_ignore_ascii_case(d));
+    // Só o que o zylos escreveu começa com a marca; um dono que a colou não tem o texto editado.
+    let meu = comentarios
         .iter()
-        .enumerate()
-        .any(|(i, c)| c.autor.eq_ignore_ascii_case(dono) && meu.is_none_or(|m| i > m));
+        .rposition(|c| c.corpo.trim_start().starts_with(MARCA) && !e_dono(&c.autor));
+    let dono_falou_depois = comentarios.iter().enumerate().any(|(i, c)| {
+        donos.iter().any(|d| c.autor.eq_ignore_ascii_case(d)) && meu.is_none_or(|m| i > m)
+    });
     if dono_falou_depois {
         return Acao::Nada;
     }
@@ -50,6 +53,22 @@ pub fn plano_comentario(comentarios: &[Comentario], dono: &str, texto: &str) -> 
             texto: corpo,
         },
         None => Acao::Criar(corpo),
+    }
+}
+
+/// Fala na conversa de um PR ou issue: um comentário só, editado no lugar; quieto se um dono
+/// falou depois (F57.15).
+pub async fn falar(
+    forja: &dyn crate::forja::Forja,
+    numero: u64,
+    donos: &[String],
+    texto: &str,
+) -> Result<(), crate::forja::ErroForja> {
+    let comentarios = forja.comentarios_com_autor(numero).await?;
+    match plano_comentario(&comentarios, donos, texto) {
+        Acao::Nada => Ok(()),
+        Acao::Criar(corpo) => forja.comentar(numero, &corpo).await,
+        Acao::Editar { id, texto } => forja.editar_comentario(id, &texto).await,
     }
 }
 
@@ -159,6 +178,109 @@ pub fn pode_fechar(c: &Correcao, em_versao: impl Fn(&str) -> bool) -> bool {
 #[cfg(test)]
 mod testes {
     use super::*;
+    use crate::forja::ErroForja;
+
+    fn donos() -> Vec<String> {
+        vec!["dono".to_string()]
+    }
+
+    /// Forja que só guarda comentários.
+    #[derive(Default)]
+    struct Conversa {
+        comentarios: std::sync::Mutex<Vec<Comentario>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::forja::Forja for Conversa {
+        async fn prs_abertos(&self) -> Result<Vec<crate::modelo::Pr>, ErroForja> {
+            Ok(vec![])
+        }
+        async fn arquivos(&self, _: u64) -> Result<Vec<crate::modelo::ArquivoMudado>, ErroForja> {
+            Ok(vec![])
+        }
+        async fn autores_commits(&self, _: u64) -> Result<Vec<String>, ErroForja> {
+            Ok(vec![])
+        }
+        async fn checks(&self, _: &str) -> Result<Vec<crate::modelo::Check>, ErroForja> {
+            Ok(vec![])
+        }
+        async fn log_check(&self, _: &crate::modelo::Check) -> Result<Option<String>, ErroForja> {
+            Ok(None)
+        }
+        async fn rodar_de_novo(&self, _: u64) -> Result<(), ErroForja> {
+            Ok(())
+        }
+        async fn marcar_pronto(&self, _: u64) -> Result<(), ErroForja> {
+            Ok(())
+        }
+        async fn comentar(&self, _: u64, texto: &str) -> Result<(), ErroForja> {
+            let mut cs = self.comentarios.lock().unwrap();
+            let id = cs.len() as u64 + 1;
+            cs.push(c(id, "zylos-bot", texto));
+            Ok(())
+        }
+        async fn merge(&self, _: u64, _: &str, _: &str) -> Result<String, ErroForja> {
+            Ok(String::new())
+        }
+        async fn apagar_ramo(&self, _: &str) -> Result<(), ErroForja> {
+            Ok(())
+        }
+        async fn abrir_pr(&self, _: &str, _: &str, _: &str, _: bool) -> Result<u64, ErroForja> {
+            Ok(0)
+        }
+        async fn sha_principal(&self) -> Result<String, ErroForja> {
+            Ok(String::new())
+        }
+        async fn comentarios_com_autor(&self, _: u64) -> Result<Vec<Comentario>, ErroForja> {
+            Ok(self.comentarios.lock().unwrap().clone())
+        }
+        async fn editar_comentario(&self, id: u64, texto: &str) -> Result<(), ErroForja> {
+            let mut cs = self.comentarios.lock().unwrap();
+            let alvo = cs.iter_mut().find(|c| c.id == id);
+            alvo.ok_or(ErroForja::Resposta("sem esse comentário".into()))?
+                .corpo = texto.into();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn comentario_do_dono_com_a_marca_nao_e_editado() {
+        let colado = [c(1, "dono", &format!("{MARCA}\ncolei isto"))];
+        assert!(matches!(
+            plano_comentario(&colado, &donos(), "novo"),
+            Acao::Nada
+        ));
+        let citado = [c(1, "outro", &format!("veja: {MARCA}"))];
+        assert!(matches!(
+            plano_comentario(&citado, &donos(), "novo"),
+            Acao::Criar(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn falar_cria_um_comentario_edita_e_cala_quando_o_dono_fala() {
+        let f = Conversa::default();
+        falar(&f, 1, &donos(), "check vermelho").await.unwrap();
+        falar(&f, 1, &donos(), "check vermelho de novo")
+            .await
+            .unwrap();
+        falar(&f, 1, &donos(), "check vermelho de novo")
+            .await
+            .unwrap();
+        {
+            let cs = f.comentarios.lock().unwrap();
+            assert_eq!(cs.len(), 1, "{cs:?}");
+            assert_eq!(cs[0].corpo, format!("{MARCA}\ncheck vermelho de novo"));
+        }
+        f.comentarios
+            .lock()
+            .unwrap()
+            .push(c(9, "Dono", "deixa comigo"));
+        falar(&f, 1, &donos(), "conflito").await.unwrap();
+        let cs = f.comentarios.lock().unwrap();
+        assert_eq!(cs.len(), 2);
+        assert!(cs[0].corpo.ends_with("de novo"));
+    }
 
     fn c(id: u64, autor: &str, corpo: &str) -> Comentario {
         Comentario {
@@ -173,7 +295,7 @@ mod testes {
         let mut publicados: Vec<Comentario> = Vec::new();
         let mut criados = 0;
         for i in 0..5 {
-            match plano_comentario(&publicados, "dono", &format!("situação {i}")) {
+            match plano_comentario(&publicados, &donos(), &format!("situação {i}")) {
                 Acao::Criar(t) => {
                     criados += 1;
                     publicados.push(c(1, "zylos-bot", &t));
@@ -189,7 +311,7 @@ mod testes {
         assert!(publicados[0].corpo.ends_with("situação 4"));
         // Mesmo texto: nada.
         assert_eq!(
-            plano_comentario(&publicados, "dono", "situação 4"),
+            plano_comentario(&publicados, &donos(), "situação 4"),
             Acao::Nada
         );
     }
@@ -197,15 +319,15 @@ mod testes {
     #[test]
     fn quieto_se_o_dono_comentou() {
         let antes = [c(5, "Dono", "vou olhar")];
-        assert_eq!(plano_comentario(&antes, "dono", "x"), Acao::Nada);
+        assert_eq!(plano_comentario(&antes, &donos(), "x"), Acao::Nada);
         let depois = [c(1, "bot", &format!("{MARCA}\nvelho")), c(2, "dono", "ok")];
-        assert_eq!(plano_comentario(&depois, "dono", "novo"), Acao::Nada);
+        assert_eq!(plano_comentario(&depois, &donos(), "novo"), Acao::Nada);
         let outro = [
             c(1, "bot", &format!("{MARCA}\nvelho")),
             c(2, "fulano", "+1"),
         ];
         assert!(matches!(
-            plano_comentario(&outro, "dono", "novo"),
+            plano_comentario(&outro, &donos(), "novo"),
             Acao::Editar { id: 1, .. }
         ));
     }

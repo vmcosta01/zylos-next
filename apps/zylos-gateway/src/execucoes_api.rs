@@ -5,6 +5,9 @@
 //! - `GET  /api/v1/execucoes?bot=&estado=&limite=` → resumo, mais novas primeiro
 //! - `GET  /api/v1/pedidos` → o que espera uma pessoa agora (pedidos tipados, F35.3)
 //! - `GET  /api/v1/execucoes/:id/recibos` → confere os recibos das ferramentas (F35.1)
+//! - `GET  /api/v1/execucoes/:id/roteiro` → as ações no celular (fluxo YAML) e no navegador
+//!   (`{url, acoes}` do crawl) que deram certo, para rodar sem modelo (`mobile.fluxo`,
+//!   `POST /api/v1/crawl`); 422 com o motivo quando não dá para repetir (F61.9)
 //! - `POST /api/v1/execucoes/:id/cancelar`
 //! - `POST /api/v1/execucoes/:id/decidir` `{aprovar, motivo?}` → retoma a execução que aguarda aprovação
 //!
@@ -77,10 +80,17 @@ impl FonteMemoria for FonteMemoriaGateway {
             scope: Some(MemoryScope::Agent),
             owner_id: Some(owner),
             tags: vec![tag_usuario.clone()],
-            limit: Some(max_fatos),
             ..Default::default()
         };
-        let nos = self.grafo.query(query).await.map_err(|e| e.to_string())?;
+        let mut nos = self.grafo.query(query).await.map_err(|e| e.to_string())?;
+        // F61.4: as lembranças frias (sem uso há muito tempo) não entram no prompt; as mais
+        // fortes vêm primeiro.
+        let agora = chrono::Utc::now();
+        let forca = |n: &zylos_memory_system::ContextNode| {
+            zylos_memory_system::forca::forca(&n.content, &n.created_at, agora)
+        };
+        nos.retain(|n| forca(n) >= zylos_memory_system::forca::LIMIAR_FRIA);
+        nos.sort_by(|a, b| forca(b).total_cmp(&forca(a)));
         let fatos: Vec<Fato> = nos
             .into_iter()
             .map(|n| {
@@ -95,7 +105,7 @@ impl FonteMemoria for FonteMemoriaGateway {
                     }
                 };
                 // F56.3: a origem e o prazo vão junto; vencida volta com aviso.
-                let texto = anotar_origem(texto, &n.content, chrono::Utc::now());
+                let texto = anotar_origem(texto, &n.content, agora);
                 Fato {
                     texto,
                     relevancia: None,
@@ -1340,6 +1350,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
+        .route("/resumo", get(crate::meu_mes::get_resumo))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
@@ -1347,6 +1358,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/pedidos", get(get_pedidos))
         .route("/execucoes/:id/recibos", get(get_recibos))
+        .route("/execucoes/:id/roteiro", get(get_roteiro))
         .route("/execucoes/:id/orientar", post(post_orientar))
         // F39.12: a fila das orientações que ainda não chegaram ao modelo.
         .route("/execucoes/:id/orientacoes", get(get_orientacoes))
@@ -1463,6 +1475,7 @@ pub(crate) fn escolha_do_pedido(
         raciocinio,
         rapido,
         temporaria: false,
+        conselheiro: None,
     })
 }
 
@@ -1721,13 +1734,14 @@ fn juntar_mods(
     let Some(gerente) = gerente else {
         return ganchos;
     };
-    let dos_mods = gerente.ganchos();
+    // F59.7: os mods ficam fixos nesta execução; recarregar um mod no meio dela não muda o
+    // que ela roda (a versão nova vale da próxima execução).
+    let fixo = gerente.fixar();
+    let dos_mods = fixo.ganchos();
     if dos_mods.is_empty() {
         return ganchos;
     }
-    ganchos
-        .juntar(dos_mods)
-        .com_wasm(Arc::new(zylos_mods::GerenteCompartilhado(gerente.clone())))
+    ganchos.juntar(dos_mods).com_wasm(Arc::new(fixo))
 }
 
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
@@ -1759,7 +1773,10 @@ pub(crate) struct Ajustes {
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "montar o agente exige bot, ajustes, modelo, preços e observadores"
+)]
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
@@ -2016,6 +2033,8 @@ async fn montar(
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
+    // F61.6: escolhido antes de o principal ir para o agente.
+    let economico = economico_do_bot(st, &pronto, &cofre, cerebro.as_ref());
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.seguranca.segredos.clone()
@@ -2083,6 +2102,7 @@ async fn montar(
         .com_contaminacoes(contaminacoes_do_processo(&pronto, &cofre))
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
+        .com_fatos_projeto(crate::rastro_api::pasta_fatos(st, tenant))
         .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
         .com_avaliador_condicao(avaliador_condicao);
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
@@ -2123,8 +2143,13 @@ async fn montar(
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
     }
+    // F61.6: perto do teto de gasto, o resto da execução vai a um modelo mais barato.
+    if let Some(c) = economico {
+        agente = agente.com_cerebro_economico(c);
+    }
     // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
-    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
+    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre, escolha.conselheiro.as_deref(), tenant)
+    {
         agente = agente.com_conselheiro(Arc::new(c));
     }
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
@@ -2432,6 +2457,33 @@ pub(crate) async fn cerebro_do_bot(
     .await
     .map_err(|e| e.to_string())??;
     Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+}
+
+/// F61.8: o modelo barato (`[modelos] resumo`) de um bot, mascarado; `None` sem ele.
+pub(crate) async fn resumidor_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Option<Arc<dyn zylos_agente::Cerebro>> {
+    let cfg = st.cfg.clone();
+    let n = nome.to_string();
+    let cofres = st.seguranca.cofres.clone();
+    let t = tenant.to_string();
+    let (pronto, cofre) = tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t).ok()?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .ok()
+        .map(|p| (p, cofre))
+    })
+    .await
+    .ok()??;
+    pronto.bot.agente.modelos.resumo.as_ref()?;
+    cerebros_do_bot(st, &pronto, &cofre).1
 }
 
 /// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
@@ -2792,13 +2844,71 @@ fn ajudantes_do_bot(
 }
 
 /// O modelo de `[modelos] conselheiro`. Alvo mal configurado fica de fora com um aviso.
+/// F61.6: o modelo econômico do bot: `[modelos] economico` ou, sem ele, a reserva mais barata
+/// que o principal pela tabela de preços. Sai mascarado como o principal (F35.7).
+fn economico_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+    principal: &dyn zylos_agente::Cerebro,
+) -> Option<Arc<dyn zylos_agente::Cerebro>> {
+    let amb = &crate::bots_api::ambiente;
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    let modelos = &pronto.bot.agente.modelos;
+    let preparar = |alvo: &str| {
+        zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo)
+            .map_err(|e| {
+                tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo econômico ignorado");
+            })
+            .ok()
+            .map(|p| cerebro_de(st, &p))
+    };
+    let custo =
+        |c: &dyn zylos_agente::Cerebro| st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250);
+    // A reserva mais barata que o principal; vale também quando o `economico` dito não sobe.
+    let da_reserva = || {
+        let teto = custo(principal)?;
+        modelos
+            .reserva
+            .iter()
+            .filter_map(|a| preparar(a))
+            .filter_map(|c| custo(c.as_ref()).map(|v| (v, c)))
+            .filter(|(v, _)| *v < teto)
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))
+            .map(|(_, c)| c)
+    };
+    let escolhido = match modelos.economico.as_deref().map(str::trim) {
+        Some(alvo) if !alvo.is_empty() => preparar(alvo).or_else(da_reserva)?,
+        _ => da_reserva()?,
+    };
+    let mut segredos = (*st.seguranca.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    Some(zylos_agente::mascara_provedor::CerebroMascarado::envolver(
+        escolhido, segredos,
+    ))
+}
+
 fn conselheiro_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
+    escolhido: Option<&str>,
+    tenant: &str,
 ) -> Option<zylos_agente::conselheiro::Conselheiro> {
     let modelos = &pronto.bot.agente.modelos;
-    let alvo = modelos.conselheiro.as_deref()?.trim();
+    // `/conselheiro <modelo>` (F47.10): outro tenant só usa os modelos que o bot deixa escolher.
+    let escolhido = escolhido.map(str::trim).filter(|a| {
+        let ok = crate::identidade::eh_tenant_da_instalacao(tenant)
+            || modelo_permitido(pronto, a)
+            || modelos.conselheiro.as_deref().map(str::trim) == Some(*a);
+        if !ok {
+            tracing::warn!(bot = %pronto.bot.nome, alvo = %a, "conselheiro do /conselheiro não permitido para o tenant; uso o do bot");
+        }
+        ok
+    });
+    let alvo = escolhido.or(modelos.conselheiro.as_deref())?.trim();
     if alvo.is_empty() {
         return None;
     }
@@ -3737,7 +3847,7 @@ pub(crate) async fn bifurcar_com(
     }
     let novo = e.id.clone();
     let entrada = lancar(st, m, e, Vec::new(), |agente, mut e, cancelar| async move {
-        agente.recuperar(&mut e, cancelar).await;
+        agente.seguir_copia(&mut e, cancelar).await;
         e
     });
     Ok((novo, entrada, passos))
@@ -3832,7 +3942,7 @@ async fn post_executar(
             )
         }
     };
-    let escolha = match escolha_do_pedido(
+    let mut escolha = match escolha_do_pedido(
         pedido.modelo.as_deref(),
         pedido.raciocinio.as_deref(),
         pedido.rapido,
@@ -3928,6 +4038,35 @@ async fn post_executar(
     // roteiro de um não vira o outro.
     let tarefa = crate::simplificacao::expandir(tarefa);
     let tarefa = crate::podar_testes::expandir(crate::desembaracar::expandir(tarefa));
+    // F47.10: `/enviar` e `/vigiar` viram roteiros da fila de PRs; `/conselheiro <modelo>`
+    // troca o conselheiro só nesta execução.
+    let tarefa = crate::atalhos_pr::expandir(tarefa);
+    let tarefa = match crate::atalhos_pr::conselheiro(&tarefa) {
+        None => tarefa,
+        Some(Ok((modelo, resto))) => {
+            if !alvo_de_modelo_valido(&modelo) {
+                return problema_simples(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "modelo-invalido",
+                    "Modelo inválido",
+                    format!(
+                        "\"{}\" não é um nome de modelo",
+                        modelo.chars().take(60).collect::<String>()
+                    ),
+                );
+            }
+            escolha.conselheiro = Some(modelo);
+            resto
+        }
+        Some(Err(motivo)) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "conselheiro-invalido",
+                "Comando /conselheiro incompleto",
+                motivo,
+            )
+        }
+    };
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,
@@ -4068,7 +4207,10 @@ pub(crate) fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Optio
 }
 
 /// Confere se `quem` pode mexer na execução: 404 se não a vê, 403 se vê mas não pode.
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 pub(crate) fn alteravel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<(), Response> {
     let Some(entrada) = visivel(st, quem, id) else {
         return Err(nao_encontrada(id));
@@ -4139,6 +4281,29 @@ async fn get_execucoes(
     let limite = f.limite.unwrap_or(50).min(200);
     let itens: Vec<Value> = lista.into_iter().take(limite).map(|(_, v)| v).collect();
     Json(json!({ "execucoes": itens })).into_response()
+}
+
+impl ExecucoesState {
+    /// Os contadores das execuções que `quem` pode ver, no fuso dado ("Meu mês", F47.7).
+    pub(crate) fn registros_para_resumo(
+        &self,
+        quem: &Identidade,
+        fuso: &chrono::FixedOffset,
+    ) -> Vec<crate::meu_mes::Registro> {
+        self.execucoes
+            .iter()
+            .filter_map(|kv| {
+                let e = kv.value().execucao.lock().ok()?;
+                quem.pode_ver(&e.tenant).then(|| crate::meu_mes::Registro {
+                    quando: e.criada_em.with_timezone(fuso),
+                    bot: e.bot.clone(),
+                    conversa: e.conversa_id.clone(),
+                    tarefa: e.tarefa.clone(),
+                    custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
+                })
+            })
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -4352,6 +4517,65 @@ async fn get_memorias(
         })
         .collect();
     Json(json!({ "memorias": memorias })).into_response()
+}
+
+/// F61.9: a tarefa resolvida vira roteiro. Só as chamadas que deram certo, na ordem.
+async fn get_roteiro(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let chamadas: Vec<_> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.ferramenta())
+        .filter(|f| !f.erro)
+        .collect();
+    let nao_da = |motivo: String| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"erro": motivo})),
+        )
+            .into_response()
+    };
+    let tem = |prefixo: &str| chamadas.iter().any(|f| f.nome.starts_with(prefixo));
+    let (no_celular, no_navegador) = (tem("mobile."), tem("navegador."));
+    if !no_celular && !no_navegador {
+        return nao_da(
+            "a execução não tem ações no celular nem no navegador que deram certo".into(),
+        );
+    }
+    let pares = || chamadas.iter().map(|f| (f.nome.as_str(), &f.argumentos));
+    let mut corpo = serde_json::Map::new();
+    let mut avisos = Vec::new();
+    if no_celular {
+        let nome = Some(format!("roteiro de {}", e.id));
+        match zylos_ferramentas::mobile::roteiro::das_chamadas(nome, pares()) {
+            Ok(r) => {
+                corpo.insert("yaml".into(), json!(r.fluxo.para_yaml()));
+                avisos.extend(r.avisos);
+            }
+            Err(motivo) => return nao_da(motivo),
+        }
+    }
+    // O navegador vira `{url, acoes}`, o mesmo formato de `POST /api/v1/crawl`.
+    if no_navegador {
+        match zylos_ferramentas::roteiro::das_chamadas_navegador(pares()) {
+            Ok(r) => {
+                corpo.insert("navegador".into(), json!({"url": r.url, "acoes": r.acoes}));
+                avisos.extend(r.avisos);
+            }
+            Err(motivo) => return nao_da(motivo),
+        }
+    }
+    corpo.insert("avisos".into(), json!(avisos));
+    Json(serde_json::Value::Object(corpo)).into_response()
 }
 
 async fn get_recibos(
@@ -5088,6 +5312,36 @@ mod tests {
         );
         no.tags = vec![tag];
         grafo.add_node(no).await.expect("add_node");
+    }
+
+    /// F61.4: fato frio (sem uso há meses) fica fora do prompt; o mais forte vem primeiro.
+    #[tokio::test]
+    async fn buscar_fatos_pula_frios_e_ordena_pela_forca() {
+        let (fonte, grafo) = fonte_com_grafo_em_memoria().await;
+        gravar_fato(&grafo, "local", "calc", "alice", "fato comum").await;
+        let agora = chrono::Utc::now();
+        let mut forte = zylos_memory_system::ContextNode::new(
+            serde_json::json!({"texto": "fato repetido"}),
+            MemoryScope::Agent,
+            "calc",
+        );
+        zylos_memory_system::forca::repetir(&mut forte.content, agora);
+        forte.tags = vec!["usuario:alice".into()];
+        grafo.add_node(forte).await.unwrap();
+        let mut frio = zylos_memory_system::ContextNode::new(
+            serde_json::json!({"texto": "fato esquecido"}),
+            MemoryScope::Agent,
+            "calc",
+        );
+        frio.created_at = (agora - chrono::Duration::days(90)).to_rfc3339();
+        frio.tags = vec!["usuario:alice".into()];
+        grafo.add_node(frio).await.unwrap();
+        let fatos = fonte
+            .buscar_fatos("local", "calc", "alice", "", 10)
+            .await
+            .unwrap();
+        let textos: Vec<&str> = fatos.iter().map(|f| f.texto.as_str()).collect();
+        assert_eq!(textos, vec!["fato repetido", "fato comum"]);
     }
 
     /// F56.3: o fato vai para o prompt com a origem; vencido, com o aviso; antigo, igual.

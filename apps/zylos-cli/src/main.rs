@@ -20,16 +20,21 @@
 mod acp;
 mod aprovacoes;
 mod autoinicio;
+mod automatizar;
 mod avaliar;
 mod canais;
 mod citacoes;
 mod contexto;
+mod desinstalar;
 mod djen;
 mod doutor;
+mod entrevistar;
 mod evidencias;
 mod evolucao;
 mod execucao;
 mod executar;
+mod experimento;
+mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -39,15 +44,19 @@ mod mcp_inscrever;
 mod mcp_login;
 mod mobile;
 mod mods;
+mod pergunta;
 mod portao;
 mod problema;
 mod prs;
 mod rastrear;
+mod resumo;
 mod rotina;
 mod sem_tela;
 mod servico;
 mod sessao;
+mod skills;
 mod spec;
+mod versao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -214,6 +223,30 @@ enum Commands {
         #[command(subcommand)]
         action: spec::SpecAcao,
     },
+    /// Exporta as skills para outro agente de código (60.6): claude-code, codex, copilot, gemini
+    Exportar(exportar::ExportarArgs),
+    /// "Meu mês" (47.7): execuções, conversas, pico, temas, custo por bot e 2 sugestões
+    Resumo {
+        /// Período: 1, 3, 6 ou 12 meses
+        #[arg(long, default_value_t = 1, value_parser = resumo::meses)]
+        meses: u32,
+    },
+    /// Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
+    Automatizar {
+        #[command(subcommand)]
+        action: automatizar::AutomatizarAcao,
+    },
+    /// Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
+    Entrevistar {
+        /// Nome da skill (minúsculas, números, - e _)
+        nome: String,
+        /// Uma linha dizendo quando usar a skill
+        #[arg(long, default_value = "Tarefa explicada numa entrevista")]
+        descricao: String,
+        /// Pasta onde o rascunho fica (fora do catálogo de skills)
+        #[arg(long, default_value = "skills-rascunho")]
+        pasta: std::path::PathBuf,
+    },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
@@ -242,6 +275,17 @@ enum Commands {
         /// Caminho alternativo para o banco de execuções (só com --economia)
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
+    },
+    /// Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só
+    /// as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a
+    /// pasta de dados se ela for provadamente do zylos. Sem --sim só mostra o plano.
+    Desinstalar {
+        /// Aplica o plano (sem isto, nada muda)
+        #[arg(long)]
+        sim: bool,
+        /// Apaga também a pasta de dados (nunca a apontada por ZYLOS_DADOS)
+        #[arg(long)]
+        apagar_dados: bool,
     },
     /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
     Contexto {
@@ -284,6 +328,8 @@ enum Commands {
         #[command(subcommand)]
         acao: execucao::ExecucaoAcao,
     },
+    /// Skills: grava e confere o skills.lock (impressão digital de cada skill instalada)
+    Skills(skills::ArgsSkills),
     /// Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
     Mods(mods::ArgsMods),
     /// Prepara executores de código (runtimes WASM, distro WSL)
@@ -408,6 +454,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Logout
             | Commands::Doutor { .. }
             | Commands::Problema { .. }
+            | Commands::Desinstalar { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
@@ -418,12 +465,17 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
+            | Commands::Exportar(_)
+            | Commands::Skills(_)
+            | Commands::Entrevistar { .. }
+            | Commands::Automatizar { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
                     | evolucao::EvolucaoAcao::Sessoes { .. }
                     | evolucao::EvolucaoAcao::Candidato { .. }
                     | evolucao::EvolucaoAcao::Revisao { .. }
+                    | evolucao::EvolucaoAcao::Experimento(_)
             }
     )
 }
@@ -516,6 +568,7 @@ async fn principal() -> Result<()> {
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,
+        Commands::Skills(a) => skills::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
@@ -679,6 +732,16 @@ async fn principal() -> Result<()> {
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
+        Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
+        Commands::Resumo { meses } => {
+            resumo::rodar(&gateway_url, cli.format == "json", meses).await?
+        }
+        Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
+        Commands::Entrevistar {
+            nome,
+            descricao,
+            pasta,
+        } => entrevistar::rodar(&nome, &descricao, &pasta)?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
@@ -694,6 +757,9 @@ async fn principal() -> Result<()> {
                 banco.as_deref(),
             )
             .await?
+        }
+        Commands::Desinstalar { sim, apagar_dados } => {
+            desinstalar::desinstalar(sim, apagar_dados, cli.format == "json").await?
         }
         Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
@@ -1073,7 +1139,8 @@ async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) 
         let corpo: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
         if let Some((resumo, ha_parte_valida)) = resumo_dag_invalido(&corpo) {
             println!("{resumo}");
-            if ha_parte_valida {
+            // Sem tela (F60.14) vale o padrão da pergunta: não.
+            if ha_parte_valida && pergunta::ha_tela() {
                 print!("Executar só a parte válida? (s/N) ");
                 std::io::Write::flush(&mut std::io::stdout()).ok();
                 let mut linha = String::new();
@@ -1082,6 +1149,10 @@ async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) 
                     let resp = enviar_dag(client, base, &com_parte_valida(&payload)).await?;
                     return handle_response(resp, "task submitted (parte válida)").await;
                 }
+            } else if ha_parte_valida {
+                println!(
+                    "Sem tela: não perguntei se roda só a parte válida (a resposta padrão é não)."
+                );
             }
             println!("Nada foi executado.");
         } else {
@@ -1137,13 +1208,7 @@ fn resumo_dag_invalido(corpo: &Value) -> Option<(String, bool)> {
     Some((texto, !nomes.is_empty()))
 }
 
-/// Só "s"/"sim" (ou "y"/"yes") confirmam; o padrão é não.
-fn resposta_e_sim(linha: &str) -> bool {
-    matches!(
-        linha.trim().to_lowercase().as_str(),
-        "s" | "sim" | "y" | "yes"
-    )
-}
+use pergunta::resposta_e_sim;
 
 /// O mesmo pedido sem a marcação de parte válida.
 fn sem_parte_valida(payload: &Value) -> Value {

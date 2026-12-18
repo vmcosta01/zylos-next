@@ -19,10 +19,12 @@
 
 #![forbid(unsafe_code)]
 
+mod cartao;
 mod caso;
 mod contrato;
 mod repetir;
 
+pub use cartao::{conferir_cartao, Cartao, Poda};
 pub use caso::{
     caso_de_execucao, Caso, DecisaoGravada, FerramentaGravada, Origem, PedidoGravado,
     RespostaGravada, SaidaGravada,

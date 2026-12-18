@@ -268,3 +268,71 @@ async fn executor_wasm_esconde_senha() {
         "a senha original nao deveria aparecer na resposta: {texto}"
     );
 }
+
+/// F59.7: a execução fixa os mods no começo; recarregar no meio não muda o que ela usa.
+#[tokio::test(flavor = "multi_thread")]
+async fn mod_recarregado_no_meio_nao_muda_a_execucao() {
+    let dir = tempdir().expect("falha ao criar tempdir");
+    preparar_casa(dir.path());
+    let gerente = Arc::new(Gerente::carregar(opcoes_padrao(dir.path())).0);
+    let fixo = gerente.fixar();
+    assert_eq!(fixo.ganchos().len(), 3);
+    assert_eq!(fixo.versoes().get("guarda"), Some(&1));
+
+    // Versão 2 no disco, assinada e aprovada: o recarregar troca o mod do gerente.
+    let pasta_mod = dir.path().join("mods").join("guarda");
+    fs::write(
+        pasta_mod.join("mod.toml"),
+        MOD_TOML.replace("versao = 1", "versao = 2"),
+    )
+    .expect("gravar mod.toml v2");
+    let chave = Chave::gerar();
+    zylos_assinatura::assinar_pasta(&pasta_mod, "guarda", 2, &chave).expect("assinar v2");
+    fs::write(
+        dir.path().join("mods-chaves.txt"),
+        format!("{}\n", chave.publica_hex()),
+    )
+    .expect("gravar chaves");
+    let pacote = ler_pasta(&pasta_mod).expect("ler v2");
+    Aprovacoes::do_arquivo(&dir.path().join(ARQUIVO_APROVACOES))
+        .aprovar(&pacote)
+        .expect("aprovar v2");
+    let (avisos, mudancas) = gerente.recarregar();
+    assert!(
+        mudancas.contains(&("guarda".to_string(), "recarregado")),
+        "{mudancas:?} {avisos:?}"
+    );
+    assert!(
+        avisos.iter().any(|a| a.contains("a nova vale da próxima")),
+        "{avisos:?}"
+    );
+    assert_eq!(gerente.lista()[0].versao, 2);
+
+    // A execução que já tinha começado continua com a versão 1.
+    assert_eq!(fixo.versoes().get("guarda"), Some(&1));
+    assert_eq!(gerente.fixar().versoes().get("guarda"), Some(&2));
+
+    // E continua rodando o mod que fixou, mesmo depois de ele sumir do disco.
+    fs::remove_dir_all(&pasta_mod).expect("apagar o mod");
+    gerente.recarregar();
+    assert!(gerente.lista().is_empty());
+    let gancho = fixo
+        .ganchos()
+        .into_iter()
+        .find(|g| g.evento == Evento::EnviarMensagem)
+        .expect("gancho de mensagem");
+    let entrada = Entrada {
+        evento: Evento::EnviarMensagem,
+        mensagem: Some("a senha".into()),
+        ..Default::default()
+    };
+    let texto = fixo
+        .chamar(&gancho, &entrada)
+        .await
+        .expect("mod fixado roda");
+    assert!(texto.contains("[escondido]"), "{texto}");
+    assert!(GerenteCompartilhado(gerente)
+        .chamar(&gancho, &entrada)
+        .await
+        .is_err());
+}
