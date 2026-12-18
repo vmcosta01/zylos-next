@@ -14,6 +14,8 @@ use std::path::Path;
 pub const DIMENSOES: usize = 256;
 /// Quantos casos parecidos (vizinhos) são olhados em cada escolha.
 pub const VIZINHOS: usize = 8;
+/// Menos vizinhos parecidos que isso não dá base: a escolha cai na exploração.
+pub const VIZINHOS_MINIMOS: usize = 3;
 /// Abaixo disso o roteador se abstém e devolve a escolha para a ordem normal.
 pub const CONFIANCA_MINIMA: f32 = 0.6;
 /// Janela de memória: passados deste limite, os casos mais antigos saem.
@@ -150,6 +152,9 @@ impl Memoria {
 
     /// Guarda um caso; nota presa em 0..=1; passou do LIMITE_CASOS, tira os mais antigos.
     pub fn registrar(&mut self, vetor: Vec<f32>, modelo: &str, nota: f32, custo: Option<f64>) {
+        if vetor.len() != DIMENSOES {
+            return;
+        }
         self.casos.push(Caso {
             vetor,
             modelo: modelo.to_string(),
@@ -175,7 +180,7 @@ impl Memoria {
     }
 
     /// Escolhe um candidato olhando os VIZINHOS casos mais parecidos.
-    /// Sem vizinho suficiente (confiança < CONFIANCA_MINIMA) → Exploracao.
+    /// Sem base (confiança < CONFIANCA_MINIMA ou menos de VIZINHOS_MINIMOS vizinhos) → Exploracao.
     pub fn escolher(&self, vetor: &[f32], candidatos: &[(String, Option<f64>)]) -> Escolha {
         if vetor.len() != DIMENSOES || vetor.iter().all(|x| *x == 0.0) {
             return Escolha::exploracao(0.0);
@@ -199,7 +204,7 @@ impl Memoria {
         } else {
             pareados.iter().map(|(_, s)| *s).sum::<f32>() / pareados.len() as f32
         };
-        if confianca < CONFIANCA_MINIMA {
+        if confianca < CONFIANCA_MINIMA || pareados.len() < VIZINHOS_MINIMOS {
             return Escolha::exploracao(confianca);
         }
         // Nota esperada de cada candidato, ponderada pela similaridade dos vizinhos dele.

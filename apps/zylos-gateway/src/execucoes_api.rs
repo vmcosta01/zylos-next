@@ -2373,7 +2373,9 @@ where
         let fim = tarefa(agente, execucao, cancelar).await;
         if let Some(r) = &rota {
             if fim.estado.terminou() {
-                r.anotar_fim(nota_da_execucao(&fim));
+                // Grava o JSONL fora da thread do tokio (até 2.000 casos).
+                let (r, nota) = (r.clone(), nota_da_execucao(&fim));
+                let _ = tokio::task::spawn_blocking(move || r.anotar_fim(nota)).await;
             }
         }
         revisar_se_terminou(&st2, &fim).await;
@@ -5021,7 +5023,6 @@ mod tests {
         assert!(acme.perfil("matematica.calcular").is_some());
     }
 
-    /// F39.78: passado o teto, o painel ainda recebe aprovação, pergunta e fim, e fica
     /// F32.16: só o que diz algo sobre o modelo vira nota da memória de recompensa.
     #[test]
     fn nota_da_execucao_so_conta_o_que_e_do_modelo() {
@@ -5052,6 +5053,7 @@ mod tests {
         assert_eq!(nota_da_execucao(&e), None);
     }
 
+    /// F39.78: passado o teto, o painel ainda recebe aprovação, pergunta e fim, e fica
     /// sabendo (uma vez) que faltam eventos.
     #[test]
     fn eventos_acima_do_teto_guardam_os_essenciais_e_avisam() {
