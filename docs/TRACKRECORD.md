@@ -115,6 +115,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 0 | 0 | 21 | ⬜ | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | 🟡 | #406 (plano), #408, #409 |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
@@ -1444,6 +1445,27 @@ Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 72.12 | Variáveis perigosas barradas ao iniciar programas filhos: o lançador remonta o … | ⬜ | — | — | — |
 | 72.13 | Programas externos conferidos: docker e git chamados pelo zylos ficam presos a … | ⬜ | — | — | — |
 | 72.14 | Resposta atrasada não entra: o canal de envio confere fase da execução e id do … | ⬜ | — | — | — |
+
+---
+
+### F67 — Controle do computador seguro e rápido (ideias do DeskDive)
+
+Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seção F67. Análise: `docs/reverse-engineering/deskdive-2026-12-16.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 67.1 | O humano retoma na hora. Ganchos de baixo nível do Windows olham o mouse e o tec… | ⬜ | — | — | — |
+| 67.2 | Nada fica apertado ao parar. O controle anota teclas e botões pressionados e, ao… | ⬜ | — | — | — |
+| 67.3 | A barra do zylos fica fora do print. A barra de controle usa `WDA_EXCLUDEFROMCAP… | ⬜ | — | — | — |
+| 67.4 | Ação aprovada só roda se a tela ainda for a mesma. Na hora de executar uma ação… | ⬜ | — | — | — |
+| 67.5 | Trava de repetição. Quatro cliques ou teclas idênticos seguidos no mesmo ponto s… | ⬜ | — | — | — |
+| 67.6 | Vários monitores e coordenadas de 0 a 1. `maquina.rs` deixa de usar só a tela pr… | ⬜ | — | — | — |
+| 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ⬜ | — | — | — |
+| 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ⬜ | — | — | — |
+| 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ⬜ | — | — | — |
+| 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
+| 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ⬜ | — | — | — |
+| 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | ⬜ | — | — | — |
 
 ---
 
