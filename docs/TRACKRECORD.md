@@ -113,6 +113,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 4 | 10 | 0 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 5 | 8 | 3 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
+| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 0 | 0 | 21 | ⬜ | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | 🟡 | #406 (plano), #408, #409 |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
@@ -1354,6 +1355,34 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ✅ | #349 | Em `examples/tests/guias.rs`: blocos ```` ```toml bot ```` e ```` ```toml provedores ```` dos guias passam pelos carregadores de verdade | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ✅ | #349 | Em `apps/zylos-gateway/src/execucoes_api.rs`: `ExecucoesState::presas()` acusa execução terminada ainda segura; teste `execucao_terminada_fica_solta` | — |
 | 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ✅ | #323 | `deny.toml` bane `zylos-modelo-falso` fora de `zylos-pensar`/`zylos-gateway` e as features de teste; teste `xtask/src/dubles.rs` (`dubles_so_em_teste`); `cargo deny check bans` reprova ao pôr o dublê no daemon | — |
+
+### F65 — Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links)
+
+Aprovada pelo Victor em 2026-12-16 (21 itens). Plano: `docs/PLANO-100.md`, seção F65. Análise: `docs/reverse-engineering/rodada-35-links-2026-12-16.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 65.1 | Windows sem travar. Comando que o bot roda vai num Job Object (some com filhos e… | ⬜ | — | — | — |
+| 65.2 | Orçamento único de processos pesados. Um contador da máquina limita quantos buil… | ⬜ | — | — | — |
+| 65.3 | PC acordado enquanto o laço noturno roda. O daemon pede ao Windows para não dorm… | ⬜ | — | — | — |
+| 65.4 | Hora de liberação da cota lida no texto do erro. "try again in 2 hours", "resets… | ⬜ | — | — | — |
+| 65.5 | Bateria de testes de quem pode entrar. Sobe o gateway de verdade numa pasta temp… | ⬜ | — | — | — |
+| 65.6 | Tarefa só começa com briefing completo. Antes de abrir conversa de código ou sub… | ⬜ | — | — | — |
+| 65.7 | Mensagem nunca vai duas vezes. (a) No Telegram, o último `update_id` tratado é g… | ⬜ | — | — | — |
+| 65.8 | Relatório publicado sem segredo, nem por hash. O que vai para PR, Telegram ou te… | ⬜ | — | — | — |
+| 65.9 | Memória das tentativas do laço noturno. Cada tentativa guarda o problema que ata… | ⬜ | — | — | — |
+| 65.10 | Juízes medidos com matriz de acerto. Cada juiz (preso 52.5, revisão F50, candida… | ⬜ | — | — | — |
+| 65.11 | Foto de tela sem vazamento. Antes de mandar a captura ao modelo, apaga tudo fora… | ⬜ | — | — | — |
+| 65.12 | Comandos instantâneos sem modelo no controle do PC e do celular: "rolar", "volta… | ⬜ | — | — | — |
+| 65.13 | Navegador que acha o botão mesmo quando a página muda. Cada passo guarda todos o… | ⬜ | — | — | — |
+| 65.14 | Pedir aprovação pelo campo, não pelo nome da ação. Campo de cartão, senha ou bot… | ⬜ | — | — | — |
+| 65.15 | Extração de página conferida na fonte. Valor extraído que não aparece na página… | ⬜ | — | — | — |
+| 65.16 | Grafo de código não esquece função por engano. Na atualização, símbolo só sai se… | ⬜ | — | — | — |
+| 65.17 | Gravação de tela vira roteiro. O Victor grava um procedimento; o zylos transcrev… | ⬜ | — | — | — |
+| 65.18 | Modo de resposta direto. Estilo opcional para chat e Telegram: ação primeiro, pa… | ⬜ | — | — | — |
+| 65.19 | Skill "web moderna" para o bot que faz sites. Busca e traz só o guia necessário… | ⬜ | — | — | — |
+| 65.20 | zword como servidor MCP opcional para "o que faz este programa", sem construir d… | ⬜ | — | — | — |
+| 65.21 | Comparar telas por números. Médias por zona e percentis de luz e cor entre a fot… | ⬜ | — | — | — |
 
 ### F66 — Jurídico mais seguro: prazos, processos e peças
 
