@@ -67,7 +67,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F14 Governança no laço do agente | 10 | 10 | 0 | 0 | ✅ | #64, #116 |
 | F15 Aprovação única | 9 | 9 | 0 | 0 | 🔵 | #77, #79, (15.8) |
 | F16 Identidade e isolamento por tenant | 11 | 11 | 0 | 0 | ✅ | #80 |
-| F17 Executar código sem Docker | 12 | 12 | 0 | 0 | 🔵 | #60, #63 |
+| F17 Executar código sem Docker | 13 | 12 | 0 | 1 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 8 | 0 | 0 | ✅ | #82 |
 | F19 App desktop completo | 42 | 40 | 1 | 0 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
 | F20 Daemon real (serviço do sistema) | 7 | 5 | 2 | 0 | 🔵 | #121 |
@@ -116,7 +116,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 0 | 15 | 🔵 | — |
-| **Total** | **815** | **385** | **235** | **190** | | |
+| **Total** | **816** | **385** | **235** | **191** | | |
 
 ---
 
@@ -225,6 +225,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 17.10 | Sandbox nativo no Windows (item 32.5 do F32) | ✅ | #96 | `nativo_windows.rs`: AppContainer `zylos.sandbox` sem capacidades de rede, SID de capacidade por pasta (`zylos-espaco-<sha256>`) com ACE de escrita, RX do pacote só nas pastas do interpretador que não são legíveis por ALL APPLICATION PACKAGES, Job Object (KILL_ON_JOB_CLOSE, memória do job, 32 processos, UI restrita) mais vigia do working set dos processos do job a cada 45 ms (o JOB_MEMORY não conta seções compartilhadas do pagefile), DACL nula preservada, ACE só de herança ignorada, `CreateProcessW` suspenso com HANDLE_LIST, `TerminateJobObject` sempre no fim; Node com `--preserve-symlinks` (o `realpath` faz `lstat` em `C:\` e o AppContainer dá EPERM) | **PC do Victor (Windows 11, Python 3.14 em `C:\Python314`, Node 24)**: rodadas 5 a 9 (a 9 no último commit, 004249b) com **12 casos do F17 ok no nativo e no WASM** e **7 de 7 fugas ok** (arquivo fora da pasta, pasta de outro agente, TCP para `127.0.0.1`/1.1.1.1/8.8.8.8, UDP para `127.0.0.1` e DNS para 1.1.1.1, segredo do ambiente, processo sobrevivente, fork bomb). Achados no PC: Python instalado para todos fora de Program Files precisa de RX para S-1-15-2-1 (Victor rodou `icacls`; o executor concede na pasta quando pode); dentro do AppContainer o `sendto` UDP **retorna sucesso** mas o pacote some, por isso o teste confere no host que nada chegou. No runner hospedado do GitHub (Windows Server) o datagrama UDP para `127.0.0.1` **chega**: o teste de fumaça confere UDP pelo lado do host e desliga o nativo ali (falha fechada), por isso o job hospedado não exige o nativo. Revisão por juiz diferente e auditoria isolada: achados corrigidos (link em `.zylos`, raiz de leitura nunca é a pasta pessoal ou o disco, sonda do Python isolada, memória somada de vários processos). Rust: ok |
 | 17.11 | Sandbox nativo no Linux | ✅ | #96 | `nativo_linux.rs`: Landlock por syscalls (sem `/proc`, que vazaria o ambiente de outros processos), seccomp em BPF escrito à mão (sem sockets de rede, sem `ptrace`, `kill` só no próprio grupo), `/dev` reduzido a null/zero/urandom/random/full, seccomp também nega memfd, IPC SysV, setpriority, xattr, chown e CLONE_PARENT, prlimit/sched_* só para o próprio processo, chmod vira sucesso falso, `close_range` dos descritores herdados, vigia de RSS do grupo a cada ~45 ms, rlimits, `setsid`, `PDEATHSIG`, `NO_NEW_PRIVS`, `killpg` antes de colher; Node ganha 768 MB de folga no `RLIMIT_DATA` (o Node 24 reserva ~600 MB de endereço virtual antes de rodar) | local (Linux) e CI `sandbox-nativo (ubuntu-latest)` (verde no commit 004249b): 12 casos do F17 no nativo + 7 fugas + memória somada, processos alheios, link em `.zylos` e filho que sai do grupo + testes de unidade; Node 24 reproduzido localmente com `ulimit -d`. Rust: ok |
 | 17.12 | Sandbox nativo no macOS | ✅ | #96 | `nativo_macos.rs`: `sandbox-exec` com perfil SBPL gerado (`deny default`, leitura do sistema e do interpretador, escrita só na pasta, `deny network*`); memória medida pelo zylos (`phys_footprint` de cada processo acompanhado, `proc_listpgrppids` + `proc_listchildpids` + `proc_pid_rusage`; todo descendente visto morre no fim, mesmo após `setsid`), `RLIMIT_NPROC` relativo aos processos já abertos do usuário porque o macOS ignora `RLIMIT_DATA`/`RLIMIT_AS` | CI `sandbox-nativo (macos-latest)`: 12 casos do F17 no nativo + 7 fugas + memória somada, link em `.zylos` e filho que sai do grupo (verde no commit 004249b). Rust: ok |
+| 17.13 | Sandbox aquecida por conversa (medir antes) | ⬜ | | | |
 
 **Aceite da fase F17** (auditoria com build, testes e execução real):
 
