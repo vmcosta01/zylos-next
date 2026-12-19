@@ -190,6 +190,14 @@ no máximo 3, uma por bloco neste formato (outras linhas nesta seção são recu
 - b) outra opção
 Categorias: escopo, segurança, experiência, técnico. -->";
 
+/// Vai no topo de todo `spec.md` novo (fora das seções, não conta como requisito): nome em
+/// cada requisito e cenário, e dúvida no lugar de detalhe inventado.
+const REGRA_SPEC: &str =
+    "<!-- Cada requisito leva um nome curto depois de \"### Requisito:\" e cada \
+cenário depois de \"#### Cenário:\". Não invente detalhe que o pedido não diz (formato de arquivo, \
+limites, nomes): anote a dúvida em \"## Dúvidas\" da proposta.md, no formato de lá, e deixe o \
+requisito sem esse detalhe. -->";
+
 fn problemas(raiz: &Path, m: &Mudanca) -> Result<Vec<esp::Problema>> {
     let mut out = Vec::new();
     if m.deltas.is_empty() {
@@ -382,8 +390,8 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             )?;
             fs::write(
                 delta.join("spec.md"),
-                "## ACRESCENTA Requisitos\n\n### Requisito: \nO sistema DEVE \n\n\
-#### Cenário: \n- QUANDO \n- ENTÃO \n- TESTE: \n",
+                format!("{REGRA_SPEC}\n\n## ACRESCENTA Requisitos\n\n### Requisito: \nO sistema DEVE \n\n\
+#### Cenário: \n- QUANDO \n- ENTÃO \n- TESTE: \n"),
             )?;
             mostrar(
                 json_saida,
