@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1008 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1010 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 156 | runbook 61, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
+| Operacionais | 157 | runbook 62, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 36 | manifesto 1, regras do agente 2, skill 33 |
-| Referência (fora das famílias) | 718 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 719 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,13 +28,13 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (66)
+- [Operação: runbooks](#operação-runbooks) (67)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (45)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (36)
 - [Skills documentais](#skills-documentais) (33)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (106)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (107)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (385)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
@@ -269,6 +269,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
 - [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md) · `runbooks/rb-zylos-ganchos-modos.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
+- [RB-zylos-juridico: rotinas jurídicas (F64 e F66)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
 - [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
 - [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](../runbooks/rb-zylos-observabilidade.md) · `runbooks/rb-zylos-observabilidade.md`
 - [Runbook — Operação Diária do Zylos-Next](../runbooks/rb-zylos-operacao-diaria.md) · `runbooks/rb-zylos-operacao-diaria.md`
@@ -547,6 +548,7 @@ README de cada pacote do workspace.
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
+- [zylos-juridico](../crates/zylos-juridico/README.md) · `crates/zylos-juridico/README.md`
 - [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
 - [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
 - [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`

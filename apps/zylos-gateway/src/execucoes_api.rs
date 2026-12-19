@@ -1765,7 +1765,10 @@ fn ganchos_do_bot(
     let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
     let fontes = zylos_ganchos::fontes_padrao(&casa, pasta_bots, Some(bot), projeto);
     let ap = zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa))?;
+    // 63.6: o dono desliga um gancho pesado sem apagar a regra.
+    let desligados = zylos_ganchos::ler_desligados(&zylos_ganchos::arquivo_desligados(&casa));
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
+        .map(|(g, avisos)| (g.com_desligados(desligados), avisos))
 }
 
 /// F32.8: as políticas em camadas que valem para o bot: `<dados>/politicas.toml`,
@@ -4125,6 +4128,41 @@ async fn post_executar(
                 motivo,
             )
         }
+    };
+    // F64.3: número de processo ou menção a segredo de justiça. Com `ZYLOS_SIGILO=bloquear` a
+    // tarefa para aqui, antes de chegar a qualquer modelo; no padrão segue, com aviso no log.
+    if let Some(d) =
+        zylos_egress::sigilo::decidir(&tarefa, zylos_egress::sigilo::Politica::do_ambiente())
+    {
+        if d.bloquear {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "sigilo",
+                "Tarefa com sinal de sigilo",
+                d.aviso,
+            );
+        }
+        tracing::warn!(bot = %nome, "{}", d.aviso);
+    }
+    // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
+    // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
+    let tarefa = if tarefa.trim_start().starts_with('/') || crate::intencao::desligado() {
+        tarefa
+    } else {
+        let (pasta_bots, bot, tenant) =
+            (st.cfg.pasta_bots.clone(), nome.clone(), quem.tenant.clone());
+        let t = tarefa.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut cands = crate::intencao::embutidos();
+            cands.extend(crate::intencao::do_usuario(&crate::comandos_api::do_bot(
+                &pasta_bots,
+                &bot,
+                &tenant,
+            )));
+            crate::intencao::aplicar(t, &cands)
+        })
+        .await
+        .unwrap_or(tarefa)
     };
     // F37.11: `/nome ...` de um comando do usuário vira o texto do comando (o cockpit já manda
     // expandido; aqui é para quem chama a API direto, como `zylos -p` e os canais).

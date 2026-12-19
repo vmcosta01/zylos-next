@@ -32,10 +32,13 @@ fn panel_for(key: &str) -> AnyView {
     // de visitante vem junto, para não somar nada ao módulo principal.
     if let Some(id) = key.strip_prefix("economia:") {
         let id = id.to_string();
+        // 63.6: junto, o tempo de cada gancho na mesma execução.
         let vid = id.clone();
+        let id2 = id.clone();
         return view! {
             <zylos_cockpit::components::economia::Economia execucao_id=id />
             <zylos_cockpit::components::visitante::Visitante execucao_id=vid />
+            <zylos_cockpit::components::medidas_ganchos::MedidasGanchos execucao_id=id2 />
         }
         .into_any();
     }

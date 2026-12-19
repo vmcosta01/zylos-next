@@ -296,6 +296,46 @@ async fn reais(chave: &Arc<ChaveRecibos>) -> Vec<(String, Execucao)> {
     v
 }
 
+/// F45.6: a citação entre aspas da resposta final tem de estar no resultado do recibo.
+#[tokio::test]
+async fn citacao_literal_confere_com_o_resultado_do_recibo() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let busca = || {
+        chamada(
+            "c1",
+            "web.buscar",
+            json!({"q": "o prazo não vence em março"}),
+        )
+    };
+    let casos = [
+        ("\"resultados para o prazo\" [{recibo}]", None),
+        (
+            "\"o prazo vence em abril\" [{recibo}]",
+            Some("não está na fonte"),
+        ),
+        (
+            "\"para o prazo ... vence em marco\" [{recibo}]",
+            Some("o corte tira a negação: nao"),
+        ),
+    ];
+    for (resposta, esperado) in casos {
+        let e = rodar(&chave, vec![busca(), texto(resposta)], vec![]).await;
+        let motivos: Vec<String> = conferir(&chave, &e)
+            .marcas
+            .into_iter()
+            .filter_map(|m| match m {
+                Marca::CitacaoNaoLiteral { motivo, .. } => Some(motivo),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            motivos,
+            esperado.map(String::from).into_iter().collect::<Vec<_>>(),
+            "{resposta}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn marca_100_por_cento_dos_inventados_e_0_dos_reais() {
     let chave = Arc::new(ChaveRecibos::aleatoria());
@@ -440,4 +480,29 @@ async fn contaminacoes_ligadas_entram_no_recibo_e_tiram_o_selo_verde() {
     let sujo = roda(aprovacao, ambiente).await;
     assert_eq!(sujo.contaminacoes, Contaminacao::TODAS.to_vec());
     assert!(!sujo.selo_verde());
+}
+
+/// 63.4: frase que cita o recibo com um número que não está no resultado vira aviso,
+/// sem marcar a execução; a frase que bate com o resultado passa.
+#[tokio::test]
+async fn frase_com_numero_fora_do_resultado_citado_e_avisada() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let e = rodar(
+        &chave,
+        vec![
+            chamada("c1", "web.buscar", json!({"q": "rust"})),
+            texto("Achei 3 resultados para rust {recibo}.\nForam 7 resultados para rust {recibo}."),
+        ],
+        vec![],
+    )
+    .await;
+    let r = conferir(&chave, &e);
+    assert!(!r.marcado(), "{:?}", r.marcas);
+    assert_eq!(r.sem_apoio.len(), 1, "{:?}", r.sem_apoio);
+    assert!(
+        r.sem_apoio[0].frase.contains("Foram 7"),
+        "{:?}",
+        r.sem_apoio
+    );
+    assert!(r.sem_apoio[0].motivo.contains('7'), "{:?}", r.sem_apoio);
 }

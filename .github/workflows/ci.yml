@@ -188,6 +188,8 @@ jobs:
         run: cargo xtask provas --base FETCH_HEAD
       - name: Todo SIMULADO cita a issue que o tira (CÓRTEX C9)
         run: cargo xtask simulados
+      - name: Linhas novas sem termo proibido (F45.7)
+        run: cargo xtask proibidos --base FETCH_HEAD
 
   fluxos:
     # F62.3: os workflows passam por actionlint (erros de sintaxe e expressões) e zizmor

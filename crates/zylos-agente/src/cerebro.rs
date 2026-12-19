@@ -22,6 +22,11 @@ pub trait Cerebro: Send + Sync {
     /// Nome do provedor (para a tabela de preços).
     fn provedor(&self) -> &str;
     fn modelo(&self) -> &str;
+    /// O modelo roda nesta máquina? Padrão `false` (o lado seguro): só quem sabe o
+    /// endereço diz que é local. Usado para dado que não pode sair (63.10).
+    fn local(&self) -> bool {
+        false
+    }
     async fn pensar(
         &self,
         sistema: &str,
@@ -750,6 +755,10 @@ impl Cerebro for CerebroProvedor {
         &self.provedor.nome
     }
 
+    fn local(&self) -> bool {
+        zylos_egress::processo::endereco_local(&self.provedor.endereco)
+    }
+
     fn modelo(&self) -> &str {
         &self.modelo
     }
@@ -864,6 +873,11 @@ impl CerebroComReserva {
 impl Cerebro for CerebroComReserva {
     fn provedor(&self) -> &str {
         self.agora().provedor()
+    }
+
+    /// Local só se todos forem: a troca para a reserva acontece depois da checagem.
+    fn local(&self) -> bool {
+        self.cerebros.iter().all(|c| c.local())
     }
 
     fn modelo(&self) -> &str {

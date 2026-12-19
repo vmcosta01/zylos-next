@@ -103,14 +103,17 @@ pub(crate) async fn cliente_da_ficha(
 /// Põe a chave no cabeçalho da língua. Sem chave (provedor local), não põe nada.
 pub(crate) fn por_chave(
     cab: &mut HeaderMap,
-    lingua: Lingua,
+    provedor: &Provedor,
     chave: &Segredo,
 ) -> Result<(), ErroProvedor> {
     if chave.vazio() {
         return Ok(());
     }
-    match lingua {
+    match provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => {}
+        Lingua::OpenaiChat if provedor.chave_em_x_api_key => {
+            cab.insert("x-api-key", valor_sensivel(chave.expor())?);
+        }
         Lingua::OpenaiChat => {
             cab.insert(
                 AUTHORIZATION,
@@ -128,7 +131,7 @@ pub(crate) fn por_chave(
 pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
+    por_chave(&mut cab, p.provedor, p.chave)?;
     match p.provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => {
@@ -227,7 +230,7 @@ pub fn extrair(lingua: Lingua, v: &Value) -> Result<String, ErroProvedor> {
 }
 
 /// Grava o recibo de saída antes do envio. Bloqueia se o registro falhar.
-fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
+pub(crate) fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
     let destino =
         zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::ProvedorIa, url);
     let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
@@ -324,7 +327,7 @@ pub fn montar_listagem(
     chave: &Segredo,
 ) -> Result<(String, HeaderMap), ErroProvedor> {
     let mut cab = HeaderMap::new();
-    por_chave(&mut cab, provedor.lingua, chave)?;
+    por_chave(&mut cab, provedor, chave)?;
     match provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => Ok((format!("{}/models", provedor.endereco), cab)),
@@ -556,6 +559,17 @@ mod testes {
             ),
             None
         );
+    }
+
+    #[test]
+    fn ghostcli_manda_a_chave_em_x_api_key() {
+        let fab = de_fabrica();
+        let g = fab.iter().find(|p| p.nome == "ghostcli").unwrap();
+        let chave = crate::chaves::tests_segredo("k-1");
+        let (_, cab) = montar_listagem(g, &chave).unwrap();
+        assert_eq!(cab["x-api-key"], "k-1");
+        assert!(cab["x-api-key"].is_sensitive());
+        assert!(cab.get(AUTHORIZATION).is_none());
     }
 
     #[test]

@@ -158,6 +158,8 @@ pub(crate) struct Delegacao {
     pub ganchos: Option<std::sync::Arc<crate::ganchos::GanchosAgente>>,
     pub observadores: Vec<std::sync::Arc<dyn crate::Observador>>,
     pub pasta: Option<std::path::PathBuf>,
+    /// 63.8: quem roda o juiz imutável no fechamento das cópias isoladas (`None`: desligado).
+    pub juiz: Option<std::sync::Arc<dyn crate::juiz_imutavel::Rodar + Send + Sync>>,
 }
 
 impl Delegacao {
@@ -270,30 +272,47 @@ impl Delegacao {
                         .collect()
                 })
                 .unwrap_or_default();
-            let w = tokio::task::spawn_blocking(move || {
+            // 63.8: `verificar` liga o juiz imutável no fechamento; só corredor de testes.
+            let verificar = argumentos["verificar"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if let Some(v) = &verificar {
+                crate::juiz_imutavel::comando_permitido(v)
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+            }
+            let mut w = tokio::task::spawn_blocking(move || {
                 crate::worktree::criar_com_escopo(&raiz, &nome, escopo)
             })
             .await
             .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
             .map_err(ErroFerramenta::falhou)?;
+            w.verificar = verificar;
             pedido.worktree = Some(w);
         }
         let worktree = pedido.worktree.clone();
         // Se esta chamada for abandonada no meio (cancelada de fora), a worktree ainda fecha.
-        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()));
+        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()), self.juiz.clone());
         let tarefa_curta: String = pedido.tarefa.chars().take(60).collect();
         let fechar = |id: String| {
-            let (raiz, w) = (raiz.clone(), worktree.clone());
+            let (raiz, w, juiz) = (raiz.clone(), worktree.clone(), self.juiz.clone());
             let msg = format!("subagente {id}: {tarefa_curta}");
             async move {
                 let (Some(raiz), Some(w)) = (raiz, w) else {
                     return None;
                 };
                 let w2 = w.clone();
-                let f =
-                    tokio::task::spawn_blocking(move || crate::worktree::fechar(&raiz, &w2, &msg))
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string()));
+                let f = tokio::task::spawn_blocking(move || {
+                    crate::worktree::fechar_com_juiz(
+                        &raiz,
+                        &w2,
+                        &msg,
+                        juiz.as_deref().map(|j| j as _),
+                    )
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
                 Some((crate::worktree::texto_para_o_pai(&w, &f), w, f.is_ok()))
             }
         };
@@ -368,13 +387,23 @@ impl Drop for GuardaFilha {
 
 /// Fecha a worktree quando a chamada de `delegar` é largada antes do fim (o futuro foi
 /// cancelado de fora): sem isso, a worktree e a branch ficariam para trás.
-struct GuardaWorktree(Option<(std::path::PathBuf, crate::worktree::Worktree)>);
+/// O juiz vai junto: interromper não pode ser um jeito de a entrega entrar sem ser julgada.
+struct GuardaWorktree(
+    Option<(std::path::PathBuf, crate::worktree::Worktree)>,
+    Option<std::sync::Arc<dyn crate::juiz_imutavel::Rodar + Send + Sync>>,
+);
 
 impl Drop for GuardaWorktree {
     fn drop(&mut self) {
         if let Some((raiz, w)) = self.0.take() {
+            let juiz = self.1.take();
             std::thread::spawn(move || {
-                let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
+                let _ = crate::worktree::fechar_com_juiz(
+                    &raiz,
+                    &w,
+                    "subagente interrompido",
+                    juiz.as_deref().map(|j| j as _),
+                );
             });
         }
     }

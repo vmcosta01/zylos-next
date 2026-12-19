@@ -18560,6 +18560,7 @@ dependencies = [
  "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
+ "zylos-verification",
 ]
 
 [[package]]
@@ -18773,11 +18774,14 @@ dependencies = [
  "zylos-assinatura",
  "zylos-browser",
  "zylos-contrato",
+ "zylos-documentos",
  "zylos-egress",
  "zylos-evidence-ledger",
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-grafo-codigo",
+ "zylos-juridico",
  "zylos-migracoes",
  "zylos-mods",
  "zylos-pensar",
@@ -19075,6 +19079,7 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-memory-system",
+ "zylos-panel",
  "zylos-pensar",
  "zylos-regressao",
  "zylos-skills",
@@ -19391,6 +19396,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-juridico"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-live-comm"
 version = "1.0.0"
 dependencies = [
@@ -19619,6 +19637,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-egress",
+ "zylos-panel",
  "zylos-provado",
  "zylos-relogio",
  "zylos-repo-armadilha",

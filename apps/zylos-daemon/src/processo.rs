@@ -478,6 +478,145 @@ fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
 // Testes
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// 63.19: não encerrar com filho trabalhando
+// ---------------------------------------------------------------------------
+
+/// Os filhos vivos de um processo, ou "não verifiquei" se a consulta falhou. Uma consulta
+/// que falha nunca vira "sem filhos".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Filhos {
+    Nenhum,
+    Vivos(Vec<u32>),
+    NaoVerifiquei(String),
+}
+
+/// Descendentes de `raiz` na tabela `(pid, pai)`, sem a cadeia de quem pergunta (`eu` e
+/// seus ancestrais), para o supervisor nunca contar a si mesmo como filho a esperar.
+pub fn descendentes(pares: &[(u32, u32)], raiz: u32, eu: u32) -> Vec<u32> {
+    use std::collections::{HashMap, HashSet};
+    let pai_de: HashMap<u32, u32> = pares.iter().copied().collect();
+    let mut cadeia = HashSet::new();
+    let mut p = eu;
+    while cadeia.insert(p) {
+        match pai_de.get(&p) {
+            Some(&pp) if pp != 0 => p = pp,
+            _ => break,
+        }
+    }
+    let mut filhos_de: HashMap<u32, Vec<u32>> = HashMap::new();
+    for &(pid, pai) in pares {
+        if pid != pai {
+            filhos_de.entry(pai).or_default().push(pid);
+        }
+    }
+    let mut saida = Vec::new();
+    let mut vistos = HashSet::from([raiz]);
+    let mut fila = vec![raiz];
+    while let Some(x) = fila.pop() {
+        for &f in filhos_de.get(&x).map(Vec::as_slice).unwrap_or(&[]) {
+            if vistos.insert(f) && !cadeia.contains(&f) {
+                saida.push(f);
+                fila.push(f);
+            }
+        }
+    }
+    saida.sort_unstable();
+    saida
+}
+
+/// Lê linhas `pid pai` (saída de `ps` ou da consulta do Windows).
+fn pares_de_texto(texto: &str) -> Vec<(u32, u32)> {
+    texto
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// Tabela `(pid, pai)` de todos os processos.
+fn tabela_processos() -> Result<Vec<(u32, u32)>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut v = Vec::new();
+        for ent in std::fs::read_dir("/proc").map_err(|e| format!("/proc: {e}"))? {
+            let Ok(ent) = ent else { continue };
+            let Some(pid) = ent.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
+                continue;
+            };
+            // Processo que saiu no meio da leitura some da tabela: não é erro.
+            let Ok(stat) = std::fs::read_to_string(ent.path().join("stat")) else {
+                continue;
+            };
+            // `pid (nome com espaços) estado pai ...`: o pai vem depois do último ')'.
+            let pai = stat
+                .rsplit_once(')')
+                .and_then(|(_, r)| r.split_whitespace().nth(1))
+                .and_then(|x| x.parse::<u32>().ok());
+            match pai {
+                Some(p) => v.push((pid, p)),
+                None => return Err(format!("/proc/{pid}/stat ilegível")),
+            }
+        }
+        if v.is_empty() {
+            return Err("/proc sem processos".into());
+        }
+        Ok(v)
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        let out = std::process::Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid="])
+            .output()
+            .map_err(|e| format!("ps: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("ps saiu com {}", out.status));
+        }
+        let v = pares_de_texto(&String::from_utf8_lossy(&out.stdout));
+        if v.is_empty() {
+            return Err("ps não listou processos".into());
+        }
+        Ok(v)
+    }
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }",
+            ])
+            .output()
+            .map_err(|e| format!("powershell: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("consulta de processos saiu com {}", out.status));
+        }
+        let v = pares_de_texto(&String::from_utf8_lossy(&out.stdout));
+        if v.is_empty() {
+            return Err("a consulta de processos não listou nada".into());
+        }
+        Ok(v)
+    }
+}
+
+/// Filhos vivos de `pid` (a árvore toda), sem a cadeia do processo atual.
+pub fn filhos_vivos(pid: u32) -> Filhos {
+    match tabela_processos() {
+        Err(e) => Filhos::NaoVerifiquei(e),
+        Ok(t) => {
+            let d = descendentes(&t, pid, std::process::id());
+            if d.is_empty() {
+                Filhos::Nenhum
+            } else {
+                Filhos::Vivos(d)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -699,5 +838,49 @@ mod tests {
                 Err(e) => panic!("erro ao esperar processo: {}", e),
             }
         }
+    }
+
+    #[test]
+    fn descendentes_pegam_a_arvore_e_pulam_a_cadeia_de_quem_pergunta() {
+        // 1 → 10 (supervisor) → 20 (gateway) → 30 → 40; 20 → 31; 10 → 11 (outro filho).
+        // Quem pergunta é 50, filho de 20 (ex.: um ajudante): ele e seus pais saem.
+        let t = [
+            (1, 0),
+            (10, 1),
+            (20, 10),
+            (30, 20),
+            (40, 30),
+            (31, 20),
+            (11, 10),
+            (50, 20),
+        ];
+        assert_eq!(descendentes(&t, 20, 50), vec![30, 31, 40]);
+        assert_eq!(descendentes(&t, 40, 50), Vec::<u32>::new());
+        // Laço na tabela (pid reaproveitado) não trava.
+        assert_eq!(descendentes(&[(5, 6), (6, 5)], 5, 99), vec![6]);
+    }
+
+    #[test]
+    fn le_linhas_pid_pai() {
+        assert_eq!(
+            pares_de_texto("  10   1\nlixo\n20 10\n"),
+            vec![(10, 1), (20, 10)]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filho_vivo_de_verdade_aparece() {
+        let mut c = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let eu = std::process::id();
+        match filhos_vivos(eu) {
+            Filhos::Vivos(v) => assert!(v.contains(&c.id()), "{v:?}"),
+            outro => panic!("esperava o sleep como filho: {outro:?}"),
+        }
+        let _ = c.kill();
+        let _ = c.wait();
     }
 }

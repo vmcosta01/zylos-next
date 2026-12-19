@@ -128,6 +128,27 @@ impl OrcamentoDiario {
         })
     }
 
+    /// 63.2 — Como [`Self::reservar`], mas antes consulta o freio das janelas de cota.
+    /// Cota no limite ou não medida recusa sem marcar o dia como esgotado: a cota pode
+    /// voltar antes do dia virar, e "não medi" não é "gastei demais".
+    pub fn reservar_com_freio(
+        &self,
+        estimativa_usd: f64,
+        hoje: NaiveDate,
+        freio: &crate::cota::Freio,
+    ) -> Resultado<Reserva> {
+        use crate::cota::Freio;
+        match freio {
+            Freio::Livre => self.reservar(estimativa_usd, hoje),
+            Freio::PorJanela { nome, .. } => Err(ErroEvolucao::CotaBloqueada {
+                janela: nome.clone(),
+            }),
+            Freio::NaoMedido { motivo } => Err(ErroEvolucao::CotaNaoMedida {
+                motivo: motivo.clone(),
+            }),
+        }
+    }
+
     /// Confirma o custo real de uma reserva. Se a reserva era de outro dia, o custo conta
     /// no dia da reserva só se ainda é o mesmo dia; senão entra no dia de hoje.
     pub fn confirmar(
@@ -262,6 +283,31 @@ mod testes {
         assert!((s.gasto_usd - 0.10).abs() < 1e-9);
         let s = o.situacao(dia(3)).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(s.gasto_usd, 0.0);
+    }
+
+    #[test]
+    fn freio_de_cota_recusa_sem_parar_o_dia() {
+        use crate::cota::Freio;
+        let (_t, o) = orcamento();
+        let cheio = Freio::PorJanela {
+            nome: "semana".into(),
+            fracao: Some(0.97),
+        };
+        assert!(matches!(
+            o.reservar_com_freio(0.01, dia(2), &cheio),
+            Err(ErroEvolucao::CotaBloqueada { ref janela }) if janela == "semana"
+        ));
+        let sem_medida = Freio::NaoMedido {
+            motivo: "timeout".into(),
+        };
+        assert!(matches!(
+            o.reservar_com_freio(0.01, dia(2), &sem_medida),
+            Err(ErroEvolucao::CotaNaoMedida { .. })
+        ));
+        // Nenhuma das duas recusas marcou o dia como esgotado.
+        let s = o.situacao(dia(2)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!s.esgotado);
+        assert!(o.reservar_com_freio(0.01, dia(2), &Freio::Livre).is_ok());
     }
 
     #[test]

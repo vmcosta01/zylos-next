@@ -580,7 +580,7 @@ pub const MAX_TOKENS_COM_RACIOCINIO: u32 = 16_000;
 pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
+    por_chave(&mut cab, p.provedor, p.chave)?;
     match p.provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => Ok((
@@ -830,6 +830,8 @@ pub async fn conversar(
     .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    // 63.2: a cota que sobrou, para o freio da evolução.
+    crate::limites::anotar(&p.provedor.nome, resp.headers());
     let cab_resp = resp.headers().clone();
     let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
         Ok(t) => t,

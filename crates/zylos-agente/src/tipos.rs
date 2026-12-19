@@ -539,6 +539,12 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// 63.22: impressões das últimas voltas, para pegar o agente andando em círculo.
+    #[serde(default)]
+    pub circulo: crate::circulo::Circulo,
+    /// Aviso de círculo esperando para ir ao modelo na próxima volta.
+    #[serde(default)]
+    pub aviso_circulo: Option<String>,
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
@@ -666,6 +672,10 @@ pub struct Execucao {
     /// Conferência dos recibos feita ao terminar (F35.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verificacao_recibos: Option<crate::recibos::Relatorio>,
+    /// 63.6: tempo e falhas de cada gancho no motor de ganchos desta execução (o gateway
+    /// monta um motor por execução), para o cockpit mostrar qual gancho pesa.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub medidas_ganchos: Vec<(String, zylos_ganchos::saude::Medida)>,
     /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
     #[serde(default)]
     pub continuacoes_gancho: u32,
