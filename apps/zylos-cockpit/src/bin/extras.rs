@@ -28,11 +28,16 @@ fn panel_for(key: &str) -> AnyView {
         let id = id.to_string();
         return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
     }
-    // 44.7: economia por ferramenta da execução, montada pela linha do tempo.
+    // 44.7: economia por ferramenta da execução, montada pela linha do tempo. F61.14: o link
+    // de visitante vem junto, para não somar nada ao módulo principal.
     if let Some(id) = key.strip_prefix("economia:") {
         let id = id.to_string();
-        return view! { <zylos_cockpit::components::economia::Economia execucao_id=id /> }
-            .into_any();
+        let vid = id.clone();
+        return view! {
+            <zylos_cockpit::components::economia::Economia execucao_id=id />
+            <zylos_cockpit::components::visitante::Visitante execucao_id=vid />
+        }
+        .into_any();
     }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
@@ -42,12 +47,12 @@ fn panel_for(key: &str) -> AnyView {
             <zylos_cockpit::components::perguntas_mcp::ProjetosMcp />
         }
         .into_any(),
+        // Empresas dentro da aba Projetos (F62.6): fora do módulo principal pelo limite de 1 MB.
+        "empresas" => view! { <zylos_cockpit::components::empresas_panel::PainelEmpresas /> }.into_any(),
         // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
         // Página da sala (F49), montada pelo app principal quando o caminho é `/sala/<id>`.
         "sala" => view! { <zylos_cockpit::components::sala::PaginaSala /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
-        // Empresas dentro da aba Projetos: saiu do módulo principal pelo limite de 1 MB.
-        "empresas" => view! { <zylos_cockpit::components::empresas_panel::PainelEmpresas /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />

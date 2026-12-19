@@ -89,6 +89,9 @@ Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 
    tamanho da execução, da lista, do fluxo de eventos e dos recibos de uma execução de calculadora. Passar de
    alvo × (1 + margem) de `apps/zylos-gateway/tests/orcamento_bytes.toml` reprova; aumento de propósito sobe o alvo no
    mesmo PR, com o motivo na descrição.
+8. **Guia que roda** (F62.11): bloco de configuração num guia de `docs/` leva a marca na cerca
+   (```` ```toml bot ```` para `bot.toml`, ```` ```toml provedores ```` para `provedores.toml`) e o teste
+   `examples/tests/guias.rs` o passa pelo carregador de verdade.
 
 ## 5. Lacunas abertas (ordem sugerida)
 

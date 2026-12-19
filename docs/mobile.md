@@ -108,7 +108,7 @@ repetir.
 
 ### Modo cuidadoso
 
-```toml
+```toml bot
 [mobile]
 modo = "cuidadoso"   # "rapido" (padrão) ou "cuidadoso"
 ```

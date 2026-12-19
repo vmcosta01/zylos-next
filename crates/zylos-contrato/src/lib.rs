@@ -14,6 +14,8 @@ pub mod crdt {
     pub const PING_TAG: u8 = 100;
 }
 
+pub mod erros;
+
 /// Aprovações (HITL).
 pub mod aprovacoes {
     /// O risco de um pedido, pela categoria da ação.
