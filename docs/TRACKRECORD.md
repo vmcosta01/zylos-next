@@ -113,6 +113,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 4 | 10 | 0 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 5 | 8 | 3 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
+| F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | 🟡 | #406 (plano), #408, #409 |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
@@ -1353,6 +1354,29 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ✅ | #349 | Em `examples/tests/guias.rs`: blocos ```` ```toml bot ```` e ```` ```toml provedores ```` dos guias passam pelos carregadores de verdade | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ✅ | #349 | Em `apps/zylos-gateway/src/execucoes_api.rs`: `ExecucoesState::presas()` acusa execução terminada ainda segura; teste `execucao_terminada_fica_solta` | — |
 | 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ✅ | #323 | `deny.toml` bane `zylos-modelo-falso` fora de `zylos-pensar`/`zylos-gateway` e as features de teste; teste `xtask/src/dubles.rs` (`dubles_so_em_teste`); `cargo deny check bans` reprova ao pôr o dublê no daemon | — |
+
+### F66 — Jurídico mais seguro: prazos, processos e peças
+
+Aprovada pelo Victor em 2026-12-16 (16 itens, com a nota fiscal). Plano: `docs/PLANO-100.md`, seção F66. Análise: `docs/reverse-engineering/juridico-2026-12-16.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 66.1 | Calendário forense. Feriados nacionais (Páscoa calculada), recesso de 20/12 a 2… | 🟡 | #408 | Em `crates/zylos-juridico/src/calendario.rs`: dias úteis do CPC com feriados fixos e móveis, recesso e feriados locais | aceite: prazo real conferido contra o calendário do tribunal |
+| 66.2 | Número CNJ completo. Dígito verificador (módulo 97) e tribunal pelo J.TR, junto… | 🟡 | #409 | Em `crates/zylos-juridico/src/cnj.rs`: dígito verificador módulo 97, tribunal e índice do DataJud (2 testes) | aceite: números reais de vários tribunais |
+| 66.3 | `zylos processo <CNJ>` pelo DataJud. Capa e movimentações pela API pública do C… | 🟡 | #409 | Em `apps/zylos-cli/src/processo.rs` e `crates/zylos-juridico/src/datajud.rs`: `zylos processo` com recibo de saída e movimentações vistas | aceite: consulta real ao DataJud com chave |
+| 66.4 | DJEN por nome de parte ou empresa. Pela API oficial (`nomeParte`, sem captcha),… | ⬜ | — | — | — |
+| 66.5 | Acervo de leis a partir do ctresb/leis. Conversor Markdown→JSONL no formato que… | ⬜ | — | — | — |
+| 66.6 | Busca por texto no acervo e referência auditável. Índice SQLite FTS5 por artigo… | ⬜ | — | — | — |
+| 66.7 | Vigência no tempo. Quarto veredito ⏳ quando a redação citada não valia na data… | ⬜ | — | — | — |
+| 66.8 | Datas e valores na prosa. O `exner` e o `ato` reprovam número, data ou valor da… | ⬜ | — | — | — |
+| 66.9 | Voz forense. Em `voz.rs`: isenções para fórmulas forenses, *in verbis* e interv… | ⬜ | — | — | — |
+| 66.10 | Contraditório adversarial. Papéis "juiz" e "adversário" com modelos diferentes… | ⬜ | — | — | — |
+| 66.11 | Anonimizar na origem em processo sigiloso. A máscara da 35.7 passa a cobrir núm… | 🟡 | #408 | Em `crates/zylos-egress/src/anonimizar.rs` e `crates/zylos-agente/src/mascara_provedor.rs`: processo em segredo vira marcas antes de sair | aceite: caso real em segredo com modelo remoto |
+| 66.12 | Hash de prova e fonte que mudou. SHA-256 dos autos e de cada peça no `zylos aut… | ⬜ | — | — | — |
+| 66.13 | Índice dos autos com página e linha para o agente navegar. | ⬜ | — | — | — |
+| 66.14 | Prazo de guarda dos dados de caso e rascunhos, com "apagar agora". | ⬜ | — | — | — |
+| 66.15 | Provas de comportamento jurídico. Casos exige/proíbe (não inventar alíquota, nã… | ⬜ | — | — | — |
+| 66.16 | Nota fiscal de honorários (NFS-e nacional). DPS, assinatura XML-DSig e mTLS com… | ⬜ | — | — | — |
 
 ### F70 — Explicar falhas com prova (ideias do NVIDIA AutoFA)
 Aprovada pelo Victor em 2026-12-18 (12 itens). Plano: `docs/PLANO-100.md`, seção F70. Análise: `docs/reverse-engineering/autofa-2026-12-18.md`.
@@ -4914,3 +4938,8 @@ Na rodada A/B da F52 no PC (2026-12-16), as 14 execuções com o provedor `ghost
 
 - Revisão separada dos que estavam sem ela (#395 com a cadeia F64, #405, #408, #409, #412, #416): Opus 5.5 e Fable 5.2 pela GhostCLI, conferida no código. Nenhum achado grave se confirmou; quatro melhorias ficaram anotadas para as conversas donas (pasta temporária do áudio em `zylos audiencia`, `.vistas.json` corrompido em `zylos processo`, argumentos livres no comando do juiz imutável, `bun` no Windows).
 - Junção: a trava 63.10 (#397) passou a conferir o texto que sai de fato, depois da máscara e do anonimizador da 66.11 (#408); antes recusava até o processo em segredo já anonimizado. `pensar` junta a anotação de cota (63.2, #412) com a leitura do corpo com teto; `doutor` mostra restos, versão e a prova de vida; a economia no cockpit traz visitante e tempo dos ganchos; ficha de provedor com `pedidos_por_minuto`/`tokens_por_minuto` e `chave_em_x_api_key`.
+### 2026-12-16 — F66: jurídico mais seguro, ideias de 13 repositórios jurídicos e do tópico processos-judiciais (PR #406)
+
+- ✅ Análise de código de 13 links (redator-adversarial, proprio-punho, mcp-juridico-brasil, pje-ia, tj-mapa-cli, jurimetria-ia, jusbrasil-mcp, jus-mcp, jusmanizer, juridico-open, emissor-nfse-nacional, ctresb/leis, perfil RatioJuris) e dos 4 repositórios do tópico `processos-judiciais` (AuditorProcessual, maat-monitor, data-venia, buscaprocessos-api): um pacote de código por repositório, cada um lido numa conversa nova da GhostCLI (GLM-5.3, MiMo-V2.6-Pro, DeepSeek-V4.1), comparado com a F64. Lacunas conferidas no código da F64 (97b19a54). Revisão por outro modelo: GLM-5.3 (riscos) e MiMo (prioridade e esforço); Opus e Fable deram tempo esgotado.
+- ✅ 2026-12-16 13:51Z: Victor aprovou os 15 itens e a nota fiscal (66.16). F66 no fim do PLANO-100 e no TRACKRECORD (total 776, 257 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda. A ordem começa por 66.11 e 66.1, depois que a F64 entrar no `master`.
