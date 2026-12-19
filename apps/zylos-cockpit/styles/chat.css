@@ -349,3 +349,7 @@
 }
 .chat2 .temporaria-aviso { margin-bottom: var(--space-4); }
 @media (hover: none) { .chat2 .message-actions { opacity: 1; } }
+
+/* F62.6: cada mensagem guarda a própria margem, para a altura medida bater com o espaço
+   que ela ocupa quando sai da tela. */
+.chat2-item { display: flow-root; }

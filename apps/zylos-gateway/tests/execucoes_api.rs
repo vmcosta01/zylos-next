@@ -599,6 +599,38 @@ async fn eventos_ao_vivo_com_replay() {
     assert!(!tudo.contains("SEGREDO-DA-ALMA") && !tudo.contains(CHAVE));
 }
 
+/// F62.12: depois do fim e do SSE fechado, só o mapa segura a execução. Uma referência a
+/// mais (ciclo, tarefa esquecida) faz a execução nunca ser solta quando sai do mapa.
+#[tokio::test]
+async fn execucao_terminada_fica_solta() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st.clone()));
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        tipos(&ler_sse(&app, req).await).last().unwrap(),
+        "RUN_FINISHED"
+    );
+    esperar(&app, &id, |e| e == "concluida").await;
+    // As tarefas soltam a execução logo depois do fim; espera um pouco antes de acusar.
+    let mut presas = st.presas();
+    for _ in 0..80 {
+        if presas.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        presas = st.presas();
+    }
+    assert!(
+        presas.is_empty(),
+        "execuções presas depois do fim: {presas:?}"
+    );
+}
+
 #[tokio::test]
 async fn agui_run_compativel_com_http_agent() {
     let (_d, app) = roteador().await;
@@ -3065,4 +3097,149 @@ async fn bytes_por_rota_dentro_do_orcamento() {
         "rotas acima do orçamento de bytes (tests/orcamento_bytes.toml):\n{}",
         estouros.join("\n")
     );
+}
+
+/// F61.14: link de visitante mostra a execução sem login, só leitura, e para de valer ao
+/// revogar.
+#[tokio::test]
+async fn link_de_visitante_mostra_so_leitura_e_revoga() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/visitante"),
+        Some(json!({"validade_horas": 2})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let link = v["link"].as_str().unwrap().to_string();
+    let caminho = &link[link.find("/api/v1/visitante/").unwrap()..];
+    let vid = v["id"].as_str().unwrap().to_string();
+
+    let (s, ver) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
+    assert_eq!(s, StatusCode::OK, "{ver}");
+    assert_eq!(ver["resposta"], "Dá 403.");
+    assert_eq!(ver["passos"].as_array().map(|p| !p.is_empty()), Some(true));
+    // Só estes campos, e cada passo só com número, tipo e nome da ferramenta.
+    let mut chaves: Vec<&str> = ver
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    chaves.sort();
+    assert_eq!(
+        chaves,
+        [
+            "atualizada_em",
+            "bot",
+            "criada_em",
+            "estado",
+            "motivo_fim",
+            "passos",
+            "resposta",
+            "tarefa"
+        ]
+    );
+    for p in ver["passos"].as_array().unwrap() {
+        for k in p.as_object().unwrap().keys() {
+            assert!(
+                ["numero", "tipo", "ferramenta", "erro"].contains(&k.as_str()),
+                "{p}"
+            );
+        }
+    }
+    let r = app
+        .clone()
+        .oneshot(Request::builder().uri(caminho).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
+
+    let (_, lista) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/visitantes"),
+        None,
+    )
+    .await;
+    assert!(
+        lista["visitantes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["id"] == vid.as_str()),
+        "{lista}"
+    );
+
+    // Token adulterado não abre.
+    let (s, _) = pedir(&app, Method::GET, &format!("{caminho}x"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (s, _) = pedir(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/visitantes/{vid}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "revogado não abre");
+}
+
+/// F61.3: o resultado fica não lido até a dona abrir a execução ou marcar como lida.
+#[tokio::test]
+async fn resultado_fica_nao_lido_ate_abrir() {
+    let (_d, app) = roteador().await;
+    async fn nao_lidas(app: &Router) -> Vec<String> {
+        let (s, v) = pedir(app, Method::GET, "/api/v1/nao_lidas", None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v["nao_lidas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+    async fn ate_aparecer(app: &Router, id: &str) {
+        for _ in 0..200 {
+            if nao_lidas(app).await.iter().any(|x| x == id) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{id} não apareceu como não lida");
+    }
+    // Marcar pela rota.
+    let a = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    ate_aparecer(&app, &a).await;
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/nao_lidas", None).await;
+    let item = v["nao_lidas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == a.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(item["estado"], "concluida");
+    assert_eq!(item["resumo"], "Dá 403.");
+    let uri = format!("/api/v1/nao_lidas/{a}/lida");
+    let (s, _) = pedir(&app, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!nao_lidas(&app).await.contains(&a));
+    let (s, _) = pedir(&app, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Abrir a execução terminada também marca.
+    let b = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    ate_aparecer(&app, &b).await;
+    let (s, _) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{b}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!nao_lidas(&app).await.contains(&b));
 }

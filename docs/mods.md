@@ -163,3 +163,32 @@ uma chave listada em `<casa>/mods-chaves.txt`.
 permissões novas); `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa
 por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da
 instalação ou atualização, o mod só roda quando você aprovar as permissões.
+
+### Fontes de catálogo (60.9)
+
+Em vez de passar o arquivo toda vez, liste as fontes em `<casa>/mods-fontes.toml`:
+
+```toml
+[[fonte]]
+nome = "oficial"
+arquivo = "catalogos/oficial.json"   # relativo à casa, ou absoluto
+prioridade = 10                       # maior vence quando duas fontes têm o mesmo mod
+
+[[fonte]]
+nome = "comunidade"
+arquivo = "catalogos/comunidade.json"
+tipo = "comunitaria"                  # só para descobrir
+```
+
+- `zylos-cli mods catalogo` (sem arquivo) mostra todas as fontes, da maior
+  prioridade para a menor, e diz quais só servem para descobrir.
+- `zylos-cli mods instalar <nome>` (sem `--catalogo`) pega o mod da fonte de
+  maior prioridade que o tem. Se for comunitária, pergunta antes; `--sim`
+  confirma sem perguntar.
+- Cada catálogo aceito é copiado para `<casa>/mods-cache/`. Se o arquivo da
+  fonte sumir, a cópia é usada, e ela passa pela mesma conferência do arquivo
+  novo (assinatura, conteúdo e proteção contra versão velha, registrada por
+  fonte). Um arquivo de fonte que existe mas não passa é erro: a cópia não o
+  esconde.
+- Campo desconhecido, nome de fonte inválido ou repetido recusam o arquivo
+  inteiro. Uma fonte que falha vira aviso e as outras seguem.

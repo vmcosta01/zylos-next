@@ -480,6 +480,24 @@ pub fn bot_unico(nomes: &[String]) -> Option<String> {
     }
 }
 
+/// Altura estimada de uma mensagem ainda não medida (px).
+const ALTURA_ESTIMADA: f64 = 160.0;
+/// A partir de quantas mensagens a lista desenha só o que aparece (F62.6). Abaixo disso
+/// desenha tudo, como sempre.
+const LIMIAR_LISTA_LONGA: usize = 60;
+
+/// `(início, fim, espaço antes, espaço depois)` das mensagens a desenhar; sem janela (lista
+/// curta), todas. Limita à lista de agora (a janela pode ser de antes de ela encolher).
+fn faixa(janela: Option<crate::lista_virtual::Janela>, total: usize) -> (usize, usize, f64, f64) {
+    match janela {
+        Some(j) if total > LIMIAR_LISTA_LONGA => {
+            let fim = j.fim.min(total);
+            (j.inicio.min(fim), fim, j.espaco_antes, j.espaco_depois)
+        }
+        _ => (0, total, 0.0, 0.0),
+    }
+}
+
 /// Componente ChatPanel para o cockpit.
 #[component]
 pub fn ChatPanel() -> impl IntoView {
@@ -664,28 +682,114 @@ pub fn ChatPanel() -> impl IntoView {
         }
     });
 
-    // Scroll to bottom when messages change
+    // F62.6: a lista segue o fim só quando a pessoa está no fim; quem subiu para ler fica
+    // parado mesmo com mensagem crescendo acima; conversa longa desenha só o que aparece.
     let scroll_ref = NodeRef::<leptos::html::Div>::new();
-    Effect::new(move |_| {
-        let _ = messages.get(); // trigger on change
-                                // Um pedido de aprovação ou uma pergunta do bot também descem a tela: a caixa de
-                                // mensagem fica presa embaixo e cobriria o botão de aprovar.
-        let _ = live.with(|l| {
-            l.as_ref()
-                .map(|l| (l.aprovacao.is_some(), l.pergunta.is_some()))
+    let coluna_ref = NodeRef::<leptos::html::Div>::new();
+    let janela = RwSignal::new(None::<crate::lista_virtual::Janela>);
+    let alturas = StoredValue::new(crate::lista_virtual::Alturas::nova(ALTURA_ESTIMADA));
+    let seguir = StoredValue::new(crate::lista_virtual::Seguir::Fim);
+    let ancora = StoredValue::new(None::<crate::lista_virtual::Ancora>);
+    // Onde a pessoa está e quais mensagens desenhar; não mexe na rolagem.
+    let olhar = move || {
+        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
+        else {
+            return;
+        };
+        let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
+            return;
+        };
+        let caixa = super::rolagem_chat::Caixa::de(&rol);
+        let (rolagem, visivel) = caixa.geometria(&origem);
+        alturas.with_value(|a| {
+            ancora.set_value(crate::lista_virtual::Ancora::de(a, rolagem));
+            let nova = (a.len() > LIMIAR_LISTA_LONGA)
+                .then(|| crate::lista_virtual::janela(a, rolagem, visivel, visivel));
+            let mudou = match (janela.get_untracked(), nova) {
+                (Some(x), Some(y)) => (x.inicio, x.fim) != (y.inicio, y.fim),
+                (x, y) => x.is_some() != y.is_some(),
+            };
+            if mudou {
+                janela.set(nova);
+            }
         });
-        if let Some(el) = scroll_ref.get() {
-            el.set_scroll_top(el.scroll_height());
+    };
+    // Depois de o DOM mudar: mede, segue o fim ou devolve a âncora ao lugar, e olha de novo.
+    let ajustar = move || {
+        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
+        else {
+            return;
+        };
+        let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
+            return;
+        };
+        let n = messages.with_untracked(Vec::len);
+        alturas.update_value(|a| {
+            a.ajustar(n);
+            for (i, h) in super::rolagem_chat::medidas(&col) {
+                a.medir(i, h);
+            }
+        });
+        let caixa = super::rolagem_chat::Caixa::de(&rol);
+        match (seguir.get_value(), ancora.get_value()) {
+            (crate::lista_virtual::Seguir::Fim, _) => caixa.ao_fim(),
+            (crate::lista_virtual::Seguir::Livre, Some(a)) => {
+                let (agora, _) = caixa.geometria(&origem);
+                let alvo = alturas.with_value(|al| a.rolagem(al));
+                caixa.rolar_por(alvo - agora);
+            }
+            _ => {}
         }
-        // Na casca v2.1 quem rola é a página, não a lista.
-        if let Some(w) = web_sys::window() {
-            let fim = w
-                .document()
-                .and_then(|d| d.document_element())
-                .map(|e| e.scroll_height())
-                .unwrap_or(0);
-            w.scroll_to_with_x_and_y(0.0, f64::from(fim));
+        olhar();
+    };
+    let depois_de_desenhar = move || {
+        request_animation_frame(ajustar);
+    };
+    // Última posição vista no evento de rolagem: só sai de "seguir o fim" quem subiu. O evento
+    // de uma descida nossa pode chegar depois de a resposta crescer, e aí já não estaria no fim.
+    let ultima_rolagem = StoredValue::new(0.0f64);
+    let ao_rolar = move || {
+        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
+        else {
+            return;
+        };
+        let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
+            return;
+        };
+        let caixa = super::rolagem_chat::Caixa::de(&rol);
+        let (rolagem, _) = caixa.geometria(&origem);
+        let subiu = rolagem < ultima_rolagem.get_value() - 1.0;
+        ultima_rolagem.set_value(rolagem);
+        seguir.update_value(|s| *s = s.apos_rolar(subiu, caixa.no_fim()));
+        olhar();
+    };
+    let _rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
+    let mensagens_antes = StoredValue::new(0usize);
+    Effect::new(move |_| {
+        // Mensagem nova da pessoa volta a seguir o fim (ela acabou de mandar).
+        let (n, ultima_da_pessoa) = messages.with(|m| {
+            (
+                m.len(),
+                m.last().is_some_and(|x| x.role == MessageRole::User),
+            )
+        });
+        if n > mensagens_antes.get_value() && ultima_da_pessoa {
+            seguir.set_value(crate::lista_virtual::Seguir::Fim);
         }
+        mensagens_antes.set_value(n);
+        // Um pedido de aprovação ou uma pergunta do bot também descem a tela: a caixa de
+        // mensagem fica presa embaixo e cobriria o botão de aprovar.
+        let pausa = live.with(|l| {
+            l.as_ref()
+                .is_some_and(|l| l.aprovacao.is_some() || l.pergunta.is_some())
+        });
+        if pausa {
+            seguir.set_value(crate::lista_virtual::Seguir::Fim);
+        }
+        // A resposta crescendo também mexe nas alturas.
+        let _ = live.with(|l| l.as_ref().map(|l| (l.texto.len(), l.ferramentas.len())));
+        let _ = janela.get();
+        depois_de_desenhar();
     });
 
     // Comandos com barra: "/projetos" abre a tela em vez de ir para o modelo.
@@ -1138,8 +1242,8 @@ pub fn ChatPanel() -> impl IntoView {
                 >{crate::t!("Temporária", "Temporary")}</button>
             </div>
 
-            <div node_ref=scroll_ref class="chat-messages chat2-rolagem">
-                <div class="chat2-coluna">
+            <div node_ref=scroll_ref class="chat-messages chat2-rolagem" on:scroll=move |_| ao_rolar()>
+                <div node_ref=coluna_ref class="chat2-coluna">
                     {move || temporaria.get().then(|| view! {
                         <div class="chat2-aviso temporaria-aviso" role="status">
                             <span>{crate::t!(
@@ -1168,9 +1272,10 @@ pub fn ChatPanel() -> impl IntoView {
                             let loading = matches!(state.get(), ChatState::Loading);
                             let editando_agora = editando.get();
                             let total = msgs.len();
-                            msgs.iter().enumerate().map(|(i, msg)| {
+                            let (ini, fim, antes, depois) = faixa(janela.get(), total);
+                            let itens = msgs.iter().enumerate().skip(ini).take(fim - ini).map(|(i, msg)| {
                                 let content = msg.content.clone();
-                                match msg.role {
+                                let item = match msg.role {
                                     MessageRole::User => {
                                         let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
                                         // F37.26: editar a mensagem refaz a conversa a partir dela.
@@ -1284,8 +1389,14 @@ pub fn ChatPanel() -> impl IntoView {
                                             </div>
                                         }.into_any()
                                     }
-                                }
-                            }).collect_view().into_any()
+                                };
+                                view! { <div class="chat2-item" data-i=i.to_string()>{item}</div> }
+                            }).collect_view();
+                            view! {
+                                <div class="chat2-lista-topo" style:height=format!("{antes}px")></div>
+                                {itens}
+                                <div class="chat2-lista-fundo" style:height=format!("{depois}px")></div>
+                            }.into_any()
                         }
                     }}
 

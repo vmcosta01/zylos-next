@@ -178,6 +178,7 @@ async fn discord_responde_usando_ferramenta() {
         bot: "calc".into(),
         usuarios: Some(["u7".to_string()].into()),
         api: destino.clone(),
+        token_bot: None,
     };
     let d = tempfile::tempdir().unwrap();
     let app = app(estado(
