@@ -25,6 +25,7 @@ pub mod inicio;
 pub mod logs;
 pub mod menu_app;
 pub mod mover;
+pub mod navegacao;
 pub mod notificacoes;
 pub mod pastas;
 pub mod segredos;
@@ -426,7 +427,8 @@ pub fn run() {
                 app,
                 JANELA_PRINCIPAL,
                 WebviewUrl::App("index.html".into()),
-            );
+            )
+            .on_navigation(navegacao::tratador(app.handle().clone()));
             if let Some(args) = depuracao::do_ambiente() {
                 tracing::info!(
                     "porta de depuração da WebView2 ligada ({})",
