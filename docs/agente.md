@@ -1487,3 +1487,24 @@ O que sai: uma tabela no terminal e, em `<casa zylos>/evolucao/experimentos/<nom
 algo foi mantido, o zylos faz push do ramo e abre um PR em rascunho para uma pessoa revisar.
 Sem melhoria, não abre PR nenhum.
 
+### Menos código vale mais (F43.16)
+
+A nota não é a única conta. Cada linha que a tentativa soma custa um pouco de ganho
+(`custo_por_linha_pct` no alvo, padrão 0,05%: com 20 linhas a mais, a nota precisa melhorar
+pelo menos 1%). Assim:
+
+- tentativa que apaga código e deixa a nota igual fica, marcada como "simplificada";
+- tentativa que melhora pouco e soma muitas linhas sai, marcada como "não compensa", com o
+  ganho medido e o exigido;
+- nota pior sempre sai, mesmo apagando código.
+
+### Quando o laço empaca (F43.17)
+
+O laço percebe quando está andando em círculos: `empacou_apos` tentativas seguidas sem ganho
+(padrão 3) ou duas ideias repetidas. Ideia repetida (mesma descrição ou mesmos trechos de uma
+já tentada) é recusada sem medir. Ao empacar, em vez de só parar, o zylos pede ao mesmo bot
+uma direção nova, oferecendo também as perguntas em aberto da pauta do pesquisador (33.6),
+e passa essa direção ao propositor nas tentativas seguintes. Cabem até `max_trocas` trocas
+(padrão 2; 0 desliga). A troca aparece no fim da tabela e no `relatorio.json`. Com
+`paciencia = N` no alvo, o laço para depois de N tentativas seguidas sem ganho.
+
