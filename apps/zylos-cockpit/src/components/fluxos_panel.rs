@@ -14,7 +14,7 @@ pub const LARGURA: f64 = 168.0;
 pub const ALTURA: f64 = 56.0;
 
 /// Os tipos de bloco, com o nome que aparece no botão.
-pub const TIPOS: [(&str, &str); 8] = [
+pub const TIPOS: [(&str, &str); 10] = [
     ("entrada", "Entrada"),
     ("agente", "Agente"),
     ("ferramenta", "Ferramenta"),
@@ -23,6 +23,8 @@ pub const TIPOS: [(&str, &str); 8] = [
     ("juntar", "Juntar"),
     ("humano", "Humano"),
     ("saida", "Saída"),
+    ("chamar", "Chamar fluxo"),
+    ("encaixe", "Encaixe"),
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -80,6 +82,8 @@ pub fn config_inicial(tipo: &str) -> Value {
         }
         "juntar" => json!({"modelo": ""}),
         "humano" => json!({"mensagem": "Posso continuar?"}),
+        "chamar" => json!({"fluxo": "", "entradas": {}}),
+        "encaixe" => json!({"nome": ""}),
         _ => json!({}),
     }
 }
@@ -99,6 +103,8 @@ pub fn campos(tipo: &str) -> &'static [(&'static str, &'static str)] {
         "juntar" => &[("modelo", "Modelo de texto")],
         "humano" => &[("mensagem", "Mensagem")],
         "saida" => &[("valor", "Valor")],
+        "chamar" => &[("fluxo", "Fluxo")],
+        "encaixe" => &[("nome", "Nome do encaixe")],
         _ => &[],
     }
 }

@@ -655,3 +655,106 @@ async fn passo_a_passo_api_e_blocos_de_ferramenta() {
     assert_eq!(calc["bloco"]["config"]["ferramenta"], "matematica.calcular");
     assert!(calc["esquema"].is_object());
 }
+
+/// F60.11: um fluxo chama outro (entradas e saídas), um derivado preenche o encaixe da base
+/// sem copiá-la, chamada em ciclo não grava e a validação explica condição enganosa.
+#[tokio::test]
+async fn chamar_outro_fluxo_encaixes_e_avisos() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(estado(d.path()));
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(saudacao())).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
+    // Chamar com entrada que o outro fluxo não usa: não grava.
+    let pai = |entradas: Value| {
+        json!({"id": "pai", "nome": "Pai", "nos": [
+            {"id": "comeco", "tipo": "entrada"},
+            {"id": "ola", "tipo": "chamar", "config": {"fluxo": "saudacao", "entradas": entradas}},
+            {"id": "fim", "tipo": "saida", "config": {"valor": "{{ola.sim}}"}}
+        ], "arestas": [{"de": "comeco", "para": "ola"}, {"de": "ola", "para": "fim"}]})
+    };
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos",
+        Some(pai(json!({"apelido": "x"}))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v.to_string().contains("não usa a entrada apelido"), "{v}");
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos",
+        Some(pai(json!({"nome": "{{entrada.quem}}", "lista": []}))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/pai/executar",
+        Some(json!({"entradas": {"quem": "Ana"}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["situacao"], "ok", "{r}");
+    assert_eq!(r["saidas"]["fim"], "Olá, Ana!", "{r}");
+
+    // Ciclo: saudacao passa a chamar pai → recusado ao gravar.
+    let mut ciclo = saudacao();
+    ciclo["nos"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "volta", "tipo": "chamar", "config": {"fluxo": "pai"}}));
+    let (s, v) = pedir(&app, Method::PUT, "/api/v1/fluxos/saudacao", Some(ciclo)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v.to_string().contains("ciclo de chamadas"), "{v}");
+
+    // Base com encaixe: vazio só repassa; o derivado põe um passo nele.
+    let base = json!({"id": "base", "nome": "Base", "nos": [
+        {"id": "e", "tipo": "entrada"},
+        {"id": "aqui", "tipo": "encaixe", "config": {"nome": "meio"}},
+        {"id": "s", "tipo": "saida"}
+    ], "arestas": [{"de": "e", "para": "aqui"}, {"de": "aqui", "para": "s"}]});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(base)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/base/executar",
+        Some(json!({"entradas": {"x": 1}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(r["situacao"], "ok", "{r}");
+    let derivado = json!({"id": "meu", "nome": "Meu", "base": "base", "encaixes": {"meio": {
+        "nos": [{"id": "carimbo", "tipo": "juntar", "config": {"modelo": "carimbado {{entrada.x}}"}}]
+    }}});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(derivado)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/meu/executar",
+        Some(json!({"entradas": {"x": 7}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(r["situacao"], "ok", "{r}");
+    assert!(r["saidas"]["s"].to_string().contains("carimbado 7"), "{r}");
+
+    // Validar explica a condição sem bloquear.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/validar",
+        Some(json!({"id": "c", "nome": "c", "nos": [
+            {"id": "se", "tipo": "condicao", "config": {"expressao": "!entrada.x == 1"}},
+            {"id": "s", "tipo": "saida"}
+        ], "arestas": [{"de": "se", "para": "s", "porta": "verdadeiro"}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["valido"], true, "{v}");
+    assert!(v["avisos"].to_string().contains("!(entrada.x == 1)"), "{v}");
+}
