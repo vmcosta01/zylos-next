@@ -1359,18 +1359,18 @@ Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais: llmfit (… | ⬜ | — | — | — |
-| 68.2 | Modelo MoE grande (Qwen 35B-A3B ou o equivalente mais novo) rodando só na CPU e… | ⬜ | — | — | — |
-| 68.3 | Encolher o modelo para ~2 a 2,5 bits protegendo os experts que fazem o modelo pa… | ⬜ | — | — | — |
+| 68.2 | Qwen4-35B-A3B (alvo do nosso próprio modelo, decisão do Victor em 2026-12-19) pe… | ⬜ | — | — | — |
+| 68.3 | Nosso Qwen4 em ~4 bits por destilação com quantização no treino (QUASAR: o origi… | ⬜ | — | — | — |
 | 68.4 | Crate `zylos-motor`, armário de experts: cada expert num bloco contínuo no arqui… | ⬜ | — | — | — |
 | 68.5 | Cache de experts em camadas: lugares reservados por camada ajustados pela taxa d… | ⬜ | — | — | — |
 | 68.6 | Adivinhador de experts em degraus: v1 por tabelas (camada anterior e token anter… | ⬜ | — | — | — |
 | 68.7 | Menos experts quando dá: palavra fácil usa metade dos experts e a importante usa… | ⬜ | — | — | — |
-| 68.8 | Rascunho rápido com o próprio modelo (versão menor ou só os experts já em cache)… | ⬜ | — | — | — |
+| 68.8 | Rascunho rápido com o próprio modelo: primeiro a cabeça MTP que já vem no Qwen4,… | ⬜ | — | — | — |
 | 68.9 | Memória de conversa paginada com prefixo compartilhado e compactação para o SSD… | ⬜ | — | — | — |
 | 68.10 | Placa de vídeo sem derrubar o PC: o motor vigia temperatura, energia e memória… | ⬜ | — | — | — |
 | 68.11 | Esteira de dados dos professores da GhostCLI: gerar e auditar em chamadas separa… | ⬜ | — | — | — |
-| 68.12 | Treino só dos experts do assunto (5 a 15%), com travas contra esquecer (replay g… | ⬜ | — | — | — |
-| 68.13 | Controles de pensamento na geração: orçamento de pensamento, penalidade de troca… | ⬜ | — | — | — |
+| 68.12 | Ensinar sem esquecer: auto-destilação no próprio texto do modelo com o professor… | ⬜ | — | — | — |
+| 68.13 | Pensar menos sem errar mais: treino por reforço que desestimula só as hesitações… | ⬜ | — | — | — |
 | 68.14 | Laço de pensamento por adaptador em modelo pronto, preservando o original (com u… | ⬜ | — | — | — |
 | 68.15 | Ideias de agente: documento enorme lido por código como variável, validador de c… | ⬜ | — | — | — |
 
@@ -4026,6 +4026,7 @@ Alvo real (2026-12-15, PC): `exemplo-rag-e5.toml` com 3 tentativas (opus-5-5 pro
 - ✅ Leitura do código de 32 repositórios e de 70 artigos pela GhostCLI (Opus, Fable, GPTAstra e Sonnet em rodízio, um pacote por pedido); relatório revisado pelo Opus (contas de memória a 2,5 e 4 bits, prefill na CPU, riscos de privacidade, custo e aquecimento corrigidos).
 - ✅ 2026-12-17: Victor aprovou os 15 itens. F68 no fim do PLANO-100 e no TRACKRECORD (total 804, 234 ⬜). Só documentação.
 - ✅ 2026-12-17: Victor decidiu que o motor usa SSD, RAM e placa de vídeo juntos desde o início, com a proteção contra queda dentro do motor (68.10 sobe para P1 e anda junto com o 68.2).
+- ✅ 2026-12-19: Victor decidiu (cartão) que o alvo da F68 é o nosso próprio Qwen4-35B-A3B em 4 bits; 68.2, 68.3, 68.8, 68.11, 68.12 e 68.13 reescritos com a receita QUASAR + SDS + AES + SelfForge e o motor ganha tabela de n-gramas no SSD e estado recorrente restaurável. Mesmos 15 itens e prazos. Só documentação.
 - ❌ Nenhum item implementado ainda (68.1, 68.2 e 68.3 primeiro).
 
 ### 2026-12-15 — F62: aprender com o GPUI do Zed (PR #311)
