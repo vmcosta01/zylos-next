@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 /// Limite padrão de regressão do projeto (2%).
 pub const LIMITE_REGRESSAO: f64 = 0.02;
 
-/// Ordena os valores e descarta NaN.
+/// Ordena os valores e descarta NaN e infinitos.
 fn limpos(v: &[f64]) -> Vec<f64> {
-    let mut x: Vec<f64> = v.iter().copied().filter(|n| !n.is_nan()).collect();
+    let mut x: Vec<f64> = v.iter().copied().filter(|n| n.is_finite()).collect();
     x.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     x
 }
@@ -61,7 +61,8 @@ impl Sorteio {
         z ^ (z >> 31)
     }
     fn indice(&mut self, n: usize) -> usize {
-        (self.proximo() % n as u64) as usize
+        // multiplicação de 128 bits (Lemire): sem o viés do resto da divisão
+        ((self.proximo() as u128 * n as u128) >> 64) as usize
     }
 }
 
@@ -74,8 +75,9 @@ pub fn bootstrap_mediana(v: &[f64], reamostras: usize, semente: u64) -> Option<I
     let n = x.len();
     let mut sorteio = Sorteio::novo(semente);
     let mut amostras: Vec<f64> = Vec::with_capacity(reamostras);
+    let mut amostra = Vec::with_capacity(n);
     for _ in 0..reamostras {
-        let mut amostra = Vec::with_capacity(n);
+        amostra.clear();
         for _ in 0..n {
             amostra.push(x[sorteio.indice(n)]);
         }
@@ -183,5 +185,11 @@ mod testes {
         assert_eq!(comparar_velocidade(&base, &[8.0], l), Tendencia::Piorou);
         assert_eq!(comparar_velocidade(&base, &[10.1], l), Tendencia::Igual);
         assert_eq!(comparar_velocidade(&base, &[], l), Tendencia::Igual);
+    }
+
+    #[test]
+    fn infinitos_ficam_fora_da_mediana() {
+        assert_eq!(mediana(&[1.0, 2.0, f64::INFINITY]), Some(1.5));
+        assert_eq!(mediana(&[f64::INFINITY, f64::NEG_INFINITY]), None);
     }
 }

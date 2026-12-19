@@ -47,5 +47,24 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
 ## Notas para itens futuros
 
 - **68.11 (dados dos professores):** incluir um passo no estilo "IA constitucional" (arXiv 2212.08073). Os professores da GhostCLI criticam e corrigem as respostas do nosso modelo seguindo uma lista escrita de regras do zylos, e o par (resposta original, resposta corrigida) vira dado de preferência para o DPO do 68.12 (arXiv 2305.18290). Não muda prazo nem escopo.
-- **Revisão da bancada (68.1):** corpus, medicao, planejador e o binário foram revisados por outro modelo (Opus e Fable via GhostCLI) e os achados reais corrigidos. estatistica, leitura e relatorio ainda esperam revisão: Opus e Fable estouraram o tempo e o GLM-5.3 devolveu "sessão expirou" em 17/12. Refazer antes de marcar o PR como pronto.
+- **Revisão da bancada (68.1):** corpus, medicao, planejador e o binário foram revisados por outro modelo (Opus e Fable via GhostCLI). estatistica, leitura e relatorio foram revisados pelo Sonnet 5.5 em 7 pedaços (delegar 50367757026, 19/12): achados reais corrigidos (infinitos fora da mediana, sorteio sem viés, última linha sem quebra lida no fim, `timings` vazio não desliga o relógio, erro do servidor vira erro da medida, letra UTF-8 cortada entre pedaços, medida com erro fora do McNemar com contagem de pares, colunas em tokens/s). Recusados por não serem defeito: `prompt_n` do llama.cpp já é o total do pedido; `\r\n` já sai no `trim`; limites do intervalo presos à mediana de propósito. Faltam 2 pedaços (fim de estatistica e de relatorio: Sonnet estourou o limite/ficou instável): refazer antes de marcar o PR como pronto.
 - **Sabi Noema 1.5 (Victor, 18/12):** Qwen3.8-27B denso refinado por RL (Apache-2.0); alucinação 15% vs 30%, ~2,3× menos tokens. Interessa pelo laço de camadas "LoopRes" (pensar em laço, a confirmar no código), pela receita de RL (68.11/68.12) e pela irmã Sabi-Noema-MLA (KV menor). Ler na próxima rodada; candidato a comparação/professor na bancada, não a modelo do motor (denso, ~2-3 tok/s no PC).
+- **SoloSpec (NVlabs, Victor 18/12; relatório em `/mnt/project-files/solospec/relatorio-solospec-2026-12-18.md`):** auto-rascunho com LoRA no próprio modelo. O Qwen3.6-35B-A3B está entre os testados (1,47× contra geração normal; checkpoint oficial ainda "em breve"). Vira o método do 68.8. Requisitos para já prever no projeto do motor (68.4/68.5):
+  - ligar e desligar um LoRA a cada passada;
+  - máscara de bloco bidirecional;
+  - entrada por mistura de embeddings (carry top-8);
+  - snapshot e restauração do estado das 30 camadas GDN quando o rascunho é rejeitado;
+  - um conjunto de especialistas compartilhado por bloco (8 de 256 por camada, escolhidos pela média do roteador).
+- **Alvo confirmado (Victor, cartão 19/12 01:38Z):** o nosso próprio Qwen4-35B-A3B em 4 bits, motor e modelo. Plano atualizado no PR #421 (commit a058e090); relatório em `docs/reverse-engineering/qwen4-proprio-2026-12-19.md`.
+  - 68.2 mede o Qwen4 no llama.cpp com a tabela de n-gramas (camada 2, 10,7 GiB) no SSD, contra o Qwen3.6.
+  - 68.3: destilação com quantização no treino (QUASAR, estendida aos especialistas e ao roteador).
+  - 68.8: primeiro o MTP embutido, depois o SoloSpec.
+  - 68.12: SDS mais o laço com portões.
+  - 68.13: AES.
+  - Requisitos do motor:
+    - tabela de n-gramas lida do SSD sob demanda;
+    - estado das 30 camadas GDN salvo e restaurável;
+    - indexador de atenção esparsa (2048 tokens);
+    - precisão mista por tensor;
+    - LoRA que liga e desliga;
+    - MTP.

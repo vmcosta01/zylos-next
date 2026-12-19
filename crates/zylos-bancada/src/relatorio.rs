@@ -32,6 +32,8 @@ pub struct Comparacao {
     pub so_a_acertou: u64,
     pub so_b_acertou: u64,
     pub valor_p: f64,
+    /// Pares (tarefa, contexto, rodada) que os dois lados mediram sem erro.
+    pub pares: u64,
     pub velocidade: Vec<(usize, Tendencia, Tendencia)>,
 }
 
@@ -129,10 +131,13 @@ fn velocidades(medidas: &[Medida]) -> BTreeMap<usize, (Vec<f64>, Vec<f64>)> {
 pub fn comparar(a: &[Medida], b: &[Medida]) -> Comparacao {
     type Chave = (String, usize, u32);
     let resultado = |medidas: &[Medida]| {
+        // medida com erro (queda, tempo esgotado) não entra no pareamento
         let mut mapa: BTreeMap<Chave, bool> = BTreeMap::new();
-        for m in medidas.iter().filter(|m| !m.aquecimento) {
-            let bom = m.erro.is_none() && m.acertou;
-            mapa.insert((m.tarefa.clone(), m.enchimento_tokens, m.rodada), bom);
+        for m in medidas
+            .iter()
+            .filter(|m| !m.aquecimento && m.erro.is_none())
+        {
+            mapa.insert((m.tarefa.clone(), m.enchimento_tokens, m.rodada), m.acertou);
         }
         mapa
     };
@@ -140,9 +145,13 @@ pub fn comparar(a: &[Medida], b: &[Medida]) -> Comparacao {
     let mut chaves: Vec<Chave> = mapa_a.keys().chain(mapa_b.keys()).cloned().collect();
     chaves.sort();
     chaves.dedup();
-    let (mut so_a, mut so_b) = (0u64, 0u64);
+    let (mut so_a, mut so_b, mut pares) = (0u64, 0u64, 0u64);
     for chave in &chaves {
-        match (mapa_a.get(chave), mapa_b.get(chave)) {
+        let par = (mapa_a.get(chave), mapa_b.get(chave));
+        if let (Some(_), Some(_)) = par {
+            pares += 1;
+        }
+        match par {
             (Some(x), Some(y)) if x != y => {
                 if *x {
                     so_a += 1;
@@ -170,6 +179,7 @@ pub fn comparar(a: &[Medida], b: &[Medida]) -> Comparacao {
         so_a_acertou: so_a,
         so_b_acertou: so_b,
         valor_p,
+        pares,
         velocidade,
     }
 }
@@ -226,7 +236,9 @@ impl Resumo {
     pub fn em_markdown(&self) -> String {
         let mut saida = String::new();
         saida.push_str("## Resumo por contexto\n\n");
-        saida.push_str("| contexto | leitura (palavras/s) | geração (palavras/s) | 1ª palavra (ms) | acertos |\n");
+        saida.push_str(
+            "| contexto | leitura (tokens/s) | geração (tokens/s) | 1º token (ms) | acertos |\n",
+        );
         saida.push_str("| --- | --- | --- | --- | --- |\n");
         if self.grupos.is_empty() {
             saida.push_str("| — | — | — | — | — |\n");
@@ -257,13 +269,15 @@ impl Comparacao {
         let mut saida = String::new();
         saida.push_str("## Comparação\n\n");
         saida.push_str(&format!(
-           "| só A acertou | só B acertou | valor-p |\n| --- | --- | --- |\n| {} | {} | {:.3} |\n\n",
-           self.so_a_acertou, self.so_b_acertou, self.valor_p
+            "| pares medidos | só A acertou | só B acertou | valor-p |\n| --- | --- | --- | --- |\n| {} | {} | {} | {:.3} |\n\n",
+            self.pares, self.so_a_acertou, self.so_b_acertou, self.valor_p
         ));
-        if self.valor_p < 0.05 {
+        if self.pares == 0 {
+            saida.push_str("sem dados: nenhum par medido sem erro dos dois lados\n\n");
+        } else if self.valor_p < 0.05 {
             saida.push_str("diferença de qualidade significativa\n\n");
         }
-        saida.push_str("| contexto | leitura (palavras/s) | geração (palavras/s) |\n");
+        saida.push_str("| contexto | leitura (tokens/s) | geração (tokens/s) |\n");
         saida.push_str("| --- | --- | --- |\n");
         if self.velocidade.is_empty() {
             saida.push_str("| — | — | — |\n");
@@ -366,5 +380,17 @@ mod testes {
         assert!(c.velocidade.is_empty());
         assert_eq!(c.so_a_acertou, 0);
         assert_eq!(c.so_b_acertou, 0);
+    }
+
+    #[test]
+    fn medida_com_erro_nao_conta_como_derrota() {
+        let a: Vec<Medida> = (0..3).map(|r| medida(0, r, true)).collect();
+        let mut b: Vec<Medida> = (0..3).map(|r| medida(0, r, false)).collect();
+        for m in &mut b {
+            m.erro = Some("tempo esgotado".to_string());
+        }
+        let c = comparar(&a, &b);
+        assert_eq!((c.pares, c.so_a_acertou, c.so_b_acertou), (0, 0, 0));
+        assert!(c.em_markdown().contains("sem dados"));
     }
 }

@@ -148,17 +148,37 @@ pub async fn medir(
     }
     let mut leitor = Leitor::novo();
     let mut erro: Option<String> = None;
+    // bytes de uma letra (UTF-8) que chegou cortada entre dois pedaços
+    let mut pendente: Vec<u8> = Vec::new();
     loop {
         match resposta.chunk().await {
             Ok(None) => break,
-            Ok(Some(bytes)) => leitor.alimentar(&String::from_utf8_lossy(&bytes), milis(&desde)),
+            Ok(Some(bytes)) => {
+                pendente.extend_from_slice(&bytes);
+                let valido = match std::str::from_utf8(&pendente) {
+                    Ok(_) => pendente.len(),
+                    Err(e) if e.error_len().is_none() => e.valid_up_to(),
+                    Err(_) => pendente.len(),
+                };
+                let texto = String::from_utf8_lossy(&pendente[..valido]).into_owned();
+                pendente.drain(..valido);
+                leitor.alimentar(&texto, milis(&desde));
+            }
             Err(reves) => {
                 erro = Some(curta(&reves.to_string()));
                 break;
             }
         }
     }
+    if !pendente.is_empty() {
+        leitor.alimentar(&String::from_utf8_lossy(&pendente), milis(&desde));
+    }
     let tempos = leitor.terminar(milis(&desde));
+    if erro.is_none() {
+        if let Some(motivo) = &tempos.erro_servidor {
+            erro = Some(curta(&format!("o servidor mandou erro: {motivo}")));
+        }
+    }
     if erro.is_none() && tempos.texto.trim().is_empty() && tempos.raciocinio.trim().is_empty() {
         erro = Some("resposta vazia: o servidor fechou sem mandar texto".to_string());
     }
