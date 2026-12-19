@@ -22,6 +22,7 @@ pub mod hardware;
 pub mod linguas;
 pub mod memoria_prompt;
 pub mod permissoes;
+pub mod politicas;
 pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
