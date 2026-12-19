@@ -16,7 +16,7 @@ use zylos_contrato::erros::{self, Codigo};
 /// Corpo de erro maior que isto passa sem os campos (só cabeçalhos).
 const MAX_CORPO: usize = 256 * 1024;
 
-pub async fn marcar(req: Request, next: Next) -> Response {
+pub async fn marcar_erro(req: Request, next: Next) -> Response {
     let resp = next.run(req).await;
     let status = resp.status();
     if !(status.is_client_error() || status.is_server_error()) {

@@ -867,7 +867,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         ))
         // F60.12: código fixo, "tentar de novo" e versão do contrato em toda resposta de erro
         // (por fora do limitador, para o 429 dele também levar a marca).
-        .layer(axum::middleware::from_fn(erros_contrato::marcar))
+        .layer(axum::middleware::from_fn(erros_contrato::marcar_erro))
         .layer({
             // F19: CORS com métodos/headers explícitos + origens via ZYLOS_CORS_ORIGINS.
             use axum::http::{HeaderName, Method};
