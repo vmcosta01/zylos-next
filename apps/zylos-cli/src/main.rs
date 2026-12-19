@@ -31,6 +31,7 @@ mod citacoes;
 mod contexto;
 mod desinstalar;
 mod djen;
+mod documentos;
 mod doutor;
 mod entrevistar;
 mod evidencias;
@@ -340,6 +341,8 @@ enum Commands {
     Djen(djen::ArgsDjen),
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
+    Documentos(documentos::ArgsDocumentos),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
     Ganchos(ganchos::ArgsGanchos),
     /// Políticas em camadas (`politicas.toml`): confere os arquivos e os exemplos
@@ -488,6 +491,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Caso(_)
             | Commands::Autos(_)
             | Commands::Djen(_)
+            | Commands::Documentos(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
             | Commands::Mobile(_)
@@ -605,6 +609,7 @@ async fn principal() -> Result<()> {
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
         Commands::Autos(a) => autos::rodar(a, cli.format == "json")?,
         Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
+        Commands::Documentos(a) => documentos::rodar(a, cli.format == "json")?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Politicas(a) => politicas::rodar(a)?,

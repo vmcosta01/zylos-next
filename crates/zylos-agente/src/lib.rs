@@ -35,6 +35,7 @@ pub mod cerebro;
 pub mod cerebro_agente;
 pub mod checklist_requisito;
 pub mod circuito;
+pub mod citacao_literal;
 pub mod cliente;
 pub mod conclusao;
 pub mod condicao;

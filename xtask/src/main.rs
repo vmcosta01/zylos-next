@@ -20,6 +20,7 @@ mod olhar;
 mod orcamento;
 mod origem;
 mod plugins;
+mod proibidos;
 mod provas;
 mod quarentena;
 mod simulados;
@@ -126,6 +127,10 @@ cargo xtask <comando>
       Confere o bloco «o que o Victor precisa olhar» no corpo do PR (F58.3) contra os
       arquivos mudados desde REF.
 
+  proibidos [--base REF]
+      As linhas acrescentadas desde REF (padrão: origin/$GITHUB_BASE_REF ou origin/master)
+      não podem ter termo de .github/proibidos.sha256 (F45.7); mostra só arquivo:linha.
+
   casos [--desde <ref>] [--json]
       Os casos ao vivo (examples/NN_*) tocados pelo diff desde <ref> (padrão origin/master),
       pelos crates que cada um usa e as dependências deles (F57.16).
@@ -199,6 +204,7 @@ fn main() -> Result<()> {
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
+        "proibidos" => proibidos::rodar(args),
         "travas" => travas::rodar(args),
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),

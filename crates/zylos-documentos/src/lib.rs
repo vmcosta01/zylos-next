@@ -17,9 +17,11 @@ pub mod correcao;
 pub mod deriva;
 pub mod familia;
 pub mod indice;
+pub mod links;
 pub mod metodo;
 pub mod pecas;
 pub mod portao;
+pub mod proibidos;
 pub mod runbook;
 
 pub use busca::{sugerir, Incidente, Sugestao};
