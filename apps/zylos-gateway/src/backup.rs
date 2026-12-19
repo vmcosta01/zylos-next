@@ -470,7 +470,11 @@ mod testes {
         let v = crate::saude::verificacoes(a.path(), velho);
         assert_eq!(v["backup"]["reason"], "verificacao_parou", "{v}");
         // Backup que falha deixa marcador de falha.
-        assert!(fazer_e_marcar(a.path(), Path::new("/proc/nao/da/z.zip")).is_err());
+        // Destino dentro de um arquivo comum: falha em qualquer sistema (no Windows,
+        // `/proc/...` vira `C:\proc\...` e pode ser criado).
+        let arquivo = a.path().join("nao-e-pasta");
+        std::fs::write(&arquivo, b"x").unwrap();
+        assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
         assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
     }
