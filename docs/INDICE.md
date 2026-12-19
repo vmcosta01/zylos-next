@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1004 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1007 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 155 | runbook 60, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
+| Operacionais | 156 | runbook 61, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 36 | manifesto 1, regras do agente 2, skill 33 |
-| Referência (fora das famílias) | 715 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 717 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,14 +28,14 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (65)
+- [Operação: runbooks](#operação-runbooks) (66)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (45)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (35)
 - [Skills documentais](#skills-documentais) (33)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (106)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (383)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (385)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
 - [Outros documentos](#outros-documentos) (20)
@@ -278,6 +278,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-relogio-vigia: Vigia de travamento e testes com semente (F62.1 e F62.4)](../runbooks/rb-zylos-relogio-vigia.md) · `runbooks/rb-zylos-relogio-vigia.md`
 - [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](../runbooks/rb-zylos-servidor-mcp.md) · `runbooks/rb-zylos-servidor-mcp.md`
 - [RB-zylos-soar: SOAR como fluxo com gatilho de incidente (F21)](../runbooks/rb-zylos-soar.md) · `runbooks/rb-zylos-soar.md`
+- [Runbook: terminais vivos (`crates/zylos-terminais`, F32.13)](../runbooks/rb-zylos-terminais.md) · `runbooks/rb-zylos-terminais.md`
 - [Runbook: Sentinel do zylos — AIOps e detecção de anomalias](../runbooks/sentinel-aiops.md) · `runbooks/sentinel-aiops.md`
 - [Runbook & Playbook: VLM-OCR Sidecar (SVG Parser + Visual Verification)](../runbooks/vlm-ocr-sidecar.md) · `runbooks/vlm-ocr-sidecar.md`
 - [Runbook: Conformidade WebMCP (`zylos-browser`)](../runbooks/webmcp-spec-compliance.md) · `runbooks/webmcp-spec-compliance.md`
@@ -598,6 +599,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: tencentqqgylab/appagent](reverse-engineering/appagent-report.md) · `docs/reverse-engineering/appagent-report.md`
 - [Relatório Revisado: Lacunas da Arquitetura de Bots do Zylos vs Concorrentes](reverse-engineering/arquitetura-bots-lacunas-2026-12-02.md) · `docs/reverse-engineering/arquitetura-bots-lacunas-2026-12-02.md`
 - [Relatório consolidado: artigos e páginas sobre harness (rodada F34, seção 1.16)](reverse-engineering/artigos-harness-report.md) · `docs/reverse-engineering/artigos-harness-report.md`
+- [NVIDIA AutoFA → o que o zylos deve copiar (2026-12-18)](reverse-engineering/autofa-2026-12-18.md) · `docs/reverse-engineering/autofa-2026-12-18.md`
 - [Relatório de engenharia reversa por leitura: aiming-lab/AutoHarness](reverse-engineering/autoharness-aiming-report.md) · `docs/reverse-engineering/autoharness-aiming-report.md`
 - [Relatório de engenharia reversa por leitura: tigerless-labs/autoharness](reverse-engineering/autoharness-report.md) · `docs/reverse-engineering/autoharness-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/AutoMemory](reverse-engineering/automemory-report.md) · `docs/reverse-engineering/automemory-report.md`
@@ -857,6 +859,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: h4ckf0r0day/obscura](reverse-engineering/obscura-report.md) · `docs/reverse-engineering/obscura-report.md`
 - [Relatório de engenharia reversa por leitura: TencentCloud/Octop](reverse-engineering/octop-report.md) · `docs/reverse-engineering/octop-report.md`
 - [Relatório de engenharia reversa por leitura: Osmantic/ODS](reverse-engineering/ods-report.md) · `docs/reverse-engineering/ods-report.md`
+- [future-agi/omega → o que o zylos deve copiar (2026-12-19)](reverse-engineering/omega-2026-12-19.md) · `docs/reverse-engineering/omega-2026-12-19.md`
 - [OpenBot (CopilotKit): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/openbot-report.md) · `docs/reverse-engineering/openbot-report.md`
 - [OpenClaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/openclaw-report.md) · `docs/reverse-engineering/openclaw-report.md`
 - [opencode: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/opencode-report.md) · `docs/reverse-engineering/opencode-report.md`
