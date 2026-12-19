@@ -97,6 +97,7 @@ pub mod regras;
 mod resumo;
 pub mod retencao;
 pub mod revisor;
+pub mod rota_fluxo;
 pub mod roteador;
 pub mod sessao_longa;
 pub mod skills_uso;
