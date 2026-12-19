@@ -3123,6 +3123,30 @@ impl Agente {
                         }
                     }
                 }
+                // 53.5: no modo cuidadoso, "concluído" só vale com a tela de agora mostrando o
+                // pedido feito (o zylos lê a tela; o verificador confere).
+                if !recusa {
+                    if let Some(motivo) = self.conferir_conclusao_mobile(e, &texto, cancelar).await
+                    {
+                        if cancelar.is_cancelled() {
+                            continue;
+                        }
+                        if cuidadoso::recusas_finais(&e.mensagens) + 1
+                            >= cuidadoso::MAX_RECUSAS_FINAIS
+                        {
+                            e.resposta = Some(texto);
+                            e.erro = Some(format!(
+                                "sem evidência: a tela não mostrou o pedido feito ({motivo})"
+                            ));
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEvidencia)
+                                .await;
+                        }
+                        e.mensagens
+                            .push(Mensagem::usuario(cuidadoso::texto_recusa_final(&motivo)));
+                        continue;
+                    }
+                }
                 // F37.8: com `/objetivo`, a condição de término tem de estar cumprida.
                 if !recusa {
                     if let Some(fim) = self.conferir_condicao(e, &texto).await {
@@ -5134,6 +5158,54 @@ impl Agente {
             depois.as_deref(),
         );
         v.conferir(&pedido).await
+    }
+
+    /// 53.5: no modo cuidadoso, depois de alguma ação no celular, lê a tela e pergunta ao
+    /// verificador se ela prova a conclusão. `Some(motivo)` = não prova. Sem modo
+    /// cuidadoso, sem ação no celular ou sem como conferir (tela ou verificador fora), deixa
+    /// encerrar.
+    async fn conferir_conclusao_mobile(
+        &self,
+        e: &mut Execucao,
+        resposta: &str,
+        cancelar: &CancellationToken,
+    ) -> Option<String> {
+        let v = self.verificador_acao.as_ref()?;
+        let args = cuidadoso::ultima_acao(&e.mensagens)?;
+        self.ferramentas.perfil("mobile.tela")?;
+        let args = match args.get("aparelho") {
+            Some(d) if !d.is_null() => json!({ "aparelho": d }),
+            _ => json!({}),
+        };
+        let ctx = Contexto {
+            cancelar: cancelar.clone(),
+            ..Self::contexto_memoria(e)
+        };
+        let tela = match self.ferramentas.chamar("mobile.tela", args, &ctx).await {
+            Ok(s) => cuidadoso::texto_partes(&s.partes),
+            Err(err) => {
+                tracing::warn!(erro = %err, "modo cuidadoso: não leu a tela para conferir a conclusão");
+                return None;
+            }
+        };
+        let c = v
+            .conferir(&cuidadoso::pedido_final(&e.tarefa, resposta, &tela))
+            .await?;
+        if let Some(u) = &c.uso {
+            e.gasto.somar_uso(u);
+        }
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"juiz": v.nome(), "conclusao_mobile": {"veredito": c.veredito, "motivo": c.motivo}}),
+        );
+        e.fechar_passo(i);
+        if c.veredito == cuidadoso::Veredito::Ok {
+            return None;
+        }
+        if c.motivo.is_empty() {
+            return Some("o verificador não viu o pedido feito".into());
+        }
+        Some(c.motivo)
     }
 
     fn contexto_memoria(e: &Execucao) -> Contexto {

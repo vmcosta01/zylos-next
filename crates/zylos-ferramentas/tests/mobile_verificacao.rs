@@ -186,7 +186,7 @@ async fn sem_arvore_a_tela_vem_da_captura() {
         zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
         _ => String::new(),
     };
-    assert!(t.contains("(nenhum texto lido)"), "{t}");
+    assert!(t.contains("nenhum texto lido casa com o filtro"), "{t}");
 }
 
 #[tokio::test]

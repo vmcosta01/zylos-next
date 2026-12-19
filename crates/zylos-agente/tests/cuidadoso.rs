@@ -199,9 +199,11 @@ async fn modo_cuidadoso_chama_e_o_veredito_entra_na_conversa() {
         .await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
 
-    // Uma vez só: no tocar, não no tela.
+    // No tocar (não no tela) e, na conclusão, a conferência pela tela de agora (53.5);
+    // ali a resposta ilegível do verificador deixa encerrar.
     let vistos = verificador.vistos();
-    assert_eq!(vistos.len(), 1);
+    assert_eq!(vistos.len(), 2);
+    assert!(texto_de(&vistos[1]).contains("TELA DE AGORA:\ntela: botão Enviar"));
     let p = texto_de(&vistos[0]);
     assert!(p.contains("TELA ANTES:\ntela: botão Enviar"), "{p}");
     assert!(p.contains("TELA DEPOIS:\ntela: botão Enviar"), "{p}");
@@ -228,4 +230,51 @@ async fn cuidadoso_ignora_outras_ferramentas() {
     a.executar(pedido("olhe a tela"), CancellationToken::new())
         .await;
     assert!(verificador.vistos().is_empty());
+}
+
+#[tokio::test]
+async fn conclusao_sem_prova_na_tela_e_recusada_e_depois_falha() {
+    let principal = Roteiro::com(vec![
+        chamadas(&[("a1", "mobile.tocar", json!({"alvo": "2 minutos"}))]),
+        texto("já está ajustado para 2 minutos"),
+        texto("já está ajustado para 2 minutos"),
+    ]);
+    let verificador = Roteiro::com(vec![
+        texto(r#"{"veredito":"OK"}"#),
+        texto(r#"{"veredito":"REPETIR","motivo":"a tela mostra 30 segundos"}"#),
+        texto(r#"{"veredito":"REPETIR","motivo":"a tela mostra 30 segundos"}"#),
+    ]);
+    let a = agente(principal.clone(), ModoMobile::Cuidadoso, verificador);
+    let e = a
+        .executar(
+            pedido("tempo de tela em 2 minutos"),
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    let erro = e.erro.clone().unwrap_or_default();
+    assert!(erro.contains("a tela não mostrou o pedido feito"), "{erro}");
+    // Na primeira recusa o agente recebeu o motivo e pôde tentar de novo.
+    let terceira = texto_de(&principal.vistos()[2]);
+    assert!(terceira.contains(cuidadoso::NOTA_FINAL), "{terceira}");
+    assert!(terceira.contains("a tela mostra 30 segundos"), "{terceira}");
+}
+
+#[tokio::test]
+async fn conclusao_com_prova_na_tela_encerra() {
+    let principal = olhar_e_tocar();
+    let verificador = Roteiro::com(vec![
+        texto(r#"{"veredito":"OK"}"#),
+        texto(r#"{"veredito":"OK","motivo":"a tela mostra enviado"}"#),
+    ]);
+    let a = agente(principal, ModoMobile::Cuidadoso, verificador.clone());
+    let e = a
+        .executar(pedido("toque em Enviar"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(verificador.vistos().len(), 2);
+    assert!(e
+        .passos
+        .iter()
+        .any(|p| p.detalhe["conclusao_mobile"]["veredito"] == json!("OK")));
 }

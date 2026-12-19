@@ -188,6 +188,34 @@ fn da_arvore(el: &Elemento, achado: String) -> Localizacao {
     }
 }
 
+/// É um interruptor (liga/desliga ou caixa de marcar)?
+fn e_interruptor(e: &Elemento) -> bool {
+    let classe = e.classe.rsplit('.').next().unwrap_or(&e.classe);
+    classe.contains("Switch") || classe.contains("Toggle") || classe == "CheckBox"
+}
+
+/// O interruptor da mesma linha, à direita do rótulo (53.11): nas Configurações a linha
+/// inteira tem o texto e o interruptor fica na borda direita; tocar no centro da linha às
+/// vezes não muda nada. Pega o mais perto entre os que cruzam a altura do rótulo.
+fn interruptor_da_linha<'a>(tela: &'a [Elemento], rotulo: &Elemento) -> Option<&'a Elemento> {
+    let (cx, cy) = rotulo.centro();
+    tela.iter()
+        .filter(|e| e_interruptor(e) && e.limites[2] > e.limites[0])
+        .filter(|e| e.limites[1] <= cy && cy <= e.limites[3] && e.limites[0] >= cx)
+        .min_by_key(|e| e.limites[0] - cx)
+}
+
+/// Do rótulo achado na árvore: se a linha tem um interruptor, toca nele.
+fn do_rotulo(tela: &[Elemento], el: &Elemento, achado: String) -> Localizacao {
+    let mut loc = da_arvore(el, achado);
+    if !e_interruptor(el) {
+        if let Some(sw) = interruptor_da_linha(tela, el) {
+            loc.ponto = sw.centro();
+        }
+    }
+    loc
+}
+
 /// A árvore de novo, comparando sem acento: igual ganha de contém; entre iguais o clicável;
 /// empate, o primeiro.
 fn achar_sem_acento<'a>(tela: &'a [Elemento], pedido: &str) -> Option<(&'a Elemento, String)> {
@@ -245,10 +273,10 @@ pub fn localizar(
                 } else {
                     &el.texto
                 };
-                return Some(da_arvore(el, achado.clone()));
+                return Some(do_rotulo(tela, el, achado.clone()));
             }
             if let Some((el, t)) = achar_sem_acento(tela, pedido) {
-                return Some(da_arvore(el, t));
+                return Some(do_rotulo(tela, el, t));
             }
             let (caixa, achado) = achar_no_texto(lido?, pedido)?;
             Some(Localizacao {
@@ -299,6 +327,36 @@ mod testes {
 
     fn so(t: &str, c: [i32; 4]) -> LinhaLida {
         linha(t, c, vec![(t, c)])
+    }
+
+    #[test]
+    fn rotulo_com_interruptor_na_linha_toca_no_interruptor() {
+        let rotulo = Elemento {
+            classe: "android.widget.TextView".into(),
+            limites: [48, 600, 700, 660],
+            ..elemento(1, "Auto-rotate screen", false)
+        };
+        let chave = Elemento {
+            classe: "android.widget.Switch".into(),
+            limites: [900, 590, 1032, 670],
+            ..elemento(2, "", true)
+        };
+        let outra_linha = Elemento {
+            classe: "android.widget.Switch".into(),
+            limites: [900, 800, 1032, 880],
+            ..elemento(3, "", true)
+        };
+        let tela = [rotulo, chave, outra_linha];
+        let l = localizar(&tela, &Alvo::Texto("Auto-rotate".into()), None).unwrap();
+        assert_eq!(l.ponto, (966, 630), "centro do interruptor da mesma linha");
+        assert_eq!(
+            l.caixa,
+            Some([48, 600, 700, 660]),
+            "a caixa continua a do rótulo"
+        );
+        // Sem interruptor na linha, o centro do rótulo.
+        let l = localizar(&tela[..1], &Alvo::Texto("Auto-rotate".into()), None).unwrap();
+        assert_eq!(l.ponto, (374, 630));
     }
 
     #[test]
