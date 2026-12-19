@@ -31,6 +31,7 @@ mod servico;
 mod servico_windows;
 mod supervisor;
 mod troca;
+mod vigia;
 
 use anyhow::{Context, Result};
 use axum::{extract::State, response::Json, routing::get, Router};
@@ -432,7 +433,23 @@ async fn rodar_bloqueante(
     // o supervisor usa o mesmo canal de parada; quando `parar` fica true,
     // ele encerra o gateway e retorna.
     // Quando `parar` vira true, o supervisor encerra o gateway limpo e devolve.
+    // 63.15: sinal de vida para um serviço de fora, só se configurado.
+    let vigia = match vigia::do_ambiente() {
+        Ok(Some(c)) => Some(tokio::spawn(vigia::rodar(
+            c,
+            estado.clone(),
+            parar_rx.clone(),
+        ))),
+        Ok(None) => None,
+        Err(e) => {
+            warn!("vigia do vigia desligado: {e}");
+            None
+        }
+    };
     let resultado = supervisor::rodar(cfg_supervisor, estado.clone(), parar_rx).await;
+    if let Some(h) = vigia {
+        h.abort();
+    }
     if let Some(h) = servidor {
         h.abort();
     }
