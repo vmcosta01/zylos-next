@@ -3191,4 +3191,53 @@ async fn link_de_visitante_mostra_so_leitura_e_revoga() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, _) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "revogado não abre");
+
+/// F61.3: o resultado fica não lido até a dona abrir a execução ou marcar como lida.
+#[tokio::test]
+async fn resultado_fica_nao_lido_ate_abrir() {
+    let (_d, app) = roteador().await;
+    async fn nao_lidas(app: &Router) -> Vec<String> {
+        let (s, v) = pedir(app, Method::GET, "/api/v1/nao_lidas", None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v["nao_lidas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+    async fn ate_aparecer(app: &Router, id: &str) {
+        for _ in 0..200 {
+            if nao_lidas(app).await.iter().any(|x| x == id) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{id} não apareceu como não lida");
+    }
+    // Marcar pela rota.
+    let a = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    ate_aparecer(&app, &a).await;
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/nao_lidas", None).await;
+    let item = v["nao_lidas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == a.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(item["estado"], "concluida");
+    assert_eq!(item["resumo"], "Dá 403.");
+    let uri = format!("/api/v1/nao_lidas/{a}/lida");
+    let (s, _) = pedir(&app, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!nao_lidas(&app).await.contains(&a));
+    let (s, _) = pedir(&app, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Abrir a execução terminada também marca.
+    let b = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    ate_aparecer(&app, &b).await;
+    let (s, _) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{b}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!nao_lidas(&app).await.contains(&b));
 }

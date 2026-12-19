@@ -208,6 +208,28 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         .push_back(msg(5, 42, "Quanto é (17*23)+sqrt(144)?"));
     let v = esperar_envio(&falso, 4).await;
     assert_eq!(v[3]["text"], "Dá 403.");
+    // F61.3: a resposta final leva o botão "✓ Lida"; apertar tira a marca de não lida.
+    let dado = v[3]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        .as_str()
+        .expect("botão Lida na resposta final")
+        .to_string();
+    assert!(dado.starts_with("lida:"), "{dado}");
+    let id = dado.trim_start_matches("lida:").to_string();
+    assert!(
+        zylos_gateway::nao_lidas::a_entregar_na_conversa("telegram", "42").is_none(),
+        "entregue: o entregador não manda de novo"
+    );
+    let botao = |n: i64| json!({"update_id": n, "callback_query": {"id": format!("q{n}"), "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 42}}}});
+    falso.fila.lock().unwrap().push_back(botao(50));
+    let v = esperar_envio(&falso, 5).await;
+    assert_eq!(v[4]["text"], "Marcada como lida.", "{v:?}");
+    falso.fila.lock().unwrap().push_back(botao(51));
+    let v = esperar_envio(&falso, 6).await;
+    assert_eq!(
+        v[5]["text"], "Nada a marcar: já estava lida ou não é sua.",
+        "{v:?}"
+    );
+    assert!(!id.is_empty());
     assert!(
         v.iter().all(|m| m["chat_id"] != 99),
         "chat não liberado não recebe nada"
