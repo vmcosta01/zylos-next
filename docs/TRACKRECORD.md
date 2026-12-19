@@ -3,6 +3,7 @@
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
 **Status geral:** 🟡 EM ANDAMENTO — 392 de 816 tarefas auditadas; 265 com código no master esperando teste real; 154 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 45 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -116,6 +117,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 0 | 0 | 21 | ⬜ | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | 🟡 | #406 (plano), #408, #409 |
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
@@ -1466,6 +1468,27 @@ Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
 | 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ⬜ | — | — | — |
 | 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | ⬜ | — | — | — |
+### F68 — Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores)
+
+Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seção F68. Análise: `docs/reverse-engineering/motor-local-2026-12-17.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais: llmfit (… | ⬜ | — | — | — |
+| 68.2 | Qwen4-35B-A3B (alvo do nosso próprio modelo, decisão do Victor em 2026-12-19) pe… | ⬜ | — | — | — |
+| 68.3 | Nosso Qwen4 em ~4 bits por destilação com quantização no treino (QUASAR: o origi… | ⬜ | — | — | — |
+| 68.4 | Crate `zylos-motor`, armário de experts: cada expert num bloco contínuo no arqui… | ⬜ | — | — | — |
+| 68.5 | Cache de experts em camadas: lugares reservados por camada ajustados pela taxa d… | ⬜ | — | — | — |
+| 68.6 | Adivinhador de experts em degraus: v1 por tabelas (camada anterior e token anter… | ⬜ | — | — | — |
+| 68.7 | Menos experts quando dá: palavra fácil usa metade dos experts e a importante usa… | ⬜ | — | — | — |
+| 68.8 | Rascunho rápido com o próprio modelo: primeiro a cabeça MTP que já vem no Qwen4,… | ⬜ | — | — | — |
+| 68.9 | Memória de conversa paginada com prefixo compartilhado e compactação para o SSD… | ⬜ | — | — | — |
+| 68.10 | Placa de vídeo sem derrubar o PC: o motor vigia temperatura, energia e memória… | ⬜ | — | — | — |
+| 68.11 | Esteira de dados dos professores da GhostCLI: gerar e auditar em chamadas separa… | ⬜ | — | — | — |
+| 68.12 | Ensinar sem esquecer: auto-destilação no próprio texto do modelo com o professor… | ⬜ | — | — | — |
+| 68.13 | Pensar menos sem errar mais: treino por reforço que desestimula só as hesitações… | ⬜ | — | — | — |
+| 68.14 | Laço de pensamento por adaptador em modelo pronto, preservando o original (com u… | ⬜ | — | — | — |
+| 68.15 | Ideias de agente: documento enorme lido por código como variável, validador de c… | ⬜ | — | — | — |
 
 ---
 
@@ -4113,6 +4136,14 @@ Alvo real (2026-12-15, PC): `exemplo-rag-e5.toml` com 3 tentativas (opus-5-5 pro
 - `especificacao::teste_passou` virou a única regra de "teste passou" (conferência da 56.7 e tarefas).
 - Evidência: 9 testes de unidade novos e 1 de ponta a ponta com o binário (`apps/zylos-cli/tests/spec_tarefas.rs`); testes da 56.7, 60.2 e 60.4 continuam passando; clippy limpo.
 - Processo: rascunhos GLM-5.3 (GPTAstra com 502), simplificador MiMo (1 ajuda aplicada), revisão DeepSeek-V4.1 (Opus e Fable com 502): 8 achados, 4 corrigidos, 4 de baixo valor deixados.
+
+### 2026-12-17 — F68: motor local próprio
+
+- ✅ Leitura do código de 32 repositórios e de 70 artigos pela GhostCLI (Opus, Fable, GPTAstra e Sonnet em rodízio, um pacote por pedido); relatório revisado pelo Opus (contas de memória a 2,5 e 4 bits, prefill na CPU, riscos de privacidade, custo e aquecimento corrigidos).
+- ✅ 2026-12-17: Victor aprovou os 15 itens. F68 no fim do PLANO-100 e no TRACKRECORD (total 804, 234 ⬜). Só documentação.
+- ✅ 2026-12-17: Victor decidiu que o motor usa SSD, RAM e placa de vídeo juntos desde o início, com a proteção contra queda dentro do motor (68.10 sobe para P1 e anda junto com o 68.2).
+- ✅ 2026-12-19: Victor decidiu (cartão) que o alvo da F68 é o nosso próprio Qwen4-35B-A3B em 4 bits; 68.2, 68.3, 68.8, 68.11, 68.12 e 68.13 reescritos com a receita QUASAR + SDS + AES + SelfForge e o motor ganha tabela de n-gramas no SSD e estado recorrente restaurável. Mesmos 15 itens e prazos. Só documentação.
+- ❌ Nenhum item implementado ainda (68.1, 68.2 e 68.3 primeiro).
 
 ### 2026-12-15 — F62: aprender com o GPUI do Zed (PR #311)
 
