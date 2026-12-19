@@ -2229,6 +2229,7 @@ enum Acao {
     EditarMensagem,
     Anexar,
     PublicarArtefato,
+    DividirLote,
 }
 
 fn def_reagir() -> DefFerramenta {
@@ -2777,8 +2778,75 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_publicar_artefato(),
         def_registrar(),
         def_buscar_registro(),
+        (
+            Acao::DividirLote,
+            "projeto.dividir_lote",
+            "Antes de abrir várias conversas que mexem no código do repositório do projeto, prevê os arquivos que cada tarefa toca e monta ondas: as tarefas de uma onda não se cruzam e podem rodar em paralelo; as outras esperam a onda anterior terminar. Passe cada tarefa com um id curto e o texto (e, se souber, arquivos e símbolos).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "tarefas": {
+                        "type": "array", "minItems": 2, "maxItems": MAX_TAREFAS_LOTE,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "minLength": 1, "maxLength": 40},
+                                "texto": {"type": "string", "minLength": 1, "maxLength": 4000},
+                                "arquivos": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 300}},
+                                "simbolos": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 200}}
+                            },
+                            "required": ["id", "texto"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "por_arquivo": {"type": "boolean"}
+                },
+                "required": ["tarefas"],
+                "additionalProperties": false
+            }),
+            Efeito::Leitura,
+        ),
     ];
     montar_ferramentas(p, None, defs)
+}
+
+/// Máximo de tarefas num `projeto.dividir_lote` (F47.3).
+const MAX_TAREFAS_LOTE: usize = 20;
+
+/// F47.3: as ondas sem conflito para as tarefas, a partir do mapa de código do repositório.
+/// Granularidade por pacote por padrão (a previsão por texto acerta pouco arquivo a arquivo).
+fn dividir_lote(
+    pastas: &[PathBuf],
+    tarefas: &[zylos_grafo_codigo::lote::TarefaLote],
+    por_arquivo: bool,
+) -> Result<(String, Value), String> {
+    use zylos_grafo_codigo::lote;
+    let ids: std::collections::BTreeSet<&str> = tarefas.iter().map(|t| t.id.as_str()).collect();
+    if ids.len() != tarefas.len() {
+        return Err("cada tarefa precisa de um id diferente".into());
+    }
+    let repo = zylos_empresa::worktree::repositorio(pastas)
+        .ok_or("o projeto não tem um repositório git ligado: não há código para dividir")?;
+    let grafo = zylos_grafo_codigo::GrafoCodigo::construir(
+        &repo,
+        &zylos_grafo_codigo::OpcoesGrafo::default(),
+    )
+    .map_err(|e| format!("não deu para montar o mapa de código: {e}"))?;
+    let previsoes: Vec<_> = tarefas.iter().map(|t| lote::prever(&grafo, t)).collect();
+    let g = if por_arquivo {
+        lote::Granularidade::Arquivo
+    } else {
+        lote::Granularidade::Pacote
+    };
+    let d = lote::dividir(&previsoes, g);
+    let texto = format!(
+        "{}\nAbra só as conversas da primeira onda; as das ondas seguintes, depois que as anteriores terminarem.",
+        lote::relatorio(&d, &previsoes)
+    );
+    Ok((
+        texto,
+        json!({"ondas": d.ondas, "sem_previsao": d.sem_previsao}),
+    ))
 }
 
 fn texto_arg<'a>(a: &'a Value, campo: &str) -> &'a str {
@@ -3143,6 +3211,25 @@ impl FerramentaProjeto {
                 Ok(Saida::texto(
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
+            }
+            Acao::DividirLote => {
+                let tarefas: Vec<zylos_grafo_codigo::lote::TarefaLote> =
+                    serde_json::from_value(a["tarefas"].clone())
+                        .map_err(|e| ErroFerramenta::ArgumentosInvalidos(e.to_string()))?;
+                if !(2..=MAX_TAREFAS_LOTE).contains(&tarefas.len()) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "mande de 2 a {MAX_TAREFAS_LOTE} tarefas"
+                    )));
+                }
+                let por_arquivo = a["por_arquivo"].as_bool().unwrap_or(false);
+                let pastas = p.loja().ler(&p.nome).map(|e| e.pastas).unwrap_or_default();
+                let (texto, dados) = tokio::task::spawn_blocking(move || {
+                    dividir_lote(&pastas, &tarefas, por_arquivo)
+                })
+                .await
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+                .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(texto).com_dados(dados))
             }
             Acao::PublicarArtefato => {
                 let slug = texto_arg(&a, "slug").to_string();
@@ -3893,6 +3980,61 @@ mod tests {
         assert!(f.depois_da_volta(vec!["pedido".into()], true).is_empty());
         assert!(f.vazia());
         assert!(f.falhas.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn dividir_lote_separa_quem_mexe_no_mesmo_pacote() {
+        use zylos_grafo_codigo::lote::TarefaLote;
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("repo");
+        for (c, t) in [
+            ("crates/a/src/lib.rs", "pub fn base() -> u32 { 1 }\n"),
+            ("crates/b/src/lib.rs", "pub fn outra() -> u32 { 2 }\n"),
+        ] {
+            std::fs::create_dir_all(r.join(c).parent().unwrap()).unwrap();
+            std::fs::write(r.join(c), t).unwrap();
+        }
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&r)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@t"]);
+        git(&["config", "user.name", "t"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "c"]);
+        let t = |id: &str, arquivo: &str| TarefaLote {
+            id: id.into(),
+            texto: format!("mudar {arquivo}"),
+            arquivos: vec![arquivo.into()],
+            simbolos: vec![],
+        };
+        let tarefas = [
+            t("x", "crates/a/src/lib.rs"),
+            t("y", "crates/b/src/lib.rs"),
+            t("z", "crates/a/src/lib.rs"),
+        ];
+        let (texto, dados) = dividir_lote(std::slice::from_ref(&r), &tarefas, false).unwrap();
+        assert!(texto.contains("primeira onda"), "{texto}");
+        let ondas = dados["ondas"].as_array().unwrap();
+        assert_eq!(ondas.len(), 2, "{dados}");
+        let primeira: Vec<&str> = ondas[0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(primeira.contains(&"y") && !(primeira.contains(&"x") && primeira.contains(&"z")));
+        // Ids repetidos e projeto sem repositório são recusados.
+        assert!(dividir_lote(&[r], &[t("x", "a"), t("x", "b")], false).is_err());
+        assert!(dividir_lote(&[d.path().join("nada")], &tarefas, false).is_err());
     }
 
     #[test]

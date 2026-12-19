@@ -45,6 +45,7 @@ mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod lote;
 mod mcp;
 mod mcp_inscrever;
 mod mcp_login;
@@ -238,6 +239,11 @@ enum Commands {
         /// Período: 1, 3, 6 ou 12 meses
         #[arg(long, default_value_t = 1, value_parser = resumo::meses)]
         meses: u32,
+    },
+    /// Divisor de lote sem conflito (47.3): em que ondas rodar tarefas em paralelo
+    Lote {
+        #[command(subcommand)]
+        action: lote::LoteAcao,
     },
     /// Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
     Automatizar {
@@ -511,6 +517,7 @@ fn precisa_gateway(c: &Commands) -> bool {
                     | instrucoes::InstrucoesAcao::Revisar { .. }
                     | instrucoes::InstrucoesAcao::Pilha { .. }
             }
+            | Commands::Lote { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -786,6 +793,7 @@ async fn principal() -> Result<()> {
         Commands::Resumo { meses } => {
             resumo::rodar(&gateway_url, cli.format == "json", meses).await?
         }
+        Commands::Lote { action } => lote::rodar(action, cli.format == "json")?,
         Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
         Commands::Entrevistar {
             nome,

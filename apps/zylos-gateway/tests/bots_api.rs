@@ -628,6 +628,8 @@ async fn modelo_padrao_global_pela_api() {
     .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["padrao"], "falso/m-global");
+    // F47.4: a primeira escolha não tem de quem se despedir.
+    assert!(v.get("despedida").is_none(), "{v}");
     let (_, v) = pegar(&app, "/api/v1/provedores/padrao").await;
     assert_eq!(v["padrao"], "falso/m-global");
     assert_eq!(
@@ -646,6 +648,11 @@ async fn modelo_padrao_global_pela_api() {
     assert_eq!(
         (v["padrao"].clone(), v["modelo"].clone()),
         (json!("falso"), Value::Null)
+    );
+    // F47.4: trocar de um modelo para outro sugere a carta do antigo, escrita por ele.
+    assert_eq!(
+        v["despedida"],
+        json!({"de": "falso/m-global", "para": "falso", "tarefa": "/despedida falso"})
     );
     for errado in [
         json!({"padrao": "falso", "provedor": "falso"}),

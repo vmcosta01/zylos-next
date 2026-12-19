@@ -1,0 +1,18 @@
+[package]
+name = "zylos-planilha"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Planilha própria do zylos sobre o motor IronCalc (MIT/Apache-2.0): abas, fórmulas, xlsx, CSV e versões (F47.11)"
+
+[dependencies]
+ironcalc = "0.9.1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

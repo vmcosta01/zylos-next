@@ -4,6 +4,10 @@
 //!
 //! Leitura garantida em três camadas: um único comando, `Statement::readonly()` e a conexão
 //! aberta só para leitura com `PRAGMA query_only`.
+//!
+//! Postgres (`banco`): o endereço com usuário e senha fica numa variável de ambiente
+//! `ZYLOS_DADOS_PG_<NOME>` que quem opera define; o agente só passa o nome e nunca vê a senha.
+//! A consulta roda numa transação `READ ONLY` com `statement_timeout`, que é sempre desfeita.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,18 +49,20 @@ impl Perguntar {
             perfil: Perfil::novo(
                 "dados.perguntar",
                 "Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, \
-                 .sqlite3, .db, .csv ou .tsv) com UMA consulta SQL só de leitura que você escreve. \
-                 CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para \
-                 publicar com projeto.publicar_artefato.",
+                 .sqlite3, .db, .csv ou .tsv) ou um banco Postgres configurado (`banco`) com UMA \
+                 consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. \
+                 Mostra a consulta e devolve `painel_html` para publicar com \
+                 projeto.publicar_artefato.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "arquivo": {"type": "string", "description": "Caminho relativo ao espaço de trabalho"},
+                        "arquivo": {"type": "string", "description": "Caminho relativo ao espaço de trabalho (ou use `banco`)"},
+                        "banco": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$", "description": "Nome de um banco Postgres configurado pela variável ZYLOS_DADOS_PG_<NOME> (ou use `arquivo`)"},
                         "pergunta": {"type": "string", "description": "A pergunta da pessoa, em palavras"},
                         "sql": {"type": "string", "description": "Um único SELECT (ou WITH ... SELECT) que responde à pergunta"},
                         "max_linhas": {"type": "integer", "minimum": 1, "maximum": 500, "description": "Padrão 50"}
                     },
-                    "required": ["arquivo", "pergunta", "sql"],
+                    "required": ["pergunta", "sql"],
                     "additionalProperties": false
                 }),
                 Efeito::Leitura,
@@ -73,26 +79,64 @@ impl Ferramenta for Perguntar {
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let texto = |k: &str| a[k].as_str().unwrap_or_default().trim().to_string();
-        let (arquivo, pergunta) = (texto("arquivo"), texto("pergunta"));
+        let (arquivo, banco, pergunta) = (texto("arquivo"), texto("banco"), texto("pergunta"));
+        if arquivo.is_empty() == banco.is_empty() {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "passe `arquivo` ou `banco` (um dos dois)".into(),
+            ));
+        }
         let max = a["max_linhas"].as_u64().unwrap_or(50).clamp(1, 500) as usize;
         let recusa = |e: String| {
             ErroFerramenta::ArgumentosInvalidos(format!("só consultas de leitura: {e}"))
         };
         let sql = um_so_comando(&texto("sql")).map_err(recusa)?.to_string();
+        let (colunas, linhas, cortado) = if banco.is_empty() {
+            consultar_no_espaco(ctx, &arquivo, &sql, max).await?
+        } else {
+            seguro_no_postgres(&sql).map_err(recusa)?;
+            let url = endereco_do_banco(&banco).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+            tokio::time::timeout(TEMPO_LIMITE * 2, consultar_postgres(&url, &sql, max))
+                .await
+                .map_err(|_| ErroFerramenta::falhou("o banco não respondeu a tempo"))?
+                .map_err(|e| ErroFerramenta::falhou(format!("banco {banco}: {e}")))?
+        };
+        responder(&pergunta, &sql, max, colunas, linhas, cortado)
+    }
+}
+
+async fn consultar_no_espaco(
+    ctx: &Contexto,
+    arquivo: &str,
+    sql: &str,
+    max: usize,
+) -> Result<Resultado, ErroFerramenta> {
+    let recusa =
+        |e: String| ErroFerramenta::ArgumentosInvalidos(format!("só consultas de leitura: {e}"));
+    {
         let raiz = crate::arquivos::raiz(ctx)?;
-        let caminho = crate::arquivos::resolver(&raiz, &arquivo)?;
+        let caminho = crate::arquivos::resolver(&raiz, arquivo)?;
         if !caminho.is_file() {
             return Err(ErroFerramenta::falhou(format!(
                 "arquivo não encontrado: {arquivo}"
             )));
         }
-        let sql2 = sql.clone();
-        let (colunas, linhas, cortado) =
-            tokio::task::spawn_blocking(move || consultar_arquivo(&caminho, &sql2, max))
-                .await
-                .map_err(|e| ErroFerramenta::falhou(format!("a consulta parou: {e}")))?
-                .map_err(recusa)?;
+        let sql2 = sql.to_string();
+        tokio::task::spawn_blocking(move || consultar_arquivo(&caminho, &sql2, max))
+            .await
+            .map_err(|e| ErroFerramenta::falhou(format!("a consulta parou: {e}")))?
+            .map_err(recusa)
+    }
+}
 
+fn responder(
+    pergunta: &str,
+    sql: &str,
+    max: usize,
+    colunas: Vec<String>,
+    linhas: Vec<Vec<String>>,
+    cortado: bool,
+) -> Result<Saida, ErroFerramenta> {
+    {
         let mut t = format!("Pergunta: {pergunta}\nConsulta (só leitura):\n```sql\n{sql}\n```\n");
         t.push_str(&tabela_markdown(&colunas, &linhas));
         if cortado {
@@ -101,7 +145,7 @@ impl Ferramenta for Perguntar {
         t.push_str(
             "\nPara mostrar como painel, publique `painel_html` com projeto.publicar_artefato.",
         );
-        let painel_html = painel(&pergunta, &sql, &colunas, &linhas);
+        let painel_html = painel(pergunta, sql, &colunas, &linhas);
         Ok(Saida::texto(t).com_dados(json!({
             "consulta": sql,
             "colunas": colunas,
@@ -110,6 +154,164 @@ impl Ferramenta for Perguntar {
             "painel_html": painel_html,
         })))
     }
+}
+
+/// Prefixo da variável de ambiente com o endereço de um banco Postgres (`postgres://...`).
+pub const PREFIXO_PG: &str = "ZYLOS_DADOS_PG_";
+
+/// Nome da variável de um banco: `vendas` → `ZYLOS_DADOS_PG_VENDAS`. Só `[a-z0-9_]`, até 32.
+pub fn variavel_do_banco(nome: &str) -> Result<String, String> {
+    let ok = !nome.is_empty()
+        && nome.len() <= 32
+        && nome
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !ok {
+        return Err(format!(
+            "nome de banco inválido: {nome:?} (use letras minúsculas, números e _)"
+        ));
+    }
+    Ok(format!("{PREFIXO_PG}{}", nome.to_ascii_uppercase()))
+}
+
+fn endereco_do_banco(nome: &str) -> Result<String, String> {
+    let var = variavel_do_banco(nome)?;
+    match std::env::var(&var) {
+        Ok(u) if u.starts_with("postgres://") || u.starts_with("postgresql://") => Ok(u),
+        Ok(_) => Err(format!("{var} não é um endereço postgres://")),
+        Err(_) => Err(format!(
+            "o banco {nome:?} não está configurado: quem opera o zylos define {var} com o \
+             endereço postgres:// (de preferência um usuário só de leitura)"
+        )),
+    }
+}
+
+/// Roda `sql` numa transação só de leitura, com tempo limite, e desfaz no fim. Usa o protocolo
+/// simples do Postgres, em que todo valor chega como texto.
+async fn consultar_postgres(url: &str, sql: &str, max: usize) -> Result<Resultado, String> {
+    use futures::StreamExt;
+    use sqlx::{Column, Connection, Row};
+    let mut conn = sqlx::PgConnection::connect(url)
+        .await
+        .map_err(|e| format!("não conectou: {}", sem_senha(&e.to_string(), url)))?;
+    // A sessão inteira fica só de leitura e com tempo limite, não só a transação: mesmo que
+    // algo escapasse da transação, o próximo comando continuaria preso às duas regras.
+    let inicio = format!(
+        "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY; SET statement_timeout = {}; BEGIN READ ONLY",
+        TEMPO_LIMITE.as_millis()
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(inicio))
+        .execute(&mut conn)
+        .await
+        .map_err(|e| {
+            format!(
+                "não abriu a transação de leitura: {}",
+                sem_senha(&e.to_string(), url)
+            )
+        })?;
+    let mut colunas = Vec::new();
+    let mut linhas = Vec::new();
+    let mut cortado = false;
+    let r: Result<(), String> = async {
+        let mut rows = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string())).fetch(&mut conn);
+        while let Some(row) = rows.next().await {
+            let row = row.map_err(|e| {
+                // 57014 = consulta cancelada (aqui, pelo statement_timeout).
+                let cancelada = e
+                    .as_database_error()
+                    .and_then(|d| d.code())
+                    .is_some_and(|c| c == "57014");
+                let t = e.to_string();
+                if cancelada || t.contains("statement timeout") {
+                    format!(
+                        "a consulta passou de {} s e foi interrompida",
+                        TEMPO_LIMITE.as_secs()
+                    )
+                } else {
+                    format!("falhou: {t}")
+                }
+            })?;
+            if colunas.is_empty() {
+                colunas = row.columns().iter().map(|c| c.name().to_string()).collect();
+            }
+            if linhas.len() == max {
+                cortado = true;
+                break;
+            }
+            let mut v = Vec::with_capacity(colunas.len());
+            for i in 0..colunas.len() {
+                let t: Option<String> = row
+                    .try_get_unchecked(i)
+                    .map_err(|e| format!("falhou: {e}"))?;
+                v.push(t.map(|s| cortar(&s)).unwrap_or_default());
+            }
+            linhas.push(v);
+        }
+        Ok(())
+    }
+    .await;
+    // Desfaz sempre; a conexão fecha em seguida.
+    let _ = sqlx::raw_sql(sqlx::AssertSqlSafe("ROLLBACK".to_string()))
+        .execute(&mut conn)
+        .await;
+    let _ = conn.close().await;
+    r.map(|()| (colunas, linhas, cortado))
+        .map_err(|e| sem_senha(&e, url))
+}
+
+/// Funções do Postgres que saem da transação só de leitura (outra conexão, arquivos do
+/// servidor, outros processos) ou prendem o banco.
+pub const FUNCOES_PROIBIDAS: [&str; 12] = [
+    "dblink",
+    "lo_export",
+    "lo_import",
+    "pg_read_file",
+    "pg_read_binary_file",
+    "pg_ls_dir",
+    "pg_stat_file",
+    "pg_terminate_backend",
+    "pg_cancel_backend",
+    "pg_advisory",
+    "pg_sleep",
+    "set_config",
+];
+
+/// Regras a mais para o Postgres, que recebe o texto pelo protocolo simples (vários comandos
+/// num texto só): sem comentários, `$$` e `\`, que o separador de [`um_so_comando`] não
+/// entende e poderiam esconder um `;` seguido de COMMIT; e sem as [`FUNCOES_PROIBIDAS`].
+pub fn seguro_no_postgres(sql: &str) -> Result<(), String> {
+    for proibido in ["--", "/*", "$", "\\"] {
+        if sql.contains(proibido) {
+            return Err(format!("no Postgres, sem {proibido:?} na consulta"));
+        }
+    }
+    let baixo = sql.to_ascii_lowercase();
+    if let Some(f) = FUNCOES_PROIBIDAS.iter().find(|f| baixo.contains(*f)) {
+        return Err(format!("no Postgres, a função {f} não é aceita"));
+    }
+    Ok(())
+}
+
+/// Tira a senha do endereço de uma mensagem de erro, se ela aparecer.
+fn sem_senha(msg: &str, url: &str) -> String {
+    match url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.password().map(str::to_string))
+    {
+        Some(s) if !s.is_empty() => {
+            // A senha pode aparecer como está no endereço ou já decodificada (`%40` → `@`).
+            let crua = urlencoding_decode(&s);
+            msg.replace(&s, "***").replace(&crua, "***")
+        }
+        _ => msg.to_string(),
+    }
+}
+
+fn urlencoding_decode(s: &str) -> String {
+    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| s.to_string())
 }
 
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
@@ -220,6 +422,14 @@ fn rodar(conn: &Connection, sql: &str, max: usize) -> Result<Resultado, String> 
     Ok((colunas, linhas, false))
 }
 
+/// Texto de célula com no máximo [`MAX_CELULA`] caracteres.
+fn cortar(t: &str) -> String {
+    match t.char_indices().nth(MAX_CELULA) {
+        Some((i, _)) => format!("{}… (cortado)", &t[..i]),
+        None => t.to_string(),
+    }
+}
+
 fn valor_texto(v: ValueRef<'_>) -> String {
     match v {
         ValueRef::Null => String::new(),
@@ -228,13 +438,7 @@ fn valor_texto(v: ValueRef<'_>) -> String {
             let s = format!("{f:.6}");
             s.trim_end_matches('0').trim_end_matches('.').to_string()
         }
-        ValueRef::Text(t) => {
-            let t = String::from_utf8_lossy(t);
-            match t.char_indices().nth(MAX_CELULA) {
-                Some((i, _)) => format!("{}… (cortado)", &t[..i]),
-                None => t.into_owned(),
-            }
-        }
+        ValueRef::Text(t) => cortar(&String::from_utf8_lossy(t)),
         ValueRef::Blob(b) => format!("(blob {} bytes)", b.len()),
     }
 }
@@ -471,6 +675,20 @@ mod tests {
     }
 
     #[test]
+    fn postgres_recusa_comentario_e_funcao_que_escapa() {
+        assert!(seguro_no_postgres("select a from t where b = 'x'").is_ok());
+        assert!(seguro_no_postgres("select 1 -- '\n; commit").is_err());
+        assert!(seguro_no_postgres("select 1 /* ; */").is_err());
+        assert!(seguro_no_postgres("select $$;commit$$").is_err());
+        assert!(seguro_no_postgres("select DBLINK_EXEC('x', 'y')").is_err());
+        assert!(seguro_no_postgres("select pg_read_file('/etc/passwd')").is_err());
+        assert_eq!(
+            sem_senha("erro a%40b e a@b", "postgres://u:a%40b@h/d"),
+            "erro *** e ***"
+        );
+    }
+
+    #[test]
     fn um_so_comando_aceita_e_recusa() {
         assert_eq!(um_so_comando("select 1;  "), Ok("select 1"));
         assert_eq!(um_so_comando("select ';' as x"), Ok("select ';' as x"));
@@ -572,6 +790,110 @@ mod tests {
         let longo = "a".repeat(MAX_CELULA + 5);
         let v = valor_texto(ValueRef::Text(longo.as_bytes()));
         assert!(v.ends_with("… (cortado)") && v.len() < MAX_CELULA + 20);
+    }
+
+    #[test]
+    fn nome_do_banco_vira_variavel() {
+        assert_eq!(
+            variavel_do_banco("vendas_2").unwrap(),
+            "ZYLOS_DADOS_PG_VENDAS_2"
+        );
+        for ruim in ["", "Vendas", "a-b", "a b", &"x".repeat(33)] {
+            assert!(variavel_do_banco(ruim).is_err(), "{ruim}");
+        }
+        assert_eq!(
+            sem_senha(
+                "falhou para postgres://u:s3gr3do@h/db",
+                "postgres://u:s3gr3do@h/db"
+            ),
+            "falhou para postgres://u:***@h/db"
+        );
+    }
+
+    #[tokio::test]
+    async fn arquivo_ou_banco_um_dos_dois() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = Perguntar::novo();
+        for a in [
+            json!({"pergunta": "p", "sql": "select 1"}),
+            json!({"arquivo": "a.csv", "banco": "x", "pergunta": "p", "sql": "select 1"}),
+        ] {
+            let e = f.executar(a, &ctx(&dir)).await.unwrap_err().to_string();
+            assert!(e.contains("um dos dois"), "{e}");
+        }
+        let e = f
+            .executar(
+                json!({"banco": "nao_configurado_xyz", "pergunta": "p", "sql": "select 1"}),
+                &ctx(&dir),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("ZYLOS_DADOS_PG_NAO_CONFIGURADO_XYZ"), "{e}");
+    }
+
+    /// Precisa de um Postgres de teste: `ZYLOS_TESTE_PG_URL=postgres://...` com a tabela
+    /// `vendas(id int, regiao text, valor numeric)` e as linhas (1,sul,10.5), (2,norte,20),
+    /// (3,sul,NULL). Sem a variável, o teste não faz nada.
+    #[tokio::test]
+    async fn postgres_so_leitura_com_tempo_limite() {
+        let Ok(url) = std::env::var("ZYLOS_TESTE_PG_URL") else {
+            return;
+        };
+        std::env::set_var("ZYLOS_DADOS_PG_TESTE", &url);
+        let dir = tempfile::tempdir().unwrap();
+        let f = Perguntar::novo();
+        let pergunta = |sql: &str| json!({"banco": "teste", "pergunta": "quanto por região?", "sql": sql, "max_linhas": 1});
+        let r = f
+            .executar(
+                pergunta("select regiao, sum(valor) as total from vendas group by regiao order by regiao"),
+                &ctx(&dir),
+            )
+            .await
+            .unwrap();
+        let d = r.dados.unwrap();
+        assert_eq!(d["colunas"], json!(["regiao", "total"]));
+        assert_eq!(d["linhas"], json!([["norte", "20"]]));
+        assert_eq!(d["cortado"], true);
+        // NULL vira célula vazia.
+        let r = f
+            .executar(
+                pergunta("select valor from vendas where id = 3"),
+                &ctx(&dir),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.dados.unwrap()["linhas"], json!([[""]]));
+        // CTE que apaga passa no filtro de texto, mas a transação só de leitura barra.
+        let e = f
+            .executar(
+                pergunta("with x as (delete from vendas returning id) select * from x"),
+                &ctx(&dir),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("read-only"), "{e}");
+        let e = f
+            .executar(pergunta("select pg_sleep(5)"), &ctx(&dir))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("pg_sleep"), "{e}");
+        let e = f
+            .executar(
+                pergunta("select count(*) from generate_series(1, 100000000000)"),
+                &ctx(&dir),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("interrompida"), "{e}");
+        let r = f
+            .executar(pergunta("select count(*) from vendas"), &ctx(&dir))
+            .await
+            .unwrap();
+        assert_eq!(r.dados.unwrap()["linhas"], json!([["3"]]));
     }
 
     #[tokio::test]
