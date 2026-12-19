@@ -71,6 +71,7 @@ pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod instantaneos_api;
 pub mod integrations_api;
+pub mod intencao;
 pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
