@@ -4,6 +4,7 @@
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
 **Status geral:** 🟡 EM ANDAMENTO — 392 de 816 tarefas auditadas; 265 com código no master esperando teste real; 154 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 45 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) que ganharam código)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
+**Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -118,6 +119,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | 🟡 | #406 (plano), #408, #409 |
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
+| F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
@@ -1489,6 +1491,16 @@ Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 68.13 | Pensar menos sem errar mais: treino por reforço que desestimula só as hesitações… | ⬜ | — | — | — |
 | 68.14 | Laço de pensamento por adaptador em modelo pronto, preservando o original (com u… | ⬜ | — | — | — |
 | 68.15 | Ideias de agente: documento enorme lido por código como variável, validador de c… | ⬜ | — | — | — |
+### F69 — Raspagem mais forte (página com JavaScript, PDF, sites que bloqueiam robôs)
+
+Aprovada pelo Victor em 2026-12-17 (4 itens). Plano: `docs/PLANO-100.md`, seção F69. Análise: `docs/reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 69.1 | `web.ler` em cascata: HTTP e, se a página precisar de JavaScript, o navegador próprio | ⬜ | — | — | — |
+| 69.2 | Ler PDF (com texto) e DOCX no `web.ler` e no `web.rastrear`, com limites | ⬜ | — | — | — |
+| 69.3 | Modo furtivo opcional por domínio: impersonação HTTP, navegador furtivo, desafio Cloudflare, proxies | ⬜ | — | — | — |
+| 69.4 | Seletores adaptativos no `Extracao::Seletores` do rastreador | ⬜ | — | — | — |
 
 ---
 
@@ -5025,3 +5037,9 @@ Na rodada A/B da F52 no PC (2026-12-16), as 14 execuções com o provedor `ghost
 - ✅ Análise de código de 13 links (redator-adversarial, proprio-punho, mcp-juridico-brasil, pje-ia, tj-mapa-cli, jurimetria-ia, jusbrasil-mcp, jus-mcp, jusmanizer, juridico-open, emissor-nfse-nacional, ctresb/leis, perfil RatioJuris) e dos 4 repositórios do tópico `processos-judiciais` (AuditorProcessual, maat-monitor, data-venia, buscaprocessos-api): um pacote de código por repositório, cada um lido numa conversa nova da GhostCLI (GLM-5.3, MiMo-V2.6-Pro, DeepSeek-V4.1), comparado com a F64. Lacunas conferidas no código da F64 (97b19a54). Revisão por outro modelo: GLM-5.3 (riscos) e MiMo (prioridade e esforço); Opus e Fable deram tempo esgotado.
 - ✅ 2026-12-16 13:51Z: Victor aprovou os 15 itens e a nota fiscal (66.16). F66 no fim do PLANO-100 e no TRACKRECORD (total 776, 257 ⬜). Só documentação.
 - ❌ Nenhum item implementado ainda. A ordem começa por 66.11 e 66.1, depois que a F64 entrar no `master`.
+### 2026-12-17 — F69: raspagem mais forte (PR #422)
+
+- ✅ Código do Firecrawl (AGPL-3.0, só ideias), firecrawl-mcp-server, Browser Use (MIT), Scrapling (BSD-3) e agent-browser da Vercel (Apache-2.0) lidos pela GhostCLI (GPTAstra, conversa nova cada); fatos-chave conferidos no código; revisão pelo Opus 5.5.
+- ✅ Conferido no zylos: `web.rastrear` já renderiza JavaScript pelo `renderizador`; `web.ler` só HTTP e recusa PDF; nenhum crate lê PDF; nenhum anti-bloqueio.
+- ✅ 2026-12-17: Victor aprovou os 4 itens (~32 dias). F69 no fim do PLANO-100 e no TRACKRECORD (total 793, 223 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda (69.1 e 69.2 primeiro).
