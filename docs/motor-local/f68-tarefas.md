@@ -68,3 +68,15 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
     - precisão mista por tensor;
     - LoRA que liga e desliga;
     - MTP.
+
+### Achados de 9 repositórios (19/12, para o motor e o decompilador)
+
+- Roteador do Qwen4: softmax sobre os 256, top-8 e renormalização por max(soma, 2^-14); não é sigmoid (loopy `qwen4_cpu_ref.rs`, qvac-grid `topk_softmax`).
+- GDN: a cabeça V h usa a cabeça K h%16 no GGUF, mas h/2 nos safetensors originais (o conversor reordena). Nosso formato grava o layout de origem, com teste que falha se trocar.
+- Gabarito de paridade: itsthecsguy/loopy (MIT/Apache), spec + referência em CPU (eles não chegaram à paridade). Começar por kernel com GGUF mini-sintético; prompts > 2051 tokens para exercitar o indexador da QSA.
+- Hash da tabela de n-gramas: resto com sinal (i64), EOS reinicia o n-grama, histórico atualizado depois da busca.
+- GPU (chonk.cpp, MIT): pré-busca dos experts da camada j+1 guiada pelo roteador, cache LRU de dois bancos, expert compartilhado calculado enquanto os faltantes chegam.
+- CPU/SSD (dynamic-engram-engine, Apache): fixar na RAM os 144-152 experts mais usados, frios lidos do NVMe em blocos alinhados, peneira 1-bit do lm_head, threads passivas.
+- Especulação: liga/desliga automático (loopy); a verificação nunca mexe no estado vivo, grava só o aceito (qvac).
+- Quantização: bits por expert com teto de tamanho para caber mais vagas na VRAM (só a técnica); fusão de adaptadores TSV-M sem tocar roteador nem experts.
+
