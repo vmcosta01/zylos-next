@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 385 de 815 tarefas auditadas; 235 com código no master esperando teste real; 190 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 42 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72 e os 60 itens aprovados na aceitação real no PC (#438) que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 386 de 816 tarefas auditadas; 246 com código no master esperando teste real; 179 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 43 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -67,7 +67,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F14 Governança no laço do agente | 10 | 10 | 0 | 0 | ✅ | #64, #116 |
 | F15 Aprovação única | 9 | 9 | 0 | 0 | 🔵 | #77, #79, (15.8) |
 | F16 Identidade e isolamento por tenant | 11 | 11 | 0 | 0 | ✅ | #80 |
-| F17 Executar código sem Docker | 12 | 12 | 0 | 0 | 🔵 | #60, #63 |
+| F17 Executar código sem Docker | 13 | 12 | 0 | 1 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 8 | 0 | 0 | ✅ | #82 |
 | F19 App desktop completo | 42 | 40 | 1 | 0 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
 | F20 Daemon real (serviço do sistema) | 7 | 5 | 2 | 0 | 🔵 | #121 |
@@ -82,8 +82,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F29 Celular | 27 | 3 | 11 | 13 | 🔵 | #165, #170, #186, #217 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 5 | 4 | 0 | 🔵 | #84, #93 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 1 | 0 | 🔵 | #87, #114 |
-| F34 Ideias dos repositórios urgentes (02/12) | 25 | 3 | 15 | 7 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
-| F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 7 | 4 | 5 | 🔵 | #94 (plano), #93, #95, #96, #102, #105, #126, #127, #143 |
+| F34 Ideias dos repositórios urgentes (02/12) | 25 | 3 | 16 | 6 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
+| F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 8 | 5 | 3 | 🔵 | #94 (plano), #93, #95, #96, #102, #105, #126, #127, #143 |
 | F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 5 | 6 | 1 | 🔵 | #94 (plano), #110, #122 |
 | F33 Evolução, aprendizado, assimilação e correção (17 + 10 da trilha D) | 27 | 3 | 24 | 0 | 🔵 | #108, #158, #182, #106, #132, #134, #196, #224 |
 | F36 Lições do harness2 | 9 | 9 | 0 | 0 | ✅ | #128 (plano), #147, #156, #193 |
@@ -115,8 +115,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 4 | 5 | 4 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
-| Itens do CÓRTEX | 16 | 1 | 0 | 15 | 🔵 | — |
-| **Total** | **815** | **385** | **235** | **190** | | |
+| Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
+| **Total** | **816** | **386** | **246** | **179** | | |
 
 ---
 
@@ -225,6 +225,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 17.10 | Sandbox nativo no Windows (item 32.5 do F32) | ✅ | #96 | `nativo_windows.rs`: AppContainer `zylos.sandbox` sem capacidades de rede, SID de capacidade por pasta (`zylos-espaco-<sha256>`) com ACE de escrita, RX do pacote só nas pastas do interpretador que não são legíveis por ALL APPLICATION PACKAGES, Job Object (KILL_ON_JOB_CLOSE, memória do job, 32 processos, UI restrita) mais vigia do working set dos processos do job a cada 45 ms (o JOB_MEMORY não conta seções compartilhadas do pagefile), DACL nula preservada, ACE só de herança ignorada, `CreateProcessW` suspenso com HANDLE_LIST, `TerminateJobObject` sempre no fim; Node com `--preserve-symlinks` (o `realpath` faz `lstat` em `C:\` e o AppContainer dá EPERM) | **PC do Victor (Windows 11, Python 3.14 em `C:\Python314`, Node 24)**: rodadas 5 a 9 (a 9 no último commit, 004249b) com **12 casos do F17 ok no nativo e no WASM** e **7 de 7 fugas ok** (arquivo fora da pasta, pasta de outro agente, TCP para `127.0.0.1`/1.1.1.1/8.8.8.8, UDP para `127.0.0.1` e DNS para 1.1.1.1, segredo do ambiente, processo sobrevivente, fork bomb). Achados no PC: Python instalado para todos fora de Program Files precisa de RX para S-1-15-2-1 (Victor rodou `icacls`; o executor concede na pasta quando pode); dentro do AppContainer o `sendto` UDP **retorna sucesso** mas o pacote some, por isso o teste confere no host que nada chegou. No runner hospedado do GitHub (Windows Server) o datagrama UDP para `127.0.0.1` **chega**: o teste de fumaça confere UDP pelo lado do host e desliga o nativo ali (falha fechada), por isso o job hospedado não exige o nativo. Revisão por juiz diferente e auditoria isolada: achados corrigidos (link em `.zylos`, raiz de leitura nunca é a pasta pessoal ou o disco, sonda do Python isolada, memória somada de vários processos). Rust: ok |
 | 17.11 | Sandbox nativo no Linux | ✅ | #96 | `nativo_linux.rs`: Landlock por syscalls (sem `/proc`, que vazaria o ambiente de outros processos), seccomp em BPF escrito à mão (sem sockets de rede, sem `ptrace`, `kill` só no próprio grupo), `/dev` reduzido a null/zero/urandom/random/full, seccomp também nega memfd, IPC SysV, setpriority, xattr, chown e CLONE_PARENT, prlimit/sched_* só para o próprio processo, chmod vira sucesso falso, `close_range` dos descritores herdados, vigia de RSS do grupo a cada ~45 ms, rlimits, `setsid`, `PDEATHSIG`, `NO_NEW_PRIVS`, `killpg` antes de colher; Node ganha 768 MB de folga no `RLIMIT_DATA` (o Node 24 reserva ~600 MB de endereço virtual antes de rodar) | local (Linux) e CI `sandbox-nativo (ubuntu-latest)` (verde no commit 004249b): 12 casos do F17 no nativo + 7 fugas + memória somada, processos alheios, link em `.zylos` e filho que sai do grupo + testes de unidade; Node 24 reproduzido localmente com `ulimit -d`. Rust: ok |
 | 17.12 | Sandbox nativo no macOS | ✅ | #96 | `nativo_macos.rs`: `sandbox-exec` com perfil SBPL gerado (`deny default`, leitura do sistema e do interpretador, escrita só na pasta, `deny network*`); memória medida pelo zylos (`phys_footprint` de cada processo acompanhado, `proc_listpgrppids` + `proc_listchildpids` + `proc_pid_rusage`; todo descendente visto morre no fim, mesmo após `setsid`), `RLIMIT_NPROC` relativo aos processos já abertos do usuário porque o macOS ignora `RLIMIT_DATA`/`RLIMIT_AS` | CI `sandbox-nativo (macos-latest)`: 12 casos do F17 no nativo + 7 fugas + memória somada, link em `.zylos` e filho que sai do grupo (verde no commit 004249b). Rust: ok |
+| 17.13 | Sandbox aquecida por conversa (medir antes) | ⬜ | | | |
 
 **Aceite da fase F17** (auditoria com build, testes e execução real):
 
@@ -568,7 +569,7 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 | 34.15 | (P2) Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | ⬜ | — | — | — |
 | 34.16 | (P2) Busca instantânea de arquivos no Windows lendo MFT e USN do NTFS | ⬜ | — | — | — |
 | 34.17 | (P2) Upload retomável TUS 1.0 no gateway e no celular | ⬜ | — | — | — |
-| 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | ⬜ | — | — | — |
+| 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | 🟡 | #431 | Em `crates/zylos-pensar/src/hardware.rs`: `detectar`, `sugerir`, `texto`, `CATALOGO` (RAM, núcleos e GPU só com std; até 3 tags do Ollama que cabem); 14 testes de unidade. Falta ligar ao `zylos provedores descobrir`/cockpit e conferir no PC | aceite: no PC do Victor, `zylos provedores descobrir` mostra a RAM e a GPU certas e sugere um modelo que roda |
 | 34.18 | (P0) Laço de melhoria do próprio harness com portão: um módulo por vez, teto de tokens, zero regressão (F33 trilha A) | 🟡 | #132 | `ReplayHermetico` como avaliador do portão | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 34.19 | (P0) Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | 🟡 | #107 | 30 funcionalidades em 10 sessões com commit por sessão (sessao_longa.rs) | Falta aceite com modelo real no PC do Victor |
 | 34.20 | (P1) Memória em três camadas (rastro bruto, wiki, skills) com baseline de RAG cru e auditorias de mutação | ⬜ | — | — | — |
@@ -596,7 +597,7 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reve
 | 32.5 | Sandbox nativo do SO (Landlock+seccomp, Seatbelt, token restrito + Job Object) | ✅ | #96 | AppContainer, Landlock e Seatbelt · aceite no PC 2026-12-18 (#438): teste `sandbox_nativo` (PowerShell): 9/9 com PATH normal; no Git Bash 8 falham porque um shim python sem .exe vem antes no PATH | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | 🟡 | #105, #143 | `coordenador::volta_noturna`; 33.3 absorve a 32.6 | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 32.7 | Bot agenda a si mesmo e acorda com o contexto (`agenda.acordar_em`) | ✅ | #93 | `acordar_em` sobrevive a reiniciar · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de acordar_em, agenda com recuo e despertar pelo relogio passam (empresa e gateway), cobrindo gravacao e reinicio. | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
-| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | ⬜ | — | — | — |
+| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | ✅ | #433 | Em `crates/zylos-pensar/src/politicas.rs`: três camadas (instalação, projeto, bot), a mais restritiva vence, `[[exemplo]]` roda ao carregar; 8 testes; gateway aplica antes dos ganchos (422 `politicas-invalidas`); `zylos-cli politicas testar` | — |
 | 32.9 | Integridade de plugins, skills e MCP (SHA-256 + OSV) | 🟡 | #106 | Parcial. Entrada segura do assimilador (`zylos-assimilator/src/entrada.rs`): SHA-256 do pacote, consentimento preso ao conteúdo e bloqueio de dependência com aviso `MAL-*` no OSV. Falta o mesmo para plugins, skills e servidores MCP instalados fora do assimilador | `crates/zylos-assimilator/tests/ponta_a_ponta.rs`. Achado na conferência de 2026-12-09 (estava ⬜). Pendente para ✅: estender a skills e MCP e testar com pacote real. Rust: ok |
 | 32.10 | Painel de agentes paralelos com worktree e rewind | ✅ | #143 | `POST .../conversas/:id/voltar` (bifurcar) · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de cockpit, gateway e coordenador passam, incluindo worktree, checkpoint e barra de conversas. | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 32.11 | Comentar no artefato sem parar a execução | ✅ | #93 | cartão com recomendação não para o agente · aceite no PC 2026-12-18 (#438): testes da worktree: Testes do laco, pedidos e coordenador passam; orientacao enviada durante a execucao entra no proximo passo sem parar. | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
@@ -604,7 +605,7 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reve
 | 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | 🟡 | #442 | `crates/zylos-terminais` (buffer, detector por manifesto, PTY, gerente; 10 testes). Falta ligar ao daemon, gateway e cockpit (lote 2). aceite: um agente de terceiros num terminal vivo pede confirmação e o aviso "esperando você" chega ao cockpit | — |
 | 32.14 | Navegador do desktop com cookies importados (com consentimento) | ⬜ | — | — | — |
 | 32.15 | Cartão de uso único para compras do agente | ⬜ | — | — | — |
-| 32.16 | Roteador por classificador com memória de recompensa | ⬜ | — | — | — |
+| 32.16 | Roteador por classificador com memória de recompensa | 🟡 | #434 | Em `crates/zylos-agente/src/recompensa.rs`: 8 vizinhos, abstém abaixo de 0,6, o mais barato entre os melhores; `[modelos] rotear = "recompensa"`; 12 testes. Falta a rodada de 200 tarefas com modelos reais | aceite: rodada de 200 tarefas com modelos reais, custo menor que o modelo fixo com qualidade igual ou maior |
 
 ### F35 — Lições da rodada de concorrentes de 2026-12-02
 
@@ -632,21 +633,21 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 | # | Fase | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | C0 | avulso | ✅ | — | `orchestrate_api.rs`: `ground` obrigatório, `refuted` = voto inválido; testes `painel_*` · aceite no PC 2026-12-18 (#438): testes da worktree: Testes painel_* do orchestrate_api cobrem ground obrigatorio e refutacao que veta; todos passam. | — |
-| C1, C3, C6, C15 | F32.3 | ⬜ | — | — | — |
-| C2 | F15 / F27.12 | ⬜ | — | — | — |
-| C4, C5 | F25.2 | ⬜ | — | — | — |
-| C7, C8 | F32.6 | ⬜ | — | — | — |
-| C9 | F13.5 | ⬜ | — | — | — |
+| C1, C3, C6, C15 | F32.3 | 🟡 | #432 | Em `crates/zylos-agente/src/catraca.rs` (C1), `crates/zylos-agente/src/esbocos.rs` (C6): catraca de asserções e esboço barram o "terminei"; C3 juiz com cadeia de reserva (`testes_c3`), C15 racionalização e suíte sem mordida reprovam (`testes_c15`). Falta execução real no PC | aceite: execução real no PC em que teste enfraquecido e esboço barram o "terminei" e o juiz desce para a reserva |
+| C2 | F15 / F27.12 | 🟡 | #432 | Em `crates/zylos-agente/src/alvo_aprovado.rs`: SHA-256 dos arquivos-alvo no pedido; byte mudado derruba a aprovação; 4 testes + laço `alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao` | aceite: aprovação real no cockpit com o arquivo mudado depois do pedido, recusada com o motivo |
+| C4, C5 | F25.2 | 🟡 | #432 | Em `crates/zylos-agente/src/leituras.rs` (C4: releitura igual devolve "já lido"; leitura sem faixa recortada em 20 KB) e `crates/zylos-agente/src/imagens_pedido.rs` (C5: só as 3 últimas imagens vão ao modelo). Falta medir tokens no PC | aceite: execução real no PC com 20 capturas, medindo os tokens antes e depois |
+| C7, C8 | F32.6 | 🟡 | #432 | Em `xtask/src/guardas.rs`: C8 coberto pelo catálogo de guardas (F58.8), com 3 guardas novas do CÓRTEX (C22, C2, C1); C7 já coberto pela F63 | aceite: apagar no PC um trecho guardado e ver o CI ficar vermelho |
+| C9 | F13.5 | 🟡 | #432 | Em `xtask/src/simulados.rs`: `cargo xtask simulados` exige `#N` em todo `// SIMULADO:`; no noturno, `--abertas` reprova issue fechada; 6 testes. Falta a primeira rodada do noturno | aceite: primeira rodada do noturno com `--abertas` reprovando issue fechada |
 | C10 | F31 / F20 | ⬜ | — | — | — |
 | C11 | F32.7 / F20 | ⬜ | — | — | — |
-| C12, C13 | F32.16 | ⬜ | — | — | — |
+| C12, C13 | F32.16 | 🟡 | #432 | Em `crates/zylos-pensar/src/sigilo.rs`: `[modelos] sigilo = true` recusa provedor fora da máquina e da rede de casa (C12, desligado por padrão). C13 (roteador por classificador) ainda não liga à marca de sigilo | aceite: execução real com `sigilo = true` e ollama local, recusando o provedor de fora |
 | C14 | F22.7 | ⬜ | — | — | — |
-| C16 | F32.8 | ⬜ | — | — | — |
+| C16 | F32.8 | 🟡 | #432 | Em `crates/zylos-ganchos/src/config.rs`: `ganchos.toml` com chave de texto livre é recusado com erro claro; 2 testes | aceite: `ganchos.toml` real com chave de texto livre recusado na subida do gateway |
 | C17 | F20 | ⬜ | — | — | — |
 | C18 | F25.1e | ⬜ | — | — | — |
 | C19 | condicional | ⬜ | — | — | — |
-| C20 | F23.4 | ⬜ | — | — | — |
-| C22 | F27.12 | ⬜ | — | — | — |
+| C20 | F23.4 | 🟡 | #432 | Em `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs`: nonce da subida no bloco tEXt do PNG; E2E só conta print da corrida (`print_de_outra_corrida_nao_conta`). Falta o E2E do desktop no Windows | aceite: E2E do desktop no Windows contando só os prints com o nonce da corrida |
+| C22 | F27.12 | 🟡 | #432 | Em `crates/zylos-ferramentas/src/trailer.rs`: `com_trailer_execucao` põe `Execucao: <id>` no commit do agente e da sessão longa; 5 testes + commit real. Falta execução real no PC | aceite: execução real no PC com `git log -1` mostrando `Execucao: <id>` |
 
 ### F33 — Evolução, aprendizado, assimilação e correção (trilhas A, B, C e D)
 
@@ -1279,7 +1280,7 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 |---|---|---|---|---|---|
 | 59.1 | TRACKRECORD que se confere sozinho: `cargo xtask trackrecord` no CI reprova stat… | 🟡 | #314 | `xtask/src/trackrecord.rs` (`cargo xtask trackrecord [--gerar] [--base]`), catraca `docs/deriva/trackrecord-base.txt` (217 linhas antigas: 🟡 sem «aceite:» e 3 ✅ sem evidência); 10 testes, um por defeito; `trackrecord_do_repositorio_passa` põe a checagem no CI pelo `cargo test -p xtask`. A primeira rodada achou 13 linhas quebradas (corrigidas) e o ⬜ da 54.4 escondido | aceite: CI do PR verde com o teste do repositório; depois, um PR que suje uma linha fica vermelho |
 | 59.2 | Orçamento de desempenho que reprova: `orcamentos.toml` com alvo e margem por mét… | 🟡 | #321 | `xtask/src/orcamento.rs` + `docs/orcamentos.toml` + job noturno em `.github/workflows/noturno.yml`; rodado na nuvem com binários debug: 7 métricas dentro, alvo baixo deixa o comando vermelho; `docs/BENCHMARKS.md` corrigido | aceite: primeira rodada noturna no PC grava o TSV e os alvos são recalibrados com ela |
-| 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | 🟡 | #321 | `xtask/src/capturas/comparacao.rs` + `xtask/src/imagem_diff.rs` + job "Telas iguais à foto aprovada" em `.github/workflows/ci.yml`; na nuvem 3 rodadas seguidas iguais nas 94 telas e uma cor de fundo trocada acusou 72 telas | aceite: fotos-base geradas pelo CI e job verde com elas |
+| 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | 🟡 | #321 | `xtask/src/capturas/comparacao.rs` + `xtask/src/imagem_diff.rs` + job "Telas iguais à foto aprovada" em `.github/workflows/ci.yml`; na nuvem 3 rodadas seguidas iguais nas 94 telas e uma cor de fundo trocada acusou 72 telas · #428: relógio fixo nas capturas, 94 fotos aprovadas com `procedencia.json` e até 8 pixels soltos aceitos | aceite: fotos-base geradas pelo CI e job verde com elas |
 | 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | 🟡 | #314 | `Cargo.toml` `[workspace.lints.clippy]` com os 3 lints como `deny`; os 25 pacotes que não herdavam os lints do workspace passam a herdar; 157 `allow` com `reason`; SAFETY nos `unsafe` do Windows que faltavam; `unsafe_code` liberado por módulo onde há FFI. Clippy do workspace e do app desktop verdes no Linux (nuvem) | aceite: clippy do CI verde, inclusive o job Desktop no Windows (código só do Windows não compila no Linux) |
 | 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | 🟡 | #377 | `crates/zylos-acp/src/terminal.rs` (testes `marca_cortada_em_duas_leituras`, `marca_sem_o_codigo_nao_e_confiavel`, `ce_cedilha_cortado_nao_vira_substituto`); aceite: usar o leitor nos terminais persistentes da 32.13 | — |
 | 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | 🟡 | #386 | `crates/zylos-fluxos/src/vigia.rs` (janela 75 ms, criar+apagar anulam, pasta apagada engole filhos) + `apps/zylos-gateway/src/gatilhos_api.rs` (vigia por projeto, volta à varredura com aviso em `problemas`); testes rajada de 200 arquivos = 1 disparo e pasta recriada volta a disparar | aceite: gatilho de arquivo real no PC (Windows) com checkout grande |
@@ -1347,7 +1348,7 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.6 | Conversa longa sem travar e sem pular: lista que só desenha o que aparece, para… | ⬜ | — | — | — |
 | 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, pá… | ✅ | #323 | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`, `documentos.importar` e `apps/zylos-gateway/src/modelos_api.rs`; 6 testes | — |
 | 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | ✅ | #375 | `xtask/src/orcamento.rs` (`--antes PASTA --depois PASTA`: média, variação e diferença com piso de ruído de 10%; trocas de contexto do gateway parado no Linux); aceite: contar instruções (`perf_event`) e alocações (alocador contador no gateway) · aceite no PC 2026-12-18 (#438): testes do master 1d1a44d9: Nove testes cobrem contagem de instrucoes e alocacoes, antes/depois e piso de ruido; todos passaram. | — |
-| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | 🟡 | #375 | `xtask/src/capturas/procedencia.rs` (`procedencia.json` com commit, imagem do runner, Chrome e sistema; `--aprovar`/`--do-log` exigem `--execucao N`; teste `fotos_aprovadas_tem_procedencia`); aceite: primeira promoção real das fotos-base a partir de uma execução do CI | — |
+| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | 🟡 | #375 | `xtask/src/capturas/procedencia.rs` (`procedencia.json` com commit, imagem do runner, Chrome e sistema; `--aprovar`/`--do-log` exigem `--execucao N`; teste `fotos_aprovadas_tem_procedencia`); aceite: primeira promoção real das fotos-base a partir de uma execução do CI · #428: as 94 fotos aprovadas agora trazem `procedencia.json` | — |
 | 62.10 | Ouvintes que podem se descadastrar no meio do disparo sem pular ninguém nem disp… | ✅ | #323 | barramento (`crates/zylos-live-comm/src/event_bus.rs`) e ganchos conferidos; teste `ouvinte_que_sai_no_meio_nao_atrapalha_os_outros` | — |
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
@@ -4599,3 +4600,70 @@ Ids sem marca são da rodada 2.
 - #439 e #444 corrigem as 8 falhas da aceitação real (34.8, 33.13, 20.3, 25.1l, 34.11, 33.2, 51.7, 60.2) e as sobras do reteste; os itens seguem 🟡 até o reteste no PC.
 - #440: a janela do desktop só navega para o próprio cockpit (localhost só em desenvolvimento) e análise do Dioxus.
 - Linhas do #438: os itens que passaram na aceitação real no PC viraram ✅ com a evidência; os que estão em PRs ainda abertos (⬜) ficam como estão.
+
+
+### 2026-12-17 — F59.3/F62.9: fotos aprovadas das telas com procedência e relógio fixo
+
+- ✅ Relógio fixo nas capturas: `xtask/src/capturas.rs` põe a página em UTC e troca o `Date` por um relógio que começa sempre em 2026-01-15 15:00 UTC (e anda com o tempo real, para timers). Antes, a saudação do chat ("Bom dia"/"Boa tarde"/"Boa noite") seguia a hora em que o CI rodava, e a foto aprovada do chat mudaria conforme o horário. Conferido na nuvem às 23h UTC: a tela mostra "Boa tarde".
+- As fotos aprovadas (94, temas claro e escuro) com `procedencia.json` saem da execução do CI deste PR, por `cargo xtask capturas --do-log` com `--execucao N`, e entram neste mesmo PR.
+- ✅ Pixels soltos no mesmo sistema: a segunda rodada do CI, com as mesmas fotos, deu 13 telas com 1 a 3 pixels diferentes (bordas de cantos arredondados e sombras que o Chrome sem GPU pinta diferente a cada rodada). Duas rodadas seguidas na nuvem deram até 4 pixels soltos por tela. `xtask/src/capturas/comparacao.rs` agora aceita até 8 pixels mudados no mesmo sistema como "parecida"; 9 ou mais reprovam. Teste novo `no_mesmo_sistema_poucos_pixels_soltos_passam`.
+
+### 2026-12-17 — F34.17b: detectar hardware e sugerir modelo local
+
+- 34.17b 🟡 `zylos_pensar::hardware` (`detectar`, `sugerir`, `texto`, `CATALOGO`): RAM/núcleos/GPU só com std (meminfo, wmic com reserva PowerShell, nvidia-smi); sugere até 3 tags do Ollama que cabem na GPU (×1,2) ou na CPU (×1,3). 14 testes de unidade. Falta: ligar ao `zylos provedores descobrir`/cockpit e conferir no PC real.
+
+### 2026-12-18 — Itens do CÓRTEX: C22, C9, C6, C4, C5, C1, C2, C3, C15, C16, C12, C8 e C20
+
+Rascunhos de código pelo GPTAstra (GhostCLI), ligação e testes na nuvem.
+
+| # | Status | Evidência |
+|---|---|---|
+| C22 | 🟡 | `zylos_ferramentas::trailer::com_trailer_execucao`: `git.commit` do agente (`programador.rs`) e o commit da sessão longa (`sessao_longa.rs`) levam `Execucao: <id>` (sem repetir se já houver). 5 testes + teste do commit real (`git log -1` mostra o id). Revisado pelo Opus 5.5 (4 de 5 pontos corrigidos). Falta: execução real no PC. |
+| C9 | 🟡 | `cargo xtask simulados`: todo `// SIMULADO:` em `apps/*/src` e `crates/*/src` cita `#N`; no noturno, `--abertas` com a lista de issues abertas (`gh api`) reprova issue fechada. Passo novo no `ci.yml` e no `noturno.yml` (manifesto regravado). Simulações só de teste viram `SIMULADO(teste):`. 6 testes. Revisado pelo Opus 5.5. Falta: primeira rodada do noturno. |
+| C6 | 🟡 | `zylos_agente::esbocos`: `todo!()`, `unimplemented!()`, `raise NotImplementedError`, `throw new Error("not implemented")` e `TODO: implementar` nos arquivos editados na execução barram o "terminei" com arquivo e linha; na 4ª insistência libera com aviso no rastro e na resposta. 10 testes + teste do laço `esboco_no_arquivo_editado_barra_ate_a_quarta_insistencia`. |
+| C4 | 🟡 | Releitura igual (mesmo caminho e faixa, conteúdo igual e ainda no histórico) devolve "já lido" (`zylos_agente::leituras`); `arquivos.ler` sem faixa acima de 20 KB é recortado e, com o aviso, cabe em 20 KB (`zylos_ferramentas::recorte_leitura`). Testes: 4 + 4 + laço `releitura_sem_mudanca_devolve_ja_lido`. |
+| C5 | 🟡 | `zylos_agente::imagens_pedido`: só as últimas 3 imagens do histórico vão como imagem ao modelo; as antigas viram nota de texto. Testes de unidade. Falta: medir tokens com 20 capturas no PC. |
+| C1 | 🟡 | `zylos_agente::catraca`: antes de encerrar, cada arquivo de código/teste editado é comparado com `HEAD`; menos testes, menos asserções ou mais `assert!(true)` barra; depois de 3 avisos a execução falha. 5 testes + laço `catraca_de_assercoes_impede_concluir_com_teste_enfraquecido`. |
+| C2 | 🟡 | `zylos_agente::alvo_aprovado`: no pedido de aprovação guarda o SHA-256 do conteúdo dos arquivos-alvo; ao aprovar, se um byte mudou, a aprovação vira recusa com o motivo. 4 testes + laço `alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao`. |
+
+| C3 | 🟡 | `JuizModelo` com cadeia de reserva: 3 tentativas por cérebro (vazio, ilegível ou erro), depois desce; todos falham = `SemEvidencia` "sem veredito" (não conclui, conta para o disjuntor). Gateway: `[modelos] juiz` com `resumo` de reserva. Testes `testes_c3` (vazio 3× desce para a reserva; todos vazios não concluem). |
+| C15 | 🟡 | O juiz devolve `racionalizacoes`, `suite_verde` e `mordida`; racionalização no lugar de prova ou suíte verde sem mordida reprova (juiz antigo sem os campos continua valendo). 4 testes `testes_c15`. |
+| C16 | 🟡 | `ganchos.toml` com chave de texto livre (`palavra`, `texto`, `regex`, `gatilho`...) é recusado com erro claro: gancho dispara só por evento e nome de ferramenta. 2 testes. O `politicas.toml` (32.8) ainda não existe; a regra vale para o arquivo de ganchos. |
+| C12 | 🟡 | `[modelos] sigilo = true`: `zylos_pensar::sigilo::conferir` em `preparar_com_cofre` e `preparar_alvo_com_cofre` recusa provedor fora desta máquina e da rede de casa (principal falha antes do 1º pedido; reserva, juiz, resumo, ajudantes e modelo do chat ficam de fora sem pedido nenhum). Testes de endereço e de `conferir`. Desligado por padrão. |
+| C8 | 🟡 | Já coberto pelo catálogo de guardas (F58.8, `cargo xtask guardas` no CI: apagar o trecho deixa o CI vermelho). Entraram 3 guardas do CÓRTEX (trailer C22, alvo C2, catraca C1). |
+| C20 | 🟡 | Cada print do controle do computador leva o nonce da subida do app num bloco tEXt do PNG (`computador/nonce_captura.rs`, só std); o E2E passa `ZYLOS_NONCE_CAPTURA` e só conta print com o nonce da corrida. Testes do módulo + `print_de_outra_corrida_nao_conta`. Falta: rodar o E2E do desktop no Windows. |
+
+Revisão por outro modelo (Opus 5.5, GhostCLI; o código foi rascunhado pelo GPTAstra): todos os 13 itens revisados e os achados reais corrigidos. C2: impressão do alvo sem ambiguidade e, sem pasta conferível, a aprovação não passa. C4: o aviso de recorte cabe nos 20 KB. C15: relatório do juiz com tipo errado reprova. C1: erro de leitura não vira piora falsa (arquivo apagado conta zero). C12: local é decidido pelo endereço (aceita `host:porta` sem esquema; nome sem endereço não vale). C20: sem estouro de tamanho e sem segundo nonce no mesmo print. Achados conferidos e deixados de fora (heurísticas): contagem de `it.each`/`assertRaises` na catraca e `raise NotImplementedError` dentro de docstring no C6.
+
+C10 coberto em parte pelo F44.5 (sem a passagem em disco); C13 depende do roteador por classificador (32.16), que ainda não existe; C17 coberto em parte pelo vigia 63.15 (PR #402). C7, C11, C14, C18 já cobertos (F63 e master); C19 fora (condicional).
+
+Pendente: execuções reais no PC (juiz com reserva, sigilo com ollama, E2E do desktop no Windows com o nonce).
+
+### 2026-12-18 — F32.8: políticas declarativas em camadas (`politicas.toml`)
+
+- ✅ 32.8 `zylos_pensar::politicas`: três camadas (instalação `~/.zylos/`, projeto `<pasta>/.zylos/`, bot `<bots>/<bot>/`), a regra mais restritiva vence (negar > perguntar > permitir). `[[exemplo]]`s rodam ao carregar; exemplo que não bate impede a carga. Campos desconhecidos são recusados. Evidência: 8 testes em `politicas.rs`.
+- ✅ Gateway aplica as camadas na seção `[aprovacao]` do bot antes dos ganchos; política inválida → 422 `politicas-invalidas`. A camada do projeto (vinda de qualquer repositório) só restringe: `permitir` dela é ignorado.
+- ✅ `zylos-cli politicas testar [--bot] [--projeto] [--ferramenta --argumentos]` sem subir o gateway.
+- Rascunhos: Sonnet 5.5 via GhostCLI.
+
+Linha da tabela: `| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | ✅ | #433 | 8 testes + `zylos-cli politicas testar` | — |`
+
+### 2026-12-18 — F32.16: roteador com memória de recompensa
+
+- ✅ `zylos_agente::recompensa`: tarefa → vetor de palavras (FNV-1a, 256 posições), 8 vizinhos mais parecidos, confiança = similaridade média; abaixo de 0,6 abstém ("exploração"); entre os modelos com nota esperada a até 0,05 da melhor, o mais barato. JSONL com até 2.000 casos. Evidência: 8 testes.
+- ✅ `[modelos] rotear = "recompensa"`: `roteador::Rota` por execução calcula a escolha na primeira volta e põe o modelo na frente; o gateway anota a nota no fim (1 concluída, 0 falha do modelo, sem sinal para cancelada/orçamento/provedor fora) em `<dados>/roteador-recompensa.jsonl`. Evidência: 3 testes no roteador + 1 no gateway.
+- 🟡 Critério do plano (200 tarefas, custo menor que modelo fixo com qualidade igual ou maior) ainda não medido com modelos reais; marca de sigilo (C12) fica para depois.
+- Rascunhos: GPTAstra via GhostCLI.
+
+Linha da tabela: `| 32.16 | Roteador por classificador com memória de recompensa | 🟡 | #434 | 12 testes; falta a rodada de 200 tarefas | — |`
+
+### 2026-12-18 — Manual de desenvolvimento com IA: versão 4.0.0
+
+- 🟡 `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` reescrito (v3.1 → v4.0.0): "Como se verifica" por regra, camada 11 (regras de trabalho com IA), conformidade em 2026-12-18. Escrita: GPTAstra (GhostCLI). Revisão: Sonnet 5.5 (GhostCLI), 13 achados; 5 reais corrigidos, os demais conferidos no código e descartados (cockpit roda dentro do desktop, noturno.yml tem cron diário, PLANO.md cobre F0–F12).
+
+
+### 2026-12-19 — Lote 43: robustez do SDK oficial (#429), plano 17.13 (#430), hardware (#431), CÓRTEX (#432), políticas (#433), roteador com recompensa (#434), manual 4.0 (#436), fotos aprovadas (#428)
+
+- #429 traz ideias de robustez do SDK oficial da Anthropic para o `zylos-pensar` (teto do corpo, espera arredondada, repetição por cabeçalho); sem linha própria na tabela.
+- #430 entra como item 17.13 (⬜, medir antes de implementar).
+- Junção: `crates/zylos-egress/saidas-sem-recibo.txt` ganhou as linhas do #429 e da sala; telas do CLI regravadas com os comandos novos.

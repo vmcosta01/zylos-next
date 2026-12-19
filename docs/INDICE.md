@@ -46,7 +46,7 @@ Como a IA e as pessoas trabalham neste projeto. Leia antes de qualquer mudança.
 
 - [Regras do Agente — Zylos-Next v6.0](../AGENTS.md) · `AGENTS.md`
 - [RULES.md — Zylos-Next Project Conventions & Boundaries](../RULES.md) · `RULES.md`
-- [🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v3.1)](CONCEITOS-DESENVOLVIMENTO-IA.md) · `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
+- [🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.0)](CONCEITOS-DESENVOLVIMENTO-IA.md) · `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 - [Contributing to Zylos-Next](CONTRIBUTING.md) · `docs/CONTRIBUTING.md`
 - [Development Guide — Zylos-Next v6.0](DEVELOPMENT.md) · `docs/DEVELOPMENT.md`
 

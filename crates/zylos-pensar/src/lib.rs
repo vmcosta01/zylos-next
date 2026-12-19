@@ -12,20 +12,24 @@ pub mod cache;
 pub mod chaves;
 pub mod ciclo_local;
 pub mod conversa;
+mod corpo;
 pub mod descoberta;
 pub mod donos;
 pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
+pub mod hardware;
 pub mod linguas;
 pub mod memoria_prompt;
 pub mod permissoes;
+pub mod politicas;
 pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
 mod redirecionamento;
 pub mod ritmo;
 pub mod rodizio;
+pub mod sigilo;
 pub mod sse;
 pub mod texto;
 
@@ -648,6 +652,7 @@ pub fn preparar_com_cofre(
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
     let provedor = provedor.clone();
     conferir_agente_ligado(&bot.nome, &provedor, ambiente)?;
+    sigilo::conferir(&bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
     let chaves_extra = chaves_reserva(cfg, &provedor, &chave, ambiente, cofre);
     Ok(BotPronto {
@@ -687,6 +692,7 @@ pub fn preparar_alvo_com_cofre(
     let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
     let provedor = provedor.clone();
     conferir_agente_ligado(&base.bot.nome, &provedor, ambiente)?;
+    sigilo::conferir(&base.bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
     let chaves_extra = chaves_reserva(cfg, &provedor, &chave, ambiente, cofre);
     Ok(BotPronto {

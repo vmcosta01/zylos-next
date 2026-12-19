@@ -43,6 +43,7 @@ mod mcp_login;
 mod mobile;
 mod mods;
 mod pergunta;
+mod politicas;
 mod portao;
 mod problema;
 mod prs;
@@ -317,6 +318,8 @@ enum Commands {
     Portao(portao::ArgsPortao),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
     Ganchos(ganchos::ArgsGanchos),
+    /// Políticas em camadas (`politicas.toml`): confere os arquivos e os exemplos
+    Politicas(politicas::ArgsPoliticas),
     /// Execuções do agente: descrever ou listar direto do banco local (sem gateway)
     Execucao {
         #[command(subcommand)]
@@ -451,6 +454,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Desinstalar { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
+            | Commands::Politicas(_)
             | Commands::Portao(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
@@ -557,6 +561,7 @@ async fn principal() -> Result<()> {
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
+        Commands::Politicas(a) => politicas::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,
         Commands::Skills(a) => skills::rodar(a)?,
         Commands::Logout => login::logout()?,

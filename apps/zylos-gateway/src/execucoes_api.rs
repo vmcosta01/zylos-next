@@ -1639,6 +1639,8 @@ struct Montado {
     profundidade_evento: u32,
     vaga: Arc<Mutex<Option<Arc<Entrada>>>>,
     pronto: zylos_pensar::BotPronto,
+    /// F32.16: com `[modelos] rotear = "recompensa"`, a rota que anota o resultado no fim.
+    rota: Option<Arc<zylos_agente::roteador::Rota>>,
 }
 
 /// Pastas que um bot pode usar como espaço fixo: `ZYLOS_PASTAS_APROVADAS`, separadas
@@ -1724,6 +1726,26 @@ fn ganchos_do_bot(
     let fontes = zylos_ganchos::fontes_padrao(&casa, pasta_bots, Some(bot), projeto);
     let ap = zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa))?;
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
+}
+
+/// F32.8: as políticas em camadas que valem para o bot: `<dados>/politicas.toml`,
+/// `<pasta>/.zylos/politicas.toml` (com pasta fixa) e `<bots>/<bot>/politicas.toml`.
+fn politicas_do_bot(
+    pasta_bots: &std::path::Path,
+    bot: &str,
+    projeto: Option<&std::path::Path>,
+) -> Result<zylos_pensar::politicas::Politicas, String> {
+    use zylos_pensar::politicas::{Camada, Politicas};
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let mut camadas = vec![(Camada::Instalacao, casa.join("politicas.toml"))];
+    if let Some(projeto) = projeto {
+        camadas.push((
+            Camada::Projeto,
+            projeto.join(".zylos").join("politicas.toml"),
+        ));
+    }
+    camadas.push((Camada::Bot, pasta_bots.join(bot).join("politicas.toml")));
+    Politicas::carregar(&camadas).map_err(|e| e.to_string())
 }
 
 /// Liga os ganchos dos mods (F41) aos do dono. Sem mods (o comum), não muda nada.
@@ -2032,7 +2054,8 @@ async fn montar(
         }
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
+    let rota = rota_do_bot(&pronto);
+    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre, rota.clone());
     // F61.6: escolhido antes de o principal ir para o agente.
     let economico = economico_do_bot(st, &pronto, &cofre, cerebro.as_ref());
     // O egress desta execução também conhece os valores do cofre do tenant.
@@ -2155,8 +2178,11 @@ async fn montar(
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
     // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
     if !coordenador {
-        agente = agente.com_juiz_objetivo(match juiz {
-            Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
+        let mut juizes = juiz.into_iter();
+        agente = agente.com_juiz_objetivo(match juizes.next() {
+            Some(j) => {
+                Arc::new(zylos_agente::objetivo::JuizModelo::novo(j).com_reservas(juizes.collect()))
+            }
             None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
         });
     }
@@ -2203,6 +2229,18 @@ async fn montar(
         agente = agente.com_verificador_final(Arc::new(
             zylos_agente::verificador::VerificadorSubagente::novo(delegador.clone(), profundidade),
         ));
+    }
+    // F32.8: políticas em camadas; a mais restritiva vence.
+    match politicas_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref()) {
+        Ok(p) => p.aplicar(&mut pronto.bot.agente.aprovacao),
+        Err(m) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "politicas-invalidas",
+                "Políticas inválidas",
+                format!("{m}; confira com `zylos-cli politicas testar`"),
+            )))
+        }
     }
     // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
     let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
@@ -2278,7 +2316,55 @@ async fn montar(
         agente: Arc::new(agente),
         vaga,
         pronto,
+        rota,
     })
+}
+
+/// F32.16: memória de recompensa da instalação (`<dados>/roteador-recompensa.jsonl`),
+/// lida uma vez e regravada a cada execução anotada.
+fn memoria_recompensa() -> (
+    Arc<Mutex<zylos_agente::recompensa::Memoria>>,
+    std::path::PathBuf,
+) {
+    static MEMORIA: std::sync::OnceLock<(
+        Arc<Mutex<zylos_agente::recompensa::Memoria>>,
+        std::path::PathBuf,
+    )> = std::sync::OnceLock::new();
+    MEMORIA
+        .get_or_init(|| {
+            let arquivo = crate::dados::caminho("roteador-recompensa.jsonl");
+            let memoria = zylos_agente::recompensa::Memoria::abrir(&arquivo).unwrap_or_else(|e| {
+                tracing::warn!(erro = %e, "memória de recompensa ilegível; começando vazia");
+                Default::default()
+            });
+            (Arc::new(Mutex::new(memoria)), arquivo)
+        })
+        .clone()
+}
+
+/// A rota desta execução, só com `[modelos] rotear = "recompensa"`.
+fn rota_do_bot(pronto: &zylos_pensar::BotPronto) -> Option<Arc<zylos_agente::roteador::Rota>> {
+    use zylos_agente::roteador::{Politica, Rota};
+    let r = pronto.bot.agente.modelos.rotear.as_deref()?;
+    (Politica::de_texto(r) == Some(Politica::Recompensa)).then(|| {
+        let (memoria, arquivo) = memoria_recompensa();
+        Arc::new(Rota::nova(memoria, Some(arquivo)))
+    })
+}
+
+/// A nota de uma execução terminada para a memória de recompensa: 1 concluída, 0 quando o
+/// modelo falhou na tarefa; `None` (sem sinal) quando o fim não diz nada sobre o modelo
+/// (cancelada, orçamento, provedor fora).
+fn nota_da_execucao(fim: &Execucao) -> Option<f32> {
+    use zylos_agente::MotivoFim as M;
+    match fim.estado {
+        EstadoExecucao::Concluida => Some(1.0),
+        EstadoExecucao::Falhou => match fim.motivo_fim {
+            Some(M::Orcamento | M::Cancelada | M::ErroProvedor) | None => None,
+            Some(_) => Some(0.0),
+        },
+        _ => None,
+    }
 }
 
 /// `ZYLOS_INSTRUCOES=desligado` desliga a leitura de `ZYLOS.md`/`AGENTS.md`/`CLAUDE.md` (F37.2).
@@ -2300,6 +2386,7 @@ where
     Fut: std::future::Future<Output = Execucao> + Send + 'static,
 {
     let prof_evento = m.profundidade_evento;
+    let rota = m.rota.clone();
     let entrada = Arc::new(Entrada::nova(
         execucao.clone(),
         Some(m.agente.clone()),
@@ -2323,6 +2410,13 @@ where
         let _vez = e2.vez.lock().await;
         let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
+        if let Some(r) = &rota {
+            if fim.estado.terminou() {
+                // Grava o JSONL fora da thread do tokio (até 2.000 casos).
+                let (r, nota) = (r.clone(), nota_da_execucao(&fim));
+                let _ = tokio::task::spawn_blocking(move || r.anotar_fim(nota)).await;
+            }
+        }
         revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim.clone();
@@ -2453,7 +2547,7 @@ pub(crate) async fn cerebro_do_bot(
     })
     .await
     .map_err(|e| e.to_string())??;
-    Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+    Ok(cerebros_do_bot(st, &pronto, &cofre, None).0)
 }
 
 /// F61.8: o modelo barato (`[modelos] resumo`) de um bot, mascarado; `None` sem ele.
@@ -2480,7 +2574,7 @@ pub(crate) async fn resumidor_do_bot(
     .await
     .ok()??;
     pronto.bot.agente.modelos.resumo.as_ref()?;
-    cerebros_do_bot(st, &pronto, &cofre).1
+    cerebros_do_bot(st, &pronto, &cofre, None).1
 }
 
 /// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
@@ -2704,11 +2798,12 @@ fn cerebro_com(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
-/// Principal (com reservas), resumidor, juiz de objetivo e revisor de aprovações do bot.
+/// Principal (com reservas), resumidor, juízes de objetivo (o primeiro e as reservas, CÓRTEX C3)
+/// e revisor de aprovações do bot.
 pub(crate) type CerebrosDoBot = (
     Arc<dyn zylos_agente::Cerebro>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
-    Option<Arc<dyn zylos_agente::Cerebro>>,
+    Vec<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 );
 
@@ -2733,6 +2828,7 @@ pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
+    rota: Option<Arc<zylos_agente::roteador::Rota>>,
 ) -> CerebrosDoBot {
     let amb = &crate::bots_api::ambiente;
     let do_cofre = |k: &str| cofre.get(k).cloned();
@@ -2781,17 +2877,27 @@ pub(crate) fn cerebros_do_bot(
                     cerebro: c,
                 })
                 .collect();
-            Arc::new(CerebroRoteado::novo(opcoes, politica))
+            let roteado = CerebroRoteado::novo(opcoes, politica);
+            Arc::new(match rota {
+                Some(r) if politica == Politica::Recompensa => roteado.com_rota(r),
+                _ => roteado,
+            })
         }
         None => zylos_agente::CerebroComReserva::ou_unico(todos),
     };
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
-    // diferente do principal); sem nenhum dos dois, só o heurístico.
-    let juiz = modelos
-        .juiz
-        .as_deref()
-        .or(modelos.resumo.as_deref())
-        .and_then(um);
+    // diferente do principal); sem nenhum dos dois, só o heurístico. CÓRTEX C3: com os dois,
+    // o resumo fica de reserva do juiz (juiz vazio 3 vezes desce para ele).
+    let mut alvos_juiz: Vec<&str> = Vec::new();
+    for a in [modelos.juiz.as_deref(), modelos.resumo.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        if !alvos_juiz.contains(&a) {
+            alvos_juiz.push(a);
+        }
+    }
+    let juizes: Vec<_> = alvos_juiz.into_iter().filter_map(um).collect();
     // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
     // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
     let mut segredos = (*st.seguranca.segredos).clone();
@@ -2806,7 +2912,7 @@ pub(crate) fn cerebros_do_bot(
     (
         envolver(principal),
         resumidor.map(envolver),
-        juiz.map(envolver),
+        juizes.into_iter().map(&envolver).collect(),
         revisor.map(envolver),
     )
 }
@@ -5026,6 +5132,36 @@ mod tests {
                 .unwrap()
         ));
         assert!(acme.perfil("matematica.calcular").is_some());
+    }
+
+    /// F32.16: só o que diz algo sobre o modelo vira nota da memória de recompensa.
+    #[test]
+    fn nota_da_execucao_so_conta_o_que_e_do_modelo() {
+        use zylos_agente::MotivoFim as M;
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: "s".into(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        e.estado = EstadoExecucao::Concluida;
+        assert_eq!(nota_da_execucao(&e), Some(1.0));
+        e.estado = EstadoExecucao::Falhou;
+        for (motivo, nota) in [
+            (M::SemEvidencia, Some(0.0)),
+            (M::LimitePassos, Some(0.0)),
+            (M::Orcamento, None),
+            (M::ErroProvedor, None),
+        ] {
+            e.motivo_fim = Some(motivo);
+            assert_eq!(nota_da_execucao(&e), nota);
+        }
+        e.estado = EstadoExecucao::Cancelada;
+        assert_eq!(nota_da_execucao(&e), None);
     }
 
     /// F39.78: passado o teto, o painel ainda recebe aprovação, pergunta e fim, e fica

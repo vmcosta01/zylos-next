@@ -67,12 +67,14 @@ pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod recorte_leitura;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
+pub mod trailer;
 pub mod web;
 
 use std::collections::BTreeMap;

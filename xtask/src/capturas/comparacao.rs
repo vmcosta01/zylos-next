@@ -16,8 +16,12 @@ const PROC_INICIO: &str = "=== zylos-procedencia";
 const PROC_FIM: &str = "=== fim-zylos-procedencia";
 /// Entre sistemas diferentes (fotos aprovadas no Linux, rodada no Windows, por exemplo) a
 /// fonte nunca sai igual pixel a pixel: até esta fração de pixels mudados a tela conta como
-/// parecida (62.9). No mesmo sistema o limite continua zero.
+/// parecida (62.9).
 const TAXA_ENTRE_SISTEMAS: f64 = 0.01;
+/// No mesmo sistema, o Chrome sem GPU ainda pinta alguns pixels de borda (cantos arredondados,
+/// sombras) diferente de uma rodada para outra: duas rodadas seguidas da mesma versão deram até
+/// 4 pixels soltos numa tela de 1280×800. Até este número a tela conta como parecida.
+const PIXELS_SOLTOS_MESMO_SISTEMA: u64 = 8;
 
 #[derive(Debug, PartialEq)]
 enum Situacao {
@@ -82,9 +86,10 @@ pub fn conferir(
                     suavizacao: c.suavizacao,
                     ruido: c.ruido,
                 }
-            } else if entre_sistemas
-                && (c.diferentes as f64 / f64::from((a.width() * a.height()).max(1)))
-                    <= TAXA_ENTRE_SISTEMAS
+            } else if (!entre_sistemas && c.diferentes <= PIXELS_SOLTOS_MESMO_SISTEMA)
+                || (entre_sistemas
+                    && (c.diferentes as f64 / f64::from((a.width() * a.height()).max(1)))
+                        <= TAXA_ENTRE_SISTEMAS)
             {
                 Situacao::Parecida {
                     taxa: c.diferentes as f64 / f64::from((a.width() * a.height()).max(1)),
@@ -389,8 +394,13 @@ mod testes {
         std::fs::create_dir_all(&saida).unwrap();
         std::fs::create_dir_all(&base).unwrap();
         let branca = image::RgbaImage::from_pixel(6, 6, image::Rgba([255, 255, 255, 255]));
+        // 9 pixels mudados: passa dos pixels soltos tolerados no mesmo sistema.
         let mut mudada = branca.clone();
-        mudada.put_pixel(3, 3, image::Rgba([0, 0, 0, 255]));
+        for x in 2..5 {
+            for y in 2..5 {
+                mudada.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+            }
+        }
         branca.save(base.join("chat-claro.png")).unwrap();
         branca.save(base.join("velha-claro.png")).unwrap();
         mudada.save(saida.join("chat-claro.png")).unwrap();
@@ -428,6 +438,29 @@ mod testes {
         grande.save(base.join("chat-claro.png")).unwrap();
         quase.save(saida.join("chat-claro.png")).unwrap();
         conferir(&saida, &base, &nomes, &outro, None, false, false).unwrap();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn no_mesmo_sistema_poucos_pixels_soltos_passam() {
+        let dir = std::env::temp_dir().join(format!("zylos-soltos-{}", std::process::id()));
+        let (saida, base) = (dir.join("saida"), dir.join("base"));
+        std::fs::create_dir_all(&saida).unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        let agora = rodada("linux");
+        procedencia::gravar(&base, &agora).unwrap();
+        let tela = image::RgbaImage::from_pixel(40, 40, image::Rgba([255, 255, 255, 255]));
+        tela.save(base.join("chat-claro.png")).unwrap();
+        let nomes = vec!["chat-claro.png".to_string()];
+        let mut soltos = tela.clone();
+        for i in 0..PIXELS_SOLTOS_MESMO_SISTEMA as u32 {
+            soltos.put_pixel(i * 4, 7, image::Rgba([0, 0, 0, 255]));
+        }
+        soltos.save(saida.join("chat-claro.png")).unwrap();
+        conferir(&saida, &base, &nomes, &agora, None, false, false).unwrap();
+        soltos.put_pixel(39, 39, image::Rgba([0, 0, 0, 255]));
+        soltos.save(saida.join("chat-claro.png")).unwrap();
+        assert!(conferir(&saida, &base, &nomes, &agora, None, false, false).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 

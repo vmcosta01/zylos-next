@@ -221,11 +221,20 @@ pub fn proxima_espera(
     if tentativa >= r.tentativas {
         return None;
     }
+    // x-should-retry: o provedor pode dizer na sua cara se vale repetir.
+    let repetir = match e {
+        ErroProvedor::Recusou { repetir, .. } => *repetir,
+        _ => None,
+    };
+    if repetir == Some(false) {
+        return None;
+    }
     let (dita, tipo) = match e {
         ErroProvedor::Recusou {
             status,
             trecho,
             espera_s,
+            ..
         } => (
             espera_s.map(Duration::from_secs),
             classificar(*status, trecho),
@@ -239,6 +248,8 @@ pub fn proxima_espera(
         (_, TipoRecusa::CotaEsgotada) => "cota_esgotada",
         (_, TipoRecusa::LimiteDeTaxa) => "limite_de_taxa",
         (_, TipoRecusa::Outra) if passageiro(e) => "sobrecarga",
+        // A classificação não achava passageiro, mas o cabeçalho pediu de novo.
+        (_, TipoRecusa::Outra) if repetir == Some(true) => "provedor_pediu",
         _ => return None,
     };
     if tipo == TipoRecusa::CotaEsgotada && dita.is_none() {
@@ -255,6 +266,7 @@ fn limite_da_chave(e: &ErroProvedor) -> Option<Option<Duration>> {
         status,
         trecho,
         espera_s,
+        ..
     } = e
     else {
         return None;
@@ -478,6 +490,7 @@ impl CerebroProvedor {
                 self.provedor.nome
             ),
             espera_s: Some(espera.as_secs().max(1)),
+            repetir: None,
         })
     }
 
@@ -591,6 +604,7 @@ impl CerebroProvedor {
                         status,
                         trecho,
                         espera_s,
+                        ..
                     } = &e
                     {
                         if zylos_pensar::espera::classificar(*status, trecho)
@@ -914,6 +928,7 @@ mod tests {
                     status,
                     trecho: "x".into(),
                     espera_s: None,
+                    repetir: None,
                 }),
                 None => Ok(RespostaConversa {
                     partes: vec![Parte::texto(self.nome)],
@@ -930,11 +945,44 @@ mod tests {
     }
 
     fn recusa(status: u16, trecho: &str, espera_s: Option<u64>) -> ErroProvedor {
+        recusa_com(status, trecho, espera_s, None)
+    }
+
+    /// Igual a [`recusa`], com o `x-should-retry` do provedor.
+    fn recusa_com(
+        status: u16,
+        trecho: &str,
+        espera_s: Option<u64>,
+        repetir: Option<bool>,
+    ) -> ErroProvedor {
         ErroProvedor::Recusou {
             status,
             trecho: trecho.into(),
             espera_s,
+            repetir,
         }
+    }
+
+    /// 529 com `x-should-retry: false` manda parar, mesmo com cara de sobrecarga.
+    #[test]
+    fn provedor_diz_para_parar() {
+        let r = Repeticao::default();
+        let b = Duration::from_millis(500);
+        assert_eq!(
+            proxima_espera(&r, &recusa_com(529, "overloaded", None, Some(false)), 0, b),
+            None
+        );
+    }
+
+    /// 400 que não parecia passageiro, mas o cabeçalho pediu de novo.
+    #[test]
+    fn provedor_pede_para_repetir() {
+        let r = Repeticao::default();
+        let b = Duration::from_millis(500);
+        assert_eq!(
+            proxima_espera(&r, &recusa_com(400, "x", None, Some(true)), 0, b),
+            Some((b, "provedor_pediu"))
+        );
     }
 
     #[test]

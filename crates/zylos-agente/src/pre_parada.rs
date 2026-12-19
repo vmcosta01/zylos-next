@@ -131,7 +131,20 @@ pub struct Estado {
     /// Avisos já dados nesta execução (não zeram quando o modelo volta a trabalhar).
     #[serde(default)]
     pub avisos: u32,
+    /// Arquivos (relativos à pasta da execução) que a execução gravou: onde procurar esboço
+    /// (CÓRTEX C6) e asserções a menos (C1) antes de encerrar.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub editados: std::collections::BTreeSet<String>,
+    /// Vezes que o agente quis terminar com esboço nos arquivos editados (C6).
+    #[serde(default)]
+    pub insistencias_esboco: u32,
+    /// Vezes que o agente quis terminar com testes mais fracos que no último commit (C1).
+    #[serde(default)]
+    pub avisos_catraca: u32,
 }
+
+/// Teto de arquivos lembrados em [`Estado::editados`].
+pub const MAX_EDITADOS: usize = 200;
 
 impl Estado {
     pub fn vazio(&self) -> bool {
@@ -175,6 +188,8 @@ impl Estado {
             "negado": self.negado,
             "simplificou": self.simplificou,
             "avisos": self.avisos,
+            "editados": self.editados.len(),
+            "insistencias_esboco": self.insistencias_esboco,
         })
     }
 }

@@ -91,7 +91,7 @@ fn sem_simulacao_escondida() {
             if linha.trim_start().starts_with("#[cfg(test)]") {
                 break;
             }
-            if linha.contains("// SIMULADO:") {
+            if linha.contains("// SIMULADO:") || linha.contains("SIMULADO(teste):") {
                 continue;
             }
             for n in achados(linha) {

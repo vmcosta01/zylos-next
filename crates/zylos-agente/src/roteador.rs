@@ -9,6 +9,9 @@
 //!   medido entra primeiro uma vez, para ser medido).
 //! - `tarefa`: volta leve (conversa curta, sem resultado de ferramenta para ler) vai ao mais
 //!   barato; o resto segue a ordem.
+//! - `recompensa`: olha as tarefas parecidas do passado (F32.16, [`crate::recompensa`]) e põe
+//!   na frente o modelo mais barato que costuma acertar; sem histórico parecido (confiança
+//!   abaixo de 0,6), segue a ordem ("exploração").
 //!
 //! A saúde dos modelos é da instalação inteira, não da execução: quando um modelo cai, ele
 //! fica de lado por [`PAUSA_APOS_QUEDA`] e as próximas execuções nem tentam (não esperam o
@@ -36,6 +39,7 @@ pub enum Politica {
     Custo,
     Latencia,
     Tarefa,
+    Recompensa,
 }
 
 impl Politica {
@@ -45,6 +49,7 @@ impl Politica {
             "custo" => Politica::Custo,
             "latencia" | "latência" => Politica::Latencia,
             "tarefa" => Politica::Tarefa,
+            "recompensa" => Politica::Recompensa,
             _ => return None,
         })
     }
@@ -127,6 +132,7 @@ pub fn volta_leve(mensagens: &[Mensagem]) -> bool {
                     Parte::Texto { texto } => texto.len(),
                     Parte::Imagem { .. } => 1_000,
                     Parte::Raciocinio { texto, .. } => texto.len(),
+                    Parte::Bloco { bruto } => bruto.to_string().len(),
                 })
                 .sum(),
             Mensagem::ResultadoFerramenta { .. } => usize::MAX / 4,
@@ -135,11 +141,70 @@ pub fn volta_leve(mensagens: &[Mensagem]) -> bool {
     tamanho < 1_200
 }
 
+#[derive(Default)]
+struct EstadoRota {
+    vetor: Option<Vec<f32>>,
+    escolha: Option<crate::recompensa::Escolha>,
+    usado: Option<(String, Option<f64>)>,
+    anotada: bool,
+}
+
+/// A memória de recompensa e a escolha de uma execução (F32.16).
+pub struct Rota {
+    memoria: Arc<Mutex<crate::recompensa::Memoria>>,
+    arquivo: Option<std::path::PathBuf>,
+    estado: Mutex<EstadoRota>,
+}
+
+impl Rota {
+    /// `arquivo` é onde gravar a memória ao anotar o fim, se houver.
+    pub fn nova(
+        memoria: Arc<Mutex<crate::recompensa::Memoria>>,
+        arquivo: Option<std::path::PathBuf>,
+    ) -> Self {
+        Rota {
+            memoria,
+            arquivo,
+            estado: Mutex::new(EstadoRota::default()),
+        }
+    }
+
+    /// A escolha que a memória fez nesta execução, se já houve.
+    pub fn escolha(&self) -> Option<crate::recompensa::Escolha> {
+        self.estado.lock().ok().and_then(|e| e.escolha.clone())
+    }
+
+    /// Anota o fim da execução. Só vale a primeira vez; `None` (sem sinal) não registra.
+    pub fn anotar_fim(&self, nota: Option<f32>) {
+        let Ok(mut estado) = self.estado.lock() else {
+            return;
+        };
+        if std::mem::replace(&mut estado.anotada, true) {
+            return;
+        }
+        let (Some(nota), Some(vetor), Some((modelo, custo))) =
+            (nota, estado.vetor.take(), estado.usado.take())
+        else {
+            return;
+        };
+        drop(estado);
+        if let Ok(mut mem) = self.memoria.lock() {
+            mem.registrar(vetor, &modelo, nota, custo);
+            if let Some(arquivo) = &self.arquivo {
+                if let Err(e) = mem.gravar(arquivo) {
+                    tracing::warn!(erro = %e, "não deu para gravar a memória de recompensa");
+                }
+            }
+        }
+    }
+}
+
 /// O roteador: um [`Cerebro`] sobre vários.
 pub struct CerebroRoteado {
     opcoes: Vec<Opcao>,
     politica: Politica,
     ultimo: AtomicUsize,
+    rota: Option<Arc<Rota>>,
 }
 
 impl CerebroRoteado {
@@ -150,7 +215,14 @@ impl CerebroRoteado {
             opcoes,
             politica,
             ultimo: AtomicUsize::new(0),
+            rota: None,
         }
+    }
+
+    /// Liga a memória de recompensa desta execução (F32.16).
+    pub fn com_rota(mut self, rota: Arc<Rota>) -> Self {
+        self.rota = Some(rota);
+        self
     }
 
     /// A ordem em que tentar os modelos nesta volta.
@@ -166,6 +238,12 @@ impl CerebroRoteado {
         };
         match self.politica {
             Politica::Ordem => {}
+            Politica::Recompensa => {
+                if let Some(frente) = self.escolha_da_rota(mensagens) {
+                    idx.retain(|i| *i != frente);
+                    idx.insert(0, frente);
+                }
+            }
             Politica::Custo => por_custo(&mut idx),
             Politica::Tarefa if volta_leve(mensagens) => por_custo(&mut idx),
             Politica::Tarefa => {}
@@ -190,6 +268,53 @@ impl CerebroRoteado {
                 .is_some_and(|t| t > agora)
         });
         idx
+    }
+
+    /// O índice que a memória de recompensa manda para a frente. Vetor e escolha são
+    /// calculados uma vez por execução, na primeira volta (a tarefa), e reusados depois.
+    fn escolha_da_rota(&self, mensagens: &[Mensagem]) -> Option<usize> {
+        let rota = self.rota.as_ref()?;
+        let indice_de = |modelo: &Option<String>| {
+            let m = modelo.as_ref()?;
+            (0..self.opcoes.len()).find(|i| chave(&*self.opcoes[*i].cerebro) == *m)
+        };
+        if let Some(e) = rota.estado.lock().ok()?.escolha.as_ref() {
+            return indice_de(&e.modelo);
+        }
+        let texto = mensagens
+            .iter()
+            .find_map(|m| match m {
+                Mensagem::Usuario { partes } => Some(
+                    partes
+                        .iter()
+                        .filter_map(|p| match p {
+                            Parte::Texto { texto } => Some(texto.as_str()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let vetor = crate::recompensa::assinatura(&texto);
+        let candidatos: Vec<(String, Option<f64>)> = self
+            .opcoes
+            .iter()
+            .map(|o| (chave(&*o.cerebro), o.custo_volta))
+            .collect();
+        let escolha = rota.memoria.lock().ok()?.escolher(&vetor, &candidatos);
+        tracing::debug!(
+            modelo = ?escolha.modelo,
+            fonte = ?escolha.fonte,
+            confianca = escolha.confianca,
+            "recompensa: quem responde primeiro"
+        );
+        let frente = indice_de(&escolha.modelo);
+        let mut est = rota.estado.lock().ok()?;
+        est.vetor = Some(vetor);
+        est.escolha = Some(escolha);
+        frente
     }
 
     fn atual(&self) -> &Arc<dyn Cerebro> {
@@ -232,6 +357,11 @@ impl Cerebro for CerebroRoteado {
                         s.respostas += 1;
                     });
                     self.ultimo.store(i, Ordering::Relaxed);
+                    if let Some(rota) = &self.rota {
+                        if let Ok(mut est) = rota.estado.lock() {
+                            est.usado = Some((k.clone(), self.opcoes[i].custo_volta));
+                        }
+                    }
                     return Ok(r);
                 }
                 Err(e) if vale_trocar(&e) => {
@@ -298,6 +428,7 @@ mod tests {
                     status: 503,
                     trecho: "fora".into(),
                     espera_s: None,
+                    repetir: None,
                 });
             }
             Ok(RespostaConversa {
@@ -388,5 +519,71 @@ mod tests {
         assert_eq!(Politica::de_texto("latência"), Some(Politica::Latencia));
         assert_eq!(Politica::de_texto(""), Some(Politica::Ordem));
         assert_eq!(Politica::de_texto("sorte"), None);
+    }
+
+    #[test]
+    fn recompensa_poe_o_barato_na_frente() {
+        use crate::recompensa::{assinatura, Fonte, Memoria};
+        let (caro, barato) = (
+            Falso::novo("rec-caro", false),
+            Falso::novo("rec-barato", false),
+        );
+        let sig = assinatura("oi");
+        let mut mem = Memoria::default();
+        for _ in 0..10 {
+            mem.registrar(sig.clone(), &chave(&*caro), 1.0, Some(0.01));
+            mem.registrar(sig.clone(), &chave(&*barato), 1.0, Some(0.001));
+        }
+        let rota = Arc::new(Rota::nova(Arc::new(Mutex::new(mem)), None));
+        let r = CerebroRoteado::novo(
+            vec![opcao(caro, Some(0.01)), opcao(barato, Some(0.001))],
+            Politica::Recompensa,
+        )
+        .com_rota(rota.clone());
+        assert_eq!(r.ordem(&oi()), vec![1, 0]);
+        assert_eq!(rota.escolha().unwrap().fonte, Fonte::Historico);
+    }
+
+    #[test]
+    fn recompensa_sem_historico_segue_a_ordem() {
+        use crate::recompensa::{Fonte, Memoria};
+        let rota = Arc::new(Rota::nova(Arc::new(Mutex::new(Memoria::default())), None));
+        let r = CerebroRoteado::novo(
+            vec![
+                opcao(Falso::novo("rec-caro2", false), Some(0.01)),
+                opcao(Falso::novo("rec-barato2", false), Some(0.001)),
+            ],
+            Politica::Recompensa,
+        )
+        .com_rota(rota.clone());
+        assert_eq!(r.ordem(&oi()), vec![0, 1]);
+        assert_eq!(rota.escolha().unwrap().fonte, Fonte::Exploracao);
+    }
+
+    #[tokio::test]
+    async fn anotar_fim_registra_uma_vez() {
+        use crate::recompensa::Memoria;
+        let mem = Arc::new(Mutex::new(Memoria::default()));
+        let rota = Arc::new(Rota::nova(mem.clone(), None));
+        let r = CerebroRoteado::novo(
+            vec![opcao(Falso::novo("rec-uma", false), None)],
+            Politica::Recompensa,
+        )
+        .com_rota(rota.clone());
+        r.pensar("", &oi(), &[]).await.unwrap();
+        rota.anotar_fim(Some(1.0));
+        rota.anotar_fim(Some(1.0));
+        assert_eq!(mem.lock().unwrap().len(), 1);
+
+        let mem2 = Arc::new(Mutex::new(Memoria::default()));
+        let rota2 = Arc::new(Rota::nova(mem2.clone(), None));
+        let r2 = CerebroRoteado::novo(
+            vec![opcao(Falso::novo("rec-duas", false), None)],
+            Politica::Recompensa,
+        )
+        .com_rota(rota2.clone());
+        r2.pensar("", &oi(), &[]).await.unwrap();
+        rota2.anotar_fim(None);
+        assert_eq!(mem2.lock().unwrap().len(), 0);
     }
 }
