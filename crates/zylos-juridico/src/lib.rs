@@ -35,6 +35,8 @@ pub mod audiencia;
 pub mod autos;
 pub mod calendario;
 pub mod caso;
+pub mod cnj;
+pub mod datajud;
 pub mod djen;
 pub mod exner;
 pub mod extrair;

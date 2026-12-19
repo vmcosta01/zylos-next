@@ -53,6 +53,7 @@ mod pergunta;
 mod politicas;
 mod portao;
 mod problema;
+mod processo;
 mod prs;
 mod rastrear;
 mod resumo;
@@ -323,6 +324,8 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Acompanha um processo pelo DataJud: movimentações novas e alertas
+    Processo(processo::ArgsProcesso),
     /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
@@ -478,6 +481,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Politicas(_)
             | Commands::Portao(_)
             | Commands::Citacoes(_)
+            | Commands::Processo(_)
             | Commands::Audiencia(_)
             | Commands::Exner(_)
             | Commands::Ato(_)
@@ -594,6 +598,7 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
         Commands::Audiencia(a) => audiencia::rodar(a)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
