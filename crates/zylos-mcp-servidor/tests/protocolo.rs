@@ -196,10 +196,12 @@ async fn erros_de_protocolo() {
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARSE);
     c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"nada"}))
         .await;
-    assert_eq!(
-        c.proxima().await["error"]["code"],
-        codigo::METODO_INEXISTENTE
-    );
+    let e = c.proxima().await;
+    assert_eq!(e["error"]["code"], codigo::METODO_INEXISTENTE);
+    // F60.12: o mesmo código fixo que o HTTP do gateway devolve num 404.
+    assert_eq!(e["error"]["data"]["codigo"], "nao_encontrado");
+    assert_eq!(e["error"]["data"]["tentar_de_novo"], false);
+    assert_eq!(e["error"]["data"]["versao_contrato"], 1);
     c.mandar(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"x"}}))
         .await;
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARAMS_INVALIDOS);

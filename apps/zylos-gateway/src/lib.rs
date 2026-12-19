@@ -45,6 +45,7 @@ pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
+pub mod erros_contrato;
 pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
@@ -862,6 +863,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             rate_limit::RateLimiter::from_env(),
             rate_limit::RateLimiter::middleware,
         ))
+        // F60.12: código fixo, "tentar de novo" e versão do contrato em toda resposta de erro
+        // (por fora do limitador, para o 429 dele também levar a marca).
+        .layer(axum::middleware::from_fn(erros_contrato::marcar))
         .layer({
             // F19: CORS com métodos/headers explícitos + origens via ZYLOS_CORS_ORIGINS.
             use axum::http::{HeaderName, Method};

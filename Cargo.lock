@@ -19434,6 +19434,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "zylos-contrato",
 ]
 
 [[package]]
