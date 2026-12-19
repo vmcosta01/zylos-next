@@ -24,7 +24,10 @@ use crate::provedores::{Lingua, Provedor};
 use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
 
 /// Um pedaço de conteúdo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Sem `Eq`: a variante [`Parte::Bloco`] guarda um `serde_json::Value`, e `Value` não
+/// é `Eq` (tem `f64` dentro). Quem dependia de `Eq` em `Parte` passa a `PartialEq`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Parte {
     Texto {
@@ -43,6 +46,12 @@ pub enum Parte {
         assinatura: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cifrado: Option<String>,
+    },
+    /// Bloco da resposta que o zylos não conhece (tipo novo da API, ferramenta do
+    /// servidor etc.). Volta ao provedor Anthropic com o mesmo conteúdo (a ordem das chaves pode mudar, o que a API ignora); não é texto
+    /// da resposta nem vai para provedores OpenAI.
+    Bloco {
+        bruto: Value,
     },
 }
 
@@ -166,7 +175,7 @@ impl RespostaConversa {
             .iter()
             .filter_map(|p| match p {
                 Parte::Texto { texto } => Some(texto.as_str()),
-                Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
+                Parte::Imagem { .. } | Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
             })
             .collect::<Vec<_>>()
             .join("")
@@ -256,6 +265,8 @@ fn texto_das_partes(partes: &[Parte]) -> String {
             Parte::Texto { texto } => Some(texto.as_str()),
             Parte::Imagem { .. } => Some("[imagem]"),
             Parte::Raciocinio { .. } => None,
+            // Bloco desconhecido não é texto: não entra na conversa em texto.
+            Parte::Bloco { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -276,6 +287,9 @@ fn partes_openai(partes: &[Parte]) -> Value {
                 })),
                 // O raciocínio não volta aos provedores OpenAI (alguns recusam o campo).
                 Parte::Raciocinio { .. } => None,
+                // Nem o bloco que o zylos não conhece: não há tradução para o formato
+                // chat de complemento.
+                Parte::Bloco { .. } => None,
             })
             .collect(),
     )
@@ -290,6 +304,8 @@ fn partes_anthropic(partes: &[Parte]) -> Vec<Value> {
                 "type": "image",
                 "source": {"type": "base64", "media_type": mime, "data": base64}
             })),
+            // Desconhecido: volta com o mesmo conteúdo que veio.
+            Parte::Bloco { bruto } => Some(bruto.clone()),
             // Volta como veio: a API confere a assinatura e descarta, sem cobrar, o bloco que
             // o modelo atual não lê (outro modelo). Sem assinatura (veio de um provedor
             // OpenAI) não há o que devolver.
@@ -723,7 +739,15 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         assinatura: None,
                         cifrado: b["data"].as_str().map(str::to_string),
                     }),
-                    _ => {}
+                    // Tipo que o zylos não conhece (tipo novo da API, ferramenta do
+                    // servidor etc.): fica guardado como veio, para voltar igual ao
+                    // provedor. Não é texto da resposta.
+                    Some(tipo) => {
+                        tracing::debug!(tipo, "bloco desconhecido da Anthropic guardado como veio");
+                        partes.push(Parte::Bloco { bruto: b.clone() });
+                    }
+                    // Bloco sem `type` não dá para reconhecer nem para devolver.
+                    None => {}
                 }
             }
             let motivo_parada = match v["stop_reason"].as_str() {
@@ -780,11 +804,12 @@ pub async fn conversar(
             status: 0,
             trecho: format!("saída bloqueada antes do envio: {e:?}"),
             espera_s: None,
+            repetir: None,
         });
     }
     // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
     // Um 307/308 dentro da GhostCLI é seguido com recibo novo para o novo destino.
-    let resp = crate::redirecionamento::enviar(
+    let mut resp = crate::redirecionamento::enviar(
         &cliente,
         crate::redirecionamento::Envio {
             metodo: reqwest::Method::POST,
@@ -798,6 +823,7 @@ pub async fn conversar(
             status: 0,
             trecho,
             espera_s: None,
+            repetir: None,
         },
         |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
     )
@@ -805,15 +831,19 @@ pub async fn conversar(
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let cab_resp = resp.headers().clone();
-    let texto = resp
-        .text()
-        .await
-        .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
+    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
+        Ok(t) => t,
+        Err(crate::corpo::Falha::Rede(e)) => {
+            return Err(erro_de_rede_com(e, p.chave, p.tempo_limite))
+        }
+        Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
+    };
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
+            repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }
     // A chave nunca sai: tirada do texto antes de qualquer leitura.
@@ -1176,6 +1206,48 @@ mod tests {
         ped.raciocinio = None;
         let (_, _, corpo) = montar_conversa(&ped).unwrap();
         assert!(corpo.get("reasoning_effort").is_none());
+    }
+
+    /// O bloco que o zylos não conhece não se perde: fica na conversa (no meio, entre
+    /// os outros), não é texto da resposta, não vai para a OpenAI e volta à Anthropic
+    /// idêntico.
+    #[test]
+    fn bloco_desconhecido_da_anthropic_volta_como_veio() {
+        let bruto =
+            json!({"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}});
+        let a = json!({
+          "content": [
+         {"type": "thinking", "thinking": "vou pesquisar", "signature": "s1"},
+         {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}},
+          {"type": "text", "text": "achei"},
+          {"type": "text", "text": ""}
+        ],
+          "stop_reason": "end_turn"
+        });
+        let r = extrair_conversa(Lingua::AnthropicMessages, &a).unwrap();
+        assert_eq!(r.partes.len(), 3);
+        assert!(matches!(&r.partes[0], Parte::Raciocinio { texto,.. } if texto == "vou pesquisar"));
+        assert_eq!(
+            &r.partes[1],
+            &Parte::Bloco {
+                bruto: bruto.clone()
+            }
+        );
+        assert!(matches!(&r.partes[2], Parte::Texto { texto } if texto == "achei"));
+        // Texto e raciocínio não trazem o bloco.
+        assert_eq!(r.texto(), "achei");
+        assert_eq!(r.raciocinio(), "vou pesquisar");
+        // Anthropic: volta igual.
+        let blocos = super::partes_anthropic(&r.partes);
+        assert_eq!(blocos.len(), 3);
+        assert_eq!(blocos[1], bruto);
+        // OpenAI: nem como texto, nem como bloco de complemento.
+        let s = super::texto_das_partes(&r.partes);
+        assert_eq!(s, "achei");
+        assert!(
+            !s.contains("server_tool_use") && !s.contains("web_search"),
+            "{s}"
+        );
     }
 
     /// O raciocínio da Anthropic volta com a assinatura (exigido no meio do uso de

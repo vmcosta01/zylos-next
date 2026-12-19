@@ -5815,6 +5815,7 @@ fn caracteres_partes(partes: &[Parte]) -> usize {
             Parte::Raciocinio { texto, cifrado, .. } => {
                 texto.len() + cifrado.as_ref().map_or(0, String::len)
             }
+            Parte::Bloco { bruto } => bruto.to_string().len(),
         })
         .sum()
 }

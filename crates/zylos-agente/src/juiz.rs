@@ -229,6 +229,7 @@ mod tests {
                     status: 503,
                     trecho: "x".into(),
                     espera_s: None,
+                    repetir: None,
                 }),
             }
         }
