@@ -1138,7 +1138,7 @@ mod tests {
         let fim = Instant::now() + Duration::from_secs(5);
         loop {
             let exe = env::current_exe().unwrap();
-            let nome = exe.file_name().unwrap().to_string_lossy();
+            let nome = exe.file_stem().unwrap().to_string_lossy();
             let p = presos(estado, 1, pids, &[&nome]);
             if p.is_empty() || Instant::now() >= fim {
                 return p;
@@ -1220,7 +1220,7 @@ mod tests {
         assert!(presos(&estado, 1, &[], &[]).is_empty());
         let copia = estado.clone();
         let exe = env::current_exe().unwrap();
-        let nome = exe.file_name().unwrap().to_string_lossy();
+        let nome = exe.file_stem().unwrap().to_string_lossy();
         let p = presos(&estado, 1, &[std::process::id()], &[&nome]);
         assert_eq!(p.len(), 2, "{p:?}");
         assert!(p[0].contains("1 cópia"), "{p:?}");
