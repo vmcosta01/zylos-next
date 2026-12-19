@@ -776,6 +776,8 @@ pub struct Contexto {
     /// Passo a passo (F25.1b): cada nó espera uma licença antes de rodar. Antes de esperar,
     /// avisa `{"no", "estado": "esperando", "entrada"}` com o que o nó vai receber.
     pub passo_a_passo: Option<Arc<tokio::sync::Semaphore>>,
+    /// F60.11: quantos fluxos acima deste chamaram até aqui (0 = o fluxo de fora).
+    pub profundidade_chamada: u32,
 }
 
 impl Contexto {
@@ -1075,6 +1077,12 @@ async fn rodar_no(
             _ => deps,
         }),
         "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
+        // F60.11: encaixe vazio só repassa o que chegou; chamar roda outro fluxo.
+        "encaixe" => Ok(deps),
+        "chamar" => {
+            let motor = motor.ok_or_else(sem_motor)?;
+            crate::fluxos_api::chamar(motor, &payload, ctx).await
+        }
         "humano" => simples(
             rodar_humano(
                 motor.ok_or_else(sem_motor)?,

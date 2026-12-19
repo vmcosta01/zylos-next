@@ -536,6 +536,8 @@ pub fn importar_completo(v: &Value, id: &str) -> Result<Importacao, String> {
             webhook: false,
             incidente: None,
             gatilho_evento: None,
+            base: None,
+            encaixes: Default::default(),
         },
         avisos,
         bots,

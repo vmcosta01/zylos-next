@@ -17,6 +17,8 @@ Ele também pode rodar por agenda (cron) ou por webhook. No cockpit, a aba **Flu
 | `juntar` | Junta as saídas anteriores ou preenche um modelo de texto. | `modelo` |
 | `humano` | Abre um pedido na caixa de aprovações e espera a decisão. | `mensagem`, `espera_segundos` |
 | `saida` | O resultado do fluxo. | `valor` |
+| `chamar` | Roda outro fluxo com as entradas dadas; a saída são os blocos `saida` dele. | `fluxo`, `entradas` |
+| `encaixe` | Lugar onde um fluxo derivado põe passos. Vazio, só repassa o que chegou. | `nome` |
 
 Nos textos, `{{bloco.campo}}` lê a saída de outro bloco, `{{entrada.x}}` lê as entradas
 e, dentro de um laço, `{{item}}` e `{{indice}}` leem o item atual. Os ids `entrada`,
@@ -110,6 +112,38 @@ Tudo fica em `ZYLOS_FLUXOS_DIR` (padrão `~/.zylos/fluxos`). Cada gravação cri
 O registro de uma execução traz `situacao` (`rodando`, `ok`, `falhou` ou `cancelado`),
 `origem` (`manual`, `agenda` ou `webhook`), `nos` (o estado final de cada bloco),
 `saidas` (os blocos `saida` que rodaram) e `resultados` (a saída de cada bloco).
+
+## Fluxos que chamam fluxos, encaixes e condições explicadas (F60.11)
+
+**Chamar.** O bloco `chamar` roda outro fluxo do mesmo dono:
+`{"fluxo": "resumir", "entradas": {"texto": "{{ler.resposta}}"}}`. As entradas aceitam
+`{{bloco.campo}}`; o resultado é `{<id da saída>: valor}` do fluxo chamado (leia com
+`{{bloco.<saida>}}`). O contrato do fluxo chamado é o que ele usa: ids dos blocos de
+entrada, propriedades de `entradas_schema` e os `entrada.<nome>` que os blocos leem; as
+obrigatórias são o `required` de `entradas_schema`. Ao gravar e ao rodar, o zylos recusa
+entrada que o outro fluxo não usa, obrigatória faltando, fluxo que não existe, ciclo
+(a chama b chama a) e mais de 4 níveis de chamada.
+
+**Encaixes.** Um fluxo pronto marca com blocos `encaixe` onde outros podem acrescentar
+passos. Um fluxo derivado não copia a base: diz só `base` e o que vai em cada encaixe.
+
+```json
+{"id": "revisar-meu", "nome": "Revisar (meu projeto)", "base": "revisar",
+ "encaixes": {"antes_de_revisar": {
+   "nos": [{"id": "lint", "tipo": "ferramenta", "config": {"ferramenta": "testes.rodar"}}],
+   "arestas": []}}}
+```
+
+Ao rodar, o que chegava no encaixe chega nos primeiros passos do trecho e o que saía dele
+sai dos últimos. Mudou a base, o derivado acompanha. Encaixe que a base não tem, id que já
+existe na base, ou entrada, saída e encaixe dentro do trecho são recusados.
+
+**Condições explicadas.** `POST /api/v1/fluxos/validar` devolve também `avisos`: condições
+que valem mas podem não dizer o que parecem. Cada aviso diz o que vai acontecer de verdade
+e mostra como o zylos lê, com parênteses (`!a == b` é lido como `!(a == b)`; `a || b && c`
+como `a || (b && c)`; comparação de dois valores fixos é sempre igual; campo sozinho vale
+pela "verdade" do valor). O texto sugerido é a própria leitura do zylos: trocar por ele
+nunca muda nem inverte o resultado.
 
 ## Passo a passo
 
