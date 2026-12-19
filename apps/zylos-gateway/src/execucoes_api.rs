@@ -1398,6 +1398,19 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
             post(crate::eventos_api::post_link),
         )
         .route("/eventos/:token", post(crate::eventos_api::post_evento))
+        .route(
+            "/execucoes/:id/visitante",
+            post(crate::visitante_api::post_criar),
+        )
+        .route(
+            "/execucoes/:id/visitantes",
+            get(crate::visitante_api::get_lista),
+        )
+        .route(
+            "/visitantes/:vid",
+            axum::routing::delete(crate::visitante_api::delete_revogar),
+        )
+        .route("/visitante/:token", get(crate::visitante_api::get_ver))
         .route("/execucoes/:id/contexto", get(get_contexto))
         .route("/execucoes/:id/pontos", get(get_pontos))
         .route("/previas", get(get_previas).post(post_previa))

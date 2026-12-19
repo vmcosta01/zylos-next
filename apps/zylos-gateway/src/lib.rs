@@ -139,6 +139,7 @@ pub mod token_processo;
 pub mod tokens_pessoais;
 pub mod trajetorias_api;
 pub mod vinculos;
+pub mod visitante_api;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
