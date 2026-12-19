@@ -22,7 +22,7 @@ enum AcaoDocumentos {
     },
     /// Confere arquivos (ou pastas: .md, .txt, .rs) contra uma lista de termos proibidos (F45.7)
     Proibidos {
-        /// A lista: um termo ou uma impressão sha256:<hex> por linha
+        /// A lista: um termo ou uma impressão `sha256:<hex>` por linha
         lista: PathBuf,
         /// Arquivos ou pastas a conferir
         #[arg(required = true)]
@@ -67,7 +67,7 @@ enum AcaoDocumentos {
 enum AcaoReorganizar {
     /// Mostra o que o plano faria e o hash a aprovar
     Propor {
-        /// O plano: [[mover]] de = "a/x.md" para = "b/x.md"
+        /// O plano: `[[mover]] de = "a/x.md" para = "b/x.md"`
         plano: PathBuf,
         /// A pasta do projeto (padrão: a atual)
         #[arg(long)]
