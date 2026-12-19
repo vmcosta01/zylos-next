@@ -11,7 +11,8 @@ use zylos_evolucao::experimento::alvo::Alvo;
 use zylos_evolucao::experimento::blocos::Bloco;
 use zylos_evolucao::experimento::git::{GitLocal, Repositorio};
 use zylos_evolucao::experimento::laco::{
-    ganho_percentual, rodar, tabela_markdown, Contexto, Desfecho, Propositor, Proposta, Revisor,
+    ganho_percentual, rodar, tabela_markdown, Bots, Contexto, Desfecho, Estrategista, Propositor,
+    Proposta, Revisor,
 };
 
 fn tem_git() -> bool {
@@ -186,8 +187,11 @@ async fn laco_rodando_as_sete_tentativas() {
         &alvo_caminho,
         &repo,
         raiz,
-        &propositor,
-        Some(&RevisorTeimoso),
+        Bots {
+            propositor: &propositor,
+            revisor: Some(&RevisorTeimoso),
+            estrategista: None,
+        },
         &pasta_saida,
     )
     .await
@@ -262,4 +266,126 @@ async fn laco_rodando_as_sete_tentativas() {
     assert!(t.contains("mantida"), "tabela: {}", t);
     assert!(t.contains("passou do tempo"), "tabela: {}", t);
     assert!(t.contains("recusada: o revisor recusou"), "tabela: {}", t);
+}
+
+/// Propositor falso que insiste na mesma ideia até receber uma direção nova (F43.17).
+struct PropositorTeimoso;
+
+#[async_trait]
+impl Propositor for PropositorTeimoso {
+    async fn propor(&self, c: &Contexto<'_>) -> Result<Proposta, String> {
+        Ok(match c.direcao {
+            None => proposta("baixa para nove", vec![bloco("valor.txt", "10", "9")]),
+            Some(_) => proposta("baixa para sete", vec![bloco("valor.txt", "9", "7")]),
+        })
+    }
+}
+
+struct EstrategistaFixo;
+
+#[async_trait]
+impl Estrategista for EstrategistaFixo {
+    async fn novas_direcoes(&self, _c: &Contexto<'_>, _motivo: &str) -> Result<String, String> {
+        Ok("tente sete".into())
+    }
+}
+
+/// Repositório git temporário com o valor e o script de medição; devolve o alvo.
+fn montar_repo(raiz: &Path, fora: &Path) -> (Alvo, PathBuf) {
+    let (nome_script, script, alvo_toml) = if cfg!(windows) {
+        ("medir.cmd", MEDIR_CMD, ALVO_TOML_WINDOWS)
+    } else {
+        ("medir.sh", MEDIR_SH, ALVO_TOML_UNIX)
+    };
+    std::fs::write(raiz.join("valor.txt"), "10\n").unwrap();
+    std::fs::write(raiz.join(nome_script), script).unwrap();
+    if cfg!(windows) {
+        std::fs::write(raiz.join("medir.sh"), script).unwrap();
+    } else {
+        std::fs::write(raiz.join("medir.cmd"), MEDIR_CMD).unwrap();
+    }
+    let caminho = fora.join("alvo.toml");
+    std::fs::write(&caminho, alvo_toml).unwrap();
+    git_ok(raiz, &["init", "-b", "main"]);
+    git_ok(raiz, &["add", "-A"]);
+    git_ok(raiz, &["commit", "-m", "inicial"]);
+    (Alvo::ler(&caminho).unwrap(), caminho)
+}
+
+#[tokio::test]
+async fn ideia_repetida_troca_estrategia_antes_da_paciencia() {
+    if !tem_git() {
+        return;
+    }
+    let dir_raiz = tempfile::tempdir().unwrap();
+    let raiz = dir_raiz.path();
+    let dir_fora = tempfile::tempdir().unwrap();
+    let (alvo, caminho) = montar_repo(raiz, dir_fora.path());
+    let alvo = Alvo {
+        max_tentativas: 4,
+        paciencia: Some(5),
+        ..alvo
+    };
+    let repo = GitLocal {
+        raiz: raiz.to_path_buf(),
+    };
+    let r = rodar(
+        &alvo,
+        &caminho,
+        &repo,
+        raiz,
+        Bots {
+            propositor: &PropositorTeimoso,
+            revisor: None,
+            estrategista: Some(&EstrategistaFixo),
+        },
+        &dir_fora.path().join("saida"),
+    )
+    .await
+    .unwrap();
+
+    // 1 mantida, 2 e 3 recusadas por repetição, troca depois da 3, 4 mantida na direção nova
+    assert_eq!(r.trocas.len(), 1, "{:?}", r.trocas);
+    assert_eq!(r.trocas[0].apos_tentativa, 3);
+    assert!(r.trocas[0].motivo.contains("repetiu"), "{:?}", r.trocas);
+    assert_eq!(r.trocas[0].direcao, "tente sete");
+    assert_eq!(r.linhas[4].desfecho, Desfecho::Mantida);
+    assert_eq!(r.melhor, 7.0);
+    assert!(tabela_markdown(&r).contains("Troca de estratégia depois da tentativa 3"));
+}
+
+#[tokio::test]
+async fn paciencia_para_sem_ganho() {
+    if !tem_git() {
+        return;
+    }
+    let dir_raiz = tempfile::tempdir().unwrap();
+    let raiz = dir_raiz.path();
+    let dir_fora = tempfile::tempdir().unwrap();
+    let (alvo, caminho) = montar_repo(raiz, dir_fora.path());
+    let alvo = Alvo {
+        max_tentativas: 10,
+        paciencia: Some(3),
+        ..alvo
+    };
+    let repo = GitLocal {
+        raiz: raiz.to_path_buf(),
+    };
+    let r = rodar(
+        &alvo,
+        &caminho,
+        &repo,
+        raiz,
+        Bots {
+            propositor: &PropositorTeimoso,
+            revisor: None,
+            estrategista: None,
+        },
+        &dir_fora.path().join("saida"),
+    )
+    .await
+    .unwrap();
+    // base, 1 mantida e 3 repetidas: a paciência de 3 para antes da quinta
+    assert_eq!(r.linhas.len(), 5, "{:?}", r.linhas);
+    assert!(r.trocas.is_empty());
 }
