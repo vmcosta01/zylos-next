@@ -553,12 +553,22 @@ impl Catalogo {
 /// cliente vai sem proxy: um proxy corporativo não alcança a casa e veria a conversa.
 /// Nos outros casos devolve o próprio `base` (barato: o `Client` é um `Arc`).
 pub async fn cliente_para(base: &reqwest::Client, p: &Provedor) -> Result<reqwest::Client, String> {
+    cliente_para_com(base, p, reqwest::redirect::Policy::default).await
+}
+
+async fn cliente_para_com(
+    base: &reqwest::Client,
+    p: &Provedor,
+    redirecionar: fn() -> reqwest::redirect::Policy,
+) -> Result<reqwest::Client, String> {
     if !p.rede_interna || !p.endereco.starts_with("http://") || host_desta_maquina(&p.endereco) {
         return Ok(base.clone());
     }
     let url = reqwest::Url::parse(&p.endereco).map_err(|e| format!("endereço inválido: {e}"))?;
     let porta = url.port_or_known_default().unwrap_or(80);
-    let construtor = reqwest::Client::builder().no_proxy();
+    let construtor = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(redirecionar());
     match url.host() {
         Some(url::Host::Domain(nome)) => {
             let enderecos: Vec<SocketAddr> = tokio::net::lookup_host((nome, porta))
@@ -581,6 +591,16 @@ pub async fn cliente_para(base: &reqwest::Client, p: &Provedor) -> Result<reqwes
         }
         _ => construtor.build().map_err(|e| format!("cliente HTTP: {e}")),
     }
+}
+
+/// 63.3 — Cliente que nunca segue redirecionamento (a chave iria junto para outro
+/// endereço). Na rede interna, mantém o nome preso no IP conferido, como [`cliente_para`].
+pub async fn cliente_sem_redirecionar(p: &Provedor) -> Result<reqwest::Client, String> {
+    let base = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("cliente HTTP: {e}"))?;
+    cliente_para_com(&base, p, reqwest::redirect::Policy::none).await
 }
 
 #[cfg(test)]

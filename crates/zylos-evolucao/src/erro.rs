@@ -31,6 +31,12 @@ pub enum ErroEvolucao {
     /// O laço gastou o sub-teto dele (36.5); o diário pode ter sobra.
     #[error("o laço esgotou o sub-teto: US$ {gasto:.4} de US$ {sub_teto:.2}")]
     OrcamentoLacoEsgotado { gasto: f64, sub_teto: f64 },
+    /// 63.2 — A cota do provedor está no limite numa janela (5 h, semana, mês).
+    #[error("cota do provedor no limite na janela {janela}")]
+    CotaBloqueada { janela: String },
+    /// 63.2 — Não deu para medir a cota; para por cautela (não é "gastei demais").
+    #[error("não consegui medir a cota do provedor: {motivo}")]
+    CotaNaoMedida { motivo: String },
     /// O manifesto da superfície editável (36.7) é inválido.
     #[error("manifesto da superfície inválido: {0}")]
     Manifesto(String),

@@ -1765,7 +1765,10 @@ fn ganchos_do_bot(
     let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
     let fontes = zylos_ganchos::fontes_padrao(&casa, pasta_bots, Some(bot), projeto);
     let ap = zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa))?;
+    // 63.6: o dono desliga um gancho pesado sem apagar a regra.
+    let desligados = zylos_ganchos::ler_desligados(&zylos_ganchos::arquivo_desligados(&casa));
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
+        .map(|(g, avisos)| (g.com_desligados(desligados), avisos))
 }
 
 /// F32.8: as políticas em camadas que valem para o bot: `<dados>/politicas.toml`,

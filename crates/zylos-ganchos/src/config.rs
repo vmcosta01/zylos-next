@@ -61,6 +61,17 @@ impl Evento {
     ];
 
     /// Pode barrar a ação (nos outros, "bloquear" vira só aviso).
+    /// Roda a cada mensagem, turno ou arquivo gravado (63.6: tempo padrão curto).
+    pub fn frequente(self) -> bool {
+        matches!(
+            self,
+            Evento::EnviarMensagem
+                | Evento::InicioTurno
+                | Evento::ArquivoMudou
+                | Evento::Orientacao
+        )
+    }
+
     pub fn pode_bloquear(self) -> bool {
         matches!(
             self,
@@ -163,6 +174,9 @@ pub struct Gancho {
 }
 
 pub const TEMPO_PADRAO_S: u64 = 60;
+/// 63.6 — Padrão curto para os eventos que rodam a cada mensagem ou arquivo (o laço não pode
+/// ficar pesado por um gancho lento). Quem precisa de mais diz `tempo_limite_s`.
+pub const TEMPO_PADRAO_FREQUENTE_S: u64 = 10;
 pub const TEMPO_MAX_S: u64 = 1800;
 /// Quanto um gancho de `fim_turno` sem pausa pode segurar o turno (F39.52).
 pub const TETO_FIM_TURNO: std::time::Duration = std::time::Duration::from_secs(10);
@@ -171,7 +185,11 @@ impl Gancho {
     pub fn tempo_limite(&self) -> std::time::Duration {
         std::time::Duration::from_secs(
             self.tempo_limite_s
-                .unwrap_or(TEMPO_PADRAO_S)
+                .unwrap_or(if self.evento.frequente() {
+                    TEMPO_PADRAO_FREQUENTE_S
+                } else {
+                    TEMPO_PADRAO_S
+                })
                 .clamp(1, TEMPO_MAX_S),
         )
     }
