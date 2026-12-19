@@ -113,8 +113,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 6 | 4 | 🟡 | #311 (plano), #315, #319, #323, #375 |
+| F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **319** | **283** | **182** | | |
+| **Total** | **803** | **319** | **283** | **196** | | |
 
 ---
 
@@ -1350,6 +1351,26 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
 | 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ✅ | #323 | `deny.toml` bane `zylos-modelo-falso` fora de `zylos-pensar`/`zylos-gateway` e as features de teste; teste `xtask/src/dubles.rs` (`dubles_so_em_teste`); `cargo deny check bans` reprova ao pôr o dublê no daemon | — |
+
+### F72 — Não perder, não repetir, não vazar (ideias do Omega)
+Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seção F72. Análise: `docs/reverse-engineering/omega-2026-12-19.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 72.1 | Gravação que sobrevive a queda de energia: `escrita_segura.rs::gravar_atomico` … | ⬜ | — | — | — |
+| 72.2 | Parar se não deu para anotar: quando `efeitos.rs::LivroEfeitos` não consegue gr… | ⬜ | — | — | — |
+| 72.3 | Segredo cortado ao meio também é escondido: `RedatorFluxo::empurrar(&str) -> St… | ⬜ | — | — | — |
+| 72.4 | Aprovou isto, roda exatamente isto: o sha256 dos argumentos canônicos aprovados… | ⬜ | — | — | — |
+| 72.5 | Um dono por execução + plano de volta: retomar só com `UPDATE ... WHERE estado … | ⬜ | — | — | — |
+| 72.6 | Acabamento dos recibos: forma canônica única (chaves ordenadas, recusa CR/LF/NU… | ⬜ | — | — | — |
+| 72.7 | Apagar com volta atrás na memória: o que a limpeza automática apaga vai para lá… | ⬜ | — | — | — |
+| 72.8 | Pastas protegidas com impressão digital: raiz Merkle de (caminho, tipo, tamanho… | ⬜ | — | — | — |
+| 72.9 | "O que ele sabia em 12/03?": cada lembrança ganha `vale_de/vale_ate` e `anotada… | ⬜ | — | — | — |
+| 72.10 | Saída para a internet sem truque de DNS: resolve uma vez, confere (nega privado… | ⬜ | — | — | — |
+| 72.11 | Abrir arquivo sem cair em atalho trocado: leitura que recusa ponto de reanálise… | ⬜ | — | — | — |
+| 72.12 | Variáveis perigosas barradas ao iniciar programas filhos: o lançador remonta o … | ⬜ | — | — | — |
+| 72.13 | Programas externos conferidos: docker e git chamados pelo zylos ficam presos a … | ⬜ | — | — | — |
+| 72.14 | Resposta atrasada não entra: o canal de envio confere fase da execução e id do … | ⬜ | — | — | — |
 
 ---
 
