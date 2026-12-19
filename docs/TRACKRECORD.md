@@ -569,7 +569,7 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 | 34.15 | (P2) Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | ⬜ | — | — | — |
 | 34.16 | (P2) Busca instantânea de arquivos no Windows lendo MFT e USN do NTFS | ⬜ | — | — | — |
 | 34.17 | (P2) Upload retomável TUS 1.0 no gateway e no celular | ⬜ | — | — | — |
-| 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | 🟡 | #431 | Em `crates/zylos-pensar/src/hardware.rs`: `detectar`, `sugerir`, `texto`, `CATALOGO` (RAM, núcleos e GPU só com std; até 3 tags do Ollama que cabem); 14 testes de unidade. Falta ligar ao `zylos provedores descobrir`/cockpit e conferir no PC | — |
+| 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | 🟡 | #431 | Em `crates/zylos-pensar/src/hardware.rs`: `detectar`, `sugerir`, `texto`, `CATALOGO` (RAM, núcleos e GPU só com std; até 3 tags do Ollama que cabem); 14 testes de unidade. Falta ligar ao `zylos provedores descobrir`/cockpit e conferir no PC | aceite: no PC do Victor, `zylos provedores descobrir` mostra a RAM e a GPU certas e sugere um modelo que roda |
 | 34.18 | (P0) Laço de melhoria do próprio harness com portão: um módulo por vez, teto de tokens, zero regressão (F33 trilha A) | 🟡 | #132 | `ReplayHermetico` como avaliador do portão | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 34.19 | (P0) Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | 🟡 | #107 | 30 funcionalidades em 10 sessões com commit por sessão (sessao_longa.rs) | Falta aceite com modelo real no PC do Victor |
 | 34.20 | (P1) Memória em três camadas (rastro bruto, wiki, skills) com baseline de RAG cru e auditorias de mutação | ⬜ | — | — | — |
@@ -605,7 +605,7 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reve
 | 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | 🟡 | #442 | `crates/zylos-terminais` (buffer, detector por manifesto, PTY, gerente; 10 testes). Falta ligar ao daemon, gateway e cockpit (lote 2). aceite: um agente de terceiros num terminal vivo pede confirmação e o aviso "esperando você" chega ao cockpit | — |
 | 32.14 | Navegador do desktop com cookies importados (com consentimento) | ⬜ | — | — | — |
 | 32.15 | Cartão de uso único para compras do agente | ⬜ | — | — | — |
-| 32.16 | Roteador por classificador com memória de recompensa | 🟡 | #434 | Em `crates/zylos-agente/src/recompensa.rs`: 8 vizinhos, abstém abaixo de 0,6, o mais barato entre os melhores; `[modelos] rotear = "recompensa"`; 12 testes. Falta a rodada de 200 tarefas com modelos reais | — |
+| 32.16 | Roteador por classificador com memória de recompensa | 🟡 | #434 | Em `crates/zylos-agente/src/recompensa.rs`: 8 vizinhos, abstém abaixo de 0,6, o mais barato entre os melhores; `[modelos] rotear = "recompensa"`; 12 testes. Falta a rodada de 200 tarefas com modelos reais | aceite: rodada de 200 tarefas com modelos reais, custo menor que o modelo fixo com qualidade igual ou maior |
 
 ### F35 — Lições da rodada de concorrentes de 2026-12-02
 
@@ -633,21 +633,21 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 | # | Fase | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | C0 | avulso | ✅ | — | `orchestrate_api.rs`: `ground` obrigatório, `refuted` = voto inválido; testes `painel_*` · aceite no PC 2026-12-18 (#438): testes da worktree: Testes painel_* do orchestrate_api cobrem ground obrigatorio e refutacao que veta; todos passam. | — |
-| C1, C3, C6, C15 | F32.3 | 🟡 | #432 | Em `crates/zylos-agente/src/catraca.rs` (C1), `crates/zylos-agente/src/esbocos.rs` (C6): catraca de asserções e esboço barram o "terminei"; C3 juiz com cadeia de reserva (`testes_c3`), C15 racionalização e suíte sem mordida reprovam (`testes_c15`). Falta execução real no PC | — |
-| C2 | F15 / F27.12 | 🟡 | #432 | Em `crates/zylos-agente/src/alvo_aprovado.rs`: SHA-256 dos arquivos-alvo no pedido; byte mudado derruba a aprovação; 4 testes + laço `alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao` | — |
-| C4, C5 | F25.2 | 🟡 | #432 | Em `crates/zylos-agente/src/leituras.rs` (C4: releitura igual devolve "já lido"; leitura sem faixa recortada em 20 KB) e `crates/zylos-agente/src/imagens_pedido.rs` (C5: só as 3 últimas imagens vão ao modelo). Falta medir tokens no PC | — |
-| C7, C8 | F32.6 | 🟡 | #432 | Em `xtask/src/guardas.rs`: C8 coberto pelo catálogo de guardas (F58.8), com 3 guardas novas do CÓRTEX (C22, C2, C1); C7 já coberto pela F63 | — |
-| C9 | F13.5 | 🟡 | #432 | Em `xtask/src/simulados.rs`: `cargo xtask simulados` exige `#N` em todo `// SIMULADO:`; no noturno, `--abertas` reprova issue fechada; 6 testes. Falta a primeira rodada do noturno | — |
+| C1, C3, C6, C15 | F32.3 | 🟡 | #432 | Em `crates/zylos-agente/src/catraca.rs` (C1), `crates/zylos-agente/src/esbocos.rs` (C6): catraca de asserções e esboço barram o "terminei"; C3 juiz com cadeia de reserva (`testes_c3`), C15 racionalização e suíte sem mordida reprovam (`testes_c15`). Falta execução real no PC | aceite: execução real no PC em que teste enfraquecido e esboço barram o "terminei" e o juiz desce para a reserva |
+| C2 | F15 / F27.12 | 🟡 | #432 | Em `crates/zylos-agente/src/alvo_aprovado.rs`: SHA-256 dos arquivos-alvo no pedido; byte mudado derruba a aprovação; 4 testes + laço `alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao` | aceite: aprovação real no cockpit com o arquivo mudado depois do pedido, recusada com o motivo |
+| C4, C5 | F25.2 | 🟡 | #432 | Em `crates/zylos-agente/src/leituras.rs` (C4: releitura igual devolve "já lido"; leitura sem faixa recortada em 20 KB) e `crates/zylos-agente/src/imagens_pedido.rs` (C5: só as 3 últimas imagens vão ao modelo). Falta medir tokens no PC | aceite: execução real no PC com 20 capturas, medindo os tokens antes e depois |
+| C7, C8 | F32.6 | 🟡 | #432 | Em `xtask/src/guardas.rs`: C8 coberto pelo catálogo de guardas (F58.8), com 3 guardas novas do CÓRTEX (C22, C2, C1); C7 já coberto pela F63 | aceite: apagar no PC um trecho guardado e ver o CI ficar vermelho |
+| C9 | F13.5 | 🟡 | #432 | Em `xtask/src/simulados.rs`: `cargo xtask simulados` exige `#N` em todo `// SIMULADO:`; no noturno, `--abertas` reprova issue fechada; 6 testes. Falta a primeira rodada do noturno | aceite: primeira rodada do noturno com `--abertas` reprovando issue fechada |
 | C10 | F31 / F20 | ⬜ | — | — | — |
 | C11 | F32.7 / F20 | ⬜ | — | — | — |
-| C12, C13 | F32.16 | 🟡 | #432 | Em `crates/zylos-pensar/src/sigilo.rs`: `[modelos] sigilo = true` recusa provedor fora da máquina e da rede de casa (C12, desligado por padrão). C13 (roteador por classificador) ainda não liga à marca de sigilo | — |
+| C12, C13 | F32.16 | 🟡 | #432 | Em `crates/zylos-pensar/src/sigilo.rs`: `[modelos] sigilo = true` recusa provedor fora da máquina e da rede de casa (C12, desligado por padrão). C13 (roteador por classificador) ainda não liga à marca de sigilo | aceite: execução real com `sigilo = true` e ollama local, recusando o provedor de fora |
 | C14 | F22.7 | ⬜ | — | — | — |
-| C16 | F32.8 | 🟡 | #432 | Em `crates/zylos-ganchos/src/config.rs`: `ganchos.toml` com chave de texto livre é recusado com erro claro; 2 testes | — |
+| C16 | F32.8 | 🟡 | #432 | Em `crates/zylos-ganchos/src/config.rs`: `ganchos.toml` com chave de texto livre é recusado com erro claro; 2 testes | aceite: `ganchos.toml` real com chave de texto livre recusado na subida do gateway |
 | C17 | F20 | ⬜ | — | — | — |
 | C18 | F25.1e | ⬜ | — | — | — |
 | C19 | condicional | ⬜ | — | — | — |
-| C20 | F23.4 | 🟡 | #432 | Em `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs`: nonce da subida no bloco tEXt do PNG; E2E só conta print da corrida (`print_de_outra_corrida_nao_conta`). Falta o E2E do desktop no Windows | — |
-| C22 | F27.12 | 🟡 | #432 | Em `crates/zylos-ferramentas/src/trailer.rs`: `com_trailer_execucao` põe `Execucao: <id>` no commit do agente e da sessão longa; 5 testes + commit real. Falta execução real no PC | — |
+| C20 | F23.4 | 🟡 | #432 | Em `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs`: nonce da subida no bloco tEXt do PNG; E2E só conta print da corrida (`print_de_outra_corrida_nao_conta`). Falta o E2E do desktop no Windows | aceite: E2E do desktop no Windows contando só os prints com o nonce da corrida |
+| C22 | F27.12 | 🟡 | #432 | Em `crates/zylos-ferramentas/src/trailer.rs`: `com_trailer_execucao` põe `Execucao: <id>` no commit do agente e da sessão longa; 5 testes + commit real. Falta execução real no PC | aceite: execução real no PC com `git log -1` mostrando `Execucao: <id>` |
 
 ### F33 — Evolução, aprendizado, assimilação e correção (trilhas A, B, C e D)
 

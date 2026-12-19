@@ -112,6 +112,7 @@ mod testes {
                 Parte::Texto { texto } => format!("T:{texto}"),
                 Parte::Imagem { base64, .. } => format!("I:{base64}"),
                 Parte::Raciocinio { texto, .. } => format!("R:{texto}"),
+                Parte::Bloco { .. } => "B".to_string(),
             })
             .collect()
     }
