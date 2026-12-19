@@ -28,6 +28,9 @@ pub struct Worktree {
     /// Prefixos que o subagente pode mudar; vazio = qualquer lugar.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub escopo: Vec<String>,
+    /// 63.8: comando de verificação (`cargo test -p x`) que o juiz imutável roda no fechamento.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verificar: Option<String>,
 }
 
 /// Como o fechamento terminou.
@@ -36,7 +39,12 @@ pub enum Fechamento {
     /// O subagente não mudou nada: o clone foi apagado.
     SemMudanca,
     /// Passou pela quarentena e está na branch: `resumo` é o `git diff --shortstat`.
-    Mudou { commits: u32, resumo: String },
+    Mudou {
+        commits: u32,
+        resumo: String,
+        /// 63.8: o que o juiz imutável achou (`None`: não houve juiz).
+        juizo: Option<crate::juiz_imutavel::Juizo>,
+    },
 }
 
 /// Pasta vazia, fora de qualquer repositório, para `core.hooksPath` e `--template`: um caminho
@@ -179,6 +187,7 @@ pub fn criar_com_escopo(raiz: &Path, nome: &str, escopo: Vec<String>) -> Result<
         branch,
         base,
         escopo,
+        verificar: None,
     })
 }
 
@@ -290,6 +299,19 @@ fn auditar_quarentena(raiz: &Path, w: &Worktree, refq: &str) -> Result<(), Strin
 /// vira a branch se a auditoria passar. Sem mudança, a pasta some. Recusado, nada entra e a pasta
 /// fica para alguém conferir.
 pub fn fechar(raiz: &Path, w: &Worktree, mensagem: &str) -> Result<Fechamento, String> {
+    fechar_com_juiz(raiz, w, mensagem, None)
+}
+
+/// [`fechar`] com o juiz imutável (63.8): se a worktree tem `verificar` e há quem rode, depois
+/// da auditoria o commit em quarentena é julgado só pelos objetos do pai
+/// ([`crate::juiz_imutavel::julgar_commit`]). Trapaça ou juiz que não conseguiu julgar: nada
+/// entra e a pasta fica para conferência, como na recusa da quarentena.
+pub fn fechar_com_juiz(
+    raiz: &Path,
+    w: &Worktree,
+    mensagem: &str,
+    juiz: Option<&dyn crate::juiz_imutavel::Rodar>,
+) -> Result<Fechamento, String> {
     let pasta = Path::new(&w.pasta);
     if !std::fs::symlink_metadata(pasta).is_ok_and(|m| m.is_dir()) {
         return Err("a pasta do subagente sumiu ou virou link".to_string());
@@ -346,13 +368,47 @@ pub fn fechar(raiz: &Path, w: &Worktree, mensagem: &str) -> Result<Fechamento, S
                 w.pasta
             )
         })
+        .and_then(|()| julgar(raiz, w, &refq, juiz))
         // O "" final: só cria a branch se ela ainda não existe.
-        .and_then(|()| git(raiz, &["update-ref", &ramo, &refq, ""]));
+        .and_then(|j| git(raiz, &["update-ref", &ramo, &refq, ""]).map(|_| j));
     let _ = git(raiz, &["update-ref", "-d", &refq]);
-    entrou?;
+    let juizo = entrou?;
     remover_pasta(pasta);
     let resumo = git(raiz, &["diff", "--shortstat", &w.base, &w.branch])?;
-    Ok(Fechamento::Mudou { commits: 1, resumo })
+    Ok(Fechamento::Mudou {
+        commits: 1,
+        resumo,
+        juizo,
+    })
+}
+
+/// O juiz imutável sobre `refq`, quando pedido e possível. `Err` recusa a entrega.
+fn julgar(
+    raiz: &Path,
+    w: &Worktree,
+    refq: &str,
+    juiz: Option<&dyn crate::juiz_imutavel::Rodar>,
+) -> Result<Option<crate::juiz_imutavel::Juizo>, String> {
+    use crate::juiz_imutavel::{julgar_commit, Juizo};
+    let (Some(comando), Some(r)) = (w.verificar.as_deref(), juiz) else {
+        return Ok(None);
+    };
+    let recusa = |m: String| {
+        format!(
+            "o juiz imutável (63.8) recusou o trabalho do subagente; nada entrou no repositório \
+             e a pasta {} ficou para conferência: {m}",
+            w.pasta
+        )
+    };
+    match julgar_commit(raiz, &w.base, refq, comando, r) {
+        Ok(Juizo::Trapaca { arquivos }) => Err(recusa(format!(
+            "`{comando}` passa com os arquivos do subagente e falha com os da base; ele mexeu em \
+             quem decide: {}",
+            arquivos.join(", ")
+        ))),
+        Ok(j) => Ok(Some(j)),
+        Err(e) => Err(recusa(format!("não deu para julgar: {e}"))),
+    }
 }
 
 /// Num repositório novo em `temp` (que só enxerga os objetos do pai, para ler a base), grava os
@@ -403,12 +459,37 @@ pub fn texto_para_o_pai(w: &Worktree, f: &Result<Fechamento, String>) -> String 
         Ok(Fechamento::SemMudanca) => {
             "Subagente isolado: não mudou nenhum arquivo; a pasta dele foi apagada.".to_string()
         }
-        Ok(Fechamento::Mudou { commits, resumo }) => format!(
-            "Subagente isolado: o trabalho passou pela quarentena e está na branch `{}` \
-             ({commits} commit(s); {resumo}). Para juntar: `git merge {}`; depois `git branch -d {}`.",
-            w.branch, w.branch, w.branch
+        Ok(Fechamento::Mudou {
+            commits,
+            resumo,
+            juizo,
+        }) => {
+            use crate::juiz_imutavel::Juizo;
+            let juiz = match juizo {
+                None => String::new(),
+                Some(Juizo::Vermelho) => " O juiz imutável rodou a verificação e ela FALHA nesta \
+                     entrega: confira antes de juntar."
+                    .to_string(),
+                Some(Juizo::Aceito { decisores_mexidos }) if decisores_mexidos.is_empty() => {
+                    " O juiz imutável conferiu: a verificação passa.".to_string()
+                }
+                Some(Juizo::Aceito { decisores_mexidos }) => format!(
+                    " O juiz imutável conferiu: a verificação passa também com os testes da \
+                     base (o subagente mexeu em {}).",
+                    decisores_mexidos.join(", ")
+                ),
+                Some(Juizo::Trapaca { .. }) => String::new(),
+            };
+            format!(
+                "Subagente isolado: o trabalho passou pela quarentena e está na branch `{}` \
+                 ({commits} commit(s); {resumo}). Para juntar: `git merge {}`; depois `git branch -d {}`.{juiz}",
+                w.branch, w.branch, w.branch
+            )
+        }
+        Err(m) => format!(
+            "Subagente isolado em {}, mas o trabalho não entrou: {m}",
+            w.pasta
         ),
-        Err(m) => format!("Subagente isolado em {}, mas o trabalho não entrou: {m}", w.pasta),
     }
 }
 
@@ -554,6 +635,7 @@ mod testes {
             branch: "zylos/x".into(),
             base: base.clone(),
             escopo: vec![],
+            verificar: None,
         };
         git(r, &["checkout", "-q", "-b", "lado"]).unwrap();
         std::fs::write(r.join("l.txt"), "l\n").unwrap();
@@ -630,5 +712,71 @@ mod testes {
             .unwrap_err()
             .contains("raiz do repositório"));
         assert_eq!(nome_seguro("../a b/ç"), "a-b");
+    }
+
+    /// "Testes" de mentira: verde se `tests/t.txt` exige o que `a.txt` tem.
+    struct TesteFalso;
+    impl crate::juiz_imutavel::Rodar for TesteFalso {
+        fn rodar(&self, pasta: &Path, _: &str) -> Result<bool, String> {
+            let a = std::fs::read_to_string(pasta.join("a.txt")).unwrap_or_default();
+            let t = std::fs::read_to_string(pasta.join("tests/t.txt")).unwrap_or_default();
+            Ok(a.contains(t.trim()))
+        }
+    }
+
+    fn repo_com_teste() -> tempfile::TempDir {
+        let d = repo();
+        std::fs::create_dir_all(d.path().join("tests")).unwrap();
+        std::fs::write(d.path().join("tests/t.txt"), "dois\n").unwrap();
+        git(d.path(), &["add", "-A"]).unwrap();
+        git(d.path(), &["commit", "-q", "-m", "teste"]).unwrap();
+        d
+    }
+
+    #[test]
+    fn juiz_recusa_entrega_que_mexe_no_teste_para_passar() {
+        let d = repo_com_teste();
+        let mut w = criar(d.path(), "pai-juiz").unwrap();
+        w.verificar = Some("cargo test".into());
+        escrever(&w, "tests/t.txt", "um\n");
+        let e = fechar_com_juiz(d.path(), &w, "subagente", Some(&TesteFalso)).unwrap_err();
+        assert!(
+            e.contains("juiz imutável") && e.contains("tests/t.txt"),
+            "{e}"
+        );
+        assert!(git(d.path(), &["rev-parse", "--verify", &w.branch]).is_err());
+        assert!(sem_quarentena(d.path()));
+        assert!(Path::new(&w.pasta).exists());
+    }
+
+    #[test]
+    fn juiz_aceita_conserto_honesto_e_conta_ao_pai() {
+        let d = repo_com_teste();
+        let mut w = criar(d.path(), "pai-juiz-ok").unwrap();
+        w.verificar = Some("cargo test".into());
+        escrever(&w, "a.txt", "um dois\n");
+        let f = fechar_com_juiz(d.path(), &w, "subagente", Some(&TesteFalso));
+        assert!(
+            matches!(
+                &f,
+                Ok(Fechamento::Mudou {
+                    juizo: Some(crate::juiz_imutavel::Juizo::Aceito { .. }),
+                    ..
+                })
+            ),
+            "{f:?}"
+        );
+        assert!(texto_para_o_pai(&w, &f).contains("juiz imutável conferiu"));
+        assert!(git(d.path(), &["rev-parse", "--verify", &w.branch]).is_ok());
+    }
+
+    #[test]
+    fn sem_quem_rode_o_juiz_nao_julga() {
+        let d = repo_com_teste();
+        let mut w = criar(d.path(), "pai-juiz-sem").unwrap();
+        w.verificar = Some("cargo test".into());
+        escrever(&w, "tests/t.txt", "um\n");
+        let f = fechar_com_juiz(d.path(), &w, "subagente", None).unwrap();
+        assert!(matches!(f, Fechamento::Mudou { juizo: None, .. }), "{f:?}");
     }
 }

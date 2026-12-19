@@ -20,6 +20,7 @@ pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
 pub mod hardware;
+pub mod limites;
 pub mod linguas;
 pub mod memoria_prompt;
 pub mod permissoes;
