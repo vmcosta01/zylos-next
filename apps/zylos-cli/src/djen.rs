@@ -141,6 +141,20 @@ async fn pagina(
         ("pagina", n.to_string()),
         ("itensPorPagina", djen::ITENS_POR_PAGINA.to_string()),
     ];
+    // Leva o número da OAB para fora: recibo antes de enviar. A pessoa pediu esta
+    // consulta pelo próprio comando `zylos djen`.
+    {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let dados = serde_json::to_vec(&consulta).unwrap_or_default();
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::Conector, djen::URL_API),
+            &dados,
+            Consentimento::Aprovacao {
+                id: "zylos djen consulta".into(),
+            },
+        )
+        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
+    }
     for tentativa in 0..2 {
         let r = cliente
             .get(djen::URL_API)

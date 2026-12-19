@@ -46,6 +46,7 @@ Commands:
   autos        Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF
   djen         Consulta o Diário de Justiça Eletrônico pela OAB e avisa as comunicações novas
   portao       Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
+  documentos   Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
   ganchos      Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
   politicas    Políticas em camadas (`politicas.toml`): confere os arquivos e os exemplos
   execucao     Execuções do agente: descrever ou listar direto do banco local (sem gateway)

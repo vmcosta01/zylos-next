@@ -29,13 +29,29 @@ pub struct ArgsProcesso {
 }
 
 async fn consultar(indice: &str, chave: &str, numero_20: &str) -> Result<String> {
+    let url = format!("{}/{indice}/_search", datajud::URL_BASE);
+    let corpo_pedido = datajud::consulta(numero_20);
+    // Leva o número do processo para fora: recibo antes de enviar. A pessoa pediu esta
+    // consulta pelo próprio comando `zylos processo`.
+    {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let dados = serde_json::to_vec(&corpo_pedido).unwrap_or_default();
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::Conector, &url),
+            &dados,
+            Consentimento::Aprovacao {
+                id: "zylos processo consulta".into(),
+            },
+        )
+        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
+    }
     let r = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .user_agent("zylos-processo")
         .build()?
-        .post(format!("{}/{indice}/_search", datajud::URL_BASE))
+        .post(&url)
         .header("Authorization", format!("APIKey {chave}"))
-        .json(&datajud::consulta(numero_20))
+        .json(&corpo_pedido)
         .send()
         .await
         .context("sem resposta do DataJud")?;

@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 392 de 816 tarefas auditadas; 254 com código no master esperando teste real; 165 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 44 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 392 de 816 tarefas auditadas; 265 com código no master esperando teste real; 154 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 45 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -93,9 +93,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 8 | 7 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
-| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 7 | 8 | 2 | 🟡 | #222 (plano), #280, #291, #302, #340, #341 |
+| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 7 | 10 | 0 | 🟡 | #222 (plano), #280, #291, #302, #340, #341, #416 |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 4 | 0 | 🟡 | #223 (plano), #281, #288, #334 |
-| F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
+| F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 9 | 5 | 🟡 | #227 (plano), #391, #405 |
 | F46 Ideias do harness em Rust do openworker | 10 | 2 | 1 | 7 | 🟡 | #233 (plano), #326 |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 8 | 3 | 🟡 | #235, #237 (plano), #336, #339, #342, #343 |
 | F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 5 | 0 | 1 | 🟡 | #236 (plano), #300 |
@@ -116,7 +116,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **816** | **392** | **254** | **165** | | |
+| **Total** | **816** | **392** | **265** | **154** | | |
 
 ---
 
@@ -980,8 +980,8 @@ Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 43.13 | Detector de "sem saldo no modelo": o cartão mostra "esperando saldo desde HH:MM… | ✅ | #340 | `crates/zylos-pensar/src/espera.rs` (`sem_saldo`), `crates/zylos-agente/src/cerebro.rs`; teste `sem_saldo_vira_cartao_e_429_nao` e cockpit `cartao_de_sem_saldo_mostra_desde_quando` | — |
 | 43.14 | Laço noturno de experimentos sobre código com nota medida (generaliza o laço da… | 🟡 | #302 | `zylos evolucao experimento` (`zylos-evolucao`, `tests/experimento.rs`); ver log 2026-12-15 (PR #302) | aceite: alvo real do zylos com ganho medido e `--pr` contra o GitHub |
 | 43.15 | Arquivos que o laço pode mexer declarados (reaproveita 36.7) e comando de mediç… | 🟡 | #302 | medição selada em `zylos-evolucao` (`tests/experimento.rs`: recusa selado e fora da lista); ver log 2026-12-15 (PR #302) | aceite: alvo real do zylos com a medição selada |
-| 43.16 | Regra de simplicidade no portão: ganho pesado contra linhas adicionadas; mesma… | ⬜ | — | — | — |
-| 43.17 | Laço de fora que percebe quando o de dentro empacou (ideias repetidas, rodadas… | ⬜ | — | — | — |
+| 43.16 | Regra de simplicidade no portão: ganho pesado contra linhas adicionadas; mesma… | 🟡 | #416 | Em `crates/zylos-evolucao/src/experimento/laco.rs` (`decidir`, `custo_por_linha_pct`): testes `decidir_pesa_linhas` e `linhas_a_mais_conta_por_bloco` | aceite: rodada real no PC com o alvo do 22.9 |
+| 43.17 | Laço de fora que percebe quando o de dentro empacou (ideias repetidas, rodadas… | 🟡 | #416 | Em `crates/zylos-evolucao/src/experimento/laco.rs` (`empacou`, `Estrategista`, `max_trocas`, `paciencia`): teste `ideia_repetida_troca_estrategia_antes_da_paciencia` | aceite: rodada real no PC com o alvo do 22.9 |
 
 ### F44 — Contexto pesquisável, escrita de skills e portão anti-sorte
 
@@ -1012,16 +1012,16 @@ Aprovada pelo Victor em 2026-12-09 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 45.2 | "Não carregue isto": exclusões do contrato aplicadas pelo carregador, não só pe… | ⬜ | — | — | — |
 | 45.3 | Bloco "portão" em `zylos-fluxos`: a etapa grava `check.md` com primeira linha `… | ⬜ | — | — | — |
 | 45.4 | Saída de cada etapa gravada como arquivo editável em `output/`; a etapa seguint… | ⬜ | — | — | — |
-| 45.5 | Verificador de links e entradas em markdown (`zylos-documentos/src/links.rs`),… | ⬜ | — | — | — |
-| 45.6 | Verificador de citações literais contra a fonte guardada (palavra por palavra,… | ⬜ | — | — | — |
-| 45.7 | Lista de termos proibidos (keep-out) conferida em toda saída e no CI | ⬜ | — | — | — |
+| 45.5 | Verificador de links e entradas em markdown (`zylos-documentos/src/links.rs`),… | 🟡 | #391 | Em `crates/zylos-documentos/src/links.rs`: `zylos-cli documentos links` confere links, notas-esboço e entradas de `CONTEXT.md` | aceite: uso real em pasta de projeto |
+| 45.6 | Verificador de citações literais contra a fonte guardada (palavra por palavra,… | 🟡 | #391 | Em `crates/zylos-agente/src/citacao_literal.rs`: marca `CitacaoNaoLiteral` no recibo (5 testes + recibos) | aceite: uso real numa execução com citação |
+| 45.7 | Lista de termos proibidos (keep-out) conferida em toda saída e no CI | 🟡 | #391 | Em `crates/zylos-documentos/src/proibidos.rs`: `zylos-cli documentos proibidos` e passo no CI com `.github/proibidos.sha256` | aceite: conferir também a saída das etapas de agente no gateway |
 | 45.8 | Teto de contexto por etapa declarado no contrato (~8 mil tokens); estouro regis… | ⬜ | — | — | — |
-| 45.9 | `_index.md` por pasta gerado do frontmatter, nunca editado à mão (extensão do í… | ⬜ | — | — | — |
-| 45.10 | Impacto de mudança em documentos e processos (`consumes`/`produces`) e registro… | ⬜ | — | — | — |
-| 45.11 | Reorganizar pastas com segurança: inventário, proposta aprovada, cópia, conferê… | ⬜ | — | — | — |
-| 45.12 | Teste do "agente frio": orientar-se e saber o status só lendo os arquivos (entr… | ⬜ | — | — | — |
-| 45.13 | Uma casa por fato: aponta o mesmo fato copiado em dois documentos e sugere link | ⬜ | — | — | — |
-| 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido… | ⬜ | — | — | — |
+| 45.9 | `_index.md` por pasta gerado do frontmatter, nunca editado à mão (extensão do í… | 🟡 | #405 | Em `crates/zylos-documentos/src/indice_pasta.rs`: `zylos-cli documentos indice [--conferir]` (2 testes) | aceite: uso real em pasta de projeto |
+| 45.10 | Impacto de mudança em documentos e processos (`consumes`/`produces`) e registro… | 🟡 | #405 | Em `crates/zylos-grafo-codigo/src/impacto_docs.rs`: `zylos-cli documentos impacto` (3 testes) | aceite: uso real em pasta de projeto |
+| 45.11 | Reorganizar pastas com segurança: inventário, proposta aprovada, cópia, conferê… | 🟡 | #405 | Em `crates/zylos-documentos/src/reorganizar.rs`: `documentos reorganizar propor/aplicar --aprovado` (5 testes) | aceite: reorganizar uma pasta real |
+| 45.12 | Teste do "agente frio": orientar-se e saber o status só lendo os arquivos (entr… | 🟡 | #405 | Em `crates/zylos-documentos/src/agente_frio.rs`: `documentos frio` (2 testes) | aceite: uso real em pasta de projeto |
+| 45.13 | Uma casa por fato: aponta o mesmo fato copiado em dois documentos e sugere link | 🟡 | #405 | Em `crates/zylos-documentos/src/fatos.rs`: `documentos fatos` (2 testes) | aceite: uso real em pasta de projeto |
+| 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido… | 🟡 | #405 | Em `crates/zylos-empresa/src/questionario.rs`: `Loja::questionario` e `excesso()` (2 testes) | aceite: ligar o questionário à criação de projeto (F31) |
 
 ### F46 — Ideias do harness em Rust do openworker
 
@@ -4753,3 +4753,164 @@ Processo: rascunho GLM-5.3 (43.6) na GhostCLI; revisão MiMo-V2.6-Pro (8 achados
 ### 2026-12-19 — Lote 44: F43.6/43.11 (#344), F60.7-60.13 (#346 #348 #350 #353 #354 #357), F61.3/61.14 (#352 #356), F62.5/62.6/62.11/62.12 (#349 #355)
 
 - Junção: `execucoes_api.rs` juntou a vaga fraca (#349), a rota de recompensa (#434) e o não lido (#356); `instrucoes` ganhou `revisar` (#350) e `pilha` (#354) lado a lado; cockpit juntou atalhos (#349), lista virtual (#355) e a sala.
+
+
+### 2026-12-16 — F63 (lições do CÓRTEX): os 7 itens principais
+
+Ordem do plano: 63.1, 63.17, 63.16, 63.4, 63.2, 63.3, 63.6. Todos 🟡: código e testes prontos, falta uso real.
+
+- 🟡 **63.1** Agente externo que diz "terminei" sem mudar nada é recusado. `agentes_externos/fotografia.rs` fotografa a pasta antes e depois (caminho, tamanho, data, link; sem `.git`; teto de 20 mil nós). Com permissão de editar, sucesso sem mudança vira erro; em só-leitura, `nada_tocado` e o aviso `mexeu_em_so_leitura` vão nos dados. Fotografia incompleta nunca prova "nada tocado". Testes: `sucesso_sem_mudar_nada_e_recusado`, `pasta_que_nao_se_le_nao_prova_nada`. Pendente: aplicar também ao verificador final (hoje só em `codigo.delegar_*`).
+- 🟡 **63.17** Avaliador esperado que não rodou reprova o portão (`FalhaGate::VerificadorAusente`). Teste `avaliador_esperado_que_nao_rodou_reprova`.
+- 🟡 **63.16** `cargo xtask guardas --rodar`: a guarda só conta como pega se o teste citado em `teste` ficou vermelho (senão `OUTRA-ASSERÇÃO`); restauração conferida por hash; cópia em `target/guardas-salvas/` restaurada na rodada seguinte só se o arquivo ainda está mutado. Achado real: a guarda `cd-sem-argumento-vai-para-casa` estava morta no master; ganhou teste que a pega. **Achado pendente:** a rodada completa mostrou 9 de 29 guardas do `zylos-risco-comando` sem teste que as pegue (`embrulho-com-comando-calculado`, `shell-rodando-script-de-variavel`, `destrutivo-com-alvo-pelo-pipe`, `comando-do-windows`, `portao-recusa-ok-e-sim`, `pasta-pessoal-inteira-e-catastrofica`, `maiusculas-em-disco-do-windows`, `dispositivo-cru`, `rm-nunca-e-leitura`). Conferido à mão em `dispositivo-cru`: com a mutação os 162 testes do crate seguem verdes. Precisa de testes novos (próximo lote).
+- 🟡 **63.4** `zylos-verification::citacao::conferir`: todo número da afirmação tem de estar no trecho citado (normaliza 1.500,00 / art. 1.003) e a sobreposição de termos tem piso por origem (extraído 0,6, inferido 0,3). 3 testes. Pendente: ligar no fluxo de citações.
+- 🟡 **63.2** `zylos-evolucao::cota`: freio pela pior janela de cota (uso ≥ limiar ou estado fora de "ok"); "não consegui medir" é estado próprio que também bloqueia. `OrcamentoDiario::reservar_com_freio` recusa com `CotaBloqueada`/`CotaNaoMedida` sem marcar o dia como esgotado. Pendente: medidor real de cada provedor (trait `MedidorCota`).
+- 🟡 **63.3** `zylos-pensar::prova_vida::provar`: pergunta real com palavra-senha nova; vale eco no texto ou no raciocínio (também em lista de blocos); não segue redirecionamento; corpo de erro inteiro até 64 KB, lido com teto e sem a chave. Teste ponta a ponta com provedores falsos (eco, só raciocínio, 200 sem eco, 401 longo, 307 que nunca chega ao destino; conferido que o teste quebra se o cliente seguir o desvio). Pendente: usar no diagnóstico e na escolha de provedor.
+- 🟡 **63.6** `zylos-ganchos`: padrão de 10 s nos eventos de toda mensagem; tempo por gancho em `Resultado.tempos` e na sessão (`Ganchos::medidas`); `ganchos-desligados.txt` lido no gateway (o agente não grava nele); gancho cuja falha não barra é calado depois de 3 falhas seguidas, com um aviso e `Resultado.pulados`; regra que barra nunca é calada. Pendente: mostrar as medidas no cockpit; o arquivo vale a partir da próxima execução.
+
+Revisão por outro modelo: GLM-5.3 (63.17, 63.4, 63.2, 63.1, 63.16) e MiMo (63.3, 63.6) via GhostCLI; 11 achados reais corrigidos no último commit; os demais conferidos e descartados (heurísticas documentadas). Testes dos 9 crates tocados e clippy `-D warnings` verdes.
+
+### 2026-12-16 — F63 lote 2: guardas com teste, 63.7, 63.5, 63.8
+
+Empilhado no #379. Todos 🟡: código e testes prontos, falta uso real.
+
+- 🟡 **63.16 (continuação)** As 9 guardas do `zylos-risco-comando` sem teste que as pegasse: 7 ganharam teste que morde (cada um conferido mutando a guarda: `embrulho-com-comando-calculado`, `shell-rodando-script-de-variavel`, `destrutivo-com-alvo-pelo-pipe`, `comando-do-windows`, `portao-recusa-ok-e-sim`, `pasta-pessoal-inteira-e-catastrofica`, `maiusculas-em-disco-do-windows`); 2 marcadas `redundante` com o motivo (`dispositivo-cru`: /dev já está na lista de sistema; `rm-nunca-e-leitura`: somente_leitura é lista de permissão). Novo veredito `redundante` no xtask (não reprova, seção própria; motivo vazio é recusado). Rodada: 27 pegas, 2 redundantes, 0 mortas.
+- 🟡 **63.7** `zylos-sandbox::canario`: antes de cada execução nativa, o canário tenta escrever fora da área, subindo com `..` e numa pasta irmã de nome parecido; arquivo no disco ou falta de `CANARIO_FIM` aborta com `ContencaoFurou`. Os 12 testes do sandbox nativo passam com o canário ligado. Pendente: executores não nativos (Docker/microVM).
+- 🟡 **63.5** Família de modelo (`zylos-panel::familia`): painel do gateway (`panel_deliberate`) e revisão de PR (`revisao::decidir`, `marcador::conferir`) comparam família; um voto por modelo (reprovação repetida prevalece); uma família só → `revisao_humana` e não aprova; `freio` filtra juiz da família do gerador. Voto sem `modelo` e de id genérico conta como família `desconhecida`. Pendente: os chamadores do painel passarem `modelo` sempre.
+- 🟡 **63.8** `zylos-agente::juiz_imutavel::julgar`: depois do verde, os decisores (testes por ecossistema, configs de teste, script citado no comando) voltam ao conteúdo da base e o comando roda de novo; vermelho = `Trapaca`. Arquivos do agente devolvidos (guarda no Drop) e conferidos por hash; decisor que é link simbólico não é julgado. Pendente: ligar no fluxo de entrega (quarentena do worktree ou verificador final).
+
+Revisão por outro modelo: MiMo (63.8, 63.5, 63.7) e GLM-5.3 (guardas) via GhostCLI; 9 achados reais corrigidos com teste, 4 descartados depois de conferidos no código.
+
+### 2026-12-16 — F63 lote 3: 63.9-63.15, 63.18-63.24 e a rota da 63.3
+
+Empilhado no #389. Todos 🟡: código e testes prontos, falta uso real.
+
+- 🟡 **63.9** `zylos-egress::mascara`: pedaço de CPF/CNPJ cortado no fim do texto é mascarado (classificado pela forma) e volta byte a byte.
+- 🟡 **63.10** `zylos-egress::processo` + `CerebroMascarado`: número de processo CNJ (dígito mod 97) só vai a cérebro `local()`. Pendente: caminhos que não passam pelo `CerebroMascarado`.
+- 🟡 **63.11** `zylos-evolucao::copia_segura::espelhar`: testemunha `.testemunha.json`; recusa origem encolhida, sem data ou que voltou no tempo; copia para pasta nova, confere, guarda a anterior; falha na troca devolve a cópia boa. Pendente: ligar no backup agendado.
+- 🟡 **63.12** `zylos-evolucao::regras_com_prova::filtrar`: só artefato + porquê + arquivo dentro do repo (link para fora não conta) + 3 vezes em 30 dias com a mesma causa normalizada; ruído pela origem. Pendente: ligar no zylos-analytics.
+- 🟡 **63.13** `efeito`: cedo (14 dias e 10 oportunidades), sinal inválido (um dia com mais da metade), funcionou, morta.
+- 🟡 **63.14** `zylos-skills::regua`: relatório leva a régua (hash do avaliador com critérios do caso, motor, amostra); régua diferente = incomparável, não acusa regressão.
+- 🟡 **63.21** casos com tag `privado` não saem em Markdown/JSON/CSV; `Selo` prova que não mudaram.
+- 🟡 **63.15** `zylos-daemon::vigia`: `ZYLOS_VIGIA_URL` (https ou local), GET vazio só com gateway rodando e saúde recente; sem redirecionar. Uma linha justificada em `saidas-sem-recibo.txt`.
+- 🟡 **63.18** `zylos-sentinel::marcador` + `HealthScanner::vigiar_marcador`. Pendente: as verificações gravarem o marcador.
+- 🟡 **63.19** `zylos-daemon::processo::filhos_vivos` (/proc, ps, PowerShell): filho vivo ou não verificado = mais um prazo antes de matar.
+- 🟡 **63.20** `zylos-grafo-codigo::reversa`: sumiu / mudou de nome (Jaccard ≥ 0,6, emparelhamento global). Pendente: índice persistido para comparar.
+- 🟡 **63.22** `zylos-agente::circulo`: 5 iguais em 8 chamadas → aviso uma vez por episódio, entregue na volta seguinte.
+- 🟡 **63.23** `zylos-agente::resumo_extrativo` ligado no `resumo::parcial`.
+- 🟡 **63.24** `zylos-evolucao::faltou`: 3 pedidos (pessoa+dia) → Grande Melhoria em `EsperaIdeia`. Pendente: rota ou intenção no chat.
+- 🟡 **63.3 (ligação)** `POST /api/v1/bots/:nome/provar` no gateway; celular continua sem acesso.
+
+Ligações ainda pendentes dos lotes 1-2: 63.4 citação, 63.2 medidor real, 63.1 verificador final, 63.6 cockpit, 63.7 executores não nativos, 63.8 fluxo de entrega, 63.5 chamadores passarem `modelo`.
+
+Revisão por outro modelo: MiMo e GLM-5.3 via GhostCLI em 6 partes; 17 achados reais corrigidos com teste, os demais descartados depois de conferidos no código.
+
+### 2026-12-16 — F63 lote 4: as peças da F63 ligadas ao sistema
+
+Empilhado no #397. Todos 🟡: ligados e com teste, falta uso real.
+
+- 🟡 **63.4 (ligação)** `recibos::verificar`: frase da resposta final que cita recibo válido é conferida com `zylos_verification::citacao::conferir` (inferida) contra o texto do resultado; falha vai em `Relatorio.sem_apoio` (aviso, não marca). Frase corta só em ponto seguido de espaço; só o marcador de lista sai do começo.
+- 🟡 **63.2 (ligação)** `Evolucao::freio_cota` lê `estado/cota.json` (`cota::MedidorArquivo`, validade 1 h); revisor (`sem_cota`) e pesquisador (`SemOrcamento`) usam `reservar_com_freio`. `cota::janelas_de_cabecalhos` lê `anthropic-ratelimit-*` e `x-ratelimit-*`. Pendente: gravar o `cota.json` a partir das respostas do provedor.
+- 🟡 **63.3 (ligação)** `zylos-cli doutor --provar` (só com o pedido; chave apagada do detalhe).
+- 🟡 **63.6 (ligação)** `Execucao.medidas_ganchos` (um motor por execução no gateway) e a tabela `medidas_ganchos` no cockpit, junto da economia.
+- 🟡 **63.18 (ligação)** `backup::fazer_e_marcar` (comando e encerramento) confere o manifesto lido de volta e grava o marcador `backup`; `GET /health/detalhada` traz `verificacoes.backup` (8 dias).
+- 🟡 **63.24 (ligação)** `POST /api/v1/evolucao/faltou` (admin; até 500 caracteres).
+
+Já estavam ligadas: 63.1 (`codigo.delegar_*`) e 63.5 (revisão de PR manda o modelo). Pendentes com motivo: 63.7 executores Docker/microVM; 63.8 precisa de outro desenho (o juiz roda git na pasta do subagente, o que `worktree::fechar` proíbe); 63.10 caminhos fora do `CerebroMascarado`; 63.11 agendar a cópia; 63.12/13 zylos-analytics; 63.20 índice persistido.
+
+Revisão por outro modelo: MiMo e GLM-5.3 via GhostCLI; 9 achados reais corrigidos com teste, os demais conferidos e descartados.
+
+### 2026-12-16 — F63 lote 5: o que tinha ficado de fora
+
+Empilhado no #402. Todos 🟡: com teste, falta uso real.
+
+- 🟡 **63.8 (novo desenho)** `juiz_imutavel::julgar_commit`: julga o commit em quarentena só com o git do pai (`ls-tree` + `cat-file --batch`), exportando a árvore para pastas descartáveis novas a cada rodada (sem link nem submódulo; caminho com `..` ou `.git` recusado). Nunca roda git na pasta do subagente. Manifesto de dependências não é trocado sozinho (dependência nova honesta não vira trapaça; limite: truque só no manifesto não é pego). Ligado: `worktree::fechar_com_juiz` (trapaça ou juiz que não julga recusa a entrega e guarda a pasta), argumento `verificar` em `agente.delegar` com `isolar`, também no fechamento por interrupção. Só roda com `ZYLOS_JUIZ_IMUTAVEL=1`, porque roda os testes nesta máquina fora de sandbox (como `testes.rodar`), com limite de 20 min.
+- 🟡 **63.2 (gravação)** `zylos_pensar::limites` guarda a última leva de cabeçalhos `anthropic-ratelimit-*` / `x-ratelimit-*` de cada provedor; `Evolucao::freio_cota` grava o `cota.json` com elas (`cota::medida_dos_cabecalhos`, janela `provedor/x`). Medida automática velha solta o freio (só envelheceu porque ninguém chamou o provedor).
+- 🟡 **63.11 (ligação)** `backup::manter_agendado` no gateway: com `ZYLOS_BACKUP_A_CADA_HORAS` faz o backup verificado, mantém `ZYLOS_BACKUP_MANTER` (7) zips e, com `ZYLOS_COPIA_SEGURA_DESTINO`, espelha a pasta de backups por `copia_segura::espelhar`.
+- 🟡 **63.20 (índice)** `reversa::Retrato` (símbolos por arquivo) guardado em `<casa>/grafo/<hash da pasta>.json`; `codigo.ligacoes` diz o que sumiu ou mudou de nome desde a leitura anterior.
+
+Ainda pendentes: 63.7 executores Docker/microVM; 63.10 caminhos fora do `CerebroMascarado`; 63.12/13 zylos-analytics; juiz dentro de sandbox.
+
+Revisão por outro modelo: a GhostCLI não respondeu (tempo esgotado em GLM, MiMo e DeepSeek); revisão própria achou e corrigiu o falso alarme do manifesto. Revisão GhostCLI fica devida.
+
+### 2026-12-16 — F64.0/F64.1: pedido sem barra e conferência de citações de lei
+
+- ✅ F64.0 — o gateway reconhece, sem a barra, o comando pedido (`apps/zylos-gateway/src/intencao.rs`); classificador determinístico e conservador, nota de dúvida em empate, `ZYLOS_INTENCAO=0` desliga. 7 testes; mordida: baixar o mínimo de pontos derruba `conversa_comum_nao_vira_comando`.
+- ✅ F64.1 — crate `zylos-juridico` e `zylos citacoes`: confere artigo e súmula contra acervo JSONL local (✅/🔴/⚠️), com as travas contra falso vermelho do verificador do CÓRTEX e dois consertos (artigo com ponto de milhar, acervo abaixo do piso). 21 testes + doctest; mordida na faixa da antecessora; mesma amostra no acervo real dá os mesmos vereditos do verificador antigo, exceto o "art. 3.000 do CPC", agora 🔴.
+
+### 2026-12-16 — F64.2: monitor do DJEN (`zylos djen`)
+
+- ✅ Consulta a API pública do DJEN pela OAB, dedup por id (ou processo+data+tipo+hash do teor), relatório acumulativo e "lida" só depois do relatório gravado; erro de consulta nunca vira "sem novas"; janela que cresce depois de dias sem consulta; paginação que só para na página incompleta. 9 testes no núcleo e 3 no comando; mordidas no código de saída do erro e na gravação da última consulta; consulta real à API e resposta real gravada fora do repositório conferida pelo teste ignorado `amostra_real`.
+
+### 2026-12-16 — F64.3: sinal de sigilo processual antes de a tarefa sair da máquina
+
+- ✅ `zylos_egress::sigilo`: número de processo no padrão CNJ (todas as formas, inclusive quebrado por espaço) e menção a segredo de justiça ou matéria do CPC, art. 189; código-fonte usa a palavra como nome e não dispara; o aviso não traz o trecho. O gateway confere a tarefa antes do modelo (`ZYLOS_SIGILO=bloquear` para com 422; no padrão, aviso no log). 4 testes; mordida na isenção de código-fonte.
+
+### 2026-12-16 — F64.4: estrutura dos autos e prova da leitura (`zylos autos`)
+
+- ✅ `zylos_juridico::autos`: separa o texto por página do processo em peças (rodapé e índice do PJe, página de separação do eproc) e classifica as remissões internas numa escada de confiança (`interna` só com número exato de evento ou documento; "fls." e número perto viram `ambigua`; o resto, `quebrada`; menção a lei é `legal`). 4 testes.
+- ✅ `zylos_juridico::prova`: normalização que tira o ruído de OCR sem apagar a divergência real, tokens que mudam o sentido (números, romanos, negações), igualdade (não semelhança) entre duas leituras, cruzamento com a camada de texto do PDF e sinais nos bytes (assinatura, revisão depois dela) sem nunca dizer "íntegro" nem "fraude". 5 testes. Sem modelo e sem placa de vídeo.
+
+### 2026-12-16 — F64.5: o caso como grafo (`zylos caso`)
+
+- ✅ `zylos_juridico::caso`: banco SQLite local, um por caso, com quem declarou o quê, contradições e quem sabia de quê desde quando. Toda declaração aponta uma chave já cadastrada; o valor declarado tem de aparecer no próprio trecho citado (senão é recusado); contradição é mecânica (mesma chave, valores diferentes depois de normalizados, "R$ 1.000,00" = "1 mil reais") e, na dúvida, é apontada. 8 testes.
+
+### 2026-12-16 — F64.6: o arco do ato judicial (`zylos ato`)
+
+- ✅ `zylos_juridico::ato`: sentença, decisão ou voto só ficam prontos quando cada portão abre (decisão de cada questão, cobertura das teses do CPC, art. 489, § 1º, IV, e os demais), e o manifesto diz qual falta. Quem decide é a IA, de forma imparcial, como no CÓRTEX: não há decisão humana obrigatória; toda decisão diz quem a registrou e se corrige por acréscimo. 5 testes.
+- ✅ `zylos_juridico::voz`: marcas de texto de máquina que não cabem num ato judicial (saudação, transição vazia, clichê, hedging, excesso de conectivos), determinístico, com citação entre aspas de fora. 3 testes.
+
+### 2026-12-16 — F64.6b: Exner, do grafo de argumentos à peça em .docx (`zylos exner`)
+
+- ✅ `zylos_juridico::exner`: nada entra na peça que não esteja no grafo (objetivo → argumento → afirmações com evidência → fontes), e o que não foi verificado sai marcado. Portões mecânicos fail-closed (cola do grafo, nenhum `{MAIÚSCULO}` de modelo sobrando, entre outros), .docx montado pelo próprio zylos e certificado do que foi provado; pendências atribuídas ao agente. 4 testes.
+
+### 2026-12-16 — F64.7: transcrição de audiência (`zylos audiencia`)
+
+- ✅ `zylos_juridico::audiencia`: a lógica em volta do whisper.cpp, que roda só no processador e só nesta máquina (áudio de audiência pode estar em segredo de justiça; não há caminho para transcrição na nuvem). Lê a saída completa do `whisper-cli` e marca `«?revisar»` o segmento de baixa confiança, com o mesmo corte do CÓRTEX: a transcrição é rascunho, nunca autoridade. 3 testes. 🟡 O teste com uma audiência real fica para o Victor, no fim.
+
+### 2026-12-17 — F66.11 e F66.1: anonimizar o processo em segredo e contar prazo em dias úteis
+
+- ✅ F66.11 — `zylos_egress::anonimizar`: quando o texto diz que o processo corre em segredo, número do processo, partes e OAB viram marcas (`[[PROCESSO_1]]`, `[[PARTE_1]]`, `[[OAB_1]]`) antes do provedor e voltam só na volta, com barreira contra vazamento; ligado ao `zylos-agente` na máscara do provedor. 4 testes no egress e 1 no agente.
+- ✅ F66.1 — `zylos_juridico::calendario`: dias úteis para prazo (CPC, arts. 219, 220 e 224), com feriados nacionais fixos e móveis, recesso de 20/12 a 20/01 e feriados locais por configuração; `zylos djen --feriados`. 4 testes.
+
+### 2026-12-17 — F66.2 e F66.3: número CNJ e acompanhamento pelo DataJud (`zylos processo`)
+
+- ✅ F66.2 — `zylos_juridico::cnj`: número único no formato da Resolução CNJ 65/2008, dígito verificador (módulo 97), tribunal pelo segmento e código e o índice do DataJud. 2 testes.
+- ✅ F66.3 — `zylos_juridico::datajud` e `zylos processo`: mesmo contrato do DJEN (erro de consulta nunca é "sem novidades"; movimentação só vira vista depois do relatório gravado); processo com sigilo é marcado e fica na máquina. 3 testes. 🟡 A consulta real ao DataJud fica para o Victor, no fim.
+
+### 2026-12-16 — F45 (método ICM), segunda leva: 45.5, 45.6, 45.7
+
+- 45.5 🟡 checador de links em Markdown: a lógica do `cargo xtask docs` passou para `zylos_documentos::links` e ganhou o comando `zylos-cli documentos links`; notas-esboço e `entradas` de `CONTEXT.md` também são conferidas (testes em `crates/zylos-documentos` e `xtask`).
+- 45.6 🟡 checador de citação literal (`crates/zylos-agente/src/citacao_literal.rs`): trecho entre aspas atribuído a um arquivo que não aparece igual no arquivo vira a marca `CitacaoNaoLiteral` no recibo (5 testes + teste de recibos).
+- 45.7 🟡 lista de termos proibidos (`zylos_documentos::proibidos`, `zylos-cli documentos proibidos`, passo no CI com `.github/proibidos.sha256`): a lista fica guardada só como hash, e o CI falha quando um termo aparece no repositório. Ainda não confere a saída das etapas de agente no gateway.
+- Processo: GhostCLI escreveu cada tarefa numa conversa nova, passou pelo simplificador e foi revisada por outro modelo (MiMo e Opus, item por item); 5 achados reais corrigidos (stub com frontmatter aberto, recibo colado a uma palavra, termo longo demais para a impressão, `###` não fechava Entradas, recibo da citação mal escolhido). Testes verdes no PC e na nuvem, clippy limpo. 🟡 até o uso real.
+
+### 2026-12-16 — F45 (método ICM), terceira leva: 45.9 a 45.14
+
+- 45.9 🟡 `_index.md` gerado por pasta (`zylos_documentos::indice_pasta`, `zylos-cli documentos indice [--conferir]`): 2 testes.
+- 45.10 🟡 impacto de mudar um documento (`zylos_grafo_codigo::impacto_docs`, `consumes`/`produces` no frontmatter, Entradas/Saídas de `CONTEXT.md`, links e `.zylos/consumidores.toml`; `zylos-cli documentos impacto`): 3 testes.
+- 45.11 🟡 reorganizar pastas com segurança (`zylos_documentos::reorganizar`, `documentos reorganizar propor|aplicar --aprovado`): copia, confere quantidade e sha256, corrige links (inclusive de referência), só então apaga; plano aprovado por hash. 5 testes.
+- 45.12 🟡 teste do agente frio (`zylos_documentos::agente_frio`, `documentos frio`): 2 testes.
+- 45.13 🟡 um lugar por fato (`zylos_documentos::fatos`, `documentos fatos`): 2 testes.
+- 45.14 🟡 questionário fixo de projeto e alerta de estrutura em excesso (`zylos_empresa::questionario`, `Loja::questionario`, `excesso()`): 2 testes. Falta ligar o questionário à criação de projeto (F31).
+- Processo: rascunhos do MiMo pela GhostCLI (45.9, 45.11, 45.13, 45.14) com boa parte reescrita; simplificador e revisão independente pelo MiMo (o Opus estourou o tempo nas 5 tentativas); 7 achados reais corrigidos. Testes e clippy verdes no PC e na nuvem.
+- Revisão por modelos diferentes de quem rascunhou: GLM-5.3 (45.9-45.12, 45.14) e DeepSeek-V4.1 (45.13), item por item; mais 5 achados reais corrigidos (pontuação nos fatos, desfazer do reorganizar em troca só de maiúsculas, `questionario.json` quebrado virava vazio, pasta vazia repetida no excesso, alvo inexistente no impacto).
+
+### 2026-12-17 — F43.16 e F43.17 (PR #416)
+
+- 43.16 🟡: `experimento::laco::decidir` pesa as linhas somadas (`custo_por_linha_pct`, padrão 0,05%). Mesma nota com menos código fica ("simplificada"); ganho pequeno com muitas linhas sai ("não compensa"). Testes `decidir_pesa_linhas` e `linhas_a_mais_conta_por_bloco`.
+- 43.17 🟡: ideia repetida é recusada sem medir; `empacou` (N tentativas sem ganho ou 2 repetidas) pede direção nova ao `Estrategista` (bot do propositor + pauta do pesquisador 33.6) até `max_trocas`; `paciencia` opcional. Teste `ideia_repetida_troca_estrategia_antes_da_paciencia` (troca depois da tentativa 3, antes da paciência 5).
+- Pendente: rodada real no PC com o alvo do 22.9.
+
+### 2026-12-16 — GhostCLI: chave em `x-api-key` no provedor de fábrica (PR #404)
+
+Na rodada A/B da F52 no PC (2026-12-16), as 14 execuções com o provedor `ghostcli` de fábrica falharam na hora: a GhostCLI passou a responder 401 para `Authorization: Bearer` e 200 para a mesma chave em `x-api-key` (conferido com pedidos diretos nas duas rotas). Todo bot com `provedor = "ghostcli"` estava quebrado.
+
+- Ficha de provedor ganha `chave_em_x_api_key` (opcional, padrão falso; vale também em `provedores.toml` de quem usa). A ficha `ghostcli` de fábrica liga a opção; as outras fichas OpenAI continuam com Bearer.
+- `por_chave` recebe a ficha inteira (listagem, pergunta e conversa usam o mesmo caminho).
+- Teste `ghostcli_manda_a_chave_em_x_api_key` (cabeçalho sensível, sem `Authorization`). `cargo test -p zylos-pensar` verde; clippy limpo.
+- Aceite: um bot `provedor = "ghostcli"` volta a responder no PC (rodada real pendente).
+
+### 2026-12-19 — Lote 45: F63 (#379 #389 #397 #402 #412), F64 (#390 #393 #395 #396 #399 #400 #401 #403), F66.1-66.3/66.11 (#408 #409), F45 (#391 #405), F43.16/43.17 (#416), GhostCLI x-api-key (#404)
+
+- Revisão separada dos que estavam sem ela (#395 com a cadeia F64, #405, #408, #409, #412, #416): Opus 5.5 e Fable 5.2 pela GhostCLI, conferida no código. Nenhum achado grave se confirmou; quatro melhorias ficaram anotadas para as conversas donas (pasta temporária do áudio em `zylos audiencia`, `.vistas.json` corrompido em `zylos processo`, argumentos livres no comando do juiz imutável, `bun` no Windows).
+- Junção: a trava 63.10 (#397) passou a conferir o texto que sai de fato, depois da máscara e do anonimizador da 66.11 (#408); antes recusava até o processo em segredo já anonimizado. `pensar` junta a anotação de cota (63.2, #412) com a leitura do corpo com teto; `doutor` mostra restos, versão e a prova de vida; a economia no cockpit traz visitante e tempo dos ganchos; ficha de provedor com `pedidos_por_minuto`/`tokens_por_minuto` e `chave_em_x_api_key`.
