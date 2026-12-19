@@ -8,6 +8,8 @@
 //! - [`deriva`] (33.16): o auditor de deriva entre documento e código, com catraca.
 //! - [`correcao`] (33.15): achar → executar → verificar → corrigir → portão → ensaio → aplicar
 //!   → pós-incidente, com o log de decisões assinado da 34.9 ([`metodo`]).
+//! - [`doc_pasta`] (F50.12): documentação inicial por pasta com leitores só de leitura; mais de
+//!   15 pastas pede confirmação; pasta não lida aparece no relatório com o motivo.
 
 #![forbid(unsafe_code)]
 
@@ -15,6 +17,7 @@ pub mod busca;
 pub mod catalogo;
 pub mod correcao;
 pub mod deriva;
+pub mod doc_pasta;
 pub mod familia;
 pub mod indice;
 pub mod metodo;
