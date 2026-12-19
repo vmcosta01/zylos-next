@@ -459,6 +459,7 @@ impl Execucao {
             gasto_aprovado: Default::default(),
             recibos: Default::default(),
             verificacao_recibos: None,
+            medidas_ganchos: Vec::new(),
             rejeicoes_objetivo: 0,
             instrucoes_carregadas: Vec::new(),
             instrucoes_iniciais: false,
@@ -2452,6 +2453,9 @@ impl Agente {
         e.motivo_fim = Some(motivo);
         if let Some(k) = &self.recibos {
             e.verificacao_recibos = Some(recibos::verificar(k, e, self.ferramentas.nomes()));
+        }
+        if let Some(g) = &self.ganchos {
+            e.medidas_ganchos = g.motor().medidas();
         }
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
             e.erro = Some(match motivo {

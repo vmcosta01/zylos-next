@@ -18560,6 +18560,7 @@ dependencies = [
  "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
+ "zylos-verification",
 ]
 
 [[package]]

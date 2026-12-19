@@ -283,6 +283,10 @@ enum Commands {
         /// Caminho alternativo para o banco de execuções (só com --economia)
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
+        /// Prova de vida de cada bot (63.3): uma pergunta real com palavra-senha ao modelo
+        /// do bot. Gasta uma pergunta curta por bot.
+        #[arg(long, conflicts_with = "economia")]
+        provar: bool,
     },
     /// Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só
     /// as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a
@@ -795,12 +799,14 @@ async fn principal() -> Result<()> {
             curar,
             economia,
             banco,
+            provar,
         } => {
             doutor::doutor(
                 cli.format == "json",
                 curar,
                 economia.as_deref(),
                 banco.as_deref(),
+                provar,
             )
             .await?
         }
@@ -840,7 +846,8 @@ mod testes_gateway {
         assert!(!precisa_gateway(&Commands::Doutor {
             curar: false,
             economia: None,
-            banco: None
+            banco: None,
+            provar: false
         }));
         assert!(!precisa_gateway(&Commands::Sandbox {
             action: doutor::SandboxAcao::BaixarRuntimes

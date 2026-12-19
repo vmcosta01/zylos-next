@@ -153,6 +153,34 @@ pub fn fazer(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
     Ok(m)
 }
 
+/// 63.18: pasta dos marcadores de verificação, dentro da pasta de dados.
+pub fn pasta_marcadores(pasta: &Path) -> PathBuf {
+    pasta.join("marcadores")
+}
+
+/// Nome da verificação do backup no marcador.
+pub const VERIFICACAO_BACKUP: &str = "backup";
+
+/// 63.18: faz o backup, confere que o `.zip` abre com o mesmo manifesto e grava o marcador
+/// (verificou ok ou verificou e falhou). Sem marcador recente, a saúde detalhada avisa.
+pub fn fazer_e_marcar(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
+    let r = fazer(pasta, destino).and_then(|m| {
+        let lido = manifesto(destino)?;
+        if lido == m {
+            Ok(m)
+        } else {
+            Err("o manifesto lido de volta do backup não bate com o gravado".into())
+        }
+    });
+    let estado = zylos_sentinel::marcador::Estado::Verificou { ok: r.is_ok() };
+    if let Err(e) =
+        zylos_sentinel::marcador::gravar(&pasta_marcadores(pasta), VERIFICACAO_BACKUP, estado)
+    {
+        tracing::warn!("não gravei o marcador do backup: {e}");
+    }
+    r
+}
+
 /// `a.b.c[-x]` → (a, b, c); o que não for número conta 0.
 fn versao(v: &str) -> (u64, u64, u64) {
     let base = v.split(['-', '+']).next().unwrap_or("");
@@ -253,7 +281,7 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
             let destino = saida
                 .map(PathBuf::from)
                 .unwrap_or_else(|| destino_padrao(&pasta));
-            fazer(&pasta, &destino).map(|m| {
+            fazer_e_marcar(&pasta, &destino).map(|m| {
                 format!(
                     "backup feito: {} ({} bancos, {} arquivos)",
                     destino.display(),
@@ -306,6 +334,26 @@ mod testes {
         std::fs::write(d.join("modelos/grande.onnx"), vec![0u8; 1024]).unwrap();
         // A conexão fica aberta (com o -wal cheio) durante o backup, como no gateway.
         std::mem::forget(c);
+    }
+
+    #[test]
+    fn backup_deixa_marcador_e_a_saude_so_aceita_o_recente() {
+        let a = tempfile::tempdir().unwrap();
+        pasta_com_dados(a.path());
+        let agora = chrono::Utc::now();
+        // Sem backup ainda: sem prova, alerta.
+        let v = crate::saude::verificacoes(a.path(), agora);
+        assert_eq!(v["backup"]["reason"], "marcador_ausente", "{v}");
+        fazer_e_marcar(a.path(), &a.path().join("backups/z.zip")).unwrap();
+        let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(1));
+        assert_eq!(v["backup"]["reason"], "verificou", "{v}");
+        let velho = agora + chrono::Duration::days(crate::saude::BACKUP_IDADE_MAXIMA_DIAS + 1);
+        let v = crate::saude::verificacoes(a.path(), velho);
+        assert_eq!(v["backup"]["reason"], "verificacao_parou", "{v}");
+        // Backup que falha deixa marcador de falha.
+        assert!(fazer_e_marcar(a.path(), Path::new("/proc/nao/da/z.zip")).is_err());
+        let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
+        assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
     }
 
     #[test]
