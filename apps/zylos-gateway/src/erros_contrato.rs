@@ -118,7 +118,7 @@ mod testes {
                 }),
             )
             .route("/ok", get(|| async { Json(serde_json::json!({"a": 1})) }))
-            .layer(axum::middleware::from_fn(marcar));
+            .layer(axum::middleware::from_fn(marcar_erro));
         app.oneshot(Request::get(rota).body(Body::empty()).unwrap())
             .await
             .unwrap()
