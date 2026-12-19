@@ -2,6 +2,14 @@
 //!
 //! - [`djen`]: o monitor do Diário de Justiça Eletrônico (lógica pura; a consulta fica no
 //!   `zylos djen`).
+//! - [`ato`]: o arco do ato judicial (portão do magistrado, cobertura das teses, ancoragem,
+//!   citações e voz) e o manifesto do que falta; [`voz`]: marcas de texto de máquina.
+//! - [`exner`]: do grafo de argumentos ao .docx, com o certificado do que foi provado.
+//! - [`audiencia`]: a transcrição de audiência com o whisper.cpp local (marca o que revisar).
+//! - [`caso`]: o caso como grafo (declarações, contradições, quem sabia de quê e desde quando).
+//! - [`autos`]: separa os autos do PJe e do eproc em peças e classifica as remissões internas.
+//! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
+//!   nos bytes do PDF.
 //! - A conferência de citações: dado um texto (peça, minuta, resposta de modelo),
 //!   acha cada citação de lei ou súmula e confere contra um acervo local de normas em JSONL.
 //!
@@ -22,10 +30,18 @@
 //! assert_eq!(r.confirmadas, 1);
 //! ```
 
+pub mod ato;
+pub mod audiencia;
+pub mod autos;
+pub mod calendario;
+pub mod caso;
 pub mod djen;
+pub mod exner;
 pub mod extrair;
 pub mod normas;
+pub mod prova;
 pub mod verificar;
+pub mod voz;
 
 pub use extrair::{extrair_citacoes, mencoes_nao_classificadas, Citacao, Tipo};
 pub use verificar::{relatorio_texto, verificar, Acervo, ErroAcervo, Relatorio, Veredito};

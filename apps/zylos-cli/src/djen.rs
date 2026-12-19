@@ -16,6 +16,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use clap::Args;
+use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::{self, Comunicacao, Estado, Resposta};
 
 /// Teto de páginas por variante de OAB (100 itens cada): corta laço infinito se a API mentir
@@ -42,6 +43,10 @@ pub struct ArgsDjen {
     /// Pasta do estado (lidas, última consulta, relatórios)
     #[arg(long, env = "ZYLOS_DJEN_ESTADO")]
     pub estado: Option<PathBuf>,
+    /// Feriados locais e suspensões do tribunal (uma data AAAA-MM-DD por linha), para o
+    /// prazo estimado
+    #[arg(long, env = "ZYLOS_DJEN_FERIADOS")]
+    pub feriados: Option<PathBuf>,
 }
 
 fn pasta_padrao() -> Result<PathBuf> {
@@ -256,7 +261,14 @@ pub async fn rodar(a: ArgsDjen) -> Result<i32> {
         Estado::SemNovas if !novas.is_empty() => Estado::Novas(novas.len()),
         e => e,
     };
-    let texto = djen::relatorio(&estado, hoje, &novas);
+    let cal = match &a.feriados {
+        Some(p) => {
+            let t = fs::read_to_string(p).with_context(|| format!("lendo {}", p.display()))?;
+            Calendario::default().com_datas(Calendario::ler_datas(&t).map_err(anyhow::Error::msg)?)
+        }
+        None => Calendario::default(),
+    };
+    let texto = djen::relatorio(&estado, hoje, &novas, &cal);
     let arquivo = pasta.join(format!("relatorio-djen-{}.md", hoje.format("%Y-%m-%d")));
     let mut f = fs::OpenOptions::new()
         .create(true)
@@ -330,6 +342,7 @@ mod tests {
             sufixos: Vec::new(),
             janela_minima: 2,
             estado: Some(dir.path().to_path_buf()),
+            feriados: None,
         };
         assert_eq!(rodar(a).await?, 1);
         let rel = fs::read_dir(dir.path())?.flatten().find(|e| {

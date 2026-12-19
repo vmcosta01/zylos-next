@@ -110,7 +110,7 @@ fn padroes() -> Option<&'static Padroes> {
         Some(Padroes {
             // Cercado por não-dígito (ou borda): "12345678901234567890123" não é CNJ.
             cnj: Regex::new(
-                r"(?:^|\D)(?:\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}|\d{7}-\d{2}/\d{4}|\d{4}\.\d{3}\.\d{6}-\d|\d{20})(?:\D|$)",
+                r"(?:^|\D)(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}|\d{7}-\d{2}/\d{4}|\d{4}\.\d{3}\.\d{6}-\d|\d{20})(?:\D|$)",
             )
             .ok()?,
             marcadores: Regex::new(&format!(r"\b(?:{})\b", MARCADORES.join("|"))).ok()?,
@@ -170,6 +170,28 @@ pub fn motivo(texto: &str) -> Option<Motivo> {
     let p = padroes()?;
     (p.marcadores.is_match(&sem_acento(texto)) && !eh_codigo_fonte(texto))
         .then_some(Motivo::SegredoDeJustica)
+}
+
+/// O texto diz que o processo corre em segredo (ou trata de matéria que corre em segredo)?
+/// Diferente de [`motivo`], o número de processo sozinho não conta: ele é público.
+pub fn em_segredo(texto: &str) -> bool {
+    padroes().is_none_or(|p| p.marcadores.is_match(&sem_acento(texto)) && !eh_codigo_fonte(texto))
+}
+
+/// Onde estão os números de processo (início e fim em bytes, só o número).
+pub fn numeros_cnj(texto: &str) -> Vec<(usize, usize)> {
+    let Some(p) = padroes() else {
+        return Vec::new();
+    };
+    // Recomeça logo depois de cada número (não depois do separador que o padrão consome), para
+    // não perder dois números separados por um só espaço.
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while let Some(m) = p.cnj.captures_at(texto, pos).and_then(|c| c.get(1)) {
+        out.push((m.start(), m.end()));
+        pos = m.end();
+    }
+    out
 }
 
 /// A decisão para o texto com a política dada; `None` quando não há sinal de sigilo.

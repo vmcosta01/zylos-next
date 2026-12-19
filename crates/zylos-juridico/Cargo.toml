@@ -8,6 +8,7 @@ description = "Rotinas jurídicas do zylos (F64): conferência de citações de 
 
 [dependencies]
 chrono = { workspace = true }
+rusqlite = { workspace = true }
 regex = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }

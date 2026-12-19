@@ -19,10 +19,14 @@
 
 mod acp;
 mod aprovacoes;
+mod ato;
+mod audiencia;
 mod autoinicio;
 mod automatizar;
+mod autos;
 mod avaliar;
 mod canais;
+mod caso;
 mod citacoes;
 mod contexto;
 mod desinstalar;
@@ -33,6 +37,7 @@ mod evidencias;
 mod evolucao;
 mod execucao;
 mod executar;
+mod exner;
 mod experimento;
 mod exportar;
 mod ganchos;
@@ -318,6 +323,16 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
+    Audiencia(audiencia::ArgsAudiencia),
+    /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
+    Exner(exner::ArgsExner),
+    /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
+    Ato(ato::ArgsAto),
+    /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
+    Caso(caso::ArgsCaso),
+    /// Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF
+    Autos(autos::ArgsAutos),
     /// Consulta o Diário de Justiça Eletrônico pela OAB e avisa as comunicações novas
     Djen(djen::ArgsDjen),
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
@@ -463,6 +478,11 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Politicas(_)
             | Commands::Portao(_)
             | Commands::Citacoes(_)
+            | Commands::Audiencia(_)
+            | Commands::Exner(_)
+            | Commands::Ato(_)
+            | Commands::Caso(_)
+            | Commands::Autos(_)
             | Commands::Djen(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
@@ -574,6 +594,11 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Audiencia(a) => audiencia::rodar(a)?,
+        Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
+        Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
+        Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
+        Commands::Autos(a) => autos::rodar(a, cli.format == "json")?,
         Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
