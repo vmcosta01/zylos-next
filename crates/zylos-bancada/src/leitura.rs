@@ -11,6 +11,9 @@ pub struct Tempos {
     pub geracao_ms: Option<f64>,
     pub texto: String,
     pub raciocinio: String,
+    /// Erro que o próprio servidor mandou no fluxo (`{"error": ...}`).
+    #[serde(default)]
+    pub erro_servidor: Option<String>,
 }
 
 fn taxa(tokens: Option<u64>, ms: Option<f64>) -> Option<f64> {
@@ -59,6 +62,11 @@ impl Leitor {
     }
 
     pub fn terminar(mut self, agora_ms: f64) -> Tempos {
+        // a última linha pode chegar sem "\n" final: processa o que sobrou
+        let resto = std::mem::take(&mut self.buffer);
+        if !resto.trim().is_empty() {
+            self.processar(&resto, agora_ms);
+        }
         let total = agora_ms.max(0.0);
         self.tempos.total_ms = total;
         if !self.viu_timings {
@@ -81,8 +89,21 @@ impl Leitor {
         let Ok(valor) = serde_json::from_str::<Value>(dado) else {
             return; // JSON malformado: ignora o pedaco
         };
+        if let Some(erro) = valor.get("error") {
+            if self.tempos.erro_servidor.is_none() {
+                let texto = erro
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| erro.to_string());
+                self.tempos.erro_servidor = Some(texto);
+            }
+        }
         if let Some(escolha) = valor.get("choices").and_then(|c| c.get(0)) {
-            let delta = escolha.get("delta").or_else(|| escolha.get("message"));
+            let delta = escolha
+                .get("delta")
+                .filter(|d| d.is_object())
+                .or_else(|| escolha.get("message"));
             let texto = delta
                 .and_then(|d| d.get("content"))
                 .and_then(Value::as_str)
@@ -115,14 +136,15 @@ impl Leitor {
             }
             if let Some(ms) = t.get("prompt_ms").and_then(Value::as_f64) {
                 self.tempos.prefill_ms = Some(ms);
+                self.viu_timings = true; // o llama.cpp manda no resto
             }
             if let Some(n) = t.get("predicted_n").and_then(Value::as_u64) {
                 self.tempos.tokens_saida = Some(n);
             }
             if let Some(ms) = t.get("predicted_ms").and_then(Value::as_f64) {
                 self.tempos.geracao_ms = Some(ms);
+                self.viu_timings = true;
             }
-            self.viu_timings = true; // o llama.cpp manda no resto
         }
     }
 }
@@ -236,17 +258,57 @@ mod testes {
 
     #[test]
     fn taxas_none_com_ms_nao_positivo() {
-        let t = Tempos {
-            ttft_ms: Some(0.0),
-            total_ms: 0.0,
+        let base = Tempos {
             tokens_entrada: Some(4),
             tokens_saida: Some(2),
-            prefill_ms: Some(0.0),
-            geracao_ms: Some(-1.0),
-            texto: String::new(),
-            raciocinio: String::new(),
+            prefill_ms: Some(1000.0),
+            geracao_ms: Some(1000.0),
+            ..Tempos::default()
         };
-        assert!(t.prefill_tok_s().is_none());
-        assert!(t.geracao_tok_s().is_none());
+        let prefill_zero = Tempos {
+            prefill_ms: Some(0.0),
+            ..base.clone()
+        };
+        assert!(prefill_zero.prefill_tok_s().is_none());
+        assert!(prefill_zero.geracao_tok_s().is_some());
+        let geracao_negativa = Tempos {
+            geracao_ms: Some(-1.0),
+            ..base
+        };
+        assert!(geracao_negativa.geracao_tok_s().is_none());
+        assert!(geracao_negativa.prefill_tok_s().is_some());
+    }
+
+    #[test]
+    fn ultima_linha_sem_quebra_e_lida_no_fim() {
+        let mut l = Leitor::novo();
+        l.alimentar(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"oi\"}}]}\n",
+            10.0,
+        );
+        l.alimentar("data: {\"usage\":{\"completion_tokens\":7}}", 20.0);
+        let t = l.terminar(30.0);
+        assert_eq!(t.tokens_saida, Some(7));
+        assert_eq!(t.texto, "oi");
+    }
+
+    #[test]
+    fn timings_vazio_nao_desliga_o_calculo_pelo_relogio() {
+        let mut l = Leitor::novo();
+        l.alimentar(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}],\"timings\":{}}\n",
+            100.0,
+        );
+        let t = l.terminar(300.0);
+        assert_eq!(t.prefill_ms, Some(100.0));
+        assert_eq!(t.geracao_ms, Some(200.0));
+    }
+
+    #[test]
+    fn erro_do_servidor_fica_guardado() {
+        let mut l = Leitor::novo();
+        l.alimentar("data: {\"error\":{\"message\":\"sem memoria\"}}\n", 5.0);
+        let t = l.terminar(6.0);
+        assert_eq!(t.erro_servidor.as_deref(), Some("sem memoria"));
     }
 }
