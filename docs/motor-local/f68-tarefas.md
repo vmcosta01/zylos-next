@@ -55,3 +55,16 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
   - entrada por mistura de embeddings (carry top-8);
   - snapshot e restauração do estado das 30 camadas GDN quando o rascunho é rejeitado;
   - um conjunto de especialistas compartilhado por bloco (8 de 256 por camada, escolhidos pela média do roteador).
+- **Alvo confirmado (Victor, cartão 19/12 01:38Z):** o nosso próprio Qwen4-35B-A3B em 4 bits, motor e modelo. Plano atualizado no PR #421 (commit a058e090); relatório em `docs/reverse-engineering/qwen4-proprio-2026-12-19.md`.
+  - 68.2 mede o Qwen4 no llama.cpp com a tabela de n-gramas (camada 2, 10,7 GiB) no SSD, contra o Qwen3.6.
+  - 68.3: destilação com quantização no treino (QUASAR, estendida aos especialistas e ao roteador).
+  - 68.8: primeiro o MTP embutido, depois o SoloSpec.
+  - 68.12: SDS mais o laço com portões.
+  - 68.13: AES.
+  - Requisitos do motor:
+    - tabela de n-gramas lida do SSD sob demanda;
+    - estado das 30 camadas GDN salvo e restaurável;
+    - indexador de atenção esparsa (2048 tokens);
+    - precisão mista por tensor;
+    - LoRA que liga e desliga;
+    - MTP.
