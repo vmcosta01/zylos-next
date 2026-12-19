@@ -32,4 +32,6 @@ nome = "cockpit-so-pelo-contrato"
 motivo = "o cockpit roda no navegador (WASM) e conversa com o gateway só pelos tipos do contrato"
 de = ["zylos-cockpit"]
 nao_pode = ["crates/"]
-exceto = ["zylos-contrato"]
+# zylos-sala-cripto: cifra de ponta a ponta da sala (F49.18); tem de rodar no navegador para o
+# servidor nunca ver a chave. É pura (sem rede, disco nem gateway) e compila para WASM.
+exceto = ["zylos-contrato", "zylos-sala-cripto"]

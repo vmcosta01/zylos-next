@@ -20,13 +20,11 @@ docs/f29-celular/PLANO.md|caminho|.github/workflows/celular.yml
 docs/f29-celular/PLANO.md|caminho|apps/zylos-celular
 docs/f29-celular/PLANO.md|caminho|apps/zylos-celular/src-tauri
 docs/f29-celular/PLANO.md|caminho|docs/celular.md
-docs/f29-celular/PLANO.md|caminho|evals/mobile/tarefas.yaml
 docs/f29-celular/PLANO.md|caminho|runbooks/zylos-celular.md
 docs/f29-celular/PLANO.md|caminho|tests/celular-e2e
 docs/f29-celular/PRD.md|caminho|apps/zylos-celular
 docs/f29-celular/PRD.md|caminho|apps/zylos-celular/plugin-acessibilidade/android/src/main/java/dev/zylos/celular
 docs/f29-celular/PRD.md|caminho|docs/celular.md
-docs/f29-celular/PRD.md|caminho|evals/mobile/tarefas.yaml
 docs/f29-celular/PRD.md|caminho|playbooks/pop-celular-parar.md
 docs/f29-celular/PRD.md|caminho|playbooks/pop-celular-revogar.md
 docs/f29-celular/PRD.md|caminho|runbooks/zylos-celular.md
