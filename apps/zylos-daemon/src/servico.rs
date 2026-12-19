@@ -176,19 +176,22 @@ pub fn estado() -> anyhow::Result<EstadoServico> {
     )
 )]
 pub fn texto_unidade_systemd(executavel: &Path, argumentos: &[String]) -> String {
-    // Cada palavra entre aspas, com o escape do systemd: `\` e `"` com barra; `%` vira `%%`
-    // (senão é especificador) e `$` vira `$$` (senão é variável).
-    fn aspas(p: &str) -> String {
+    // Executável (primeira palavra): entre aspas, `\` e `"` com barra e `%` → `%%`
+    // (senão é especificador), mas `$` NÃO é dobrado: o systemd (249) não desfaz `$$`
+    // na primeira palavra, então o caminho ficaria errado e `systemd-analyze verify` recusa.
+    fn aspas_executavel(p: &str) -> String {
         let e = p
             .replace('\\', "\\\\")
             .replace('"', "\\\"")
-            .replace('%', "%%")
-            .replace('$', "$$");
+            .replace('%', "%%");
         format!("\"{e}\"")
     }
-    let exec_line = std::iter::once(executavel.display().to_string())
-        .chain(argumentos.iter().cloned())
-        .map(|p| aspas(&p))
+    // Argumentos: escape completo do systemd, inclusive `$` → `$$` (senão é variável).
+    fn aspas_argumento(p: &str) -> String {
+        aspas_executavel(p).replace('$', "$$")
+    }
+    let exec_line = std::iter::once(aspas_executavel(&executavel.display().to_string()))
+        .chain(argumentos.iter().map(|p| aspas_argumento(p)))
         .collect::<Vec<_>>()
         .join(" ");
 
@@ -596,8 +599,9 @@ mod tests {
         let texto = texto_unidade_systemd(&exe, &args);
 
         assert!(texto.contains(r#"ExecStart="/opt/minha pasta/app & tool/zylos-daemon" "rodar" "--config=/etc/zylos/config.toml""#));
-        let t = texto_unidade_systemd(Path::new("/x/50%$a"), &[]);
-        assert!(t.contains(r#"ExecStart="/x/50%%$$a""#), "{t}");
+        // No executável o `$` fica simples; no argumento ele dobra.
+        let t = texto_unidade_systemd(Path::new("/x/50%$a"), &["--y=$HOME".to_string()]);
+        assert!(t.contains(r#"ExecStart="/x/50%%$a" "--y=$$HOME""#), "{t}");
         assert!(texto.contains("Type=simple"));
         assert!(texto.contains("Restart=on-failure"));
         assert!(texto.contains("WantedBy=default.target"));

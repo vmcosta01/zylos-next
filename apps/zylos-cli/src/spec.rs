@@ -180,6 +180,24 @@ fn spec_atual(raiz: &Path, cap: &str) -> Result<Option<esp::Especificacao>> {
     })
 }
 
+/// Vai na seção `## Dúvidas` de toda proposta nova, para quem edita a mudança (pessoa ou bot)
+/// ver a regra de não adivinhar e o formato que `esclarecer` e `validar` aceitam.
+const REGRA_DUVIDAS: &str =
+    "<!-- Não adivinhe: dúvida de escopo ou de segurança e privacidade vira pergunta aqui, \
+no máximo 3, uma por bloco neste formato (outras linhas nesta seção são recusadas):
+### D1 [escopo] Pergunta?
+- a) opção (recomendada)
+- b) outra opção
+Categorias: escopo, segurança, experiência, técnico. -->";
+
+/// Vai no topo de todo `spec.md` novo (fora das seções, não conta como requisito): nome em
+/// cada requisito e cenário, e dúvida no lugar de detalhe inventado.
+const REGRA_SPEC: &str =
+    "<!-- Cada requisito leva um nome curto depois de \"### Requisito:\" e cada \
+cenário depois de \"#### Cenário:\". Não invente detalhe que o pedido não diz (formato de arquivo, \
+limites, nomes): anote a dúvida em \"## Dúvidas\" da proposta.md, no formato de lá, e deixe o \
+requisito sem esse detalhe. -->";
+
 fn problemas(raiz: &Path, m: &Mudanca) -> Result<Vec<esp::Problema>> {
     let mut out = Vec::new();
     if m.deltas.is_empty() {
@@ -192,7 +210,7 @@ fn problemas(raiz: &Path, m: &Mudanca) -> Result<Vec<esp::Problema>> {
     for (cap, d) in &m.deltas {
         out.extend(esp::validar(cap, spec_atual(raiz, cap)?.as_ref(), d));
     }
-    for motivo in esclarecer::problemas(&esclarecer::ler_duvidas(&m.arquivos["proposta.md"])) {
+    for motivo in esclarecer::problemas_da_proposta(&m.arquivos["proposta.md"]) {
         out.push(esp::Problema {
             capacidade: String::new(),
             requisito: "proposta.md › Dúvidas".into(),
@@ -368,12 +386,12 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             fs::create_dir_all(&delta)?;
             fs::write(
                 pasta.join("proposta.md"),
-                format!("# {nome}\n\n## Por quê\n\n\n## O que muda\n\n\n## Dúvidas\n\n"),
+                format!("# {nome}\n\n## Por quê\n\n\n## O que muda\n\n\n## Dúvidas\n\n{REGRA_DUVIDAS}\n\n"),
             )?;
             fs::write(
                 delta.join("spec.md"),
-                "## ACRESCENTA Requisitos\n\n### Requisito: \nO sistema DEVE \n\n\
-#### Cenário: \n- QUANDO \n- ENTÃO \n- TESTE: \n",
+                format!("{REGRA_SPEC}\n\n## ACRESCENTA Requisitos\n\n### Requisito: \nO sistema DEVE \n\n\
+#### Cenário: \n- QUANDO \n- ENTÃO \n- TESTE: \n"),
             )?;
             mostrar(
                 json_saida,
@@ -420,7 +438,7 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             let caminho = m.pasta.join("proposta.md");
             let mut texto = m.arquivos["proposta.md"].clone();
             let duvidas = esclarecer::ler_duvidas(&texto);
-            let ps = esclarecer::problemas(&duvidas);
+            let ps = esclarecer::problemas_da_proposta(&texto);
             if !ps.is_empty() {
                 bail!("dúvidas mal escritas:\n- {}", ps.join("\n- "));
             }
