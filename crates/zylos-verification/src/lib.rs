@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod citacao;
 pub mod finding_validator;
 pub mod goal_contract;
 pub mod ground;

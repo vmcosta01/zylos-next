@@ -21,6 +21,7 @@ pub mod linguas;
 pub mod memoria_prompt;
 pub mod permissoes;
 pub mod precos;
+pub mod prova_vida;
 pub mod provedores;
 pub mod raciocinio;
 mod redirecionamento;

@@ -5,7 +5,10 @@
 //! `antes` existe uma vez só no arquivo; rápido, roda no CI de todo PR). Com `--rodar`, aplica
 //! cada mutação, roda os testes do crate e classifica: pega (algum teste ficou vermelho), morta
 //! (nenhum teste notou: a guarda não está protegida) ou inválida (a mutação não compila).
-//! O arquivo original volta sempre, mesmo se o teste falhar no meio. Roda no CI noturno.
+//! O arquivo original volta sempre, mesmo se o teste falhar no meio, e a volta é provada por
+//! hash; uma cópia em `target/guardas-salvas` restaura numa próxima rodada se esta for
+//! interrompida (63.16). Com `teste = "nome"`, só conta como pega se ESSE teste ficar vermelho.
+//! Roda no CI noturno.
 //! É a skill `mordida-protocol` virando checagem.
 
 use std::fmt::Write as _;
@@ -30,6 +33,10 @@ struct Guarda {
     antes: String,
     depois: String,
     porque: String,
+    /// 63.16: o teste que tem de ficar vermelho com esta mutação (parte do nome). Sem ele,
+    /// qualquer teste vermelho conta; com ele, vermelho em outro teste é "outra asserção".
+    #[serde(default)]
+    teste: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +44,15 @@ enum Veredito {
     Pega,
     Morta,
     Invalida,
+    /// 63.16: ficou vermelho, mas não no teste que devia pegar esta mutação.
+    OutraAssercao,
+}
+
+/// O que `cargo test` deu.
+enum Resultado {
+    Verde,
+    Vermelho(String),
+    NaoCompilou,
 }
 
 pub fn rodar(mut args: Vec<String>) -> Result<()> {
@@ -47,6 +63,10 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
         bail!("argumento desconhecido: {a}");
     }
     let raiz = crate::raiz();
+    // 63.16: uma rodada interrompida (Ctrl+C, queda) deixa a cópia do original; volta antes.
+    for r in recuperar_interrompidas(&raiz)? {
+        eprintln!("restaurado de uma rodada interrompida: {r}");
+    }
     let texto = fs::read_to_string(raiz.join(ARQUIVO)).with_context(|| format!("ler {ARQUIVO}"))?;
     let catalogo: Catalogo =
         toml::from_str(&texto).with_context(|| format!("analisar {ARQUIVO}"))?;
@@ -80,7 +100,7 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     crates.sort();
     crates.dedup();
     for c in &crates {
-        if testar(&raiz, c)? != Some(true) {
+        if !matches!(testar(&raiz, c)?, Resultado::Verde) {
             bail!("os testes de {c} já falham sem mutação: conserte antes de medir as guardas");
         }
     }
@@ -114,7 +134,30 @@ fn rotulo(v: Veredito) -> &'static str {
         Veredito::Pega => "pega",
         Veredito::Morta => "MORTA",
         Veredito::Invalida => "INVÁLIDA",
+        Veredito::OutraAssercao => "OUTRA-ASSERÇÃO",
     }
+}
+
+/// Existe `fn <teste>` em algum `.rs` do crate da guarda?
+fn teste_existe(raiz: &Path, arquivo: &str, teste: &str) -> bool {
+    let Ok(c) = pacote(arquivo) else {
+        return false;
+    };
+    let alvo = format!("fn {teste}(");
+    let mut pilha = vec![raiz.join("crates").join(c)];
+    while let Some(d) = pilha.pop() {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                pilha.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                && fs::read_to_string(&p).is_ok_and(|t| t.contains(&alvo))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Catálogo bem formado: nomes únicos, arquivo dentro de `crates/`, `antes` uma vez só.
@@ -140,6 +183,14 @@ fn conferir(raiz: &Path, guardas: &[Guarda]) -> Vec<String> {
                 g.nome
             ));
             continue;
+        }
+        if let Some(t) = &g.teste {
+            if !teste_existe(raiz, &g.arquivo, t) {
+                problemas.push(format!(
+                    "`{}`: o teste `{t}` não existe no crate (63.16)",
+                    g.nome
+                ));
+            }
         }
         match fs::read_to_string(raiz.join(&g.arquivo)) {
             Err(_) => problemas.push(format!("`{}`: `{}` não existe", g.nome, g.arquivo)),
@@ -175,22 +226,88 @@ fn pacote(arquivo: &str) -> Result<String> {
     }
 }
 
-/// `Some(true)` = testes verdes, `Some(false)` = algum vermelho, `None` = não compilou.
-fn testar(raiz: &Path, pacote: &str) -> Result<Option<bool>> {
+/// Roda os testes do crate (sem `-q`, para a lista de testes vermelhos sair no stdout).
+fn testar(raiz: &Path, pacote: &str) -> Result<Resultado> {
     let saida = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["test", "-q", "-p", pacote])
+        .args(["test", "-p", pacote])
         .current_dir(raiz)
         .output()
         .with_context(|| format!("rodar cargo test -p {pacote}"))?;
     if saida.status.success() {
-        return Ok(Some(true));
+        return Ok(Resultado::Verde);
     }
     let erro = String::from_utf8_lossy(&saida.stderr);
     Ok(if erro.contains("could not compile") {
-        None
+        Resultado::NaoCompilou
     } else {
-        Some(false)
+        Resultado::Vermelho(String::from_utf8_lossy(&saida.stdout).into_owned())
     })
+}
+
+/// O teste `nome` aparece como vermelho na saída do libtest (`test a::b::nome ... FAILED`)?
+fn ficou_vermelho(saida: &str, nome: &str) -> bool {
+    saida.lines().any(|l| {
+        let l = l.trim();
+        l.ends_with("... FAILED")
+            && l.strip_prefix("test ")
+                .and_then(|r| r.split_whitespace().next())
+                .is_some_and(|t| t.rsplit("::").next() == Some(nome))
+    })
+}
+
+fn sha256_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+/// Pasta das cópias dos originais enquanto uma mutação está aplicada.
+fn pasta_salvas(raiz: &Path) -> PathBuf {
+    raiz.join("target").join("guardas-salvas")
+}
+
+#[derive(serde::Serialize, Deserialize)]
+struct Salva {
+    arquivo: String,
+    original: String,
+    /// Hash do conteúdo mutado: só restaura se o arquivo ainda está assim (não apaga
+    /// edição feita depois da interrupção).
+    mutado_sha256: String,
+}
+
+/// Restaura os originais deixados por uma rodada interrompida. Devolve os arquivos restaurados.
+fn recuperar_interrompidas(raiz: &Path) -> Result<Vec<String>> {
+    let pasta = pasta_salvas(raiz);
+    let Ok(entradas) = fs::read_dir(&pasta) else {
+        return Ok(Vec::new());
+    };
+    let mut feitos = Vec::new();
+    for e in entradas.flatten() {
+        let texto = fs::read_to_string(e.path())?;
+        let s: Salva = serde_json::from_str(&texto)
+            .with_context(|| format!("cópia ilegível em {}", e.path().display()))?;
+        pacote(&s.arquivo)?;
+        let alvo = raiz.join(&s.arquivo);
+        let atual = sha256_hex(&fs::read(&alvo)?);
+        if atual == sha256_hex(s.original.as_bytes()) {
+            // A mutação nem chegou a ficar no disco: só tira a cópia.
+            fs::remove_file(e.path())?;
+            continue;
+        }
+        if atual != s.mutado_sha256 {
+            bail!(
+                "{} mudou desde a rodada interrompida; confira à mão (o original está em {})",
+                s.arquivo,
+                e.path().display()
+            );
+        }
+        fs::write(&alvo, &s.original)?;
+        fs::remove_file(e.path())?;
+        feitos.push(s.arquivo);
+    }
+    Ok(feitos)
 }
 
 /// Devolve o conteúdo original ao arquivo quando sai de escopo (inclusive em erro).
@@ -213,16 +330,45 @@ impl Drop for Restaurar {
 fn mutar_e_testar(raiz: &Path, g: &Guarda) -> Result<Veredito> {
     let caminho = raiz.join(&g.arquivo);
     let original = fs::read_to_string(&caminho)?;
+    let hash = sha256_hex(original.as_bytes());
     let mutado = original.replacen(&g.antes, &g.depois, 1);
-    let _volta = Restaurar {
+    // 63.16: a cópia em disco sobrevive a uma interrupção; a próxima rodada restaura.
+    let salvas = pasta_salvas(raiz);
+    fs::create_dir_all(&salvas)?;
+    let copia = salvas.join(format!("{}.json", g.nome));
+    fs::write(
+        &copia,
+        serde_json::to_vec(&Salva {
+            arquivo: g.arquivo.clone(),
+            original: original.clone(),
+            mutado_sha256: sha256_hex(mutado.as_bytes()),
+        })?,
+    )?;
+    let volta = Restaurar {
         caminho: caminho.clone(),
         original,
     };
     fs::write(&caminho, mutado)?;
-    Ok(match testar(raiz, &pacote(&g.arquivo)?)? {
-        Some(false) => Veredito::Pega,
-        Some(true) => Veredito::Morta,
-        None => Veredito::Invalida,
+    let r = testar(raiz, &pacote(&g.arquivo)?);
+    drop(volta);
+    // Restauração provada por hash antes de seguir.
+    let agora = sha256_hex(&fs::read(&caminho)?);
+    if agora != hash {
+        bail!(
+            "{} não voltou ao original depois da guarda {} (hash diferente); a cópia ficou em {}",
+            g.arquivo,
+            g.nome,
+            copia.display()
+        );
+    }
+    fs::remove_file(&copia)?;
+    Ok(match r? {
+        Resultado::Vermelho(saida) => match &g.teste {
+            Some(t) if !ficou_vermelho(&saida, t) => Veredito::OutraAssercao,
+            _ => Veredito::Pega,
+        },
+        Resultado::Verde => Veredito::Morta,
+        Resultado::NaoCompilou => Veredito::Invalida,
     })
 }
 
@@ -260,6 +406,7 @@ mod testes {
             antes: antes.into(),
             depois: "false".into(),
             porque: "x".into(),
+            teste: None,
         }
     }
 
@@ -303,6 +450,65 @@ mod testes {
         })();
         assert!(r.is_err());
         assert_eq!(fs::read_to_string(&c).unwrap(), "original");
+    }
+
+    #[test]
+    fn vermelho_so_conta_no_teste_certo() {
+        let saida = "running 3 tests\ntest a::b::guarda_ifs ... FAILED\ntest a::outro ... ok\n";
+        assert!(ficou_vermelho(saida, "guarda_ifs"));
+        assert!(!ficou_vermelho(saida, "outro"));
+        assert!(!ficou_vermelho(saida, "nenhum"));
+        assert!(!ficou_vermelho(saida, "ifs"), "só o nome inteiro do teste");
+    }
+
+    #[test]
+    fn rodada_interrompida_e_restaurada_na_proxima() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("crates/c/src")).unwrap();
+        fs::write(d.path().join("crates/c/src/lib.rs"), "mutado").unwrap();
+        fs::create_dir_all(pasta_salvas(d.path())).unwrap();
+        fs::write(
+            pasta_salvas(d.path()).join("g.json"),
+            serde_json::to_vec(&Salva {
+                arquivo: "crates/c/src/lib.rs".into(),
+                original: "original".into(),
+                mutado_sha256: sha256_hex(b"mutado"),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            recuperar_interrompidas(d.path()).unwrap(),
+            vec!["crates/c/src/lib.rs".to_string()]
+        );
+        assert_eq!(
+            fs::read_to_string(d.path().join("crates/c/src/lib.rs")).unwrap(),
+            "original"
+        );
+        assert!(recuperar_interrompidas(d.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn nao_restaura_por_cima_de_edicao_feita_depois() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("crates/c/src")).unwrap();
+        fs::write(d.path().join("crates/c/src/lib.rs"), "editado à mão").unwrap();
+        fs::create_dir_all(pasta_salvas(d.path())).unwrap();
+        fs::write(
+            pasta_salvas(d.path()).join("g.json"),
+            serde_json::to_vec(&Salva {
+                arquivo: "crates/c/src/lib.rs".into(),
+                original: "original".into(),
+                mutado_sha256: sha256_hex(b"mutado"),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(recuperar_interrompidas(d.path()).is_err());
+        assert_eq!(
+            fs::read_to_string(d.path().join("crates/c/src/lib.rs")).unwrap(),
+            "editado à mão"
+        );
     }
 
     #[test]

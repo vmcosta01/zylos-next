@@ -25,6 +25,8 @@ fn nivel(comando: &str) -> RaioDeExplosao {
 #[test]
 fn guarda_cd_sem_argumento_vai_para_casa() {
     assert_eq!(nivel("cd && rm -rf ."), RaioDeExplosao::Catastrofico);
+    // 63.16: este é o caso que só a guarda pega (sem ela, `.ssh` seria a da pasta atual).
+    assert_eq!(nivel("cd && rm -rf .ssh"), RaioDeExplosao::Catastrofico);
 }
 
 /// Guarda `embrulho-com-comando-calculado`.

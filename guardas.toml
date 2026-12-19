@@ -24,6 +24,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = 'None => ctx.casa.clone().unwrap_or_else(|| PathBuf::from("~")),'
 depois = 'None => PathBuf::from("."),'
 porque = "cd sem argumento passaria a ficar na pasta atual, escondendo alvos na pasta pessoal."
+teste = "guarda_cd_sem_argumento_vai_para_casa"
 
 [[guarda]]
 nome = "redirecionamento-que-trunca"

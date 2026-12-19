@@ -189,14 +189,16 @@ pub fn combinar(d: Decisao, r: &Resultado) -> Decisao {
 }
 
 /// Defesa fixa (não depende de configuração): o agente não escreve nas aprovações dos
-/// ganchos nem nos arquivos `ganchos.toml`. Mudar uma regra é coisa do dono, pela CLI.
+/// ganchos, nos arquivos `ganchos.toml` nem no `ganchos-desligados.txt` (63.6). Mudar uma regra é coisa do dono, pela CLI.
 pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if perfil.efeito.so_le() {
         return false;
     }
     let protegido = |t: &str| {
         let t = t.to_lowercase().replace('\\', "/");
-        t.contains(ARQUIVO_APROVACOES) || t.contains("ganchos.toml")
+        t.contains(ARQUIVO_APROVACOES)
+            || t.contains("ganchos.toml")
+            || t.contains(zylos_ganchos::ARQUIVO_DESLIGADOS)
     };
     if crate::piso_caminhos::caminhos_da_chamada(perfil, &c.argumentos)
         .iter()
@@ -552,6 +554,14 @@ mod tests {
             &ch(
                 "arquivos.escrever",
                 json!({"caminho": "x/ganchos-aprovados.json"})
+            ),
+            &p
+        ));
+        // 63.6: o agente não desliga as próprias regras pelo arquivo.
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "arquivos.escrever",
+                json!({"caminho": "/casa/.zylos/ganchos-desligados.txt", "conteudo": "firme"})
             ),
             &p
         ));

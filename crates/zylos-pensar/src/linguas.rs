@@ -225,7 +225,7 @@ pub fn extrair(lingua: Lingua, v: &Value) -> Result<String, ErroProvedor> {
 }
 
 /// Grava o recibo de saída antes do envio. Bloqueia se o registro falhar.
-fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
+pub(crate) fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
     let destino =
         zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::ProvedorIa, url);
     let consentimento = zylos_egress::recibo::Consentimento::Configuracao {

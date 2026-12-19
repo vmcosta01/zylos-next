@@ -387,6 +387,12 @@ pub enum FalhaGate {
         execucao: String,
         erro: String,
     },
+    /// 63.17: a política espera este avaliador e ele não deu nota. Não se decide com os que
+    /// sobraram: o portão reprova.
+    VerificadorAusente {
+        execucao: String,
+        avaliador: String,
+    },
     /// Avaliador sem falha própria (ex.: um avaliador novo) abaixo do piso.
     NotaBaixa {
         execucao: String,
@@ -435,6 +441,10 @@ impl FalhaGate {
                 "execução com erro: {} na execução {}",
                 erro, execucao
             ),
+            FalhaGate::VerificadorAusente {
+                execucao,
+                avaliador,
+            } => format!("verificador ausente: {avaliador} não deu nota na execução {execucao}"),
             FalhaGate::NotaBaixa {
                 execucao,
                 avaliador,
@@ -508,6 +518,14 @@ pub fn avaliar_portao(
     let mut falhas = Vec::new();
     for e in execs {
         let notas_exec: Vec<Nota> = avaliadores.iter().map(|a| a.avaliar(e)).collect();
+        for (esperado, _) in &politica.pisos {
+            if !notas_exec.iter().any(|n| n.avaliador == *esperado) {
+                falhas.push(FalhaGate::VerificadorAusente {
+                    execucao: e.id.clone(),
+                    avaliador: esperado.to_string(),
+                });
+            }
+        }
         for (a, n) in avaliadores.iter().zip(&notas_exec) {
             let nome = n.avaliador;
             if let Some((_, piso)) = politica.pisos.iter().find(|(k, _)| *k == nome) {
