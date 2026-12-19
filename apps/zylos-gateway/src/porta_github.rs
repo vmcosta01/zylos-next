@@ -321,6 +321,37 @@ fn texto_da_tarefa(ev: &Evento, sep: &Separado) -> String {
     texto
 }
 
+/// 43.6: a regra de quem pode pedir, conferida de novo para quem pediu uma conversa que
+/// vai ser retomada. Origem que não é do GitHub, ou sem login, passa.
+pub(crate) fn autorizacao(quem_pode: &QuemPode, origem: &str) -> Result<(), String> {
+    let Some((lugar, login)) = origem.rsplit_once(" @") else {
+        return Ok(());
+    };
+    if !lugar.starts_with("github:") || login.is_empty() {
+        return Ok(());
+    }
+    let lugar = lugar.split_once('#').map_or(lugar, |(l, _)| l);
+    let pedinte = Pedinte { login, robo: false };
+    let d = quem_pode.decidir(lugar, &pedinte, true);
+    if d.gera_tarefa {
+        Ok(())
+    } else {
+        Err(format!("quem pediu não pode mais pedir: {}", d.motivo))
+    }
+}
+
+/// [`autorizacao`] com o `quem-pode.toml` de agora; sem o arquivo, a porta está desligada e
+/// nada muda. Arquivo ilegível recusa (a regra não pode ser conferida).
+pub(crate) fn reconferir(origem: &str) -> Result<(), String> {
+    let texto = match std::fs::read_to_string(crate::dados::caminho("quem-pode.toml")) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("quem-pode.toml ilegível: {e}")),
+    };
+    let qp = QuemPode::do_toml(&texto).map_err(|e| e.to_string())?;
+    autorizacao(&qp, origem)
+}
+
 /// Posta o pedido no chat do projeto e acorda o coordenador.
 fn criar_no_projeto(
     st: &ExecucoesState,
@@ -330,8 +361,9 @@ fn criar_no_projeto(
     ev: &Evento,
     sep: &Separado,
 ) -> Result<(), String> {
+    let origem = format!("github:{repo}#{} @{}", ev.numero, ev.autor);
     let autor = Autor::Fora {
-        origem: format!("github:{repo}#{} @{}", ev.numero, ev.autor),
+        origem: origem.clone(),
     };
     crate::coordenador::postar(
         st,
@@ -349,8 +381,8 @@ fn criar_no_projeto(
     };
     let motivo = format!(
         "Chegou um pedido do GitHub de @{} na issue/PR #{} de {repo}: abra uma conversa para \
-         ele e, quando houver resultado, responda na própria issue/PR #{}.",
-        ev.autor, ev.numero, ev.numero
+         ele com origem \"{}\" e, quando houver resultado, responda na própria issue/PR #{}.",
+        ev.autor, ev.numero, origem, ev.numero
     );
     crate::coordenador::acordar(st, &quem, projeto, motivo);
     Ok(())
@@ -406,6 +438,29 @@ mod testes {
     use std::sync::atomic::{AtomicBool, Ordering};
     use zylos_prs::forja::ErroForja;
     use zylos_prs::modelo::{ArquivoMudado, Check, Pr};
+
+    #[test]
+    fn retomar_reconfere_quem_pediu() {
+        let antes = QuemPode::do_toml(
+            "[[regra]]\nlugar = \"github:dono/repo\"\npessoa = \"ana\"\nnivel = \"explicito\"\n",
+        )
+        .unwrap();
+        let origem = "github:dono/repo#7 @ana";
+        assert_eq!(autorizacao(&antes, origem), Ok(()));
+        // Ana saiu da lista depois de pedir: a conversa dela não volta sozinha.
+        let depois = QuemPode::do_toml(
+            "[[regra]]\nlugar = \"github:dono/repo\"\npessoa = \"bruno\"\nnivel = \"explicito\"\n",
+        )
+        .unwrap();
+        let erro = autorizacao(&depois, origem).unwrap_err();
+        assert!(
+            erro.starts_with("quem pediu não pode mais pedir: fora da lista"),
+            "{erro}"
+        );
+        // Outro lugar, ou origem que não é do GitHub, não é conferido aqui.
+        assert_eq!(autorizacao(&depois, "telegram:42 @ana"), Ok(()));
+        assert!(autorizacao(&depois, "github:dono/outro#1 @ana").is_err());
+    }
 
     #[derive(Default)]
     struct ForjaFalsa {
