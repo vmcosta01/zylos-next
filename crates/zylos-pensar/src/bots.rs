@@ -529,7 +529,7 @@ pub struct SecaoModelos {
     #[serde(default)]
     pub resumo: Option<String>,
     /// Liga o roteador sobre o principal e as reservas (F25.1k): `ordem`, `custo`,
-    /// `latencia` ou `tarefa` (ver `zylos_agente::roteador`).
+    /// `latencia`, `tarefa` ou `recompensa` (F32.16) (ver `zylos_agente::roteador`).
     #[serde(default)]
     pub rotear: Option<String>,
     /// Modelos que o bot pode consultar com `modelo.perguntar` (direto ou de dentro de um

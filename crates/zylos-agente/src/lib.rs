@@ -97,6 +97,7 @@ pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod rastro_pedidos;
 pub mod recibos;
+pub mod recompensa;
 pub mod reforcos;
 pub mod regras;
 mod resumo;
