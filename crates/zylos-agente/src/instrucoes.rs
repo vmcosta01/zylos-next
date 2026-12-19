@@ -8,7 +8,9 @@
 //!   `.zylos/regras/` (ou `.claude/rules/`) sem `caminhos:`;
 //! - ao tocar um caminho: os mesmos nomes nas subpastas até ele, do geral ao específico, e as
 //!   regras cujo `caminhos:` casa com ele;
-//! - `@caminho` importa outro arquivo (até [`MAX_IMPORTACAO`] níveis).
+//! - `@caminho` importa outro arquivo (até [`MAX_IMPORTACAO`] níveis);
+//! - um cabeçalho `modo:` (antes, depois, envolver, trocar com `secao:`) diz como o arquivo
+//!   entra em cima dos anteriores (F60.8, [`crate::camadas`]).
 //!
 //! Nada sai da raiz (nem por link simbólico); a casa só serve para o arquivo do usuário e para
 //! importações `@~/...`. Cada arquivo entra uma vez por execução (`carregadas`).
@@ -16,6 +18,8 @@
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
+
+use crate::camadas::{compor, ler_modo, Camada, Composto, Modo};
 
 /// Os nomes lidos em cada pasta, nesta ordem: o último vence num conflito.
 pub const NOMES: [&str; 5] = [
@@ -98,8 +102,57 @@ pub struct Fonte {
     pub texto: String,
 }
 
-/// O que entra no começo da execução. Sem `raiz`, só o arquivo do usuário.
+/// O que entra no começo da execução. Sem `raiz`, só o arquivo do usuário. Os arquivos com
+/// cabeçalho `modo:` entram em camadas (F60.8, veja [`crate::camadas`]).
 pub fn do_inicio(
+    raiz: Option<&Path>,
+    casa: Option<&Path>,
+    carregadas: &mut Vec<String>,
+) -> Vec<Fonte> {
+    compor_fontes(lidas_no_inicio(raiz, casa, carregadas)).0
+}
+
+/// A pilha do começo da execução: o que ficou de cada camada e o relatório (qual venceu,
+/// qual ficou escondida). Para `zylos instrucoes pilha`.
+pub fn pilha_do_inicio(raiz: Option<&Path>, casa: Option<&Path>) -> (Vec<Fonte>, Composto) {
+    compor_fontes(lidas_no_inicio(raiz, casa, &mut Vec::new()))
+}
+
+/// Aplica os modos de camada às fontes, na ordem em que foram lidas. Cada pedaço do
+/// resultado mantém o caminho e o motivo do arquivo de onde veio.
+pub fn compor_fontes(fontes: Vec<Fonte>) -> (Vec<Fonte>, Composto) {
+    let mut origem = Vec::with_capacity(fontes.len());
+    let mut lista = Vec::with_capacity(fontes.len());
+    for f in fontes {
+        let (modo, texto) = if f.motivo == Motivo::Aviso {
+            (Modo::Depois, f.texto)
+        } else {
+            ler_modo(&f.texto)
+        };
+        lista.push(Camada {
+            origem: f.caminho.clone(),
+            modo,
+            texto,
+            // O arquivo do usuário e o que ele importa da casa.
+            protegida: f.motivo == Motivo::Usuario || f.caminho.starts_with("~/"),
+        });
+        origem.push((f.caminho, f.motivo));
+    }
+    let composto = compor(lista);
+    let fontes = composto
+        .pedacos
+        .iter()
+        .filter(|p| !p.texto.trim().is_empty())
+        .map(|p| Fonte {
+            caminho: origem[p.camada].0.clone(),
+            motivo: origem[p.camada].1.clone(),
+            texto: p.texto.clone(),
+        })
+        .collect();
+    (fontes, composto)
+}
+
+fn lidas_no_inicio(
     raiz: Option<&Path>,
     casa: Option<&Path>,
     carregadas: &mut Vec<String>,
@@ -166,7 +219,8 @@ pub fn ao_tocar(
             }
         }
     }
-    l.fim()
+    // As camadas valem dentro do mesmo toque: o que já foi entregue ao modelo não se desfaz.
+    compor_fontes(l.fim()).0
 }
 
 /// Os caminhos nos argumentos de uma ferramenta: os textos (ou listas de textos) das chaves

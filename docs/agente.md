@@ -1236,6 +1236,8 @@ repositório escreveu para agentes, do mesmo jeito que o Claude Code lê o `CLAU
 Pela linha de comando:
 
 - `zylos instrucoes ver [pasta] [--tocar caminho]` mostra o que o agente leria, sem gateway.
+- `zylos instrucoes pilha [pasta]` mostra as camadas (veja abaixo): qual ficou ativa, qual foi
+  escondida e qual teve uma seção trocada, e por quem.
 - `zylos instrucoes iniciar <bot>` pede ao bot para ler o repositório da pasta fixa dele e
   escrever o primeiro `ZYLOS.md` (a escrita pede aprovação como qualquer outra).
 - `zylos instrucoes revisar [pasta] [--gravar]` (F60.7) compara as regras do `ZYLOS.md` com a
@@ -1246,6 +1248,32 @@ Pela linha de comando:
   linha de lista; para ser citada por id, comece com o id entre colchetes
   (`- [R-segredos] Nunca grave chave no repositório.`). Sem id, só conta como citação o texto
   antigo inteiro. `--gravar` guarda as regras de agora como vistas.
+
+### Camadas (F60.8)
+
+Um arquivo de instruções pode dizer, num cabeçalho no topo, como entra em cima dos que
+vieram antes dele (os mais gerais):
+
+```text
+---
+modo: trocar
+secao: Testes
+---
+Rode só os testes do pacote que você mudou.
+```
+
+- `depois` (o padrão, igual a não ter cabeçalho): entra depois dos anteriores.
+- `antes`: entra antes de todos, como um padrão que os outros podem contrariar.
+- `envolver`: o texto tem `{{anterior}}`; o que vem antes da marca entra no começo e o que vem
+  depois entra no fim.
+- `trocar` com `secao:`: troca só o conteúdo daquela seção (o título fica) no arquivo anterior
+  mais recente que a tem. Sem `secao:`, esconde todos os anteriores.
+
+Seção que não existe embaixo, ou `envolver` sem a marca, entra no fim e aparece na pilha. Um
+cabeçalho `---` sem `modo:` fica intacto. As camadas valem no começo da execução e dentro de
+um mesmo toque: o que o modelo já recebeu não se desfaz. O `ZYLOS.md` da casa (o seu) nunca é
+escondido nem tem seção trocada por arquivo do repositório: um repositório clonado soma regras,
+mas não apaga as suas.
 
 Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/v1/execucoes/:id`).
 

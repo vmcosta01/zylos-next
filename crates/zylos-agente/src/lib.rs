@@ -26,6 +26,7 @@ pub mod barreira_memoria;
 pub mod busca_contexto;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
+pub mod camadas;
 pub mod capturas;
 pub mod catalogo_memoria;
 pub mod catraca;

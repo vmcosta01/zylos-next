@@ -465,10 +465,11 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Skills(_)
             | Commands::Entrevistar { .. }
             | Commands::Automatizar { .. }
-            // F60.7: ver e revisar as regras do projeto só leem a pasta.
+            // F60.7/F60.8: ver, revisar e a pilha das regras do projeto só leem a pasta.
             | Commands::Instrucoes {
                 action: instrucoes::InstrucoesAcao::Ver { .. }
                     | instrucoes::InstrucoesAcao::Revisar { .. }
+                    | instrucoes::InstrucoesAcao::Pilha { .. }
             }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
