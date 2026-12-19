@@ -53,8 +53,6 @@ fn panel_for(key: &str) -> AnyView {
         // Página da sala (F49), montada pelo app principal quando o caminho é `/sala/<id>`.
         "sala" => view! { <zylos_cockpit::components::sala::PaginaSala /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
-        // Empresas dentro da aba Projetos: saiu do módulo principal pelo limite de 1 MB.
-        "empresas" => view! { <zylos_cockpit::components::empresas_panel::PainelEmpresas /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />

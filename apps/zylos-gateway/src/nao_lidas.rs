@@ -236,16 +236,20 @@ impl Registro {
     }
 
     /// Como [`Self::para_entregar`], para os canais que `canal_ok` aceita.
-    pub fn para_entregar_onde(&self, canal_ok: impl Fn(&str) -> bool, agora: i64) -> Vec<(String, Item)> {
+    pub fn para_entregar_onde(
+        &self,
+        canal_ok: impl Fn(&str) -> bool,
+        agora: i64,
+    ) -> Vec<(String, Item)> {
         let mut v: Vec<(String, Item)> = self
             .itens
             .iter()
             .filter(|(_, i)| {
                 i.pronta
                     && i.fim > agora - DESISTE_EM_S
-                    && i.canal.as_ref().is_some_and(|c| {
-                        canal_ok(&c.canal) && !c.entregue && c.proxima <= agora
-                    })
+                    && i.canal
+                        .as_ref()
+                        .is_some_and(|c| canal_ok(&c.canal) && !c.entregue && c.proxima <= agora)
             })
             .map(|(id, i)| (id.clone(), i.clone()))
             .collect();
@@ -345,7 +349,9 @@ pub fn para_entregar(canal: &str) -> Vec<(String, Item)> {
 
 /// Os prontos para entregar nos canais fora do Telegram (Discord e webhook).
 pub fn para_entregar_fora_do_telegram() -> Vec<(String, Item)> {
-    com_registro(false, |r| r.para_entregar_onde(|c| c != "telegram", agora()))
+    com_registro(false, |r| {
+        r.para_entregar_onde(|c| c != "telegram", agora())
+    })
 }
 
 /// A pessoa abriu a execução (cockpit ou celular).

@@ -273,7 +273,12 @@ fn curto(t: &str, max: usize) -> String {
 
 /// F61.3: manda de novo, no canal `canal_id`, um resultado que a pessoa ainda não abriu.
 /// Precisa do token do bot; `true` se o Discord aceitou todas as partes.
-pub async fn entregar_discord(cli: &reqwest::Client, dc: &Discord, canal_id: &str, texto: &str) -> bool {
+pub async fn entregar_discord(
+    cli: &reqwest::Client,
+    dc: &Discord,
+    canal_id: &str,
+    texto: &str,
+) -> bool {
     let Some(token) = dc.token_bot.as_deref() else {
         return false;
     };

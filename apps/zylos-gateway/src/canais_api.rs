@@ -1239,8 +1239,13 @@ fn ligar_entregador_outros(st: ExecucoesState) {
                 let chegou = match c.canal.as_str() {
                     "discord" => match st.areas.canais.nativos.discord.as_ref() {
                         Some(dc) => {
-                            crate::canais_nativos::entregar_discord(&st.cliente, dc, &c.conversa, &texto)
-                                .await
+                            crate::canais_nativos::entregar_discord(
+                                &st.cliente,
+                                dc,
+                                &c.conversa,
+                                &texto,
+                            )
+                            .await
                         }
                         None => continue,
                     },

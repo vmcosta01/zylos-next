@@ -693,7 +693,12 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
                      ninguém conferiu o que está lá.",
                     fonte.nome
                 );
-                if !sim && !confirmar("Instalar mesmo assim? [s/N] ")? {
+                if !sim
+                    && !crate::pergunta::confirmar(
+                        "Instalar mesmo assim? [s/N] ",
+                        "use --sim para instalar",
+                    )?
+                {
                     return Err(anyhow!(
                         "não instalado: confirme com s, ou use --sim para instalar de fonte comunitária"
                     ));

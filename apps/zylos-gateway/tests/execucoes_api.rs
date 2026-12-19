@@ -3097,6 +3097,7 @@ async fn bytes_por_rota_dentro_do_orcamento() {
         "rotas acima do orçamento de bytes (tests/orcamento_bytes.toml):\n{}",
         estouros.join("\n")
     );
+}
 
 /// F61.14: link de visitante mostra a execução sem login, só leitura, e para de valer ao
 /// revogar.
@@ -3191,6 +3192,7 @@ async fn link_de_visitante_mostra_so_leitura_e_revoga() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, _) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "revogado não abre");
+}
 
 /// F61.3: o resultado fica não lido até a dona abrir a execução ou marcar como lida.
 #[tokio::test]
