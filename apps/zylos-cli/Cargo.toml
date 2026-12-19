@@ -39,7 +39,6 @@ zylos-mods = { workspace = true }
 zylos-assinatura = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-skills = { workspace = true }
-zylos-grafo-codigo = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-contrato = { workspace = true }
 dirs = "5"
