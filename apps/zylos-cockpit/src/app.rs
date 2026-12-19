@@ -96,16 +96,20 @@ pub fn App() -> impl IntoView {
         _ => "v0.1.0".to_string(),
     });
 
-    // Atalhos globais: Ctrl/Cmd+K (paleta de abas) e Ctrl/Cmd+1..9 (aba N).
+    // Atalhos por contexto (F62.5): os de fábrica e, por cima, os salvos pela pessoa.
+    let atalhos_fabrica = crate::atalhos::de_fabrica();
+    let atalhos_pessoa = crate::atalhos::salvos();
     let _shortcuts = window_event_listener(leptos::ev::keydown, move |ev| {
         use crate::tabs::Shortcut;
-        let Some(sc) = crate::tabs::shortcut_for(
+        let tecla = crate::atalhos::Tecla::do_evento(
             ev.ctrl_key() || ev.meta_key(),
             ev.alt_key(),
             ev.shift_key(),
             &ev.key(),
-            focus_in_editable(),
-        ) else {
+        );
+        let pilha = crate::atalhos::pilha(focus_in_editable());
+        let Some(sc) = crate::atalhos::resolver(pilha, &tecla, &atalhos_pessoa, &atalhos_fabrica)
+        else {
             return;
         };
         // No navegador, Ctrl+N e F5 continuam com o navegador.

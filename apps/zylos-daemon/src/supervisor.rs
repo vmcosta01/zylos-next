@@ -941,6 +941,32 @@ where
     });
 }
 
+/// F62.12: o que ainda está preso depois que [`rodar`] terminou, com quem segura: cópias do
+/// estado além das `donos` que quem chamou ainda tem (tarefa que não terminou) e gateways que
+/// o supervisor subiu (`pids`, executável com um dos `nomes`) e continuam vivos (processo órfão). Vazio é o esperado.
+/// Só os testes usam: o daemon em produção sai junto com o processo.
+#[cfg(test)]
+fn presos(estado: &EstadoCompartilhado, donos: usize, pids: &[u32], nomes: &[&str]) -> Vec<String> {
+    let mut presos = Vec::new();
+    let copias = Arc::strong_count(estado);
+    if copias > donos {
+        presos.push(format!(
+            "estado do supervisor: {} cópia(s) além das {donos} esperadas (tarefa que não terminou)",
+            copias - donos
+        ));
+    }
+    for &pid in pids {
+        // Só conta se ainda é o gateway (`nomes`): o pid pode ter ido para outro processo.
+        if matches!(
+            crate::processo::identificar(pid, nomes),
+            crate::processo::Identidade::Zylos { .. }
+        ) {
+            presos.push(format!("gateway {pid} ainda vivo depois de parar"));
+        }
+    }
+    presos
+}
+
 /// Atalho seguro para atualizar o estado compartilhado.
 async fn atualizar_estado<F>(estado: &EstadoCompartilhado, f: F)
 where
@@ -1071,12 +1097,15 @@ mod tests {
         assert_eq!(anuncio.dono, "zylos-daemon");
         assert!(anuncio.porta > 0);
 
+        let pid = estado.read().await.pid.expect("deve ter pid");
         tx.send(true).unwrap();
         handle.await.unwrap().unwrap();
 
         assert!(!cfg.arquivo_anuncio.exists(), "anuncio deve ser removido");
-        let est = estado.read().await;
-        assert_eq!(est.situacao, Situacao::Parado);
+        assert_eq!(estado.read().await.situacao, Situacao::Parado);
+        // F62.12: parado, nada fica preso (nem tarefa com o estado nem gateway vivo).
+        let p = presos_depois(&estado, &[pid]).await;
+        assert!(p.is_empty(), "ficou preso: {p:?}");
     }
 
     #[tokio::test]
@@ -1101,6 +1130,21 @@ mod tests {
         assert_eq!(est.reinicios_total, 2);
         assert_eq!(est.reinicios_na_janela, 3);
         assert!(!cfg.arquivo_anuncio.exists());
+    }
+
+    /// Espera o que [`presos`] acusa sumir (processo leva um instante para sair) e devolve o
+    /// que sobrou.
+    async fn presos_depois(estado: &EstadoCompartilhado, pids: &[u32]) -> Vec<String> {
+        let fim = Instant::now() + Duration::from_secs(5);
+        loop {
+            let exe = env::current_exe().unwrap();
+            let nome = exe.file_name().unwrap().to_string_lossy();
+            let p = presos(estado, 1, pids, &[&nome]);
+            if p.is_empty() || Instant::now() >= fim {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// Espera até `cond` valer (ou o prazo vencer).
@@ -1161,9 +1205,33 @@ mod tests {
             "não voltou sozinho: {:?}",
             *estado.read().await
         );
+        let pid_novo = estado.read().await.pid.expect("deve ter pid");
 
         tx.send(true).unwrap();
         handle.await.unwrap().unwrap();
+        // F62.12: nem o gateway derrubado nem o que voltou ficam vivos depois de parar.
+        let p = presos_depois(&estado, &[pid_original, pid_novo]).await;
+        assert!(p.is_empty(), "ficou preso: {p:?}");
+    }
+
+    #[test]
+    fn presos_acusa_copia_do_estado_e_processo_vivo() {
+        let estado = estado_inicial();
+        assert!(presos(&estado, 1, &[], &[]).is_empty());
+        let copia = estado.clone();
+        let exe = env::current_exe().unwrap();
+        let nome = exe.file_name().unwrap().to_string_lossy();
+        let p = presos(&estado, 1, &[std::process::id()], &[&nome]);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert!(p[0].contains("1 cópia"), "{p:?}");
+        assert!(p[1].contains("ainda vivo"), "{p:?}");
+        // Outro executável no mesmo pid não conta (pid reaproveitado).
+        assert_eq!(
+            presos(&estado, 1, &[std::process::id()], &["outro"]).len(),
+            1
+        );
+        drop(copia);
+        assert_eq!(presos(&estado, 1, &[], &[]), Vec::<String>::new());
     }
 
     #[tokio::test]

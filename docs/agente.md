@@ -6,7 +6,7 @@ O agente recebe uma tarefa e repete o ciclo pensar → usar ferramenta → obser
 
 Tudo é opcional e cabe no `bot.toml` que já existe:
 
-```toml
+```toml bot
 provedor = "anthropic"
 modelo = "claude-sonnet-5-5"
 
@@ -81,7 +81,7 @@ Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura, rede e escri
 
 ### Espaço de trabalho virtual (`[espaco]`)
 
-```toml
+```toml bot
 [espaco]
 modo = "disco"           # "disco" (padrão) ou "sobreposicao"
 ```
@@ -159,7 +159,7 @@ escape da regra.
 **Regras com argumentos.** `sempre`, `nunca` e a lista nova `negar` aceitam argumentos entre
 parênteses, com glob no valor (`*` não atravessa `/`, `**` atravessa, `?` é um caractere):
 
-```toml
+```toml bot
 [aprovacao]
 modo = "manual"
 nunca = ["arquivos.escrever(caminho: docs/**)"]           # docs/ grava sem perguntar
@@ -403,7 +403,7 @@ Força e histórico (F61.4 e F61.5, `zylos-memory-system/src/forca.rs`): cada le
 
 São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
 
-```toml
+```toml bot
 [contexto]
 observacoes_apos_turnos = 2  # 0 (padrão) desliga
 experiencia = true           # padrão: false
@@ -465,7 +465,7 @@ Você também pode marcar uma ferramenta como paga sem mexer no código. Existem
 
 No arquivo `bot.toml`, use a seção `[aprovacao.custos]`. O valor é em dólares por chamada e vence o custo que a ferramenta declara. Use `0` para deixar grátis uma ferramenta que se declara paga.
 
-```toml
+```toml bot
 [aprovacao.custos]
 "web.buscar" = 0.005
 ```
@@ -641,7 +641,7 @@ a parte da entrada que veio do cache).
 
 Um modelo mais forte que o agente consulta quando trava. Configure no bot:
 
-```toml
+```toml bot
 [modelos]
 conselheiro = "anthropic/claude-opus"   # qualquer alvo de provedor do zylos
 conselheiro_max = 3                     # consultas por execução (padrão 3)
@@ -716,7 +716,7 @@ Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rod
 
 F61.1: `testes.rodar` que termina com código 0 mas cujo log mostra que **nenhum teste rodou** (`test result: ... 0 passed; 0 failed` do cargo, ou o resumo do nextest) conta como falha, com o aviso "nenhum teste rodou (zero casos)"; os dados trazem `testes` (quantos rodaram) e `zero_testes`. Vale para esta regra e para o laço de testes do modo programador (F25.1l). E com `/objetivo` (F37.8) a condição de término inclui testes verdes depois da última mudança **mesmo com `testar = false`**: enquanto os arquivos estão sujos, o avaliador da condição nem é chamado; o modelo recebe a nota (até 3 avisos, contados junto com os desta regra) e depois a execução falha com `sem_verificacao`.
 
-```toml
+```toml bot
 [encerrar]
 testar = true            # padrão
 exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
@@ -892,7 +892,7 @@ O rastro de cada execução sai em OTLP/HTTP, que o Langfuse, o Phoenix (Arize),
 
 Tarefas longas ficam melhores com um plano e ajuda. Libere no bot:
 
-```toml
+```toml bot
 [ferramentas]
 permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 ```
@@ -910,7 +910,7 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 
 ### Pesquisa profunda com citações conferidas
 
-```toml
+```toml bot
 [pesquisa]
 min_fontes = 20   # fontes distintas lidas e citadas
 max_rodadas = 2   # quantas vezes o relatório volta ao modelo
@@ -1055,7 +1055,7 @@ recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exempl
 
 ### Regras do repositório, pré-commit e skills de código
 
-```toml
+```toml bot
 [programador]
 regras = true
 pre_commit = ["cargo fmt --check", "cargo clippy -- -D warnings"]
@@ -1090,7 +1090,7 @@ no runner do PC.
 `[[ganchos]]` no `bot.toml` roda uma ação antes ou depois de cada ferramenta e quando o
 modelo diz que terminou, como os hooks do ruflo e do ecc:
 
-```toml
+```toml bot
 [[ganchos]]
 quando = "depois_ferramenta"          # antes_ferramenta | depois_ferramenta | ao_concluir
 ferramentas = ["arquivos.*"]          # só estas (vazio = todas); não vale em ao_concluir
@@ -1132,7 +1132,7 @@ bloquear = true
 Reflexo e acabamento se liberam com `ignorar: [{regra, motivo}]`. A saída traz `passou` e os
 achados com arquivo e linha, então a ferramenta serve de gancho que barra a resposta:
 
-```toml
+```toml bot
 [[ganchos]]
 quando = "ao_concluir"
 executar = "design.conferir"
@@ -1144,7 +1144,7 @@ bloquear = true
 
 A seção `[programador]` do `bot.toml` liga o laço e a revisão:
 
-```toml
+```toml bot
 [programador]
 testar = "testes.rodar"      # ou "testes.rodar_isolado"
 max_rodadas = 3              # padrão 3, no máximo 10
