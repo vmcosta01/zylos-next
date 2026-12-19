@@ -20,11 +20,12 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use zylos_empresa::projeto::Autor;
+use zylos_pensar::config_inteira::UltimaValida;
 use zylos_prs::forja::Forja;
 use zylos_prs::pedido::{self, Evento, Separado};
 use zylos_prs::quem_pode::{Decisao, ModoProativo, Nivel, Pedinte, QuemPode};
@@ -36,6 +37,7 @@ use crate::identidade::{Identidade, Papel};
 const MAX_VISTOS: usize = 2000;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Config {
     #[serde(default = "intervalo_padrao")]
     pub(crate) intervalo_s: u64,
@@ -48,6 +50,7 @@ fn intervalo_padrao() -> u64 {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RepoPorta {
     pub(crate) nome: String,
     pub(crate) projeto: String,
@@ -228,21 +231,36 @@ async fn aceitar(
 /// Hora da última consulta (o pulso bate a cada 20 s; a consulta respeita `intervalo_s`).
 static ULTIMA: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn ler_config() -> Option<Config> {
-    let texto = std::fs::read_to_string(crate::dados::caminho("porta-github.toml")).ok()?;
-    toml::from_str(&texto)
-        .map_err(|e| tracing::warn!(erro = %e, "porta-github.toml inválido; porta parada"))
-        .ok()
+/// F60.13: arquivo com erro é ignorado inteiro e a última versão válida continua.
+static CONFIG: UltimaValida<Config> = UltimaValida::nova();
+static QUEM_PODE: UltimaValida<QuemPode> = UltimaValida::nova();
+
+fn ler_config() -> Option<Arc<Config>> {
+    let caminho = crate::dados::caminho("porta-github.toml");
+    let l = CONFIG.ler("porta-github.toml", &caminho, |t| {
+        toml::from_str(t).map_err(|e| e.to_string())
+    });
+    if let Some(aviso) = l.aviso {
+        tracing::warn!("{aviso}");
+    }
+    l.valor
 }
 
-/// Sem arquivo = ninguém pede; arquivo inválido = `None` (a rodada não acontece).
-fn ler_quem_pode() -> Option<QuemPode> {
-    let Ok(texto) = std::fs::read_to_string(crate::dados::caminho("quem-pode.toml")) else {
-        return Some(QuemPode::default());
-    };
-    QuemPode::do_toml(&texto)
-        .map_err(|e| tracing::warn!(erro = %e, "porta do GitHub parada"))
-        .ok()
+/// Sem arquivo = ninguém pede; arquivo inválido sem versão anterior = `None` (a rodada não
+/// acontece).
+fn ler_quem_pode() -> Option<Arc<QuemPode>> {
+    let caminho = crate::dados::caminho("quem-pode.toml");
+    let existe = caminho.exists();
+    let l = QUEM_PODE.ler("quem-pode.toml", &caminho, |t| {
+        QuemPode::do_toml(t).map_err(|e| e.to_string())
+    });
+    if let Some(aviso) = l.aviso {
+        tracing::warn!("{aviso}");
+    }
+    if !existe {
+        return Some(Arc::new(QuemPode::default()));
+    }
+    l.valor
 }
 
 fn carregar_estado() -> Estado {
@@ -436,6 +454,16 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
 mod testes {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn config_com_campo_desconhecido_e_recusada() {
+        // F60.13: `intervalo` (sem `_s`) seria ignorado em silêncio sem deny_unknown_fields.
+        let ok = "intervalo_s = 90\n[[repo]]\nnome = \"a/b\"\nprojeto = \"p\"\n";
+        assert!(toml::from_str::<Config>(ok).is_ok());
+        assert!(toml::from_str::<Config>("intervalo = 90\n").is_err());
+        let repo_ruim = "[[repo]]\nnome = \"a/b\"\nprojeto = \"p\"\ntenat = \"x\"\n";
+        assert!(toml::from_str::<Config>(repo_ruim).is_err());
+    }
     use zylos_prs::forja::ErroForja;
     use zylos_prs::modelo::{ArquivoMudado, Check, Pr};
 
