@@ -18,10 +18,25 @@ pub const MAX_CHAVE: usize = 128;
 pub const MAX_VALOR: usize = 64 * 1024;
 pub const MAX_ESTADO: usize = 1024 * 1024;
 pub const MAX_LOGS: usize = 200;
+pub const MAX_CABECALHOS: usize = 20;
 
 /// Quem faz o HTTP de verdade (o gateway passa uma implementação; testes passam uma falsa).
 pub trait ClienteHttp: Send + Sync {
     fn pedir(&self, metodo: &str, url: &str, corpo: &str) -> Result<(u16, String), String>;
+
+    /// Como `pedir`, com cabeçalhos. Quem não implementa só atende pedidos sem cabeçalho.
+    fn pedir_com(
+        &self,
+        metodo: &str,
+        url: &str,
+        cabecalhos: &[(String, String)],
+        corpo: &str,
+    ) -> Result<(u16, String), String> {
+        if !cabecalhos.is_empty() {
+            return Err("este cliente não manda cabeçalhos".to_string());
+        }
+        self.pedir(metodo, url, corpo)
+    }
 }
 
 /// Sem rede (padrão): sempre Err("este zylos não liberou rede para mods").
@@ -56,8 +71,21 @@ impl RedeReal {
 
 impl ClienteHttp for RedeReal {
     fn pedir(&self, metodo: &str, url: &str, corpo: &str) -> Result<(u16, String), String> {
+        self.pedir_com(metodo, url, &[], corpo)
+    }
+
+    fn pedir_com(
+        &self,
+        metodo: &str,
+        url: &str,
+        cabecalhos: &[(String, String)],
+        corpo: &str,
+    ) -> Result<(u16, String), String> {
         let m = reqwest::Method::from_bytes(metodo.as_bytes()).map_err(|e| e.to_string())?;
         let mut req = self.cliente.request(m, url);
+        for (nome, valor) in cabecalhos {
+            req = req.header(nome, valor);
+        }
         if !corpo.is_empty() {
             req = req.body(corpo.to_string());
         }
@@ -106,8 +134,9 @@ struct EstadoStore {
     ctx: Contexto,
 }
 
-impl Host for EstadoStore {
-    fn http(&mut self, metodo: String, url: String, corpo: String) -> Result<RespostaHttp, String> {
+impl EstadoStore {
+    /// Checagens de `http` e `http_cabecalhos`; devolve o método em maiúsculas.
+    fn conferir_http(&self, metodo: &str, url: &str, corpo: &str) -> Result<String, String> {
         let m = metodo.to_uppercase();
         if !matches!(m.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
             return Err(format!("método http não permitido: {}", metodo));
@@ -115,7 +144,7 @@ impl Host for EstadoStore {
         if !url.starts_with("https://") {
             return Err("a url precisa começar com https://".to_string());
         }
-        let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+        let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
         if parsed.username() != "" || parsed.password().is_some() {
             return Err("url com usuário ou senha não é permitida".to_string());
         }
@@ -133,25 +162,95 @@ impl Host for EstadoStore {
         if corpo.len() > MAX_ARQUIVO {
             return Err("corpo da requisição maior que 1 MiB".to_string());
         }
-        match self.ctx.http.pedir(&m, &url, &corpo) {
-            Ok((status, resp_corpo)) => {
-                let cortado = if resp_corpo.len() > MAX_ARQUIVO {
-                    // Corta numa fronteira de caractere (fatiar no meio de um UTF-8 dá pânico).
-                    let mut fim = MAX_ARQUIVO;
-                    while !resp_corpo.is_char_boundary(fim) {
-                        fim -= 1;
-                    }
-                    resp_corpo[..fim].to_string()
-                } else {
-                    resp_corpo
-                };
-                Ok(RespostaHttp {
-                    status,
-                    corpo: cortado,
-                })
-            }
-            Err(e) => Err(e),
+        Ok(m)
+    }
+}
+
+/// Resposta cortada em `MAX_ARQUIVO`, numa fronteira de caractere (fatiar no meio de um
+/// UTF-8 dá pânico).
+fn resposta(status: u16, mut corpo: String) -> RespostaHttp {
+    if corpo.len() > MAX_ARQUIVO {
+        let mut fim = MAX_ARQUIVO;
+        while !corpo.is_char_boundary(fim) {
+            fim -= 1;
         }
+        corpo.truncate(fim);
+    }
+    RespostaHttp { status, corpo }
+}
+
+/// Recusa cabeçalhos de credencial, de controle da conexão, mal formados ou em excesso.
+pub fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String> {
+    if cabecalhos.len() > MAX_CABECALHOS {
+        return Err(format!(
+            "mais de {MAX_CABECALHOS} cabeçalhos não é permitido"
+        ));
+    }
+    let mut vistos: Vec<String> = Vec::with_capacity(cabecalhos.len());
+    for (nome, valor) in cabecalhos {
+        let nome_ok = !nome.is_empty()
+            && nome.len() <= 64
+            && nome.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !nome_ok {
+            return Err(format!("cabeçalho com nome inválido: {nome}"));
+        }
+        // Só ASCII visível, espaço e tab: nada de CR/LF nem outros bytes de controle.
+        let valor_ok =
+            valor.len() <= 1024 && valor.chars().all(|c| c == '\t' || (' '..='~').contains(&c));
+        if !valor_ok {
+            return Err(format!("cabeçalho com valor inválido: {nome}"));
+        }
+        let minusculo = nome.to_lowercase();
+        let proibido = matches!(
+            minusculo.as_str(),
+            "cookie"
+                | "cookie2"
+                | "set-cookie"
+                | "host"
+                | "content-length"
+                | "transfer-encoding"
+                | "connection"
+                | "te"
+                | "upgrade"
+                | "expect"
+                | "forwarded"
+                | "via"
+        ) || minusculo.starts_with("proxy-")
+            || minusculo.starts_with("x-forwarded-")
+            || minusculo == "x-real-ip"
+            // Credenciais com nomes variados (Authorization, X-Auth-Token, Api-Key, X-Goog-Api-Key...).
+            || ["auth", "token", "secret", "api-key", "apikey", "session"]
+                .iter()
+                .any(|t| minusculo.contains(t));
+        if proibido {
+            return Err(format!("o mod não pode mandar o cabeçalho {nome}"));
+        }
+        if vistos.contains(&minusculo) {
+            return Err(format!("cabeçalho repetido: {nome}"));
+        }
+        vistos.push(minusculo);
+    }
+    Ok(())
+}
+
+impl Host for EstadoStore {
+    fn http(&mut self, metodo: String, url: String, corpo: String) -> Result<RespostaHttp, String> {
+        let m = self.conferir_http(&metodo, &url, &corpo)?;
+        let (status, corpo) = self.ctx.http.pedir(&m, &url, &corpo)?;
+        Ok(resposta(status, corpo))
+    }
+
+    fn http_cabecalhos(
+        &mut self,
+        metodo: String,
+        url: String,
+        cabecalhos: Vec<(String, String)>,
+        corpo: String,
+    ) -> Result<RespostaHttp, String> {
+        let m = self.conferir_http(&metodo, &url, &corpo)?;
+        conferir_cabecalhos(&cabecalhos)?;
+        let (status, corpo) = self.ctx.http.pedir_com(&m, &url, &cabecalhos, &corpo)?;
+        Ok(resposta(status, corpo))
     }
 
     fn ler_arquivo(&mut self, caminho: String) -> Result<String, String> {
@@ -425,5 +524,50 @@ impl CaixaMod {
         ctx.logs = dados.ctx.logs;
 
         resultado
+    }
+}
+
+#[cfg(test)]
+mod testes_cabecalhos {
+    use super::conferir_cabecalhos;
+
+    fn um(nome: &str, valor: &str) -> Vec<(String, String)> {
+        vec![(nome.to_string(), valor.to_string())]
+    }
+
+    #[test]
+    fn aceita_cabecalhos_comuns() {
+        let mut cab = um("Content-Type", "application/json");
+        cab.extend(um("Accept", "text/plain"));
+        assert_eq!(conferir_cabecalhos(&cab), Ok(()));
+    }
+
+    #[test]
+    fn recusa_credenciais_e_mal_formados() {
+        for (nome, valor) in [
+            ("Authorization", "Bearer x"),
+            ("PROXY-Authorization", "x"),
+            ("cookie", "a=b"),
+            ("Host", "outro.site"),
+            ("Transfer-Encoding", "chunked"),
+            ("Nome Ruim", "x"),
+            ("X-Teste", "linha1\nlinha2"),
+            ("X-Teste", "nulo\u{0}"),
+            ("X-Teste", "acentuação"),
+            ("X-Auth-Token", "x"),
+            ("Api-Key", "x"),
+            ("X-Goog-Api-Key", "x"),
+            ("X-Forwarded-For", "10.0.0.1"),
+            ("Set-Cookie", "a=b"),
+        ] {
+            assert!(conferir_cabecalhos(&um(nome, valor)).is_err(), "{nome}");
+        }
+        let muitos: Vec<(String, String)> = (0..21)
+            .map(|i| (format!("X-Cab-{i}"), "v".to_string()))
+            .collect();
+        assert!(conferir_cabecalhos(&muitos).is_err());
+        let mut repetido = um("Content-Type", "a");
+        repetido.extend(um("content-type", "b"));
+        assert!(conferir_cabecalhos(&repetido).is_err());
     }
 }

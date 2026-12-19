@@ -49,6 +49,7 @@ mod prs;
 mod rastrear;
 mod resumo;
 mod rotina;
+mod rotina_mod;
 mod sem_tela;
 mod servico;
 mod sessao;

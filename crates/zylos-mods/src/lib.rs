@@ -25,7 +25,9 @@ pub use aprovacao::{
     conferir_assinatura, conferir_tudo, Aprovacoes, Aprovado, ErroConfianca, Situacao,
 };
 
-pub use caixa::{CaixaMod, ClienteHttp, Contexto, ErroMod, EstadoMod, SemRede};
+pub use caixa::{
+    conferir_cabecalhos, CaixaMod, ClienteHttp, Contexto, ErroMod, EstadoMod, SemRede,
+};
 
 pub use gerente::{
     desligados, gravar_desligados, nativo_ligado, nativos, validar_pasta, ComandoInfo, Escopo,
