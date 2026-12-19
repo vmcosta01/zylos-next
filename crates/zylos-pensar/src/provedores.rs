@@ -133,6 +133,10 @@ pub struct Provedor {
     /// Quantos tokens (entrada + saída pedida) por minuto o provedor aceita (F61.7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens_por_minuto: Option<u32>,
+    /// Numa ficha OpenAI, manda a chave em `x-api-key` em vez de `Authorization: Bearer`
+    /// (a GhostCLI passou a recusar Bearer com 401 em 2026-12-16).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chave_em_x_api_key: bool,
 }
 
 impl Provedor {
@@ -160,11 +164,17 @@ impl Provedor {
             janela_contexto: None,
             pedidos_por_minuto: None,
             tokens_por_minuto: None,
+            chave_em_x_api_key: false,
         }
     }
 
     fn em_stream(mut self) -> Self {
         self.suporta_streaming = Some(true);
+        self
+    }
+
+    fn chave_x_api_key(mut self) -> Self {
+        self.chave_em_x_api_key = true;
         self
     }
 
@@ -264,6 +274,9 @@ pub fn de_fabrica() -> Vec<Provedor> {
             Some("GHOSTCLI_API_KEY"),
         )
         .nativo()
+        // Desde 2026-12-16 a GhostCLI devolve 401 para `Authorization: Bearer` e 200 para a
+        // mesma chave em `x-api-key` (nas duas rotas).
+        .chave_x_api_key()
         // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
         // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
         .em_stream(),
