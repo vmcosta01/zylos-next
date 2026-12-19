@@ -73,7 +73,7 @@ fn curto(s: &str) -> String {
 
 /// Roda o git sem ganchos do repositório, monitor de arquivos, senha ou assinatura (é o agente
 /// quem roda) e confere os objetos que chegam de fora (`transfer.fsckObjects`). Saída crua.
-fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let ganchos = format!("core.hooksPath={}", sem_ganchos());
     let out = Command::new("git")
         .arg("-C")
@@ -107,7 +107,7 @@ fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     git_bytes(dir, args).map(|b| String::from_utf8_lossy(&b).trim().to_string())
 }
 

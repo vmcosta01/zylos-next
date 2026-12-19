@@ -82,6 +82,7 @@ pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
 pub mod otimizador;
+pub mod pacote_git;
 pub mod pedidos;
 pub mod pesquisa;
 pub mod piso_caminhos;

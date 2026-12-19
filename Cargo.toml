@@ -18,6 +18,7 @@ members = [
     "crates/zylos-assinatura",
     "crates/zylos-analytics",
     "crates/zylos-approval",
+    "crates/zylos-artefatos",
     "crates/zylos-assimilator",
     "crates/zylos-audit-log",
     "crates/zylos-auth",
