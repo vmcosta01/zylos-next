@@ -5,6 +5,8 @@
 //! - [`autonomia`]: níveis 0 (observa), 1 (sozinho com resumo), 2 (pede) e o piso (nunca).
 //! - [`orcamento`]: teto diário (US$ 0,30), por reserva; ao bater o teto a evolução para e avisa.
 //! - [`curador`]: curador ocioso de skills com contadores `usos` e `vistas`; arquiva, nunca apaga.
+//! - [`desvio`]: compara o plano com o código (F50.8): função citada que não existe, atalho
+//!   (`todo!`, simulação) e leitura estrita do que o modelo apontar.
 //! - [`revisor`] e [`memoria`]: revisores de memória e de skills depois de cada conversa e o
 //!   trecho de memória que entra no começo da próxima.
 //! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
@@ -54,6 +56,7 @@ pub mod casos_auto;
 pub mod conhecimento;
 pub mod contabilidade;
 pub mod curador;
+pub mod desvio;
 mod erro;
 pub mod evolucao;
 pub mod experimento;
