@@ -1544,7 +1544,8 @@ async fn post_conselho(
             .into_response();
     }
     // Ondas: nunca mais que `limite_por_provedor` chamadas ao mesmo provedor de uma vez.
-    let carga = json!({"tarefa": p.pergunta});
+    // Cada bot fecha com a escolha numa linha só: votos iguais com textos diferentes se somam.
+    let carga = json!({"tarefa": format!("{}\n\n{}", p.pergunta, conselho::INSTRUCAO_DECISAO)});
     let mut votos = Vec::new();
     let mut custo = 0.0;
     for onda in conselho::ondas(&mesa.presentes, c.limite_por_provedor) {

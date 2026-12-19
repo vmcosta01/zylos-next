@@ -153,7 +153,9 @@ fn campos_do_cabecalho(md: &str) -> Vec<(String, String)> {
 }
 
 /// A licença: `license:`/`licenca:` do cabeçalho, senão a primeira linha não vazia de
-/// `LICENSE`/`LICENSE.md`/`LICENSE.txt` (procurado também até quatro pastas acima, a raiz do catálogo).
+/// `LICENSE`/`LICENSE.md`/`LICENSE.txt`, procurada na pasta da skill e nos ancestrais até a
+/// raiz do catálogo (o primeiro ancestral, inclusive `pasta`, com uma entrada `.git`, no
+/// máximo 5 níveis). Sem `.git` nesse limite, só a própria pasta: nunca um LICENSE alheio.
 fn licenca(pasta: &Path, campos: &[(String, String)]) -> Option<String> {
     if let Some((_, v)) = campos
         .iter()
@@ -162,12 +164,21 @@ fn licenca(pasta: &Path, campos: &[(String, String)]) -> Option<String> {
         return Some(v.clone());
     }
     let nomes = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE"];
-    pasta.ancestors().take(5).find_map(|p| {
-        nomes.iter().find_map(|n| {
-            let t = std::fs::read_to_string(p.join(n)).ok()?;
-            Some(spdx_do_texto(&t))
+    let raiz = pasta
+        .ancestors()
+        .take(5)
+        .find(|p| p.join(".git").exists())
+        .unwrap_or(pasta);
+    pasta
+        .ancestors()
+        .take_while(|p| *p != raiz)
+        .chain(std::iter::once(raiz))
+        .find_map(|p| {
+            nomes
+                .iter()
+                .find_map(|n| std::fs::read_to_string(p.join(n)).ok())
         })
-    })
+        .map(|t| spdx_do_texto(&t))
 }
 
 /// O identificador SPDX a partir do texto da licença (as mais comuns); o resto vai como a
@@ -528,6 +539,27 @@ mod testes {
         let p = previa(&sem, &raiz, &[]).unwrap();
         assert!(p.licenca.is_none());
         assert!(p.avisos().iter().any(|a| a.contains("sem licença")));
+    }
+
+    #[test]
+    fn licenca_nao_sobe_alem_do_catalogo() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("LICENSE"), "MIT License\n").unwrap();
+        let raiz = d.path().join("instaladas");
+        // Fora de um catálogo (sem `.git` acima): o LICENSE da pasta de cima é alheio.
+        let solta = d.path().join("solta/skill");
+        escrever(&solta, "---\nname: solta\ndescription: x\n---\ny\n", &[]);
+        assert!(previa(&solta, &raiz, &[]).unwrap().licenca.is_none());
+        // Dentro de um catálogo: vale o LICENSE da raiz dele.
+        let cat = d.path().join("cat");
+        std::fs::create_dir_all(cat.join(".git")).unwrap();
+        std::fs::write(cat.join("LICENSE"), "MIT License\n").unwrap();
+        let x = cat.join("skills/x");
+        escrever(&x, "---\nname: x\ndescription: x\n---\ny\n", &[]);
+        assert_eq!(
+            previa(&x, &raiz, &[]).unwrap().licenca.as_deref(),
+            Some("MIT")
+        );
     }
 
     #[test]

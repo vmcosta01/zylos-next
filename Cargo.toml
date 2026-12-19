@@ -71,6 +71,7 @@ members = [
     "crates/zylos-vault",
     "crates/zylos-verification",
     "crates/zylos-vlm-ocr",
+    "crates/zylos-terminais",
     "tests/zylos-e2e",
     "xtask",
 ]
