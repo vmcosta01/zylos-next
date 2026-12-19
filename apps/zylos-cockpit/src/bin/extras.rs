@@ -47,6 +47,8 @@ fn panel_for(key: &str) -> AnyView {
             <zylos_cockpit::components::perguntas_mcp::ProjetosMcp />
         }
         .into_any(),
+        // Empresas dentro da aba Projetos (F62.6): fora do módulo principal pelo limite de 1 MB.
+        "empresas" => view! { <zylos_cockpit::components::empresas_panel::PainelEmpresas /> }.into_any(),
         // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
         // Página da sala (F49), montada pelo app principal quando o caminho é `/sala/<id>`.
         "sala" => view! { <zylos_cockpit::components::sala::PaginaSala /> }.into_any(),

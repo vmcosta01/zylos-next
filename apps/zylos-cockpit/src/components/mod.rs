@@ -36,6 +36,7 @@ pub mod prs_sim;
 pub mod quadros;
 pub mod rastreios_panel;
 pub mod rastro_visual;
+pub(crate) mod rolagem_chat;
 pub mod sala;
 pub mod sala_cifra;
 pub mod spaces_rail;
