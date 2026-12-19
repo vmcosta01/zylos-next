@@ -45,6 +45,9 @@ jobs:
     name: Deriva entre documento e código
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
     timeout-minutes: 40
     env:
       CARGO_INCREMENTAL: "0"
@@ -63,6 +66,12 @@ jobs:
         run: |
           cargo run -q -p xtask -- deriva --relatorio deriva.md --json deriva.json || echo "::warning::deriva nova (a catraca do CI também pega)"
           cat deriva.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Simulações com issue aberta (CÓRTEX C9)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/issues?state=open&per_page=100" --paginate --jq '.[].number' > "$RUNNER_TEMP/abertas.txt"
+          cargo run -q -p xtask -- simulados --abertas "$RUNNER_TEMP/abertas.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

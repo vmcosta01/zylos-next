@@ -292,9 +292,50 @@ struct Arquivo {
     gancho: Vec<Gancho>,
 }
 
+/// CÓRTEX C16: chaves de gatilho de texto livre. Gancho dispara só por evento e por nome de
+/// ferramenta; qualquer uma destas num `[[gancho]]` é erro de configuração.
+pub const CHAVES_DE_TEXTO: &[&str] = &[
+    "palavra",
+    "palavras",
+    "texto",
+    "contem",
+    "contém",
+    "padrao_texto",
+    "regex",
+    "gatilho",
+    "frase",
+    "quando_disser",
+];
+
+/// Varre os `[[gancho]]` do TOML cru e devolve (índice a partir de 0, chave) da primeira chave
+/// de texto. TOML inválido, sem `gancho` ou sem chave de texto: None (o serde reporta, como antes).
+fn gatilho_de_texto(texto: &str) -> Option<(usize, String)> {
+    let valor: toml::Value = toml::from_str(texto).ok()?;
+    let tabela = valor.as_table()?;
+    let array = tabela.get("gancho")?.as_array()?;
+    for (indice, item) in array.iter().enumerate() {
+        let Some(gancho) = item.as_table() else {
+            continue;
+        };
+        for chave in CHAVES_DE_TEXTO {
+            if gancho.contains_key(*chave) {
+                return Some((indice, (*chave).to_string()));
+            }
+        }
+    }
+    None
+}
+
 /// Lê e valida um `ganchos.toml`. Qualquer regra inválida recusa o arquivo inteiro (melhor do
 /// que valer só metade das regras).
 pub fn ler_toml(texto: &str, fonte: &str) -> Result<Vec<Gancho>, String> {
+    if let Some((indice, chave)) = gatilho_de_texto(texto) {
+        return Err(format!(
+"{fonte}: gancho {} usa `{}`: gancho dispara só por evento e por nome de ferramenta, nunca por palavra no texto (CÓRTEX C16)",
+indice + 1,
+chave
+));
+    }
     let a: Arquivo = toml::from_str(texto).map_err(|e| format!("{fonte}: {e}"))?;
     let mut v = Vec::with_capacity(a.gancho.len());
     for mut g in a.gancho {
@@ -381,5 +422,36 @@ se_falhar = "seguir"
         ] {
             assert!(ler_toml(t, "x").is_err(), "{t}");
         }
+    }
+}
+
+#[cfg(test)]
+mod testes_c16 {
+    use super::*;
+
+    const GANCHO_OK: &str = "[[gancho]]\nnome = \"x\"\nevento = \"antes_ferramenta\"\ntipo = \"comando\"\ncomando = \"true\"\n";
+
+    #[test]
+    fn palavra_livre_e_rejeitada_com_mensagem_propria() {
+        let texto = format!("{GANCHO_OK}palavra = \"deploy\"\n");
+        let erro = ler_toml(&texto, "c16.toml").expect_err("palavra no gancho deveria falhar");
+        assert!(
+            erro.contains("nunca por palavra"),
+            "falta a explicação C16: {erro}"
+        );
+        assert!(erro.contains("palavra"), "falta a chave citada: {erro}");
+        assert!(
+            erro.contains("gancho 1"),
+            "falta o número do gancho: {erro}"
+        );
+        assert!(erro.contains("c16.toml"), "falta a fonte: {erro}");
+    }
+
+    #[test]
+    fn gancho_sem_chave_de_texto_continua_ok() {
+        let ganchos =
+            ler_toml(GANCHO_OK, "c16.toml").expect("gancho sem texto livre deveria passar");
+        assert_eq!(ganchos.len(), 1, "esperava 1 gancho");
+        assert_eq!(ganchos[0].fonte, "c16.toml", "fonte não foi carimbada");
     }
 }

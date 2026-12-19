@@ -12,6 +12,11 @@
 //! guarda um print em `<dados>/computador/<execução>/` e o caminho vai para o rastro.
 
 pub mod maquina;
+#[allow(
+    dead_code,
+    reason = "ler e da_corrida são do E2E, que inclui este arquivo"
+)]
+mod nonce_captura;
 pub mod regras;
 
 use std::collections::HashMap;
@@ -578,9 +583,17 @@ impl Controle {
         let pasta = self.pasta_prints.join(pasta_da_execucao(&p.execucao));
         std::fs::create_dir_all(&pasta).ok()?;
         let arq = pasta.join(format!("{passo:03}-{}.png", pasta_da_execucao(&p.acao)));
-        std::fs::write(&arq, png).ok()?;
+        // CÓRTEX C20: o print leva o nonce desta subida do app; prova de outra corrida não vale.
+        let com_nonce = nonce_captura::inserir(png, nonce_da_subida());
+        std::fs::write(&arq, com_nonce.as_deref().unwrap_or(png)).ok()?;
         Some(arq.display().to_string())
     }
+}
+
+/// O nonce das capturas desta subida do app (CÓRTEX C20), gerado uma vez.
+fn nonce_da_subida() -> &'static str {
+    static NONCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NONCE.get_or_init(nonce_captura::gerar)
 }
 
 /// A imagem que o modelo vê: encolhida para [`regras::LARGURA_MAXIMA`], em PNG.

@@ -222,6 +222,18 @@ pub fn responder(pedido: &Value) -> Resposta {
     let vazio = Vec::new();
     let msgs = pedido["messages"].as_array().unwrap_or(&vazio);
     let modelo = pedido.get("model").cloned().unwrap_or_else(|| json!("m"));
+    // O juiz de objetivo (F32.3) usa o mesmo modelo falso: responde o veredito em JSON. Sem isto,
+    // o juiz sem veredito (CÓRTEX C3) recusaria toda conclusão.
+    if msgs
+        .iter()
+        .any(|m| m["role"] == "system" && texto(m).contains("juiz de evidência"))
+    {
+        return Resposta::Json(conversa(
+            json!(r#"{"comprovado": true, "motivo": "e2e", "evidencias": []}"#),
+            None,
+            &modelo,
+        ));
+    }
     // A nota que o zylos põe ao voltar de uma queda (43.8) não é pergunta da pessoa.
     let pergunta = msgs
         .iter()
@@ -339,6 +351,18 @@ mod tests {
             {"type": "function", "function": {"name": "arquivos__ler"}},
             {"type": "function", "function": {"name": "matematica__calcular"}},
         ]})
+    }
+
+    #[test]
+    fn juiz_de_objetivo_recebe_veredito_em_json() {
+        let Resposta::Json(v) = responder(&json!({"model": "m", "messages": [
+            {"role": "system", "content": "Você é um juiz de evidência. Recebe a TAREFA..."},
+            {"role": "user", "content": "{\"tarefa\": \"Quanto é 6 * 7?\"}"},
+        ]})) else {
+            panic!("esperava JSON")
+        };
+        let t = v["choices"][0]["message"]["content"].as_str().unwrap();
+        assert!(t.contains("\"comprovado\": true"), "{t}");
     }
 
     #[test]

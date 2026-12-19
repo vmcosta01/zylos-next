@@ -29,6 +29,9 @@ mod driver;
 mod janela;
 mod modelo;
 mod nativo;
+#[allow(dead_code, reason = "o E2E só lê o nonce; inserir é do app")]
+#[path = "../../src-tauri/src/computador/nonce_captura.rs"]
+mod nonce_captura;
 mod processos;
 
 use std::path::{Path, PathBuf};
@@ -76,6 +79,8 @@ struct Pastas {
     raiz: PathBuf,
     dados: PathBuf,
     bots: PathBuf,
+    /// CÓRTEX C20: nonce desta corrida; o app grava nos prints e o teste só aceita estes.
+    nonce: String,
 }
 
 impl Pastas {
@@ -84,6 +89,7 @@ impl Pastas {
             dados: raiz.join("dados"),
             bots: raiz.join("bots"),
             raiz,
+            nonce: nonce_captura::gerar(),
         };
         std::fs::create_dir_all(&p.dados)?;
         std::fs::create_dir_all(&p.bots)?;
@@ -99,6 +105,7 @@ impl Pastas {
                 texto(&self.raiz.join("provedores.toml")),
             ),
             ("RUST_LOG".to_string(), "info".to_string()),
+            (nonce_captura::VARIAVEL.to_string(), self.nonce.clone()),
             // Pasta própria para o perfil da WebView2: a WebView2 (como o Chromium desde a
             // 136) ignora `--remote-debugging-port` no perfil padrão, e sem a porta o
             // msedgedriver não acha a página. No Linux a variável não faz nada.
@@ -847,8 +854,9 @@ fn liberar_computador(arquivo: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Os prints que o desktop guardou em `<dados>/computador/<execução>/`.
-fn prints_do_controle(dados: &Path) -> usize {
+/// Os prints que o desktop guardou em `<dados>/computador/<execução>/` nesta corrida: print
+/// sem o nonce dela (de outra corrida, copiado) não conta (CÓRTEX C20).
+fn prints_do_controle(dados: &Path, nonce: &str) -> usize {
     let Ok(execucoes) = std::fs::read_dir(dados.join("computador")) else {
         return 0;
     };
@@ -858,6 +866,7 @@ fn prints_do_controle(dados: &Path) -> usize {
         .flatten()
         .filter_map(Result::ok)
         .filter(|f| f.path().extension().is_some_and(|x| x == "png"))
+        .filter(|f| std::fs::read(f.path()).is_ok_and(|png| nonce_captura::da_corrida(&png, nonce)))
         .count()
 }
 
@@ -1025,7 +1034,7 @@ async fn controle_do_computador(c: &Client, pastas: &Pastas, app: &Path) -> Resu
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    let prints = prints_do_controle(&pastas.dados);
+    let prints = prints_do_controle(&pastas.dados, &pastas.nonce);
     if prints == 0 {
         bail!(
             "nenhum print guardado em {}",
@@ -1773,6 +1782,25 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn print_de_outra_corrida_nao_conta() {
+        let d = tempfile::tempdir().unwrap();
+        let pasta = d.path().join("computador").join("exec-1");
+        std::fs::create_dir_all(&pasta).unwrap();
+        let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13];
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&[0; 13 + 4]);
+        png.extend_from_slice(&[0, 0, 0, 0]);
+        png.extend_from_slice(b"IEND");
+        png.extend_from_slice(&[0; 4]);
+        let desta = nonce_captura::inserir(&png, "corrida-a").unwrap();
+        let de_outra = nonce_captura::inserir(&png, "corrida-b").unwrap();
+        std::fs::write(pasta.join("001-a.png"), &desta).unwrap();
+        std::fs::write(pasta.join("002-b.png"), &de_outra).unwrap();
+        std::fs::write(pasta.join("003-sem.png"), &png).unwrap();
+        assert_eq!(prints_do_controle(d.path(), "corrida-a"), 1);
+    }
 
     #[test]
     fn aprovacao_entra_no_bot_sem_mexer_no_resto() {

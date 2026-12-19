@@ -22,6 +22,7 @@ mod origem;
 mod plugins;
 mod provas;
 mod quarentena;
+mod simulados;
 mod skills;
 mod telas_mobile;
 mod trackrecord;
@@ -112,6 +113,11 @@ cargo xtask <comando>
       cada trecho do catálogo existe; com --rodar, aplica cada mutação, roda os testes do crate e
       lista as guardas mortas (mutação que nenhum teste pegou).
 
+  simulados [--abertas ARQ]
+      Todo `// SIMULADO:` em apps/*/src e crates/*/src cita a issue (#N) que tira a simulação
+      (CÓRTEX C9). Com --abertas (um número por linha, do noturno), a issue tem de estar aberta.
+      Simulação só de teste usa `SIMULADO(teste):`.
+
   manifesto [--base]
       Manifesto SHA-256 dos arquivos críticos em .github/manifesto.sha256 e ações presas por
       SHA nos workflows que rodam no PC (F58.7). --base regrava o manifesto.
@@ -198,6 +204,7 @@ fn main() -> Result<()> {
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
         "guardas" => guardas::rodar(args),
+        "simulados" => simulados::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "trava-tela" => trava_tela::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()

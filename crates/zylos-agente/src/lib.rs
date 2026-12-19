@@ -16,6 +16,7 @@ pub mod ablacao;
 pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
+pub mod alvo_aprovado;
 pub mod analise_spec;
 pub mod arquivo_contexto;
 pub mod arriscada;
@@ -27,6 +28,7 @@ pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod capturas;
 pub mod catalogo_memoria;
+pub mod catraca;
 pub mod ccr;
 pub mod cerebro;
 pub mod cerebro_agente;
@@ -46,6 +48,7 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+pub mod esbocos;
 pub mod esclarecer;
 pub mod especificacao;
 pub mod estado_compacto;
@@ -66,11 +69,13 @@ pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
 pub mod humano;
+pub mod imagens_pedido;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
 pub mod legendas;
 pub mod leitor_offline;
+pub mod leituras;
 pub mod lembranca;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
@@ -435,6 +440,8 @@ impl Execucao {
             previas: Default::default(),
             pesquisa: None,
             fontes_lidas: Default::default(),
+            leituras: Default::default(),
+            alvos_aprovacao: Default::default(),
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -802,6 +809,121 @@ impl Agente {
     }
 
     /// A pasta da execução, canônica, se já existe.
+    /// C4: a leitura `c` (`arquivos.ler`) devolveu o mesmo que uma leitura anterior ainda
+    /// visível na conversa? Devolve a nota que substitui o conteúdo.
+    fn ja_lido(&self, e: &mut Execucao, c: &ChamadaFerramenta, partes: &[Parte]) -> Option<String> {
+        let [Parte::Texto { texto }] = partes else {
+            return None;
+        };
+        let caminho = c.argumentos["caminho"].as_str()?;
+        let chave = format!(
+            "{caminho}|{}|{}",
+            c.argumentos["inicio_linha"], c.argumentos["max_linhas"]
+        );
+        let passo = e.passos.len() as u32;
+        let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
+        let ainda_visivel = e.mensagens.iter().any(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => partes
+                .iter()
+                .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
+            _ => false,
+        });
+        ainda_visivel.then_some(nota)
+    }
+
+    /// Os caminhos que a chamada grava (C2).
+    fn alvos_da(&self, c: &ChamadaFerramenta) -> Vec<String> {
+        self.ferramentas
+            .perfil(&c.nome)
+            .map(|p| coordenacao::caminhos_gravados(p, &c.argumentos))
+            .unwrap_or_default()
+    }
+
+    /// Guarda a impressão dos alvos das chamadas pendentes, no momento do pedido (C2).
+    fn guardar_alvos(&self, e: &mut Execucao) {
+        e.alvos_aprovacao.clear();
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return;
+        };
+        for c in &e.pendentes {
+            let alvos = self.alvos_da(c);
+            if !alvos.is_empty() {
+                e.alvos_aprovacao
+                    .insert(c.id.clone(), alvo_aprovado::impressao(&raiz, &alvos));
+            }
+        }
+    }
+
+    /// Os alvos (caminhos) das chamadas pendentes cuja impressão mudou desde o pedido (C2).
+    fn alvos_que_mudaram(
+        &self,
+        e: &Execucao,
+        guardadas: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<String> {
+        if guardadas.is_empty() {
+            return Vec::new();
+        }
+        // Sem a pasta para conferir, a aprovação não vale às cegas: todos contam como mudados.
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return e
+                .pendentes
+                .iter()
+                .filter(|c| guardadas.contains_key(&c.id))
+                .flat_map(|c| self.alvos_da(c))
+                .collect();
+        };
+        let atuais: Vec<(String, String)> = e
+            .pendentes
+            .iter()
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    alvo_aprovado::impressao(&raiz, &self.alvos_da(c)),
+                )
+            })
+            .collect();
+        let ids = alvo_aprovado::mudaram(guardadas, &atuais);
+        e.pendentes
+            .iter()
+            .filter(|c| ids.contains(&c.id))
+            .flat_map(|c| self.alvos_da(c))
+            .collect()
+    }
+
+    /// Catraca de asserções (C1) nos arquivos que a execução gravou.
+    fn catraca_editados(&self, e: &Execucao) -> Vec<String> {
+        if e.pre_parada.editados.is_empty() {
+            return Vec::new();
+        }
+        match self.raiz_canonica(e) {
+            Some(raiz) => catraca::conferir_editados(&raiz, &e.pre_parada.editados),
+            None => Vec::new(),
+        }
+    }
+
+    /// Esboços (C6) nos arquivos que a execução gravou, como `arquivo:linha: texto`.
+    fn esbocos_editados(&self, e: &Execucao) -> Vec<String> {
+        if e.pre_parada.editados.is_empty() {
+            return Vec::new();
+        }
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return Vec::new();
+        };
+        let mut achados = Vec::new();
+        for rel in &e.pre_parada.editados {
+            let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) else {
+                continue;
+            };
+            let Ok(texto) = std::fs::read_to_string(&abs) else {
+                continue;
+            };
+            for (linha, trecho) in esbocos::stubs_no_texto(rel, &texto) {
+                achados.push(format!("{rel}:{linha}: {trecho}"));
+            }
+        }
+        achados
+    }
+
     fn raiz_canonica(&self, e: &Execucao) -> Option<std::path::PathBuf> {
         self.pasta_da(e).and_then(|p| p.canonicalize().ok())
     }
@@ -1959,7 +2081,7 @@ impl Agente {
     pub async fn retomar(
         &self,
         e: &mut Execucao,
-        decisao: Decisao,
+        mut decisao: Decisao,
         cancelar: CancellationToken,
     ) -> Result<(), ErroAgente> {
         if !e.estado.aguardando() {
@@ -2011,6 +2133,19 @@ impl Agente {
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
                 return Ok(());
+            }
+        }
+        // CÓRTEX C2: arquivo que mudou entre o pedido e a aprovação derruba a aprovação.
+        let guardadas = std::mem::take(&mut e.alvos_aprovacao);
+        if decisao.aprovar {
+            let mudaram = self.alvos_que_mudaram(e, &guardadas);
+            if !mudaram.is_empty() {
+                decisao.aprovar = false;
+                decisao.motivo = Some(format!(
+                    "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
+                     conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
+                    mudaram.join(", ")
+                ));
             }
         }
         let pendentes = std::mem::take(&mut e.pendentes);
@@ -2531,7 +2666,18 @@ impl Agente {
                 .await;
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
+            // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
             let historico = nomes.no_historico(&e.mensagens);
+            let historico = if imagens_pedido::contar_imagens(&historico)
+                > imagens_pedido::MAX_IMAGENS_NO_PEDIDO
+            {
+                std::borrow::Cow::Owned(imagens_pedido::so_as_ultimas_imagens(
+                    historico.into_owned(),
+                    imagens_pedido::MAX_IMAGENS_NO_PEDIDO,
+                ))
+            } else {
+                historico
+            };
             let usa_especificacoes = e.aprovacao.modo == ModoPermissao::Plano
                 && self
                     .pasta_da(e)
@@ -2679,7 +2825,7 @@ impl Agente {
                 self.emitir(&EventoAgente::Raciocinio { texto: pensado }, e)
                     .await;
             }
-            let texto = resposta.texto();
+            let mut texto = resposta.texto();
             if !texto.trim().is_empty() {
                 self.emitir(
                     &EventoAgente::Texto {
@@ -2823,6 +2969,7 @@ impl Agente {
                         e.motivos_aprovacao = Default::default();
                         e.pendentes = vec![chamada];
                         e.estado = EstadoExecucao::AguardandoAprovacao;
+                        self.guardar_alvos(e);
                         let chamadas = e.pendentes.clone();
                         return self
                             .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -2986,6 +3133,55 @@ impl Agente {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
                         self.descartar_texto(e, &texto, "gancho").await;
                         e.mensagens.push(Mensagem::usuario(nota));
+                        continue;
+                    }
+                    // CÓRTEX C6: esboço nos arquivos editados barra o "terminei" (libera
+                    // na 4ª insistência, com aviso na resposta).
+                    let achados = self.esbocos_editados(e);
+                    match esbocos::conferir_esbocos(&mut e.pre_parada.insistencias_esboco, &achados)
+                    {
+                        Some(esbocos::Esbocos::Barra(nota)) => {
+                            let i =
+                                e.novo_passo(TipoPasso::Verificacao, json!({"esbocos": &achados}));
+                            e.fechar_passo(i);
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
+                        }
+                        Some(esbocos::Esbocos::Libera(aviso)) => {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"esbocos": &achados, "aviso": &aviso}),
+                            );
+                            e.fechar_passo(i);
+                            texto.push_str(&format!("\n\n⚠️ Aviso: {aviso}"));
+                        }
+                        None => {}
+                    }
+                    // CÓRTEX C1: teste apagado, asserção a menos ou `assert!(true)` novo nos
+                    // arquivos editados impede concluir.
+                    let piores = self.catraca_editados(e);
+                    if !piores.is_empty() {
+                        let i = e.novo_passo(TipoPasso::Verificacao, json!({"catraca": &piores}));
+                        e.fechar_passo(i);
+                        if e.pre_parada.avisos_catraca >= pre_parada::MAX_AVISOS {
+                            e.resposta = Some(texto);
+                            e.erro = Some(format!(
+                                "encerrou com testes mais fracos que no último commit: {}",
+                                piores.join("; ")
+                            ));
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
+                                .await;
+                        }
+                        e.pre_parada.avisos_catraca += 1;
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "{} Ainda não pode terminar: os testes ficaram mais fracos que no \
+                             último commit ({}). Devolva os testes e as asserções, ou troque por \
+                             asserções que provem o comportamento novo. Se o teste estava \
+                             errado, diga isso com clareza na resposta.",
+                            catraca::NOTA_CATRACA,
+                            piores.join("; ")
+                        )));
                         continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
@@ -3331,6 +3527,7 @@ impl Agente {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
+                self.guardar_alvos(e);
                 let chamadas = e.pendentes.clone();
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -3352,6 +3549,7 @@ impl Agente {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
+                self.guardar_alvos(e);
                 let chamadas = e.pendentes.clone();
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -4261,6 +4459,13 @@ impl Agente {
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
+            // CÓRTEX C4: reler o mesmo trecho sem mudança, com a leitura anterior ainda na
+            // conversa, devolve só a nota "já lido".
+            if !erro && c.nome == "arquivos.ler" {
+                if let Some(nota) = self.ja_lido(e, &c, &partes) {
+                    partes = vec![Parte::texto(nota)];
+                }
+            }
             // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
             // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.
             let rodou = !cancelada && !nao_rodam.contains(&c.id);
@@ -4274,6 +4479,16 @@ impl Agente {
                     erro,
                     passou_teste,
                 );
+                // C6/C1: o que foi gravado é conferido antes de encerrar.
+                if rodou && !erro {
+                    if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                        for cam in coordenacao::caminhos_gravados(p, &c.argumentos) {
+                            if e.pre_parada.editados.len() < pre_parada::MAX_EDITADOS {
+                                e.pre_parada.editados.insert(cam);
+                            }
+                        }
+                    }
+                }
                 // Quem já chamou o simplificador (pelo /simplificar ou por conta própria)
                 // não recebe o pedido de novo.
                 if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {

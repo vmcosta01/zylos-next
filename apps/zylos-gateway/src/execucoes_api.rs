@@ -2155,8 +2155,11 @@ async fn montar(
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
     // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
     if !coordenador {
-        agente = agente.com_juiz_objetivo(match juiz {
-            Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
+        let mut juizes = juiz.into_iter();
+        agente = agente.com_juiz_objetivo(match juizes.next() {
+            Some(j) => {
+                Arc::new(zylos_agente::objetivo::JuizModelo::novo(j).com_reservas(juizes.collect()))
+            }
             None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
         });
     }
@@ -2704,11 +2707,12 @@ fn cerebro_com(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
-/// Principal (com reservas), resumidor, juiz de objetivo e revisor de aprovações do bot.
+/// Principal (com reservas), resumidor, juízes de objetivo (o primeiro e as reservas, CÓRTEX C3)
+/// e revisor de aprovações do bot.
 pub(crate) type CerebrosDoBot = (
     Arc<dyn zylos_agente::Cerebro>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
-    Option<Arc<dyn zylos_agente::Cerebro>>,
+    Vec<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 );
 
@@ -2786,12 +2790,18 @@ pub(crate) fn cerebros_do_bot(
         None => zylos_agente::CerebroComReserva::ou_unico(todos),
     };
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
-    // diferente do principal); sem nenhum dos dois, só o heurístico.
-    let juiz = modelos
-        .juiz
-        .as_deref()
-        .or(modelos.resumo.as_deref())
-        .and_then(um);
+    // diferente do principal); sem nenhum dos dois, só o heurístico. CÓRTEX C3: com os dois,
+    // o resumo fica de reserva do juiz (juiz vazio 3 vezes desce para ele).
+    let mut alvos_juiz: Vec<&str> = Vec::new();
+    for a in [modelos.juiz.as_deref(), modelos.resumo.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        if !alvos_juiz.contains(&a) {
+            alvos_juiz.push(a);
+        }
+    }
+    let juizes: Vec<_> = alvos_juiz.into_iter().filter_map(um).collect();
     // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
     // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
     let mut segredos = (*st.seguranca.segredos).clone();
@@ -2806,7 +2816,7 @@ pub(crate) fn cerebros_do_bot(
     (
         envolver(principal),
         resumidor.map(envolver),
-        juiz.map(envolver),
+        juizes.into_iter().map(&envolver).collect(),
         revisor.map(envolver),
     )
 }

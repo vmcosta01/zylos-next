@@ -629,12 +629,19 @@ pub struct Execucao {
     /// aprovação mostra isto antes de qualquer arquivo mudar.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub previas: std::collections::BTreeMap<String, String>,
+    /// Impressão do conteúdo dos alvos de cada chamada pendente de aprovação (CÓRTEX C2),
+    /// por id da chamada.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub alvos_aprovacao: std::collections::BTreeMap<String, String>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
     /// URLs lidas com `web.ler` nesta execução e nos subagentes (normalizadas).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub fontes_lidas: std::collections::BTreeSet<String>,
+    /// Leituras de arquivo desta execução (CÓRTEX C4): reler sem mudança devolve "já lido".
+    #[serde(default, skip_serializing_if = "crate::leituras::Leituras::vazio")]
+    pub leituras: crate::leituras::Leituras,
     /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citacoes: Option<crate::pesquisa::Conferencia>,

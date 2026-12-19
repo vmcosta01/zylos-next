@@ -568,6 +568,10 @@ pub struct SecaoModelos {
     /// principal pela tabela de preços; sem preços, não troca.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub economico: Option<String>,
+    /// CÓRTEX C12: só provedores desta máquina ou da rede de casa (principal, reservas, juiz,
+    /// resumo, ajudantes, escolhido no chat). Principal fora de casa falha antes do 1º pedido.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sigilo: bool,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
