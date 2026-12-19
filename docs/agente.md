@@ -1221,6 +1221,14 @@ Pela linha de comando:
 - `zylos instrucoes ver [pasta] [--tocar caminho]` mostra o que o agente leria, sem gateway.
 - `zylos instrucoes iniciar <bot>` pede ao bot para ler o repositório da pasta fixa dele e
   escrever o primeiro `ZYLOS.md` (a escrita pede aprovação como qualquer outra).
+- `zylos instrucoes revisar [pasta] [--gravar]` (F60.7) compara as regras do `ZYLOS.md` com a
+  última versão vista (`.zylos/regras-vistas.json`) e diz o que entrou, mudou ou saiu. Para o
+  que mudou ou saiu, lista os arquivos `.md` em `mudancas/`, `especificacoes/`, `skills/` e
+  `.zylos/skills/` que citam a regra e precisam ser revistos. A versão fica numa linha
+  `Versão das regras: N`; se as regras mudam e ela não sobe, sai um aviso. Cada regra é uma
+  linha de lista; para ser citada por id, comece com o id entre colchetes
+  (`- [R-segredos] Nunca grave chave no repositório.`). Sem id, só conta como citação o texto
+  antigo inteiro. `--gravar` guarda as regras de agora como vistas.
 
 Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/v1/execucoes/:id`).
 

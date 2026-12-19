@@ -21,6 +21,15 @@ pub enum InstrucoesAcao {
         #[arg(long)]
         tocar: Vec<String>,
     },
+    /// Compara as regras do ZYLOS.md com a última versão vista e diz quais specs, planos e
+    /// skills citam o que mudou (60.7)
+    Revisar {
+        /// A pasta do repositório (padrão: a pasta atual)
+        pasta: Option<PathBuf>,
+        /// Guarda as regras de agora como vistas (depois de revisar)
+        #[arg(long)]
+        gravar: bool,
+    },
     /// Pede ao bot para ler o repositório da pasta fixa dele e escrever o primeiro ZYLOS.md
     Iniciar {
         bot: String,
@@ -53,6 +62,13 @@ pub async fn rodar(base: &str, acao: InstrucoesAcao, json: bool) -> Result<()> {
             println!("{}", texto(&inicio, &tocou));
             Ok(())
         }
+        InstrucoesAcao::Revisar { pasta, gravar } => {
+            let raiz = match pasta {
+                Some(p) => p,
+                None => std::env::current_dir()?,
+            };
+            revisar(&raiz, gravar, json)
+        }
         InstrucoesAcao::Iniciar { bot, sem_esperar } => {
             crate::executar::executar(
                 base,
@@ -65,6 +81,99 @@ pub async fn rodar(base: &str, acao: InstrucoesAcao, json: bool) -> Result<()> {
             .await
         }
     }
+}
+
+/// F60.7: o relatório de regras mudadas desde a última versão vista.
+fn revisar(raiz: &std::path::Path, gravar: bool, json: bool) -> Result<()> {
+    use zylos_agente::regras_versao as rv;
+    let Some(arquivo) = rv::arquivo_de_regras(raiz) else {
+        anyhow::bail!("não há ZYLOS.md nesta pasta");
+    };
+    let texto = std::fs::read_to_string(&arquivo)?;
+    let agora = rv::vistas_de(&texto);
+    for r in rv::repetidas(&texto) {
+        eprintln!("Aviso: a regra \"{r}\" aparece mais de uma vez no ZYLOS.md; só a última conta.");
+    }
+    let vistas = rv::ler_vistas(raiz)?;
+    let relatorio = vistas.as_ref().map(|v| rv::comparar(raiz, v, &agora));
+    if gravar {
+        rv::gravar_vistas(raiz, &agora)?;
+    }
+    if json {
+        let v = serde_json::json!({
+            "primeira_vez": vistas.is_none(),
+            "regras": agora.regras.len(),
+            "versao": agora.versao,
+            "relatorio": relatorio,
+            "gravado": gravar,
+        });
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        return Ok(());
+    }
+    let versao = agora
+        .versao
+        .map_or("sem número".to_string(), |n| n.to_string());
+    let Some(r) = relatorio else {
+        println!(
+            "Primeira revisão: {} regra(s), versão {versao}.",
+            agora.regras.len()
+        );
+        println!("{}", gravar_ou_dica(gravar));
+        return Ok(());
+    };
+    if r.mudancas.is_empty() {
+        println!("Nenhuma regra mudou desde a última revisão (versão {versao}).");
+        return Ok(());
+    }
+    print!("{}", texto_revisao(&r));
+    println!("{}", gravar_ou_dica(gravar));
+    Ok(())
+}
+
+fn gravar_ou_dica(gravar: bool) -> &'static str {
+    if gravar {
+        "Regras de agora guardadas como vistas."
+    } else {
+        "Depois de revisar, rode de novo com --gravar."
+    }
+}
+
+fn texto_revisao(r: &zylos_agente::regras_versao::Relatorio) -> String {
+    use zylos_agente::regras_versao::Tipo;
+    let mut s = String::new();
+    for m in &r.mudancas {
+        let quem =
+            m.id.as_deref()
+                .map(|i| format!("[{i}] "))
+                .unwrap_or_default();
+        match m.tipo {
+            Tipo::Nova => s.push_str(&format!(
+                "Nova: {quem}{}\n",
+                m.depois.as_deref().unwrap_or("")
+            )),
+            Tipo::Mudou => s.push_str(&format!(
+                "Mudou: {quem}{}\n  agora: {}\n",
+                m.antes.as_deref().unwrap_or(""),
+                m.depois.as_deref().unwrap_or("")
+            )),
+            Tipo::Saiu => s.push_str(&format!(
+                "Saiu: {quem}{}\n",
+                m.antes.as_deref().unwrap_or("")
+            )),
+        }
+        if !m.citada_em.is_empty() {
+            s.push_str("  rever:\n");
+            for c in &m.citada_em {
+                s.push_str(&format!("    {c}\n"));
+            }
+        }
+    }
+    if r.versao_nao_subiu {
+        s.push_str(
+            "Aviso: as regras mudaram e a linha \"Versão das regras\" do ZYLOS.md não subiu.\n",
+        );
+    }
+    s
 }
 
 fn texto(inicio: &[instrucoes::Fonte], tocou: &[instrucoes::Fonte]) -> String {

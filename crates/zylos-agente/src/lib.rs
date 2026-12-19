@@ -100,6 +100,7 @@ pub mod recibos;
 pub mod recompensa;
 pub mod reforcos;
 pub mod regras;
+pub mod regras_versao;
 mod resumo;
 pub mod retencao;
 pub mod revisor;
