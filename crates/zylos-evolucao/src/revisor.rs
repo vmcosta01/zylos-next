@@ -224,19 +224,18 @@ const MARCAS_DUVIDA: &[&str] = &[
     "i couldn't find",
 ];
 
-/// Os trechos de uma fala: frases (`.`, `;`, `!`, `?`, quebra de linha) e, dentro delas, as
-/// partes ligadas por ", e ", ", mas " ou ", and ". A vírgula sozinha não separa, para
-/// "desta vez, responda sempre em inglês" continuar um trecho só.
-fn trechos(fala: &str) -> Vec<&str> {
-    fala.split(['.', ';', '!', '?', '\n'])
-        .flat_map(|f| {
-            f.split(", e ")
-                .flat_map(|p| p.split(", mas "))
-                .flat_map(|p| p.split(", and "))
-        })
-        .map(str::trim)
+/// Os trechos de uma fala: frases (`;`, `!`, `?`, quebra de linha e ponto seguido de espaço,
+/// para "config.yaml" ou "v1.2" não cortarem a frase) e, dentro delas, as partes ligadas por
+/// ", e ", ", mas " ou ", and ". A vírgula sozinha não separa, para "desta vez, responda
+/// sempre em inglês" continuar um trecho só.
+fn trechos(fala: &str) -> impl Iterator<Item = &str> {
+    fala.split([';', '!', '?', '\n'])
+        .flat_map(|f| f.split(". "))
+        .flat_map(|f| f.split(", e "))
+        .flat_map(|p| p.split(", mas "))
+        .flat_map(|p| p.split(", and "))
+        .map(|t| t.trim().trim_end_matches('.'))
         .filter(|t| !t.is_empty())
-        .collect()
 }
 
 /// Os sinais da conversa (função pura, sem custo).
@@ -697,25 +696,16 @@ mod testes {
             0,
         );
         assert!(sinais(&duravel).contains(&Sinal::Preferencia));
-        let misturada = conversa(
-            &[
-                (
-                    "usuario",
-                    "desta vez use inglês, e a partir de agora responda sempre curto",
-                ),
-                ("assistente", "ok"),
-            ],
-            0,
-        );
-        assert!(sinais(&misturada).contains(&Sinal::Preferencia));
-        let com_virgula = conversa(
-            &[
-                ("usuario", "desta vez, responda sempre em inglês"),
-                ("assistente", "ok"),
-            ],
-            0,
-        );
-        assert!(!sinais(&com_virgula).contains(&Sinal::Preferencia));
+        let tem = |f: &str| {
+            sinais(&conversa(&[("usuario", f), ("assistente", "ok")], 0))
+                .contains(&Sinal::Preferencia)
+        };
+        assert!(tem(
+            "desta vez use inglês, e a partir de agora responda sempre curto"
+        ));
+        assert!(!tem("desta vez, responda sempre em inglês"));
+        // O ponto de um nome de arquivo não corta a frase.
+        assert!(!tem("sempre use o config.yaml, desta vez só o novo"));
     }
 
     #[test]
