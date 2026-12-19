@@ -60,6 +60,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "if wrapped_by.is_some() && program.text.contains(['$', '`']) {"
 depois = "if false {"
 porque = "`sudo $X` ou `env $X` passariam sem confirmação."
+teste = "guarda_embrulho_com_comando_calculado_morde"
 
 [[guarda]]
 nome = "shell-rodando-script-de-variavel"
@@ -67,6 +68,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "if tem_c && i == 0 && token.text.trim_start().starts_with('$') {"
 depois = "if false {"
 porque = "`bash -c \"$X\"` passaria sem confirmação."
+teste = "guarda_shell_rodando_script_de_variavel_morde"
 
 [[guarda]]
 nome = "destrutivo-com-alvo-pelo-pipe"
@@ -74,6 +76,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "if triggered && tokens.first().is_some_and(|t| t.receives_pipe) {"
 depois = "if false {"
 porque = "`... | xargs rm -rf` esconderia os alvos no pipe."
+teste = "guarda_destrutivo_com_alvo_pelo_pipe_morde"
 
 [[guarda]]
 nome = "destrutivo-sem-alvo-visivel"
@@ -109,6 +112,7 @@ arquivo = "crates/zylos-risco-comando/src/lib.rs"
 antes = "|| WINDOWS_DESTRUCTIVE.contains(&primeira)"
 depois = "|| false"
 porque = "Comandos destrutivos do Windows (del, rd, format) deixariam de ser reconhecidos."
+teste = "guarda_comando_do_windows_morde"
 
 [[guarda]]
 nome = "portao-justificativa-substantiva"
@@ -130,6 +134,7 @@ arquivo = "crates/zylos-risco-comando/src/gate.rs"
 antes = "!EMPTY_AFFIRMATIONS.contains(&stripped)"
 depois = "true"
 porque = "\"ok\"/\"sim\" contariam como justificativa."
+teste = "guarda_portao_recusa_ok_e_sim_morde"
 
 [[guarda]]
 nome = "pasta-pessoal-inteira-e-catastrofica"
@@ -137,6 +142,7 @@ arquivo = "crates/zylos-risco-comando/src/paths.rs"
 antes = "if igual(path, &home) {"
 depois = "if false {"
 porque = "Apagar a pasta pessoal inteira deixaria de ser catastrófico."
+teste = "guarda_pasta_pessoal_inteira_e_catastrofica_morde"
 
 [[guarda]]
 nome = "glob-numa-pasta-protegida"
@@ -158,6 +164,7 @@ arquivo = "crates/zylos-risco-comando/src/paths.rs"
 antes = "return comeca_txt(&path.to_lowercase(), &prefixo.to_lowercase());"
 depois = "return comeca_txt(path, prefixo);"
 porque = "`C:\\WINDOWS` escaparia da proteção de `C:\\Windows`."
+teste = "guarda_maiusculas_em_disco_do_windows_morde"
 
 [[guarda]]
 nome = "python-shutil-rmtree"
@@ -193,6 +200,7 @@ arquivo = "crates/zylos-risco-comando/src/paths.rs"
 antes = 'if comeca_txt(alvo, "/dev")'
 depois = 'if comeca_txt(alvo, "/dev_x")'
 porque = "Escrever direto em /dev/sda deixaria de ser bloqueado."
+redundante = "/dev já está na lista de sistema protegida por dentro."
 
 [[guarda]]
 nome = "credencial-ssh"
@@ -207,6 +215,8 @@ arquivo = "crates/zylos-risco-comando/src/leitura.rs"
 antes = '    "rm",'
 depois = '    "rm_x",'
 porque = "rm poderia passar pelo atalho de comando só de leitura."
+redundante = "somente_leitura é lista de permissão: rm não está nela e cai no nega por padrão."
+
 
 # CÓRTEX C8: as proteções do CÓRTEX entram no catálogo; apagar a linha deixa o CI vermelho
 # (`cargo xtask guardas`) e a mutação tem de ser pega por um teste (noturno).
