@@ -38,9 +38,19 @@ on:
         description: "Chave pública RSA (PEM em base64, 2048 bits ou mais). As respostas saem cifradas com ela."
         required: true
       modelo:
-        description: "Modelo da GhostCLI"
+        description: "Id do modelo no provedor escolhido"
         required: false
         default: "claude-sonnet-5-5"
+      provedor:
+        # Alternativa quando a GhostCLI está instável (2026-12-17). A NVIDIA usa o segredo
+        # NVIDIA_API_KEY e o id de modelo dela (ex.: nvidia/nemotron-3.5-super-vl-120b-a12b).
+        description: "ghostcli ou nvidia"
+        required: false
+        default: "ghostcli"
+        type: choice
+        options:
+          - ghostcli
+          - nvidia
       no_log:
         description: "Obsoleto e ignorado: as respostas agora sempre saem cifradas no log"
         required: false
@@ -63,7 +73,7 @@ permissions:
 
 jobs:
   delegar:
-    name: Delegar (${{ inputs.modelo }})
+    name: Delegar (${{ inputs.provedor || 'ghostcli' }}/${{ inputs.modelo }})
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, Windows, zylos-noturno]
     defaults:
@@ -86,7 +96,9 @@ jobs:
       CHAVE_2: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY_2 }}
       CHAVE_3: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY_3 }}
       CHAVE_4: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY_4 }}
+      CHAVE_NVIDIA: ${{ secrets.NVIDIA_API_KEY }}
       MODELO: ${{ inputs.modelo }}
+      PROVEDOR: ${{ inputs.provedor || 'ghostcli' }}
       ZYLOS_DELEGAR_PARALELO: ${{ inputs.paralelo }}
       ZYLOS_TETO_CUSTO_USD: "3"
       # Rascunho de arquivo inteiro passa fácil de 2 min (o padrão do zylos-pensar).
@@ -110,7 +122,21 @@ jobs:
           Write-Output "entradas lidas: pedidos com $($p.Length) caracteres"
       - name: Tem chave?
         run: |
-          if [ -z "$CHAVE" ]; then echo "::error::sem ZYLOS_TESTE_GHOSTCLI_KEY"; exit 1; fi
+          case "$PROVEDOR" in
+            ghostcli) if [ -z "$CHAVE" ]; then echo "::error::sem ZYLOS_TESTE_GHOSTCLI_KEY"; exit 1; fi ;;
+            nvidia)
+              if [ -z "$CHAVE_NVIDIA" ]; then echo "::error::sem NVIDIA_API_KEY"; exit 1; fi
+              # O padrão do campo `modelo` é da GhostCLI e não existe na NVIDIA: disparo pela
+              # web que só trocou o provedor ganha o padrão da NVIDIA; outro claude-* é erro.
+              if [ "$MODELO" = "claude-sonnet-5-5" ]; then
+                MODELO="nvidia/nemotron-3.5-super-vl-120b-a12b"
+                echo "MODELO=$MODELO" >> "$GITHUB_ENV"
+              fi
+              case "$MODELO" in
+                claude-*) echo "::error::com provedor nvidia, passe um modelo da NVIDIA (ex.: nvidia/nemotron-3.5-super-vl-120b-a12b)"; exit 1 ;;
+              esac ;;
+            *) echo "::error::provedor inválido"; exit 1 ;;
+          esac
           case "$MODELO" in
             *[!A-Za-z0-9._/-]*|"") echo "::error::modelo inválido"; exit 1 ;;
           esac
@@ -139,7 +165,7 @@ jobs:
           if [ -z "$bits" ] || [ "$bits" -lt 2048 ]; then
             echo "::error::chave_publica precisa ser RSA de 2048 bits ou mais"; exit 1
           fi
-          printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$MODELO" > "$raiz/bots/delegar/bot.toml"
+          printf 'provedor = "%s"\nmodelo = "%s"\n' "$PROVEDOR" "$MODELO" > "$raiz/bots/delegar/bot.toml"
           echo "Você trabalha no zylos-next." > "$raiz/bots/delegar/ALMA.md"
           if ! base64 -d < "$entrada/pedidos.b64" > "$raiz/pedidos.tgz" 2>/dev/null; then
             echo "::error::pedidos fora de base64"; exit 1
@@ -189,7 +215,15 @@ jobs:
           CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
           CHAVE="${CHAVE//[$'\r\n']/}"
           echo "::add-mask::$CHAVE"
-          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+          if [ "$PROVEDOR" = "nvidia" ]; then
+            # A NVIDIA não tem trava de IP: uma chave só, para todos os runners.
+            CHAVE_NVIDIA="${CHAVE_NVIDIA#$'\xEF\xBB\xBF'}"
+            CHAVE_NVIDIA="${CHAVE_NVIDIA//[$'\r\n']/}"
+            echo "::add-mask::$CHAVE_NVIDIA"
+            echo "NVIDIA_API_KEY=$CHAVE_NVIDIA" >> "$GITHUB_ENV"
+          else
+            echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+          fi
       - name: Delegar
         env:
           ZYLOS_BOT: delegar
