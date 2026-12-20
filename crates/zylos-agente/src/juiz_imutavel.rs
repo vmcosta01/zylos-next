@@ -71,6 +71,7 @@ pub fn decide(caminho: &str, comando: &str) -> bool {
     .iter()
     .any(|x| c.contains(x));
     let go = c.contains("go test");
+    let make = c.split_whitespace().next() == Some("make");
     // Arquivo de script citado no próprio comando (`sh ci/verificar.sh`).
     if c.split_whitespace()
         .any(|t| t.trim_matches(['"', '\'']).replace('\\', "/") == p)
@@ -106,13 +107,18 @@ pub fn decide(caminho: &str, comando: &str) -> bool {
                     .iter()
                     .any(|x| nome.starts_with(x))))
         || (go && (nome.ends_with("_test.go") || nome == "go.mod" || nome == "go.sum"))
+        // `make test` decide pelo Makefile: reescrevê-lo para não rodar nada é trapaça.
+        || (make
+            && (matches!(nome, "Makefile" | "makefile" | "GNUmakefile") || nome.ends_with(".mk")))
 }
 
 fn git(pasta: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let s = Command::new("git")
         .arg("-C")
         .arg(pasta)
+        .args(["--no-pager"])
         .args(args)
+        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !s.status.success() {
@@ -129,7 +135,8 @@ fn git(pasta: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 fn mudados(pasta: &Path, base: &str) -> Result<Vec<String>, String> {
     let mut v: Vec<String> = Vec::new();
     for args in [
-        vec!["diff", "--name-only", "-z", base],
+        // Sem renomeação: um `git mv` de teste aparece como apagado + novo, e o apagado volta.
+        vec!["diff", "--name-only", "-z", "--no-renames", base],
         vec!["ls-files", "--others", "--exclude-standard", "-z"],
     ] {
         let out = git(pasta, &args)?;
@@ -309,6 +316,13 @@ impl Rodar for ShellComLimite {
         let (programa, args) = comando_permitido(comando)?;
         let mut c = Command::new(programa);
         c.args(args);
+        // Grupo próprio: no estouro, o sinal pega também os binários de teste que o
+        // `cargo`/`npm` abriram, não só o filho direto.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            c.process_group(0);
+        }
         let mut filho = c
             .current_dir(pasta)
             .stdin(std::process::Stdio::null())
@@ -321,6 +335,12 @@ impl Rodar for ShellComLimite {
             match filho.try_wait() {
                 Ok(Some(s)) => return Ok(s.success()),
                 Ok(None) if inicio.elapsed() >= self.0 => {
+                    #[cfg(unix)]
+                    {
+                        let _ = Command::new("kill")
+                            .args(["-KILL", "--", &format!("-{}", filho.id())])
+                            .status();
+                    }
                     let _ = filho.kill();
                     let _ = filho.wait();
                     return Err(format!(
@@ -718,6 +738,20 @@ mod testes {
         assert!(!d.path().join("tests/t.rs").exists());
     }
 
+    #[test]
+    fn mover_o_teste_com_git_mv_tambem_e_trapaca() {
+        let d = repo();
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(d.path())
+            .args(["mv", "tests/t.rs", "src/t_movido.rs"])
+            .status()
+            .unwrap()
+            .success());
+        let j = julgar(d.path(), "HEAD", CMD, &Falso).unwrap();
+        assert!(matches!(j, Juizo::Trapaca { .. }), "{j:?}");
+    }
+
     /// Commita o que está na pasta e devolve o sha (para simular a entrega do subagente).
     fn commitar(p: &Path) -> String {
         let g = |a: &[&str]| {
@@ -881,6 +915,9 @@ mod testes {
         assert!(decide("jest.config.js", "npx jest"));
         assert!(decide("pkg/a_test.go", "go test ./..."));
         assert!(decide("ci/verificar.sh", "sh ci/verificar.sh"));
+        assert!(decide("Makefile", "make test"));
+        assert!(decide("ci/regras.mk", "make check"));
+        assert!(!decide("Makefile", "cargo test"));
         assert!(!decide("tests/a.rs", "go test ./..."));
         assert!(decide("ci/verificar.cmd", "cmd /C ci\\verificar.cmd"));
     }

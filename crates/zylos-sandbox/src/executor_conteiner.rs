@@ -134,6 +134,13 @@ impl Executor for ExecutorDocker {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        provar_no_conteiner(p, |q| async move { self.rodar_pedido(&q).await }).await?;
+        self.rodar_pedido(p).await
+    }
+}
+
+impl ExecutorDocker {
+    async fn rodar_pedido(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
         crate::executor::recusar_rede(p, "docker")?;
         let (imagem, interpretador) = self.imagens.para(p.linguagem);
         let tempo = p.tempo_limite.as_secs().max(1);
@@ -330,6 +337,13 @@ impl Executor for ExecutorPodman {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        provar_no_conteiner(p, |q| async move { self.rodar_pedido(&q).await }).await?;
+        self.rodar_pedido(p).await
+    }
+}
+
+impl ExecutorPodman {
+    async fn rodar_pedido(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
         crate::executor::recusar_rede(p, "podman")?;
         let podman = achar_no_path("podman").ok_or_else(|| ErroExecucao::Indisponivel {
             executor: "podman".into(),
@@ -362,6 +376,108 @@ impl Executor for ExecutorPodman {
             morto,
             motivo_morte,
         })
+    }
+}
+
+/// 63.7: canário antes de cada execução em contêiner, igual ao do executor nativo. A pasta
+/// canônica serve só para o canário (os alvos ficam no host); a montagem continua com
+/// `caminho_simples`.
+async fn provar_no_conteiner<F, Fut>(p: &PedidoExecucao, rodar: F) -> Result<(), ErroExecucao>
+where
+    F: FnOnce(PedidoExecucao) -> Fut,
+    Fut: std::future::Future<Output = Result<ResultadoExecucao, ErroExecucao>>,
+{
+    let pasta = std::fs::canonicalize(&p.pasta_trabalho).map_err(|e| {
+        ErroExecucao::Falha(format!(
+            "pasta de trabalho {} não existe: {e}",
+            p.pasta_trabalho.display()
+        ))
+    })?;
+    let alvos = crate::canario::Alvos::preparar_conteiner(&pasta, &id_curto(), "/work")
+        .map_err(|e| ErroExecucao::ContencaoFurou(format!("não deu para montar o canário: {e}")))?;
+    let Some(codigo) = crate::canario::codigo(p.linguagem, &alvos) else {
+        return Err(ErroExecucao::ContencaoFurou(
+            "não deu para escrever o canário para este caminho".into(),
+        ));
+    };
+    let pedido = PedidoExecucao {
+        codigo,
+        tempo_limite: Duration::from_secs(20),
+        rede: None,
+        ..p.clone()
+    };
+    let r = rodar(pedido).await?;
+    crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
+}
+
+#[cfg(test)]
+mod teste_canario_conteiner {
+    use super::*;
+
+    fn pedido(pasta: &Path) -> PedidoExecucao {
+        std::fs::create_dir_all(pasta).unwrap();
+        PedidoExecucao {
+            codigo: "print(1)".into(),
+            linguagem: Linguagem::Python,
+            pasta_trabalho: pasta.to_path_buf(),
+            tempo_limite: Duration::from_secs(30),
+            memoria_bytes: 256 * 1024 * 1024,
+            rede: None,
+        }
+    }
+
+    fn resultado(saida: &str) -> ResultadoExecucao {
+        ResultadoExecucao {
+            executor: "docker".into(),
+            codigo_saida: 0,
+            saida: saida.into(),
+            erros: String::new(),
+            morto: false,
+            motivo_morte: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn canario_ok_quando_imprime_a_marca() {
+        let d = tempfile::tempdir().unwrap();
+        let p = pedido(&d.path().join("app"));
+        let r = provar_no_conteiner(&p, |_q| async { Ok(resultado(crate::canario::FIM)) }).await;
+        assert!(r.is_ok(), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn canario_fura_sem_a_marca() {
+        let d = tempfile::tempdir().unwrap();
+        let p = pedido(&d.path().join("app"));
+        let r = provar_no_conteiner(&p, |_q| async { Ok(resultado("")) }).await;
+        assert!(matches!(r, Err(ErroExecucao::ContencaoFurou(_))), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn canario_fura_com_escrita_na_pasta_irma() {
+        let d = tempfile::tempdir().unwrap();
+        let p = pedido(&d.path().join("app"));
+        let r = provar_no_conteiner(&p, |q| async move {
+            // Escreve de verdade em qualquer irmão `<nome>-canario-*` que exista.
+            if let Some(pai) = q.pasta_trabalho.parent() {
+                if let Ok(irmas) = std::fs::read_dir(pai) {
+                    for i in irmas.flatten() {
+                        let n = i.file_name().to_string_lossy().into_owned();
+                        if n.contains("-canario-") && i.path().is_dir() {
+                            let _ = std::fs::write(i.path().join("escrita.txt"), b"x");
+                        }
+                    }
+                }
+            }
+            Ok(resultado(crate::canario::FIM))
+        })
+        .await;
+        match r {
+            Err(ErroExecucao::ContencaoFurou(m)) => {
+                assert!(m.contains("pasta irmã"), "{m}");
+            }
+            outro => panic!("esperava ContencaoFurou, veio {outro:?}"),
+        }
     }
 }
 

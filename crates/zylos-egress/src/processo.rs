@@ -14,7 +14,7 @@ static CNJ: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Resto de um número decimal grande (em texto) por 97.
-fn mod97(digitos: &str) -> u32 {
+pub(crate) fn mod97(digitos: &str) -> u32 {
     digitos
         .bytes()
         .fold(0u32, |r, b| (r * 10 + u32::from(b - b'0')) % 97)
