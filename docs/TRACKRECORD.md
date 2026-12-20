@@ -124,6 +124,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
+| F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
 | **Total** | **884** | **392** | **272** | **215** | | |
 
@@ -1503,6 +1504,26 @@ Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 72.12 | Variáveis perigosas barradas ao iniciar programas filhos: o lançador remonta o … | ⬜ | — | — | — |
 | 72.13 | Programas externos conferidos: docker e git chamados pelo zylos ficam presos a … | ⬜ | — | — | — |
 | 72.14 | Resposta atrasada não entra: o canal de envio confere fase da execução e id do … | ⬜ | — | — | — |
+
+### F73 — Ponte para programas sem API (ideias do bridge-anything e do REA)
+Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seção F73. Análise: `docs/reverse-engineering/bridge-anything-2026-12-19.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 73.1 | Portão legal e de privacidade antes de tudo: ferramenta `ponte.autorizar` grava… | ⬜ | — | — | — |
+| 73.2 | Onde o dado mora: varre a pasta de instalação, configs (`*.ini`, `*.config`, `*… | ⬜ | — | — | — |
+| 73.3 | Diff de uma ação: fotografa banco e arquivos, faz UMA ação no programa (19.G1),… | ⬜ | — | — | — |
+| 73.4 | Evidência com grau de certeza: cada fato do livro (14.4) ganha `confianca` (obs… | ⬜ | — | — | — |
+| 73.5 | Mapa com três provas: tabela só entra no mapa com estrutura do banco + comando… | ⬜ | — | — | — |
+| 73.6 | Anonimizar antes de sair da máquina: nomes, CPF, telefones e e-mails trocados e… | ⬜ | — | — | — |
+| 73.7 | SQLite lido com segurança: sempre numa cópia privada com o `-wal` (teto de tama… | ⬜ | — | — | — |
+| 73.8 | Leitor de dBase/FoxPro (`.dbf`, índices `.cdx/.ndx`, memos `.dbt/.fpt`) só leit… | ⬜ | — | — | — |
+| 73.9 | Firebird, SQL Server, Postgres e MySQL só com usuário de leitura numa cópia ou… | ⬜ | — | — | — |
+| 73.10 | Leitor de Access antigo (`.mdb`, formato Jet) próprio em Rust, só leitura; Acce… | ⬜ | — | — | — |
+| 73.11 | Ponte gerada: do mapa provado sai API REST, MCP e comando de terminal pelo catá… | ⬜ | — | — | — |
+| 73.12 | Escada de caminhos por área: API oficial → arquivos de troca que o programa já… | ⬜ | — | — | — |
+| 73.13 | Ferramentas da ponte que não travam o agente: erro com tipo (`selecao`, `nao_re… | ⬜ | — | — | — |
+| 73.14 | Piloto com 2 programas reais de teste (instalações de teste, dados anonimizados… | ⬜ | — | — | — |
 
 ### F74 — Pedaços melhores para a busca (ideias do chonkie)
 Aprovada pelo Victor em 2026-12-20 (12 itens). Plano: `docs/PLANO-100.md`, seção F74. Análise: `docs/reverse-engineering/chonkie-2026-12-19.md`.
