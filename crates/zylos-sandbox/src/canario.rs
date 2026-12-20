@@ -273,7 +273,8 @@ mod teste_conteiner {
         let c = codigo(Linguagem::Python, &alvos).expect("código");
         assert!(c.contains("/work/../"), "código: {c}");
         // Também tenta o caminho absoluto do host, para pegar montagem errada.
-        let irma = alvos.tentativas[2].1.to_string_lossy().into_owned();
+        // Comparado como literal (no Windows as barras vêm escapadas).
+        let irma = literal(&alvos.tentativas[2].1);
         assert!(c.contains(&irma), "código sem o absoluto do host: {c}");
     }
 }
