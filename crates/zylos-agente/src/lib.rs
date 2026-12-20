@@ -43,6 +43,7 @@ pub mod condicao;
 pub mod conselheiro;
 pub mod contaminacoes;
 pub mod contexto;
+pub mod contrato;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod decisao_forma;
@@ -1332,6 +1333,7 @@ impl Agente {
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
             teste_falhou: e.laco_testes.teste_falhou,
+            nao_carregar: e.limites.nao_carregar.clone(),
         })
     }
 
@@ -4634,6 +4636,25 @@ impl Agente {
                     }
                 }
             }
+            // F45.2: busca ou listagem não devolve linhas de arquivos em "não carregue".
+            if !e.limites.nao_carregar.is_empty() {
+                let pasta = self.pasta_da(e);
+                let mut fora = 0;
+                for p in partes.iter_mut() {
+                    if let Parte::Texto { texto } = p {
+                        fora += crate::contrato::filtrar_linhas(
+                            &e.limites.nao_carregar,
+                            texto,
+                            pasta.as_deref(),
+                        );
+                    }
+                }
+                if fora > 0 {
+                    notas.push(format!(
+                        "({fora} linha(s) de arquivos em \"não carregue\" saíram do resultado.)"
+                    ));
+                }
+            }
             for n in notas {
                 partes.push(Parte::texto(n));
             }
@@ -6076,6 +6097,8 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
             .max_custo_usd
             .map(|m| ((m - gasto) / n as f64).max(0.0)),
         sem_juiz_objetivo: e.limites.sem_juiz_objetivo,
+        // F45.2: o subagente também não lê o que a etapa exclui.
+        nao_carregar: e.limites.nao_carregar.clone(),
     }
 }
 
