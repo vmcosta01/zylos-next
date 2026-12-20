@@ -48,7 +48,8 @@ fn main() {
             mount_to_body(|| {
                 view! {
                     <nativo::PartidaDesktop>
-                        <components::app_artefato::AppArtefato/>
+                        // Do módulo de extras: no principal passava o limite de 1 MB gzip.
+                        <components::extra_host::ExtraPorChave chave="app-artefato" />
                     </nativo::PartidaDesktop>
                 }
             });

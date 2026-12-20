@@ -921,7 +921,7 @@ pub fn PainelProjetos() -> impl IntoView {
                 {painel_precisa}
                 {cartoes}
                 {lista_de_artefatos}
-                {move || aberto.get().map(|p| view! { <crate::components::planilha_grade::PlanilhasDoProjeto projeto=p /> })}
+                {move || aberto.get().map(|p| view! { <crate::components::extra_host::ExtraPorChave chave=format!("planilhas:{p}") /> })}
                 {detalhe_da_conversa}
                 {move || conversa.get().map(|id| view! {
                     <details class="projeto-renomear">

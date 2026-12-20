@@ -397,8 +397,8 @@ pub fn AnalyticsPanel() -> impl IntoView {
             </header>
 
             // F47.7 e F47.2: o resumo do período e o mapa do que automatizar.
-            <super::meu_mes::MeuMes />
-            <super::meu_mes::MapaAutomacao />
+            // Vêm do módulo de extras: no principal passavam o limite de 1 MB gzip.
+            <super::extra_host::ExtraPorChave chave="meu-mes" />
 
             <form class="an-filters" on:submit=|ev| ev.prevent_default()>
                 <label>{crate::t!("Período", "Period")}

@@ -42,7 +42,22 @@ fn panel_for(key: &str) -> AnyView {
         }
         .into_any();
     }
+    // F47.11: planilhas do projeto, montadas pela aba Projetos (fora do módulo principal
+    // pelo limite de 1 MB).
+    if let Some(projeto) = key.strip_prefix("planilhas:") {
+        let projeto = projeto.to_string();
+        return view! { <zylos_cockpit::components::planilha_grade::PlanilhasDoProjeto projeto=projeto /> }
+            .into_any();
+    }
     match key {
+        // F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, montados pela aba Análises.
+        // F47.9: artefato instalado como app, montado pelo `main` do cockpit.
+        "app-artefato" => view! { <zylos_cockpit::components::app_artefato::AppArtefato /> }.into_any(),
+        "meu-mes" => view! {
+            <zylos_cockpit::components::meu_mes::MeuMes />
+            <zylos_cockpit::components::meu_mes::MapaAutomacao />
+        }
+        .into_any(),
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
         "chat-cartoes" => view! {
             <zylos_cockpit::components::previa_app::PreviaApp />
@@ -55,6 +70,9 @@ fn panel_for(key: &str) -> AnyView {
         // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
         // Página da sala (F49), montada pelo app principal quando o caminho é `/sala/<id>`.
         "sala" => view! { <zylos_cockpit::components::sala::PaginaSala /> }.into_any(),
+        // Modelo padrão das preferências, com a carta de despedida (F47.4): fora do módulo
+        // principal pelo limite de 1 MB.
+        "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">

@@ -440,6 +440,8 @@ mod tests {
         "ffmpeg",
         "skill.py",
         "skill.py util.py",
+        "=SUM(A1:A10)",
+        "A1:C10",
         "Alice",
         "BRAVE_API_KEY",
         "CSV",
