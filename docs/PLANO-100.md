@@ -2242,3 +2242,24 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 72.14 | Resposta atrasada não entra: o canal de envio confere fase da execução e id do pedido e recusa resultado de execução cancelada ou antiga; junto com 46.5. (Origem: `studio/src/boundary/guarded-channel.ts`.) | P2 | 1 |
 
 **Ordem.** 72.1 e 72.2 juntos, 72.3, 72.5, 72.4, 72.6, 72.9, 72.7, 72.10, depois 72.8 (com a F67), 72.14 (com a 46.5), 72.11, 72.12, 72.13.
+
+## F74. Pedaços melhores para a busca: ideias do chonkie (aprovada pelo Victor em 2026-12-20, 12 itens, ~31 dias)
+
+**Objetivo.** O zylos corta documentos em pedaços para a busca (RAG) medindo em caracteres e seguindo títulos (`zylos-rag` `pedacos`, `pedacos_modais`). O feyninc/chonkie (@664454b, MIT, Python; núcleo rápido no crate Rust `chunk`, MIT/Apache) mede em tokens, repete cabeçalho de tabela, corta código pela árvore sintática, corta onde o assunto muda e dá a cada pedaço o contexto do documento. O chonkie só mede velocidade, não acerto da busca: aqui todo corte novo precisa vencer o atual na avaliação de 200 perguntas (F22). Fica de fora: integrações com bancos vetoriais na nuvem, API em nuvem, cortador neural (modelo só em inglês), pipeline genérico de 7 tipos de componente e o crate `chunk` (ganho incerto). Análise em `docs/reverse-engineering/chonkie-2026-12-19.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 74.1 | Contador de tokens comum: crate pequeno com `tokenizers` (hoje só no caminho ONNX), tokenizador do e5 por padrão e queda explícita e medida para caracteres sem a feature `local`; troca as estimativas espalhadas (`zylos-mods` `estimar_tokens`, `zylos-browser` `contar_tokens_aprox`). | P0 | 2 |
+| 74.2 | Banco de medida de cortes: a avaliação de 200 perguntas da F22 compara estratégias de corte (top-5, tamanho médio, tempo de indexação). Nenhum corte novo vira padrão sem vencer o atual. | P0 | 2 |
+| 74.3 | Pedaços medidos em tokens: opção em `pedacos` com junção gulosa por tokens, mínimo de frases por pedaço e sobreposição voltando frase a frase em tokens; mantém `secao` e `pagina`. (Origem: `chunker/sentence.py`, `chunker/token.py`.) | P1 | 3 |
+| 74.4 | Tabelas com cabeçalho em cada pedaço: Markdown, HTML, CSV e XLSX cortadas por linhas ou tokens, cabeçalho repetido, nunca um pedaço só de cabeçalho, sem regex. (Origem: `chunker/table.py`.) | P1 | 2 |
+| 74.5 | Código cortado por função e classe no RAG reaproveitando o tree-sitter de `zylos-grafo-codigo` (só linguagens que ele já compila), teto em bytes pela razão bytes/token, volta ao `partir_codigo` atual. (Origem: `chunker/code.py`.) | P1 | 4 |
+| 74.6 | Contexto do vizinho e do documento: refinaria depois do corte com prefixo, sufixo ou os dois em tokens, mais nome do arquivo e seção anexados ao pedaço. (Origem: `refinery/overlap.py`.) | P1 | 2 |
+| 74.7 | Corte semântico local: e5 ONNX compara janela de frases com a próxima, suaviza com Savitzky-Golay, corta nos mínimos locais abaixo do limiar, com mínimo de frases e junção de grupos parecidos não vizinhos. (Origem: `chunker/semantic.py`.) | P2 | 4 |
+| 74.8 | Late chunking local: o e5 ONNX de `embeddings_onnx.rs` já devolve vetores por token (o zylos faz a média); fazer a média por pedaço sobre a seção inteira, em janelas de até 512 tokens. (Origem: `chunker/late.py`.) | P2 | 4 |
+| 74.9 | Corte por modelo de linguagem, desligado por padrão: trechos de até 128 tokens numerados, o modelo diz onde muda o assunto (JSON quando o provedor suporta, senão texto), 3 tentativas com volta segura, texto final tirado do original por posição, teto de gasto. (Origem: `chunker/slumber.py`.) | P3 | 3 |
+| 74.10 | Regras de corte como dados: níveis de delimitadores em TOML (parágrafo, frase, pausa, palavra, token), padrão pt-BR. (Origem: `RecursiveRules`, receitas.) | P3 | 1 |
+| 74.11 | Ver os pedaços: `zylos rag pedacos --ver` gera HTML com cor por pedaço, tokens e sobreposição; tela no cockpit. (Origem: `utils/visualizer.py`.) | P2 | 2 |
+| 74.12 | Versão do corte e reindexação: cada índice guarda a estratégia de corte que gerou os pedaços; trocar a estratégia avisa e oferece `zylos rag reindexar`; frase maior que o limite é cortada em palavras, nunca estoura calada. | P1 | 2 |
+
+**Ordem.** 74.1, 74.2, 74.12, depois 74.3 e 74.4, 74.5 e 74.6, medir, 74.7 e 74.8, 74.11, 74.9, 74.10.
