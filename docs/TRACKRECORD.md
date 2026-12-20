@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 392 de 816 tarefas auditadas; 265 com código no master esperando teste real; 154 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 45 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 392 de 833 tarefas auditadas; 265 com código no master esperando teste real; 171 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 45 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -115,8 +115,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
+| F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **816** | **392** | **265** | **154** | | |
+| **Total** | **833** | **392** | **265** | **171** | | |
 
 ---
 
@@ -1391,6 +1392,29 @@ Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 72.12 | Variáveis perigosas barradas ao iniciar programas filhos: o lançador remonta o … | ⬜ | — | — | — |
 | 72.13 | Programas externos conferidos: docker e git chamados pelo zylos ficam presos a … | ⬜ | — | — | — |
 | 72.14 | Resposta atrasada não entra: o canal de envio confere fase da execução e id do … | ⬜ | — | — | — |
+
+### F75 — Ideias dos projetos Rust do Rustyard
+Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seção F75. Análise: `docs/reverse-engineering/rustyard-2026-12-19.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 75.1 | Nunca comprimir saída de comando que falhou: saída com código diferente de zero… | ⬜ | — | — | — |
+| 75.2 | Corte certo e reversível: resultado de busca no formato `arquivo:linha:` é cort… | ⬜ | — | — | — |
+| 75.3 | Juntar erros de build repetidos com chave normalizada e contagem, sem mexer em … | ⬜ | — | — | — |
+| 75.4 | Governo por provedor num módulo só: teto de pedidos simultâneos que encolhe qua… | ⬜ | — | — | — |
+| 75.5 | Detector de agente travado: se ninguém posta há X segundos e alguém espera resp… | ⬜ | — | — | — |
+| 75.6 | "Ocupado" e "ocioso" sem piscar: 3 confirmações (teto de 700 ms) antes de dizer… | ⬜ | — | — | — |
+| 75.7 | Identidade de processo no supervisor: pid + marca de início + grupo do processo… | ⬜ | — | — | — |
+| 75.8 | Fechamento limpo de tarefa: nada entra numa tarefa já encerrada ou cancelada (b… | ⬜ | — | — | — |
+| 75.9 | Escrita com "versão esperada": gravar memória, cartão ou página só se a versão … | ⬜ | — | — | — |
+| 75.10 | Escrita atômica à prova de Windows: arquivo temporário com nome imprevisível cr… | ⬜ | — | — | — |
+| 75.11 | Política que não se inventa sozinha: guardar quais campos estavam no arquivo de… | ⬜ | — | — | — |
+| 75.12 | Regra de risco não dispara em frase negada: um padrão documentado ("nunca leia … | ⬜ | — | — | — |
+| 75.13 | Decisão de permissão num lugar só: CLI, ganchos e processos usam a mesma função… | ⬜ | — | — | — |
+| 75.14 | Teste que varre o código: reprova leitura de variável de ambiente ou pasta pess… | ⬜ | — | — | — |
+| 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico d… | ⬜ | — | — | — |
+| 75.16 | Procedência do dado raspado: cada dado diz de onde veio (local, nuvem, plano B)… | ⬜ | — | — | — |
+| 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | ⬜ | — | — | — |
 
 ---
 
@@ -4587,6 +4611,13 @@ Ids sem marca são da rodada 2.
 - ✅ Lista única de 12 itens (Sonnet) revisada por outro modelo (Fable 5.2): 47 → 30 dias, itens fundidos ao que o zylos já tem (51.1, `Fatia`, `cacador.rs`), lint com `syn` adiado.
 - ✅ Faltas conferidas no código: `classificar_falha` binário por palavra-chave, `juiz.rs` sem "evidência insuficiente", sem triagem de trapaça pós-execução, `Fatia` sem recibo de omissão.
 - Aprovada pelo Victor em 2026-12-18 (12 itens). Plano em `docs/PLANO-100.md` (F70) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-20 — F75 (plano): ideias dos projetos Rust do Rustyard
+
+- ✅ Catálogo rustyard.store (529 programas em Rust) filtrado para 85 ligados a IA; 17 da lista curta clonados e empacotados por código; 12 lidos por GPTAstra pela GhostCLI.
+- ✅ Faltas conferidas no código (master dcd26b3): sem teto adaptativo por provedor, sem afastar fonte doente, sem teto por site na busca, sem escrita com versão esperada, sem regra de não comprimir saída com erro, sem detector de agente travado. Já existiam e saíram: texto invisível (`injecao.rs`) e `localhost\@site` (`network_egress.rs`).
+- ✅ Revisão por outro modelo (Opus 5.5): fundir 3 pares, dividir 2 itens, incluir 3 ideias, reduzir 1 estimativa; 16 → 17 itens, ~37 dias.
+- Aprovada pelo Victor em 2026-12-20 (17 itens). Plano em `docs/PLANO-100.md` (F75) e linhas ⬜ no TRACKRECORD.
 
 ### 2026-12-19 — F72 (plano): não perder, não repetir, não vazar, a partir do future-agi/omega
 
