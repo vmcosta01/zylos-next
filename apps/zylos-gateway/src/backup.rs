@@ -355,6 +355,10 @@ pub fn rodada(
         return Ok("backup recente; nada a fazer".into());
     }
     let destino = pasta_backups.join(format!("zylos-{}.zip", agora.format("%Y%m%d-%H%M%S")));
+    // Relógio que voltou para um segundo que já tem cópia: não sobrescreve a cópia.
+    if destino.exists() {
+        return Ok("backup recente; nada a fazer".into());
+    }
     let m = fazer_e_marcar(pasta, &destino)?;
     let zips = zips_de_backup(&pasta_backups);
     let sobra = zips.len().saturating_sub(a.manter);

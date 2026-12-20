@@ -519,8 +519,8 @@ fn artefato_do_evento(ev: &AnalyticsEvent) -> Artefato {
                     .parse::<i32>()
                     .map(|codigo| Artefato::SaidaNaoZero { codigo })
                     .unwrap_or(Artefato::Nenhum),
-                "teste" => Artefato::TesteVermelho {
-                    nome: resto.to_string(),
+                "teste" if !resto.trim().is_empty() => Artefato::TesteVermelho {
+                    nome: resto.trim().to_string(),
                 },
                 _ => Artefato::Nenhum,
             }
@@ -548,13 +548,12 @@ fn montar_regras(eventos: Vec<AnalyticsEvent>, raiz: &Caminho, agora: DateTime<U
     let mut ocorrencias: Vec<Ocorrencia> = Vec::new();
     let mut servidas: Vec<(String, DateTime<Utc>)> = Vec::new();
     for ev in eventos {
-        match ocorrencia_do_evento(&ev) {
-            Some(o) => ocorrencias.push(o),
-            None => {
-                if let Some(causa) = dim(&ev, "regra.servida") {
-                    servidas.push((regras_com_prova::causa_normalizada(&causa), epoca(ev.ts)));
-                }
-            }
+        // Um evento pode trazer as duas coisas; cada uma conta do seu lado.
+        if let Some(causa) = dim(&ev, "regra.servida") {
+            servidas.push((regras_com_prova::causa_normalizada(&causa), epoca(ev.ts)));
+        }
+        if let Some(o) = ocorrencia_do_evento(&ev) {
+            ocorrencias.push(o);
         }
     }
     let (regras, descartes) = regras_com_prova::filtrar(&ocorrencias, raiz, agora);
@@ -613,8 +612,8 @@ async fn regras(
     let eventos = h
         .run(move |s| {
             let filtro = Filter {
-                since: Some(at - JANELA_REGRAS_DIAS * 86_400),
-                until: Some(at + 1),
+                since: Some(at.saturating_sub(JANELA_REGRAS_DIAS * 86_400)),
+                until: Some(at.saturating_add(1)),
                 ..Default::default()
             };
             let mut out = Vec::new();
@@ -767,11 +766,7 @@ mod tests {
                 "timeout no passo 7",
                 Some("src/a.rs"),
             ),
-            ev_causa(
-                1_700_000_000 - dia,
-                "timeout no passo 9",
-                Some("src/a.rs"),
-            ),
+            ev_causa(1_700_000_000 - dia, "timeout no passo 9", Some("src/a.rs")),
             ev_causa(
                 1_700_000_000 - 4 * dia,
                 "timeout no passo 11",

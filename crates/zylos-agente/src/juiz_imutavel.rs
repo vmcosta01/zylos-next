@@ -71,7 +71,7 @@ pub fn decide(caminho: &str, comando: &str) -> bool {
     .iter()
     .any(|x| c.contains(x));
     let go = c.contains("go test");
-    let make = c.split_whitespace().next() == Some("make");
+    let make = c.split_whitespace().any(|t| t == "make");
     // Arquivo de script citado no próprio comando (`sh ci/verificar.sh`).
     if c.split_whitespace()
         .any(|t| t.trim_matches(['"', '\'']).replace('\\', "/") == p)

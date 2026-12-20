@@ -100,7 +100,10 @@ pub fn gravar(caminho: &std::path::Path, m: &Medida) -> Result<(), String> {
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = caminho.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
     let corpo = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, corpo).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, corpo).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     std::fs::rename(&tmp, caminho).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()

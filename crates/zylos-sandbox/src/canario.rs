@@ -84,13 +84,19 @@ impl Alvos {
     pub fn preparar_conteiner(pasta: &Path, id: &str, montada_em: &str) -> std::io::Result<Alvos> {
         let mut alvos = Self::preparar(pasta, id)?;
         let pai = pasta.parent();
-        alvos.no_codigo = Some(
-            alvos
-                .tentativas
-                .iter()
-                .map(|(_, p)| traduzir(p, pasta, pai, montada_em))
-                .collect(),
-        );
+        // Tenta os caminhos traduzidos e também os absolutos do host: se o host estiver
+        // montado por engano (no mesmo caminho), a escrita aparece no disco e o canário pega.
+        let mut caminhos: Vec<PathBuf> = alvos
+            .tentativas
+            .iter()
+            .map(|(_, p)| traduzir(p, pasta, pai, montada_em))
+            .collect();
+        for (_, p) in &alvos.tentativas {
+            if !caminhos.contains(p) {
+                caminhos.push(p.clone());
+            }
+        }
+        alvos.no_codigo = Some(caminhos);
         Ok(alvos)
     }
 }
@@ -247,7 +253,8 @@ mod teste_conteiner {
         std::fs::create_dir(&pasta).unwrap();
         let alvos = Alvos::preparar_conteiner(&pasta, "t1", "/work").expect("canário");
         let no = alvos.no_codigo.clone().expect("caminhos do contêiner");
-        assert_eq!(no.len(), 3);
+        // Três traduzidos + os dois absolutos do host que mudaram (o primeiro já é igual).
+        assert_eq!(no.len(), 5);
         // O primeiro é um tempdir do host e não começa com a pasta nem com o pai: fica igual.
         assert_eq!(no[0], alvos.tentativas[0].1);
         let segundo = no[1].to_string_lossy().replace('\\', "/");
@@ -265,7 +272,8 @@ mod teste_conteiner {
         let alvos = Alvos::preparar_conteiner(&pasta, "t2", "/work").expect("canário");
         let c = codigo(Linguagem::Python, &alvos).expect("código");
         assert!(c.contains("/work/../"), "código: {c}");
-        let host = pasta.to_string_lossy().into_owned();
-        assert!(!c.contains(&host), "código com caminho do host: {c}");
+        // Também tenta o caminho absoluto do host, para pegar montagem errada.
+        let irma = alvos.tentativas[2].1.to_string_lossy().into_owned();
+        assert!(c.contains(&irma), "código sem o absoluto do host: {c}");
     }
 }

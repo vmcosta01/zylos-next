@@ -134,6 +134,7 @@ impl Executor for ExecutorDocker {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        crate::executor::recusar_rede(p, "docker")?;
         provar_no_conteiner(p, |q| async move { self.rodar_pedido(&q).await }).await?;
         self.rodar_pedido(p).await
     }
@@ -337,6 +338,7 @@ impl Executor for ExecutorPodman {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        crate::executor::recusar_rede(p, "podman")?;
         provar_no_conteiner(p, |q| async move { self.rodar_pedido(&q).await }).await?;
         self.rodar_pedido(p).await
     }
@@ -407,6 +409,13 @@ where
         ..p.clone()
     };
     let r = rodar(pedido).await?;
+    // Canário que morreu (memória, tempo) não prova nada sobre a contenção: é falha comum.
+    if r.morto {
+        return Err(ErroExecucao::Falha(format!(
+            "o canário de contenção não terminou: {}",
+            r.motivo_morte.as_deref().unwrap_or("morto")
+        )));
+    }
     crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
 }
 
