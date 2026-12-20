@@ -269,6 +269,7 @@ pub fn verificar_cadeia(recibos: &[Recibo]) -> Result<(), String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bloqueio {
     SemConsentimento,
+    ProcessoParaRemoto(String),
     NaoGravou(String),
 }
 
@@ -276,6 +277,8 @@ pub enum Bloqueio {
 /// livro e devolve.
 /// - Destino sensível + `Consentimento::Nenhum` → `Err(SemConsentimento)`
 ///   sem gravar nada.
+/// - Provedor de IA remoto + número de processo (CNJ) no corpo →
+///   `Err(ProcessoParaRemoto(motivo))` sem gravar nada (63.10).
 /// - Sensível + falha de gravação → `Err(NaoGravou)`.
 /// - Não sensível + falha de gravação → `Ok(recibo)` e aviso via `eprintln!`.
 pub fn antes_de_enviar(
@@ -286,6 +289,17 @@ pub fn antes_de_enviar(
 ) -> Result<Recibo, Bloqueio> {
     if destino.tipo.sensivel() && matches!(consentimento, Consentimento::Nenhum) {
         return Err(Bloqueio::SemConsentimento);
+    }
+
+    // 63.10: número de processo (CNJ) não sai para provedor de IA remoto.
+    if destino.tipo == TipoDestino::ProvedorIa {
+        let corpo = String::from_utf8_lossy(dados);
+        if let Err(motivo) = crate::processo::exigir_local(
+            &corpo,
+            crate::processo::endereco_local(&destino.endereco),
+        ) {
+            return Err(Bloqueio::ProcessoParaRemoto(motivo));
+        }
     }
 
     let (seq, anterior) = livro
@@ -393,6 +407,75 @@ fn sha256_hex(dados: &[u8]) -> String {
 mod tests {
     use super::*;
     use std::env;
+
+    /// Monta um número CNJ válido (dígito verificador por módulo 97).
+    fn cnj(n: &str, a: &str, j: &str, tr: &str, o: &str) -> String {
+        let dd = 98 - crate::processo::mod97(&format!("{n}{a}{j}{tr}{o}00"));
+        format!("{n}-{dd:02}.{a}.{j}.{tr}.{o}")
+    }
+
+    /// CNJ válido para provedor remoto → `ProcessoParaRemoto` e nada gravado.
+    #[test]
+    fn cnj_para_provedor_remoto_bloqueia() {
+        let numero = cnj("0001234", "2024", "8", "26", "0100");
+        let corpo = format!("Ver o processo {numero} amanhã.");
+        let mut livro = LivroMemoria::default();
+        let remoto = Destino::de_url(TipoDestino::ProvedorIa, "https://api.exemplo.com/v1");
+        let err = antes_de_enviar(
+            &mut livro,
+            &remoto,
+            corpo.as_bytes(),
+            Consentimento::Aprovacao { id: "t".into() },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, Bloqueio::ProcessoParaRemoto(_)),
+            "esperava ProcessoParaRemoto, veio: {err:?}"
+        );
+        assert!(livro.ultimo().is_none(), "não pode ter gravado recibo");
+    }
+
+    /// O mesmo corpo para provedor local passa.
+    #[test]
+    fn cnj_para_provedor_local_passa() {
+        let numero = cnj("0001234", "2024", "8", "26", "0100");
+        let corpo = format!("Ver o processo {numero} amanhã.");
+        let mut livro = LivroMemoria::default();
+        let local = Destino::de_url(TipoDestino::ProvedorIa, "http://127.0.0.1:11434/v1");
+        antes_de_enviar(
+            &mut livro,
+            &local,
+            corpo.as_bytes(),
+            Consentimento::Aprovacao { id: "t".into() },
+        )
+        .expect("provedor local aceita o número");
+        assert!(livro.ultimo().is_some(), "recibo deveria ter sido gravado");
+    }
+
+    /// A regra é só para provedor de IA: destino Web leva o número.
+    #[test]
+    fn cnj_para_web_passa() {
+        let numero = cnj("0001234", "2024", "8", "26", "0100");
+        let corpo = format!("Ver o processo {numero} amanhã.");
+        let mut livro = LivroMemoria::default();
+        let web = Destino::de_url(TipoDestino::Web, "https://exemplo.com");
+        antes_de_enviar(&mut livro, &web, corpo.as_bytes(), Consentimento::Nenhum)
+            .expect("web não é provedor de IA");
+    }
+
+    /// Corpo sem número de processo passa para provedor remoto.
+    #[test]
+    fn sem_cnj_para_provedor_remoto_passa() {
+        let mut livro = LivroMemoria::default();
+        let remoto = Destino::de_url(TipoDestino::ProvedorIa, "https://api.exemplo.com/v1");
+        antes_de_enviar(
+            &mut livro,
+            &remoto,
+            b"texto sem numero",
+            Consentimento::Aprovacao { id: "t".into() },
+        )
+        .expect("sem número de processo, nada a bloquear");
+    }
 
     /// Três envios encadeados num livro em memória.
     #[test]

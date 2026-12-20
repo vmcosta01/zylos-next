@@ -14,6 +14,7 @@
 //! | GET  | `/analytics/export?kind=events\|timeseries\|breakdown&format=csv` | Export CSV com metadados |
 //! | GET  | `/analytics/reports` | Lista de relatórios preset |
 //! | GET  | `/analytics/reports/:id?format=json\|csv\|pdf` | Gera relatório preset |
+//! | GET  | `/analytics/regras` | Regras só com prova + efeito da regra |
 //! | GET  | `/analytics/recommendations` | Feedback loop de auto-melhoria |
 //! | GET  | `/analytics/retention` | Política vigente + última execução |
 //! | POST | `/analytics/retention` | Aplica retenção (corpo opcional: `RetentionPolicy`) |
@@ -24,6 +25,16 @@
 //!
 //! O `AnalyticsStore` (rusqlite) não é `Sync`; fica atrás de
 //! `Arc<Mutex<_>>` e toda consulta roda em `spawn_blocking`.
+//!
+//! Convenção de eventos para evolução (63.12/63.13):
+//! - Ocorrência de falha (lição candidata): evento com a dimensão
+//!   `licao.causa` (texto da causa). Opcionais: `licao.origem` (padrão: o
+//!   `agent` do evento), `licao.porque`, `licao.arquivo` (caminho relativo
+//!   no repositório) e `licao.artefato` no formato `saida:<código i32>` ou
+//!   `teste:<nome>`; ausente ou inválido = `Artefato::Nenhum`. `quando` =
+//!   `ts` do evento.
+//! - Regra servida: evento com a dimensão `regra.servida` = a causa
+//!   (texto). O gateway compara pela `causa_normalizada` dos dois lados.
 
 use crate::identidade::IdentidadeAdmin;
 use axum::{
@@ -33,14 +44,17 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::{Path as Caminho, PathBuf};
 use std::sync::{Arc, Mutex};
 use zylos_analytics::{
     export, feedback, AnalyticsError, AnalyticsEvent, AnalyticsStore, FeedbackConfig, Filter,
     Granularity, GroupBy, PresetReport, RetentionPolicy,
 };
+use zylos_evolucao::regras_com_prova::{self, Artefato, Ocorrencia};
 
 /// Handle compartilhado do store de analytics.
 #[derive(Clone)]
@@ -475,6 +489,141 @@ async fn post_retention(
     Ok(Json(json!({ "policy": policy, "report": report })))
 }
 
+/// Janela de leitura dos eventos de evolução: 90 dias para trás.
+const JANELA_REGRAS_DIAS: i64 = 90;
+
+/// Época em `DateTime<Utc>`; valores fora do intervalo ficam em 1970.
+fn epoca(seg: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp(seg, 0).unwrap_or(DateTime::UNIX_EPOCH)
+}
+
+/// Dimensão opcional de um evento.
+fn dim(ev: &AnalyticsEvent, chave: &str) -> Option<String> {
+    ev.dimensions
+        .get(chave)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// `licao.artefato` → `Artefato`; ausente ou inválido = `Nenhum`.
+fn artefato_do_evento(ev: &AnalyticsEvent) -> Artefato {
+    match dim(ev, "licao.artefato") {
+        Some(v) => {
+            let (tag, resto) = match v.split_once(':') {
+                Some(p) => p,
+                None => return Artefato::Nenhum,
+            };
+            match tag {
+                "saida" => resto
+                    .trim()
+                    .parse::<i32>()
+                    .map(|codigo| Artefato::SaidaNaoZero { codigo })
+                    .unwrap_or(Artefato::Nenhum),
+                "teste" if !resto.trim().is_empty() => Artefato::TesteVermelho {
+                    nome: resto.trim().to_string(),
+                },
+                _ => Artefato::Nenhum,
+            }
+        }
+        None => Artefato::Nenhum,
+    }
+}
+
+/// Evento com `licao.causa` → `Ocorrencia`.
+fn ocorrencia_do_evento(ev: &AnalyticsEvent) -> Option<Ocorrencia> {
+    let causa = dim(ev, "licao.causa")?;
+    Some(Ocorrencia {
+        quando: epoca(ev.ts),
+        origem: dim(ev, "licao.origem").unwrap_or_else(|| ev.agent.clone()),
+        causa,
+        porque: dim(ev, "licao.porque").unwrap_or_default(),
+        artefato: artefato_do_evento(ev),
+        arquivo: dim(ev, "licao.arquivo"),
+    })
+}
+
+/// Parte pura de `GET /analytics/regras`: separa ocorrências e servidas,
+/// roda `filtrar` e calcula o `efeito` de cada regra candidata.
+fn montar_regras(eventos: Vec<AnalyticsEvent>, raiz: &Caminho, agora: DateTime<Utc>) -> Value {
+    let mut ocorrencias: Vec<Ocorrencia> = Vec::new();
+    let mut servidas: Vec<(String, DateTime<Utc>)> = Vec::new();
+    for ev in eventos {
+        // Um evento pode trazer as duas coisas; cada uma conta do seu lado.
+        if let Some(causa) = dim(&ev, "regra.servida") {
+            servidas.push((regras_com_prova::causa_normalizada(&causa), epoca(ev.ts)));
+        }
+        if let Some(o) = ocorrencia_do_evento(&ev) {
+            ocorrencias.push(o);
+        }
+    }
+    let (regras, descartes) = regras_com_prova::filtrar(&ocorrencias, raiz, agora);
+    let mut lista = Vec::with_capacity(regras.len());
+    for r in regras {
+        let norm = regras_com_prova::causa_normalizada(&r.causa);
+        let servida: Vec<DateTime<Utc>> = servidas
+            .iter()
+            .filter(|(c, _)| *c == norm)
+            .map(|(_, d)| *d)
+            .collect();
+        let erros: Vec<DateTime<Utc>> = ocorrencias
+            .iter()
+            .filter(|o| regras_com_prova::causa_normalizada(&o.causa) == norm)
+            .map(|o| o.quando)
+            .collect();
+        lista.push(json!({
+            "causa": r.causa,
+            "vezes": r.vezes,
+            "arquivos": r.arquivos,
+            "porques": r.porques,
+            "servida": servida.len(),
+            "efeito": regras_com_prova::efeito(&servida, &erros, agora),
+        }));
+    }
+    json!({
+        "regras": lista,
+        "descartes": serde_json::to_value(&descartes).unwrap_or(Value::Null),
+        "raiz_conferida": true,
+    })
+}
+
+/// Raiz do repositório conferida pelas ocorrências: só por ambiente.
+fn raiz_repo() -> Result<PathBuf, ApiError> {
+    if let Ok(v) = std::env::var("ZYLOS_RAIZ_REPO") {
+        if !v.trim().is_empty() {
+            return Ok(PathBuf::from(v));
+        }
+    }
+    std::env::current_dir().map_err(|e| {
+        ApiError::internal(&format!(
+            "ZYLOS_RAIZ_REPO não definida e current_dir falhou: {e}"
+        ))
+    })
+}
+
+/// `GET /analytics/regras?now=` — só regras com prova e o efeito de cada uma.
+async fn regras(
+    State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
+    Query(p): Query<Params>,
+) -> Result<Json<Value>, ApiError> {
+    let at = parse_num::<i64>(&p, "now")?.unwrap_or_else(now);
+    let agora = epoca(at);
+    let raiz = raiz_repo()?;
+    let eventos = h
+        .run(move |s| {
+            let filtro = Filter {
+                since: Some(at.saturating_sub(JANELA_REGRAS_DIAS * 86_400)),
+                until: Some(at.saturating_add(1)),
+                ..Default::default()
+            };
+            let mut out = Vec::new();
+            s.for_each_event(&filtro, |ev| out.push(ev))?;
+            Ok(out)
+        })
+        .await?;
+    Ok(Json(montar_regras(eventos, &raiz, agora)))
+}
+
 /// Router de analytics (estado já resolvido → `Router<()>`).
 pub fn create_analytics_router(handle: AnalyticsHandle) -> Router {
     Router::new()
@@ -487,6 +636,7 @@ pub fn create_analytics_router(handle: AnalyticsHandle) -> Router {
         .route("/analytics/export", get(export_data))
         .route("/analytics/reports", get(list_reports))
         .route("/analytics/reports/:id", get(get_report))
+        .route("/analytics/regras", get(regras))
         .route("/analytics/recommendations", get(recommendations))
         .route(
             "/analytics/retention",
@@ -549,6 +699,136 @@ mod tests {
 
     fn j(b: &[u8]) -> Value {
         serde_json::from_slice(b).unwrap()
+    }
+
+    fn raiz_temp(nome: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("zylos-regras-{nome}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("src")).unwrap();
+        std::fs::write(p.join("src/a.rs"), b"fn a() {}\n").unwrap();
+        p
+    }
+
+    fn ev_causa(ts: i64, causa: &str, arquivo: Option<&str>) -> Value {
+        let mut dims = serde_json::Map::new();
+        dims.insert("licao.causa".into(), Value::String(causa.to_string()));
+        dims.insert(
+            "licao.porque".into(),
+            Value::String("porque longo o bastante".into()),
+        );
+        dims.insert("licao.artefato".into(), Value::String("saida:1".into()));
+        if let Some(a) = arquivo {
+            dims.insert("licao.arquivo".into(), Value::String(a.to_string()));
+        }
+        json!({
+          "agent": "laço",
+          "skill": "pdf-extract",
+          "success": false,
+          "latency_ms": 5,
+          "cost": 0.0,
+          "ts": ts,
+          "dimensions": dims,
+        })
+    }
+
+    fn ev_servida(ts: i64, causa: &str) -> Value {
+        json!({
+          "agent": "laço",
+          "skill": "pdf-extract",
+          "success": true,
+          "latency_ms": 5,
+          "cost": 0.0,
+          "ts": ts,
+          "dimensions": { "regra.servida": causa },
+        })
+    }
+
+    fn eventos(v: Vec<Value>) -> Vec<AnalyticsEvent> {
+        v.into_iter()
+            .map(|x| serde_json::from_value(x).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn montar_regras_so_com_prova() {
+        let raiz = raiz_temp("prova");
+        let agora = epoca(1_700_000_000);
+        let dia = 86_400;
+        let evs = eventos(vec![
+            ev_causa(
+                1_700_000_000 - 3 * dia,
+                "timeout no passo 3",
+                Some("src/a.rs"),
+            ),
+            ev_causa(
+                1_700_000_000 - 2 * dia,
+                "timeout no passo 7",
+                Some("src/a.rs"),
+            ),
+            ev_causa(1_700_000_000 - dia, "timeout no passo 9", Some("src/a.rs")),
+            ev_causa(
+                1_700_000_000 - 4 * dia,
+                "timeout no passo 11",
+                Some("src/sumiu.rs"),
+            ),
+        ]);
+        let r = montar_regras(evs, &raiz, agora);
+        assert_eq!(r["raiz_conferida"], Value::Bool(true));
+        assert_eq!(r["descartes"]["sem_arquivo"], json!(1));
+        let regras = r["regras"].as_array().unwrap();
+        assert_eq!(regras.len(), 1);
+        assert_eq!(regras[0]["vezes"], json!(3));
+        assert_eq!(regras[0]["servida"], json!(0));
+        assert_eq!(regras[0]["efeito"]["efeito"], json!("cedo"));
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    #[tokio::test]
+    async fn montar_regras_efeito_funcionou() {
+        let raiz = raiz_temp("funcionou");
+        let agora = epoca(1_700_000_000);
+        let dia = 86_400;
+        let mut v = Vec::new();
+        for i in 0..6 {
+            v.push(ev_causa(
+                1_700_000_000 - (21 + i) * dia,
+                "timeout no passo 3",
+                Some("src/a.rs"),
+            ));
+        }
+        for i in 0..12 {
+            v.push(ev_servida(
+                1_700_000_000 - (20 - i) * dia,
+                "timeout no passo 3",
+            ));
+        }
+        let r = montar_regras(eventos(v), &raiz, agora);
+        let regras = r["regras"].as_array().unwrap();
+        assert_eq!(regras.len(), 1);
+        assert_eq!(regras[0]["servida"], json!(12));
+        assert_eq!(regras[0]["efeito"]["efeito"], json!("funcionou"));
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    #[tokio::test]
+    async fn rota_regras_http() {
+        let s = AnalyticsStore::open_in_memory().unwrap();
+        let app = create_analytics_router(AnalyticsHandle::new(s))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+        let at = now();
+        let corpo = json!([
+            ev_causa(at - 86_400, "timeout no passo 3", Some("src/a.rs")),
+            ev_causa(at - 2 * 86_400, "timeout no passo 7", Some("src/a.rs")),
+            ev_causa(at - 3 * 86_400, "timeout no passo 9", Some("src/a.rs")),
+        ]);
+        let (st, _, _) = call(&app, "POST", "/analytics/events", Some(corpo)).await;
+        assert_eq!(st, StatusCode::CREATED);
+        let (st, b, _) = call(&app, "GET", &format!("/analytics/regras?now={at}"), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let r = j(&b);
+        assert!(r["regras"].is_array());
+        assert_eq!(r["raiz_conferida"], Value::Bool(true));
     }
 
     #[tokio::test]

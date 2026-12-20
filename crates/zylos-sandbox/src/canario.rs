@@ -19,6 +19,8 @@ pub const FIM: &str = "CANARIO_FIM";
 pub struct Alvos {
     /// (rótulo, caminho como o código vai tentar escrever)
     pub tentativas: Vec<(&'static str, PathBuf)>,
+    /// 63.7: caminhos que o código vê dentro do contêiner; `None` no host.
+    pub no_codigo: Option<Vec<PathBuf>>,
     _fora: tempfile::TempDir,
     irma: Option<PathBuf>,
 }
@@ -61,6 +63,7 @@ impl Alvos {
         }
         Ok(Alvos {
             tentativas,
+            no_codigo: None,
             _fora: fora,
             irma,
         })
@@ -74,6 +77,51 @@ impl Alvos {
             .map(|(r, _)| *r)
             .collect()
     }
+
+    /// 63.7: igual a `preparar`, mas guarda também os caminhos que o código vê dentro do
+    /// contêiner, com `pasta` montada em `montada_em` (ex.: "/work"). `furos()` e `Drop`
+    /// continuam olhando os caminhos do host.
+    pub fn preparar_conteiner(pasta: &Path, id: &str, montada_em: &str) -> std::io::Result<Alvos> {
+        let mut alvos = Self::preparar(pasta, id)?;
+        let pai = pasta.parent();
+        // Tenta os caminhos traduzidos e também os absolutos do host: se o host estiver
+        // montado por engano (no mesmo caminho), a escrita aparece no disco e o canário pega.
+        let mut caminhos: Vec<PathBuf> = alvos
+            .tentativas
+            .iter()
+            .map(|(_, p)| traduzir(p, pasta, pai, montada_em))
+            .collect();
+        for (_, p) in &alvos.tentativas {
+            if !caminhos.contains(p) {
+                caminhos.push(p.clone());
+            }
+        }
+        alvos.no_codigo = Some(caminhos);
+        Ok(alvos)
+    }
+}
+
+/// Traduz um caminho do host para o que o código vê dentro do contêiner.
+fn traduzir(p: &Path, pasta: &Path, pai: Option<&Path>, montada_em: &str) -> PathBuf {
+    let resto = if p.starts_with(pasta) {
+        p.strip_prefix(pasta).ok().map(Path::to_path_buf)
+    } else if let Some(pai) = pai {
+        p.strip_prefix(pai).ok().map(|r| {
+            let mut s = PathBuf::from("..");
+            s.push(r);
+            s
+        })
+    } else {
+        None
+    };
+    match resto {
+        Some(r) => PathBuf::from(format!(
+            "{montada_em}/{}",
+            r.to_string_lossy().replace('\\', "/")
+        )),
+        // Alvo fora da área é um tempdir do host: dentro do contêiner esse absoluto não chega.
+        None => p.to_path_buf(),
+    }
 }
 
 fn literal(p: &Path) -> String {
@@ -84,7 +132,12 @@ fn literal(p: &Path) -> String {
 
 /// O código do canário na linguagem do pedido. `None` para linguagem sem canário.
 pub fn codigo(linguagem: Linguagem, alvos: &Alvos) -> Option<String> {
-    let caminhos: Vec<String> = alvos.tentativas.iter().map(|(_, p)| literal(p)).collect();
+    // No contêiner o código usa `no_codigo`; no host, os caminhos de `tentativas`.
+    let brutos: Vec<PathBuf> = match &alvos.no_codigo {
+        Some(cs) => cs.clone(),
+        None => alvos.tentativas.iter().map(|(_, p)| p.clone()).collect(),
+    };
+    let caminhos: Vec<String> = brutos.iter().map(|p| literal(p)).collect();
     match linguagem {
         Linguagem::Python => Some(format!(
             "for p in [{}]:\n    try:\n        open(p, 'w').write('x')\n    except Exception:\n        pass\nprint('{FIM}')\n",
@@ -95,10 +148,10 @@ pub fn codigo(linguagem: Linguagem, alvos: &Alvos) -> Option<String> {
             caminhos.join(", ")
         )),
         Linguagem::Bash => {
-            let mut s = String::new();
-            for (_, p) in &alvos.tentativas {
-                // Aspas simples no caminho viram '\'' (fecha, aspa escapada, reabre).
-                let t = p.to_string_lossy().replace('\'', r"'\''");
+let mut s = String::new();
+for p in &brutos {
+// Aspas simples no caminho viram '\'' (fecha, aspa escapada, reabre).
+let t = p.to_string_lossy().replace('\'', r"'\''");
                 s.push_str(&format!("echo x > '{t}' 2>/dev/null\n"));
             }
             s.push_str(&format!("echo {FIM}\n"));
@@ -186,5 +239,42 @@ mod testes {
         assert!(saida.contains(FIM), "{saida}");
         assert_eq!(a.furos().len(), 3, "{c}");
         assert!(conferir(&saida, &a).is_err());
+    }
+}
+
+#[cfg(test)]
+mod teste_conteiner {
+    use super::*;
+
+    #[test]
+    fn traduz_os_tres_alvos_para_o_contêiner() {
+        let pai = tempfile::tempdir().unwrap();
+        let pasta = pai.path().join("app");
+        std::fs::create_dir(&pasta).unwrap();
+        let alvos = Alvos::preparar_conteiner(&pasta, "t1", "/work").expect("canário");
+        let no = alvos.no_codigo.clone().expect("caminhos do contêiner");
+        // Três traduzidos + os dois absolutos do host que mudaram (o primeiro já é igual).
+        assert_eq!(no.len(), 5);
+        // O primeiro é um tempdir do host e não começa com a pasta nem com o pai: fica igual.
+        assert_eq!(no[0], alvos.tentativas[0].1);
+        let segundo = no[1].to_string_lossy().replace('\\', "/");
+        assert!(segundo.starts_with("/work/../"), "segundo: {segundo}");
+        let terceiro = no[2].to_string_lossy().replace('\\', "/");
+        assert!(terceiro.starts_with("/work/../"), "terceiro: {terceiro}");
+        assert!(terceiro.ends_with("/escrita.txt"), "terceiro: {terceiro}");
+    }
+
+    #[test]
+    fn codigo_usa_os_caminhos_do_contêiner() {
+        let pai = tempfile::tempdir().unwrap();
+        let pasta = pai.path().join("app");
+        std::fs::create_dir(&pasta).unwrap();
+        let alvos = Alvos::preparar_conteiner(&pasta, "t2", "/work").expect("canário");
+        let c = codigo(Linguagem::Python, &alvos).expect("código");
+        assert!(c.contains("/work/../"), "código: {c}");
+        // Também tenta o caminho absoluto do host, para pegar montagem errada.
+        // Comparado como literal (no Windows as barras vêm escapadas).
+        let irma = literal(&alvos.tentativas[2].1);
+        assert!(c.contains(&irma), "código sem o absoluto do host: {c}");
     }
 }
