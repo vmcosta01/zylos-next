@@ -149,6 +149,39 @@ No `config.json` (API compatível com OpenAI, terminando em `/v1`):
 }
 ```
 
+## Revisão de código por dois modelos (F58, F50)
+
+Com `"revisao_codigo"` na configuração, cada PR que entraria por regra passa antes por dois
+revisores de modelos diferentes (autor e auditor), às cegas: só o diff, sem a conversa de quem
+escreveu (um teste planta um marcador na conversa e prova que ele não chega ao revisor, 50.9).
+
+```json
+"revisao_codigo": {
+  "api": "https://provedor.exemplo/v1",
+  "variavel_chave": "ZYLOS_REVISAO_CHAVE",
+  "modelo_autor": "modelo-a",
+  "modelo_auditor": "modelo-b",
+  "custo_por_revisao_usd": 0.10,
+  "copias": 2,
+  "lente_autor": "compreensao",
+  "lente_auditor": "critico"
+}
+```
+
+- **Gravidade (50.1):** cada achado é bloqueador, maior ou detalhe; só detalhe aprova. Elogio ou
+  desculpa sem achado é descartado (50.10).
+- **Cópias (50.7):** `"copias": 2` pede duas revisões independentes de cada papel e junta os
+  achados (cada cópia custa uma revisão; o teto do dia precisa cobrir as duas, senão o papel é
+  pulado sem gastar). Uma cópia que não revisou não deixa a outra aprovar sozinha.
+- **Lentes (50.5):** `lente_autor` e `lente_auditor` escolhem onde o revisor olha: `zoom_out`,
+  `compreensao`, `critico`, `prontidao`, `codigo`, `estrutura`, `estilo` (só detalhe) ou
+  `triz` (nunca bloqueia). Os textos ficam em `crates/zylos-prs/lentes/`.
+- **Triagem do autor (50.3):** `zylos prs triar <pr> <id> consertar|contestar|escalar|recusar
+  --motivo "..."`. Contestação aceita (a próxima rodada com os dois revisores não repete o
+  achado) vira lição; perdida avisa o Victor. Escalar e recusar deixam o achado bloqueando.
+- **Laço com parada (50.4):** na 5ª rodada sem 2 limpas seguidas, ou quando um achado novo cai
+  em cima de um conserto, o Victor é avisado.
+
 ## Trem (F54)
 
 - **Verde de verdade (54.13):** vale só a tentativa mais nova de cada check; verde com zero

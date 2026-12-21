@@ -368,8 +368,19 @@ fn fundir(grupo: &mut Achado, ach: &Achado, modelo: &str) {
         (Some(x), Some(y)) => Some(x.min(y)),
         (x, y) => x.or(y),
     };
-    if !grupo.fontes.iter().any(|f| f == modelo) {
-        grupo.fontes.push(modelo.to_string());
+    for f in fontes_de(ach, modelo) {
+        if !grupo.fontes.contains(&f) {
+            grupo.fontes.push(f);
+        }
+    }
+}
+
+/// As fontes que o achado já traz (cópias juntadas antes, F50.7) ou, sem nenhuma, o revisor.
+fn fontes_de(ach: &Achado, modelo: &str) -> Vec<String> {
+    if ach.fontes.is_empty() {
+        vec![modelo.to_string()]
+    } else {
+        ach.fontes.clone()
     }
 }
 
@@ -386,7 +397,7 @@ pub fn sintetizar(por_revisor: &[(String, Vec<Achado>)]) -> Vec<Achado> {
                 fundir(g, ach, modelo);
             } else {
                 let mut novo = ach.clone();
-                novo.fontes = vec![modelo.clone()];
+                novo.fontes = fontes_de(ach, modelo);
                 grupos.push(novo);
             }
         }

@@ -44,6 +44,7 @@ pub mod forja;
 pub mod git;
 pub mod instrucoes;
 pub mod laco;
+pub mod lentes;
 pub mod licoes;
 pub mod marcador;
 pub mod modelo;
