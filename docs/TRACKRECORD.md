@@ -121,12 +121,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 0 | 0 | 45 | ⬜ | — |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **927** | **423** | **280** | **219** | | |
+| **Total** | **972** | **423** | **280** | **264** | | |
 
 ---
 
@@ -1484,6 +1485,58 @@ Aprovada pelo Victor em 2026-12-18 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 70.10 | Controles negativos: o contrato fail-to-pass do minerador ganha casos que NÃO d… | ⬜ | — | — | — |
 | 70.11 | Lista de tipos de falha: código fixo e lado (modelo, harness, avaliador) contad… | ⬜ | — | — | — |
 | 70.12 | Julgamento guardado: cache por sha256(rubrica + modelo + conteúdo da execução);… | ⬜ | — | — | — |
+
+### F71 — Recuperação, calibração do juiz e linhagem de execução
+
+Aprovada pelo Victor em 2026-12-18 (45 itens). Plano: `docs/PLANO-100.md`, seção F71. Análise: `docs/reverse-engineering/aprofundados-6-textos-2026-12-18.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 71.1 | Envelope de recuperação no arranque: Ligar o estado compactado ao arranque da ex… | ⬜ | — | — | — |
+| 71.2 | Mostrar recuperação no gateway e no cockpit: Publicar o mesmo bloco de recuperaç… | ⬜ | — | — | — |
+| 71.3 | Recuperação nunca derruba o host: Envolver todo o caminho de recuperação em enve… | ⬜ | — | — | — |
+| 71.4 | Orçamento de injeção com banner: Colocar limite de itens e de caracteres no bloc… | ⬜ | — | — | — |
+| 71.5 | Timeout na leitura de memória: Proteger a leitura de memória com tokio::time::ti… | ⬜ | — | — | — |
+| 71.6 | Precedência fixa dos dados essenciais: Anexar o conteúdo essencial (memórias) an… | ⬜ | — | — | — |
+| 71.7 | Compactação reversível: Fazer dry-run quando faltar chave de API, abortar se o t… | ⬜ | — | — | — |
+| 71.8 | Higiene na chamada do modelo: No resumidor, repetir só 429, 5xx e timeout e nunc… | ⬜ | — | — | — |
+| 71.9 | Desfecho como enum e código estável: Trocar a comparação de texto livre por enum… | ⬜ | — | — | — |
+| 71.10 | Detector de travado versus ocupado: Gerar fingerprint por tentativa, escalar só… | ⬜ | — | — | — |
+| 71.11 | Teste duro de recuperação pós-compactação: Ampliar a régua adversarial atual com… | ⬜ | — | — | — |
+| 71.12 | Regra de licença antes de copiar: Registrar que o beads é MIT (arquivo LICENSE d… | ⬜ | — | — | — |
+| 71.13 | Passos de avaliação gerados antes da nota: Fazer o juiz em duas passagens: uma c… | ⬜ | — | — | — |
+| 71.14 | Nota contínua por amostragem no caminho offline: Adicionar ao Avaliador um modo… | ⬜ | — | — | — |
+| 71.15 | Prompt de juiz em três blocos com escala explícita: Criar um template único de p… | ⬜ | — | — | — |
+| 71.16 | Harness de meta-avaliação do juiz: Montar um harness que compara a nota do juiz… | ⬜ | — | — | — |
+| 71.17 | Medir viés do juiz a favor de texto de LLM: Dentro do mesmo harness, rodar pares… | ⬜ | — | — | — |
+| 71.18 | Atribuição ao reaproveitar o rlm: O repositório alexzhang13/rlm é MIT (arquivo L… | ⬜ | — | — | — |
+| 71.19 | Compactar histórico do subagente: Resumir o histórico quando a conversa do subag… | ⬜ | — | — | — |
+| 71.20 | Delegar contexto grande por metadados: Criar um modo de delegação em que o mater… | ⬜ | — | — | — |
+| 71.21 | Lote de chamadas de modelo dentro do agente: Fazer um lote que manda N pedaços p… | ⬜ | — | — | — |
+| 71.22 | Agregação em scan no laço de evolução: Trocar a chamada única de agregação das r… | ⬜ | — | — | — |
+| 71.23 | Shuffle com duplicação p=2: Antes de fatiar as reflexões, duplicar a lista (p=2)… | ⬜ | — | — | — |
+| 71.24 | Controller de batch por plateau: Medir a latência num grid pequeno de batch size… | ⬜ | — | — | — |
+| 71.25 | Medir coverage e specificity das mudanças: Colocar um juiz LLM que dá nota de co… | ⬜ | — | — | — |
+| 71.26 | Segunda passada para raras e contraditórias: Marcar reflexões de baixa frequênci… | ⬜ | — | — | — |
+| 71.27 | Ler portao.rs e laco.rs antes: Ler `crates/zylos-evolucao/src/portao.rs` e o `la… | ⬜ | — | — | — |
+| 71.28 | Patch incremental na wiki: Trocar a reescrita do arquivo da wiki por patch em JS… | ⬜ | — | — | — |
+| 71.29 | Índice de padrões na wiki: Criar e manter um índice com uma linha por padrão no… | ⬜ | — | — | — |
+| 71.30 | Proveniência da skill: Registrar no SKILL.md os padrões do wiki que motivaram a… | ⬜ | — | — | — |
+| 71.31 | Amostragem estratificada de traces: No Wiki Maintainer, mandar até 8 traces por… | ⬜ | — | — | — |
+| 71.32 | Propositor ReAct com leitura sob demanda: Dar ao propositor as ferramentas read_… | ⬜ | — | — | — |
+| 71.33 | Portão mede contra o conjunto vazio: Usar o score do conjunto sem skills como R_… | ⬜ | — | — | — |
+| 71.34 | Atribuição de prompt copiado: Se algum prompt do Apêndice E for copiado literal,… | ⬜ | — | — | — |
+| 71.35 | Identidade de execução do nó: Calcular a identidade k_v de cada `DagNode` como h… | ⬜ | — | — | — |
+| 71.36 | Saída canônica por nó: Marcar em cada nó qual artefato é o autoritativo, separan… | ⬜ | — | — | — |
+| 71.37 | Estado local do nó em três classes: Tipar o estado de cada nó em três classes: c… | ⬜ | — | — | — |
+| 71.38 | Invalidação por descendência e ramos em paralelo: Trocar recomputação global por… | ⬜ | — | — | — |
+| 71.39 | Métricas de maintained-state no portão: Medir preserve exato, churn, contaminaçã… | ⬜ | — | — | — |
+| 71.40 | Dependência por entrada real, não por nome: Expor em `zylos-fluxos` a superfície… | ⬜ | — | — | — |
+| 71.41 | Regra de uso do material do paper: Registrar em doc que o pacote do arXiv 2605.0… | ⬜ | — | — | — |
+| 71.42 | Checar o diff do assimilator: Verificar se o caminho `diff` do assimilator, que… | ⬜ | — | — | — |
+| 71.43 | Checklist anti-Geval no parse do juiz: Proibir mapear falha de parse para nota 0… | ⬜ | — | — | — |
+| 71.44 | Orçamento por subagente (guard-rails): Adicionar `max_budget_usd` e `max_tokens`… | ⬜ | — | — | — |
+| 71.45 | Protocolo de finalização estruturado do subagente: Trocar leitura de texto livre… | ⬜ | — | — | — |
 
 ### F72 — Não perder, não repetir, não vazar (ideias do Omega)
 Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seção F72. Análise: `docs/reverse-engineering/omega-2026-12-19.md`.
