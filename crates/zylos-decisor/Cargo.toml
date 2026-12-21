@@ -10,5 +10,8 @@ description = "Decisor trocável (F77): escolhe entre opções fixas e devolve a
 serde = { workspace = true }
 async-trait = "0.1"
 
+[dev-dependencies]
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

@@ -87,14 +87,14 @@ impl Caso {
         for opcao in &self.opcoes {
             if opcao.id.is_empty() {
                 return Err(ErroDecisor::CasoInvalido(
-                "id de opção não pode ser vazio".to_string(),
+                    "id de opção não pode ser vazio".to_string(),
                 ));
             }
             if vistos.contains(&opcao.id.as_str()) {
                 return Err(ErroDecisor::CasoInvalido(format!(
-                "id de opção repetido: {}",
-                opcao.id
-            )));
+                    "id de opção repetido: {}",
+                    opcao.id
+                )));
             }
             vistos.push(opcao.id.as_str());
         }
@@ -113,7 +113,7 @@ impl Caso {
 /// Invariante: as entradas estão na ordem das opções do caso e as
 /// probabilidades somam 1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Distribuicao(pub Vec<(String, f64)>);
+pub struct Distribuicao(Vec<(String, f64)>);
 
 impl Distribuicao {
     /// Constrói uma distribuição a partir de pares `(id, probabilidade)`.
@@ -123,26 +123,33 @@ impl Distribuicao {
     /// guarda na ordem de `opcoes`.
     pub fn nova(pares: Vec<(String, f64)>, opcoes: &[Opcao]) -> Result<Self, ErroDecisor> {
         let mut soma = 0.0_f64;
+        let mut vistos: Vec<&str> = Vec::with_capacity(pares.len());
         for (id, prob) in &pares {
+            if vistos.contains(&id.as_str()) {
+                return Err(ErroDecisor::RespostaInvalida(format!(
+                    "id de opção repetido: {id}"
+                )));
+            }
+            vistos.push(id.as_str());
             if prob.is_nan() {
                 return Err(ErroDecisor::RespostaInvalida(format!(
-                "probabilidade NaN para a opção {id}"
-            )));
+                    "probabilidade NaN para a opção {id}"
+                )));
             }
             if prob.is_infinite() {
                 return Err(ErroDecisor::RespostaInvalida(format!(
-                "probabilidade infinita para a opção {id}"
-            )));
+                    "probabilidade infinita para a opção {id}"
+                )));
             }
             if *prob < 0.0 {
                 return Err(ErroDecisor::RespostaInvalida(format!(
-                "probabilidade negativa para a opção {id}: {prob}"
-            )));
+                    "probabilidade negativa para a opção {id}: {prob}"
+                )));
             }
             if !opcoes.iter().any(|opcao| opcao.id == *id) {
                 return Err(ErroDecisor::RespostaInvalida(format!(
-                "opção desconhecida: {id}"
-            )));
+                    "opção desconhecida: {id}"
+                )));
             }
             soma += *prob;
         }
@@ -181,8 +188,7 @@ impl Distribuicao {
 
     /// Probabilidade de uma opção; 0 se o id não estiver presente.
     pub fn prob(&self, id: &str) -> f64 {
-        self
-            .0
+        self.0
             .iter()
             .find(|(opcao_id, _)| opcao_id == id)
             .map(|(_, prob)| *prob)
@@ -232,17 +238,15 @@ pub trait Decisor: Send + Sync {
 ///
 /// Ainda não existe modo "manda": trocar uma regra só depois do portão
 /// (77.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[derive(Default)]
 pub enum Modo {
     /// Desligado.
     #[default]
     Desligado,
-    /// Sombras: decide sem aplicar.
+    /// Sombra: registra o que decidiria, sem aplicar.
     Sombra,
 }
-
 
 impl Modo {
     /// Converte texto em modo, sem diferenciar maiúsculas.
