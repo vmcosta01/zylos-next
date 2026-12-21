@@ -45,6 +45,7 @@ pub mod rastro_visual;
 pub(crate) mod rolagem_chat;
 pub mod sala;
 pub mod sala_cifra;
+pub mod resposta_pendente;
 pub mod spaces_rail;
 pub mod tokens_panel;
 pub mod versoes;
