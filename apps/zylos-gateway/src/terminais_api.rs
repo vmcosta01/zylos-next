@@ -90,8 +90,14 @@ struct ConsultaSaida {
     max: Option<usize>,
 }
 
+/// Com o daemon fora do ar não há terminal vivo nenhum: a lista volta vazia (as outras rotas
+/// continuam com 503), para a aba não mostrar erro só porque o serviço não está rodando.
 async fn listar(_q: IdentidadeAdmin, State(base): State<String>) -> Response {
-    repassar(&base, Method::GET, "terminais", None).await
+    let r = repassar(&base, Method::GET, "terminais", None).await;
+    if r.status() == StatusCode::SERVICE_UNAVAILABLE {
+        return Json(json!([])).into_response();
+    }
+    r
 }
 
 async fn abrir(_q: IdentidadeAdmin, State(base): State<String>, corpo: Bytes) -> Response {
@@ -225,8 +231,15 @@ mod tests {
 
     #[tokio::test]
     async fn daemon_fora_do_ar_e_503() {
-        let (s, _) = pedir(com_identidade("http://127.0.0.1:1"), "/terminais").await;
+        let (s, _) = pedir(com_identidade("http://127.0.0.1:1"), "/terminais/t-1/saida").await;
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn lista_vazia_com_daemon_fora_do_ar() {
+        let (s, corpo) = pedir(com_identidade("http://127.0.0.1:1"), "/terminais").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(&corpo[..], b"[]");
     }
 
     #[tokio::test]
