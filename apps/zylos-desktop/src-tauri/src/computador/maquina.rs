@@ -12,16 +12,43 @@ pub enum Botao {
     Meio,
 }
 
-/// A tela principal: imagem e onde ela fica na área de trabalho virtual.
+/// A área de trabalho inteira (todos os monitores): imagem e onde ela começa na área de trabalho virtual.
 pub struct Tela {
     pub imagem: image::RgbaImage,
     pub origem: (i32, i32),
 }
 
+/// Junta as imagens dos monitores numa só, cada uma na sua posição da área de trabalho
+/// virtual. A origem é o menor x/y; o espaço sem monitor fica preto.
+pub fn compor(partes: Vec<((i32, i32), image::RgbaImage)>) -> Option<Tela> {
+    let min_x = partes.iter().map(|((x, _), _)| *x).min()?;
+    let min_y = partes.iter().map(|((_, y), _)| *y).min()?;
+    let max_x = partes
+        .iter()
+        .map(|((x, _), i)| *x + i.width() as i32)
+        .max()?;
+    let max_y = partes
+        .iter()
+        .map(|((_, y), i)| *y + i.height() as i32)
+        .max()?;
+    let mut imagem = image::RgbaImage::from_pixel(
+        (max_x - min_x) as u32,
+        (max_y - min_y) as u32,
+        image::Rgba([0, 0, 0, 255]),
+    );
+    for ((x, y), parte) in &partes {
+        image::imageops::replace(&mut imagem, parte, (x - min_x) as i64, (y - min_y) as i64);
+    }
+    Some(Tela {
+        imagem,
+        origem: (min_x, min_y),
+    })
+}
+
 pub trait Maquina: Send + Sync {
     fn janelas(&self) -> Result<Vec<Janela>, String>;
     fn tela(&self) -> Result<Tela, String>;
-    /// Tamanho e origem da tela principal, sem capturar.
+    /// Largura e origem da área de trabalho inteira, sem capturar.
     fn geometria(&self) -> Result<(u32, (i32, i32)), String>;
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String>;
     fn digitar(&self, texto: &str) -> Result<(), String>;
@@ -131,15 +158,6 @@ impl Real {
             .map_err(|e| format!("não deu para abrir o teclado e o mouse: {e}"))?;
         f(&mut e)
     }
-
-    fn monitor() -> Result<xcap::Monitor, String> {
-        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
-        ms.iter()
-            .find(|m| m.is_primary().unwrap_or(false))
-            .or_else(|| ms.first())
-            .cloned()
-            .ok_or_else(|| "nenhuma tela encontrada".to_string())
-    }
 }
 
 impl Maquina for Real {
@@ -166,22 +184,32 @@ impl Maquina for Real {
     }
 
     fn tela(&self) -> Result<Tela, String> {
-        let m = Self::monitor()?;
-        let imagem = m
-            .capture_image()
-            .map_err(|e| format!("não deu para capturar a tela: {e}"))?;
-        Ok(Tela {
-            imagem,
-            origem: (m.x().unwrap_or(0), m.y().unwrap_or(0)),
-        })
+        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
+        let mut partes = Vec::new();
+        for m in &ms {
+            let imagem = m
+                .capture_image()
+                .map_err(|e| format!("não deu para capturar a tela: {e}"))?;
+            partes.push(((m.x().unwrap_or(0), m.y().unwrap_or(0)), imagem));
+        }
+        compor(partes).ok_or_else(|| "nenhuma tela encontrada".to_string())
     }
 
     fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
-        let m = Self::monitor()?;
-        Ok((
-            m.width().map_err(|e| e.to_string())?,
-            (m.x().unwrap_or(0), m.y().unwrap_or(0)),
-        ))
+        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
+        let mut min: Option<(i32, i32)> = None;
+        let mut max_x = i32::MIN;
+        for m in &ms {
+            let (x, y) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
+            let w = m.width().map_err(|e| e.to_string())? as i32;
+            min = Some(match min {
+                Some((a, b)) => (a.min(x), b.min(y)),
+                None => (x, y),
+            });
+            max_x = max_x.max(x + w);
+        }
+        let (min_x, min_y) = min.ok_or_else(|| "nenhuma tela encontrada".to_string())?;
+        Ok(((max_x - min_x).max(0) as u32, (min_x, min_y)))
     }
 
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String> {
@@ -454,5 +482,18 @@ mod tests {
         assert!(combinacao_proibida("delete", &v(&["ctrl", "alt"])).is_some());
         assert!(combinacao_proibida("s", &v(&["ctrl"])).is_none());
         assert!(combinacao_proibida("enter", &[]).is_none());
+    }
+
+    #[test]
+    fn compor_junta_os_monitores_nas_posicoes() {
+        let branco = image::RgbaImage::from_pixel(100, 50, image::Rgba([255, 255, 255, 255]));
+        let vermelho = image::RgbaImage::from_pixel(80, 60, image::Rgba([255, 0, 0, 255]));
+        let t = compor(vec![((0, 0), branco), ((-80, -10), vermelho)]).unwrap();
+        assert_eq!(t.origem, (-80, -10));
+        assert_eq!(t.imagem.dimensions(), (180, 60));
+        assert_eq!(t.imagem.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(t.imagem.get_pixel(85, 15).0, [255, 255, 255, 255]);
+        assert_eq!(t.imagem.get_pixel(85, 5).0, [0, 0, 0, 255]);
+        assert!(compor(vec![]).is_none());
     }
 }
