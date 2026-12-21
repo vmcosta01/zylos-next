@@ -284,6 +284,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # F57.16: ler a última noite que passou (base dos exemplos afetados).
+      actions: read
     defaults:
       run:
         # No PC do Victor, `bash` resolve para C:\Windows\System32\bash.exe (o
@@ -352,6 +354,9 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
         if: steps.pronto.outputs.rodar == 'sim'
+        with:
+          # F57.16: o histórico inteiro para comparar com a última noite que passou.
+          fetch-depth: 0
       # O Rust já está instalado no PC. A action dtolnay/rust-toolchain roda com
       # `shell: bash`, que cai no WSL ali, então o passo só confere a versão.
       - name: Rust do PC
@@ -394,6 +399,7 @@ jobs:
         env:
           ZYLOS_BOT: noturno
           ZYLOS_BENCH_TAREFAS: "6"
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
@@ -410,7 +416,30 @@ jobs:
           rm -rf "$execs" && mkdir -p "$execs"
           export ZYLOS_NOTURNO_EXECUCOES="$execs"
           falhas=0
-          for e in $(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
+          todos="$(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml)"
+          # F57.16 (aprovado pelo Victor em 2026-12-16): nos dias de semana a agenda roda só os
+          # exemplos afetados desde a última noite que passou (`cargo xtask casos`); domingo,
+          # a rodada à mão, ou qualquer dúvida (sem noite verde, base fora do histórico, xtask
+          # falhou) rodam todos.
+          lista="$todos"
+          motivo="rodada completa (${{ github.event_name }})"
+          if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 7 ]; then
+            motivo="rodada completa (sem base)"
+            base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)"
+            if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+              motivo="rodada completa (cargo xtask casos falhou)"
+              if casos="$(cargo xtask casos --desde "$base" 2>casos.err)"; then
+                lista="$casos"
+                motivo="só os afetados desde ${base:0:12} ($(echo "$lista" | grep -c . || true) de $(echo "$todos" | wc -l))"
+              else
+                cat casos.err
+              fi
+            fi
+          elif [ "${{ github.event_name }}" = schedule ]; then
+            motivo="rodada completa (domingo)"
+          fi
+          echo "exemplos: $motivo" | tee resumo.txt
+          for e in $lista; do
             echo "## $e" | tee -a noturno.log
             # O 09 faz 10 execuções seguidas (até 240 s cada); o 11 roda 6 tarefas nos
             # dois modos (direto e programa); os outros, uma.
@@ -427,7 +456,10 @@ jobs:
               falhas=$((falhas + 1))
             fi
           done
-          if "$CARGO_TARGET_DIR/debug/zylos-portao" "$execs" > portao.txt 2>&1; then
+          if [ -z "$lista" ]; then
+            # Nada afetado: o portão falharia por não ter execuções gravadas.
+            echo "ok nenhum exemplo afetado; portão não avaliado" >> resumo.txt
+          elif "$CARGO_TARGET_DIR/debug/zylos-portao" "$execs" > portao.txt 2>&1; then
             echo "ok portão de qualidade ($(find "$execs" -name '*.json' | wc -l) execuções)" >> resumo.txt
           else
             echo "FALHOU portão de qualidade:" >> resumo.txt
