@@ -26,6 +26,9 @@ pub struct Limites {
     pub sem_juiz_objetivo: bool,
     /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
     pub max_subagentes: u32,
+    /// F45.2: padrões absolutos (com `/`) que nenhuma ferramenta pode ler nesta execução.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nao_carregar: Vec<String>,
 }
 
 /// Padrão de `max_subagentes`: folga para dividir uma tarefa grande sem deixar o modelo
@@ -43,6 +46,7 @@ impl Default for Limites {
             max_caracteres_resultado: 20_000,
             sem_juiz_objetivo: false,
             max_subagentes: MAX_SUBAGENTES_PADRAO,
+            nao_carregar: Vec::new(),
         }
     }
 }
@@ -77,6 +81,8 @@ impl Limites {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
         self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
+        self.nao_carregar
+            .extend(pedido.nao_carregar.iter().cloned());
         self
     }
 }
@@ -93,6 +99,9 @@ pub struct LimitesPedidos {
     /// bot forte revisar contra o "pronto quando".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_juiz_objetivo: bool,
+    /// F45.2: padrões absolutos que nenhuma ferramenta pode ler nesta execução (só somam).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nao_carregar: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

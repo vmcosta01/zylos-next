@@ -11,6 +11,7 @@ pub mod agenda;
 pub mod expressao;
 pub mod gatilhos;
 pub mod langflow;
+pub mod portao;
 pub mod vigia;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -36,6 +37,8 @@ pub enum TipoNo {
     Juntar,
     /// Uma pessoa aprova na caixa de aprovações.
     Humano,
+    /// Lê a checagem da etapa (`check.md`): `fail` para o fluxo ali (F45.3).
+    Portao,
     /// O resultado do fluxo.
     Saida,
     /// Roda outro fluxo (F60.11) com as entradas dele; a saída são as saídas dele.
@@ -45,7 +48,7 @@ pub enum TipoNo {
 }
 
 impl TipoNo {
-    pub const TODOS: [TipoNo; 10] = [
+    pub const TODOS: [TipoNo; 11] = [
         TipoNo::Entrada,
         TipoNo::Agente,
         TipoNo::Ferramenta,
@@ -53,6 +56,7 @@ impl TipoNo {
         TipoNo::Laco,
         TipoNo::Juntar,
         TipoNo::Humano,
+        TipoNo::Portao,
         TipoNo::Saida,
         TipoNo::Chamar,
         TipoNo::Encaixe,
@@ -67,6 +71,7 @@ impl TipoNo {
             TipoNo::Laco => "laco",
             TipoNo::Juntar => "juntar",
             TipoNo::Humano => "humano",
+            TipoNo::Portao => "portao",
             TipoNo::Saida => "saida",
             TipoNo::Chamar => "chamar",
             TipoNo::Encaixe => "encaixe",
@@ -154,6 +159,10 @@ pub struct Fluxo {
     /// Os passos que este fluxo põe em cada encaixe do fluxo `base`, pelo nome do encaixe.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub encaixes: BTreeMap<String, Trecho>,
+    /// F45: pasta do projeto (método ICM) onde as etapas leem e gravam arquivos. Os blocos
+    /// portão leem a checagem dentro dela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pasta: Option<String>,
 }
 
 /// Os passos que um fluxo derivado põe num encaixe.
@@ -245,9 +254,10 @@ pub fn esquemas() -> Value {
         "entrada": {"type": "object", "properties": {
             "padrao": {"description": "Valor quando a execução não manda esta entrada"}
         }},
-        "agente": {"type": "object", "required": ["bot", "tarefa"], "properties": {
+        "agente": {"type": "object", "required": ["bot"], "properties": {
             "bot": texto("Nome do bot"),
-            "tarefa": texto("O que o bot deve fazer; aceita {{no.campo}}"),
+            "tarefa": texto("O que o bot deve fazer; aceita {{no.campo}}. Opcional com contrato"),
+            "contrato": texto("Contrato da etapa dentro da pasta do fluxo (ex.: etapas/02/CONTEXT.md)"),
             "limites": {"type": "object", "properties": {
                 "max_passos": {"type": "integer"}, "max_segundos": {"type": "integer"},
                 "max_custo_usd": {"type": "number"}
@@ -281,6 +291,10 @@ pub fn esquemas() -> Value {
             "mensagem": texto("O que a pessoa vê na caixa de aprovações"),
             "espera_segundos": {"type": "integer"}
         }},
+        "portao": {"type": "object", "properties": {
+            "arquivo": texto("Checagem dentro da pasta do fluxo (padrão check.md); primeira linha pass ou fail: motivo"),
+            "texto": texto("Ou o texto da checagem; ex.: {{revisor.resposta}}")
+        }},
         "saida": {"type": "object", "properties": {
             "valor": {"description": "O resultado; sem ele, as saídas anteriores"}
         }},
@@ -313,8 +327,14 @@ fn validar_config(tipo: TipoNo, c: &Value, no: &str, out: &mut Vec<Problema>) {
             if campo_texto(c, "bot").is_none() {
                 falta("bot", out);
             }
-            if campo_texto(c, "tarefa").is_none() {
-                falta("tarefa", out);
+            match campo_texto(c, "contrato") {
+                Some(contrato) => {
+                    if let Err(e) = portao::caminho_relativo(contrato) {
+                        out.push(problema(Some(no), format!("contrato: {e}")));
+                    }
+                }
+                None if campo_texto(c, "tarefa").is_none() => falta("tarefa", out),
+                None => {}
             }
         }
         TipoNo::Ferramenta => {
@@ -379,6 +399,15 @@ fn validar_config(tipo: TipoNo, c: &Value, no: &str, out: &mut Vec<Problema>) {
             )),
             None => falta("nome", out),
         },
+        TipoNo::Portao => {
+            if campo_texto(c, "texto").is_some() {
+                return;
+            }
+            let arquivo = campo_texto(c, "arquivo").unwrap_or(portao::ARQUIVO_PADRAO);
+            if let Err(e) = portao::caminho_relativo(arquivo) {
+                out.push(problema(Some(no), format!("arquivo: {e}")));
+            }
+        }
         TipoNo::Entrada | TipoNo::Juntar | TipoNo::Humano | TipoNo::Saida => {}
     }
 }
@@ -431,6 +460,25 @@ pub fn validar(f: &Fluxo) -> Vec<Problema> {
             out.push(problema(Some(&n.id), "id repetido"));
         }
         validar_config(n.tipo, &n.config, &n.id, &mut out);
+    }
+    let sem_pasta = f.pasta.as_deref().is_none_or(|p| p.trim().is_empty());
+    if sem_pasta {
+        for n in &f.nos {
+            let portao = n.tipo == TipoNo::Portao && campo_texto(&n.config, "texto").is_none();
+            let agente = n.tipo == TipoNo::Agente && campo_texto(&n.config, "contrato").is_some();
+            if portao {
+                out.push(problema(
+                    Some(&n.id),
+                    "o portão lê a checagem na pasta do fluxo: preencha pasta",
+                ));
+            }
+            if agente {
+                out.push(problema(
+                    Some(&n.id),
+                    "o agente com contrato lê a etapa na pasta do fluxo: preencha pasta",
+                ));
+            }
+        }
     }
     let mut vistos = HashSet::new();
     for a in &f.arestas {
@@ -883,6 +931,9 @@ fn traduzir(tipo: TipoNo, c: &Value) -> (String, String, Value) {
             if let Some(l) = c.get("limites") {
                 p["limites"] = l.clone();
             }
+            if let Some(contrato) = campo_texto(c, "contrato") {
+                p["contrato"] = json!(contrato);
+            }
             ("agente".into(), s("bot"), p)
         }
         TipoNo::Ferramenta => (
@@ -907,6 +958,7 @@ fn traduzir(tipo: TipoNo, c: &Value) -> (String, String, Value) {
             }
             ("laco".into(), "repetir".into(), p)
         }
+        TipoNo::Portao => ("portao".into(), "checar".into(), c.clone()),
         outro => (outro.nome().into(), outro.nome().into(), c.clone()),
     }
 }
@@ -921,7 +973,11 @@ pub fn para_dag(f: &Fluxo) -> Vec<NoDag> {
                 .iter()
                 .find_map(|a| a.porta.as_deref())
                 .map(|p| p == "verdadeiro");
-            let (subsystem, action, payload) = traduzir(n.tipo, &n.config);
+            let (subsystem, action, mut payload) = traduzir(n.tipo, &n.config);
+            let le_pasta = n.tipo == TipoNo::Portao || payload.get("contrato").is_some();
+            if let Some(pasta) = f.pasta.as_ref().filter(|_| le_pasta && payload.is_object()) {
+                payload["pasta"] = json!(pasta);
+            }
             NoDag {
                 id: n.id.clone(),
                 subsystem,
@@ -1159,6 +1215,76 @@ mod tests {
         let a = avisos(&f);
         assert_eq!(a.len(), 1, "{a:?}");
         assert!(a[0].mensagem.contains("`!(entrada.x == 1)`"), "{a:?}");
+    }
+
+    #[test]
+    fn portao_valida_e_vai_para_o_dag() {
+        let f: Fluxo = serde_json::from_value(json!({
+            "id": "com-portao", "nome": "Com portão", "pasta": "/tmp/proj",
+            "nos": [
+                {"id": "inicio", "tipo": "entrada"},
+                {"id": "gate", "tipo": "portao", "config": {"arquivo": "etapas/01/check.md"}},
+                {"id": "fim", "tipo": "saida"}
+            ],
+            "arestas": [{"de": "inicio", "para": "gate"}, {"de": "gate", "para": "fim"}]
+        }))
+        .unwrap();
+        assert_eq!(validar(&f), vec![]);
+        let dag = para_dag(&f);
+        let gate = dag.iter().find(|n| n.id == "gate").unwrap();
+        assert_eq!(gate.subsystem, "portao");
+        assert_eq!(gate.action, "checar");
+        assert_eq!(
+            gate.payload,
+            json!({"arquivo": "etapas/01/check.md", "pasta": "/tmp/proj"})
+        );
+
+        let mut sem_pasta = f.clone();
+        sem_pasta.pasta = None;
+        let problemas = validar(&sem_pasta);
+        assert_eq!(problemas.len(), 1);
+        assert_eq!(problemas[0].no.as_deref(), Some("gate"));
+
+        let mut fora = f.clone();
+        fora.nos[1].config = json!({"arquivo": "../fora.md"});
+        assert!(validar(&fora)
+            .iter()
+            .any(|p| p.mensagem.starts_with("arquivo:")));
+    }
+
+    #[test]
+    fn agente_com_contrato_dispensa_tarefa_e_leva_a_pasta() {
+        let f: Fluxo = serde_json::from_value(json!({
+            "id": "etapas", "nome": "Etapas", "pasta": "/tmp/proj",
+            "nos": [
+                {"id": "inicio", "tipo": "entrada"},
+                {"id": "e1", "tipo": "agente", "config": {"bot": "b", "contrato": "etapas/01/CONTEXT.md"}}
+            ],
+            "arestas": [{"de": "inicio", "para": "e1"}]
+        }))
+        .unwrap();
+        assert_eq!(validar(&f), vec![]);
+        let dag = para_dag(&f);
+        assert_eq!(
+            dag[1].payload,
+            json!({"tarefa": "", "contrato": "etapas/01/CONTEXT.md", "pasta": "/tmp/proj"})
+        );
+
+        let mut sem_pasta = f.clone();
+        sem_pasta.pasta = None;
+        assert_eq!(validar(&sem_pasta).len(), 1);
+
+        let mut fora = f.clone();
+        fora.nos[1].config = json!({"bot": "b", "contrato": "../CONTEXT.md"});
+        assert!(validar(&fora)
+            .iter()
+            .any(|p| p.mensagem.starts_with("contrato:")));
+
+        let mut sem_nada = f.clone();
+        sem_nada.nos[1].config = json!({"bot": "b"});
+        assert!(validar(&sem_nada)
+            .iter()
+            .any(|p| p.mensagem == "falta o campo tarefa"));
     }
 
     #[test]

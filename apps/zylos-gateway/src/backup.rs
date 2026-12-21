@@ -281,10 +281,20 @@ pub struct Agenda {
 }
 
 pub fn agenda_do_ambiente(var: &dyn Fn(&str) -> Option<String>) -> Option<Agenda> {
-    let horas: u64 = var("ZYLOS_BACKUP_A_CADA_HORAS")?.trim().parse().ok()?;
-    if !(1..=720).contains(&horas) {
+    let bruto = var("ZYLOS_BACKUP_A_CADA_HORAS")?;
+    let Some(horas) = bruto
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|h| (1..=720).contains(h))
+    else {
+        // Definida mas inválida: avisa, senão a pessoa acha que há cópias.
+        tracing::warn!(
+            valor = %bruto,
+            "ZYLOS_BACKUP_A_CADA_HORAS inválida (use horas de 1 a 720); cópia agendada desligada"
+        );
         return None;
-    }
+    };
     let manter = var("ZYLOS_BACKUP_MANTER")
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|n| *n >= 1)
@@ -337,10 +347,18 @@ pub fn rodada(
             .ok()
             .map(|d| d.and_utc())
     });
-    if ultimo.is_some_and(|u| agora - u < chrono::Duration::hours(a.horas as i64)) {
+    // Relógio que voltou (zip "do futuro") não pode travar a agenda: aí faz a cópia.
+    if ultimo.is_some_and(|u| {
+        let d = agora - u;
+        d >= chrono::Duration::zero() && d < chrono::Duration::hours(a.horas as i64)
+    }) {
         return Ok("backup recente; nada a fazer".into());
     }
     let destino = pasta_backups.join(format!("zylos-{}.zip", agora.format("%Y%m%d-%H%M%S")));
+    // Relógio que voltou para um segundo que já tem cópia: não sobrescreve a cópia.
+    if destino.exists() {
+        return Ok("backup recente; nada a fazer".into());
+    }
     let m = fazer_e_marcar(pasta, &destino)?;
     let zips = zips_de_backup(&pasta_backups);
     let sobra = zips.len().saturating_sub(a.manter);
@@ -609,6 +627,14 @@ mod testes {
             t0 + chrono::Duration::days(2) + chrono::Duration::hours(1),
         );
         assert_eq!(r.unwrap(), "backup recente; nada a fazer");
+        // Relógio que voltou para antes do último zip: faz a cópia em vez de travar.
+        let r = rodada(
+            a.path(),
+            &ag,
+            t0 + chrono::Duration::days(1) + chrono::Duration::minutes(30),
+        )
+        .unwrap();
+        assert!(r.contains("backup feito"), "{r}");
         assert!(fora
             .path()
             .join("espelho")

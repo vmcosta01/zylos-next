@@ -95,10 +95,19 @@ pub fn gravar(caminho: &std::path::Path, m: &Medida) -> Result<(), String> {
     if let Some(d) = caminho.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    let tmp = caminho.with_extension(format!("json.{}.tmp", std::process::id()));
+    // Nome temporário único também entre threads do mesmo processo.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = caminho.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
     let corpo = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, corpo).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, caminho).map_err(|e| e.to_string())
+    std::fs::write(&tmp, corpo).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
+    std::fs::rename(&tmp, caminho).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 /// Medidor que lê a última medida gravada em [`ARQUIVO`]. Ilegível ou velha = não medido.

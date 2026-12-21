@@ -538,6 +538,7 @@ pub fn importar_completo(v: &Value, id: &str) -> Result<Importacao, String> {
             gatilho_evento: None,
             base: None,
             encaixes: Default::default(),
+            pasta: None,
         },
         avisos,
         bots,

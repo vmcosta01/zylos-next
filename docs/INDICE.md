@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1020 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1023 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 36 | manifesto 1, regras do agente 2, skill 33 |
-| Referência (fora das famílias) | 728 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 731 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (36)
 - [Skills documentais](#skills-documentais) (33)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (108)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (393)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (396)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
 - [Outros documentos](#outros-documentos) (20)
@@ -612,6 +612,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [awesome-grok-bot: relatório factual](reverse-engineering/awesome-grok-bot-report.md) · `docs/reverse-engineering/awesome-grok-bot-report.md`
 - [Bots prontos dos concorrentes: catálogo para o zylos (2026-12-02)](reverse-engineering/bots-prontos-2026-12-02.md) · `docs/reverse-engineering/bots-prontos-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: boxlite-ai/boxlite](reverse-engineering/boxlite-report.md) · `docs/reverse-engineering/boxlite-report.md`
+- [bridge-anything e REA: o que serve ao zylos (19/12/2026)](reverse-engineering/bridge-anything-2026-12-19.md) · `docs/reverse-engineering/bridge-anything-2026-12-19.md`
 - [Engenharia Reversa: browser-use](reverse-engineering/browser-use-report.md) · `docs/reverse-engineering/browser-use-report.md`
 - [agentgateway/agentgateway — relatório espectro](reverse-engineering/catalogo/agentgateway__agentgateway-report.md) · `docs/reverse-engineering/catalogo/agentgateway__agentgateway-report.md`
 - [agentscope-ai/agentscope — relatório espectro](reverse-engineering/catalogo/agentscope-ai__agentscope-report.md) · `docs/reverse-engineering/catalogo/agentscope-ai__agentscope-report.md`
@@ -798,6 +799,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [mobilerun-portal](reverse-engineering/celular/mobilerun-portal.md) · `docs/reverse-engineering/celular/mobilerun-portal.md`
 - [mobilerun](reverse-engineering/celular/mobilerun.md) · `docs/reverse-engineering/celular/mobilerun.md`
 - [phone-use](reverse-engineering/celular/phone-use.md) · `docs/reverse-engineering/celular/phone-use.md`
+- [Estudo do chonkie para o zylos (2026-12-19)](reverse-engineering/chonkie-2026-12-19.md) · `docs/reverse-engineering/chonkie-2026-12-19.md`
 - [Relatório de engenharia reversa por leitura: anthropics/claude-code-action](reverse-engineering/claude-code-action-report.md) · `docs/reverse-engineering/claude-code-action-report.md`
 - [O que o Claude Code faz e o zylos ainda não faz (2026-12-03)](reverse-engineering/claude-code-paridade-2026-12-03.md) · `docs/reverse-engineering/claude-code-paridade-2026-12-03.md`
 - [Relatório de engenharia reversa por leitura: nyldn/claude-octopus](reverse-engineering/claude-octopus-report.md) · `docs/reverse-engineering/claude-octopus-report.md`
@@ -961,6 +963,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [ruflo: relatório factual de engenharia reversa](reverse-engineering/ruflo-report.md) · `docs/reverse-engineering/ruflo-report.md`
 - [Relatório de engenharia reversa por leitura: RunMaestro/Maestro (AGPL-3.0: só ideias)](reverse-engineering/runmaestro-maestro-report.md) · `docs/reverse-engineering/runmaestro-maestro-report.md`
 - [Relatório de engenharia reversa por leitura: erkamyaman/rust-anything](reverse-engineering/rust-anything-report.md) · `docs/reverse-engineering/rust-anything-report.md`
+- [Rodada Rustyard (2026-12-19)](reverse-engineering/rustyard-2026-12-19.md) · `docs/reverse-engineering/rustyard-2026-12-19.md`
 - [Relatório de engenharia reversa por leitura: zaakirio/rustyfile](reverse-engineering/rustyfile-report.md) · `docs/reverse-engineering/rustyfile-report.md`
 - [Relatório de engenharia reversa por leitura: gelenmedya/rustyfiles](reverse-engineering/rustyfiles-report.md) · `docs/reverse-engineering/rustyfiles-report.md`
 - [Relatório de engenharia reversa por leitura: deeplethe/sandstorm](reverse-engineering/sandstorm-report.md) · `docs/reverse-engineering/sandstorm-report.md`
