@@ -1416,6 +1416,14 @@ async fn portao_recusa_checagem_mais_velha_que_a_etapa() {
     )
     .unwrap();
     std::fs::write(e.join("check.md"), "pass\n").unwrap();
+    // De uma rodada antiga: no Windows o check.md escrito agora pode cair no mesmo
+    // milissegundo do começo da etapa e passar por novo.
+    std::fs::File::options()
+        .write(true)
+        .open(e.join("check.md"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        .unwrap();
     let pasta_proj = proj.path().to_string_lossy().to_string();
     let nos: Vec<DagNode> = serde_json::from_value(json!([
         {"id": "etapa", "subsystem": "agente", "action": "calc",
