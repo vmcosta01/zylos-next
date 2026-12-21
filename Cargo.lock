@@ -18645,6 +18645,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-contrato",
+ "zylos-decisor",
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-ganchos",
@@ -19137,6 +19138,7 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "webpki-root-certs",
+ "zylos-decisor",
 ]
 
 [[package]]
@@ -19560,6 +19562,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "zylos-approval",
+ "zylos-decisor",
  "zylos-migracoes",
  "zylos-skills",
 ]
@@ -19771,6 +19774,7 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "tracing",
+ "zylos-decisor",
  "zylos-egress",
  "zylos-panel",
  "zylos-provado",
@@ -19888,6 +19892,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "zylos-decisor",
 ]
 
 [[package]]

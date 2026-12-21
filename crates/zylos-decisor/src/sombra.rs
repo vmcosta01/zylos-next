@@ -81,12 +81,20 @@ pub fn descartes() -> u64 {
     DESCARTES.load(Ordering::Relaxed)
 }
 
+/// Função que tira dado pessoal do estado antes de ele sair da máquina (o daemon passa o
+/// anonimizador do zylos-egress).
+pub type Mascarar = Box<dyn Fn(&str) -> String + Send + Sync>;
+
 /// Instala o decisor e o gravador em modo sombra.
 ///
 /// Devolve `false` se não há runtime tokio ativo ou se já havia uma
 /// instalação. Em caso de sucesso, dispara uma tarefa que processa
 /// as observações em segundo plano.
-pub fn instalar(decisor: Arc<dyn Decisor>, gravador: Arc<dyn Gravador>) -> bool {
+pub fn instalar(
+    decisor: Arc<dyn Decisor>,
+    gravador: Arc<dyn Gravador>,
+    mascarar: Mascarar,
+) -> bool {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return false;
     };
@@ -96,7 +104,9 @@ pub fn instalar(decisor: Arc<dyn Decisor>, gravador: Arc<dyn Gravador>) -> bool 
     }
     let nome = decisor.nome().to_string();
     handle.spawn(async move {
-        while let Some(observacao) = rx.recv().await {
+        while let Some(mut observacao) = rx.recv().await {
+            // O estado é mascarado ANTES de sair para o modelo: dado pessoal não vai à GhostCLI.
+            observacao.caso.estado = mascarar(&observacao.caso.estado);
             let inicio = Instant::now();
             let resultado =
                 tokio::time::timeout(TEMPO_LIMITE, decisor.decidir(&observacao.caso)).await;
@@ -192,7 +202,7 @@ mod testes {
         let sem_runtime = std::thread::spawn(|| {
             let decisor: Arc<dyn Decisor> = Arc::new(DecisorFalso);
             let gravador: Arc<dyn Gravador> = Arc::new(GravadorMemoria::novo());
-            instalar(decisor, gravador)
+            instalar(decisor, gravador, Box::new(|t: &str| t.to_string()))
         })
         .join()
         .unwrap();
@@ -204,12 +214,20 @@ mod testes {
         let gravador = Arc::new(GravadorMemoria::novo());
         let decisor: Arc<dyn Decisor> = Arc::new(DecisorFalso);
         let gravador_para_instalar: Arc<dyn Gravador> = gravador.clone();
-        assert!(instalar(decisor, gravador_para_instalar));
+        assert!(instalar(
+            decisor,
+            gravador_para_instalar,
+            Box::new(|t: &str| t.to_string())
+        ));
 
         // Segunda instalação devolve false sem trocar nada.
         let decisor2: Arc<dyn Decisor> = Arc::new(DecisorFalso);
         let gravador2: Arc<dyn Gravador> = Arc::new(GravadorMemoria::novo());
-        assert!(!instalar(decisor2, gravador2));
+        assert!(!instalar(
+            decisor2,
+            gravador2,
+            Box::new(|t: &str| t.to_string())
+        ));
 
         // Caso inválido é descartado.
         let mut caso_invalido = caso_valido();

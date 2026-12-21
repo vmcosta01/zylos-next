@@ -7,6 +7,7 @@ license.workspace = true
 description = "Classificador determinístico do raio de explosão de comandos de shell (34.1), porte do jcode-command-risk (MIT)."
 
 [dependencies]
+zylos-decisor = { workspace = true }
 serde = { workspace = true }
 regex = "1"
 serde_json = { workspace = true }
