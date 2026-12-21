@@ -9,3 +9,26 @@ Pedido B (t1b.md -> resp/t1b.md)
 - 09:27:05 z-ai/glm-5.3[1m]: erro "GhostCLI (no stream): GLM 5.3 está instável agora. Tente novamente em instantes." (falhou em ~15 s)
 - 09:27:22 XiaomiMiMo/MiMo-V2.6-Pro[1m]: erro "GhostCLI (no stream): MiMo V2.6 Pro está instável agora. Tente novamente em instantes." (falhou em ~15 s)
 - 09:28:23 z-ai/glm-5.3[1m] (nova tentativa apos 45 s de espera): mesmo erro "GLM 5.3 está instável agora."
+
+--- Rodada 2 (21/12, horario de Brasilia) ---
+Obs.: nesta rodada o texto de cada pedido foi enviado como ANEXO (parametro "arquivos" do perguntar), com um prompt curto mandando seguir o anexo; o conteudo chega inteiro ao modelo.
+
+r1.md -> resp/r1.md (revisao)
+- Modelo: claude-opus-5-5 (primeira tentativa)
+- Tempo: ~1 min (09:30:44 -> 09:31:44)
+- Tokens: entrada 3338 / saida 843
+- Erros: nenhum
+
+t2.md -> resp/t2.md (codigo)
+- Modelo: gpt-6-astra[1m] (primeira tentativa)
+- Tempo: ~1 min 35 s (09:31:55 -> 09:33:34)
+- Tokens: entrada 1326 / saida 1987
+- Erros: nenhum na chamada. Observacao: resposta com recuo irregular (espacos em vez de "·", sem recuo em varias linhas), linhas grudadas (ex.: "usestd::sync"), usa API que nao existe no lib.rs (Ponto::new, estado como json!, Distribuicao::nova com 1 argumento) e o bloco BUSCAR/TROCAR veio sem TROCAR. Gravada crua.
+
+t1b.md -> resp/t1b.md (testes)
+- 09:33:59 deepseek-ai/DeepSeek-V4.1-Flash-1017[1m]: erro "GhostCLI (no stream): DeepSeek V4.1 Flash está instável agora. Tente novamente em instantes."
+- tencent/Hy4-preview[1m]: erro "GhostCLI (no stream): Hunyuan Hy4 Preview está instável agora. Tente novamente em instantes."
+- z-ai/glm-5.3[1m]: erro "GhostCLI (no stream): GLM 5.3 está instável agora. Tente novamente em instantes."
+  (as tres falhas juntas levaram ~23 s, ate 09:34:22)
+- Respondeu: claude-opus-5-5, ~1 min (09:34:22 -> 09:35:24); tokens entrada 1412 / saida 1823
+- Observacao: recuo com 1 "·" em vez de 4 em varias linhas e algumas linhas grudadas; gravada crua.
