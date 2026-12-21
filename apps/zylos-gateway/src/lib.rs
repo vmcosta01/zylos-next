@@ -139,6 +139,7 @@ pub mod spaces_api;
 pub mod subagents_api;
 pub mod telemetria_api;
 pub mod tempo_constante;
+pub mod terminais_api;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
@@ -804,6 +805,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(failures)
                 .merge(evolucao_rotas)
                 .merge(prs_api::router(fila_prs))
+                .merge(terminais_api::router())
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)

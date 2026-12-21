@@ -42,6 +42,12 @@ zylos-live-comm/gateway::health_ready  # idem; prontidão
 zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
 zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
 zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
+zylos-daemon/terminais_api::tamanho  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
+zylos-daemon/terminais_api::saida  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
+zylos-daemon/terminais_api::listar  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
+zylos-daemon/terminais_api::fechar  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
+zylos-daemon/terminais_api::entrada  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
+zylos-daemon/terminais_api::abrir  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: token por sessão no Authorization (Controle::atender)
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).

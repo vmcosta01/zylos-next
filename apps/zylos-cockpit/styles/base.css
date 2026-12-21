@@ -2263,6 +2263,9 @@ body {
 .rastro-detalhe { border: 1px solid var(--color-border); border-radius: 6px; padding: .5rem .75rem; margin-bottom: .75rem; }
 .tabela-comparacao { border-collapse: collapse; margin: .5rem 0; font-size: .85rem; }
 .tabela-comparacao th, .tabela-comparacao td { border-bottom: 1px solid var(--color-border); padding: .25rem .6rem; text-align: left; }
+/* 32.13: terminais ao vivo; quem espera por você fica em destaque. */
+.selo-esperando { display: inline-block; margin: .25rem 0; padding: .1rem .5rem; border-radius: 999px; background: var(--color-status-warning); color: var(--color-bg-primary); font-weight: 600; font-size: .8rem; }
+.linha-esperando td { border-left: 3px solid var(--color-status-warning); }
 .rastro-lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 @media (max-width: 900px) { .rastro-lado-a-lado { grid-template-columns: 1fr; } }
 /* F25.1m: visor quadro a quadro das capturas, com a linha do tempo dos passos */

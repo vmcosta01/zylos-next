@@ -19,6 +19,7 @@
 //!   gerenciamento do serviço do sistema.
 
 mod local_guard;
+mod terminais_api;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
 // limpar gateways órfãos (próximo passo).
 #[allow(
@@ -124,6 +125,10 @@ struct DaemonConfig {
 
     #[serde(default = "padrao_dias_de_log")]
     dias_de_log: usize,
+
+    /// F32.13: programas que `POST /terminais` pode abrir (nome sem pasta nem extensão).
+    #[serde(default = "padrao_terminais_programas")]
+    terminais_programas: Vec<String>,
 }
 
 fn padrao_porta_estado() -> u16 {
@@ -144,6 +149,9 @@ fn padrao_janela_reinicios_min() -> u64 {
 fn padrao_dias_de_log() -> usize {
     14
 }
+fn padrao_terminais_programas() -> Vec<String> {
+    vec!["claude".into(), "codex".into()]
+}
 
 impl Default for DaemonConfig {
     fn default() -> Self {
@@ -155,6 +163,7 @@ impl Default for DaemonConfig {
             limite_reinicios: padrao_limite_reinicios(),
             janela_reinicios_min: padrao_janela_reinicios_min(),
             dias_de_log: padrao_dias_de_log(),
+            terminais_programas: padrao_terminais_programas(),
         }
     }
 }
@@ -321,9 +330,29 @@ fn vigia_json() -> serde_json::Value {
 
 /// Roteador com as rotas do daemon. Separada para testes.
 fn rotas(estado: EstadoCompartilhado) -> Router {
-    Router::new()
+    let base = Router::new()
         .route("/estado", get(handler_estado))
-        .with_state(estado)
+        .with_state(estado);
+    match TERMINAIS.get() {
+        Some(t) => base.merge(terminais_api::rotas(t.clone())),
+        None => base,
+    }
+}
+
+/// F32.13: os terminais vivos do daemon (montados uma vez, na subida).
+static TERMINAIS: std::sync::OnceLock<terminais_api::EstadoTerminais> = std::sync::OnceLock::new();
+
+/// Liga os terminais vivos: manifestos extras de `<dados>/terminais/manifestos/*.toml`.
+fn ligar_terminais(dados: &Path, programas: Vec<String>) {
+    let pasta = dados.join("terminais").join("manifestos");
+    let extras = zylos_terminais::ler_pasta(&pasta).unwrap_or_else(|e| {
+        warn!("manifestos de terminal ignorados: {e}");
+        Vec::new()
+    });
+    let _ = TERMINAIS.set(terminais_api::EstadoTerminais {
+        gerente: std::sync::Arc::new(zylos_terminais::Gerente::novo(extras)),
+        permitidos: std::sync::Arc::new(programas),
+    });
 }
 
 /// Roteador de produção, embrulhado na trava "só desta máquina".
@@ -522,6 +551,7 @@ async fn rodar_em_primeiro_plano(cli: &Cli) -> Result<()> {
         // Mantém o canal aberto até o processo sair.
         std::future::pending::<()>().await;
     });
+    ligar_terminais(&dados, cfg.terminais_programas.clone());
     rodar_bloqueante(cfg_sup, cfg.porta_estado, parar_rx).await
 }
 
@@ -756,6 +786,7 @@ fn rodar_servico_windows(parar_rx: tokio::sync::watch::Receiver<bool>) -> Result
         let _guarda = configurar_log(&dados, cfg.dias_de_log, false)?;
         info!("zylos-daemon iniciando como serviço do Windows");
         let cfg_sup = montar_supervisor(&cfg, &dados)?;
+        ligar_terminais(&dados, cfg.terminais_programas.clone());
         rodar_bloqueante(cfg_sup, cfg.porta_estado, parar_rx).await
     })
 }
