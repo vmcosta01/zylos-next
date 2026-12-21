@@ -87,3 +87,17 @@ t5.md -> resp/t5.md
 - gpt-6-astra[1m]: erro "GhostCLI não respondeu em 300 s; tente de novo ou um modelo mais rápido."
 - claude-sonnet-5-5 (reserva), 1a tentativa: mesmo erro de 300 s.
 - claude-sonnet-5-5, 2a tentativa com limite de 900 s: ~100 s, sem erro. Entrada 32604 / saida 2872. Arquivos: novo apps/zylos-gateway/src/decisor_sombra.rs, novo docs/decisor.md, edicoes em apps/zylos-gateway/src/lib.rs e main.rs. Nomes conferidos por amostra (DecisorChat::novo, Mascara::com_tipos, ESTADO_EXECUCOES, crate zylos-pensar) existem.
+
+--- Rodada 6 (21/12, horario de Brasilia; anexos + prompt curto; 6 pedidos em paralelo a partir de 10:40:11, limite 900 s) ---
+Sobre o corte do comeco em t3b.md e t5.md da rodada 5:
+- O cliente nao pode ser a causa: ele so recebe do MCP o texto ja montado (o servidor ghostcli-mcp.mjs le o corpo inteiro com r.text() e junta os text_delta do SSE), nao ve o stream.
+- Nesta rodada passei as chamadas por um proxy local que gravou o SSE bruto (sem cabecalhos, so em pasta temporaria): os 6 streams vieram inteiros (message_start, pings, content_block_start com texto vazio, os deltas desde o "¦ ===" inicial, message_stop) e os 6 arquivos comecam certo.
+- Hipotese (NAO provada): t3b e t5 da rodada 5 eram repeticoes do MESMO pedido que tinha estourado 300 s pouco antes; as repeticoes voltaram em ~100 s, bem mais rapido que a primeira. Parece que a GhostCLI ligou a repeticao a geracao antiga ainda em curso e mandou so o resto do texto. O t3as (pedido diferente, modelo diferente) veio inteiro. Se for isso, evitar repetir o pedido identico logo apos um estouro (mudar algo no prompt) ou esperar alguns minutos.
+
+Todos com gpt-6-astra[1m], sem erro, todos comecam com "¦ ===", nomes conferidos por script contra os anexos (nenhum nome inventado). Nao precisou de reserva.
+- p_juiz.md: ~71 s; entrada 8418 / saida 2116
+- p_triage.md: ~236 s; entrada 13144 / saida 1054 (o ultimo ">>>TROCAR" veio sem o prefixo "¦ ")
+- p_injecao.md: ~84 s; entrada 9771 / saida 1029
+- p_prs.md: ~86 s; entrada 8327 / saida 1441
+- p_risco.md: ~290 s; entrada 16737 / saida 1184
+- p_ponte.md: ~306 s; entrada 17975 / saida 1280 (arquivo novo crates/zylos-agente/src/decisor_ponte.rs)
