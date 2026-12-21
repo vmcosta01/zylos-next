@@ -2312,3 +2312,43 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidência do nível certo (teste, app rodando) com status provado/refutado/incerto, e comparação de arquivos por conteúdo que sobrevive a renomear e mover. Liga a F33 trilha B e 34.4. (Origem: craft-anything `crates/analysis/src/js_ledger.rs`, `js_compare.rs`, `js_inventory.rs`.) | P2 | 5 |
 
 **Ordem.** Grupo A (75.1 a 75.3), B (75.4 a 75.8), C (75.9 a 75.14), D (75.15 a 75.17).
+
+## F76. Agir na tela sem susto: ideias do NVIDIA NOCA (aprovada pelo Victor em 2026-12-21, 10 itens, ~35 dias)
+
+**Objetivo.** O NVIDIA/NOCA (@c0b61d3, Apache-2.0; CLI em Go, agente em Python, controle de tela, navegador e terminal numa máquina separada) é forte em não repetir ação incerta e não agir sobre tela velha. A maior parte já está planejada nas F67, F70 e F72; esta fase traz só os detalhes que faltam, e cada item diz de qual item existente é o delta, para não haver duas implementações do mesmo mecanismo. Fica de fora: aprovar todas as ferramentas de uma vez (`--approve-tools`), guardrails que só olham o texto do usuário, proteções só do Linux (Landlock, seccomp) e verificação de imagem que pode ser pulada. Análise em `docs/reverse-engineering/noca-2026-12-21.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada a pré-aprovação é descartada, retomar com modelo, ferramentas ou servidores diferentes é recusado, limites só ficam mais rígidos e o orçamento gasto não zera. Delta de 72.5. (Origem: `orchestrator.py` `_prepare_recovery`, `resume_task`; `store.py` `reserve_model_request`.) | P0 | 3 |
+| 76.2 | Tecla e clique em três estados: cada evento de entrada fica anotado como enviado, não enviado ou incerto, com número de ordem; o incerto nunca é repetido sem olhar a tela antes. Delta de 67.2 e 67.8. (Origem: `core/physical_input.py` `PhysicalInputSession`, `InputExecutionTrace`.) | P0 | 4 |
+| 76.3 | Três conferências antes do clique e um prazo só: hash do plano aceito, conferência ao reservar a tela e conferência ao vivo de foco, posição e janela por cima; um prazo absoluto para fila, envio e captura; limpeza com prazo próprio. Delta de 67.4 e 72.4. (Origem: `reconciler` `admission_hash`, `coordinator` `_validate_accepted_plan`.) | P1 | 5 |
+| 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configuração do servidor ou ferramenta entra no escopo da aprovação (mudou, a aprovação cai) e o recibo da aprovação volta junto com o resultado. Delta de 72.4 e 72.6. (Origem: `fingerprint()`, `approvalReceipt`.) | P1 | 3 |
+| 76.5 | Copiar arquivos sem nunca sobrescrever escondido: troca de nome que recusa destino existente (no Windows, MoveFileEx sem REPLACE_EXISTING), pasta de preparo e sha256 por arquivo, número da transferência para reconciliar em vez de reenviar, nomes reservados recusados (CON, NUL, `.stage-`). Delta de 72.1 e 75.10. (Origem: `transfer.py`.) | P1 | 4 |
+| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA) ganha token e a geração do processo que o leu, numa tabela pequena; recorte de print devolve origem e escala; paginação com cursor assinado. Delta de 67.6 e 67.10. (Origem: `_NativeLookTable`, `visual_tools.zoom_screenshot`, `SemanticCursorCodec`.) | P1 | 4 |
+| 76.7 | Servidor MCP só é aceito se for exatamente o processo que o zylos lançou: a identidade declarada pelo processo tem de bater com o escopo do lançamento. (Origem: `protectedLaunch`, `bindProtectedLaunch`, `mcp_secure_launch.py`.) | P1 | 4 |
+| 76.8 | Cada papel do bot recebe só o contexto de que precisa, com aviso do que ficou de fora: até 2.000 caracteres do que ele depende e 240 do resto, lista explícita do omitido; detalhes paginados não valem como prova. Delta de 70.3 e F44. (Origem: `ledger.record`.) | P2 | 3 |
+| 76.9 | Terminal que sabe quando o comando acabou, em que pasta está e se deu certo: marcador único de fim com código de saída e pasta atual, onde o zylos usa terminal que fica aberto. Delta de 32.13 e 59.5. (Origem: `TerminalService._run_command`.) | P2 | 2 |
+| 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde por componente e erros sem caminhos nem valores sensíveis. Delta de 18.8 e 72.3. (Origem: `_combine_cleanup`, `HealthComponent`, `_redacted_traceback`.) | P2 | 3 |
+
+**Ordem.** 76.1 e 76.2 juntos com 72.5 e 67.2, depois 76.3, 76.4, 76.5, 76.6, 76.7, e por fim 76.8 a 76.10.
+
+## F77. Modelos de decisão: um "decisor" que escolhe com probabilidade, medido antes de mandar (aprovada pelo Victor em 2026-12-21, 11 itens, ~30 dias)
+
+**Objetivo.** Dar ao zylos um decisor: um modelo que não escreve texto, só escolhe entre opções fixas e devolve a chance de cada uma, rápido e sem resposta fora do formato. Ele entra primeiro em modo sombra, pela GhostCLI, e só substitui uma regra fixa quando o portão de avaliação provar que acerta mais. Depois, um decisor pequeno da casa é treinado de graça fora do PC com rótulos dos professores da GhostCLI. Pesquisa de 2026-12-17 (cerca de 30 modelos de decisão, receita de ajuste fino com professor, quantização e treino) em `docs/reverse-engineering/modelos-decisao-2026-12-17.md`. A guarda de placa de vídeo proposta junto (D.10) já é a 68.10 e não se repete aqui.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 77.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e devolve a probabilidade de cada uma. Começa em modo sombra (só registra o que teria decidido) nos 6 pontos: roteador de modelos (`zylos-agente/src/roteador.rs`), juiz de chamadas arriscadas (`zylos-agente/src/juiz.rs`), detector de injeção (`zylos-egress/src/injecao.rs`), 2ª etapa da triagem de mensagens (`zylos-live-comm/src/triage.rs`), triagem de PRs (`zylos-prs/src/triagem.rs`) e risco de comandos (`zylos-risco-comando`). Em segurança ele nunca decide sozinho: só soma uma opinião às regras de hoje. | P0 | 3 |
+| 77.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabilidade de cada opção. Nenhuma IA local no PC. | P0 | 2 |
+| 77.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimizado, junto da exportação de trajetórias que já existe (25.1n). | P0 | 2 |
+| 77.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibração) antes de trocar qualquer coisa; só troca quando o decisor vence sem piorar nada. Reusa 33.4 e 34.18. | P0 | 2 |
+| 77.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves (probabilidades) e exemplos contrafactuais (arXiv 2610.17205: sem professor a receita perdeu 1,9 ponto). | P1 | 3 |
+| 77.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Decider Flash) em placa de vídeo grátis (Kaggle ou Colab), com LoRA e calibração por temperatura. O treino em Python fica isolado, fora do sistema (oficina offline, por exemplo o Soup). | P1 | 5 |
+| 77.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (77.4) confere que acerto e calibração se mantêm. | P2 | 2 |
+| 77.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-2), depois de confirmar o suporte a modelos de decisão. Só anda com o sim do Victor para IA local no PC; a guarda de temperatura e energia é a da 68.10. | P2 | 3 |
+| 77.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionais no encaixe, para comparar com o decisor da casa quando houver chave paga ou placa adequada. | P2 | 1 |
+| 77.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um modelo forte da GhostCLI propõe exemplos contrafactuais ou edição pontual, a GPU grátis retreina e o portão (77.4) só aceita se melhorar sem piorar nada. O modelo forte nunca grava pesos direto. | P2 | 4 |
+| 77.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo modelo base, trocado conforme o ponto; medido no portão contra o decisor único. Roteador aprendido (MoLE) só se o ganho aparecer. | P2 | 3 |
+
+**Ordem.** 77.1 a 77.4 primeiro (já dão valor sozinhos, sem treino). Depois 77.5 e 77.6, então 77.7 e 77.9; 77.8 só com o sim do Victor; 77.10 e 77.11 depois da 77.6.
+
