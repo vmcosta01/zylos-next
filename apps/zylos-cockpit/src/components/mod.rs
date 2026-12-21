@@ -60,6 +60,7 @@ pub mod mods_painel;
 pub mod mods_telas;
 pub mod personalities_panel;
 pub mod security_panel;
+pub mod seletor_fluxo;
 pub mod seletor_modelo;
 pub mod seletor_modo;
 pub mod sentinel_panel;

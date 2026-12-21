@@ -56,6 +56,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
 pub mod ganchos_api;

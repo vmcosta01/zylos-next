@@ -536,6 +536,7 @@ pub fn ChatPanel() -> impl IntoView {
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
     let escolha_modo = super::seletor_modo::EscolhaModo::nova();
+    let escolha_fluxo = super::seletor_fluxo::EscolhaFluxo::nova();
     Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
     // F37.5: a última execução deste chat, para o `/desfazer`.
     let ultima_execucao = RwSignal::new(None::<String>);
@@ -825,6 +826,8 @@ pub fn ChatPanel() -> impl IntoView {
         let lista_anexos = anexos;
         let fixa = escolha.agora();
         let modo_fixo = escolha_modo.agora();
+        // F50.11: fluxo forçado no seletor (sem escolha, o gateway entende pelo texto).
+        let tarefa = super::seletor_fluxo::aplicar(escolha_fluxo.agora().as_deref(), &tarefa);
         let user_texto = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
@@ -1436,6 +1439,7 @@ pub fn ChatPanel() -> impl IntoView {
                     {move || selected_bot.get().is_some().then(|| view! {
                         <super::seletor_modelo::SeletorModelo escolha=escolha />
                         <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                        <super::seletor_fluxo::SeletorFluxo escolha=escolha_fluxo />
                     })}
                     {move || ao_voltar.get().map(|(n, comeco, desde)| {
                         let hora = hora_curta(desde);
