@@ -2,6 +2,7 @@
 # Formato: nome-do-pacote # motivo (obrigatório). A lista é uma catraca: só encolhe.
 # Para tirar uma linha, escreva o runbook ou POP do pacote em runbooks/ ou playbooks/.
 zylos-adapters # pendente: escrever runbook
+zylos-artefatos # biblioteca: gravação de artefato com retomada e SHA-256, sem serviço próprio (F46.10)
 zylos-browser-persistent # pendente: escrever runbook
 zylos-grafo-codigo # pendente: escrever runbook
 zylos-memory-sync # pendente: escrever runbook

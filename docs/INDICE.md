@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1023 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1033 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -14,8 +14,8 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
-| Manifesto | 36 | manifesto 1, regras do agente 2, skill 33 |
-| Referência (fora das famílias) | 731 | guias, README de pacote, pesquisa, histórico |
+| Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
+| Referência (fora das famílias) | 740 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -33,8 +33,8 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (36)
-- [Skills documentais](#skills-documentais) (33)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (108)
+- [Skills documentais](#skills-documentais) (34)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (396)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
@@ -467,6 +467,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Subagent-Driven Development Skill](../skills/subagent-driven-dev/SKILL.md) · `skills/subagent-driven-dev/SKILL.md`
 - [Fan-out paralelo de subagentes com git worktrees (escrita em código)](../skills/subagent-driven-dev/references/parallel-worktree-fanout.md) · `skills/subagent-driven-dev/references/parallel-worktree-fanout.md`
 - [Testing Checklist Author Skill](../skills/testing-checklist-author/SKILL.md) · `skills/testing-checklist-author/SKILL.md`
+- [Web moderna](../skills/web-moderna/SKILL.md) · `skills/web-moderna/SKILL.md`
 
 ## Crates, apps e exemplos
 
@@ -559,6 +560,15 @@ README de cada pacote do workspace.
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
 - [zylos-planilha](../crates/zylos-planilha/README.md) · `crates/zylos-planilha/README.md`
 - [zylos-provado](../crates/zylos-provado/README.md) · `crates/zylos-provado/README.md`
+- [Lentes de revisão (F50.5)](../crates/zylos-prs/lentes/LEIAME.md) · `crates/zylos-prs/lentes/LEIAME.md`
+- [codigo.md](../crates/zylos-prs/lentes/codigo.md) · `crates/zylos-prs/lentes/codigo.md`
+- [compreensao.md](../crates/zylos-prs/lentes/compreensao.md) · `crates/zylos-prs/lentes/compreensao.md`
+- [critico.md](../crates/zylos-prs/lentes/critico.md) · `crates/zylos-prs/lentes/critico.md`
+- [estilo.md](../crates/zylos-prs/lentes/estilo.md) · `crates/zylos-prs/lentes/estilo.md`
+- [estrutura.md](../crates/zylos-prs/lentes/estrutura.md) · `crates/zylos-prs/lentes/estrutura.md`
+- [prontidao.md](../crates/zylos-prs/lentes/prontidao.md) · `crates/zylos-prs/lentes/prontidao.md`
+- [triz.md](../crates/zylos-prs/lentes/triz.md) · `crates/zylos-prs/lentes/triz.md`
+- [zoom_out.md](../crates/zylos-prs/lentes/zoom_out.md) · `crates/zylos-prs/lentes/zoom_out.md`
 - [zylos-redteam](../crates/zylos-redteam/README.md) · `crates/zylos-redteam/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`

@@ -140,7 +140,13 @@ impl RevisorCodigoHttp {
             p.diff = self.limpar(&p.diff);
             montar_corpo(modelo, papel, &p, self.cfg.max_tokens, self.lente(papel))
         } else {
-            montar_corpo(modelo, papel, pedido, self.cfg.max_tokens, self.lente(papel))
+            montar_corpo(
+                modelo,
+                papel,
+                pedido,
+                self.cfg.max_tokens,
+                self.lente(papel),
+            )
         };
         let bytes = serde_json::to_vec(&corpo).map_err(|e| format!("corpo inválido: {e}"))?;
         recibo_saida(&url, &bytes, &format!("provedor:{modelo}"))?;
