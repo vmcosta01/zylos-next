@@ -96,6 +96,8 @@ fn panel_for(key: &str) -> AnyView {
         "tab-tokens" => view! {
             <div class="tab-panel tab-panel-tokens">
                 <zylos_cockpit::components::tokens_panel::PainelTokens />
+                // F52: economia líquida e fatos aprendidos por bot.
+                <zylos_cockpit::components::f52_painel::PainelF52 />
             </div>
         }
         .into_any(),

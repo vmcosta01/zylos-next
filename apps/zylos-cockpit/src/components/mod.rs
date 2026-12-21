@@ -19,6 +19,7 @@ pub mod evidence_ledger_panel;
 pub mod execucao_ao_vivo;
 pub mod extra_host;
 pub mod fila_revisao;
+pub mod f52_painel;
 pub mod fluxos_panel;
 pub mod goals_panel;
 pub mod grafos_panel;
