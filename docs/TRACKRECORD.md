@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 410 de 927 tarefas auditadas; 259 com código no master esperando teste real; 253 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 47 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455))
+**Status geral:** 🟡 EM ANDAMENTO — 423 de 927 tarefas auditadas; 280 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 48 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
@@ -90,7 +90,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 5 | 6 | 1 | 🔵 | #94 (plano), #110, #122 |
 | F36 Lições do harness2 | 9 | 9 | 0 | 0 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 29 | 22 | 7 | 0 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
-| F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 3 | 2 | 🔵 | #139 (plano), #148, #170 |
+| F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 5 | 0 | 🔵 | #139 (plano), #148, #170 |
 | F39 Catálogo de repositórios | 95 | 33 | 19 | 42 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 8 | 7 | 0 | 🟡 | #177, #189, #195 |
@@ -98,26 +98,26 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 7 | 10 | 0 | 🟡 | #222 (plano), #280, #291, #302, #340, #341, #416 |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 4 | 0 | 🟡 | #223 (plano), #281, #288, #334 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 14 | 0 | 🟡 | #227 (plano), #391, #405 |
-| F46 Ideias do harness em Rust do openworker | 10 | 2 | 1 | 7 | 🟡 | #233 (plano), #326 |
+| F46 Ideias do harness em Rust do openworker | 10 | 6 | 4 | 0 | 🟡 | #233 (plano), #326 |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 1 | 10 | 0 | 🟡 | #235, #237 (plano), #336, #339, #342, #343 |
-| F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 5 | 0 | 1 | 🟡 | #236 (plano), #300 |
+| F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 5 | 1 | 0 | 🟡 | #236 (plano), #300 |
 | F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 6 | 11 | 1 | 🟡 | #238 (plano), #338 |
-| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 3 | 3 | 6 | 🟡 | #239 (plano), #287, #333, #337 |
-| F51 Skills seguras e PRs de agente auditáveis | 7 | 2 | 4 | 1 | 🟡 | #240 (plano), #329, #332 |
-| F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 1 | 4 | 3 | 🟡 | #241 (plano), #328, #331 |
+| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 3 | 9 | 0 | 🟡 | #239 (plano), #287, #333, #337 |
+| F51 Skills seguras e PRs de agente auditáveis | 7 | 2 | 5 | 0 | 🟡 | #240 (plano), #329, #332 |
+| F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 4 | 4 | 0 | 🟡 | #241 (plano), #328, #331 |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 17 | 0 | 🟡 | #253 (plano), #257, #271, #335 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 15 | 2 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 12 | 4 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327, #334 |
-| F58 Confiança verificável (ideias do anneal do Google) | 15 | 10 | 5 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292, #330 |
+| F58 Confiança verificável (ideias do anneal do Google) | 15 | 11 | 4 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292, #330 |
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 5 | 6 | 0 | 🔵 | #298 (plano), #321, #377, #380, #381, #383, #386, #387 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 11 | 3 | 0 | 🟡 | #299 (plano), #310, #316, #318, #322 |
-| F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 5 | 8 | 3 | 🟡 | #308 (plano), #312, #317, #320, #325 |
+| F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 6 | 10 | 0 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
-| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 0 | 0 | 21 | ⬜ | (plano) |
+| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 1 | 6 | 14 | ⬜ | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 4 | 12 | 🟡 | #406 (plano), #408, #409 |
-| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 3 | 1 | 8 | ⬜ | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -126,7 +126,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **927** | **410** | **259** | **253** | | |
+| **Total** | **927** | **423** | **280** | **219** | | |
 
 ---
 
@@ -764,8 +764,8 @@ Aprovadas pelo Victor em 2026-12-03 (#139). Origem e detalhes: `docs/reverse-eng
 | 38.6 | Raio de impacto antes de editar, sobre o 38.5 | ✅ | #148 | raio de impacto (`raio_por_simbolos`, `raio_por_linhas`, `linhas_do_diff`). Evidência: 11 commits antigos que mudaram a assinatura de uma função usada em outro arquivo; dado só o diff do arquivo da função, o raio achou 11 de 11 arquivos afetados (meta: 90%). | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
 | 38.7 | Ideia vetada não volta: consultar `EstadoProposta::Rejeitada` e recusas da conversa antes de propor, com deduplicação por semelhança | ✅ | #148 | vetos (`zylos-evolucao/src/vetos.rs`, `Evolucao::vetar_ideia`, `vetos`, `retirar_veto`): ideia recusada não volta, mesmo com outras palavras. Pedido de pessoa nunca é barrado. Evidência: 20 cenários no teste de unidade (10 paráfrases barradas, 10 ideias diferentes liberadas) e 15 no de integração, 0 repropostas. | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
 | 38.8 | Cache de respostas em pedidos determinísticos repetidos (`CachePedidos`) | ✅ | #148 | `CachePedidos` + `CerebroComCache` (opcional). Evidência: 50 pedidos com 30% repetidos: 35 chamadas ao modelo, 15 respostas do cache; mudar qualquer parte do pedido muda a chave; só guarda resposta final sem chamada de ferramenta. | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
-| 38.9 | Regra no 37.8: entrega declarada no início; a tarefa só termina quando ela existe | ⬜ | — | — | — |
-| 38.10 | Regra no 37.4: acima de um tamanho, resumo simples aprovado pelo Victor antes de qualquer código | ⬜ | — | — | — |
+| 38.9 | Regra no 37.8: entrega declarada no início; a tarefa só termina quando ela existe | 🟡 | #415 | Em `crates/zylos-agente/src/entrega.rs`: entrega declarada conferida na pasta antes de concluir; falha `sem_entrega` | aceite: execução com modelo real |
+| 38.10 | Regra no 37.4: acima de um tamanho, resumo simples aprovado pelo Victor antes de qualquer código | 🟡 | #415 | Em `crates/zylos-agente/src/porte.rs`: tarefa grande começa no modo plano com `ZYLOS_RESUMO_ANTES=1` | aceite: execução com modelo real |
 
 ### F39 — Catálogo de repositórios
 
@@ -1041,14 +1041,14 @@ Aprovada pelo Victor em 2026-12-10 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 |---|---|---|---|---|---|
 | 46.1 | Erros de provedor sanitizados (`zylos-pensar/src/falhas.rs`): tipo próprio sem … | ✅ | #326 | `zylos-pensar/src/falhas.rs` (`trecho_seguro`, `id_pedido`); `falhas::testes_46_1` (6 testes) | — |
 | 46.2 | Parada de emergência e concessão com prazo no controle do computador (`apps/zyl… | 🟡 | #326 | `apps/zylos-desktop/src-tauri/src/computador/` (`prazo_min`, `Maquina::modificador_apertado`); testes `liberacao_vence_no_prazo`, `modificador_da_pessoa_bloqueia_mouse_e_teclado` | aceite: Esc < 500 ms com agente travado e modificadores reais no Windows do PC |
-| 46.3 | Reconexão de sessão por cursor com aviso de lacuna (`zylos-live-comm`) | ⬜ | — | — | — |
+| 46.3 | Reconexão de sessão por cursor com aviso de lacuna (`zylos-live-comm`) | ✅ | #388 | Em `crates/zylos-live-comm/src/event_bus.rs`: eventos numerados, diário, `EventBus::retomar` com `Lacuna`; `/events` e `/ws` com cursor | — |
 | 46.4 | `apply_patch` em vários arquivos que desfaz tudo se falhar (`zylos-ferramentas/… | ✅ | #326 | `zylos-ferramentas/src/patch.rs`; `patch::testes` (13), inclusive `dez_trechos_falha_no_quinto_volta_tudo` | — |
-| 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes … | ⬜ | — | — | — |
-| 46.6 | Desktop recupera a conversa depois de reiniciar (`apps/zylos-desktop/src-tauri/… | ⬜ | — | — | — |
-| 46.7 | Identidade do host por digest na sessão longa (`zylos-agente/src/sessao_longa.r… | ⬜ | — | — | — |
-| 46.8 | Entrega de código por git bundle verificado (`zylos-agente/src/worktree.rs`, in… | ⬜ | — | — | — |
-| 46.9 | Permissão de publicar só em prefixos de ramo, com prazo (`zylos-prs/src/git.rs`… | ⬜ | — | — | — |
-| 46.10 | Artefatos locais com SHA-256 e retomada (crate nova `zylos-artefatos`) | ⬜ | — | — | — |
+| 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes … | 🟡 | #388 | Em `crates/zylos-agente/src/rastro.rs`: `FilaOtlp` limitada que descarta e conta; `GET /api/v1/rastro/otlp/estado` | aceite: cartão dos descartes no cockpit |
+| 46.6 | Desktop recupera a conversa depois de reiniciar (`apps/zylos-desktop/src-tauri/… | 🟡 | #388 | Em `apps/zylos-cockpit/src/components/resposta_pendente.rs`: marca de execução pendente religa a resposta ao reabrir a conversa | aceite: conferir no navegador |
+| 46.7 | Identidade do host por digest na sessão longa (`zylos-agente/src/sessao_longa.r… | ✅ | #388 | Em `crates/zylos-agente/src/sessao_longa.rs`: `.zylos/sessao/host.json` com hashes de bot, rede e tenant; `sessao.iniciar` recusa host diferente | — |
+| 46.8 | Entrega de código por git bundle verificado (`zylos-agente/src/worktree.rs`, in… | ✅ | #394 | Em `crates/zylos-agente/src/pacote_git.rs`: exportar e importar git bundle com SHA-256, marcador e `--ff-only` (4 testes) | — |
+| 46.9 | Permissão de publicar só em prefixos de ramo, com prazo (`zylos-prs/src/git.rs`… | 🟡 | #394 | Em `crates/zylos-prs/src/concessao.rs`: concessão de publicação por prefixo de ramo, prazo e revogação | aceite: ligar `GitLocal.concessoes` a um chamador |
+| 46.10 | Artefatos locais com SHA-256 e retomada (crate nova `zylos-artefatos`) | ✅ | #394 | Em `crates/zylos-artefatos/src/lib.rs`: `Gravador` com `.parcial`, manifesto, retomada e SHA-256 conferido | — |
 
 ### F47 — Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito
 
@@ -1079,7 +1079,7 @@ Aprovada pelo Victor em 2026-12-10 (6 itens). Plano: `docs/PLANO-100.md`, seçã
 | 48.3 | Portão de gravidade na CLI: revisão local com saída NDJSON para agentes e `--po… | ✅ | #300 | ver log 2026-12-15 (PR #300) | — |
 | 48.4 | Regras de sintaxe (estilo ast-grep, em Rust) guardadas no repositório e rodadas… | ✅ | #300 | ver log 2026-12-15 (PR #300) | — |
 | 48.5 | Triagem: lista dos PRs abertos ordenada pelo que cada um precisa (CI vermelho, … | ✅ | #300 | ver log 2026-12-15 (PR #300) · aceite no PC 2026-12-18 (#438): teste `zylos_prs` (filtro `triagem`): triagem ordena e resume em teste | — |
-| 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os p… | ⬜ | — | — | — |
+| 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os p… | 🟡 | #417 | Em `crates/zylos-prs/src/jornada.rs`: `zylos prs jornada <n>` repete os passos do PR na sandbox e grava a prova | aceite: jornada de um PR real |
 
 ### F49 — Sala de reunião própria do zylos, no lugar do Google Meet
 
@@ -1116,14 +1116,14 @@ Aprovada pelo Victor em 2026-12-10 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 50.2 | Sintetizador: junta achados de vários revisores, tira repetidos, padroniza `cam… | ✅ | #287 | ver log PR #287 · aceite no PC 2026-12-18 (#438): testes: sintetizador testado no mesmo binario | — |
 | 50.3 | Triagem do autor por achado: consertar / contestar / escalar / recusar; gravida… | 🟡 | #333, #337 | `zylos_prs::triagem_autor`, `zylos prs triar`; testes `contestacao_aceita_libera_e_vira_licao`, `contestacao_perdida_continua_aberto_e_pergunta` | aceite: uso real na fila do PC |
 | 50.4 | Laço de revisão com parada: 2 rodadas limpas seguidas (sem Bloqueador/Maior pen… | 🟡 | #333, #337 | `zylos_prs::laco::Laco::registrar` ligado em `revisao::revisar`; testes `cinco_rodadas_com_o_mesmo_achado_perguntam_na_quinta`, `rodada_pulada_nao_conta_no_laco` | aceite: uso real na fila do PC |
-| 50.5 | Lentes de revisão com instruções próprias (zoom out, compreensão com paráfrase … | ⬜ | — | — | — |
-| 50.6 | Revisão de plano grande em estágios (opcional), cada estágio com o recorte cert… | ⬜ | — | — | — |
-| 50.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 50.2 | ⬜ | — | — | — |
-| 50.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/s… | ⬜ | — | — | — |
+| 50.5 | Lentes de revisão com instruções próprias (zoom out, compreensão com paráfrase … | 🟡 | #365 | Em `crates/zylos-prs/src/lentes.rs` e `crates/zylos-prs/lentes/*.md`: 8 lentes próprias no prompt do revisor, teto por lente | aceite: revisão com modelo real |
+| 50.6 | Revisão de plano grande em estágios (opcional), cada estágio com o recorte cert… | 🟡 | #368 #371 | Em `crates/zylos-agente/src/estagios_plano.rs`: 4 estágios; `POST /api/v1/planos/plano` com `estagios` e `bot_revisor` | aceite: revisão com modelo real |
+| 50.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 50.2 | 🟡 | #365 | Em `crates/zylos-prs/src/revisao.rs` (`juntar_copias`): duas cópias do revisor unidas pelo sintetizador | aceite: revisão com modelo real |
+| 50.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/s… | 🟡 | #367 #371 #392 | Em `crates/zylos-evolucao/src/desvio.rs`: desvio por regra e com modelo; `zylos evolucao desvio` · aceite no PC 2026-12-19 (#455): parte por regra verde | aceite: parte com modelo real |
 | 50.9 | Prova de isolamento do revisor por marcador aleatório plantado na conversa do a… | ✅ | #333 | teste `revisor_nao_ve_a_conversa_do_autor` (`crates/zylos-prs/tests/prova_pronto.rs`) | — |
 | 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferi… | 🟡 | #333 | `achados::bajulacao` e `tirar_bajulacao` em `crates/zylos-prs`; 4 testes | aceite: a lista geral da 45.7 |
-| 50.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de docume… | ⬜ | — | — | — |
-| 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede conf… | ⬜ | — | — | — |
+| 50.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de docume… | 🟡 | #369 #371 #392 | Em `crates/zylos-agente/src/rota_fluxo.rs`: roteador por regra, comandos `/ideia` `/rascunho` `/revisar` `/executar` e seletor no chat · aceite no PC 2026-12-19 (#455): rota_fluxo (7) verde | aceite: fluxo com modelo real |
+| 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede conf… | 🟡 | #370 #392 | Em `crates/zylos-documentos/src/doc_pasta.rs`: `_visao.md` por pasta, `zylos evolucao pastas --bot` | aceite: rodada com modelo real |
 
 ### F51 — Skills seguras e PRs de agente auditáveis
 
@@ -1135,8 +1135,8 @@ Aprovada pelo Victor em 2026-12-10 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | 51.2 | Defesa anti-SkillJect: varredura do texto do `SKILL.md` (frases de "passo obrig… | 🟡 | #329 | `skills_varredura` em `crates/zylos-skills` (Liberado/Revisar/Bloqueado), `skills.copiar_aprovado`; teste `skill_envenenada_nao_carrega_e_de_terceiros_pede_aprovacao` | aceite: rodada com modelo real no PC |
 | 51.3 | Importar skills do catálogo `agentic-awesome-skills` (e de qualquer pasta/URL c… | 🟡 | #332 | `zylos-cli skills buscar\|importar` (`skills_importar`); testes de `skills_importar` | aceite: importar do catálogo agentic-awesome-skills no PC |
 | 51.4 | `skills.lock`: impressão digital por skill (pasta inteira) e dependências; nada… | 🟡 | #332 | `skills_lock` (`zylos-cli skills travar`, `skills/skills.lock` no CI); testes `mudar_um_arquivo_barra_ate_travar_de_novo`, `skills_do_repositorio_batem_com_o_lock` | aceite: skill mudada barrada numa instalação real no PC |
-| 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, fer… | 🟡 | #332 | prévia em `skills_importar::previa` (`apps/zylos-cli/src/skills.rs`) | aceite: cartão no cockpit |
-| 51.6 | PR aberto pelo zylos (37.1) leva no corpo o plano, o hash da evidência (F14) e … | ⬜ | — | — | — |
+| 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, fer… | 🟡 | #376 | Em `apps/zylos-cockpit/src/components/skills_panel.rs` e `POST /api/v1/skills/importar`: prévia antes de instalar, limite do clone (`ZYLOS_SKILLS_CLONE_MAX_MB`) | aceite: telas no navegador e rodada real no PC |
+| 51.6 | PR aberto pelo zylos (37.1) leva no corpo o plano, o hash da evidência (F14) e … | 🟡 | #363 #376 | Em `crates/zylos-prs/src/auditavel.rs`: bloco `zylos:auditavel` (plano, hash, risco), `Estado.medidas`, `zylos prs metricas` e seção na aba Evolução | aceite: rodada real na fila do PC |
 | 51.7 | Licença SPDX por skill importada; licenças copyleft (AGPL etc.) pedem confirmaç… | ✅ | #332 | licença SPDX em `skills_importar::previa` (`apps/zylos-cli/src/skills.rs`) · aceite no PC 2026-12-19 (#455): 4/4, com licenca_nao_sobe_alem_do_catalogo e envenenada_nao_instala_e_copyleft_avisa. | aceite no PC 2026-12-19 (#455) |
 
 ### F52 — Economia que aprende com a experiência: ideias do TokenEconomizer
@@ -1147,12 +1147,12 @@ Aprovada pelo Victor em 2026-12-10 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 |---|---|---|---|---|---|
 | 52.1 | Fatos do projeto aprendidos com ciclo de vida sobre `experiencia.rs`: candidato… | 🟡 | #328, #331 | `crates/zylos-agente/src/f52_fatos.rs` e `f52_armazem.rs`; `GET/DELETE /api/v1/fatos/:bot`; `tests/f52_fatos.rs` | aceite: A/B real (52.8) antes de ligar por padrão |
 | 52.2 | Detectores sem modelo alimentados por `assinaturas.rs`: forma de comando que fa… | ✅ | #328 | `crates/zylos-agente/src/f52_detectores.rs`; testes `cargo test -p zylos-agente --lib f52_` | — |
-| 52.3 | Poda de ferramentas por uso real entre execuções (por bot/projeto) em `economia… | ⬜ | — | — | — |
-| 52.4 | Estagnação e envelope: fração de falhas que repetem uma anterior em `assinatura… | 🟡 | #328 | `crates/zylos-agente/src/f52_estagnacao.rs` | aceite: agir no laço (depende do 52.5) |
-| 52.5 | Juiz de "preso" (módulo novo que reusa a chamada do conselheiro): só abre depoi… | ⬜ | — | — | — |
-| 52.6 | Modo sombra (calcula e registra sem agir) em 52.1-52.5, uma linha de anúncio po… | 🟡 | #328 | `crates/zylos-agente/src/f52_sombra.rs`; `GET /api/v1/custos` bloco `f52_sombra` | aceite: tela no cockpit e A/B real (52.8) |
+| 52.3 | Poda de ferramentas por uso real entre execuções (por bot/projeto) em `economia… | ✅ | #364 | Em `crates/zylos-agente/src/f52_poda.rs`: poda por bot (5 execuções sem uso), ligada por padrão (decisão do Victor 16/12) · aceite no PC 2026-12-19 (#455): poda (9) verde | — |
+| 52.4 | Estagnação e envelope: fração de falhas que repetem uma anterior em `assinatura… | 🟡 | #364 | Em `crates/zylos-agente/src/lib.rs` (`passou_envelope_f52`): limite duro a 2,5x o p90 do bot, em sombra por padrão (`ZYLOS_F52_ENVELOPE`) | aceite: execução com modelo real |
+| 52.5 | Juiz de "preso" (módulo novo que reusa a chamada do conselheiro): só abre depoi… | ✅ | #361 | Em `crates/zylos-agente/src/f52_juiz.rs`: juiz de "preso" depois do portão grátis, espera crescente, sombra por padrão · aceite no PC 2026-12-19 (#455): f52_juiz (8) e f52_fatos (2) verdes | — |
+| 52.6 | Modo sombra (calcula e registra sem agir) em 52.1-52.5, uma linha de anúncio po… | ✅ | #361 | Em `apps/zylos-cockpit/src/components/f52_painel.rs`: economia líquida em 7 dias, tabela por bot, fatos e Esquecer · aceite no PC 2026-12-19 (#455): f52_painel (2) verde | — |
 | 52.7 | Importar rastros antigos (mais antigos primeiro) para aquecer fatos e envelope,… | 🟡 | #328, #331 | `reprocessar` e `Aprendizado::aprender` em `crates/zylos-agente/src/f52_armazem.rs`; importar duas vezes não duplica (testado) | aceite: gravar o estado aprendido com rastros reais no PC |
-| 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, co… | ⬜ | — | — | — |
+| 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, co… | 🟡 | #364 | Em `examples/24_f52_ab.rs`: A/B desligada × ligada; medição no PC 16/12 (GLM-5.3): ligada 6/6 com 2.596 tokens contra 4.360 | aceite: A/B real com a chave da GhostCLI (o exemplo deu 401 na rodada 4) |
 
 ### F53 — Celular com o maior acerto: ideias dos agentes de celular abertos
 
@@ -1219,7 +1219,7 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar … | 🟡 | #285 | conector de site testado no PC (Wikipédia), passa pelo recibo; falta empacotar como mod (ver log PR #285) | — |
+| 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar … | 🟡 | #285 #366 | Em `apps/zylos-cli/src/rotina_mod.rs`: conector de site aprovado vira mod (`zylos rotina mod`), testado no PC (Wikipédia) | aceite: mod de site instalado e usado no PC |
 | 56.2 | Recibo antes de gravar memória/skill: trecho da conversa (posição + hash) exigi… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.3 | Memória com origem (o Victor disse / fonte / deduzido / resumo) e validade; ven… | ✅ | #269 | ver log 2026-12-11 (PR #269) | — |
 | 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (obje… | ✅ | #269, #313 | `Dobras::trecho`, `Dobras::liberar_abertos`, fatos do trecho cortado; aceite real 2026-12-12: acerto 16/20 contra 5/20, meta de tokens não atingida (ver log) · aceite no PC 2026-12-18 (#438): exemplo 19_dobras_turnos com modelo real (NVIDIA qwen4-35b, nuvem), 18/12: Rodada real (NVIDIA qwen, 10 tarefas por braco): ligado gastou 55,8% menos tokens de entrada e acertou 9/10 contra 1/10 do desligado; meta >=20% sem perder acerto. | aceite: `examples/19_dobras_turnos.rs` no PC com ≥20% menos tokens sem perder acerto |
@@ -1258,7 +1258,7 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 57.13 | Receita fixa de A/B com modelo real: pontas intercaladas por semente, pasta pess… | ✅ | #278 | receita_ab pronta; falta rodada real (ver log PR #278) · aceite no PC 2026-12-18 (#438): exemplo 21_compactacao_dura com modelo real (NVIDIA qwen4-35b, nuvem), 18/12: Rodada real completa (NVIDIA qwen): pontas sem/com intercaladas por semente, 12 validas cada, 36/36 nas duas e decisao calculada. | — |
 | 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | ✅ | #293 | ver log 2026-12-14 (PR #293) · aceite no PC 2026-12-18 (#438): teste `busca_medida`: busca_medida aprovado | — |
 | 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou (amplia 37.1 e 4… | 🟡 | #278, #327 | `zylos_prs::conversa::falar` (`Forja::comentarios_com_autor`, `Forja::editar_comentario`); testes `falar_cria_um_comentario_edita_e_cala_quando_o_dono_fala`, `comentario_do_dono_com_a_marca_nao_e_editado` | aceite: a porta do GitHub (F43) usar `falar` e fechar issue só com a correção numa versão |
-| 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 | `cargo xtask casos`; falta o noturno e o portão 43.14 usarem (ver log PR #278) | — |
+| 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 #362 | Em `.github/workflows/noturno.yml`: nos dias de semana só os exemplos afetados (`cargo xtask casos --desde`), domingo todos | aceite: uma noite de semana e um domingo rodados |
 
 ### F58 — Confiança verificável (anneal)
 
@@ -1273,11 +1273,11 @@ Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 58.5 | Limpeza de terminal/tela para todo texto vindo de modelo ou ferramenta (ANSI CSI… | ✅ | #284, #330 | `GET /threads/:id/messages` passa por `tela::limpar`; teste `historico_sai_limpo_para_a_tela` | — |
 | 58.6 | Anéis de confiança entre crates checados no CI: anel 0 = sandbox, approval, agen… | ✅ | #279 | ver log PR #279 | — |
 | 58.7 | Manifesto SHA-256 dos arquivos críticos (Cargo.lock, workflows, deny.toml, quare… | ✅ | #284 | ver log PR #284 | — |
-| 58.8 | Mutação das guardas no CI noturno, começando pelo classificador de risco (depois… | 🟡 | #284 | ver log PR #284 | — |
+| 58.8 | Mutação das guardas no CI noturno, começando pelo classificador de risco (depois… | 🟡 | #284 #419 | Em `guardas.toml`: 10 guardas novas de aprovação e sandbox, mutações rodadas uma a uma | aceite: noturno de mutação verde |
 | 58.9 | Revisão cega e evidência com identidade completa (amplia F50): revisor não receb… | ✅ | #287 | ver log PR #287 · aceite no PC 2026-12-18 (#438): teste `zylos_prs` (filtro `achado_aberto`): achado aberto so fecha pelo revisor | — |
 | 58.10 | Bug em duas fases: fase 0 trava que fecha a falha + teste ("Mitiga #N"); fase 1 … | ✅ | #287 | ver log PR #287 · aceite no PC 2026-12-18 (#438): testes da worktree: 7 testes de travas do xtask passam (duas fases, Mitiga e Corrige juntos, trava sem teste ou sem issue). | — |
-| 58.11 | Anti-eco quando bots escrevem specs, skills ou testes: ≥2 fontes além do código … | 🟡 | #287 | ver log PR #287 | — |
-| 58.12 | Auditoria do unsafe: `#![forbid(unsafe_code)]` nos crates que não usam (hoje nen… | 🟡 | #284 | ver log PR #284 | — |
+| 58.11 | Anti-eco quando bots escrevem specs, skills ou testes: ≥2 fontes além do código … | ✅ | #287 #419 | Em `crates/zylos-prs/src/eco.rs`: `eco::fontes` (duas fontes que não citam arquivo mudado) e `eco::polaridade` (caso que deve falhar) | — |
+| 58.12 | Auditoria do unsafe: `#![forbid(unsafe_code)]` nos crates que não usam (hoje nen… | 🟡 | #284 #419 | Em `.github/workflows/noturno.yml`: job "Miri no RAG" com 22 testes do zylos-rag | aceite: noturno do Miri verde |
 | 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ✅ | #287 | ver log PR #287 | — |
 | 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | ✅ | #292, #330 | job noturno "Prova formal (anneal)" verde no master (run de 2026-12-14 23:51 UTC, commit b97cab05) | — |
 | 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ✅ | #292 | ver log 2026-12-13 (PR #292) | — |
@@ -1336,12 +1336,12 @@ Aprovada pelo Victor em 2026-12-15 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 61.7 | Ritmo por provedor: limite de pedidos e tokens por minuto declarado por provedor… | 🟡 | #325 | `zylos-pensar/src/ritmo.rs`, `CerebroProvedor::esperar_o_ritmo`; 4 testes em `ritmo.rs` | aceite: medir contra um provedor real com limite baixo |
 | 61.8 | Avisos que não incomodam: evento simples vira aviso pronto sem modelo, só o impo… | 🟡 | #320 | `zylos-empresa/src/projeto.rs` (`de_fora`, `importante`), gateway `coordenador::aviso_pelo_modelo`; teste `so_lote_importante_vai_ao_modelo` | aceite: rodada com modelo real no PC |
 | 61.9 | Gravar e repetir: tarefa de celular ou navegador resolvida uma vez vira roteiro… | 🟡 | #320 | `zylos-ferramentas/src/mobile/roteiro.rs`, `zylos_ferramentas::roteiro::das_chamadas_navegador`, `GET /api/v1/execucoes/:id/roteiro`; 5 testes + `executa_com_ferramenta_ate_o_fim` | aceite: roteiro de uma execução real no celular e no navegador |
-| 61.10 | Robô explorador sem modelo: percorre o app, evita botões perigosos (apagar, paga… | ⬜ | — | — | — |
+| 61.10 | Robô explorador sem modelo: percorre o app, evita botões perigosos (apagar, paga… | 🟡 | #360 | Em `crates/zylos-ferramentas/src/mobile/explorar.rs`: `mobile.explorar` percorre o app sem o modelo (8 testes com app de mentira) | aceite: celular de verdade e medir as chamadas poupadas |
 | 61.11 | Conferir clique pela mudança na tela (captura antes e depois): sinal barato de q… | 🟡 | #312 | `regras::mudanca_na_tela` em `computador.clicar`; testes `mudanca_na_tela_conta_os_pontos_que_mudaram`, `clique_diz_se_a_tela_mudou` | aceite: clique que não pega no Windows, no PC |
-| 61.12 | Teste de acessibilidade do cockpit: botões sem nome, alvos pequenos e simulação… | ⬜ | — | — | — |
+| 61.12 | Teste de acessibilidade do cockpit: botões sem nome, alvos pequenos e simulação… | ✅ | #358 | Em `apps/zylos-cockpit/navegador/src/`: axe com regras WCAG 2.2 AA e três simulações de daltonismo por aba; 49 de 49 abas sem erro no CI | — |
 | 61.13 | Orçamento de bytes por rota no CI: o PR que fizer o fluxo de eventos ou a API ma… | ✅ | #325 | teste `bytes_por_rota_dentro_do_orcamento` (`apps/zylos-gateway/tests/execucoes_api.rs`) contra `apps/zylos-gateway/tests/orcamento_bytes.toml` | — |
 | 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expi… | ✅ | #352 | Em `apps/zylos-gateway/src/execucoes_api.rs`: `POST /api/v1/execucoes/:id/visitante` cria link só de leitura (24 h, até 7 dias), `GET /api/v1/visitante/:token` sem login; revogável | — |
-| 61.15 | Acordar o PC pela rede (Wake-on-LAN) pelo celular, via outro aparelho ligado na… | ⬜ | — | — | — |
+| 61.15 | Acordar o PC pela rede (Wake-on-LAN) pelo celular, via outro aparelho ligado na… | 🟡 | #359 | Em `crates/zylos-ferramentas/src/acordar.rs`: pacote mágico, lista `ZYLOS_ACORDAR`, `/acordar` no Telegram e `GET /api/v1/acordar` | aceite: acordar o PC de verdade pela rede |
 | 61.16 | Servidor MCP que sobe mesmo sem um recurso e responde "indisponível, faça X" em… | ✅ | #325 | `zylos_mcp_servidor::indisponivel::Indisponivel`; testes `sem_o_motor_responde_indisponivel_e_o_que_fazer` e `sem_o_motor_o_binario_responde_o_motivo` | — |
 
 ### F62 — Aprender com o GPUI do Zed (testes, CI e travamentos)
@@ -1384,13 +1384,13 @@ Aprovada pelo Victor em 2026-12-16 (21 itens). Plano: `docs/PLANO-100.md`, seç�
 | 65.12 | Comandos instantâneos sem modelo no controle do PC e do celular: "rolar", "volta… | ⬜ | — | — | — |
 | 65.13 | Navegador que acha o botão mesmo quando a página muda. Cada passo guarda todos o… | ⬜ | — | — | — |
 | 65.14 | Pedir aprovação pelo campo, não pelo nome da ação. Campo de cartão, senha ou bot… | ⬜ | — | — | — |
-| 65.15 | Extração de página conferida na fonte. Valor extraído que não aparece na página… | ⬜ | — | — | — |
-| 65.16 | Grafo de código não esquece função por engano. Na atualização, símbolo só sai se… | ⬜ | — | — | — |
-| 65.17 | Gravação de tela vira roteiro. O Victor grava um procedimento; o zylos transcrev… | ⬜ | — | — | — |
-| 65.18 | Modo de resposta direto. Estilo opcional para chat e Telegram: ação primeiro, pa… | ⬜ | — | — | — |
-| 65.19 | Skill "web moderna" para o bot que faz sites. Busca e traz só o guia necessário… | ⬜ | — | — | — |
-| 65.20 | zword como servidor MCP opcional para "o que faz este programa", sem construir d… | ⬜ | — | — | — |
-| 65.21 | Comparar telas por números. Médias por zona e percentis de luz e cor entre a fot… | ⬜ | — | — | — |
+| 65.15 | Extração de página conferida na fonte. Valor extraído que não aparece na página… | 🟡 | #419 | Em `crates/zylos-rastreador/src/ancoragem.rs`: valor que não está na página vira nulo; página de desafio vira `ERRO_DESAFIO` | aceite: extração com modelo real |
+| 65.16 | Grafo de código não esquece função por engano. Na atualização, símbolo só sai se… | 🟡 | #419 | Em `crates/zylos-grafo-codigo/src/lib.rs` (`atualizar`): símbolo só sai quando some do texto; texto cortado mantém a versão antiga | aceite: ligar ao indexador |
+| 65.17 | Gravação de tela vira roteiro. O Victor grava um procedimento; o zylos transcrev… | 🟡 | #419 | Em `crates/zylos-computer-view/src/roteiro_gravacao.rs`: pausas, marcas e roteiro em Markdown a partir da transcrição | aceite: ligar à gravação com o whisper local (64.7) |
+| 65.18 | Modo de resposta direto. Estilo opcional para chat e Telegram: ação primeiro, pa… | 🟡 | #419 | Em `crates/zylos-agente/src/modo_direto.rs`: instrução, `conferir` e `aparar` | aceite: ligar ao chat e ao Telegram |
+| 65.19 | Skill "web moderna" para o bot que faz sites. Busca e traz só o guia necessário… | ✅ | #419 | Em `skills/web-moderna/SKILL.md`: skill própria (crédito ao modern-web-guidance, CC-BY-4.0), passa no lint | — |
+| 65.20 | zword como servidor MCP opcional para "o que faz este programa", sem construir d… | 🟡 | #419 | Em `apps/zylos-cli/src/mcp.rs`: preset `zword` com `--sha256`; o binário é conferido antes de iniciar | aceite: hash da versão real no PC |
+| 65.21 | Comparar telas por números. Médias por zona e percentis de luz e cor entre a fot… | 🟡 | #419 | Em `crates/zylos-visual-qa/src/zonas.rs`: `comparar_png` por grade de zonas com tolerância | aceite: ligar ao fluxo de QA visual |
 
 ### F66 — Jurídico mais seguro: prazos, processos e peças
 
@@ -1422,12 +1422,12 @@ Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 67.1 | O humano retoma na hora. Ganchos de baixo nível do Windows olham o mouse e o tec… | ⬜ | — | — | — |
-| 67.2 | Nada fica apertado ao parar. O controle anota teclas e botões pressionados e, ao… | ⬜ | — | — | — |
-| 67.3 | A barra do zylos fica fora do print. A barra de controle usa `WDA_EXCLUDEFROMCAP… | ⬜ | — | — | — |
+| 67.2 | Nada fica apertado ao parar. O controle anota teclas e botões pressionados e, ao… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/maquina.rs`: `soltar_tudo` solta teclas e botões; `parar_tudo` em outra thread | — |
+| 67.3 | A barra do zylos fica fora do print. A barra de controle usa `WDA_EXCLUDEFROMCAP… | 🟡 | #414 | Em `apps/zylos-desktop/src-tauri/src/`: barra do modo assistido com `content_protected(true)` | aceite: conferir no PC que o print não mostra a barra |
 | 67.4 | Ação aprovada só roda se a tela ainda for a mesma. Na hora de executar uma ação… | ⬜ | — | — | — |
-| 67.5 | Trava de repetição. Quatro cliques ou teclas idênticos seguidos no mesmo ponto s… | ⬜ | — | — | — |
+| 67.5 | Trava de repetição. Quatro cliques ou teclas idênticos seguidos no mesmo ponto s… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs` (`conferir_repeticao`): a 4ª ação igual seguida é recusada | — |
 | 67.6 | Vários monitores e coordenadas de 0 a 1. `maquina.rs` deixa de usar só a tela pr… | ⬜ | — | — | — |
-| 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ⬜ | — | — | — |
+| 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs` (`argumentos_para_rastro`): o rastro não guarda o texto digitado | — |
 | 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ⬜ | — | — | — |
 | 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ⬜ | — | — | — |
 | 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
@@ -5324,3 +5324,230 @@ O 33.2 e o 60.2 contam uma vez cada e valem para o #439 e para o #444.
 - ✅ 18 itens aprovados na rodada 4 de aceitação no PC passam a ✅ (os do master e os dos PRs que já entraram). Os de #361, #364, #369 e #371 esperam esses PRs entrarem.
 - 🟡 45.1, 45.2, 45.3, 45.4 e 45.8 com o código do #304.
 - Junção do #304 com o master: `TipoNo` ficou com 11 tipos (portão da F45 e chamar/encaixe da F60.11); `Fluxo` com `pasta` (F45) e `base`/`encaixes` (F60.11); o contexto dos ganchos com `teste_falhou` (F51.1) e `nao_carregar` (F45.2); as funções do portão no `orchestrate_api.rs` antes do `rodar_no`.
+
+### 2026-12-16 — F61.12: teste de acessibilidade do cockpit
+
+- ✅ 61.12. Botões sem nome já eram pegos pelo axe (F23.6, `button-name`/`link-name`); o teste de navegador agora roda também as regras WCAG 2.2 AA (`wcag22aa`: alvo de toque menor que 24×24 px). Achado e corrigido: as linhas da cascata do rastro (`.rastro-linha`) tinham menos de 24 px de altura. Cada captura de aba ganha três versões simuladas (protanopia, deuteranopia, tritanopia; matrizes de Machado 2009 em RGB linear, meia escala) em `target/navegador/daltonismo/` (`ZYLOS_NAV_DALTONISMO=0` desliga). Teste novo `cores_de_estado_se_distinguem_com_daltonismo` lê `styles/design-tokens.css` e exige distância OKLab ≥ 0,06 entre `--ok` e `--err` nas três simulações, nos dois temas. Achado e corrigido: no tema escuro, verde e vermelho tinham quase a mesma claridade e para deuteranopia ficavam a 0,032; agora `--ok` 80% e `--err` 68% (0,112; contraste sobre a superfície continua acima de 4,5). Código: `apps/zylos-cockpit/navegador/src/daltonismo.rs`, `main.rs`, `styles/design-tokens.css`, `styles/base.css`.
+- Revisão: DeepSeek-V4.1 e GLM-5.3 via GhostCLI conferiram matrizes, OKLab, gama e o parser; o único achado (tema claro com as cores antigas) era falso: o claro usa 48%/50% e fica a 0,065.
+- Evidência: navegador rodado na nuvem (Chrome 158 + chromedriver 158, axe-core 4.10.2 conferido por sha256, cockpit montado com Trunk e wasm-opt 123): 49 de 49 abas sem erro, 138 simulações gravadas; antes da correção da cascata, 48 de 49 (`target-size` na jornada do rastro). Mordida: com as cores escuras antigas o teste de cores falha ("deuteranopia: --ok e --err ficam a 0.032"). 4 testes unitários em `daltonismo.rs`.
+
+### 2026-12-16 — F61.15: acordar o PC pela rede (Wake-on-LAN)
+
+- ✅ 61.15 (código). `zylos_ferramentas::acordar`: MAC em três formatos, pacote mágico (6 × 0xFF + MAC × 16), lista `ZYLOS_ACORDAR` (`nome=MAC[@broadcast[:porta]]`, nomes únicos, porta 1-65535) e envio UDP com broadcast, 3 vezes. Pelo zylos que fica ligado em casa: `/acordar <nome>` no Telegram ou webhook (só quem administra a instalação; `/acordar` lista os nomes), `GET /api/v1/acordar` (nomes) e `POST /api/v1/acordar` (admin), sempre só nomes da lista; no terminal, `zylos acordar <nome|MAC> [--broadcast] [--porta]`. Passo a passo da BIOS e do Windows em `docs/canais.md`. Código: `crates/zylos-ferramentas/src/acordar.rs`, `apps/zylos-gateway/src/acordar_api.rs`, `canais_api.rs`, `apps/zylos-cli/src/main.rs`. Testes: 4 unitários + doctest (formatos de MAC, pacote, lista e erros, pacote chegando por UDP) e `acordar_o_pc_pelo_canal_e_pela_api` (sem vínculo não manda, nome desconhecido não manda, pacote de 102 bytes chega, API e lista); golden da ajuda da CLI regravado.
+- Revisão: GLM-5.3 e DeepSeek-V4.1 via GhostCLI; corrigidos: `--porta 0` agora é recusado na CLI e uma lista `ZYLOS_ACORDAR` com erro não impede o MAC direto. Rejeitados: "o gateway manda só uma vez" (manda três, pela mesma função) e a variável de ambiente no teste (só esse teste a usa, mesmo padrão dos outros testes de canal).
+- 🟡 Falta: acordar de verdade o PC do Victor (BIOS/Windows e um aparelho sempre ligado em casa com o zylos e `ZYLOS_ACORDAR`).
+
+### 2026-12-16 — F61.10: robô explorador de app sem o modelo
+
+- ✅ 61.10 (código). `mobile.explorar` (`crates/zylos-ferramentas/src/mobile/explorar.rs` + ferramenta em `mobile.rs`): percorre o app tocando em cada botão ainda não tocado e voltando, reconhece a tela pela estrutura (classe, id e rótulos dos clicáveis, sem textos soltos que mudam), não toca no que parece perigoso (lista sem acento + `evitar`) nem em campos de texto, para nos limites de ações e telas, termina sozinho ao voltar à tela de partida com tudo visto. Onde trava, o modelo entra uma vez por tela (`Ajudante`); na ferramenta, quem decide é o próprio agente, que recebe a tela travada no resultado. Devolve o mapa (telas, tocados, evitados, passagens, ações, fim). Seção "Explorar um app sem o modelo" em `docs/mobile.md`; `docs/ferramentas.md` regerado. Cada elemento da tela agora traz o `pacote` (app dono), usado para não explorar outros apps. Testes: 8 unitários com um app de mentira (percorre tudo sem tocar no perigoso, limite de ações, para e mostra a tela onde travou, chama o modelo só onde travou, palavras sem acento, assinatura ignora texto que muda e botão com id que troca de texto, não explora fora do app, toca os dois botões de mesmo nome).
+- Revisão: DeepSeek-V4.1 e GLM-5.3 via GhostCLI; corrigidos: o "voltar" na tela de partida saía do app e o robô seguia explorando a tela inicial do Android (agora para; toques que abrem outro app voltam uma vez), dois botões de mesmo nome contavam como um, um botão com id que troca de texto criava tela nova, palavras perigosas flexionadas ("Excluído", "Enviado") escapavam e a lista de evitados repetia nomes. Deixado: a passagem para uma tela além do limite de telas não fica no mapa (o mapa já termina com `LimiteDeTelas`).
+- 🟡 Falta: rodar num celular de verdade (PC do Victor) e medir quantas chamadas ao modelo economiza num app real.
+
+### 2026-12-16 — F52: juiz de "preso" (52.5) e painel no cockpit (52.6), PR #361
+
+Depende do #331 (que depende do #328). Rascunhos GLM-5.3 (GhostCLI), revisão MiMo (6 pontos: 2 reais corrigidos, 4 conferidos no código e descartados).
+
+- 52.5 🟡 `f52_juiz.rs` + `julgar_se_preso` no laço. Só abre depois do portão grátis (espiral de mesmo erro, ou passos além do p90 do envelope do bot com chamadas repetidas) e com espera crescente entre julgamentos (3, 6, 12… chamadas de ferramenta, até 48). Padrão `ZYLOS_F52_JUIZ` = sombra: só grava `[sombra 52.5] faria: chamar o juiz…`, sem chamar modelo. Ligado (`=1`): pergunta ao modelo do conselheiro (ou ao da execução) com um resumo sem conteúdo de arquivo (nome da ferramenta, programa e 1º argumento do comando, erro normalizado, contagens); certeza ≥ 0,7 → um recado `[zylos] Você parece estar repetindo…` ao modelo; seguindo preso → aviso à pessoa (evento de progresso `f52.juiz`). Nunca para a execução; tokens e custo do juiz entram em `gasto`. `=0` desliga.
+- 52.6 🟡 cockpit: painel `f52_painel.rs` na aba Tokens (módulo extras, o principal não cresce): economia líquida em 7 dias (avisa quando ainda não compensa ligar), tabela por bot, fatos de cada bot com "evitou X de Y" e botão Esquecer (`DELETE /api/v1/fatos/:bot/:id`, recarrega fatos e economia).
+- Revisão: o juiz recebia a 1ª linha inteira do comando (podia levar cabeçalho/token) → agora só programa + 1º argumento, sem `X=valor`; o painel não recarregava a economia depois do Esquecer → corrigido. Descartados: closures do painel (sinais são `Copy`, compila em wasm), agendar antes do veredito (de propósito: modelo falhando não é chamado em seguida), unidades do envelope (p90 e portão usam os mesmos passos).
+- Achado no teste: o terminal falso marcado como só leitura e erros "command not found" acionam travas antigas (F56.16 ids inventados, busca sem fato novo) antes do juiz; o teste usa `EscritaLocal` como o terminal real e um teste que falha de verdade.
+- Testes: `cargo test -p zylos-agente` (lib 575, `tests/f52_fatos.rs` 2: `juiz_manda_um_recado_e_depois_avisa_a_pessoa` confere 1 recado, depois aviso, execução concluída e custo do juiz somado), `cargo test -p zylos-cockpit --lib f52_painel` (2); clippy `-D warnings` limpo (agente e cockpit, também wasm32).
+- Falta: 52.3 (poda de ferramentas), 52.8 (A/B real no PC antes de ligar qualquer item por padrão).
+
+- **57.16** (2026-12-16, aprovado pelo Victor: "Sim, com rodada completa semanal"): o `noturno.yml` passa a rodar, na agenda de segunda a sábado, só os exemplos afetados desde a última noite que passou (`cargo xtask casos --desde <sha>`); domingo, rodada à mão ou qualquer dúvida (sem noite verde, base fora do histórico, xtask falhou) rodam todos. O `resumo.txt` diz o motivo; sem exemplo afetado o portão não roda. Revisão MiMo-V2.6-Pro (Opus fechou a conexão): 5 achados conferidos no código, nenhum real. 🟡 até a primeira semana de noites no PC.
+
+### 2026-12-16 — F51.6: PR auditável e fila de revisão medida (PR #363)
+
+- 51.6 🟡 PR aberto pelo zylos (trilha D e lições da semana) leva o bloco `zylos:auditavel` com plano, hash da evidência (SHA-256 dos arquivos escritos) e risco (alto para superfície ou teste, baixo só texto, médio o resto). Evidência: testes `corpo_gerado_tem_os_tres_campos_e_volta_igual`, `risco_pelos_arquivos`, `hash_nao_depende_da_ordem_e_muda_com_o_conteudo`.
+- Fila de revisão medida a cada rodada (`Estado.medidas`): abertura → 1º comentário, tempo na fila, rodadas; histórico podado em 300 PRs; `zylos prs metricas` mostra as medianas por risco. Evidência: `metrica_sobre_prs_de_exemplo`, `medir_guarda_risco_fila_e_saida`, `poda_deixa_os_que_sairam_por_ultimo_e_os_abertos`.
+- O resumo diário só cita na parte "Precisa de você" PR de risco alto ou na fila acima do maior tempo do histórico (com 5 PRs de histórico ou mais). Evidência: `aviso_so_para_risco_alto_ou_fila_acima_do_historico`.
+- Falta: painel no cockpit (hoje só CLI e resumo diário) e uma rodada real na fila do PC.
+
+### 2026-12-16 — F52: poda de ferramentas sem uso por bot (52.3), PR #364
+
+Depende do #361 (que depende do #331 e do #328). Rascunho GLM-5.3 (GhostCLI), revisão MiMo (4 pontos: 3 reais corrigidos, 1 descartado).
+
+- 52.3 🟡 `f52_poda.rs`: por bot, conta para cada ferramenta os usos e as execuções seguidas em que foi oferecida sem uso (guardado no aprendizado da F52, campo novo com padrão para arquivos antigos). Sai da lista a que ficou 5 execuções sem uso e nunca foi usada; usada uma vez fica; categorias protegidas (arquivos, codigo, web, busca, terminal, plano, agente, humano, matematica, projeto, ferramentas) nunca saem; a cada 20 execuções uma vai com a lista inteira. No laço: decidida uma vez no início (estável para o cache de prefixo); padrão `ZYLOS_F52_PODA` = sombra, só grava `[sombra 52.3] faria: tirar N ferramenta(s) sem uso (…), ~T tokens por volta`; `=1` tira da lista desta execução; se o modelo chamar uma podada, voltam todas e ela conta como usada (não sai mais); `=0` desliga. Falta: a regra de "trocar só após ~1 h parada" (a lista já não muda dentro da execução) e o A/B real (52.8) antes de ligar.
+- Revisão: em modo ligado as podadas contavam como "oferecidas sem uso" → agora só conta o que o modelo viu (sem as podadas e, no modo preguiçoso, só as categorias abertas); a lista não é recalculada se já decidida. Descartado: variáveis de ambiente nos testes (cada teste usa uma variável só dele e os outros só têm ferramenta protegida).
+- 52.8 (parte) `examples/24_f52_ab.rs`: A/B da F52 (6 execuções de aquecimento em sombra, depois braços desligada/ligada alternados; tabela de acertos, tokens, custo, voltas e chamadas). Com o roteiro, no CI: a ligada pula o `pytest` nu (1 chamada contra 2) e tira as 8 ferramentas inúteis em toda execução. O exemplo achou um defeito da correção da revisão: a podada, fora da oferta, era esquecida e voltava na execução seguinte; agora `registrar` recebe também as do registro e a lembra. A rodada com modelo real (`ZYLOS_BOT`) no PC decide o que liga por padrão.
+- 52.4 🟡 limite duro agindo no laço: passos acima de 2,5x o p90 das execuções que deram certo no bot (envelope com ≥ 5 amostras; o juiz não veta). Padrão `ZYLOS_F52_ENVELOPE` = sombra, anuncia uma vez `[sombra 52.4] faria: parar em N passos…`; `=1` para a execução com o motivo no erro (`MotivoFim::LimitePassos`); `=0` desliga. Depois de uma pausa o anúncio não se repete. Revisão MiMo: 2 pontos, ambos corrigidos (anúncio repetido após pausa; não sobrescrever erro já preenchido). Teste `limite_duro_do_envelope_para_so_quando_ligado`.
+- Testes: `cargo test -p zylos-agente` (lib 583, `tests/f52_fatos.rs` 4, inclui `poda_ferramenta_sem_uso_e_devolve_se_chamada`: sombra anuncia e manda tudo, ligada não manda e o terminal fica, chamar a podada devolve todas, usada uma vez não sai mais); clippy `-D warnings` limpo.
+- 52.8 (medição real, 2026-12-16, PC do Victor, GLM-5.3 via GhostCLI, limite 600 s; o Sonnet levava ~50 s por resposta e estourava o tempo). Rodada 2 (4 repetições): ligada 4/4, 2.666 tokens de entrada em média; desligada 3/4, 5.714. Rodada 3 (6 repetições, com os passos): ligada 6/6, 2.596; desligada 6/6, 4.360. Nas duas, a média da desligada sobe por uma única execução que repetiu o mesmo comando por 5-7 voltas; nas execuções normais a poda (52.3) poupa ~1.000 tokens de entrada por execução (~35%) sem perder acerto. O crescimento de chamadas visto na rodada 2 (3, 3, 9, 17) não se repetiu: era o modelo explorando a pasta com `ls`/`find`, porque o terminal falso responde vazio. Nesta tarefa a 52.1 não aprende nada (o GLM nunca chama o `pytest` nu, então não há erro para virar fato) e o juiz (52.5) nunca abriu; a 52.4 não foi ligada no braço. Nada foi ligado por padrão: ligar a 52.3 depende do Victor.
+- 52.3 ligada por padrão (decisão do Victor, 2026-12-16 13:50Z, depois da medição acima): `f52_sombra::LIGADOS_POR_PADRAO = ["poda"]`; com `ZYLOS_F52_PODA` ausente a poda age; `=sombra` volta a só anunciar, `=0` desliga. Os outros itens da F52 seguem em sombra.
+
+### 2026-12-16 — F50: duas cópias do revisor (50.7) e lentes de revisão (50.5)
+
+Continua os PRs #333 e #337 (base deste ramo).
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.7 Duas cópias do revisor | 🟡 | `Revisor::copias()` (padrão 1) e `"copias": 1\|2` em `revisao_codigo` (fora disso a configuração é recusada). `revisao::juntar_copias`: achados das cópias unidos pelo sintetizador, com a cópia nas fontes (`modelo#1`, `modelo#2`, mantidas no sintetizador seguinte); cópia que não revisou não deixa a outra aprovar; reprovação no formato antigo não se perde. O orçamento tem de cobrir todas as cópias antes da primeira chamada. Testes `uma_copia_que_reprova_bloqueia_e_aparece_como_fonte`, `duas_copias_com_o_mesmo_achado_viram_um_so_com_duas_fontes`, `copia_pulada_nao_deixa_a_outra_aprovar`, `orcamento_que_nao_cobre_as_duas_copias_nao_chama_nenhuma`, `copias_fora_de_1_a_2_e_erro`. Falta: rodar de verdade no PC. |
+| 50.5 Lentes próprias | 🟡 | `crates/zylos-prs/lentes/*.md` (zoom_out, compreensao, critico, prontidao, codigo, estrutura, estilo, triz; texto próprio, ideias do EGM, Apache-2.0) e `zylos_prs::lentes`. `lente_autor`/`lente_auditor` na configuração (nome desconhecido recusa); a lente entra no prompt de sistema; estilo só dá detalhe e TRIZ nunca bloqueia (teto aplicado aos achados lidos). Testes em `lentes.rs` e `corpo_leva_a_lente_do_papel`, `lente_estilo_rebaixa_o_bloqueador_lido_para_detalhe` (servidor falso), `lente_desconhecida_na_config_e_erro`. Falta: lentes no juiz e na revisão de plano (zylos-agente) e medida com modelo real. |
+
+Documentação: seção "Revisão de código por dois modelos (F58, F50)" em `docs/fila-de-prs.md`.
+
+Escrita na GhostCLI em conversas novas: GLM-5.3 (50.7 e os textos das lentes; um caractere chinês no meio do texto foi trocado) e DeepSeek-V4.1-Flash (código das lentes; resposta sem quebras de linha, reescrita). Simplificador Hy4-preview: 1 bloco, recusado (clonaria o diff inteiro em toda revisão). Revisão MiMo-V2.6-Pro, 8 achados conferidos:
+- Corrigidos: cópia paga perdia os achados quando a segunda estourava o orçamento (agora o orçamento é conferido para todas antes); cópia no formato antigo apagava os achados estruturados da outra; `copias` fora de 1..2 era corrigido em silêncio (agora recusa a configuração); faltava teste de ponta a ponta do teto da lente.
+- Descartados: testes dependem da ordem autor → auditor (é a ordem fixa de `revisar`); `Aprova` não tem dados a perder; deduplicação de fontes em dois lugares (cada um cobre um caminho).
+
+Testes: zylos-prs 283 + 5 + 4 + 1; clippy `-D warnings` em zylos-prs e zylos-cli limpo.
+
+### 2026-12-16 — F56.1: conectores de site aprovados viram mod (PR #366)
+
+- 🟡 56.1 Site vira conector, agora também como mod (F41). `zylos rotina mod <rotina>` (`apps/zylos-cli/src/rotina_mod.rs`) escreve `<casa>/mods/site-<rotina>` com uma ferramenta `site.<conector>` por conector aprovado, sem credencial e em https; rede só nos sites chamados; `conector.json` leva o registro de verificação. Mod genérico `crates/zylos-mods/exemplos/conector-site` (pronto em `prontos/conector-site.wasm`), preenchimento compartilhado em `zylos-browser/src/conector_modelo.rs`. Host novo `http-cabecalhos` (`zylos-mods/src/caixa.rs`, `conferir_cabecalhos` recusa credenciais e cabeçalhos de controle da conexão). Evidência: `rotina_mod::testes::conectores_viram_mod_que_chama_os_dois_sites_sem_navegador` (2 sites simulados, mod assinado/aprovado/carregado com o wasm real), `caixa::testes_cabecalhos::*`, `guarda.wasm` continua carregando. aceite: falta o 3º site real (pt.wikipedia) como mod no PC.
+- Processo: rascunhos GLM-5.3 pela GhostCLI (GPTAstra e Opus estouravam o tempo / 502), corrigidos à mão (tipos e assinaturas erradas no rascunho). Simplificador MiMo-V2.6-Pro: 3 blocos, nenhum aplicado (2 não compilavam, 1 em código só movido). Revisão GLM-5.3: 6 apontamentos conferidos no código; aplicados 2 (cabeçalhos de controle da conexão recusados; conector com cabeçalho de segredo num `conectores.json` editado à mão fica de fora). Descartados: mods antigos quebrarem (o teste do `guarda.wasm` passa), wasm não testado (o teste usa o wasm real), colisão de nome ao cortar em 40 caracteres (raro, reempacotar a mesma rotina sobrescreve de propósito); a troca de `{{x}}` dentro de um valor já existia no `preencher` e fica anotada.
+- Revisão por outro modelo (Opus 5.5 pelo `delegar`, 18/12, 3 partes): 15 apontamentos conferidos no código. Aplicados: valor de cabeçalho só com ASCII visível (sem bytes de controle), nomes de credencial em qualquer forma (`*auth*`, `*token*`, `*secret*`, `*api-key*`, `*apikey*`, `*session*`) e `set-cookie`, `cookie2`, `expect`, `forwarded`, `via`, `x-forwarded-*`, `x-real-ip` recusados, cabeçalho repetido recusado; rotina sem caractere válido vira `site-rotina` em vez de `site-`. Descartados: SSRF por `{{x}}` no host (o host confere a rede do `mod.toml` em toda chamada, e um modelo com `{{` no host nem passa no `Url::parse` do empacotamento); reempacotar por cima de um mod aprovado (a assinatura cobre a pasta inteira, o mod não carrega até ser reassinado); pânico do reqwest com valor inválido (o `header` guarda o erro, não entra em pânico; mesmo assim o valor agora é filtrado antes); escape do corpo JSON e `verificacoes` não rodarem no mod (comportamento anterior, movido sem mudança, e as verificações são da etapa `--verificar`); lista grande antes do filtro (limitada pela memória do próprio mod).
+
+### 2026-12-16 — F50.8: desvio entre o plano e o código
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.8 Relatório de desvio plano × código | 🟡 | `zylos_evolucao::desvio`: 4 tipos (função ausente, modelo incompleto, atalho, arquitetura diferente). Por regra, sem modelo: `funcoes_ausentes` (nome citado entre crases no plano, fora de cercas de código, que nenhum arquivo define; comandos e nomes de arquivo como `Cargo.toml` não contam) e `atalhos` (`todo!(`, `unimplemented!(` e comentário de simulação/stub fora de teste; `//` dentro de string não conta). Para o modelo: `pedido_modelo` (às cegas, plano e código como dado, teto de tamanho com aviso) e `ler_resposta` estrita (resposta cortada, vazia, sem JSON, `verificado: false` ou tipo desconhecido viram "não verificado", nunca "sem desvio"). `juntar` tira repetidos; `relatorio` em markdown com a linha do plano. 7 testes em `desvio.rs`. Falta: ligar ao fim do laço de revisão (zylos-prs) e rodar com modelo real no PC. |
+
+Escrita na GhostCLI: rascunho GLM-5.3 (tinha erros de compilação e de lógica; arquivo reescrito). Simplificador Hy4-preview: 3 sugestões cosméticas, não aplicadas (uma olhava trecho já trocado). Revisão MiMo-V2.6-Pro, 8 achados conferidos:
+- Corrigidos: `Cargo.toml` virava nome de código; `//` dentro de string virava comentário; testes com `#[test]` sem `#[cfg(test)]` eram varridos; a linha do plano casava com nome mais longo (`registrar_outro` para `registrar`); o pedido passava do teto por causa do aviso; o relatório não mostrava a linha do plano.
+- Descartados: definição quebrada em duas linhas e cercas de 4 crases (raros; ficam como limite conhecido).
+
+Testes: zylos-evolucao `desvio` 7/7; clippy `-D warnings` em zylos-evolucao limpo.
+
+### 2026-12-16 — F50.6: revisão de plano grande em estágios
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.6 Revisão do plano em estágios | 🟡 | `zylos_agente::estagios_plano`, sobre o `PlanoAutocontido` de `afiar.rs`: 4 estágios (escopo, decisões, passos, pronto), cada um com o seu recorte do plano (o de passos não leva os critérios de pronto; o de escopo não leva as instruções). `ConfigEstagios` desligada por padrão; ligada, roda na ordem e para no primeiro bloqueador ou estágio não lido; ligada com lista vazia roda todos. Leitura estrita: resposta cortada, vazia, sem JSON, `verificado` falso/ausente, gravidade desconhecida, achado sem texto/evidência ou com evidência que não está no recorte → "não lido". `aprovado` só com todos os estágios lidos e sem achado maior/bloqueador. 7 testes, incluindo instrução plantada no plano que não muda o resultado. Falta: chamar `rodar` no fluxo de afiação e medir com modelo real no PC. |
+
+Escrita na GhostCLI: rascunho GLM-5.3 (dois erros: `Estagio` sem serde e `achados` opcional contra a especificação; corrigidos). Revisão MiMo-V2.6-Pro, 8 achados conferidos:
+- Corrigidos: achado sem evidência era descartado em silêncio (um bloqueador podia sumir); evidência não era conferida contra o recorte; ligado com lista vazia aprovava sem revisar; achado sem texto era aceito.
+- Descartados: espaçamento duplo no markdown e `(nenhum)` repetido (cosméticos); nomes com acento na configuração (a configuração usa os nomes sem acento, como o serde); resultados duplicados em `aprovado` (`rodar` é a única fonte).
+
+Testes: zylos-agente `estagios_plano` 7/7; clippy `-D warnings` em zylos-agente limpo.
+
+### 2026-12-16 — F50.11: roteador de fluxos
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.11 Roteador de fluxos | 🟡 | `zylos_agente::rota_fluxo::rotear`: escolhe ideia, rascunho, revisão ou execução, nesta ordem de pistas: comando na primeira palavra (`/ideia`, `/rascunho`, `/revisar`, `/executar`); palavras da própria mensagem (sem blocos entre cercas nem linhas citadas com `>`; revisar vence executar; palavra negada como "não execute" não conta; "rode" só como palavra inteira); o TIPO dos anexos (código ou plano → revisão); senão ideia. O texto dos anexos nunca é lido. Execução escolhida por palavra pede confirmação. 7 testes, incluindo "instrução plantada num documento não muda a rota". Falta: ligar ao chat do cockpit/Telegram. |
+
+Escrita na GhostCLI: rascunho GLM-5.3 (a primeira palavra que casasse vencia, então "rode e revise" ia para execução; reescrito com prioridade por regra). Revisão MiMo-V2.6-Pro, 6 achados conferidos:
+- Corrigidos: "não execute" ia para execução; "execução"/"aplicação" não casavam; "/executar." não era comando; "rodeio" casava "rode"; cerca ``` sem fechar escondia o resto da mensagem.
+- Mantido de propósito: revisão vence execução quando as duas aparecem (documentado no código).
+
+Testes: zylos-agente `rota_fluxo` 7/7; clippy `-D warnings` em zylos-agente limpo.
+
+### 2026-12-16 — F50.12: documentação inicial por pasta
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.12 Documentação inicial por pasta | 🟡 | `zylos_documentos::doc_pasta`: `pastas_do_projeto` (pastas com arquivo, sem `target`/`node_modules`/ocultas, sem seguir link; subpasta que não deu para varrer entra na lista para aparecer como não lida); `planejar` pergunta antes quando são mais de 15 pastas; `arquivos_da_pasta` (sem ocultos como `.env`, sem links, sem o `_visao.md` gerado, teto por arquivo e por pasta); `Leitor` recebe só o caminho relativo e o texto, sem acesso ao disco; `documentar` marca a pasta como não lida com o motivo (erro de leitura, sem texto, leitor falhou, resposta vazia) e segue com as outras; `relatorio` lista as não lidas no fim; `gravar` escreve `_visao.md` com marca no frontmatter e nunca sobrescreve arquivo escrito à mão nem segue link. 7 testes, incluindo "leitor falhando marca a pasta como não lida". Falta: comando `zylos` que chama com um modelo real e medida no PC. |
+
+Escrita na GhostCLI: rascunho GLM-5.3 (a checagem da marca nunca casava, então o arquivo gerado era tratado como manual; e a checagem de link subia até a raiz do disco; reescrito). Revisão MiMo-V2.6-Pro, 6 achados conferidos:
+- Corrigidos: `_visao.md` que é link simbólico seria seguido e escrito fora do projeto; erro de escrita numa pasta parava as outras (agora `Gravacao` com gravadas e puladas); sem teto total por pasta; frontmatter com CRLF deixava de ser reconhecido; subpasta ilegível sumia em silêncio.
+- Aceito: janela curta entre conferir e gravar (uso local, um processo só).
+
+Testes: zylos-documentos `doc_pasta` 7/7; clippy `-D warnings` em zylos-documentos limpo.
+
+### 2026-12-16 — F50: peças ligadas ao uso (50.6, 50.8, 50.11)
+
+Junta os PRs #367, #368 e #369 (base deste ramo) e liga cada peça a um ponto de uso.
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.6 Revisão do plano em estágios | 🟡 | `POST /api/v1/planos/plano` aceita `estagios: {"ligado": true}` e `bot_revisor`; revisor igual ao `bot_forte` (ou ausente) é recusado antes de gastar; os estágios rodam na ordem e param no bloqueador; o resultado volta em `revisao_estagios` (com o custo somado); revisor que falha reprova e o plano já pago volta assim mesmo. Teste `plano_revisado_em_estagios_para_no_bloqueador` (provedor falso: escopo passa, decisões bloqueia, passos e pronto não rodam, o recorte de escopo não leva os passos). Falta: seletor no cockpit e rodada com modelo real. |
+| 50.8 Desvio plano × código | 🟡 | `zylos evolucao desvio <plano.md> [caminhos]`: desvios por regra sobre os `.rs` acompanhados pelo git; sai com código 2 quando acha; `--json` dá a lista. Teste `desvio_por_regra_acha_funcao_ausente_e_atalho`. Falta: a parte com modelo (modelo incompleto, arquitetura diferente) e rodar no fim do laço de revisão da fila. |
+| 50.11 Roteador de fluxos | 🟡 | `/ideia`, `/rascunho`, `/revisar` e `/executar` na primeira palavra viram o roteiro do fluxo (`apps/zylos-gateway/src/fluxos.rs`), antes de qualquer outra expansão (prompt MCP, comando salvo), então texto de fora nunca escolhe o fluxo. Sem barra (regra do Victor, 16/12), o pedido em linguagem natural é reconhecido: "simplifique o código" → `/simplificar`, "revise as mudanças do PR" → `/revisao`, "desembarace" → `/desembaracar`, "pode podar os testes" → `/podar-testes`; senão as palavras escolhem ideia, rascunho, revisão ou execução. O texto da pessoa fica intacto (histórico e casos de teste) e uma nota vai para o fim do prompt de sistema: o bot abre com "Entendi como /x (pela palavra y). Se não era isso, me diga." e segue o roteiro; execução sem pedido claro confirma antes de mudar. Testes em `fluxos.rs` (5) e 175 testes do gateway que mandam tarefas passam. Falta: rodada com modelo real. |
+
+Código escrito por Claude (coordenação), revisado na GhostCLI por MiMo-V2.6-Pro, 6 achados conferidos:
+- Corrigido: custo dos estágios já pagos se perdia quando o revisor falhava no meio.
+- Descartados: tipos sem `Serialize` e módulo `desvio` ausente (já existem nos PRs base; compila); tarefa com espaço no começo (o comando já usa `split_whitespace`); expansão só num ponto de entrada (é o ponto por onde passam chat, `zylos -p` e canais); `exit(2)` no CLI (mesmo padrão de `zylos evolucao revisao`).
+Reconhecimento sem barra revisado por MiMo-V2.6-Pro (5 achados): corrigidos ordem (vale a primeira palavra do pedido), negação atravessando vírgula, "testemunho" contando como teste, e frase que só comenta ("a revisão do código passou") agora é ignorada pela nota; mantido o motivo da rota como fonte da palavra (formato nosso, testado).
+Simplificador Hy4-preview: 3 sugestões só de formatação, não aplicadas (o rustfmt decide).
+
+Testes: `planos_gatilhos` 3/3, `fluxos` 5/5, `desvio_por_regra` 1/1, `estagios_plano` 7/7; clippy `-D warnings` em zylos-gateway, zylos-cli e zylos-agente limpo.
+
+### 2026-12-16 — F51.5/51.6 no cockpit e limite do clone de skills (PR #376)
+
+- 51.5 🟡 cartão "Importar skill de um repositório" na aba Skills: prévia (instruções, ferramentas, licença, varredura, scripts, avisos) antes de instalar; skill bloqueada não tem botão; copyleft pede a caixa marcada. Rota admin `POST /api/v1/skills/importar` (só URL https, sem usuário ou senha na URL; instala só com a impressão da prévia; uma importação por vez). Evidência: `importar_mostra_previa_e_so_instala_com_a_impressao_certa`, `corpo_da_previa_e_da_instalacao`.
+- Limite do clone: `ZYLOS_SKILLS_CLONE_MAX_MB` (padrão 200 MB); clone maior é apagado e recusado, na CLI e no gateway. Evidência: `teto_do_clone_le_o_ambiente`, `tamanho_para_no_teto_e_pasta_local_so_quando_aceita`.
+- 51.6 🟡 seção "Fila de revisão dos PRs" na aba Evolução, lida de `GET /api/v1/prs/metricas` (medianas por risco e quem precisa de você). Evidência: `metricas_da_fila`, `celulas`.
+- Falta: conferir as telas no navegador e uma rodada real no PC.
+
+### 2026-12-16 — F46.3, F46.5 e F46.7: reconexão por cursor com aviso de lacuna, rastro OTLP por fila limitada e identidade do host
+
+- 46.3 ✅ — `zylos-live-comm`: o barramento numera todo evento (incluindo `publish_agui`) e guarda os últimos num diário em memória; `EventBus::retomar` devolve o que falta ou uma `Lacuna` (`descartados`/`reinicio`). `/events` aceita `Last-Event-ID` ou `?cursor=`, manda `id:` em todo evento e `event: lacuna` antes da retomada; `/ws` igual. Lagged no ao vivo vira nova retomada. Teto de 10 mil por retomada. Evidência: `routes::tests::{sse_com_cursor_recebe_so_o_que_falta_e_nada_se_repete, sse_avisa_a_lacuna_quando_o_diario_ja_descartou}`, `event_bus::tests::{test_retomar_*, retomar_depois_de_reinicio_*, retomar_usa_o_store_*, processo_novo_com_o_mesmo_store_*}`.
+- 46.5 🟡 — `zylos-agente/src/rastro.rs`: `FilaOtlp` (thread própria, 64 lugares no gateway, descarta sem esperar e conta); `GET /api/v1/rastro/otlp/estado`. Evidência: `rastro::tests::{fila_cheia_descarta_sem_esperar_e_depois_esvazia, fila_conta_falhas_do_enviador}`. Pendente: cartão com os descartes no painel do cockpit.
+- 46.7 ✅ — `zylos-agente/src/sessao_longa.rs`: `.zylos/sessao/host.json` versionado com os SHA-256 de bot, política de rede e tenant; `sessao.iniciar` recusa com `ErroIdentidadeHost::Diferente` (ou regrava com `aceitar_host_novo`); arquivo ilegível recusa; gravação atômica. Evidência: `sessao_longa::testes::host_registra_confere_e_aceita_novo`.
+- 46.6 🟡 — `apps/zylos-cockpit/src/components/resposta_pendente.rs` + `chat_panel.rs`: ao começar uma execução numa conversa guardada, o cockpit marca (thread, execução) no localStorage e só tira a marca depois de gravar a resposta; ao abrir a conversa, uma marca de menos de 24 h, de execução que a página não acompanha e sem resposta do bot no fim da conversa, religa `/execucoes/:id/eventos` (repassa do começo), grava e mostra a resposta. Evidência: `resposta_pendente::tests` (4 testes). Pendente no PC: fechar e reabrir o desktop com resposta chegando. Se o gateway reiniciou e a execução sumiu, a marca expira em 24 h sem religar.
+- Rascunho GLM-5.3, simplificador MiMo-V2.6-Pro, revisão DeepSeek-V4.1-Flash (via GhostCLI). Achados não aplicados: append no SQLite sob o lock do diário (o gateway roda sem store; documentado), lacuna no meio de um lote do store só por purga por tópico, ordem por tópico fora do lock (só o fluxo global é ordenado), contadores OTLP visíveis a qualquer identificado (só números).
+- Pendente: nada de modelo real exigido por estes itens.
+
+### 2026-12-17 — F50: ligações que faltavam (50.8 com modelo, 50.11 no cockpit, 50.12 comando)
+
+Junta os PRs #370 e #371 (base deste ramo).
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.8 Desvio plano × código | 🟡 | `zylos evolucao desvio <plano.md> --bot <nome>`: além das regras, um bot em modo plano (só leitura) recebe o plano e o código (teto de 150 mil caracteres) e devolve os desvios em JSON (`desvio::pedido_modelo` / `ler_resposta`); desvio sai com código 2; modelo que não verificou (resposta cortada, fora do formato, erro) sai com código 3 e o `--json` traz `modelo_verificou: false`. Helper `sem_tela::resposta_do_bot` com teste. Falta: rodar no fim do laço de revisão da fila e rodada com modelo real. |
+| 50.11 Roteador de fluxos | 🟡 | Cockpit: seletor de fluxo no chat (`components/seletor_fluxo.rs`), padrão "Entender pelo texto"; escolher Ideia, Rascunho, Revisar ou Executar põe `/ideia`, `/rascunho`, `/revisar` ou `/executar` na frente da mensagem; mensagem que já começa com `/` sai como está. Teste `aplica_o_fluxo_escolhido`; `cargo check --target wasm32-unknown-unknown` limpo. Falta: rodada com modelo real. |
+| 50.12 Documentação por pasta | 🟡 | `zylos evolucao pastas --bot <nome> [--raiz .] [--profundidade 2] [--teto-bytes 16384] [--sim] [--sem-gravar]`: resume cada pasta pelo bot (modo plano), mostra o relatório (pasta não lida aparece com o motivo) e grava `_visao.md` sem sobrescrever arquivo escrito à mão; mais de 15 pastas pede `--sim`. `doc_pasta::pedido_leitor` com teste. Falta: rodada com modelo real. |
+
+50.6 (revisão do plano em estágios) não ganhou seletor no cockpit: o cockpit não tem tela de planejamento; a escolha fica na API (`estagios`, `bot_revisor` em `POST /api/v1/planos/plano`).
+
+Código escrito por Claude (coordenação), revisado na GhostCLI por MiMo-V2.6-Pro, 6 achados conferidos:
+- Corrigidos: `--json` do desvio não dizia que o modelo não verificou; teto padrão por arquivo baixou de 64 KB para 16 KB (a pasta leva no máximo 10 vezes isso).
+- Descartados: `block_in_place` em runtime de uma linha (a CLI usa runtime multi-thread); código 2 com sentidos diferentes em comandos diferentes; erro HTTP sem corpo JSON (mesmo padrão do `zylos -p`); laço sem fim para estado desconhecido (`codigo_saida` trata estado desconhecido como falha).
+
+Testes: `sem_tela` 3/3, `doc_pasta` 8/8, `seletor_fluxo` 1/1; clippy `-D warnings` em zylos-cli, zylos-documentos e zylos-cockpit limpo.
+
+### 2026-12-16 — F46.8, F46.9 e F46.10: entrega por git bundle, concessão de publicação por prefixo e artefatos com SHA-256 e retomada
+
+- 46.8 ✅ — `zylos-agente/src/pacote_git.rs`: `exportar` (bundle só de base..cabeça, `bundle verify`, marcador `.marcador.json` com SHA-256/base/cabeça) e `importar` (confere SHA-256, marcador e `bundle verify`, busca para ref temporário, exige avanço rápido, `merge --ff-only` se o ramo está em uso; ref temporário sempre removido). Evidência: `pacote_git::tests` (4 testes).
+- 46.9 ✅ — `zylos-prs/src/concessao.rs`: `Concessoes` por prefixo de ramo (fronteira de segmento), prazo e revogação imediata; gravação atômica; `GitLocal::publicar_ramo_removendo` recusa fora da concessão antes de qualquer rede. Evidência: `concessao::tests` (6) e `git::tests::concessao_libera_so_o_prefixo_e_revogar_fecha_na_hora`. Pendente: nenhum chamador liga `GitLocal.concessoes` ainda (fica `None`).
+- 46.10 ✅ — crate nova `zylos-artefatos`: `Gravador` com `.parcial` + manifesto por lote (após `sync_data`), retomada depois de queda, recomeço se o `.parcial` não bate, renomeia só com SHA-256 certo. Evidência: `zylos-artefatos` (4 testes + doctest).
+- Rascunho GLM-5.3, simplificador MiMo-V2.6-Pro, revisão DeepSeek-V4.1-Flash (via GhostCLI). Pendente da 43.4: invólucro `env_clear` e integração com `zylos-approval` não ligados.
+
+- **38.9** (2026-12-16): entrega declarada (`zylos_agente::entrega`). A entrega vem do pedido (`entrega: [..]` em POST de execução), de uma linha `Entrega:` no `/objetivo` ou na tarefa. Quando o modelo quer terminar, o laço confere na pasta da execução (ausente, vazio ou pasta vazia = falta); 2 avisos e depois falha `sem_entrega` citando o que faltou (conta como falsa conclusão no placar F40.13). Aceite: teste com 20 tarefas sem a entrega, 20/20 terminam não concluídas citando o arquivo; teste do laço `entrega_ausente_termina_sem_entrega_citando_o_que_faltou`. 🟡 até rodada com modelo real.
+- **38.10** (2026-12-16): resumo antes de tarefa grande (`zylos_agente::porte`). Com `ZYLOS_RESUMO_ANTES=1` no gateway, tarefa grande (≥1200 caracteres, ≥5 itens de lista ou ≥6 arquivos citados) começa no modo plano: nada muda até a pessoa aprovar o resumo de `plano.apresentar`. "Teste rápido" segue com passo registrado; subagente e `sem_perguntar` só registram. Desligado por padrão. 🟡 até rodada com modelo real.
+
+### 2026-12-16 — F48.6: jornada do PR repetida na sandbox, com prova
+
+- 🟡 48.6 (PR #417). O corpo do PR descreve a jornada num bloco `<!-- zylos:jornada -->` (passos com comando entre crases, texto esperado depois de `→`, `✗` para falha esperada). `zylos prs jornada <n>` busca o commit do PR numa worktree própria (conferida por `zylos-repo-armadilha`), roda cada passo como Bash na sandbox da escada de executores (32.5), para no primeiro erro, grava a prova em Markdown e comenta no PR (`--sem-comentar` só grava); sai 2 quando falha. Código: `crates/zylos-prs/src/jornada.rs` (ler, conferir, rodar_ate_falhar, prova), `forja.rs` (`Forja::pr` com o corpo), `apps/zylos-cli/src/prs.rs`. Testes: 8 unitários, incluindo o aceite (a mesma jornada passa no PR bom e falha no quebrado, com prova). `zylos prs rodar --jornadas` repete as jornadas dos PRs prontos sem prova no commit atual (rascunho DeepSeek; revisão MiMo-V2.6-Pro: corrigido, não roda quando a configuração da fila está em simular). Falta para ✅: foto da tela na prova e uma rodada real num PR.
+- Rascunho: MiMo-V2.6-Pro (leitura e prova) e DeepSeek-V4.1 (testes e comando) via GhostCLI; ajustes e ligação pelo Claude. Revisão do comando por GLM-5.3: corrigidos `worktree prune` antes de criar a worktree e escapes de terminal na prova impressa; aceitos: a worktree fica até a próxima rodada (para inspeção), duas rodadas do mesmo PR ao mesmo tempo não são protegidas. Leitura e prova revisadas por DeepSeek-V4.1: nada a corrigir.
+
+### 2026-12-16 — F58: guardas de aprovação e sandbox, anti-eco com fontes e polaridade, Miri no RAG
+
+- **58.8** 🟡 Mutação das guardas, segunda leva: 10 guardas novas em `guardas.toml` (5 do zylos-approval: ordem dos níveis, argumentos e campos voláteis no hash, alvo da regra, 4xx é falha; 5 do zylos-sandbox: segredo só para host permitido, uso proibido registrado, resposta com segredo mascarada, curinga com rótulo inválido recusado, sandbox em uso não desce). Rodadas uma a uma (`cargo xtask guardas --rodar --so ...`): as 10 pegas. Duas precisaram de ajuste: `reverse()` no lugar da ordenação passava por coincidência (o teste já tinha a ordem invertida), virou "sem ordenação"; o curinga vazio era redundante com a checagem de rótulo, a guarda passou para a checagem de rótulo e ganhou teste (`*.a..com`, `*.a b.com`). Fica 🟡 até a rodada noturna inteira sair sem guarda morta.
+- **58.11** ✅ Anti-eco completo. `zylos_prs::eco::fontes`: PR de bot que muda spec ou skill (`specs/`, `skills/`, `SKILL.md`) precisa de "Fontes:" no corpo com ao menos dois itens que não citam arquivo mudado (pelo caminho, sem `./` nem `//`, ou pelo nome). `eco::polaridade`: arquivo em que o bot põe teste novo precisa, das linhas do teste em diante, de um caso que deve falhar (`assert!(!`, `assert_ne!`, `is_err`, `is_none`, `Err(`, `should_panic`, `unwrap_err`, `matches!` com `None`). Na fila, qualquer motivo (afrouxamento, polaridade, fontes) vira pedido de sim. `Forja::corpo` lê a descrição do PR (sem corpo = pede o sim). Testes `spec_precisa_de_duas_fontes_que_nao_sejam_o_proprio_arquivo` e `teste_novo_precisa_de_caso_que_deve_falhar`.
+- **58.12** 🟡 Job noturno "Miri no RAG" (ubuntu, sem chave): 22 testes do zylos-rag verdes no Miri. Fora: 2 testes com servidor (o Miri não tem socket), 1 que chama o OpenSSL (C) e o da conversão de pesos u8→i8, porque o Miri acha comportamento indefinido dentro do tract-linalg 0.23.11 (`frame/mmm/scratch.rs`: escreve por ponteiro tirado de `as_ptr()`, isto é, de referência compartilhada; aparece nos dois modelos, Stacked e Tree Borrows). O defeito é da biblioteca; avisar o projeto tract pede o ok do Victor. O índice (`indice.rs`) é SQLite em C, fora do alcance do Miri. Fica 🟡 até o job rodar verde no GitHub.
+
+Rascunho: GLM-5.3 pela GhostCLI (3 conversas novas). Simplificador: DeepSeek V4.1 Flash (1 sugestão aplicada; a outra quebrava a compilação). Revisão: MiMo V2.6 Pro, 4 achados: 2 reais e consertados (item que cita o arquivo com `./` ou pelo nome passava como fonte; `Err(` no código de produção do mesmo arquivo valia como caso de falha do teste); 2 descartados (sem corpo pedir o sim é de propósito; `+++` com data não acontece no `git diff`).
+
+Testes: `cargo test -p zylos-prs --lib`, `-p zylos-sandbox --lib segredos`, `-p xtask guardas`, clippy sem erros em zylos-prs, zylos-sandbox e zylos-approval; `cargo xtask guardas` e `cargo xtask manifesto` ok.
+
+### 2026-12-17 — F65, segunda metade (65.15 a 65.21)
+
+- **65.15** 🟡 Extração presa à página: `zylos_rastreador::ancoragem::ancorar` troca por nulo todo valor extraído pelo modelo que não aparece no título nem no texto da página (números aceitam sinal, decimais e milhar com ponto, vírgula ou espaço). `desafio_anti_robo` reconhece página de desafio (Cloudflare, captcha) e a busca devolve `ERRO_DESAFIO` no lugar de "conteúdo"; ligado em `buscar` e no re-render com JS. Fica 🟡 até rodar em páginas reais.
+- **65.16** 🟡 `zylos_grafo_codigo::atualizar`: um símbolo só sai do grafo quando o nome some do texto novo; se o texto parece cortado, relê uma vez e, se continuar, mantém a versão antiga e anota em `mantidos`. Ainda não ligado ao indexador.
+- **65.17** 🟡 `zylos_computer_view::roteiro_gravacao`: pausas, marcas de tela e roteiro em Markdown a partir de uma transcrição (trait `Transcritor`). Falta o whisper local (64.7) para ligar à gravação.
+- **65.18** 🟡 `zylos_agente::modo_direto`: instrução do modo direto, `conferir` (abertura de cortesia, despedida, passos sem número) e `aparar` (corta a abertura e a despedida, respeitando blocos de código). Ainda não ligado ao chat nem ao Telegram.
+- **65.19** ✅ Skill `skills/web-moderna` (escrita própria, crédito ao GoogleChrome/modern-web-guidance, CC-BY-4.0); `docs/skills-lint.md` e `skills/skills.lock` atualizados.
+- **65.20** 🟡 Preset MCP `zword` (`zylos-cli mcp preset zword --sha256 <hash>`) e `sha256_comando` no servidor MCP: o binário é conferido antes de iniciar. Fica 🟡 até ter o hash da versão real no PC.
+- **65.21** 🟡 `zylos_visual_qa::zonas::comparar_png`: compara foto e referência por grade de zonas (luz, cor, percentis) com tolerância e relatório. Falta ligar ao fluxo de QA visual.
+
+Rascunho: MiMo V2.6 Pro e DeepSeek V4.1 Flash pela GhostCLI. Revisão: Hy4 (65.15, 65.16, 65.18) e Sonnet 5.5 (65.21), 9 achados reais consertados (números com milhar/sinal, `mantidos` velho, abertura que apagava o resto da linha, despedida longa, blocos de código, mediana fora da diferença). 65.17 e as ligações em `rastrear.rs`/`mcp.rs` ainda sem revisão de outro modelo (GhostCLI instável).
+
+Testes: `cargo test` em zylos-rastreador, zylos-ferramentas (348), zylos-grafo-codigo, zylos-agente (`modo_direto`), zylos-computer-view, zylos-visual-qa, zylos-skills (`escrita_skills`), zylos-cli (`mcp_login`).
+
+### 2026-12-16 — F67 lote 1: controle do computador mais seguro (67.2, 67.3, 67.5, 67.7)
+
+- ✅ 67.2 `Maquina::soltar_tudo` solta Ctrl, Alt, Shift, Meta e os três botões do mouse; `parar_tudo` chama em outra thread (o Esc não espera a ação em curso). Teste: `esc_para_a_execucao_e_recusa_o_resto`.
+- 🟡 67.3 A barra do modo assistido nasce com `content_protected(true)` (no Windows vira `WDA_EXCLUDEFROMCAPTURE`, conferido no tao 0.37). Aceite: conferir no PC real que o print não mostra a barra (fim do projeto).
+- ✅ 67.5 Trava de repetição: a 4ª ação idêntica seguida (clicar, tecla, digitar) na mesma execução é recusada; só conta ação que deu certo. Teste: `quarta_acao_igual_seguida_e_recusada`.
+- ✅ 67.7 O rastro troca o texto digitado por "‹texto, N caracteres›". Teste: `rastro_nao_guarda_o_texto_digitado`.
+- Rascunhos: GPTAstra (67.7) e MiMo-V2.6-Pro (67.5, 67.2) na GhostCLI; revisão por GLM-5.3 (achou que falha também contava na trava; corrigido).
+
+### 2026-12-21 — Lote 48: 22 PRs prontos de 16 a 18/12 (F38, F46, F48, F50, F51, F52, F56, F57, F58, F61, F65, F67)
+
+- PRs: #358, #359, #360, #361, #362, #363, #364, #365, #366, #367, #368, #369, #370, #371, #376, #388, #392, #394, #414, #415, #417, #419 (os empilhados entram pela cabeça: #392 traz #367 a #371, #376 traz #363, #364 traz #361).
+- ✅ 52.3, 52.5 e 52.6 com a aceitação no PC da rodada 4 (#455); ✅ 46.3, 46.7, 46.8, 46.10, 58.11, 61.12, 65.19, 67.2, 67.5 e 67.7 (não pedem modelo real); o resto entra 🟡 com o que falta na coluna de aceite.
+- Junção: `revisor_codigo.rs` (#365 × 54.8 do master): a lente vai dentro de `chamar` e o teto da lente vale depois da âncora; o teste da lente usa um achado ancorado no diff. `forja.rs`: `comentarios_com_autor`/`editar_comentario` (master), `pr` (#417) e `corpo` (#419) lado a lado. `computador/mod.rs` (#414 × F67 do master): trava de modificador e trava de repetição juntas; o rastro usa `argumentos_para_rastro`. `event_bus.rs` (#388): testes dos dois lados. `noturno.yml` (#362): `actions: read` no job do PC (o master tirou as permissões de cima). `mcp_stdio_binario.rs` (#419): fica a correção do master para a mesma corrida. Chaves duplicadas em `apps/zylos-cli/Cargo.toml` e `crates/zylos-prs/Cargo.toml` removidas.
+- O teste do cockpit no navegador sobe o gateway com `ZYLOS_RATE_LIMIT_RPS=1000` (no lote 47 uma aba levou 429 em tudo).
