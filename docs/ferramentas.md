@@ -28,6 +28,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
+| [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
@@ -99,7 +100,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `dados.perguntar` | leitura | `arquivo`*, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
+| `dados.perguntar` | leitura | `arquivo`, `banco`, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) ou um banco Postgres configurado (`banco`) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
 
 ## design
 
@@ -224,6 +225,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `orquestrador.herdr.ver` | leitura | `acao`*, `alvo`, `linhas`, `segundos`, `workspace` | Olha o herdr (multiplexador de terminal que roda agentes de código em painéis) sem mudar nada: `status`, `agentes` (estado de cada um: idle, working, blocked, done), `paineis`, `ler` (a saída de um agente), `esperar` (até o agente ficar idle, done ou blocked). |
 | `orquestrador.orca.agir` | escrita externa, sai (egress) | `acao`*, `agente`, `nome`, `repo`, `segundos`, `terminal`, `texto` | Comanda o Orca (app que roda agentes de código em paralelo, cada um numa worktree): `criar` (worktree nova com um agente e um pedido inicial), `enviar` (texto para um terminal), `fechar` (fecha um terminal). Abre e fecha agentes e manda pedidos a eles; pede aprovação. O texto vai para um agente de código, que pode usar a rede. |
 | `orquestrador.orca.ver` | leitura | `acao`*, `segundos`, `terminal`, `worktree` | Olha o Orca (app que roda agentes de código em paralelo, cada um numa worktree) sem mudar nada: `status`, `worktrees`, `terminais`, `ler` (a saída de um terminal), `esperar` (até o terminal ficar parado). |
+
+## planilha
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `planilha.criar` | escrita local | `abas`, `de_arquivo`, `nome`* | Cria uma planilha nova (vazia, com as abas pedidas, ou a partir de um .xlsx ou .csv do espaço de trabalho). Fórmulas usam os nomes em inglês do Excel (SUM, VLOOKUP, IF). |
+| `planilha.desfazer` | escrita local | `confirmar`, `nome`*, `versao` | Desfaz a última mudança inteira (uma chamada de escrever/formatar/criar) ou, com `versao`, volta a uma versão guardada. Sem `versao` e sem `confirmar`, só lista as versões. |
+| `planilha.escrever` | escrita local | `celulas`*, `nome`*, `novas_abas` | Escreve valores e fórmulas em lote (até 1000 células por chamada) e recalcula. Entrada como no teclado: '=...' é fórmula. Uma chamada = uma mudança que planilha.desfazer tira de uma vez. |
+| `planilha.exportar` | escrita local | `aba`, `destino`*, `formato`*, `nome`* | Exporta para um arquivo do espaço de trabalho: xlsx (a planilha inteira) ou csv (uma aba, valores mostrados). |
+| `planilha.formatar` | escrita local | `formato`*, `intervalo`*, `nome`* | Formata um intervalo: numero (moeda = R$, pct, data, numero, inteiro, texto ou código do Excel), negrito, italico, cor_texto/cor_fundo (#RRGGBB), alinhamento (left/center/right), quebrar_texto. |
+| `planilha.grafico` | escrita local | `destino`, `intervalo`*, `nome`*, `tipo`*, `titulo` | Desenha um gráfico (barras, linhas, pizza ou dispersao) de um intervalo e grava como SVG no espaço de trabalho. Primeira coluna = rótulos (ou X na dispersão), demais = séries; primeira linha sem números = nomes das séries. |
+| `planilha.ler` | leitura | `intervalo`*, `nome`* | Lê só o intervalo pedido (ex.: Resumo!A1:D20), até 2000 células: valor mostrado e fórmula de cada célula, mais a lista de abas. |
 
 ## plano
 

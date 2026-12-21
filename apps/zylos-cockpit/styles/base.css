@@ -2385,6 +2385,24 @@ body {
 .projeto-reacao-nova:hover { opacity: 1; }
 .projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
+/* F47.11: grade da planilha do projeto. */
+.planilha { margin: .5rem 0; }
+.planilha-formula { flex: 1; font-family: monospace; }
+.planilha-endereco { min-width: 4rem; font-family: monospace; }
+.planilha-area { border: 1px solid var(--color-border-default); border-radius: var(--radius-md); font-size: var(--text-xs); }
+.planilha-area:focus { outline: 2px solid var(--color-accent-primary); }
+.planilha-cabecalho, .planilha-linha { display: flex; width: max-content; }
+.planilha-cabecalho { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.planilha-linha { position: absolute; left: 0; }
+.planilha-num, .planilha-cel { box-sizing: border-box; height: 24px; line-height: 24px; padding: 0 4px; border-right: 1px solid var(--color-border-default); border-bottom: 1px solid var(--color-border-default); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.planilha-num { width: 48px; flex: none; text-align: right; color: var(--color-text-tertiary); background: var(--color-bg-secondary); position: sticky; left: 0; }
+.planilha-cel { width: 96px; flex: none; color: var(--color-text-primary); cursor: cell; }
+.planilha-sel { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+.planilha-presa { background: var(--color-bg-secondary); }
+.planilha-fixa { border-bottom: 2px solid var(--color-border-default); }
+.planilha-fixa .planilha-cel { color: var(--color-text-primary); background: var(--color-bg-secondary); }
+.planilha-filtradas { max-height: 240px; overflow: auto; margin-bottom: .5rem; font-size: var(--text-xs); }
+.planilha-svg { max-width: 100%; background: #fff; border-radius: var(--radius-md); margin-top: .5rem; }
 .projetos-empresas { padding: 0 1rem 1rem; }
 
 /* F37.14: processos em segundo plano no chat */
@@ -2438,3 +2456,11 @@ body {
 .projeto-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .projeto-artefatos ul { margin: 4px 0; padding-left: 18px; }
 .projeto-artefatos li { margin: 2px 0; }
+/* F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, na tela de Análises. */
+.meu-mes, .mapa-automacao { margin: .75rem 0; }
+.meu-mes-numeros { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
+.meu-mes-numeros dt { font-size: var(--text-xs); color: var(--color-text-secondary); }
+.meu-mes-numeros dd { margin: 0; font-size: var(--text-sm); color: var(--color-text-primary); }
+.meu-mes-barras li { display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: .5rem; }
+.meu-mes-barra { display: block; height: 8px; border-radius: var(--radius-md); background: var(--color-accent-primary); }
+.mapa-form td, .mapa-resultado td, .mapa-resultado th { padding: 2px 4px; font-size: var(--text-sm); }

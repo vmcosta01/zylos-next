@@ -7,6 +7,9 @@
 //!   para o cockpit saber onde está o gateway;
 //! - vive na bandeja ([`bandeja`]), abre uma instância só e lembra tamanho e posição da janela.
 
+#![deny(clippy::undocumented_unsafe_blocks)]
+
+pub mod apps_artefato;
 pub mod atalhos;
 pub mod atualizacao;
 pub mod backup_gateway;
@@ -447,6 +450,12 @@ pub fn run() {
                 .initialization_script(&script)
                 .build()?;
             app.manage(atalhos::ScriptInicial(script));
+            app.manage(apps_artefato::Trava::default());
+            // F47.9: apps de artefato marcados para abrir na partida (não na partida minimizada).
+            if !minimizado {
+                let dados = app.state::<AppState>().caminhos.dados.clone();
+                apps_artefato::abrir_os_do_inicio(app.handle(), &dados);
+            }
             let atalho = app.state::<AppState>().config().atalho_pergunta;
             atalhos::registrar(app.handle(), &atalho);
 
@@ -527,6 +536,13 @@ pub fn run() {
             comandos::escolher_pasta_dados,
             comandos::mover_dados,
             comandos::definir_controle_computador,
+            apps_artefato::apps_artefato,
+            apps_artefato::instalar_app_artefato,
+            apps_artefato::desinstalar_app_artefato,
+            apps_artefato::abrir_app_artefato,
+            apps_artefato::meu_app_artefato,
+            apps_artefato::pedido_app_artefato,
+            apps_artefato::responder_permissao_app,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")

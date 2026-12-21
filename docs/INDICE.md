@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1010 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1020 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 157 | runbook 62, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
+| Operacionais | 158 | runbook 62, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 36 | manifesto 1, regras do agente 2, skill 33 |
-| Referência (fora das famílias) | 719 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 728 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -30,12 +30,12 @@ Obrigatórios da camada 5: todos presentes.
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
 - [Operação: runbooks](#operação-runbooks) (67)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (45)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (36)
 - [Skills documentais](#skills-documentais) (33)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (107)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (385)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (108)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (393)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
 - [Outros documentos](#outros-documentos) (20)
@@ -349,6 +349,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP — Fallback de modelo indisponível (Procedimento Operacional Padrão)](../playbooks/pop-model-fallback.md) · `playbooks/pop-model-fallback.md`
 - [POP — Instalar, conferir permissões, desligar e revogar um mod (Procedimento Operacional Padrão)](../playbooks/pop-mods-instalar-revogar.md) · `playbooks/pop-mods-instalar-revogar.md`
 - [POP — Mascaramento de Senha no Transcript (Procedimento Operacional Padrão)](../playbooks/pop-password-masking.md) · `playbooks/pop-password-masking.md`
+- [POP-PLANILHA-001: Planilhas do zylos (criar, conferir, desfazer)](../playbooks/pop-planilha.md) · `playbooks/pop-planilha.md`
 - [POP — Fila de merge (trem) vermelha ou travada (Procedimento Operacional Padrão)](../playbooks/pop-prs-fila-vermelha.md) · `playbooks/pop-prs-fila-vermelha.md`
 - [POP — Parada Emergencial do Relay de Tela (Computer View)](../playbooks/pop-relay-emergency-stop.md) · `playbooks/pop-relay-emergency-stop.md`
 - [POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)](../playbooks/pop-relay-token-revoke.md) · `playbooks/pop-relay-token-revoke.md`
@@ -556,6 +557,7 @@ README de cada pacote do workspace.
 - [curto.md](../crates/zylos-mods/exemplos/guarda/estilos/curto.md) · `crates/zylos-mods/exemplos/guarda/estilos/curto.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
+- [zylos-planilha](../crates/zylos-planilha/README.md) · `crates/zylos-planilha/README.md`
 - [zylos-provado](../crates/zylos-provado/README.md) · `crates/zylos-provado/README.md`
 - [zylos-redteam](../crates/zylos-redteam/README.md) · `crates/zylos-redteam/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
@@ -815,6 +817,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Sala de reunião própria no zylos (base de ideias: CrossDesk)](reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md) · `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`
 - [Engenharia Reversa: langchain-ai/deepagents](reverse-engineering/deepagents-report.md) · `docs/reverse-engineering/deepagents-report.md`
 - [Relatório de engenharia reversa por leitura: melgarafael/DeskcommCRM](reverse-engineering/deskcommcrm-report.md) · `docs/reverse-engineering/deskcommcrm-report.md`
+- [Ideias do DeskDive para o zylos (proposta F67, 2026-12-16)](reverse-engineering/deskdive-2026-12-16.md) · `docs/reverse-engineering/deskdive-2026-12-16.md`
 - [Dioxus para o zylos — análise do código (2026-12-18)](reverse-engineering/dioxus-2026-12-18.md) · `docs/reverse-engineering/dioxus-2026-12-18.md`
 - [dioxus: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/dioxus-report.md) · `docs/reverse-engineering/dioxus-report.md`
 - [dsh-superagent (DeepSeek) e "Karpathy loop": o que o zylos deve construir](reverse-engineering/dsh-superagent-karpathy-loop-2026-12-09.md) · `docs/reverse-engineering/dsh-superagent-karpathy-loop-2026-12-09.md`
@@ -842,6 +845,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [icm-architect (RinDig): o que é e o que o zylos deve aproveitar](reverse-engineering/icm-architect-2026-12-09.md) · `docs/reverse-engineering/icm-architect-2026-12-09.md`
 - [Integrações com Google, Meta e Telegram — o que existe e o que o zylos deve construir](reverse-engineering/integracoes-google-meta-telegram-2026-12-11.md) · `docs/reverse-engineering/integracoes-google-meta-telegram-2026-12-11.md`
 - [Relatório de engenharia reversa por leitura: 1jehuang/jcode](reverse-engineering/jcode-report.md) · `docs/reverse-engineering/jcode-report.md`
+- [Repositórios jurídicos × zylos (16/12/2026)](reverse-engineering/juridico-2026-12-16.md) · `docs/reverse-engineering/juridico-2026-12-16.md`
 - [Engenharia Reversa: LangChain Docs (langchain-ai/docs)](reverse-engineering/langchain-docs-report.md) · `docs/reverse-engineering/langchain-docs-report.md`
 - [Engenharia Reversa: LangChainJS](reverse-engineering/langchainjs-report.md) · `docs/reverse-engineering/langchainjs-report.md`
 - [Engenharia Reversa: LangGraph](reverse-engineering/langgraph-report.md) · `docs/reverse-engineering/langgraph-report.md`
@@ -857,6 +861,9 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: openverse-ai/MEMO](reverse-engineering/memo-openverse-report.md) · `docs/reverse-engineering/memo-openverse-report.md`
 - [Relatório de engenharia reversa por leitura: MemTensor/memos-api-mcp](reverse-engineering/memos-api-mcp-report.md) · `docs/reverse-engineering/memos-api-mcp-report.md`
 - [F41 — Mods do zylos (aprovada pelo Victor em 2026-12-06)](reverse-engineering/mods-claude-2026-12-06.md) · `docs/reverse-engineering/mods-claude-2026-12-06.md`
+- [Notas dos artigos (leitura GhostCLI, 2026-12-17)](reverse-engineering/motor-local-2026-12-17-notas-artigos.md) · `docs/reverse-engineering/motor-local-2026-12-17-notas-artigos.md`
+- [Notas da leitura de código (GhostCLI), 17/12/2026](reverse-engineering/motor-local-2026-12-17-notas-repos.md) · `docs/reverse-engineering/motor-local-2026-12-17-notas-repos.md`
+- [Motor próprio do zylos para rodar um modelo grande no PC (e tudo o mais que serve ao zylos)](reverse-engineering/motor-local-2026-12-17.md) · `docs/reverse-engineering/motor-local-2026-12-17.md`
 - [Relatório de engenharia reversa por leitura: SonicloudTech/mouse-mcp](reverse-engineering/mouse-mcp-report.md) · `docs/reverse-engineering/mouse-mcp-report.md`
 - [NanoClaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/nanoclaw-report.md) · `docs/reverse-engineering/nanoclaw-report.md`
 - [Relatório de engenharia reversa por leitura: h4ckf0r0day/obscura](reverse-engineering/obscura-report.md) · `docs/reverse-engineering/obscura-report.md`
@@ -883,6 +890,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Papers e artigos de 2026-12-04: o que o zylos deve implementar](reverse-engineering/papers-2026-12-04.md) · `docs/reverse-engineering/papers-2026-12-04.md`
 - [picoclaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/picoclaw-report.md) · `docs/reverse-engineering/picoclaw-report.md`
 - [ponytail: relatório factual de engenharia reversa](reverse-engineering/ponytail-report.md) · `docs/reverse-engineering/ponytail-report.md`
+- [Como fazer o nosso próprio Qwen4-35B-A3B em 4 bits (e o motor para ele) — 19/12/2026](reverse-engineering/qwen4-proprio-2026-12-19.md) · `docs/reverse-engineering/qwen4-proprio-2026-12-19.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/RAG-Anything](reverse-engineering/rag-anything-report.md) · `docs/reverse-engineering/rag-anything-report.md`
 - [codex.md](reverse-engineering/rascunhos-ghost/codex.md) · `docs/reverse-engineering/rascunhos-ghost/codex.md`
 - [Relatório de Engenharia Reversa: crewai](reverse-engineering/rascunhos-ghost/crewai.md) · `docs/reverse-engineering/rascunhos-ghost/crewai.md`
@@ -902,10 +910,12 @@ Engenharia reversa e comparação com os concorrentes.
 - [picoclaw.md](reverse-engineering/rascunhos-ghost/picoclaw.md) · `docs/reverse-engineering/rascunhos-ghost/picoclaw.md`
 - [trustclaw.md](reverse-engineering/rascunhos-ghost/trustclaw.md) · `docs/reverse-engineering/rascunhos-ghost/trustclaw.md`
 - [Relatório de Engenharia Reversa — ZeroClaw](reverse-engineering/rascunhos-ghost/zeroclaw.md) · `docs/reverse-engineering/rascunhos-ghost/zeroclaw.md`
+- [Firecrawl x Browser Use x Scrapling (x agent-browser da Vercel) — pelo código, 2026-12-17](reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md) · `docs/reverse-engineering/raspagem-firecrawl-scrapling-2026-12-17.md`
 - [Raven: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/raven-report.md) · `docs/reverse-engineering/raven-report.md`
 - [Relatório por leitura: rerun-build/rerun (rodada de 2026-12-02)](reverse-engineering/rerun-build-report.md) · `docs/reverse-engineering/rerun-build-report.md`
 - [Rodada de análise de 2026-12-03: comparação com o zylos e proposta F38](reverse-engineering/rodada-2026-12-03.md) · `docs/reverse-engineering/rodada-2026-12-03.md`
 - [Rodada de 15/12/2026: 26 links, 24 repositórios lidos pelo código](reverse-engineering/rodada-26-repos-2026-12-15.md) · `docs/reverse-engineering/rodada-26-repos-2026-12-15.md`
+- [Ideias de 35 links para o zylos (proposta F65, 2026-12-16)](reverse-engineering/rodada-35-links-2026-12-16.md) · `docs/reverse-engineering/rodada-35-links-2026-12-16.md`
 - [Ideias de 40 repositórios para o zylos (proposta F56, 2026-12-11)](reverse-engineering/rodada-40-repos-2026-12-11.md) · `docs/reverse-engineering/rodada-40-repos-2026-12-11.md`
 - [01-StartupHakk_OpenMonoAgent.ai.md](reverse-engineering/rodada-40-repos/01-StartupHakk_OpenMonoAgent.ai.md) · `docs/reverse-engineering/rodada-40-repos/01-StartupHakk_OpenMonoAgent.ai.md`
 - [02-agent-infra_sandbox.md](reverse-engineering/rodada-40-repos/02-agent-infra_sandbox.md) · `docs/reverse-engineering/rodada-40-repos/02-agent-infra_sandbox.md`

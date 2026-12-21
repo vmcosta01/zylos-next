@@ -703,6 +703,29 @@ pub fn PainelProjetos() -> impl IntoView {
                 let href = crate::gateway_http::api_url(&caminho).unwrap_or(caminho);
                 let n = a["comentarios"].as_array().map_or(0, Vec::len);
                 let rota = format!("/artefatos/{}/comentarios", crate::auth::url_encode(&slug));
+                // F47.9: no desktop, a página vira app com janela própria.
+                let instalar = crate::nativo::no_desktop().then(|| {
+                    let (projeto, slug, titulo) = (aberto.get_untracked().unwrap_or_default(), slug.clone(), txt(&a["titulo"]));
+                    view! {
+                        <button class="btn btn-sm" prop:disabled=move || ocupado.get()
+                            on:click=move |_| {
+                                let args = json!({"projeto": projeto, "slug": slug, "titulo": titulo, "abrirNoInicio": false});
+                                wasm_bindgen_futures::spawn_local(async move {
+                                    let r: Result<Value, String> = crate::nativo::invocar("instalar_app_artefato", args).await;
+                                    match r {
+                                        Ok(app) => {
+                                            let id = app["id"].as_str().unwrap_or_default().to_string();
+                                            let _: Result<(), String> = crate::nativo::invocar("abrir_app_artefato", json!({"id": id})).await;
+                                            resumo.set(Some(crate::t!("Instalado como app.", "Installed as an app.").to_string()));
+                                        }
+                                        Err(e) => falha.set(Some(e)),
+                                    }
+                                });
+                            }>
+                            {crate::t!("Instalar como app", "Install as app")}
+                        </button>
+                    }
+                });
                 view! {
                     <li>
                         <a href=href target="_blank" rel="noopener noreferrer">{txt(&a["titulo"])}</a>
@@ -715,6 +738,7 @@ pub fn PainelProjetos() -> impl IntoView {
                             }>
                             {crate::t!("Comentar", "Comment")}
                         </button>
+                        {instalar}
                     </li>
                 }
             })
@@ -897,6 +921,7 @@ pub fn PainelProjetos() -> impl IntoView {
                 {painel_precisa}
                 {cartoes}
                 {lista_de_artefatos}
+                {move || aberto.get().map(|p| view! { <crate::components::extra_host::ExtraPorChave chave=format!("planilhas:{p}") /> })}
                 {detalhe_da_conversa}
                 {move || conversa.get().map(|id| view! {
                     <details class="projeto-renomear">

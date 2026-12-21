@@ -40,6 +40,13 @@ const COMANDOS: &[&str] = &[
     "aprovar_pr",
     "assinar_aprovacao",
     "chave_aprovacao_publica",
+    "apps_artefato",
+    "instalar_app_artefato",
+    "desinstalar_app_artefato",
+    "abrir_app_artefato",
+    "meu_app_artefato",
+    "pedido_app_artefato",
+    "responder_permissao_app",
 ];
 
 fn main() {

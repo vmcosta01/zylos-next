@@ -43,6 +43,16 @@ fn main() {
             // A página da sala (WebRTC e a cifra MLS) vem do módulo extras: no principal ela
             // passava o limite de 1 MB gzip da abertura do cockpit.
             mount_to_body(|| view! { <components::extra_host::ExtraPorChave chave="sala" /> });
+        } else if components::app_artefato::no_app().is_some() {
+            // Artefato instalado como app (F47.9): só a moldura isolada da página.
+            mount_to_body(|| {
+                view! {
+                    <nativo::PartidaDesktop>
+                        // Do módulo de extras: no principal passava o limite de 1 MB gzip.
+                        <components::extra_host::ExtraPorChave chave="app-artefato" />
+                    </nativo::PartidaDesktop>
+                }
+            });
         } else if components::pergunta_rapida::na_rapida() {
             mount_to_body(|| {
                 view! {
