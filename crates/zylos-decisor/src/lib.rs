@@ -8,6 +8,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod chat;
+pub mod sombra;
+
 /// Máximo de caracteres aceitos no campo `estado` de um [`Caso`].
 pub const LIMITE_ESTADO: usize = 8000;
 

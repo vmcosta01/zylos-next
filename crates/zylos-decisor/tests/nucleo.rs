@@ -171,3 +171,13 @@ fn rotulo_e_serde_snake_case() {
     let de_volta: Ponto = serde_json::from_str("\"triagem_prs\"").expect("desserializa");
     assert_eq!(de_volta, Ponto::TriagemPrs);
 }
+
+#[test]
+fn rejeita_id_repetido_nos_pares() {
+    let erro = Distribuicao::nova(
+        vec![("a".to_string(), 1.0), ("a".to_string(), 1.0)],
+        &[opcao("a"), opcao("b")],
+    )
+    .expect_err("id repetido deve falhar");
+    assert!(matches!(erro, ErroDecisor::RespostaInvalida(_)));
+}
