@@ -2331,3 +2331,24 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde por componente e erros sem caminhos nem valores sensíveis. Delta de 18.8 e 72.3. (Origem: `_combine_cleanup`, `HealthComponent`, `_redacted_traceback`.) | P2 | 3 |
 
 **Ordem.** 76.1 e 76.2 juntos com 72.5 e 67.2, depois 76.3, 76.4, 76.5, 76.6, 76.7, e por fim 76.8 a 76.10.
+
+## F77. Modelos de decisão: um "decisor" que escolhe com probabilidade, medido antes de mandar (aprovada pelo Victor em 2026-12-21, 11 itens, ~30 dias)
+
+**Objetivo.** Dar ao zylos um decisor: um modelo que não escreve texto, só escolhe entre opções fixas e devolve a chance de cada uma, rápido e sem resposta fora do formato. Ele entra primeiro em modo sombra, pela GhostCLI, e só substitui uma regra fixa quando o portão de avaliação provar que acerta mais. Depois, um decisor pequeno da casa é treinado de graça fora do PC com rótulos dos professores da GhostCLI. Pesquisa de 2026-12-17 (cerca de 30 modelos de decisão, receita de ajuste fino com professor, quantização e treino) em `docs/reverse-engineering/modelos-decisao-2026-12-17.md`. A guarda de placa de vídeo proposta junto (D.10) já é a 68.10 e não se repete aqui.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 77.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e devolve a probabilidade de cada uma. Começa em modo sombra (só registra o que teria decidido) nos 6 pontos: roteador de modelos (`zylos-agente/src/roteador.rs`), juiz de chamadas arriscadas (`zylos-agente/src/juiz.rs`), detector de injeção (`zylos-egress/src/injecao.rs`), 2ª etapa da triagem de mensagens (`zylos-live-comm/src/triage.rs`), triagem de PRs (`zylos-prs/src/triagem.rs`) e risco de comandos (`zylos-risco-comando`). Em segurança ele nunca decide sozinho: só soma uma opinião às regras de hoje. | P0 | 3 |
+| 77.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabilidade de cada opção. Nenhuma IA local no PC. | P0 | 2 |
+| 77.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimizado, junto da exportação de trajetórias que já existe (25.1n). | P0 | 2 |
+| 77.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibração) antes de trocar qualquer coisa; só troca quando o decisor vence sem piorar nada. Reusa 33.4 e 34.18. | P0 | 2 |
+| 77.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves (probabilidades) e exemplos contrafactuais (arXiv 2610.17205: sem professor a receita perdeu 1,9 ponto). | P1 | 3 |
+| 77.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Decider Flash) em placa de vídeo grátis (Kaggle ou Colab), com LoRA e calibração por temperatura. O treino em Python fica isolado, fora do sistema (oficina offline, por exemplo o Soup). | P1 | 5 |
+| 77.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (77.4) confere que acerto e calibração se mantêm. | P2 | 2 |
+| 77.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-2), depois de confirmar o suporte a modelos de decisão. Só anda com o sim do Victor para IA local no PC; a guarda de temperatura e energia é a da 68.10. | P2 | 3 |
+| 77.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionais no encaixe, para comparar com o decisor da casa quando houver chave paga ou placa adequada. | P2 | 1 |
+| 77.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um modelo forte da GhostCLI propõe exemplos contrafactuais ou edição pontual, a GPU grátis retreina e o portão (77.4) só aceita se melhorar sem piorar nada. O modelo forte nunca grava pesos direto. | P2 | 4 |
+| 77.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo modelo base, trocado conforme o ponto; medido no portão contra o decisor único. Roteador aprendido (MoLE) só se o ganho aparecer. | P2 | 3 |
+
+**Ordem.** 77.1 a 77.4 primeiro (já dão valor sozinhos, sem treino). Depois 77.5 e 77.6, então 77.7 e 77.9; 77.8 só com o sim do Victor; 77.10 e 77.11 depois da 77.6.
+
