@@ -39,6 +39,12 @@ pub const URL_PARAR: &str = "https://parar.zylos.invalid/";
 const OCIOSO: Duration = Duration::from_secs(20);
 /// Quantas vezes seguidas a mesma ação pode repetir antes de ser recusada.
 const REPETICOES_MAX: u32 = 3;
+/// Quantos bits do hash de diferença podem mudar antes de considerar que a tela mudou.
+const TELA_MUDOU: u32 = 10;
+/// Depois que a pessoa mexe no mouse, o agente fica parado por este tempo.
+const PAUSA_MOUSE: Duration = Duration::from_secs(3);
+/// Quantos pixels o cursor pode andar sem contar como mão da pessoa.
+const FOLGA_MOUSE: i32 = 4;
 
 /// URL e token do servidor desta partida (o gateway embutido recebe com o controle ligado).
 pub static CANAL: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
@@ -106,6 +112,8 @@ struct Sessao {
     alvo: Option<u32>,
     /// Assinatura da última ação que mexe na máquina e quantas vezes seguidas.
     repeticao: Option<(String, u32)>,
+    /// Hash de diferença do último print desta execução, para notar tela mudada.
+    visto: Option<u64>,
 }
 
 /// O servidor e o estado das sessões.
@@ -117,6 +125,10 @@ pub struct Controle {
     sessoes: Mutex<HashMap<String, Sessao>>,
     /// Até quando o Esc é do próprio agente (`computador.tecla` com esc), não da pessoa.
     injetando_ate: Mutex<Option<Instant>>,
+    /// Onde o agente deixou o cursor no último clique.
+    mouse_do_agente: Mutex<Option<(i32, i32)>>,
+    /// Quando a pessoa mexeu no mouse por último (o agente pausa por [`PAUSA_MOUSE`]).
+    pessoa_mexeu_em: Mutex<Option<Instant>>,
     barra_visivel: Mutex<bool>,
     meu_pid: u32,
     pasta_prints: PathBuf,
@@ -181,6 +193,8 @@ impl Controle {
             avisos,
             sessoes: Mutex::new(HashMap::new()),
             injetando_ate: Mutex::new(None),
+            mouse_do_agente: Mutex::new(None),
+            pessoa_mexeu_em: Mutex::new(None),
             barra_visivel: Mutex::new(false),
             meu_pid: std::process::id(),
             pasta_prints,
@@ -261,6 +275,7 @@ impl Controle {
             ultima: Instant::now(),
             alvo: None,
             repeticao: None,
+            visto: None,
         });
         if x.parada {
             return Err(Recusa::negada(
@@ -278,13 +293,39 @@ impl Controle {
         Ok(x.passos)
     }
 
-    /// Recusa mexer no mouse ou teclado enquanto a pessoa segura um modificador: a tecla
-    /// dela somaria com a do agente (Ctrl + clique, Shift + texto).
+    /// Recusa mexer no mouse ou teclado enquanto a pessoa segura um modificador (a tecla
+    /// dela somaria com a do agente: Ctrl + clique, Shift + texto) ou logo depois de ela
+    /// mexer no mouse (o cursor saiu de onde o agente o deixou): a mão da pessoa vence.
     fn sem_pessoa_no_teclado(&self) -> Result<(), Recusa> {
         if self.maquina.modificador_apertado() {
             return Err(Recusa::negada(
                 "a pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema; espere e tente de novo",
             ));
+        }
+        let mut deixado = self
+            .mouse_do_agente
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let (Some(atual), Some(d)) = (self.maquina.posicao_mouse(), *deixado) {
+            if (atual.0 - d.0).abs() > FOLGA_MOUSE || (atual.1 - d.1).abs() > FOLGA_MOUSE {
+                *self
+                    .pessoa_mexeu_em
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                *deixado = Some(atual);
+            }
+        }
+        drop(deixado);
+        if let Some(t) = *self
+            .pessoa_mexeu_em
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
+            if t.elapsed() < PAUSA_MOUSE {
+                return Err(Recusa::negada(
+                    "a pessoa mexeu no mouse; o agente pausou. Espere a pessoa soltar o mouse, capture a tela de novo e tente outra vez",
+                ));
+            }
         }
         Ok(())
     }
@@ -334,6 +375,34 @@ impl Controle {
         if let Some(x) = s.get_mut(execucao) {
             x.alvo = Some(id);
         }
+    }
+
+    fn marcar_visto(&self, execucao: &str, h: u64) {
+        let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = s.get_mut(execucao) {
+            x.visto = Some(h);
+        }
+    }
+
+    /// Recusa se a tela mudou demais desde o último print desta execução: o modelo
+    /// precisa capturar de novo e conferir antes de agir em coordenadas velhas.
+    fn conferir_tela(&self, execucao: &str) -> Result<(), Recusa> {
+        let h = self
+            .sessoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(execucao)
+            .and_then(|x| x.visto);
+        if let Some(h) = h {
+            if let Ok(t) = self.maquina.tela() {
+                if (h ^ impressao(&t.imagem)).count_ones() > TELA_MUDOU {
+                    return Err(Recusa::negada(
+                        "a tela mudou desde o último print: use computador.capturar_tela e confira antes de agir",
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A janela que vai receber o teclado. Se o foco saiu da janela que o agente focou nesta
@@ -469,6 +538,7 @@ impl Controle {
                 })?;
                 // Nenhuma janela bloqueada à vista (senha, banco) entra no print.
                 let tela = m.tela().map_err(Recusa::falhou)?;
+                self.marcar_visto(&p.execucao, impressao(&tela.imagem));
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
                 if let Some(b) = js.iter().find(|j| {
                     !j.minimizada
@@ -496,6 +566,7 @@ impl Controle {
             }
             "clicar" => {
                 self.sem_pessoa_no_teclado()?;
+                self.conferir_tela(&p.execucao)?;
                 let x = a["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
                 let y = a["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
                 let (largura, origem) = m.geometria().map_err(Recusa::falhou)?;
@@ -517,6 +588,10 @@ impl Controle {
                 };
                 let duplo = a["duplo"].as_bool().unwrap_or(false);
                 m.clicar(tx, ty, botao, duplo).map_err(Recusa::falhou)?;
+                *self
+                    .mouse_do_agente
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some((tx, ty));
                 std::thread::sleep(Duration::from_millis(400));
                 self.depois(
                     p,
@@ -527,6 +602,7 @@ impl Controle {
             }
             "digitar" => {
                 self.sem_pessoa_no_teclado()?;
+                self.conferir_tela(&p.execucao)?;
                 let texto = a["texto"]
                     .as_str()
                     .ok_or_else(|| Recusa::invalida("falta o texto"))?;
@@ -549,6 +625,7 @@ impl Controle {
             }
             "tecla" => {
                 self.sem_pessoa_no_teclado()?;
+                self.conferir_tela(&p.execucao)?;
                 let tecla = a["tecla"]
                     .as_str()
                     .ok_or_else(|| Recusa::invalida("falta a tecla"))?;
@@ -630,6 +707,7 @@ impl Controle {
                          imagem antes de seguir; não repita o clique às cegas."
                     });
                 }
+                self.marcar_visto(&p.execucao, impressao(&tela.imagem));
                 if let Ok((png, _, _)) = png_da_tela(&tela.imagem) {
                     rastro["print"] = json!(self.guardar(p, passo, &png));
                     imagem_png = Some(base64::engine::general_purpose::STANDARD.encode(&png));
@@ -658,6 +736,24 @@ impl Controle {
 fn nonce_da_subida() -> &'static str {
     static NONCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NONCE.get_or_init(nonce_captura::gerar)
+}
+
+/// Hash de diferença 9x8 da imagem: reduz para cinza, encolhe para 9x8 e compara cada
+/// pixel com o vizinho da direita (bit i = p[x][y] > p[x+1][y]).
+fn impressao(img: &image::RgbaImage) -> u64 {
+    let cinza = image::imageops::grayscale(img);
+    let p = image::imageops::resize(&cinza, 9, 8, image::imageops::FilterType::Triangle);
+    let mut h = 0u64;
+    let mut i = 0u64;
+    for y in 0..8u32 {
+        for x in 0..8u32 {
+            if p[(x, y)].0[0] > p[(x + 1, y)].0[0] {
+                h |= 1 << i;
+            }
+            i += 1;
+        }
+    }
+    h
 }
 
 /// A imagem que o modelo vê: encolhida para [`regras::LARGURA_MAXIMA`], em PNG.
@@ -852,9 +948,11 @@ mod tests {
         foco_titulo: Mutex<String>,
         /// Janela com o foco (0 = a do Bloco de Notas).
         foco_em: Mutex<u32>,
+        imagem: Mutex<image::RgbaImage>,
         senha: bool,
         feitos: Mutex<Vec<String>>,
         modificador: std::sync::atomic::AtomicBool,
+        mouse: Mutex<Option<(i32, i32)>>,
     }
 
     impl Maquina for Falsa {
@@ -895,7 +993,7 @@ mod tests {
         }
         fn tela(&self) -> Result<Tela, String> {
             // Depois do primeiro clique aparece um quadrado branco: a tela muda uma vez só.
-            let mut imagem = image::RgbaImage::new(1600, 600);
+            let mut imagem = self.imagem.lock().unwrap().clone();
             if self
                 .feitos
                 .lock()
@@ -943,6 +1041,9 @@ mod tests {
         fn modificador_apertado(&self) -> bool {
             self.modificador.load(Ordering::SeqCst)
         }
+        fn posicao_mouse(&self) -> Option<(i32, i32)> {
+            *self.mouse.lock().unwrap()
+        }
         fn soltar_tudo(&self) -> Result<(), String> {
             self.feitos.lock().unwrap().push("soltar".into());
             Ok(())
@@ -978,6 +1079,7 @@ mod tests {
     ) {
         let d = tempfile::tempdir().unwrap();
         let m = Arc::new(Falsa {
+            imagem: Mutex::new(image::RgbaImage::new(1600, 600)),
             senha,
             ..Default::default()
         });
@@ -1051,6 +1153,55 @@ mod tests {
         let v = c.atender(Some(&aut(&c)), clicar()).await.unwrap();
         assert!(v["texto"].as_str().unwrap().contains("NÃO mudou"), "{v}");
         assert_eq!(v["dados"]["rastro"]["tela_mudou"], false);
+    }
+
+    #[tokio::test]
+    async fn clique_recusado_se_a_tela_mudou_desde_o_print() {
+        let (c, m, _av, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        *m.imagem.lock().unwrap() = image::RgbaImage::from_fn(1600, 600, |x, _| {
+            if (x / 100) % 2 == 0 {
+                image::Rgba([255, 255, 255, 255])
+            } else {
+                image::Rgba([0, 0, 0, 255])
+            }
+        });
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("a tela mudou"), "{e:?}");
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        let v = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100})),
+            )
+            .await
+            .unwrap();
+        assert!(v["imagem_png"].is_string());
+    }
+
+    #[test]
+    fn impressao_igual_para_a_mesma_imagem() {
+        let listras = image::RgbaImage::from_fn(1600, 600, |x, _| {
+            if (x / 100) % 2 == 0 {
+                image::Rgba([255, 255, 255, 255])
+            } else {
+                image::Rgba([0, 0, 0, 255])
+            }
+        });
+        assert_eq!(impressao(&listras), impressao(&listras));
+        let lisa = image::RgbaImage::new(1600, 600);
+        let bits = (impressao(&listras) ^ impressao(&lisa)).count_ones();
+        assert!(bits > TELA_MUDOU, "bits={bits}");
     }
 
     #[tokio::test]
@@ -1257,6 +1408,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(m.feitos.lock().unwrap()[0], "digitar oi");
+    }
+
+    #[tokio::test]
+    async fn mouse_mexido_pela_pessoa_pausa_o_agente() {
+        let (c, m, _, _d) = montar(false, true);
+        *c.mouse_do_agente.lock().unwrap() = Some((10, 10));
+        *m.mouse.lock().unwrap() = Some((12, 13));
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "a"})))
+            .await
+            .unwrap();
+        *m.mouse.lock().unwrap() = Some((300, 200));
+        let e = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "b"})))
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("mexeu no mouse"), "{e:?}");
+        assert_eq!(*c.mouse_do_agente.lock().unwrap(), Some((300, 200)));
+        *c.pessoa_mexeu_em.lock().unwrap() = Some(Instant::now() - PAUSA_MOUSE);
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "c"})))
+            .await
+            .unwrap();
+        assert_eq!(m.feitos.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

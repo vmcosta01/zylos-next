@@ -185,6 +185,10 @@ impl Capacidades {
     }
 }
 
+/// Teto de saída da sondagem de ferramentas. Modelos que raciocinam gastam os primeiros tokens
+/// pensando; com 64 a resposta era cortada antes da chamada e o modelo caía no modo por texto.
+const MAX_TOKENS_SONDAGEM: u32 = 1024;
+
 fn avisar_espera(espera: Duration, motivo: &str) {
     let a = AvisoEspera {
         segundos: espera.as_secs().max(1),
@@ -669,23 +673,38 @@ impl CerebroProvedor {
         let msgs = [Mensagem::usuario(
             "Chame a ferramenta eco com texto \"ok\". Não escreva mais nada.",
         )];
-        let nativo = match self
-            .chamar("", &msgs, &eco, EscolhaFerramenta::Auto, Some(64))
+        let (nativo, inconclusiva) = match self
+            .chamar(
+                "",
+                &msgs,
+                &eco,
+                EscolhaFerramenta::Auto,
+                Some(MAX_TOKENS_SONDAGEM),
+            )
             .await
         {
             // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
             // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
-            Ok(r) => !r.chamadas.is_empty(),
-            Err(e) if recusa_por_ferramentas(&e) => false,
+            Ok(r) if !r.chamadas.is_empty() => (true, false),
+            // Cortada no limite sem chamada não prova nada (o modelo pode ter gastado tudo
+            // raciocinando): usa o nativo nesta execução e sonda de novo na próxima.
+            Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
+                (true, true)
+            }
+            Ok(_) => (false, false),
+            Err(e) if recusa_por_ferramentas(&e) => (false, false),
             Err(e) => return Err(e),
         };
         tracing::info!(
             provedor = %self.provedor.nome,
             modelo = %self.modelo,
             nativo,
+            inconclusiva,
             "sondagem de chamada de ferramentas"
         );
-        capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        if !inconclusiva {
+            capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        }
         Ok(nativo)
     }
 
