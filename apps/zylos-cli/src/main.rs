@@ -29,6 +29,7 @@ mod canais;
 mod caso;
 mod citacoes;
 mod contexto;
+mod decisor;
 mod desinstalar;
 mod djen;
 mod documentos;
@@ -363,6 +364,8 @@ enum Commands {
     Djen(djen::ArgsDjen),
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Decisor em sombra (F77): portão e exportação
+    Decisor(decisor::ArgsDecisor),
     /// Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
     Documentos(documentos::ArgsDocumentos),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
@@ -542,7 +545,8 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Politicas(_)
-            | Commands::Portao(_)
+ | Commands::Portao(_)
+ | Commands::Decisor(_)
             | Commands::Citacoes(_)
             | Commands::Processo(_)
             | Commands::Audiencia(_)
@@ -662,6 +666,7 @@ async fn principal() -> Result<()> {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
         Commands::Audiencia(a) => audiencia::rodar(a)?,
