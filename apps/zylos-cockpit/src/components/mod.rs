@@ -47,6 +47,7 @@ pub(crate) mod rolagem_chat;
 pub mod sala;
 pub mod sala_cifra;
 pub mod spaces_rail;
+pub mod terminais;
 pub mod tokens_panel;
 pub mod versoes;
 pub mod visao_diff;
