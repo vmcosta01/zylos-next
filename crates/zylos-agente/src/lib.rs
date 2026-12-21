@@ -91,6 +91,7 @@ pub mod mascara_provedor;
 pub mod minerador;
 pub mod minificar;
 pub mod modelo_economico;
+pub mod modo_direto;
 pub mod modos;
 pub mod objetivo;
 pub mod observacoes;

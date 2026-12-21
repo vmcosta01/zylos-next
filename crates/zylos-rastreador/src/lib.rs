@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ajuste;
+pub mod ancoragem;
 pub mod clonar;
 pub mod extrair;
 pub mod ferramenta;

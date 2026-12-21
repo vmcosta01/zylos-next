@@ -8,7 +8,9 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
 use clap::Subcommand;
-use zylos_ferramentas::mcp::{caminho_do_ambiente, ArquivoMcp, ConfigServidor, PRESET_GOOGLE};
+use zylos_ferramentas::mcp::{
+    caminho_do_ambiente, ArquivoMcp, ConfigServidor, PRESET_GOOGLE, PRESET_ZWORD,
+};
 use zylos_ferramentas::mcp_oauth::{self, OpcoesLogin};
 
 #[derive(Subcommand, Debug, Clone)]
@@ -34,12 +36,15 @@ pub enum McpAcao {
     },
     /// Lista os servidores MCP do mcp.toml e se há login guardado
     Listar,
-    /// Acrescenta ao mcp.toml um conjunto pronto de servidores (google)
+    /// Acrescenta ao mcp.toml um conjunto pronto de servidores (google, zword)
     Preset {
         nome: String,
         /// JSON do cliente OAuth (padrão: ~/.zylos/google-cliente.json)
         #[arg(long)]
         cliente: Option<String>,
+        /// SHA-256 do programa baixado (obrigatório no zword)
+        #[arg(long)]
+        sha256: Option<String>,
     },
 }
 
@@ -54,7 +59,11 @@ pub async fn rodar(acao: McpAcao) -> Result<()> {
             arquivo,
         } => crate::mcp_inscrever::inscrever(cliente, bot.as_deref(), desfazer, arquivo),
         McpAcao::Listar => listar(),
-        McpAcao::Preset { nome, cliente } => preset(&nome, cliente.as_deref()),
+        McpAcao::Preset {
+            nome,
+            cliente,
+            sha256,
+        } => preset(&nome, cliente.as_deref(), sha256.as_deref()),
     }
 }
 
@@ -201,7 +210,7 @@ fn texto_com_preset(
         if !texto.is_empty() && !texto.ends_with('\n') {
             texto.push('\n');
         }
-        texto.push_str("\n# Preset google (F55)\n");
+        texto.push_str("\n# Preset do zylos\n");
         texto.push_str(&toml::to_string(&Novos {
             servidor: novos.clone(),
         })?);
@@ -210,16 +219,46 @@ fn texto_com_preset(
     Ok((texto, nomes(&novos), nomes(&ja)))
 }
 
-fn preset(nome: &str, cliente: Option<&str>) -> Result<()> {
-    if nome != "google" {
-        bail!("não há preset {nome:?}; os que existem: google");
-    }
-    let mut preset = ArquivoMcp::de_toml(PRESET_GOOGLE).map_err(|e| anyhow!(e))?;
-    if let Some(c) = cliente {
-        for s in &mut preset.servidores {
-            s.oauth_cliente_arquivo = Some(c.to_string());
+/// O preset zword com a pasta do zylos nos argumentos e o SHA-256 do programa fixado.
+fn preset_zword(casa: &Path, sha256: Option<&str>) -> Result<ArquivoMcp> {
+    let Some(h) = sha256 else {
+        bail!(
+            "o zword precisa do SHA-256 do zword-mcp baixado: \
+             zylos-cli mcp preset zword --sha256 <hash> (confira o hash na página de versões do projeto)"
+        );
+    };
+    let mut preset = ArquivoMcp::de_toml(PRESET_ZWORD).map_err(|e| anyhow!(e))?;
+    let casa = casa.to_string_lossy().replace('\\', "/");
+    for s in &mut preset.servidores {
+        s.sha256_comando = Some(h.trim().to_ascii_lowercase());
+        for a in &mut s.args {
+            *a = a.replace("{casa}", &casa);
         }
     }
+    let texto = toml::to_string(&preset)?;
+    ArquivoMcp::de_toml(&texto).map_err(|e| anyhow!(e))
+}
+
+fn preset(nome: &str, cliente: Option<&str>, sha256: Option<&str>) -> Result<()> {
+    let preset = match nome {
+        "google" => {
+            let mut preset = ArquivoMcp::de_toml(PRESET_GOOGLE).map_err(|e| anyhow!(e))?;
+            if let Some(c) = cliente {
+                for s in &mut preset.servidores {
+                    s.oauth_cliente_arquivo = Some(c.to_string());
+                }
+            }
+            preset
+        }
+        "zword" => {
+            let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+            for pasta in ["loja", "amostras"] {
+                std::fs::create_dir_all(casa.join("zword").join(pasta))?;
+            }
+            preset_zword(&casa, sha256)?
+        }
+        _ => bail!("não há preset {nome:?}; os que existem: google, zword"),
+    };
     let caminho = caminho_mcp();
     let atual = match std::fs::read_to_string(&caminho) {
         Ok(t) => t,
@@ -238,7 +277,9 @@ fn preset(nome: &str, cliente: Option<&str>) -> Result<()> {
     if !ja.is_empty() {
         println!("Já existiam (sem mudança): {}", ja.join(", "));
     }
-    println!("Próximo passo: zylos-cli mcp login google");
+    if nome == "google" {
+        println!("Próximo passo: zylos-cli mcp login google");
+    }
     Ok(())
 }
 
@@ -255,6 +296,19 @@ mod tests {
 
     fn preset() -> ArquivoMcp {
         ArquivoMcp::de_toml(PRESET_GOOGLE).unwrap()
+    }
+
+    #[test]
+    fn preset_zword_exige_hash_e_preenche_a_casa() {
+        let casa = Path::new("/casa/zylos");
+        assert!(preset_zword(casa, None).is_err());
+        let h = "AB".repeat(32);
+        let p = preset_zword(casa, Some(&h)).unwrap();
+        let s = &p.servidores[0];
+        assert_eq!(s.sha256_comando.as_deref(), Some("ab".repeat(32).as_str()));
+        assert!(s.args.contains(&"/casa/zylos/zword/loja".to_string()));
+        assert!(s.args.iter().all(|a| !a.contains("{casa}")));
+        assert!(preset_zword(casa, Some("xyz")).is_err());
     }
 
     #[test]

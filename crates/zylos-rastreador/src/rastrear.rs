@@ -24,6 +24,7 @@ use zylos_ferramentas::roteiro::{AcaoPagina, CookieSimples, Roteiro};
 use zylos_ferramentas::web::{baixar, baixar_com_cookies, OpcoesWeb};
 
 use crate::ajuste::{ajustado, cobertura, nota_link, palavras};
+use crate::ancoragem::{ancorar, desafio_anti_robo, ERRO_DESAFIO};
 use crate::extrair::{
     analisar, conferir, mesmo_site, normalizar, por_seletores, Documento, EsquemaSeletores,
 };
@@ -733,6 +734,9 @@ impl Rastreador {
                 acoes: p.acoes.clone(),
             };
             let html = r.renderizar_roteiro(url.as_str(), &roteiro).await?;
+            if desafio_anti_robo(200, &html) {
+                return Err(ERRO_DESAFIO.to_string());
+            }
             return Ok((200, html, false, true));
         }
         let com_sessao = !sessao.cookies.is_empty();
@@ -761,6 +765,11 @@ impl Rastreador {
             if let Some(c) = cache {
                 return Ok((200, c.html, true, false));
             }
+        }
+        if (pag.status >= 400 || pag.status < 300)
+            && desafio_anti_robo(pag.status, &String::from_utf8_lossy(&pag.corpo))
+        {
+            return Err(ERRO_DESAFIO.to_string());
         }
         if pag.status >= 400 {
             return Err(format!("HTTP {}", pag.status));
@@ -863,7 +872,9 @@ impl Rastreador {
                         Err(es) => es.map(|e| format!("{}: {e}", e.instance_path)).collect(),
                     };
                     if erros.is_empty() {
-                        return Ok(v);
+                        // F65.15: o que não está na página vira null (não inventar).
+                        let pagina = format!("{}\n{}", doc.titulo, doc.markdown);
+                        return Ok(ancorar(&v, &pagina).0);
                     }
                     ultimo = erros.join("; ");
                 }
@@ -1007,7 +1018,12 @@ impl Rastreador {
                             cookies: sessao.cookies.clone(),
                             acoes: Vec::new(),
                         };
-                        if let Ok(h) = r.renderizar_roteiro(u.as_str(), &roteiro).await {
+                        if let Some(h) = r
+                            .renderizar_roteiro(u.as_str(), &roteiro)
+                            .await
+                            .ok()
+                            .filter(|h| !desafio_anti_robo(200, h))
+                        {
                             html = h;
                             doc = analisar(&html, &u);
                             renderizada = true;
