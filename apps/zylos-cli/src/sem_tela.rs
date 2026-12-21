@@ -246,6 +246,97 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
     }
 }
 
+/// Resposta final de um bot pedida por outro comando (F50.8, F50.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RespostaBot {
+    pub texto: String,
+    /// A resposta bateu no teto de tokens e veio cortada.
+    pub cortada: bool,
+}
+
+/// Dá `pedido` ao bot em modo plano (só leitura: nenhuma ferramenta muda nada), espera o fim e
+/// devolve o texto final. Parar à espera de uma pessoa, falhar ou passar de `max_segundos` é
+/// erro; resposta cortada volta com `cortada`.
+pub async fn resposta_do_bot(
+    base: &str,
+    bot: &str,
+    pedido: &str,
+    max_segundos: u64,
+) -> Result<RespostaBot> {
+    let o = Opcoes {
+        pedido: pedido.to_string(),
+        modo: Some("plano".into()),
+        max_segundos: Some(max_segundos),
+        ..Default::default()
+    };
+    let c = crate::http::cliente(Duration::from_secs(60))?;
+    let url = |caminho: &str| format!("{}/api/v1/{caminho}", base.trim_end_matches('/'));
+    let r = c
+        .post(url(&format!("bots/{bot}/executar")))
+        .json(&corpo(&o, None))
+        .send()
+        .await
+        .context("não deu para falar com o gateway")?;
+    let status = r.status();
+    let v: Value = r.json().await.unwrap_or(Value::Null);
+    anyhow::ensure!(
+        status.is_success(),
+        "HTTP {status}: {}",
+        v["detail"]
+            .as_str()
+            .or_else(|| v["title"].as_str())
+            .unwrap_or("")
+    );
+    let id = v["execucao_id"]
+        .as_str()
+        .context("o gateway não devolveu execucao_id")?
+        .to_string();
+    let prazo = tokio::time::Instant::now() + Duration::from_secs(max_segundos.saturating_add(60));
+    loop {
+        anyhow::ensure!(
+            tokio::time::Instant::now() < prazo,
+            "a execução {id} passou de {max_segundos} s sem terminar"
+        );
+        let r = c
+            .get(url(&format!("execucoes/{id}")))
+            .send()
+            .await
+            .context("não deu para falar com o gateway")?;
+        anyhow::ensure!(r.status().is_success(), "HTTP {}", r.status());
+        let e: Value = r.json().await.context("resposta ilegível do gateway")?;
+        if let Some(resposta) = fim_da_resposta(&e) {
+            return resposta.with_context(|| format!("execução {id} do bot {bot}"));
+        }
+        tokio::time::sleep(INTERVALO).await;
+    }
+}
+
+/// `None` enquanto a execução roda; depois, o texto final, `cortada` ou o erro.
+fn fim_da_resposta(e: &Value) -> Option<Result<RespostaBot>> {
+    let codigo = codigo_saida(e)?;
+    if e["motivo_fim"] == "truncada" {
+        return Some(Ok(RespostaBot {
+            texto: e["resposta"].as_str().unwrap_or_default().to_string(),
+            cortada: true,
+        }));
+    }
+    Some(match (codigo, e["resposta"].as_str()) {
+        (OK, Some(t)) => Ok(RespostaBot {
+            texto: t.to_string(),
+            cortada: false,
+        }),
+        (OK, None) => Err(anyhow::anyhow!("terminou sem resposta")),
+        (PRECISA_PESSOA, _) => Err(anyhow::anyhow!("parou à espera de uma pessoa")),
+        _ => Err(anyhow::anyhow!(
+            "{}",
+            e["erro"]
+                .as_str()
+                .or_else(|| e["motivo_fim"].as_str())
+                .unwrap_or("falhou")
+        )),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +366,25 @@ mod tests {
             codigo_saida(&json!({"estado": "novo_estado"})),
             Some(FALHOU)
         );
+    }
+
+    #[test]
+    fn fim_da_resposta_do_bot() {
+        assert!(fim_da_resposta(&json!({"estado": "rodando"})).is_none());
+        let r = fim_da_resposta(&json!({"estado": "concluida", "resposta": "oi"}));
+        assert_eq!(
+            r.unwrap().unwrap(),
+            RespostaBot {
+                texto: "oi".into(),
+                cortada: false
+            }
+        );
+        let r = fim_da_resposta(&json!({"estado": "falhou", "motivo_fim": "truncada"}));
+        assert!(r.unwrap().unwrap().cortada);
+        let r = fim_da_resposta(&json!({"estado": "aguardando_aprovacao"}));
+        assert!(format!("{:#}", r.unwrap().unwrap_err()).contains("pessoa"));
+        let r = fim_da_resposta(&json!({"estado": "falhou", "erro": "sem chave"}));
+        assert!(format!("{:#}", r.unwrap().unwrap_err()).contains("sem chave"));
     }
 
     #[test]

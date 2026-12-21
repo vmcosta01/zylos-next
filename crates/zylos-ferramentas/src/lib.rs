@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod a2a;
+pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
 pub mod armazem;

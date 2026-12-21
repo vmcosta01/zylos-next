@@ -468,10 +468,49 @@ async fn triagem_do_dia(
         return;
     }
     let situacoes = crate::triagem::montar(forja, prs, estado, cfg).await;
-    let texto = crate::triagem::resumo(&crate::triagem::ordenar(situacoes), &hoje);
+    let mut texto = crate::triagem::resumo(&crate::triagem::ordenar(situacoes), &hoje);
+    // 51.6: só PR de risco alto ou parado além do histórico entra no "o que precisa de você".
+    let fila = crate::auditavel::avisos(&estado.medidas, agora);
+    if !fila.is_empty() {
+        texto.push_str("\nPrecisa de você na fila de revisão:\n- ");
+        texto.push_str(&fila.join("\n- "));
+    }
     estado.avisar_uma_vez(chave);
     avisos.avisar(&Aviso::texto(texto.clone())).await;
     r.avisos.push(texto);
+}
+
+/// 51.6: atualiza a vida de cada PR na fila de revisão. O risco sai dos arquivos na primeira
+/// vez que o PR aparece; os comentários só são lidos enquanto o 1º ainda não chegou.
+async fn medir(forja: &dyn Forja, estado: &mut Estado, prs: &[Pr], agora: &str) {
+    use crate::auditavel::{risco_dos_caminhos, Medida};
+    for pr in prs {
+        if let std::collections::btree_map::Entry::Vacant(vaga) = estado.medidas.entry(pr.numero) {
+            let Ok(arquivos) = forja.arquivos(pr.numero).await else {
+                continue;
+            };
+            let caminhos: Vec<String> = arquivos.into_iter().map(|a| a.caminho).collect();
+            vaga.insert(Medida::nova(risco_dos_caminhos(&caminhos), &pr.criado_em));
+        }
+        let falta_comentario = estado
+            .medidas
+            .get(&pr.numero)
+            .is_some_and(|m| m.primeiro_comentario_em.is_none());
+        let tem_comentario = falta_comentario
+            && forja
+                .comentarios(pr.numero)
+                .await
+                .is_ok_and(|c| !c.is_empty());
+        if let Some(m) = estado.medidas.get_mut(&pr.numero) {
+            m.observar(pr.rascunho, &pr.sha, tem_comentario, agora);
+        }
+    }
+    for (numero, m) in estado.medidas.iter_mut() {
+        if m.saiu_em.is_none() && !prs.iter().any(|p| p.numero == *numero) {
+            m.saiu_em = Some(agora.to_string());
+        }
+    }
+    crate::auditavel::podar(&mut estado.medidas);
 }
 
 fn dia(agora: &str) -> String {
@@ -522,6 +561,7 @@ async fn rodar_dentro(
         }
     };
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
+    medir(forja, estado, &prs, agora).await;
     triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
 
     let autores = cfg.autores();
@@ -742,22 +782,44 @@ async fn rodar_dentro(
         let origem = cfg.origem(pr);
         let mut decisao = regras::avaliar(&origem, &arquivos, &cfg.regras);
         // F58.11: PR de bot que afrouxa teste não entra por regra; pede o sim com o motivo.
+        let mexe_em_spec = arquivos
+            .iter()
+            .any(|a| crate::eco::e_spec_ou_skill(&a.caminho));
         if matches!(decisao, Decisao::PorRegra { .. })
             && matches!(origem, Origem::Bot(_) | Origem::TrilhaD)
-            && arquivos.iter().any(|a| a.caminho.ends_with(".rs"))
+            && (mexe_em_spec || arquivos.iter().any(|a| a.caminho.ends_with(".rs")))
         {
-            let afrouxa = match repo.contexto_revisao(pr) {
-                Some((_, _, diff)) => crate::eco::classificar(&diff),
-                None => (crate::eco::Mudanca::Neutra, Vec::new()),
-            };
-            if afrouxa.0 == crate::eco::Mudanca::Afrouxamento {
-                decisao = Decisao::PedirSim {
-                    motivos: afrouxa
-                        .1
+            let diff = repo
+                .contexto_revisao(pr)
+                .map(|(_, _, d)| d)
+                .unwrap_or_default();
+            let (classe, afrouxos) = crate::eco::classificar(&diff);
+            let mut motivos: Vec<String> = Vec::new();
+            if classe == crate::eco::Mudanca::Afrouxamento {
+                motivos.extend(
+                    afrouxos
                         .into_iter()
-                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}"))
-                        .collect(),
-                };
+                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}")),
+                );
+            }
+            motivos.extend(
+                crate::eco::polaridade(&diff)
+                    .into_iter()
+                    .map(|m| format!("teste escrito por bot (F58.11): {m}")),
+            );
+            if mexe_em_spec {
+                let corpo = forja
+                    .corpo(pr.numero)
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                let mudados: Vec<String> = arquivos.iter().map(|a| a.caminho.clone()).collect();
+                motivos
+                    .extend(crate::eco::fontes(&corpo, &mudados).map(|m| format!("(F58.11) {m}")));
+            }
+            if !motivos.is_empty() {
+                decisao = Decisao::PedirSim { motivos };
             }
         }
         match decisao {
@@ -1712,6 +1774,50 @@ mod testes_trem {
         ) -> Result<Option<Vec<String>>, ErroForja> {
             Ok(self.entre.clone())
         }
+    }
+
+    #[tokio::test]
+    async fn medir_guarda_risco_fila_e_saida() {
+        let p = Pr {
+            numero: 7,
+            titulo: "t".into(),
+            ramo: "x".into(),
+            base: "master".into(),
+            sha: "a".into(),
+            autor: "dono".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: "2026-12-01T00:00:00Z".into(),
+        };
+        let forja = ForjaFalsa {
+            prs: vec![p.clone()],
+            arquivos: vec![ArquivoMudado {
+                caminho: ".github/workflows/ci.yml".into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: crate::modelo::StatusArquivo::Modificado,
+            }],
+            ..Default::default()
+        };
+        let mut estado = Estado::default();
+        medir(
+            &forja,
+            &mut estado,
+            std::slice::from_ref(&p),
+            "2026-12-01T02:00:00Z",
+        )
+        .await;
+        let m = &estado.medidas[&7];
+        assert_eq!(m.risco, crate::auditavel::Risco::Alto);
+        assert_eq!(m.pronto_em.as_deref(), Some("2026-12-01T02:00:00Z"));
+        assert_eq!(m.rodadas, 1);
+        // Sem comentários na forja falsa: o 1º comentário segue em aberto.
+        assert_eq!(m.primeiro_comentario_em, None);
+        medir(&forja, &mut estado, &[], "2026-12-01T05:00:00Z").await;
+        assert_eq!(
+            estado.medidas[&7].saiu_em.as_deref(),
+            Some("2026-12-01T05:00:00Z")
+        );
     }
 
     #[derive(Default)]

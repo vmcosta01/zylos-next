@@ -27,6 +27,7 @@ crates/zylos-browser/src/cdp.rs  # Comunica via WebSocket com o navegador local 
 crates/zylos-ferramentas/src/computador.rs  # Envia ações para o servidor de controle do computador local.
 crates/zylos-ferramentas/src/mcp.rs  # Cliente para interagir com servidores MCP locais ou controlados pelo gateway.
 crates/zylos-ferramentas/src/previa.rs  # Gera prévias executando scripts e consultando URLs de desenvolvimento locais.
+crates/zylos-ferramentas/src/acordar.rs  # Wake-on-LAN (F61.15): só manda o pacote mágico (FF×6 + MAC×16) por broadcast UDP na rede local; não leva dados da pessoa.
 crates/zylos-pensar/src/ciclo_local.rs  # Consulta saúde, status e lista de modelos de servidores LLM locais (Ollama).
 crates/zylos-pensar/src/descoberta.rs  # Descobre modelos e serviços de IA rodando na rede local via UDP/TCP.
 crates/zylos-sandbox/src/cliente.rs  # Cliente HTTP para interagir com o serviço de sandbox isolado local.

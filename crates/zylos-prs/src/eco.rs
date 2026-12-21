@@ -182,6 +182,92 @@ pub fn classificar(diff: &str) -> (Mudanca, Vec<String>) {
     (pior, motivos)
 }
 
+/// Caminho de spec ou skill (F58.11).
+pub fn e_spec_ou_skill(caminho: &str) -> bool {
+    caminho.starts_with("specs/")
+        || caminho.starts_with("skills/")
+        || caminho.rsplit('/').next() == Some("SKILL.md")
+}
+
+/// F58.11, duas fontes além do código: PR que muda spec ou skill precisa, no corpo, de uma
+/// linha "Fontes:" seguida de ao menos dois itens `- ...` que não citam arquivo mudado no PR
+/// (a spec não pode ter como fonte o próprio corpo que mudou). `None` = ok ou nada a pedir.
+pub fn fontes(corpo: &str, mudados: &[String]) -> Option<String> {
+    if !mudados.iter().any(|m| e_spec_ou_skill(m)) {
+        return None;
+    }
+    let mut linhas = corpo.lines().map(str::trim);
+    linhas.find(|l| l.to_lowercase().starts_with("fontes:"));
+    let validas = linhas
+        .take_while(|l| !l.is_empty())
+        .filter_map(|l| l.strip_prefix("- "))
+        .filter(|item| !mudados.iter().any(|m| cita(item, m)))
+        .count();
+    (validas < 2)
+        .then(|| format!("spec ou skill mudou sem duas fontes além do código (achei {validas})"))
+}
+
+/// O item cita o arquivo mudado: pelo caminho (sem `./` nem barras repetidas) ou pelo nome.
+fn cita(item: &str, mudado: &str) -> bool {
+    let mut normal = item.replace("./", "");
+    while normal.contains("//") {
+        normal = normal.replace("//", "/");
+    }
+    let nome = mudado.rsplit('/').next().unwrap_or(mudado);
+    normal.contains(mudado) || normal.contains(nome)
+}
+
+/// Linha acrescentada que confere um caso que deve falhar ou ser negado.
+fn confere_falha(l: &str) -> bool {
+    [
+        "assert!(!",
+        "assert_ne!(",
+        ".is_err()",
+        ".is_none()",
+        "Err(",
+        "#[should_panic",
+        ".unwrap_err()",
+    ]
+    .iter()
+    .any(|p| l.contains(p))
+        || (l.contains("matches!(") && l.contains("None"))
+}
+
+/// F58.11, dupla polaridade (aproximação estática): arquivo `.rs` em que o diff põe teste
+/// novo precisa, nas linhas acrescentadas, de ao menos um caso que deve falhar. Teste que só
+/// confere o caminho feliz costuma ser eco do código. Devolve um motivo por arquivo.
+pub fn polaridade(diff: &str) -> Vec<String> {
+    let mut por: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+    let mut atual: Option<String> = None;
+    for linha in diff.lines() {
+        if linha.starts_with("diff --git ") {
+            atual = None;
+            continue;
+        }
+        if let Some(caminho) = linha.strip_prefix("+++ ") {
+            let caminho = caminho.strip_prefix("b/").unwrap_or(caminho);
+            atual = caminho.ends_with(".rs").then(|| caminho.to_string());
+            continue;
+        }
+        let (Some(arq), Some(texto)) = (&atual, linha.strip_prefix('+')) else {
+            continue;
+        };
+        let t = texto.trim();
+        if t.starts_with("//") {
+            continue;
+        }
+        let (teste_novo, falha) = por.entry(arq.clone()).or_default();
+        *teste_novo |= t.starts_with("#[test]") || t.starts_with("#[tokio::test");
+        // Só conta a partir do primeiro teste novo: `Err(` no código de produção do mesmo
+        // arquivo não vale como caso de falha do teste.
+        *falha |= *teste_novo && confere_falha(t);
+    }
+    por.into_iter()
+        .filter(|(_, (teste_novo, falha))| *teste_novo && !*falha)
+        .map(|(arq, _)| format!("{arq}: teste novo sem caso que deve falhar (dupla polaridade)"))
+        .collect()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -268,6 +354,50 @@ mod testes {
         assert_eq!(classificar(&d).0, Mudanca::Neutra);
         let d = diff("docs/a.md", false, &["-assert!(x)"]);
         assert_eq!(classificar(&d).0, Mudanca::Neutra);
+    }
+
+    #[test]
+    fn spec_precisa_de_duas_fontes_que_nao_sejam_o_proprio_arquivo() {
+        let mudados = vec!["specs/regra.md".to_string()];
+        let ok = "texto\nFontes:\n- https://exemplo.org/a\n- issue #12\n\n- solto";
+        assert_eq!(fontes(ok, &mudados), None);
+        let um = "Fontes:\n- https://exemplo.org/a\n";
+        assert!(fontes(um, &mudados).unwrap().contains("achei 1"));
+        for eco in [
+            "- ver specs/regra.md",
+            "- ./specs//regra.md",
+            "- a regra.md",
+        ] {
+            let corpo = format!("fontes:\n{eco}\n- https://exemplo.org/a\n");
+            assert!(fontes(&corpo, &mudados).is_some(), "{eco}");
+        }
+        assert!(fontes("", &mudados).unwrap().contains("achei 0"));
+        assert_eq!(fontes("", &["src/lib.rs".to_string()]), None);
+        assert!(e_spec_ou_skill("crates/a/skills/x/SKILL.md"));
+        assert!(!e_spec_ou_skill("docs/SKILL.md.bak"));
+    }
+
+    #[test]
+    fn teste_novo_precisa_de_caso_que_deve_falhar() {
+        let so_feliz = diff("src/a.rs", false, &["+#[test]", "+fn a() { assert!(x); }"]);
+        assert_eq!(
+            polaridade(&so_feliz),
+            vec!["src/a.rs: teste novo sem caso que deve falhar (dupla polaridade)"]
+        );
+        let dois_lados = diff("src/a.rs", false, &["+#[test]", "+fn a() { assert!(!x); }"]);
+        assert!(polaridade(&dois_lados).is_empty());
+        let sem_teste_novo = diff("src/a.rs", false, &["+fn b() { assert!(x); }"]);
+        assert!(polaridade(&sem_teste_novo).is_empty());
+        let erro_no_codigo = diff(
+            "src/a.rs",
+            false,
+            &["+    return Err(e);", "+#[test]", "+fn a() { assert!(x); }"],
+        );
+        assert_eq!(polaridade(&erro_no_codigo).len(), 1);
+        let comentado = diff("src/a.rs", false, &["+#[test]", "+// assert!(!x);"]);
+        assert_eq!(polaridade(&comentado).len(), 1);
+        let nao_rust = diff("docs/a.md", false, &["+#[test]"]);
+        assert!(polaridade(&nao_rust).is_empty());
     }
 
     #[test]

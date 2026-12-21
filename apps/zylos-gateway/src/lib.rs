@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod a2a_api;
+pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
@@ -56,6 +57,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
 pub mod ganchos_api;

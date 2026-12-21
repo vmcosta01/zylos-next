@@ -31,6 +31,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
+pub mod explorar;
 pub mod localizar;
 #[cfg(feature = "ocr")]
 pub mod ocr;
@@ -64,6 +65,9 @@ pub struct Elemento {
     pub focado: bool,
     /// x1, y1, x2, y2.
     pub limites: [i32; 4],
+    /// App dono do elemento (`package` do `uiautomator`; vazio quando não vem).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pacote: String,
 }
 
 impl Elemento {
@@ -210,6 +214,7 @@ pub fn ler_tela(xml: &str) -> Vec<Elemento> {
             senha: false,
             focado: false,
             limites: [0; 4],
+            pacote: String::new(),
         };
         for a in atr.captures_iter(&c[1]) {
             let v = des_entidades(&a[2]);
@@ -218,6 +223,7 @@ pub fn ler_tela(xml: &str) -> Vec<Elemento> {
                 "resource-id" => e.id = v,
                 "content-desc" => e.descricao = v.trim().to_string(),
                 "class" => e.classe = v,
+                "package" => e.pacote = v,
                 "clickable" => e.clicavel = v == "true",
                 "enabled" => e.ativo = v != "false",
                 "checked" => e.marcado = v == "true",
@@ -1968,6 +1974,7 @@ ferramenta!(Abrir);
 ferramenta!(Captura);
 ferramenta!(RodarFluxo);
 ferramenta!(ParearWifi);
+ferramenta!(Explorar);
 
 #[async_trait]
 impl Ferramenta for Dispositivos {
@@ -2181,6 +2188,80 @@ fn alvo_obrigatorio(a: &Value) -> Result<Alvo, ErroFerramenta> {
     Alvo::de_json(a).ok_or_else(|| {
         ErroFerramenta::ArgumentosInvalidos("diga texto, id, elemento ou x e y".into())
     })
+}
+
+/// F61.10: `mobile.explorar`, o robô explorador sem modelo. Onde trava, devolve a tela para
+/// o agente decidir o próximo toque.
+#[async_trait]
+impl Ferramenta for Explorar {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let c = &ctx.cancelar;
+        if let Some(p) = a
+            .get("pacote")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+        {
+            ap.abrir_app(p, c).await?;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        let num = |k: &str, padrao: usize, max: u64| {
+            a.get(k)
+                .and_then(Value::as_u64)
+                .map(|n| n.clamp(1, max) as usize)
+                .unwrap_or(padrao)
+        };
+        let op = explorar::Opcoes {
+            max_acoes: num("max_acoes", 40, 200),
+            max_telas: num("max_telas", 30, 100),
+            evitar: a
+                .get("evitar")
+                .and_then(Value::as_array)
+                .map(|v| {
+                    v.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
+        let m = explorar::explorar(ap.as_ref(), &op, None, c).await?;
+        let evitados: Vec<&str> = m
+            .telas
+            .iter()
+            .flat_map(|t| t.evitados.iter().map(String::as_str))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut t = format!(
+            "Explorei {} tela(s) com {} ação(ões) e {} passagem(ns) entre telas.",
+            m.telas.len(),
+            m.acoes,
+            m.passagens.len()
+        );
+        if !evitados.is_empty() {
+            t.push_str(&format!(" Não toquei (perigoso): {}.", evitados.join(", ")));
+        }
+        t.push(' ');
+        t.push_str(match m.fim {
+            explorar::Fim::Completo => "Tudo o que era seguro foi tocado.",
+            explorar::Fim::LimiteDeAcoes => "Parei no limite de ações.",
+            explorar::Fim::LimiteDeTelas => "Parei no limite de telas.",
+            explorar::Fim::SaiuDoApp => "Parei porque um toque saiu do app e voltar não trouxe de volta.",
+            explorar::Fim::Travou => "Travei nesta tela; escolha o próximo toque com mobile.tocar e rode mobile.explorar de novo:",
+        });
+        if m.fim == explorar::Fim::Travou {
+            t.push('\n');
+            t.push_str(&m.tela_travada.join("\n"));
+        }
+        Ok(Saida::texto(t).com_dados(serde_json::to_value(&m).unwrap_or(Value::Null)))
+    }
 }
 
 #[async_trait]
@@ -2542,6 +2623,21 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
                 Efeito::EscritaLocal,
             )
             .com_envio_para_fora(true)
+            .com_tempo_limite(Duration::from_secs(600)),
+            d: d.clone(),
+        }),
+        Arc::new(Explorar {
+            perfil: p(
+                "mobile.explorar",
+                "Robô explorador sem modelo: percorre o app tocando em cada botão ainda não tocado e voltando, sem tocar no que parece perigoso (apagar, pagar, comprar, sair, enviar, ligar) nem em campos de texto. Devolve o mapa das telas; onde travar, mostra a tela para você decidir.",
+                json!({"type": "object", "properties": {
+                    "pacote": {"type": "string", "maxLength": 200, "description": "abre este app antes (ex.: com.exemplo.app)"},
+                    "max_acoes": {"type": "integer", "minimum": 1, "maximum": 200, "description": "toques e voltas no total (padrão 40)"},
+                    "max_telas": {"type": "integer", "minimum": 1, "maximum": 100, "description": "telas diferentes (padrão 30)"},
+                    "evitar": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 60}, "description": "palavras a não tocar, além das perigosas de sempre"}
+                }, "additionalProperties": false}),
+                Efeito::EscritaLocal,
+            )
             .com_tempo_limite(Duration::from_secs(600)),
             d: d.clone(),
         }),

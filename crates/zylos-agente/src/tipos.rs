@@ -166,6 +166,8 @@ pub enum MotivoFim {
     /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
     /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
     SemVerificacao,
+    /// F38.9: o modelo quis encerrar sem a entrega declarada existir, mesmo depois dos avisos.
+    SemEntrega,
     /// F56.16: chamadas demais com identificadores que não existem (o modelo estava chutando).
     IdsInventados,
     /// F56.16: voltas de leitura seguidas sem nenhum fato novo.
@@ -625,6 +627,10 @@ pub struct Execucao {
     /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categorias_abertas: Vec<String>,
+    /// F52.3 ligada: ferramentas que não vão ao modelo nesta execução (sem uso no bot). Fica
+    /// vazia se o modelo chamar uma delas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_podadas: Vec<String>,
     /// Estado compartilhado com o cliente AG-UI (CopilotKit `useCoAgent`, F25.1j): vem no
     /// `state` do pedido, o modelo lê e muda com `estado.atualizar`, e cada mudança sai num
     /// `STATE_DELTA`.
@@ -715,6 +721,15 @@ pub struct Execucao {
     /// Quantas vezes o avaliador mandou continuar.
     #[serde(default)]
     pub voltas_condicao: u32,
+    /// F38.9: a entrega declarada no início; a execução só conclui quando ela existe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrega: Option<crate::entrega::Entrega>,
+    /// Quantas vezes o laço avisou que a entrega ainda falta.
+    #[serde(default)]
+    pub avisos_entrega: u32,
+    /// F38.10: o tamanho da tarefa já foi conferido nesta execução.
+    #[serde(default)]
+    pub porte_conferido: bool,
     /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_chamada_modelo: Option<DateTime<Utc>>,

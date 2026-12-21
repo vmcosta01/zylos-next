@@ -5,6 +5,8 @@
 //! - `GET /api/v1/execucoes/:id/economia` → bytes produzidos e enviados por ferramenta (44.7)
 //! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
 //!   desta execução, inteira e em ordem, uma página por vez (57.9)
+//! - `GET /api/v1/rastro/otlp/estado` → a fila de envio ao coletor OTLP: na fila, enviados, falhas
+//!   e descartes (F46.5)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
 //! - `GET /api/v1/fatos/:bot` → fatos do projeto que a F52 aprendeu para o bot (52.1)
 //! - `DELETE /api/v1/fatos/:bot/:id` → esquece um fato; ele não é reaprendido (52.1)
@@ -28,12 +30,27 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/execucoes/:id/rastro", get(get_rastro))
         .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
+        .route("/rastro/otlp/estado", get(get_rastro_otlp_estado))
         .route("/execucoes/:id/economia", get(get_economia))
         .route("/execucoes/:id/contexto/:chave", get(get_contexto))
         .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
         .route("/fatos/:bot", get(get_fatos))
         .route("/fatos/:bot/:id", delete(delete_fato))
+}
+
+/// F46.5: como vai a fila de envios OTLP (404 se não houver exportador).
+/// Os contadores são da instalação, sem dado de execução: basta estar identificado.
+async fn get_rastro_otlp_estado(State(s): State<ExecucoesState>, quem: Identidade) -> Response {
+    let _ = quem;
+    match &s.otlp {
+        Some(fila) => Json(fila.estado()).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "erro": "sem exportador OTLP configurado" })),
+        )
+            .into_response(),
+    }
 }
 
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).

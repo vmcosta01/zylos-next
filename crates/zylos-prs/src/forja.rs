@@ -86,6 +86,14 @@ pub trait Forja: Send + Sync {
             "esta forja não edita comentários".into(),
         ))
     }
+    /// Um PR e o corpo dele (a jornada da 48.6 fica no corpo).
+    async fn pr(&self, _numero: u64) -> Result<Option<(Pr, String)>, ErroForja> {
+        Ok(None)
+    }
+    /// Corpo (descrição) do PR (F58.11). `None` quando a forja não sabe ler.
+    async fn corpo(&self, _numero: u64) -> Result<Option<String>, ErroForja> {
+        Ok(None)
+    }
 }
 
 /// GitHub pela API REST.
@@ -295,6 +303,11 @@ impl Forja for Github {
             .iter()
             .filter_map(pr_do_json)
             .collect())
+    }
+
+    async fn corpo(&self, numero: u64) -> Result<Option<String>, ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        Ok(Some(v["body"].as_str().unwrap_or_default().to_string()))
     }
 
     async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
@@ -534,6 +547,11 @@ impl Forja for Github {
             .filter_map(evento_de_comentario)
             .collect();
         Ok(juntar_eventos(issues, comentarios))
+    }
+
+    async fn pr(&self, numero: u64) -> Result<Option<(Pr, String)>, ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        Ok(pr_do_json(&v).map(|p| (p, v["body"].as_str().unwrap_or("").to_string())))
     }
 
     async fn comentarios(&self, numero: u64) -> Result<Vec<String>, ErroForja> {

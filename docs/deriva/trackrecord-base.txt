@@ -111,16 +111,11 @@
 54.2 amarelo-sem-local-ou-aceite
 54.3 amarelo-sem-local-ou-aceite
 55.6 amarelo-sem-local-ou-aceite
-56.1 amarelo-sem-local-ou-aceite
 56.13 amarelo-sem-local-ou-aceite
 56.6 verde-sem-evidencia
 57.11 amarelo-sem-local-ou-aceite
-57.16 amarelo-sem-local-ou-aceite
 58.1 amarelo-sem-local-ou-aceite
-58.11 amarelo-sem-local-ou-aceite
-58.12 amarelo-sem-local-ou-aceite
 58.4 amarelo-sem-local-ou-aceite
-58.8 amarelo-sem-local-ou-aceite
 D.1 amarelo-sem-local-ou-aceite
 D.10 amarelo-sem-local-ou-aceite
 D.2 amarelo-sem-local-ou-aceite

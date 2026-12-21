@@ -34,6 +34,11 @@
 //! sempre_aprovar = ["send_message"] # aprovação que nem `[aprovacao] nunca` nem modo dispensa
 //!
 //! [[servidor]]
+//! nome = "zword"                    # descreve binários: `zylos-cli mcp preset zword --sha256 <hash>`
+//! comando = "zword-mcp"
+//! sha256_comando = "<64 hex>"       # programa que não confere não sobe (F65.20)
+//!
+//! [[servidor]]
 //! nome = "pago"
 //! url = "https://exemplo.com/mcp"
 //! custo_por_chamada_usd = 0.01      # custo padrão de qualquer ferramenta deste servidor
@@ -159,6 +164,10 @@ pub struct ConfigServidor {
     /// modo algum dispensam.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sempre_aprovar: Vec<String>,
+    /// SHA-256 fixado do programa em `comando` (F65.20): se o arquivo achado não confere, o
+    /// servidor não sobe. Use com programas baixados (ex.: o preset `zword`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256_comando: Option<String>,
 }
 
 /// Parâmetros da URL de autorização que o próprio login define.
@@ -241,6 +250,14 @@ impl ArquivoMcp {
                     s.nome
                 ));
             }
+            if let Some(h) = &s.sha256_comando {
+                if s.comando.is_none() || !sha256_valido(h) {
+                    return Err(format!(
+                        "servidor {}: sha256_comando precisa de `comando` e de 64 dígitos hexadecimais",
+                        s.nome
+                    ));
+                }
+            }
             if s.comando.is_some() && s.tem_oauth() {
                 return Err(format!(
                     "servidor {}: os campos oauth_* só valem com `url`",
@@ -264,6 +281,10 @@ impl ArquivoMcp {
 
 /// Servidores MCP oficiais do Google Workspace (F55), prontos para `zylos-cli mcp preset google`.
 pub const PRESET_GOOGLE: &str = include_str!("presets/google.toml");
+
+/// zword (F65.20): servidor MCP opcional que descreve o que um binário faz. Sem hash: o
+/// `zylos-cli mcp preset zword --sha256 <hash>` exige o SHA-256 do `zword-mcp` baixado.
+pub const PRESET_ZWORD: &str = include_str!("presets/zword.toml");
 
 /// `nome-Da Ferramenta` → `nome_da_ferramenta`.
 pub fn nome_interno(nome: &str) -> String {
@@ -719,7 +740,17 @@ impl ClienteMcp {
         let criado = std::time::Instant::now();
         let chamadores: Chamadores = Arc::default();
         let transporte = if let Some(cmd) = &cfg.comando {
-            let mut filho = tokio::process::Command::new(cmd)
+            let programa = match cfg.sha256_comando.clone() {
+                Some(h) => {
+                    let (nome, c) = (cfg.nome.clone(), cmd.clone());
+                    tokio::task::spawn_blocking(move || conferir_binario(&nome, &c, &h))
+                        .await
+                        .map_err(|e| erro(format!("conferência do binário falhou: {e}")))?
+                        .map_err(erro)?
+                }
+                None => std::path::PathBuf::from(cmd),
+            };
+            let mut filho = tokio::process::Command::new(programa)
                 .args(&cfg.args)
                 .envs(&cfg.env)
                 .stdin(Stdio::piped())
@@ -1810,9 +1841,110 @@ pub fn caminho_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> std::pa
         .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("mcp.toml"))
 }
 
+/// 64 dígitos hexadecimais ASCII.
+pub fn sha256_valido(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Acha o programa: o próprio caminho se tem separador ou é absoluto; senão procura no PATH.
+pub fn achar_comando(cmd: &str) -> Option<std::path::PathBuf> {
+    let direto = std::path::PathBuf::from(cmd);
+    if cmd.contains('/') || cmd.contains('\\') || direto.is_absolute() {
+        return direto.is_file().then_some(direto);
+    }
+    let path = std::env::var_os("PATH")?;
+    for pasta in std::env::split_paths(&path) {
+        let candidato = pasta.join(cmd);
+        if candidato.is_file() {
+            return Some(candidato);
+        }
+        if cfg!(windows) {
+            let com_exe = pasta.join(format!("{cmd}.exe"));
+            if com_exe.is_file() {
+                return Some(com_exe);
+            }
+        }
+    }
+    None
+}
+
+/// Confere o SHA-256 do programa do servidor com o valor fixado; devolve o caminho conferido.
+pub fn conferir_binario(
+    nome_servidor: &str,
+    cmd: &str,
+    esperado: &str,
+) -> Result<std::path::PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    let caminho = achar_comando(cmd)
+        .ok_or_else(|| format!("servidor {nome_servidor}: não achei o programa {cmd}"))?;
+    let bytes = std::fs::read(&caminho).map_err(|e| {
+        format!(
+            "servidor {nome_servidor}: não deu para ler {}: {e}",
+            caminho.display()
+        )
+    })?;
+    let achado = format!("{:x}", Sha256::digest(&bytes));
+    if achado != esperado.to_ascii_lowercase() {
+        return Err(format!(
+            "servidor {nome_servidor}: o programa {} não confere com o SHA-256 fixado \
+             (esperado {esperado}, achado {achado}); baixe de novo da página oficial e confira",
+            caminho.display()
+        ));
+    }
+    Ok(caminho)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preset_zword_le() {
+        let arq = ArquivoMcp::de_toml(PRESET_ZWORD).unwrap();
+        assert_eq!(arq.servidores.len(), 1);
+        let s = &arq.servidores[0];
+        assert_eq!(s.nome, "zword");
+        assert_eq!(s.comando.as_deref(), Some("zword-mcp"));
+        assert!(s.sempre_aprovar.iter().any(|x| x == "debug_run"));
+        assert!(s.sha256_comando.is_none());
+    }
+
+    #[test]
+    fn sha256_comando_errado_recusado() {
+        let curto = "[[servidor]]\nnome = \"x\"\ncomando = \"p\"\nsha256_comando = \"abc\"\n";
+        assert!(ArquivoMcp::de_toml(curto).is_err());
+        let com_url = format!(
+            "[[servidor]]\nnome = \"x\"\nurl = \"https://a.b\"\nsha256_comando = \"{}\"\n",
+            "a".repeat(64)
+        );
+        assert!(ArquivoMcp::de_toml(&com_url).is_err());
+        let ok = format!(
+            "[[servidor]]\nnome = \"x\"\ncomando = \"p\"\nsha256_comando = \"{}\"\n",
+            "A".repeat(64)
+        );
+        assert!(ArquivoMcp::de_toml(&ok).is_ok());
+        assert!(sha256_valido(&"0".repeat(64)));
+        assert!(!sha256_valido(&"g".repeat(64)));
+    }
+
+    #[test]
+    fn binario_confere_pelo_hash() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join("prog");
+        std::fs::write(&caminho, b"ola").unwrap();
+        let cmd = caminho.to_str().unwrap();
+        let h = format!("{:x}", Sha256::digest(b"ola"));
+        assert_eq!(
+            conferir_binario("x", cmd, &h.to_uppercase()).unwrap(),
+            caminho
+        );
+        let e = conferir_binario("x", cmd, &"0".repeat(64)).unwrap_err();
+        assert!(e.contains("não confere"), "{e}");
+        let ausente = dir.path().join("nao_existe");
+        let e = conferir_binario("x", ausente.to_str().unwrap(), &h).unwrap_err();
+        assert!(e.contains("não achei"), "{e}");
+    }
 
     #[test]
     fn preset_google_le_com_grupo_e_nome_login() {

@@ -30,10 +30,12 @@
 
 pub mod achados;
 pub mod arquivo;
+pub mod auditavel;
 pub mod aviso;
 pub mod carimbo;
 pub mod ci;
 pub mod ciclo;
+pub mod concessao;
 pub mod conflitos;
 pub mod conversa;
 pub mod eco;
@@ -42,7 +44,9 @@ pub mod fila;
 pub mod forja;
 pub mod git;
 pub mod instrucoes;
+pub mod jornada;
 pub mod laco;
+pub mod lentes;
 pub mod licoes;
 pub mod marcador;
 pub mod modelo;

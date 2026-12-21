@@ -192,3 +192,23 @@ tipo = "comunitaria"                  # só para descobrir
   esconde.
 - Campo desconhecido, nome de fonte inválido ou repetido recusam o arquivo
   inteiro. Uma fonte que falha vira aviso e as outras seguem.
+
+## Site vira mod (F56.1)
+
+Os conectores de API que `zylos rotina gravar` achou e que você verificou e aprovou
+(`zylos rotina conector R C --verificar` e `--aprovar QUEM`) viram um mod com uma
+ferramenta por conector (`site.<conector>`):
+
+```sh
+zylos rotina mod minha-rotina      # escreve <casa>/mods/site-minha-rotina
+zylos-cli mods assinar site-minha-rotina
+zylos-cli mods aprovar site-minha-rotina
+```
+
+O mod usa sempre o mesmo `mod.wasm` (`crates/zylos-mods/exemplos/conector-site`, pronto em
+`crates/zylos-mods/prontos/conector-site.wasm`) e lê os pedidos do `conector.json`, que
+leva junto o registro de verificação. A permissão de rede fica só nos sites que os
+conectores chamam. Ficam de fora: conector não aprovado, conector que precisa de
+credencial (o mod não leva segredos) e site sem https. Para mandar cabeçalhos como
+`Content-Type`, o mod usa `http-cabecalhos`, que recusa `authorization`, `cookie`,
+`host`, `x-api-key`, `proxy-*` e os de controle da conexão.

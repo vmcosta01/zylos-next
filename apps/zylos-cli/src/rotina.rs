@@ -9,6 +9,8 @@
 //!   --verificar --arg nome=valor` repete a chamada sem navegador e compara com a gravação;
 //!   `--aprovar QUEM` aceita a última verificação; só depois disso a chamada roda sem
 //!   `--verificar`. Cookies e tokens nunca ficam no arquivo: vêm de `ZYLOS_SEGREDO_<NOME>`.
+//! - F56.1 + F41: `zylos rotina mod <rotina>` empacota os conectores aprovados como mod
+//!   (`<casa>/mods/site-<rotina>`); depois `zylos-cli mods assinar` e `mods aprovar`.
 
 use std::path::PathBuf;
 
@@ -56,6 +58,8 @@ pub enum RotinaAcao {
         #[arg(long)]
         aprovar: Option<String>,
     },
+    /// Empacota os conectores aprovados da rotina como mod (uma ferramenta por conector)
+    Mod { rotina: String },
 }
 
 fn pasta(nome: &str) -> anyhow::Result<PathBuf> {
@@ -205,6 +209,23 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
                     bail!("o site respondeu {status}");
                 }
             }
+        }
+        RotinaAcao::Mod { rotina } => {
+            let conectores = ler_conectores(&pasta(&rotina)?)?;
+            let pasta_mods = crate::mods::casa().join("mods");
+            let (destino, avisos) =
+                crate::rotina_mod::empacotar(&rotina, &conectores, &pasta_mods)?;
+            for a in &avisos {
+                println!("  {a}");
+            }
+            let nome = destino
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            println!(
+                "Mod {nome} escrito em {}. Para usar: zylos-cli mods assinar {nome} e zylos-cli mods aprovar {nome}.",
+                destino.display()
+            );
         }
     }
     Ok(())

@@ -109,6 +109,9 @@ pub struct Estado {
     /// F50.3: contestações do autor esperando a próxima rodada: PR → id do achado → motivo.
     #[serde(default)]
     pub contestacoes: BTreeMap<u64, BTreeMap<String, String>>,
+    /// 51.6: vida de cada PR na fila de revisão (abertura, 1º comentário, fila, rodadas).
+    #[serde(default)]
+    pub medidas: BTreeMap<u64, crate::auditavel::Medida>,
 }
 
 impl Estado {

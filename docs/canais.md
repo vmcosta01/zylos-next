@@ -73,6 +73,24 @@ O reenvio também vale para o Discord e para os webhooks, com o mesmo ritmo:
 O WhatsApp ainda não reenvia (fica para depois do celular, F29): o que não chegou por ele
 aparece no cockpit.
 
+**Acordar o PC de casa (F61.15).** Num zylos que fica ligado na mesma rede do PC (outro
+computador, um Raspberry Pi, um celular velho), defina `ZYLOS_ACORDAR` com os computadores que
+podem ser acordados, no formato `nome=MAC[@broadcast[:porta]]` separado por `;` (exemplo:
+`pc=AA:BB:CC:DD:EE:FF@192.168.0.255`). Aí, do celular, mande `/acordar pc` para o bot do
+Telegram desse zylos: ele manda o "pacote mágico" pela rede e o PC liga em 10 a 60 segundos.
+`/acordar` sozinho lista os nomes. Só quem administra a instalação usa o comando, e só os
+nomes da lista são aceitos. A mesma coisa pela API: `GET /api/v1/acordar` (nomes) e
+`POST /api/v1/acordar {"alvo": "pc"}` (admin); e pelo terminal, de qualquer máquina da rede:
+`zylos acordar pc` (ou `zylos acordar AA:BB:CC:DD:EE:FF`).
+
+Para o PC aceitar o pacote, uma vez só: na BIOS/UEFI, ligue "Wake on LAN" (às vezes "Power
+On By PCI-E"); no Windows, Gerenciador de Dispositivos → placa de rede → Propriedades →
+Gerenciamento de Energia, marque "Permitir que este dispositivo ative o computador" e "Somente
+permitir um pacote mágico"; em Avançado, "Wake on Magic Packet" = Ativado. Desligue a
+"Inicialização rápida" (Opções de Energia) se o PC não acordar depois de desligado. Funciona
+pelo cabo de rede; por Wi-Fi depende da placa. O MAC aparece em `ipconfig /all` ("Endereço
+Físico") e o broadcast é o IP da rede com o último número trocado por 255.
+
 ## Webhook (Feishu, Slack e afins)
 
 Para ligar outro serviço, uma ponte pequena repassa as mensagens:

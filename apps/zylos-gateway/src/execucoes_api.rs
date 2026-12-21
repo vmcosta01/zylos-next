@@ -345,8 +345,9 @@ pub struct ExecucoesState {
     pub(crate) execucoes: Arc<DashMap<String, Arc<Entrada>>>,
     /// Onde as execuções sobrevivem a reinício (F4). `None` = só em memória.
     pub banco: Option<Arc<Banco>>,
-    /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`).
-    pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
+    /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`),
+    /// por uma fila com thread própria (F46.5).
+    pub otlp: Option<Arc<zylos_agente::rastro::FilaOtlp>>,
     /// Barramento de eventos internos (`ZylosEvent`). Quando presente, o gateway publica
     /// `TaskCompleted` ao fim de cada execução de bot, permitindo que fluxos com
     /// `gatilho_evento` reajam ao resultado. `None` = sem publicação (testes unitários).
@@ -525,7 +526,7 @@ impl ExecucoesState {
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
-                .map(Arc::new),
+                .map(fila_otlp),
             event_bus: None,
             deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             seguranca: Seguranca {
@@ -670,9 +671,9 @@ impl ExecucoesState {
         self
     }
 
-    /// Exporta o rastro de cada execução para este coletor OTLP.
+    /// Exporta o rastro de cada execução para este coletor OTLP, por uma fila (F46.5).
     pub fn com_otlp(mut self, x: zylos_agente::rastro::ExportadorOtlp) -> Self {
-        self.otlp = Some(Arc::new(x));
+        self.otlp = Some(fila_otlp(x));
         self
     }
 
@@ -873,23 +874,11 @@ impl Observador for Espelho {
     }
 }
 
-/// Repassa ao exportador OTLP compartilhado.
-struct PeloOtlp(Arc<zylos_agente::rastro::ExportadorOtlp>);
+/// F46.5: quantos rastros esperam envio ao coletor OTLP; além disso, descarta e conta.
+const FILA_OTLP: usize = 64;
 
-#[async_trait]
-impl Observador for PeloOtlp {
-    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
-        if matches!(ev, EventoAgente::Terminou { .. }) {
-            let x = self.0.clone();
-            let e = e.clone();
-            // Em segundo plano: um coletor lento não segura o fim da execução.
-            tokio::spawn(async move {
-                if let Err(err) = x.enviar(&e).await {
-                    tracing::warn!(erro = %err, execucao = %e.id, "não exportou o rastro OTLP");
-                }
-            });
-        }
-    }
+fn fila_otlp(x: zylos_agente::rastro::ExportadorOtlp) -> Arc<zylos_agente::rastro::FilaOtlp> {
+    Arc::new(zylos_agente::rastro::FilaOtlp::nova(Arc::new(x), FILA_OTLP))
 }
 
 /// Espera a execução terminar (ou, com `para_em_espera`, parar pedindo alguém) até `limite`.
@@ -1375,6 +1364,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::grafos_api::rotas())
         .merge(crate::telemetria_api::rotas())
         .merge(crate::nao_lidas::rotas())
+        .merge(crate::acordar_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
@@ -1490,6 +1480,9 @@ struct PedidoExecutar {
     /// Condição de término (F37.8, `/objetivo`): a execução só conclui com ela cumprida.
     #[serde(default)]
     objetivo: Option<String>,
+    /// Entrega declarada (F38.9): arquivos que precisam existir para a execução concluir.
+    #[serde(default)]
+    entrega: Option<Vec<String>>,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1658,6 +1651,8 @@ pub(crate) struct Inicio {
 pub(crate) struct FimPedido {
     pub(crate) formato: Option<serde_json::Value>,
     pub(crate) objetivo: Option<String>,
+    /// Entrega declarada (F38.9).
+    pub(crate) entrega: Option<Vec<String>>,
     pub(crate) papel: Option<crate::agentes_arquivo::PerfilArquivo>,
     /// Regras de `aprovacao.negar` só desta execução (interruptores da conversa, F37.27).
     pub(crate) negar: Vec<String>,
@@ -2243,6 +2238,11 @@ async fn montar(
         simplificar: enc.simplificar,
         podar_testes: enc.podar_testes,
     });
+    // F38.10: com ZYLOS_RESUMO_ANTES=1, tarefa grande começa no modo plano e só muda algo
+    // depois de a pessoa aprovar um resumo simples ("teste rápido" passa, com registro).
+    if std::env::var("ZYLOS_RESUMO_ANTES").as_deref() == Ok("1") {
+        agente = agente.com_porte(zylos_agente::porte::Config::default());
+    }
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
         .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
@@ -2357,7 +2357,7 @@ async fn montar(
         agente = agente.com_programas(Arc::new(p));
     }
     if let Some(x) = &st.otlp {
-        agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
+        agente = agente.com_observador(x.clone());
     }
     Ok(Montado {
         profundidade_evento: 0,
@@ -3357,6 +3357,16 @@ pub(crate) async fn iniciar_ajustado(
             )));
         }
     }
+    if let Some(lista) = pedido.fim.entrega.as_deref() {
+        if let Err(m) = execucao.pedir_entrega(lista) {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "entrega-invalida",
+                "Entrega declarada recusada",
+                m,
+            )));
+        }
+    }
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
         let pasta = m.agente.pasta_da(&execucao);
@@ -4122,8 +4132,17 @@ async fn post_executar(
             motivo,
         );
     }
+    // F50.11: `/ideia`, `/rascunho`, `/revisar`, `/executar` viram o roteiro do fluxo. Roda
+    // antes de qualquer expansão: só o pedido do usuário escolhe o fluxo, nunca o texto que
+    // um prompt de servidor ou um comando salvo traz.
+    // Sem barra, o pedido em linguagem natural também é reconhecido: o texto da pessoa fica
+    // como está e a nota (o que foi entendido + roteiro) vai para o fim do prompt de sistema.
+    let (tarefa, entendido) = crate::fluxos::reconhecer(pedido.tarefa);
+    let nota_entendido = entendido
+        .as_ref()
+        .map(|e| crate::fluxos::nota_de_sistema(e, &tarefa));
     // F37.16: `/mcp__servidor__prompt ...` vira o texto do prompt do servidor.
-    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, pedido.tarefa).await {
+    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, tarefa).await {
         Ok(t) => t,
         Err(motivo) => {
             return problema_simples(
@@ -4251,12 +4270,16 @@ async fn post_executar(
         anexos,
         quem,
         sistema: None,
-        cliente: Default::default(),
+        cliente: DoCliente {
+            nota_sistema: nota_entendido,
+            ..Default::default()
+        },
         modo: pedido.modo,
         escolha,
         fim: FimPedido {
             formato: pedido.formato,
             objetivo: pedido.objetivo,
+            entrega: pedido.entrega,
             papel: None,
             negar: interruptores.negar(),
             worktree: None,

@@ -107,6 +107,31 @@ jobs:
           cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || echo "::warning::há guardas mortas (lista no resumo)"
           cat guardas.md >> "$GITHUB_STEP_SUMMARY"
 
+  miri:
+    # F58.12: Miri (interpretador que acha comportamento indefinido) nos testes do RAG. Runner do
+    # GitHub, sem chave. Fica fora: dois testes que abrem servidor (o Miri não tem socket), um que
+    # chama o OpenSSL (função em C) e o da conversão de pesos u8→i8, que roda a multiplicação de
+    # matrizes do tract-linalg 0.23.11: ali o Miri acha escrita por ponteiro tirado de referência
+    # compartilhada (`scratch.rs`, `as_ptr()` usado como `*mut`), defeito da biblioteca, não do
+    # zylos. O índice em si (`indice.rs`, feature `local`) é SQLite em C, que o Miri não executa.
+    name: Miri no RAG
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust nightly com Miri
+        run: rustup toolchain install nightly --profile minimal --component miri,rust-src
+      - name: Testes do RAG no Miri
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
+        run: >-
+          cargo +nightly miri test -p zylos-rag --lib --
+          --skip arquivo_trocado_nao_entra --skip baixa_e_confere_o_hash
+          --skip sem_modelo_e_sem_download_explica --skip pesos_u8_viram_i8_sem_mudar_o_produto
+
   anneal:
     # F58.14: prova formal de crates/zylos-provado com o google/anneal (alfa). Runner do GitHub
     # (Linux), sem chave e sem root: o anneal isola o Lean com Landlock + seccomp, que só vale
@@ -259,6 +284,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # F57.16: ler a última noite que passou (base dos exemplos afetados).
+      actions: read
     defaults:
       run:
         # No PC do Victor, `bash` resolve para C:\Windows\System32\bash.exe (o
@@ -322,6 +349,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # F57.16: o histórico inteiro para comparar com a última noite que passou.
+          fetch-depth: 0
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
         env:
@@ -369,6 +398,7 @@ jobs:
         env:
           ZYLOS_BOT: noturno
           ZYLOS_BENCH_TAREFAS: "6"
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
@@ -385,7 +415,30 @@ jobs:
           rm -rf "$execs" && mkdir -p "$execs"
           export ZYLOS_NOTURNO_EXECUCOES="$execs"
           falhas=0
-          for e in $(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
+          todos="$(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml)"
+          # F57.16 (aprovado pelo Victor em 2026-12-16): nos dias de semana a agenda roda só os
+          # exemplos afetados desde a última noite que passou (`cargo xtask casos`); domingo,
+          # a rodada à mão, ou qualquer dúvida (sem noite verde, base fora do histórico, xtask
+          # falhou) rodam todos.
+          lista="$todos"
+          motivo="rodada completa (${{ github.event_name }})"
+          if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 7 ]; then
+            motivo="rodada completa (sem base)"
+            base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)"
+            if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+              motivo="rodada completa (cargo xtask casos falhou)"
+              if casos="$(cargo xtask casos --desde "$base" 2>casos.err)"; then
+                lista="$casos"
+                motivo="só os afetados desde ${base:0:12} ($(echo "$lista" | grep -c . || true) de $(echo "$todos" | wc -l))"
+              else
+                cat casos.err
+              fi
+            fi
+          elif [ "${{ github.event_name }}" = schedule ]; then
+            motivo="rodada completa (domingo)"
+          fi
+          echo "exemplos: $motivo" | tee resumo.txt
+          for e in $lista; do
             echo "## $e" | tee -a noturno.log
             # O 09 faz 10 execuções seguidas (até 240 s cada); o 11 roda 6 tarefas nos
             # dois modos (direto e programa); os outros, uma.
@@ -402,7 +455,10 @@ jobs:
               falhas=$((falhas + 1))
             fi
           done
-          if "$CARGO_TARGET_DIR/debug/zylos-portao" "$execs" > portao.txt 2>&1; then
+          if [ -z "$lista" ]; then
+            # Nada afetado: o portão falharia por não ter execuções gravadas.
+            echo "ok nenhum exemplo afetado; portão não avaliado" >> resumo.txt
+          elif "$CARGO_TARGET_DIR/debug/zylos-portao" "$execs" > portao.txt 2>&1; then
             echo "ok portão de qualidade ($(find "$execs" -name '*.json' | wc -l) execuções)" >> resumo.txt
           else
             echo "FALHOU portão de qualidade:" >> resumo.txt

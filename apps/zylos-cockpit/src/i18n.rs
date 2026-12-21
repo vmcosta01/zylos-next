@@ -441,6 +441,8 @@ mod tests {
         "skill.py",
         "skill.py util.py",
         "=SUM(A1:A10)",
+        "PRs",
+        "https://github.com/…",
         "A1:C10",
         "Alice",
         "BRAVE_API_KEY",

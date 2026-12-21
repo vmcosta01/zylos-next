@@ -124,6 +124,10 @@ impl Gateway {
             // WASM (26 MB, build debug) na casa temporária a cada rodada, disputando CPU
             // com o Chrome.
             .env("ZYLOS_RUNTIMES_DOWNLOAD", "0")
+            // As 49 abas abrem no mesmo navegador (um só IP) e as consultas periódicas das
+            // abas anteriores somam com a rajada da aba nova: com o limite padrão (100 por
+            // segundo) uma aba chegou a levar 429 em tudo no CI.
+            .env("ZYLOS_RATE_LIMIT_RPS", "1000")
             .env_remove("ZYLOS_AUTH_SECRET")
             .env("RUST_LOG", "warn")
             .stdin(Stdio::null())

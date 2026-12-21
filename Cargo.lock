@@ -18689,6 +18689,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-artefatos"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-assimilator"
 version = "1.0.0"
 dependencies = [
@@ -18929,6 +18940,7 @@ dependencies = [
  "anyhow",
  "axum 0.7.9",
  "base64 0.22.1",
+ "image",
  "reqwest 0.12.28",
  "serde_json",
  "tempfile",
@@ -19735,10 +19747,12 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "hex",
  "proc-macro2",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "syn 2.0.119",
  "tempfile",
  "thiserror 2.0.21",

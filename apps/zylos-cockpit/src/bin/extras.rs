@@ -74,6 +74,8 @@ fn panel_for(key: &str) -> AnyView {
         // principal pelo limite de 1 MB.
         "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
+        // Fora do módulo principal pelo limite de 1 MB (lote 48).
+        "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -96,6 +98,8 @@ fn panel_for(key: &str) -> AnyView {
         "tab-tokens" => view! {
             <div class="tab-panel tab-panel-tokens">
                 <zylos_cockpit::components::tokens_panel::PainelTokens />
+                // F52: economia líquida e fatos aprendidos por bot.
+                <zylos_cockpit::components::f52_painel::PainelF52 />
             </div>
         }
         .into_any(),
@@ -297,6 +301,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-evolucao" => view! {
             <div class="tab-panel tab-panel-evolucao">
                 <zylos_cockpit::components::evolucao_panel::PainelEvolucao />
+                <zylos_cockpit::components::fila_revisao::FilaRevisao />
             </div>
         }
         .into_any(),

@@ -12,3 +12,5 @@ crates/zylos-verification/src/guardrail.rs | TODO | 1 | não é pendência: o de
 crates/zylos-agente/src/esbocos.rs | TODO | 3 | não é pendência: o detector de esboço (CÓRTEX C6) procura estas palavras no código editado | permanente
 crates/zylos-agente/src/esbocos.rs | todo! | 3 | não é pendência: o detector de esboço (CÓRTEX C6) procura estas palavras no código editado | permanente
 crates/zylos-agente/src/esbocos.rs | unimplemented! | 3 | não é pendência: o detector de esboço (CÓRTEX C6) procura estas palavras no código editado | permanente
+crates/zylos-evolucao/src/desvio.rs | todo! | 2 | não é pendência: o detector de atalhos procura todo! no código revisado | permanente
+crates/zylos-evolucao/src/desvio.rs | unimplemented! | 3 | não é pendência: o detector de atalhos procura unimplemented! no código revisado | permanente

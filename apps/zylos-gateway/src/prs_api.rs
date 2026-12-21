@@ -326,6 +326,38 @@ async fn rota_estado(
     }
 }
 
+/// 51.6: `GET /prs/metricas` — medianas da fila de revisão (todos e por risco) e os PRs que
+/// pedem atenção (risco alto ou fila acima do histórico).
+async fn rota_metricas(
+    _quem: IdentidadeAdmin,
+    State(st): State<Option<Arc<PrsGateway>>>,
+) -> Resposta {
+    let Some(g) = st else {
+        return (StatusCode::OK, Json(json!({"ligada": false})));
+    };
+    match Estado::ler(&g.estado_arq()) {
+        Ok(e) => (
+            StatusCode::OK,
+            Json(metricas(&e, &chrono::Utc::now().to_rfc3339())),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": format!("estado.json: {e}")})),
+        ),
+    }
+}
+
+fn metricas(e: &Estado, agora: &str) -> Value {
+    use zylos_prs::auditavel;
+    let (todos, por_risco) = auditavel::resumo(&e.medidas, agora);
+    json!({
+        "ligada": true,
+        "todos": todos,
+        "por_risco": por_risco,
+        "avisos": auditavel::avisos(&e.medidas, agora),
+    })
+}
+
 #[derive(Deserialize, Default)]
 struct CorpoRodar {
     #[serde(default)]
@@ -483,6 +515,7 @@ async fn rota_nao(
 pub fn router(st: Option<Arc<PrsGateway>>) -> Router {
     Router::new()
         .route("/prs/estado", get(rota_estado))
+        .route("/prs/metricas", get(rota_metricas))
         .route("/prs/rodar", post(rota_rodar))
         .route("/prs/:numero/nao", post(rota_nao))
         .route("/prs/:numero/pedir", post(rota_pedir))
@@ -543,6 +576,33 @@ mod tests {
             .unwrap()
             .sims
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn metricas_da_fila() {
+        let d = tempfile::tempdir().unwrap();
+        let mut e = Estado::default();
+        let mut m = zylos_prs::auditavel::Medida::nova(
+            zylos_prs::auditavel::Risco::Alto,
+            "2026-12-01T00:00:00Z",
+        );
+        m.observar(false, "a", true, "2026-12-01T01:00:00Z");
+        e.medidas.insert(9, m);
+        e.gravar(&d.path().join("estado.json")).unwrap();
+        let r = app(ligada(&d))
+            .oneshot(Request::get("/prs/metricas").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let v: Value =
+            serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap())
+                .unwrap();
+        assert_eq!(v["todos"]["prs"], 1);
+        assert_eq!(v["por_risco"]["alto"]["horas_ate_comentario"], 1.0);
+        assert!(v["avisos"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("#9: risco alto"));
     }
 
     #[tokio::test]

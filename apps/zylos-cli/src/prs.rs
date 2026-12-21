@@ -27,6 +27,10 @@ pub enum PrsAcao {
         /// Só mostra o que faria (sem merge, push, comentário nem rerun)
         #[arg(long)]
         simular: bool,
+        /// Depois da rodada, repete a jornada (48.6) dos PRs que ainda não têm prova no
+        /// commit atual
+        #[arg(long)]
+        jornadas: bool,
     },
     /// Dá o sim para o PR entrar no master (vale só para o commit atual dele)
     Sim { numero: u64 },
@@ -88,6 +92,19 @@ pub enum PrsAcao {
     },
     /// O que cada PR aberto precisa agora, por prioridade (48.5)
     Triagem,
+    /// Tempo até o 1º comentário, tempo na fila e rodadas de revisão, por risco (51.6)
+    Metricas,
+    /// Repete na sandbox os passos da jornada descritos no PR e guarda a prova (48.6); sai 2
+    /// quando um passo falha
+    Jornada {
+        numero: u64,
+        /// Não comenta a prova no PR (só grava e mostra)
+        #[arg(long)]
+        sem_comentar: bool,
+        /// Tempo máximo de cada passo, em segundos
+        #[arg(long, default_value_t = 600)]
+        tempo: u64,
+    },
     /// Revisão local do diff `base...HEAD` da pasta atual pelos dois modelos (48.3); sai 2
     /// quando o portão barra. Não grava estado nem gasta do teto da fila.
     Revisar {
@@ -101,6 +118,159 @@ pub enum PrsAcao {
         #[arg(long)]
         portao: Option<String>,
     },
+}
+
+/// 48.6 na rodada da fila: repete a jornada dos PRs prontos que ainda não têm prova no
+/// commit atual. Cada falha vira uma linha; a rodada não para por causa dela.
+async fn jornadas_pendentes() {
+    let montado = ler_config()
+        .and_then(|c| arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg));
+    let (forja, _) = match montado {
+        Ok(x) => x,
+        Err(e) => return eprintln!("jornadas: {e:#}"),
+    };
+    let prs = match forja.prs_abertos().await {
+        Ok(p) => p,
+        Err(e) => return eprintln!("jornadas: não deu para listar os PRs: {e:#}"),
+    };
+    for pr in prs.into_iter().filter(|p| !p.rascunho && !p.de_fork) {
+        let n = pr.numero;
+        let prova = pasta()
+            .join("jornadas")
+            .join(format!("{n}-{}.md", &pr.sha[..pr.sha.len().min(12)]));
+        if prova.exists() {
+            continue;
+        }
+        match forja.pr(n).await {
+            Ok(Some((_, corpo))) if zylos_prs::jornada::ler(&corpo).is_some() => {}
+            Ok(_) => continue,
+            Err(e) => {
+                eprintln!("jornada #{n}: erro: {e:#}");
+                continue;
+            }
+        }
+        match jornada(n, false, 600).await {
+            Ok(0) => println!("jornada #{n}: passou"),
+            Ok(_) => println!("jornada #{n}: falhou"),
+            Err(e) => eprintln!("jornada #{n}: erro: {e:#}"),
+        }
+    }
+}
+
+/// 48.6: roda a jornada do corpo do PR numa worktree própria, passo a passo na sandbox,
+/// para no primeiro que falha e guarda (e comenta) a prova. Devolve 2 quando falhou.
+async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
+    use zylos_prs::jornada::{self, Rodado, Veredito};
+    use zylos_sandbox::executor::{Linguagem, PedidoExecucao};
+
+    let c = ler_config()?;
+    let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+    let Some((pr, corpo)) = f.pr(numero).await? else {
+        bail!("PR #{numero} não encontrado");
+    };
+    if pr.de_fork {
+        bail!("PR de fork não roda aqui");
+    }
+    let passos = match jornada::ler(&corpo) {
+        None => {
+            println!(
+                "O PR #{numero} não descreve uma jornada (bloco {}).",
+                jornada::INICIO
+            );
+            return Ok(0);
+        }
+        Some(Err(e)) => bail!("jornada do PR #{numero}: {e}"),
+        Some(Ok(p)) => p,
+    };
+    let clone = pasta().join("repo");
+    let clone_s = clone.to_string_lossy().to_string();
+    if !clone.join(".git").exists() {
+        bail!("rode `zylos prs preparar <url>` antes");
+    }
+    git(&["-C", &clone_s, "fetch", "--quiet", "origin", &pr.sha])?;
+    let pasta_jornada = pasta().join("jornadas").join(numero.to_string());
+    let caminho_wt = pasta_jornada.to_string_lossy().to_string();
+    // A worktree da rodada anterior fica para quem quiser olhar; some aqui, na próxima.
+    if pasta_jornada.exists() {
+        let _ = git(&["-C", &clone_s, "worktree", "remove", "--force", &caminho_wt]);
+        let _ = std::fs::remove_dir_all(&pasta_jornada);
+    }
+    // Registro de uma worktree apagada à mão travaria o `worktree add`.
+    let _ = git(&["-C", &clone_s, "worktree", "prune"]);
+    git(&[
+        "-C",
+        &clone_s,
+        "worktree",
+        "add",
+        "--force",
+        "--detach",
+        &caminho_wt,
+        &pr.sha,
+    ])?;
+    if let Err(motivo) = zylos_repo_armadilha::exigir_seguro(&pasta_jornada) {
+        bail!("o PR #{numero} tem armadilhas e não será rodado:\n{motivo}");
+    }
+
+    let escada =
+        zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|k| std::env::var(k).ok()).escada();
+    let exec = escada
+        .escolher(Linguagem::Bash)
+        .await
+        .map_err(|e| anyhow::anyhow!("nenhuma sandbox para rodar a jornada: {e}"))?;
+    let total = passos.len();
+    let rodados = jornada::rodar_ate_falhar(
+        &passos,
+        |passo| {
+            let pedido = PedidoExecucao {
+                linguagem: Linguagem::Bash,
+                codigo: passo.comando.clone(),
+                pasta_trabalho: pasta_jornada.clone(),
+                tempo_limite: std::time::Duration::from_secs(tempo),
+                memoria_bytes: 2 * 1024 * 1024 * 1024,
+                rede: None,
+            };
+            let exec = exec.clone();
+            async move {
+                match exec.executar(&pedido).await {
+                    Ok(r) => Rodado {
+                        codigo_saida: r.codigo_saida,
+                        saida: r.saida,
+                        erros: r.erros,
+                        morto: r.morto,
+                    },
+                    Err(e) => Rodado {
+                        codigo_saida: -1,
+                        saida: String::new(),
+                        erros: e.to_string(),
+                        morto: false,
+                    },
+                }
+            }
+        },
+        |i, v| match v {
+            Veredito::Passou => println!("passo {}/{total}: ok", i + 1),
+            Veredito::Falhou(m) => println!("passo {}/{total}: falhou ({m})", i + 1),
+        },
+    )
+    .await;
+
+    let texto = jornada::prova(numero, &pr.sha, &passos, &rodados);
+    let caminho = pasta()
+        .join("jornadas")
+        .join(format!("{numero}-{}.md", &pr.sha[..pr.sha.len().min(12)]));
+    std::fs::write(&caminho, &texto)?;
+    // A saída vem do código do PR: sem escapes de terminal.
+    println!("{}", zylos_egress::tela::limpar(&texto));
+    println!("Prova gravada em {}.", caminho.display());
+    if !sem_comentar {
+        f.comentar(numero, &texto).await?;
+        println!("Prova comentada no PR #{numero}.");
+    }
+    Ok(if jornada::passou(&passos, &rodados) {
+        0
+    } else {
+        2
+    })
 }
 
 fn pasta() -> PathBuf {
@@ -195,6 +365,17 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
         PrsAcao::LicoesSemana { simular } => {
             return licoes_semana(&estado_arq, simular).await;
         }
+        PrsAcao::Jornada {
+            numero,
+            sem_comentar,
+            tempo,
+        } => {
+            let codigo = jornada(numero, sem_comentar, tempo).await?;
+            if codigo != 0 {
+                std::process::exit(codigo);
+            }
+            return Ok(());
+        }
         PrsAcao::Triagem => {
             let c = ler_config()?;
             let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
@@ -208,6 +389,23 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             } else {
                 let hoje = chrono::Utc::now().format("%Y-%m-%d").to_string();
                 println!("{}", zylos_prs::triagem::resumo(&itens, &hoje));
+            }
+            return Ok(());
+        }
+        PrsAcao::Metricas => {
+            let estado = Estado::ler(&estado_arq)?;
+            let agora = chrono::Utc::now().to_rfc3339();
+            if json {
+                let (todos, por_risco) = zylos_prs::auditavel::resumo(&estado.medidas, &agora);
+                let avisos = zylos_prs::auditavel::avisos(&estado.medidas, &agora);
+                let v =
+                    serde_json::json!({"todos": todos, "por_risco": por_risco, "avisos": avisos});
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                println!("{}", zylos_prs::auditavel::texto(&estado.medidas, &agora));
+                for a in zylos_prs::auditavel::avisos(&estado.medidas, &agora) {
+                    println!("Precisa de você: {a}");
+                }
             }
             return Ok(());
         }
@@ -234,7 +432,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             }
             println!("Clone da fila pronto em {}.", destino.display());
         }
-        PrsAcao::Rodar { simular } => {
+        PrsAcao::Rodar { simular, jornadas } => {
             let mut c = ler_config()?;
             c.fila.simular |= simular;
             let token = token()?;
@@ -274,6 +472,9 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&r)?);
             } else {
                 println!("{}", r.texto());
+            }
+            if jornadas && !c.fila.simular {
+                jornadas_pendentes().await;
             }
         }
         PrsAcao::Sim { numero } => dar_sim_cli(numero, &estado_arq).await?,
@@ -406,7 +607,12 @@ async fn licoes_semana(estado_arq: &std::path::Path, simular: bool) -> Result<()
     }
     let ramo = format!("zylos/licoes-revisao-{dia}");
     let (titulo, corpo) = licoes::pr_da_semana(&semana, &dia);
-    repo.publicar_ramo(&ramo, &[(arquivo.to_string(), novo)], &titulo)?;
+    // 51.6: plano, hash da evidência e risco logo abaixo do bloco "o que olhar".
+    let mudanca = [(arquivo.to_string(), novo.clone())];
+    let corpo = zylos_prs::olhar::gerar(&[arquivo.to_string()])
+        + &zylos_prs::auditavel::gerar_para(&titulo, &mudanca)
+        + &corpo;
+    repo.publicar_ramo(&ramo, &mudanca, &titulo)?;
     let numero = f.abrir_pr(&ramo, &titulo, &corpo, false).await?;
     println!("PR #{numero} aberto com {} lição(ões).", semana.len());
     Ok(())

@@ -455,8 +455,8 @@ async fn ensure_thread(
     }
 }
 
-/// Guarda a mensagem no gateway; falha não interrompe o chat, só acende o aviso.
-async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSignal<bool>) {
+/// Guarda a mensagem no gateway; falha não interrompe o chat, só acende o aviso. Diz se gravou.
+async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSignal<bool>) -> bool {
     let ok = match thread {
         Some(id) => match crate::chat_store::save_message(id, role, content).await {
             Ok(()) => true,
@@ -470,6 +470,7 @@ async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSig
     if !ok {
         warning.set(true);
     }
+    ok
 }
 
 /// O bot que entra sozinho no chat: só quando há exatamente um.
@@ -536,6 +537,7 @@ pub fn ChatPanel() -> impl IntoView {
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
     let escolha_modo = super::seletor_modo::EscolhaModo::nova();
+    let escolha_fluxo = super::seletor_fluxo::EscolhaFluxo::nova();
     Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
     // F37.5: a última execução deste chat, para o `/desfazer`.
     let ultima_execucao = RwSignal::new(None::<String>);
@@ -614,6 +616,57 @@ pub fn ChatPanel() -> impl IntoView {
                     let visto = ler_visto(&space, &bot);
                     ao_voltar
                         .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
+                    // F46.6: resposta que pode ter sido cortada por fechamento do app:
+                    // religa o fluxo para gravar a mensagem que ficou faltando.
+                    // A marca nasce depois da pergunta gravada: se a última mensagem guardada já é
+                    // do bot, a resposta entrou e só a limpeza da marca não chegou a rodar.
+                    let respondida = msgs.last().is_some_and(|m| m.role == MessageRole::Bot);
+                    if respondida {
+                        super::resposta_pendente::limpar(&id);
+                    }
+                    let pendente = (!respondida)
+                        .then(|| super::resposta_pendente::ler(&id, now_ms()))
+                        .flatten();
+                    if let (Some(run), None) = (pendente, live.get_untracked()) {
+                        live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run.clone())));
+                        let (espaco, nome, id_run) = (space.clone(), bot.clone(), id.clone());
+                        let encerrar = move |fim: super::execucao_ao_vivo::AoVivo| {
+                            let answer = fim.texto_final();
+                            let pensado =
+                                (!fim.raciocinio.trim().is_empty()).then(|| fim.raciocinio.clone());
+                            let t = id_run.clone();
+                            let guardar = answer.clone();
+                            wasm_bindgen_futures::spawn_local(async move {
+                                if persist(Some(t.as_str()), "assistant", &guardar, save_warning)
+                                    .await
+                                {
+                                    super::resposta_pendente::limpar(&t);
+                                }
+                            });
+                            live.set(None);
+                            // Só mostra se a conversa continua em tela: mesmo bot e Space.
+                            if selected_bot.get_untracked().as_deref() == Some(nome.as_str())
+                                && active_space() == espaco
+                            {
+                                messages.update(|m| {
+                                    m.push(ChatMessage {
+                                        role: MessageRole::Bot,
+                                        content: answer,
+                                        timestamp_ms: now_ms(),
+                                        // O AoVivo não traz o modelo da execução religada.
+                                        model: None,
+                                        raciocinio: pensado,
+                                        versoes: Vec::new(),
+                                        versao: 0,
+                                    })
+                                });
+                                state.set(ChatState::Active);
+                            }
+                        };
+                        if super::execucao_ao_vivo::acompanhar(live, encerrar).is_err() {
+                            live.set(None);
+                        }
+                    }
                     thread_id.set(Some(id));
                     messages.set(msgs);
                     carregada.set(Some((space.clone(), bot.clone())));
@@ -825,6 +878,8 @@ pub fn ChatPanel() -> impl IntoView {
         let lista_anexos = anexos;
         let fixa = escolha.agora();
         let modo_fixo = escolha_modo.agora();
+        // F50.11: fluxo forçado no seletor (sem escolha, o gateway entende pelo texto).
+        let tarefa = super::seletor_fluxo::aplicar(escolha_fluxo.agora().as_deref(), &tarefa);
         let user_texto = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
@@ -888,6 +943,13 @@ pub fn ChatPanel() -> impl IntoView {
             {
                 Ok(run_id) => {
                     ultima_execucao.set(Some(run_id.clone()));
+                    // F46.6: marca a execução em andamento, para religar o fluxo se o
+                    // app fechar antes da resposta terminar.
+                    if !temporario {
+                        if let Some(t) = tid.as_deref() {
+                            super::resposta_pendente::marcar(t, &run_id, now_ms());
+                        }
+                    }
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
                     let modelo_usado = fixa.nome.clone();
@@ -902,7 +964,14 @@ pub fn ChatPanel() -> impl IntoView {
                         let mesma_geracao = geracao.get_untracked() == minha_geracao;
                         wasm_bindgen_futures::spawn_local(async move {
                             if !temporario && mesma_geracao {
-                                persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
+                                let gravou =
+                                    persist(tid.as_deref(), "assistant", &guardar, save_warning)
+                                        .await;
+                                // F46.6: a resposta já está na thread; a marca pode sair. Se não
+                                // gravou, a marca fica e a próxima abertura tenta de novo.
+                                if let (true, Some(t)) = (gravou, tid.as_deref()) {
+                                    super::resposta_pendente::limpar(t);
+                                }
                             }
                         });
                         live.set(None);
@@ -1436,6 +1505,7 @@ pub fn ChatPanel() -> impl IntoView {
                     {move || selected_bot.get().is_some().then(|| view! {
                         <super::seletor_modelo::SeletorModelo escolha=escolha />
                         <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                        <super::seletor_fluxo::SeletorFluxo escolha=escolha_fluxo />
                     })}
                     {move || ao_voltar.get().map(|(n, comeco, desde)| {
                         let hora = hora_curta(desde);
