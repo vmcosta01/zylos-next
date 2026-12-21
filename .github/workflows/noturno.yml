@@ -349,14 +349,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # F57.16: o histórico inteiro para comparar com a última noite que passou.
+          fetch-depth: 0
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
         env:
           HOME: ${{ runner.temp }}
         if: steps.pronto.outputs.rodar == 'sim'
-        with:
-          # F57.16: o histórico inteiro para comparar com a última noite que passou.
-          fetch-depth: 0
       # O Rust já está instalado no PC. A action dtolnay/rust-toolchain roda com
       # `shell: bash`, que cai no WSL ali, então o passo só confere a versão.
       - name: Rust do PC
