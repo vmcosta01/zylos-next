@@ -673,7 +673,7 @@ impl CerebroProvedor {
         let msgs = [Mensagem::usuario(
             "Chame a ferramenta eco com texto \"ok\". Não escreva mais nada.",
         )];
-        let nativo = match self
+        let (nativo, inconclusiva) = match self
             .chamar(
                 "",
                 &msgs,
@@ -685,22 +685,26 @@ impl CerebroProvedor {
         {
             // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
             // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
-            // Resposta cortada no limite de tokens sem chamada não prova falta de suporte
-            // (o modelo pode ter gastado tudo raciocinando): fica no nativo.
-            Ok(r) => {
-                !r.chamadas.is_empty()
-                    || r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens
+            Ok(r) if !r.chamadas.is_empty() => (true, false),
+            // Cortada no limite sem chamada não prova nada (o modelo pode ter gastado tudo
+            // raciocinando): usa o nativo nesta execução e sonda de novo na próxima.
+            Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
+                (true, true)
             }
-            Err(e) if recusa_por_ferramentas(&e) => false,
+            Ok(_) => (false, false),
+            Err(e) if recusa_por_ferramentas(&e) => (false, false),
             Err(e) => return Err(e),
         };
         tracing::info!(
             provedor = %self.provedor.nome,
             modelo = %self.modelo,
             nativo,
+            inconclusiva,
             "sondagem de chamada de ferramentas"
         );
-        capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        if !inconclusiva {
+            capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        }
         Ok(nativo)
     }
 

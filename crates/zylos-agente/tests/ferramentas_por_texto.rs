@@ -229,7 +229,8 @@ async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
 }
 
 /// Modelo que raciocina: na sondagem gasta o teto de saída pensando e para por limite, sem
-/// chamar a ferramenta. Isso não prova falta de suporte: o modo fica nativo.
+/// chamar a ferramenta. Isso não prova falta de suporte: a execução segue no nativo e a
+/// sondagem não fica guardada (sonda de novo na próxima).
 async fn raciocina_e_corta(
     State(s): State<Estado>,
     Json(corpo): Json<Value>,
@@ -274,7 +275,11 @@ async fn sondagem_cortada_por_limite_fica_no_nativo() {
         )
         .await;
     assert_eq!(e.resposta.as_deref(), Some("Pronto."), "{:?}", e.erro);
-    assert_eq!(c.modo_ferramentas(), "nativo");
+    assert_eq!(
+        c.modo_ferramentas(),
+        "auto",
+        "sondagem inconclusiva não fica guardada"
+    );
     let corpos = s.corpos.lock().unwrap();
     let teto = corpos[0]["max_tokens"]
         .as_u64()
