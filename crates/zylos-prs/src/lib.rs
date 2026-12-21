@@ -34,6 +34,7 @@ pub mod aviso;
 pub mod carimbo;
 pub mod ci;
 pub mod ciclo;
+pub mod concessao;
 pub mod conflitos;
 pub mod conversa;
 pub mod eco;
