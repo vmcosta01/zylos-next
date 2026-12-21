@@ -1490,6 +1490,9 @@ struct PedidoExecutar {
     /// Condição de término (F37.8, `/objetivo`): a execução só conclui com ela cumprida.
     #[serde(default)]
     objetivo: Option<String>,
+    /// Entrega declarada (F38.9): arquivos que precisam existir para a execução concluir.
+    #[serde(default)]
+    entrega: Option<Vec<String>>,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1658,6 +1661,8 @@ pub(crate) struct Inicio {
 pub(crate) struct FimPedido {
     pub(crate) formato: Option<serde_json::Value>,
     pub(crate) objetivo: Option<String>,
+    /// Entrega declarada (F38.9).
+    pub(crate) entrega: Option<Vec<String>>,
     pub(crate) papel: Option<crate::agentes_arquivo::PerfilArquivo>,
     /// Regras de `aprovacao.negar` só desta execução (interruptores da conversa, F37.27).
     pub(crate) negar: Vec<String>,
@@ -2243,6 +2248,11 @@ async fn montar(
         simplificar: enc.simplificar,
         podar_testes: enc.podar_testes,
     });
+    // F38.10: com ZYLOS_RESUMO_ANTES=1, tarefa grande começa no modo plano e só muda algo
+    // depois de a pessoa aprovar um resumo simples ("teste rápido" passa, com registro).
+    if std::env::var("ZYLOS_RESUMO_ANTES").as_deref() == Ok("1") {
+        agente = agente.com_porte(zylos_agente::porte::Config::default());
+    }
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
         .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
@@ -3357,6 +3367,16 @@ pub(crate) async fn iniciar_ajustado(
             )));
         }
     }
+    if let Some(lista) = pedido.fim.entrega.as_deref() {
+        if let Err(m) = execucao.pedir_entrega(lista) {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "entrega-invalida",
+                "Entrega declarada recusada",
+                m,
+            )));
+        }
+    }
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
         let pasta = m.agente.pasta_da(&execucao);
@@ -4269,6 +4289,7 @@ async fn post_executar(
         fim: FimPedido {
             formato: pedido.formato,
             objetivo: pedido.objetivo,
+            entrega: pedido.entrega,
             papel: None,
             negar: interruptores.negar(),
             worktree: None,
