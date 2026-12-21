@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 423 de 927 tarefas auditadas; 280 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 49 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
+**Status geral:** 🟡 EM ANDAMENTO — 423 de 937 tarefas auditadas; 280 com código no master esperando teste real; 229 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 49 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
@@ -125,8 +125,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
+| F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **927** | **423** | **280** | **219** | | |
+| **Total** | **937** | **423** | **280** | **229** | | |
 
 ---
 
@@ -1565,6 +1566,22 @@ Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico d… | ⬜ | — | — | — |
 | 75.16 | Procedência do dado raspado: cada dado diz de onde veio (local, nuvem, plano B)… | ⬜ | — | — | — |
 | 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | ⬜ | — | — | — |
+
+### F76 — Agir na tela sem susto (ideias do NVIDIA NOCA)
+Aprovada pelo Victor em 2026-12-21 (10 itens). Plano: `docs/PLANO-100.md`, seção F76. Análise: `docs/reverse-engineering/noca-2026-12-21.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada a… | ⬜ | — | — | — |
+| 76.2 | Tecla e clique em três estados: cada evento de entrada fica anotado como enviado… | ⬜ | — | — | — |
+| 76.3 | Três conferências antes do clique e um prazo só: hash do plano aceito, conferênc… | ⬜ | — | — | — |
+| 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configur… | ⬜ | — | — | — |
+| 76.5 | Copiar arquivos sem nunca sobrescrever escondido: troca de nome que recusa desti… | ⬜ | — | — | — |
+| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA… | ⬜ | — | — | — |
+| 76.7 | Servidor MCP só é aceito se for exatamente o processo que o zylos lançou: a iden… | ⬜ | — | — | — |
+| 76.8 | Cada papel do bot recebe só o contexto de que precisa, com aviso do que ficou de… | ⬜ | — | — | — |
+| 76.9 | Terminal que sabe quando o comando acabou, em que pasta está e se deu certo: mar… | ⬜ | — | — | — |
+| 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde po… | ⬜ | — | — | — |
 
 ---
 
@@ -4769,6 +4786,13 @@ Ids sem marca são da rodada 2.
 - ✅ Lista única de 12 itens (Sonnet) revisada por outro modelo (Fable 5.2): 47 → 30 dias, itens fundidos ao que o zylos já tem (51.1, `Fatia`, `cacador.rs`), lint com `syn` adiado.
 - ✅ Faltas conferidas no código: `classificar_falha` binário por palavra-chave, `juiz.rs` sem "evidência insuficiente", sem triagem de trapaça pós-execução, `Fatia` sem recibo de omissão.
 - Aprovada pelo Victor em 2026-12-18 (12 itens). Plano em `docs/PLANO-100.md` (F70) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-21 — F76 (plano): agir na tela sem susto, a partir do NVIDIA NOCA
+
+- ✅ Código do NVIDIA/NOCA (@c0b61d3, ~4 MB sem testes nem terceiros) dividido em 27 pacotes; 21 lidos por inteiro pelo Sonnet 5.5 na GhostCLI (workflow `delegar` e MCP no PC); roteador `rede1`, núcleo do controle da tela `comp1`/`comp2` e `cli2` não voltaram por instabilidade da GhostCLI, cobertos pela documentação lida.
+- ✅ 22 ideias conferidas contra o índice do plano (Fable 5.2) e no código do zylos (busca no master): aprovação com hash do alvo já existe (`alvo_aprovado.rs`), sem registro de entrada em três estados, sem troca de nome que recusa destino existente.
+- ✅ Auditoria por outro modelo (Opus 5.5): quase tudo é delta das F67 e F72; recomendou não criar fase. O Victor escolheu criar a fase com os 10 itens; cada item diz de qual item existente é o delta.
+- Aprovada pelo Victor em 2026-12-21 (10 itens). Plano em `docs/PLANO-100.md` (F76) e linhas ⬜ no TRACKRECORD.
 
 ### 2026-12-20 — F75 (plano): ideias dos projetos Rust do Rustyard
 
