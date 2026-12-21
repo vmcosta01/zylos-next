@@ -18999,6 +18999,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-decisor"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "serde",
+]
+
+[[package]]
 name = "zylos-desktop-app"
 version = "1.0.0"
 dependencies = [
