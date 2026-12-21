@@ -104,3 +104,4 @@
 .ph-hand-pointing::before { content: "\e29a"; }
 .ph-currency-dollar::before { content: "\e550"; }
 .ph-desktop::before { content: "\e560"; }
+.ph-signpost::before { content: "\e89c"; }
