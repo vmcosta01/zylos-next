@@ -173,6 +173,8 @@ fn panel_for(key: &str) -> AnyView {
         "tab-subagents" => view! {
         <div class="tab-panel tab-panel-subagents">
         <SubagentStatusCards />
+        // 32.13: terminais ao vivo (claude, codex...) abertos pelo serviço de fundo.
+        <zylos_cockpit::components::terminais::Terminais />
         </div>
         }
         .into_any(),
