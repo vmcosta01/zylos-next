@@ -227,3 +227,65 @@ async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
     assert_eq!(e.resposta.as_deref(), Some("pronto"));
     assert_eq!(c.modo_ferramentas(), "nativo");
 }
+
+/// Modelo que raciocina: na sondagem gasta o teto de saída pensando e para por limite, sem
+/// chamar a ferramenta. Isso não prova falta de suporte: o modo fica nativo.
+async fn raciocina_e_corta(
+    State(s): State<Estado>,
+    Json(corpo): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    s.corpos.lock().unwrap().push(corpo.clone());
+    if corpo.get("tools").is_some() && corpo["messages"].as_array().unwrap().len() == 1 {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "choices": [{"message": {"role": "assistant", "content": ""}, "finish_reason": "length"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 64}
+            })),
+        );
+    }
+    texto("Pronto.")
+}
+
+#[tokio::test]
+async fn sondagem_cortada_por_limite_fica_no_nativo() {
+    let s = Estado::default();
+    let app = Router::new()
+        .route("/v1/chat/completions", post(raciocina_e_corta))
+        .with_state(s.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let c = Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot(&end)));
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a
+        .executar(
+            PedidoExecucao {
+                bot: "calc".into(),
+                sistema: String::new(),
+                tarefa: "Diga pronto.".into(),
+                historico: vec![],
+                limites: Limites::default(),
+                aprovacao: SecaoAprovacao::default(),
+                conversa_id: None,
+                espaco_modo: Default::default(),
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.resposta.as_deref(), Some("Pronto."), "{:?}", e.erro);
+    assert_eq!(c.modo_ferramentas(), "nativo");
+    let corpos = s.corpos.lock().unwrap();
+    let teto = corpos[0]["max_tokens"]
+        .as_u64()
+        .or_else(|| corpos[0]["max_completion_tokens"].as_u64());
+    assert!(
+        teto.unwrap_or(0) >= 1024,
+        "sondagem com teto curto: {:?}",
+        corpos[0]
+    );
+    assert!(
+        corpos[1].get("tools").is_some(),
+        "depois da sondagem, ferramentas nativas"
+    );
+}

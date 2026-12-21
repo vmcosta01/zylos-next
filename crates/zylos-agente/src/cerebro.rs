@@ -185,6 +185,10 @@ impl Capacidades {
     }
 }
 
+/// Teto de saída da sondagem de ferramentas. Modelos que raciocinam gastam os primeiros tokens
+/// pensando; com 64 a resposta era cortada antes da chamada e o modelo caía no modo por texto.
+const MAX_TOKENS_SONDAGEM: u32 = 1024;
+
 fn avisar_espera(espera: Duration, motivo: &str) {
     let a = AvisoEspera {
         segundos: espera.as_secs().max(1),
@@ -670,12 +674,23 @@ impl CerebroProvedor {
             "Chame a ferramenta eco com texto \"ok\". Não escreva mais nada.",
         )];
         let nativo = match self
-            .chamar("", &msgs, &eco, EscolhaFerramenta::Auto, Some(64))
+            .chamar(
+                "",
+                &msgs,
+                &eco,
+                EscolhaFerramenta::Auto,
+                Some(MAX_TOKENS_SONDAGEM),
+            )
             .await
         {
             // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
             // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
-            Ok(r) => !r.chamadas.is_empty(),
+            // Resposta cortada no limite de tokens sem chamada não prova falta de suporte
+            // (o modelo pode ter gastado tudo raciocinando): fica no nativo.
+            Ok(r) => {
+                !r.chamadas.is_empty()
+                    || r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens
+            }
             Err(e) if recusa_por_ferramentas(&e) => false,
             Err(e) => return Err(e),
         };
