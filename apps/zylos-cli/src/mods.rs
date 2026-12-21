@@ -259,7 +259,7 @@ fn baixar_https(url: &str) -> std::result::Result<Vec<u8>, String> {
     })
 }
 
-fn casa() -> PathBuf {
+pub(crate) fn casa() -> PathBuf {
     zylos_pensar::casa_zylos(&|k| std::env::var(k).ok())
 }
 
