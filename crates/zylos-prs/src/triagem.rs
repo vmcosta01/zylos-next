@@ -6,6 +6,8 @@ use crate::estado::Estado;
 use crate::forja::Forja;
 use crate::modelo::{Check, EstadoCheck, Pr};
 use serde::Serialize;
+use zylos_decisor::sombra;
+use zylos_decisor::{Caso, Opcao, Ponto};
 
 /// O que o PR precisa. A ordem das variantes é a prioridade (CI vermelho primeiro).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -50,7 +52,7 @@ const POR_BLOCO: usize = 5;
 /// Classifica um PR. Check cancelado não é falha.
 pub fn classificar(s: &Situacao) -> Precisa {
     let algum = |e: &[EstadoCheck]| s.checks.iter().any(|c| e.contains(&c.estado));
-    if s.pr.rascunho {
+    let resultado = if s.pr.rascunho {
         Precisa::Rascunho
     } else if algum(&[EstadoCheck::Vermelho, EstadoCheck::TempoEsgotado]) {
         Precisa::CiVermelho
@@ -64,6 +66,77 @@ pub fn classificar(s: &Situacao) -> Precisa {
         Precisa::EsperandoSim
     } else {
         Precisa::ProntoParaFila
+    };
+    if sombra::ativa() {
+        sombra::observar(caso_para_sombra(s), id_sombra(resultado));
+    }
+    resultado
+}
+
+/// Id da opção de sombra de cada variante (o mesmo das opções de [`caso_para_sombra`]).
+fn id_sombra(p: Precisa) -> &'static str {
+    match p {
+        Precisa::CiVermelho => "ci_vermelho",
+        Precisa::Conflito => "conflito",
+        Precisa::RevisaoPendente => "revisao_pendente",
+        Precisa::EsperandoSim => "esperando_sim",
+        Precisa::CiRodando => "ci_rodando",
+        Precisa::ProntoParaFila => "pronto_para_fila",
+        Precisa::Rascunho => "rascunho",
+    }
+}
+
+/// Monta o caso de sombra da triagem de um PR, sem mudar a decisão.
+fn caso_para_sombra(s: &Situacao) -> Caso {
+    let mut checks = Vec::with_capacity(s.checks.len());
+    for c in &s.checks {
+        checks.push(format!("{}={:?}", c.nome, c.estado));
+    }
+    let estado = format!(
+        "PR #{}; rascunho={}; conflito={}; revisao_pendente={}; tem_sim={}; checks=[{}]",
+        s.pr.numero,
+        s.pr.rascunho,
+        s.conflito,
+        s.revisao_pendente,
+        s.tem_sim,
+        checks.join(", ")
+    );
+    let estado: String = estado.chars().take(2000).collect();
+    let id = format!("triagem_prs-{}", s.pr.numero);
+    Caso {
+        id,
+        ponto: Ponto::TriagemPrs,
+        estado,
+        opcoes: vec![
+            Opcao {
+                id: "ci_vermelho".to_string(),
+                descricao: "CI vermelho".to_string(),
+            },
+            Opcao {
+                id: "conflito".to_string(),
+                descricao: "Conflito".to_string(),
+            },
+            Opcao {
+                id: "revisao_pendente".to_string(),
+                descricao: "Revisão pendente".to_string(),
+            },
+            Opcao {
+                id: "esperando_sim".to_string(),
+                descricao: "Esperando o sim".to_string(),
+            },
+            Opcao {
+                id: "ci_rodando".to_string(),
+                descricao: "CI rodando".to_string(),
+            },
+            Opcao {
+                id: "pronto_para_fila".to_string(),
+                descricao: "Pronto para a fila".to_string(),
+            },
+            Opcao {
+                id: "rascunho".to_string(),
+                descricao: "Rascunho".to_string(),
+            },
+        ],
     }
 }
 
@@ -264,6 +337,28 @@ mod tests {
         assert!(!super::situacao(&p, vec![], false, &e, false).revisao_pendente);
         e.sims.get_mut(&9).expect("sim").sha = p.sha.clone();
         assert!(super::situacao(&p, vec![], false, &e, true).tem_sim);
+    }
+
+    #[test]
+    fn caso_para_sombra_e_valido_e_tem_a_escolha_entre_as_opcoes() {
+        let s = situacao(pr(42, "exemplo", "2026-12-14"));
+        let caso = caso_para_sombra(&s);
+        for p in [
+            Precisa::CiVermelho,
+            Precisa::Conflito,
+            Precisa::RevisaoPendente,
+            Precisa::EsperandoSim,
+            Precisa::CiRodando,
+            Precisa::ProntoParaFila,
+            Precisa::Rascunho,
+        ] {
+            assert!(caso.opcoes.iter().any(|o| o.id == id_sombra(p)));
+        }
+        assert!(caso.validar().is_ok());
+        assert_eq!(caso.ponto, Ponto::TriagemPrs);
+        assert!(caso.opcoes.iter().any(|o| o.id == "pronto_para_fila"));
+        assert!(caso.opcoes.iter().any(|o| o.id == "rascunho"));
+        assert!(caso.estado.chars().count() <= 2000);
     }
 
     #[test]
