@@ -1,0 +1,15 @@
+[package]
+name = "zylos-decisor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Decisor trocável (F77): escolhe entre opções fixas e devolve a probabilidade de cada uma; entra em modo sombra."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = "0.1"
+
+[lints]
+workspace = true

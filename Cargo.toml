@@ -64,6 +64,7 @@ members = [
     "crates/zylos-redteam",
     "crates/zylos-provado",
     "crates/zylos-risco-comando",
+    "crates/zylos-decisor",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
     "crates/zylos-sandbox",
@@ -174,6 +175,7 @@ zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-repo-armadilha = { path = "crates/zylos-repo-armadilha" }
 zylos-provado = { path = "crates/zylos-provado" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
+zylos-decisor = { path = "crates/zylos-decisor" }
 zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-mods = { path = "crates/zylos-mods" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
