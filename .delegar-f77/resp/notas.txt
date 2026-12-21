@@ -108,3 +108,8 @@ Para o t9 o prompt curto disse ao modelo que zylos_evolucao::decisor ainda nao e
   resp/t7s.md: claude-sonnet-5-5, ~86 s (10:53:03 -> 10:54:29), sem erro. Entrada 10509 / saida 1825. Comeca com "¦ ===", 3 BUSCAR/TROCAR em trajetorias.rs; nomes conferidos (so is_null, que e do serde_json::Value). O ultimo ">>>TROCAR" veio sem o prefixo "¦ ".
 - t8b.md -> resp/t8b.md: gpt-6-astra[1m], ~286 s, sem erro. Entrada 12779 / saida 2632. Comeca com "¦ ===" (arquivo novo crates/zylos-evolucao/src/decisor.rs + pub mod decisor). Nomes conferidos (relatorio_portao e um alias de portao::relatorio; is_some_and e std).
 - t9.md -> resp/t9.md: gpt-6-astra[1m], ~348 s, sem erro. Entrada 27153 / saida 1695. Comeca com "¦ ===" (arquivo novo apps/zylos-cli/src/decisor.rs + ligacao no main.rs). Nomes conferidos contra os anexos e a API dada.
+
+--- Rodada 8 (21/12, horario de Brasilia; so revisoes; anexo = so o pedido com o diff; em paralelo a partir de 10:55:18, limite 900 s) ---
+- r3.md -> resp/r3.md: claude-opus-5-5, ~106 s, sem erro. Entrada 9292 / saida 2151. 10 itens, nenhuma linha repetida (sem loop).
+- r5.md -> resp/r5.md: claude-opus-5-5, ~114 s, sem erro. Entrada 6856 / saida 1705. Sem linha repetida (sem loop).
+Reserva Fable nao foi necessaria.
