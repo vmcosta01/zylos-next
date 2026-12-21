@@ -18886,6 +18886,7 @@ dependencies = [
  "windows-sys 0.59.0",
  "zylos-contrato",
  "zylos-relogio",
+ "zylos-terminais",
 ]
 
 [[package]]
