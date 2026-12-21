@@ -129,7 +129,9 @@ static CONTADOR_SOMBRA_JUIZ: AtomicU64 = AtomicU64::new(0);
 fn caso_para_sombra(p: &PedidoJuiz) -> Caso {
     let estado = format!(
         "ferramenta: {}\nefeito: {:?}\nmotivo declarado: {}",
-        p.ferramenta, p.efeito, p.motivo_declarado
+        p.ferramenta,
+        p.efeito,
+        p.motivo_declarado.chars().take(200).collect::<String>()
     );
     let estado: String = estado.chars().take(2000).collect();
     let n = CONTADOR_SOMBRA_JUIZ.fetch_add(1, Ordering::Relaxed);

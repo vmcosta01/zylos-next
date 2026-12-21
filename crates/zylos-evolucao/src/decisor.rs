@@ -5,7 +5,7 @@
 use serde::Serialize;
 use zylos_decisor::portao::{placares, relatorio as relatorio_portao, Regras, Veredito};
 use zylos_decisor::registro::Exemplo;
-use zylos_decisor::{Distribuicao, Ponto};
+use zylos_decisor::Ponto;
 
 use crate::anti_sorte::{p10, RegrasAntiSorte};
 
@@ -102,7 +102,7 @@ pub fn relatorio(julgamentos: &[Julgamento], regras: &Regras) -> String {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use zylos_decisor::{Caso, Opcao};
+    use zylos_decisor::{Caso, Distribuicao, Opcao};
 
     /// Regras de teste: 2 casos bastam, margem 0, sem piora.
     fn regras_teste() -> Regras {

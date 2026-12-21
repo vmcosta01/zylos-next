@@ -106,7 +106,16 @@ pub fn instalar(
     handle.spawn(async move {
         while let Some(mut observacao) = rx.recv().await {
             // O estado é mascarado ANTES de sair para o modelo: dado pessoal não vai à GhostCLI.
-            observacao.caso.estado = mascarar(&observacao.caso.estado);
+            // Se a máscara falhar, o caso não sai da máquina (nada vai sem máscara).
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                mascarar(&observacao.caso.estado)
+            })) {
+                Ok(mascarado) => observacao.caso.estado = mascarado,
+                Err(_) => {
+                    eprintln!("decisor/sombra: a máscara entrou em pânico; caso descartado");
+                    continue;
+                }
+            }
             let inicio = Instant::now();
             let resultado =
                 tokio::time::timeout(TEMPO_LIMITE, decisor.decidir(&observacao.caso)).await;

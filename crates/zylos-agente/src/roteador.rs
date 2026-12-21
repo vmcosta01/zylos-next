@@ -311,7 +311,7 @@ impl CerebroRoteado {
                 .custo_volta
                 .map(|c| format!("custo de volta: US$ {c:.4}"))
                 .unwrap_or_else(|| "custo desconhecido".to_string());
-            let latencia = saude(&chave(&*self.opcoes[i].cerebro))
+            let latencia = saude(&base)
                 .latencia_ms
                 .map(|ms| format!("latência média: {ms:.0} ms"))
                 .unwrap_or_else(|| "latência desconhecida".to_string());

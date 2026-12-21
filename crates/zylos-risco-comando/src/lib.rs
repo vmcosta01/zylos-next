@@ -425,7 +425,8 @@ fn caso_para_sombra(command: &str, avaliacao: &Avaliacao) -> zylos_decisor::Caso
     let n = CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed) + 1;
     let mut estado = String::new();
     for achado in &avaliacao.achados {
-        estado.push_str(&format!("{}: {}\n", achado.nivel.nome(), achado.motivo));
+        let motivo: String = achado.motivo.chars().take(200).collect();
+        estado.push_str(&format!("{}: {}\n", achado.nivel.nome(), motivo));
     }
     let programa = command.split_whitespace().next().unwrap_or("");
     let partes = command.split_whitespace().count();
