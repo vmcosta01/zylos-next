@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 423 de 927 tarefas auditadas; 280 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 49 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
+**Status geral:** 🟡 EM ANDAMENTO — 423 de 938 tarefas auditadas; 280 com código no master esperando teste real; 230 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 49 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
@@ -125,8 +125,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
+| F76 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **927** | **423** | **280** | **219** | | |
+| **Total** | **938** | **423** | **280** | **230** | | |
 
 ---
 
@@ -1567,6 +1568,23 @@ Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | ⬜ | — | — | — |
 
 ---
+
+### F76 — Modelos de decisão
+Aprovada pelo Victor em 2026-12-21 (11 itens). Plano: `docs/PLANO-100.md`, seção F76. Análise: `docs/reverse-engineering/modelos-decisao-2026-12-17.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 76.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e dev… | ⬜ | — | — | — |
+| 76.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabili… | ⬜ | — | — | — |
+| 76.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimiz… | ⬜ | — | — | — |
+| 76.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibraçã… | ⬜ | — | — | — |
+| 76.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves… | ⬜ | — | — | — |
+| 76.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Deci… | ⬜ | — | — | — |
+| 76.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (76.4) confere que acerto e c… | ⬜ | — | — | — |
+| 76.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-… | ⬜ | — | — | — |
+| 76.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionai… | ⬜ | — | — | — |
+| 76.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um mod… | ⬜ | — | — | — |
+| 76.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -4769,6 +4787,12 @@ Ids sem marca são da rodada 2.
 - ✅ Lista única de 12 itens (Sonnet) revisada por outro modelo (Fable 5.2): 47 → 30 dias, itens fundidos ao que o zylos já tem (51.1, `Fatia`, `cacador.rs`), lint com `syn` adiado.
 - ✅ Faltas conferidas no código: `classificar_falha` binário por palavra-chave, `juiz.rs` sem "evidência insuficiente", sem triagem de trapaça pós-execução, `Fatia` sem recibo de omissão.
 - Aprovada pelo Victor em 2026-12-18 (12 itens). Plano em `docs/PLANO-100.md` (F70) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-21 — F76 (plano): modelos de decisão
+
+- ✅ Pesquisa de 2026-12-17: cerca de 30 modelos de decisão (abertos e fechados), receita de ajuste fino com professor (arXiv 2610.17205), quantização, treino em placa grátis e 6 pontos do zylos onde um decisor entra (conferidos no master).
+- ✅ Itens D.10 (guarda de placa de vídeo) já cobertos pela 68.10; D.11 (laço noturno) e D.12 (especialistas) entram como 76.10 e 76.11.
+- Aprovada pelo Victor em 2026-12-21 (fase toda). Plano em `docs/PLANO-100.md` (F76) e linhas ⬜ no TRACKRECORD.
 
 ### 2026-12-20 — F75 (plano): ideias dos projetos Rust do Rustyard
 

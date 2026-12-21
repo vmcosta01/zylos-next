@@ -2312,3 +2312,24 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidência do nível certo (teste, app rodando) com status provado/refutado/incerto, e comparação de arquivos por conteúdo que sobrevive a renomear e mover. Liga a F33 trilha B e 34.4. (Origem: craft-anything `crates/analysis/src/js_ledger.rs`, `js_compare.rs`, `js_inventory.rs`.) | P2 | 5 |
 
 **Ordem.** Grupo A (75.1 a 75.3), B (75.4 a 75.8), C (75.9 a 75.14), D (75.15 a 75.17).
+
+## F76. Modelos de decisão: um "decisor" que escolhe com probabilidade, medido antes de mandar (aprovada pelo Victor em 2026-12-21, 11 itens, ~30 dias)
+
+**Objetivo.** Dar ao zylos um decisor: um modelo que não escreve texto, só escolhe entre opções fixas e devolve a chance de cada uma, rápido e sem resposta fora do formato. Ele entra primeiro em modo sombra, pela GhostCLI, e só substitui uma regra fixa quando o portão de avaliação provar que acerta mais. Depois, um decisor pequeno da casa é treinado de graça fora do PC com rótulos dos professores da GhostCLI. Pesquisa de 2026-12-17 (cerca de 30 modelos de decisão, receita de ajuste fino com professor, quantização e treino) em `docs/reverse-engineering/modelos-decisao-2026-12-17.md`. A guarda de placa de vídeo proposta junto (D.10) já é a 68.10 e não se repete aqui.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 76.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e devolve a probabilidade de cada uma. Começa em modo sombra (só registra o que teria decidido) nos 6 pontos: roteador de modelos (`zylos-agente/src/roteador.rs`), juiz de chamadas arriscadas (`zylos-agente/src/juiz.rs`), detector de injeção (`zylos-egress/src/injecao.rs`), 2ª etapa da triagem de mensagens (`zylos-live-comm/src/triage.rs`), triagem de PRs (`zylos-prs/src/triagem.rs`) e risco de comandos (`zylos-risco-comando`). Em segurança ele nunca decide sozinho: só soma uma opinião às regras de hoje. | P0 | 3 |
+| 76.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabilidade de cada opção. Nenhuma IA local no PC. | P0 | 2 |
+| 76.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimizado, junto da exportação de trajetórias que já existe (25.1n). | P0 | 2 |
+| 76.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibração) antes de trocar qualquer coisa; só troca quando o decisor vence sem piorar nada. Reusa 33.4 e 34.18. | P0 | 2 |
+| 76.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves (probabilidades) e exemplos contrafactuais (arXiv 2610.17205: sem professor a receita perdeu 1,9 ponto). | P1 | 3 |
+| 76.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Decider Flash) em placa de vídeo grátis (Kaggle ou Colab), com LoRA e calibração por temperatura. O treino em Python fica isolado, fora do sistema (oficina offline, por exemplo o Soup). | P1 | 5 |
+| 76.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (76.4) confere que acerto e calibração se mantêm. | P2 | 2 |
+| 76.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-2), depois de confirmar o suporte a modelos de decisão. Só anda com o sim do Victor para IA local no PC; a guarda de temperatura e energia é a da 68.10. | P2 | 3 |
+| 76.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionais no encaixe, para comparar com o decisor da casa quando houver chave paga ou placa adequada. | P2 | 1 |
+| 76.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um modelo forte da GhostCLI propõe exemplos contrafactuais ou edição pontual, a GPU grátis retreina e o portão (76.4) só aceita se melhorar sem piorar nada. O modelo forte nunca grava pesos direto. | P2 | 4 |
+| 76.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo modelo base, trocado conforme o ponto; medido no portão contra o decisor único. Roteador aprendido (MoLE) só se o ganho aparecer. | P2 | 3 |
+
+**Ordem.** 76.1 a 76.4 primeiro (já dão valor sozinhos, sem treino). Depois 76.5 e 76.6, então 76.7 e 76.9; 76.8 só com o sim do Victor; 76.10 e 76.11 depois da 76.6.
+
