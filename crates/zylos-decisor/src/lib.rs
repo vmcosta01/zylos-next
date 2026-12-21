@@ -9,13 +9,15 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub mod chat;
+pub mod portao;
+pub mod registro;
 pub mod sombra;
 
 /// Máximo de caracteres aceitos no campo `estado` de um [`Caso`].
 pub const LIMITE_ESTADO: usize = 8000;
 
 /// Ponto de decisão do sistema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ponto {
     /// Roteador de mensagens.

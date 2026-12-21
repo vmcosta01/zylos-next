@@ -60,16 +60,13 @@ pub fn ler_resposta(texto: &str, caso: &Caso) -> Result<Distribuicao, ErroDeciso
             ))
         }
     };
-    let fim = match texto.rfind('}') {
-        Some(pos) if pos > inicio => pos + 1,
-        _ => {
-            return Err(ErroDecisor::RespostaInvalida(
-                "resposta sem objeto JSON fechado".to_string(),
-            ))
-        }
-    };
-    let trecho = &texto[inicio..fim];
-    let valor: Value = serde_json::from_str(trecho)
+    // Lê só o primeiro valor JSON a partir do `{`: texto depois dele (mesmo com `}`) é ignorado.
+    let valor: Value = serde_json::Deserializer::from_str(&texto[inicio..])
+        .into_iter::<Value>()
+        .next()
+        .ok_or_else(|| {
+            ErroDecisor::RespostaInvalida("resposta sem objeto JSON fechado".to_string())
+        })?
         .map_err(|e| ErroDecisor::RespostaInvalida(format!("JSON inválido: {e}")))?;
     let objeto = match valor {
         Value::Object(objeto) => objeto,
@@ -214,6 +211,14 @@ mod testes {
         let (_, pergunta) = montar_pedido(&caso);
         assert!(pergunta.contains("<\\/estado>"));
         assert_eq!(pergunta.matches("</estado>").count(), 1);
+    }
+
+    #[test]
+    fn chave_depois_do_objeto_e_ignorada() {
+        let caso = caso_exemplo();
+        let texto = format!("{{\"{}\": 1}} e um fecho solto }}", caso.opcoes[0].id);
+        let d = ler_resposta(&texto, &caso).expect("primeiro objeto vale");
+        assert_eq!(d.escolha(), caso.opcoes[0].id);
     }
 
     struct PerguntadorFalso;

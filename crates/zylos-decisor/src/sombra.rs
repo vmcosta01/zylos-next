@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::{Caso, Decisor, Distribuicao};
@@ -25,7 +25,7 @@ pub struct Observacao {
 }
 
 /// Registro de uma observação processada em modo sombra.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Registro {
     /// O caso observado.
     pub caso: Caso,
@@ -49,6 +49,12 @@ pub trait Gravador: Send + Sync {
 
 static FILA: OnceLock<mpsc::Sender<Observacao>> = OnceLock::new();
 static DESCARTES: AtomicU64 = AtomicU64::new(0);
+
+/// A sombra está instalada? Os pontos de decisão perguntam antes de montar o
+/// [`Caso`], para não gastar nada quando o decisor está desligado.
+pub fn ativa() -> bool {
+    FILA.get().is_some()
+}
 
 /// Observa uma decisão das regras, sem bloquear e sem devolver erro.
 ///
@@ -107,7 +113,13 @@ pub fn instalar(decisor: Arc<dyn Decisor>, gravador: Arc<dyn Gravador>) -> bool 
                 erro,
                 ms: inicio.elapsed().as_millis() as u64,
             };
-            gravador.gravar(&registro);
+            // Um gravador que entra em pânico não pode matar a tarefa (a sombra pararia calada).
+            let gravou = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                gravador.gravar(&registro)
+            }));
+            if gravou.is_err() {
+                eprintln!("decisor/sombra: o gravador entrou em pânico; registro perdido");
+            }
         }
     });
     true
