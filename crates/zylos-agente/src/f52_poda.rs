@@ -1,7 +1,7 @@
 //! F52.3: poda de ferramentas por uso real entre execuções de um bot.
 //!
 //! Ferramenta oferecida em [`SEM_USO_PODA`] execuções seguidas sem nunca ter sido usada sai da
-//! lista que vai ao modelo. Usada uma vez, fica para sempre. As categorias de [`PROTEGIDAS`]
+//! lista que vai ao modelo. Usada uma vez, fica para sempre. As categorias de `PROTEGIDAS`
 //! (ler, editar, terminal, busca, esqueleto do agente) nunca saem. A cada
 //! [`REAUDITAR_A_CADA`] execuções uma vai com a lista inteira. Se o modelo chamar uma podada,
 //! o laço volta a mandar todas. Ligada por padrão desde a medição 52.8; `ZYLOS_F52_PODA=sombra` só anuncia, `=0` desliga.
