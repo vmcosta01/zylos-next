@@ -190,13 +190,15 @@ impl Maquina for Real {
     fn tela(&self) -> Result<Tela, String> {
         let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
         let mut partes = Vec::new();
+        let mut falha = None;
         for m in &ms {
-            let imagem = m
-                .capture_image()
-                .map_err(|e| format!("não deu para capturar a tela: {e}"))?;
-            partes.push(((m.x().unwrap_or(0), m.y().unwrap_or(0)), imagem));
+            // Um monitor que falha não derruba o print dos outros.
+            match m.capture_image() {
+                Ok(imagem) => partes.push(((m.x().unwrap_or(0), m.y().unwrap_or(0)), imagem)),
+                Err(e) => falha = Some(format!("não deu para capturar a tela: {e}")),
+            }
         }
-        compor(partes).ok_or_else(|| "nenhuma tela encontrada".to_string())
+        compor(partes).ok_or_else(|| falha.unwrap_or_else(|| "nenhuma tela encontrada".to_string()))
     }
 
     fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
@@ -217,14 +219,19 @@ impl Maquina for Real {
     }
 
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String> {
-        use enigo::{Button, Coordinate, Direction, Mouse};
+        use enigo::{Button, Direction, Mouse};
         let b = match botao {
             Botao::Esquerdo => Button::Left,
             Botao::Direito => Button::Right,
             Botao::Meio => Button::Middle,
         };
         self.com_enigo(|e| {
-            e.move_mouse(x, y, Coordinate::Abs)
+            // No Windows o enigo mapeia a posição absoluta só no monitor principal; o
+            // SetCursorPos aceita a área de trabalho virtual inteira (outros monitores).
+            #[cfg(windows)]
+            sistema::mover_mouse(x, y)?;
+            #[cfg(not(windows))]
+            e.move_mouse(x, y, enigo::Coordinate::Abs)
                 .map_err(|e| e.to_string())?;
             for _ in 0..if duplo { 2 } else { 1 } {
                 e.button(b, Direction::Click).map_err(|e| e.to_string())?;
@@ -317,6 +324,15 @@ mod sistema {
         [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
             .into_iter()
             .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
+    }
+
+    /// Põe o cursor em `(x, y)` da área de trabalho virtual (qualquer monitor).
+    pub fn mover_mouse(x: i32, y: i32) -> Result<(), String> {
+        // SAFETY: SetCursorPos só recebe dois inteiros; o sistema limita o ponto às telas.
+        if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) } == 0 {
+            return Err(format!("não deu para levar o mouse a ({x},{y})"));
+        }
+        Ok(())
     }
 
     pub fn focar(j: &Janela) -> Result<(), String> {

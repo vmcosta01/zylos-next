@@ -741,7 +741,7 @@ fn nonce_da_subida() -> &'static str {
 /// Hash de diferença 9x8 da imagem: reduz para cinza, encolhe para 9x8 e compara cada
 /// pixel com o vizinho da direita (bit i = p[x][y] > p[x+1][y]).
 fn impressao(img: &image::RgbaImage) -> u64 {
-    let cinza = image::DynamicImage::ImageRgba8(img.clone()).to_luma8();
+    let cinza = image::imageops::grayscale(img);
     let p = image::imageops::resize(&cinza, 9, 8, image::imageops::FilterType::Triangle);
     let mut h = 0u64;
     let mut i = 0u64;
