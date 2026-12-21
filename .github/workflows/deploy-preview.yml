@@ -40,7 +40,7 @@ jobs:
         with:
           tool: trunk
       - name: Install wasm-opt dependencies
-        run: sudo apt-get update && sudo apt-get install -y binaryen
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build cockpit WASM (release)
         working-directory: apps/zylos-cockpit
         run: trunk build --release
