@@ -125,7 +125,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
-| F76 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
+| F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
 | **Total** | **938** | **423** | **280** | **230** | | |
 
@@ -1569,22 +1569,22 @@ Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 ---
 
-### F76 — Modelos de decisão
-Aprovada pelo Victor em 2026-12-21 (11 itens). Plano: `docs/PLANO-100.md`, seção F76. Análise: `docs/reverse-engineering/modelos-decisao-2026-12-17.md`.
+### F77 — Modelos de decisão
+Aprovada pelo Victor em 2026-12-21 (11 itens). Plano: `docs/PLANO-100.md`, seção F77. Análise: `docs/reverse-engineering/modelos-decisao-2026-12-17.md`.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 76.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e dev… | ⬜ | — | — | — |
-| 76.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabili… | ⬜ | — | — | — |
-| 76.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimiz… | ⬜ | — | — | — |
-| 76.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibraçã… | ⬜ | — | — | — |
-| 76.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves… | ⬜ | — | — | — |
-| 76.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Deci… | ⬜ | — | — | — |
-| 76.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (76.4) confere que acerto e c… | ⬜ | — | — | — |
-| 76.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-… | ⬜ | — | — | — |
-| 76.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionai… | ⬜ | — | — | — |
-| 76.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um mod… | ⬜ | — | — | — |
-| 76.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo… | ⬜ | — | — | — |
+| 77.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e dev… | ⬜ | — | — | — |
+| 77.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabili… | ⬜ | — | — | — |
+| 77.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimiz… | ⬜ | — | — | — |
+| 77.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibraçã… | ⬜ | — | — | — |
+| 77.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves… | ⬜ | — | — | — |
+| 77.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Deci… | ⬜ | — | — | — |
+| 77.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (77.4) confere que acerto e c… | ⬜ | — | — | — |
+| 77.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-… | ⬜ | — | — | — |
+| 77.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionai… | ⬜ | — | — | — |
+| 77.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um mod… | ⬜ | — | — | — |
+| 77.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -4788,11 +4788,11 @@ Ids sem marca são da rodada 2.
 - ✅ Faltas conferidas no código: `classificar_falha` binário por palavra-chave, `juiz.rs` sem "evidência insuficiente", sem triagem de trapaça pós-execução, `Fatia` sem recibo de omissão.
 - Aprovada pelo Victor em 2026-12-18 (12 itens). Plano em `docs/PLANO-100.md` (F70) e linhas ⬜ no TRACKRECORD.
 
-### 2026-12-21 — F76 (plano): modelos de decisão
+### 2026-12-21 — F77 (plano): modelos de decisão
 
 - ✅ Pesquisa de 2026-12-17: cerca de 30 modelos de decisão (abertos e fechados), receita de ajuste fino com professor (arXiv 2610.17205), quantização, treino em placa grátis e 6 pontos do zylos onde um decisor entra (conferidos no master).
-- ✅ Itens D.10 (guarda de placa de vídeo) já cobertos pela 68.10; D.11 (laço noturno) e D.12 (especialistas) entram como 76.10 e 76.11.
-- Aprovada pelo Victor em 2026-12-21 (fase toda). Plano em `docs/PLANO-100.md` (F76) e linhas ⬜ no TRACKRECORD.
+- ✅ Itens D.10 (guarda de placa de vídeo) já cobertos pela 68.10; D.11 (laço noturno) e D.12 (especialistas) entram como 77.10 e 77.11.
+- Aprovada pelo Victor em 2026-12-21 (fase toda). Plano em `docs/PLANO-100.md` (F77) e linhas ⬜ no TRACKRECORD.
 
 ### 2026-12-20 — F75 (plano): ideias dos projetos Rust do Rustyard
 
