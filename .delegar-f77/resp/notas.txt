@@ -32,3 +32,18 @@ t1b.md -> resp/t1b.md (testes)
   (as tres falhas juntas levaram ~23 s, ate 09:34:22)
 - Respondeu: claude-opus-5-5, ~1 min (09:34:22 -> 09:35:24); tokens entrada 1412 / saida 1823
 - Observacao: recuo com 1 "·" em vez de 4 em varias linhas e algumas linhas grudadas; gravada crua.
+
+--- Rodada 3 (21/12, horario de Brasilia; pedidos enviados como anexo + prompt curto) ---
+
+t2.md -> resp/t2b.md (codigo, refeito)
+- Modelo: claude-sonnet-5-5 (primeira tentativa); anexos: t2.md, src/lib.rs, tests/nucleo.rs
+- Tempo: ~2 min (09:37:30 -> 09:39:34)
+- Tokens: entrada 5453 / saida 2553
+- Erros: nenhum. Observacao: recuo irregular e linhas grudadas; o 1o BUSCAR/TROCAR do lib.rs so junta o derive com a linha do struct (troca sem efeito real); gravada crua.
+
+t4.md -> resp/t4.md (codigo)
+- Modelo: gpt-6-astra[1m] (primeira tentativa); anexos: t4.md, src/lib.rs
+- Tempo: ~2 min (09:40:05 -> 09:42:08)
+- Tokens: entrada 3484 / saida 2599
+- Erros: nenhum. Conferi a API usada (Caso.ponto/estado/opcoes, Ponto::rotulo, Caso::validar, Distribuicao::nova(pares, &opcoes), escolha, prob, Opcao.descricao): tudo existe no lib.rs, entao NAO refiz com Sonnet (resp/t4s.md nao existe).
+- Observacao: recuo irregular e linhas grudadas; importa Opcao e Ponto no topo sem usar (vai dar aviso de import nao usado); gravada crua.
