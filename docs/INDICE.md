@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1034 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1036 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 741 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 743 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (36)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (396)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (398)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
 - [Outros documentos](#outros-documentos) (21)
@@ -872,12 +872,14 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: arunv3rma/MeMo](reverse-engineering/memo-arunv3rma-report.md) · `docs/reverse-engineering/memo-arunv3rma-report.md`
 - [Relatório de engenharia reversa por leitura: openverse-ai/MEMO](reverse-engineering/memo-openverse-report.md) · `docs/reverse-engineering/memo-openverse-report.md`
 - [Relatório de engenharia reversa por leitura: MemTensor/memos-api-mcp](reverse-engineering/memos-api-mcp-report.md) · `docs/reverse-engineering/memos-api-mcp-report.md`
+- [Modelos de decisão para o zylos: quais existem, como melhorar, quantizar e treinar](reverse-engineering/modelos-decisao-2026-12-17.md) · `docs/reverse-engineering/modelos-decisao-2026-12-17.md`
 - [F41 — Mods do zylos (aprovada pelo Victor em 2026-12-06)](reverse-engineering/mods-claude-2026-12-06.md) · `docs/reverse-engineering/mods-claude-2026-12-06.md`
 - [Notas dos artigos (leitura GhostCLI, 2026-12-17)](reverse-engineering/motor-local-2026-12-17-notas-artigos.md) · `docs/reverse-engineering/motor-local-2026-12-17-notas-artigos.md`
 - [Notas da leitura de código (GhostCLI), 17/12/2026](reverse-engineering/motor-local-2026-12-17-notas-repos.md) · `docs/reverse-engineering/motor-local-2026-12-17-notas-repos.md`
 - [Motor próprio do zylos para rodar um modelo grande no PC (e tudo o mais que serve ao zylos)](reverse-engineering/motor-local-2026-12-17.md) · `docs/reverse-engineering/motor-local-2026-12-17.md`
 - [Relatório de engenharia reversa por leitura: SonicloudTech/mouse-mcp](reverse-engineering/mouse-mcp-report.md) · `docs/reverse-engineering/mouse-mcp-report.md`
 - [NanoClaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/nanoclaw-report.md) · `docs/reverse-engineering/nanoclaw-report.md`
+- [NVIDIA NOCA: o que vale trazer para o zylos (estudo de 19 a 21/12/2026, virou a F76)](reverse-engineering/noca-2026-12-21.md) · `docs/reverse-engineering/noca-2026-12-21.md`
 - [Relatório de engenharia reversa por leitura: h4ckf0r0day/obscura](reverse-engineering/obscura-report.md) · `docs/reverse-engineering/obscura-report.md`
 - [Relatório de engenharia reversa por leitura: TencentCloud/Octop](reverse-engineering/octop-report.md) · `docs/reverse-engineering/octop-report.md`
 - [Relatório de engenharia reversa por leitura: Osmantic/ODS](reverse-engineering/ods-report.md) · `docs/reverse-engineering/ods-report.md`
