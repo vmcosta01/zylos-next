@@ -66,3 +66,4 @@ apps/zylos-gateway/src/sala_api.rs  # F49.4/49.10: sinalização da sala e escut
 apps/zylos-gateway/src/sala_sfu.rs  # F49.6: SFU embutido escuta UDP local e repassa a mídia só entre as pessoas da mesma sala.
 apps/zylos-gateway/src/sala_turn.rs  # F49.10: servidor TURN próprio; escuta UDP e retransmite só para as pessoas da sala (redes internas bloqueadas).
 apps/zylos-gateway/src/sala_turn/tcp.rs  # F49.10: TURN por TCP/TLS no próprio gateway; só repassa ao UDP local do TURN e do SFU.
+apps/zylos-gateway/src/terminais_api.rs  # F32.13: repassa /api/v1/terminais só ao daemon em 127.0.0.1; nada sai da máquina.
