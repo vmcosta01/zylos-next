@@ -82,7 +82,10 @@ pub fn Terminais() -> impl IntoView {
     let carregar = move || {
         spawn_local(async move {
             let r = crate::gateway_http::get_json::<Value>("/api/v1/terminais").await;
-            dados.set(Some(r.map(|v| ler(&v))));
+            dados.set(Some(
+                r.map(|v| ler(&v))
+                    .map_err(|e| crate::ui_error::report("terminais", &e)),
+            ));
         });
     };
     carregar();
