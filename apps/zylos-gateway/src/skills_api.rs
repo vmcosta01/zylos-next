@@ -384,6 +384,95 @@ async fn get_instalada(quem: Identidade, UrlPath(nome): UrlPath<String>) -> Resp
     }
 }
 
+/// Pedido de prévia ou de instalação de uma skill de fora (F51.5 no cockpit).
+#[derive(Debug, Deserialize)]
+struct PedidoImportar {
+    /// URL `https://` de um repositório git (pasta do servidor não é aceita aqui).
+    fonte: String,
+    /// Nome ou caminho relativo da skill, quando a fonte é um catálogo.
+    #[serde(default)]
+    nome: Option<String>,
+    /// Só na instalação: a impressão que a prévia mostrou.
+    #[serde(default)]
+    impressao: Option<String>,
+    /// Só na instalação: a pessoa confirmou a licença copyleft.
+    #[serde(default)]
+    aceitar_copyleft: bool,
+}
+
+/// Faz a prévia da skill achada em `pasta` e, se o pedido traz a impressão, instala em `raiz`.
+/// Puro de rede: a rota já abriu (clonou) a fonte.
+fn previa_ou_instalar(
+    pasta: &Path,
+    pedido: &PedidoImportar,
+    raiz: &Path,
+    hosts: &[String],
+) -> Result<serde_json::Value, String> {
+    use zylos_ferramentas::skills_importar as imp;
+    let origem = imp::achar(pasta, pedido.nome.as_deref())?;
+    let p = imp::previa(&origem, raiz, hosts)?;
+    let corpo = serde_json::json!({
+        "nome": p.nome,
+        "descricao": p.descricao,
+        "instrucoes": p.instrucoes,
+        "ferramentas": p.ferramentas,
+        "modelo": p.modelo,
+        "subagente": p.subagente,
+        "licenca": p.licenca,
+        "licenca_copyleft": p.licenca_copyleft,
+        "substitui": p.substitui,
+        "veredito": p.varredura.veredito,
+        "scripts": p.varredura.scripts,
+        "avisos": p.avisos(),
+        "bloqueada": p.bloqueada(),
+        "impressao": p.impressao,
+        "instalada": pedido.impressao.is_some(),
+    });
+    let Some(vista) = pedido.impressao.as_deref() else {
+        return Ok(corpo);
+    };
+    if vista != p.impressao {
+        return Err("a skill mudou depois da prévia; veja a prévia de novo".into());
+    }
+    if p.licenca_copyleft && !pedido.aceitar_copyleft {
+        return Err("licença copyleft: confirme antes de instalar".into());
+    }
+    imp::instalar(&p, &pedido.fonte, raiz)?;
+    Ok(corpo)
+}
+
+/// `POST /skills/importar` — prévia (sem `impressao`) ou instalação (com a `impressao` da
+/// prévia) de uma skill de um repositório git. Só administrador: instalar muda o que os
+/// agentes do servidor carregam.
+async fn post_importar(_quem: IdentidadeAdmin, Json(pedido): Json<PedidoImportar>) -> Response {
+    let raizes = raizes_dos_agentes();
+    // Uma importação por vez: duas instalações juntas brigariam pela pasta e pelo skills.lock.
+    static VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let r = tokio::task::spawn_blocking(move || {
+        let _vez = VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let ambiente = |k: &str| std::env::var(k).ok();
+        let teto = zylos_ferramentas::skills_importar::teto_do_clone(&ambiente);
+        let fonte = zylos_ferramentas::skills_importar::abrir_fonte(&pedido.fonte, false, teto)?;
+        let raiz = raizes
+            .iter()
+            .find(|r| r.is_dir())
+            .or(raizes.first())
+            .cloned()
+            .ok_or_else(|| "nenhuma pasta de skills configurada".to_string())?;
+        let hosts = zylos_ferramentas::skills::hosts_aceitos(&ambiente);
+        previa_ou_instalar(&fonte.pasta, &pedido, &raiz, &hosts)
+    })
+    .await;
+    match r {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => problema(StatusCode::UNPROCESSABLE_ENTITY, &e),
+        Err(_) => problema(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "falha ao importar a skill",
+        ),
+    }
+}
+
 /// Roteador com estado próprio (vira `Router<()>` para o `.merge`).
 pub fn create_skills_router(state: SkillsState) -> Router {
     Router::new()
@@ -394,6 +483,7 @@ pub fn create_skills_router(state: SkillsState) -> Router {
         )
         .route("/skills/instaladas", get(get_instaladas))
         .route("/skills/instaladas/:nome", get(get_instalada))
+        .route("/skills/importar", axum::routing::post(post_importar))
         .merge(crate::assimilador_api::rotas())
         .with_state(state)
 }
@@ -458,5 +548,34 @@ mod tests {
         assert!(c.len() <= MAX_INSTRUCOES, "corta em {MAX_INSTRUCOES}");
         assert!(ler_instalada(&raizes, "local", "vazia").is_none());
         assert!(ler_instalada(&raizes, "local", "nao-existe").is_none());
+    }
+    #[test]
+    fn importar_mostra_previa_e_so_instala_com_a_impressao_certa() {
+        let fonte = tempfile::tempdir().unwrap();
+        let raiz = tempfile::tempdir().unwrap();
+        let s = fonte.path().join("resumir");
+        std::fs::create_dir_all(&s).unwrap();
+        std::fs::write(
+            s.join("SKILL.md"),
+            "---\nname: resumir\ndescription: Resume textos\nlicense: MIT\n---\nResuma.\n",
+        )
+        .unwrap();
+        let mut pedido = PedidoImportar {
+            fonte: "https://exemplo.invalid/skills.git".into(),
+            nome: Some("resumir".into()),
+            impressao: None,
+            aceitar_copyleft: false,
+        };
+        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).unwrap();
+        assert_eq!(v["nome"], "resumir");
+        assert_eq!(v["licenca"], "MIT");
+        assert_eq!(v["bloqueada"], false);
+        assert!(!raiz.path().join("resumir").exists(), "prévia não grava");
+        pedido.impressao = Some("sha256:outra".into());
+        assert!(previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).is_err());
+        pedido.impressao = v["impressao"].as_str().map(String::from);
+        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).unwrap();
+        assert_eq!(v["instalada"], true);
+        assert!(raiz.path().join("resumir/zylos-origem.json").is_file());
     }
 }

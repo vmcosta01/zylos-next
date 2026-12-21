@@ -297,6 +297,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-evolucao" => view! {
             <div class="tab-panel tab-panel-evolucao">
                 <zylos_cockpit::components::evolucao_panel::PainelEvolucao />
+                <zylos_cockpit::components::fila_revisao::FilaRevisao />
             </div>
         }
         .into_any(),

@@ -103,7 +103,8 @@ Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
   para os chats listados em `ZYLOS_TELEGRAM_CHATS` (com `*` não vai, porque não há lista de
   quem pode aprovar). O botão leva o commit: se o PR recebeu um commit novo depois do pedido,
   o sim não vale e chega um pedido novo.
-- Rotas: `GET /prs/estado` (inclui `pedidos`, os PRs verdes esperando o sim),
+- Rotas: `GET /prs/metricas` (51.6: medianas da fila por risco e os PRs que pedem atenção),
+  `GET /prs/estado` (inclui `pedidos`, os PRs verdes esperando o sim),
   `POST /prs/rodar` (`{"simular": true}` só mostra), `POST /prs/<n>/nao` e
   `POST /prs/<n>/pedir` (manda de novo o pedido com os botões no Telegram; não aprova).
 - O único sim por HTTP é `POST /prs/<n>/sim-janela`, que exige o segredo do cabeçalho

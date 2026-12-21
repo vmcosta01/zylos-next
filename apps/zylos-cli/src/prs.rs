@@ -88,6 +88,8 @@ pub enum PrsAcao {
     },
     /// O que cada PR aberto precisa agora, por prioridade (48.5)
     Triagem,
+    /// Tempo até o 1º comentário, tempo na fila e rodadas de revisão, por risco (51.6)
+    Metricas,
     /// Revisão local do diff `base...HEAD` da pasta atual pelos dois modelos (48.3); sai 2
     /// quando o portão barra. Não grava estado nem gasta do teto da fila.
     Revisar {
@@ -208,6 +210,23 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             } else {
                 let hoje = chrono::Utc::now().format("%Y-%m-%d").to_string();
                 println!("{}", zylos_prs::triagem::resumo(&itens, &hoje));
+            }
+            return Ok(());
+        }
+        PrsAcao::Metricas => {
+            let estado = Estado::ler(&estado_arq)?;
+            let agora = chrono::Utc::now().to_rfc3339();
+            if json {
+                let (todos, por_risco) = zylos_prs::auditavel::resumo(&estado.medidas, &agora);
+                let avisos = zylos_prs::auditavel::avisos(&estado.medidas, &agora);
+                let v =
+                    serde_json::json!({"todos": todos, "por_risco": por_risco, "avisos": avisos});
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                println!("{}", zylos_prs::auditavel::texto(&estado.medidas, &agora));
+                for a in zylos_prs::auditavel::avisos(&estado.medidas, &agora) {
+                    println!("Precisa de você: {a}");
+                }
             }
             return Ok(());
         }
@@ -406,7 +425,12 @@ async fn licoes_semana(estado_arq: &std::path::Path, simular: bool) -> Result<()
     }
     let ramo = format!("zylos/licoes-revisao-{dia}");
     let (titulo, corpo) = licoes::pr_da_semana(&semana, &dia);
-    repo.publicar_ramo(&ramo, &[(arquivo.to_string(), novo)], &titulo)?;
+    // 51.6: plano, hash da evidência e risco logo abaixo do bloco "o que olhar".
+    let mudanca = [(arquivo.to_string(), novo.clone())];
+    let corpo = zylos_prs::olhar::gerar(&[arquivo.to_string()])
+        + &zylos_prs::auditavel::gerar_para(&titulo, &mudanca)
+        + &corpo;
+    repo.publicar_ramo(&ramo, &mudanca, &titulo)?;
     let numero = f.abrir_pr(&ramo, &titulo, &corpo, false).await?;
     println!("PR #{numero} aberto com {} lição(ões).", semana.len());
     Ok(())
