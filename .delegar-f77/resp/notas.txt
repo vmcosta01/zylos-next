@@ -101,3 +101,10 @@ Todos com gpt-6-astra[1m], sem erro, todos comecam com "¦ ===", nomes conferido
 - p_prs.md: ~86 s; entrada 8327 / saida 1441
 - p_risco.md: ~290 s; entrada 16737 / saida 1184
 - p_ponte.md: ~306 s; entrada 17975 / saida 1280 (arquivo novo crates/zylos-agente/src/decisor_ponte.rs)
+
+--- Rodada 7 (21/12, horario de Brasilia; anexos + prompt curto; 3 pedidos em paralelo a partir de 10:46:57, limite 900 s) ---
+Para o t9 o prompt curto disse ao modelo que zylos_evolucao::decisor ainda nao existe e deu a API combinada (julgar, relatorio, Julgamento: Serialize).
+- t7.md -> resp/t7.md: gpt-6-astra[1m], ~76 s, sem erro, mas so 69 tokens de saida: um unico BUSCAR/TROCAR que troca o trecho por ele mesmo (nada muda). Contado como falha -> reserva.
+  resp/t7s.md: claude-sonnet-5-5, ~86 s (10:53:03 -> 10:54:29), sem erro. Entrada 10509 / saida 1825. Comeca com "¦ ===", 3 BUSCAR/TROCAR em trajetorias.rs; nomes conferidos (so is_null, que e do serde_json::Value). O ultimo ">>>TROCAR" veio sem o prefixo "¦ ".
+- t8b.md -> resp/t8b.md: gpt-6-astra[1m], ~286 s, sem erro. Entrada 12779 / saida 2632. Comeca com "¦ ===" (arquivo novo crates/zylos-evolucao/src/decisor.rs + pub mod decisor). Nomes conferidos (relatorio_portao e um alias de portao::relatorio; is_some_and e std).
+- t9.md -> resp/t9.md: gpt-6-astra[1m], ~348 s, sem erro. Entrada 27153 / saida 1695. Comeca com "¦ ===" (arquivo novo apps/zylos-cli/src/decisor.rs + ligacao no main.rs). Nomes conferidos contra os anexos e a API dada.
