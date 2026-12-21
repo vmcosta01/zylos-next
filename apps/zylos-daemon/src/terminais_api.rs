@@ -121,6 +121,13 @@ async fn abrir(
     Json(c): Json<CorpoAbrir>,
 ) -> Result<(StatusCode, Json<Info>), Falha> {
     let b = base(&c.programa);
+    // Só o nome (achado no PATH): um caminho como `/tmp/x/claude` passaria pelo nome base.
+    if c.programa.contains(['/', '\\']) {
+        return Err(erro(
+            StatusCode::FORBIDDEN,
+            format!("programa não permitido: {}", c.programa),
+        ));
+    }
     if !e.permitidos.iter().any(|p| p.to_lowercase() == b) {
         return Err(erro(
             StatusCode::FORBIDDEN,
@@ -159,7 +166,7 @@ async fn saida(
     Query(q): Query<ConsultaSaida>,
 ) -> Result<Json<Value>, Falha> {
     let t = e.gerente.pegar(&id).ok_or_else(|| sem_terminal(&id))?;
-    let (bytes, inicio, perdeu) = t.ler(q.desde, q.max.min(MAX_LEITURA));
+    let (bytes, inicio, perdeu) = t.ler(q.desde, q.max.clamp(1, MAX_LEITURA));
     let proximo = inicio + bytes.len() as u64;
     Ok(Json(json!({
         "texto": String::from_utf8_lossy(&bytes),
@@ -274,6 +281,16 @@ mod testes {
         .await;
         assert_eq!(s, StatusCode::FORBIDDEN);
         assert_eq!(v["erro"], json!("programa não permitido: bash"));
+    }
+
+    #[tokio::test]
+    async fn caminho_com_nome_permitido_e_403() {
+        let app = rotas(estado());
+        for programa in ["/tmp/x/sh", "..\\x\\sh"] {
+            let corpo = json!({"programa": programa, "pasta": "/"});
+            let (s, _) = chamar(&app, "POST", "/terminais", Some(corpo)).await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{programa}");
+        }
     }
 
     #[tokio::test]
