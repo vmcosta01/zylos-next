@@ -47,3 +47,23 @@ t4.md -> resp/t4.md (codigo)
 - Tokens: entrada 3484 / saida 2599
 - Erros: nenhum. Conferi a API usada (Caso.ponto/estado/opcoes, Ponto::rotulo, Caso::validar, Distribuicao::nova(pares, &opcoes), escolha, prob, Opcao.descricao): tudo existe no lib.rs, entao NAO refiz com Sonnet (resp/t4s.md nao existe).
 - Observacao: recuo irregular e linhas grudadas; importa Opcao e Ponto no topo sem usar (vai dar aviso de import nao usado); gravada crua.
+
+--- Rodada 4 (21/12, horario de Brasilia; anexo + prompt curto) ---
+Obs.: as 4 primeiras chamadas rodaram em paralelo (09:44:16 -> ~09:53, tempo individual nao medido; o lote inteiro levou ~9 min). As reservas (Fable r2, Sonnet t6 e t8) tambem em paralelo a partir de 09:53:31.
+
+r2.md -> resp/r2.md e resp/r2f.md (revisao)
+- claude-opus-5-5: respondeu, mas degenerou em LOOP: itens 6 a 34 repetem o mesmo texto (nome() depois de FILA.set) e a resposta foi cortada no teto de 4000 tokens. Entrada 5399 / saida 4000. Gravada em resp/r2.md com a repeticao omitida e marcada como [CORTE DO OPERADOR].
+- claude-fable-5.2 (reserva): mesmo problema; achados uteis nos itens 1-10 e alguns no 12/13/17, depois rodizio repetitivo ate o item 56 e corte nos 4000 tokens. Entrada 5392 / saida 4000. Gravada em resp/r2f.md com a repeticao omitida e marcada.
+- Atencao: o item 1/5 do Opus ("nome() chamado DEPOIS de FILA.set") e contraditorio com o proprio Fable (item 2), que diz que o codigo ja chama nome() antes de spawn; conferir no sombra.rs.
+
+r4.md -> resp/r4.md (revisao)
+- claude-opus-5-5, primeira tentativa, sem erro. Entrada 5724 / saida 952.
+
+t6.md -> resp/t6.md e resp/t6s.md (codigo)
+- gpt-6-astra[1m]: respondeu (entrada 5432 / saida 3385), mas usa a crate tempfile (nao existe no Cargo.toml), exige Deserialize em Registro e veio com recuo/linhas muito quebrados. Contado como "inventou dependencia" -> reserva. Gravada crua em resp/t6.md.
+- claude-sonnet-5-5 (reserva): ~4-5 min (09:53:31 -> antes de 10:04). Entrada 5653 / saida 4281. Sem erro. Gravada crua em resp/t6s.md. Observacoes: tambem pede Deserialize em Registro (MUDANCA no fim); serde_json::json!(...).to_string() usado num match Ok/Err (to_string nao devolve Result: nao compila assim); MutexGuard importado sem uso.
+
+t8.md -> resp/t8.md e resp/t8s.md (codigo)
+- gpt-6-astra[1m]: respondeu (entrada 3571 / saida 4708), mas usa sort_by_key com Ponto como chave (Ponto nao implementa Ord) e, nos testes, crate::registro::Caso (nao existe). Contado como "inventou API" -> reserva. Gravada crua em resp/t8.md.
+- claude-sonnet-5-5 (reserva), 1a tentativa: erro "GhostCLI não respondeu em 300 s; tente de novo ou um modelo mais rápido."
+- claude-sonnet-5-5, 2a tentativa: ~5 min (10:04:30 -> ~10:09:47). Entrada 3630 / saida 6640. Gravada crua em resp/t8s.md. Observacoes: reescreveu o lib.rs inteiro junto (acrescenta pub mod portao/registro; nao foi pedido); no portao.rs usa sombra.escolha_confiante(), que NAO existe na Distribuicao (inventou API tambem); usa .unwrap() fora de teste em placares(). Nao ha outra reserva no pedido.
