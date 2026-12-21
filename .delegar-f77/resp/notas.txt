@@ -1,0 +1,11 @@
+Pedido A (t1a.md -> resp/t1a.md)
+- Modelo: claude-sonnet-5-5 (primeira tentativa, sem fallback)
+- Tempo: ~2 min 27 s (09:24:06 -> 09:26:33, horario de Brasilia; inclui a ida e volta da ferramenta)
+- Tokens: entrada 1218 / saida 2781
+- Erros: nenhum. Observacao: a resposta veio com algumas linhas grudadas (ex.: "useasync_trait", "...Serialize};¦ use std::fmt;", "}¦ ····}¦"); gravada crua, sem correcao.
+
+Pedido B (t1b.md -> resp/t1b.md)
+- SEM RESPOSTA. Nenhum dos dois modelos respondeu; resp/t1b.md nao foi criado.
+- 09:27:05 z-ai/glm-5.3[1m]: erro "GhostCLI (no stream): GLM 5.3 está instável agora. Tente novamente em instantes." (falhou em ~15 s)
+- 09:27:22 XiaomiMiMo/MiMo-V2.6-Pro[1m]: erro "GhostCLI (no stream): MiMo V2.6 Pro está instável agora. Tente novamente em instantes." (falhou em ~15 s)
+- 09:28:23 z-ai/glm-5.3[1m] (nova tentativa apos 45 s de espera): mesmo erro "GLM 5.3 está instável agora."
