@@ -277,6 +277,17 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
+    /// Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
+    Acordar {
+        /// Nome em `ZYLOS_ACORDAR` (`nome=MAC[@broadcast[:porta]]`) ou o MAC direto
+        alvo: String,
+        /// Endereço de broadcast da rede (padrão: o de `ZYLOS_ACORDAR`, ou 255.255.255.255)
+        #[arg(long)]
+        broadcast: Option<std::net::Ipv4Addr>,
+        /// Porta UDP (padrão: a de `ZYLOS_ACORDAR`, ou 9)
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+        porta: Option<u16>,
+    },
     /// Diagnóstico desta máquina: executores de código, agentes de código externos e a
     /// integridade dos bancos do zylos
     Doutor {
@@ -480,6 +491,43 @@ enum ConfigAction {
     Validate { path: String },
 }
 
+/// `zylos acordar`: resolve o nome em `ZYLOS_ACORDAR` (ou usa o MAC direto) e manda o pacote.
+async fn acordar(
+    alvo: &str,
+    broadcast: Option<std::net::Ipv4Addr>,
+    porta: Option<u16>,
+) -> anyhow::Result<String> {
+    use zylos_ferramentas::acordar;
+    // Uma lista com erro não impede o MAC direto; para um nome, o erro da lista aparece.
+    let lista = match acordar::alvos_do_ambiente() {
+        Ok(l) => l,
+        Err(_) if acordar::mac(alvo).is_ok() => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut a = match lista.into_iter().find(|a| a.nome == alvo) {
+        Some(a) => a,
+        None => acordar::Alvo {
+            nome: alvo.to_string(),
+            mac: acordar::mac(alvo).map_err(|_| {
+                anyhow::anyhow!("\"{alvo}\" não está em ZYLOS_ACORDAR e não é um MAC")
+            })?,
+            broadcast: std::net::Ipv4Addr::BROADCAST,
+            porta: acordar::PORTA,
+        },
+    };
+    if let Some(b) = broadcast {
+        a.broadcast = b;
+    }
+    if let Some(p) = porta {
+        a.porta = p;
+    }
+    acordar::enviar(&a).await?;
+    Ok(format!(
+        "Pacote de acordar enviado para {} ({}:{}). O computador leva de 10 a 60 segundos para ligar.",
+        a.nome, a.broadcast, a.porta
+    ))
+}
+
 /// Verdadeiro quando o comando precisa de um gateway ativo. Comandos locais,
 /// de autenticação ou de diagnóstico não disparam o autoinício.
 fn precisa_gateway(c: &Commands) -> bool {
@@ -488,6 +536,7 @@ fn precisa_gateway(c: &Commands) -> bool {
         Commands::Login
             | Commands::Logout
             | Commands::Doutor { .. }
+            | Commands::Acordar { .. }
             | Commands::Problema { .. }
             | Commands::Desinstalar { .. }
             | Commands::Sandbox { .. }
@@ -803,6 +852,18 @@ async fn principal() -> Result<()> {
         } => entrevistar::rodar(&nome, &descricao, &pasta)?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Acordar {
+            alvo,
+            broadcast,
+            porta,
+        } => {
+            let msg = acordar(&alvo, broadcast, porta).await?;
+            if cli.format == "json" {
+                println!("{}", serde_json::json!({"enviado": true, "alvo": alvo}));
+            } else {
+                println!("{msg}");
+            }
         }
         Commands::Doutor {
             curar,

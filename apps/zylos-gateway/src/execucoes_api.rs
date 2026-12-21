@@ -1364,6 +1364,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::grafos_api::rotas())
         .merge(crate::telemetria_api::rotas())
         .merge(crate::nao_lidas::rotas())
+        .merge(crate::acordar_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
