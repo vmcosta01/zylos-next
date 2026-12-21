@@ -74,6 +74,8 @@ fn panel_for(key: &str) -> AnyView {
         // principal pelo limite de 1 MB.
         "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
+        // Fora do módulo principal pelo limite de 1 MB (lote 48).
+        "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
