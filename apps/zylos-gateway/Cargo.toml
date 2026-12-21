@@ -66,6 +66,7 @@ zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
+zylos-decisor = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json", "multipart"] }

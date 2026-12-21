@@ -83,7 +83,7 @@ pub fn descartes() -> u64 {
 
 /// Função que tira dado pessoal do estado antes de ele sair da máquina (o daemon passa o
 /// anonimizador do zylos-egress).
-pub type Mascarar = Box<dyn Fn(&str) -> String + Send + Sync>;
+pub type Mascarar = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// Instala o decisor e o gravador em modo sombra.
 ///
@@ -202,7 +202,7 @@ mod testes {
         let sem_runtime = std::thread::spawn(|| {
             let decisor: Arc<dyn Decisor> = Arc::new(DecisorFalso);
             let gravador: Arc<dyn Gravador> = Arc::new(GravadorMemoria::novo());
-            instalar(decisor, gravador, Box::new(|t: &str| t.to_string()))
+            instalar(decisor, gravador, Arc::new(|t: &str| t.to_string()))
         })
         .join()
         .unwrap();
@@ -217,7 +217,7 @@ mod testes {
         assert!(instalar(
             decisor,
             gravador_para_instalar,
-            Box::new(|t: &str| t.to_string())
+            Arc::new(|t: &str| t.to_string())
         ));
 
         // Segunda instalação devolve false sem trocar nada.
@@ -226,7 +226,7 @@ mod testes {
         assert!(!instalar(
             decisor2,
             gravador2,
-            Box::new(|t: &str| t.to_string())
+            Arc::new(|t: &str| t.to_string())
         ));
 
         // Caso inválido é descartado.

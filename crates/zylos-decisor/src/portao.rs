@@ -99,12 +99,14 @@ fn placar(ponto: Ponto, exemplos: &[&Exemplo]) -> Placar {
     // Faixas de confiança: 10 faixas de 0.1, com contagem, soma de
     // confiança e soma de acertos.
     let mut faixas: Vec<(usize, f64, usize)> = vec![(0, 0.0, 0); 10];
+    let mut casos = 0usize;
 
     for exemplo in exemplos {
         let sombra = match &exemplo.sombra {
             Some(sombra) => sombra,
             None => continue,
         };
+        casos += 1;
         let acerto_regra = exemplo.escolha_da_regra == exemplo.opcao_certa;
         let acerto_decisor = sombra.escolha() == exemplo.opcao_certa;
         if acerto_regra {
@@ -113,7 +115,7 @@ fn placar(ponto: Ponto, exemplos: &[&Exemplo]) -> Placar {
         if acerto_decisor {
             acertos_decisor += 1;
         }
-        soma_brier_regra += brier_regra(exemplo, &por_opcao);
+        soma_brier_regra += brier_regra(exemplo);
         soma_brier_decisor += brier_decisor(exemplo, sombra);
         // Confiança máxima do decisor e a faixa de 0.1 correspondente.
         let confianca = sombra
@@ -151,7 +153,6 @@ fn placar(ponto: Ponto, exemplos: &[&Exemplo]) -> Placar {
         }
     }
 
-    let casos = exemplos.len();
     let acerto_regra = if casos == 0 {
         0.0
     } else {
@@ -219,7 +220,7 @@ fn placar(ponto: Ponto, exemplos: &[&Exemplo]) -> Placar {
 }
 
 /// Brier da regra: 1 na opção escolhida, 0 nas demais.
-fn brier_regra(exemplo: &Exemplo, _por_opcao: &[(String, usize, usize, usize)]) -> f64 {
+fn brier_regra(exemplo: &Exemplo) -> f64 {
     let mut soma = 0.0_f64;
     for opcao in &exemplo.caso.opcoes {
         let p = if opcao.id == exemplo.escolha_da_regra {

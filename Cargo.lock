@@ -19385,6 +19385,7 @@ dependencies = [
  "zylos-cli-skill-gen",
  "zylos-computer-view",
  "zylos-contrato",
+ "zylos-decisor",
  "zylos-documentos",
  "zylos-egress",
  "zylos-empresa",

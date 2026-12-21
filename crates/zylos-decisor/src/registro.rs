@@ -24,21 +24,19 @@ use crate::{Caso, Distribuicao};
 /// `eprintln!`: gravar nunca derruba quem chamou.
 pub struct GravadorJsonl {
     pasta: PathBuf,
-    mascarar: Box<dyn Fn(&str) -> String + Send + Sync>,
-    trava: Mutex<()>,
+    mascarar: crate::sombra::Mascarar,
 }
+
+/// Uma trava só para o gravador e para `anotar_desfecho`: as linhas não se misturam.
+static TRAVA: Mutex<()> = Mutex::new(());
 
 impl GravadorJsonl {
     /// Cria um gravador que escreve em `pasta`, mascarando o estado
     /// de cada caso com `mascarar`.
-    pub fn novo(
-        pasta: impl Into<PathBuf>,
-        mascarar: Box<dyn Fn(&str) -> String + Send + Sync>,
-    ) -> Self {
+    pub fn novo(pasta: impl Into<PathBuf>, mascarar: crate::sombra::Mascarar) -> Self {
         Self {
             pasta: pasta.into(),
             mascarar,
-            trava: Mutex::new(()),
         }
     }
 
@@ -59,7 +57,7 @@ impl GravadorJsonl {
 
 impl Gravador for GravadorJsonl {
     fn gravar(&self, r: &Registro) {
-        let _trava = match self.trava.lock() {
+        let _trava = match TRAVA.lock() {
             Ok(trava) => trava,
             Err(erro) => erro.into_inner(),
         };
@@ -77,7 +75,7 @@ impl Gravador for GravadorJsonl {
          "ms": r.ms,
         })
         .to_string();
-        if let Err(e) = self.escrever(&linha) {
+        if let Err(e) = self.escrever(&linha, segundos) {
             eprintln!("decisor: falha ao gravar registro: {e}");
         }
     }
@@ -86,9 +84,9 @@ impl Gravador for GravadorJsonl {
 impl GravadorJsonl {
     /// Acrescenta uma linha ao arquivo do dia atual, criando a pasta
     /// e o arquivo se preciso.
-    fn escrever(&self, linha: &str) -> io::Result<()> {
+    fn escrever(&self, linha: &str, segundos: u64) -> io::Result<()> {
         fs::create_dir_all(&self.pasta)?;
-        let caminho = self.caminho_dia(Self::agora_segundos());
+        let caminho = self.caminho_dia(segundos);
         let mut arquivo = OpenOptions::new().create(true).append(true).open(caminho)?;
         writeln!(arquivo, "{linha}")
     }
@@ -116,6 +114,7 @@ pub fn anotar_desfecho(
      "fonte": fonte,
     })
     .to_string();
+    let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(pasta)?;
     let caminho = pasta.join(format!("decisor-{}.jsonl", dia_utc(segundos)));
     let mut arquivo = OpenOptions::new().create(true).append(true).open(caminho)?;
@@ -130,6 +129,7 @@ pub struct Exemplo {
     /// A escolha feita pelas regras.
     pub escolha_da_regra: String,
     /// Distribuição do decisor em sombra, se houver.
+    #[serde(default)]
     pub sombra: Option<Distribuicao>,
     /// A opção certa, segundo o desfecho.
     pub opcao_certa: String,
@@ -324,7 +324,7 @@ mod testes {
         let pasta = PastaTemporaria::nova();
         let gravador = GravadorJsonl::novo(
             pasta.caminho(),
-            Box::new(|estado: &str| estado.replace("segredo", "***")),
+            std::sync::Arc::new(|estado: &str| estado.replace("segredo", "***")),
         );
         gravador.gravar(&registro(caso("c1", "estado com segredo"), "a"));
         gravador.gravar(&registro(caso("c2", "outro estado"), "b"));
@@ -344,7 +344,7 @@ mod testes {
     #[test]
     fn desfecho_com_opcao_invalida_e_descartado() {
         let pasta = PastaTemporaria::nova();
-        let gravador = GravadorJsonl::novo(pasta.caminho(), Box::new(|e| e.to_string()));
+        let gravador = GravadorJsonl::novo(pasta.caminho(), std::sync::Arc::new(|e| e.to_string()));
         gravador.gravar(&registro(caso("c1", "estado"), "a"));
         anotar_desfecho(pasta.caminho(), "c1", "inexistente", "regra").unwrap();
 
@@ -354,7 +354,7 @@ mod testes {
     #[test]
     fn linha_quebrada_e_ignorada() {
         let pasta = PastaTemporaria::nova();
-        let gravador = GravadorJsonl::novo(pasta.caminho(), Box::new(|e| e.to_string()));
+        let gravador = GravadorJsonl::novo(pasta.caminho(), std::sync::Arc::new(|e| e.to_string()));
         gravador.gravar(&registro(caso("c1", "estado"), "a"));
         anotar_desfecho(pasta.caminho(), "c1", "a", "regra").unwrap();
 
@@ -378,7 +378,7 @@ mod testes {
     #[test]
     fn ultimo_desfecho_vence() {
         let pasta = PastaTemporaria::nova();
-        let gravador = GravadorJsonl::novo(pasta.caminho(), Box::new(|e| e.to_string()));
+        let gravador = GravadorJsonl::novo(pasta.caminho(), std::sync::Arc::new(|e| e.to_string()));
         gravador.gravar(&registro(caso("c1", "estado"), "a"));
         anotar_desfecho(pasta.caminho(), "c1", "a", "primeira").unwrap();
         anotar_desfecho(pasta.caminho(), "c1", "b", "segunda").unwrap();
