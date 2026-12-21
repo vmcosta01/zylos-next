@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 423 de 948 tarefas auditadas; 280 com código no master esperando teste real; 240 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 49 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
+**Status geral:** 🟡 EM ANDAMENTO — 423 de 948 tarefas auditadas; 283 com código no master esperando teste real; 237 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 51 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
@@ -117,7 +117,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 1 | 6 | 14 | ⬜ | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 4 | 12 | 🟡 | #406 (plano), #408, #409 |
-| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 3 | 1 | 8 | ⬜ | (plano) |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 3 | 4 | 5 | ⬜ | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -128,7 +128,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **948** | **423** | **280** | **240** | | |
+| **Total** | **948** | **423** | **283** | **237** | | |
 
 ---
 
@@ -1233,7 +1233,7 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 56.10 | Avisar só quando o Victor está ausente (>90 s sem sinal do cockpit/desktop) ant… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.11 | Aprender com sessões de Claude Code/Codex/Cursor do PC: propostas de memória/sk… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
 | 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylo… | ✅ | #274 | ver log 2026-12-12 (PR #274); aceite real no PC (Windows) | — |
-| 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | 🟡 | #290 | ver log 2026-12-14 (PR #290) | — |
+| 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | 🟡 | #290, #460 | ver log 2026-12-14 (PR #290); 21/12 com Sonnet 5.5 (#460): completo 12/12, mínimo 8/12 | — |
 | 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preç… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
 | 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo me… | ✅ | #285 | arquitetura.toml + examples/tests/arquitetura.rs (ver log PR #285) | — |
 | 56.16 | Pacote de reforços do laço: ID inventado encerra o turno; busca sem fato novo e… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
@@ -1423,12 +1423,12 @@ Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 67.1 | O humano retoma na hora. Ganchos de baixo nível do Windows olham o mouse e o tec… | ⬜ | — | — | — |
+| 67.1 | O humano retoma na hora. Ganchos de baixo nível do Windows olham o mouse e o tec… | 🟡 | #464 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: cursor que andou mais de 4 px desde o último clique recusa a ação e pausa o agente 3 s (teste `mouse_mexido_pela_pessoa_pausa_o_agente`); faltam os ganchos de baixo nível do Windows e Esc duas vezes | aceite: no PC, a pessoa mexe o mouse no meio de uma tarefa e o agente para |
 | 67.2 | Nada fica apertado ao parar. O controle anota teclas e botões pressionados e, ao… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/maquina.rs`: `soltar_tudo` solta teclas e botões; `parar_tudo` em outra thread | — |
 | 67.3 | A barra do zylos fica fora do print. A barra de controle usa `WDA_EXCLUDEFROMCAP… | 🟡 | #414 | Em `apps/zylos-desktop/src-tauri/src/`: barra do modo assistido com `content_protected(true)` | aceite: conferir no PC que o print não mostra a barra |
-| 67.4 | Ação aprovada só roda se a tela ainda for a mesma. Na hora de executar uma ação… | ⬜ | — | — | — |
+| 67.4 | Ação aprovada só roda se a tela ainda for a mesma. Na hora de executar uma ação… | 🟡 | #464 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: antes de clicar ou digitar compara um print novo com o último visto (hash 9x8, mais de 10 bits recusa; testes `clique_recusado_se_a_tela_mudou_desde_o_print`, `impressao_igual_para_a_mesma_imagem`); falta expirar a aprovação em 10 s | aceite: no PC, a tela muda entre a aprovação e o clique e a ação é recusada |
 | 67.5 | Trava de repetição. Quatro cliques ou teclas idênticos seguidos no mesmo ponto s… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs` (`conferir_repeticao`): a 4ª ação igual seguida é recusada | — |
-| 67.6 | Vários monitores e coordenadas de 0 a 1. `maquina.rs` deixa de usar só a tela pr… | ⬜ | — | — | — |
+| 67.6 | Vários monitores e coordenadas de 0 a 1. `maquina.rs` deixa de usar só a tela pr… | 🟡 | #464 | Em `apps/zylos-desktop/src-tauri/src/computador/maquina.rs`: `compor()` junta todos os monitores na área virtual e o clique no Windows usa `SetCursorPos` (teste `compor_junta_os_monitores_nas_posicoes`); faltam coordenadas de 0 a 1 e DPI por monitor | aceite: no PC com 2 monitores, print e clique no segundo monitor |
 | 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs` (`argumentos_para_rastro`): o rastro não guarda o texto digitado | — |
 | 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ⬜ | — | — | — |
 | 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ⬜ | — | — | — |
@@ -5608,3 +5608,23 @@ Testes: `cargo test` em zylos-rastreador, zylos-ferramentas (348), zylos-grafo-c
   - `max=0` na leitura da saída.
   
   Os 14 achados restantes foram conferidos no código e não eram defeitos.
+
+### 2026-12-21 — sondagem de ferramentas não derruba modelo que raciocina para o modo texto (PR #460)
+
+- Achado nos testes reais da F56 no PC (master 843bc590, `claude-sonnet-5-5` pela GhostCLI): a sondagem `"auto"` (`zylos-agente/src/cerebro.rs`, `sondar`) pedia a chamada de `eco` com teto de 64 tokens; o Sonnet 5.5 gastava os 64 raciocinando, parava por limite e o zylos rodava a execução inteira em "ferramentas por texto". Os exemplos 19 e 23 rodaram todos assim (19: 0/10 nos dois braços; 23: completo 3/12). A poda F52.3 não tinha papel (só age com `fatos_projeto`).
+- Conserto: `MAX_TOKENS_SONDAGEM = 1024`; resposta cortada por limite sem chamada não decide pelo modo texto. Teste `ferramentas_por_texto::sondagem_cortada_por_limite_fica_no_nativo`. Rascunho GPTAstra pela GhostCLI.
+- Aceite real no PC (commit 5f1bfc74, uma tentativa por exemplo):
+  - 56.4 dobras (exemplo 19, 10 tarefas por braço): ligado 10/10, desligado 1/10; o modelo chama `contexto.desdobrar` 6 a 10 vezes por execução. Tokens: a média do exemplo dá +13,2% no ligado porque 8 do desligado param cedo ("4 voltas de leitura sem fato novo"); só nas concluídas, ligado 76.903 contra 90.876 (−15%). `contexto.dobrar` e `trabalho.anotar`: 0 chamadas (as dobras são as automáticas do encurtamento). 56.4 fica 🟡 até a régua do exemplo comparar só concluídas (ou tokens por acerto) e passar da meta de 20%.
+  - F57.7 compactação dura (exemplo 21): sem 35/36, com 36/36, decisão LIGA.
+  - 56.13 harness mínimo (exemplo 23, 3 repetições, `ZYLOS_TETO_CUSTO_USD=0.5`, o teto padrão de 0,10 cortava o completo): completo 12/12 (5.198 tokens, US$ 1,32), mínimo 8/12 (3.397 tokens, US$ 1,02); as 4 falhas do mínimo ficaram em `AguardandoAprovacao` por `find … -exec ls -l {} \;` no `executar`. O rastro confere byte a byte.
+- Conferido e descartado: trechos em inglês do raciocínio vêm em `reasoning_content` e o zylos guarda como parte `raciocinio`, fora do texto da resposta (não há vazamento).
+- Pendente: trava de "promete e não age" para "Preciso abrir…"/"Preciso primeiro localizar…" (reforcos.rs) e revisão por outro modelo; GhostCLI sem conexão desde 06:40Z.
+- Revisão Opus 5.5 pela GhostCLI (21/12): 1 achado real aplicado — resposta cortada por limite sem chamada era guardada como "nativo" no cache do processo; agora a sondagem é inconclusiva (nativo nesta execução, sem guardar, sonda de novo na próxima). Rascunho do ajuste por GPTAstra (veio com a condição errada, corrigida à mão). O teste confere que o modo fica "auto". Custo da sondagem (até 1024 tokens uma vez por modelo e processo): aceito.
+
+### 2026-12-21 — F67 lote 2: controle do computador (67.1, 67.4, 67.6, partes)
+
+- 🟡 67.4 Antes de clicar, digitar ou apertar tecla, o controle tira outro print e compara com o último que o modelo viu (hash de diferença 9x8); mudou mais de 10 bits, a ação é recusada com "capture a tela de novo". Testes: `clique_recusado_se_a_tela_mudou_desde_o_print`, `impressao_igual_para_a_mesma_imagem`. Falta: expirar a aprovação em 10 s e aceitar confirmação só pelo botão local. Limite conhecido: uma mudança pequena (notificação) pode não mudar 10 bits.
+- 🟡 67.6 Print e clique cobrem todos os monitores: `compor()` junta as imagens na área de trabalho virtual (origem negativa incluída, espaço sem monitor fica preto) e `geometria` mede a área inteira; no Windows o clique usa `SetCursorPos` (o enigo mapeava a posição só no monitor principal); um monitor que falha não derruba o print dos outros. Teste: `compor_junta_os_monitores_nas_posicoes`. Falta: coordenadas de 0 a 1 por monitor e DPI diferente por monitor; conferir no PC real com 2 monitores (fim do projeto).
+- 🟡 67.1 Mouse mexido pela pessoa pausa o agente: o controle guarda onde deixou o cursor no último clique; se antes da próxima ação o cursor andou mais de 4 px, a ação é recusada e o agente fica parado 3 s desde o último movimento (soma com a recusa por modificador apertado, que já vinha da 46.2). Teste: `mouse_mexido_pela_pessoa_pausa_o_agente`. Falta: ganchos de baixo nível do Windows (clique e tecla da pessoa no meio de uma ação, Esc duas vezes encerra).
+- Rascunhos: claude-sonnet-5-5 pela GhostCLI (GLM, MiMo, DeepSeek e Hy4 responderam "instável" em 21/12). Revisão: claude-opus-5-5 pela GhostCLI, 12 achados; 3 reais consertados (clique fora do monitor principal no Windows, monitor com falha derrubava o print, clone da imagem no hash), os outros conferidos no código e descartados (overflow com coordenadas reais de monitor, imagem de largura 0 não entra em pânico) ou anotados como limite acima.
+- Testes: `cargo test -p zylos-desktop-app --lib computador` (32 ok), `cargo clippy -p zylos-desktop-app --lib --tests` sem avisos. A parte Windows (`SetCursorPos`) só compila no CI do Windows.
