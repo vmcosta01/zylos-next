@@ -60,6 +60,10 @@ pub trait Maquina: Send + Sync {
     fn modificador_apertado(&self) -> bool {
         false
     }
+    /// Onde o cursor do mouse está agora (`None` quando o sistema não diz).
+    fn posicao_mouse(&self) -> Option<(i32, i32)> {
+        None
+    }
     /// Solta Ctrl, Alt, Shift, Meta e os três botões do mouse, para nada ficar
     /// pressionado depois de parar.
     fn soltar_tudo(&self) -> Result<(), String>;
@@ -264,6 +268,12 @@ impl Maquina for Real {
 
     fn modificador_apertado(&self) -> bool {
         sistema::modificador_apertado()
+    }
+
+    fn posicao_mouse(&self) -> Option<(i32, i32)> {
+        use enigo::Mouse;
+        self.com_enigo(|e| e.location().map_err(|e| e.to_string()))
+            .ok()
     }
 
     fn soltar_tudo(&self) -> Result<(), String> {

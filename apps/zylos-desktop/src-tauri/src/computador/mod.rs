@@ -41,6 +41,10 @@ const OCIOSO: Duration = Duration::from_secs(20);
 const REPETICOES_MAX: u32 = 3;
 /// Quantos bits do hash de diferença podem mudar antes de considerar que a tela mudou.
 const TELA_MUDOU: u32 = 10;
+/// Depois que a pessoa mexe no mouse, o agente fica parado por este tempo.
+const PAUSA_MOUSE: Duration = Duration::from_secs(3);
+/// Quantos pixels o cursor pode andar sem contar como mão da pessoa.
+const FOLGA_MOUSE: i32 = 4;
 
 /// URL e token do servidor desta partida (o gateway embutido recebe com o controle ligado).
 pub static CANAL: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
@@ -121,6 +125,10 @@ pub struct Controle {
     sessoes: Mutex<HashMap<String, Sessao>>,
     /// Até quando o Esc é do próprio agente (`computador.tecla` com esc), não da pessoa.
     injetando_ate: Mutex<Option<Instant>>,
+    /// Onde o agente deixou o cursor no último clique.
+    mouse_do_agente: Mutex<Option<(i32, i32)>>,
+    /// Quando a pessoa mexeu no mouse por último (o agente pausa por [`PAUSA_MOUSE`]).
+    pessoa_mexeu_em: Mutex<Option<Instant>>,
     barra_visivel: Mutex<bool>,
     meu_pid: u32,
     pasta_prints: PathBuf,
@@ -185,6 +193,8 @@ impl Controle {
             avisos,
             sessoes: Mutex::new(HashMap::new()),
             injetando_ate: Mutex::new(None),
+            mouse_do_agente: Mutex::new(None),
+            pessoa_mexeu_em: Mutex::new(None),
             barra_visivel: Mutex::new(false),
             meu_pid: std::process::id(),
             pasta_prints,
@@ -283,13 +293,39 @@ impl Controle {
         Ok(x.passos)
     }
 
-    /// Recusa mexer no mouse ou teclado enquanto a pessoa segura um modificador: a tecla
-    /// dela somaria com a do agente (Ctrl + clique, Shift + texto).
+    /// Recusa mexer no mouse ou teclado enquanto a pessoa segura um modificador (a tecla
+    /// dela somaria com a do agente: Ctrl + clique, Shift + texto) ou logo depois de ela
+    /// mexer no mouse (o cursor saiu de onde o agente o deixou): a mão da pessoa vence.
     fn sem_pessoa_no_teclado(&self) -> Result<(), Recusa> {
         if self.maquina.modificador_apertado() {
             return Err(Recusa::negada(
                 "a pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema; espere e tente de novo",
             ));
+        }
+        let mut deixado = self
+            .mouse_do_agente
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let (Some(atual), Some(d)) = (self.maquina.posicao_mouse(), *deixado) {
+            if (atual.0 - d.0).abs() > FOLGA_MOUSE || (atual.1 - d.1).abs() > FOLGA_MOUSE {
+                *self
+                    .pessoa_mexeu_em
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                *deixado = Some(atual);
+            }
+        }
+        drop(deixado);
+        if let Some(t) = *self
+            .pessoa_mexeu_em
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
+            if t.elapsed() < PAUSA_MOUSE {
+                return Err(Recusa::negada(
+                    "a pessoa mexeu no mouse; o agente pausou. Espere a pessoa soltar o mouse, capture a tela de novo e tente outra vez",
+                ));
+            }
         }
         Ok(())
     }
@@ -552,6 +588,10 @@ impl Controle {
                 };
                 let duplo = a["duplo"].as_bool().unwrap_or(false);
                 m.clicar(tx, ty, botao, duplo).map_err(Recusa::falhou)?;
+                *self
+                    .mouse_do_agente
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some((tx, ty));
                 std::thread::sleep(Duration::from_millis(400));
                 self.depois(
                     p,
@@ -912,6 +952,7 @@ mod tests {
         senha: bool,
         feitos: Mutex<Vec<String>>,
         modificador: std::sync::atomic::AtomicBool,
+        mouse: Mutex<Option<(i32, i32)>>,
     }
 
     impl Maquina for Falsa {
@@ -999,6 +1040,9 @@ mod tests {
         }
         fn modificador_apertado(&self) -> bool {
             self.modificador.load(Ordering::SeqCst)
+        }
+        fn posicao_mouse(&self) -> Option<(i32, i32)> {
+            *self.mouse.lock().unwrap()
         }
         fn soltar_tudo(&self) -> Result<(), String> {
             self.feitos.lock().unwrap().push("soltar".into());
@@ -1364,6 +1408,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(m.feitos.lock().unwrap()[0], "digitar oi");
+    }
+
+    #[tokio::test]
+    async fn mouse_mexido_pela_pessoa_pausa_o_agente() {
+        let (c, m, _, _d) = montar(false, true);
+        *c.mouse_do_agente.lock().unwrap() = Some((10, 10));
+        *m.mouse.lock().unwrap() = Some((12, 13));
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "a"})))
+            .await
+            .unwrap();
+        *m.mouse.lock().unwrap() = Some((300, 200));
+        let e = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "b"})))
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("mexeu no mouse"), "{e:?}");
+        assert_eq!(*c.mouse_do_agente.lock().unwrap(), Some((300, 200)));
+        *c.pessoa_mexeu_em.lock().unwrap() = Some(Instant::now() - PAUSA_MOUSE);
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "c"})))
+            .await
+            .unwrap();
+        assert_eq!(m.feitos.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
