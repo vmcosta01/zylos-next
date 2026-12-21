@@ -67,3 +67,23 @@ t8.md -> resp/t8.md e resp/t8s.md (codigo)
 - gpt-6-astra[1m]: respondeu (entrada 3571 / saida 4708), mas usa sort_by_key com Ponto como chave (Ponto nao implementa Ord) e, nos testes, crate::registro::Caso (nao existe). Contado como "inventou API" -> reserva. Gravada crua em resp/t8.md.
 - claude-sonnet-5-5 (reserva), 1a tentativa: erro "GhostCLI não respondeu em 300 s; tente de novo ou um modelo mais rápido."
 - claude-sonnet-5-5, 2a tentativa: ~5 min (10:04:30 -> ~10:09:47). Entrada 3630 / saida 6640. Gravada crua em resp/t8s.md. Observacoes: reescreveu o lib.rs inteiro junto (acrescenta pub mod portao/registro; nao foi pedido); no portao.rs usa sombra.escolha_confiante(), que NAO existe na Distribuicao (inventou API tambem); usa .unwrap() fora de teste em placares(). Nao ha outra reserva no pedido.
+
+--- Rodada 5 (21/12, horario de Brasilia; anexos + prompt curto) ---
+Obs.: a partir desta rodada as chamadas passam por um cliente local do mesmo MCP ghostcli (script no scratchpad do Claude), que grava a resposta direto no arquivo, byte a byte, sem passar pelo Claude. As 5 primeiras rodaram em paralelo a partir das 10:18:17.
+
+r6.md -> resp/r6.md: claude-opus-5-5, ~109 s, sem erro. Entrada 9405 / saida 1820 (sem loop; termina num trecho de codigo de exemplo).
+r8.md -> resp/r8.md: claude-opus-5-5, ~71 s, sem erro. Entrada 7774 / saida 894.
+
+t3a.md -> resp/t3a.md e resp/t3as.md
+- gpt-6-astra[1m]: ~270 s, sem erro de chamada, mas so 443 tokens de saida: cobre so o comeco do roteador.rs (nada de juiz.rs nem triage.rs) e chama ids_ja_usados(), que nao existe -> reserva. Entrada 21344.
+- claude-sonnet-5-5 (reserva): ~295 s (10:24:05 -> 10:29:00), sem erro. Entrada 21393 / saida 2688. ATENCAO: tambem so traz blocos para roteador.rs (5 BUSCAR/TROCAR) e termina no meio de um teste; juiz.rs e triage.rs ficaram de fora. Sem outra reserva no pedido.
+
+t3b.md -> resp/t3b.md
+- gpt-6-astra[1m]: erro "GhostCLI não respondeu em 300 s; tente de novo ou um modelo mais rápido."
+- claude-sonnet-5-5 (reserva), 1a tentativa: mesmo erro de 300 s (10:23:56 -> 10:28:56).
+- claude-sonnet-5-5, 2a tentativa com limite do cliente em 900 s (GHOSTCLI_TIMEOUT_MS): ~99 s, sem erro. Entrada 23739 / saida 5381. Nomes conferidos (sombra::ativa, zylos_decisor::Caso) existem. ATENCAO: so traz blocos para zylos-prs/src/triagem.rs e zylos-risco-comando/src/lib.rs; o item 1 do pedido (zylos-egress/src/injecao.rs) ficou de fora.
+
+t5.md -> resp/t5.md
+- gpt-6-astra[1m]: erro "GhostCLI não respondeu em 300 s; tente de novo ou um modelo mais rápido."
+- claude-sonnet-5-5 (reserva), 1a tentativa: mesmo erro de 300 s.
+- claude-sonnet-5-5, 2a tentativa com limite de 900 s: ~100 s, sem erro. Entrada 32604 / saida 2872. Arquivos: novo apps/zylos-gateway/src/decisor_sombra.rs, novo docs/decisor.md, edicoes em apps/zylos-gateway/src/lib.rs e main.rs. Nomes conferidos por amostra (DecisorChat::novo, Mascara::com_tipos, ESTADO_EXECUCOES, crate zylos-pensar) existem.
