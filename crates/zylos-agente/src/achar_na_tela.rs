@@ -238,23 +238,23 @@ mod testes {
     #[tokio::test]
     async fn cinco_telas_com_modelo_falso_acertam() {
         let casos = [
-            ("o botão Salvar", r#"{"x": 10, "y": 20}"#, None, (10, 20)),
+            ("o botão Salvar", r#"{"x": 50, "y": 200}"#, None, (10, 20)),
             (
                 "o menu Arquivo",
-                r#"Aqui: {"x": 199.4, "y": 0}"#,
+                r#"Aqui: {"x": 997, "y": 0}"#,
                 None,
                 (199, 0),
             ),
             (
                 "o campo de busca",
-                r#"{"x": 5, "y": 5}"#,
+                r#"{"x": 100, "y": 125}"#,
                 Some(json!({"x": 100, "y": 50, "largura": 50, "altura": 40})),
                 (105, 55),
             ),
-            ("o ícone da lixeira", r#"{"x": 0, "y": 99}"#, None, (0, 99)),
+            ("o ícone da lixeira", r#"{"x": 0, "y": 990}"#, None, (0, 99)),
             (
                 "o link Sair",
-                r#"{"x": 1, "y": 1}"#,
+                r#"{"x": 100, "y": 100}"#,
                 Some(json!({"x": 190, "y": 90, "largura": 500, "altura": 500})),
                 (191, 91),
             ),
@@ -280,17 +280,21 @@ mod testes {
     async fn o_modelo_ve_so_o_recorte() {
         let a =
             json!({"descricao": "x", "regiao": {"x": 190, "y": 90, "largura": 500, "altura": 500}});
-        let (_, visto) = achar_com(r#"{"x": 1, "y": 1}"#, a).await;
+        let (_, visto) = achar_com(r#"{"x": 100, "y": 100}"#, a).await;
         assert_eq!(visto, Some((10, 10)));
     }
 
     #[tokio::test]
     async fn ponto_fora_da_tela_vira_erro() {
-        let (r, _) = achar_com(r#"{"x": 200, "y": 10}"#, json!({"descricao": "o botão OK"})).await;
+        let (r, _) = achar_com(
+            r#"{"x": 1001, "y": 10}"#,
+            json!({"descricao": "o botão OK"}),
+        )
+        .await;
         assert!(r.is_err());
         // Fora do recorte também, mesmo que caísse dentro da tela inteira.
         let a = json!({"descricao": "o botão OK", "regiao": {"x": 0, "y": 0, "largura": 20, "altura": 20}});
-        let (r, _) = achar_com(r#"{"x": 30, "y": 5}"#, a).await;
+        let (r, _) = achar_com(r#"{"x": 1500, "y": 250}"#, a).await;
         assert!(r.is_err());
     }
 

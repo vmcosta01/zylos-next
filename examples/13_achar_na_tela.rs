@@ -67,7 +67,7 @@ async fn main() {
     let roteiro = CerebroRoteiro::novo(|msgs| {
         let pedido = format!("{msgs:?}");
         Volta::Texto(if pedido.contains("Salvar") {
-            r#"{"x": 1, "y": 2}"#.into()
+            r#"{"x": 5, "y": 20}"#.into()
         } else {
             r#"{"nao_encontrado": true}"#.into()
         })
