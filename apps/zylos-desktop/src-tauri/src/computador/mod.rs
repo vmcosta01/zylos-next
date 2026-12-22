@@ -99,6 +99,9 @@ pub trait Avisos: Send + Sync {
     fn mostrar_barra(&self);
     fn esconder_barra(&self);
     fn cancelar_execucao(&self, execucao: &str);
+    /// F67.12: mostra na tela onde o agente vai clicar (fora do print, sem foco).
+    fn mostrar_alvo(&self, _x: i32, _y: i32, _rotulo: &str) {}
+    fn esconder_alvo(&self) {}
 }
 
 #[derive(Debug, Clone)]
@@ -669,7 +672,13 @@ impl Controle {
                 // como injetado) não é a mão da pessoa.
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(800));
-                m.clicar(tx, ty, botao, duplo).map_err(Recusa::falhou)?;
+                // F67.12: a pessoa vê onde o agente vai clicar um instante antes.
+                self.avisos
+                    .mostrar_alvo(tx, ty, &format!("clicar em \"{}\"", alvo.titulo));
+                std::thread::sleep(Duration::from_millis(250));
+                let clique = m.clicar(tx, ty, botao, duplo);
+                self.avisos.esconder_alvo();
+                clique.map_err(Recusa::falhou)?;
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(300));
                 *self
@@ -935,6 +944,19 @@ impl Avisos for AvisosTauri {
         let _ = self.app.run_on_main_thread(move || barra::esconder(&app));
     }
 
+    fn mostrar_alvo(&self, x: i32, y: i32, rotulo: &str) {
+        let app = self.app.clone();
+        let rotulo = rotulo.to_string();
+        let _ = self
+            .app
+            .run_on_main_thread(move || alvo::mostrar(&app, x, y, &rotulo));
+    }
+
+    fn esconder_alvo(&self) {
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || alvo::esconder(&app));
+    }
+
     fn cancelar_execucao(&self, execucao: &str) {
         use tauri::Manager;
         let Some(st) = self.app.try_state::<crate::estado::AppState>() else {
@@ -1036,6 +1058,116 @@ pub mod barra {
         let _ = app.global_shortcut().unregister(esc());
         if let Some(j) = app.get_webview_window(super::JANELA_BARRA) {
             let _ = j.hide();
+        }
+    }
+}
+
+pub mod alvo {
+    //! F67.12: mostra na tela onde o agente vai clicar (círculo + rótulo), numa janela
+    //! transparente, sempre na frente, que não rouba foco, não recebe clique e fica fora do
+    //! print (`content_protected`, como a barra).
+    use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+    /// Rótulo da janela do alvo.
+    pub const JANELA: &str = "alvo";
+    /// Onde fica o centro do círculo dentro da janela, em pixels lógicos (ver `alvo.html`).
+    pub const CENTRO: f64 = 28.0;
+
+    /// Canto de cima à esquerda da janela (pixels físicos) para o centro do círculo cair em (x, y).
+    pub fn canto(x: i32, y: i32, escala: f64) -> (i32, i32) {
+        let d = (CENTRO * escala).round() as i32;
+        (x - d, y - d)
+    }
+
+    /// Codifica o rótulo para o `#` da URL (percent-encoding byte a byte, fora de
+    /// `[A-Za-z0-9-_.~]`).
+    pub fn codificar(t: &str) -> String {
+        let mut s = String::with_capacity(t.len());
+        for &b in t.as_bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                s.push(b as char);
+            } else {
+                s.push_str(&format!("%{b:02X}"));
+            }
+        }
+        s
+    }
+
+    pub fn mostrar(app: &AppHandle, x: i32, y: i32, rotulo: &str) {
+        let escala = match app.monitor_from_point(x as f64, y as f64) {
+            Ok(Some(m)) => m.scale_factor(),
+            _ => 1.0,
+        };
+        let (cx, cy) = canto(x, y, escala);
+        let janela = match app.get_webview_window(JANELA) {
+            Some(j) => {
+                let js = format!(
+                    "mostrar({})",
+                    serde_json::to_string(rotulo).unwrap_or_default()
+                );
+                if let Err(e) = j.eval(&js) {
+                    tracing::warn!("alvo do controle do computador: {e}");
+                }
+                j
+            }
+            None => {
+                let mut b = WebviewWindowBuilder::new(
+                    app,
+                    JANELA,
+                    WebviewUrl::App(format!("alvo.html#{}", codificar(rotulo)).into()),
+                )
+                .title("Zylos: onde o agente vai agir")
+                .inner_size(280.0, 56.0)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .focusable(false)
+                .content_protected(true)
+                .transparent(true)
+                .shadow(false)
+                .visible(false);
+                // Mesmos argumentos da janela principal (pasta da WebView2 dividida).
+                if let Some(args) = crate::depuracao::do_ambiente() {
+                    b = b.additional_browser_args(&args);
+                }
+                match b.build() {
+                    Ok(j) => {
+                        let _ = j.set_ignore_cursor_events(true);
+                        j
+                    }
+                    Err(e) => {
+                        tracing::warn!("alvo do controle do computador: {e}");
+                        return;
+                    }
+                }
+            }
+        };
+        let _ = janela.set_position(tauri::PhysicalPosition::new(cx, cy));
+        let _ = janela.show();
+    }
+
+    pub fn esconder(app: &AppHandle) {
+        if let Some(j) = app.get_webview_window(JANELA) {
+            let _ = j.hide();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn canto_poe_o_centro_do_circulo_no_ponto() {
+            assert_eq!(canto(100, 200, 1.0), (72, 172));
+            assert_eq!(canto(100, 200, 1.5), (58, 158));
+        }
+
+        #[test]
+        fn rotulo_codificado_para_a_url() {
+            assert_eq!(codificar("Salvar & sair"), "Salvar%20%26%20sair");
+            assert_eq!(codificar("ação"), "a%C3%A7%C3%A3o");
         }
     }
 }
@@ -1158,8 +1290,15 @@ mod tests {
         barra: AtomicUsize,
         escondeu: AtomicUsize,
         canceladas: Mutex<Vec<String>>,
+        alvos: Mutex<Vec<String>>,
     }
     impl Avisos for AvisosFalsos {
+        fn mostrar_alvo(&self, x: i32, y: i32, rotulo: &str) {
+            self.alvos.lock().unwrap().push(format!("{x},{y} {rotulo}"));
+        }
+        fn esconder_alvo(&self) {
+            self.alvos.lock().unwrap().push("esconder".into());
+        }
         fn mostrar_barra(&self) {
             self.barra.fetch_add(1, Ordering::SeqCst);
         }
@@ -1248,9 +1387,14 @@ mod tests {
 
     #[tokio::test]
     async fn clique_diz_se_a_tela_mudou() {
-        let (c, _m, _av, _d) = montar(false, true);
+        let (c, _m, av, _d) = montar(false, true);
         let clicar = || pedido("clicar", json!({"x": 100, "y": 100}));
         let v = c.atender(Some(&aut(&c)), clicar()).await.unwrap();
+        // F67.12: o alvo aparece no ponto do clique e some depois.
+        let alvos = av.alvos.lock().unwrap().clone();
+        assert_eq!(alvos.len(), 2, "{alvos:?}");
+        assert!(alvos[0].contains("clicar em"), "{alvos:?}");
+        assert_eq!(alvos[1], "esconder");
         assert!(v["texto"].as_str().unwrap().contains("A tela mudou"), "{v}");
         assert_eq!(v["dados"]["rastro"]["tela_mudou"], true);
         let v = c.atender(Some(&aut(&c)), clicar()).await.unwrap();
