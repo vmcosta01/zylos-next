@@ -259,9 +259,10 @@ impl Controle {
     }
 
     fn medir(&self, tipo: &'static str, desde: Instant) {
+        let ms = desde.elapsed().as_millis() as u32;
         let mut m = self.medidas.lock().unwrap_or_else(|e| e.into_inner());
         let fila = m.entry(tipo).or_default();
-        fila.push_back(desde.elapsed().as_millis() as u32);
+        fila.push_back(ms);
         while fila.len() > MEDIDAS_MAX {
             fila.pop_front();
         }
@@ -668,7 +669,9 @@ impl Controle {
     fn agir(&self, regras: &ControleComputador, p: &Pedido, passo: u32) -> Result<Value, Recusa> {
         let m = &self.maquina;
         let a = &p.argumentos;
-        let js = m.janelas().map_err(Recusa::falhou)?;
+        let mut js = m.janelas().map_err(Recusa::falhou)?;
+        // A janela do alvo (67.12) é do próprio zylos e só desenha: nunca é alvo nem obstáculo.
+        js.retain(|j| !(j.pid == self.meu_pid && j.titulo == alvo::TITULO));
         match p.acao.as_str() {
             "listar_janelas" => {
                 let v = regras.visiveis(&p.bot, &js, self.meu_pid);
@@ -1176,6 +1179,8 @@ pub mod alvo {
 
     /// Rótulo da janela do alvo.
     pub const JANELA: &str = "alvo";
+    /// Título da janela (o controle a tira da lista de janelas).
+    pub const TITULO: &str = "Zylos: onde o agente vai agir";
     /// Onde fica o centro do círculo dentro da janela, em pixels lógicos (ver `alvo.html`).
     pub const CENTRO: f64 = 28.0;
 
@@ -1222,7 +1227,7 @@ pub mod alvo {
                     JANELA,
                     WebviewUrl::App(format!("alvo.html#{}", codificar(rotulo)).into()),
                 )
-                .title("Zylos: onde o agente vai agir")
+                .title(TITULO)
                 .inner_size(280.0, 56.0)
                 .resizable(false)
                 .decorations(false)
