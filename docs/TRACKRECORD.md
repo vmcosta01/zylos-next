@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F79)
+# TRACKRECORD — Plano zylos 100% (F13 a F80)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1058 tarefas auditadas; 349 com código no master esperando teste real; 263 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 57 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16 e o plano da F78)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1068 tarefas auditadas; 349 com código no master esperando teste real; 273 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 57 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16 e o plano da F78)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -130,8 +130,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | F79 Lições da construção e novidades do Claude | 17 | 0 | 0 | 17 | ⬜ | (plano) |
+| F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1058** | **441** | **349** | **263** | | |
+| **Total** | **1068** | **441** | **349** | **273** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1750,6 +1751,22 @@ Aprovada pelo Victor em 2026-12-22 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 79.15 | Eventos de servidores MCP como gatilho: assinatura do evento, limite por minuto… | ⬜ | — | — | — |
 | 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o qu… | ⬜ | — | — | — |
 | 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecid… | ⬜ | — | — | — |
+
+### F80 — O que a ferramenta responde ao modelo
+Aprovada pelo Victor em 2026-12-22 (10 itens). Plano: `docs/PLANO-100.md`, seção F80. Análise: `docs/reverse-engineering/oppi-2026-12-22.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 80.1 | Corrigir o corte da saída. Guardar um terço do começo e dois terços do fim, sem… | ⬜ | — | — | — |
+| 80.2 | Devolver o raciocínio ao modelo. Hoje o zylos descarta o raciocínio anterior de… | ⬜ | — | — | — |
+| 80.3 | Mostrar o que mudou depois de editar. Hoje o modelo recebe só "Editei X: 1 troca… | ⬜ | — | — | — |
+| 80.4 | Aceitar nomes de argumento comuns e explicar o erro. O zylos usa nomes em portug… | ⬜ | — | — | — |
+| 80.5 | Serviço que continua ligado. Ferramenta para subir um servidor (uma API ou um ba… | ⬜ | — | — | — |
+| 80.6 | Aviso de tempo esgotado e barra de progresso. O aviso passa a dizer como pedir m… | ⬜ | — | — | — |
+| 80.7 | Instrução para trabalho sem ninguém olhando. Em execução agendada, avisar o bot… | ⬜ | — | — | — |
+| 80.8 | Medir antes e depois. Os 11 cenários de teste do oppi refeitos em Rust com o mod… | ⬜ | — | — | — |
+| 80.9 | Comparar o zylos com os 25 agentes da tabela. Rodar de 10 a 20 tarefas públicas… | ⬜ | — | — | — |
+| 80.10 | Imagem com nome. arquivos.ler recusa imagens. Passar a entregá-las com o nome do… | ⬜ | — | — | — |
 
 ## Log cronológico
 
