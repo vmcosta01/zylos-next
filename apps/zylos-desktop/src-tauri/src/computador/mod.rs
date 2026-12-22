@@ -137,7 +137,28 @@ pub struct Controle {
     barra_visivel: Mutex<bool>,
     meu_pid: u32,
     pasta_prints: PathBuf,
+    /// F67.11: duração (ms) das últimas capturas, cliques e paradas.
+    medidas: Mutex<HashMap<&'static str, std::collections::VecDeque<u32>>>,
+    /// Última captura: deu certo ou o erro.
+    captura: Mutex<Option<Result<(), String>>>,
+    /// Arquivo de estado para o `zylos doutor` (None nos testes).
+    arquivo_estado: Option<PathBuf>,
 }
+
+/// Percentil por posição (nearest-rank) de amostras em ms; 0 sem amostras.
+pub fn percentil(amostras: &[u32], p: f64) -> u32 {
+    if amostras.is_empty() {
+        return 0;
+    }
+    let mut ordenadas = amostras.to_vec();
+    ordenadas.sort_unstable();
+    let n = ordenadas.len();
+    let i = ((p / 100.0 * n as f64).ceil() as usize).clamp(1, n) - 1;
+    ordenadas[i]
+}
+
+/// Quantas medidas de cada tipo ficam guardadas.
+const MEDIDAS_MAX: usize = 200;
 
 /// Token novo de 32 bytes em hexadecimal.
 pub fn token_novo() -> String {
@@ -203,10 +224,12 @@ impl Controle {
             barra_visivel: Mutex::new(false),
             meu_pid: std::process::id(),
             pasta_prints,
+            medidas: Mutex::new(HashMap::new()),
+            captura: Mutex::new(None),
+            arquivo_estado: dirs::home_dir().map(|h| h.join(".zylos").join("computador.json")),
         }
     }
 
-    /// O Esc da pessoa (ou o botão Parar): para todas as sessões ativas.
     /// F67.1: liga a vigia do mouse e do teclado físicos; quando a pessoa mexe, o agente
     /// pausa ([`PAUSA_MOUSE`]).
     pub fn vigiar_pessoa(self: &Arc<Self>) {
@@ -235,7 +258,81 @@ impl Controle {
             .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     }
 
+    fn medir(&self, tipo: &'static str, desde: Instant) {
+        let mut m = self.medidas.lock().unwrap_or_else(|e| e.into_inner());
+        let fila = m.entry(tipo).or_default();
+        fila.push_back(desde.elapsed().as_millis() as u32);
+        while fila.len() > MEDIDAS_MAX {
+            fila.pop_front();
+        }
+    }
+
+    fn anotar_captura(&self, r: &Result<maquina::Tela, String>) {
+        *self.captura.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(r.as_ref().map(|_| ()).map_err(Clone::clone));
+    }
+
+    /// F67.11: captura (permissão), barra fora do print e p50/p95 de captura, clique e
+    /// parada; é o que o `zylos doutor` mostra.
+    pub fn estado(&self) -> Value {
+        let medidas: serde_json::Map<String, Value> = self
+            .medidas
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(tipo, fila)| {
+                let v: Vec<u32> = fila.iter().copied().collect();
+                (
+                    (*tipo).to_string(),
+                    json!({"n": v.len(), "p50_ms": percentil(&v, 50.0), "p95_ms": percentil(&v, 95.0)}),
+                )
+            })
+            .collect();
+        let (ok, erro) = match &*self.captura.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some(Ok(())) => (Some(true), None),
+            Some(Err(e)) => (Some(false), Some(e.clone())),
+            None => (None, None),
+        };
+        json!({
+            "captura": {"ok": ok, "erro": erro},
+            "barra_fora_do_print": cfg!(any(windows, target_os = "macos")),
+            "medidas": medidas,
+            "atualizado_em": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        })
+    }
+
+    fn gravar_estado(&self) {
+        let Some(arquivo) = &self.arquivo_estado else {
+            return;
+        };
+        let r = arquivo
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| {
+                std::fs::write(
+                    arquivo,
+                    serde_json::to_vec_pretty(&self.estado()).unwrap_or_default(),
+                )
+            });
+        if let Err(e) = r {
+            tracing::debug!("estado do controle do computador não gravado: {e}");
+        }
+    }
+
+    /// Tenta uma captura (permissão de gravação de tela) e grava o estado; chamado uma vez
+    /// ao abrir.
+    pub fn conferir_captura(&self) {
+        let r = self.maquina.tela();
+        self.anotar_captura(&r);
+        self.gravar_estado();
+    }
+
+    /// O Esc da pessoa (ou o botão Parar): para todas as sessões ativas.
     pub fn parar_tudo(&self, motivo: &str) -> Vec<String> {
+        let inicio = Instant::now();
         if self
             .injetando_ate
             .lock()
@@ -268,7 +365,9 @@ impl Controle {
                 }
             });
         }
+        self.medir("parada", inicio);
         self.trocar_barra(false);
+        self.gravar_estado();
         paradas
     }
 
@@ -562,6 +661,7 @@ impl Controle {
         if let (Ok(_), Some(rep)) = (&r, repeticao) {
             self.contar_repeticao(&execucao, rep);
         }
+        self.gravar_estado();
         r
     }
 
@@ -617,7 +717,11 @@ impl Controle {
                     Recusa::negada(format!("{e}; foque uma janela liberada antes de capturar"))
                 })?;
                 // Nenhuma janela bloqueada à vista (senha, banco) entra no print.
-                let tela = m.tela().map_err(Recusa::falhou)?;
+                let inicio = Instant::now();
+                let tela = m.tela();
+                self.medir("captura", inicio);
+                self.anotar_captura(&tela);
+                let tela = tela.map_err(Recusa::falhou)?;
                 let n = self.marcar_visto(&p.execucao, impressao(&tela.imagem));
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
                 if let Some(b) = js.iter().find(|j| {
@@ -676,7 +780,9 @@ impl Controle {
                 self.avisos
                     .mostrar_alvo(tx, ty, &format!("clicar em \"{}\"", alvo.titulo));
                 std::thread::sleep(Duration::from_millis(250));
+                let inicio = Instant::now();
                 let clique = m.clicar(tx, ty, botao, duplo);
+                self.medir("clique", inicio);
                 self.avisos.esconder_alvo();
                 clique.map_err(Recusa::falhou)?;
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -1336,13 +1442,15 @@ mod tests {
                 .insert("escritor".into(), vec!["notepad".into()]);
             r
         };
-        let c = Arc::new(Controle::novo(
+        let mut c = Controle::novo(
             m.clone(),
             Arc::new(regras),
             av.clone(),
             d.path().to_path_buf(),
-        ));
-        (c, m, av, d)
+        );
+        // Os testes não escrevem o estado na pasta pessoal.
+        c.arquivo_estado = None;
+        (Arc::new(c), m, av, d)
     }
 
     fn pedido(acao: &str, args: Value) -> Pedido {
@@ -1383,6 +1491,25 @@ mod tests {
             .await
             .unwrap_err();
         assert!(e.erro.contains("desligado"));
+    }
+
+    #[test]
+    fn percentil_por_posicao() {
+        assert_eq!(percentil(&[], 50.0), 0);
+        let amostras: Vec<u32> = (1..=10).collect();
+        assert_eq!(percentil(&amostras, 50.0), 5);
+        assert_eq!(percentil(&amostras, 95.0), 10);
+    }
+
+    #[tokio::test]
+    async fn estado_tem_medidas_e_captura() {
+        let (c, _m, _av, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        let e = c.estado();
+        assert_eq!(e["captura"]["ok"], true);
+        assert_eq!(e["medidas"]["captura"]["n"], 1);
     }
 
     #[tokio::test]
