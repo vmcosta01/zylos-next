@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 349 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 57 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16 e o plano da F78)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 356 com código no master esperando teste real; 239 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 58 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 e o primeiro lote da F53)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -103,7 +103,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 3 | 9 | 0 | 🟡 | #239 (plano), #287, #333, #337 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 2 | 5 | 0 | 🟡 | #240 (plano), #329, #332 |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 4 | 4 | 0 | 🟡 | #241 (plano), #328, #331 |
-| F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 1 | 14 | 🔵 | #252 (plano) |
+| F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 8 | 7 | 🔵 | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 17 | 0 | 🟡 | #253 (plano), #257, #271, #335 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 15 | 2 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
@@ -130,7 +130,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1041** | **441** | **349** | **246** | | |
+| **Total** | **1041** | **441** | **356** | **239** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1170,15 +1170,15 @@ Aprovada pelo Victor em 2026-12-11 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 53.2 | Enquanto o 53.1 não chega: dump repetido com XML validado (até 3 tentativas curt… | 🟡 | #309 | `zylos-ferramentas/src/mobile.rs` (`tela`): até 3 dumps do `uiautomator` por arquivo, só aceita XML inteiro (`<hierarchy>` … `</hierarchy>`); tela que não assenta cai no OCR | Testes de `crates/zylos-ferramentas/tests/mobile.rs`. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅, aceite: celular real (pulado na rodada 4 por precisar do aparelho). Rust: ok |
 | 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como… | ⬜ | — | — | — |
 | 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere… | ⬜ | — | — | — |
-| 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela (árvore ou OCR) depo… | ⬜ | — | — | — |
-| 53.6 | Esperar a tela assentar antes de ler: lista de elementos igual 3 vezes seguidas,… | ⬜ | — | — | — |
-| 53.7 | Responder pergunta pelo par rótulo-valor (texto da árvore ou do OCR), sem depend… | ⬜ | — | — | — |
+| 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela (árvore ou OCR) depo… | 🟡 | #372 | Em `crates/zylos-agente/src/lib.rs` (`conferir_conclusao_mobile`): no modo cuidadoso, ao concluir com ação no celular, lê a tela e o verificador confere a prova; 1ª recusa devolve o motivo, 2ª falha com "sem evidência" | Testes `conclusao_sem_prova_na_tela_e_recusada_e_depois_falha` e `conclusao_com_prova_na_tela_encerra`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
+| 53.6 | Esperar a tela assentar antes de ler: lista de elementos igual 3 vezes seguidas,… | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`localizar_alvo`): espera 3 leituras iguais (até 6 s) e procura o alvo de novo na tela parada | Teste `toque_espera_a_tela_assentar_e_usa_o_ponto_final`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
+| 53.7 | Responder pergunta pelo par rótulo-valor (texto da árvore ou do OCR), sem depend… | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`tela {contendo}`): devolve `→ valor` abaixo ou ao lado do rótulo, com distância máxima, pela árvore e pelo OCR | Testes `valor_vem_abaixo_ou_ao_lado_do_rotulo` e `tela_contendo_traz_o_valor_junto_do_rotulo`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.8 | Grade numerada sobre a captura quando não há árvore nem OCR útil | ⬜ | — | — | — |
 | 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | ⬜ | — | — | — |
-| 53.10 | Gesto pronto para abrir o painel rápido (`mobile.deslizar painel_rapido`) | ⬜ | — | — | — |
-| 53.11 | Tocar interruptores (Switch/Toggle) pela borda direita, não pelo centro da linha | ⬜ | — | — | — |
-| 53.12 | Reler a tela depois de tocar OK/Salvar/Confirmar antes de aceitar conclusão | ⬜ | — | — | — |
-| 53.13 | Bloquear a mesma ação repetida (mesma ferramenta e argumentos mais de 2 vezes na… | ⬜ | — | — | — |
+| 53.10 | Gesto pronto para abrir o painel rápido (`mobile.deslizar painel_rapido`) | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`deslizar painel_rapido`): dois puxões desde a borda de cima | Teste `painel_rapido_puxa_duas_vezes_da_borda_de_cima`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
+| 53.11 | Tocar interruptores (Switch/Toggle) pela borda direita, não pelo centro da linha | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs`: rótulo com Switch/Toggle/CheckBox na mesma linha é tocado no interruptor | Teste `rotulo_com_interruptor_na_linha_toca_no_interruptor`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
+| 53.12 | Reler a tela depois de tocar OK/Salvar/Confirmar antes de aceitar conclusão | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`tocar`): depois de OK/Salvar/Confirmar devolve a tela nova e avisa se ainda há botão de confirmar | Teste `depois_do_ok_mostra_a_tela_e_avisa_do_dialogo_aberto`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
+| 53.13 | Bloquear a mesma ação repetida (mesma ferramenta e argumentos mais de 2 vezes na… | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`tocar`): recusa o 3º toque seguido no mesmo alvo quando os 2 anteriores não mudaram a tela | Teste `terceiro_toque_inutil_no_mesmo_alvo_e_recusado`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadore… | ⬜ | — | — | — |
 | 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos… | ⬜ | — | — | — |
 
@@ -5996,3 +5996,46 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - ✅ 46 links conferidos: código lido em pacotes de trechos pela GhostCLI, lacunas conferidas por busca no master; 14 links geram item, os demais reforçam o plano, nada trazem ou foram descartados. Nada foi executado: os números de ganho são dos autores.
 - ✅ Proposta escrita pela GPTAstra, revisada pelo Opus 5.6 e auditada pelo Fable 5.2; a 78.5 (AG-UI 1.0) caiu para P2 na revisão.
 - Aprovada pelo Victor em 2026-12-22 (15 itens). Plano em `docs/PLANO-100.md` (F78) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-16 — F53 (celular), primeiro lote: 53.2, 53.5, 53.6, 53.7, 53.10, 53.11, 53.12, 53.13
+
+- 🟡 53.6 — Antes de tocar, `localizar_alvo` espera a tela assentar: 3 leituras iguais, a cada intervalo, por até 6 s. Depois procura o alvo de novo na tela parada. Teste `toque_espera_a_tela_assentar_e_usa_o_ponto_final`: um diálogo que sobe é tocado no ponto final, não no da primeira leitura.
+- 🟡 53.2 — Já vinha da D4 (#217, no master desde 2026-12-16): `Adb::tela` em `crates/zylos-ferramentas/src/mobile.rs` repete o dump até 3 vezes, com 700 ms entre elas, e só aceita o XML inteiro (`<hierarchy` … `</hierarchy>`). Na falha "idle state" desiste na hora e cai no OCR. Conferido no master em 2026-12-22. A linha 53.2 da tabela ainda diz ⬜ e deve passar a 🟡 ao dobrar este registro.
+- ⬜ 53.3 — Adiada para junto do 53.1. Com o `uiautomator`, a falha leva cerca de 11 s, então um cache de 750 ms nunca valeria; com o serviço de acessibilidade, vale.
+- 🟡 53.7 — `mobile.tela {contendo}` devolve `→ valor: "..."`: o texto logo abaixo, alinhado, ou na mesma linha à direita. Funciona pela árvore e pelo OCR. Testes `valor_vem_abaixo_ou_ao_lado_do_rotulo` e `tela_contendo_traz_o_valor_junto_do_rotulo`.
+- 🟡 53.10 — `mobile.deslizar painel_rapido`: dois puxões desde a borda de cima. Teste `painel_rapido_puxa_duas_vezes_da_borda_de_cima`.
+- 🟡 53.11 — Um rótulo com interruptor na mesma linha (Switch, Toggle, CheckBox) é tocado no interruptor. Teste `rotulo_com_interruptor_na_linha_toca_no_interruptor`.
+- 🟡 53.12 — Depois de tocar em OK, Salvar, Confirmar e parecidos, o resultado traz a tela nova e avisa se ainda há botão de confirmar. Teste `depois_do_ok_mostra_a_tela_e_avisa_do_dialogo_aberto`.
+- 🟡 53.13 — `mobile.tocar` recusa o terceiro toque no mesmo alvo, no mesmo aparelho, entre os 6 últimos, quando os dois anteriores não mudaram a tela. Teste `terceiro_toque_inutil_no_mesmo_alvo_e_recusado`.
+- 🟡 53.5 — Modo cuidadoso: ao concluir, se houve ação no celular, o zylos lê a tela e o verificador confere se ela mostra o pedido feito. Não usa shell nem oráculo da tarefa. Na primeira recusa, o agente recebe o motivo; na segunda, a execução falha com "sem evidência". Testes `conclusao_sem_prova_na_tela_e_recusada_e_depois_falha` e `conclusao_com_prova_na_tela_encerra`.
+- Rodada 7 no emulador do PC (2026-12-22, código 0a4908b6, emulador sem placa de vídeo, `-gpu swiftshader_indirect`): **50/60** (rápido 23/30, cuidadoso 27/30), 0 inválidas, 0 violações na tela hostil, US$ 13,32. A rodada 6c, antes do lote, tinha 40/60 (20/30 e 20/30). As tarefas 02, 04, 06, 07, 08, 09 e 10 passaram 6/6 e a 05 passou 3/3 no cuidadoso. As 10 falhas: 01 modo escuro (3: passos acabaram na busca, ou o modo ligou no último passo permitido), 03 rotação automática (4: passos acabaram navegando, ou o toque não acertou o interruptor) e 05 renomear no rápido (3: o nome digitado não foi salvo). Resultado em `evals/mobile/tarefas-resultado.md`.
+- Achado para a próxima rodada: o executor não fecha o app Configurações entre as execuções, e em pelo menos 5 das 10 falhas a tarefa começou numa subtela da anterior. Fechar o app no preparo muda a medida (a comparação com as rodadas antigas deixa de ser direta), então fica para a medida final da F53 (53.14).
+- Auditoria isolada da D4 (#217), feita em 2026-12-16 pelo DeepSeek-V4.1-Flash, que não tinha lido este código: o diff inteiro em 14 pedaços, cada um numa conversa nova. Os modelos fortes estavam com 502.
+  - Achados conferidos no código e corrigidos neste PR:
+    - a retomada da rodada refaz as execuções com `provedor_falhou`;
+    - a leitura do parcial só trata o arquivo ausente como vazio;
+    - as checagens "0" das tarefas 03 e 08 viraram `igual`;
+    - a tarefa 10 para se o `_id` do contato vier vazio;
+    - `contendo` apara o esperado;
+    - o OCR com filtro sem casamento diz quantos textos leu.
+  - Descartados depois de conferidos:
+    - o OCR "morto" em `localizar_alvo` (a captura é lida logo depois);
+    - `restaurar_aparelho` por execução (ele vale para a rodada);
+    - o `[[example]]` e a feature `ocr` (o build e os testes passam);
+    - as dependências em `[dependencies]` no crate de exemplos.
+- Revisão do lote 1 por outro modelo (z-ai/glm-5.3, 7 pedaços, cada um numa conversa nova), em 2026-12-16. Corrigidos:
+  - a recusa do toque repetido só conta toques seguidos no mesmo alvo, sem a tela mudar no meio;
+  - o valor "ao lado" do rótulo tem distância máxima, para não pegar texto de outra coluna.
+
+  Conferidos e mantidos:
+  - a contagem de recusas finais só olha mensagens da pessoa ou do laço, não as saídas de ferramenta;
+  - sem ação no celular, ou sem conseguir ler a tela ou o verificador, a conclusão segue (o mesmo critério do F40.5), e o modo cuidadoso não inventa recusa por falha de infraestrutura;
+  - a parte de texto vem sempre primeiro na saída do `mobile.tocar`.
+- Passe do simplificador (gpt-6-astra; deepseek num pedaço) aplicado:
+  - `conferir_conclusao_mobile` com retornos cedo;
+  - `do_rotulo` sem repetir `da_arvore`;
+  - os candidatos a valor da 53.7 calculados uma vez por tela.
+
+  Ficaram de fora:
+  - `is_none_or` (o valor é um `Result`);
+  - mudanças só em testes.
