@@ -1,30 +1,23 @@
-# Runbook: zylos-decisor (F77.1 a F77.4)
+# Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.4)
 
-**Escopo:** ligar, conferir e desligar o decisor em modo sombra, e julgar se ele já pode trocar uma regra.
-**Código:** `crates/zylos-decisor` (núcleo, sombra, registro e portão), `apps/zylos-gateway/src/decisor_sombra.rs` (ligação no gateway) e `apps/zylos-cli/src/decisor.rs` (`zylos-cli decisor`). Explicação geral: [docs/decisor.md](../docs/decisor.md).
+## Para que serve
 
-## Ligar em modo sombra
+Um modelo pequeno ("decisor") observa seis pontos de decisão do zylos (roteador, juiz, detector de injeção, triagem de mensagens, triagem de PRs e risco de comando) e grava o que teria escolhido ao lado da escolha das regras. As regras continuam decidindo. Com os desfechos reais anotados, o portão compara o decisor com as regras (acerto e calibração) antes de qualquer troca. Detalhes em `docs/decisor.md`.
 
-1. Crie um bot chamado `decisor` (ou outro nome, informado em `ZYLOS_DECISOR_BOT`) com o provedor `ghostcli` e o modelo `z-ai/glm-5.3-flash`.
-2. Suba o gateway com `ZYLOS_DECISOR=sombra`.
-3. Sem o bot ou com o provedor fora do ar, o gateway segue normalmente, sem decisor.
+## Configuração
 
-Em modo sombra nada muda nas decisões: as regras continuam decidindo e o decisor só grava o que teria escolhido. Nos pontos de segurança (juiz, detector de injeção e risco de comando) ele nunca manda.
+- `ZYLOS_DECISOR=sombra` no gateway liga a observação. Sem isso, nada roda e nada é gravado.
+- `ZYLOS_DECISOR_BOT` escolhe o bot cujo cérebro responde (padrão `decisor`); o primeiro modelo previsto é o GLM-5.3-Flash pela GhostCLI.
+- Registros: arquivos `decisor-AAAA-MM-DD.jsonl` na pasta de dados `decisor`. O estado de cada caso passa pela máscara de segredos e dados pessoais antes de sair da máquina.
 
-## Conferir
+## Comandos
 
-- Registros: pasta `decisor/` dos dados do gateway, um `decisor-AAAA-MM-DD.jsonl` por dia, com o estado já mascarado.
-- Fila cheia (256 casos) descarta casos novos sem atrasar o caminho principal; erro ou pânico do decisor perde só aquele caso.
+- `zylos decisor portao`: placar por ponto (acerto, Brier, calibração) e veredito (poucos dados, manter, trocar, só opinião).
+- `zylos decisor exportar`: grava treino, validação, manifesto e descartes para treinar o próximo decisor.
 
-## Julgar e exportar
+## Problemas comuns
 
-```bash
-zylos-cli decisor portao --pasta ~/.zylos/decisor
-zylos-cli decisor exportar --pasta ~/.zylos/decisor --saida ./treino-decisor
-```
-
-O portão dá, por ponto, Trocar, Manter, PoucosDados ou SóOpinião (pontos de segurança). Trocar exige acerto e calibração melhores que a regra e ganho que passe o teste anti-sorte.
-
-## Desligar
-
-Tire `ZYLOS_DECISOR` (ou ponha outro valor) e reinicie o gateway. Os registros já gravados ficam na pasta.
+- **Nenhum arquivo aparece.** Confira `ZYLOS_DECISOR=sombra` e se o bot do decisor existe; sem cérebro o gateway segue sem a sombra.
+- **Muitos casos com `erro`.** O modelo demorou mais de 60 s ou respondeu fora do formato. A sombra atende até 8 casos ao mesmo tempo e descarta o excesso quando a fila de 256 enche, sem atrasar o caminho principal.
+- **O portão diz "poucos dados".** Faltam desfechos anotados: são precisos ao menos 200 casos com desfecho por ponto.
+- **Pontos de segurança.** Juiz, injeção e risco de comando nunca passam a ser decididos só pelo decisor: o veredito máximo ali é "só opinião".
