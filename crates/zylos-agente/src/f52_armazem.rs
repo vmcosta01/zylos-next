@@ -85,7 +85,10 @@ pub async fn historico(
         })
     })
     .await
-    .unwrap_or_default()
+    .unwrap_or_else(|erro| {
+        tracing::warn!(%erro, "leitura do grafo de fatos falhou");
+        Vec::new()
+    })
 }
 
 fn trava() -> &'static tokio::sync::Mutex<()> {

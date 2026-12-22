@@ -105,7 +105,7 @@ fn tipo_valido(s: &str) -> Option<TipoMemoria> {
     let limpo = s.trim().to_lowercase();
     let sem_acento: String = limpo.chars().filter(|c| c.is_alphanumeric()).collect();
     match sem_acento.as_str() {
-        "preferencia" => Some(TipoMemoria::Preferencia),
+        "preferencia" | "preferência" => Some(TipoMemoria::Preferencia),
         "decisao" | "decisão" => Some(TipoMemoria::Decisao),
         "correcao" | "correção" => Some(TipoMemoria::Correcao),
         "descoberta" => Some(TipoMemoria::Descoberta),
@@ -200,7 +200,9 @@ pub fn escolher(linhas: &[&str], limite: usize) -> Vec<String> {
     }
 
     let mut itens: Vec<Item> = Vec::with_capacity(linhas.len());
-    for &l in linhas {
+    // Do fim para o começo: no empate de tipo e dia, a mais nova (mais abaixo no arquivo)
+    // vem primeiro, porque a ordenação abaixo é estável.
+    for &l in linhas.iter().rev() {
         let Some(sem_prefixo) = l.strip_prefix("- ") else {
             continue;
         };
@@ -421,5 +423,16 @@ mod testes {
         assert_eq!(caminho("../../x"), "memoria/______x/memorias.md");
         assert_eq!(caminho(""), "memoria/_/memorias.md");
         assert_eq!(caminho("acme-01"), "memoria/acme-01/memorias.md");
+    }
+
+    #[test]
+    fn no_mesmo_dia_a_mais_nova_vem_primeiro_e_tipo_com_acento_vale() {
+        let linhas = [
+            "- [fato 1.00] primeira do dia (2026-12-05)",
+            "- [fato 1.00] segunda do dia (2026-12-05)",
+        ];
+        let e = escolher(&linhas, LIMITE_PROMPT);
+        assert!(e[0].contains("segunda"), "{e:?}");
+        assert_eq!(tipo_valido("Preferência"), Some(TipoMemoria::Preferencia));
     }
 }
