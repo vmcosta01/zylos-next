@@ -143,14 +143,23 @@ impl Drop for Aberta {
         if !self.igual_ao_arquivo || carimbo(&self.caminho) != Some(c) {
             return;
         }
-        let Ok(mut abertas) = ABERTAS.lock() else {
-            return;
-        };
+        let mut abertas = ABERTAS.lock().unwrap_or_else(|e| e.into_inner());
         abertas.retain(|(caminho, _, _)| *caminho != self.caminho);
         abertas.push((std::mem::take(&mut self.caminho), c, pl));
-        if abertas.len() > MAX_ABERTAS {
+        while abertas.len() > MAX_ABERTAS {
             abertas.remove(0);
         }
+    }
+}
+
+/// Tira a planilha da memória: quem troca o arquivo sem passar por [`Aberta`] (desfazer) chama
+/// isto, para não depender só da data do arquivo, que em alguns discos anda de 2 em 2 s.
+fn esquecer(loja: &Loja, p: &str) {
+    if let Ok(caminho) = loja.caminho(p) {
+        ABERTAS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(c, _, _)| *c != caminho);
     }
 }
 
@@ -158,12 +167,13 @@ fn abrir(loja: &Loja, p: &str) -> Result<Aberta, Erro> {
     existe(loja, p)?;
     let caminho = loja.caminho(p).map_err(ruim)?;
     let agora = carimbo(&caminho);
-    let guardada = ABERTAS.lock().ok().and_then(|mut abertas| {
-        let i = abertas
+    let guardada = {
+        let mut abertas = ABERTAS.lock().unwrap_or_else(|e| e.into_inner());
+        abertas
             .iter()
-            .position(|(c, k, _)| *c == caminho && Some(*k) == agora)?;
-        Some(abertas.remove(i).2)
-    });
+            .position(|(c, k, _)| *c == caminho && Some(*k) == agora)
+            .map(|i| abertas.remove(i).2)
+    };
     let pl = match guardada {
         Some(pl) => pl,
         None => loja.abrir(p).map_err(falha)?,
@@ -516,6 +526,7 @@ async fn post_desfazer(
             com_trava(move || {
                 let loja = Loja::nova(dir);
                 existe(&loja, &p)?;
+                esquecer(&loja, &p);
                 let feito = loja.desfazer(&p).map_err(falha)?;
                 Ok(json!({"desfeito": feito}))
             })
