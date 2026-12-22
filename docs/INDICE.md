@@ -263,7 +263,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: checagens automáticas do CI pelo `cargo xtask`](../runbooks/rb-zylos-checagens-ci.md) · `runbooks/rb-zylos-checagens-ci.md`
 - [Runbook: CI & Release — build, testes e release do zylos-next](../runbooks/rb-zylos-ci-release.md) · `runbooks/rb-zylos-ci-release.md`
 - [RB-zylos-computer-view: Runbook Operacional](../runbooks/rb-zylos-computer-view.md) · `runbooks/rb-zylos-computer-view.md`
-- [Runbook: zylos-decisor (F77.1 a F77.4)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.4)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
 - [Runbook: delegar trabalho a modelos da GhostCLI](../runbooks/rb-zylos-delegar-ghostcli.md) · `runbooks/rb-zylos-delegar-ghostcli.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
