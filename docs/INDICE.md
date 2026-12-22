@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1036 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1039 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 158 | runbook 62, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
+| Operacionais | 159 | runbook 63, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 743 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 745 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,17 +28,17 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (67)
+- [Operação: runbooks](#operação-runbooks) (68)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (36)
+- [Guias por tema](#guias-por-tema) (37)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (399)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
-- [Outros documentos](#outros-documentos) (20)
+- [Outros documentos](#outros-documentos) (21)
 
 ## Manifesto e regras do agente
 
@@ -242,6 +242,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Fase 7A: Verificação de Provas (Proof Verification) — Runbook Zylos-Next](../runbooks/fase7a-proof-verification.md) · `runbooks/fase7a-proof-verification.md`
 - [Fase 7C: Sentinel AIOps — Runbook Zylos-Next](../runbooks/fase7c-sentinel-aiops.md) · `runbooks/fase7c-sentinel-aiops.md`
 - [Runbook: Finance CSV Skill — Operação e Troubleshooting](../runbooks/finance-csv-skill.md) · `runbooks/finance-csv-skill.md`
+- [Runbook: memória e medição (F39, grupo D)](../runbooks/memoria-e-medicao.md) · `runbooks/memoria-e-medicao.md`
 - [Runbook: Parallel Search MCP (Task 4.2.3)](../runbooks/parallel-search-mcp.md) · `runbooks/parallel-search-mcp.md`
 - [POP: CRDT Conflict Resolution (pop-crdt-conflict-resolve)](../runbooks/pop-crdt-conflict-resolve.md) · `runbooks/pop-crdt-conflict-resolve.md`
 - [POP — Validação dos Health Checks do Gateway (Procedimento Operacional Padrão)](../runbooks/pop-health-check-validation.md) · `runbooks/pop-health-check-validation.md`
@@ -418,6 +419,7 @@ Documentação de referência de cada área do produto.
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
 - [O zylos como servidor MCP (F27A)](mcp.md) · `docs/mcp.md`
+- [Memória e medição (F39, grupo D)](memoria-e-medicao.md) · `docs/memoria-e-medicao.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
 - [Mods do zylos (F41)](mods.md) · `docs/mods.md`
@@ -1164,4 +1166,5 @@ Arquivos que ainda não têm seção própria.
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [475.md](trackrecord.d/475.md) · `docs/trackrecord.d/475.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
