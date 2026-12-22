@@ -23,6 +23,9 @@ pub const MAX_NOME: usize = 60;
 /// Usos do link do dono (entrar de novo depois de recarregar a página).
 pub const USOS_CONVITE_DONO: u32 = 20;
 
+/// F78.10: por quanto tempo quem caiu volta sem o convite e sem nova aprovação.
+pub const PRAZO_VOLTA_S: i64 = 120;
+
 const MAX_CANDIDATO_BYTES: usize = 2048;
 
 /// Papel do participante na sala.
@@ -252,9 +255,24 @@ pub enum ErroSala {
     /// Nome vazio.
     #[error("nome inválido: informe como quer ser chamado")]
     NomeInvalido,
+    /// F78.10: o passe de volta não existe, já foi usado ou venceu.
+    #[error("não dá mais para voltar sozinho: entre de novo pelo link")]
+    PasseVencido,
     /// Pedido fora dos limites.
     #[error("pedido inválido: {0}")]
     Invalido(String),
+}
+
+/// F78.10: o direito de quem já foi aprovado voltar depois de uma queda. Vale uma vez.
+#[derive(Debug)]
+struct Volta {
+    /// SHA-256 do passe (o passe em si só existe no navegador da pessoa).
+    hash: String,
+    id: String,
+    nome: String,
+    papel: Papel,
+    /// Vence nesta hora; `None` enquanto a pessoa ainda está na sala.
+    ate: Option<DateTime<Utc>>,
 }
 
 /// Uma sala: convites, quem está nela e quem a criou.
@@ -275,9 +293,41 @@ pub struct Sala {
     escuta: bool,
     /// F49.9: sala de reunião marcada; não some quando esvazia (só no fim, pela agenda).
     marcada: bool,
+    voltas: Vec<Volta>,
 }
 
 impl Sala {
+    /// Ninguém dentro nem com direito a voltar.
+    fn acabou(&self, agora: DateTime<Utc>) -> bool {
+        let volta = |v: &Volta| v.ate.is_none_or(|ate| ate > agora);
+        self.participantes.is_empty() && !self.marcada && !self.voltas.iter().any(volta)
+    }
+
+    /// Avisos de que `id` entrou na chamada: a todos os outros e a ele mesmo.
+    fn chegou(&self, id: &str, nome: &str, papel: Papel) -> Envios {
+        let entrou = Aviso::Entrou {
+            id: id.to_string(),
+            nome: nome.to_string(),
+        };
+        let mut envios = self.aos_aprovados(id, &entrou);
+        let aprovado = Aviso::Aprovado {
+            voce: id.to_string(),
+            papel,
+            participantes: self.aprovados(),
+        };
+        envios.push((id.to_string(), aprovado));
+        if papel == Papel::Dono {
+            for p in self.participantes.iter().filter(|p| !p.aprovado) {
+                let na_espera = Aviso::NaEspera {
+                    id: p.id.clone(),
+                    nome: p.nome.clone(),
+                };
+                envios.push((id.to_string(), na_espera));
+            }
+        }
+        envios
+    }
+
     fn aprovados(&self) -> Vec<Resumo> {
         self.participantes
             .iter()
@@ -505,7 +555,11 @@ impl Salas {
             consentimentos: Vec::new(),
             escuta: false,
             marcada: false,
+            voltas: Vec::new(),
         };
+        // Salas que só esperavam a volta de quem caiu e o prazo passou.
+        self.salas
+            .retain(|_, s| s.voltas.is_empty() || !s.acabou(agora));
         self.salas.insert(id.clone(), sala);
         Ok((id, token))
     }
@@ -550,26 +604,7 @@ impl Salas {
         let id = novo_id();
         let mut envios = Envios::new();
         if do_dono {
-            envios.extend(sala.aos_aprovados(
-                &id,
-                &Aviso::Entrou {
-                    id: id.clone(),
-                    nome: nome.clone(),
-                },
-            ));
-            let aprovado = Aviso::Aprovado {
-                voce: id.clone(),
-                papel: Papel::Dono,
-                participantes: sala.aprovados(),
-            };
-            envios.push((id.clone(), aprovado));
-            for p in sala.participantes.iter().filter(|p| !p.aprovado) {
-                let na_espera = Aviso::NaEspera {
-                    id: p.id.clone(),
-                    nome: p.nome.clone(),
-                };
-                envios.push((id.clone(), na_espera));
-            }
+            envios.extend(sala.chegou(&id, &nome, Papel::Dono));
             sala.participantes.push(Participante {
                 id: id.clone(),
                 nome,
@@ -612,17 +647,8 @@ impl Salas {
                 if sala.participantes[pos].aprovado {
                     return Ok(Envios::new());
                 }
-                let entrou = Aviso::Entrou {
-                    id: id.clone(),
-                    nome: sala.participantes[pos].nome.clone(),
-                };
-                let mut envios = sala.aos_aprovados(&id, &entrou);
-                let aprovado = Aviso::Aprovado {
-                    voce: id.clone(),
-                    papel: sala.participantes[pos].papel,
-                    participantes: sala.aprovados(),
-                };
-                envios.push((id.clone(), aprovado));
+                let p = &sala.participantes[pos];
+                let mut envios = sala.chegou(&id, &p.nome, p.papel);
                 sala.participantes[pos].aprovado = true;
                 envios.extend(sala.novo_na_gravacao(&id));
                 Ok(envios)
@@ -630,6 +656,7 @@ impl Salas {
             Pedido::Recusar { id } => {
                 sala.exigir_dono(quem)?;
                 let mut envios = retirar(sala, &id)?;
+                sala.voltas.retain(|v| v.id != id);
                 envios.push((id, Aviso::Recusado));
                 Ok(envios)
             }
@@ -671,10 +698,63 @@ impl Salas {
             return Envios::new();
         };
         let envios = retirar(sala, quem).unwrap_or_default();
-        if sala.participantes.is_empty() && !sala.marcada {
+        let agora = Utc::now();
+        sala.voltas.retain(|v| v.ate.is_none_or(|ate| ate > agora));
+        if let Some(v) = sala.voltas.iter_mut().find(|v| v.id == quem) {
+            v.ate
+                .get_or_insert(agora + Duration::seconds(PRAZO_VOLTA_S));
+        }
+        if sala.acabou(agora) {
             self.salas.remove(sala_id);
         }
         envios
+    }
+
+    /// F78.10: passe para `quem`, já aprovado, voltar se a conexão cair.
+    pub fn passe_de_volta(&mut self, sala: &str, quem: &str) -> Option<String> {
+        let sala = self.salas.get_mut(sala)?;
+        let p = sala.participante(quem).ok().filter(|p| p.aprovado)?;
+        let passe = novo_id();
+        let volta = Volta {
+            hash: hash_token(&passe),
+            id: p.id.clone(),
+            nome: p.nome.clone(),
+            papel: p.papel,
+            ate: None,
+        };
+        sala.voltas.retain(|v| v.id != quem);
+        sala.voltas.push(volta);
+        Some(passe)
+    }
+
+    /// F78.10: quem caiu volta direto para a chamada, com o mesmo nome e papel e um id novo.
+    /// Se o servidor ainda não tinha percebido a queda, a entrada antiga sai agora.
+    /// Devolve `(id novo, id antigo, avisos)`.
+    pub fn voltar(
+        &mut self,
+        sala: &str,
+        passe: &str,
+        agora: DateTime<Utc>,
+    ) -> Result<(String, String, Envios), ErroSala> {
+        let sala = self.salas.get_mut(sala).ok_or(ErroSala::SalaInexistente)?;
+        let hash = hash_token(passe);
+        let pos = sala
+            .voltas
+            .iter()
+            .position(|v| v.hash == hash && v.ate.is_none_or(|ate| ate > agora))
+            .ok_or(ErroSala::PasseVencido)?;
+        let volta = sala.voltas.remove(pos);
+        let mut envios = retirar(sala, &volta.id).unwrap_or_default();
+        let id = novo_id();
+        envios.extend(sala.chegou(&id, &volta.nome, volta.papel));
+        sala.participantes.push(Participante {
+            id: id.clone(),
+            nome: volta.nome,
+            papel: volta.papel,
+            aprovado: true,
+        });
+        envios.extend(sala.novo_na_gravacao(&id));
+        Ok((id, volta.id, envios))
     }
 
     /// Os aprovados da sala.
@@ -746,6 +826,7 @@ impl Salas {
             consentimentos: Vec::new(),
             escuta: false,
             marcada: true,
+            voltas: Vec::new(),
         });
         if sala.tenant != r.tenant || sala.dono != r.dono {
             return;
@@ -770,7 +851,7 @@ impl Salas {
             return false;
         };
         s.marcada = false;
-        if s.participantes.is_empty() {
+        if s.acabou(Utc::now()) {
             self.salas.remove(sala);
             return true;
         }
@@ -894,6 +975,76 @@ mod tests {
             sdp: SDP.into(),
         };
         assert_eq!(envios, vec![(dono, chegou)]);
+    }
+
+    fn aprovar(salas: &mut Salas, sala: &str, dono: &str, conv: &str) -> String {
+        let pedido = Pedido::Aprovar { id: conv.into() };
+        salas.decidir(sala, dono, pedido).unwrap();
+        salas.passe_de_volta(sala, conv).unwrap()
+    }
+
+    #[test]
+    fn quem_caiu_volta_uma_vez_sem_nova_aprovacao() {
+        let (mut salas, sala, dono, conv) = dono_e_convidado();
+        assert_eq!(salas.passe_de_volta(&sala, &conv), None, "ainda na espera");
+        let passe = aprovar(&mut salas, &sala, &dono, &conv);
+        salas.sair(&sala, &conv);
+        let (novo, antigo, envios) = salas.voltar(&sala, &passe, Utc::now()).unwrap();
+        assert_eq!(antigo, conv);
+        assert!(salas.aprovado(&sala, &novo));
+        let entrou = Aviso::Entrou {
+            id: novo.clone(),
+            nome: "Cliente".into(),
+        };
+        assert_eq!(envios[0], (dono, entrou));
+        let de_novo = salas.voltar(&sala, &passe, Utc::now());
+        assert_eq!(de_novo.unwrap_err(), ErroSala::PasseVencido);
+    }
+
+    #[test]
+    fn volta_antes_de_o_servidor_notar_a_queda_tira_a_entrada_antiga() {
+        let (mut salas, sala, dono, conv) = dono_e_convidado();
+        let passe = aprovar(&mut salas, &sala, &dono, &conv);
+        let (novo, _, envios) = salas.voltar(&sala, &passe, Utc::now()).unwrap();
+        assert_eq!(envios[0], (dono, Aviso::Saiu { id: conv.clone() }));
+        assert_eq!(salas.participantes(&sala).len(), 2);
+        // A conexão antiga termina depois: não mexe em quem voltou.
+        assert!(salas.sair(&sala, &conv).is_empty());
+        assert!(salas.aprovado(&sala, &novo));
+    }
+
+    #[test]
+    fn passe_vence_e_nao_vale_para_quem_foi_recusado() {
+        let (mut salas, sala, dono, conv) = dono_e_convidado();
+        let passe = aprovar(&mut salas, &sala, &dono, &conv);
+        salas.sair(&sala, &conv);
+        let tarde = Utc::now() + Duration::seconds(PRAZO_VOLTA_S + 1);
+        let venceu = salas.voltar(&sala, &passe, tarde);
+        assert_eq!(venceu.unwrap_err(), ErroSala::PasseVencido);
+
+        let (mut salas, sala, dono, conv) = dono_e_convidado();
+        let passe = aprovar(&mut salas, &sala, &dono, &conv);
+        salas
+            .decidir(&sala, &dono, Pedido::Recusar { id: conv.clone() })
+            .unwrap();
+        salas.sair(&sala, &conv);
+        let recusado = salas.voltar(&sala, &passe, Utc::now());
+        assert_eq!(recusado.unwrap_err(), ErroSala::PasseVencido);
+    }
+
+    #[test]
+    fn sala_vazia_espera_a_volta_e_some_depois_do_prazo() {
+        let mut salas = Salas::default();
+        let (sala, link) = salas.criar("t1", "dono", Utc::now()).unwrap();
+        let (dono, _) = salas
+            .entrar(&sala, &link, "Dono", "o1", Utc::now())
+            .unwrap();
+        salas.passe_de_volta(&sala, &dono).unwrap();
+        salas.sair(&sala, &dono);
+        assert!(salas.existe(&sala, "t1"));
+        let depois = Utc::now() + Duration::seconds(PRAZO_VOLTA_S + 1);
+        salas.criar("t1", "dono", depois).unwrap();
+        assert!(!salas.existe(&sala, "t1"));
     }
 
     #[test]
