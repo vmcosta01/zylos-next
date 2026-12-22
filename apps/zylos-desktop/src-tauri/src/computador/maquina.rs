@@ -12,16 +12,43 @@ pub enum Botao {
     Meio,
 }
 
-/// A tela principal: imagem e onde ela fica na área de trabalho virtual.
+/// A área de trabalho inteira (todos os monitores): imagem e onde ela começa na área de trabalho virtual.
 pub struct Tela {
     pub imagem: image::RgbaImage,
     pub origem: (i32, i32),
 }
 
+/// Junta as imagens dos monitores numa só, cada uma na sua posição da área de trabalho
+/// virtual. A origem é o menor x/y; o espaço sem monitor fica preto.
+pub fn compor(partes: Vec<((i32, i32), image::RgbaImage)>) -> Option<Tela> {
+    let min_x = partes.iter().map(|((x, _), _)| *x).min()?;
+    let min_y = partes.iter().map(|((_, y), _)| *y).min()?;
+    let max_x = partes
+        .iter()
+        .map(|((x, _), i)| *x + i.width() as i32)
+        .max()?;
+    let max_y = partes
+        .iter()
+        .map(|((_, y), i)| *y + i.height() as i32)
+        .max()?;
+    let mut imagem = image::RgbaImage::from_pixel(
+        (max_x - min_x) as u32,
+        (max_y - min_y) as u32,
+        image::Rgba([0, 0, 0, 255]),
+    );
+    for ((x, y), parte) in &partes {
+        image::imageops::replace(&mut imagem, parte, (x - min_x) as i64, (y - min_y) as i64);
+    }
+    Some(Tela {
+        imagem,
+        origem: (min_x, min_y),
+    })
+}
+
 pub trait Maquina: Send + Sync {
     fn janelas(&self) -> Result<Vec<Janela>, String>;
     fn tela(&self) -> Result<Tela, String>;
-    /// Tamanho e origem da tela principal, sem capturar.
+    /// Largura e origem da área de trabalho inteira, sem capturar.
     fn geometria(&self) -> Result<(u32, (i32, i32)), String>;
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String>;
     fn digitar(&self, texto: &str) -> Result<(), String>;
@@ -33,6 +60,13 @@ pub trait Maquina: Send + Sync {
     fn modificador_apertado(&self) -> bool {
         false
     }
+    /// Onde o cursor do mouse está agora (`None` quando o sistema não diz).
+    fn posicao_mouse(&self) -> Option<(i32, i32)> {
+        None
+    }
+    /// Solta Ctrl, Alt, Shift, Meta e os três botões do mouse, para nada ficar
+    /// pressionado depois de parar.
+    fn soltar_tudo(&self) -> Result<(), String>;
 }
 
 /// Teclas que o modelo pode pedir.
@@ -128,15 +162,6 @@ impl Real {
             .map_err(|e| format!("não deu para abrir o teclado e o mouse: {e}"))?;
         f(&mut e)
     }
-
-    fn monitor() -> Result<xcap::Monitor, String> {
-        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
-        ms.iter()
-            .find(|m| m.is_primary().unwrap_or(false))
-            .or_else(|| ms.first())
-            .cloned()
-            .ok_or_else(|| "nenhuma tela encontrada".to_string())
-    }
 }
 
 impl Maquina for Real {
@@ -163,33 +188,50 @@ impl Maquina for Real {
     }
 
     fn tela(&self) -> Result<Tela, String> {
-        let m = Self::monitor()?;
-        let imagem = m
-            .capture_image()
-            .map_err(|e| format!("não deu para capturar a tela: {e}"))?;
-        Ok(Tela {
-            imagem,
-            origem: (m.x().unwrap_or(0), m.y().unwrap_or(0)),
-        })
+        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
+        let mut partes = Vec::new();
+        let mut falha = None;
+        for m in &ms {
+            // Um monitor que falha não derruba o print dos outros.
+            match m.capture_image() {
+                Ok(imagem) => partes.push(((m.x().unwrap_or(0), m.y().unwrap_or(0)), imagem)),
+                Err(e) => falha = Some(format!("não deu para capturar a tela: {e}")),
+            }
+        }
+        compor(partes).ok_or_else(|| falha.unwrap_or_else(|| "nenhuma tela encontrada".to_string()))
     }
 
     fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
-        let m = Self::monitor()?;
-        Ok((
-            m.width().map_err(|e| e.to_string())?,
-            (m.x().unwrap_or(0), m.y().unwrap_or(0)),
-        ))
+        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
+        let mut min: Option<(i32, i32)> = None;
+        let mut max_x = i32::MIN;
+        for m in &ms {
+            let (x, y) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
+            let w = m.width().map_err(|e| e.to_string())? as i32;
+            min = Some(match min {
+                Some((a, b)) => (a.min(x), b.min(y)),
+                None => (x, y),
+            });
+            max_x = max_x.max(x + w);
+        }
+        let (min_x, min_y) = min.ok_or_else(|| "nenhuma tela encontrada".to_string())?;
+        Ok(((max_x - min_x).max(0) as u32, (min_x, min_y)))
     }
 
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String> {
-        use enigo::{Button, Coordinate, Direction, Mouse};
+        use enigo::{Button, Direction, Mouse};
         let b = match botao {
             Botao::Esquerdo => Button::Left,
             Botao::Direito => Button::Right,
             Botao::Meio => Button::Middle,
         };
         self.com_enigo(|e| {
-            e.move_mouse(x, y, Coordinate::Abs)
+            // No Windows o enigo mapeia a posição absoluta só no monitor principal; o
+            // SetCursorPos aceita a área de trabalho virtual inteira (outros monitores).
+            #[cfg(windows)]
+            sistema::mover_mouse(x, y)?;
+            #[cfg(not(windows))]
+            e.move_mouse(x, y, enigo::Coordinate::Abs)
                 .map_err(|e| e.to_string())?;
             for _ in 0..if duplo { 2 } else { 1 } {
                 e.button(b, Direction::Click).map_err(|e| e.to_string())?;
@@ -234,6 +276,26 @@ impl Maquina for Real {
     fn modificador_apertado(&self) -> bool {
         sistema::modificador_apertado()
     }
+
+    fn posicao_mouse(&self) -> Option<(i32, i32)> {
+        use enigo::Mouse;
+        self.com_enigo(|e| e.location().map_err(|e| e.to_string()))
+            .ok()
+    }
+
+    fn soltar_tudo(&self) -> Result<(), String> {
+        use enigo::{Button, Direction, Key, Keyboard, Mouse};
+        self.com_enigo(|e| {
+            // `let _ =`: não importa se já estava solto.
+            for k in [Key::Control, Key::Alt, Key::Shift, Key::Meta] {
+                let _ = e.key(k, Direction::Release);
+            }
+            for b in [Button::Left, Button::Right, Button::Middle] {
+                let _ = e.button(b, Direction::Release);
+            }
+            Ok(())
+        })
+    }
 }
 
 #[cfg(windows)]
@@ -262,6 +324,15 @@ mod sistema {
         [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
             .into_iter()
             .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
+    }
+
+    /// Põe o cursor em `(x, y)` da área de trabalho virtual (qualquer monitor).
+    pub fn mover_mouse(x: i32, y: i32) -> Result<(), String> {
+        // SAFETY: SetCursorPos só recebe dois inteiros; o sistema limita o ponto às telas.
+        if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) } == 0 {
+            return Err(format!("não deu para levar o mouse a ({x},{y})"));
+        }
+        Ok(())
     }
 
     pub fn focar(j: &Janela) -> Result<(), String> {
@@ -437,5 +508,18 @@ mod tests {
         assert!(combinacao_proibida("delete", &v(&["ctrl", "alt"])).is_some());
         assert!(combinacao_proibida("s", &v(&["ctrl"])).is_none());
         assert!(combinacao_proibida("enter", &[]).is_none());
+    }
+
+    #[test]
+    fn compor_junta_os_monitores_nas_posicoes() {
+        let branco = image::RgbaImage::from_pixel(100, 50, image::Rgba([255, 255, 255, 255]));
+        let vermelho = image::RgbaImage::from_pixel(80, 60, image::Rgba([255, 0, 0, 255]));
+        let t = compor(vec![((0, 0), branco), ((-80, -10), vermelho)]).unwrap();
+        assert_eq!(t.origem, (-80, -10));
+        assert_eq!(t.imagem.dimensions(), (180, 60));
+        assert_eq!(t.imagem.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(t.imagem.get_pixel(85, 15).0, [255, 255, 255, 255]);
+        assert_eq!(t.imagem.get_pixel(85, 5).0, [0, 0, 0, 255]);
+        assert!(compor(vec![]).is_none());
     }
 }

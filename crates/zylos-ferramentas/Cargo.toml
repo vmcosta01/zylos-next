@@ -19,6 +19,7 @@ uuid = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-grafo-codigo = { workspace = true }
+zylos-planilha = { workspace = true }
 zylos-assinatura = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -26,8 +27,12 @@ thiserror = { workspace = true }
 jsonschema = { workspace = true }
 chrono = { workspace = true }
 async-trait = "0.1"
+rusqlite = { workspace = true }
+# F47.8: Postgres só de leitura em dados.perguntar (protocolo simples: valores em texto).
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls-ring-webpki"] }
 tokio = { workspace = true }
 tokio-util = "0.7"
+futures = { workspace = true }
 walkdir = "2.5"
 regex = "1"
 base64 = "0.22"

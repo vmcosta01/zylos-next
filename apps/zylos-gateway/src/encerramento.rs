@@ -66,7 +66,7 @@ async fn backup(_quem: crate::identidade::Identidade) -> impl IntoResponse {
     let pasta = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
     let feito = tokio::task::spawn_blocking(move || {
         let destino = crate::backup::destino_padrao(&pasta);
-        crate::backup::fazer(&pasta, &destino).map(|m| (destino, m))
+        crate::backup::fazer_e_marcar(&pasta, &destino).map(|m| (destino, m))
     })
     .await;
     match feito {

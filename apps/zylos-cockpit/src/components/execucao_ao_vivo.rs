@@ -122,6 +122,13 @@ pub struct AoVivo {
 pub fn texto_espera(v: &Value) -> String {
     let ate = s(v, "ate");
     let motivo = v["motivo"].as_str().unwrap_or_default();
+    if motivo == "sem_saldo" {
+        return format!(
+            "Esperando saldo no provedor desde {}. Recarregue o crédito; a próxima resposta \
+             do provedor limpa este aviso.",
+            s(v, "desde")
+        );
+    }
     let por = match motivo {
         "sobrecarga" => "o provedor está sobrecarregado".to_string(),
         "cota_esgotada" => "a cota do provedor acabou".to_string(),
@@ -946,6 +953,18 @@ mod tests {
             e.aplicar(Some(i + 1), v);
         }
         assert_eq!(e.texto, "boa");
+    }
+
+    #[test]
+    fn cartao_de_sem_saldo_mostra_desde_quando() {
+        let v = json!({"segundos": 0, "ate": "", "motivo": "sem_saldo", "desde": "09:30"});
+        let t = texto_espera(&v);
+        assert!(
+            t.starts_with("Esperando saldo no provedor desde 09:30"),
+            "{t}"
+        );
+        let v = json!({"segundos": 60, "ate": "10:00", "motivo": "limite_de_taxa"});
+        assert!(!texto_espera(&v).contains("saldo"));
     }
 
     #[test]

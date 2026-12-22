@@ -1,4 +1,5 @@
-//! Cabeçalhos de segurança HTTP (F11.11.7 / F11.11.8).
+//! Cabeçalhos de segurança HTTP (F11.11.7 / F11.11.8); câmera e microfone só na rota
+//! da sala (F49.1, `zylos_live_comm::security::permissoes_para`).
 //!
 //! Aplicados a **todas** as respostas do gateway (API JSON, SSE, WS upgrade).
 //! A CSP é restritiva porque o gateway só serve JSON/eventos — nenhuma página
@@ -18,6 +19,7 @@ pub const API_CSP: &str =
 /// Middleware que adiciona cabeçalhos de segurança sem sobrescrever os
 /// definidos explicitamente pelo handler.
 pub async fn security_headers(req: Request, next: Next) -> Response {
+    let caminho = req.uri().path().to_owned();
     let mut resp = next.run(req).await;
     let h = resp.headers_mut();
     let set = |h: &mut axum::http::HeaderMap, k: header::HeaderName, v: &'static str| {
@@ -37,7 +39,7 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
     set(
         h,
         header::HeaderName::from_static("permissions-policy"),
-        "camera=(), microphone=(), geolocation=(), payment=()",
+        zylos_live_comm::security::permissoes_para(&caminho),
     );
     // API não deve ser cacheada por proxies/navegador (tokens, dados de tenant).
     set(h, header::CACHE_CONTROL, "no-store");
@@ -76,5 +78,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.headers()["cache-control"], "max-age=60");
+    }
+
+    #[tokio::test]
+    async fn sala_libera_camera_so_na_rota_da_sala() {
+        use zylos_live_comm::security::{PERMISSOES_PADRAO, PERMISSOES_SALA};
+        let app = Router::new()
+            .route("/x", get(|| async { "ok" }))
+            .route("/sala/x", get(|| async { "ok" }))
+            .route("/salada", get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn(security_headers));
+        for (rota, esperado) in [
+            ("/sala/x", PERMISSOES_SALA),
+            ("/x", PERMISSOES_PADRAO),
+            ("/salada", PERMISSOES_PADRAO),
+        ] {
+            let r = app
+                .clone()
+                .oneshot(Request::get(rota).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(r.headers()["permissions-policy"], esperado, "{rota}");
+        }
     }
 }

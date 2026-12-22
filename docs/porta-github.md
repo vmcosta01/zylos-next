@@ -17,6 +17,10 @@ projeto = "zylos"         # projeto cujo coordenador recebe as tarefas
 tenant = "local"          # opcional
 ```
 
+Os dois arquivos valem inteiros ou não valem (F60.13): um campo com nome errado ou qualquer
+outro erro faz o zylos ignorar o arquivo novo inteiro, manter a última versão válida e avisar
+uma vez no log. Sem versão válida anterior, a porta fica parada até o arquivo ser corrigido.
+
 ## Quem pode pedir (43.2)
 
 `<dados>/quem-pode.toml`; sem o arquivo ninguém gera tarefa.

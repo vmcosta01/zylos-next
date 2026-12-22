@@ -44,6 +44,8 @@
 | 29.G4 | Docs do usuário, runbook, POPs, handoff | `docs/celular.md`, `runbooks/zylos-celular.md`, `playbooks/pop-celular-*.md`, `HANDOFF_F29.md`; apagar/atualizar POPs da fase 8 | Revisão de juiz; links conferidos |
 | 29.G5 | Auditoria isolada da fase | `auditorias/f29-audit.md` (pasta do projeto) | Auditor ≠ autor tenta refutar cada item do DoD |
 
+**Nota para 29.F2 (análise do Dioxus, 18/12/2026, [relatório](../reverse-engineering/dioxus-2026-12-18.md)):** na ponte Kotlin↔Rust, conferir em modo debug que cada objeto JNI é usado na thread em que foi criado e proteger com trava só no Android (como `android_sync_lock.rs` do Dioxus); o que não existe no celular vira tipo vazio por `cfg`, com a mesma API do desktop.
+
 **Definition of Done e Out of Scope:** os do [PRD](./PRD.md#5-definition-of-done-fase).
 
 ## Riscos

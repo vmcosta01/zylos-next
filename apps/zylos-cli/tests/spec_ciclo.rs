@@ -66,7 +66,10 @@ fn ciclo_completo_com_bloqueios() {
     // Texto mexido depois da aprovação: precisa aprovar de novo.
     let proposta = pasta.join("proposta.md");
     let original = fs::read_to_string(&proposta).expect("proposta");
-    fs::write(&proposta, format!("{original}\nmais uma coisa\n")).expect("mexer");
+    // Na seção "Por quê": texto solto em "## Dúvidas" (a última) é recusado (F60.2).
+    let mexida = original.replacen("## Por quê\n", "## Por quê\nmais uma coisa\n", 1);
+    assert_ne!(mexida, original);
+    fs::write(&proposta, mexida).expect("mexer");
     let (_, t) = zylos(raiz, &["estado", "acentos"]);
     assert!(t.contains("mudou depois de aprovada"), "{t}");
     fs::write(&proposta, original).expect("voltar");

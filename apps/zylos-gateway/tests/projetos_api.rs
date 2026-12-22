@@ -120,6 +120,9 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
         json!(EstadoConversa::Trabalhando)
     );
     assert_eq!(v["conversas"][0]["rotulo"], "trabalhando");
+    // 43.10: aberta e sem execução rodando = ociosa.
+    assert_eq!(v["conversas"][0]["estagio"], "ociosa", "{v}");
+    assert_eq!(v["conversas"][0]["estagio_rotulo"], "ociosa");
 
     // Um cartão aberto põe a conversa em "precisa de você" e aparece no chat dela.
     let (s, c) = pedir(
@@ -873,4 +876,177 @@ async fn precisa_de_mim_em_tres_listas_com_fonte() {
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn planilha_pela_tela_janela_escrita_desfazer_grafico_e_xlsx() {
+    // F47.11: a tela lê só a janela à vista e cada escrita dá para desfazer de uma vez.
+    let (_d, app) = montar();
+    criar(&app).await;
+    let base = "/api/v1/projetos/site/planilhas";
+    let (s, v) = pedir(&app, Method::POST, base, Some(json!({"nome": "Orçamento"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let p = format!("{base}/{}", v["nome"].as_str().unwrap());
+    let (s, _) = pedir(&app, Method::POST, base, Some(json!({"nome": "orçamento"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (_, v) = pedir(&app, Method::GET, base, None).await;
+    assert_eq!(v["planilhas"], json!(["orçamento"]));
+
+    let celulas: Vec<Value> = (1..=3)
+        .map(|i| json!({"celula": format!("B{i}"), "valor": (i * 10).to_string()}))
+        .chain([
+            json!({"celula": "A1", "valor": "x"}),
+            json!({"celula": "B100000", "valor": "=SUM(B1:B3)"}),
+        ])
+        .collect();
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/celulas"),
+        Some(json!({"celulas": celulas})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("{p}/janela?linha=99999&linhas=5000&colunas=2"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["usado"], json!([100000, 2]));
+    assert_eq!(
+        v["grade"]["celulas"].as_array().unwrap().len(),
+        200,
+        "a janela é cortada em 200 linhas"
+    );
+    assert_eq!(v["grade"]["celulas"][1][1]["valor"], "60");
+    assert_eq!(v["grade"]["celulas"][1][1]["formula"], "=SUM(B1:B3)");
+
+    // Congela a 1ª linha e a 1ª coluna: a janela traz as fixas e o filtro pula o cabeçalho.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/congelar"),
+        Some(json!({"linhas": 1, "colunas": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/congelar"),
+        Some(json!({"linhas": 99, "colunas": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("{p}/janela?linha=50&colunas=2"),
+        None,
+    )
+    .await;
+    assert_eq!(v["congeladas"], json!([1, 1]), "{v}");
+    assert_eq!(v["fixas"]["celulas"][0][0]["valor"], "x", "{v}");
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("{p}/filtro?coluna=2&texto=2&colunas=2"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let achadas = v["linhas"].as_array().unwrap();
+    assert_eq!(achadas.len(), 1, "{v}");
+    assert_eq!(achadas[0]["linha"], 2);
+    assert_eq!(achadas[0]["celulas"][1]["valor"], "20");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/formatar"),
+        Some(json!({"intervalo": "B1:B3", "formato": {"numero": "moeda"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{p}/grafico?intervalo=A1:B3&tipo=barras&titulo=T"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "image/svg+xml");
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{p}/xlsx"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    assert!(bytes.starts_with(b"PK"), "xlsx é um zip");
+
+    // Desfaz o formato, o congelamento e depois a escrita inteira.
+    for _ in 0..3 {
+        let (s, v) = pedir(&app, Method::POST, &format!("{p}/desfazer"), None).await;
+        assert_eq!((s, v["desfeito"].clone()), (StatusCode::OK, json!(true)));
+    }
+    let (_, v) = pedir(&app, Method::GET, &format!("{p}/janela"), None).await;
+    assert_eq!(v["usado"], json!([0, 0]), "{v}");
+    let (s, _) = pedir(&app, Method::GET, &format!("{base}/nada/janela"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/projetos/outro/planilhas", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn meu_mes_e_mapa_de_automacao_pela_tela() {
+    // F47.7 e F47.2 na tela: o resumo do período e o mapa calculado pelo gateway.
+    let (_d, app) = montar();
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/resumo?meses=3", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["meses"], 3);
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/resumo?meses=2", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/automatizar/mapa", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["perguntas"].as_array().map(Vec::len), Some(4));
+    let t = |nome: &str, notas: [u8; 4], min: f64| {
+        json!({"nome": nome, "repete": notas[0], "regra": notas[1], "digital": notas[2],
+               "erro_barato": notas[3], "minutos_por_mes": min})
+    };
+    let corpo = json!({"tarefas": [t("Conciliar banco", [2, 2, 2, 0], 600.0), t("Relatório", [2, 2, 2, 2], 120.0)]});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/automatizar/mapa", Some(corpo)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // A cara desce para depois da primeira segura, mesmo com mais ganho.
+    assert_eq!(v["linhas"][0]["nome"], "Relatório");
+    assert!(v["linhas"][1]["aviso"].as_str().unwrap().contains("caro"));
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/automatizar/mapa",
+        Some(json!({"tarefas": [t("x", [3, 0, 0, 0], 1.0)]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/automatizar/mapa",
+        Some(json!({"tarefas": [t("x", [1, 1, 1, 1], 1e300)]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }

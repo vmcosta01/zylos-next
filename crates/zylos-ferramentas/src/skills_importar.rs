@@ -153,7 +153,9 @@ fn campos_do_cabecalho(md: &str) -> Vec<(String, String)> {
 }
 
 /// A licença: `license:`/`licenca:` do cabeçalho, senão a primeira linha não vazia de
-/// `LICENSE`/`LICENSE.md`/`LICENSE.txt` (procurado também até quatro pastas acima, a raiz do catálogo).
+/// `LICENSE`/`LICENSE.md`/`LICENSE.txt`, procurada na pasta da skill e nos ancestrais até a
+/// raiz do catálogo (o primeiro ancestral, inclusive `pasta`, com uma entrada `.git`, no
+/// máximo 5 níveis). Sem `.git` nesse limite, só a própria pasta: nunca um LICENSE alheio.
 fn licenca(pasta: &Path, campos: &[(String, String)]) -> Option<String> {
     if let Some((_, v)) = campos
         .iter()
@@ -162,12 +164,21 @@ fn licenca(pasta: &Path, campos: &[(String, String)]) -> Option<String> {
         return Some(v.clone());
     }
     let nomes = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE"];
-    pasta.ancestors().take(5).find_map(|p| {
-        nomes.iter().find_map(|n| {
-            let t = std::fs::read_to_string(p.join(n)).ok()?;
-            Some(spdx_do_texto(&t))
+    let raiz = pasta
+        .ancestors()
+        .take(5)
+        .find(|p| p.join(".git").exists())
+        .unwrap_or(pasta);
+    pasta
+        .ancestors()
+        .take_while(|p| *p != raiz)
+        .chain(std::iter::once(raiz))
+        .find_map(|p| {
+            nomes
+                .iter()
+                .find_map(|n| std::fs::read_to_string(p.join(n)).ok())
         })
-    })
+        .map(|t| spdx_do_texto(&t))
 }
 
 /// O identificador SPDX a partir do texto da licença (as mais comuns); o resto vai como a
@@ -410,6 +421,107 @@ pub fn instalar(p: &Previa, fonte: &str, raiz: &Path) -> Result<(), String> {
     crate::skills_lock::registrar(raiz, &p.destino)
 }
 
+/// Teto padrão de um clone de catálogo (MB); `ZYLOS_SKILLS_CLONE_MAX_MB` muda.
+pub const CLONE_MAX_MB_PADRAO: u64 = 200;
+
+/// Pasta local de uma fonte. URL `https://` vira um clone raso numa pasta temporária, apagada
+/// quando o valor sai de escopo.
+#[derive(Debug)]
+pub struct Fonte {
+    pub pasta: PathBuf,
+    temporaria: bool,
+}
+
+impl Drop for Fonte {
+    fn drop(&mut self) {
+        if self.temporaria {
+            let _ = std::fs::remove_dir_all(&self.pasta);
+        }
+    }
+}
+
+/// Teto do clone em bytes, lido de `ZYLOS_SKILLS_CLONE_MAX_MB` (inválido ou 0 = padrão).
+pub fn teto_do_clone(ambiente: &dyn Fn(&str) -> Option<String>) -> u64 {
+    ambiente("ZYLOS_SKILLS_CLONE_MAX_MB")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|mb| *mb > 0)
+        .unwrap_or(CLONE_MAX_MB_PADRAO)
+        * 1024
+        * 1024
+}
+
+/// Bytes de arquivos sob `pasta`, parando assim que passar de `teto`.
+fn tamanho_ate(pasta: &Path, teto: u64) -> u64 {
+    let mut total = 0u64;
+    for e in walkdir::WalkDir::new(pasta).into_iter().flatten() {
+        if e.file_type().is_file() {
+            total += e.metadata().map(|m| m.len()).unwrap_or(0);
+            if total > teto {
+                break;
+            }
+        }
+    }
+    total
+}
+
+/// Abre a fonte: pasta local (só se `aceita_pasta`) ou clone raso de uma URL `https://`.
+/// Um clone maior que `teto` bytes é apagado e recusado.
+pub fn abrir_fonte(fonte: &str, aceita_pasta: bool, teto: u64) -> Result<Fonte, String> {
+    if !fonte.starts_with("https://") {
+        let pasta = PathBuf::from(fonte);
+        if !aceita_pasta {
+            return Err("a fonte precisa ser uma URL https de um repositório git".into());
+        }
+        if !pasta.is_dir() {
+            return Err(format!("{fonte} não é uma pasta nem uma URL https"));
+        }
+        return Ok(Fonte {
+            pasta,
+            temporaria: false,
+        });
+    }
+    // Usuário e senha na URL iriam para a lista de processos e para as mensagens de erro.
+    let autoridade = fonte["https://".len()..].split('/').next().unwrap_or("");
+    if autoridade.contains('@') {
+        return Err("use a URL sem usuário ou senha (repositório público)".into());
+    }
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let f = Fonte {
+        pasta: std::env::temp_dir()
+            .join(format!("zylos-skills-fonte-{}-{agora}", std::process::id())),
+        temporaria: true,
+    };
+    let ok = std::process::Command::new("git")
+        .args([
+            "clone",
+            "--depth",
+            "1",
+            "--single-branch",
+            "--no-tags",
+            "--quiet",
+            "--",
+            fonte,
+        ])
+        .arg(&f.pasta)
+        .status()
+        .map_err(|e| format!("não consegui rodar o git: {e}"))?
+        .success();
+    if !ok {
+        return Err(format!("o git não conseguiu clonar {fonte}"));
+    }
+    let tamanho = tamanho_ate(&f.pasta, teto);
+    if tamanho > teto {
+        return Err(format!(
+            "o repositório passa de {} MB; aumente ZYLOS_SKILLS_CLONE_MAX_MB se confiar nele",
+            teto / 1024 / 1024
+        ));
+    }
+    Ok(f)
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -531,6 +643,27 @@ mod testes {
     }
 
     #[test]
+    fn licenca_nao_sobe_alem_do_catalogo() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("LICENSE"), "MIT License\n").unwrap();
+        let raiz = d.path().join("instaladas");
+        // Fora de um catálogo (sem `.git` acima): o LICENSE da pasta de cima é alheio.
+        let solta = d.path().join("solta/skill");
+        escrever(&solta, "---\nname: solta\ndescription: x\n---\ny\n", &[]);
+        assert!(previa(&solta, &raiz, &[]).unwrap().licenca.is_none());
+        // Dentro de um catálogo: vale o LICENSE da raiz dele.
+        let cat = d.path().join("cat");
+        std::fs::create_dir_all(cat.join(".git")).unwrap();
+        std::fs::write(cat.join("LICENSE"), "MIT License\n").unwrap();
+        let x = cat.join("skills/x");
+        escrever(&x, "---\nname: x\ndescription: x\n---\ny\n", &[]);
+        assert_eq!(
+            previa(&x, &raiz, &[]).unwrap().licenca.as_deref(),
+            Some("MIT")
+        );
+    }
+
+    #[test]
     fn licencas_comuns_viram_spdx() {
         assert_eq!(
             spdx_do_texto("                                 Apache License\n Version 2.0"),
@@ -541,5 +674,34 @@ mod testes {
             "AGPL-3.0"
         );
         assert!(e_copyleft("GPL-3.0-only") && e_copyleft("AGPL-3.0") && !e_copyleft("MIT"));
+    }
+    #[test]
+    fn teto_do_clone_le_o_ambiente() {
+        assert_eq!(teto_do_clone(&|_| None), CLONE_MAX_MB_PADRAO * 1024 * 1024);
+        assert_eq!(teto_do_clone(&|_| Some("3".into())), 3 * 1024 * 1024);
+        assert_eq!(
+            teto_do_clone(&|_| Some("x".into())),
+            CLONE_MAX_MB_PADRAO * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn tamanho_para_no_teto_e_pasta_local_so_quando_aceita() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        escrever(
+            &repo.join("s"),
+            "---\nname: s\ndescription: d\n---\n",
+            &[("grande.txt", &"x".repeat(4096))],
+        );
+        assert!(tamanho_ate(&repo, 1024) > 1024);
+        assert!(tamanho_ate(&repo, 10 * 1024 * 1024) < 10 * 1024 * 1024);
+        assert!(abrir_fonte(repo.to_str().unwrap(), false, 1).is_err());
+        let com_senha = abrir_fonte("https://eu:segredo@exemplo.invalid/r.git", false, 1);
+        assert!(com_senha.unwrap_err().contains("sem usuário"));
+        let f = abrir_fonte(repo.to_str().unwrap(), true, 1).unwrap();
+        assert_eq!(f.pasta, repo);
+        drop(f);
+        assert!(repo.is_dir(), "pasta local nunca é apagada");
     }
 }

@@ -33,6 +33,7 @@ zylos-live-comm = { workspace = true }
 zylos-verification = { workspace = true }
 zylos-panel = { workspace = true }
 zylos-skills = { workspace = true }
+zylos-grafo-codigo = { workspace = true }
 # F33 trilha B: assimilador (34.4, 33.10) e skills a partir do --help (34.8).
 zylos-assimilator = { path = "../../crates/zylos-assimilator", features = ["wasm"] }
 zylos-cli-skill-gen = { path = "../../crates/zylos-cli-skill-gen" }
@@ -54,6 +55,7 @@ zylos-rag = { workspace = true }
 zylos-grafo = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
+zylos-planilha = { workspace = true }
 zylos-mcp-servidor = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-sandbox = { workspace = true }
@@ -66,7 +68,7 @@ zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 async-trait = "0.1"
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", features = ["json", "multipart"] }
 tokio = { workspace = true }
 axum = { workspace = true }
 tower = { workspace = true }
@@ -102,9 +104,15 @@ chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 sha2 = { workspace = true }
 hmac = "0.12"
+sha1 = "0.10"
 hex = { workspace = true }
 ed25519-dalek = "2"
 rand = { workspace = true }
+# F49.10: servidor TURN/STUN embutido para a sala (webrtc-rs, MIT/Apache-2.0).
+turn = "0.17.4"
+util = { package = "webrtc-util", version = "0.17.4", default-features = false, features = ["conn", "vnet"] }
+str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
+opus-decoder = "0.1.1"
 base64 = "0.22"
 
 [dev-dependencies]

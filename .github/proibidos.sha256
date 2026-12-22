@@ -1,0 +1,8 @@
+# Termos proibidos (keep-out) conferidos pelo `cargo xtask proibidos` nas linhas que um PR
+# acrescenta (F45.7). O repositório é público: aqui entram SÓ impressões, uma por linha, no
+# formato sha256:<64 hex>. Nunca escreva o termo em claro neste arquivo.
+#
+# Para gerar a linha de um termo (até 6 palavras; maiúsculas e acentos não importam):
+#   zylos-cli documentos impressao "o termo"
+# Para conferir arquivos locais com uma lista sua (pode ter termos em claro, fora do repositório):
+#   zylos-cli documentos proibidos minha-lista.txt pasta-ou-arquivo...

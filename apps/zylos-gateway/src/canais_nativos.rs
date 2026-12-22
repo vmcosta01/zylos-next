@@ -80,6 +80,9 @@ pub struct Discord {
     /// `None` = todos os usuários.
     pub usuarios: Option<HashSet<String>>,
     pub api: String,
+    /// Token do bot (`ZYLOS_DISCORD_TOKEN`), opcional: com ele, um resultado que não chegou
+    /// pela interação (o token dela vale 15 min) é mandado de novo no canal (F61.3).
+    pub token_bot: Option<String>,
 }
 
 impl std::fmt::Debug for Discord {
@@ -108,6 +111,7 @@ impl Discord {
             bot,
             usuarios,
             api: amb("ZYLOS_DISCORD_API").unwrap_or_else(|| "https://discord.com/api/v10".into()),
+            token_bot: amb("ZYLOS_DISCORD_TOKEN"),
         })
     }
 
@@ -266,6 +270,48 @@ fn curto(t: &str, max: usize) -> String {
 }
 
 // ---------------------------------------------------------------- Discord
+
+/// F61.3: manda de novo, no canal `canal_id`, um resultado que a pessoa ainda não abriu.
+/// Precisa do token do bot; `true` se o Discord aceitou todas as partes.
+pub async fn entregar_discord(
+    cli: &reqwest::Client,
+    dc: &Discord,
+    canal_id: &str,
+    texto: &str,
+) -> bool {
+    let Some(token) = dc.token_bot.as_deref() else {
+        return false;
+    };
+    if canal_id.is_empty() || !canal_id.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let url = format!(
+        "{}/channels/{canal_id}/messages",
+        dc.api.trim_end_matches('/')
+    );
+    for parte in partir(texto, MAX_DISCORD) {
+        let m = json!({"content": parte, "allowed_mentions": {"parse": []}});
+        let Ok(bytes) = serde_json::to_vec(&m) else {
+            return false;
+        };
+        if let Err(e) = recibo_saida(&url, &bytes, "canal:discord") {
+            tracing::warn!("{e}");
+            return false;
+        }
+        let ok = cli
+            .post(&url)
+            .header("authorization", format!("Bot {token}"))
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success());
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
 
 async fn post_discord(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: Bytes) -> Response {
     let Some(dc) = st.areas.canais.nativos.discord.clone() else {

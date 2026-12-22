@@ -105,6 +105,57 @@ impl Parecer {
     }
 }
 
+/// F50.7: junta os pareceres das cópias independentes de um papel num só.
+fn juntar_copias(papel: Papel, modelo: String, mut copias: Vec<Parecer>) -> Parecer {
+    match copias.len() {
+        0 => {
+            let erro = MotivoPulo::Erro {
+                detalhe: "nenhuma cópia do revisor rodou".into(),
+            };
+            return pulado(papel, modelo, erro);
+        }
+        1 => return copias.remove(0),
+        _ => {}
+    }
+    // Uma cópia que não revisou não deixa a outra aprovar sozinha.
+    if let Some(p) = copias
+        .iter()
+        .find(|p| matches!(p.veredito, Veredito::Pulado { .. }))
+    {
+        return p.clone();
+    }
+    // Formato antigo, só `pontos` sem achados: sem achados estruturados em nenhuma cópia, a
+    // reprovação vale como veio (não perde os pontos).
+    let antiga = copias
+        .iter()
+        .find(|p| matches!(&p.veredito, Veredito::Reprova { achados, .. } if achados.is_empty()));
+    if let Some(p) = antiga {
+        if copias.iter().all(|c| c.achados().is_empty()) {
+            return p.clone();
+        }
+    }
+    let por_copia: Vec<(String, Vec<Achado>)> = copias
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (format!("{modelo}#{}", i + 1), p.achados().to_vec()))
+        .collect();
+    let achados = achados::sintetizar(&por_copia);
+    let mut resolvidos: Vec<String> = Vec::new();
+    for id in copias.iter().flat_map(|p| &p.resolvidos) {
+        if !resolvidos.contains(id) {
+            resolvidos.push(id.clone());
+        }
+    }
+    Parecer::de_leitura(
+        papel,
+        modelo,
+        Leitura::Revisado {
+            achados,
+            resolvidos,
+        },
+    )
+}
+
 /// Teto de caracteres do diff mandado aos revisores.
 pub const TETO_DIFF: usize = 150_000;
 
@@ -119,6 +170,9 @@ pub struct PedidoRevisao {
     pub base: String,
     /// merge-base entre base e head; "" se não deu para saber.
     pub merge_base: String,
+    /// 54.8: hash da árvore do head (`git rev-parse {sha}^{tree}`); "" se não deu para saber.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub arvore: String,
     pub arquivos: Vec<ArquivoMudado>,
     /// Diff entre o merge-base e o head (já mascarado e cortado em [`TETO_DIFF`]); "" se não
     /// deu para ler.
@@ -128,6 +182,10 @@ pub struct PedidoRevisao {
     /// 48.1: instruções do repositório para os arquivos do PR; não entram na chave da revisão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instrucoes: Vec<String>,
+    /// 54.7: conteúdo dos arquivos mudados no head (caminho, texto), para conferir âncoras e
+    /// citações dos achados. Não vai ao revisor.
+    #[serde(skip)]
+    pub conteudos: Vec<(String, String)>,
 }
 
 impl PedidoRevisao {
@@ -145,6 +203,10 @@ pub trait Revisor: Send + Sync {
     /// Modelo que este revisor usa para o papel (para conferir que autor ≠ auditor ANTES de gastar).
     fn modelo(&self, papel: Papel) -> String;
     fn custo_estimado(&self, papel: Papel) -> f64;
+    /// F50.7: quantas cópias independentes de cada papel revisam o mesmo pedido (1 = uma só).
+    fn copias(&self) -> u8 {
+        1
+    }
     /// Devolve o parecer e o custo real em dólares.
     async fn parecer(&self, papel: Papel, pedido: &PedidoRevisao) -> (Parecer, f64);
 }
@@ -180,17 +242,25 @@ pub enum DecisaoRevisao {
     Bloqueado { motivos: Vec<String> },
 }
 
-fn normalizar_modelo(s: &str) -> String {
-    s.to_lowercase().replace(' ', "")
-}
-
-/// Regra pura: Liberado só com Aprova + Aprova e modelos diferentes (comparação sem maiúsculas, ignorando espaços).
+/// Regra pura: Liberado só com Aprova + Aprova e modelos de famílias diferentes (63.5: duas
+/// rotas do mesmo modelo, ou Opus e Sonnet, são uma opinião só; aí sobe para a pessoa).
 /// Qualquer Pulado → Bloqueado com motivo em português. Reprova → motivo com os pontos.
 pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
     let mut motivos = Vec::new();
 
-    if normalizar_modelo(&autor.modelo) == normalizar_modelo(&auditor.modelo) {
+    let (fa, fb) = (
+        zylos_panel::familia::familia_do_modelo(&autor.modelo),
+        zylos_panel::familia::familia_do_modelo(&auditor.modelo),
+    );
+    if zylos_panel::familia::modelo_normalizado(&autor.modelo)
+        == zylos_panel::familia::modelo_normalizado(&auditor.modelo)
+    {
         motivos.push("autor e auditor não podem ser o mesmo modelo".to_string());
+    } else if fa == fb {
+        motivos.push(format!(
+            "autor e auditor são da mesma família de modelo ({fa}): não é uma segunda opinião; \
+             precisa de revisão de uma pessoa ou de um modelo de outra família"
+        ));
     }
 
     for p in [autor, auditor] {
@@ -494,9 +564,12 @@ pub async fn revisar(
             let modelo_autor = rev.modelo(Papel::Autor);
             let modelo_auditor = rev.modelo(Papel::Auditor);
             // Mesma validação de modelo antes de gastar qualquer coisa
-            if normalizar_modelo(&modelo_autor) == normalizar_modelo(&modelo_auditor) {
+            if zylos_panel::familia::familia_do_modelo(&modelo_autor)
+                == zylos_panel::familia::familia_do_modelo(&modelo_auditor)
+            {
                 let erro = MotivoPulo::Erro {
-                    detalhe: "autor e auditor com o mesmo modelo".to_string(),
+                    detalhe: "autor e auditor com o mesmo modelo ou a mesma família de modelo"
+                        .to_string(),
                 };
                 (
                     pulado(Papel::Autor, modelo_autor, erro.clone()),
@@ -578,8 +651,11 @@ async fn avaliar(
     teto_dia_usd: f64,
     hoje: &str,
 ) -> Parecer {
+    // O orçamento é conferido para todas as cópias antes da primeira chamada: nenhuma cópia
+    // paga fica sem par por falta de dinheiro.
+    let n = rev.copias().max(1);
     let gasto_atual = estado.gasto_do_dia(hoje);
-    if gasto_atual + rev.custo_estimado(papel) > teto_dia_usd {
+    if gasto_atual + rev.custo_estimado(papel) * f64::from(n) > teto_dia_usd {
         return pulado(
             papel,
             modelo,
@@ -589,9 +665,13 @@ async fn avaliar(
             },
         );
     }
-    let (parecer, custo_real) = rev.parecer(papel, pedido).await;
-    estado.gastar(hoje, custo_real);
-    parecer
+    let mut copias = Vec::new();
+    for _ in 0..n {
+        let (parecer, custo_real) = rev.parecer(papel, pedido).await;
+        estado.gastar(hoje, custo_real);
+        copias.push(parecer);
+    }
+    juntar_copias(papel, modelo, copias)
 }
 
 /// Texto do aviso ao Victor quando houve pulo por orçamento (None se não houve).
@@ -694,9 +774,11 @@ mod testes {
             sha: "abc123".to_string(),
             base: "b0".to_string(),
             merge_base: "m0".to_string(),
+            arvore: String::new(),
             diff: String::new(),
             abertos: vec![],
             instrucoes: vec![],
+            conteudos: Vec::new(),
             arquivos: vec![ArquivoMudado {
                 caminho: "src/lib.rs".to_string(),
                 adicionadas: 10,
@@ -708,6 +790,51 @@ mod testes {
 
     fn estado_vazio() -> Estado {
         Estado::default()
+    }
+
+    /// 63.5: Opus e Sonnet (ou duas rotas do mesmo modelo) são uma família só: não libera e
+    /// não gasta.
+    #[tokio::test]
+    async fn mesma_familia_de_modelo_nao_libera() {
+        for (a, b) in [
+            ("claude-opus-5-5", "claude-sonnet-5-5"),
+            ("openrouter/openai/gpt-6-astra", "gpt-6-astra[1m]"),
+        ] {
+            let revisor = RevisorFalso::novo(a, b, 0.05, 0.05, Veredito::Aprova, Veredito::Aprova);
+            let mut estado = estado_vazio();
+            let (decisao, _) = revisar(
+                Some(&revisor),
+                &pedido_teste(),
+                &mut estado,
+                1.0,
+                "2026-12-16",
+                "agora",
+            )
+            .await;
+            assert!(
+                matches!(decisao, DecisaoRevisao::Bloqueado { .. }),
+                "{a} {b}"
+            );
+            assert_eq!(revisor.total_chamadas(), 0, "{a} {b}");
+        }
+        let p = |m: &str| {
+            Parecer::de_leitura(
+                Papel::Autor,
+                m.into(),
+                Leitura::Revisado {
+                    achados: vec![],
+                    resolvidos: vec![],
+                },
+            )
+        };
+        let mut aud = p("claude-sonnet-5-5");
+        aud.papel = Papel::Auditor;
+        match decidir(&p("claude-opus-5-5"), &aud) {
+            DecisaoRevisao::Bloqueado { motivos } => {
+                assert!(motivos[0].contains("mesma família"), "{motivos:?}")
+            }
+            outro => panic!("{outro:?}"),
+        }
     }
 
     #[tokio::test]
@@ -1182,6 +1309,7 @@ mod testes {
             texto: "texto".into(),
             fontes: vec![],
             rebaixado: false,
+            recusa: None,
         }
     }
 
@@ -1291,5 +1419,135 @@ mod testes {
         assert!(estado.achados_abertos[&7].contains_key(&id));
         assert!(estado.licoes_revisao.is_empty());
         assert_eq!(estado.contestacoes[&7].len(), 1);
+    }
+
+    /// F50.7: cópias independentes por papel; cada chamada tira a próxima resposta da lista
+    /// (autor primeiro, depois auditor).
+    struct RevisorGemeo {
+        respostas: std::sync::Mutex<Vec<Veredito>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Revisor for RevisorGemeo {
+        fn modelo(&self, papel: Papel) -> String {
+            match papel {
+                Papel::Autor => "modelo-a".into(),
+                Papel::Auditor => "modelo-b".into(),
+            }
+        }
+        fn custo_estimado(&self, _papel: Papel) -> f64 {
+            0.0
+        }
+        fn copias(&self) -> u8 {
+            2
+        }
+        async fn parecer(&self, papel: Papel, _pedido: &PedidoRevisao) -> (Parecer, f64) {
+            let veredito = self.respostas.lock().unwrap().remove(0);
+            let parecer = Parecer {
+                papel,
+                modelo: self.modelo(papel),
+                veredito,
+                resolvidos: vec![],
+            };
+            (parecer, 0.0)
+        }
+    }
+
+    async fn revisar_gemeo(respostas: Vec<Veredito>) -> (DecisaoRevisao, RegistroRevisao) {
+        let rev = RevisorGemeo {
+            respostas: std::sync::Mutex::new(respostas),
+        };
+        let mut estado = estado_vazio();
+        revisar(Some(&rev), &pedido_teste(), &mut estado, 1.0, "d", "t").await
+    }
+
+    #[tokio::test]
+    async fn uma_copia_que_reprova_bloqueia_e_aparece_como_fonte() {
+        let (d, reg) = revisar_gemeo(vec![
+            Veredito::Aprova,
+            Veredito::Aprova,
+            Veredito::Aprova,
+            reprova_com(achado_maior()),
+        ])
+        .await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(reg.achados.len(), 1);
+        assert!(
+            reg.achados[0].fontes.iter().any(|f| f == "modelo-b#2"),
+            "{:?}",
+            reg.achados[0].fontes
+        );
+    }
+
+    #[tokio::test]
+    async fn duas_copias_com_o_mesmo_achado_viram_um_so_com_duas_fontes() {
+        let (_, reg) = revisar_gemeo(vec![
+            Veredito::Aprova,
+            Veredito::Aprova,
+            reprova_com(achado_maior()),
+            reprova_com(achado_maior()),
+        ])
+        .await;
+        assert_eq!(reg.achados.len(), 1);
+        assert_eq!(reg.achados[0].fontes.len(), 2);
+    }
+
+    #[test]
+    fn copia_pulada_nao_deixa_a_outra_aprovar() {
+        let aprova = Parecer {
+            papel: Papel::Auditor,
+            modelo: "modelo-b".into(),
+            veredito: Veredito::Aprova,
+            resolvidos: vec![],
+        };
+        let p = juntar_copias(
+            Papel::Auditor,
+            "modelo-b".into(),
+            vec![
+                pulado(Papel::Auditor, "modelo-b".into(), MotivoPulo::SemRevisor),
+                aprova,
+            ],
+        );
+        assert!(matches!(p.veredito, Veredito::Pulado { .. }));
+        assert!(matches!(
+            juntar_copias(Papel::Autor, "x".into(), vec![]).veredito,
+            Veredito::Pulado { .. }
+        ));
+    }
+
+    /// Duas cópias de cada papel sobre o RevisorFalso.
+    struct Dobro(RevisorFalso);
+
+    #[async_trait::async_trait]
+    impl Revisor for Dobro {
+        fn modelo(&self, papel: Papel) -> String {
+            self.0.modelo(papel)
+        }
+        fn custo_estimado(&self, papel: Papel) -> f64 {
+            self.0.custo_estimado(papel)
+        }
+        fn copias(&self) -> u8 {
+            2
+        }
+        async fn parecer(&self, papel: Papel, pedido: &PedidoRevisao) -> (Parecer, f64) {
+            self.0.parecer(papel, pedido).await
+        }
+    }
+
+    #[tokio::test]
+    async fn orcamento_que_nao_cobre_as_duas_copias_nao_chama_nenhuma() {
+        let dobro = Dobro(RevisorFalso::novo(
+            "modelo-a",
+            "modelo-b",
+            0.6,
+            0.6,
+            Veredito::Aprova,
+            Veredito::Aprova,
+        ));
+        let mut estado = estado_vazio();
+        let (d, reg) = revisar(Some(&dobro), &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(dobro.0.total_chamadas(), 0);
+        assert!(matches!(reg.autor.veredito, Veredito::Pulado { .. }));
     }
 }

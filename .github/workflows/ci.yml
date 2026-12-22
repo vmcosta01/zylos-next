@@ -92,7 +92,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo check --workspace --all-targets --exclude zylos-desktop-app
 
   quarentena:
@@ -123,7 +123,7 @@ jobs:
           key: xtask
       - name: Install system dependencies
         if: steps.mudou.outputs.sim == 'sim'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - name: Conferir idade das versões novas
         if: steps.mudou.outputs.sim == 'sim'
         run: cargo xtask quarentena --base "$RUNNER_TEMP/base.lock"
@@ -143,7 +143,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           key: xtask
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - name: Conferir os anéis
         run: cargo xtask aneis
       - name: Conferir o manifesto dos arquivos críticos (F58.7)
@@ -174,7 +174,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
           key: xtask
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - name: Conferir o bloco
         run: |
           printf '%s' "$CORPO" > "$RUNNER_TEMP/corpo.md"
@@ -186,6 +186,10 @@ jobs:
         run: cargo xtask travas --corpo "$RUNNER_TEMP/corpo.md"
       - name: A especificação formal não fica mais fraca (F58.14)
         run: cargo xtask provas --base FETCH_HEAD
+      - name: Todo SIMULADO cita a issue que o tira (CÓRTEX C9)
+        run: cargo xtask simulados
+      - name: Linhas novas sem termo proibido (F45.7)
+        run: cargo xtask proibidos --base FETCH_HEAD
 
   fluxos:
     # F62.3: os workflows passam por actionlint (erros de sintaxe e expressões) e zizmor
@@ -406,7 +410,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo clippy --workspace --all-targets --exclude zylos-desktop-app -- -D warnings
 
   test:
@@ -435,7 +439,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev
       - run: cargo test --workspace --all-features --exclude zylos-desktop-app
         env:
           RUSTFLAGS: "--cap-lints warn"
@@ -482,7 +486,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - name: Docker responde
         run: docker info --format '{{.ServerVersion}}'
       - name: Baixar a imagem dos testes (com espelho se o Docker Hub limitar)
@@ -537,7 +541,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - run: cargo test -p zylos-gateway --test caos
         env:
           ZYLOS_CAOS_REPETICOES: "10"
@@ -563,7 +567,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - run: cargo build -p zylos-cli
       - name: Repetir os casos (sem chave de modelo)
         env:
@@ -592,7 +596,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - run: cargo check --workspace --examples --exclude zylos-desktop-app
       - name: Rodar os exemplos
         run: |
@@ -723,7 +727,7 @@ jobs:
           key: servico
       - name: Dependências do gateway (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - name: Testes do daemon e da CLI
         run: cargo test -p zylos-daemon -p zylos-cli
       - name: Binários
@@ -750,7 +754,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo doc --workspace --no-deps --document-private-items --exclude zylos-desktop-app
         env:
           RUSTDOCFLAGS: "-Dwarnings"
@@ -771,7 +775,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - name: Liberar disco do runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost \
@@ -825,7 +829,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       # O E2E do desktop (fantoccini, sysinfo) acompanha o Rust estável, como o app.
       - run: cargo check --workspace --all-targets --exclude zylos-desktop-app --exclude zylos-desktop-e2e
 
@@ -856,7 +860,7 @@ jobs:
           key: desktop
       - name: Dependências do Tauri e do controle do computador (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libgbm-dev libegl-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxdo-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libgbm-dev libegl-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxdo-dev
       - name: Pasta do cockpit (generate_context! exige que exista)
         shell: bash
         run: mkdir -p apps/zylos-cockpit/dist && echo '<!doctype html>' > apps/zylos-cockpit/dist/index.html
@@ -879,7 +883,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       # O release usa LTO completo; os binários grandes (exemplos, daemon, cli, gateway)
       # ligam em paralelo no fim e passam dos 16 GB do runner, que cai sem log
       # ("lost communication"/"shutdown signal"). Swap extra evita a queda.
@@ -950,7 +954,7 @@ jobs:
         with:
           tool: trunk
       - name: Install wasm-opt dependencies
-        run: sudo apt-get update && sudo apt-get install -y binaryen
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build cockpit WASM (release)
         working-directory: apps/zylos-cockpit
         run: trunk build --release
@@ -988,7 +992,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libglib2.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - name: Cockpit compilado (do job WASM Build)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -1022,6 +1026,56 @@ jobs:
         with:
           name: cockpit-navegador
           path: target/navegador/
+          retention-days: 7
+
+  telas:
+    # F59.3: cada aba do cockpit (claro e escuro) comparada com a foto aprovada em
+    # docs/capturas-base/. O cockpit compilado é servido pelo próprio Chrome (sem gateway, só a
+    # saúde responde), então a tela não depende de dados. Tela mudada: job vermelho, com
+    # diff-*.png no artefato e a captura nova em base64 no log (`cargo xtask capturas
+    # --do-log LOG --comparar docs/capturas-base --execucao N` grava de volta). F62.9: a
+    # foto aprovada só muda por essa promoção com o número N desta execução (fica em
+    # procedencia.json, com commit, imagem do runner e Chrome); o relatório avisa quando a
+    # máquina mudou.
+    name: Telas iguais à foto aprovada
+    # Imagem fixa: fontes e suavização mudam com a imagem do runner, e a foto aprovada junto.
+    runs-on: ubuntu-24.04
+    needs: [wasm-build]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: xtask
+      - name: Install system dependencies
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+      - name: Cockpit compilado (do job WASM Build)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cockpit-wasm
+          path: apps/zylos-cockpit/dist/
+      - name: Chrome fixo (a foto aprovada depende da versão)
+        id: chrome
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1
+        with:
+          chrome-version: "159"
+      - name: Comparar as telas
+        run: >-
+          cargo xtask capturas --navegador "${{ steps.chrome.outputs.chrome-path }}"
+          --dist apps/zylos-cockpit/dist --comparar docs/capturas-base --imprimir-novas
+      - name: Relatório
+        if: always()
+        run: cat target/capturas/comparacao.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: telas
+          path: target/capturas/
           retention-days: 7
 
   wasm-size-check:

@@ -756,17 +756,38 @@ Para operar de verdade, suba o gateway local (`cargo run -p zylos-gateway`, escu
 
 ## 6. Keyboard Shortcuts
 
-> **Atenção:** em 2026-11-17 não há handler global de teclado no cockpit (apenas `channel_panel.rs` e `chat_panel.rs` tratam `keydown`, para Enter no input). Os atalhos `1-9`, `Ctrl+K` e `Ctrl+/` abaixo são **planejados, não implementados**. `Tab`/`Shift+Tab`/`Enter` funcionam por serem comportamento nativo do browser.
+O painel de atalhos (`Ctrl+/`, ou `⌘+/` no Mac, ou `/atalhos` no chat) mostra os atalhos que
+valem agora, já com os seus. Os de fábrica:
 
 | Tecla | Ação |
 |-------|------|
-| `1-9` | Navegar para tab N (1=Agents, 2=Tasks, etc.) |
-| `Ctrl+K` | Command palette (busca rápida) |
-| `Ctrl+/` | Toggle sidebar |
-| `Escape` | Fechar modal/focus trap |
-| `Enter` | Confirmar ação (em modais) |
-| `Tab` | Navegar entre elementos focusáveis |
-| `Shift+Tab` | Navegar para trás |
+| `Ctrl+K` | Buscar qualquer tela |
+| `Ctrl+1…9` | Ir para a tela N |
+| `Ctrl+Shift+A` | Aprovações |
+| `Ctrl+,` | Preferências |
+| `Ctrl+/` | Painel de atalhos |
+| `Ctrl+N`, `F5` | Nova conversa e recarregar (só no app desktop) |
+| `Enter` / `Shift+Enter` | Enviar / quebrar a linha |
+| `Esc` | Fechar janelas e listas |
+
+**Atalhos por contexto (F62.5).** Com o foco num campo de texto, `Ctrl+K` e `Ctrl+1…9` ficam
+com a digitação; os outros continuam valendo. O contexto mais fundo ganha (campo de texto vence
+o geral).
+
+**Seus atalhos.** Guarde no `localStorage` do cockpit, na chave `zylos-atalhos`, uma lista JSON.
+O seu atalho vence o de fábrica no mesmo contexto; `"acao": null` desliga:
+
+```json
+[
+  {"tecla": "Ctrl+J", "contexto": "global", "acao": "buscar"},
+  {"tecla": "Ctrl+B", "contexto": "editor", "acao": "aprovacoes"},
+  {"tecla": "Ctrl+,", "contexto": "global", "acao": null}
+]
+```
+
+Contextos: `global` e `editor`. Ações: `buscar`, `atalhos`, `aprovacoes`, `preferencias`,
+`nova_conversa`, `recarregar` e `tela:N` (1 = primeira tela). Linha com erro é ignorada e
+avisada no console; as outras continuam valendo. Recarregue a tela depois de mudar.
 
 ---
 

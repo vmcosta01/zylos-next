@@ -62,6 +62,21 @@ fn adb_falso(d: &Path) -> Dispositivo {
     let p = d.join("adb");
     std::fs::write(&p, ADB).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // ETXTBSY: outro teste do mesmo binário pode fazer fork enquanto o script ainda está aberto
+    // para escrita (o filho herda o descritor até o exec). Roda uma vez até o sistema aceitar e
+    // apaga o log dessa chamada, para o teste só ver as chamadas dele.
+    for tentativa in 0.. {
+        match std::process::Command::new(&p).arg("devices").output() {
+            Err(e) if e.raw_os_error() == Some(26) && tentativa < 100 => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            r => {
+                r.unwrap();
+                break;
+            }
+        }
+    }
+    let _ = std::fs::remove_file(d.join("log"));
     let mut dv = Dispositivo::novo(p).com_serial(Some("emulator-5554".into()));
     dv.intervalo = std::time::Duration::from_millis(20);
     dv

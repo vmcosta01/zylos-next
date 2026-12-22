@@ -38,7 +38,7 @@ Esses comandos não vão para o bot. `/plano` e `/modo` são os modos de permiss
 
 ## No bot
 
-```toml
+```toml bot
 [modelos]
 raciocinio = "alto"   # padrão do bot; o chat pode trocar por mensagem
 permitidos = ["ghostcli/zai-org/GLM-5.3-Flash"]   # o que outros tenants podem escolher

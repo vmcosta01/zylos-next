@@ -7,11 +7,14 @@
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use zylos_evolucao::experimento::alvo::Alvo;
-use zylos_evolucao::experimento::bots::{conferir_modelos_diferentes, PropositorBot, RevisorBot};
+use zylos_evolucao::experimento::bots::{
+    conferir_modelos_diferentes, EstrategistaBot, PropositorBot, RevisorBot,
+};
 use zylos_evolucao::experimento::git::GitLocal;
 use zylos_evolucao::experimento::laco::{
-    ganho_percentual, rodar, tabela_markdown, Desfecho, Relatorio, Revisor,
+    ganho_percentual, rodar, tabela_markdown, Bots, Desfecho, Estrategista, Relatorio, Revisor,
 };
+use zylos_evolucao::pesquisador::{EstadoItem, Pauta};
 use zylos_prs::forja::{Forja, Github};
 
 /// Opções do comando `zylos evolucao experimento` (vão direto para `rodar_experimento`).
@@ -73,7 +76,11 @@ fn git(raiz: &Path, args: &[&str]) -> Result<String> {
 
 /// Com `--pr`: push do ramo e PR rascunho, só quando houve ao menos uma Mantida.
 async fn abrir_pr(o: &Opcoes, raiz: &Path, alvo: &Alvo, r: &Relatorio) -> Result<()> {
-    if !r.linhas.iter().any(|l| l.desfecho == Desfecho::Mantida) {
+    if !r
+        .linhas
+        .iter()
+        .any(|l| matches!(l.desfecho, Desfecho::Mantida | Desfecho::Simplificada))
+    {
         println!("nada foi mantido: sem push e sem PR");
         return Ok(());
     }
@@ -105,6 +112,20 @@ async fn abrir_pr(o: &Opcoes, raiz: &Path, alvo: &Alvo, r: &Relatorio) -> Result
     Ok(())
 }
 
+/// Perguntas pendentes da pauta do pesquisador (33.6); sem pauta, nenhuma.
+fn ideias_do_pesquisador(casa: &Path) -> Vec<String> {
+    let arquivo = zylos_evolucao::Pastas::na_casa(casa).pauta();
+    Pauta::abrir(arquivo)
+        .map(|p| {
+            p.itens()
+                .iter()
+                .filter(|i| i.estado == EstadoItem::Pendente)
+                .map(|i| i.pergunta.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Roda o experimento inteiro no PC, local, e imprime a tabela do diário.
 pub async fn rodar_experimento(o: &Opcoes) -> Result<()> {
     let raiz = PathBuf::from(o.raiz.trim());
@@ -120,12 +141,10 @@ pub async fn rodar_experimento(o: &Opcoes) -> Result<()> {
     }
 
     // Pasta de saída: padrão é <casa zylos>/evolucao/experimentos/<nome>/.
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
     let pasta = match &o.saida {
         Some(p) => PathBuf::from(p.trim()),
-        None => {
-            let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
-            casa.join("evolucao/experimentos").join(&alvo.nome)
-        }
+        None => casa.join("evolucao/experimentos").join(&alvo.nome),
     };
 
     let propositor = PropositorBot::novo(cfg.clone(), &o.propositor);
@@ -133,14 +152,22 @@ pub async fn rodar_experimento(o: &Opcoes) -> Result<()> {
         .revisor
         .as_deref()
         .map(|b| RevisorBot::novo(cfg.clone(), b));
+    // F43.17: quando empaca, o mesmo bot pede direção nova, com a pauta do pesquisador.
+    let estrategista = EstrategistaBot {
+        propositor: PropositorBot::novo(cfg.clone(), &o.propositor),
+        ideias_do_pesquisador: ideias_do_pesquisador(&casa),
+    };
     let repo = GitLocal { raiz: raiz.clone() };
     let r = rodar(
         &alvo,
         &arquivo_alvo,
         &repo,
         &raiz,
-        &propositor,
-        revisor.as_ref().map(|r| r as &dyn Revisor),
+        Bots {
+            propositor: &propositor,
+            revisor: revisor.as_ref().map(|r| r as &dyn Revisor),
+            estrategista: Some(&estrategista as &dyn Estrategista),
+        },
         &pasta,
     )
     .await

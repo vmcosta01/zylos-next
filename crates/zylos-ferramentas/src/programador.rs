@@ -14,6 +14,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::process::Command;
+use zylos_egress::sistema::Sistema;
 
 use crate::arquivos::{raiz, resolver};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
@@ -477,6 +478,8 @@ impl Ferramenta for Commit {
                 "falta a mensagem".into(),
             ));
         }
+        // CÓRTEX C22: todo commit do agente leva o id da execução.
+        let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);
         let arquivos = arquivos_arg(&a, &raiz, &pasta)?;
         let criou = if repositorio(&pasta, &raiz, ctx).await.is_none() {
             git_ok(&pasta, &raiz, &["init", "-q"], ctx).await?;
@@ -539,11 +542,11 @@ pub struct Corredor {
 }
 
 /// O `npm` desta máquina. No Windows ele é `npm.cmd`: o `CreateProcess` não acha o script sem
-/// extensão e `testes.rodar` dava "program not found" (aceite de 2026-12-08).
-pub const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
-/// O Python desta máquina: no Windows o instalador põe `python` (o `python3` costuma ser só o
-/// atalho da loja, que abre a Microsoft Store em vez de rodar).
-pub const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+/// extensão e `testes.rodar` dava "program not found" (aceite de 2026-12-08). A regra dos três
+/// sistemas fica em [`Sistema::npm`], testada no CI Linux (F59.8).
+pub const NPM: &str = Sistema::ATUAL.npm();
+/// O Python desta máquina (ver [`Sistema::python`]).
+pub const PYTHON: &str = Sistema::ATUAL.python();
 
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
@@ -807,6 +810,16 @@ mod tests {
         let dados = s.dados.clone().unwrap();
         assert_eq!(dados["repositorio_criado"], true, "{}", texto(&s));
         assert!(dados["commit"].as_str().unwrap().len() >= 7);
+        let corpo = std::process::Command::new("git")
+            .args(["log", "-1", "--format=%B"])
+            .current_dir(&espaco)
+            .output()
+            .unwrap();
+        let corpo = String::from_utf8_lossy(&corpo.stdout);
+        assert!(
+            corpo.contains(&format!("Execucao: {}", c.id_execucao)),
+            "{corpo}"
+        );
 
         std::fs::write(espaco.join("a.txt"), "um\ndois\n").unwrap();
         std::fs::write(espaco.join("b.txt"), "novo\n").unwrap();
@@ -860,7 +873,7 @@ mod tests {
 
     #[tokio::test]
     async fn testes_python_sem_pytest_caem_no_unittest() {
-        let py = if cfg!(windows) { "python" } else { "python3" };
+        let py = PYTHON;
         if std::process::Command::new(py)
             .arg("--version")
             .output()
@@ -899,7 +912,7 @@ mod tests {
         assert_eq!(corredor(d.path(), Some("pytest")).unwrap().programa, PYTHON);
         // No Windows o npm é `npm.cmd`; sem a extensão o processo não acha o programa.
         let npm = corredor(d.path(), Some("npm")).unwrap().programa;
-        assert_eq!(npm, if cfg!(windows) { "npm.cmd" } else { "npm" });
+        assert_eq!(npm, Sistema::ATUAL.npm());
         let cr = corredor(d.path(), Some("pytest")).unwrap();
         let sh = comando_shell(&cr, Some("test_x"));
         assert!(

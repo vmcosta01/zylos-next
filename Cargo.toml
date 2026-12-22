@@ -18,6 +18,7 @@ members = [
     "crates/zylos-assinatura",
     "crates/zylos-analytics",
     "crates/zylos-approval",
+    "crates/zylos-artefatos",
     "crates/zylos-assimilator",
     "crates/zylos-audit-log",
     "crates/zylos-auth",
@@ -35,6 +36,7 @@ members = [
     "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-grafo-codigo",
+    "crates/zylos-planilha",
     "crates/zylos-grafo",
     "crates/zylos-browser-persistent",
     "crates/zylos-fluxos",
@@ -54,7 +56,9 @@ members = [
     "crates/zylos-prs",
     "crates/zylos-personalities",
     "crates/zylos-contrato",
+    "crates/zylos-sala-cripto",
     "crates/zylos-rag",
+    "crates/zylos-juridico",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
     "crates/zylos-repo-armadilha",
@@ -71,6 +75,7 @@ members = [
     "crates/zylos-vault",
     "crates/zylos-verification",
     "crates/zylos-vlm-ocr",
+    "crates/zylos-terminais",
     "tests/zylos-e2e",
     "xtask",
 ]
@@ -87,12 +92,14 @@ repository = "https://github.com/vmcosta/zylos-next"
 [workspace.dependencies]
 zylos-adapters = { path = "crates/zylos-adapters" }
 zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
+zylos-planilha = { path = "crates/zylos-planilha" }
 zylos-memory-sync = { path = "crates/zylos-memory-sync" }
 zylos-modelo-falso = { path = "crates/zylos-modelo-falso" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
 zylos-personalities = { path = "crates/zylos-personalities" }
 zylos-contrato = { path = "crates/zylos-contrato" }
 zylos-relogio = { path = "crates/zylos-relogio" }
+zylos-sala-cripto = { path = "crates/zylos-sala-cripto" }
 zylos-swarm-orchestrator = { path = "crates/zylos-swarm-orchestrator" }
 # Async runtime
 tokio = { version = "1.40", features = ["full"] }
@@ -174,6 +181,7 @@ zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-grafo = { path = "crates/zylos-grafo" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
+zylos-juridico = { path = "crates/zylos-juridico" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }

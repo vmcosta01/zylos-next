@@ -74,10 +74,10 @@ pub fn PainelPreferencias() -> impl IntoView {
             </Secao>
             <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
             <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
-            <Secao titulo="Modelo padrão"><configuracao::ModeloPadrao /></Secao>
+            <Secao titulo="Modelo padrão"><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
             <Secao titulo="Busca na web"><ConfigBusca /></Secao>
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
-            <Secao titulo="Regras automáticas (ganchos)"><super::ganchos_painel::ConfigGanchos /></Secao>
+            <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
             <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
             {desktop.then(|| view! {

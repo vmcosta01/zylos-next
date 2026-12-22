@@ -334,7 +334,13 @@ impl Ferramenta for Ler {
             .map(|n| n as usize);
         let total = texto.lines().count();
         let trecho: String = match max {
-            None if inicio == 1 => texto.clone(),
+            // CÓRTEX C4: arquivo inteiro sem faixa passa de 20 KB? Vai recortado, com a nota
+            // de como ler o resto.
+            None if inicio == 1 => crate::recorte_leitura::recortar_sem_faixa(
+                &texto,
+                crate::recorte_leitura::MAX_LEITURA_SEM_FAIXA,
+            )
+            .unwrap_or_else(|| texto.clone()),
             _ => texto
                 .lines()
                 .skip(inicio.saturating_sub(1))

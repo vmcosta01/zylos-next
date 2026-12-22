@@ -24,20 +24,41 @@ pub fn PainelAtalhos(open: RwSignal<bool>) -> impl IntoView {
         }
     });
     let m = modificador();
+    // O que vale fora dos campos de texto (F62.5), já com os atalhos da pessoa por cima.
     let teclas = move || {
+        use crate::atalhos::{de_fabrica, efetivos, pilha, salvos};
+        use crate::tabs::Shortcut;
         let desktop = crate::nativo::no_desktop();
-        let mut v: Vec<(String, &'static str)> = vec![
-            (
-                format!("{m}+K"),
-                crate::t!("Buscar qualquer tela", "Find any screen"),
-            ),
-            (format!("{m}+/"), crate::t!("Este painel", "This panel")),
-            (format!("{m}+Shift+A"), crate::t!("Aprovações", "Approvals")),
-            (format!("{m}+,"), crate::t!("Preferências", "Preferences")),
-            (
-                format!("{m}+1…9"),
-                crate::t!("Ir para a tela N", "Go to screen N"),
-            ),
+        let mut v: Vec<(String, &'static str)> = Vec::new();
+        let mut telas = false;
+        for (tecla, acao) in efetivos(pilha(false), &salvos(), &de_fabrica()) {
+            let d = match acao {
+                Shortcut::OpenPalette => crate::t!("Buscar qualquer tela", "Find any screen"),
+                Shortcut::Atalhos => crate::t!("Este painel", "This panel"),
+                Shortcut::Aprovacoes => crate::t!("Aprovações", "Approvals"),
+                Shortcut::Preferencias => crate::t!("Preferências", "Preferences"),
+                Shortcut::NovaConversa if desktop => {
+                    crate::t!("Nova conversa", "New conversation")
+                }
+                Shortcut::Recarregar if desktop => {
+                    crate::t!("Recarregar a tela", "Reload the screen")
+                }
+                Shortcut::NovaConversa | Shortcut::Recarregar => continue,
+                // As nove telas viram uma linha só.
+                Shortcut::SwitchTab(_) => {
+                    if !telas {
+                        telas = true;
+                        v.push((
+                            format!("{m}+1…9"),
+                            crate::t!("Ir para a tela N", "Go to screen N"),
+                        ));
+                    }
+                    continue;
+                }
+            };
+            v.push((tecla.texto(m), d));
+        }
+        v.extend([
             (
                 "Enter".to_string(),
                 crate::t!("Enviar a mensagem", "Send the message"),
@@ -50,17 +71,7 @@ pub fn PainelAtalhos(open: RwSignal<bool>) -> impl IntoView {
                 "Esc".to_string(),
                 crate::t!("Fechar janelas e listas", "Close dialogs and lists"),
             ),
-        ];
-        if desktop {
-            v.push((
-                format!("{m}+N"),
-                crate::t!("Nova conversa", "New conversation"),
-            ));
-            v.push((
-                "F5".to_string(),
-                crate::t!("Recarregar a tela", "Reload the screen"),
-            ));
-        }
+        ]);
         v
     };
     view! {

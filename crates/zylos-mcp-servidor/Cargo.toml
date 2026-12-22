@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Núcleo do servidor MCP do zylos (sem transporte HTTP): protocolo, versões, progresso, elicitation e o transporte stdio"
 
 [dependencies]
+zylos-contrato = { workspace = true }
 async-trait = "0.1"
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -22,6 +22,13 @@ pub enum Desfecho {
     Base,
     /// Melhorou a nota e ficou.
     Mantida,
+    /// Mesma nota com menos código: ficou (F43.16).
+    Simplificada,
+    /// Melhorou pouco para as linhas que somou: desfeita (F43.16).
+    NaoCompensa {
+        /// O ganho medido e o exigido pelas linhas.
+        motivo: String,
+    },
     /// Não melhorou e a mudança foi desfeita.
     Desfeita,
     /// A medição quebrou e a mudança foi desfeita.
@@ -61,6 +68,17 @@ pub struct Proposta {
     pub blocos: Vec<Bloco>,
 }
 
+/// Uma troca de estratégia pedida porque o laço empacou (F43.17).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Troca {
+    /// Última tentativa antes da troca.
+    pub apos_tentativa: u32,
+    /// Por que o laço foi dado como empacado.
+    pub motivo: String,
+    /// A direção nova pedida (vazia se o estrategista falhou).
+    pub direcao: String,
+}
+
 /// Tudo que o propositor e o revisor veem de uma tentativa.
 pub struct Contexto<'a> {
     /// O alvo do experimento (com os selados já atualizados).
@@ -73,6 +91,8 @@ pub struct Contexto<'a> {
     pub linhas: &'a [Linha],
     /// Conteúdo atual dos arquivos editáveis (caminho relativo, texto).
     pub arquivos: Vec<(String, String)>,
+    /// Direção nova a seguir depois de uma troca de estratégia (F43.17).
+    pub direcao: Option<&'a str>,
 }
 
 /// Quem propõe as mudanças de cada tentativa.
@@ -89,6 +109,14 @@ pub trait Revisor: Send + Sync {
     async fn revisar(&self, c: &Contexto<'_>, p: &Proposta) -> Result<(), String>;
 }
 
+/// Quem sugere direções novas quando o laço empaca (F43.17): o próprio modelo com outra
+/// pergunta, ou as ideias do pesquisador (33.6).
+#[async_trait]
+pub trait Estrategista: Send + Sync {
+    /// Devolve a direção nova, em texto curto, ou o motivo do erro.
+    async fn novas_direcoes(&self, c: &Contexto<'_>, motivo: &str) -> Result<String, String>;
+}
+
 /// O resultado final do experimento.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
@@ -102,6 +130,9 @@ pub struct Relatorio {
     pub direcao: Direcao,
     /// Todas as linhas, da base à última tentativa.
     pub linhas: Vec<Linha>,
+    /// Trocas de estratégia pedidas no caminho (F43.17).
+    #[serde(default)]
+    pub trocas: Vec<Troca>,
 }
 
 /// Troca tabs e quebras de linha por espaço, para caber numa linha só.
@@ -122,11 +153,102 @@ fn melhorou(direcao: Direcao, novo: f64, atual: f64) -> bool {
     }
 }
 
-/// Texto curto do desfecho, para o tsv e a tabela.
-fn texto_do_desfecho(d: &Desfecho) -> String {
+/// Começo do motivo de recusa de uma ideia já tentada.
+const IDEIA_REPETIDA: &str = "ideia repetida";
+
+/// Desfecho que deixa a mudança no ramo.
+fn ganhou(d: &Desfecho) -> bool {
+    matches!(d, Desfecho::Mantida | Desfecho::Simplificada)
+}
+
+/// Linhas somadas pela proposta (negativo quando apaga código).
+pub fn linhas_a_mais(blocos: &[Bloco]) -> i64 {
+    blocos
+        .iter()
+        .map(|b| b.depois.lines().count() as i64 - b.antes.lines().count() as i64)
+        .sum()
+}
+
+/// F43.16: decide pela nota pesando as linhas. Mesma nota com menos código fica; ganho
+/// abaixo de `custo_pct` por linha somada não compensa.
+pub fn decidir(direcao: Direcao, novo: f64, atual: f64, linhas: i64, custo_pct: f64) -> Desfecho {
+    if melhorou(direcao, atual, novo) {
+        return Desfecho::Desfeita;
+    }
+    if !melhorou(direcao, novo, atual) {
+        return if linhas < 0 {
+            Desfecho::Simplificada
+        } else {
+            Desfecho::Desfeita
+        };
+    }
+    let ganho = if atual == 0.0 {
+        f64::INFINITY
+    } else {
+        (novo - atual).abs() / atual.abs() * 100.0
+    };
+    let exigido = linhas.max(0) as f64 * custo_pct;
+    if ganho >= exigido {
+        Desfecho::Mantida
+    } else {
+        Desfecho::NaoCompensa {
+            motivo: format!("ganho de {ganho:.2}% pede {exigido:.2}% com +{linhas} linhas"),
+        }
+    }
+}
+
+/// Normaliza a descrição para achar ideia repetida: minúsculas, só letras e dígitos.
+fn chave_da_ideia(descricao: &str) -> String {
+    descricao
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A proposta repete uma já tentada: mesma descrição normalizada ou mesmos blocos.
+fn repetida(p: &Proposta, tentadas: &[Proposta]) -> bool {
+    let chave = chave_da_ideia(&p.descricao);
+    tentadas.iter().any(|t| {
+        t.blocos == p.blocos || (!chave.is_empty() && chave_da_ideia(&t.descricao) == chave)
+    })
+}
+
+/// Tentativas seguidas sem ganho no fim do diário, contando só as de número acima de `desde`.
+fn sem_ganho_desde(linhas: &[Linha], desde: u32) -> u32 {
+    linhas
+        .iter()
+        .rev()
+        .take_while(|l| l.n > desde && !ganhou(&l.desfecho) && l.desfecho != Desfecho::Base)
+        .count() as u32
+}
+
+/// F43.17: o laço empacou desde a última troca? `limite` tentativas seguidas sem ganho, ou
+/// duas ideias repetidas. `limite` 0 desliga.
+pub fn empacou(linhas: &[Linha], desde: u32, limite: u32) -> Option<String> {
+    if limite == 0 {
+        return None;
+    }
+    let repetidas = linhas
+        .iter()
+        .filter(|l| l.n > desde)
+        .filter(|l| matches!(&l.desfecho, Desfecho::Recusada { motivo } if motivo.starts_with(IDEIA_REPETIDA)))
+        .count();
+    if repetidas >= 2 {
+        return Some(format!("o propositor repetiu ideias {repetidas} vezes"));
+    }
+    let sem = sem_ganho_desde(linhas, desde);
+    (sem >= limite).then(|| format!("{sem} tentativas seguidas sem ganho"))
+}
+
+/// Texto curto do desfecho, para o tsv, a tabela e as perguntas aos bots.
+pub(crate) fn texto_do_desfecho(d: &Desfecho) -> String {
     match d {
         Desfecho::Base => "base".into(),
         Desfecho::Mantida => "mantida".into(),
+        Desfecho::Simplificada => "simplificada".into(),
+        Desfecho::NaoCompensa { motivo } => format!("não compensa: {}", limpar(motivo)),
         Desfecho::Desfeita => "desfeita".into(),
         Desfecho::Quebrou => "quebrou".into(),
         Desfecho::Estourou => "passou do tempo".into(),
@@ -277,6 +399,14 @@ pub fn tabela_markdown(r: &Relatorio) -> String {
             limpar(&l.descricao)
         ));
     }
+    for tr in &r.trocas {
+        t.push_str(&format!(
+            "\nTroca de estratégia depois da tentativa {}: {}. Direção nova: {}\n",
+            tr.apos_tentativa,
+            limpar(&tr.motivo),
+            limpar(&tr.direcao)
+        ));
+    }
     t
 }
 
@@ -291,14 +421,24 @@ pub fn ganho_percentual(r: &Relatorio) -> f64 {
     }
 }
 
+/// Os bots do laço: quem propõe e, se houver, quem revisa e quem sugere direção nova.
+#[derive(Clone, Copy)]
+pub struct Bots<'a> {
+    /// Propõe as mudanças.
+    pub propositor: &'a dyn Propositor,
+    /// Revisa as propostas (outro modelo).
+    pub revisor: Option<&'a dyn Revisor>,
+    /// Sugere direção nova quando o laço empaca (F43.17).
+    pub estrategista: Option<&'a dyn Estrategista>,
+}
+
 /// Roda o experimento inteiro e devolve o relatório.
 pub async fn rodar(
     alvo: &Alvo,
     arquivo_do_alvo: &Path,
     repo: &dyn Repositorio,
     raiz: &Path,
-    propositor: &dyn Propositor,
-    revisor: Option<&dyn Revisor>,
+    bots: Bots<'_>,
     pasta_saida: &Path,
 ) -> Result<Relatorio, String> {
     if !repo.limpo()? {
@@ -353,6 +493,7 @@ pub async fn rodar(
         melhor: 0.0,
         direcao: alvo.direcao,
         linhas: Vec::new(),
+        trocas: Vec::new(),
     };
 
     // Linha 0: a base.
@@ -378,7 +519,47 @@ pub async fn rodar(
     gravar_saidas(pasta_saida, &r)?;
 
     let mut erros_seguidos: u32 = 0;
+    let mut tentadas: Vec<Proposta> = Vec::new();
+    let mut direcao: Option<String> = None;
     for n in 1..=alvo.max_tentativas {
+        if alvo
+            .paciencia
+            .is_some_and(|p| sem_ganho_desde(&r.linhas, 0) >= p)
+        {
+            break;
+        }
+        let desde = r.trocas.last().map_or(0, |t| t.apos_tentativa);
+        if let (Some(motivo), Some(e)) = (
+            empacou(&r.linhas, desde, alvo.empacou_apos),
+            bots.estrategista,
+        ) {
+            if (r.trocas.len() as u32) < alvo.max_trocas {
+                let contexto = Contexto {
+                    alvo: &alvo_trabalho,
+                    tentativa: n,
+                    melhor: r.melhor,
+                    linhas: &r.linhas,
+                    arquivos: juntar_arquivos(raiz, alvo),
+                    direcao: direcao.as_deref(),
+                };
+                let nova = match e.novas_direcoes(&contexto, &motivo).await {
+                    Ok(d) => limpar(&d),
+                    Err(erro) => {
+                        tracing::warn!("o estrategista falhou: {erro}");
+                        String::new()
+                    }
+                };
+                if !nova.is_empty() {
+                    direcao = Some(nova.clone());
+                }
+                r.trocas.push(Troca {
+                    apos_tentativa: n - 1,
+                    motivo,
+                    direcao: nova,
+                });
+                gravar_saidas(pasta_saida, &r)?;
+            }
+        }
         let arquivos = juntar_arquivos(raiz, alvo);
         let contexto = Contexto {
             alvo: &alvo_trabalho,
@@ -386,10 +567,11 @@ pub async fn rodar(
             melhor: r.melhor,
             linhas: &r.linhas,
             arquivos,
+            direcao: direcao.as_deref(),
         };
 
         // Propor; 3 erros seguidos do propositor encerram o experimento.
-        let proposta = match propositor.propor(&contexto).await {
+        let proposta = match bots.propositor.propor(&contexto).await {
             Ok(p) => {
                 erros_seguidos = 0;
                 p
@@ -410,6 +592,14 @@ pub async fn rodar(
             }
         };
 
+        // Ideia já tentada: recusa sem gastar medição (conta para o "empacou").
+        if repetida(&proposta, &tentadas) {
+            let motivo = format!("{IDEIA_REPETIDA}: já foi tentada");
+            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+            continue;
+        }
+        tentadas.push(proposta.clone());
+
         // Toque proibido: recusa sem rodar nada e sem aplicar.
         if let Err(motivo) = alvo_trabalho.conferir_toque(&tocados(&proposta.blocos)) {
             registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
@@ -417,7 +607,7 @@ pub async fn rodar(
         }
 
         // Revisor recusou: recusa sem aplicar.
-        if let Some(revisor) = revisor {
+        if let Some(revisor) = bots.revisor {
             if let Err(motivo) = revisor.revisar(&contexto, &proposta).await {
                 let motivo = format!("o revisor recusou: {}", limpar(&motivo));
                 registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
@@ -462,21 +652,26 @@ pub async fn rodar(
             continue;
         }
 
-        // Medir e decidir: só mantém quando a nota melhorou.
+        // Medir e decidir pela nota pesada pelas linhas (F43.16).
         let (nota, desfecho) = match medir(alvo, raiz) {
-            Medida::Nota { valor, .. } => (
-                Some(valor),
-                if melhorou(alvo.direcao, valor, r.melhor) {
+            Medida::Nota { valor, .. } => {
+                let linhas = linhas_a_mais(&proposta.blocos);
+                let d = decidir(
+                    alvo.direcao,
+                    valor,
+                    r.melhor,
+                    linhas,
+                    alvo.custo_por_linha_pct,
+                );
+                if ganhou(&d) {
                     r.melhor = valor;
-                    Desfecho::Mantida
-                } else {
-                    Desfecho::Desfeita
-                },
-            ),
+                }
+                (Some(valor), d)
+            }
             Medida::Quebrou { .. } => (None, Desfecho::Quebrou),
             Medida::Estourou { .. } => (None, Desfecho::Estourou),
         };
-        if desfecho != Desfecho::Mantida {
+        if !ganhou(&desfecho) {
             repo.desfazer_ultimo()?;
         }
         r.linhas.push(Linha {
@@ -537,6 +732,7 @@ mod testes {
                     8.0,
                 ),
             ],
+            trocas: vec![],
         };
         let t = tabela_markdown(&r);
         // cabeçalho + separador + 3 linhas
@@ -553,6 +749,7 @@ mod testes {
             melhor: 8.0,
             direcao: Direcao::Menor,
             linhas: vec![],
+            trocas: vec![],
         };
         // menor é melhor: de 10 para 8 é ganho de 20%
         assert!((ganho_percentual(&r) - 20.0).abs() < 1e-9);
@@ -561,5 +758,81 @@ mod testes {
         assert!(ganho_percentual(&r) < 0.0);
         r.melhor = 12.0;
         assert!((ganho_percentual(&r) - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn decidir_pesa_linhas() {
+        use Direcao::Menor;
+        // apaga 5 linhas com a mesma nota: fica
+        assert_eq!(decidir(Menor, 10.0, 10.0, -5, 0.05), Desfecho::Simplificada);
+        // mesma nota com uma linha a mais: sai
+        assert_eq!(decidir(Menor, 10.0, 10.0, 1, 0.05), Desfecho::Desfeita);
+        // ganho de 0,5% com +20 linhas (pede 1%): não compensa
+        assert!(matches!(
+            decidir(Menor, 9.95, 10.0, 20, 0.05),
+            Desfecho::NaoCompensa { .. }
+        ));
+        // ganho de 2% com +20 linhas: fica
+        assert_eq!(decidir(Menor, 9.8, 10.0, 20, 0.05), Desfecho::Mantida);
+        // ganho mínimo sem linhas a mais: fica
+        assert_eq!(decidir(Menor, 9.999, 10.0, 0, 0.05), Desfecho::Mantida);
+        // nota pior, mesmo apagando código: sai
+        assert_eq!(decidir(Menor, 11.0, 10.0, -10, 0.05), Desfecho::Desfeita);
+        // maior é melhor
+        assert_eq!(
+            decidir(Direcao::Maior, 12.0, 10.0, 20, 0.05),
+            Desfecho::Mantida
+        );
+    }
+
+    #[test]
+    fn linhas_a_mais_conta_por_bloco() {
+        let b = |antes: &str, depois: &str| Bloco {
+            arquivo: "a.rs".into(),
+            antes: antes.into(),
+            depois: depois.into(),
+        };
+        assert_eq!(linhas_a_mais(&[b("a\nb\nc", "a"), b("", "x\ny")]), 0);
+        assert_eq!(linhas_a_mais(&[b("a\nb\nc\nd", "a")]), -3);
+    }
+
+    #[test]
+    fn empacou_por_rodadas_ou_repeticao() {
+        let repetida = || Desfecho::Recusada {
+            motivo: format!("{IDEIA_REPETIDA}: já foi tentada"),
+        };
+        let mut l = vec![
+            linha(0, Desfecho::Base, Some(10.0), 10.0),
+            linha(1, Desfecho::Mantida, Some(8.0), 8.0),
+            linha(2, Desfecho::Desfeita, Some(9.0), 8.0),
+            linha(3, Desfecho::Quebrou, None, 8.0),
+        ];
+        assert_eq!(empacou(&l, 0, 3), None);
+        l.push(linha(4, Desfecho::Desfeita, Some(9.0), 8.0));
+        assert!(empacou(&l, 0, 3).unwrap().contains("3 tentativas"));
+        // depois de uma troca na 4, conta de novo
+        assert_eq!(empacou(&l, 4, 3), None);
+        // 0 desliga
+        assert_eq!(empacou(&l, 0, 0), None);
+        // duas ideias repetidas bastam
+        l.push(linha(5, repetida(), None, 8.0));
+        l.push(linha(6, repetida(), None, 8.0));
+        assert!(empacou(&l, 4, 3).unwrap().contains("repetiu"));
+    }
+
+    #[test]
+    fn ideia_repetida_por_descricao_ou_blocos() {
+        let p = |d: &str, depois: &str| Proposta {
+            descricao: d.into(),
+            blocos: vec![Bloco {
+                arquivo: "a.rs".into(),
+                antes: "x".into(),
+                depois: depois.into(),
+            }],
+        };
+        let tentadas = vec![p("Troca o laço por iterador!", "y")];
+        assert!(repetida(&p("troca o laço por iterador", "z"), &tentadas));
+        assert!(repetida(&p("outra coisa", "y"), &tentadas));
+        assert!(!repetida(&p("outra coisa", "z"), &tentadas));
     }
 }

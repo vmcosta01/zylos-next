@@ -108,7 +108,7 @@ repetir.
 
 ### Modo cuidadoso
 
-```toml
+```toml bot
 [mobile]
 modo = "cuidadoso"   # "rapido" (padrão) ou "cuidadoso"
 ```
@@ -121,6 +121,30 @@ novo), e responde **OK**, **REPETIR** (não teve efeito e repetir é seguro) ou 
 o agente lê na hora, e fica no detalhe do passo (`verificador_acao`). Custa uma chamada a
 mais por ação; o modo rápido não chama o verificador. Se o verificador falhar ou responder
 algo ilegível, a ação segue sem veredito.
+
+## Explorar um app sem o modelo
+
+`mobile.explorar` percorre o app sozinho, sem chamar o modelo a cada passo: toca em cada
+botão que ainda não tocou naquela tela, e quando não sobra nada novo aperta "voltar". Cada
+tela é reconhecida pela estrutura (classes, ids e textos dos botões), então um relógio ou
+um contador que muda não vira tela nova.
+
+- Não toca no que parece perigoso (apagar, excluir, pagar, comprar, sair, enviar, ligar,
+  desinstalar, entre outros, com ou sem acento) nem em campos de texto. O argumento
+  `evitar` junta palavras suas a essa lista.
+- Para em `max_acoes` (padrão 40, até 200) ou `max_telas` (padrão 30, até 100).
+- Dois botões com o mesmo texto na mesma tela são tocados os dois.
+- Não sai do app: se um toque abre outro app (um link no navegador, por exemplo), volta
+  uma vez; se não voltar, para (`SaiuDoApp`). Telas de outros apps não entram no mapa.
+- Termina sozinho quando tudo o que era seguro foi tocado e voltou à tela de partida
+  (inclusive quando o "voltar" ali sai do app, como no Android).
+- Se travar (voltar não muda a tela e não há nada novo para tocar), devolve a tela travada.
+  Só aí o agente pensa: escolhe o toque com `mobile.tocar` e chama `mobile.explorar` de
+  novo.
+
+O resultado traz o mapa em `dados`: as telas, o que foi tocado e evitado em cada uma, as
+passagens entre telas (de, botão, para), o número de ações e como terminou (`Completo`,
+`Travou`, `LimiteDeAcoes`, `LimiteDeTelas`, `SaiuDoApp`).
 
 ## Fluxos
 

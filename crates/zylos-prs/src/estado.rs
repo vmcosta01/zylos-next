@@ -49,6 +49,15 @@ pub struct Pedido {
     pub quando: String,
 }
 
+/// PR vigiado até a data (F47.10); `enviar` = veio do /enviar e tem sim, que sai junto no fim
+/// do prazo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vigia {
+    /// RFC 3339.
+    pub ate: String,
+    pub enviar: bool,
+}
+
 /// Tudo o que persiste.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Estado {
@@ -77,6 +86,9 @@ pub struct Estado {
     /// Último commit verde de cada PR aberto, para a regra da árvore (54.11).
     #[serde(default)]
     pub verdes: BTreeMap<u64, String>,
+    /// PRs vigiados até uma data, por número (F47.10).
+    #[serde(default)]
+    pub vigias: BTreeMap<u64, Vigia>,
     /// Registro de testes instáveis (54.12): nome → quantas vezes falhou e passou na nova
     /// tentativa. O pior é avisado uma vez por dia, para corrigir a causa de verdade.
     #[serde(default)]
@@ -97,6 +109,9 @@ pub struct Estado {
     /// F50.3: contestações do autor esperando a próxima rodada: PR → id do achado → motivo.
     #[serde(default)]
     pub contestacoes: BTreeMap<u64, BTreeMap<String, String>>,
+    /// 51.6: vida de cada PR na fila de revisão (abertura, 1º comentário, fila, rodadas).
+    #[serde(default)]
+    pub medidas: BTreeMap<u64, crate::auditavel::Medida>,
 }
 
 impl Estado {
@@ -173,6 +188,38 @@ impl Estado {
         }
     }
 
+    /// Vigia o PR até a data; com `enviar`, o sim sai junto no fim do prazo.
+    pub fn vigiar(&mut self, numero: u64, ate: &str, enviar: bool) {
+        self.vigias.insert(
+            numero,
+            Vigia {
+                ate: ate.to_string(),
+                enviar,
+            },
+        );
+    }
+
+    /// Tira os vigias vencidos (`ate` <= agora; `ate` ilegível conta como vencido).
+    /// Os que têm `enviar` perdem também o sim. Devolve os números tirados, em ordem.
+    pub fn podar_vigias(&mut self, agora: &str) -> Vec<u64> {
+        // Relógio ilegível não poda nada (senão todo vigia viraria vencido de uma vez).
+        let Ok(agora) = chrono::DateTime::parse_from_rfc3339(agora) else {
+            return Vec::new();
+        };
+        let mut vencidos = Vec::new();
+        self.vigias.retain(|n, v| {
+            let venceu = chrono::DateTime::parse_from_rfc3339(&v.ate).map_or(true, |a| a <= agora);
+            if venceu {
+                vencidos.push(*n);
+                if v.enviar {
+                    self.sims.remove(n);
+                }
+            }
+            !venceu
+        });
+        vencidos
+    }
+
     /// Marca um aviso como mandado. Devolve `true` se é a primeira vez.
     pub fn avisar_uma_vez(&mut self, chave: String) -> bool {
         self.avisados.insert(chave)
@@ -208,6 +255,22 @@ mod tests {
         e.reruns.insert("abc:Testes".into());
         e.gravar(&c).unwrap();
         assert_eq!(Estado::ler(&c).unwrap(), e);
+    }
+
+    #[test]
+    fn vigia_vencido_sai_e_prazo_fica() {
+        let mut e = Estado::default();
+        e.dar_sim(7, "aaa", "cli", "t");
+        e.dar_sim(8, "bbb", "cli", "t");
+        e.vigiar(7, "2026-12-01T00:00:00Z", true);
+        e.vigiar(8, "2026-12-31T00:00:00Z", false);
+        e.vigiar(9, "nao-e-data", false);
+        assert_eq!(e.podar_vigias("2026-12-10T00:00:00Z"), vec![7, 9]);
+        assert!(!e.tem_sim(7, "aaa"), "sim sai junto com o vigia do /enviar");
+        assert!(e.tem_sim(8, "bbb"), "sim de PR sem vigia vencido fica");
+        assert_eq!(e.vigias.keys().collect::<Vec<_>>(), vec![&8]);
+        assert!(e.podar_vigias("relogio quebrado").is_empty());
+        assert!(e.vigias.contains_key(&8));
     }
 
     #[test]

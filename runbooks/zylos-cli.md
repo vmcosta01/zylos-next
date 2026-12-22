@@ -58,6 +58,7 @@ Comércio de alternativas rejeitado: não há login por senha no gateway (`/auth
 | `zylos-cli evidencias verificar` | Confere a cadeia do livro de evidências nesta máquina |
 | `zylos-cli execucao ver <id>` / `listar` | Consulta direta ao banco local de execuções, sem gateway |
 | `zylos-cli contexto ler <chave> --execucao <id>` | A saída guardada `<<ccr:CHAVE>>`, inteira e em ordem |
+| `zylos-cli politicas testar [--bot X] [--projeto P] [--ferramenta N]` | Confere os `politicas.toml` (instalação, projeto, bot), roda os exemplos e diz qual regra vale para uma chamada |
 | `zylos-cli doutor` | Diagnóstico desta máquina (executores, bancos, ganchos, restos de instalações e versão atrasada) |
 | `zylos-cli crawl <url>` | Rastreia um site nesta máquina |
 | `zylos-cli mobile ...` | Fluxos de teste YAML num Android |

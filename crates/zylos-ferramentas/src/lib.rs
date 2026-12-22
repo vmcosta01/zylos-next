@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod a2a;
+pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
 pub mod armazem;
@@ -19,6 +20,7 @@ pub mod auditoria_externa;
 pub mod codigo;
 pub mod computador;
 pub(crate) mod corte;
+pub mod dados;
 pub mod design;
 pub mod diff;
 pub mod em_voo;
@@ -46,6 +48,7 @@ pub mod interface;
 pub mod mcp;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
+pub mod mcp_skills;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 pub mod normaliza;
@@ -60,17 +63,20 @@ pub mod mobile;
 pub mod navegador;
 pub mod openapi;
 pub mod patch;
+pub mod planilha;
 pub mod pontos;
 pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod recorte_leitura;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;
 pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
+pub mod trailer;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -651,6 +657,12 @@ impl Registro {
         }
         for f in design::todas() {
             r.registrar_arc(f).expect("design é válida");
+        }
+        for f in dados::todas() {
+            r.registrar_arc(f).expect("dados é válida");
+        }
+        for f in planilha::todas() {
+            r.registrar_arc(f).expect("planilha é válida");
         }
         r
     }

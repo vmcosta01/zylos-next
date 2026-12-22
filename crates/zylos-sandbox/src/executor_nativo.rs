@@ -435,7 +435,7 @@ pub(crate) fn raiz_aceitavel(r: &Path) -> bool {
     if r.parent().is_none() {
         return false; // "/" ou "C:\"
     }
-    let casa = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+    let casa = std::env::var_os(zylos_egress::sistema::Sistema::ATUAL.var_casa())
         .map(PathBuf::from)
         .map(|c| canonico(&c).unwrap_or(c));
     let Some(casa) = casa else {
@@ -791,8 +791,35 @@ impl Executor for ExecutorNativo {
                 dica: dica_falta(p.linguagem),
             }
         })?;
+        provar_contencao(i, p).await?;
         rodar_com(i, p).await
     }
+}
+
+/// 63.7: antes de cada execução, o canário tenta três escritas proibidas na mesma sandbox e
+/// com a mesma pasta de trabalho. Qualquer uma que chegue ao disco aborta a execução.
+async fn provar_contencao(i: &Interpretador, p: &PedidoExecucao) -> Result<(), ErroExecucao> {
+    let pasta = canonico(&p.pasta_trabalho).ok_or_else(|| {
+        ErroExecucao::Falha(format!(
+            "pasta de trabalho {} não existe",
+            p.pasta_trabalho.display()
+        ))
+    })?;
+    let alvos = crate::canario::Alvos::preparar(&pasta, &id_curto())
+        .map_err(|e| ErroExecucao::ContencaoFurou(format!("não deu para montar o canário: {e}")))?;
+    let Some(codigo) = crate::canario::codigo(p.linguagem, &alvos) else {
+        return Err(ErroExecucao::ContencaoFurou(
+            "não deu para escrever o canário para este caminho".into(),
+        ));
+    };
+    let pedido = PedidoExecucao {
+        codigo,
+        tempo_limite: Duration::from_secs(20),
+        rede: None,
+        ..p.clone()
+    };
+    let r = rodar_com(i, &pedido).await?;
+    crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
 }
 
 #[cfg(test)]
@@ -861,7 +888,7 @@ mod tests {
 
     #[test]
     fn pasta_pessoal_nunca_vira_raiz() {
-        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let var = zylos_egress::sistema::Sistema::ATUAL.var_casa();
         let casa = canonico(&PathBuf::from(std::env::var_os(var).unwrap())).unwrap();
         assert!(!raiz_aceitavel(&casa));
         assert!(!raiz_aceitavel(casa.parent().unwrap()));

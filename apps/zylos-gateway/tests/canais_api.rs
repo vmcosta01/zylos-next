@@ -208,6 +208,28 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         .push_back(msg(5, 42, "Quanto é (17*23)+sqrt(144)?"));
     let v = esperar_envio(&falso, 4).await;
     assert_eq!(v[3]["text"], "Dá 403.");
+    // F61.3: a resposta final leva o botão "✓ Lida"; apertar tira a marca de não lida.
+    let dado = v[3]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        .as_str()
+        .expect("botão Lida na resposta final")
+        .to_string();
+    assert!(dado.starts_with("lida:"), "{dado}");
+    let id = dado.trim_start_matches("lida:").to_string();
+    assert!(
+        zylos_gateway::nao_lidas::a_entregar_na_conversa("telegram", "42").is_none(),
+        "entregue: o entregador não manda de novo"
+    );
+    let botao = |n: i64| json!({"update_id": n, "callback_query": {"id": format!("q{n}"), "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 42}}}});
+    falso.fila.lock().unwrap().push_back(botao(50));
+    let v = esperar_envio(&falso, 5).await;
+    assert_eq!(v[4]["text"], "Marcada como lida.", "{v:?}");
+    falso.fila.lock().unwrap().push_back(botao(51));
+    let v = esperar_envio(&falso, 6).await;
+    assert_eq!(
+        v[5]["text"], "Nada a marcar: já estava lida ou não é sua.",
+        "{v:?}"
+    );
+    assert!(!id.is_empty());
     assert!(
         v.iter().all(|m| m["chat_id"] != 99),
         "chat não liberado não recebe nada"
@@ -633,4 +655,107 @@ async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
         "a segunda esperou a primeira terminar: {:?}",
         inicio.elapsed()
     );
+}
+
+/// F61.15: `/acordar pc` no canal e `POST /api/v1/acordar` mandam o pacote mágico ao
+/// computador configurado; nome desconhecido não manda nada.
+#[tokio::test]
+async fn acordar_o_pc_pelo_canal_e_pela_api() {
+    std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
+    let udp = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let porta = udp.local_addr().unwrap().port();
+    std::env::set_var(
+        "ZYLOS_ACORDAR",
+        format!("pc=AA:BB:CC:DD:EE:FF@127.0.0.1:{porta}"),
+    );
+    let end = subir_modelo().await;
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end);
+    let c = codigo(&st);
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let (uri, seg) = ("/api/v1/canais/webhook/calc", "segredo-de-teste-123");
+    let texto = |v: &Value| {
+        v["respostas"][0]["texto"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
+    // Sem vínculo, nada é mandado.
+    let (_, v) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "w1", "texto": "/acordar pc"}),
+    )
+    .await;
+    assert!(texto(&v).contains("/vincular"), "{v}");
+    pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "w1", "texto": format!("/vincular {c}")}),
+    )
+    .await;
+    let (_, v) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "w1", "texto": "/acordar outro"}),
+    )
+    .await;
+    assert!(texto(&v).contains("Não conheço"), "{v}");
+    assert!(texto(&v).contains("pc"), "{v}");
+    let (_, v) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "w1", "texto": "/acordar"}),
+    )
+    .await;
+    assert!(texto(&v).contains("Configurados: pc"), "{v}");
+    let mut buf = [0u8; 200];
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), udp.recv(&mut buf))
+            .await
+            .is_err(),
+        "nome desconhecido não pode mandar pacote"
+    );
+    let (_, v) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "w1", "texto": "/acordar pc"}),
+    )
+    .await;
+    assert!(texto(&v).contains("enviado"), "{v}");
+    let n = tokio::time::timeout(Duration::from_secs(2), udp.recv(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(n, 102);
+    assert_eq!(&buf[..6], &[0xFF; 6]);
+    assert_eq!(&buf[6..12], &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
+    // Pela API.
+    let (s, v) = pedir(&app, "/api/v1/acordar", "", json!({"alvo": "pc"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["enviado"], true);
+    let (s, _) = pedir(&app, "/api/v1/acordar", "", json!({"alvo": "nada"})).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/acordar")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!(v["alvos"], json!(["pc"]));
 }

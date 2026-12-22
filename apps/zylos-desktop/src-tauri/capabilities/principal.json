@@ -40,6 +40,10 @@
     "allow-definir-celular",
     "allow-aprovar-pr",
     "allow-assinar-aprovacao",
-    "allow-chave-aprovacao-publica"
+    "allow-chave-aprovacao-publica",
+    "allow-apps-artefato",
+    "allow-instalar-app-artefato",
+    "allow-desinstalar-app-artefato",
+    "allow-abrir-app-artefato"
   ]
 }

@@ -13,6 +13,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
 | [`contexto`](#contexto) | 3 |
+| [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
@@ -23,15 +24,16 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`interface`](#interface) | 1 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
-| [`mobile`](#mobile) | 10 |
+| [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
+| [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
-| [`skills`](#skills) | 7 |
+| [`skills`](#skills) | 9 |
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
@@ -41,7 +43,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `agente.a2a` | rede, sai (egress), pede aprovação | `contexto`, `minutos`, `tarefa`*, `tarefa_id`, `url`* | Delega uma tarefa a um agente remoto pelo protocolo A2A (Agent2Agent): lê o cartão do agente na URL, manda a tarefa e devolve a resposta. A tarefa sai desta máquina. Se o agente pedir mais informação, chame de novo com `tarefa_id`. |
-| `agente.delegar` | leitura | `destino`, `escopo`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
+| `agente.delegar` | leitura | `destino`, `escopo`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`*, `verificar` | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. Com `isolar`, `verificar` (só um corredor de testes: `cargo test ...`, `npm test`, `go test ./...`, `make test`, `pytest`, `python -m pytest`) pede o juiz imutável: se o dono o ligou, a entrega que só passa porque mexeu nos testes ou na configuração deles é recusada; se a verificação falhar mesmo com os arquivos do subagente, a entrega entra e você é avisado. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
 
 ## arquivos
 
@@ -93,6 +95,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `contexto.buscar` | leitura | `consulta`*, `pagina` | Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou. |
 | `contexto.recuperar` | leitura | `a_partir_de`, `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate), uma busca por texto, ou a saída inteira em ordem com a_partir_de (byte; comece em 0 e siga o número que a resposta der). Use quando o resumo não bastar. |
 | `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
+
+## dados
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `dados.perguntar` | leitura | `arquivo`, `banco`, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) ou um banco Postgres configurado (`banco`) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
 
 ## design
 
@@ -177,6 +185,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.deslizar` | escrita local | `aparelho`, `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. |
 | `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `limpar`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
+| `mobile.explorar` | escrita local | `aparelho`, `evitar`, `max_acoes`, `max_telas`, `pacote` | Robô explorador sem modelo: percorre o app tocando em cada botão ainda não tocado e voltando, sem tocar no que parece perigoso (apagar, pagar, comprar, sair, enviar, ligar) nem em campos de texto. Devolve o mapa das telas; onde travar, mostra a tela para você decidir. |
 | `mobile.fluxo` | escrita local, sai (egress) | `aparelho`, `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
 | `mobile.parear_wifi` | escrita externa, sai (egress) | `codigo`, `endereco`*, `endereco_pareamento` | Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local. |
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
@@ -218,6 +227,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `orquestrador.orca.agir` | escrita externa, sai (egress) | `acao`*, `agente`, `nome`, `repo`, `segundos`, `terminal`, `texto` | Comanda o Orca (app que roda agentes de código em paralelo, cada um numa worktree): `criar` (worktree nova com um agente e um pedido inicial), `enviar` (texto para um terminal), `fechar` (fecha um terminal). Abre e fecha agentes e manda pedidos a eles; pede aprovação. O texto vai para um agente de código, que pode usar a rede. |
 | `orquestrador.orca.ver` | leitura | `acao`*, `segundos`, `terminal`, `worktree` | Olha o Orca (app que roda agentes de código em paralelo, cada um numa worktree) sem mudar nada: `status`, `worktrees`, `terminais`, `ler` (a saída de um terminal), `esperar` (até o terminal ficar parado). |
 
+## planilha
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `planilha.criar` | escrita local | `abas`, `de_arquivo`, `nome`* | Cria uma planilha nova (vazia, com as abas pedidas, ou a partir de um .xlsx ou .csv do espaço de trabalho). Fórmulas usam os nomes em inglês do Excel (SUM, VLOOKUP, IF). |
+| `planilha.desfazer` | escrita local | `confirmar`, `nome`*, `versao` | Desfaz a última mudança inteira (uma chamada de escrever/formatar/criar) ou, com `versao`, volta a uma versão guardada. Sem `versao` e sem `confirmar`, só lista as versões. |
+| `planilha.escrever` | escrita local | `celulas`*, `nome`*, `novas_abas` | Escreve valores e fórmulas em lote (até 1000 células por chamada) e recalcula. Entrada como no teclado: '=...' é fórmula. Uma chamada = uma mudança que planilha.desfazer tira de uma vez. |
+| `planilha.exportar` | escrita local | `aba`, `destino`*, `formato`*, `nome`* | Exporta para um arquivo do espaço de trabalho: xlsx (a planilha inteira) ou csv (uma aba, valores mostrados). |
+| `planilha.formatar` | escrita local | `formato`*, `intervalo`*, `nome`* | Formata um intervalo: numero (moeda = R$, pct, data, numero, inteiro, texto ou código do Excel), negrito, italico, cor_texto/cor_fundo (#RRGGBB), alinhamento (left/center/right), quebrar_texto. |
+| `planilha.grafico` | escrita local | `destino`, `intervalo`*, `nome`*, `tipo`*, `titulo` | Desenha um gráfico (barras, linhas, pizza ou dispersao) de um intervalo e grava como SVG no espaço de trabalho. Primeira coluna = rótulos (ou X na dispersão), demais = séries; primeira linha sem números = nomes das séries. |
+| `planilha.ler` | leitura | `intervalo`*, `nome`* | Lê só o intervalo pedido (ex.: Resumo!A1:D20), até 2000 células: valor mostrado e fórmula de cada célula, mais a lista de abas. |
+
 ## plano
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -252,8 +273,10 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `skills.carta_de_despedida` | escrita local | `carta`*, `modelo_antigo`* | Guarda a carta de despedida do modelo (F47.4): de 10 a 16 skills no formato `=== skill: nome \| ganho: 1-5 \| descrição ===` + corpo, terminando em `=== fim ===`. Cada skill vira RASCUNHO e o índice por ganho também; nada fica ativo sem skills.publicar e aprovação humana. |
 | `skills.copiar` | escrita local | `nome`* | Copia os arquivos de uma skill para skills/<nome>/ no espaço de trabalho, para rodar com codigo.executar. |
 | `skills.copiar_aprovado` | escrita local, aprovação obrigatória | `nome`* | Como skills.copiar, para a skill de terceiros com scripts ou que a varredura mandou revisar. Sempre pede aprovação da pessoa. |
+| `skills.da_entrevista` | escrita local | `descricao`*, `nome`*, `respostas`* | Transforma uma tarefa explicada pela pessoa num RASCUNHO de skill (F47.1). Faça as 8 perguntas da descrição de `respostas`, UMA POR VEZ, esperando cada resposta, e depois chame esta ferramenta com as respostas dela, sem inventar. O rascunho só vira skill com skills.publicar e aprovação humana. |
 | `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
 | `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
 | `skills.melhorar` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`* | Propõe nova versão de uma skill existente como rascunho, guardando a versão anterior. Exige aprovação via skills.publicar. |

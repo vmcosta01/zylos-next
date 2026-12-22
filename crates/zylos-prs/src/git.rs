@@ -128,6 +128,9 @@ pub struct GitLocal {
     /// Caminhos exatos que uma pessoa já aceitou: neles mudar configuração de build/agentes ou
     /// criar `build.rs` não barra o PR (F58.1).
     pub higiene_aceitos: Vec<String>,
+    /// F46.9: com `Some`, só publica em ramos que uma concessão viva cobre (prefixo e prazo),
+    /// conferido antes de qualquer acesso à rede. `None` mantém o comportamento de antes.
+    pub concessoes: Option<std::sync::Arc<crate::concessao::Concessoes>>,
 }
 
 /// Resultado de atualizar o ramo de um PR com o master.
@@ -157,6 +160,7 @@ impl GitLocal {
             autor_nome: "zylos".into(),
             autor_email: "zylos@localhost".into(),
             higiene_aceitos: vec![],
+            concessoes: None,
         }
     }
 
@@ -220,6 +224,22 @@ impl GitLocal {
             .ok()?;
         let fim = bytes.len().min(TETO_ARQUIVO);
         Some(String::from_utf8_lossy(&bytes[..fim]).into_owned())
+    }
+
+    /// 54.8: hash da árvore de um commit (`git rev-parse {sha}^{tree}`), em minúsculas. Sha
+    /// vazio ou começando com `-`, commit desconhecido ou saída estranha → None.
+    pub fn arvore(&self, sha: &str) -> Option<String> {
+        if sha.is_empty() || sha.starts_with('-') {
+            return None;
+        }
+        let alvo = format!("{sha}^{{tree}}");
+        let hash = self
+            .git(&["rev-parse", "--verify", "--quiet", &alvo])
+            .ok()?
+            .trim()
+            .to_ascii_lowercase();
+        let valido = matches!(hash.len(), 40 | 64) && hash.chars().all(|c| c.is_ascii_hexdigit());
+        valido.then_some(hash)
     }
 
     /// Como [`GitLocal::git`], mas devolve a saída em bytes (nomes de arquivo podem não ser UTF-8).
@@ -597,6 +617,13 @@ impl GitLocal {
                 args: "publicar_ramo".into(),
                 saida: format!("nome de ramo inválido: `{ramo}`"),
             });
+        }
+        if let Some(c) = &self.concessoes {
+            c.permite(ramo, crate::concessao::agora_unix())
+                .map_err(|r| ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: r.to_string(),
+                })?;
         }
         if arquivos.is_empty() && remover.is_empty() {
             return Err(ErroGit::Falhou {
@@ -1370,6 +1397,33 @@ mod testes_publicar {
         assert!(!diff.contains("do master"), "o diff é só do PR: {diff}");
         let (_, _, cortado) = gl.contexto_revisao(&pr, 20).expect("contexto");
         assert!(cortado.contains("diff cortado aqui"));
+    }
+
+    #[test]
+    fn concessao_libera_so_o_prefixo_e_revogar_fecha_na_hora() {
+        use crate::concessao::{agora_unix, Concessoes};
+        let (_dir, bare, _trabalho, clone) = montar();
+        let mut gl = GitLocal::novo(clone, vec![]);
+        let c = std::sync::Arc::new(Concessoes::nova());
+        gl.concessoes = Some(c.clone());
+        let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
+        // Sem concessão: recusa antes da rede.
+        let e = gl.publicar_ramo("zylos/a", &arquivos, "m").unwrap_err();
+        assert!(e.to_string().contains("permissão"), "{e}");
+        let id = c
+            .conceder(vec!["zylos/".into()], 600, agora_unix())
+            .expect("conceder");
+        gl.publicar_ramo("zylos/a", &arquivos, "m")
+            .expect("dentro do prefixo");
+        let e = gl.publicar_ramo("outro/b", &arquivos, "m").unwrap_err();
+        assert!(e.to_string().contains("fora dos prefixos"), "{e}");
+        c.revogar(&id).expect("revogar");
+        let e = gl.publicar_ramo("zylos/c", &arquivos, "m").unwrap_err();
+        assert!(e.to_string().contains("revogada"), "{e}");
+        let (_, ramos) = git_t(&bare, &["branch", "--list"]);
+        assert!(
+            ramos.contains("zylos/a") && !ramos.contains("outro/b") && !ramos.contains("zylos/c")
+        );
     }
 
     #[test]

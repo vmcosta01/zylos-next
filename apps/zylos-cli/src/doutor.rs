@@ -244,11 +244,84 @@ fn restos() -> Vec<crate::desinstalar::Resto> {
     )
 }
 
+/// 63.3: prova de vida de cada bot. A lista de modelos responde 200 até com chave revogada;
+/// só o eco da palavra-senha prova que o modelo do bot responde de verdade.
+pub async fn provar_bots(
+    cfg: &zylos_pensar::Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Value {
+    let mut lista = Vec::new();
+    for bot in zylos_pensar::bots::listar(&cfg.pasta_bots) {
+        let mut item = serde_json::json!({"bot": bot.nome});
+        match zylos_pensar::preparar(cfg, ambiente, &bot.nome) {
+            Err(e) => {
+                item["viva"] = false.into();
+                item["detalhe"] = format!("não preparei o bot: {e}").into();
+            }
+            Ok(p) => {
+                item["provedor"] = p.provedor.nome.clone().into();
+                item["modelo"] = p.modelo.clone().into();
+                let prova = zylos_pensar::prova_vida::provar(
+                    &p.provedor,
+                    &p.modelo,
+                    &p.chave,
+                    p.tempo_limite.min(std::time::Duration::from_secs(60)),
+                )
+                .await;
+                let (viva, detalhe) = match prova {
+                    Ok(pv) => (pv.viva(), format!("{pv:?}")),
+                    Err(e) => (false, format!("{e:?}")),
+                };
+                // Por garantia, a chave nunca sai no detalhe, venha o erro de onde vier.
+                let chave = p.chave.expor();
+                let detalhe = if chave.len() >= 4 {
+                    detalhe.replace(chave, "***")
+                } else {
+                    detalhe
+                };
+                item["viva"] = viva.into();
+                item["detalhe"] = detalhe.chars().take(300).collect::<String>().into();
+            }
+        }
+        lista.push(item);
+    }
+    Value::Array(lista)
+}
+
+fn formatar_provas(v: &Value) -> String {
+    let mut s = String::from("\nProva de vida dos bots\n");
+    let provas = v.as_array().cloned().unwrap_or_default();
+    if provas.is_empty() {
+        s.push_str("  nenhum bot\n");
+    }
+    for p in &provas {
+        let marca = if p["viva"].as_bool() == Some(true) {
+            "ok"
+        } else {
+            "FAIL"
+        };
+        s.push_str(&format!(
+            "  [{marca}] {} ({}/{})\n",
+            p["bot"].as_str().unwrap_or("?"),
+            p["provedor"].as_str().unwrap_or("-"),
+            p["modelo"].as_str().unwrap_or("-"),
+        ));
+        if marca != "ok" {
+            s.push_str(&format!(
+                "       {}\n",
+                p["detalhe"].as_str().unwrap_or("?")
+            ));
+        }
+    }
+    s
+}
+
 pub async fn doutor(
     json: bool,
     curar: bool,
     economia: Option<&str>,
     banco: Option<&std::path::Path>,
+    provar: bool,
 ) -> anyhow::Result<()> {
     if let Some(id) = economia {
         return mostrar_economia(id, banco, json);
@@ -274,6 +347,10 @@ pub async fn doutor(
             "versao".into(),
             serde_json::to_value(crate::versao::situacao().await)?,
         );
+        if provar {
+            let cfg = zylos_pensar::Config::do_ambiente();
+            mapa.insert("prova_de_vida".into(), provar_bots(&cfg, &ambiente).await);
+        }
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
         let ffmpeg = verificar_programa("ffmpeg");
@@ -287,6 +364,10 @@ pub async fn doutor(
             "{}",
             crate::versao::formatar(&crate::versao::situacao().await)
         );
+        if provar {
+            let cfg = zylos_pensar::Config::do_ambiente();
+            print!("{}", formatar_provas(&provar_bots(&cfg, &ambiente).await));
+        }
     }
     Ok(())
 }
@@ -397,6 +478,68 @@ pub async fn sandbox(acao: SandboxAcao) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 63.3: só o bot cujo modelo repete a palavra-senha sai "ok"; recusa e eco ausente falham.
+    #[tokio::test]
+    async fn prova_de_vida_dos_bots() {
+        use axum::{routing::post, Json, Router};
+        let app = Router::new()
+            .route(
+                "/eco/chat/completions",
+                post(|Json(c): Json<Value>| async move {
+                    let t = c["messages"]
+                        .as_array()
+                        .and_then(|m| m.last())
+                        .map(|m| m["content"].clone());
+                    Json(serde_json::json!({"choices": [{"message": {"content": t}}]}))
+                }),
+            )
+            .route(
+                "/mudo/chat/completions",
+                post(|| async {
+                    Json(serde_json::json!({"choices": [{"message": {"content": "oi"}}]}))
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let d = tempfile::tempdir().unwrap();
+        let ficha = |nome: &str| {
+            format!("[[provedor]]\nnome = \"{nome}\"\nlingua = \"openai_chat\"\nendereco = \"{end}/{nome}\"\nnome_chave = \"K\"\n")
+        };
+        std::fs::write(
+            d.path().join("p.toml"),
+            format!("{}\n{}", ficha("eco"), ficha("mudo")),
+        )
+        .unwrap();
+        std::fs::write(d.path().join(".env"), "K=sk-teste\n").unwrap();
+        for (bot, prov) in [("a", "eco"), ("b", "mudo")] {
+            let b = d.path().join("bots").join(bot);
+            std::fs::create_dir_all(&b).unwrap();
+            std::fs::write(
+                b.join("bot.toml"),
+                format!("provedor = \"{prov}\"\nmodelo = \"m\"\n"),
+            )
+            .unwrap();
+            std::fs::write(b.join("ALMA.md"), "x").unwrap();
+        }
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: Some(d.path().join("p.toml")),
+            tempo_limite: std::time::Duration::from_secs(5),
+        };
+        let v = provar_bots(&cfg, &|_| None).await;
+        assert_eq!(v[0]["bot"], "a");
+        assert_eq!(v[0]["viva"], true, "{v}");
+        assert_eq!(v[1]["viva"], false, "{v}");
+        assert!(!v.to_string().contains("sk-teste"));
+        let s = formatar_provas(&v);
+        assert!(
+            s.contains("[ok] a (eco/m)") && s.contains("[FAIL] b"),
+            "{s}"
+        );
+    }
     use serde_json::json;
 
     #[test]

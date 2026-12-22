@@ -39,6 +39,8 @@ pub enum ErroProvedor {
         status: u16,
         trecho: String,
         espera_s: Option<u64>,
+        /// O provedor disse se vale repetir (cabeçalho `x-should-retry`); `None` = não disse.
+        repetir: Option<bool>,
     },
     Rede {
         motivo: String,
@@ -101,14 +103,17 @@ pub(crate) async fn cliente_da_ficha(
 /// Põe a chave no cabeçalho da língua. Sem chave (provedor local), não põe nada.
 pub(crate) fn por_chave(
     cab: &mut HeaderMap,
-    lingua: Lingua,
+    provedor: &Provedor,
     chave: &Segredo,
 ) -> Result<(), ErroProvedor> {
     if chave.vazio() {
         return Ok(());
     }
-    match lingua {
+    match provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => {}
+        Lingua::OpenaiChat if provedor.chave_em_x_api_key => {
+            cab.insert("x-api-key", valor_sensivel(chave.expor())?);
+        }
         Lingua::OpenaiChat => {
             cab.insert(
                 AUTHORIZATION,
@@ -126,7 +131,7 @@ pub(crate) fn por_chave(
 pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
+    por_chave(&mut cab, p.provedor, p.chave)?;
     match p.provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => {
@@ -225,7 +230,7 @@ pub fn extrair(lingua: Lingua, v: &Value) -> Result<String, ErroProvedor> {
 }
 
 /// Grava o recibo de saída antes do envio. Bloqueia se o registro falhar.
-fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
+pub(crate) fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
     let destino =
         zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::ProvedorIa, url);
     let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
@@ -253,7 +258,7 @@ pub async fn perguntar(
     recibo_saida(&url, &bytes, &chave_recibo)?;
     let mut cab = cab;
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    let resp = redirecionamento::enviar(
+    let mut resp = redirecionamento::enviar(
         &cliente,
         Envio {
             metodo: Method::POST,
@@ -272,12 +277,17 @@ pub async fn perguntar(
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let cab_resp = resp.headers().clone();
-    let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
+    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
+        Ok(t) => t,
+        Err(crate::corpo::Falha::Rede(e)) => return Err(erro_de_rede(e, &p)),
+        Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
+    };
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
+            repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {
@@ -317,7 +327,7 @@ pub fn montar_listagem(
     chave: &Segredo,
 ) -> Result<(String, HeaderMap), ErroProvedor> {
     let mut cab = HeaderMap::new();
-    por_chave(&mut cab, provedor.lingua, chave)?;
+    por_chave(&mut cab, provedor, chave)?;
     match provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => Ok((format!("{}/models", provedor.endereco), cab)),
@@ -358,7 +368,7 @@ pub async fn listar_modelos(
 ) -> Result<Vec<String>, ErroProvedor> {
     let (url, cab) = montar_listagem(provedor, chave)?;
     let cliente = cliente_da_ficha(cliente, provedor).await?;
-    let resp = redirecionamento::enviar(
+    let mut resp = redirecionamento::enviar(
         &cliente,
         Envio {
             metodo: Method::GET,
@@ -377,15 +387,17 @@ pub async fn listar_modelos(
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let cab_resp = resp.headers().clone();
-    let texto = resp
-        .text()
-        .await
-        .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
+    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
+        Ok(t) => t,
+        Err(crate::corpo::Falha::Rede(e)) => return Err(erro_de_rede_com(e, chave, tempo_limite)),
+        Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
+    };
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: crate::falhas::trecho_com_pedido(&texto, chave, &cab_resp),
             espera_s,
+            repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {
@@ -547,6 +559,17 @@ mod testes {
             ),
             None
         );
+    }
+
+    #[test]
+    fn ghostcli_manda_a_chave_em_x_api_key() {
+        let fab = de_fabrica();
+        let g = fab.iter().find(|p| p.nome == "ghostcli").unwrap();
+        let chave = crate::chaves::tests_segredo("k-1");
+        let (_, cab) = montar_listagem(g, &chave).unwrap();
+        assert_eq!(cab["x-api-key"], "k-1");
+        assert!(cab["x-api-key"].is_sensitive());
+        assert!(cab.get(AUTHORIZATION).is_none());
     }
 
     #[test]

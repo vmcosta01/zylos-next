@@ -20,14 +20,15 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use zylos_empresa::projeto::Autor;
+use zylos_pensar::config_inteira::UltimaValida;
 use zylos_prs::forja::Forja;
 use zylos_prs::pedido::{self, Evento, Separado};
-use zylos_prs::quem_pode::{Decisao, Pedinte, QuemPode};
+use zylos_prs::quem_pode::{Decisao, ModoProativo, Nivel, Pedinte, QuemPode};
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, Papel};
@@ -36,6 +37,7 @@ use crate::identidade::{Identidade, Papel};
 const MAX_VISTOS: usize = 2000;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Config {
     #[serde(default = "intervalo_padrao")]
     pub(crate) intervalo_s: u64,
@@ -48,6 +50,7 @@ fn intervalo_padrao() -> u64 {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RepoPorta {
     pub(crate) nome: String,
     pub(crate) projeto: String,
@@ -163,7 +166,11 @@ pub(crate) async fn uma_rodada(
         };
         let decisao = quem_pode.decidir(&lugar, &pedinte, chamou);
         let gera = decisao.gera_tarefa;
-        if chamou || gera {
+        // Inferido entra no registro mesmo sem tarefa (o "aceitaria" do modo observar, 43.5);
+        // com o modo desligado, não.
+        let inferido =
+            decisao.nivel == Nivel::Inferido && quem_pode.modo_proativo != ModoProativo::Desligado;
+        if chamou || gera || inferido {
             registros.push(Registro {
                 quando: agora.to_string(),
                 repo: repo.to_string(),
@@ -224,21 +231,36 @@ async fn aceitar(
 /// Hora da última consulta (o pulso bate a cada 20 s; a consulta respeita `intervalo_s`).
 static ULTIMA: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn ler_config() -> Option<Config> {
-    let texto = std::fs::read_to_string(crate::dados::caminho("porta-github.toml")).ok()?;
-    toml::from_str(&texto)
-        .map_err(|e| tracing::warn!(erro = %e, "porta-github.toml inválido; porta parada"))
-        .ok()
+/// F60.13: arquivo com erro é ignorado inteiro e a última versão válida continua.
+static CONFIG: UltimaValida<Config> = UltimaValida::nova();
+static QUEM_PODE: UltimaValida<QuemPode> = UltimaValida::nova();
+
+fn ler_config() -> Option<Arc<Config>> {
+    let caminho = crate::dados::caminho("porta-github.toml");
+    let l = CONFIG.ler("porta-github.toml", &caminho, |t| {
+        toml::from_str(t).map_err(|e| e.to_string())
+    });
+    if let Some(aviso) = l.aviso {
+        tracing::warn!("{aviso}");
+    }
+    l.valor
 }
 
-/// Sem arquivo = ninguém pede; arquivo inválido = `None` (a rodada não acontece).
-fn ler_quem_pode() -> Option<QuemPode> {
-    let Ok(texto) = std::fs::read_to_string(crate::dados::caminho("quem-pode.toml")) else {
-        return Some(QuemPode::default());
-    };
-    QuemPode::do_toml(&texto)
-        .map_err(|e| tracing::warn!(erro = %e, "porta do GitHub parada"))
-        .ok()
+/// Sem arquivo = ninguém pede; arquivo inválido sem versão anterior = `None` (a rodada não
+/// acontece).
+fn ler_quem_pode() -> Option<Arc<QuemPode>> {
+    let caminho = crate::dados::caminho("quem-pode.toml");
+    let existe = caminho.exists();
+    let l = QUEM_PODE.ler("quem-pode.toml", &caminho, |t| {
+        QuemPode::do_toml(t).map_err(|e| e.to_string())
+    });
+    if let Some(aviso) = l.aviso {
+        tracing::warn!("{aviso}");
+    }
+    if !existe {
+        return Some(Arc::new(QuemPode::default()));
+    }
+    l.valor
 }
 
 fn carregar_estado() -> Estado {
@@ -317,6 +339,37 @@ fn texto_da_tarefa(ev: &Evento, sep: &Separado) -> String {
     texto
 }
 
+/// 43.6: a regra de quem pode pedir, conferida de novo para quem pediu uma conversa que
+/// vai ser retomada. Origem que não é do GitHub, ou sem login, passa.
+pub(crate) fn autorizacao(quem_pode: &QuemPode, origem: &str) -> Result<(), String> {
+    let Some((lugar, login)) = origem.rsplit_once(" @") else {
+        return Ok(());
+    };
+    if !lugar.starts_with("github:") || login.is_empty() {
+        return Ok(());
+    }
+    let lugar = lugar.split_once('#').map_or(lugar, |(l, _)| l);
+    let pedinte = Pedinte { login, robo: false };
+    let d = quem_pode.decidir(lugar, &pedinte, true);
+    if d.gera_tarefa {
+        Ok(())
+    } else {
+        Err(format!("quem pediu não pode mais pedir: {}", d.motivo))
+    }
+}
+
+/// [`autorizacao`] com o `quem-pode.toml` de agora; sem o arquivo, a porta está desligada e
+/// nada muda. Arquivo ilegível recusa (a regra não pode ser conferida).
+pub(crate) fn reconferir(origem: &str) -> Result<(), String> {
+    let texto = match std::fs::read_to_string(crate::dados::caminho("quem-pode.toml")) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("quem-pode.toml ilegível: {e}")),
+    };
+    let qp = QuemPode::do_toml(&texto).map_err(|e| e.to_string())?;
+    autorizacao(&qp, origem)
+}
+
 /// Posta o pedido no chat do projeto e acorda o coordenador.
 fn criar_no_projeto(
     st: &ExecucoesState,
@@ -326,8 +379,9 @@ fn criar_no_projeto(
     ev: &Evento,
     sep: &Separado,
 ) -> Result<(), String> {
+    let origem = format!("github:{repo}#{} @{}", ev.numero, ev.autor);
     let autor = Autor::Fora {
-        origem: format!("github:{repo}#{} @{}", ev.numero, ev.autor),
+        origem: origem.clone(),
     };
     crate::coordenador::postar(
         st,
@@ -345,8 +399,8 @@ fn criar_no_projeto(
     };
     let motivo = format!(
         "Chegou um pedido do GitHub de @{} na issue/PR #{} de {repo}: abra uma conversa para \
-         ele e, quando houver resultado, responda na própria issue/PR #{}.",
-        ev.autor, ev.numero, ev.numero
+         ele com origem \"{}\" e, quando houver resultado, responda na própria issue/PR #{}.",
+        ev.autor, ev.numero, origem, ev.numero
     );
     crate::coordenador::acordar(st, &quem, projeto, motivo);
     Ok(())
@@ -400,8 +454,41 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
 mod testes {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn config_com_campo_desconhecido_e_recusada() {
+        // F60.13: `intervalo` (sem `_s`) seria ignorado em silêncio sem deny_unknown_fields.
+        let ok = "intervalo_s = 90\n[[repo]]\nnome = \"a/b\"\nprojeto = \"p\"\n";
+        assert!(toml::from_str::<Config>(ok).is_ok());
+        assert!(toml::from_str::<Config>("intervalo = 90\n").is_err());
+        let repo_ruim = "[[repo]]\nnome = \"a/b\"\nprojeto = \"p\"\ntenat = \"x\"\n";
+        assert!(toml::from_str::<Config>(repo_ruim).is_err());
+    }
     use zylos_prs::forja::ErroForja;
     use zylos_prs::modelo::{ArquivoMudado, Check, Pr};
+
+    #[test]
+    fn retomar_reconfere_quem_pediu() {
+        let antes = QuemPode::do_toml(
+            "[[regra]]\nlugar = \"github:dono/repo\"\npessoa = \"ana\"\nnivel = \"explicito\"\n",
+        )
+        .unwrap();
+        let origem = "github:dono/repo#7 @ana";
+        assert_eq!(autorizacao(&antes, origem), Ok(()));
+        // Ana saiu da lista depois de pedir: a conversa dela não volta sozinha.
+        let depois = QuemPode::do_toml(
+            "[[regra]]\nlugar = \"github:dono/repo\"\npessoa = \"bruno\"\nnivel = \"explicito\"\n",
+        )
+        .unwrap();
+        let erro = autorizacao(&depois, origem).unwrap_err();
+        assert!(
+            erro.starts_with("quem pediu não pode mais pedir: fora da lista"),
+            "{erro}"
+        );
+        // Outro lugar, ou origem que não é do GitHub, não é conferido aqui.
+        assert_eq!(autorizacao(&depois, "telegram:42 @ana"), Ok(()));
+        assert!(autorizacao(&depois, "github:dono/outro#1 @ana").is_err());
+    }
 
     #[derive(Default)]
     struct ForjaFalsa {
@@ -489,9 +576,19 @@ mod testes {
 
     /// Uma rodada; devolve os registros e quantas tarefas foram criadas.
     async fn rodada(forja: &ForjaFalsa, estado: &mut EstadoRepo) -> (Vec<Registro>, u32) {
-        let lista =
-            "[[regra]]\nlugar = \"github:d/r\"\npessoa = \"victor\"\nnivel = \"explicito\"\n";
-        let quem_pode = QuemPode::do_toml(lista).unwrap();
+        rodada_com(forja, estado, "").await
+    }
+
+    /// `extra` vai antes da lista (ex.: `modo_proativo`) e pode trazer mais regras.
+    async fn rodada_com(
+        forja: &ForjaFalsa,
+        estado: &mut EstadoRepo,
+        extra: &str,
+    ) -> (Vec<Registro>, u32) {
+        let lista = format!(
+            "{extra}\n[[regra]]\nlugar = \"github:d/r\"\npessoa = \"victor\"\nnivel = \"explicito\"\n"
+        );
+        let quem_pode = QuemPode::do_toml(&lista).unwrap();
         let mut criadas = 0;
         let mut criar = |_: &Evento, _: &Separado| {
             criadas += 1;
@@ -548,6 +645,30 @@ mod testes {
             .map(|r| (r.evento.as_str(), r.decisao.gera_tarefa))
             .collect();
         assert_eq!(vistos, [("comentario:3", false), ("comentario:4", false)]);
+    }
+
+    #[tokio::test]
+    async fn inferido_em_observar_so_registra_e_em_automatico_gera() {
+        let inferida =
+            "[[regra]]\nlugar = \"github:d/r\"\npessoa = \"ana\"\nnivel = \"inferido\"\n";
+        let f = forja(vec![evento(
+            "comentario:5",
+            "ana",
+            "o teste X está falhando",
+        )]);
+        let (registros, criadas) = rodada_com(&f, &mut estado(), inferida).await;
+        assert_eq!(criadas, 0);
+        assert!(f.fio.lock().unwrap().is_empty());
+        assert_eq!(registros.len(), 1);
+        assert!(registros[0].decisao.motivo.contains("aceitaria"));
+
+        let desligado = format!("modo_proativo = \"desligado\"\n{inferida}");
+        let (registros, criadas) = rodada_com(&f, &mut estado(), &desligado).await;
+        assert_eq!((registros.len(), criadas), (0, 0));
+
+        let automatico = format!("modo_proativo = \"automatico\"\n{inferida}");
+        let (_, criadas) = rodada_com(&f, &mut estado(), &automatico).await;
+        assert_eq!(criadas, 1);
     }
 
     #[tokio::test]

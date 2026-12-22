@@ -27,12 +27,14 @@ crates/zylos-browser/src/cdp.rs  # Comunica via WebSocket com o navegador local 
 crates/zylos-ferramentas/src/computador.rs  # Envia ações para o servidor de controle do computador local.
 crates/zylos-ferramentas/src/mcp.rs  # Cliente para interagir com servidores MCP locais ou controlados pelo gateway.
 crates/zylos-ferramentas/src/previa.rs  # Gera prévias executando scripts e consultando URLs de desenvolvimento locais.
+crates/zylos-ferramentas/src/acordar.rs  # Wake-on-LAN (F61.15): só manda o pacote mágico (FF×6 + MAC×16) por broadcast UDP na rede local; não leva dados da pessoa.
 crates/zylos-pensar/src/ciclo_local.rs  # Consulta saúde, status e lista de modelos de servidores LLM locais (Ollama).
 crates/zylos-pensar/src/descoberta.rs  # Descobre modelos e serviços de IA rodando na rede local via UDP/TCP.
 crates/zylos-sandbox/src/cliente.rs  # Cliente HTTP para interagir com o serviço de sandbox isolado local.
 crates/zylos-sandbox/src/executor_nativo.rs  # Executor de sandbox nativo que usa sockets UDP locais.
 
 # == Baixa coisas públicas ou só troca metadados (sem conteúdo da pessoa).
+apps/zylos-daemon/src/vigia.rs  # 63.15: GET vazio ao endereço que a pessoa configurou (ZYLOS_VIGIA_URL); não leva dado nenhum, só o sinal de vida.
 apps/zylos-cli/src/mods.rs  # Baixa módulos e atualizações públicas da rede.
 apps/zylos-gateway/src/coordenador.rs  # Só lê do GitHub o estado do PR (dono/repo/número), sem dados da pessoa.
 apps/zylos-gateway/src/crawl_api.rs  # Faz rastreamento e busca pública na web (crawl) sem enviar dados pessoais no corpo.
@@ -57,3 +59,11 @@ crates/zylos-egress/src/mitm.rs  # Só monta certificados; a rede aparece no tes
 crates/zylos-sandbox/src/ponte/mod.rs  # Ponte do Windows (F56.12): só repassa bytes do cano para a porta do proxy local, que já registra cada pedido.
 apps/zylos-gateway/src/computer_view_api.rs  # Rotas de API local com trechos exibidos sendo puramente testes unitários.
 crates/zylos-browser-takeover/src/lib.rs  # Trechos exibidos são testes acessando banco SQLite local e mocks de WebSocket.
+crates/zylos-pensar/src/corpo.rs  # Só lê o corpo de respostas que já passaram pelo recibo; o reqwest::get é do teste unitário contra servidor local.
+
+# == Sala de reunião (F49): só abrem soquetes no próprio gateway para quem está na chamada; nada vai a terceiros.
+apps/zylos-gateway/src/sala_api.rs  # F49.4/49.10: sinalização da sala e escuta UDP do TURN no próprio gateway; não envia dados a nenhum serviço de fora.
+apps/zylos-gateway/src/sala_sfu.rs  # F49.6: SFU embutido escuta UDP local e repassa a mídia só entre as pessoas da mesma sala.
+apps/zylos-gateway/src/sala_turn.rs  # F49.10: servidor TURN próprio; escuta UDP e retransmite só para as pessoas da sala (redes internas bloqueadas).
+apps/zylos-gateway/src/sala_turn/tcp.rs  # F49.10: TURN por TCP/TLS no próprio gateway; só repassa ao UDP local do TURN e do SFU.
+apps/zylos-gateway/src/terminais_api.rs  # F32.13: repassa /api/v1/terminais só ao daemon em 127.0.0.1; nada sai da máquina.

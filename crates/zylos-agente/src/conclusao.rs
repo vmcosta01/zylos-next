@@ -31,7 +31,7 @@ pub fn falsas_conclusoes(e: &Execucao) -> u32 {
 pub fn terminou_por_falsa_conclusao(e: &Execucao) -> bool {
     matches!(
         e.motivo_fim,
-        Some(MotivoFim::SemEvidencia | MotivoFim::SemVerificacao)
+        Some(MotivoFim::SemEvidencia | MotivoFim::SemVerificacao | MotivoFim::SemEntrega)
     )
 }
 

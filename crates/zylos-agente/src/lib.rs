@@ -16,6 +16,7 @@ pub mod ablacao;
 pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
+pub mod alvo_aprovado;
 pub mod analise_spec;
 pub mod arquivo_contexto;
 pub mod arriscada;
@@ -25,19 +26,24 @@ pub mod barreira_memoria;
 pub mod busca_contexto;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
+pub mod camadas;
 pub mod capturas;
 pub mod catalogo_memoria;
+pub mod catraca;
 pub mod ccr;
 pub mod cerebro;
 pub mod cerebro_agente;
 pub mod checklist_requisito;
 pub mod circuito;
+pub mod circulo;
+pub mod citacao_literal;
 pub mod cliente;
 pub mod conclusao;
 pub mod condicao;
 pub mod conselheiro;
 pub mod contaminacoes;
 pub mod contexto;
+pub mod contrato;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod decisao_forma;
@@ -46,14 +52,20 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+pub mod entrega;
+pub mod esbocos;
 pub mod esclarecer;
 pub mod especificacao;
+pub mod estado_compacto;
+pub mod estagios_plano;
 pub mod estimador;
 pub mod experiencia;
 pub mod f52_armazem;
 pub mod f52_detectores;
 pub mod f52_estagnacao;
 pub mod f52_fatos;
+pub mod f52_juiz;
+pub mod f52_poda;
 pub mod f52_sombra;
 pub mod ferramentas_texto;
 pub mod fidelidade;
@@ -65,36 +77,47 @@ pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
 pub mod humano;
+pub mod imagens_pedido;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
+pub mod juiz_imutavel;
 pub mod legendas;
 pub mod leitor_offline;
+pub mod leituras;
+pub mod lembranca;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
 pub mod minerador;
 pub mod minificar;
 pub mod modelo_economico;
+pub mod modo_direto;
 pub mod modos;
 pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
 pub mod otimizador;
+pub mod pacote_git;
 pub mod pedidos;
 pub mod pesquisa;
 pub mod piso_caminhos;
 mod plano;
+pub mod porte;
 pub mod pre_parada;
 pub mod programa;
 pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod rastro_pedidos;
 pub mod recibos;
+pub mod recompensa;
 pub mod reforcos;
 pub mod regras;
+pub mod regras_versao;
 mod resumo;
+pub mod resumo_extrativo;
 pub mod retencao;
 pub mod revisor;
+pub mod rota_fluxo;
 pub mod roteador;
 pub mod sessao_longa;
 pub mod skills_uso;
@@ -417,6 +440,8 @@ impl Execucao {
             atualizada_em: agora,
             ultima_assinatura: None,
             repeticoes: 0,
+            circulo: Default::default(),
+            aviso_circulo: None,
             aprovadas: Vec::new(),
             liberadas_revisor: Default::default(),
             origem: None,
@@ -426,6 +451,7 @@ impl Execucao {
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             categorias_abertas: Vec::new(),
+            ferramentas_podadas: Vec::new(),
             estado_cliente: None,
             ferramentas_cliente: Vec::new(),
             programador: None,
@@ -433,6 +459,8 @@ impl Execucao {
             previas: Default::default(),
             pesquisa: None,
             fontes_lidas: Default::default(),
+            leituras: Default::default(),
+            alvos_aprovacao: Default::default(),
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -441,6 +469,7 @@ impl Execucao {
             gasto_aprovado: Default::default(),
             recibos: Default::default(),
             verificacao_recibos: None,
+            medidas_ganchos: Vec::new(),
             rejeicoes_objetivo: 0,
             instrucoes_carregadas: Vec::new(),
             instrucoes_iniciais: false,
@@ -454,6 +483,9 @@ impl Execucao {
             tentativas_formato: 0,
             condicao_termino: None,
             voltas_condicao: 0,
+            entrega: None,
+            avisos_entrega: 0,
+            porte_conferido: false,
             ultima_chamada_modelo: None,
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
@@ -486,10 +518,36 @@ impl Execucao {
     /// avaliador diz que ela foi cumprida (ou falha quando ele diz que é impossível).
     pub fn pedir_condicao(&mut self, condicao: &str) -> Result<(), String> {
         let c = condicao::condicao_valida(condicao)?;
+        // F38.9: o objetivo pode trazer a entrega numa linha `Entrega: a.md, b.md`. Confere
+        // antes de mexer em qualquer coisa, para uma recusa não deixar meio objetivo fixado.
+        let ent = match (&self.entrega, entrega::do_texto(&c)) {
+            (None, Some(r)) => Some(r?),
+            _ => None,
+        };
         self.sistema.push_str("\n\n");
         self.sistema.push_str(&condicao::instrucao(&c));
+        if let Some(ent) = ent {
+            self.fixar_entrega(ent);
+        }
         self.condicao_termino = Some(c);
         Ok(())
+    }
+
+    /// Declara a entrega (F38.9): a execução só conclui quando esses arquivos existirem, com
+    /// conteúdo, na pasta da execução. Erro = lista recusada ou entrega já declarada.
+    pub fn pedir_entrega(&mut self, arquivos: &[String]) -> Result<(), String> {
+        if self.entrega.is_some() {
+            return Err("a entrega desta execução já foi declarada".into());
+        }
+        let ent = entrega::declarar(arquivos)?;
+        self.fixar_entrega(ent);
+        Ok(())
+    }
+
+    fn fixar_entrega(&mut self, ent: entrega::Entrega) {
+        self.sistema.push_str("\n\n");
+        self.sistema.push_str(&entrega::instrucao(&ent));
+        self.entrega = Some(ent);
     }
 
     /// Troca o modo de permissão (37.4) e deixa um passo `modo` no rastro. Devolve `false`
@@ -614,6 +672,8 @@ pub struct Agente {
     conselheiro: Option<Arc<conselheiro::Conselheiro>>,
     /// F40.3: verificação antes de encerrar.
     pre_parada: pre_parada::Config,
+    /// F38.10: tarefa grande começa no modo plano até a pessoa aprovar um resumo (desligado = None).
+    porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
@@ -725,6 +785,7 @@ impl Agente {
             juiz_risco: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
+            porte: None,
             observacoes_turnos: 0,
             experiencia: false,
             catalogo_memoria: false,
@@ -800,6 +861,121 @@ impl Agente {
     }
 
     /// A pasta da execução, canônica, se já existe.
+    /// C4: a leitura `c` (`arquivos.ler`) devolveu o mesmo que uma leitura anterior ainda
+    /// visível na conversa? Devolve a nota que substitui o conteúdo.
+    fn ja_lido(&self, e: &mut Execucao, c: &ChamadaFerramenta, partes: &[Parte]) -> Option<String> {
+        let [Parte::Texto { texto }] = partes else {
+            return None;
+        };
+        let caminho = c.argumentos["caminho"].as_str()?;
+        let chave = format!(
+            "{caminho}|{}|{}",
+            c.argumentos["inicio_linha"], c.argumentos["max_linhas"]
+        );
+        let passo = e.passos.len() as u32;
+        let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
+        let ainda_visivel = e.mensagens.iter().any(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => partes
+                .iter()
+                .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
+            _ => false,
+        });
+        ainda_visivel.then_some(nota)
+    }
+
+    /// Os caminhos que a chamada grava (C2).
+    fn alvos_da(&self, c: &ChamadaFerramenta) -> Vec<String> {
+        self.ferramentas
+            .perfil(&c.nome)
+            .map(|p| coordenacao::caminhos_gravados(p, &c.argumentos))
+            .unwrap_or_default()
+    }
+
+    /// Guarda a impressão dos alvos das chamadas pendentes, no momento do pedido (C2).
+    fn guardar_alvos(&self, e: &mut Execucao) {
+        e.alvos_aprovacao.clear();
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return;
+        };
+        for c in &e.pendentes {
+            let alvos = self.alvos_da(c);
+            if !alvos.is_empty() {
+                e.alvos_aprovacao
+                    .insert(c.id.clone(), alvo_aprovado::impressao(&raiz, &alvos));
+            }
+        }
+    }
+
+    /// Os alvos (caminhos) das chamadas pendentes cuja impressão mudou desde o pedido (C2).
+    fn alvos_que_mudaram(
+        &self,
+        e: &Execucao,
+        guardadas: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<String> {
+        if guardadas.is_empty() {
+            return Vec::new();
+        }
+        // Sem a pasta para conferir, a aprovação não vale às cegas: todos contam como mudados.
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return e
+                .pendentes
+                .iter()
+                .filter(|c| guardadas.contains_key(&c.id))
+                .flat_map(|c| self.alvos_da(c))
+                .collect();
+        };
+        let atuais: Vec<(String, String)> = e
+            .pendentes
+            .iter()
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    alvo_aprovado::impressao(&raiz, &self.alvos_da(c)),
+                )
+            })
+            .collect();
+        let ids = alvo_aprovado::mudaram(guardadas, &atuais);
+        e.pendentes
+            .iter()
+            .filter(|c| ids.contains(&c.id))
+            .flat_map(|c| self.alvos_da(c))
+            .collect()
+    }
+
+    /// Catraca de asserções (C1) nos arquivos que a execução gravou.
+    fn catraca_editados(&self, e: &Execucao) -> Vec<String> {
+        if e.pre_parada.editados.is_empty() {
+            return Vec::new();
+        }
+        match self.raiz_canonica(e) {
+            Some(raiz) => catraca::conferir_editados(&raiz, &e.pre_parada.editados),
+            None => Vec::new(),
+        }
+    }
+
+    /// Esboços (C6) nos arquivos que a execução gravou, como `arquivo:linha: texto`.
+    fn esbocos_editados(&self, e: &Execucao) -> Vec<String> {
+        if e.pre_parada.editados.is_empty() {
+            return Vec::new();
+        }
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return Vec::new();
+        };
+        let mut achados = Vec::new();
+        for rel in &e.pre_parada.editados {
+            let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) else {
+                continue;
+            };
+            let Ok(texto) = std::fs::read_to_string(&abs) else {
+                continue;
+            };
+            for (linha, trecho) in esbocos::stubs_no_texto(rel, &texto) {
+                achados.push(format!("{rel}:{linha}: {trecho}"));
+            }
+        }
+        achados
+    }
+
     fn raiz_canonica(&self, e: &Execucao) -> Option<std::path::PathBuf> {
         self.pasta_da(e).and_then(|p| p.canonicalize().ok())
     }
@@ -1103,6 +1279,13 @@ impl Agente {
         self
     }
 
+    /// Liga a regra F38.10: tarefa grande (sem "teste rápido") começa no modo plano e nada
+    /// muda até a pessoa aprovar o resumo apresentado com `plano.apresentar`.
+    pub fn com_porte(mut self, cfg: porte::Config) -> Self {
+        self.porte = Some(cfg);
+        self
+    }
+
     /// Liga a compactação das observações antigas (F40.4, `[contexto]
     /// observacoes_apos_turnos`): resultado de ferramenta com `turnos` ou mais respostas do
     /// modelo depois dele fica só com o começo e o fim. `0` desliga.
@@ -1198,6 +1381,7 @@ impl Agente {
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
             teste_falhou: e.laco_testes.teste_falhou,
+            nao_carregar: e.limites.nao_carregar.clone(),
         })
     }
 
@@ -1447,6 +1631,146 @@ impl Agente {
         }
         self.conselheiro = Some(c);
         self
+    }
+
+    /// F52.4: limite duro de [`f52_estagnacao::LIMITE_DURO`] vezes o p90 dos passos das
+    /// execuções que deram certo no bot (o juiz não veta). Em sombra (padrão de
+    /// `ZYLOS_F52_ENVELOPE`) só anuncia uma vez; ligado, devolve `true` e a execução para com
+    /// o motivo no erro. Sem envelope (menos de 5 amostras) nunca age.
+    async fn passou_envelope_f52(
+        &self,
+        e: &mut Execucao,
+        envelope: &mut Option<f52_estagnacao::Envelope>,
+        anunciou: &mut bool,
+    ) -> bool {
+        let Some(pasta) = &self.fatos_projeto else {
+            return false;
+        };
+        let modo = f52_sombra::modo("envelope");
+        if modo == f52_sombra::Modo::Desligado || *anunciou {
+            return false;
+        }
+        if envelope.is_none() {
+            let ap = f52_armazem::carregar(pasta, &e.bot).await;
+            let v: Vec<u32> = ap.sucessos.into_iter().collect();
+            *envelope = Some(f52_estagnacao::envelope(&v));
+        }
+        let Some(env) = envelope.as_ref() else {
+            return false;
+        };
+        let passos = e.passos.len() as u32;
+        if !f52_estagnacao::passou_limite_duro(env, passos) {
+            return false;
+        }
+        *anunciou = true;
+        let p90 = env.p90.unwrap_or(0);
+        let ligado = modo == f52_sombra::Modo::Ligado;
+        let a = f52_sombra::Anuncio {
+            item: "52.4",
+            acao: format!(
+                "{} em {passos} passos: {}x o típico deste bot (~{p90})",
+                if ligado { "parou" } else { "parar" },
+                f52_estagnacao::LIMITE_DURO
+            ),
+            agiu: ligado,
+        };
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+        e.fechar_passo(i);
+        if ligado && e.erro.is_none() {
+            e.erro = Some(format!(
+                "parou em {passos} passos: execuções que dão certo neste bot terminam em ~{p90} \
+                 (limite de {}x)",
+                f52_estagnacao::LIMITE_DURO
+            ));
+        }
+        ligado
+    }
+
+    /// F52.5: juiz de "preso". Só abre depois do portão grátis (espiral ou além do envelope do
+    /// projeto) e com espera crescente entre julgamentos. Em sombra (padrão de
+    /// `ZYLOS_F52_JUIZ`) só anuncia que chamaria o juiz; ligado, pergunta ao modelo do
+    /// conselheiro (ou ao da execução) com um resumo sem conteúdo de arquivo, manda UM recado ao
+    /// modelo e, se seguir preso, avisa a pessoa. Nunca para a execução; o custo entra na conta.
+    async fn julgar_se_preso(&self, e: &mut Execucao, juiz: &mut f52_juiz::Juiz) {
+        let modo = f52_sombra::modo("juiz");
+        // A espera entre julgamentos conta chamadas de ferramenta, não todos os passos.
+        let passo = e
+            .passos
+            .iter()
+            .filter(|p| p.tipo == TipoPasso::Ferramenta)
+            .count() as u32;
+        if modo == f52_sombra::Modo::Desligado
+            || !juiz.pode_julgar(passo)
+            || f52_estagnacao::medir(e).falhas < 2
+        {
+            return;
+        }
+        let env = match &self.fatos_projeto {
+            Some(pasta) => {
+                let ap = f52_armazem::carregar(pasta, &e.bot).await;
+                let v: Vec<u32> = ap.sucessos.into_iter().collect();
+                f52_estagnacao::envelope(&v)
+            }
+            None => f52_estagnacao::envelope(&[]),
+        };
+        if !f52_juiz::portao_gratis(e, &env) {
+            return;
+        }
+        juiz.agendar(passo);
+        let resumo = f52_juiz::resumo(e, &env);
+        if modo == f52_sombra::Modo::Sombra {
+            let a = f52_sombra::Anuncio {
+                item: "52.5",
+                acao: format!("chamar o juiz de preso no passo {passo}"),
+                agiu: false,
+            };
+            let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+            e.fechar_passo(i);
+            return;
+        }
+        let cerebro = self
+            .conselheiro
+            .as_ref()
+            .map(|c| c.cerebro().clone())
+            .unwrap_or_else(|| self.cerebro.clone());
+        let msgs = [Mensagem::usuario(f52_juiz::pergunta(&resumo))];
+        let r = cerebro.pensar("", &msgs, &[]).await;
+        let veredito = match r {
+            Ok(r) => {
+                if let Some(uso) = &r.uso {
+                    e.gasto.somar_uso(uso);
+                    if let Some(custo) = self
+                        .precificador
+                        .as_ref()
+                        .and_then(|p| p.custo_usd(cerebro.provedor(), cerebro.modelo(), uso))
+                    {
+                        e.gasto.somar_custo(custo);
+                    }
+                }
+                f52_juiz::ler_veredito(&r.texto())
+            }
+            Err(err) => {
+                tracing::warn!(erro = ?err, "juiz de preso indisponível");
+                None
+            }
+        };
+        let acao = juiz.decidir(veredito.as_ref());
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "f52_juiz": { "veredito": veredito, "acao": acao } }),
+        );
+        e.fechar_passo(i);
+        match acao {
+            f52_juiz::Acao::Recado(t) => e.mensagens.push(Mensagem::usuario(t)),
+            f52_juiz::Acao::AvisarPessoa(t) => {
+                let ev = EventoAgente::Progresso {
+                    id_chamada: "f52.juiz".into(),
+                    texto: t,
+                };
+                self.emitir(&ev, e).await;
+            }
+            f52_juiz::Acao::Nada => {}
+        }
     }
 
     /// F37.9: depois de falhas seguidas, pergunta ao conselheiro e põe a resposta para o modelo.
@@ -1718,6 +2042,15 @@ impl Agente {
     /// sistema, uma vez por execução.
     fn carregar_instrucoes(&self, e: &mut Execucao) {
         self.carregar_simplicidade(e);
+        self.conferir_porte(e);
+        // F38.9: a tarefa pode declarar a entrega numa linha `Entrega: ...`.
+        if e.entrega.is_none() {
+            // Linha recusada aqui não para a tarefa: fica sem entrega, como antes da regra
+            // (pelo pedido e pelo `/objetivo`, a recusa volta para a pessoa).
+            if let Some(Ok(ent)) = entrega::do_texto(&e.tarefa) {
+                e.fixar_entrega(ent);
+            }
+        }
         let Some(o) = &self.instrucoes else { return };
         if e.instrucoes_iniciais {
             return;
@@ -1729,6 +2062,41 @@ impl Agente {
             &mut e.instrucoes_carregadas,
         );
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
+    }
+
+    /// F38.10: uma vez por execução principal, mede a tarefa. Grande e sem "teste rápido":
+    /// começa no modo plano (nada muda até a pessoa aprovar o resumo). Grande com "teste
+    /// rápido": segue, e o motivo fica num passo. Sem pessoa para aprovar (`sem_perguntar`)
+    /// ou já no modo plano, só registra.
+    fn conferir_porte(&self, e: &mut Execucao) {
+        let Some(cfg) = &self.porte else { return };
+        if e.porte_conferido || e.pai_id.is_some() {
+            return;
+        }
+        e.porte_conferido = true;
+        let (motivo, teste_rapido, nota) = match porte::decidir(cfg, &e.tarefa) {
+            porte::Decisao::Seguir => return,
+            porte::Decisao::SeguirRegistrado(m) => (m, true, None),
+            porte::Decisao::ExigirResumo { motivo, nota } => (motivo, false, Some(nota)),
+        };
+        let modo = e.aprovacao.modo;
+        let exige =
+            nota.is_some() && !matches!(modo, ModoPermissao::Plano | ModoPermissao::SemPerguntar);
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({
+                "porte": motivo,
+                "teste_rapido": teste_rapido,
+                "resumo_antes": exige,
+                "modo": modo,
+            }),
+        );
+        e.fechar_passo(i);
+        if let (true, Some(nota)) = (exige, nota) {
+            e.trocar_modo(ModoPermissao::Plano, Some("porte"));
+            e.sistema.push_str("\n\n");
+            e.sistema.push_str(&nota);
+        }
     }
 
     /// As regras do simplificador entram no começo da tarefa de código, uma vez por execução:
@@ -1853,6 +2221,7 @@ impl Agente {
         if self.ganchos_inicio(e).await {
             self.lembrar_experiencias(e).await;
             self.mostrar_fatos_projeto(e).await;
+            self.podar_ferramentas(e).await;
             self.mostrar_catalogo_memoria(e).await;
             self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
@@ -1902,16 +2271,40 @@ impl Agente {
     /// roda de novo com a mesma chave só se a ferramenta for idempotente; senão para em
     /// `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa confirmar.
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, true).await;
+    }
+
+    /// Como [`Agente::recuperar`], para uma cópia bifurcada de um passo: o zylos não caiu,
+    /// então a nota de retomada (43.8) não entra.
+    pub async fn seguir_copia(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, false).await;
+    }
+
+    async fn seguir_do_checkpoint(
+        &self,
+        e: &mut Execucao,
+        cancelar: CancellationToken,
+        caiu: bool,
+    ) {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
-            duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
+            duravel::Retomada::Continuar => {
+                if caiu {
+                    duravel::anotar_retomada(e);
+                }
+                self.continuar(e, &cancelar).await;
+            }
             duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
                 let base = e.gasto.base_relogio();
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
+                }
+                // Depois dos resultados: eles têm que vir logo após o pedido do modelo.
+                if caiu {
+                    duravel::anotar_retomada(e);
                 }
                 self.continuar(e, &cancelar).await;
             }
@@ -1933,7 +2326,7 @@ impl Agente {
     pub async fn retomar(
         &self,
         e: &mut Execucao,
-        decisao: Decisao,
+        mut decisao: Decisao,
         cancelar: CancellationToken,
     ) -> Result<(), ErroAgente> {
         if !e.estado.aguardando() {
@@ -1985,6 +2378,19 @@ impl Agente {
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
                 return Ok(());
+            }
+        }
+        // CÓRTEX C2: arquivo que mudou entre o pedido e a aprovação derruba a aprovação.
+        let guardadas = std::mem::take(&mut e.alvos_aprovacao);
+        if decisao.aprovar {
+            let mudaram = self.alvos_que_mudaram(e, &guardadas);
+            if !mudaram.is_empty() {
+                decisao.aprovar = false;
+                decisao.motivo = Some(format!(
+                    "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
+                     conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
+                    mudaram.join(", ")
+                ));
             }
         }
         let pendentes = std::mem::take(&mut e.pendentes);
@@ -2283,6 +2689,9 @@ impl Agente {
         if let Some(k) = &self.recibos {
             e.verificacao_recibos = Some(recibos::verificar(k, e, self.ferramentas.nomes()));
         }
+        if let Some(g) = &self.ganchos {
+            e.medidas_ganchos = g.motor().medidas();
+        }
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
             e.erro = Some(match motivo {
                 MotivoFim::LimitePassos => format!(
@@ -2404,6 +2813,17 @@ impl Agente {
         // F39.14: perto do fim de custo, passos ou tempo, o modelo é avisado uma vez para fechar.
         // Na volta depois de uma pausa (aprovação, pergunta) o aviso já dado não se repete.
         let mut avisou_fechamento = e.passos.iter().any(|p| p.detalhe["aviso"] == "fechamento");
+        let mut juiz_f52 = f52_juiz::Juiz::default();
+        // F52.4: o envelope do bot (carregado na primeira volta) e se o limite já foi anunciado.
+        let mut envelope_f52: Option<f52_estagnacao::Envelope> = None;
+        // Depois de uma pausa, o anúncio já feito não se repete (como o aviso de fechamento).
+        let mut anunciou_limite_f52 = e.passos.iter().any(|p| {
+            p.detalhe["f52"].as_array().is_some_and(|ls| {
+                ls.iter()
+                    .filter_map(|l| l.as_str())
+                    .any(|l| l.contains("52.4]"))
+            })
+        });
         // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
         let mut compactou_por_falha = false;
         loop {
@@ -2430,6 +2850,14 @@ impl Agente {
                     .await;
             }
             self.trocar_para_economico(e);
+            if self
+                .passou_envelope_f52(e, &mut envelope_f52, &mut anunciou_limite_f52)
+                .await
+            {
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
+                    .await;
+            }
             if !avisou_fechamento {
                 if let Some(nota) = aviso_de_fechamento(e) {
                     avisou_fechamento = true;
@@ -2440,14 +2868,29 @@ impl Agente {
             }
             self.aplicar_orientacoes(e).await;
             self.aconselhar_se_travado(e).await;
+            self.julgar_se_preso(e, &mut juiz_f52).await;
             // F39.18: o limite de contexto.recuperar_faixa vale por passo.
             e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
             self.compactar_observacoes(e);
+            // F44.6: pedido novo depois da compactação traz de volta os trechos arquivados que
+            // casam com ele (desligado por padrão até o 57.7 no PC).
+            if lembranca::renovar(e) {
+                let i = e.novo_passo(TipoPasso::Coordenacao, json!({"lembranca": true}));
+                e.fechar_passo(i);
+            }
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
+            if let Some(aviso) = e.aviso_circulo.take() {
+                match e.mensagens.last_mut() {
+                    Some(Mensagem::ResultadoFerramenta { partes, .. }) => {
+                        partes.push(Parte::texto(aviso))
+                    }
+                    _ => e.mensagens.push(Mensagem::usuario(aviso)),
+                }
+            }
             // F41: `inicio_turno` (só contexto, não barra).
             self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
                 .await;
@@ -2455,7 +2898,32 @@ impl Agente {
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
             dobras::encurtar_reversivel(e);
             economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos);
-            let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
+            // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
+            if !e.ferramentas_podadas.is_empty() {
+                let chamadas: Vec<String> = e
+                    .passos
+                    .iter()
+                    .filter(|p| p.tipo == TipoPasso::Ferramenta)
+                    .filter_map(|p| p.detalhe["nome"].as_str().map(String::from))
+                    .collect();
+                if f52_poda::chamou_podada(&e.ferramentas_podadas, &chamadas) {
+                    e.ferramentas_podadas.clear();
+                    let a = f52_sombra::Anuncio {
+                        item: "52.3",
+                        acao: "o modelo chamou uma ferramenta podada: voltam todas".into(),
+                        agiu: true,
+                    };
+                    let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+                    e.fechar_passo(i);
+                }
+            }
+            let podadas = &e.ferramentas_podadas;
+            let ofertadas: Vec<_> = todas
+                .iter()
+                .filter(|d| !podadas.contains(&d.nome))
+                .cloned()
+                .collect();
+            let mut definicoes = economia::definicoes_da_volta(&ofertadas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
             definicoes.extend(cliente::definicoes(e));
@@ -2499,7 +2967,18 @@ impl Agente {
                 .await;
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
+            // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
             let historico = nomes.no_historico(&e.mensagens);
+            let historico = if imagens_pedido::contar_imagens(&historico)
+                > imagens_pedido::MAX_IMAGENS_NO_PEDIDO
+            {
+                std::borrow::Cow::Owned(imagens_pedido::so_as_ultimas_imagens(
+                    historico.into_owned(),
+                    imagens_pedido::MAX_IMAGENS_NO_PEDIDO,
+                ))
+            } else {
+                historico
+            };
             let usa_especificacoes = e.aprovacao.modo == ModoPermissao::Plano
                 && self
                     .pasta_da(e)
@@ -2537,6 +3016,7 @@ impl Agente {
                                 segundos: a.segundos,
                                 ate: a.ate,
                                 motivo: a.motivo,
+                                desde: a.desde,
                             };
                             self.avisar(&ev, &*e).await;
                         }
@@ -2646,7 +3126,7 @@ impl Agente {
                 self.emitir(&EventoAgente::Raciocinio { texto: pensado }, e)
                     .await;
             }
-            let texto = resposta.texto();
+            let mut texto = resposta.texto();
             if !texto.trim().is_empty() {
                 self.emitir(
                     &EventoAgente::Texto {
@@ -2790,6 +3270,7 @@ impl Agente {
                         e.motivos_aprovacao = Default::default();
                         e.pendentes = vec![chamada];
                         e.estado = EstadoExecucao::AguardandoAprovacao;
+                        self.guardar_alvos(e);
                         let chamadas = e.pendentes.clone();
                         return self
                             .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -2955,6 +3436,55 @@ impl Agente {
                         e.mensagens.push(Mensagem::usuario(nota));
                         continue;
                     }
+                    // CÓRTEX C6: esboço nos arquivos editados barra o "terminei" (libera
+                    // na 4ª insistência, com aviso na resposta).
+                    let achados = self.esbocos_editados(e);
+                    match esbocos::conferir_esbocos(&mut e.pre_parada.insistencias_esboco, &achados)
+                    {
+                        Some(esbocos::Esbocos::Barra(nota)) => {
+                            let i =
+                                e.novo_passo(TipoPasso::Verificacao, json!({"esbocos": &achados}));
+                            e.fechar_passo(i);
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
+                        }
+                        Some(esbocos::Esbocos::Libera(aviso)) => {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"esbocos": &achados, "aviso": &aviso}),
+                            );
+                            e.fechar_passo(i);
+                            texto.push_str(&format!("\n\n⚠️ Aviso: {aviso}"));
+                        }
+                        None => {}
+                    }
+                    // CÓRTEX C1: teste apagado, asserção a menos ou `assert!(true)` novo nos
+                    // arquivos editados impede concluir.
+                    let piores = self.catraca_editados(e);
+                    if !piores.is_empty() {
+                        let i = e.novo_passo(TipoPasso::Verificacao, json!({"catraca": &piores}));
+                        e.fechar_passo(i);
+                        if e.pre_parada.avisos_catraca >= pre_parada::MAX_AVISOS {
+                            e.resposta = Some(texto);
+                            e.erro = Some(format!(
+                                "encerrou com testes mais fracos que no último commit: {}",
+                                piores.join("; ")
+                            ));
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
+                                .await;
+                        }
+                        e.pre_parada.avisos_catraca += 1;
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "{} Ainda não pode terminar: os testes ficaram mais fracos que no \
+                             último commit ({}). Devolva os testes e as asserções, ou troque por \
+                             asserções que provem o comportamento novo. Se o teste estava \
+                             errado, diga isso com clareza na resposta.",
+                            catraca::NOTA_CATRACA,
+                            piores.join("; ")
+                        )));
+                        continue;
+                    }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
                     let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
                     // Só a execução principal com poder de delegar pede o simplificador
@@ -2987,6 +3517,42 @@ impl Agente {
                             return self
                                 .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
                                 .await;
+                        }
+                    }
+                    // F38.9: com entrega declarada, só encerra quando ela existe.
+                    if let (Some(_), None) = (&e.entrega, self.pasta_da(e)) {
+                        // Sem pasta não há como conferir: falha fechada, nunca conclui no escuro.
+                        e.resposta = Some(texto);
+                        e.erro = Some(
+                            "entrega declarada, mas a execução não tem pasta para conferir".into(),
+                        );
+                        return self
+                            .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEntrega)
+                            .await;
+                    }
+                    if let (Some(ent), Some(pasta)) = (e.entrega.clone(), self.pasta_da(e)) {
+                        let d = entrega::decidir(&ent, &pasta, &mut e.avisos_entrega);
+                        if d != entrega::Decisao::Encerrar {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"entrega": ent.arquivos, "faltando": entrega::faltando(&ent, &pasta)}),
+                            );
+                            e.fechar_passo(i);
+                        }
+                        match d {
+                            entrega::Decisao::Encerrar => {}
+                            entrega::Decisao::Continuar(nota) => {
+                                self.descartar_texto(e, &texto, "entrega").await;
+                                e.mensagens.push(Mensagem::usuario(nota));
+                                continue;
+                            }
+                            entrega::Decisao::Falhar(m) => {
+                                e.resposta = Some(texto);
+                                e.erro = Some(m);
+                                return self
+                                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEntrega)
+                                    .await;
+                            }
                         }
                     }
                 }
@@ -3298,6 +3864,7 @@ impl Agente {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
+                self.guardar_alvos(e);
                 let chamadas = e.pendentes.clone();
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -3319,6 +3886,7 @@ impl Agente {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
+                self.guardar_alvos(e);
                 let chamadas = e.pendentes.clone();
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
@@ -3701,6 +4269,14 @@ impl Agente {
                     .await;
                 return Fim::Para;
             }
+        }
+        // 63.22: o mesmo conjunto de chamadas voltando na janela (mesmo sem ser seguido).
+        if let Some(aviso) = e.circulo.registrar(circulo::impressao(&chamadas)) {
+            tracing::warn!(execucao = %e.id, "agente andando em círculo");
+            e.novo_passo(TipoPasso::Coordenacao, json!({ "circulo": &aviso }));
+            let i = e.passos.len() - 1;
+            e.fechar_passo(i);
+            e.aviso_circulo = Some(aviso);
         }
 
         // F56.16: a pessoa assumiu a tela que o bot usa: para na hora, sem clicar por cima.
@@ -4228,6 +4804,13 @@ impl Agente {
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
+            // CÓRTEX C4: reler o mesmo trecho sem mudança, com a leitura anterior ainda na
+            // conversa, devolve só a nota "já lido".
+            if !erro && c.nome == "arquivos.ler" {
+                if let Some(nota) = self.ja_lido(e, &c, &partes) {
+                    partes = vec![Parte::texto(nota)];
+                }
+            }
             // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
             // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.
             let rodou = !cancelada && !nao_rodam.contains(&c.id);
@@ -4241,6 +4824,16 @@ impl Agente {
                     erro,
                     passou_teste,
                 );
+                // C6/C1: o que foi gravado é conferido antes de encerrar.
+                if rodou && !erro {
+                    if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                        for cam in coordenacao::caminhos_gravados(p, &c.argumentos) {
+                            if e.pre_parada.editados.len() < pre_parada::MAX_EDITADOS {
+                                e.pre_parada.editados.insert(cam);
+                            }
+                        }
+                    }
+                }
                 // Quem já chamou o simplificador (pelo /simplificar ou por conta própria)
                 // não recebe o pedido de novo.
                 if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {
@@ -4355,6 +4948,25 @@ impl Agente {
                     if !novas.is_empty() {
                         notas.push(regras::nota_da_pasta(&novas));
                     }
+                }
+            }
+            // F45.2: busca ou listagem não devolve linhas de arquivos em "não carregue".
+            if !e.limites.nao_carregar.is_empty() {
+                let pasta = self.pasta_da(e);
+                let mut fora = 0;
+                for p in partes.iter_mut() {
+                    if let Parte::Texto { texto } = p {
+                        fora += crate::contrato::filtrar_linhas(
+                            &e.limites.nao_carregar,
+                            texto,
+                            pasta.as_deref(),
+                        );
+                    }
+                }
+                if fora > 0 {
+                    notas.push(format!(
+                        "({fora} linha(s) de arquivos em \"não carregue\" saíram do resultado.)"
+                    ));
                 }
             }
             for n in notas {
@@ -4963,6 +5575,7 @@ impl Agente {
             ganchos: self.ganchos.clone(),
             observadores: self.observadores.clone(),
             pasta: self.pasta_da(pai),
+            juiz: juiz_imutavel::do_ambiente(),
         })
     }
 
@@ -5213,6 +5826,46 @@ impl Agente {
         e.fechar_passo(i);
     }
 
+    /// F52.3: no início, as ferramentas sem uso no bot. Em sombra (`ZYLOS_F52_PODA=sombra`)
+    /// só anuncia quantas sairiam e quantos tokens por volta isso pouparia; ligada, tira da
+    /// lista desta execução (voltam todas se o modelo chamar uma delas).
+    async fn podar_ferramentas(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        let modo = f52_sombra::modo("poda");
+        // A lista é decidida uma vez por execução (estável para o cache de prefixo).
+        if modo == f52_sombra::Modo::Desligado || !e.ferramentas_podadas.is_empty() {
+            return;
+        }
+        let defs = self.ferramentas.definicoes();
+        let nomes: Vec<String> = defs.iter().map(|d| d.nome.clone()).collect();
+        let ap = f52_armazem::carregar(pasta, &e.bot).await;
+        let podadas = ap.uso.podadas(&nomes, ap.execucoes + 1);
+        if podadas.is_empty() {
+            return;
+        }
+        let tokens = f52_poda::tokens_por_volta(&defs, &podadas);
+        let mostra: Vec<&str> = podadas.iter().take(5).map(String::as_str).collect();
+        let mais = if podadas.len() > 5 { ", …" } else { "" };
+        let ligada = modo == f52_sombra::Modo::Ligado;
+        let a = f52_sombra::Anuncio {
+            item: "52.3",
+            acao: format!(
+                "{} {} ferramenta(s) sem uso ({}{mais}), ~{tokens} tokens por volta",
+                if ligada { "tirou" } else { "tirar" },
+                podadas.len(),
+                mostra.join(", ")
+            ),
+            agiu: ligada,
+        };
+        if ligada {
+            e.ferramentas_podadas = podadas;
+        }
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+        e.fechar_passo(i);
+    }
+
     /// F52: ao terminar, aprende com a execução (fatos, espiral, envelope) e guarda por bot.
     /// O que faria vira um passo com as linhas de anúncio; nada disso vai ao modelo.
     async fn aprender_fatos_projeto(&self, e: &mut Execucao) {
@@ -5222,7 +5875,20 @@ impl Agente {
         if f52_sombra::modo("fatos") == f52_sombra::Modo::Desligado {
             return;
         }
-        let p = f52_armazem::aprender_e_guardar(pasta, e).await;
+        // 52.3: só o que o modelo viu de fato (sem as podadas e, no modo preguiçoso, só as
+        // categorias abertas); `ABRIR` não conta.
+        let existentes: Vec<_> = self.ferramentas.definicoes();
+        let nomes: Vec<String> = existentes.iter().map(|d| d.nome.clone()).collect();
+        let todas: Vec<_> = existentes
+            .into_iter()
+            .filter(|d| !e.ferramentas_podadas.contains(&d.nome))
+            .collect();
+        let ofertadas: Vec<String> = economia::definicoes_da_volta(&todas, &e.categorias_abertas)
+            .into_iter()
+            .map(|d| d.nome)
+            .filter(|n| n != economia::ABRIR)
+            .collect();
+        let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas, &nomes).await;
         if p.anuncios.is_empty() {
             return;
         }
@@ -5559,6 +6225,8 @@ impl Agente {
             tirar_raciocinio(e);
             // F56.4: o grafo de trabalho atravessa a compactação inteiro.
             dobras::renovar_nota_do_grafo(e);
+            // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
+            estado_compacto::renovar(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({
@@ -5780,6 +6448,7 @@ fn caracteres_partes(partes: &[Parte]) -> usize {
             Parte::Raciocinio { texto, cifrado, .. } => {
                 texto.len() + cifrado.as_ref().map_or(0, String::len)
             }
+            Parte::Bloco { bruto } => bruto.to_string().len(),
         })
         .sum()
 }
@@ -5795,6 +6464,8 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
             .max_custo_usd
             .map(|m| ((m - gasto) / n as f64).max(0.0)),
         sem_juiz_objetivo: e.limites.sem_juiz_objetivo,
+        // F45.2: o subagente também não lê o que a etapa exclui.
+        nao_carregar: e.limites.nao_carregar.clone(),
     }
 }
 

@@ -2,7 +2,7 @@
 
 use super::alvo::Direcao;
 use super::blocos::Bloco;
-use super::laco::{Contexto, Desfecho, Propositor, Proposta, Revisor};
+use super::laco::{texto_do_desfecho, Contexto, Estrategista, Propositor, Proposta, Revisor};
 use async_trait::async_trait;
 use zylos_pensar::{Config, Resposta};
 
@@ -48,6 +48,56 @@ impl RevisorBot {
             cliente: zylos_pensar::reqwest::Client::new(),
             bot: bot.to_string(),
         }
+    }
+}
+
+/// Quem pede direção nova quando o laço empaca (F43.17): o bot do propositor com outra
+/// pergunta, mais as perguntas abertas da pauta do pesquisador (33.6), se houver.
+pub struct EstrategistaBot {
+    /// O mesmo bot do propositor.
+    pub propositor: PropositorBot,
+    /// Perguntas da pauta do pesquisador, oferecidas como ideias.
+    pub ideias_do_pesquisador: Vec<String>,
+}
+
+/// Teto de caracteres da direção nova guardada.
+const TETO_DIRECAO: usize = 500;
+
+/// Pergunta ao estrategista: por que empacou, o diário e as ideias do pesquisador.
+pub fn montar_pergunta_estrategia(c: &Contexto<'_>, motivo: &str, ideias: &[String]) -> String {
+    let mut s = format!(
+        "Você orienta um experimento de evolução de código que empacou ({motivo}).\n\
+Objetivo do alvo '{}': {}\nDireção da nota: {}. Melhor nota até agora: {}.\n\n{}",
+        c.alvo.nome,
+        c.alvo.objetivo,
+        texto_da_direcao(c.alvo.direcao),
+        c.melhor,
+        ultimas_linhas(c)
+    );
+    if !ideias.is_empty() {
+        s.push_str("\nIdeias em aberto do pesquisador (use se servirem):\n");
+        for i in ideias.iter().take(5) {
+            s.push_str(&format!("- {i}\n"));
+        }
+    }
+    s.push_str(
+        "\nProponha UMA direção nova, bem diferente de tudo que já foi tentado no diário, \
+em até 3 frases. Responda só o texto da direção.\n",
+    );
+    s
+}
+
+#[async_trait]
+impl Estrategista for EstrategistaBot {
+    async fn novas_direcoes(&self, c: &Contexto<'_>, motivo: &str) -> Result<String, String> {
+        let p = &self.propositor;
+        let pergunta = montar_pergunta_estrategia(c, motivo, &self.ideias_do_pesquisador);
+        let r = perguntar_repetindo(&p.cfg, &p.cliente, &p.bot, &pergunta).await?;
+        let d: String = r.resposta.trim().chars().take(TETO_DIRECAO).collect();
+        if d.is_empty() {
+            return Err("o estrategista respondeu vazio".into());
+        }
+        Ok(d)
     }
 }
 
@@ -109,20 +159,6 @@ fn ultimas_linhas(c: &Contexto<'_>) -> String {
     s
 }
 
-/// Texto curto do desfecho, igual ao do laço.
-fn texto_do_desfecho(d: &Desfecho) -> String {
-    match d {
-        Desfecho::Base => "base".into(),
-        Desfecho::Mantida => "mantida".into(),
-        Desfecho::Desfeita => "desfeita".into(),
-        Desfecho::Quebrou => "quebrou".into(),
-        Desfecho::Estourou => "passou do tempo".into(),
-        Desfecho::Recusada { motivo } => {
-            format!("recusada: {}", motivo.replace(['\t', '\n', '\r'], " "))
-        }
-    }
-}
-
 /// Texto da direção da nota.
 fn texto_da_direcao(d: Direcao) -> &'static str {
     match d {
@@ -176,9 +212,15 @@ Melhor nota até agora: {}.\n\n",
         c.tentativa,
         c.melhor
     );
-    let regra = String::from(
-        "Regra \"Simplicidade desde o início\": a mesma nota com menos código é a vitória.\n\n",
+    let mut regra = String::from(
+        "Regra \"Simplicidade desde o início\": a mesma nota com menos código é a vitória. \
+Cada linha a mais custa: um ganho pequeno que soma muitas linhas é desfeito.\n\n",
     );
+    if let Some(d) = c.direcao {
+        regra.push_str(&format!(
+            "O laço empacou e pediu uma direção nova; siga esta e não repita ideias do diário: {d}\n\n"
+        ));
+    }
     let pode = lista_de_pode(c);
     let linhas = ultimas_linhas(c);
     let formato = String::from(
@@ -421,6 +463,10 @@ mod testes {
             objetivo: "diminuir o tempo".into(),
             direcao: Direcao::Menor,
             max_tentativas: 5,
+            custo_por_linha_pct: 0.05,
+            paciencia: None,
+            empacou_apos: 3,
+            max_trocas: 2,
             editaveis: vec!["src/".into()],
             selados: vec!["selado/medir.sh".into()],
             comando: vec!["medir".into()],
@@ -434,6 +480,7 @@ mod testes {
             melhor: 10.0,
             linhas: &[],
             arquivos,
+            direcao: None,
         }
     }
 

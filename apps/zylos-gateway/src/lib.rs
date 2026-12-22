@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod a2a_api;
+pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
@@ -11,6 +12,7 @@ pub mod api_auth;
 pub mod apis_api;
 pub mod approvals_api;
 pub mod assimilador_api;
+pub mod atalhos_pr;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
@@ -44,6 +46,7 @@ pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
+pub mod erros_contrato;
 pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
@@ -54,6 +57,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
 pub mod ganchos_api;
@@ -69,6 +73,7 @@ pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod instantaneos_api;
 pub mod integrations_api;
+pub mod intencao;
 pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
@@ -79,9 +84,11 @@ pub mod mcp_projetos;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod meu_mes;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;
+pub mod nao_lidas;
 pub mod notification_router;
 pub mod oauth_mcp;
 pub mod operacoes;
@@ -90,6 +97,7 @@ pub mod otimizacoes_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod planilhas_api;
 pub mod planos_api;
 pub mod podar_testes;
 pub mod porta_github;
@@ -106,6 +114,18 @@ pub mod relay_api;
 pub mod remote_input;
 pub mod revisao;
 pub mod rotas_abas;
+pub mod sala_agenda;
+/// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).
+pub mod sala_api;
+pub mod sala_ata;
+pub mod sala_controle;
+pub mod sala_escuta;
+pub mod sala_gravacao;
+pub mod sala_guarda;
+pub mod sala_sfu;
+pub mod sala_tela;
+pub mod sala_turn;
+pub mod sala_voz;
 pub mod sandboxes_api;
 pub mod saude;
 pub mod security_headers;
@@ -119,11 +139,13 @@ pub mod spaces_api;
 pub mod subagents_api;
 pub mod telemetria_api;
 pub mod tempo_constante;
+pub mod terminais_api;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
 pub mod trajetorias_api;
 pub mod vinculos;
+pub mod visitante_api;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
@@ -526,6 +548,12 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let auditoria = estado_execucoes.seguranca.auditoria.clone();
     let a2a = a2a_api::create_a2a_router(estado_execucoes.clone());
     let a2a_raiz = a2a_api::create_a2a_raiz(estado_execucoes.clone());
+    // F49.8: a ata da sala usa os mesmos bots.
+    let modelo_sala = (
+        estado_execucoes.cfg.clone(),
+        estado_execucoes.cliente.clone(),
+        estado_execucoes.clone(),
+    );
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -725,12 +753,24 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         auth_state.token_service(),
     ));
 
+    // F49.4: as salas ficam em memória; F49.9: as reuniões marcadas ficam em arquivo e as
+    // salas delas são refeitas na subida.
+    let salas = sala_api::SalasApi::default()
+        .com_modelo(modelo_sala.0, modelo_sala.1)
+        .com_agenda(sala_agenda::Agendas::do_ambiente(), modelo_sala.2)
+        .com_controle(sala_controle::ControleDaSala::do_ambiente());
+    sala_agenda::ligar(salas.clone());
+    // F49.15: controle remoto da tela do dono (desligado por padrão).
+    salas.ligar_controle();
+    // F49.13: atas (e gravações) vencidas saem do disco e a exclusão vai para a auditoria.
+    sala_guarda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();
     let relay = relay_api::RelayState::from_env();
     let rotas = Router::new()
         .merge(root_health)
         .merge(oauth)
         .merge(a2a_raiz)
+        .merge(sala_api::rotas_publicas(salas.clone()))
         .nest(
             "/api/v1",
             api_health
@@ -765,6 +805,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(failures)
                 .merge(evolucao_rotas)
                 .merge(prs_api::router(fila_prs))
+                .merge(terminais_api::router())
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
@@ -781,7 +822,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 // Desembaraço C3: listas e limites que o cockpit lê em vez de copiar.
                 .merge(contrato_api::rotas())
                 // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
-                .merge(encerramento::rotas()),
+                .merge(encerramento::rotas())
+                .merge(sala_api::rotas_api(salas)),
         );
     // F39.76: quais abas do cockpit este gateway não atende (OPTIONS ao roteador interno, sem
     // rodar handler; o cockpit pergunta em GET /api/v1/rotas/abas).
@@ -829,6 +871,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             rate_limit::RateLimiter::from_env(),
             rate_limit::RateLimiter::middleware,
         ))
+        // F60.12: código fixo, "tentar de novo" e versão do contrato em toda resposta de erro
+        // (por fora do limitador, para o 429 dele também levar a marca).
+        .layer(axum::middleware::from_fn(erros_contrato::marcar_erro))
         .layer({
             // F19: CORS com métodos/headers explícitos + origens via ZYLOS_CORS_ORIGINS.
             use axum::http::{HeaderName, Method};

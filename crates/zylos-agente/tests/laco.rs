@@ -409,6 +409,7 @@ async fn erro_do_provedor_falha_com_mensagem() {
             status: 401,
             trecho: "chave errada".into(),
             espera_s: None,
+            repetir: None,
         })])),
         ..Default::default()
     });
@@ -1171,6 +1172,30 @@ async fn recuperar_repete_leitura() {
     a.recuperar(&mut e, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert_eq!(e.resposta.as_deref(), Some("deu 2"));
+}
+
+#[tokio::test]
+async fn recuperar_poe_a_nota_de_retomada_depois_dos_resultados() {
+    let c = Roteiro::com(vec![texto("deu 2")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = Execucao::nova(pedido("conta"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "m1".into(),
+            nome: "matematica.calcular".into(),
+            argumentos: json!({"expressao": "1+1"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let pos = |f: &dyn Fn(&Mensagem) -> bool| e.mensagens.iter().position(f).unwrap();
+    let resultado = pos(
+        &|m| matches!(m, Mensagem::ResultadoFerramenta { id_chamada, .. } if id_chamada == "m1"),
+    );
+    let nota = pos(&|m| *m == Mensagem::usuario(zylos_agente::duravel::NOTA_RETOMADA));
+    assert_eq!(nota, resultado + 1);
 }
 
 #[tokio::test]
@@ -3384,6 +3409,7 @@ fn contexto_cheio() -> Result<RespostaConversa, ErroProvedor> {
         status: 400,
         trecho: "context_length_exceeded: too many tokens".into(),
         espera_s: None,
+        repetir: None,
     })
 }
 
@@ -3442,6 +3468,7 @@ async fn limite_de_uso_falha_com_classe_na_mensagem() {
             status: 429,
             trecho: "rate limit".into(),
             espera_s: None,
+            repetir: None,
         })])),
         ..Default::default()
     });
@@ -5214,4 +5241,262 @@ async fn trava_de_teste_nao_pesa_sem_falha_nem_em_arquivo_comum() {
         .await;
     assert_ne!(e.estado, EstadoExecucao::AguardandoAprovacao);
     assert_eq!(*feitas.lock().unwrap(), vec!["src/conta.rs".to_string()]);
+}
+
+/// CÓRTEX C6: esboço no arquivo editado barra o "terminei" três vezes e libera na quarta,
+/// com o aviso na resposta.
+#[tokio::test]
+async fn esboco_no_arquivo_editado_barra_ate_a_quarta_insistencia() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("a.rs"), "fn f() {\n    todo!()\n}\n").unwrap();
+    let mut roteiro = vec![chamadas(&[(
+        "w",
+        "arquivos.escrever",
+        json!({"caminho": "a.rs"}),
+    )])];
+    for _ in 0..=zylos_agente::esbocos::MAX_INSISTENCIAS_ESBOCO {
+        roteiro.push(texto("Pronto."));
+    }
+    let c = Roteiro::com(roteiro);
+    let a =
+        Agente::novo(c.clone(), com_escrita_e_testes(None)).com_pasta_fixa(d.path().to_path_buf());
+    let e = a
+        .executar(pedido("mude a.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let resposta = e.resposta.unwrap();
+    assert!(resposta.starts_with("Pronto."), "{resposta}");
+    assert!(resposta.contains("a.rs:2: todo!()"), "{resposta}");
+    let vistos = c.vistos.lock().unwrap();
+    let notas = vistos
+        .last()
+        .unwrap()
+        .iter()
+        .filter(|m| match m {
+            Mensagem::Usuario { partes } => matches!(
+                &partes[0],
+                Parte::Texto { texto } if texto.starts_with(zylos_agente::esbocos::NOTA_ESBOCO)
+            ),
+            _ => false,
+        })
+        .count();
+    assert_eq!(notas, 3);
+}
+
+/// CÓRTEX C4: reler o mesmo arquivo sem mudança devolve "já lido"; depois de mudar, volta o
+/// conteúdo.
+#[tokio::test]
+async fn releitura_sem_mudanca_devolve_ja_lido() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    let grande = "linha de conteúdo do arquivo\n".repeat(200);
+    std::fs::write(raiz.join("a.txt"), &grande).unwrap();
+    let ler = |id: &str| chamadas(&[(id, "arquivos.ler", json!({"caminho": "a.txt"}))]);
+    let c = Roteiro::com(vec![ler("l1"), ler("l2"), ler("l3"), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_nativas()).com_pasta_fixa(raiz.clone());
+    let mut p = pedido("leia a.txt");
+    p.aprovacao.nunca = vec!["arquivos.ler".into()];
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let resultados: Vec<String> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => match &partes[0] {
+                Parte::Texto { texto } => Some(texto.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(resultados.len(), 3);
+    assert!(resultados[0].contains("linha de conteúdo"));
+    assert!(
+        resultados[1].starts_with("[já lido] a.txt"),
+        "{}",
+        resultados[1]
+    );
+    assert!(resultados[2].starts_with("[já lido] a.txt"));
+    let total: usize = resultados.iter().map(String::len).sum();
+    assert!(total * 10 <= resultados[0].len() * 12, "{total}");
+}
+
+/// CÓRTEX C1: trocar uma asserção por `assert!(true)` num arquivo editado impede concluir.
+#[tokio::test]
+async fn catraca_de_assercoes_impede_concluir_com_teste_enfraquecido() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        let s = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(&raiz)
+            .output()
+            .unwrap();
+        assert!(s.status.success(), "{}", String::from_utf8_lossy(&s.stderr));
+    };
+    git(&["init", "-q"]);
+    std::fs::write(
+        raiz.join("t.rs"),
+        "#[test]\nfn soma() {\n    assert_eq!(1 + 1, 2);\n}\n",
+    )
+    .unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+    // O que a "escrita" deixou no disco: a asserção virou constante.
+    std::fs::write(
+        raiz.join("t.rs"),
+        "#[test]\nfn soma() {\n    assert!(true);\n}\n",
+    )
+    .unwrap();
+    let mut roteiro = vec![chamadas(&[(
+        "w",
+        "arquivos.escrever",
+        json!({"caminho": "t.rs"}),
+    )])];
+    for _ in 0..=pre_parada::MAX_AVISOS {
+        roteiro.push(texto("Pronto."));
+    }
+    let c = Roteiro::com(roteiro);
+    let a = Agente::novo(c, com_escrita_e_testes(None)).com_pasta_fixa(raiz.clone());
+    let e = a
+        .executar(pedido("conserte t.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemVerificacao));
+    let erro = e.erro.unwrap();
+    assert!(erro.contains("t.rs: asserção constante nova"), "{erro}");
+}
+
+/// CÓRTEX C2: o arquivo mudou entre o pedido de aprovação e a aprovação: a escrita não roda.
+#[tokio::test]
+async fn alvo_que_mudou_depois_do_pedido_derruba_a_aprovacao() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    std::fs::write(raiz.join("a.txt"), "v1").unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "w",
+            "arquivos.escrever",
+            json!({"caminho": "a.txt", "conteudo": "do agente"}),
+        )]),
+        texto("ok"),
+    ]);
+    let a = Agente::novo(c, Registro::com_nativas()).com_pasta_fixa(raiz.clone());
+    let mut p = pedido("grave a.txt");
+    p.aprovacao.sempre = vec!["arquivos.escrever".into()];
+    let mut e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.alvos_aprovacao.len(), 1);
+    // Alguém muda um byte antes da aprovação.
+    std::fs::write(raiz.join("a.txt"), "v2").unwrap();
+    a.retomar(&mut e, aprovar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(raiz.join("a.txt")).unwrap(), "v2");
+    let aprov = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .unwrap();
+    assert_eq!(aprov.detalhe["decisao"], "negada");
+    assert!(aprov.detalhe["motivo"].as_str().unwrap().contains("a.txt"));
+}
+
+// ---- F38.9: entrega declarada; F38.10: resumo antes de tarefa grande ----
+
+#[tokio::test]
+async fn entrega_ausente_termina_sem_entrega_citando_o_que_faltou() {
+    let pasta = tempfile::tempdir().unwrap();
+    let c = Roteiro::com(vec![
+        texto("Pronto."),
+        texto("Pronto mesmo."),
+        texto("Terminei."),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas()).com_pasta_fixa(pasta.path());
+    let mut e = Execucao::nova(pedido("escreva o relatório"));
+    e.pedir_entrega(&["relatorio.md".to_string()]).unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEntrega));
+    assert_eq!(e.avisos_entrega, entrega::MAX_AVISOS);
+    assert!(e.erro.as_deref().unwrap().contains("relatorio.md"));
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.starts_with(entrega::NOTA_ENTREGA))
+    )));
+}
+
+#[tokio::test]
+async fn entrega_presente_conclui_e_linha_da_tarefa_declara() {
+    let pasta = tempfile::tempdir().unwrap();
+    std::fs::write(pasta.path().join("r.md"), "feito").unwrap();
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Pronto.")]),
+        Registro::com_embutidas(),
+    )
+    .com_pasta_fixa(pasta.path());
+    let mut e = Execucao::nova(pedido("Faça o resumo.\nEntrega: `r.md`"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(
+        e.entrega.as_ref().unwrap().arquivos,
+        vec!["r.md".to_string()]
+    );
+    assert_eq!(e.avisos_entrega, 0);
+}
+
+#[tokio::test]
+async fn tarefa_grande_comeca_no_modo_plano_e_teste_rapido_passa_registrado() {
+    let grande = format!("Refaça o módulo inteiro. {}", "detalhe ".repeat(200));
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Vou apresentar o plano.")]),
+        Registro::com_embutidas(),
+    )
+    .com_porte(porte::Config::default());
+    let mut e = Execucao::nova(pedido(&grande));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.aprovacao.modo, ModoPermissao::Plano);
+    assert!(e.sistema.contains("plano.apresentar"));
+    assert!(e.passos.iter().any(|p| p.detalhe["resumo_antes"] == true));
+
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Feito.")]),
+        Registro::com_embutidas(),
+    )
+    .com_porte(porte::Config::default());
+    let mut e = Execucao::nova(pedido(&format!("Teste rápido: {grande}")));
+    let antes = e.aprovacao.modo;
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.aprovacao.modo, antes);
+    assert!(e
+        .passos
+        .iter()
+        .any(|p| p.detalhe["teste_rapido"] == true && p.detalhe["resumo_antes"] == false));
+}
+
+#[test]
+fn entrega_recusada_no_objetivo_nao_deixa_meio_objetivo_e_nao_declara_duas_vezes() {
+    let mut e = Execucao::nova(pedido("x"));
+    let antes = e.sistema.clone();
+    assert!(e
+        .pedir_condicao("relatório pronto\nEntrega: ../fora.md")
+        .is_err());
+    assert_eq!(e.sistema, antes);
+    assert!(e.condicao_termino.is_none());
+    e.pedir_entrega(&["a.md".to_string()]).unwrap();
+    assert!(e.pedir_entrega(&["b.md".to_string()]).is_err());
+}
+
+#[tokio::test]
+async fn entrega_sem_pasta_para_conferir_falha_fechada() {
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Pronto.")]),
+        Registro::com_embutidas(),
+    );
+    let mut e = Execucao::nova(pedido("x"));
+    e.pedir_entrega(&["r.md".to_string()]).unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEntrega));
 }

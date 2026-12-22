@@ -13,6 +13,30 @@ use zylos_pensar::conversa::ChamadaFerramenta;
 
 use crate::{EstadoExecucao, Gasto, LimitesPedidos};
 
+/// Onde o projeto guarda as regras para quem trabalha nele (54.17), na ordem de preferência.
+pub const ARQUIVOS_WORKER: &[&str] = &[".zylos/worker.md", "worker.md", "WORKER.md"];
+
+/// Teto do `worker.md` levado à filha.
+pub const MAX_WORKER: usize = 8_000;
+
+/// 54.17: regras que só carregam por comando não chegam ao subagente; então a tarefa da filha
+/// começa com o `worker.md` do projeto (o primeiro que existir na pasta de trabalho).
+pub fn com_regras_do_projeto(pasta: Option<&std::path::Path>, tarefa: String) -> String {
+    let Some(regras) = pasta.and_then(|p| {
+        ARQUIVOS_WORKER
+            .iter()
+            .find_map(|a| std::fs::read_to_string(p.join(a)).ok())
+            .filter(|t| !t.trim().is_empty())
+    }) else {
+        return tarefa;
+    };
+    let regras: String = regras.chars().take(MAX_WORKER).collect();
+    format!(
+        "Regras do projeto (worker.md). Leia antes de começar e siga durante todo o trabalho:\n\n{}\n\n---\n\nSua tarefa:\n{tarefa}",
+        regras.trim()
+    )
+}
+
 /// Profundidade máxima: o pai, a filha e a neta.
 pub const MAX_PROFUNDIDADE: u32 = 2;
 
@@ -134,6 +158,8 @@ pub(crate) struct Delegacao {
     pub ganchos: Option<std::sync::Arc<crate::ganchos::GanchosAgente>>,
     pub observadores: Vec<std::sync::Arc<dyn crate::Observador>>,
     pub pasta: Option<std::path::PathBuf>,
+    /// 63.8: quem roda o juiz imutável no fechamento das cópias isoladas (`None`: desligado).
+    pub juiz: Option<std::sync::Arc<dyn crate::juiz_imutavel::Rodar + Send + Sync>>,
 }
 
 impl Delegacao {
@@ -201,6 +227,7 @@ impl Delegacao {
         } else {
             tarefa
         };
+        let tarefa = com_regras_do_projeto(self.pasta.as_deref(), tarefa);
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
             bot_pai: pai.bot.clone(),
@@ -245,30 +272,47 @@ impl Delegacao {
                         .collect()
                 })
                 .unwrap_or_default();
-            let w = tokio::task::spawn_blocking(move || {
+            // 63.8: `verificar` liga o juiz imutável no fechamento; só corredor de testes.
+            let verificar = argumentos["verificar"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if let Some(v) = &verificar {
+                crate::juiz_imutavel::comando_permitido(v)
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+            }
+            let mut w = tokio::task::spawn_blocking(move || {
                 crate::worktree::criar_com_escopo(&raiz, &nome, escopo)
             })
             .await
             .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
             .map_err(ErroFerramenta::falhou)?;
+            w.verificar = verificar;
             pedido.worktree = Some(w);
         }
         let worktree = pedido.worktree.clone();
         // Se esta chamada for abandonada no meio (cancelada de fora), a worktree ainda fecha.
-        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()));
+        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()), self.juiz.clone());
         let tarefa_curta: String = pedido.tarefa.chars().take(60).collect();
         let fechar = |id: String| {
-            let (raiz, w) = (raiz.clone(), worktree.clone());
+            let (raiz, w, juiz) = (raiz.clone(), worktree.clone(), self.juiz.clone());
             let msg = format!("subagente {id}: {tarefa_curta}");
             async move {
                 let (Some(raiz), Some(w)) = (raiz, w) else {
                     return None;
                 };
                 let w2 = w.clone();
-                let f =
-                    tokio::task::spawn_blocking(move || crate::worktree::fechar(&raiz, &w2, &msg))
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string()));
+                let f = tokio::task::spawn_blocking(move || {
+                    crate::worktree::fechar_com_juiz(
+                        &raiz,
+                        &w2,
+                        &msg,
+                        juiz.as_deref().map(|j| j as _),
+                    )
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
                 Some((crate::worktree::texto_para_o_pai(&w, &f), w, f.is_ok()))
             }
         };
@@ -343,15 +387,46 @@ impl Drop for GuardaFilha {
 
 /// Fecha a worktree quando a chamada de `delegar` é largada antes do fim (o futuro foi
 /// cancelado de fora): sem isso, a worktree e a branch ficariam para trás.
-struct GuardaWorktree(Option<(std::path::PathBuf, crate::worktree::Worktree)>);
+/// O juiz vai junto: interromper não pode ser um jeito de a entrega entrar sem ser julgada.
+struct GuardaWorktree(
+    Option<(std::path::PathBuf, crate::worktree::Worktree)>,
+    Option<std::sync::Arc<dyn crate::juiz_imutavel::Rodar + Send + Sync>>,
+);
 
 impl Drop for GuardaWorktree {
     fn drop(&mut self) {
         if let Some((raiz, w)) = self.0.take() {
+            let juiz = self.1.take();
             std::thread::spawn(move || {
-                let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
+                let _ = crate::worktree::fechar_com_juiz(
+                    &raiz,
+                    &w,
+                    "subagente interrompido",
+                    juiz.as_deref().map(|j| j as _),
+                );
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod testes_54_17 {
+    use super::*;
+
+    #[test]
+    fn filha_comeca_pelo_worker_md_do_projeto() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(com_regras_do_projeto(Some(dir.path()), "t".into()), "t");
+        assert_eq!(com_regras_do_projeto(None, "t".into()), "t");
+        std::fs::write(dir.path().join("worker.md"), "nunca use unwrap").unwrap();
+        let t = com_regras_do_projeto(Some(dir.path()), "corrija o bug".into());
+        assert!(t.starts_with("Regras do projeto (worker.md)"), "{t}");
+        assert!(t.contains("nunca use unwrap") && t.ends_with("Sua tarefa:\ncorrija o bug"));
+        // O de `.zylos/` tem preferência.
+        std::fs::create_dir_all(dir.path().join(".zylos")).unwrap();
+        std::fs::write(dir.path().join(".zylos/worker.md"), "regra zylos").unwrap();
+        let t = com_regras_do_projeto(Some(dir.path()), "x".into());
+        assert!(t.contains("regra zylos") && !t.contains("unwrap"));
     }
 }
 

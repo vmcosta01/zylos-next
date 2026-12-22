@@ -367,6 +367,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         arquivos_carimbo: vec![],
         carimbar_no_merge: true,
         triagem_diaria: false,
+        exigir_reproducao: true,
         simular: false,
         revisor: None,
         revisao_codigo: None,
@@ -687,6 +688,7 @@ fn cenario_dois_prs(mensagem_extra: &str) -> Cenario {
         arquivos_carimbo: vec![],
         carimbar_no_merge: false,
         triagem_diaria: false,
+        exigir_reproducao: true,
         simular: false,
         revisor: None,
         revisao_codigo: None,
@@ -761,7 +763,7 @@ impl zylos_prs::revisao::Revisor for RevisorEspiao {
         pedido: &zylos_prs::revisao::PedidoRevisao,
     ) -> (zylos_prs::revisao::Parecer, f64) {
         let corpo =
-            zylos_prs::revisor_codigo::montar_corpo(&self.modelo(papel), papel, pedido, 4000);
+            zylos_prs::revisor_codigo::montar_corpo(&self.modelo(papel), papel, pedido, 4000, None);
         // O corpo enviado e o pedido inteiro, para o caso de outro revisor ler outro campo.
         let pedido_todo = serde_json::to_string(pedido).unwrap();
         self.corpos

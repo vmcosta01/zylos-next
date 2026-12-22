@@ -149,3 +149,7 @@ path = "22_conector_site_real.rs"
 [[example]]
 name = "23_harness_minimo"
 path = "23_harness_minimo.rs"
+
+[[example]]
+name = "24_f52_ab"
+path = "24_f52_ab.rs"

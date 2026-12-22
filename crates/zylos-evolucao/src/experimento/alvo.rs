@@ -33,6 +33,19 @@ pub struct Alvo {
     /// Máximo de tentativas do experimento (padrão 20, 1..=200).
     #[serde(default = "padrao_tentativas")]
     pub max_tentativas: u32,
+    /// Ganho exigido, em %, por linha a mais (F43.16). Padrão 0,05: +20 linhas pedem 1%.
+    #[serde(default = "padrao_custo_linha")]
+    pub custo_por_linha_pct: f64,
+    /// Para depois de tantas tentativas seguidas sem ganho (F43.17); sem valor, só o teto.
+    #[serde(default)]
+    pub paciencia: Option<u32>,
+    /// Tentativas seguidas sem ganho que contam como "empacou" e pedem direção nova
+    /// (F43.17); 0 desliga. Padrão 3.
+    #[serde(default = "padrao_empacou")]
+    pub empacou_apos: u32,
+    /// Quantas trocas de estratégia o laço pode pedir (F43.17). Padrão 2.
+    #[serde(default = "padrao_trocas")]
+    pub max_trocas: u32,
     /// Caminhos relativos à raiz, com `/`; item terminando em `/` é pasta inteira.
     pub editaveis: Vec<String>,
     /// Arquivos que a medição lê (script, dados); não podem ser editados.
@@ -46,6 +59,18 @@ fn padrao_tempo() -> u64 {
 
 fn padrao_tentativas() -> u32 {
     20
+}
+
+fn padrao_custo_linha() -> f64 {
+    0.05
+}
+
+fn padrao_empacou() -> u32 {
+    3
+}
+
+fn padrao_trocas() -> u32 {
+    2
 }
 
 /// Nome de ramo válido: `[a-z0-9-]`, 1..=40 chars.
@@ -104,6 +129,15 @@ impl Alvo {
         }
         if self.max_tentativas < 1 || self.max_tentativas > 200 {
             return Err("max_tentativas precisa estar entre 1 e 200".into());
+        }
+        if !(0.0..=10.0).contains(&self.custo_por_linha_pct) {
+            return Err("custo_por_linha_pct precisa estar entre 0 e 10".into());
+        }
+        if self.paciencia == Some(0) {
+            return Err("paciencia, quando dada, precisa ser ao menos 1".into());
+        }
+        if self.max_trocas > 10 {
+            return Err("max_trocas precisa estar entre 0 e 10".into());
         }
         if self.editaveis.is_empty() {
             return Err("lista de editáveis não pode ficar vazia".into());

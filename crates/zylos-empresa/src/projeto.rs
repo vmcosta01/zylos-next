@@ -108,6 +108,49 @@ pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
     }
 }
 
+/// Por que a conversa está onde está (43.10): um estágio só, que o cockpit mostra ao lado
+/// do estado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Estagio {
+    EsperaResposta,
+    EsperaRevisao,
+    Bloqueada,
+    Falhou,
+    Trabalhando,
+    Ociosa,
+    Concluida,
+}
+
+impl Estagio {
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            Estagio::EsperaResposta => "espera resposta",
+            Estagio::EsperaRevisao => "espera revisão",
+            Estagio::Bloqueada => "bloqueada",
+            Estagio::Falhou => "falhou",
+            Estagio::Trabalhando => "trabalhando",
+            Estagio::Ociosa => "ociosa",
+            Estagio::Concluida => "concluída",
+        }
+    }
+}
+
+/// O estágio pela primeira regra que casa: precisa de você = espera resposta; pronta para
+/// revisão = espera revisão; parada = bloqueada; falhou; concluída; e "trabalhando" só com a
+/// execução rodando de verdade, senão ociosa.
+pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
+    match estado {
+        EstadoConversa::PrecisaDeVoce => Estagio::EsperaResposta,
+        EstadoConversa::ProntaParaRevisao => Estagio::EsperaRevisao,
+        EstadoConversa::Parada => Estagio::Bloqueada,
+        EstadoConversa::Falhou => Estagio::Falhou,
+        EstadoConversa::Concluida => Estagio::Concluida,
+        EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
+        EstadoConversa::Trabalhando => Estagio::Ociosa,
+    }
+}
+
 /// Conversas paradas cujo lembrete venceu (voltam para a lista).
 pub fn lembretes_vencidos(tarefas: &[Tarefa], agora: DateTime<Utc>) -> Vec<&Tarefa> {
     tarefas
@@ -604,9 +647,18 @@ pub struct FilaAvisos {
 }
 
 impl FilaAvisos {
-    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera.
+    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera, e
+    /// substitui o aviso da mesma conversa que ainda não saiu num resumo (43.12).
     pub fn chegou(&mut self, a: Aviso, fora: bool) -> Option<Aviso> {
         if fora {
+            let lidos = self.ja_resumidos.min(self.pendentes.len());
+            if let Some(i) = a.tarefa.and_then(|t| {
+                self.pendentes[lidos..]
+                    .iter()
+                    .position(|p| p.tarefa == Some(t))
+            }) {
+                self.pendentes.remove(lidos + i);
+            }
             self.pendentes.push(a);
             None
         } else {
@@ -829,8 +881,12 @@ pub fn pedido_do_coordenador(
          (um assunto por arquivo).\n\
          - Responda curto, em frases completas, começando pelo resultado ou pelo pedido. \
          Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\" \
-         (não vai para o chat).",
+         (não vai para o chat).\n\
+         - Antes de abrir duas ou mais conversas que mexem no código do mesmo repositório, \
+         use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
+         anterior terminar.",
     );
+    s.push_str(&bloco_entrevista());
     s.push_str(&bloco_regras_de_trabalho(e));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
@@ -877,6 +933,25 @@ pub fn pedido_do_coordenador(
     for m in motivos {
         s.push_str(&format!("\n- {m}"));
     }
+    s
+}
+
+/// F47.1: como o coordenador conduz a entrevista que vira skill. As perguntas são as de
+/// `zylos_skills::entrevista::PERGUNTAS`, na mesma ordem que `skills.da_entrevista` espera.
+pub fn bloco_entrevista() -> String {
+    let mut s = String::from(
+        "\n\nEntrevista de tarefa: se a pessoa quiser ensinar uma tarefa que se repete (\"aprenda \
+         a fazer X\", \"entrevista\"), faça estas perguntas, uma por mensagem, na ordem:",
+    );
+    for (i, (_, p)) in zylos_skills::entrevista::PERGUNTAS.iter().enumerate() {
+        s.push_str(&format!("\n{}. {p}", i + 1));
+    }
+    let n = zylos_skills::entrevista::PERGUNTAS.len();
+    s.push_str(&format!(
+        "\nGrave cada resposta com projeto.memoria.gravar (assunto entrevista-<tarefa>) para não \
+         perder. Com as {n}, abra uma conversa que chame skills.da_entrevista com as {n} \
+         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar."
+    ));
     s
 }
 
@@ -2438,6 +2513,18 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estagio_pela_primeira_regra() {
+        use EstadoConversa as E;
+        assert_eq!(estagio(E::PrecisaDeVoce, true), Estagio::EsperaResposta);
+        assert_eq!(estagio(E::ProntaParaRevisao, false), Estagio::EsperaRevisao);
+        assert_eq!(estagio(E::Parada, true), Estagio::Bloqueada);
+        assert_eq!(estagio(E::Falhou, false), Estagio::Falhou);
+        assert_eq!(estagio(E::Concluida, false), Estagio::Concluida);
+        assert_eq!(estagio(E::Trabalhando, true), Estagio::Trabalhando);
+        assert_eq!(estagio(E::Trabalhando, false), Estagio::Ociosa);
+    }
     use crate::{Quadro, TarefaNova};
 
     #[test]
@@ -2824,6 +2911,20 @@ mod tests {
         assert!(p.ends_with("- ana escreveu no chat: e o post?"));
         // Os cargos abaixo do topo aparecem para abrir conversa.
         assert!(p.contains("Cargos que podem levar uma conversa:"));
+    }
+
+    #[test]
+    fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
+        let e = crate::tests::redacao();
+        let c = pedido_do_coordenador(&e, &[], &[], &[], "");
+        assert!(c.contains("projeto.dividir_lote"));
+        assert!(c.contains("skills.da_entrevista"));
+        let mut ultima = 0;
+        for (_, p) in zylos_skills::entrevista::PERGUNTAS {
+            let pos = c.find(p).expect("pergunta no pedido");
+            assert!(pos > ultima, "perguntas fora de ordem");
+            ultima = pos;
+        }
     }
 
     #[test]
@@ -3268,6 +3369,29 @@ mod tests {
             "{p}"
         );
         assert!(p.contains("sem inventar"), "{p}");
+    }
+
+    #[test]
+    fn cinco_avisos_da_mesma_conversa_viram_um() {
+        use EstadoConversa as E;
+        let mut f = FilaAvisos::default();
+        for estado in [E::Trabalhando, E::PrecisaDeVoce, E::Trabalhando] {
+            assert!(f.chegou(aviso(1, "Login", estado), true).is_none());
+        }
+        f.chegou(aviso(2, "Relatório", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        let vistos: Vec<_> = f.pendentes.iter().map(|a| (a.tarefa, a.estado)).collect();
+        assert_eq!(vistos, [(Some(2), E::Trabalhando), (Some(1), E::Falhou)]);
+
+        // O que já saiu num resumo de fora fica; o novo só substitui o não lido.
+        let depois = ler_data(&agora()).unwrap() + chrono::Duration::hours(1);
+        assert!(f.resumo_de_fora(depois, 10).is_some());
+        f.chegou(aviso(1, "Login", E::Concluida), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        assert_eq!(f.pendentes.len(), 3);
+        assert_eq!(f.pendentes[1].estado, E::Falhou);
+        assert_eq!(f.pendentes[2].estado, E::Falhou);
     }
 
     #[test]

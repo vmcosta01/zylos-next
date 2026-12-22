@@ -7,6 +7,7 @@ license.workspace = true
 description = "F33 trilha A: o zylos aprende sozinho, com conhecimento versionado em git, níveis de autonomia, orçamento diário e curador de skills"
 
 [dependencies]
+zylos-panel = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

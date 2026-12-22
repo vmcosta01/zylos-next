@@ -84,6 +84,8 @@ pub struct Extra {
     pub modelo: Option<String>,
     pub esforco: Option<String>,
     pub subagente: bool,
+    /// Skill aprendida que ainda não provou valor (54.6): aparece marcada e não é copiada.
+    pub quarentena: bool,
 }
 
 /// `[a, b]`, `a, b` ou `a b` → lista.
@@ -122,6 +124,7 @@ pub fn cabecalho_completo(md: &str) -> (Option<String>, Option<String>, Extra) {
                 "subagente" | "agent" => {
                     extra.subagente |= matches!(v, "sim" | "true" | "yes" | "1")
                 }
+                "quarentena" => extra.quarentena |= matches!(v, "sim" | "true" | "yes" | "1"),
                 _ => {}
             }
         }
@@ -167,11 +170,19 @@ pub fn indice(
         "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
     );
     for s in todas.iter().take(max_itens) {
-        let marca = if s.extra.subagente {
-            " [subagente]"
-        } else {
-            ""
-        };
+        let marca = format!(
+            "{}{}",
+            if s.extra.subagente {
+                " [subagente]"
+            } else {
+                ""
+            },
+            if s.extra.quarentena {
+                " [quarentena: aprendida há pouco, confira cada passo antes de seguir]"
+            } else {
+                ""
+            }
+        );
         let d: String = s.descricao.chars().take(200).collect();
         let linha = format!("\n- {}{marca}: {d}", s.nome);
         if t.len() + linha.len() > max_bytes {
@@ -607,6 +618,12 @@ impl Ferramenta for FerramentaSkill {
                 let aprovado = matches!(self.acao, Acao::CopiarAprovado);
                 let (r, v) = tokio::task::spawn_blocking(move || {
                     let s = cat.achar(&nome, inq.as_deref(), espaco.as_deref())?;
+                    if s.extra.quarentena {
+                        return Err(ErroFerramenta::Negada(format!(
+                            "a skill {nome} está em quarentena (54.6): leia com skills.ler e siga \
+                             à mão; o código dela só roda depois que sair da quarentena"
+                        )));
+                    }
                     if let Some(m) = s.motivo_de_aprovacao().filter(|_| !aprovado) {
                         return Err(ErroFerramenta::falhou(format!(
                             "a skill {nome} {m}: copie com skills.copiar_aprovado, que pede aprovação da pessoa"
@@ -928,6 +945,10 @@ fn escrever_rascunho(
 #[derive(Clone, Copy)]
 enum AcaoRascunho {
     Propor,
+    /// F47.1: as 8 respostas da entrevista viram o rascunho.
+    DaEntrevista,
+    /// F47.4: a carta de despedida do modelo vira rascunhos e um índice.
+    Despedida,
     Melhorar,
     Publicar,
 }
@@ -951,6 +972,8 @@ impl Ferramenta for FerramentaRascunho {
         let acao = self.acao;
         tokio::task::spawn_blocking(move || match acao {
             AcaoRascunho::Propor => executar_propor(&raizes, &ctx_clone, &a_clone),
+            AcaoRascunho::DaEntrevista => executar_da_entrevista(&raizes, &ctx_clone, &a_clone),
+            AcaoRascunho::Despedida => executar_despedida(&raizes, &ctx_clone, &a_clone),
             AcaoRascunho::Melhorar => executar_melhorar(&raizes, &ctx_clone, &a_clone),
             AcaoRascunho::Publicar => executar_publicar(&raizes, &ctx_clone, &a_clone),
         })
@@ -983,6 +1006,91 @@ fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Said
         nome,
         pasta.display()
     )))
+}
+
+/// F47.1: monta o SKILL.md de 7 seções com as 8 respostas (na ordem de
+/// `zylos_skills::entrevista::PERGUNTAS`) e grava como rascunho, igual ao `skills.propor`.
+fn executar_da_entrevista(
+    raizes: &[PathBuf],
+    ctx: &Contexto,
+    a: &Value,
+) -> Result<Saida, ErroFerramenta> {
+    let nome = a["nome"].as_str().unwrap_or_default();
+    let descricao = a["descricao"].as_str().unwrap_or_default();
+    let respostas: Vec<String> = a["respostas"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .map(|r| r.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let markdown = zylos_skills::entrevista::montar(&respostas)
+        .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+    let (pasta, avisos) = escrever_rascunho(raizes, ctx, nome, descricao, &markdown, &[], None)?;
+    Ok(Saida::texto(format!(
+        "Rascunho '{nome}' (entrevista) criado em {}. Mostre o texto à pessoa; só vira skill \
+         com skills.publicar e a aprovação dela.{avisos}",
+        pasta.display()
+    )))
+}
+
+/// F47.4: cada skill da carta vira rascunho (as que não passam na conferência de escrita ficam
+/// de fora, com o motivo) e o índice por ganho vira o rascunho `despedida-<modelo>`.
+fn executar_despedida(
+    raizes: &[PathBuf],
+    ctx: &Contexto,
+    a: &Value,
+) -> Result<Saida, ErroFerramenta> {
+    use zylos_skills::despedida;
+    let modelo = a["modelo_antigo"].as_str().unwrap_or_default().trim();
+    let skills = despedida::ler(a["carta"].as_str().unwrap_or_default())
+        .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+    let slug: String = modelo
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let nome_indice: String = format!("despedida-{slug}").chars().take(64).collect();
+    let nome_indice = nome_indice.trim_end_matches('-');
+    let mut feitas = Vec::new();
+    let mut recusadas = Vec::new();
+    for k in &skills {
+        if k.nome == nome_indice {
+            recusadas.push(format!("- {}: é o nome do índice", k.nome));
+            continue;
+        }
+        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None) {
+            Ok(_) => feitas.push(k.clone()),
+            Err(e) => recusadas.push(format!("- {}: {e}", k.nome)),
+        }
+    }
+    let indice = escrever_rascunho(
+        raizes,
+        ctx,
+        nome_indice,
+        &format!("Índice das skills deixadas por {modelo} antes da troca de modelo"),
+        &despedida::indice(modelo, &feitas),
+        &[],
+        None,
+    );
+    let mut msg = match indice {
+        Ok(_) => format!(
+            "{} rascunhos da carta de {modelo} e o índice '{nome_indice}' criados. Nada está \
+             ativo: mostre à pessoa e publique só o que ela aceitar (skills.publicar).",
+            feitas.len()
+        ),
+        Err(e) => format!(
+            "{} rascunhos da carta de {modelo} criados, mas o índice '{nome_indice}' falhou: {e}. \
+             Nada está ativo: mostre à pessoa e publique só o que ela aceitar (skills.publicar).",
+            feitas.len()
+        ),
+    };
+    if !recusadas.is_empty() {
+        msg.push_str(&format!("\nFicaram de fora:\n{}", recusadas.join("\n")));
+    }
+    Ok(Saida::texto(msg))
 }
 
 fn executar_melhorar(
@@ -1212,7 +1320,55 @@ fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
         "required": ["nome"],
         "additionalProperties": false
     });
+    let perguntas: Vec<String> = zylos_skills::entrevista::PERGUNTAS
+        .iter()
+        .enumerate()
+        .map(|(i, (_, p))| format!("{}. {p}", i + 1))
+        .collect();
+    let esquema_entrevista = json!({
+        "type": "object",
+        "properties": {
+            "nome": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+            "descricao": {"type": "string", "minLength": 1, "maxLength": 500},
+            "respostas": {
+                "type": "array", "minItems": 8, "maxItems": 8,
+                "items": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "description": format!("As respostas da pessoa, na ordem das perguntas: {}", perguntas.join(" "))
+            }
+        },
+        "required": ["nome", "descricao", "respostas"],
+        "additionalProperties": false
+    });
+    let esquema_despedida = json!({
+        "type": "object",
+        "properties": {
+            "modelo_antigo": {"type": "string", "minLength": 1, "maxLength": 150},
+            "carta": {"type": "string", "minLength": 1, "maxLength": 200000}
+        },
+        "required": ["modelo_antigo", "carta"],
+        "additionalProperties": false
+    });
     vec![
+        Arc::new(FerramentaRascunho {
+            perfil: Perfil::novo(
+                "skills.carta_de_despedida",
+                "Guarda a carta de despedida do modelo (F47.4): de 10 a 16 skills no formato `=== skill: nome | ganho: 1-5 | descrição ===` + corpo, terminando em `=== fim ===`. Cada skill vira RASCUNHO e o índice por ganho também; nada fica ativo sem skills.publicar e aprovação humana.",
+                esquema_despedida,
+                Efeito::EscritaLocal,
+            ),
+            raizes: raizes.clone(),
+            acao: AcaoRascunho::Despedida,
+        }),
+        Arc::new(FerramentaRascunho {
+            perfil: Perfil::novo(
+                "skills.da_entrevista",
+                "Transforma uma tarefa explicada pela pessoa num RASCUNHO de skill (F47.1). Faça as 8 perguntas da descrição de `respostas`, UMA POR VEZ, esperando cada resposta, e depois chame esta ferramenta com as respostas dela, sem inventar. O rascunho só vira skill com skills.publicar e aprovação humana.",
+                esquema_entrevista,
+                Efeito::EscritaLocal,
+            ),
+            raizes: raizes.clone(),
+            acao: AcaoRascunho::DaEntrevista,
+        }),
         Arc::new(FerramentaRascunho {
             perfil: Perfil::novo(
                 "skills.propor",
@@ -1255,6 +1411,18 @@ mod tests {
     /// Instruções que passam na conferência de escrita (F44.9).
     fn ok_md(corpo: &str) -> String {
         format!("{corpo}\n\n## Autoconferência\n- Conferi o passo.")
+    }
+
+    #[test]
+    fn quarentena_no_cabecalho_marca_o_indice() {
+        let md = "---\nname: x\ndescription: d\nquarentena: sim\n---\ncorpo";
+        assert!(cabecalho_completo(md).2.quarentena);
+        assert!(!cabecalho_completo("---\nname: x\n---\n").2.quarentena);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("x")).unwrap();
+        std::fs::write(dir.path().join("x/SKILL.md"), md).unwrap();
+        let idx = indice(&[dir.path().to_path_buf()], None, 10, 10_000).unwrap();
+        assert!(idx.contains("x [quarentena"), "{idx}");
     }
 
     #[test]
@@ -1537,6 +1705,92 @@ mod tests {
             .join("t1")
             .join("nova-skill/SKILL.md")
             .exists());
+    }
+
+    /// F47.4: a carta de um modelo falso vira rascunhos e o índice; nada aparece em
+    /// skills.listar antes do aceite, e skill que não passa na conferência fica de fora.
+    #[tokio::test]
+    async fn carta_de_despedida_vira_so_rascunhos() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("t1", "u1");
+        let f = |nome: &str| fs.iter().find(|f| f.perfil().nome == nome).unwrap();
+        let mut carta = String::new();
+        for i in 0..11 {
+            let fim = if i == 10 {
+                ""
+            } else {
+                "\n\n## Autoconferência\n\n- Conferi."
+            };
+            carta.push_str(&format!(
+                "=== skill: passo-{i} | ganho: {} | Passo {i} ===\nFaça o passo.{fim}\n\n",
+                i % 5 + 1
+            ));
+        }
+        carta.push_str(zylos_skills::despedida::FIM);
+        let s = f("skills.carta_de_despedida")
+            .executar(
+                json!({"modelo_antigo": "velho/Modelo 1", "carta": carta}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(
+            t.starts_with("10 rascunhos") && t.contains("passo-10"),
+            "{t}"
+        );
+        let base = r.join(PASTA_RASCUNHOS).join("t1");
+        assert!(base.join("passo-0/SKILL.md").exists());
+        assert!(!base.join("passo-10").exists());
+        let indice =
+            std::fs::read_to_string(base.join("despedida-velho-modelo-1/SKILL.md")).unwrap();
+        assert!(indice.contains("- `passo-4` (ganho 5 de 5)"), "{indice}");
+        let s = f("skills.listar").executar(json!({}), &ctx).await.unwrap();
+        assert!(!texto(&s).contains("passo-0"));
+    }
+
+    /// F47.1: respostas roteirizadas viram um rascunho de 7 seções que passa no lint e não
+    /// aparece em skills.listar antes do aceite.
+    #[tokio::test]
+    async fn entrevista_vira_so_rascunho() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("t1", "u1");
+        let f = |nome: &str| fs.iter().find(|f| f.perfil().nome == nome).unwrap();
+        let respostas: Vec<String> = (1..=8).map(|i| format!("resposta {i}")).collect();
+        let s = f("skills.da_entrevista")
+            .executar(
+                json!({"nome": "fechar-semana", "descricao": "Fechamento da semana", "respostas": respostas}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("Rascunho"), "{}", texto(&s));
+        let md = std::fs::read_to_string(r.join(PASTA_RASCUNHOS).join("t1/fechar-semana/SKILL.md"))
+            .unwrap();
+        for secao in zylos_skills::entrevista::SECOES {
+            assert!(md.contains(&format!("## {secao}")), "{md}");
+        }
+        assert!(zylos_skills::escrita::aprovada(&md), "{md}");
+        let s = f("skills.listar").executar(json!({}), &ctx).await.unwrap();
+        assert!(!texto(&s).contains("fechar-semana"));
+        // Resposta faltando: nada é gravado.
+        let mut poucas = respostas.clone();
+        poucas[2] = " ".into();
+        let erro = f("skills.da_entrevista")
+            .executar(
+                json!({"nome": "outra", "descricao": "x", "respostas": poucas}),
+                &ctx,
+            )
+            .await
+            .unwrap_err();
+        assert!(erro.to_string().contains("pergunta 3"), "{erro}");
+        assert!(!r.join(PASTA_RASCUNHOS).join("t1/outra").exists());
     }
 
     #[tokio::test]

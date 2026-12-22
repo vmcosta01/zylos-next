@@ -26,6 +26,9 @@ pub struct Limites {
     pub sem_juiz_objetivo: bool,
     /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
     pub max_subagentes: u32,
+    /// F45.2: padrões absolutos (com `/`) que nenhuma ferramenta pode ler nesta execução.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nao_carregar: Vec<String>,
 }
 
 /// Padrão de `max_subagentes`: folga para dividir uma tarefa grande sem deixar o modelo
@@ -43,6 +46,7 @@ impl Default for Limites {
             max_caracteres_resultado: 20_000,
             sem_juiz_objetivo: false,
             max_subagentes: MAX_SUBAGENTES_PADRAO,
+            nao_carregar: Vec::new(),
         }
     }
 }
@@ -77,6 +81,8 @@ impl Limites {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
         self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
+        self.nao_carregar
+            .extend(pedido.nao_carregar.iter().cloned());
         self
     }
 }
@@ -93,6 +99,9 @@ pub struct LimitesPedidos {
     /// bot forte revisar contra o "pronto quando".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_juiz_objetivo: bool,
+    /// F45.2: padrões absolutos que nenhuma ferramenta pode ler nesta execução (só somam).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nao_carregar: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +166,8 @@ pub enum MotivoFim {
     /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
     /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
     SemVerificacao,
+    /// F38.9: o modelo quis encerrar sem a entrega declarada existir, mesmo depois dos avisos.
+    SemEntrega,
     /// F56.16: chamadas demais com identificadores que não existem (o modelo estava chutando).
     IdsInventados,
     /// F56.16: voltas de leitura seguidas sem nenhum fato novo.
@@ -539,6 +550,12 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// 63.22: impressões das últimas voltas, para pegar o agente andando em círculo.
+    #[serde(default)]
+    pub circulo: crate::circulo::Circulo,
+    /// Aviso de círculo esperando para ir ao modelo na próxima volta.
+    #[serde(default)]
+    pub aviso_circulo: Option<String>,
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
@@ -610,6 +627,10 @@ pub struct Execucao {
     /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categorias_abertas: Vec<String>,
+    /// F52.3 ligada: ferramentas que não vão ao modelo nesta execução (sem uso no bot). Fica
+    /// vazia se o modelo chamar uma delas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_podadas: Vec<String>,
     /// Estado compartilhado com o cliente AG-UI (CopilotKit `useCoAgent`, F25.1j): vem no
     /// `state` do pedido, o modelo lê e muda com `estado.atualizar`, e cada mudança sai num
     /// `STATE_DELTA`.
@@ -629,12 +650,19 @@ pub struct Execucao {
     /// aprovação mostra isto antes de qualquer arquivo mudar.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub previas: std::collections::BTreeMap<String, String>,
+    /// Impressão do conteúdo dos alvos de cada chamada pendente de aprovação (CÓRTEX C2),
+    /// por id da chamada.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub alvos_aprovacao: std::collections::BTreeMap<String, String>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
     /// URLs lidas com `web.ler` nesta execução e nos subagentes (normalizadas).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub fontes_lidas: std::collections::BTreeSet<String>,
+    /// Leituras de arquivo desta execução (CÓRTEX C4): reler sem mudança devolve "já lido".
+    #[serde(default, skip_serializing_if = "crate::leituras::Leituras::vazio")]
+    pub leituras: crate::leituras::Leituras,
     /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citacoes: Option<crate::pesquisa::Conferencia>,
@@ -659,6 +687,10 @@ pub struct Execucao {
     /// Conferência dos recibos feita ao terminar (F35.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verificacao_recibos: Option<crate::recibos::Relatorio>,
+    /// 63.6: tempo e falhas de cada gancho no motor de ganchos desta execução (o gateway
+    /// monta um motor por execução), para o cockpit mostrar qual gancho pesa.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub medidas_ganchos: Vec<(String, zylos_ganchos::saude::Medida)>,
     /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
     #[serde(default)]
     pub continuacoes_gancho: u32,
@@ -689,6 +721,15 @@ pub struct Execucao {
     /// Quantas vezes o avaliador mandou continuar.
     #[serde(default)]
     pub voltas_condicao: u32,
+    /// F38.9: a entrega declarada no início; a execução só conclui quando ela existe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrega: Option<crate::entrega::Entrega>,
+    /// Quantas vezes o laço avisou que a entrega ainda falta.
+    #[serde(default)]
+    pub avisos_entrega: u32,
+    /// F38.10: o tamanho da tarefa já foi conferido nesta execução.
+    #[serde(default)]
+    pub porte_conferido: bool,
     /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_chamada_modelo: Option<DateTime<Utc>>,
@@ -733,6 +774,9 @@ pub struct EscolhaModelo {
     /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub temporaria: bool,
+    /// Conselheiro só desta execução (`/conselheiro <modelo>`, F47.10); vazio = o do bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
 }
 
 impl EscolhaModelo {
@@ -741,6 +785,7 @@ impl EscolhaModelo {
             && self.raciocinio.is_none()
             && self.rapido.is_none()
             && !self.temporaria
+            && self.conselheiro.is_none()
     }
 }
 
@@ -855,8 +900,11 @@ pub enum EventoAgente {
     EsperandoProvedor {
         segundos: u64,
         ate: String,
-        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada`, `rede` ou `sem_saldo`.
         motivo: String,
+        /// Só em `sem_saldo` (F43.13): "HH:MM" de quando o saldo acabou.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desde: Option<String>,
     },
     /// O plano mudou.
     Plano {

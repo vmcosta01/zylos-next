@@ -14,14 +14,20 @@ mod docs;
 mod dubles;
 mod guardas;
 mod icones;
+mod imagem_diff;
 mod manifesto;
 mod olhar;
+mod orcamento;
+mod origem;
 mod plugins;
+mod proibidos;
 mod provas;
 mod quarentena;
+mod simulados;
 mod skills;
 mod telas_mobile;
 mod trackrecord;
+mod trava_tela;
 mod travas;
 mod wasm_peso;
 
@@ -50,8 +56,23 @@ cargo xtask <comando>
       Substitui scripts/wasm-size.mjs.
 
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
+             [--dist PASTA] [--comparar PASTA [--aprovar] [--imprimir-novas] [--do-log ARQUIVO]
+             [--execucao N]]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
+      --aprovar e --do-log exigem --execucao (número da execução do CI que vira foto aprovada).
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+      Pega a trava de tela antes (ver trava-tela).
+
+  trava-tela [--nome X] [--espera SEGUNDOS] -- COMANDO ARGS...
+      Trava de tela no PC (F59.10): roda o COMANDO só quando nenhum outro teste que abre janela
+      está rodando; quem espera vê uma vez 'esperando o teste X'; trava de processo morto é
+      tomada. Ex.: cargo xtask trava-tela --nome desktop-e2e -- cargo run -p zylos-desktop-e2e
+
+  orcamento [--orcamentos ARQ] [--tsv ARQ] [--gateway BIN] [--daemon BIN] [--rapido]
+      Orçamento de desempenho (F59.2): mede gateway e daemon de fora do processo, compara
+      com docs/orcamentos.toml, acrescenta ao TSV e falha se passou do limite.
+  orcamento --antes PASTA --depois PASTA [--rodadas N] [--rapido]
+      Compara duas versões (F62.8): rodadas alternadas, diferença contra o ruído da máquina.
 
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
@@ -93,6 +114,11 @@ cargo xtask <comando>
       cada trecho do catálogo existe; com --rodar, aplica cada mutação, roda os testes do crate e
       lista as guardas mortas (mutação que nenhum teste pegou).
 
+  simulados [--abertas ARQ]
+      Todo `// SIMULADO:` em apps/*/src e crates/*/src cita a issue (#N) que tira a simulação
+      (CÓRTEX C9). Com --abertas (um número por linha, do noturno), a issue tem de estar aberta.
+      Simulação só de teste usa `SIMULADO(teste):`.
+
   manifesto [--base]
       Manifesto SHA-256 dos arquivos críticos em .github/manifesto.sha256 e ações presas por
       SHA nos workflows que rodam no PC (F58.7). --base regrava o manifesto.
@@ -100,6 +126,10 @@ cargo xtask <comando>
   olhar --corpo ARQ --base REF [--exigir]
       Confere o bloco «o que o Victor precisa olhar» no corpo do PR (F58.3) contra os
       arquivos mudados desde REF.
+
+  proibidos [--base REF]
+      As linhas acrescentadas desde REF (padrão: origin/$GITHUB_BASE_REF ou origin/master)
+      não podem ter termo de .github/proibidos.sha256 (F45.7); mostra só arquivo:linha.
 
   casos [--desde <ref>] [--json]
       Os casos ao vivo (examples/NN_*) tocados pelo diff desde <ref> (padrão origin/master),
@@ -112,6 +142,10 @@ cargo xtask <comando>
       Bug em duas fases (F58.10): marcas trava, trava-teste e raiz-teste (prefixo zylos:,
       com o número da issue). Toda trava tem issue e teste; com o corpo do PR, «Mitiga» exige
       a trava e o teste, e «Corrige» exige que a trava saia e o teste vire raiz-teste.
+
+  origem [--diff ARQ]
+      Tabelas de porte do assimilador (F59.9): confere os PORTE.toml dos plugins e mostra o
+      resumo; com o `git diff` do projeto de origem, diz que parte portada cada mudança afeta.
 
   ajuda
       Mostra esta lista.
@@ -170,14 +204,21 @@ fn main() -> Result<()> {
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
+        "proibidos" => proibidos::rodar(args),
         "travas" => travas::rodar(args),
+        "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
         "guardas" => guardas::rodar(args),
+        "simulados" => simulados::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
+        "trava-tela" => trava_tela::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),
+        "orcamento" => tokio::runtime::Runtime::new()
+            .context("runtime do tokio")?
+            .block_on(orcamento::rodar(args)),
         "ajuda" | "help" | "--help" | "-h" => {
             print!("{AJUDA}");
             Ok(())

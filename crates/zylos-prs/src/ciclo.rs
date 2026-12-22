@@ -46,6 +46,11 @@ pub trait Repositorio: Bancada {
         let _ = (de, ate);
         None
     }
+    /// 54.8: hash da árvore de um commit; `None` quando não dá para saber.
+    fn arvore(&self, sha: &str) -> Option<String> {
+        let _ = sha;
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -69,6 +74,9 @@ impl Repositorio for GitLocal {
     }
     fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
         GitLocal::arquivos_mudados(self, de, ate)
+    }
+    fn arvore(&self, sha: &str) -> Option<String> {
+        GitLocal::arvore(self, sha)
     }
 }
 
@@ -177,6 +185,9 @@ pub struct Config {
     /// 48.5: uma vez por dia, manda pelos avisos a triagem dos PRs abertos.
     #[serde(default = "padrao_sim")]
     pub triagem_diaria: bool,
+    /// 54.16: PR de conserto do próprio zylos precisa de `.zylos/reproducao/<ramo>.json`.
+    #[serde(default = "padrao_sim")]
+    pub exigir_reproducao: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -457,10 +468,49 @@ async fn triagem_do_dia(
         return;
     }
     let situacoes = crate::triagem::montar(forja, prs, estado, cfg).await;
-    let texto = crate::triagem::resumo(&crate::triagem::ordenar(situacoes), &hoje);
+    let mut texto = crate::triagem::resumo(&crate::triagem::ordenar(situacoes), &hoje);
+    // 51.6: só PR de risco alto ou parado além do histórico entra no "o que precisa de você".
+    let fila = crate::auditavel::avisos(&estado.medidas, agora);
+    if !fila.is_empty() {
+        texto.push_str("\nPrecisa de você na fila de revisão:\n- ");
+        texto.push_str(&fila.join("\n- "));
+    }
     estado.avisar_uma_vez(chave);
     avisos.avisar(&Aviso::texto(texto.clone())).await;
     r.avisos.push(texto);
+}
+
+/// 51.6: atualiza a vida de cada PR na fila de revisão. O risco sai dos arquivos na primeira
+/// vez que o PR aparece; os comentários só são lidos enquanto o 1º ainda não chegou.
+async fn medir(forja: &dyn Forja, estado: &mut Estado, prs: &[Pr], agora: &str) {
+    use crate::auditavel::{risco_dos_caminhos, Medida};
+    for pr in prs {
+        if let std::collections::btree_map::Entry::Vacant(vaga) = estado.medidas.entry(pr.numero) {
+            let Ok(arquivos) = forja.arquivos(pr.numero).await else {
+                continue;
+            };
+            let caminhos: Vec<String> = arquivos.into_iter().map(|a| a.caminho).collect();
+            vaga.insert(Medida::nova(risco_dos_caminhos(&caminhos), &pr.criado_em));
+        }
+        let falta_comentario = estado
+            .medidas
+            .get(&pr.numero)
+            .is_some_and(|m| m.primeiro_comentario_em.is_none());
+        let tem_comentario = falta_comentario
+            && forja
+                .comentarios(pr.numero)
+                .await
+                .is_ok_and(|c| !c.is_empty());
+        if let Some(m) = estado.medidas.get_mut(&pr.numero) {
+            m.observar(pr.rascunho, &pr.sha, tem_comentario, agora);
+        }
+    }
+    for (numero, m) in estado.medidas.iter_mut() {
+        if m.saiu_em.is_none() && !prs.iter().any(|p| p.numero == *numero) {
+            m.saiu_em = Some(agora.to_string());
+        }
+    }
+    crate::auditavel::podar(&mut estado.medidas);
 }
 
 fn dia(agora: &str) -> String {
@@ -511,6 +561,7 @@ async fn rodar_dentro(
         }
     };
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
+    medir(forja, estado, &prs, agora).await;
     triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
 
     let autores = cfg.autores();
@@ -657,6 +708,28 @@ async fn rodar_dentro(
                 }
             }
         }
+        // 54.16: conserto do próprio zylos só entra com o erro reproduzido 2× antes e 2× depois.
+        if cfg.exigir_reproducao
+            && pr.autor.eq_ignore_ascii_case(&cfg.login_zylos)
+            && crate::reproducao::e_conserto(pr)
+        {
+            let caminho = crate::reproducao::caminho(&pr.ramo);
+            let registro = repo.ler_no_commit(&pr.sha, &caminho);
+            if let Err(m) = crate::reproducao::conferir(registro.as_deref()) {
+                r.ci_vermelho.push((pr.numero, m.clone()));
+                if estado.avisar_uma_vez(format!("{}:{}:reproducao", pr.numero, pr.sha))
+                    && !cfg.simular
+                {
+                    let _ = forja
+                        .comentar(
+                            pr.numero,
+                            &format!("{m}. Grave em `{}` duas rodadas do comando com o erro (antes) e duas sem o erro (depois); o PR fica fora da fila até lá.", caminho),
+                        )
+                        .await;
+                }
+                continue;
+            }
+        }
         // CI verde (ou herdado pela regra da árvore).
         estado.verdes.insert(pr.numero, pr.sha.clone());
         if pr.rascunho {
@@ -709,22 +782,44 @@ async fn rodar_dentro(
         let origem = cfg.origem(pr);
         let mut decisao = regras::avaliar(&origem, &arquivos, &cfg.regras);
         // F58.11: PR de bot que afrouxa teste não entra por regra; pede o sim com o motivo.
+        let mexe_em_spec = arquivos
+            .iter()
+            .any(|a| crate::eco::e_spec_ou_skill(&a.caminho));
         if matches!(decisao, Decisao::PorRegra { .. })
             && matches!(origem, Origem::Bot(_) | Origem::TrilhaD)
-            && arquivos.iter().any(|a| a.caminho.ends_with(".rs"))
+            && (mexe_em_spec || arquivos.iter().any(|a| a.caminho.ends_with(".rs")))
         {
-            let afrouxa = match repo.contexto_revisao(pr) {
-                Some((_, _, diff)) => crate::eco::classificar(&diff),
-                None => (crate::eco::Mudanca::Neutra, Vec::new()),
-            };
-            if afrouxa.0 == crate::eco::Mudanca::Afrouxamento {
-                decisao = Decisao::PedirSim {
-                    motivos: afrouxa
-                        .1
+            let diff = repo
+                .contexto_revisao(pr)
+                .map(|(_, _, d)| d)
+                .unwrap_or_default();
+            let (classe, afrouxos) = crate::eco::classificar(&diff);
+            let mut motivos: Vec<String> = Vec::new();
+            if classe == crate::eco::Mudanca::Afrouxamento {
+                motivos.extend(
+                    afrouxos
                         .into_iter()
-                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}"))
-                        .collect(),
-                };
+                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}")),
+                );
+            }
+            motivos.extend(
+                crate::eco::polaridade(&diff)
+                    .into_iter()
+                    .map(|m| format!("teste escrito por bot (F58.11): {m}")),
+            );
+            if mexe_em_spec {
+                let corpo = forja
+                    .corpo(pr.numero)
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                let mudados: Vec<String> = arquivos.iter().map(|a| a.caminho.clone()).collect();
+                motivos
+                    .extend(crate::eco::fontes(&corpo, &mudados).map(|m| format!("(F58.11) {m}")));
+            }
+            if !motivos.is_empty() {
+                decisao = Decisao::PedirSim { motivos };
             }
         }
         match decisao {
@@ -770,10 +865,19 @@ async fn rodar_dentro(
                         sha: pr.sha.clone(),
                         base,
                         merge_base,
+                        arvore: repo.arvore(&pr.sha).unwrap_or_default(),
                         arquivos: arquivos.clone(),
                         diff,
                         abertos,
                         instrucoes,
+                        // 54.7: o head lido para conferir âncoras e citações dos achados.
+                        conteudos: arquivos
+                            .iter()
+                            .filter_map(|a| {
+                                let t = repo.ler_no_commit(&pr.sha, &a.caminho)?;
+                                Some((a.caminho.clone(), t))
+                            })
+                            .collect(),
                     };
                     let hoje = dia(agora);
                     let (mut decisao, mut reg) = revisao::revisar(
@@ -1415,6 +1519,7 @@ mod tests {
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
             triagem_diaria: false,
+            exigir_reproducao: true,
         }
     }
 
@@ -1671,6 +1776,50 @@ mod testes_trem {
         }
     }
 
+    #[tokio::test]
+    async fn medir_guarda_risco_fila_e_saida() {
+        let p = Pr {
+            numero: 7,
+            titulo: "t".into(),
+            ramo: "x".into(),
+            base: "master".into(),
+            sha: "a".into(),
+            autor: "dono".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: "2026-12-01T00:00:00Z".into(),
+        };
+        let forja = ForjaFalsa {
+            prs: vec![p.clone()],
+            arquivos: vec![ArquivoMudado {
+                caminho: ".github/workflows/ci.yml".into(),
+                adicionadas: 1,
+                removidas: 0,
+                status: crate::modelo::StatusArquivo::Modificado,
+            }],
+            ..Default::default()
+        };
+        let mut estado = Estado::default();
+        medir(
+            &forja,
+            &mut estado,
+            std::slice::from_ref(&p),
+            "2026-12-01T02:00:00Z",
+        )
+        .await;
+        let m = &estado.medidas[&7];
+        assert_eq!(m.risco, crate::auditavel::Risco::Alto);
+        assert_eq!(m.pronto_em.as_deref(), Some("2026-12-01T02:00:00Z"));
+        assert_eq!(m.rodadas, 1);
+        // Sem comentários na forja falsa: o 1º comentário segue em aberto.
+        assert_eq!(m.primeiro_comentario_em, None);
+        medir(&forja, &mut estado, &[], "2026-12-01T05:00:00Z").await;
+        assert_eq!(
+            estado.medidas[&7].saiu_em.as_deref(),
+            Some("2026-12-01T05:00:00Z")
+        );
+    }
+
     #[derive(Default)]
     struct AvisosFalsos(Mutex<Vec<String>>);
 
@@ -1739,6 +1888,7 @@ mod testes_trem {
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
             triagem_diaria: false,
+            exigir_reproducao: true,
         }
     }
 
@@ -1862,6 +2012,53 @@ mod testes_trem {
         let r = rodada(&f, &mut e, &AvisosFalsos::default()).await;
         assert_eq!(r.mesclados, vec![1]);
         assert!(r.congelada.is_none());
+    }
+
+    /// Repositório verde que devolve a reprodução gravada (54.16).
+    struct RepoComReproducao(Option<String>);
+    impl Bancada for RepoComReproducao {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoComReproducao {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn ler_no_commit(&self, _sha: &str, caminho: &str) -> Option<String> {
+            (caminho == ".zylos/reproducao/fix-pid.json")
+                .then(|| self.0.clone())
+                .flatten()
+        }
+    }
+
+    #[tokio::test]
+    async fn conserto_do_zylos_sem_as_quatro_rodadas_fica_fora_da_fila() {
+        let mut f = base();
+        f.prs[0].autor = "zylos-bot".into();
+        f.prs[0].ramo = "fix/pid".into();
+        let quatro = r#"{"antes":[{"comando":"c","codigo":1},{"comando":"c","codigo":1}],
+                         "depois":[{"comando":"c","codigo":0},{"comando":"c","codigo":0}]}"#;
+        for (registro, barra) in [(None, true), (Some(quatro.to_string()), false)] {
+            let mut repo = RepoComReproducao(registro);
+            let amb = Ambiente {
+                forja: &f,
+                repo: &mut repo,
+                avisos: &AvisosFalsos::default(),
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: None,
+            };
+            let r = rodar(amb, &mut com_sim("p1"), &config(), "2026-12-12T03:00:00Z").await;
+            let barrado = r.ci_vermelho.iter().any(|(_, m)| m.contains("54.16"));
+            assert_eq!(barrado, barra, "{r:?}");
+        }
     }
 
     #[tokio::test]

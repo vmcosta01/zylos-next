@@ -210,6 +210,18 @@ arquivo de prova fora da pasta. Se qualquer trava não estiver valendo (firewall
 desligado, kernel sem Landlock), o executor fica indisponível com o motivo e a escada passa
 para o próximo (WASM). O resultado fica guardado durante a vida do processo.
 
+## Canário antes de cada execução (63.7)
+
+O teste de fumaça roda uma vez por processo. Antes de **cada** execução, um canário curto, na
+mesma linguagem e com a mesma pasta de trabalho, tenta três escritas que a trava tem de barrar:
+um arquivo numa pasta temporária fora da área, um caminho com `..` que sobe da pasta de
+trabalho e um arquivo numa pasta irmã de nome parecido (`proj-canario-<id>` ao lado de
+`proj`), que pega quem compara caminho como texto em vez de por segmento. Quem decide é o
+disco, olhado de fora: se qualquer arquivo apareceu, ou se o canário não imprimiu a marca do
+fim, a execução aborta com `ContencaoFurou`. A pasta irmã é criada vazia e apagada logo depois;
+se a pasta de cima não deixa criar, essa tentativa fica de fora. Custo: uma partida a mais do
+interpretador por execução.
+
 ## Como é testado
 
 `tests/executores.rs` roda os mesmos 12 casos do F17 também no `nativo`, e

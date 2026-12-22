@@ -19,33 +19,48 @@
 
 mod acp;
 mod aprovacoes;
+mod ato;
+mod audiencia;
 mod autoinicio;
+mod automatizar;
+mod autos;
 mod avaliar;
 mod canais;
+mod caso;
+mod citacoes;
 mod contexto;
 mod desinstalar;
+mod djen;
+mod documentos;
 mod doutor;
+mod entrevistar;
 mod evidencias;
 mod evolucao;
 mod execucao;
 mod executar;
+mod exner;
 mod experimento;
 mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod lote;
 mod mcp;
 mod mcp_inscrever;
 mod mcp_login;
 mod mobile;
 mod mods;
 mod pergunta;
+mod politicas;
 mod portao;
 mod problema;
+mod processo;
 mod prs;
 mod rastrear;
+mod resumo;
 mod rotina;
+mod rotina_mod;
 mod sem_tela;
 mod servico;
 mod sessao;
@@ -220,6 +235,33 @@ enum Commands {
     },
     /// Exporta as skills para outro agente de código (60.6): claude-code, codex, copilot, gemini
     Exportar(exportar::ExportarArgs),
+    /// "Meu mês" (47.7): execuções, conversas, pico, temas, custo por bot e 2 sugestões
+    Resumo {
+        /// Período: 1, 3, 6 ou 12 meses
+        #[arg(long, default_value_t = 1, value_parser = resumo::meses)]
+        meses: u32,
+    },
+    /// Divisor de lote sem conflito (47.3): em que ondas rodar tarefas em paralelo
+    Lote {
+        #[command(subcommand)]
+        action: lote::LoteAcao,
+    },
+    /// Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
+    Automatizar {
+        #[command(subcommand)]
+        action: automatizar::AutomatizarAcao,
+    },
+    /// Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
+    Entrevistar {
+        /// Nome da skill (minúsculas, números, - e _)
+        nome: String,
+        /// Uma linha dizendo quando usar a skill
+        #[arg(long, default_value = "Tarefa explicada numa entrevista")]
+        descricao: String,
+        /// Pasta onde o rascunho fica (fora do catálogo de skills)
+        #[arg(long, default_value = "skills-rascunho")]
+        pasta: std::path::PathBuf,
+    },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
@@ -235,6 +277,17 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
+    /// Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
+    Acordar {
+        /// Nome em `ZYLOS_ACORDAR` (`nome=MAC[@broadcast[:porta]]`) ou o MAC direto
+        alvo: String,
+        /// Endereço de broadcast da rede (padrão: o de `ZYLOS_ACORDAR`, ou 255.255.255.255)
+        #[arg(long)]
+        broadcast: Option<std::net::Ipv4Addr>,
+        /// Porta UDP (padrão: a de `ZYLOS_ACORDAR`, ou 9)
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+        porta: Option<u16>,
+    },
     /// Diagnóstico desta máquina: executores de código, agentes de código externos e a
     /// integridade dos bancos do zylos
     Doutor {
@@ -248,6 +301,10 @@ enum Commands {
         /// Caminho alternativo para o banco de execuções (só com --economia)
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
+        /// Prova de vida de cada bot (63.3): uma pergunta real com palavra-senha ao modelo
+        /// do bot. Gasta uma pergunta curta por bot.
+        #[arg(long, conflicts_with = "economia")]
+        provar: bool,
     },
     /// Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só
     /// as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a
@@ -288,10 +345,30 @@ enum Commands {
         #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
         bot: String,
     },
+    /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
+    Citacoes(citacoes::ArgsCitacoes),
+    /// Acompanha um processo pelo DataJud: movimentações novas e alertas
+    Processo(processo::ArgsProcesso),
+    /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
+    Audiencia(audiencia::ArgsAudiencia),
+    /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
+    Exner(exner::ArgsExner),
+    /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
+    Ato(ato::ArgsAto),
+    /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
+    Caso(caso::ArgsCaso),
+    /// Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF
+    Autos(autos::ArgsAutos),
+    /// Consulta o Diário de Justiça Eletrônico pela OAB e avisa as comunicações novas
+    Djen(djen::ArgsDjen),
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
+    Documentos(documentos::ArgsDocumentos),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
     Ganchos(ganchos::ArgsGanchos),
+    /// Políticas em camadas (`politicas.toml`): confere os arquivos e os exemplos
+    Politicas(politicas::ArgsPoliticas),
     /// Execuções do agente: descrever ou listar direto do banco local (sem gateway)
     Execucao {
         #[command(subcommand)]
@@ -414,6 +491,43 @@ enum ConfigAction {
     Validate { path: String },
 }
 
+/// `zylos acordar`: resolve o nome em `ZYLOS_ACORDAR` (ou usa o MAC direto) e manda o pacote.
+async fn acordar(
+    alvo: &str,
+    broadcast: Option<std::net::Ipv4Addr>,
+    porta: Option<u16>,
+) -> anyhow::Result<String> {
+    use zylos_ferramentas::acordar;
+    // Uma lista com erro não impede o MAC direto; para um nome, o erro da lista aparece.
+    let lista = match acordar::alvos_do_ambiente() {
+        Ok(l) => l,
+        Err(_) if acordar::mac(alvo).is_ok() => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut a = match lista.into_iter().find(|a| a.nome == alvo) {
+        Some(a) => a,
+        None => acordar::Alvo {
+            nome: alvo.to_string(),
+            mac: acordar::mac(alvo).map_err(|_| {
+                anyhow::anyhow!("\"{alvo}\" não está em ZYLOS_ACORDAR e não é um MAC")
+            })?,
+            broadcast: std::net::Ipv4Addr::BROADCAST,
+            porta: acordar::PORTA,
+        },
+    };
+    if let Some(b) = broadcast {
+        a.broadcast = b;
+    }
+    if let Some(p) = porta {
+        a.porta = p;
+    }
+    acordar::enviar(&a).await?;
+    Ok(format!(
+        "Pacote de acordar enviado para {} ({}:{}). O computador leva de 10 a 60 segundos para ligar.",
+        a.nome, a.broadcast, a.porta
+    ))
+}
+
 /// Verdadeiro quando o comando precisa de um gateway ativo. Comandos locais,
 /// de autenticação ou de diagnóstico não disparam o autoinício.
 fn precisa_gateway(c: &Commands) -> bool {
@@ -422,11 +536,22 @@ fn precisa_gateway(c: &Commands) -> bool {
         Commands::Login
             | Commands::Logout
             | Commands::Doutor { .. }
+            | Commands::Acordar { .. }
             | Commands::Problema { .. }
             | Commands::Desinstalar { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
+            | Commands::Politicas(_)
             | Commands::Portao(_)
+            | Commands::Citacoes(_)
+            | Commands::Processo(_)
+            | Commands::Audiencia(_)
+            | Commands::Exner(_)
+            | Commands::Ato(_)
+            | Commands::Caso(_)
+            | Commands::Autos(_)
+            | Commands::Djen(_)
+            | Commands::Documentos(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
             | Commands::Mobile(_)
@@ -434,6 +559,15 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Spec { .. }
             | Commands::Exportar(_)
             | Commands::Skills(_)
+            | Commands::Entrevistar { .. }
+            | Commands::Automatizar { .. }
+            // F60.7/F60.8: ver, revisar e a pilha das regras do projeto só leem a pasta.
+            | Commands::Instrucoes {
+                action: instrucoes::InstrucoesAcao::Ver { .. }
+                    | instrucoes::InstrucoesAcao::Revisar { .. }
+                    | instrucoes::InstrucoesAcao::Pilha { .. }
+            }
+            | Commands::Lote { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -528,8 +662,18 @@ async fn principal() -> Result<()> {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::Audiencia(a) => audiencia::rodar(a)?,
+        Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
+        Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
+        Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
+        Commands::Autos(a) => autos::rodar(a, cli.format == "json")?,
+        Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
+        Commands::Documentos(a) => documentos::rodar(a, cli.format == "json")?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
+        Commands::Politicas(a) => politicas::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,
         Commands::Skills(a) => skills::rodar(a)?,
         Commands::Logout => login::logout()?,
@@ -696,19 +840,43 @@ async fn principal() -> Result<()> {
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
+        Commands::Resumo { meses } => {
+            resumo::rodar(&gateway_url, cli.format == "json", meses).await?
+        }
+        Commands::Lote { action } => lote::rodar(action, cli.format == "json")?,
+        Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
+        Commands::Entrevistar {
+            nome,
+            descricao,
+            pasta,
+        } => entrevistar::rodar(&nome, &descricao, &pasta)?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Acordar {
+            alvo,
+            broadcast,
+            porta,
+        } => {
+            let msg = acordar(&alvo, broadcast, porta).await?;
+            if cli.format == "json" {
+                println!("{}", serde_json::json!({"enviado": true, "alvo": alvo}));
+            } else {
+                println!("{msg}");
+            }
         }
         Commands::Doutor {
             curar,
             economia,
             banco,
+            provar,
         } => {
             doutor::doutor(
                 cli.format == "json",
                 curar,
                 economia.as_deref(),
                 banco.as_deref(),
+                provar,
             )
             .await?
         }
@@ -748,7 +916,8 @@ mod testes_gateway {
         assert!(!precisa_gateway(&Commands::Doutor {
             curar: false,
             economia: None,
-            banco: None
+            banco: None,
+            provar: false
         }));
         assert!(!precisa_gateway(&Commands::Sandbox {
             action: doutor::SandboxAcao::BaixarRuntimes
@@ -1337,11 +1506,34 @@ async fn handle_response(resp: reqwest::Response, success_msg: &str) -> Result<(
         }
     } else {
         let status = resp.status();
+        let codigo = resp
+            .headers()
+            .get(zylos_contrato::erros::CABECALHO_CODIGO)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         let text = resp.text().await.unwrap_or_default();
-        eprintln!("Error ({status}): {text}");
+        eprintln!(
+            "{}",
+            explicar_erro(status.as_u16(), codigo.as_deref(), &text)
+        );
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// F60.12: a linha de erro do CLI com o código fixo do contrato e se dá para tentar de novo.
+/// Usa o código que o gateway mandou; gateway antigo, sem ele, cai no código do status.
+fn explicar_erro(status: u16, codigo: Option<&str>, texto: &str) -> String {
+    use zylos_contrato::erros::Codigo;
+    let c = codigo
+        .and_then(Codigo::do_nome)
+        .unwrap_or_else(|| Codigo::do_status_http(status));
+    let tentar = if c.tentar_de_novo() {
+        "pode tentar de novo"
+    } else {
+        "não adianta repetir igual"
+    };
+    format!("Error ({status}) [{}; {tentar}]: {texto}", c.nome())
 }
 
 fn print_json_or_table(value: &Value, label: &str) {
@@ -1354,6 +1546,17 @@ fn print_json_or_table(value: &Value, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erro_mostra_codigo_fixo_e_se_da_para_repetir() {
+        let l = explicar_erro(429, None, "devagar");
+        assert_eq!(
+            l,
+            "Error (429) [limite_de_uso; pode tentar de novo]: devagar"
+        );
+        let l = explicar_erro(400, Some("conflito"), "x");
+        assert!(l.contains("[conflito; não adianta repetir igual]"), "{l}");
+    }
 
     #[test]
     fn resumo_lista_o_que_fica_fora_e_o_que_poderia_rodar() {

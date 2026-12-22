@@ -5,6 +5,8 @@
 //!
 //! Arquivo (o gateway lê `<dados>/quem-pode.toml`):
 //! ```toml
+//! modo_proativo = "observar"   # trabalho inferido (43.5): "desligado" | "observar" | "automatico"
+//!
 //! [[regra]]
 //! lugar = "github:dono/repo"   # ou "telegram:<id do chat>" ou "direta"
 //! pessoa = "login"             # ou "*" para qualquer pessoa
@@ -21,6 +23,16 @@ pub enum Nivel {
     Ignorar,
 }
 
+/// 43.5: o que fazer com trabalho inferido (a pessoa não chamou o zylos). Começa em observar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoProativo {
+    Desligado,
+    #[default]
+    Observar,
+    Automatico,
+}
+
 impl Nivel {
     /// Quanto o nível permite (para escolher a regra mais restritiva).
     fn permissao(self) -> u8 {
@@ -33,6 +45,7 @@ impl Nivel {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Regra {
     pub lugar: String,
     pub pessoa: String,
@@ -40,7 +53,10 @@ pub struct Regra {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QuemPode {
+    #[serde(default)]
+    pub modo_proativo: ModoProativo,
     #[serde(default, rename = "regra")]
     pub regras: Vec<Regra>,
 }
@@ -144,11 +160,15 @@ impl QuemPode {
             (Nivel::Ignorar, _) => decisao(false, nivel, "na lista para ignorar"),
             (_, true) => decisao(true, nivel, "chamou o zylos"),
             (Nivel::Explicito, false) => decisao(false, nivel, "não chamou o zylos"),
-            (Nivel::Inferido, false) => decisao(
-                false,
-                nivel,
-                "inferido: aceitaria, mas o trabalho proativo começa em observar (43.5)",
-            ),
+            (Nivel::Inferido, false) => match self.modo_proativo {
+                ModoProativo::Desligado => {
+                    decisao(false, nivel, "inferido: modo proativo desligado")
+                }
+                ModoProativo::Observar => {
+                    decisao(false, nivel, "inferido: aceitaria (modo observar)")
+                }
+                ModoProativo::Automatico => decisao(true, nivel, "inferido: modo automático"),
+            },
         }
     }
 }
@@ -179,10 +199,54 @@ mod testes {
         nivel = "explicito"
     "#;
 
+    fn no_modo(modo: &str, login: &str, chamou: bool) -> Decisao {
+        QuemPode::do_toml(&format!("modo_proativo = \"{modo}\"\n{LISTA}"))
+            .unwrap()
+            .decidir("github:dono/repo", &Pedinte { login, robo: false }, chamou)
+    }
+
+    #[test]
+    fn modo_proativo_comeca_em_observar() {
+        let d = decidir("github:dono/repo", "maria", false, false);
+        assert!(!d.gera_tarefa);
+        assert!(d.motivo.starts_with("inferido: aceitaria (modo observar)"));
+        assert_eq!(no_modo("observar", "maria", false), d);
+    }
+
+    #[test]
+    fn modo_proativo_desligado_e_automatico() {
+        let d = no_modo("desligado", "maria", false);
+        assert!(!d.gera_tarefa);
+        assert!(d.motivo.starts_with("inferido: modo proativo desligado"));
+        let d = no_modo("automatico", "maria", false);
+        assert!(d.gera_tarefa);
+        assert!(d.motivo.starts_with("inferido: modo automático"));
+        // Explícito que chama funciona nos três modos; explícito sem chamar nunca gera.
+        for modo in ["desligado", "observar", "automatico"] {
+            assert!(no_modo(modo, "victor", true).gera_tarefa, "{modo}");
+            assert!(!no_modo(modo, "victor", false).gera_tarefa, "{modo}");
+            assert!(!no_modo(modo, "chato", true).gera_tarefa, "{modo}");
+        }
+    }
+
+    #[test]
+    fn modo_proativo_desconhecido_e_recusado() {
+        assert!(QuemPode::do_toml("modo_proativo = \"xyz\"").is_err());
+    }
+
     fn decidir(lugar: &str, login: &str, robo: bool, chamou: bool) -> Decisao {
         QuemPode::do_toml(LISTA)
             .unwrap()
             .decidir(lugar, &Pedinte { login, robo }, chamou)
+    }
+
+    #[test]
+    fn campo_desconhecido_recusa_o_arquivo_inteiro() {
+        // F60.13: um nome de campo errado não pode valer pela metade.
+        let t =
+            "[[regra]]\nlugar = \"direta\"\npessoa = \"ana\"\nnivel = \"explicito\"\nnivell = 1\n";
+        assert!(QuemPode::do_toml(t).is_err());
+        assert!(QuemPode::do_toml("regras = []\n").is_err());
     }
 
     #[test]

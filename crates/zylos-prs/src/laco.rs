@@ -115,6 +115,7 @@ mod tests {
             texto: "texto".into(),
             fontes: vec![],
             rebaixado: false,
+            recusa: None,
         }
     }
 

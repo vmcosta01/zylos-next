@@ -106,6 +106,7 @@ async fn tres_chaves_esgotadas_param_sem_cascata() {
         status,
         trecho,
         espera_s,
+        ..
     }) = pensar(&c).await
     else {
         panic!("devia recusar com as 3 chaves em espera");

@@ -160,20 +160,42 @@ fn e_secao_de_duvidas(linha: &str) -> bool {
     linha.trim().eq_ignore_ascii_case(SECAO) || linha.trim() == "## Duvidas"
 }
 
+/// As linhas da seção `## Dúvidas` (número da linha a partir de 1, texto), sem linhas vazias
+/// nem comentários HTML (`<!--` até a linha com `-->`), até o próximo `## `. Comentário aberto
+/// e não fechado dentro da seção vira uma linha fora do formato (senão esconderia dúvidas).
+fn linhas_da_secao(proposta: &str) -> Vec<(usize, &str)> {
+    const SEM_FECHAR: &str = "comentário <!-- sem --> de fechamento";
+    let mut out = Vec::new();
+    let mut na_secao = false;
+    let mut comentario_desde: Option<usize> = None;
+    for (i, bruta) in proposta.lines().enumerate() {
+        let texto = bruta.trim();
+        if !na_secao {
+            na_secao = e_secao_de_duvidas(texto);
+            continue;
+        }
+        if matches!(classificar(texto), Linha::FimDaSecao) {
+            break;
+        }
+        if comentario_desde.is_some() || texto.starts_with("<!--") {
+            comentario_desde = (!texto.contains("-->")).then(|| comentario_desde.unwrap_or(i + 1));
+            continue;
+        }
+        if !texto.is_empty() {
+            out.push((i + 1, texto));
+        }
+    }
+    if let Some(n) = comentario_desde {
+        out.push((n, SEM_FECHAR));
+    }
+    out
+}
+
 /// Lê as dúvidas da seção `## Dúvidas`, na ordem do texto.
 pub fn ler_duvidas(proposta: &str) -> Vec<Duvida> {
     let mut duvidas: Vec<Duvida> = Vec::new();
-    let mut na_secao = false;
-    for bruta in proposta.lines() {
-        if e_secao_de_duvidas(bruta) {
-            na_secao = true;
-            continue;
-        }
-        if !na_secao {
-            continue;
-        }
-        match classificar(bruta) {
-            Linha::FimDaSecao => na_secao = false,
+    for (_, texto) in linhas_da_secao(proposta) {
+        match classificar(texto) {
             Linha::Cabecalho(corpo) => duvidas.push(duvida_do_cabecalho(corpo)),
             Linha::Opcao(o) => {
                 if let Some(d) = duvidas.last_mut() {
@@ -185,7 +207,7 @@ pub fn ler_duvidas(proposta: &str) -> Vec<Duvida> {
                     d.resposta = letra;
                 }
             }
-            Linha::Outra => {}
+            Linha::FimDaSecao | Linha::Outra => {}
         }
     }
     duvidas
@@ -227,6 +249,24 @@ pub fn problemas(duvidas: &[Duvida]) -> Vec<String> {
             }
         }
     }
+    out
+}
+
+/// As linhas da seção `## Dúvidas` que não são dúvida, opção nem resposta (vazio = tudo
+/// certo). Linhas vazias e comentários HTML (`<!--` até a linha com `-->`) não contam. Sem
+/// isso, uma dúvida escrita como "1. Qual banco?" sumia: nada para perguntar e nenhum aviso.
+pub fn linhas_fora_do_formato(proposta: &str) -> Vec<String> {
+    linhas_da_secao(proposta)
+        .into_iter()
+        .filter(|(_, t)| matches!(classificar(t), Linha::Outra))
+        .map(|(n, t)| format!("linha {n} fora do formato em ## Dúvidas: {t}"))
+        .collect()
+}
+
+/// Tudo o que está errado na seção `## Dúvidas`: dúvidas mal escritas e linhas fora do formato.
+pub fn problemas_da_proposta(proposta: &str) -> Vec<String> {
+    let mut out = problemas(&ler_duvidas(proposta));
+    out.extend(linhas_fora_do_formato(proposta));
     out
 }
 
@@ -321,6 +361,30 @@ pub fn bloqueios_para_aprovar(duvidas: &[Duvida]) -> Vec<String> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn linha_fora_do_formato_e_acusada() {
+        let proposta =
+            "# x\n\n## Dúvidas\n\n<!-- regra:\nformato -->\n1. Qual banco usar?\n\n## Outra\n1. livre\n";
+        let ps = linhas_fora_do_formato(proposta);
+        assert_eq!(ps.len(), 1, "{ps:?}");
+        assert!(
+            ps[0].contains("linha 7") && ps[0].contains("Qual banco"),
+            "{ps:?}"
+        );
+        assert_eq!(problemas_da_proposta(proposta), ps);
+        assert!(linhas_fora_do_formato("## Dúvidas\n\n<!-- x -->\n").is_empty());
+        // O exemplo de formato dentro do comentário não vira dúvida.
+        let modelo = "## Dúvidas\n\n<!-- regra\n### D1 [escopo] P?\n- a) x (recomendada)\n-->\n";
+        assert!(ler_duvidas(modelo).is_empty());
+        // Comentário sem fechar não esconde as dúvidas sem aviso.
+        let aberto = "## Dúvidas\n\n<!-- esqueci\n### D1 [escopo] P?\n\n## Outra\n";
+        let ps = linhas_fora_do_formato(aberto);
+        assert!(
+            ps.len() == 1 && ps[0].contains("linha 3") && ps[0].contains("sem -->"),
+            "{ps:?}"
+        );
+    }
 
     const EXEMPLO: &str = "## Dúvidas\n\n### D1 [escopo] A exportação inclui arquivos apagados?\n- a) Não, só os ativos (recomendada)\n- b) Sim, todos\n- Resposta: a\n";
 
