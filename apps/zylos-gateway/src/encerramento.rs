@@ -22,12 +22,19 @@ pub fn sinal() -> CancellationToken {
     SINAL.get_or_init(CancellationToken::new).clone()
 }
 
-/// Caminhos de saúde seguem respondendo durante o encerramento (`/gateway/health`,
-/// `/api/v1/health`, `/health/detalhada`, `ready`, `live`).
+/// Caminhos de saúde seguem respondendo durante o encerramento: o supervisor e o desktop
+/// perguntam por eles para saber se o gateway ainda está de pé.
 fn e_de_saude(caminho: &str) -> bool {
-    caminho
-        .split('/')
-        .any(|p| matches!(p, "health" | "ready" | "live"))
+    matches!(
+        caminho,
+        "/health"
+            | "/api/v1/health"
+            | "/api/v1/cockpit/health"
+            | "/gateway/health"
+            | "/gateway/ready"
+            | "/gateway/live"
+    ) || caminho.starts_with("/health/")
+        || caminho.starts_with("/api/v1/health/")
 }
 
 /// F39.50: com o encerramento em andamento, trabalho novo recebe 503 (e `Retry-After`);
@@ -178,5 +185,7 @@ mod testes {
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(r.headers()["retry-after"], "5");
         assert_eq!(pedir("/gateway/health").await.status(), StatusCode::OK);
+        assert!(e_de_saude("/api/v1/health/detalhada") && e_de_saude("/gateway/live"));
+        assert!(!e_de_saude("/api/v1/x/health") && !e_de_saude("/api/v1/healthy"));
     }
 }

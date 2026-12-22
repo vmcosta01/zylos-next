@@ -246,17 +246,13 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(async move {
             let mut termo = Termo::novo();
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => info!("Ctrl+C recebido"),
-                _ = termo.proximo() => info!("SIGTERM recebido"),
+                qual = termo.proximo() => info!("{qual} recebido"),
                 _ = t.cancelled() => {}
             }
             t.cancel();
             // F39.50: segundo pedido durante a drenagem sai na hora, com checkpoint, código 4.
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = termo.proximo() => {}
-            }
-            warn!("segundo pedido de parada; saindo sem esperar as conexões abertas");
+            let qual = termo.proximo().await;
+            warn!("{qual} de novo; saindo sem esperar as conexões abertas");
             tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
                 .await
                 .ok();
@@ -395,23 +391,52 @@ fn mcp_stdio_dos_args(args: Vec<String>) -> Option<zylos_gateway::mcp_servidor_a
     })
 }
 
-/// SIGTERM (no Windows, nunca chega): cada [`Termo::proximo`] espera o próximo.
-struct Termo(#[cfg(unix)] Option<tokio::signal::unix::Signal>);
+/// Pedido de parada: SIGINT (Ctrl+C) ou SIGTERM. Os fluxos de sinal guardam o que chega
+/// entre uma espera e outra, então o segundo pedido não se perde. No Windows, só Ctrl+C.
+struct Termo {
+    #[cfg(unix)]
+    sinais: Option<(tokio::signal::unix::Signal, tokio::signal::unix::Signal)>,
+}
 
 impl Termo {
     fn novo() -> Self {
-        Termo(
-            #[cfg(unix)]
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok(),
-        )
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let sinais = match (
+                signal(SignalKind::interrupt()),
+                signal(SignalKind::terminate()),
+            ) {
+                (Ok(i), Ok(t)) => Some((i, t)),
+                (Err(e), _) | (_, Err(e)) => {
+                    warn!(erro = %e, "não deu para ouvir SIGINT/SIGTERM; o gateway só para pela rota de encerramento");
+                    None
+                }
+            };
+            Termo { sinais }
+        }
+        #[cfg(not(unix))]
+        Termo {}
     }
 
-    async fn proximo(&mut self) {
+    /// Espera o próximo pedido e diz qual foi.
+    async fn proximo(&mut self) -> &'static str {
         #[cfg(unix)]
-        if let Some(s) = self.0.as_mut() {
-            s.recv().await;
-            return;
+        {
+            let Some((int, term)) = self.sinais.as_mut() else {
+                return std::future::pending().await;
+            };
+            tokio::select! {
+                _ = int.recv() => "Ctrl+C",
+                _ = term.recv() => "SIGTERM",
+            }
         }
-        std::future::pending::<()>().await
+        #[cfg(not(unix))]
+        {
+            match tokio::signal::ctrl_c().await {
+                Ok(()) => "Ctrl+C",
+                Err(_) => std::future::pending().await,
+            }
+        }
     }
 }

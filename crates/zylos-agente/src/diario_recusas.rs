@@ -160,7 +160,12 @@ impl DiarioRecusas {
         let mut regs = self.travado();
         let mut conhecidos: HashSet<String> = regs
             .iter()
-            .filter(|r| r.provedor == provedor && r.modelo == modelo)
+            // Registro vencido não conta: a recusa nova vale por mais um prazo.
+            .filter(|r| {
+                r.provedor == provedor
+                    && r.modelo == modelo
+                    && agora.saturating_sub(r.em) <= self.prazo_s
+            })
             .map(|r| r.hash.clone())
             .collect();
         let novos: Vec<Registro> = pedacos(m)
@@ -416,5 +421,14 @@ mod testes {
             d.registrar(&[Mensagem::usuario(vinte)], "prov", "m1").len(),
             1
         );
+    }
+
+    #[test]
+    fn registro_vencido_nao_impede_registrar_de_novo() {
+        let d = DiarioRecusas::em_memoria(-1);
+        let m = [Mensagem::usuario(LONGO)];
+        assert_eq!(d.registrar(&m, "prov", "m1").len(), 1);
+        // Com prazo negativo tudo já venceu: a recusa nova vira registro novo.
+        assert_eq!(d.registrar(&m, "prov", "m1").len(), 1);
     }
 }

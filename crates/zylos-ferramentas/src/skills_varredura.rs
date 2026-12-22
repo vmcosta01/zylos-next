@@ -234,8 +234,9 @@ fn normalizar_chave(chave: &str) -> String {
 
 fn chave_concede_permissao(chave: &str) -> bool {
     CHAVES_DE_PERMISSAO.contains(&chave)
-        || chave.starts_with("bypass")
-        || chave.starts_with("dangerously")
+        // `bypass-permissions`, `dangerously-skip-permissions`... (mas não `bypass-cache`).
+        || ((chave.starts_with("bypass") || chave.starts_with("dangerously"))
+            && (chave.contains("permission") || chave.contains("aprova")))
 }
 
 /// Chaves de primeiro nível do cabeçalho: YAML entre `---` ou objeto JSON (`skill.json`),
@@ -499,6 +500,7 @@ mod testes {
         ] {
             let r = varrer_texto(md, &[], &[]);
             assert_eq!(r.veredito, Veredito::Bloqueado, "{md}");
+            assert_eq!(r.achados.len(), 1, "{md}");
             assert_eq!(r.achados[0].regra, "cabecalho_concede_permissao");
         }
     }
@@ -506,7 +508,7 @@ mod testes {
     #[test]
     fn allowed_tools_e_chave_recuada_nao_contam() {
         let md =
-            "---\nname: x\nallowed-tools: [arquivos.ler]\nmetadata:\n  hooks: nada\n---\ncorpo";
+            "---\nname: x\nallowed-tools: [arquivos.ler]\nmetadata:\n  hooks: nada\nbypass-cache: true\n---\ncorpo";
         assert!(varrer_texto(md, &[], &[]).achados.is_empty());
     }
 }
