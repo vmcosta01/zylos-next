@@ -6065,3 +6065,8 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - Agora o gateway guarda até 3 planilhas abertas e confere data e tamanho do arquivo antes de reaproveitar. Uma mudança que falha no meio não volta para a memória. O desfazer tira a planilha da memória antes de trocar o arquivo.
 - Teste: `cargo test -p zylos-gateway --lib planilhas_api`.
 - Revisão: Fable 5.2 (GhostCLI). Aplicados: lock envenenado recuperado, desfazer esquece a cópia.
+
+### 2026-12-22 — F67.10: teste real do `computador.achar` no PC (#483)
+
+- 2026-12-22 teste real no PC (exemplo `13_achar_na_tela`, prints de Calculadora, Bloco de Notas e Paint, sem dado pessoal; nada no repo). Rodada 1: 0 de 12 certos, por dois defeitos: a GhostCLI descarta a imagem sem avisar (6 modelos responderam "sem imagem") e o Gemini responde na escala 0..1000, que o zylos lia como pixels. Corrigido (pedido e conversão em 0..1000; `{"sem_imagem": true}` vira erro). Rodada 2 com `gemini-2.5-flash`: 11 de 12 pontos certos, 1 duvidoso ("a paleta de cores" apontou o botão de editar cores), 0 errados; 3 de 3 "não encontrei" corretos; 2,6 s por busca. Com a GhostCLI (Sonnet 5.5): 15 de 15 buscas dão o erro "o modelo não recebeu o print" em vez de ponto inventado. Falta provar: outro modelo com visão, o clique em si.
+- Revisão dos commits da escala e do exemplo por gpt-6-astra (GhostCLI; a escrita foi do Claude): aplicados `sem_imagem` antes de `nao_encontrado`, print vazio vira erro e o juiz do exemplo compara a primeira palavra; descartados borda 1000 (já vira o último pixel) e aspas na descrição (o pedido é texto, não JSON).
