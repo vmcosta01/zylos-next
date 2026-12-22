@@ -616,7 +616,7 @@ impl Controle {
                 })?;
                 // Nenhuma janela bloqueada à vista (senha, banco) entra no print.
                 let tela = m.tela().map_err(Recusa::falhou)?;
-                let n = self.marcar_visto(&p.execucao, impressao(&tela.imagem));
+                let hash = impressao(&tela.imagem);
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
                 if let Some(b) = js.iter().find(|j| {
                     !j.minimizada
@@ -642,6 +642,9 @@ impl Controle {
                 recorte::so_a_janela(&mut imagem, tela.origem, &foco, &js)
                     .map_err(|e| Recusa::falhou(format!("print não enviado: {e}")))?;
                 let (png, w, h) = png_da_tela(&imagem)?;
+                // Só marca o print quando ele vai mesmo ao modelo: uma recusa acima não pode
+                // invalidar o número do print anterior.
+                let n = self.marcar_visto(&p.execucao, hash);
                 let caminho = self.guardar(p, passo, &png);
                 Ok(json!({
                     "texto": format!(
@@ -816,13 +819,17 @@ impl Controle {
                         }
                     });
                 }
-                let n = self.marcar_visto(&p.execucao, impressao(&tela.imagem));
-                texto.push_str(&format!(" Print {n}: use \"print\": {n} na próxima ação."));
-                print = Some(n);
+                // O hash é da tela inteira (como em capturar_tela); o número só é marcado e
+                // anunciado quando a imagem sai de fato, para o modelo nunca receber um print
+                // que não viu.
+                let h = impressao(&tela.imagem);
                 let parado = recorte::mesmo_lugar(&js, &self.maquina.janelas().unwrap_or_default());
                 let recortada = parado
                     && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
+                    let n = self.marcar_visto(&p.execucao, h);
+                    texto.push_str(&format!(" Print {n}: use \"print\": {n} na próxima ação."));
+                    print = Some(n);
                     rastro["print"] = json!(self.guardar(p, passo, &png));
                     imagem_png = Some(base64::engine::general_purpose::STANDARD.encode(&png));
                 }

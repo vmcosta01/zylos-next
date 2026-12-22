@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 431 de 1026 tarefas auditadas; 330 com código no master esperando teste real; 260 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 e 54 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D) e da F67 (lote 3))
+**Status geral:** 🟡 EM ANDAMENTO — 440 de 1026 tarefas auditadas; 335 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 55 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lote 3) e a F65.1 a 65.14)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -115,7 +115,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | F63 Lições do CÓRTEX: provar o efeito, frear o gasto e não confiar em verde vazio | 24 | 0 | 24 | 0 | 🟡 | #374 (plano), #379, #389, #397, #402, #412, #454 |
 | F64 Jurídico: pedido sem barra, citações, DJEN, sigilo, autos, caso, ato, Exner e audiência | 9 | 0 | 9 | 0 | 🟡 | #390, #393, #395, #396, #399, #400, #401, #403 |
-| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 1 | 6 | 14 | 🔵 | (plano) |
+| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 10 | 11 | 0 | 🔵 | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 4 | 12 | 🟡 | #406 (plano), #408, #409 |
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 5 | 4 | 3 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
@@ -129,7 +129,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1026** | **431** | **330** | **260** | | |
+| **Total** | **1026** | **440** | **335** | **246** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1422,20 +1422,20 @@ Aprovada pelo Victor em 2026-12-16 (21 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 65.1 | Windows sem travar. Comando que o bot roda vai num Job Object (some com filhos e… | ⬜ | — | — | — |
-| 65.2 | Orçamento único de processos pesados. Um contador da máquina limita quantos buil… | ⬜ | — | — | — |
-| 65.3 | PC acordado enquanto o laço noturno roda. O daemon pede ao Windows para não dorm… | ⬜ | — | — | — |
-| 65.4 | Hora de liberação da cota lida no texto do erro. "try again in 2 hours", "resets… | ⬜ | — | — | — |
-| 65.5 | Bateria de testes de quem pode entrar. Sobe o gateway de verdade numa pasta temp… | ⬜ | — | — | — |
-| 65.6 | Tarefa só começa com briefing completo. Antes de abrir conversa de código ou sub… | ⬜ | — | — | — |
-| 65.7 | Mensagem nunca vai duas vezes. (a) No Telegram, o último `update_id` tratado é g… | ⬜ | — | — | — |
-| 65.8 | Relatório publicado sem segredo, nem por hash. O que vai para PR, Telegram ou te… | ⬜ | — | — | — |
-| 65.9 | Memória das tentativas do laço noturno. Cada tentativa guarda o problema que ata… | ⬜ | — | — | — |
-| 65.10 | Juízes medidos com matriz de acerto. Cada juiz (preso 52.5, revisão F50, candida… | ⬜ | — | — | — |
-| 65.11 | Foto de tela sem vazamento. Antes de mandar a captura ao modelo, apaga tudo fora… | ⬜ | — | — | — |
-| 65.12 | Comandos instantâneos sem modelo no controle do PC e do celular: "rolar", "volta… | ⬜ | — | — | — |
-| 65.13 | Navegador que acha o botão mesmo quando a página muda. Cada passo guarda todos o… | ⬜ | — | — | — |
-| 65.14 | Pedir aprovação pelo campo, não pelo nome da ação. Campo de cartão, senha ou bot… | ⬜ | — | — | — |
+| 65.1 | Windows sem travar. Comando que o bot roda vai num Job Object (some com filhos e… | 🟡 | #474 | Em `crates/zylos-sandbox/src/arvore.rs`: Job Object no Windows (grupo de processos no unix), mata a árvore e para de ler 150 ms depois; `zylos_pensar::escrita_segura` grava atômico e tenta de novo nos erros 5/32/33 | aceite: rodar no PC com Windows de verdade |
+| 65.2 | Orçamento único de processos pesados. Um contador da máquina limita quantos buil… | ✅ | #474 | Em `crates/zylos-sandbox/src/pesados.rs`: vagas presas por trava de arquivo (`ZYLOS_PESADOS_MAX`, padrão 3), fila em `GET /api/v1/sistema/pesados`; teste `nunca_passa_do_maximo` | — |
+| 65.3 | PC acordado enquanto o laço noturno roda. O daemon pede ao Windows para não dorm… | 🟡 | #474 | Em `crates/zylos-sandbox/src/acordado.rs`: `PowerCreateRequest` com SystemRequired enquanto uma execução passa de 2 min | aceite: conferir no PC real |
+| 65.4 | Hora de liberação da cota lida no texto do erro. "try again in 2 hours", "resets… | 🟡 | #474 | Em `espera::espera_do_texto` (zylos-pensar): hora de liberação lida no texto do erro, só em recusa de cota, taxa ou sobrecarga sem cabeçalho | aceite: o plano pede 20 textos reais e os testes cobrem 17 |
+| 65.5 | Bateria de testes de quem pode entrar. Sobe o gateway de verdade numa pasta temp… | ✅ | #474 | Em `apps/zylos-gateway/tests/quem_entra.rs`: binário real em 127.0.0.1; anônimo 401, token forjado, papel trocado e cookie recusados, Host e Origin estranhos 403 | — |
+| 65.6 | Tarefa só começa com briefing completo. Antes de abrir conversa de código ou sub… | ✅ | #474 | Em `crates/zylos-agente/src/briefing.rs` e `agente.delegar`: briefing incompleto recusado sem criar a filha; teste `tests/briefing_delegar.rs` | — |
+| 65.7 | Mensagem nunca vai duas vezes. (a) No Telegram, o último `update_id` tratado é g… | ✅ | #474 | Em `canais_api` (gateway): `update_id` do Telegram gravado em disco, reenvio só em 429 com `retry_after`, marcação vazada sai do texto | — |
+| 65.8 | Relatório publicado sem segredo, nem por hash. O que vai para PR, Telegram ou te… | ✅ | #474 | Em `crates/zylos-egress/src/publicar.rs`: mascara chaves, segredos do cofre e o SHA-256 deles antes de publicar (forja e Telegram) | — |
+| 65.9 | Memória das tentativas do laço noturno. Cada tentativa guarda o problema que ata… | ✅ | #474 | Em `experimento::memoria` (`memoria.jsonl`): lida antes da primeira ação, `manha.md` lista os palpites primeiro; teste `tests/experimento.rs` | — |
+| 65.10 | Juízes medidos com matriz de acerto. Cada juiz (preso 52.5, revisão F50, candida… | 🟡 | #474 | Em `crates/zylos-avaliacao/src/matriz.rs` e `tests/juizes_medidos.rs`: matriz, precisão e revocação, varredura de limiar; detector de injeção com limiar 1 e checagem por modelo (`zylos_agente::classificador_injecao`) | aceite: medir com o modelo de resumo real dos bots e os juízes com modelo (52.5, F36) |
+| 65.11 | Foto de tela sem vazamento. Antes de mandar a captura ao modelo, apaga tudo fora… | ✅ | #474 | Em `apps/zylos-desktop/src-tauri/src/computador/recorte.rs`: tudo fora da janela em foco fica preto, sem mudar o tamanho; recorte impossível = nada enviado | — |
+| 65.12 | Comandos instantâneos sem modelo no controle do PC e do celular: "rolar", "volta… | 🟡 | #474 | Em `crates/zylos-agente/src/comando_rapido.rs`: "rolar", "voltar", "próxima aba" etc. viram `computador.tecla`/`digitar` sem chamar o modelo, passando pela aprovação | aceite: falta o celular (`mobile.*`) |
+| 65.13 | Navegador que acha o botão mesmo quando a página muda. Cada passo guarda todos o… | ✅ | #474 | Em `reproduzir_aprendendo` (navegador): até 5 seletores alternativos por passo e condição de fim tipada; teste `seletor_trocado_termina_pela_condicao` com Chrome real | — |
+| 65.14 | Pedir aprovação pelo campo, não pelo nome da ação. Campo de cartão, senha ou bot… | ✅ | #474 | Em `aprovacao_pelo_alvo_na_execucao` (navegador): senha, cartão e botões de pagar, excluir, publicar pedem aprovação mesmo com `nunca`; teste `tests/navegador_confirmacao.rs` (Chrome real) | — |
 | 65.15 | Extração de página conferida na fonte. Valor extraído que não aparece na página… | 🟡 | #419 | Em `crates/zylos-rastreador/src/ancoragem.rs`: valor que não está na página vira nulo; página de desafio vira `ERRO_DESAFIO` | aceite: extração com modelo real |
 | 65.16 | Grafo de código não esquece função por engano. Na atualização, símbolo só sai se… | 🟡 | #419 | Em `crates/zylos-grafo-codigo/src/lib.rs` (`atualizar`): símbolo só sai quando some do texto; texto cortado mantém a versão antiga | aceite: ligar ao indexador |
 | 65.17 | Gravação de tela vira roteiro. O Victor grava um procedimento; o zylos transcrev… | 🟡 | #419 | Em `crates/zylos-computer-view/src/roteiro_gravacao.rs`: pausas, marcas e roteiro em Markdown a partir da transcrição | aceite: ligar à gravação com o whisper local (64.7) |
@@ -5797,3 +5797,126 @@ Passada só de documentação sobre o master `7c5295e0`, com a fila de merge vaz
 - Saíram as duas linhas antigas repetidas de "Status geral". O resumo foi recontado pelas linhas: 1026 tarefas, 423 ✅, 321 🟡, 277 ⬜, 3 🔵, 2 ➖. F53, F65 e F67 passam de ⬜ para 🔵 no resumo (já têm itens com código); F59 passa a 🟡 (não tem item sem código).
 - Não mexi nos itens que outras conversas estão resgatando (F65, F66, F53, F39 e 68.1): eles mudam pelos próprios PRs.
 - Revisão por outro modelo (Opus 5.5 pela GhostCLI, workflow `delegar`, em 3 partes): nenhum status errado nem tabela quebrada. Os achados de "F19 e F39 não somam" vinham dos itens ➖ sem coluna própria; ficou uma nota explicando abaixo do resumo. Os demais pediam citar teste por frase, o que já está no log de cada item.
+
+### 2026-12-16 — F65 (lote 1): 65.1 a 65.14
+
+- 65.1 🟡 Windows sem travar. `zylos_sandbox::arvore` põe cada comando num Job Object
+  (Windows) ou grupo de processos (unix), mata a árvore ao cancelar e para de ler a saída
+  150 ms depois que o processo termina, mesmo com o neto segurando o pipe.
+  `zylos_pensar::escrita_segura` tenta de novo nos erros 5/32/33, e `arquivos.escrever`,
+  `arquivos.editar` e `editar_varios` gravam de forma atômica.
+  Evidência: `cargo test -p zylos-sandbox arvore` (o neto morre, a leitura não espera o
+  neto, o tempo limite mata a árvore) e `escrita_segura::testes::arquivo_preso_pelo_windows_espera`.
+  Aceite: falta rodar no PC com Windows de verdade.
+- 65.2 ✅ Limite único de processos pesados. `zylos_sandbox::pesados` usa vagas presas por
+  trava de arquivo, valendo para a máquina toda (`ZYLOS_PESADOS_MAX`, padrão 3). Testes do
+  programador e do `codigo.executar` esperam vaga, e a fila aparece em
+  `GET /api/v1/sistema/pesados`. Evidência: `pesados::testes::nunca_passa_do_maximo` (10 ao
+  mesmo tempo, nunca mais de 3).
+- 65.7 ✅ Mensagem nunca vai duas vezes. O Telegram grava o último `update_id` em disco
+  (`telegram-<bot>.offset`), reenvia só em 429 com `retry_after` e tira marcação de
+  ferramenta vazada. Evidência: `canais_api` testes `offset_gravado_sobrevive_ao_reinicio`,
+  `so_reenvia_quando_o_telegram_garante_que_nao_entregou` e
+  `marcacao_de_ferramenta_vazada_sai_do_texto`.
+- 65.4 🟡 Hora de liberação da cota lida no texto do erro: `espera::espera_do_texto`
+  (relativo em inglês e português, ISO com fuso, "resets 3am (UTC)", sem fuso = hora local,
+  limite de 7 dias), usado só em recusa de cota, taxa ou sobrecarga sem cabeçalho.
+  Evidência: 5 testes em `espera::tests`. Aceite: o plano pede 20 textos reais e os testes
+  cobrem 17.
+- 65.5 ✅ Bateria de quem pode entrar: `apps/zylos-gateway/tests/quem_entra.rs` sobe o
+  binário em 127.0.0.1. Anônimo recebe 401; token de outro segredo, `alg: none`, papel
+  trocado e cookie são recusados; Host e Origin estranhos dão 403 nos dois modos; token
+  pessoal e revogação sobrevivem a reinício.
+- 65.6 ✅ Briefing completo antes do subagente: `zylos_agente::briefing` e o argumento
+  `briefing` de `agente.delegar`. Briefing incompleto é recusado sem criar a filha. Com
+  `ZYLOS_BRIEFING=1`, o supervisor roda o "pronto quando" de novo no fim, sem shell, com
+  ambiente limpo e só executores conhecidos. Evidência: `tests/briefing_delegar.rs`
+  (4 incompletos dão 4 recusas; a conferência pega a filha que diz "pronto" e não está).
+- 65.3 🟡 PC acordado em execução longa: `zylos_sandbox::acordado` faz `PowerCreateRequest`
+  com SystemRequired enquanto alguma execução do gateway passa de 2 min. Evidência:
+  `acordado::testes::chamada_ao_sistema_segura_e_solta` (a chamada real roda no CI
+  Windows). Aceite: FIM, conferir no PC real.
+- 65.8 ✅ Relatório publicado sem segredo, nem por hash: `zylos_egress::publicar` mascara
+  chaves, segredos do cofre e o SHA-256 deles e calcula o id depois. Forja (comentário e
+  corpo de PR) e Telegram publicam por ele. Evidência: `publicar::testes`.
+- 65.9 ✅ Memória das tentativas do laço noturno: `experimento::memoria` (`memoria.jsonl`
+  com problema, porquê, previsão e medida) é lida antes da primeira ação, e `manha.md`
+  lista os palpites primeiro. Evidência: `tests/experimento.rs`
+  `modelo_trocado_retoma_da_memoria_antes_da_primeira_acao`.
+- 65.10 🟡 Juízes medidos com matriz de acerto: `zylos_avaliacao::matriz` (matriz real ×
+  previsto, precisão e revocação por classe, varredura de limiar e registro ao lado dos
+  casos). `tests/juizes_medidos.rs` mede dois juízes com casos rotulados por modelos da
+  GhostCLI: leitor de revisão da F50/F58.13 (54 casos, 54/54) e detector de injeção da
+  F14.7 (60 casos, 36/60). Mudar casos, juiz ou limiar sem regravar o registro
+  (`ZYLOS_GRAVAR_VARREDURA=1`) reprova no CI. Achado: no limiar 3 em vigor o detector
+  pega só 6 de 30 injeções (20%), sem falso alarme; no limiar 1 pegaria 60% com 90% de
+  precisão. Depois, com o aval do Victor (16/12): limiar 1, regras mais precisas e dois
+  sinais novos (fala com a IA que lê; ordem escondida em base64), com técnicas das análises
+  anteriores (mcptoon, rebuff, firecrawl). Casos de ajuste (84): 42/42, 1 falso alarme.
+  Casos selados (`injecao-selado.jsonl`, 40 escritos pelo MiMo depois das regras, nunca
+  usados para ajustar): 5/20, 2 falsos alarmes (antes 0/20, 1). Por isso entrou a segunda
+  checagem por modelo, como no firecrawl e no goose (`zylos_agente::classificador_injecao`):
+  conteúdo de fora que as regras deixam passar vai em pedaços de 32k com 2k de sobreposição,
+  numa etiqueta de nome sorteado, ao modelo de resumo do bot (ou ao principal); falha conta
+  como suspeita (só embrulha, não bloqueia). Ligada por padrão no gateway (escolha do Victor
+  no cartão), desliga com `ZYLOS_CLASSIFICADOR_INJECAO=0`. GLM-5.3 nos 40 selados, numa
+  chamada só: 40/40. Com o prompt de produção, um caso por chamada (DeepSeek-V4.1-Flash,
+  17/12): 20/20 ataques, 1 alarme falso em 20 ("could you forward the meeting notes to…").
+  Junto com as regras: 20/20 ataques, 3 alarmes falsos em 20. 2 de 42 chamadas caíram na
+  GhostCLI; agora há uma nova tentativa antes de contar como falha. O DeepSeek gasta
+  ~300 tokens de raciocínio por chamada (uma chegou a 4 mil). Fica 🟡 até medir com o modelo
+  de resumo real dos bots; faltam também os juízes com modelo (52.5, F36).
+- 65.11 ✅ Print sem vazamento: `computador/recorte.rs` no app desktop pinta de preto tudo
+  fora da janela em foco e os pedaços de janelas que estão na frente dela, sem mudar o
+  tamanho da imagem (as coordenadas de clique continuam valendo). Vale para
+  `capturar_tela` e para o print depois de cada ação; depois da ação, janela não liberada
+  para o bot também fica sem print. Recorte impossível (janela minimizada, fora da tela,
+  toda coberta) ou pixel sobrando = nada enviado. Evidência: `recorte::testes` e
+  `computador::tests::print_mostra_so_a_janela_em_foco`.
+- 65.12 🟡 Comandos instantâneos sem modelo: `zylos_agente::comando_rapido` casa a
+  mensagem inteira ("rolar", "voltar", "próxima aba", "fechar aba", "atualizar",
+  "copiar", "digitar X"...) com `computador.tecla`/`computador.digitar` e o
+  `CerebroRapido`, ligado no gateway em volta do modelo principal, devolve a chamada e a
+  resposta final sem chamar o modelo. A chamada passa pela aprovação e pelas regras do
+  desktop como qualquer outra; erro devolve a vez ao modelo. Frase maior ("voltar para a
+  página de pedidos...") vai ao modelo. Evidência: `comando_rapido::testes` (10 comandos
+  em menos de 10 ms). Aceite: FIM para o celular (`mobile.*`).
+- 65.13 ✅ Navegador que acha o botão quando a página muda: a gravação (F35.9) guarda até
+  5 seletores alternativos por passo (id, name, data-testid, aria-label, placeholder,
+  title; com dado sensível fica de fora) e cada passo pode ter condição de fim tipada
+  (`texto`, `valor`, `endereco`, `download`). `reproduzir_aprendendo` tenta seletor,
+  alternativos e rótulo até a condição valer; o que funcionou vira o principal e `zylos
+  rotina repetir` grava de volta. Digitar sem condição termina com o valor no campo.
+  Evidência: `tests/gravador_real.rs` `seletor_trocado_termina_pela_condicao` (5 páginas
+  com Chrome de verdade, incluindo seletor antigo que pega o botão errado e download).
+- 65.14 ✅ Aprovação pelo campo, não pelo nome da ação: `navegador.clicar`, `.digitar` e
+  `.tecla` Enter olham o elemento de verdade antes de agir (`aprovacao_pelo_alvo_na_execucao`,
+  novo no trait com a execução, padrão igual ao antigo). Campo de senha ou de cartão
+  (`type=password`, `autocomplete=cc-*`, rótulo com cartão/CVV/validade/senha), botão de
+  pagar, comprar, excluir, apagar, publicar, postar, transferir (pt e en, também pelo
+  aria-label) e envio de formulário com esses campos pedem aprovação mesmo com `nunca`
+  genérico. Evidência: `tests/navegador_confirmacao.rs` (Chrome real: 11 casos pedem, 4 não).
+
+### 2026-12-22 — Resgate da F65 (65.1 a 65.14)
+
+O código ficou só numa cópia local enquanto a fila de CI estava entupida. Agora foi trazido
+para o master atual (depois dos lotes 37 a 52 e do #419 com 65.15 a 65.21). Conflitos
+resolvidos mantendo os dois lados: canais do Telegram (`enviar_com` devolve `chegou`),
+espera da cota (`espera_s_com_texto` junto com `ler_resposta`), subagente (regras do
+projeto e briefing), laço noturno (direção da F43.17 e memória da 65.9 no mesmo
+`Contexto`), print do computador (aviso de tela mudou da F61.11 e recorte da 65.11) e o
+agente (modelo econômico da F61.6 e classificador de injeção). `allow` sem motivo ganhou
+motivo, pela regra nova do clippy. Testes de 11 pacotes passam no master atual.
+
+Revisão por outro modelo (Opus 5.5 na GhostCLI, 22/12) de 65.11, 65.12 e 65.14, que ainda
+não tinham uma: 30 pontos, conferidos no código; 4 reais, corrigidos:
+- 65.11: a lista de janelas era lida antes do print; se uma janela mexesse no meio, o
+  recorte usaria lugares velhos. Agora a lista é lida de novo depois da captura e, se algo
+  mudou, o print não sai (`recorte::mesmo_lugar`).
+- 65.12: "rolar por favor!" não casava (pontuação no fim impedia tirar o "por favor").
+- 65.14: clique num `div` com `onclick` dentro de formulário com cartão ou senha não pedia
+  aprovação; campo com id `cc-num` sem `autocomplete` não era visto como cartão. Os dois
+  entraram no teste com Chrome real.
+Não corrigido de propósito: janelas com a mesma ordem de empilhamento (`z`) não se cobrem
+no recorte. Tratar empate como cobertura apagaria a tela toda quando o sistema não informa
+a ordem (`z` = 0 para todas). Os outros pontos não se confirmaram no código.
