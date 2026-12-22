@@ -747,6 +747,16 @@ jobs:
       - name: Ponta a ponta com o gateway de verdade
         shell: bash
         run: scripts/e2e-servico.sh target/debug
+      # F78.10: a sala de reunião em redes simuladas (n0-computer/patchbay). O Ubuntu do
+      # runner fecha os namespaces de usuário por padrão; aqui eles são o próprio teste.
+      - name: Sala de reunião com internet ruim
+        if: runner.os == 'Linux'
+        env:
+          ZYLOS_REDE_RUIM: "1"
+        run: |
+          sudo apt-get install -y nftables iproute2
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo test -p zylos-rede-ruim
       - name: Serviço do Windows com conta comum (instalar, kill, parar, remover)
         if: runner.os == 'Windows'
         shell: pwsh

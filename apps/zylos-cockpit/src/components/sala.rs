@@ -5,6 +5,10 @@
 
 use serde::Deserialize;
 
+/// F78.10: espera entre as tentativas de voltar e quantas são (cobrem os 2 minutos do passe).
+pub const ESPERA_DE_VOLTA_MS: u32 = 2_000;
+pub const TENTATIVAS_DE_VOLTA: usize = 60;
+
 /// Id da sala em `/sala/<id>` (1 a 64 caracteres hexadecimais minúsculos).
 pub fn na_sala(caminho: &str) -> Option<String> {
     let id = caminho.strip_prefix("/sala/")?.trim_end_matches('/');
@@ -59,6 +63,11 @@ pub enum Aviso {
         politica: String,
         /// Lista no formato `iceServers` do WebRTC.
         servidores: serde_json::Value,
+    },
+    /// F78.10: passe para voltar à chamada se a conexão cair (vale uma vez).
+    Passe {
+        /// O passe; fica só na memória da página.
+        passe: String,
     },
     /// F49.6: o servidor tem SFU; chega antes do `aprovado`. Com ele, a mídia vai por
     /// uma conexão só com o servidor em vez da malha P2P.
@@ -447,6 +456,8 @@ pub enum Fase {
     Espera,
     /// Na chamada.
     NaChamada,
+    /// F78.10: a conexão caiu e a página está voltando sozinha.
+    Voltando,
     /// O dono recusou.
     Recusado,
     /// Algo deu errado (mensagem para a pessoa).
@@ -651,6 +662,8 @@ mod navegador {
 
     thread_local! {
         static SOCKET: RefCell<Option<WebSocket>> = const { RefCell::new(None) };
+        /// F78.10: passe para voltar sem o convite se a conexão cair.
+        static PASSE: RefCell<Option<String>> = const { RefCell::new(None) };
         static LOCAL: RefCell<Option<MediaStream>> = const { RefCell::new(None) };
         /// Uma conexão por participante (malha P2P).
         static CONEXOES: RefCell<HashMap<String, RtcPeerConnection>> = RefCell::new(HashMap::new());
@@ -1020,6 +1033,25 @@ mod navegador {
         });
         pc.set_ontrack(Some(na_faixa.as_ref().unchecked_ref()));
         na_faixa.forget();
+        // F78.10: sem a conexão com o servidor de mídia não há reunião. Fechar a da sala
+        // leva à volta com o passe, que refaz as duas (o endereço pode ter mudado).
+        if id == CHAVE_SFU {
+            let esta = pc.clone();
+            let mudou = Closure::<dyn FnMut()>::new(move || {
+                if esta.connection_state() == web_sys::RtcPeerConnectionState::Failed {
+                    // Sem rede o navegador demora a avisar que fechou: chama o aviso já.
+                    let ws = SOCKET.with(|s| s.borrow().clone());
+                    if let Some(ws) = ws {
+                        if let Some(f) = ws.onclose() {
+                            let _ = f.call0(&ws);
+                        }
+                        let _ = ws.close();
+                    }
+                }
+            });
+            pc.set_onconnectionstatechange(Some(mudou.as_ref().unchecked_ref()));
+            mudou.forget();
+        }
         CONEXOES.with(|c| c.borrow_mut().insert(id.to_string(), pc.clone()));
         Some(pc)
     }
@@ -1114,6 +1146,7 @@ mod navegador {
                 let cfg = json!({ "iceServers": servidores, "iceTransportPolicy": politica });
                 ICE.with(|i| *i.borrow_mut() = Some(cfg.to_string()));
             }
+            Aviso::Passe { passe } => PASSE.with(|p| *p.borrow_mut() = Some(passe)),
             Aviso::Modo { sfu } => SFU.with(|s| s.set(sfu)),
             Aviso::SfuOferta { sdp } => responder_ao_sfu(sdp),
             Aviso::SfuResposta { sdp } => spawn_local(async move {
@@ -1286,15 +1319,64 @@ mod navegador {
         }
     }
 
-    fn conectar(tela: Tela, url: String, convite: String, nome: String) {
+    /// F78.10: solta tudo da conexão que caiu; a volta refaz a chamada do zero.
+    fn esquecer_chamada(tela: Tela) {
+        for (_, pc) in CONEXOES.with(|c| std::mem::take(&mut *c.borrow_mut())) {
+            pc.set_onconnectionstatechange(None);
+            pc.close();
+        }
+        REMOTOS.with(|r| r.borrow_mut().clear());
+        CONTROLANDO.with(|c| c.set(false));
+        tela.pessoas.set(Vec::new());
+        tela.na_espera.set(Vec::new());
+        tela.controle.set(None);
+        tela.pedido_controle.set(None);
+        tela.pedido_gravacao.set(None);
+        tela.gravacao.set(Gravacao::Nenhuma);
+        tela.escuta.set(false);
+    }
+
+    /// F78.10: tenta voltar com o passe até conseguir ou até o servidor não aceitar mais.
+    fn voltar(tela: Tela, url: String) {
+        tela.fase.set(Fase::Voltando);
+        esquecer_chamada(tela);
+        spawn_local(async move {
+            for _ in 0..super::TENTATIVAS_DE_VOLTA {
+                gloo_timers::future::TimeoutFuture::new(super::ESPERA_DE_VOLTA_MS).await;
+                if tela.fase.get_untracked() != Fase::Voltando {
+                    return;
+                }
+                let aberto = SOCKET.with(|s| s.borrow().as_ref().map(WebSocket::ready_state));
+                if matches!(aberto, Some(WebSocket::CONNECTING | WebSocket::OPEN)) {
+                    continue;
+                }
+                let Some(passe) = PASSE.with(|p| p.borrow().clone()) else {
+                    break;
+                };
+                conectar(
+                    tela,
+                    url.clone(),
+                    json!({ "tipo": "voltar", "passe": passe }),
+                );
+            }
+            if tela.fase.get_untracked() == Fase::Voltando {
+                PASSE.with(|p| p.borrow_mut().take());
+                tela.fase
+                    .set(Fase::Erro("A conexão com a sala caiu.".into()));
+                soltar_tela();
+            }
+        });
+    }
+
+    /// Abre a conexão da sala e manda a 1ª mensagem: `entrar` ou `voltar`.
+    fn conectar(tela: Tela, url: String, primeira: serde_json::Value) {
         let Ok(ws) = WebSocket::new(&url) else {
             tela.fase
                 .set(Fase::Erro("Não foi possível conectar à sala.".into()));
             return;
         };
-        let ao_abrir = Closure::<dyn FnMut()>::new(move || {
-            enviar(json!({ "tipo": "entrar", "convite": convite, "nome": nome }));
-        });
+        let ao_abrir = Closure::<dyn FnMut()>::new(move || enviar(primeira.clone()));
+        let esta = ws.clone();
         let na_mensagem = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
             let Some(texto) = e.data().as_string() else {
                 return;
@@ -1304,10 +1386,16 @@ mod navegador {
             }
         });
         let ao_fechar = Closure::<dyn FnMut()>::new(move || {
-            if matches!(
-                tela.fase.get_untracked(),
-                Fase::Entrando | Fase::Espera | Fase::NaChamada
-            ) {
+            // Uma conexão antiga que fecha tarde não mexe na atual.
+            if SOCKET.with(|s| s.borrow().as_ref() != Some(&esta)) {
+                return;
+            }
+            match tela.fase.get_untracked() {
+                Fase::NaChamada => return voltar(tela, url.clone()),
+                Fase::Voltando => return,
+                _ => {}
+            }
+            if matches!(tela.fase.get_untracked(), Fase::Entrando | Fase::Espera) {
                 tela.fase
                     .set(Fase::Erro("A conexão com a sala caiu.".into()));
             }
@@ -1389,7 +1477,8 @@ mod navegador {
                 match pedir_camera_e_microfone().await {
                     Some(m) => {
                         LOCAL.with(|l| *l.borrow_mut() = Some(m));
-                        conectar(tela, url, convite, nome);
+                        let entrar = json!({ "tipo": "entrar", "convite": convite, "nome": nome });
+                        conectar(tela, url, entrar);
                     }
                     None => tela
                         .fase
@@ -1440,6 +1529,7 @@ mod navegador {
                 <p>{move || match tela.fase.get() {
                     Fase::Entrando => "Entrando…".to_string(),
                     Fase::Espera => "Aguardando o dono da sala aprovar sua entrada…".to_string(),
+                    Fase::Voltando => "A conexão caiu. Voltando para a reunião…".to_string(),
                     Fase::Recusado => "O dono da sala não aprovou sua entrada.".to_string(),
                     Fase::Erro(m) => m,
                     Fase::Inicio | Fase::NaChamada => String::new(),
