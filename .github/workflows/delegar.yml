@@ -76,7 +76,10 @@ jobs:
     # 25 min (antes 15): com o commit novo a compilação leva ~5 min, e cada pedido já tem
     # limite próprio de 15 min no delegar.rs. Com 15 min o job morria antes do pedido e o
     # .erro.txt nunca era escrito.
-    timeout-minutes: 25
+    # 45 min (antes 25): depois de cada mudança no master a recompilação passou de 21 min no PC
+    # (medido em 2026-12-22, com os dois runners compilando juntos) e o job morria no meio.
+    # Com o código já compilado, o job inteiro leva de 2 a 4 min.
+    timeout-minutes: 45
     # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
