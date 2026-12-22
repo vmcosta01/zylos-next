@@ -1,10 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F61)
+# TRACKRECORD — Plano zylos 100% (F13 a F77)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 423 de 993 tarefas auditadas; 283 com código no master esperando teste real; 282 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 52 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67; o lote 52 somou o plano F71, 45 itens)
-**Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
-**Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 423 de 1026 tarefas auditadas; 321 com código no master esperando teste real; 277 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -71,28 +69,28 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F16 Identidade e isolamento por tenant | 11 | 11 | 0 | 0 | ✅ | #80 |
 | F17 Executar código sem Docker | 13 | 12 | 0 | 1 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 8 | 0 | 0 | ✅ | #82 |
-| F19 App desktop completo | 42 | 40 | 1 | 0 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
-| F20 Daemon real (serviço do sistema) | 7 | 6 | 1 | 0 | 🔵 | #121 |
+| F19 App desktop completo | 42 | 40 | 1 | 0 | 🟡 | #59, #67, #68, #70, #72, #75, #81 |
+| F20 Daemon real (serviço do sistema) | 7 | 6 | 1 | 0 | 🟡 | #121 |
 | F21 SOAR real | 7 | 7 | 0 | 0 | ✅ | #90 |
 | F22 Memória semântica local (ONNX) | 9 | 8 | 0 | 0 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 9 | 0 | 0 | ✅ | #88 |
-| F24 Destino dos crates órfãos | 6 | 5 | 1 | 0 | 🔵 | #86 |
-| F25 Superioridade sobre os concorrentes | 16 | 11 | 5 | 0 | 🔵 | #85, #225 |
+| F24 Destino dos crates órfãos | 6 | 5 | 1 | 0 | 🟡 | #86 |
+| F25 Superioridade sobre os concorrentes | 16 | 11 | 5 | 0 | 🟡 | #85, #225 |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | 0 | 9 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 20 | 6 | 0 | 🔵 | #89 (27.1–27.7), #91 |
 | F28 Provedores locais e integrações abertas | 10 | 10 | 0 | 0 | ✅ | #57, #104, #216 |
 | F29 Celular | 27 | 3 | 11 | 13 | 🔵 | #165, #170, #186, #217 |
-| F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 1 | 0 | 🔵 | #87, #114 |
-| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 5 | 4 | 0 | 🔵 | #84, #93 |
+| F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 1 | 0 | 🟡 | #87, #114 |
+| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 5 | 4 | 0 | 🟡 | #84, #93 |
 | F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 8 | 5 | 3 | 🔵 | #94 (plano), #93, #95, #96, #102, #105, #126, #127, #143 |
-| F33 Evolução, aprendizado, assimilação e correção (17 + 10 da trilha D) | 27 | 6 | 21 | 0 | 🔵 | #108, #158, #182, #106, #132, #134, #196, #224 |
+| F33 Evolução, aprendizado, assimilação e correção (17 + 10 da trilha D) | 27 | 6 | 21 | 0 | 🟡 | #108, #158, #182, #106, #132, #134, #196, #224 |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 5 | 14 | 6 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
 | F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 5 | 6 | 1 | 🔵 | #94 (plano), #110, #122 |
 | F36 Lições do harness2 | 9 | 9 | 0 | 0 | ✅ | #128 (plano), #147, #156, #193 |
-| F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 29 | 22 | 7 | 0 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
-| F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 5 | 0 | 🔵 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 33 | 19 | 42 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
-| F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
+| F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 29 | 22 | 7 | 0 | 🟡 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
+| F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 5 | 0 | 🟡 | #139 (plano), #148, #170 |
+| F39 Catálogo de repositórios | 95 | 33 | 20 | 41 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
+| F40 Papers de harness | 13 | 8 | 5 | 0 | 🟡 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 8 | 7 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 1 | 16 | 0 | 🟡 | #205 (plano), #207 |
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 7 | 10 | 0 | 🟡 | #222 (plano), #280, #291, #302, #340, #341, #416 |
@@ -105,19 +103,21 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 3 | 9 | 0 | 🟡 | #239 (plano), #287, #333, #337 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 2 | 5 | 0 | 🟡 | #240 (plano), #329, #332 |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 4 | 4 | 0 | 🟡 | #241 (plano), #328, #331 |
-| F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
+| F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 1 | 14 | 🔵 | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 17 | 0 | 🟡 | #253 (plano), #257, #271, #335 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 15 | 2 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 12 | 4 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327, #334 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 11 | 4 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292, #330 |
-| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 5 | 6 | 0 | 🔵 | #298 (plano), #321, #377, #380, #381, #383, #386, #387 |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 5 | 6 | 0 | 🟡 | #298 (plano), #321, #377, #380, #381, #383, #386, #387 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 11 | 3 | 0 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 6 | 10 | 0 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 7 | 6 | 0 | 🟡 | #311 (plano), #315, #319, #323, #375 |
-| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 1 | 6 | 14 | ⬜ | (plano) |
+| F63 Lições do CÓRTEX: provar o efeito, frear o gasto e não confiar em verde vazio | 24 | 0 | 24 | 0 | 🟡 | #374 (plano), #379, #389, #397, #402, #412, #454 |
+| F64 Jurídico: pedido sem barra, citações, DJEN, sigilo, autos, caso, ato, Exner e audiência | 9 | 0 | 9 | 0 | 🟡 | #390, #393, #395, #396, #399, #400, #401, #403 |
+| F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 1 | 6 | 14 | 🔵 | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 4 | 12 | 🟡 | #406 (plano), #408, #409 |
-| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 3 | 4 | 5 | ⬜ | (plano) |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 3 | 4 | 5 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -128,8 +128,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
-| Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **993** | **423** | **283** | **282** | | |
+| Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
+| **Total** | **1026** | **423** | **321** | **277** | | |
 
 ---
 
@@ -652,12 +652,12 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 | C7, C8 | F32.6 | 🟡 | #432 | Em `xtask/src/guardas.rs`: C8 coberto pelo catálogo de guardas (F58.8), com 3 guardas novas do CÓRTEX (C22, C2, C1); C7 já coberto pela F63 | aceite: apagar no PC um trecho guardado e ver o CI ficar vermelho |
 | C9 | F13.5 | 🟡 | #432 | Em `xtask/src/simulados.rs`: `cargo xtask simulados` exige `#N` em todo `// SIMULADO:`; no noturno, `--abertas` reprova issue fechada; 6 testes. Falta a primeira rodada do noturno | aceite: primeira rodada do noturno com `--abertas` reprovando issue fechada |
 | C10 | F31 / F20 | ⬜ | — | — | — |
-| C11 | F32.7 / F20 | ⬜ | — | — | — |
+| C11 | F32.7 / F20 | 🟡 | #389, #454 | Coberto pela 63.7: `zylos-sandbox::canario` tenta 3 escritas proibidas antes de cada execução e aborta com `ContencaoFurou` (nativo, Docker e Podman) | Testes da 63.7. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅: execução sem pessoa com a contenção desligada parar no canário. Rust: ok |
 | C12, C13 | F32.16 | 🟡 | #432 | Em `crates/zylos-pensar/src/sigilo.rs`: `[modelos] sigilo = true` recusa provedor fora da máquina e da rede de casa (C12, desligado por padrão). C13 (roteador por classificador) ainda não liga à marca de sigilo | aceite: execução real com `sigilo = true` e ollama local, recusando o provedor de fora |
-| C14 | F22.7 | ⬜ | — | — | — |
+| C14 | F22.7 | 🟡 | #379, #402 | Coberto pela 63.4: `zylos-verification::citacao::conferir` confere a frase contra o trecho citado, ligado em `recibos::verificar` | Testes da 63.4. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅: medir ≥ 95% das citações conferidas nas 200 perguntas. Rust: ok |
 | C16 | F32.8 | 🟡 | #432 | Em `crates/zylos-ganchos/src/config.rs`: `ganchos.toml` com chave de texto livre é recusado com erro claro; 2 testes | aceite: `ganchos.toml` real com chave de texto livre recusado na subida do gateway |
 | C17 | F20 | ⬜ | — | — | — |
-| C18 | F25.1e | ⬜ | — | — | — |
+| C18 | F25.1e | 🟡 | ver 35.9 | Coberto pela 35.9: `zylos-browser/src/gravador.rs` grava a demonstração no navegador (segredos sem valor) e `escrever_skill` vira skill com parâmetros (`zylos rotina`) | Testes da 35.9. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅: demonstrar um formulário e repetir com outro valor. Rust: ok |
 | C19 | condicional | ⬜ | — | — | — |
 | C20 | F23.4 | 🟡 | #432 | Em `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs`: nonce da subida no bloco tEXt do PNG; E2E só conta print da corrida (`print_de_outra_corrida_nao_conta`). Falta o E2E do desktop no Windows | aceite: E2E do desktop no Windows contando só os prints com o nonce da corrida |
 | C22 | F27.12 | 🟡 | #432 | Em `crates/zylos-ferramentas/src/trailer.rs`: `com_trailer_execucao` põe `Execucao: <id>` no commit do agente e da sessão longa; 5 testes + commit real. Falta execução real no PC | aceite: execução real no PC com `git log -1` mostrando `Execucao: <id>` |
@@ -785,7 +785,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.7 | O portão do item 34 | ⬜ | — | — | — |
 | F39.8 | Portão tipado do noturno (`FalhaGate`) | ✅ | #155 | `cargo test -p zylos-avaliacao` (5 casos semeados + texto); falta a 1ª noite real no PC | Opus 5.5 (GhostCLI) Aceite com modelo real em 2026-12-08/09 no PC (#210; correções no #211): passou. |
 | F39.9 + F39.10 | As mudanças no próprio zylos são revisadas por duas "pessoas" independentes (autor e auditor), e a discordânci | ✅ | #174 | revisão em dois papéis, 7 testes · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de ciclo, estado, marcador e revisor cobrem revisao dupla, divergencia e bloqueio. | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
-| F39.11 | Se o agente escrever uma senha ou chave na memória, ela sai mascarada (escondida) no que fica salvo | ⬜ | — | — | — |
+| F39.11 | Se o agente escrever uma senha ou chave na memória, ela sai mascarada (escondida) no que fica salvo | 🟡 | #134 | `zylos-ferramentas/src/memoria.rs`: `memoria.lembrar` grava o texto já mascarado (`varredura::mascarar`) e a leitura mascara também as notas antigas (`mascarar_texto`); veio do defeito B9 da rodada 2 de aceite | Teste `senha_nunca_fica_guardada`. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅: conversa real pedindo para lembrar uma senha. Rust: ok |
 | F39.12 | Mensagem enviada no meio de uma execução não se perde: ela entra na fila do turno atual, pode ser cancelada an | ✅ | #163 | `fila::tests`, `orientacoes_entram_uma_por_passo_e_a_cancelada_nao` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.13 | Quando um modelo mais fraco falha no meio da resposta, o sistema entende o tipo de problema (limite de uso, co | ✅ | #163 | `falhas::tests` em zylos-pensar | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.14 | Uma execução pai não termina "deixa por conta" enquanto um ajudante interno ainda está trabalhando | ✅ | #163 | `aviso_de_fechamento*`, cancelamento da filha em `subagentes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
@@ -1164,7 +1164,7 @@ Aprovada pelo Victor em 2026-12-11 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 53.1 | Serviço de acessibilidade mínimo (Kotlin) que entrega a árvore sem `uiautomator`… | ⬜ | — | — | — |
-| 53.2 | Enquanto o 53.1 não chega: dump repetido com XML validado (até 3 tentativas curt… | ⬜ | — | — | — |
+| 53.2 | Enquanto o 53.1 não chega: dump repetido com XML validado (até 3 tentativas curt… | 🟡 | #309 | `zylos-ferramentas/src/mobile.rs` (`tela`): até 3 dumps do `uiautomator` por arquivo, só aceita XML inteiro (`<hierarchy>` … `</hierarchy>`); tela que não assenta cai no OCR | Testes de `crates/zylos-ferramentas/tests/mobile.rs`. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅: celular real (pulado na rodada 4 por precisar do aparelho). Rust: ok |
 | 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como… | ⬜ | — | — | — |
 | 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere… | ⬜ | — | — | — |
 | 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela (árvore ou OCR) depo… | ⬜ | — | — | — |
@@ -1366,6 +1366,53 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ✅ | #349 | Em `examples/tests/guias.rs`: blocos ```` ```toml bot ```` e ```` ```toml provedores ```` dos guias passam pelos carregadores de verdade | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ✅ | #349 | Em `apps/zylos-gateway/src/execucoes_api.rs`: `ExecucoesState::presas()` acusa execução terminada ainda segura; teste `execucao_terminada_fica_solta` | — |
 | 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ✅ | #323 | `deny.toml` bane `zylos-modelo-falso` fora de `zylos-pensar`/`zylos-gateway` e as features de teste; teste `xtask/src/dubles.rs` (`dubles_so_em_teste`); `cargo deny check bans` reprova ao pôr o dublê no daemon | — |
+
+### F63 — Lições do CÓRTEX: provar o efeito, frear o gasto e não confiar em verde vazio
+
+Aprovada pelo Victor em 2026-12-16 (24 itens). Plano: `docs/PLANO-100.md`, seção F63. Detalhes no log de 2026-12-16 (lotes 1 a 5) e 2026-12-20 (lote 6). Todos 🟡: código e testes no master, revisão por outro modelo pela GhostCLI, falta uso real.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 63.1 | "Saiu com sucesso mas não mexeu em nada" é falha | 🟡 | #379 | `agentes_externos/fotografia.rs` fotografa a pasta antes e depois; com permissão de editar, sucesso sem mudança vira erro; ligado em `codigo.delegar_*` | Testes do PR; revisão GLM-5.3. Pendente para ✅: um agente externo real que diz "terminei" sem mudar nada. Rust: ok |
+| 63.2 | Freio de gasto pelas janelas de cota | 🟡 | #379, #402, #412 | `zylos-evolucao::cota`: bloqueia pela pior janela; "não consegui medir" também bloqueia; `reservar_com_freio`; `cota.json` gravado dos cabeçalhos `*-ratelimit-*` (`zylos_pensar::limites`) | Testes do PR; revisão GLM-5.3 e Opus. Pendente para ✅: frear de verdade com a cota de um provedor real. Rust: ok |
+| 63.3 | Provedor só está vivo depois de responder de verdade | 🟡 | #379, #397, #402 | `zylos-pensar::prova_vida::provar` (palavra-senha, sem redirecionamento, corpo de erro com teto); rota `POST /api/v1/bots/:nome/provar`; `zylos doutor --provar` | Teste ponta a ponta com provedores falsos. Pendente para ✅: provar um provedor real. Rust: ok |
+| 63.4 | Todo número da afirmação tem de estar no trecho citado | 🟡 | #379, #402 | `zylos-verification::citacao::conferir` (números normalizados, piso de sobreposição por origem); ligado em `recibos::verificar` (vai para `sem_apoio`) | 3 testes + testes da ligação. Pendente para ✅: resposta real com citação sem apoio. Rust: ok |
+| 63.5 | Painel com famílias de modelo diferentes | 🟡 | #389 | `zylos-panel::familia`: painel do gateway e revisão de PR contam um voto por família; uma família só vai para `revisao_humana` | Testes do PR; revisão MiMo. Pendente para ✅: revisão real com duas rotas do mesmo modelo. Rust: ok |
+| 63.6 | Gancho que falha fica quieto e o laço segue | 🟡 | #379, #402 | `zylos-ganchos`: 10 s por gancho, tempo medido, `ganchos-desligados.txt`, calado após 3 falhas; tabela `medidas_ganchos` no cockpit | Testes do PR; revisão MiMo. Pendente para ✅: ver a tabela com ganchos reais no app. Rust: ok |
+| 63.7 | Canário que prova a contenção antes de executar | 🟡 | #389, #454 | `zylos-sandbox::canario`: 3 escritas proibidas antes de cada execução; `ContencaoFurou`; também nos executores Docker e Podman (`provar_no_conteiner`) | 12 testes do sandbox nativo com o canário ligado + testes do lote 6. Pendente para ✅: rodar no Windows e num contêiner real. Rust: ok |
+| 63.8 | Juiz imutável nas entregas de agente | 🟡 | #389, #412 | `zylos-agente::juiz_imutavel::julgar_commit`: julga o commit em quarentena só com o git do pai, em pastas descartáveis; `--no-renames` | Testes do PR; revisão MiMo e Opus. Pendente para ✅: pegar uma trapaça numa entrega real. Rust: ok |
+| 63.9 | Dado pessoal mascarado na ida e devolvido na volta | 🟡 | #397 | `zylos-egress::mascara`: CPF/CNPJ cortado no fim do texto é mascarado e volta byte a byte | Testes do PR. Pendente para ✅: conversa real com CPF. Rust: ok |
+| 63.10 | Número de processo só vai para modelo local | 🟡 | #397, #454 | `zylos-egress::processo` + `CerebroMascarado`; `recibo::antes_de_enviar` recusa CNJ para provedor remoto (`ProcessoParaRemoto`) em todos os caminhos com recibo | 4 testes novos (egress 103 ok). Pendente para ✅: tentativa real com processo. Rust: ok |
+| 63.11 | Cópia de segurança que se recusa a encolher | 🟡 | #397, #412 | `zylos-evolucao::copia_segura::espelhar` (testemunha, recusa origem encolhida ou que voltou no tempo); `backup::manter_agendado` no gateway | Testes do PR. Pendente para ✅: cópia agendada rodando no PC. Rust: ok |
+| 63.12 | Regra nova só com prova e depois de repetir | 🟡 | #397, #454 | `zylos-evolucao::regras_com_prova::filtrar` (artefato + porquê + 3 vezes em 30 dias); rota `GET /api/v1/analytics/regras` | Testes do PR. Pendente para ✅: regras saindo de falhas reais. Rust: ok |
+| 63.13 | Saber se a regra funcionou | 🟡 | #397, #454 | `regras_com_prova::efeito` (cedo, sinal inválido, funcionou, morta), devolvido pela rota de analytics | Testes do PR. Pendente para ✅: dados reais de algumas semanas. Rust: ok |
+| 63.14 | Medições só se comparam com a mesma régua | 🟡 | #397 | `zylos-skills::regua`: hash do avaliador, motor e amostra; régua diferente = incomparável | Testes do PR. Pendente para ✅: comparar duas avaliações reais. Rust: ok |
+| 63.15 | Vigia do vigia, opcional | 🟡 | #397 | `apps/zylos-daemon/src/vigia.rs`: `ZYLOS_VIGIA_URL`, sinal só com gateway rodando e saúde recente; sem configuração nada sai | Testes do PR. Pendente para ✅: configurar um endereço real. Rust: ok |
+| 63.16 | Teste que não morde não conta | 🟡 | #379, #389 | `cargo xtask guardas --rodar`: a guarda só conta se o teste citado ficou vermelho; restauração por hash; 7 guardas do `zylos-risco-comando` ganharam teste que morde | Testes do PR; a rodada achou uma guarda real que não mordia. Pendente para ✅: auditoria isolada. Rust: ok |
+| 63.17 | Avaliador que não rodou reprova | 🟡 | #379 | `FalhaGate::VerificadorAusente` em `zylos-avaliacao` | Teste `avaliador_esperado_que_nao_rodou_reprova`. Pendente para ✅: portão real com avaliador faltando. Rust: ok |
+| 63.18 | Aviso quando uma verificação para de rodar | 🟡 | #397, #402 | `zylos-sentinel::marcador` + `vigiar_marcador`; `backup::fazer_e_marcar` grava o marcador; `GET /health/detalhada` traz `verificacoes.backup` | Testes do PR. Pendente para ✅: as outras verificações gravarem marcador. Rust: ok |
+| 63.19 | Não encerrar agente com filho trabalhando | 🟡 | #397 | `apps/zylos-daemon/src/processo.rs` (`filhos_vivos` por /proc, ps ou PowerShell); filho vivo ou não verificado ganha mais prazo | Testes do PR. Pendente para ✅: encerrar no Windows com filho rodando. Rust: ok |
+| 63.20 | Varredura reversa do grafo de código | 🟡 | #397, #412 | `zylos-grafo-codigo::reversa` (sumiu / mudou de nome); `Retrato` guardado por pasta; `codigo.ligacoes` avisa | Testes do PR. Pendente para ✅: uso real num repositório. Rust: ok |
+| 63.21 | Conjunto de teste escondido que acusa alteração | 🟡 | #397 | `zylos-skills`: casos `privado` não saem nos relatórios; `Selo` prova que não mudaram | Testes do PR. Pendente para ✅: avaliação real com casos privados. Rust: ok |
+| 63.22 | Agente andando em círculo | 🟡 | #397 | `zylos-agente::circulo`: 5 iguais em 8 → um aviso por episódio | Testes do PR. Pendente para ✅: pegar um laço real. Rust: ok |
+| 63.23 | Resumo de execução sem modelo | 🟡 | #397 | `zylos-agente::resumo_extrativo` ligado no `resumo::parcial` | Testes do PR. Pendente para ✅: conferir resumos de execuções reais. Rust: ok |
+| 63.24 | Construir só depois de N pedidos | 🟡 | #397, #402 | `zylos-evolucao::faltou` (3 pedidos viram melhoria em `EsperaIdeia`); `POST /api/v1/evolucao/faltou` | Testes do PR. Pendente para ✅: pedidos reais pelo chat. Rust: ok |
+
+### F64 — Jurídico: pedido sem barra, citações, DJEN, sigilo, autos, caso, ato, Exner e audiência
+
+Itens da análise `docs/reverse-engineering/juridico-2026-12-16.md`. Detalhes no log de 2026-12-16 (F64.0 a F64.7). Todos 🟡: código e testes no master, falta uso real.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 64.0 | Pedido sem barra: o gateway reconhece o comando pedido | 🟡 | #390 | `apps/zylos-gateway/src/intencao.rs`: classificador determinístico e conservador, nota de dúvida em empate, `ZYLOS_INTENCAO=0` desliga | 7 testes; mordida conferida. Pendente para ✅: pedidos reais no chat. Rust: ok |
+| 64.1 | Conferência de citações de lei (`zylos citacoes`) | 🟡 | #390 | Crate `zylos-juridico` (`verificar.rs`, `normas.rs`): artigo e súmula contra acervo JSONL local (✅/🔴/⚠️), travas contra falso vermelho | Testes do PR. Pendente para ✅: conferir uma peça real. Rust: ok |
+| 64.2 | Monitor do DJEN (`zylos djen`) | 🟡 | #393 | `zylos_juridico::djen`: consulta pela OAB, dedup, relatório acumulativo; erro de consulta nunca vira "sem novas" | Testes do PR. Pendente para ✅: consulta real na API pública. Rust: ok |
+| 64.3 | Sinal de sigilo processual antes de a tarefa sair da máquina | 🟡 | #395 | `zylos_egress::sigilo`: número CNJ em todas as formas e menção a segredo de justiça; o aviso não traz o trecho | Testes do PR; revisão Opus e Fable. Pendente para ✅: tarefa real com processo em segredo. Rust: ok |
+| 64.4 | Estrutura dos autos e prova da leitura (`zylos autos`) | 🟡 | #396 | `zylos_juridico::autos` (peças e remissões) e `prova` (duas leituras iguais, cruzamento com o texto do PDF) | Testes do PR. Pendente para ✅: um processo real do PJe ou eproc. Rust: ok |
+| 64.5 | O caso como grafo (`zylos caso`) | 🟡 | #399 | `zylos_juridico::caso`: SQLite por caso, declarações com trecho citado, contradições | Testes do PR. Pendente para ✅: montar um caso real. Rust: ok |
+| 64.6a | O arco do ato judicial (`zylos ato`) | 🟡 | #400 | `zylos_juridico::ato` (portões do CPC, art. 489) e `voz` (marcas de texto de máquina) | Testes do PR (3 de `voz`). Pendente para ✅: um ato real. Rust: ok |
+| 64.6b | Exner: do grafo de argumentos à peça em .docx (`zylos exner`) | 🟡 | #401 | `zylos_juridico::exner`: nada entra na peça fora do grafo; portões mecânicos fail-closed | Testes do PR. Pendente para ✅: gerar uma peça real. Rust: ok |
+| 64.7 | Transcrição de audiência (`zylos audiencia`) | 🟡 | #403 | `zylos_juridico::audiencia`: em volta do whisper.cpp, só no processador e só nesta máquina | Testes do PR. Pendente para ✅: transcrever uma audiência real no PC. Rust: ok |
 
 ### F65 — Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links)
 
@@ -5681,3 +5728,12 @@ Testes: `cargo test` em zylos-rastreador, zylos-ferramentas (348), zylos-grafo-c
 - 🟡 67.1 Mouse mexido pela pessoa pausa o agente: o controle guarda onde deixou o cursor no último clique; se antes da próxima ação o cursor andou mais de 4 px, a ação é recusada e o agente fica parado 3 s desde o último movimento (soma com a recusa por modificador apertado, que já vinha da 46.2). Teste: `mouse_mexido_pela_pessoa_pausa_o_agente`. Falta: ganchos de baixo nível do Windows (clique e tecla da pessoa no meio de uma ação, Esc duas vezes encerra).
 - Rascunhos: claude-sonnet-5-5 pela GhostCLI (GLM, MiMo, DeepSeek e Hy4 responderam "instável" em 21/12). Revisão: claude-opus-5-5 pela GhostCLI, 12 achados; 3 reais consertados (clique fora do monitor principal no Windows, monitor com falha derrubava o print, clone da imagem no hash), os outros conferidos no código e descartados (overflow com coordenadas reais de monitor, imagem de largura 0 não entra em pânico) ou anotados como limite acima.
 - Testes: `cargo test -p zylos-desktop-app --lib computador` (32 ok), `cargo clippy -p zylos-desktop-app --lib --tests` sem avisos. A parte Windows (`SetCursorPos`) só compila no CI do Windows.
+
+### 2026-12-22 — Correção do TRACKRECORD: F63, F64 e cinco linhas atrasadas
+
+Passada só de documentação sobre o master `7c5295e0`, com a fila de merge vazia (pedido do Victor no cartão de 2026-12-22).
+
+- F63 (24 itens) e F64 (9 itens: 64.0 a 64.5, 64.6a, 64.6b, 64.7) ganharam tabela. O código entrou nos lotes 45 e 47; as linhas saem do log de 2026-12-16 e 2026-12-20 e foram conferidas no código (módulos e testes citados existem no master). Todas 🟡: ninguém rodou com uso real.
+- Estavam ⬜ e têm código, conferido: F39.11 (memória mascara senha ao gravar e ao ler, teste `senha_nunca_fica_guardada`), C11 (canário da 63.7), C14 (citação conferida da 63.4), C18 (rotina por demonstração da 35.9) e 53.2 (até 3 dumps com XML inteiro em `mobile.rs`). Viraram 🟡.
+- Saíram as duas linhas antigas repetidas de "Status geral". O resumo foi recontado pelas linhas: 1026 tarefas, 423 ✅, 321 🟡, 277 ⬜, 3 🔵, 2 ➖. F53, F65 e F67 passam de ⬜ para 🔵 no resumo (já têm itens com código); F59 passa a 🟡 (não tem item sem código).
+- Não mexi nos itens que outras conversas estão resgatando (F65, F66, F53, F39 e 68.1): eles mudam pelos próprios PRs.
