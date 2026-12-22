@@ -18647,6 +18647,7 @@ dependencies = [
  "zylos-contrato",
  "zylos-decisor",
  "zylos-egress",
+ "zylos-fatos",
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
@@ -19249,6 +19250,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-fatos"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-ferramentas"
 version = "1.0.0"
 dependencies = [
@@ -19593,6 +19606,25 @@ dependencies = [
  "tokio-util",
  "tracing",
  "zylos-contrato",
+]
+
+[[package]]
+name = "zylos-medicao"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "zylos-memgym"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

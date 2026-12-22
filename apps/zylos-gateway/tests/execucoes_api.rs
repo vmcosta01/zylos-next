@@ -911,6 +911,18 @@ async fn fatos_da_f52_por_bot() {
     assert!(v["bloco"].is_null());
     let (s, _) = pedir(&app, Method::DELETE, "/api/v1/fatos/calc/abc123", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    // F39.62: o histórico do grafo responde (vazio sem fatos ativos) e recusa data inválida.
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/fatos/calc/historico", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["fatos"].as_array().unwrap().is_empty());
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/fatos/calc/historico?as_of=ontem",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
