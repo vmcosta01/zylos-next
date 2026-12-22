@@ -135,6 +135,7 @@ async fn main() {
                 let e = a
                     .executar(
                         PedidoExecucao {
+                            espaco_modo: Default::default(),
                             bot: "ablacao".into(),
                             sistema: SISTEMA.into(),
                             tarefa: (*tarefa).into(),

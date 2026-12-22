@@ -458,6 +458,7 @@ async fn rodar(sem: Option<Componente>, texto: &str, raiz: &Path, falsas: &Falsa
     let mut e = a
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "ablacao-dificil".into(),
                 sistema: SISTEMA.into(),
                 tarefa: texto.into(),

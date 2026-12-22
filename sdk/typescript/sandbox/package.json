@@ -1,0 +1,10 @@
+{
+  "name": "@zylos/sandbox",
+  "version": "0.1.0",
+  "description": "Cliente fino da API /api/v1/sandboxes do gateway zylos",
+  "type": "module",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "files": ["index.ts", "README.md"]
+}

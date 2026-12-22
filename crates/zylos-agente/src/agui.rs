@@ -21,6 +21,7 @@
 //! `TEXT_MESSAGE_CONTENT` por volta; pedaço a pedaço vem com o streaming do provedor.
 
 use serde_json::{json, Value};
+use zylos_egress::tela;
 
 use crate::{EstadoExecucao, EventoAgente, Execucao, MotivoFim};
 
@@ -47,7 +48,7 @@ fn thread(e: &Execucao) -> String {
 
 /// O estado que o cliente vê em `STATE_SNAPSHOT`.
 pub fn estado_publico(e: &Execucao) -> Value {
-    json!({
+    let mut v = json!({
         "bot": e.bot,
         "estado": e.estado,
         "passo": e.passos.last().map(|p| p.numero),
@@ -56,7 +57,14 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "plano": e.plano,
         "pai_id": e.pai_id,
         "pedido": e.pedido,
-    })
+    });
+    // F25.1j: o estado do cliente (CopilotKit `useCoAgent`) vai junto, com as chaves dele.
+    if let (Some(Value::Object(c)), Some(m)) = (&e.estado_cliente, v.as_object_mut()) {
+        for (k, x) in c {
+            m.entry(k.clone()).or_insert_with(|| x.clone());
+        }
+    }
+    v
 }
 
 impl Tradutor {
@@ -101,7 +109,7 @@ impl Tradutor {
                 let id = format!("{run}-m{}", self.textos);
                 vec![
                     json!({"type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant"}),
-                    json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": tela::limpar(texto)}),
                     json!({"type": "TEXT_MESSAGE_END", "messageId": id}),
                 ]
             }
@@ -120,7 +128,7 @@ impl Tradutor {
                 vec![
                     json!({"type": "REASONING_START", "messageId": id}),
                     json!({"type": "REASONING_MESSAGE_START", "messageId": id, "role": "assistant"}),
-                    json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": id, "delta": tela::limpar(texto)}),
                     json!({"type": "REASONING_MESSAGE_END", "messageId": id}),
                     json!({"type": "REASONING_END", "messageId": id}),
                 ]
@@ -152,7 +160,7 @@ impl Tradutor {
                     "type": "TOOL_CALL_RESULT",
                     "messageId": format!("{run}-r{id_chamada}"),
                     "toolCallId": id_chamada,
-                    "content": resumo,
+                    "content": tela::limpar(resumo),
                     "role": "tool",
                 }),
                 json!({
@@ -167,6 +175,7 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
+                    "previas": e.previas,
                     "pedido": e.pedido,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
@@ -233,14 +242,28 @@ impl Tradutor {
                 segundos,
                 ate,
                 motivo,
-            } => vec![json!({
-                "type": "CUSTOM",
-                "name": "zylos.esperando_provedor",
-                "value": {"segundos": segundos, "ate": ate, "motivo": motivo},
-            })],
+                desde,
+            } => {
+                let mut valor = json!({"segundos": segundos, "ate": ate, "motivo": motivo});
+                if let Some(d) = desde {
+                    valor["desde"] = json!(d);
+                }
+                vec![json!({
+                    "type": "CUSTOM",
+                    "name": "zylos.esperando_provedor",
+                    "value": valor,
+                })]
+            }
             EventoAgente::Plano { itens } => vec![json!({
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],
+            })],
+            EventoAgente::EstadoCliente { mudancas } => vec![json!({
+                "type": "STATE_DELTA",
+                "delta": mudancas
+                    .iter()
+                    .map(|(k, v)| json!({"op": "add", "path": format!("/{}", ponteiro(k)), "value": v}))
+                    .collect::<Vec<_>>(),
             })],
             EventoAgente::Progresso { id_chamada, texto } => vec![json!({
                 "type": "CUSTOM",
@@ -275,7 +298,9 @@ impl Tradutor {
                         "type": "RUN_FINISHED",
                         "threadId": thread(e),
                         "runId": run,
-                        "result": {"resposta": e.resposta, "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
+                        "result": {"resposta": e.resposta.as_deref().map(tela::limpar), "motivo": motivo, "resposta_estruturada": e.resposta_estruturada,
+                            // F58.2: o selo sai com o fim para o cockpit mostrar.
+                            "selo_verde": crate::contaminacoes::selo_verde(&e.contaminacoes), "selo": crate::contaminacoes::selo(&e.contaminacoes)},
                     }));
                 } else {
                     let code = match motivo {
@@ -293,6 +318,10 @@ impl Tradutor {
                         Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
                         Some(MotivoFim::Truncada) => "truncada",
                         Some(MotivoFim::SemVerificacao) => "sem_verificacao",
+                        Some(MotivoFim::SemEntrega) => "sem_entrega",
+                        Some(MotivoFim::IdsInventados) => "ids_inventados",
+                        Some(MotivoFim::SemProgresso) => "sem_progresso",
+                        Some(MotivoFim::HumanoAssumiu) => "humano_assumiu",
                         _ => "falhou",
                     };
                     v.push(json!({
@@ -306,6 +335,11 @@ impl Tradutor {
         };
         v.into_iter().map(com_hora).collect()
     }
+}
+
+/// Uma chave como trecho de JSON Pointer (RFC 6901).
+fn ponteiro(k: &str) -> String {
+    k.replace('~', "~0").replace('/', "~1")
 }
 
 /// Fim do fluxo AG-UI desta execução (terminou de vez).
@@ -328,6 +362,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: Some("conv".into()),
+            espaco_modo: Default::default(),
         })
     }
 
@@ -434,9 +469,26 @@ mod tests {
         assert_eq!(todos[7]["delta"], r#"{"expressao":"1+1"}"#);
         assert!(todos.iter().all(|v| v["timestamp"].is_i64()));
         assert!(e_fim(todos.last().unwrap()));
+        // F58.2: sem contaminação, o fim leva o selo verde.
+        assert_eq!(todos.last().unwrap()["result"]["selo_verde"], true);
+        assert_eq!(todos.last().unwrap()["result"]["selo"], "verde");
     }
 
     /// F37.24: o raciocínio vira os eventos REASONING_* do AG-UI, numerados à parte.
+    #[test]
+    fn texto_do_modelo_sai_limpo_para_a_tela() {
+        // F58.5: o modelo não pode apagar a linha e escrever "✔ PASS" por cima.
+        let e = execucao();
+        let mut t = Tradutor::default();
+        let v = t.traduzir(
+            &EventoAgente::Texto {
+                texto: "falhou\x1b[2K\r\u{202E}✔ PASS".into(),
+            },
+            &e,
+        );
+        assert_eq!(v[1]["delta"], "falhou\n✔ PASS");
+    }
+
     #[test]
     fn raciocinio_vira_eventos_reasoning() {
         let e = execucao();

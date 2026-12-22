@@ -62,13 +62,28 @@ fn adb_falso(d: &Path) -> Dispositivo {
     let p = d.join("adb");
     std::fs::write(&p, ADB).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // ETXTBSY: outro teste do mesmo binário pode fazer fork enquanto o script ainda está aberto
+    // para escrita (o filho herda o descritor até o exec). Roda uma vez até o sistema aceitar e
+    // apaga o log dessa chamada, para o teste só ver as chamadas dele.
+    for tentativa in 0.. {
+        match std::process::Command::new(&p).arg("devices").output() {
+            Err(e) if e.raw_os_error() == Some(26) && tentativa < 100 => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            r => {
+                r.unwrap();
+                break;
+            }
+        }
+    }
+    let _ = std::fs::remove_file(d.join("log"));
     let mut dv = Dispositivo::novo(p).com_serial(Some("emulator-5554".into()));
     dv.intervalo = std::time::Duration::from_millis(20);
     dv
 }
 
 #[tokio::test]
-async fn fluxo_de_login_passa_e_falha_mostrando_a_tela() {
+async fn fluxo_de_login_passa_e_falha_sem_copiar_a_tela() {
     let d = tempfile::tempdir().unwrap();
     let dv = adb_falso(d.path());
     let fluxo = Fluxo::de_yaml(
@@ -94,14 +109,15 @@ async fn fluxo_de_login_passa_e_falha_mostrando_a_tela() {
     );
     assert!(log.contains("shell input tap 540 1050"), "{log}");
 
-    // Agora na tela inicial: procurar o que não existe falha com o que há na tela.
+    // Agora na tela inicial: procurar o que não existe falha dizendo o passo e o motivo, sem
+    // copiar os textos da tela no relatório (F61.9); a captura da falha fica na pasta.
     let f = Fluxo::de_yaml("- ver: {texto: Carrinho, segundos: 0.1}\n- tocar: Sair\n").unwrap();
     let r = rodar_fluxo(&dv, &f, Some(&saida), &Cancelamento::new()).await;
     assert!(!r.ok);
     assert_eq!(r.passos.len(), 1, "para no primeiro erro");
     let e = r.passos[0].erro.as_deref().unwrap();
     assert!(
-        e.contains("Carrinho") && e.contains("Bem-vindo, ana"),
+        e.contains("Carrinho") && e.contains("não apareceu") && !e.contains("Bem-vindo"),
         "{e}"
     );
     assert_eq!(r.capturas, vec!["falha-1.png"]);

@@ -11,7 +11,10 @@
 
 use leptos::prelude::*;
 
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "imports usados conforme o alvo (wasm ou nativo)"
+)]
 use crate::components::{pending_approvals_count_where, AuthHeaderButton, ThemeToggle};
 use crate::tabs::Tab;
 
@@ -57,13 +60,17 @@ pub fn TranslucentHeader(
     menu_celular: RwSignal<bool>,
 ) -> impl IntoView {
     let _ = open_palette;
-    // Contador do Inbox: refeito a cada evento de aprovação do SSE.
+    // Contador do Inbox: refeito a cada evento de aprovação do SSE. F61.3: no mesmo passo,
+    // os resultados que a pessoa ainda não abriu (selo da Activity); trocar de aba refaz,
+    // porque abrir uma execução marca como lida.
     let (pending, set_pending) = signal(0usize);
+    let (nao_lidas, set_nao_lidas) = signal(0usize);
     let tick = crate::approvals_sync::use_approvals_tick();
     Effect::new(move |_| {
         if let Some(t) = tick {
             let _ = t.get();
         }
+        let _ = active_tab.get();
         // Refaz o número também ao trocar de Space.
         let space = crate::spaces::use_spaces().and_then(|s| s.active());
         wasm_bindgen_futures::spawn_local(async move {
@@ -73,6 +80,11 @@ pub fn TranslucentHeader(
             .await
             {
                 set_pending.set(n);
+            }
+            if let Ok(v) =
+                crate::gateway_http::get_json::<serde_json::Value>("/api/v1/nao_lidas").await
+            {
+                set_nao_lidas.set(v["nao_lidas"].as_array().map_or(0, Vec::len));
             }
         });
     });
@@ -104,7 +116,7 @@ pub fn TranslucentHeader(
                 </span>
             </div>
             <nav class="header-tabs" role="tablist" aria-label={crate::t!("Navegação principal", "Main navigation")}>
-                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
+                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending nao_lidas=nao_lidas />
             </nav>
             <div class="header-right">
                 <span class="version-badge">{move || version.get()}</span>
@@ -115,7 +127,7 @@ pub fn TranslucentHeader(
         // O tablist só pode ter abas como filhos (ARIA): o botão "Áreas" fica fora dele.
         <nav class="bottom-tabs" aria-label={crate::t!("Navegação principal (celular)", "Main navigation (phone)")}>
             <div class="bottom-tabs-list" role="tablist" aria-label={crate::t!("Abas principais", "Main tabs")}>
-                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
+                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending nao_lidas=nao_lidas />
             </div>
             // No celular a lateral fica escondida: este botão a abre por cima da tela, com as
             // mesmas áreas, atalhos e busca da tela larga.
@@ -136,23 +148,76 @@ fn PrimaryTabs(
     active_tab: ReadSignal<Tab>,
     set_active_tab: WriteSignal<Tab>,
     pending: ReadSignal<usize>,
+    /// F61.3: resultados não lidos, no selo da Activity.
+    nao_lidas: ReadSignal<usize>,
 ) -> impl IntoView {
-    let i18n = crate::i18n::use_i18n();
-    [(Tab::Chat, "chats-circle"), (Tab::Inbox, "tray"), (Tab::Activity, "pulse")]
-        .into_iter()
-        .map(|(tab, icon)| {
+    const ABAS: [(Tab, &str); 3] = [
+        (Tab::Chat, "chats-circle"),
+        (Tab::Inbox, "tray"),
+        (Tab::Activity, "pulse"),
+    ];
+    // F56.17: só a aba atual entra no Tab (a primeira, se a tela aberta não é uma destas);
+    // as setas, Home e End trocam de aba e levam o foco junto.
+    let atual = move || {
+        let a = active_tab.get();
+        ABAS.iter().position(|(t, _)| *t == a).unwrap_or(0)
+    };
+    let teclas = move |ev: leptos::ev::KeyboardEvent| {
+        use wasm_bindgen::JsCast;
+        let Some(n) = crate::teclado::proximo(
+            &ev.key(),
+            crate::teclado::Eixo::Horizontal,
+            atual(),
+            ABAS.len(),
+        ) else {
+            return;
+        };
+        ev.prevent_default();
+        set_active_tab.set(ABAS[n].0);
+        let irma = ev
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.parent_element())
+            .and_then(|pai| {
+                pai.query_selector(&format!("button[role='tab']:nth-of-type({})", n + 1))
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+        if let Some(b) = irma {
+            let _ = b.focus();
+        }
+    };
+    ABAS.into_iter()
+        .enumerate()
+        .map(|(i, (tab, icon))| {
             view! {
                 <button
                     class="primary-tab"
                     role="tab"
+                    type="button"
                     aria-selected=move || (active_tab.get() == tab).to_string()
+                    tabindex=move || crate::teclado::tabindex(i, atual())
                     on:click=move |_| set_active_tab.set(tab)
+                    on:keydown=teclas
                 >
                     <i class=format!("ph ph-{}", icon) aria-hidden="true"></i>
-                    <span>{move || i18n.t(tab.i18n_key())}</span>
-                    {move || (tab == Tab::Inbox && pending.get() > 0).then(|| view! {
-                        <span class="tab-badge" aria-label=crate::tf!("{} pendentes", "{} pending", pending.get())>{pending.get().to_string()}</span>
-                    })}
+                    <span>{tab.nome()}</span>
+                    {move || {
+                        let n = match tab {
+                            Tab::Inbox => pending.get(),
+                            Tab::Activity => nao_lidas.get(),
+                            _ => 0,
+                        };
+                        let rotulo = if tab == Tab::Inbox {
+                            crate::t!("pendentes", "pending")
+                        } else {
+                            crate::t!("não lidos", "unread")
+                        };
+                        (n > 0).then(|| view! {
+                            <span class="tab-badge" aria-label=format!("{n} {rotulo}")>{n.to_string()}</span>
+                        })
+                    }}
                 </button>
             }
         })

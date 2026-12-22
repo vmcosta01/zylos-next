@@ -139,7 +139,9 @@ fn de_bytes(b: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-fn nome_ok(s: &str) -> Result<(), String> {
+/// Nome de coleção ou documento aceito pelo índice (quem recebe nomes de fora confere antes,
+/// para responder "pedido inválido" sem olhar o texto do erro).
+pub fn nome_ok(s: &str) -> Result<(), String> {
     let ok = !s.trim().is_empty() && s.len() <= 200 && !s.chars().any(char::is_control);
     if ok {
         Ok(())
@@ -189,14 +191,20 @@ fn consulta_fts(consulta: &str) -> String {
 
 /// Liga o sqlite-vec em toda conexão aberta daqui para frente (uma vez por processo).
 /// O único `unsafe` do crate: é assim que o sqlite-vec se registra no SQLite embutido.
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "registrar a extensão sqlite-vec exige FFI; único ponto assim no crate"
+)]
 fn registrar_sqlite_vec() {
     static UMA: std::sync::Once = std::sync::Once::new();
     UMA.call_once(|| {
         // SAFETY: `sqlite3_vec_init` é o ponto de entrada de extensão do sqlite-vec,
         // com a assinatura que `sqlite3_auto_extension` espera.
         unsafe {
-            #[allow(clippy::missing_transmute_annotations)]
+            #[allow(
+                clippy::missing_transmute_annotations,
+                reason = "transmute do ponteiro de init do sqlite-vec para a assinatura do SQLite"
+            )]
             rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
                 sqlite_vec::sqlite3_vec_init as *const (),
             )));
@@ -230,7 +238,10 @@ fn tabelas_vetores(db: &Connection) -> Result<Vec<String>, String> {
 }
 
 /// Grava um pedaço nas três tabelas (pedaços, FTS5 e vetores).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a inserção espelha as colunas das três tabelas"
+)]
 fn inserir_pedaco(
     tx: &Transaction<'_>,
     doc: i64,

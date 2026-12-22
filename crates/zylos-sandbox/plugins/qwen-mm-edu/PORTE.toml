@@ -1,0 +1,70 @@
+# Tabela de porte do qwen-mm-edu (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/QwenLM/Qwen-MM-Plugins"
+commit = "eea016154bf6e85a9a2d45331e7ae4e786a412c1"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/_shared.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/dist.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_animation_on_timeline.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_b.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_asset_mirror.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_a.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_caption_overflow.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_d.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_chromosome_example.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_b.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_circuit_inventory.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_e.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_composition_format.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_d.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_katex_cjk.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_c.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_no_glass.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_a.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_scene_coverage.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_c.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_svg_filter_bbox.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/checks_e.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu.rs::porte_wasm_passa_no_portao"

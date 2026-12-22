@@ -3,6 +3,8 @@
 //! Provides AG-UI streaming bridge and mobile-optimized tool access
 //! via Model Context Protocol (MCP). Part of Fase 3 (LIVE_COMM_SYSTEM).
 
+#![forbid(unsafe_code)]
+
 pub mod error;
 pub mod mcp_server;
 

@@ -12,6 +12,8 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -104,6 +106,14 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
         atr.insert("zylos.bifurcada_de".into(), json!(o.execucao_id));
         atr.insert("zylos.bifurcada_no_passo".into(), json!(o.passo));
     }
+    // 44.7: tokens que o depósito e o corte deixaram de enviar.
+    let economia = crate::economia_ferramentas::relatorio(e).total;
+    if economia.chamadas > 0 {
+        atr.insert(
+            "zylos.economia.tokens_poupados".into(),
+            json!(economia.diferenca_tokens),
+        );
+    }
     let mut v = vec![Span {
         trace_id: trace.clone(),
         span_id: raiz.clone(),
@@ -158,6 +168,11 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                     "zylos.argumentos".into(),
                     json!(d["argumentos"].to_string()),
                 );
+                // 44.7: quanto a ferramenta produziu e quanto foi ao modelo.
+                if let Some(b) = crate::DetalheFerramenta::de(d).and_then(|f| f.bytes) {
+                    atr.insert("zylos.bytes.produzidos".into(), json!(b.produzidos));
+                    atr.insert("zylos.bytes.enviados".into(), json!(b.enviados));
+                }
                 // F14.6: o rastro aponta para a evidência e diz o que o egress decidiu.
                 if let Some(h) = d["evidencia"]["hash"].as_str() {
                     atr.insert("zylos.hash_evidencia".into(), json!(h));
@@ -165,11 +180,16 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                 if let Some(id) = d["evidencia"]["id"].as_str() {
                     atr.insert("zylos.evidencia_id".into(), json!(id));
                 }
-                let veredito = d["egress"]["veredito"].as_str().unwrap_or("liberar");
+                let egress = crate::DetalheFerramenta::de(d).and_then(|f| f.egress);
+                let veredito = egress.as_ref().map_or("liberar", |e| e.veredito.nome());
                 atr.insert("zylos.egress.veredito".into(), json!(veredito));
-                if let Some(a) = d["egress"]["achados"].as_array().filter(|a| !a.is_empty()) {
+                if let Some(a) = egress
+                    .as_ref()
+                    .map(|e| &e.achados)
+                    .filter(|a| !a.is_empty())
+                {
                     let tipos: std::collections::BTreeSet<&str> =
-                        a.iter().filter_map(|x| x["tipo"].as_str()).collect();
+                        a.iter().map(|x| x.tipo.nome()).collect();
                     atr.insert("zylos.egress.achados".into(), json!(tipos));
                 }
                 if d["injecao"]["suspeita"] == true {
@@ -367,10 +387,24 @@ impl ExportadorOtlp {
     }
 
     pub async fn enviar(&self, e: &Execucao) -> Result<(), String> {
+        let corpo =
+            serde_json::to_vec(&otlp_json(e, &self.servico)).map_err(|err| err.to_string())?;
+        let destino = zylos_egress::recibo::Destino::de_url(
+            zylos_egress::recibo::TipoDestino::Telemetria,
+            &self.url,
+        );
+        let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+            chave: "telemetria:otlp".into(),
+        };
+        if let Err(b) = zylos_egress::recibo::registrar(&destino, &corpo, consentimento) {
+            return Err(format!("saída bloqueada antes do envio: {b:?}"));
+        }
+
         let mut r = self
             .cliente
             .post(&self.url)
-            .json(&otlp_json(e, &self.servico));
+            .header("content-type", "application/json")
+            .body(corpo);
         for (k, v) in &self.cabecalhos {
             r = r.header(k, v);
         }
@@ -391,6 +425,125 @@ impl Observador for ExportadorOtlp {
         }
         if let Err(err) = self.enviar(e).await {
             tracing::warn!(erro = %err, execucao = %e.id, "não exportou o rastro OTLP");
+        }
+    }
+}
+
+/// F46.5: quem sabe mandar um rastro para longe, sem depender de como.
+pub trait Enviador: Send + Sync {
+    fn enviar<'a>(&'a self, e: &'a Execucao) -> futures::future::BoxFuture<'a, Result<(), String>>;
+}
+
+impl Enviador for ExportadorOtlp {
+    fn enviar<'a>(&'a self, e: &'a Execucao) -> futures::future::BoxFuture<'a, Result<(), String>> {
+        Box::pin(ExportadorOtlp::enviar(self, e))
+    }
+}
+
+/// F46.5: como vai a fila de envios OTLP.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct EstadoFila {
+    pub capacidade: usize,
+    pub na_fila: usize,
+    pub enviados: u64,
+    pub falhas: u64,
+    pub descartes: u64,
+}
+
+#[derive(Default)]
+struct Contadores {
+    enviados: AtomicU64,
+    falhas: AtomicU64,
+    descartes: AtomicU64,
+}
+
+/// F46.5: fila que manda os rastros numa thread própria, para um pico de execuções
+/// nunca segurar (nem inundar de tarefas) o gateway. Fila cheia descarta e conta.
+pub struct FilaOtlp {
+    tx: tokio::sync::mpsc::Sender<Execucao>,
+    contadores: Arc<Contadores>,
+    capacidade: usize,
+}
+
+impl FilaOtlp {
+    pub fn nova(enviador: Arc<dyn Enviador>, capacidade: usize) -> Self {
+        let capacidade = capacidade.max(1);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Execucao>(capacidade);
+        let contadores = Arc::new(Contadores::default());
+        let c = Arc::clone(&contadores);
+        let abriu = std::thread::Builder::new()
+            .name("zylos-otlp".into())
+            .spawn(move || {
+                let rt = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => rt,
+                    Err(err) => {
+                        tracing::warn!(erro = %err, "não abriu o runtime da fila OTLP");
+                        return;
+                    }
+                };
+                rt.block_on(async move {
+                    while let Some(e) = rx.recv().await {
+                        match enviador.enviar(&e).await {
+                            Ok(()) => {
+                                c.enviados.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(err) => {
+                                c.falhas.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!(erro = %err, "não exportou o rastro OTLP");
+                            }
+                        }
+                    }
+                });
+            });
+        if let Err(err) = abriu {
+            tracing::warn!(erro = %err, "não abriu a thread da fila OTLP");
+        }
+        FilaOtlp {
+            tx,
+            contadores,
+            capacidade,
+        }
+    }
+
+    /// Enfileira sem nunca esperar. Fila cheia descarta e conta em `descartes`; fila fechada
+    /// (a thread de envio morreu) conta em `falhas`, para não se confundir com um pico.
+    pub fn enfileirar(&self, e: Execucao) -> bool {
+        use tokio::sync::mpsc::error::TrySendError;
+        match self.tx.try_send(e) {
+            Ok(()) => true,
+            Err(TrySendError::Full(e)) => {
+                self.contadores.descartes.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(execucao = %e.id, "fila OTLP cheia: rastro descartado");
+                false
+            }
+            Err(TrySendError::Closed(e)) => {
+                self.contadores.falhas.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(execucao = %e.id, "fila OTLP parada: rastro não enviado");
+                false
+            }
+        }
+    }
+
+    pub fn estado(&self) -> EstadoFila {
+        let c = &self.contadores;
+        EstadoFila {
+            capacidade: self.capacidade,
+            na_fila: self.capacidade.saturating_sub(self.tx.capacity()),
+            enviados: c.enviados.load(Ordering::Relaxed),
+            falhas: c.falhas.load(Ordering::Relaxed),
+            descartes: c.descartes.load(Ordering::Relaxed),
+        }
+    }
+}
+
+#[async_trait]
+impl Observador for FilaOtlp {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        if matches!(ev, EventoAgente::Terminou { .. }) {
+            self.enfileirar(e.clone());
         }
     }
 }
@@ -498,7 +651,96 @@ pub fn eventos(e: &Execucao, f: &Fatia) -> Value {
 mod tests {
     use super::*;
     use crate::PedidoExecucao;
+    use tokio::sync::Notify;
     use zylos_pensar::conversa::UsoConversa;
+
+    /// Enviador que fica preso até alguém avisar.
+    struct Trava {
+        notify: Notify,
+        enviados: AtomicU64,
+    }
+
+    impl Enviador for Trava {
+        fn enviar<'a>(
+            &'a self,
+            _e: &'a Execucao,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            Box::pin(async move {
+                self.notify.notified().await;
+                self.enviados.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            })
+        }
+    }
+
+    struct SempreFalha;
+
+    impl Enviador for SempreFalha {
+        fn enviar<'a>(
+            &'a self,
+            _e: &'a Execucao,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("coletor fora".into()) })
+        }
+    }
+
+    #[test]
+    fn fila_cheia_descarta_sem_esperar_e_depois_esvazia() {
+        let trava = Arc::new(Trava {
+            notify: Notify::new(),
+            enviados: AtomicU64::new(0),
+        });
+        let fila = FilaOtlp::nova(trava.clone(), 2);
+        let e = execucao();
+        let t0 = std::time::Instant::now();
+        let mut aceitos = 0;
+        for _ in 0..10 {
+            if fila.enfileirar(e.clone()) {
+                aceitos += 1;
+            }
+        }
+        assert!(
+            t0.elapsed() < Duration::from_secs(1),
+            "enfileirar não pode esperar"
+        );
+        // A thread pode já ter tirado um da fila: aceita 2 ou 3.
+        assert!((2..=3).contains(&aceitos), "aceitos: {aceitos}");
+        let st = fila.estado();
+        assert!(st.descartes >= 7);
+        // Libera os presos e espera drenar (enviados + descartes = 10).
+        let solta = Arc::clone(&trava);
+        std::thread::spawn(move || {
+            for _ in 0..100 {
+                solta.notify.notify_one();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        for _ in 0..200 {
+            let st = fila.estado();
+            if st.enviados + st.descartes == 10 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let st = fila.estado();
+        assert_eq!(st.enviados + st.descartes, 10);
+    }
+
+    #[test]
+    fn fila_conta_falhas_do_enviador() {
+        let fila = FilaOtlp::nova(Arc::new(SempreFalha), 4);
+        let e = execucao();
+        for _ in 0..3 {
+            fila.enfileirar(e.clone());
+        }
+        for _ in 0..200 {
+            if fila.estado().falhas == 3 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(fila.estado().falhas, 3);
+    }
 
     fn execucao() -> Execucao {
         let mut e = Execucao::nova(PedidoExecucao {
@@ -509,6 +751,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: Some("conv".into()),
+            espaco_modo: Default::default(),
         });
         e.id = "6f1c2a3b-0000-4000-8000-00000000abcd".into();
         let i = e.novo_passo(
@@ -559,6 +802,25 @@ mod tests {
         // Ids estáveis.
         assert_eq!(spans(&e)[2].span_id, s[2].span_id);
         assert_eq!(trace_id("nao-uuid").len(), 32);
+    }
+
+    #[test]
+    fn rastro_leva_os_bytes_da_ferramenta_e_o_total_poupado() {
+        let mut e = execucao();
+        assert!(spans(&e)[0]
+            .atributos
+            .get("zylos.economia.tokens_poupados")
+            .is_none());
+        let i = e
+            .passos
+            .iter()
+            .position(|p| p.tipo == TipoPasso::Ferramenta)
+            .unwrap();
+        e.passos[i].detalhe["bytes"] = json!({"produzidos": 4_000, "enviados": 400});
+        let s = spans(&e);
+        assert_eq!(s[i + 1].atributos["zylos.bytes.produzidos"], 4_000);
+        assert_eq!(s[i + 1].atributos["zylos.bytes.enviados"], 400);
+        assert_eq!(s[0].atributos["zylos.economia.tokens_poupados"], 900);
     }
 
     #[test]
@@ -630,6 +892,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         for k in 0..5 {
             let id = format!("c{k}");

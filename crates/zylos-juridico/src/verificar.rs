@@ -1,0 +1,595 @@
+//! Confere cada citação contra o acervo de normas e dá o veredito.
+//!
+//! O acervo é uma pasta só de leitura: `jsonl/<categoria>/<norma>.jsonl` (ou o `.jsonl` solto em
+//! `jsonl/`), uma linha por dispositivo com `{"artigo": "...", "texto": "..."}`. O id da norma é
+//! o nome do arquivo. Opcional: `corpus-baseline.json` com `{"normas": {"<id>": <verbetes>}}`, a
+//! contagem de quando a coleção estava completa.
+//!
+//! 🔴 afirma "a norma está aqui e o artigo não existe nela". Essa negativa só vale com a norma
+//! completa, então perde o direito de acusar: acervo abaixo do piso, norma abaixo da linha de
+//! base, edição datada (constituição estadual, lei orgânica), artigo na faixa da norma que esta
+//! substituiu, e súmula (as compilações são parciais). Nesses casos o veredito é ⚠️.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
+use crate::normas::{
+    antecessora, eh_edicao_datada, normalizar_artigo, numero_do_artigo, resolver_alias,
+    variantes_milhar,
+};
+
+/// Abaixo disto o acervo está ausente ou vazio: nada vira 🔴.
+pub const PISO_ACERVO: usize = 100;
+
+/// Erro ao ler o acervo.
+#[derive(Debug, thiserror::Error)]
+pub enum ErroAcervo {
+    #[error("não consegui ler o acervo: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("linha {linha} de {arquivo} inválida: {motivo}")]
+    Linha {
+        arquivo: String,
+        linha: usize,
+        motivo: String,
+    },
+}
+
+/// As normas do acervo: id → (chave do artigo → texto).
+#[derive(Debug, Default, Clone)]
+pub struct Acervo {
+    normas: HashMap<String, HashMap<String, String>>,
+    linha_de_base: HashMap<String, usize>,
+    linhas_invalidas: Vec<(String, usize)>,
+}
+
+#[derive(Deserialize)]
+struct LinhaJsonl {
+    artigo: serde_json::Value,
+    // Dispositivo sem texto (`null`) conta como ausente.
+    texto: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LinhaDeBase {
+    #[serde(default)]
+    normas: HashMap<String, usize>,
+}
+
+fn chave_do_acervo(artigo: &serde_json::Value) -> String {
+    match artigo {
+        serde_json::Value::String(s) => s.to_uppercase(),
+        outro => outro.to_string().to_uppercase(),
+    }
+}
+
+impl Acervo {
+    /// Lê o acervo da pasta (só leitura). Pastas que começam com "." são descarte e ficam de
+    /// fora. Linha que não é JSON válido não derruba a leitura: fica de fora e é contada em
+    /// [`Acervo::linhas_invalidas`], para o relatório dizer que o acervo tem defeito.
+    pub fn carregar(pasta: &Path) -> Result<Self, ErroAcervo> {
+        let mut acervo = Self::default();
+        for entrada in fs::read_dir(pasta.join("jsonl"))? {
+            let entrada = entrada?;
+            let caminho = entrada.path();
+            let nome = entrada.file_name().to_string_lossy().into_owned();
+            if nome.starts_with('.') {
+                continue;
+            }
+            if entrada.file_type()?.is_dir() {
+                for sub in fs::read_dir(&caminho)? {
+                    let sub = sub?;
+                    let nome_sub = sub.file_name().to_string_lossy().into_owned();
+                    if let Some(id) = nome_sub.strip_suffix(".jsonl") {
+                        acervo.absorver(&sub.path(), id, &nome_sub)?;
+                    }
+                }
+            } else if let Some(id) = nome.strip_suffix(".jsonl") {
+                acervo.absorver(&caminho, id, &nome)?;
+            }
+        }
+        match fs::read_to_string(pasta.join("corpus-baseline.json")) {
+            Ok(t) => {
+                let base: LinhaDeBase =
+                    serde_json::from_str(&t).map_err(|e| ErroAcervo::Linha {
+                        arquivo: "corpus-baseline.json".into(),
+                        linha: e.line(),
+                        motivo: e.to_string(),
+                    })?;
+                acervo.linha_de_base = base.normas;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        Ok(acervo)
+    }
+
+    fn absorver(&mut self, arquivo: &Path, id: &str, nome: &str) -> Result<(), ErroAcervo> {
+        let texto = fs::read_to_string(arquivo)?;
+        let mut invalidas = Vec::new();
+        let mapa = self.normas.entry(id.to_string()).or_default();
+        for (i, ln) in texto.lines().enumerate() {
+            if ln.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<LinhaJsonl>(ln) {
+                Ok(LinhaJsonl {
+                    artigo,
+                    texto: Some(t),
+                }) if !t.is_empty() => {
+                    mapa.insert(chave_do_acervo(&artigo), t);
+                }
+                Ok(_) => {}
+                Err(_) => invalidas.push((nome.to_string(), i + 1)),
+            }
+        }
+        self.linhas_invalidas.extend(invalidas);
+        Ok(())
+    }
+
+    /// As linhas do acervo que não são JSON válido: (arquivo, número da linha).
+    pub fn linhas_invalidas(&self) -> &[(String, usize)] {
+        &self.linhas_invalidas
+    }
+
+    /// Acervo montado na memória (testes, ou um acervo vindo de outro lugar).
+    pub fn de_memoria(normas: Vec<(&str, Vec<(&str, &str)>)>) -> Self {
+        let normas = normas
+            .into_iter()
+            .map(|(id, arts)| {
+                let mapa = arts
+                    .into_iter()
+                    .map(|(a, t)| (a.to_uppercase(), t.to_string()))
+                    .collect();
+                (id.to_string(), mapa)
+            })
+            .collect();
+        Self {
+            normas,
+            ..Self::default()
+        }
+    }
+
+    /// Troca a linha de base (norma → verbetes de quando estava completa).
+    pub fn com_linha_de_base(mut self, base: HashMap<String, usize>) -> Self {
+        self.linha_de_base = base;
+        self
+    }
+
+    /// Quantos dispositivos o acervo tem.
+    pub fn total_verbetes(&self) -> usize {
+        self.normas.values().map(HashMap::len).sum()
+    }
+
+    /// Quantas normas o acervo tem.
+    pub fn total_normas(&self) -> usize {
+        self.normas.len()
+    }
+
+    /// As normas abaixo da linha de base: (id, tem, esperado).
+    pub fn abaixo_da_base(&self) -> Vec<(String, usize, usize)> {
+        let mut v: Vec<_> = self
+            .linha_de_base
+            .iter()
+            .filter_map(|(id, &esperado)| {
+                let tem = self.normas.get(id).map_or(0, HashMap::len);
+                (tem < esperado).then(|| (id.clone(), tem, esperado))
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Acervo abaixo do piso ou com alguma norma abaixo da linha de base.
+    pub fn degradado(&self) -> bool {
+        self.total_verbetes() < PISO_ACERVO || !self.abaixo_da_base().is_empty()
+    }
+}
+
+/// O veredito de uma citação.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "veredito", rename_all = "snake_case")]
+pub enum Veredito {
+    /// O dispositivo está no acervo. Não atesta que a frase ao redor diz o que ele diz.
+    Confirmada { trecho: String },
+    /// A norma está completa no acervo e o artigo não existe nela.
+    Inexistente { motivo: String },
+    /// Não dá para afirmar nem negar: conferir na fonte.
+    ForaDoCorpus { motivo: String },
+}
+
+/// Uma citação e o seu veredito.
+#[derive(Debug, Clone, Serialize)]
+pub struct Item {
+    pub citacao: Citacao,
+    /// O id da norma no acervo, quando o nome foi reconhecido.
+    pub norma_id: Option<String>,
+    #[serde(flatten)]
+    pub veredito: Veredito,
+}
+
+/// O resultado da conferência de um texto.
+#[derive(Debug, Clone, Serialize)]
+pub struct Relatorio {
+    pub itens: Vec<Item>,
+    pub confirmadas: usize,
+    pub inexistentes: usize,
+    pub fora: usize,
+    /// Menções com cara de citação que o extrator não leu: não foram conferidas.
+    pub nao_classificadas: Vec<String>,
+    pub acervo_degradado: bool,
+    pub verbetes: usize,
+    pub normas: usize,
+    /// Normas abaixo da linha de base: (id, tem, esperado).
+    pub abaixo_da_base: Vec<(String, usize, usize)>,
+    /// Linhas do acervo que não são JSON válido e ficaram de fora.
+    pub linhas_invalidas: usize,
+}
+
+impl Relatorio {
+    /// Alguma citação de artigo que não existe (o portão deve reprovar).
+    pub fn tem_inexistente(&self) -> bool {
+        self.inexistentes > 0
+    }
+}
+
+fn fora(motivo: impl Into<String>) -> Veredito {
+    Veredito::ForaDoCorpus {
+        motivo: motivo.into(),
+    }
+}
+
+fn veredito_da_sumula(c: &Citacao, acervo: &Acervo) -> Veredito {
+    let num = c.artigo.as_deref().unwrap_or_default();
+    let tribunal = c.norma.as_deref().unwrap_or_default();
+    let (alvo, chave) = if c.vinculante {
+        ("stf-sumulas-vinculantes-pdf", format!("SV-{num}"))
+    } else if tribunal == "STJ" {
+        ("stj-sumulas-anotadas", format!("SUM-{num}"))
+    } else if tribunal == "TST" {
+        ("tst-livro-completo", format!("SUM-{num}"))
+    } else {
+        return fora("súmula sem tribunal identificável (ou do STF e não vinculante)");
+    };
+    let mapa = acervo.normas.get(alvo);
+    if let Some(t) = mapa.and_then(|m| m.get(&chave)) {
+        return Veredito::Confirmada {
+            trecho: primeiros(t, 220),
+        };
+    }
+    // Compilação de súmulas é uma fotografia parcial: a ausência nunca acusa.
+    let prefixo = chave.trim_end_matches(|c: char| c.is_ascii_digit());
+    let teto = mapa
+        .into_iter()
+        .flat_map(HashMap::keys)
+        .filter_map(|k| k.strip_prefix(prefixo)?.parse::<u64>().ok())
+        .max();
+    let teto = teto.map_or_else(|| "?".to_string(), |t| t.to_string());
+    fora(format!(
+        "{chave} não consta na compilação coletada (teto {prefixo}{teto}; pode ser recente, \
+         cancelada ou fora da cobertura); conferir na fonte"
+    ))
+}
+
+fn veredito_do_artigo(
+    c: &Citacao,
+    acervo: &Acervo,
+    abaixo: &[(String, usize, usize)],
+) -> (Option<String>, Veredito) {
+    let bruto = c.norma.as_deref().unwrap_or_default();
+    let Some(id) = resolver_alias(bruto) else {
+        return (None, fora(format!("norma não reconhecida: \"{bruto}\"")));
+    };
+    let Some(mapa) = acervo.normas.get(&id) else {
+        return (
+            Some(id.clone()),
+            fora(format!("norma reconhecida ({id}) mas fora do acervo")),
+        );
+    };
+    let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
+    if let Some(t) = variantes_milhar(&chave).iter().find_map(|v| mapa.get(v)) {
+        return (
+            Some(id),
+            Veredito::Confirmada {
+                trecho: primeiros(t, 220),
+            },
+        );
+    }
+    let motivo = if eh_edicao_datada(&id) {
+        Some(format!(
+            "art. {chave} não consta na edição coletada de {id} (edição datada: pode ser emenda \
+             recente ou trecho fora do PDF); conferir na fonte"
+        ))
+    } else if let Some((_, tem, esperado)) = abaixo.iter().find(|(n, _, _)| *n == id) {
+        Some(format!(
+            "a coleção de {id} está incompleta ({tem} de {esperado} verbetes da linha de base): \
+             não sei dizer se o art. {chave} existe; conferir na fonte"
+        ))
+    } else if acervo.total_verbetes() < PISO_ACERVO {
+        Some(format!(
+            "acervo abaixo do piso ({} de {PISO_ACERVO} verbetes): sem acervo não há como \
+             negar o art. {chave}; conferir na fonte",
+            acervo.total_verbetes()
+        ))
+    } else if let Some(ant) = antecessora(&id) {
+        let teto = mapa
+            .keys()
+            .filter_map(|k| numero_do_artigo(k))
+            .max()
+            .unwrap_or(0);
+        let na_faixa = chave.contains('-')
+            || numero_do_artigo(&chave)
+                .is_some_and(|n| n.saturating_mul(10) <= teto.saturating_mul(12));
+        na_faixa.then(|| {
+            format!(
+                "art. {chave} não consta na redação vigente de {id}, mas esta norma substituiu \
+                 {ant}, cuja redação o acervo não guarda; conferir na fonte"
+            )
+        })
+    } else {
+        None
+    };
+    let veredito = match motivo {
+        Some(m) => fora(m),
+        None => Veredito::Inexistente {
+            motivo: format!("art. {chave} não consta em {id} (redação vigente)"),
+        },
+    };
+    (Some(id), veredito)
+}
+
+/// Confere todas as citações do texto contra o acervo.
+pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
+    let abaixo = acervo.abaixo_da_base();
+    let citacoes = extrair_citacoes(texto);
+    let nao_classificadas = mencoes_nao_classificadas(texto, &citacoes);
+    let itens: Vec<Item> = citacoes
+        .into_iter()
+        .map(|c| {
+            let (norma_id, veredito) = match c.tipo {
+                Tipo::Generica => (
+                    None,
+                    fora("menção genérica, sem artigo específico; conferir na fonte"),
+                ),
+                Tipo::Sumula => (None, veredito_da_sumula(&c, acervo)),
+                Tipo::Artigo => veredito_do_artigo(&c, acervo, &abaixo),
+            };
+            Item {
+                citacao: c,
+                norma_id,
+                veredito,
+            }
+        })
+        .collect();
+    let conta = |f: fn(&Veredito) -> bool| itens.iter().filter(|i| f(&i.veredito)).count();
+    Relatorio {
+        confirmadas: conta(|v| matches!(v, Veredito::Confirmada { .. })),
+        inexistentes: conta(|v| matches!(v, Veredito::Inexistente { .. })),
+        fora: conta(|v| matches!(v, Veredito::ForaDoCorpus { .. })),
+        itens,
+        nao_classificadas,
+        acervo_degradado: acervo.degradado(),
+        verbetes: acervo.total_verbetes(),
+        normas: acervo.total_normas(),
+        abaixo_da_base: abaixo,
+        linhas_invalidas: acervo.linhas_invalidas().len(),
+    }
+}
+
+/// O relatório para gente ler. A última linha é sempre `◻ fim-da-conferencia`: saída cortada
+/// antes dela não foi conferida até o fim.
+pub fn relatorio_texto(r: &Relatorio) -> String {
+    let mut out = String::new();
+    for i in &r.itens {
+        let (marca, detalhe) = match &i.veredito {
+            Veredito::Confirmada { trecho } => ("✅", trecho),
+            Veredito::Inexistente { motivo } => ("🔴", motivo),
+            Veredito::ForaDoCorpus { motivo } => ("⚠️", motivo),
+        };
+        out.push_str(&format!("{marca} {}\n   └─ {detalhe}\n", i.citacao.texto));
+    }
+    if r.acervo_degradado {
+        out.push_str(&format!(
+            "🔴 ACERVO DEGRADADO: {} verbete(s) em {} norma(s).\n",
+            r.verbetes, r.normas
+        ));
+        for (id, tem, esperado) in r.abaixo_da_base.iter().take(5) {
+            out.push_str(&format!("   · {id}: {tem} de {esperado} verbetes\n"));
+        }
+        if r.abaixo_da_base.is_empty() {
+            out.push_str(&format!(
+                "   Abaixo do piso ({PISO_ACERVO}): sem acervo não há conferência.\n"
+            ));
+        }
+    } else {
+        out.push_str(&format!(
+            "acervo: {} verbetes em {} normas\n",
+            r.verbetes, r.normas
+        ));
+    }
+    if r.linhas_invalidas > 0 {
+        out.push_str(&format!(
+            "   ⚠️  {} linha(s) do acervo não são JSON válido e ficaram de fora.\n",
+            r.linhas_invalidas
+        ));
+    }
+    out.push_str(&format!(
+        "\n{} citações: {} ✅ · {} 🔴 · {} ⚠️\n",
+        r.itens.len(),
+        r.confirmadas,
+        r.inexistentes,
+        r.fora
+    ));
+    if r.confirmadas + r.inexistentes + r.fora != r.itens.len() {
+        out.push_str("   🔴 A SOMA NÃO FECHA: não confie neste resumo.\n");
+    }
+    if !r.nao_classificadas.is_empty() {
+        out.push_str(&format!(
+            "   🔴 {} menção(ões) com cara de citação que o verificador NÃO leu (não foram \
+             conferidas):\n",
+            r.nao_classificadas.len()
+        ));
+        for m in r.nao_classificadas.iter().take(8) {
+            out.push_str(&format!("      · \"{m}\"\n"));
+        }
+    }
+    if r.confirmadas > 0 {
+        out.push_str(
+            "   ℹ️  ✅ = o dispositivo existe no acervo. NÃO quer dizer que a frase ao redor diz o \
+             que ele diz: leia o trecho e compare.\n",
+        );
+    }
+    out.push_str("◻ fim-da-conferencia\n");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O Código Civil com os arts. 1 a 120: acima do piso.
+    fn acervo() -> Acervo {
+        let nums: Vec<String> = (1..=120).map(|i| i.to_string()).collect();
+        let arts = nums
+            .iter()
+            .map(|n| (n.as_str(), "texto do artigo"))
+            .collect();
+        Acervo::de_memoria(vec![
+            ("codigo-civil", arts),
+            ("cdc", vec![("6", "São direitos básicos do consumidor...")]),
+            (
+                "stj-sumulas-anotadas",
+                vec![("SUM-385", "Da anotação irregular...")],
+            ),
+        ])
+    }
+
+    fn veredito(texto: &str, a: &Acervo) -> Veredito {
+        let r = verificar(texto, a);
+        assert_eq!(r.itens.len(), 1, "{:?}", r.itens);
+        r.itens[0].veredito.clone()
+    }
+
+    #[test]
+    fn confirma_o_que_existe() {
+        let v = veredito("art. 10 do Código Civil", &acervo());
+        assert_eq!(
+            v,
+            Veredito::Confirmada {
+                trecho: "texto do artigo".into()
+            }
+        );
+        assert!(matches!(
+            veredito("CDC, art. 6º", &acervo()),
+            Veredito::Confirmada { .. }
+        ));
+        assert!(matches!(
+            veredito("Súmula 385 do STJ", &acervo()),
+            Veredito::Confirmada { .. }
+        ));
+    }
+
+    #[test]
+    fn acusa_artigo_inexistente_em_norma_completa() {
+        let r = verificar("art. 999 do Código Civil", &acervo());
+        assert!(r.tem_inexistente());
+        // Ponto de milhar não engana a faixa: 1.999 está muito acima de 120 × 1,2.
+        assert!(verificar("art. 1.999 do Código Civil", &acervo()).tem_inexistente());
+        assert!(matches!(r.itens[0].veredito, Veredito::Inexistente { .. }));
+    }
+
+    #[test]
+    fn na_faixa_da_antecessora_nao_acusa() {
+        // Teto do acervo de teste = 120; 130 está dentro de 120 × 1,2.
+        assert!(matches!(
+            veredito("art. 130 do Código Civil", &acervo()),
+            Veredito::ForaDoCorpus { .. }
+        ));
+        assert!(matches!(
+            veredito("art. 50-A do Código Civil", &acervo()),
+            Veredito::ForaDoCorpus { .. }
+        ));
+    }
+
+    #[test]
+    fn sem_acervo_suficiente_nao_acusa() {
+        let pequeno = Acervo::de_memoria(vec![("cdc", vec![("1", "t"), ("2", "t")])]);
+        let r = verificar("art. 999 do CDC", &pequeno);
+        assert!(!r.tem_inexistente());
+        assert!(r.acervo_degradado);
+    }
+
+    #[test]
+    fn norma_abaixo_da_linha_de_base_nao_acusa() {
+        let a = acervo().com_linha_de_base(HashMap::from([("codigo-civil".to_string(), 2000)]));
+        let r = verificar("art. 999 do Código Civil", &a);
+        assert!(!r.tem_inexistente());
+        assert!(r.acervo_degradado);
+    }
+
+    #[test]
+    fn sumula_ausente_e_norma_desconhecida_nunca_acusam() {
+        assert!(matches!(
+            veredito("Súmula 9999 do STJ", &acervo()),
+            Veredito::ForaDoCorpus { .. }
+        ));
+        assert!(matches!(
+            veredito("art. 3 da Lei 99.999/2099", &acervo()),
+            Veredito::ForaDoCorpus { .. }
+        ));
+        assert!(matches!(
+            veredito("art. 3 da Constituição do Estado da Bahia", &acervo()),
+            Veredito::ForaDoCorpus { .. }
+        ));
+    }
+
+    #[test]
+    fn relatorio_fecha_a_soma_e_termina_no_marcador() {
+        let r = verificar(
+            "art. 10 do Código Civil, art. 999 do Código Civil e o artigo quinto da Carta.",
+            &acervo(),
+        );
+        assert_eq!(r.confirmadas + r.inexistentes + r.fora, r.itens.len());
+        assert_eq!(r.nao_classificadas.len(), 1);
+        let t = relatorio_texto(&r);
+        assert!(t.ends_with("◻ fim-da-conferencia\n"), "{t}");
+        assert!(!t.contains("A SOMA NÃO FECHA"));
+    }
+
+    #[test]
+    fn carrega_da_pasta_e_conta_linha_invalida() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let civel = dir.path().join("jsonl").join("civel");
+        fs::create_dir_all(&civel)?;
+        fs::create_dir_all(dir.path().join("jsonl").join(".substituido-x"))?;
+        fs::write(
+            civel.join("cdc.jsonl"),
+            "{\"artigo\":\"6\",\"texto\":\"a\"}\n\n{\"artigo\":\"7\",\"texto\":\"b\"}\n",
+        )?;
+        fs::write(
+            dir.path().join("jsonl").join("lindb.jsonl"),
+            "{\"artigo\":1,\"texto\":\"c\"}\n",
+        )?;
+        fs::write(
+            dir.path().join("corpus-baseline.json"),
+            "{\"normas\":{\"cdc\":2}}",
+        )?;
+        let a = Acervo::carregar(dir.path())?;
+        assert_eq!(a.total_verbetes(), 3);
+        assert_eq!(a.total_normas(), 2);
+        assert!(a.abaixo_da_base().is_empty());
+        // Linha que não é JSON fica de fora e é contada; texto nulo conta como ausente.
+        fs::write(
+            civel.join("cdc.jsonl"),
+            "{\"artigo\":\"6\",\"texto\":\"a\"}\nlixo\n{\"artigo\":\"8\",\"texto\":null}\n",
+        )?;
+        let a = Acervo::carregar(dir.path())?;
+        assert_eq!(a.total_verbetes(), 2);
+        assert_eq!(a.linhas_invalidas(), [("cdc.jsonl".to_string(), 2)]);
+        assert_eq!(verificar("", &a).linhas_invalidas, 1);
+        Ok(())
+    }
+}

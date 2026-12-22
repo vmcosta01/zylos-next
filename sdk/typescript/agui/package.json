@@ -1,0 +1,25 @@
+{
+  "name": "@zylos/agui",
+  "version": "0.1.0",
+  "description": "Cliente fino do AG-UI do gateway zylos para CopilotKit e @ag-ui/client",
+  "type": "module",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "files": [
+    "index.ts",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@ag-ui/client": ">=0.0.40"
+  },
+  "scripts": {
+    "teste": "node --experimental-strip-types teste/compat.mjs && node --experimental-strip-types teste/copilotkit.mjs"
+  },
+  "devDependencies": {
+    "@ag-ui/client": "1.0.5",
+    "@copilotkit/core": "1.91.0",
+    "@copilotkit/runtime": "1.91.0",
+    "zod": "4.6.7"
+  }
+}

@@ -628,8 +628,50 @@ async fn modelo_padrao_global_pela_api() {
     .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["padrao"], "falso/m-global");
+    // F47.4: a primeira escolha não tem de quem se despedir.
+    assert!(v.get("despedida").is_none(), "{v}");
     let (_, v) = pegar(&app, "/api/v1/provedores/padrao").await;
     assert_eq!(v["padrao"], "falso/m-global");
+    assert_eq!(
+        (v["provedor"].clone(), v["modelo"].clone()),
+        (json!("falso"), json!("m-global"))
+    );
+
+    // A forma em objeto (o cockpit usa esta); misturar as duas formas é recusado.
+    let (st, v) = trocar(
+        &app,
+        "/api/v1/provedores/padrao",
+        json!({"provedor": "falso", "modelo": null}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["padrao"].clone(), v["modelo"].clone()),
+        (json!("falso"), Value::Null)
+    );
+    // F47.4: trocar de um modelo para outro sugere a carta do antigo, escrita por ele.
+    assert_eq!(
+        v["despedida"],
+        json!({"de": "falso/m-global", "para": "falso", "tarefa": "/despedida falso"})
+    );
+    for errado in [
+        json!({"padrao": "falso", "provedor": "falso"}),
+        json!({"modelo": "m"}),
+    ] {
+        let (st, v) = trocar(&app, "/api/v1/provedores/padrao", errado).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+    let (st, v) = trocar(
+        &app,
+        "/api/v1/provedores/padrao",
+        json!({"provedor": "falso", "modelo": "m-global"}),
+    )
+    .await;
+    assert_eq!(
+        (st, v["padrao"].clone()),
+        (StatusCode::OK, json!("falso/m-global")),
+        "{v}"
+    );
     let (st, v) = postar(
         &app,
         "/api/v1/bots/geral/perguntar",
@@ -726,4 +768,27 @@ async fn frota_e_por_tenant_e_provedores_sao_da_instalacao() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
+}
+
+/// 63.3: a prova de vida só diz "viva" quando o modelo repete a palavra-senha; recusa não vaza a chave.
+#[tokio::test]
+async fn provar_bot_so_diz_viva_com_eco_e_nao_vaza_chave() {
+    let (_d, app) = roteador().await;
+    let (st, v) = postar(&app, "/api/v1/bots/vigia/provar", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["viva"], true, "{v}");
+    assert_eq!(v["provedor"], "falso");
+    assert_eq!(v["modelo"], "m");
+
+    let (st, v) = postar(&app, "/api/v1/bots/recusado/provar", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["viva"], false, "{v}");
+    assert!(v["detalhe"].as_str().unwrap().contains("401"), "{v}");
+    assert!(
+        !v.to_string().contains(CHAVE),
+        "a chave vazou na prova: {v}"
+    );
+
+    let (st, _) = postar(&app, "/api/v1/bots/nao-existe/provar", json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
 }

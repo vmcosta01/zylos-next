@@ -237,11 +237,13 @@ pub fn create_bots_router_with_precos(
         .route("/bots", get(get_bots))
         .route("/fleet/metrics", get(get_fleet_metrics))
         .route("/bots/:nome/perguntar", post(post_perguntar))
+        .route("/bots/:nome/provar", post(post_provar))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .route("/modelos", get(crate::modelos_api::get_modelos_todos))
+        .route("/modelos/precos", get(crate::precos::get_tabela))
         .route(
             "/modelos/local/:provedor",
             get(crate::modelo_local_api::get_estado),
@@ -255,7 +257,10 @@ pub fn create_bots_router_with_precos(
             post(crate::modelo_local_api::post_acordar),
         )
         // F37.3: ver e aprovar ganchos pelo cockpit (só dono/admin da instalação).
-        .route("/ganchos", get(crate::ganchos_api::get_ganchos))
+        .route(
+            zylos_contrato::gateway::rotas::GANCHOS,
+            get(crate::ganchos_api::get_ganchos),
+        )
         // F37.11: comandos com barra do usuário e do bot.
         .route("/comandos", get(crate::comandos_api::get_comandos))
         // F37.14: processos em segundo plano das execuções.
@@ -277,6 +282,10 @@ pub fn create_bots_router_with_precos(
         .route("/mods/ligar", post(crate::mods_api::post_ligar))
         .route("/mods/desligar", post(crate::mods_api::post_desligar))
         .route("/mods/modo-seguro", post(crate::mods_api::post_modo_seguro))
+        .route("/mods/telas", get(crate::mods_api::get_telas))
+        .route("/mods/telas/acao", post(crate::mods_api::post_acao_tela))
+        .route("/mods/temas", get(crate::mods_api::get_temas))
+        .route("/mods/estilos", get(crate::mods_api::get_estilos))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
             cliente: reqwest::Client::builder()
@@ -389,6 +398,52 @@ pub(crate) fn problema(e: &ErroPensar, instancia: String) -> Response {
 
 pub fn ambiente(n: &str) -> Option<String> {
     std::env::var(n).ok()
+}
+
+/// 63.3: `POST /bots/:nome/provar` faz uma pergunta real com palavra-senha ao modelo do bot.
+/// A lista de modelos não prova nada (responde 200 até com chave revogada); só o eco prova.
+async fn post_provar(
+    State(st): State<BotsState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("provar os bots");
+    }
+    if !crate::identidade::eh_tenant_da_instalacao(&quem.tenant) {
+        return sem_permissao("provar bots com as chaves da instalação");
+    }
+    let pronto = match zylos_pensar::preparar(&st.cfg, &ambiente, &nome) {
+        Ok(p) => p,
+        Err(e) => {
+            let (status, tipo, titulo) = status_e_tipo(&e);
+            return crate::execucoes_api::problema_simples(status, tipo, titulo, e.to_string());
+        }
+    };
+    let prova = zylos_pensar::prova_vida::provar(
+        &pronto.provedor,
+        &pronto.modelo,
+        &pronto.chave,
+        pronto.tempo_limite.min(std::time::Duration::from_secs(60)),
+    )
+    .await;
+    let corpo = match prova {
+        Ok(p) => serde_json::json!({
+            "bot": nome,
+            "provedor": pronto.provedor.nome,
+            "modelo": pronto.modelo,
+            "viva": p.viva(),
+            "detalhe": format!("{p:?}"),
+        }),
+        Err(e) => serde_json::json!({
+            "bot": nome,
+            "provedor": pronto.provedor.nome,
+            "modelo": pronto.modelo,
+            "viva": false,
+            "detalhe": format!("{e:?}"),
+        }),
+    };
+    Json(corpo).into_response()
 }
 
 async fn post_perguntar(
@@ -550,7 +605,7 @@ async fn get_fleet_metrics(State(st): State<BotsState>, quem: Identidade) -> Res
 async fn get_provedores(State(st): State<BotsState>, _quem: Identidade) -> Response {
     match zylos_pensar::listar_provedores(&st.cfg, &ambiente) {
         Ok(l) => {
-            let sondagens = zylos_agente::cerebro::sondagens_feitas();
+            let sondagens = zylos_agente::cerebro::capacidades().sondagens_feitas();
             let lista: Vec<serde_json::Value> = l
                 .into_iter()
                 .map(|p| {
@@ -575,11 +630,36 @@ async fn get_provedores(State(st): State<BotsState>, _quem: Identidade) -> Respo
     }
 }
 
-/// `GET /api/v1/provedores/padrao` — o modelo padrão global (`"provedor/modelo"`), que os
-/// bots com `provedor = "padrao"` usam; `null` se ninguém escolheu.
+/// O modelo padrão já separado: `padrao` (`"provedor/modelo"`, como no `provedores.toml`),
+/// `provedor` e `modelo` (`null` = o modelo da ficha). Tudo `null` se ninguém escolheu.
+fn resposta_padrao(alvo: Option<String>) -> serde_json::Value {
+    let alvo = alvo.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
+    let (provedor, modelo) = alvo
+        .as_deref()
+        .and_then(zylos_pensar::bots::separar_alvo)
+        .map_or((None, None), |(p, m)| (Some(p), m));
+    serde_json::json!({ "padrao": alvo, "provedor": provedor, "modelo": modelo })
+}
+
+/// F47.4: a troca do padrão de `antigo` para `novo` sugere a carta de despedida do antigo. A
+/// tela pergunta à pessoa antes de pedir (custa uma execução do modelo antigo); `tarefa` é o
+/// atalho `/despedida` e `modelo` vai no `executar` para quem escreve ser o antigo.
+pub fn sugestao_de_despedida(
+    antigo: Option<&str>,
+    novo: Option<&str>,
+) -> Option<serde_json::Value> {
+    let (a, n) = (antigo?.trim(), novo?.trim());
+    if a.is_empty() || n.is_empty() || a == n {
+        return None;
+    }
+    Some(serde_json::json!({ "de": a, "para": n, "tarefa": format!("/despedida {n}") }))
+}
+
+/// `GET /api/v1/provedores/padrao` — o modelo padrão global, que os bots com
+/// `provedor = "padrao"` usam (ver [`resposta_padrao`]).
 async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response {
     match zylos_pensar::modelo_padrao(&st.cfg) {
-        Ok(a) => Json(serde_json::json!({ "padrao": a })).into_response(),
+        Ok(a) => Json(resposta_padrao(a)).into_response(),
         Err(e) => problema(&e, "/api/v1/provedores/padrao".into()),
     }
 }
@@ -587,8 +667,32 @@ async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PedidoPadrao {
-    /// `"provedor"` ou `"provedor/modelo"`; `null` tira o padrão.
+    /// `"provedor"` ou `"provedor/modelo"`; `null` tira o padrão. Forma antiga: prefira
+    /// `provedor` + `modelo`.
     padrao: Option<String>,
+    /// O provedor; sem ele (e sem `padrao`) o padrão sai.
+    provedor: Option<String>,
+    /// O modelo do provedor; vazio = o modelo da ficha.
+    modelo: Option<String>,
+}
+
+impl PedidoPadrao {
+    /// O texto que vai para o `provedores.toml`, ou um erro se o pedido mistura as duas formas.
+    fn alvo(self) -> Result<Option<String>, &'static str> {
+        let limpo = |x: Option<String>| x.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
+        match (limpo(self.padrao), limpo(self.provedor), limpo(self.modelo)) {
+            (Some(_), Some(_), _) | (Some(_), _, Some(_)) => {
+                Err("use `padrao` ou `provedor`/`modelo`, não os dois")
+            }
+            (None, None, Some(_)) => Err("`modelo` sem `provedor`"),
+            (Some(a), None, None) => Ok(Some(a)),
+            (None, Some(p), m) => Ok(Some(match m {
+                Some(m) => format!("{p}/{m}"),
+                None => p,
+            })),
+            (None, None, None) => Ok(None),
+        }
+    }
 }
 
 /// `PUT /api/v1/provedores/padrao` — troca o modelo padrão global no `provedores.toml`.
@@ -611,14 +715,34 @@ async fn put_padrao(
             )
         }
     };
+    let alvo = match p.alvo() {
+        Ok(a) => a,
+        Err(m) => {
+            return crate::execucoes_api::problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "pedido-invalido",
+                "Pedido inválido",
+                m.into(),
+            )
+        }
+    };
     let cfg = st.cfg.clone();
-    let alvo = p.padrao.clone();
+    let gravar = alvo.clone();
     match tokio::task::spawn_blocking(move || {
-        zylos_pensar::definir_modelo_padrao(&cfg, alvo.as_deref())
+        let antigo = zylos_pensar::modelo_padrao(&cfg).ok().flatten();
+        zylos_pensar::definir_modelo_padrao(&cfg, gravar.as_deref())?;
+        let novo = zylos_pensar::modelo_padrao(&cfg).ok().flatten();
+        Ok::<_, ErroPensar>(sugestao_de_despedida(antigo.as_deref(), novo.as_deref()))
     })
     .await
     {
-        Ok(Ok(())) => Json(serde_json::json!({ "padrao": p.padrao.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) })).into_response(),
+        Ok(Ok(despedida)) => {
+            let mut r = resposta_padrao(alvo);
+            if let Some(d) = despedida {
+                r["despedida"] = d;
+            }
+            Json(r).into_response()
+        }
         Ok(Err(ErroPensar::Catalogo(m))) => crate::execucoes_api::problema_simples(
             StatusCode::UNPROCESSABLE_ENTITY,
             "padrao-invalido",

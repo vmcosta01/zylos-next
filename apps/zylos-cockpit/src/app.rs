@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::empresas_panel::PainelEmpresas;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
@@ -29,7 +28,10 @@ pub struct HealthResponse {
 
 /// Dashboard state machine (APP_FLOW.md mandatory states)
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "estados do APP_FLOW.md; nem todos são exibidos hoje, mas todos são contrato"
+)]
 pub enum DashboardState {
     Loading,
     Empty,
@@ -62,6 +64,8 @@ pub fn App() -> impl IntoView {
     let _i18n_ctx = provide_i18n(Locale::salvo());
     let stream_ctx = provide_stream(StreamConfig::default());
     stream_ctx.connect(); // abre o SSE em /api/v1/events
+    #[cfg(target_arch = "wasm32")]
+    zylos_cockpit::presenca::ligar(); // F56.10: segura o Telegram enquanto há gente aqui
     let _spaces_ctx = crate::spaces::provide_spaces();
     let chat_ctx = provide_chat();
     let _assistente = crate::components::assistente_inicial::provide_assistente();
@@ -92,16 +96,20 @@ pub fn App() -> impl IntoView {
         _ => "v0.1.0".to_string(),
     });
 
-    // Atalhos globais: Ctrl/Cmd+K (paleta de abas) e Ctrl/Cmd+1..9 (aba N).
+    // Atalhos por contexto (F62.5): os de fábrica e, por cima, os salvos pela pessoa.
+    let atalhos_fabrica = crate::atalhos::de_fabrica();
+    let atalhos_pessoa = crate::atalhos::salvos();
     let _shortcuts = window_event_listener(leptos::ev::keydown, move |ev| {
         use crate::tabs::Shortcut;
-        let Some(sc) = crate::tabs::shortcut_for(
+        let tecla = crate::atalhos::Tecla::do_evento(
             ev.ctrl_key() || ev.meta_key(),
             ev.alt_key(),
             ev.shift_key(),
             &ev.key(),
-            focus_in_editable(),
-        ) else {
+        );
+        let pilha = crate::atalhos::pilha(focus_in_editable());
+        let Some(sc) = crate::atalhos::resolver(pilha, &tecla, &atalhos_pessoa, &atalhos_fabrica)
+        else {
             return;
         };
         // No navegador, Ctrl+N e F5 continuam com o navegador.
@@ -240,6 +248,7 @@ pub fn App() -> impl IntoView {
 
     // Fetch health on mount
     Effect::new(move |_| {
+        zylos_cockpit::contrato::carregar();
         spawn_local(async move {
             match fetch_health().await {
                 Ok(health) => set_state.set(DashboardState::Success(health)),
@@ -474,16 +483,21 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Avaliacoes => view! { <ExtraHost tab=Tab::Avaliacoes /> }.into_any(),
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
         Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
-        Tab::Empresas => view! {
+        Tab::Grafos => view! { <ExtraHost tab=Tab::Grafos /> }.into_any(),
+        Tab::Empresas => {
+            let (empresas_aberto, set_empresas_aberto) = signal(false);
+            view! {
             <div class="tab-panel tab-panel-empresas">
                 <PainelProjetos />
-                <details class="projetos-empresas">
+                // Fica no módulo extras (limite de 1 MB do principal); só carrega ao abrir.
+                <details class="projetos-empresas" on:toggle=move |_| set_empresas_aberto.set(true)>
                     <summary>{crate::t!("Empresas: organograma, quadro e orçamento", "Companies: org chart, board and budget")}</summary>
-                    <PainelEmpresas />
+                    {move || empresas_aberto.get().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="empresas" /> })}
                 </details>
             </div>
+            }
+            .into_any()
         }
-        .into_any(),
         Tab::Preferencias => view! {
             <div class="tab-panel tab-panel-preferencias">
                 <crate::components::preferencias::PainelPreferencias />
@@ -509,40 +523,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
 }
 
 async fn fetch_health() -> Result<HealthResponse, String> {
-    use wasm_bindgen::JsCast;
-    use web_sys::{Request, RequestInit, Response};
-
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-
-    let base = crate::gateway_config::gateway_base()
-        .ok_or("Gateway não configurado (meta zylos-gateway-url)")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/health");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{:?}", e))?;
-
-    crate::auth::authed_web_request(&request);
-
-    let window = web_sys::window().ok_or("no window")?;
-    let resp_value = window
-        .fetch_with_request(&request)
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let response: Response = resp_value.dyn_into().map_err(|_| "not a Response")?;
-
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
-    }
-
-    let text_js = response
-        .text()
-        .map_err(|e| format!("{:?}", e))?
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let text: String = text_js.as_string().ok_or("response text is not a string")?;
-
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+    crate::gateway_http::get_json("/api/v1/health").await
 }
 
 /// Põe o foco no campo de mensagem do chat assim que ele aparecer.

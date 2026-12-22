@@ -22,10 +22,15 @@ pub enum SubagentState {
     Completed,
     Failed,
     Cancelled,
+    /// O gateway mandou um estado que o cockpit não conhece: o cartão mostra o texto cru.
+    Desconhecido,
 }
 
 impl SubagentState {
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "serialização do estado para logs e API; a tela ainda não a consome"
+    )]
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Queued => "queued",
@@ -34,6 +39,7 @@ impl SubagentState {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
+            Self::Desconhecido => "desconhecido",
         }
     }
 
@@ -45,6 +51,7 @@ impl SubagentState {
             Self::Completed => "✅",
             Self::Failed => "❌",
             Self::Cancelled => "🚫",
+            Self::Desconhecido => "❓",
         }
     }
 
@@ -56,6 +63,7 @@ impl SubagentState {
             Self::Completed => "subagent-completed",
             Self::Failed => "subagent-failed",
             Self::Cancelled => "subagent-cancelled",
+            Self::Desconhecido => "subagent-unknown",
         }
     }
 }
@@ -99,7 +107,7 @@ impl SubagentInfo {
             "completed" => SubagentState::Completed,
             "failed" => SubagentState::Failed,
             "cancelled" => SubagentState::Cancelled,
-            _ => SubagentState::Queued,
+            _ => SubagentState::Desconhecido,
         }
     }
 
@@ -213,6 +221,9 @@ fn subagent_card(agent: SubagentInfo) -> impl IntoView {
                 <span class="subagent-name">{agent.name.clone()}</span>
                 <span class="subagent-model">{agent.formatted_model()}</span>
             </div>
+            {(state == SubagentState::Desconhecido).then(|| view! {
+                <div class="subagent-error">{crate::tf!("estado desconhecido: \"{}\"", "unknown state: \"{}\"", agent.state.clone())}</div>
+            })}
 
             <p class="subagent-goal">{agent.goal.clone()}</p>
 
@@ -245,18 +256,7 @@ fn subagent_card(agent: SubagentInfo) -> impl IntoView {
 // === API Function ===
 
 async fn fetch_subagents() -> Result<Vec<SubagentInfo>, String> {
-    use gloo_net::http::Request;
-    let base = crate::gateway_config::gateway_base()
-        .ok_or("Gateway não configurado (meta zylos-gateway-url)")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/subagents");
-    let resp = crate::auth::authed(Request::get(&url))
-        .send()
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    let r: SubagentsResponse = resp.json().await.map_err(|e| format!("{e:?}"))?;
+    let r: SubagentsResponse = crate::gateway_http::get_json("/api/v1/subagents").await?;
     Ok(r.subagents)
 }
 
@@ -275,6 +275,13 @@ mod tests {
         .unwrap();
         let a = &r.subagents[0];
         assert_eq!(a.state_enum(), SubagentState::Running);
+        let mut b = a.clone();
+        b.state = "pausado".into();
+        assert_eq!(
+            b.state_enum(),
+            SubagentState::Desconhecido,
+            "não vira \"na fila\""
+        );
         assert_eq!(a.formatted_steps(), MISSING);
         assert_eq!(a.formatted_tokens(), MISSING);
         assert_eq!(a.formatted_duration(), MISSING);

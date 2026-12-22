@@ -91,7 +91,7 @@ fn sem_simulacao_escondida() {
             if linha.trim_start().starts_with("#[cfg(test)]") {
                 break;
             }
-            if linha.contains("// SIMULADO:") {
+            if linha.contains("// SIMULADO:") || linha.contains("SIMULADO(teste):") {
                 continue;
             }
             for n in achados(linha) {
@@ -151,6 +151,14 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "módulo `zylos` que roda dentro do sandbox WASM no code mode, F30 (exceção a)",
     ),
     (
+        "crates/zylos-sandbox/src/ponte/ponte.js",
+        "prelúdio que roda dentro do sandbox do Windows, ponte do proxy de saída F56.12 (exceção a)",
+    ),
+    (
+        "crates/zylos-sandbox/src/ponte/sitecustomize.py",
+        "prelúdio que roda dentro do sandbox do Windows, ponte do proxy de saída F56.12 (exceção a)",
+    ),
+    (
         "scripts/ghostcli-mcp/",
         "ajudante do Claude Code no PC do Victor, fora do sistema (#112)",
     ),
@@ -181,6 +189,34 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
     (
         "docs/benchmarks/scripts/crawl_zylos.py",
         "lado zylos do benchmark de rastreio (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/grafos_langgraph.py",
+        "roda o concorrente (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/real_crawl4ai.py",
+        "roda o concorrente em páginas reais (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/real_50.py",
+        "benchmark das 50 páginas reais (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/pesquisa_deepagents.py",
+        "roda o concorrente na pesquisa profunda (exceção c)",
+    ),
+    (
+        "docs/benchmarks/bugs-semeados/",
+        "repositório de teste que o agente de código conserta (exceção a)",
+    ),
+    (
+        "sdk/typescript/agui/",
+        "cliente fino do AG-UI e o teste com o CopilotKit oficial (exceção a)",
+    ),
+    (
+        "sdk/typescript/sandbox/",
+        "cliente fino do SDK de sandboxes (exceção a)",
     ),
     (
         "docs/benchmarks/scripts/gerar_corpus.py",

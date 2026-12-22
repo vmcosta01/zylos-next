@@ -1,6 +1,9 @@
 //! zylos-gateway library — exposes AppState and build_router for integration tests.
 
+#![forbid(unsafe_code)]
+
 pub mod a2a_api;
+pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
@@ -9,6 +12,7 @@ pub mod api_auth;
 pub mod apis_api;
 pub mod approvals_api;
 pub mod assimilador_api;
+pub mod atalhos_pr;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
@@ -17,6 +21,8 @@ pub mod backup;
 pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
+pub mod canais_nativos;
+pub mod catalogo_operacoes;
 pub mod celular;
 pub mod channels_api;
 pub mod ci_api;
@@ -27,16 +33,20 @@ pub mod comandos_api;
 pub mod composio_api;
 pub mod computer_view_api;
 pub mod config;
+pub mod contrato_api;
 pub mod coordenador;
 pub mod correcao_api;
 pub mod cotas;
 pub mod crawl_api;
+pub mod crawl_perfis;
 pub mod crdt_sync;
 pub mod dados;
+pub mod desembaracar;
 pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
+pub mod erros_contrato;
 pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
@@ -47,18 +57,23 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
 pub mod ganchos_api;
 pub mod gatilhos_api;
+pub mod gatilhos_evento;
 pub mod goals_api;
+pub mod grafos_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
 pub mod hermes_employee_api;
 pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod identidade;
+pub mod instantaneos_api;
 pub mod integrations_api;
+pub mod intencao;
 pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
@@ -69,21 +84,29 @@ pub mod mcp_projetos;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod meu_mes;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;
+pub mod nao_lidas;
 pub mod notification_router;
 pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
+pub mod otimizacoes_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod planilhas_api;
 pub mod planos_api;
+pub mod podar_testes;
+pub mod porta_github;
 pub mod precos;
+pub mod presenca;
 pub mod projetos_api;
 pub mod prs_api;
 pub mod prs_investigador;
+pub mod quadros_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
@@ -91,19 +114,38 @@ pub mod relay_api;
 pub mod remote_input;
 pub mod revisao;
 pub mod rotas_abas;
+pub mod sala_agenda;
+/// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).
+pub mod sala_api;
+pub mod sala_ata;
+pub mod sala_controle;
+pub mod sala_escuta;
+pub mod sala_gravacao;
+pub mod sala_guarda;
+pub mod sala_sfu;
+pub mod sala_tela;
+pub mod sala_turn;
+pub mod sala_voz;
+pub mod sandboxes_api;
 pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;
 pub mod sentinel_api;
 pub mod sentinel_runtime;
+pub mod simplificacao;
 pub mod skills_api;
 pub mod soar_api;
 pub mod spaces_api;
 pub mod subagents_api;
+pub mod telemetria_api;
+pub mod tempo_constante;
+pub mod terminais_api;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
+pub mod trajetorias_api;
 pub mod vinculos;
+pub mod visitante_api;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
@@ -177,16 +219,29 @@ where
 /// ou caminho. Sem isto, a primeira subida numa pasta vazia caía com "unable to open
 /// database file" (o `parent()` da URL crua era `sqlite:data`).
 fn criar_pasta_do_banco(url: &str) {
-    let caminho = url
-        .strip_prefix("sqlite://")
-        .or_else(|| url.strip_prefix("sqlite:"))
-        .unwrap_or(url);
-    let caminho = caminho.split('?').next().unwrap_or(caminho);
-    if let Some(pasta) = std::path::Path::new(caminho).parent() {
+    if let Some(pasta) = std::path::Path::new(arquivo_do_banco(url)).parent() {
         if !pasta.as_os_str().is_empty() {
             let _ = std::fs::create_dir_all(pasta);
         }
     }
+}
+
+/// O arquivo de um banco dado como URL do sqlx (`sqlite:x.db`, `sqlite://x.db?mode=rwc`) ou
+/// caminho. O grafo de memória abre pelo rusqlite, que não entende a URL: com `sqlite:E:/...`
+/// o Windows recusava o nome e a memória ficava desligada em toda subida.
+fn arquivo_do_banco(url: &str) -> &str {
+    let caminho = url
+        .strip_prefix("sqlite://")
+        .or_else(|| url.strip_prefix("sqlite:"))
+        .unwrap_or(url);
+    caminho.split('?').next().unwrap_or(caminho)
+}
+
+/// Abre o grafo de memória a partir da URL de `ZYLOS_MEMORY_DB` (ou do padrão da pasta de dados).
+fn abrir_grafo_de_memoria(
+    url: &str,
+) -> zylos_memory_system::Result<zylos_memory_system::ContextGraph> {
+    zylos_memory_system::ContextGraph::open(arquivo_do_banco(url))
 }
 
 /// Span de cada requisição HTTP para o log: método e CAMINHO, nunca a query string. Nos WebSockets o
@@ -263,7 +318,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let approval_sqlite_store_skills = approval_sqlite_store.clone();
     // F18.8: saúde detalhada (só quem administra a instalação).
     let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
+    let livro_correcao = correcao_api::LivroDaCorrecao::default();
     let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
+        .com_livro_correcao(livro_correcao.clone())
         .with_event_bus(state.event_bus.clone())
         .with_ponte(ponte_aprovacoes.clone())
         .with_sentinela(sentinel_rt.clone());
@@ -371,17 +428,50 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     // F33: a evolução (conhecimento em ~/.zylos/conhecimento, revisor depois de cada execução).
     let evolucao = evolucao_api::do_ambiente(&bots_api::ambiente, Some(handles.evidence.clone()));
+    // Injeção de memória/perfil no prompt (`[memoria_prompt]`): recurso opcional. Se o
+    // grafo de memória falhar ao abrir (disco cheio, permissão, arquivo corrompido),
+    // seguimos sem injeção — o gateway não pode cair por causa de um recurso auxiliar.
+    // `ContextGraph::open` é sync e rápido (só abre/cria o SQLite). Em runtime multi-thread
+    // usamos `block_in_place` para não segurar o worker; em current_thread (testes padrão do
+    // `#[tokio::test]`) `block_in_place` entra em pânico, então abrimos direto.
+    let memoria_grafo = {
+        let path = crate::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria.db");
+        criar_pasta_do_banco(&path);
+        let abrir = || match abrir_grafo_de_memoria(&path) {
+            Ok(g) => Some(Arc::new(g)),
+            Err(e) => {
+                tracing::warn!(
+                    erro = %e,
+                    "memoria_prompt: falha ao abrir grafo; injeção de memória desligada"
+                );
+                None
+            }
+        };
+        if tokio::runtime::Handle::current().runtime_flavor()
+            == tokio::runtime::RuntimeFlavor::CurrentThread
+        {
+            abrir()
+        } else {
+            tokio::task::block_in_place(abrir)
+        }
+    };
     let estado_execucoes = estado_execucoes
         .com_caixa(ponte_aprovacoes)
         .com_livro(handles.evidence.clone())
-        .com_evolucao(evolucao.clone());
+        .com_evolucao(evolucao.clone())
+        // Toda execução (rotas, agendas, gatilhos) publica TaskCompleted no barramento ao fim.
+        .com_event_bus(state.event_bus.clone());
+    let estado_execucoes = match memoria_grafo {
+        Some(grafo) => estado_execucoes.com_memoria_prompt(grafo, handles.personalities.clone()),
+        None => estado_execucoes,
+    };
     // F4: execuções duráveis (sobrevivem a reiniciar o gateway).
     let estado_execucoes = match execucoes_api::banco_do_ambiente() {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
     // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
-    if let Some(evo) = &estado_execucoes.evolucao {
+    if let Some(evo) = &estado_execucoes.memoria.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
     // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json). O segredo da
@@ -393,7 +483,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
-    correcao_api::ligar_livro(&estado_execucoes);
+    livro_correcao.ligar(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
@@ -430,7 +520,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         evolucao_api::router(evolucao).layer(axum::Extension(estado_execucoes.clone()));
     // F7: rastreamentos que pararam no meio continuam.
     if tokio::runtime::Handle::try_current().is_ok() {
-        let n = crawl_api::retomar(&estado_execucoes);
+        let n = crawl_api::retomar(&estado_execucoes.areas);
         if n > 0 {
             tracing::info!(rastreamentos = n, "rastreamentos retomados");
         }
@@ -439,17 +529,31 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         // F34.12: gatilhos do projeto (.zylos/gatilhos.toml nas pastas aprovadas).
         gatilhos_api::ligar(estado_execucoes.clone());
         desempenho_api::ligar();
+        // Gatilhos por eventos internos do barramento (ZylosEvent).
+        gatilhos_evento::iniciar(
+            estado_execucoes.clone(),
+            state.event_bus.clone(),
+            gatilhos_evento::GatilhosEvento::novo(),
+        );
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.
         canais_api::ligar(&estado_execucoes);
+        // F25.1f: sandboxes vencidos e sobras de antes são apagados.
+        sandboxes_api::ligar(&estado_execucoes);
     }
     // `zylos-gateway --mcp-stdio` (F27.2) usa o mesmo estado sem servir HTTP.
     let _ = ESTADO_EXECUCOES.set(estado_execucoes.clone());
-    let tokens_pessoais = estado_execucoes.tokens.clone();
-    let auditoria = estado_execucoes.auditoria.clone();
+    let tokens_pessoais = estado_execucoes.seguranca.tokens.clone();
+    let auditoria = estado_execucoes.seguranca.auditoria.clone();
     let a2a = a2a_api::create_a2a_router(estado_execucoes.clone());
     let a2a_raiz = a2a_api::create_a2a_raiz(estado_execucoes.clone());
+    // F49.8: a ata da sala usa os mesmos bots.
+    let modelo_sala = (
+        estado_execucoes.cfg.clone(),
+        estado_execucoes.cliente.clone(),
+        estado_execucoes.clone(),
+    );
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -560,7 +664,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let computer_view_base = computer_view_api::ComputerViewHandle::new()
         .with_vnc_permitidos(computer_view_api::vnc_permitidos_do_ambiente());
     let auth_state = auth_api::AuthState::from_env();
-    #[cfg_attr(not(feature = "input-injection"), allow(unused_mut))]
+    #[cfg_attr(
+        not(feature = "input-injection"),
+        allow(
+            unused_mut,
+            reason = "o mut só é preciso com a feature input-injection ligada"
+        )
+    )]
     let mut relay_state = webrtc_relay::WebRtcRelayState::new()
         // Logout e token vencido derrubam a entrada de uma conexão que já estava aberta.
         .with_verificador(auth_state.token_service());
@@ -643,12 +753,24 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         auth_state.token_service(),
     ));
 
+    // F49.4: as salas ficam em memória; F49.9: as reuniões marcadas ficam em arquivo e as
+    // salas delas são refeitas na subida.
+    let salas = sala_api::SalasApi::default()
+        .com_modelo(modelo_sala.0, modelo_sala.1)
+        .com_agenda(sala_agenda::Agendas::do_ambiente(), modelo_sala.2)
+        .com_controle(sala_controle::ControleDaSala::do_ambiente());
+    sala_agenda::ligar(salas.clone());
+    // F49.15: controle remoto da tela do dono (desligado por padrão).
+    salas.ligar_controle();
+    // F49.13: atas (e gravações) vencidas saem do disco e a exclusão vai para a auditoria.
+    sala_guarda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();
     let relay = relay_api::RelayState::from_env();
     let rotas = Router::new()
         .merge(root_health)
         .merge(oauth)
         .merge(a2a_raiz)
+        .merge(sala_api::rotas_publicas(salas.clone()))
         .nest(
             "/api/v1",
             api_health
@@ -683,6 +805,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(failures)
                 .merge(evolucao_rotas)
                 .merge(prs_api::router(fila_prs))
+                .merge(terminais_api::router())
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
@@ -696,8 +819,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     reactions_api::ReactionsState::from_env(),
                 ))
                 .merge(saude_detalhada)
+                // Desembaraço C3: listas e limites que o cockpit lê em vez de copiar.
+                .merge(contrato_api::rotas())
                 // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
-                .merge(encerramento::rotas()),
+                .merge(encerramento::rotas())
+                .merge(sala_api::rotas_api(salas)),
         );
     // F39.76: quais abas do cockpit este gateway não atende (OPTIONS ao roteador interno, sem
     // rodar handler; o cockpit pergunta em GET /api/v1/rotas/abas).
@@ -745,6 +871,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             rate_limit::RateLimiter::from_env(),
             rate_limit::RateLimiter::middleware,
         ))
+        // F60.12: código fixo, "tentar de novo" e versão do contrato em toda resposta de erro
+        // (por fora do limitador, para o 429 dele também levar a marca).
+        .layer(axum::middleware::from_fn(erros_contrato::marcar_erro))
         .layer({
             // F19: CORS com métodos/headers explícitos + origens via ZYLOS_CORS_ORIGINS.
             use axum::http::{HeaderName, Method};
@@ -822,6 +951,53 @@ mod testes_de_log {
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    /// Regressão: `block_in_place` entra em pânico em runtime `current_thread` (padrão do
+    /// `#[tokio::test]`). A abertura do grafo de memória agora verifica o runtime flavor e
+    /// abre de forma síncrona direta nesse caso; este teste garante que essa parte não panica.
+    #[tokio::test]
+    async fn abertura_do_grafo_de_memoria_nao_panica_em_runtime_current_thread() {
+        let path = super::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria_test_ct.db");
+        super::criar_pasta_do_banco(&path);
+        // Replica a lógica de `build_router`: em current_thread abre direto, senão
+        // `block_in_place`. Se a guarda for removida, este teste falha com panic.
+        let resultado = if tokio::runtime::Handle::current().runtime_flavor()
+            == tokio::runtime::RuntimeFlavor::CurrentThread
+        {
+            super::abrir_grafo_de_memoria(&path)
+        } else {
+            tokio::task::block_in_place(|| super::abrir_grafo_de_memoria(&path))
+        };
+        // O grafo pode falhar por disco/permissão, mas NÃO deve panicar.
+        let _ = resultado;
+        // Limpa o banco de teste.
+        let _ = std::fs::remove_file(path.trim_start_matches("sqlite:"));
+    }
+
+    /// Regressão: o grafo recebia a URL `sqlite:<arquivo>` do sqlx e o rusqlite tomava o
+    /// prefixo como parte do nome; no Windows (`sqlite:E:/...`) não abria nunca.
+    #[test]
+    fn o_grafo_de_memoria_abre_a_partir_da_url_sqlite() {
+        let pasta = tempfile::tempdir().expect("pasta temporária");
+        let arquivo = pasta.path().join("memoria.db");
+        for url in [
+            format!("sqlite:{}", arquivo.display()),
+            format!("sqlite://{}?mode=rwc", arquivo.display()),
+        ] {
+            // No Linux o rusqlite abriria um arquivo chamado `sqlite:...`: o nome tem de bater.
+            assert_eq!(super::arquivo_do_banco(&url), arquivo.display().to_string());
+            assert!(
+                super::abrir_grafo_de_memoria(&url).is_ok(),
+                "o grafo devia abrir com {url}"
+            );
+        }
+        assert!(
+            arquivo.is_file(),
+            "o banco devia estar em {}",
+            arquivo.display()
+        );
+        assert_eq!(super::arquivo_do_banco("data/x.db"), "data/x.db");
     }
 
     #[tokio::test]

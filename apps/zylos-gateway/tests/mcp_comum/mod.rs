@@ -1,5 +1,9 @@
 //! Peças comuns aos testes do servidor MCP do gateway (`mcp_servidor.rs`, `mcp_prazo.rs`).
-#![allow(dead_code, unused_imports)]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "auxiliares comuns que nem todo teste usa"
+)]
 pub use std::sync::Arc;
 pub use std::time::Duration;
 
@@ -18,6 +22,8 @@ pub use zylos_gateway::tokens_pessoais::ViaTokenPessoal;
 pub use zylos_pensar::Config;
 
 pub const CHAVE: &str = "sk-falsa-mcp-servidor-91";
+/// A única chave que a lista de modelos do provedor falso aceita.
+pub const CHAVE_BOA: &str = "sk-boa-do-teste-56";
 
 /// Uma ferramenta que "manda" algo para fora (pede aprovação e passa pelo egress).
 pub struct Enviar(Perfil);
@@ -51,7 +57,22 @@ impl Ferramenta for Enviar {
 /// Modelo falso: `/v1` pede `matematica.calcular` e responde "Dá N."; `/pergunta` chama
 /// `humano.perguntar` e repete a resposta.
 pub async fn subir_falso() -> String {
+    // Lista de modelos (o teste grátis da chave, F56.14): só a chave `CHAVE_BOA` passa.
+    let modelos = |cab: HeaderMap| async move {
+        let boa = cab.get("authorization").and_then(|v| v.to_str().ok())
+            == Some(&format!("Bearer {CHAVE_BOA}")[..]);
+        if boa {
+            (StatusCode::OK, Json(json!({"data": [{"id": "m"}]})))
+        } else {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": {"message": "Incorrect API key"}})),
+            )
+        }
+    };
     let app = Router::new()
+        .route("/v1/models", axum::routing::get(modelos))
+        .route("/pergunta/models", axum::routing::get(modelos))
         .route(
             "/v1/chat/completions",
             post(|Json(c): Json<Value>| async move {

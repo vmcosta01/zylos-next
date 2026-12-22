@@ -216,8 +216,6 @@ impl InputFingerprint {
 struct SandboxState {
     wasi: WasiP1Ctx,
     limits: StoreLimits,
-    #[allow(dead_code)]
-    fuel_remaining: u64,
     start_time: Instant,
     module_hash: String,
     peak_memory_bytes: AtomicU64,
@@ -228,9 +226,15 @@ struct SandboxState {
 pub struct WasmSandbox {
     id: SandboxId,
     config: SandboxConfig,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "guardado para pausar e retomar, não lido no caminho atual"
+    )]
     engine: Engine,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "guardado para pausar e retomar, não lido no caminho atual"
+    )]
     module: Module,
     store: Store<SandboxState>,
     instance: Instance,
@@ -338,7 +342,6 @@ impl WasmSandbox {
         let state = SandboxState {
             wasi,
             limits,
-            fuel_remaining: config.max_fuel,
             start_time: Instant::now(),
             module_hash: module_hash.clone(),
             peak_memory_bytes: AtomicU64::new(0),
@@ -468,11 +471,7 @@ impl WasmSandbox {
         self.update_peak_memory();
 
         if let Err(e) = call_result {
-            let err_msg = e.to_string();
-            if err_msg.contains("fuel") || err_msg.contains("memory") || err_msg.contains("limit") {
-                return Err(SandboxError::ResourceLimit(err_msg));
-            }
-            return Err(SandboxError::CallFailed(err_msg));
+            return Err(erro_da_chamada(&e));
         }
 
         let fuel_consumed = self.config.max_fuel - self.store.get_fuel().unwrap_or(0);
@@ -671,6 +670,19 @@ impl WasmSandbox {
     }
 }
 
+/// Classifica a falha de uma chamada pelo tipo do wasmtime, não pelo texto: só o
+/// combustível esgotado (ou uma interrupção por tempo) é limite de recurso; um acesso fora
+/// da memória, por exemplo, é falha do módulo. Memória além do limite não dá erro aqui: o
+/// `memory.grow` do módulo recebe -1.
+fn erro_da_chamada(e: &wasmtime::Error) -> SandboxError {
+    match e.downcast_ref::<wasmtime::Trap>() {
+        Some(wasmtime::Trap::OutOfFuel | wasmtime::Trap::Interrupt) => {
+            SandboxError::ResourceLimit(e.to_string())
+        }
+        _ => SandboxError::CallFailed(e.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,6 +735,30 @@ mod tests {
         };
         assert!(WasmSandbox::validate_snapshot(&snap, MINIMAL_WASM));
         assert!(!WasmSandbox::validate_snapshot(&snap, b"different"));
+    }
+
+    #[test]
+    fn combustivel_esgotado_e_limite_e_armadilha_e_falha() {
+        // Laço sem fim: só o combustível o para.
+        let laco = br#"(module (func (export "laco") (result i32) (loop $l (br $l)) i32.const 0))"#;
+        let cfg = SandboxConfig {
+            max_fuel: 10_000,
+            ..SandboxConfig::default()
+        };
+        let mut sb = WasmSandbox::new(laco, cfg).unwrap();
+        assert!(matches!(
+            sb.call_function("laco", &[]),
+            Err(SandboxError::ResourceLimit(_))
+        ));
+
+        // Acesso fora da memória ("out of bounds memory access") é falha do módulo: antes, a
+        // palavra "memory" no texto o fazia passar por limite de recurso.
+        let quebra = br#"(module (memory 1) (func (export "quebra") (result i32) i32.const 70000 i32.load))"#;
+        let mut sb = WasmSandbox::new(quebra, SandboxConfig::default()).unwrap();
+        assert!(matches!(
+            sb.call_function("quebra", &[]),
+            Err(SandboxError::CallFailed(_))
+        ));
     }
 
     #[test]

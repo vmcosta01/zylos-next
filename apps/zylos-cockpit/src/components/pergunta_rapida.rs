@@ -115,7 +115,6 @@ pub fn PerguntaRapida() -> impl IntoView {
     let texto = RwSignal::new(String::new());
     let enviada = RwSignal::new(None::<String>);
     let ao_vivo = RwSignal::new(None::<AoVivo>);
-    let resposta = RwSignal::new(None::<String>);
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
     let anexos = super::anexos::Anexos::novo();
@@ -157,7 +156,6 @@ pub fn PerguntaRapida() -> impl IntoView {
         guardar_ultimo(&nome);
         ocupado.set(true);
         erro.set(None);
-        resposta.set(None);
         ao_vivo.set(None);
         enviada.set(Some(
             match super::anexos::linha_na_conversa(&lista_anexos) {
@@ -168,7 +166,7 @@ pub fn PerguntaRapida() -> impl IntoView {
         texto.set(String::new());
         leptos::task::spawn_local(async move {
             match super::chat_panel::start_run(&nome, &pergunta, &lista_anexos).await {
-                Ok(Some(id)) => {
+                Ok(id) => {
                     ao_vivo.set(Some(AoVivo::novo(id)));
                     let r = super::execucao_ao_vivo::acompanhar(ao_vivo, move |_fim| {
                         ocupado.set(false);
@@ -177,24 +175,6 @@ pub fn PerguntaRapida() -> impl IntoView {
                         erro.set(Some(e));
                         ocupado.set(false);
                     }
-                }
-                Ok(None) if !lista_anexos.is_empty() => {
-                    erro.set(Some(
-                        crate::t!(
-                            "este gateway não aceita anexos; atualize o Zylos",
-                            "this gateway does not accept attachments; update Zylos"
-                        )
-                        .into(),
-                    ));
-                    ocupado.set(false);
-                }
-                // Gateway sem `executar`: pergunta simples, sem streaming.
-                Ok(None) => {
-                    match super::chat_panel::send_question(&nome, &pergunta).await {
-                        Ok(t) => resposta.set(Some(t)),
-                        Err(e) => erro.set(Some(e)),
-                    }
-                    ocupado.set(false);
                 }
                 Err(e) => {
                     erro.set(Some(e));
@@ -264,7 +244,6 @@ pub fn PerguntaRapida() -> impl IntoView {
                 {move || ao_vivo.with(|a| a.as_ref().filter(|a| a.fim.is_some() && a.texto.is_empty()).map(|a| a.texto_final())).map(|t| view! {
                     <div class="message agent" data-teste="final"><div class="message-bubble">{t}</div></div>
                 })}
-                {move || resposta.get().map(|t| view! { <div class="message agent" data-teste="final"><div class="message-bubble">{t}</div></div> })}
                 {move || erro.get().map(|e| view! { <p class="error-banner" role="status">{e}</p> })}
             </section>
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-2)">

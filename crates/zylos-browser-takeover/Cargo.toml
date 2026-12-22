@@ -6,6 +6,7 @@ edition = "2021"
 description = "Browser takeover console for zylos-gateway — live CDP proxy, session handoff, and audit recording"
 
 [dependencies]
+tracing = { workspace = true }
 zylos-migracoes = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }

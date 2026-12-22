@@ -26,6 +26,13 @@ async fn subir_falso() -> String {
                     {"titulo": "Revisar e publicar", "cargo": "revisor", "depende_de": [1], "precisa_aprovacao": true}
                 ])
                 .to_string()
+            } else if pedido.contains("Você é o revisor de") {
+                if c["model"] == "m2" {
+                    "Acho que está bom.".to_string()
+                } else {
+                    let m = "CITAÇÃO: a - b + 0 * 1\nANTES: subtrai\nDEPOIS: a + b\nCUSTO: baixo";
+                    format!("MUDANÇA 1\n{m}\n\nMUDANÇA 2\n{m}\n\nMUDANÇA 3\n{m}\n\nNÃO FAZER:\n- mudar a assinatura")
+                }
             } else if pedido.contains("Você é o juiz. Pergunta") {
                 "{\"escolha\": 2, \"motivo\": \"mais precisa\"}".to_string()
             } else if pedido.contains("juiz de um debate") {
@@ -402,7 +409,7 @@ async fn conselho_multiprovedor_com_quorum() {
     );
 
     // Provedor sem cota fica de fora antes de gastar um pedido: sobra um provedor só.
-    zylos_agente::cerebro::marcar_sem_cota(
+    zylos_agente::cerebro::capacidades().marcar_sem_cota(
         "falso2",
         std::time::SystemTime::now() + Duration::from_secs(600),
     );
@@ -416,6 +423,56 @@ async fn conselho_multiprovedor_com_quorum() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert_eq!(v["ausentes"][0]["bot"], "segundo");
     assert_eq!(v["ausentes"][0]["prontidao"]["estado"], "sem_cota");
+}
+
+/// F44.10: revisores com papéis fixos, nunca no modelo do autor; formato errado é pedido de
+/// novo uma vez e depois vira recusa.
+#[tokio::test]
+async fn conselho_revisao_com_papeis_fixos_e_formato_conferido() {
+    let (_d, _st, app) = montar().await;
+    let texto = "fn somar(a: i32, b: i32) -> i32 {\n    a - b + 0 * 1\n}";
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/enxame/conselho/revisao",
+        Some(json!({"texto": texto, "bots": ["redator", "outro"], "autor_modelo": "m9"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let pareceres = v["pareceres"].as_array().unwrap();
+    // correção e simplicidade caem no "m" (formato certo); segurança no "m2" (fora do formato).
+    assert_eq!(pareceres.len(), 2, "{v}");
+    assert!(pareceres.iter().all(|p| p["modelo"] == "m"));
+    assert_eq!(pareceres[0]["mudancas"].as_array().unwrap().len(), 3);
+    assert_eq!(pareceres[0]["nao_fazer"][0], "mudar a assinatura");
+    let recusas = v["recusas"].as_array().unwrap();
+    assert_eq!(recusas.len(), 1, "{v}");
+    assert!(
+        recusas[0].as_str().unwrap().starts_with("segurança (m2)"),
+        "{v}"
+    );
+
+    // Autor "m": todos os papéis vão para o m2, nenhum para o modelo do autor.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/enxame/conselho/revisao",
+        Some(json!({"texto": texto, "bots": ["redator", "outro"], "autor_modelo": "m"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["pareceres"].as_array().unwrap().len(), 0, "{v}");
+    assert_eq!(v["recusas"].as_array().unwrap().len(), 3, "{v}");
+
+    // Só o modelo do autor disponível: não há conselho.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/enxame/conselho/revisao",
+        Some(json!({"texto": texto, "bots": ["redator"], "autor_modelo": "m"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 /// O roteador visto por alguém de um tenant (por fora do `modo_local`, que então não age).

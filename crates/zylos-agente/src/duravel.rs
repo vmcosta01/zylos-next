@@ -31,6 +31,8 @@ pub enum ErroBanco {
     Sqlite(#[from] rusqlite::Error),
     #[error("execução gravada ilegível: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("pasta do banco de execuções: {0}")]
+    Pasta(#[from] std::io::Error),
     /// Já existe uma execução com este id em outro tenant: nada é gravado (F16).
     #[error("a execução {0} é de outro tenant")]
     OutroTenant(String),
@@ -122,7 +124,7 @@ pub struct Gravada {
 impl Banco {
     pub fn abrir(caminho: &Path) -> Result<Banco, ErroBanco> {
         if let Some(p) = caminho.parent() {
-            let _ = std::fs::create_dir_all(p);
+            std::fs::create_dir_all(p)?;
         }
         let c = Connection::open(caminho)?;
         c.execute_batch(
@@ -464,6 +466,19 @@ impl Observador for Gravador {
     }
 }
 
+/// F43.8: vai para o modelo quando uma execução caída continua sozinha.
+pub const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução e voltou. Antes de repetir \
+     qualquer ação, confira o que já foi feito (git status/log, PRs e comentários, arquivos \
+     gravados, mensagens enviadas) e não repita o que já aconteceu.";
+
+/// Põe a [`NOTA_RETOMADA`] no fim da conversa, sem duplicar em quedas seguidas.
+pub fn anotar_retomada(e: &mut Execucao) {
+    let nota = Mensagem::usuario(NOTA_RETOMADA);
+    if e.mensagens.last() != Some(&nota) {
+        e.mensagens.push(nota);
+    }
+}
+
 /// O que fazer com uma execução que estava rodando quando o processo caiu.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Retomada {
@@ -562,6 +577,14 @@ pub fn preparar_retomada(
     ferramentas: &Registro,
     livro: Option<&dyn LivroEfeitos>,
 ) -> Retomada {
+    // A sobreposição vive só em memória; ao reiniciar, as mudanças não aplicadas se perdem.
+    if e.espaco_modo == zylos_pensar::bots::ModoEspaco::Sobreposicao {
+        let nota = "Retomada em modo sobreposição: as mudanças não aplicadas na execução \
+                    anterior se perderam (a sobreposição vive só em memória).";
+        tracing::warn!(execucao = %e.id, %nota);
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({"texto": nota}));
+        e.fechar_passo(i);
+    }
     let faltam = sem_resultado(e);
     let situacoes: Vec<(&'static str, bool)> = faltam
         .iter()
@@ -617,6 +640,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         })
     }
 
@@ -839,5 +863,10 @@ mod tests {
         // Nada pendente.
         let mut e = execucao();
         assert_eq!(preparar_retomada(&mut e, &reg, None), Retomada::Continuar);
+
+        anotar_retomada(&mut e);
+        anotar_retomada(&mut e);
+        assert_eq!(e.mensagens.last(), Some(&Mensagem::usuario(NOTA_RETOMADA)));
+        assert_eq!(e.mensagens.len(), 2);
     }
 }

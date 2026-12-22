@@ -63,7 +63,15 @@ async fn subir_falso() -> String {
                 let msgs = c["messages"].as_array().unwrap();
                 let ultima = msgs.last().unwrap().clone();
                 if ultima["role"] == "tool" {
-                    let t = sem_recibo(ultima["content"].as_str().unwrap_or_default()).to_string();
+                    // Do erro, só a primeira linha: com a economia de tokens (F25.2) o erro de argumentos
+                    // traz também a descrição e o esquema, e a descrição ("marcadas") faria o juiz
+                    // de objetivo achar que o relatório alega uma ação.
+                    let t = sem_recibo(ultima["content"].as_str().unwrap_or_default());
+                    let t = if t.starts_with("ERRO") {
+                        t.lines().next().unwrap_or_default().to_string()
+                    } else {
+                        t.to_string()
+                    };
                     return Json(json!({
                         "choices": [{"message": {"content": format!("Relatório: {t}")}, "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": 50, "completion_tokens": 5}
@@ -317,6 +325,20 @@ async fn executa_com_ferramenta_ate_o_fim() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(r["marcado"], false, "{r}");
     assert_eq!(r["recibos"][0]["ferramenta"], "matematica.calcular");
+    // F61.9: sem ação no celular nem no navegador não há roteiro; a resposta diz o motivo.
+    let (s, r) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/roteiro"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    assert!(r["erro"].as_str().unwrap_or("").contains("celular"), "{r}");
+    assert!(
+        r["erro"].as_str().unwrap_or("").contains("navegador"),
+        "{r}"
+    );
 
     let (s, lista) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=calc", None).await;
     assert_eq!(s, StatusCode::OK);
@@ -575,6 +597,38 @@ async fn eventos_ao_vivo_com_replay() {
     assert_eq!(resto[0], todos[3]);
     let tudo = format!("{todos:?}");
     assert!(!tudo.contains("SEGREDO-DA-ALMA") && !tudo.contains(CHAVE));
+}
+
+/// F62.12: depois do fim e do SSE fechado, só o mapa segura a execução. Uma referência a
+/// mais (ciclo, tarefa esquecida) faz a execução nunca ser solta quando sai do mapa.
+#[tokio::test]
+async fn execucao_terminada_fica_solta() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st.clone()));
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        tipos(&ler_sse(&app, req).await).last().unwrap(),
+        "RUN_FINISHED"
+    );
+    esperar(&app, &id, |e| e == "concluida").await;
+    // As tarefas soltam a execução logo depois do fim; espera um pouco antes de acusar.
+    let mut presas = st.presas();
+    for _ in 0..80 {
+        if presas.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        presas = st.presas();
+    }
+    assert!(
+        presas.is_empty(),
+        "execuções presas depois do fim: {presas:?}"
+    );
 }
 
 #[tokio::test]
@@ -841,6 +895,22 @@ async fn decidir_pela_execucao_limpa_a_caixa() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("o pedido continuou aberto na caixa");
+}
+
+#[tokio::test]
+async fn fatos_da_f52_por_bot() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(estado(d.path())));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/fatos/calc", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["bot"], "calc");
+    assert_eq!(v["modo"], "sombra");
+    assert!(v["fatos"].as_array().unwrap().is_empty());
+    assert!(v["bloco"].is_null());
+    let (s, _) = pedir(&app, Method::DELETE, "/api/v1/fatos/calc/abc123", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -1202,6 +1272,195 @@ async fn fluxo_com_agentes_em_paralelo_condicao_e_ferramenta() {
     assert_eq!(fora[0].node_id, "a");
 }
 
+#[tokio::test]
+async fn portao_reprovado_para_o_fluxo_e_mostra_o_motivo() {
+    use zylos_gateway::orchestrate_api::{executar_fluxo, DagNode};
+    let d = pasta().await;
+    let st = estado(d.path());
+    let proj = tempfile::tempdir().unwrap();
+    let etapa = proj.path().join("etapas/01");
+    std::fs::create_dir_all(&etapa).unwrap();
+    std::fs::write(etapa.join("check.md"), "fail: faltou citar a fonte\n").unwrap();
+    let pasta_proj = proj.path().to_string_lossy().to_string();
+    let nos: Vec<DagNode> = serde_json::from_value(json!([
+        {"id": "checar", "subsystem": "portao", "action": "checar",
+         "payload": {"arquivo": "etapas/01/check.md", "pasta": pasta_proj}},
+        {"id": "depois", "subsystem": "ferramenta", "action": "matematica.calcular",
+         "payload": {"expressao": "1 + 1"}, "depends_on": ["checar"]}
+    ]))
+    .unwrap();
+
+    let r = executar_fluxo(&st, &nos, false).await.unwrap();
+    assert_eq!(r.succeeded, 0);
+    assert!(!r.results[0].success);
+    let erro = r.results[0].error.clone().unwrap_or_default();
+    assert!(erro.contains("faltou citar a fonte"), "{erro}");
+    assert!(!r.results[1].success);
+    assert_eq!(r.results[1].output, Value::Null);
+
+    std::fs::write(etapa.join("check.md"), "pass\n").unwrap();
+    let r = executar_fluxo(&st, &nos, false).await.unwrap();
+    assert_eq!(r.succeeded, 2);
+    assert_eq!(r.results[1].output["texto"], "2");
+
+    let fora: Vec<DagNode> = serde_json::from_value(json!([
+        {"id": "checar", "subsystem": "portao", "action": "checar",
+         "payload": {"arquivo": "../fora.md", "pasta": pasta_proj}}
+    ]))
+    .unwrap();
+    let r = executar_fluxo(&st, &fora, false).await.unwrap();
+    assert!(!r.results[0].success);
+    let erro = r.results[0].error.clone().unwrap_or_default();
+    assert!(erro.contains("arquivo do portão"), "{erro}");
+}
+
+/// Um nó `agente` do bot "calc" com o contrato da etapa dentro de `pasta`.
+fn etapa(pasta: &std::path::Path, contrato: &str) -> Vec<zylos_gateway::orchestrate_api::DagNode> {
+    serde_json::from_value(json!([{
+        "id": "etapa", "subsystem": "agente", "action": "calc",
+        "payload": {"contrato": contrato, "pasta": pasta.to_string_lossy()}
+    }]))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn etapa_com_contrato_le_a_saida_editada_da_anterior() {
+    use zylos_gateway::orchestrate_api::executar_fluxo;
+    let d = pasta().await;
+    let st = estado(d.path());
+    let proj = tempfile::tempdir().unwrap();
+    let etapas = proj.path().join("etapas");
+    std::fs::create_dir_all(etapas.join("01")).unwrap();
+    std::fs::create_dir_all(etapas.join("02")).unwrap();
+    std::fs::write(
+        etapas.join("01/CONTEXT.md"),
+        "# Etapa 01\n\n## Processo\nResponda.\n\n## Saídas\n- output/r.md\n\n## Checagem\nConfira.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        etapas.join("02/CONTEXT.md"),
+        "# Etapa 02\n\n## Entradas\n- ../01/output/r.md\n\n## Processo\nRevise.\n\n## Checagem\nConfira.\n",
+    )
+    .unwrap();
+
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    let saida = &r.results[0].output;
+    assert!(r.results[0].success, "{:?}", r.results[0].error);
+    assert_eq!(saida["saida_arquivo"], "etapas/01/output/r.md");
+    let gravado = std::fs::read_to_string(etapas.join("01/output/r.md")).unwrap();
+    assert_eq!(saida["resposta"], gravado.as_str());
+
+    // Rodar de novo sem ninguém mexer: a saída ainda é a que o zylos gravou, então é regravada.
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        r.results[0].output["saida_arquivo"],
+        "etapas/01/output/r.md"
+    );
+
+    std::fs::write(etapas.join("01/output/r.md"), "corrigido pela pessoa").unwrap();
+    // Editada à mão: rodar a etapa 01 de novo mantém a edição e avisa.
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert!(r.results[0].success, "{:?}", r.results[0].error);
+    assert!(r.results[0].output.get("saida_arquivo").is_none());
+    assert_eq!(
+        r.results[0].output["saida_mantida"],
+        "etapas/01/output/r.md"
+    );
+    assert_eq!(
+        std::fs::read_to_string(etapas.join("01/output/r.md")).unwrap(),
+        "corrigido pela pessoa"
+    );
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/02/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert!(r.results[0].success, "{:?}", r.results[0].error);
+    let id = r.results[0].output["execucao_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st.clone()));
+    let (_, v) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+    let tarefa = v["tarefa"].as_str().unwrap_or_default();
+    assert!(tarefa.contains("corrigido pela pessoa"), "{tarefa}");
+    assert!(!tarefa.contains(&gravado), "{tarefa}");
+
+    // Apagada: a etapa grava de novo.
+    std::fs::remove_file(etapas.join("01/output/r.md")).unwrap();
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        r.results[0].output["saida_arquivo"],
+        "etapas/01/output/r.md"
+    );
+}
+
+/// F45.4: o check.md que ficou de outra rodada (editado à mão, a etapa não o trocou) não vale.
+#[tokio::test]
+async fn portao_recusa_checagem_mais_velha_que_a_etapa() {
+    use zylos_gateway::orchestrate_api::{executar_fluxo, DagNode};
+    let d = pasta().await;
+    let st = estado(d.path());
+    let proj = tempfile::tempdir().unwrap();
+    let e = proj.path().join("e");
+    std::fs::create_dir_all(&e).unwrap();
+    std::fs::write(
+        e.join("CONTEXT.md"),
+        "## Processo\nConfira.\n\n## Saídas\n- check.md\n\n## Checagem\npass ou fail.\n",
+    )
+    .unwrap();
+    std::fs::write(e.join("check.md"), "pass\n").unwrap();
+    // De uma rodada antiga: no Windows o check.md escrito agora pode cair no mesmo
+    // milissegundo do começo da etapa e passar por novo.
+    std::fs::File::options()
+        .write(true)
+        .open(e.join("check.md"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        .unwrap();
+    let pasta_proj = proj.path().to_string_lossy().to_string();
+    let nos: Vec<DagNode> = serde_json::from_value(json!([
+        {"id": "etapa", "subsystem": "agente", "action": "calc",
+         "payload": {"contrato": "e/CONTEXT.md", "pasta": pasta_proj}},
+        {"id": "portao", "subsystem": "portao", "action": "checar",
+         "payload": {"arquivo": "e/check.md", "pasta": pasta_proj}, "depends_on": ["etapa"]}
+    ]))
+    .unwrap();
+    let r = executar_fluxo(&st, &nos, false).await.unwrap();
+    assert_eq!(r.results[0].output["saida_mantida"], "e/check.md");
+    let erro = r.results[1].error.clone().unwrap_or_default();
+    assert!(erro.contains("check.md mais velho que a etapa"), "{erro}");
+}
+
+#[tokio::test]
+async fn contrato_que_passa_do_teto_bloqueia_o_no() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let proj = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(proj.path().join("e")).unwrap();
+    std::fs::write(
+        proj.path().join("e/CONTEXT.md"),
+        "---\nteto_tokens: 5\nao_estourar: bloquear\n---\n## Processo\nResponda.\n\n## Checagem\nConfira.\n",
+    )
+    .unwrap();
+    let r = zylos_gateway::orchestrate_api::executar_fluxo(
+        &st,
+        &etapa(proj.path(), "e/CONTEXT.md"),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.succeeded, 0);
+    let erro = r.results[0].error.clone().unwrap_or_default();
+    assert!(erro.contains("passa do teto"), "{erro}");
+}
+
 #[test]
 fn pasta_fixa_so_dentro_das_aprovadas() {
     use zylos_gateway::execucoes_api::pasta_aprovada;
@@ -1285,7 +1544,11 @@ async fn anexos_vao_para_o_espaco_da_execucao() {
 async fn colecao_solta_no_chat_vai_citada_na_tarefa() {
     let d = pasta().await;
     let st = estado(d.path()).com_documentos(d.path().join("documentos"));
-    let indice = st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap();
+    let indice = st
+        .areas
+        .documentos
+        .indice(zylos_agente::TENANT_LOCAL)
+        .unwrap();
     for n in ["manual/instalar.md", "manual/usar.md"] {
         indice
             .adicionar("Manual do Produto", n, "soltar", "# Título\ntexto")
@@ -1798,7 +2061,7 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     })
     .unwrap();
     let st = estado(d.path());
-    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let app = Router::new()
         .nest(
             "/api/v1",
@@ -1975,7 +2238,7 @@ async fn token_do_modo_local_nao_vale_depois_do_login() {
         ..TokenConfig::default()
     })
     .unwrap();
-    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let app = Router::new()
         .nest(
             "/api/v1",
@@ -2030,21 +2293,25 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
     })
     .unwrap();
     let st = estado(d.path());
-    st.cotas
+    st.seguranca
+        .cotas
         .definir(
             "acme",
             Cota {
                 max_simultaneas: Some(1),
                 max_custo_diario_usd: None,
+                ..Default::default()
             },
         )
         .unwrap();
-    st.cotas
+    st.seguranca
+        .cotas
         .definir(
             "pobre",
             Cota {
                 max_simultaneas: None,
                 max_custo_diario_usd: Some(0.000_001),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2148,7 +2415,7 @@ async fn auditoria_registra_acessos_por_tenant() {
         d.path().join("auditoria.db"),
     ));
     let st = estado(d.path()).com_auditoria(auditoria.clone());
-    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let bootstrap = "bootstrap-de-teste-0123456789abcdef-xyz";
     let login = create_auth_router_with(
         AuthState::new(
@@ -2208,7 +2475,7 @@ async fn auditoria_registra_acessos_por_tenant() {
         &app,
         &ana,
         Method::PUT,
-        "/api/v1/cofre/OPENAI_API_KEY",
+        "/api/v1/cofre/OPENAI_API_KEY?testar=nao",
         Some(valor.clone()),
     )
     .await;
@@ -2303,9 +2570,9 @@ async fn logout_derruba_os_tokens_pessoais_da_sessao() {
         },
         None,
     )
-    .com_tokens(st.tokens.clone());
+    .com_tokens(st.seguranca.tokens.clone());
     let svc = auth.token_service().unwrap();
-    let api = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let api = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let app = Router::new()
         .nest(
             "/api/v1",
@@ -2750,6 +3017,55 @@ async fn revisao_vira_o_roteiro_com_verificacao() {
     );
 }
 
+#[tokio::test]
+async fn podar_testes_vira_o_roteiro_com_verificador() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/podar-testes crates/x").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("verificador-poda")
+            && tarefa.contains("crates/x")
+            && tarefa.contains("testes.rodar")
+            && !tarefa.starts_with("/podar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
+async fn desembaracar_vira_o_roteiro_com_registro() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/desembaracar o gateway").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("cacador-acoplamento")
+            && tarefa.contains("docs/desembaracar/registro.md")
+            && tarefa.contains("o gateway")
+            && tarefa.contains("ANTES de editar")
+            && !tarefa.starts_with("/desembaracar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
+async fn simplificar_vira_o_roteiro_com_prova() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/simplificar profundo src/lib.rs").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("simplificador-codigo")
+            && tarefa.contains("verificador-simplificacao")
+            && tarefa.contains("src/lib.rs")
+            && tarefa.contains("testes.rodar")
+            && tarefa.contains("ANTES de editar")
+            && tarefa.contains("desfaça")
+            && !tarefa.starts_with("/simplificar"),
+        "{tarefa}"
+    );
+}
+
 /// F37.27: interruptores da conversa desligam grupos de ferramentas e ligam a pesquisa
 /// profunda; pesquisa sem web é recusada.
 #[tokio::test]
@@ -2792,6 +3108,34 @@ async fn interruptores_da_conversa() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// F39.48: com a assinatura local ligada e sem caixa para dizer o que é o pedido, aprovar
+/// pela rota da execução é recusado (428); negar segue livre.
+#[tokio::test]
+async fn assinatura_ligada_sem_caixa_recusa_aprovar_pela_execucao() {
+    let d = pasta().await;
+    let mut st = estado(d.path());
+    st.seguranca.assinatura_ligada = true;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::PRECONDITION_REQUIRED, "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": false, "motivo": "não"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
 }
 
 /// F39.77/F39.106: duplo clique em "enviar" (mesma `Idempotency-Key`) não cria duas execuções.
@@ -2847,4 +3191,244 @@ async fn previas_do_app_listam_e_recusam_chave_alheia() {
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// 57.9: chave que a execução não citou não devolve nada, mesmo guardada no depósito.
+#[tokio::test]
+async fn contexto_de_chave_que_a_execucao_nao_citou_e_404() {
+    use zylos_agente::ccr::Deposito;
+    let d = pasta().await;
+    let st = estado(d.path());
+    let deposito = st.deposito_ccr.clone();
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let chave = zylos_agente::ccr::chave("segredo de outra execução");
+    deposito.guardar_em(
+        &chave,
+        "segredo de outra execução",
+        std::time::Instant::now(),
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/contexto/{chave}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert!(!v.to_string().contains("segredo de outra"));
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/nao-existe/contexto/{chave}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// Bytes crus da resposta (corpo inteiro, SSE incluído, até o servidor fechar).
+async fn bytes_de(app: &Router, uri: &str) -> usize {
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(20), app.clone().oneshot(req))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "{uri}");
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        axum::body::to_bytes(r.into_body(), 1 << 22),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .len()
+}
+
+/// F61.13: o PR que fizer a API ou o fluxo de eventos mandar bytes demais é reprovado.
+/// Orçamento em `tests/orcamento_bytes.toml`.
+#[tokio::test]
+async fn bytes_por_rota_dentro_do_orcamento() {
+    let orcamento: toml::Value = toml::from_str(include_str!("orcamento_bytes.toml")).unwrap();
+    let margem = orcamento["margem"].as_float().unwrap();
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let medidas = [
+        (
+            "execucao",
+            bytes_de(&app, &format!("/api/v1/execucoes/{id}")).await,
+        ),
+        ("lista", bytes_de(&app, "/api/v1/execucoes?bot=calc").await),
+        (
+            "eventos",
+            bytes_de(&app, &format!("/api/v1/execucoes/{id}/eventos")).await,
+        ),
+        (
+            "recibos",
+            bytes_de(&app, &format!("/api/v1/execucoes/{id}/recibos")).await,
+        ),
+    ];
+    let mut estouros = Vec::new();
+    for (rota, bytes) in medidas {
+        let alvo = orcamento["alvo"][rota]
+            .as_integer()
+            .unwrap_or_else(|| panic!("orcamento_bytes.toml sem alvo para {rota}"));
+        let teto = (alvo as f64 * (1.0 + margem)) as usize;
+        eprintln!("{rota}: {bytes} bytes (alvo {alvo}, teto {teto})");
+        if bytes > teto {
+            estouros.push(format!("{rota}: {bytes} bytes > teto {teto} (alvo {alvo})"));
+        }
+    }
+    assert!(
+        estouros.is_empty(),
+        "rotas acima do orçamento de bytes (tests/orcamento_bytes.toml):\n{}",
+        estouros.join("\n")
+    );
+}
+
+/// F61.14: link de visitante mostra a execução sem login, só leitura, e para de valer ao
+/// revogar.
+#[tokio::test]
+async fn link_de_visitante_mostra_so_leitura_e_revoga() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/visitante"),
+        Some(json!({"validade_horas": 2})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let link = v["link"].as_str().unwrap().to_string();
+    let caminho = &link[link.find("/api/v1/visitante/").unwrap()..];
+    let vid = v["id"].as_str().unwrap().to_string();
+
+    let (s, ver) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
+    assert_eq!(s, StatusCode::OK, "{ver}");
+    assert_eq!(ver["resposta"], "Dá 403.");
+    assert_eq!(ver["passos"].as_array().map(|p| !p.is_empty()), Some(true));
+    // Só estes campos, e cada passo só com número, tipo e nome da ferramenta.
+    let mut chaves: Vec<&str> = ver
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    chaves.sort();
+    assert_eq!(
+        chaves,
+        [
+            "atualizada_em",
+            "bot",
+            "criada_em",
+            "estado",
+            "motivo_fim",
+            "passos",
+            "resposta",
+            "tarefa"
+        ]
+    );
+    for p in ver["passos"].as_array().unwrap() {
+        for k in p.as_object().unwrap().keys() {
+            assert!(
+                ["numero", "tipo", "ferramenta", "erro"].contains(&k.as_str()),
+                "{p}"
+            );
+        }
+    }
+    let r = app
+        .clone()
+        .oneshot(Request::builder().uri(caminho).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
+
+    let (_, lista) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/visitantes"),
+        None,
+    )
+    .await;
+    assert!(
+        lista["visitantes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["id"] == vid.as_str()),
+        "{lista}"
+    );
+
+    // Token adulterado não abre.
+    let (s, _) = pedir(&app, Method::GET, &format!("{caminho}x"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (s, _) = pedir(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/visitantes/{vid}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "revogado não abre");
+}
+
+/// F61.3: o resultado fica não lido até a dona abrir a execução ou marcar como lida.
+#[tokio::test]
+async fn resultado_fica_nao_lido_ate_abrir() {
+    let (_d, app) = roteador().await;
+    async fn nao_lidas(app: &Router) -> Vec<String> {
+        let (s, v) = pedir(app, Method::GET, "/api/v1/nao_lidas", None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v["nao_lidas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+    async fn ate_aparecer(app: &Router, id: &str) {
+        for _ in 0..200 {
+            if nao_lidas(app).await.iter().any(|x| x == id) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{id} não apareceu como não lida");
+    }
+    // Marcar pela rota.
+    let a = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    ate_aparecer(&app, &a).await;
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/nao_lidas", None).await;
+    let item = v["nao_lidas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == a.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(item["estado"], "concluida");
+    assert_eq!(item["resumo"], "Dá 403.");
+    let uri = format!("/api/v1/nao_lidas/{a}/lida");
+    let (s, _) = pedir(&app, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!nao_lidas(&app).await.contains(&a));
+    let (s, _) = pedir(&app, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Abrir a execução terminada também marca.
+    let b = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    ate_aparecer(&app, &b).await;
+    let (s, _) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{b}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!nao_lidas(&app).await.contains(&b));
 }

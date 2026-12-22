@@ -7,7 +7,10 @@
 //!   cache condicional e o checkpoint que permite retomar.
 //! - [`ferramenta`]: `web.rastrear` para o agente.
 
+#![forbid(unsafe_code)]
+
 pub mod ajuste;
+pub mod ancoragem;
 pub mod clonar;
 pub mod extrair;
 pub mod ferramenta;
@@ -17,6 +20,6 @@ pub mod rastrear;
 pub use extrair::{analisar, Documento, EsquemaSeletores};
 pub use ferramenta::Rastrear;
 pub use rastrear::{
-    Estado, Extracao, ExtratorLlm, Modo, Pedido, Rastreador, Renderizador, ResultadoPagina,
-    Situacao,
+    Credenciais, Embutidor, Estado, Extracao, ExtratorLlm, FiltroRelevancia, Modo, Orcamento,
+    Pedido, Rastreador, Renderizador, ResultadoPagina, Sessao, SessaoPronta, Situacao,
 };

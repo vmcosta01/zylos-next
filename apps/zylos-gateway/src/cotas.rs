@@ -5,8 +5,11 @@
 //! - `max_custo_diario_usd`: soma do custo das execuções do tenant criadas hoje (UTC),
 //!   subagentes incluídos. Uma execução nova só começa se ainda sobra, e o que sobra vira o
 //!   teto de custo dela.
+//! - `max_sandboxes`: sandboxes da API `/sandboxes` vivos ao mesmo tempo (F25.1f; sem cota,
+//!   vale o limite da instalação, `ZYLOS_SANDBOX_MAX_POR_TENANT`, padrão 5).
 //!
-//! Padrão para todos: `ZYLOS_COTA_SIMULTANEAS` e `ZYLOS_COTA_CUSTO_DIARIO_USD` (sem elas, sem
+//! Padrão para todos: `ZYLOS_COTA_SIMULTANEAS`, `ZYLOS_COTA_CUSTO_DIARIO_USD` e
+//! `ZYLOS_COTA_SANDBOXES` (sem elas, sem
 //! cota). Por tenant: `PUT /api/v1/cotas/:tenant` (quem administra a instalação), guardado em
 //! `ZYLOS_COTAS_ARQUIVO`, senão `~/.zylos/cotas.json`. `GET /api/v1/cotas` mostra ao tenant a
 //! cota e o uso dele.
@@ -35,6 +38,9 @@ pub struct Cota {
     pub max_simultaneas: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_custo_diario_usd: Option<f64>,
+    /// Sandboxes da API `/sandboxes` vivos ao mesmo tempo (F25.1f).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_sandboxes: Option<u32>,
 }
 
 impl Cota {
@@ -43,6 +49,7 @@ impl Cota {
         Cota {
             max_simultaneas: self.max_simultaneas.or(padrao.max_simultaneas),
             max_custo_diario_usd: self.max_custo_diario_usd.or(padrao.max_custo_diario_usd),
+            max_sandboxes: self.max_sandboxes.or(padrao.max_sandboxes),
         }
     }
 }
@@ -97,6 +104,7 @@ impl Cotas {
             max_custo_diario_usd: ambiente("ZYLOS_COTA_CUSTO_DIARIO_USD")
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|n: &f64| n.is_finite() && *n > 0.0),
+            max_sandboxes: ambiente("ZYLOS_COTA_SANDBOXES").and_then(|v| v.trim().parse().ok()),
         };
         Self::novo(arquivo, padrao)
     }
@@ -172,13 +180,34 @@ pub fn uso(st: &ExecucoesState, tenant: &str) -> Uso {
     u
 }
 
+/// Que vaga a execução ocupa (43.7): o trabalho automático deixa a última vaga da cota para a pessoa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Vaga {
+    /// Pedido de uma pessoa (chat, API, coordenador respondendo).
+    #[default]
+    Pessoa,
+    /// Trabalho que ninguém está esperando agora (conversas abertas pelo coordenador,
+    /// avaliação, porta do GitHub).
+    Automatica,
+}
+
 /// Pode começar mais uma? `Ok(Some(r))`: sim, com no máximo `r` dólares; `Ok(None)`: sim,
 /// sem teto do tenant; `Err`: o motivo.
-pub fn conferir(cota: Cota, uso: Uso, subagente: bool) -> Result<Option<f64>, String> {
+pub fn conferir(cota: Cota, uso: Uso, subagente: bool, vaga: Vaga) -> Result<Option<f64>, String> {
     if let Some(m) = cota.max_simultaneas {
-        if !subagente && uso.simultaneas >= m {
+        // O automático deixa a última vaga livre para a pessoa (com cota 1 não há o que reservar).
+        let limite = match vaga {
+            Vaga::Pessoa => m,
+            Vaga::Automatica => m.saturating_sub(1).max(1),
+        };
+        if !subagente && uso.simultaneas >= limite {
+            let reserva = if limite < m {
+                "; a última vaga fica para pedido de pessoa"
+            } else {
+                ""
+            };
             return Err(format!(
-                "o tenant já tem {} execuções rodando (cota: {m})",
+                "o tenant já tem {} execuções rodando (cota: {m}){reserva}",
                 uso.simultaneas
             ));
         }
@@ -200,7 +229,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 async fn get_cotas(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let cota = st.cotas.da(&quem.tenant);
+    let cota = st.seguranca.cotas.da(&quem.tenant);
     Json(json!({
         "tenant": quem.tenant,
         "cota": cota,
@@ -227,8 +256,9 @@ async fn put_cota(
     {
         return ruim("max_custo_diario_usd precisa ser maior que zero (ou fora, para sem cota)");
     }
-    match st.cotas.definir(&tenant, c) {
-        Ok(()) => Json(json!({ "tenant": tenant, "cota": st.cotas.da(&tenant) })).into_response(),
+    match st.seguranca.cotas.definir(&tenant, c) {
+        Ok(()) => Json(json!({ "tenant": tenant, "cota": st.seguranca.cotas.da(&tenant) }))
+            .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": e })),
@@ -246,23 +276,40 @@ mod tests {
         let cota = Cota {
             max_simultaneas: Some(2),
             max_custo_diario_usd: Some(1.0),
+            ..Default::default()
         };
         let u = |s, c| Uso {
             simultaneas: s,
             custo_hoje_usd: c,
         };
-        assert_eq!(conferir(cota, u(1, 0.25), false), Ok(Some(0.75)));
-        assert!(conferir(cota, u(2, 0.0), false).is_err());
+        let (p, a) = (Vaga::Pessoa, Vaga::Automatica);
+        assert_eq!(conferir(cota, u(0, 0.25), false, a), Ok(Some(0.75)));
+        // 43.7: com 1 das 2 vagas ocupada, o automático espera e a pessoa ainda começa.
+        assert!(conferir(cota, u(1, 0.0), false, a).is_err());
+        assert_eq!(conferir(cota, u(1, 0.0), false, p), Ok(Some(1.0)));
+        assert!(
+            conferir(cota, u(2, 0.0), false, p).is_err(),
+            "a cota vale para todos"
+        );
+        let uma = Cota {
+            max_simultaneas: Some(1),
+            ..Default::default()
+        };
         assert_eq!(
-            conferir(cota, u(2, 0.0), true),
+            conferir(uma, u(0, 0.0), false, a),
+            Ok(None),
+            "cota 1 não reserva"
+        );
+        assert_eq!(
+            conferir(cota, u(3, 0.0), true, a),
             Ok(Some(1.0)),
             "subagente não ocupa vaga"
         );
         assert!(
-            conferir(cota, u(0, 1.0), true).is_err(),
+            conferir(cota, u(0, 1.0), true, p).is_err(),
             "custo vale para todos"
         );
-        assert_eq!(conferir(Cota::default(), u(99, 99.0), false), Ok(None));
+        assert_eq!(conferir(Cota::default(), u(99, 99.0), false, a), Ok(None));
     }
 
     #[test]
@@ -272,6 +319,7 @@ mod tests {
         let padrao = Cota {
             max_simultaneas: Some(5),
             max_custo_diario_usd: None,
+            ..Default::default()
         };
         let c = Cotas::novo(&arq, padrao);
         assert_eq!(c.da("acme"), padrao);
@@ -280,12 +328,14 @@ mod tests {
             Cota {
                 max_simultaneas: None,
                 max_custo_diario_usd: Some(2.0),
+                ..Default::default()
             },
         )
         .unwrap();
         let esperado = Cota {
             max_simultaneas: Some(5),
             max_custo_diario_usd: Some(2.0),
+            ..Default::default()
         };
         assert_eq!(c.da("acme"), esperado);
         assert_eq!(Cotas::novo(&arq, padrao).da("acme"), esperado, "relido");

@@ -88,3 +88,4 @@ sign-in
 hand-pointing
 currency-dollar
 desktop
+signpost

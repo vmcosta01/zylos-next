@@ -72,12 +72,18 @@ responde `402 orcamento-esgotado` e anota o motivo na tarefa.
 | `POST /api/v1/empresas/:nome/tarefas/:id/trabalhar` | Faz a tarefa agora (`{"esperar": false}` responde `202` e roda em segundo plano). |
 | `POST /api/v1/empresas/:nome/tarefas/:id/decidir` | `{aprovar, motivo}` para uma tarefa em `aguardando`. |
 | `POST /api/v1/empresas/:nome/pulso` | `{ate_acabar, cargo}`. |
+| `POST /api/v1/empresas/:nome/contratar` | Contratar num clique: `{persona, cargo?, titulo?, chefe?, pulso?, orcamento_mensal_usd?, bot?, provedor?, modelo?}`. Cria o bot da persona se ainda não existe (padrão: `provedor = "padrao"`, o modelo padrão da instalação; criar bot pede quem administra a instalação) e o cargo abaixo do chefe geral. Cargo repetido ganha sufixo (`pesquisador-2`). |
+| `GET /api/v1/empresas/:nome/relatorio[?ate=RFC3339]` | Relatório dos 7 dias até `ate` (padrão: agora): feitas, esperando aprovação, falhas, gasto da semana por cargo contra o orçamento, avanço de cada meta e o `markdown` pronto. |
+| `GET /api/v1/empresas/:nome/relatorios` | Os relatórios semanais gravados. Toda segunda, a partir das 8h, o gateway grava o da semana que passou em `relatorios/AAAA-Wss.md`. |
 
 ## Catálogo de personas
 
-Há 31 perfis prontos em `crates/zylos-empresa/src/personas.rs`, de pesquisa, escrita,
-marketing, engenharia, dados, finanças, gestão, atendimento, pessoas, jurídico, design e
-operações. Cada perfil tem:
+Há 50 perfis prontos em `crates/zylos-empresa/src/personas.rs`, de pesquisa, escrita,
+marketing, engenharia, dados, finanças, gestão, atendimento, pessoas, jurídico, design,
+educação e operações. Todos os textos foram escritos para o zylos (nenhum foi copiado de
+outro catálogo) e valem sob a licença do projeto; cada item da lista traz `origem` e
+`licenca`. No cockpit, com uma empresa aberta, o botão "Contratar" de cada persona cria o bot
+e o cargo de uma vez. Cada perfil tem:
 
 - o `ALMA.md`;
 - as ferramentas sugeridas;
@@ -230,10 +236,17 @@ A cada 20 segundos o gateway confere os projetos:
   falhou, CI que voltou a passar, mudanças pedidas, aprovação, fundido e fechado viram uma
   linha no chat da conversa e acordam o coordenador, que manda consertar ou conclui. A
   conversa mostra o selo do PR na aba Projetos.
+- **Check-ins**: o coordenador manda um check-in curto no chat principal sem gastar modelo. Ele segue a tabela de `zylos_empresa::checkins` (F35.5). Nunca saem dois em menos de 20 horas. Sai imediato quando há falha nova desde o último ou um pedido esperando a pessoa há mais de 4 horas. Fica em silêncio em projeto sem tarefa aberta e parado há 7 dias. É diário nos 3 primeiros dias. Passa a ser semanal depois disso. O primeiro sai 20 horas depois de o projeto nascer. Com o Telegram ligado e a pessoa fora do projeto, o check-in vai também para o Telegram. O estado fica em `checkins.json`. Desliga tudo com `ZYLOS_CHECKINS=0`.
 - **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
   resumo completo continua em `POST /presenca`.
+  Os avisos de todas as conversas (bots) do projeto saem juntos num aviso só. Lote só com
+  coisas simples (concluído, pronto para revisão) sai pronto, sem modelo; com algo que
+  precisa de você ou falhou, o modelo barato do coordenador (`[modelos] resumo` do bot do
+  chefe) reescreve o resumo em até 3 linhas, começando pelo que precisa de você, sem
+  acrescentar fato (F61.8). Sem esse modelo, com erro, demora de 30 s ou resposta longa, vai
+  o resumo pronto.
 
 **Cópia git por conversa.** Quando uma das `pastas` do projeto é um repositório git, cada
 conversa ganha na primeira execução uma cópia própria (`git worktree`) em

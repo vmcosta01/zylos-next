@@ -1,4 +1,4 @@
-//! F37.15 parte 2: `agente.delegar` com `isolar` dá ao subagente uma worktree própria.
+//! F37.15 parte 2 + F58.4: `agente.delegar` com `isolar` dá ao subagente uma cópia própria do repositório, que volta pela quarentena.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -82,6 +82,7 @@ impl subagentes::Delegador for DelegadorQueEscreve {
             erro: None,
             gasto: Gasto::default(),
             segundos_parado: 0.0,
+            fontes_lidas: Vec::new(),
         }
     }
 }
@@ -132,6 +133,7 @@ async fn subagente_isolado_trabalha_na_propria_worktree_e_devolve_a_branch() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let e = a.executar(p, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
@@ -166,6 +168,7 @@ async fn isolar_sem_repositorio_volta_erro() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let e = a.executar(p, CancellationToken::new()).await;
     assert!(texto_do_resultado(&e, "d1").contains("repositório git"));

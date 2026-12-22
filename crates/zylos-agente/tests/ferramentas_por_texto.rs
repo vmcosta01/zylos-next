@@ -1,5 +1,5 @@
 //! F28.3 e F28.4: um provedor local SEM chave e SEM chamada de ferramentas nativa (como um
-//! Ollama com modelo sem template de ferramentas) completa uma tarefa com `matematica.calcular`
+//! Ollama com modelo sem template de ferramentas) completa uma tarefa com `calcular`
 //! pelo modo "ferramentas por texto", depois de a sondagem `"auto"` descobrir que não há
 //! suporte nativo. O bloco quebrado da primeira resposta é consertado numa nova tentativa.
 
@@ -55,20 +55,20 @@ async fn ollama_sem_ferramentas(
     let ultima = msgs.last().unwrap()["content"].as_str().unwrap_or("");
     let sistema = msgs[0]["content"].as_str().unwrap_or("");
     assert!(
-        sistema.contains("`matematica.calcular`"),
+        sistema.contains("`calcular`"),
         "as ferramentas vão descritas no sistema"
     );
-    if ultima.starts_with("Resultado da ferramenta `matematica.calcular`:") {
+    if ultima.starts_with("Resultado da ferramenta `calcular`:") {
         let r = ultima.lines().nth(1).unwrap_or("").trim().to_string();
         return texto(&format!("Dá {r}."));
     }
     if ultima.starts_with("Seu bloco de ferramenta veio com problema") {
         return texto(
-            "```json\n{\"ferramenta\": \"matematica.calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"}}\n```",
+            "```json\n{\"ferramenta\": \"calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"}}\n```",
         );
     }
     // Primeira tentativa: JSON quebrado (falta fechar).
-    texto("{\"ferramenta\": \"matematica.calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"")
+    texto("{\"ferramenta\": \"calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"")
 }
 
 async fn subir(s: Estado) -> String {
@@ -96,6 +96,7 @@ fn bot(endereco: &str) -> BotPronto {
         provedor,
         modelo: "pequeno:1b".into(),
         chave: Segredo::nenhum(),
+        chaves_extra: Vec::new(),
         tempo_limite: Duration::from_secs(5),
     }
 }
@@ -118,6 +119,7 @@ async fn modelo_sem_tool_calling_usa_matematica_por_texto() {
                 limites: Limites::default(),
                 aprovacao: SecaoAprovacao::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )
@@ -158,6 +160,7 @@ async fn bot_toml_forca_modo_texto_sem_sondar() {
                 limites: Limites::default(),
                 aprovacao: SecaoAprovacao::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )
@@ -215,6 +218,7 @@ async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
                 limites: Limites::default(),
                 aprovacao: SecaoAprovacao::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )
@@ -222,4 +226,71 @@ async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
     assert_eq!(e.resposta.as_deref(), Some("pronto"));
     assert_eq!(c.modo_ferramentas(), "nativo");
+}
+
+/// Modelo que raciocina: na sondagem gasta o teto de saída pensando e para por limite, sem
+/// chamar a ferramenta. Isso não prova falta de suporte: a execução segue no nativo e a
+/// sondagem não fica guardada (sonda de novo na próxima).
+async fn raciocina_e_corta(
+    State(s): State<Estado>,
+    Json(corpo): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    s.corpos.lock().unwrap().push(corpo.clone());
+    if corpo.get("tools").is_some() && corpo["messages"].as_array().unwrap().len() == 1 {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "choices": [{"message": {"role": "assistant", "content": ""}, "finish_reason": "length"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 64}
+            })),
+        );
+    }
+    texto("Pronto.")
+}
+
+#[tokio::test]
+async fn sondagem_cortada_por_limite_fica_no_nativo() {
+    let s = Estado::default();
+    let app = Router::new()
+        .route("/v1/chat/completions", post(raciocina_e_corta))
+        .with_state(s.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let c = Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot(&end)));
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a
+        .executar(
+            PedidoExecucao {
+                bot: "calc".into(),
+                sistema: String::new(),
+                tarefa: "Diga pronto.".into(),
+                historico: vec![],
+                limites: Limites::default(),
+                aprovacao: SecaoAprovacao::default(),
+                conversa_id: None,
+                espaco_modo: Default::default(),
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.resposta.as_deref(), Some("Pronto."), "{:?}", e.erro);
+    assert_eq!(
+        c.modo_ferramentas(),
+        "auto",
+        "sondagem inconclusiva não fica guardada"
+    );
+    let corpos = s.corpos.lock().unwrap();
+    let teto = corpos[0]["max_tokens"]
+        .as_u64()
+        .or_else(|| corpos[0]["max_completion_tokens"].as_u64());
+    assert!(
+        teto.unwrap_or(0) >= 1024,
+        "sondagem com teto curto: {:?}",
+        corpos[0]
+    );
+    assert!(
+        corpos[1].get("tools").is_some(),
+        "depois da sondagem, ferramentas nativas"
+    );
 }

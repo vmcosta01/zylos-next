@@ -60,7 +60,10 @@ struct HistoryEntry {
     command: Option<String>,
 }
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "chave de localStorage reservada para o histórico da paleta de comandos"
+)]
 const HISTORY_KEY: &str = "zylos_command_history";
 const MAX_HISTORY: usize = 10;
 const MAX_VISIBLE: usize = 20;
@@ -196,76 +199,7 @@ fn build_static_index(avancado: bool) -> Vec<PaletteItem> {
         .copied()
         .filter(|t| avancado || !t.experimental())
     {
-        let label = match tab {
-            Tab::Agents => crate::t!("Agentes", "Agents"),
-            Tab::Tasks => crate::t!("Tarefas", "Tasks"),
-            Tab::Memory => crate::t!("Memória", "Memory"),
-            Tab::Goals => crate::t!("Metas", "Goals"),
-            Tab::Personalities => crate::t!("Personalidades", "Personalities"),
-            Tab::SwarmDag => crate::t!("DAG do Swarm", "Swarm DAG"),
-            Tab::Sentinel => crate::t!("Sentinela", "Sentinel"),
-            Tab::EvidenceLedger => crate::t!("Registro de evidências", "Evidence ledger"),
-            Tab::HitlApproval => crate::t!("Aprovações", "Approvals"),
-            Tab::Skills => crate::t!("Skills instaladas", "Installed skills"),
-            Tab::Logs => crate::t!("Logs (eventos)", "Logs (event feed)"),
-            Tab::Soar => crate::t!("Painel SOAR", "SOAR dashboard"),
-            Tab::Security => crate::t!("Segurança", "Security"),
-            Tab::Awareness => crate::t!("Consciência dos agentes", "Agent awareness"),
-            Tab::SkillEvolution => crate::t!("Evolução de skills", "Skill evolution"),
-            Tab::Evolucao => crate::t!(
-                "Evolução: o que o zylos aprendeu",
-                "Evolution: what zylos learned"
-            ),
-            Tab::EmployeeGovernance => {
-                crate::t!("Governança de funcionários", "Employee governance")
-            }
-            Tab::TaskTriage => crate::t!("Triagem de tarefas", "Task triage"),
-            Tab::Threads => "Threads",
-            Tab::Subagents => crate::t!("Subagentes", "Subagents"),
-            Tab::Files => crate::t!("Arquivos", "Files"),
-            Tab::Voice => crate::t!("Voz", "Voice"),
-            Tab::Reactions => crate::t!("Reações", "Reactions"),
-            Tab::Avatars => crate::t!("Avatares", "Avatars"),
-            Tab::Skins => crate::t!("Temas / Skins", "Themes / Skins"),
-            Tab::Fleet => crate::t!("Auditor da frota", "Fleet auditor"),
-            Tab::Federation => crate::t!("Federação", "Federation"),
-            Tab::Chat => "Chat",
-            Tab::Channels => crate::t!("Canais", "Channels"),
-            Tab::PhoneRelay => crate::t!("Celular (VNC)", "Phone relay (VNC)"),
-            Tab::Integrations => crate::t!("Integrações", "Integrations"),
-            Tab::SwarmTopology => crate::t!("Topologia do Swarm", "Swarm topology"),
-            Tab::SkillEditor => crate::t!("Editor de Skills", "Skill editor"),
-            Tab::Analytics => "Analytics",
-            Tab::Collab => crate::t!("Colaboração", "Collaboration"),
-            Tab::Inbox => "Inbox",
-            Tab::Activity => crate::t!("Atividade", "Activity"),
-            Tab::Execucoes => crate::t!("Execuções do agente", "Agent runs"),
-            Tab::Avaliacoes => crate::t!(
-                "Avaliações (datasets e experimentos)",
-                "Evaluations (datasets and experiments)"
-            ),
-            Tab::Rastreios => crate::t!(
-                "Rastreamento de sites (crawler)",
-                "Website crawling (crawler)"
-            ),
-            Tab::Fluxos => crate::t!("Editor visual de fluxos", "Visual flow editor"),
-            Tab::Empresas => crate::t!(
-                "Empresa de agentes: organograma, quadro e orçamento",
-                "Agent company: org chart, board and budget"
-            ),
-            Tab::Documentos => crate::t!(
-                "Documentos e busca por significado (RAG)",
-                "Documents and search by meaning (RAG)"
-            ),
-            Tab::Tokens => crate::t!(
-                "Tokens pessoais e cofre do tenant",
-                "Personal tokens and tenant vault"
-            ),
-            Tab::Preferencias => crate::t!(
-                "Provedores, chaves, busca, atalho, notificações e assistente inicial",
-                "Providers, keys, search, shortcut, notifications and setup wizard"
-            ),
-        };
+        let label = tab.descricao();
         items.push(PaletteItem {
             id: format!("page-{}", tab.css_class()),
             label: label.to_string(),
@@ -574,20 +508,16 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
             ev.prevent_default();
             open.set(false);
         }
-        "ArrowDown" => {
-            ev.prevent_default();
-            let count = item_count.get();
-            if count > 0 {
-                let cur = selected_idx.get();
-                selected_idx.set((cur + 1) % count);
-            }
-        }
-        "ArrowUp" => {
-            ev.prevent_default();
-            let count = item_count.get();
-            if count > 0 {
-                let cur = selected_idx.get();
-                selected_idx.set(if cur == 0 { count - 1 } else { cur - 1 });
+        // F56.17: ↓ ↑ dão a volta; Home/End vão às pontas (o mesmo padrão de toda lista).
+        t @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => {
+            if let Some(n) = crate::teclado::proximo(
+                t,
+                crate::teclado::Eixo::Vertical,
+                selected_idx.get(),
+                item_count.get(),
+            ) {
+                ev.prevent_default();
+                selected_idx.set(n);
             }
         }
         "Enter" => {
@@ -687,6 +617,12 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             node_ref=input_ref
                             type="search"
                             class="cmd-palette-input"
+                            role="combobox"
+                            aria-expanded="true"
+                            aria-controls="cmd-palette-lista"
+                            aria-autocomplete="list"
+                            aria-label={crate::t!("Buscar na paleta", "Search the palette")}
+                            aria-activedescendant=move || (item_count.get() > 0).then(|| format!("cmd-op-{}", selected_idx.get()))
                             placeholder={crate::t!("Buscar telas, agentes, comandos...", "Search screens, agents, commands...")}
                             prop:value=move || query.get()
                             on:input=on_input
@@ -696,7 +632,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                         <kbd class="cmd-palette-kbd">"ESC"</kbd>
                     </div>
 
-                    <div class="cmd-palette-results">
+                    <div class="cmd-palette-results" id="cmd-palette-lista" role="listbox" aria-label={crate::t!("Resultados", "Results")}>
                         {move || {
                             let groups = grouped.get();
                             if groups.is_empty() {
@@ -711,8 +647,9 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                 groups
                                     .into_iter()
                                     .map(|(cat, items)| {
+                                        let rotulo = cat.label();
                                         let header = view! {
-                                            <div class="cmd-palette-group-header">{cat.label()}</div>
+                                            <div class="cmd-palette-group-header" aria-hidden="true">{rotulo}</div>
                                         };
                                         let list: Vec<_> = items
                                             .into_iter()
@@ -738,6 +675,8 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                                         on:click=move |_| execute_item(&item)
                                                         on:mouseenter=move |_| selected_idx.set(idx)
                                                         role="option"
+                                                        id=format!("cmd-op-{idx}")
+                                                        tabindex="-1"
                                                         aria-selected=move || is_selected(idx).to_string()
                                                     >
                                                         <span class="cmd-palette-item-icon"><i class=format!("ph ph-{}", icon) aria-hidden="true"></i></span>
@@ -758,7 +697,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                             })
                                             .collect::<Vec<_>>();
                                         view! {
-                                            <div class="cmd-palette-group">
+                                            <div class="cmd-palette-group" role="group" aria-label=rotulo>
                                                 {header}
                                                 {list}
                                             </div>

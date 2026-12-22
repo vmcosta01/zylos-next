@@ -53,6 +53,10 @@ async fn main() {
         entradas_agenda: None,
         webhook: false,
         incidente: None,
+        gatilho_evento: None,
+        base: None,
+        encaixes: Default::default(),
+        pasta: None,
     };
     let problemas = zylos_fluxos::validar(&fluxo);
     assert!(problemas.is_empty(), "fluxo inválido: {problemas:?}");

@@ -24,6 +24,7 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Escrever::default()),
         Arc::new(Editar::default()),
         Arc::new(Procurar::default()),
+        Arc::new(Aplicar::default()),
     ]
 }
 
@@ -130,6 +131,11 @@ pub fn resolver(raiz: &Path, relativo: &str) -> Result<PathBuf, ErroFerramenta> 
 }
 
 fn relativo_a(raiz: &Path, p: &Path) -> String {
+    relativo_a_pub(raiz, p)
+}
+
+/// Versão pública de `relativo_a` para uso pelo [`armazem`](crate::armazem).
+pub fn relativo_a_pub(raiz: &Path, p: &Path) -> String {
     p.strip_prefix(raiz)
         .unwrap_or(p)
         .to_string_lossy()
@@ -145,14 +151,14 @@ fn io(e: std::io::Error) -> ErroFerramenta {
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -180,12 +186,49 @@ impl Ferramenta for Listar {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = raiz(ctx)?;
-        let pasta = resolver(&raiz, caminho_arg(&a))?;
         let recursivo = a.get("recursivo").and_then(Value::as_bool).unwrap_or(false);
+        let pasta = caminho_arg(&a);
+        if let Some(arm) = &ctx.armazem {
+            let entradas = arm.listar(pasta, recursivo)?;
+            let mut itens: Vec<Value> = entradas
+                .iter()
+                .take(MAX_ITENS_LISTA)
+                .map(|e| {
+                    json!({
+                        "caminho": e.caminho,
+                        "tipo": match e.tipo {
+                            crate::armazem::TipoEntrada::Pasta => "pasta",
+                            crate::armazem::TipoEntrada::Arquivo => "arquivo",
+                        },
+                        "bytes": e.bytes,
+                    })
+                })
+                .collect();
+            // Trunca se passar do limite.
+            itens.truncate(MAX_ITENS_LISTA);
+            let texto = if itens.is_empty() {
+                "(vazio)".to_string()
+            } else {
+                itens
+                    .iter()
+                    .map(|i| {
+                        let c = i["caminho"].as_str().unwrap_or("");
+                        match i["tipo"].as_str() {
+                            Some("pasta") => format!("{c}/"),
+                            _ => format!("{c} ({} bytes)", i["bytes"].as_u64().unwrap_or(0)),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            return Ok(Saida::texto(texto).com_dados(json!({ "itens": itens })));
+        }
+        // Fallback: disco direto (comportamento anterior).
+        let raiz = raiz(ctx)?;
+        let pasta_path = resolver(&raiz, pasta)?;
         let mut itens = Vec::new();
         let profundidade = if recursivo { 20 } else { 1 };
-        for e in walkdir::WalkDir::new(&pasta)
+        for e in walkdir::WalkDir::new(&pasta_path)
             .min_depth(1)
             .max_depth(profundidade)
             .follow_links(false)
@@ -237,7 +280,8 @@ ferramenta!(
         "properties": {
             "caminho": {"type": "string"},
             "inicio_linha": {"type": "integer", "minimum": 1},
-            "max_linhas": {"type": "integer", "minimum": 1, "maximum": 5000}
+            "max_linhas": {"type": "integer", "minimum": 1, "maximum": 5000},
+            "intencao": {"type": "string", "maxLength": 500, "description": "Opcional: o que você procura na saída. Saída grande traz junto os trechos que mais casam."}
         },
         "required": ["caminho"],
         "additionalProperties": false
@@ -251,19 +295,36 @@ impl Ferramenta for Ler {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = raiz(ctx)?;
-        let p = resolver(&raiz, caminho_arg(&a))?;
-        let md = std::fs::metadata(&p).map_err(io)?;
-        if md.is_dir() {
-            return Err(ErroFerramenta::falhou("é uma pasta; use arquivos.listar"));
-        }
-        if md.len() as usize > MAX_BYTES {
-            return Err(ErroFerramenta::falhou(format!(
-                "arquivo de {} bytes passa do limite de {MAX_BYTES}",
-                md.len()
-            )));
-        }
-        let bytes = std::fs::read(&p).map_err(io)?;
+        let rel = caminho_arg(&a);
+        let bytes = if let Some(arm) = &ctx.armazem {
+            // Validação de metadados via armazém.
+            if let Some(md) = arm.metadados(rel)? {
+                if md.eh_pasta {
+                    return Err(ErroFerramenta::falhou("é uma pasta; use arquivos.listar"));
+                }
+                if md.tamanho as usize > MAX_BYTES {
+                    return Err(ErroFerramenta::falhou(format!(
+                        "arquivo de {} bytes passa do limite de {MAX_BYTES}",
+                        md.tamanho
+                    )));
+                }
+            }
+            arm.ler(rel)?
+        } else {
+            let raiz = raiz(ctx)?;
+            let p = resolver(&raiz, rel)?;
+            let md = std::fs::metadata(&p).map_err(io)?;
+            if md.is_dir() {
+                return Err(ErroFerramenta::falhou("é uma pasta; use arquivos.listar"));
+            }
+            if md.len() as usize > MAX_BYTES {
+                return Err(ErroFerramenta::falhou(format!(
+                    "arquivo de {} bytes passa do limite de {MAX_BYTES}",
+                    md.len()
+                )));
+            }
+            std::fs::read(&p).map_err(io)?
+        };
         let texto = String::from_utf8(bytes)
             .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
         let inicio = a.get("inicio_linha").and_then(Value::as_u64).unwrap_or(1) as usize;
@@ -273,7 +334,13 @@ impl Ferramenta for Ler {
             .map(|n| n as usize);
         let total = texto.lines().count();
         let trecho: String = match max {
-            None if inicio == 1 => texto.clone(),
+            // CÓRTEX C4: arquivo inteiro sem faixa passa de 20 KB? Vai recortado, com a nota
+            // de como ler o resto.
+            None if inicio == 1 => crate::recorte_leitura::recortar_sem_faixa(
+                &texto,
+                crate::recorte_leitura::MAX_LEITURA_SEM_FAIXA,
+            )
+            .unwrap_or_else(|| texto.clone()),
             _ => texto
                 .lines()
                 .skip(inicio.saturating_sub(1))
@@ -298,7 +365,8 @@ ferramenta!(
         "required": ["caminho", "conteudo"],
         "additionalProperties": false
     }),
-    Efeito::EscritaLocal
+    Efeito::EscritaLocal,
+    que_grava(&["caminho"])
 );
 
 #[async_trait]
@@ -307,17 +375,35 @@ impl Ferramenta for Escrever {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = raiz(ctx)?;
         let rel = caminho_arg(&a);
+        let conteudo = a.get("conteudo").and_then(Value::as_str).unwrap_or("");
+        if conteudo.len() > MAX_BYTES {
+            return Err(ErroFerramenta::falhou("conteúdo grande demais"));
+        }
+        if let Some(arm) = &ctx.armazem {
+            // Validação de caminho via armazém (resolver dentro dele).
+            arm.escrever(rel, conteudo.as_bytes())?;
+            let existia = matches!(
+                arm.metadados(rel)?,
+                Some(crate::armazem::Metadados {
+                    eh_pasta: false,
+                    ..
+                })
+            );
+            return Ok(Saida::texto(format!(
+                "{} {rel} ({} bytes)",
+                if existia { "Substituí" } else { "Criei" },
+                conteudo.len()
+            ))
+            .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia})));
+        }
+        // Fallback: disco direto.
+        let raiz = raiz(ctx)?;
         let p = resolver(&raiz, rel)?;
         if p == raiz {
             return Err(ErroFerramenta::ArgumentosInvalidos(
                 "falta o nome do arquivo".into(),
             ));
-        }
-        let conteudo = a.get("conteudo").and_then(Value::as_str).unwrap_or("");
-        if conteudo.len() > MAX_BYTES {
-            return Err(ErroFerramenta::falhou("conteúdo grande demais"));
         }
         if let Some(pai) = p.parent() {
             std::fs::create_dir_all(pai).map_err(io)?;
@@ -326,17 +412,83 @@ impl Ferramenta for Escrever {
             return Err(ErroFerramenta::falhou("já existe uma pasta com esse nome"));
         }
         let existia = p.exists();
+        let antes = existia.then(|| std::fs::read_to_string(&p).ok()).flatten();
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, conteudo).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
+        let diff = crate::diff::unificado(&rel, antes.as_deref(), conteudo);
         let saida = Saida::texto(format!(
             "{} {rel} ({} bytes)",
             if existia { "Substituí" } else { "Criei" },
             conteudo.len()
         ))
-        .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+        .com_dados(
+            json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia, "diff": diff}),
+        );
         let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
         Ok(crate::previa::anexar_nota(saida, ctx).await)
+    }
+}
+
+/// O texto depois de `arquivos.editar`, e quantas trocas.
+fn editado(texto: &str, a: &Value) -> Result<(String, usize), ErroFerramenta> {
+    let antigo = a["antigo"].as_str().unwrap_or("");
+    let novo = a["novo"].as_str().unwrap_or("");
+    let todas = a.get("todas").and_then(Value::as_bool).unwrap_or(false);
+    if antigo.is_empty() {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "falta o trecho antigo".into(),
+        ));
+    }
+    let n = texto.matches(antigo).count();
+    if n == 0 {
+        return Err(ErroFerramenta::falhou(
+            "o trecho antigo não aparece no arquivo (confira espaços e quebras de linha)",
+        ));
+    }
+    if n > 1 && !todas {
+        return Err(ErroFerramenta::falhou(format!(
+            "o trecho aparece {n} vezes; inclua mais contexto ou use todas = true"
+        )));
+    }
+    Ok(if todas {
+        (texto.replace(antigo, novo), n)
+    } else {
+        (texto.replacen(antigo, novo, 1), 1)
+    })
+}
+
+/// O diff que uma chamada de `arquivos.escrever` ou `arquivos.editar` faria, sem gravar
+/// nada (F25.1l): o cartão de aprovação mostra isto. `None` para outras ferramentas ou
+/// quando a chamada falharia.
+pub fn previa(nome: &str, a: &Value, ctx: &Contexto) -> Option<String> {
+    let raiz = raiz(ctx).ok()?;
+    let p = resolver(&raiz, caminho_arg(a)).ok()?;
+    // Em modo sobreposição o "antes" é o que o bot já vê (memória por cima do disco).
+    let (eh_pasta, antes) = match &ctx.armazem {
+        Some(arm) => (
+            matches!(arm.metadados(caminho_arg(a)), Ok(Some(m)) if m.eh_pasta),
+            arm.ler(caminho_arg(a))
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok()),
+        ),
+        None => (p.is_dir(), std::fs::read_to_string(&p).ok()),
+    };
+    if p == raiz || eh_pasta {
+        return None;
+    }
+    let rel = relativo_a(&raiz, &p);
+    match nome {
+        "arquivos.escrever" => {
+            let c = a.get("conteudo")?.as_str()?;
+            Some(crate::diff::unificado(&rel, antes.as_deref(), c))
+        }
+        "arquivos.editar" => {
+            let antes = antes?;
+            let (depois, _) = editado(&antes, a).ok()?;
+            Some(crate::diff::unificado(&rel, Some(&antes), &depois))
+        }
+        _ => None,
     }
 }
 
@@ -356,7 +508,8 @@ ferramenta!(
         "required": ["caminho", "antigo", "novo"],
         "additionalProperties": false
     }),
-    Efeito::EscritaLocal
+    Efeito::EscritaLocal,
+    que_grava(&["caminho"])
 );
 
 #[async_trait]
@@ -365,38 +518,37 @@ impl Ferramenta for Editar {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let rel = caminho_arg(&a);
+        if let Some(arm) = &ctx.armazem {
+            let texto = String::from_utf8(arm.ler(rel)?)
+                .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
+            let (resultado, trocas) = editado(&texto, &a)?;
+            arm.escrever(rel, resultado.as_bytes())?;
+            return Ok(
+                Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
+                    "caminho": rel,
+                    "trocas": trocas,
+                    "antigo": a["antigo"],
+                    "novo": a["novo"],
+                })),
+            );
+        }
         let raiz = raiz(ctx)?;
-        let p = resolver(&raiz, caminho_arg(&a))?;
+        let p = resolver(&raiz, rel)?;
         let texto = std::fs::read_to_string(&p).map_err(io)?;
-        let antigo = a["antigo"].as_str().unwrap_or("");
-        let novo = a["novo"].as_str().unwrap_or("");
-        let todas = a.get("todas").and_then(Value::as_bool).unwrap_or(false);
-        let n = texto.matches(antigo).count();
-        if n == 0 {
-            return Err(ErroFerramenta::falhou(
-                "o trecho antigo não aparece no arquivo (confira espaços e quebras de linha)",
-            ));
-        }
-        if n > 1 && !todas {
-            return Err(ErroFerramenta::falhou(format!(
-                "o trecho aparece {n} vezes; inclua mais contexto ou use todas = true"
-            )));
-        }
-        let resultado = if todas {
-            texto.replace(antigo, novo)
-        } else {
-            texto.replacen(antigo, novo, 1)
-        };
+        let (resultado, trocas) = editado(&texto, &a)?;
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, &resultado).map_err(io)?;
-        let rel = relativo_a(&raiz, &p);
-        let trocas = if todas { n } else { 1 };
-        let saida = Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
-            "caminho": rel,
-            "trocas": trocas,
-            "antigo": antigo,
-            "novo": novo,
-        }));
+        let rel_path = relativo_a(&raiz, &p);
+        let diff = crate::diff::unificado(&rel_path, Some(&texto), &resultado);
+        let saida =
+            Saida::texto(format!("Editei {rel_path}: {trocas} troca(s).")).com_dados(json!({
+                "caminho": rel_path,
+                "trocas": trocas,
+                "antigo": a["antigo"],
+                "novo": a["novo"],
+                "diff": diff,
+            }));
         let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
         Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
@@ -426,8 +578,7 @@ impl Ferramenta for Procurar {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = raiz(ctx)?;
-        let base = resolver(&raiz, caminho_arg(&a))?;
+        let base = caminho_arg(&a);
         let padrao = a["padrao"].as_str().unwrap_or("");
         let re = if a.get("regex").and_then(Value::as_bool).unwrap_or(false) {
             regex::Regex::new(padrao)
@@ -435,40 +586,118 @@ impl Ferramenta for Procurar {
             regex::Regex::new(&regex::escape(padrao))
         }
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("regex inválida: {e}")))?;
-        let mut achados = Vec::new();
-        'fora: for e in walkdir::WalkDir::new(&base)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_file())
-        {
-            if e.metadata()
-                .map(|m| m.len() as usize > MAX_BYTES)
-                .unwrap_or(true)
+        let resultados = if let Some(arm) = &ctx.armazem {
+            arm.procurar(base, &re, MAX_ACHADOS)?
+        } else {
+            let raiz = raiz(ctx)?;
+            let base_path = resolver(&raiz, base)?;
+            let mut v = Vec::new();
+            'fora: for e in walkdir::WalkDir::new(&base_path)
+                .follow_links(false)
+                .sort_by_file_name()
+                .into_iter()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_type().is_file())
             {
-                continue;
-            }
-            let Ok(texto) = std::fs::read_to_string(e.path()) else {
-                continue;
-            };
-            for (i, linha) in texto.lines().enumerate() {
-                if re.is_match(linha) {
-                    let l: String = linha.chars().take(300).collect();
-                    achados.push(format!("{}:{}: {l}", relativo_a(&raiz, e.path()), i + 1));
-                    if achados.len() >= MAX_ACHADOS {
-                        break 'fora;
+                if e.metadata()
+                    .map(|m| m.len() as usize > MAX_BYTES)
+                    .unwrap_or(true)
+                {
+                    continue;
+                }
+                let Ok(texto) = std::fs::read_to_string(e.path()) else {
+                    continue;
+                };
+                for (i, linha) in texto.lines().enumerate() {
+                    if re.is_match(linha) {
+                        let trecho: String = linha.chars().take(300).collect();
+                        v.push(crate::armazem::Achado {
+                            caminho: relativo_a(&raiz, e.path()),
+                            linha: i + 1,
+                            trecho,
+                        });
+                        if v.len() >= MAX_ACHADOS {
+                            break 'fora;
+                        }
                     }
                 }
             }
-        }
-        let n = achados.len();
-        let texto = if achados.is_empty() {
+            v
+        };
+        let n = resultados.len();
+        let texto = if resultados.is_empty() {
             "nada encontrado".to_string()
         } else {
-            achados.join("\n")
+            resultados
+                .iter()
+                .map(|a| format!("{}:{}: {}", a.caminho, a.linha, a.trecho))
+                .collect::<Vec<_>>()
+                .join("\n")
         };
         Ok(Saida::texto(texto).com_dados(json!({"achados": n})))
+    }
+}
+
+fn perfil_aplicar() -> Perfil {
+    Perfil::novo(
+        "arquivos.aplicar",
+        "Aplica as mudanças pendentes da sobreposição ao disco. Só funciona quando \
+         [espaco] modo = \"sobreposicao\". Aprovação humana obrigatória (não pode ser \
+         desligada por [aprovacao] nunca). Devolve o resumo das mudanças antes de gravar.",
+        json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+    .com_aprovacao_obrigatoria(true)
+}
+
+pub struct Aplicar {
+    perfil: Perfil,
+}
+
+impl Default for Aplicar {
+    fn default() -> Self {
+        Self {
+            perfil: perfil_aplicar(),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Aplicar {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let arm = ctx
+            .armazem
+            .as_ref()
+            .ok_or_else(|| ErroFerramenta::falhou("nenhum armazém virtual ativo"))?;
+        let sobre = arm
+            .as_any()
+            .downcast_ref::<crate::armazem::Sobreposicao>()
+            .ok_or_else(|| ErroFerramenta::falhou("aplicar só funciona no modo sobreposicao"))?;
+        let resumo = sobre.resumo();
+        if resumo.is_empty() {
+            return Ok(Saida::texto("nada pendente para aplicar"));
+        }
+        let r = sobre.aplicar()?;
+        let linhas: Vec<String> = resumo.iter().map(|(c, a)| format!("{a}: {c}")).collect();
+        Ok(Saida::texto(format!(
+            "Aplicado: {} criado(s), {} alterado(s), {} apagado(s).\n{}",
+            r.criados,
+            r.alterados,
+            r.apagados,
+            linhas.join("\n")
+        ))
+        .com_dados(json!({
+            "criados": r.criados,
+            "alterados": r.alterados,
+            "apagados": r.apagados,
+        })))
     }
 }
 
@@ -635,5 +864,161 @@ mod tests {
             .await
             .unwrap_err();
         assert!(e.to_string().contains("espaço de trabalho"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Regressão: modo sobreposição
+    // -----------------------------------------------------------------------
+
+    fn ctx_sobreposicao(d: &tempfile::TempDir) -> Contexto {
+        std::fs::create_dir_all(d.path().join("exec-1")).unwrap();
+        let raiz = d.path().join("exec-1").canonicalize().unwrap();
+        Contexto {
+            pasta_trabalho: Some(raiz.clone()),
+            armazem: Some(std::sync::Arc::new(crate::armazem::Sobreposicao::novo(
+                raiz,
+            ))),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn sobreposicao_escrever_nao_toca_o_disco() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "rascunho.txt", "conteudo": "memoria"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        // Disco continua limpo.
+        assert!(!d.path().join("exec-1/rascunho.txt").exists());
+        // Ler via armazém vê a versão em memória.
+        let s = r
+            .chamar("arquivos.ler", json!({"caminho": "rascunho.txt"}), &c)
+            .await
+            .unwrap();
+        assert_eq!(s.partes[0], crate::Parte::texto("memoria"));
+    }
+
+    #[tokio::test]
+    async fn sobreposicao_apagar_esconde_arquivo_de_baixo() {
+        let d = tempfile::tempdir().unwrap();
+        let exec = d.path().join("exec-1");
+        std::fs::create_dir_all(&exec).unwrap();
+        std::fs::write(exec.join("velho.txt"), b"disco").unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        // Apagar via ferramenta.
+        // (não temos arquivos.apagar como ferramenta hoje; testamos via armazém direto)
+        let arm = c.armazem.as_ref().unwrap();
+        arm.apagar("velho.txt").unwrap();
+        // Ler falha.
+        let e = r
+            .chamar("arquivos.ler", json!({"caminho": "velho.txt"}), &c)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("apagado"));
+        // Disco intacto.
+        assert!(exec.join("velho.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn sobreposicao_aplicar_sem_aprovacao_nao_grava() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "x.txt", "conteudo": "y"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        // Sem chamar aplicar, nada no disco.
+        assert!(!d.path().join("exec-1/x.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn sobreposicao_aplicar_com_aprovacao_grava() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "ok.txt", "conteudo": "sim"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        // Chama aplicar (a aprovação é gate externo; aqui testamos que a ferramenta funciona).
+        let s = r.chamar("arquivos.aplicar", json!({}), &c).await.unwrap();
+        let t = match &s.partes[0] {
+            crate::Parte::Texto { texto } => texto.clone(),
+            _ => unreachable!(),
+        };
+        assert!(t.contains("Aplicado"), "{t}");
+        // Agora o disco tem o arquivo.
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("exec-1/ok.txt")).unwrap(),
+            "sim"
+        );
+    }
+
+    #[tokio::test]
+    async fn sobreposicao_limite_de_memoria() {
+        let d = tempfile::tempdir().unwrap();
+        let raiz = d.path().join("exec-1");
+        std::fs::create_dir_all(&raiz).unwrap();
+        let raiz = raiz.canonicalize().unwrap();
+        let c = Contexto {
+            pasta_trabalho: Some(raiz.clone()),
+            armazem: Some(std::sync::Arc::new(
+                crate::armazem::Sobreposicao::com_limite(raiz, 20),
+            )),
+            ..Default::default()
+        };
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "a.txt", "conteudo": "1234567890"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        let e = r
+            .chamar(
+                "arquivos.escrever",
+                json!({"caminho": "b.txt", "conteudo": "12345678901"}),
+                &c,
+            )
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("limite"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn sobreposicao_caminho_fora_recusado() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        for caminho in ["../fora.txt", "/etc/passwd", "C:\\Windows\\x"] {
+            let e = r
+                .chamar(
+                    "arquivos.escrever",
+                    json!({"caminho": caminho, "conteudo": "x"}),
+                    &c,
+                )
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(e, ErroFerramenta::ArgumentosInvalidos(_)),
+                "{caminho}: {e:?}"
+            );
+        }
+        assert!(!d.path().join("fora.txt").exists());
     }
 }

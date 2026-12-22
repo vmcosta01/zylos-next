@@ -11,6 +11,8 @@
 //! O módulo `resource_limiter` fornece controle de CPU/memória/PIDs por agente
 //! via cgroups v2 (Linux), Docker (cross-platform) ou noop (testes).
 
+#![forbid(unsafe_code)]
+
 pub mod capability_token;
 pub mod host_allocator;
 pub mod network_egress;
@@ -246,6 +248,9 @@ pub enum ShieldError {
     /// An error occurred while interacting with the SQLite audit database.
     #[error("Database error: {0}")]
     Database(#[from] sqlx::Error),
+    /// A stored audit row has a value that does not parse (event type, severity or date).
+    #[error("Invalid stored audit row: {0}")]
+    InvalidRow(String),
     /// A regex pattern failed to compile.
     #[error("Regex compilation error: {0}")]
     Regex(#[from] regex::Error),
@@ -390,10 +395,12 @@ impl AgentShield {
                     severity: Severity::High,
                     fingerprint: compute_fingerprint(text),
                 };
-                // Fire-and-forget; audit failure should not block the pipeline
+                // Não bloqueia o pipeline, mas a falha da auditoria fica no log de erro.
                 let pool_clone = pool.clone();
                 tokio::spawn(async move {
-                    let _ = persist_audit(&pool_clone, &entry).await;
+                    if let Err(e) = persist_audit(&pool_clone, &entry).await {
+                        tracing::error!(erro = %e, "agent-shield: auditoria não gravou");
+                    }
                 });
             }
             Ok(Some(result))
@@ -448,7 +455,7 @@ impl AgentShield {
         query = query.bind(limit as i64);
 
         let rows = query.fetch_all(pool).await?;
-        Ok(rows.iter().map(row_to_audit_entry).collect())
+        rows.iter().map(row_to_audit_entry).collect()
     }
 
     /// Returns aggregate statistics about recent scans and findings.
@@ -679,16 +686,18 @@ async fn persist_audit(pool: &SqlitePool, entry: &AuditEntry) -> Result<(), Shie
     Ok(())
 }
 
-fn row_to_audit_entry(row: &sqlx::sqlite::SqliteRow) -> AuditEntry {
+fn row_to_audit_entry(row: &sqlx::sqlite::SqliteRow) -> Result<AuditEntry, ShieldError> {
     let event_type_str: String = row.get("event_type");
     let event_type = match event_type_str.as_str() {
-        "PiiDetected" => AuditEventType::PiiDetected,
-        "CredentialBlocked" => AuditEventType::CredentialBlocked,
-        "OutboundFiltered" => AuditEventType::OutboundFiltered,
-        "PolicyViolation" => AuditEventType::PolicyViolation,
-        "ScanCompleted" => AuditEventType::ScanCompleted,
-        "ConfigChanged" => AuditEventType::ConfigChanged,
-        _ => AuditEventType::ScanCompleted,
+        // Os mesmos nomes que o Display grava (antes a leitura esperava CamelCase, nunca
+        // casava e todo evento voltava como scan_completed).
+        "pii_detected" => AuditEventType::PiiDetected,
+        "credential_blocked" => AuditEventType::CredentialBlocked,
+        "outbound_filtered" => AuditEventType::OutboundFiltered,
+        "policy_violation" => AuditEventType::PolicyViolation,
+        "scan_completed" => AuditEventType::ScanCompleted,
+        "config_changed" => AuditEventType::ConfigChanged,
+        outro => return Err(ShieldError::InvalidRow(format!("event_type = {outro:?}"))),
     };
     let severity_str: String = row.get("severity");
     let severity = match severity_str.as_str() {
@@ -696,12 +705,14 @@ fn row_to_audit_entry(row: &sqlx::sqlite::SqliteRow) -> AuditEntry {
         "warning" => Severity::Warning,
         "high" => Severity::High,
         "critical" => Severity::Critical,
-        _ => Severity::Info,
+        // Uma severidade ilegível não pode aparecer como "info" na trilha de auditoria.
+        outro => return Err(ShieldError::InvalidRow(format!("severity = {outro:?}"))),
     };
-    AuditEntry {
+    let ts: String = row.get("timestamp");
+    Ok(AuditEntry {
         id: row.get("id"),
-        timestamp: DateTime::parse_from_rfc3339(&row.get::<String, _>("timestamp"))
-            .unwrap_or_else(|_| Utc::now().into())
+        timestamp: DateTime::parse_from_rfc3339(&ts)
+            .map_err(|e| ShieldError::InvalidRow(format!("timestamp = {ts:?}: {e}")))?
             .with_timezone(&Utc),
         event_type,
         actor: row.get("actor"),
@@ -709,7 +720,7 @@ fn row_to_audit_entry(row: &sqlx::sqlite::SqliteRow) -> AuditEntry {
         details: row.get("details"),
         severity,
         fingerprint: row.get("fingerprint"),
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -931,6 +942,10 @@ mod tests {
         let entries = shield.query_audit(None, None, 10).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].actor, "test-agent");
+        // O tipo e a severidade voltam como foram gravados (antes todo evento lido virava
+        // ScanCompleted).
+        assert_eq!(entries[0].event_type.to_string(), "pii_detected");
+        assert_eq!(entries[0].severity.to_string(), "warning");
     }
 
     #[tokio::test]

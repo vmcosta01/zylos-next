@@ -13,6 +13,30 @@ use zylos_pensar::conversa::ChamadaFerramenta;
 
 use crate::{EstadoExecucao, Gasto, LimitesPedidos};
 
+/// Onde o projeto guarda as regras para quem trabalha nele (54.17), na ordem de preferência.
+pub const ARQUIVOS_WORKER: &[&str] = &[".zylos/worker.md", "worker.md", "WORKER.md"];
+
+/// Teto do `worker.md` levado à filha.
+pub const MAX_WORKER: usize = 8_000;
+
+/// 54.17: regras que só carregam por comando não chegam ao subagente; então a tarefa da filha
+/// começa com o `worker.md` do projeto (o primeiro que existir na pasta de trabalho).
+pub fn com_regras_do_projeto(pasta: Option<&std::path::Path>, tarefa: String) -> String {
+    let Some(regras) = pasta.and_then(|p| {
+        ARQUIVOS_WORKER
+            .iter()
+            .find_map(|a| std::fs::read_to_string(p.join(a)).ok())
+            .filter(|t| !t.trim().is_empty())
+    }) else {
+        return tarefa;
+    };
+    let regras: String = regras.chars().take(MAX_WORKER).collect();
+    format!(
+        "Regras do projeto (worker.md). Leia antes de começar e siga durante todo o trabalho:\n\n{}\n\n---\n\nSua tarefa:\n{tarefa}",
+        regras.trim()
+    )
+}
+
 /// Profundidade máxima: o pai, a filha e a neta.
 pub const MAX_PROFUNDIDADE: u32 = 2;
 
@@ -42,11 +66,19 @@ pub struct Delegado {
     pub resposta: Option<String>,
     pub erro: Option<String>,
     pub gasto: Gasto,
+    /// URLs que a filha (e as netas) leram com `web.ler`, normalizadas (F25.1d): o pai pode
+    /// citá-las no relatório.
+    #[serde(default)]
+    pub fontes_lidas: Vec<String>,
     /// Quanto a filha (ou uma neta) ficou parada esperando uma pessoa: o pai desconta isso
     /// do próprio limite de tempo.
     #[serde(default)]
     pub segundos_parado: f64,
 }
+
+/// Mais caracteres da resposta da filha que voltam ao pai. O contexto da filha (as buscas, as
+/// páginas lidas, as tentativas) nunca volta; só a resposta, e cortada aqui se for enorme.
+pub const MAX_RESPOSTA_FILHA: usize = 12_000;
 
 #[async_trait]
 pub trait Delegador: Send + Sync {
@@ -96,7 +128,19 @@ pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
         d.execucao_id, d.estado
     );
     match (&d.resposta, d.estado) {
-        (Some(r), EstadoExecucao::Concluida) => (format!("{cab}\n\n{r}"), false),
+        (Some(r), EstadoExecucao::Concluida) => {
+            let n = r.chars().count();
+            let r = if n > MAX_RESPOSTA_FILHA {
+                let corte: String = r.chars().take(MAX_RESPOSTA_FILHA).collect();
+                format!(
+                    "{corte}\n\n[resposta cortada: {n} caracteres; a inteira está na execução {}]",
+                    d.execucao_id
+                )
+            } else {
+                r.clone()
+            };
+            (format!("{cab}\n\n{r}"), false)
+        }
         _ => {
             let motivo = d.erro.clone().unwrap_or_else(|| "sem resposta".into());
             (format!("{cab} Não concluiu: {motivo}"), true)
@@ -114,6 +158,8 @@ pub(crate) struct Delegacao {
     pub ganchos: Option<std::sync::Arc<crate::ganchos::GanchosAgente>>,
     pub observadores: Vec<std::sync::Arc<dyn crate::Observador>>,
     pub pasta: Option<std::path::PathBuf>,
+    /// 63.8: quem roda o juiz imutável no fechamento das cópias isoladas (`None`: desligado).
+    pub juiz: Option<std::sync::Arc<dyn crate::juiz_imutavel::Rodar + Send + Sync>>,
 }
 
 impl Delegacao {
@@ -130,7 +176,10 @@ impl Delegacao {
 
     /// Cria a filha, avisa (para o cockpit desenhar a árvore), espera e devolve o resultado
     /// com `dados` {execucao_id, estado, custo_usd, segundos_parado, falhou}.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "delegar precisa de chamada, argumentos, pai, orçamento e registro"
+    )]
     pub async fn delegar(
         &self,
         id_chamada: &str,
@@ -178,6 +227,7 @@ impl Delegacao {
         } else {
             tarefa
         };
+        let tarefa = com_regras_do_projeto(self.pasta.as_deref(), tarefa);
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
             bot_pai: pai.bot.clone(),
@@ -199,7 +249,7 @@ impl Delegacao {
                 return Err(ErroFerramenta::falhou(crate::ganchos::texto_bloqueio(&m)));
             }
         }
-        // F37.15: `isolar` dá à filha uma worktree própria do repositório do pai.
+        // F37.15: `isolar` dá à filha uma cópia própria do repositório do pai (F58.4: clone separado com quarentena).
         let mut pedido = pedido;
         let raiz = self.pasta.clone();
         if argumentos["isolar"].as_bool() == Some(true) {
@@ -213,28 +263,56 @@ impl Delegacao {
                 pai.id,
                 &uuid::Uuid::new_v4().simple().to_string()[..8]
             ));
-            let w = tokio::task::spawn_blocking(move || crate::worktree::criar(&raiz, &nome))
-                .await
-                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
-                .map_err(ErroFerramenta::falhou)?;
+            // F58.4: `escopo` limita as pastas que a filha pode mudar (conferido na quarentena).
+            let escopo: Vec<String> = argumentos["escopo"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            // 63.8: `verificar` liga o juiz imutável no fechamento; só corredor de testes.
+            let verificar = argumentos["verificar"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if let Some(v) = &verificar {
+                crate::juiz_imutavel::comando_permitido(v)
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+            }
+            let mut w = tokio::task::spawn_blocking(move || {
+                crate::worktree::criar_com_escopo(&raiz, &nome, escopo)
+            })
+            .await
+            .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+            .map_err(ErroFerramenta::falhou)?;
+            w.verificar = verificar;
             pedido.worktree = Some(w);
         }
         let worktree = pedido.worktree.clone();
         // Se esta chamada for abandonada no meio (cancelada de fora), a worktree ainda fecha.
-        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()));
+        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()), self.juiz.clone());
         let tarefa_curta: String = pedido.tarefa.chars().take(60).collect();
         let fechar = |id: String| {
-            let (raiz, w) = (raiz.clone(), worktree.clone());
+            let (raiz, w, juiz) = (raiz.clone(), worktree.clone(), self.juiz.clone());
             let msg = format!("subagente {id}: {tarefa_curta}");
             async move {
                 let (Some(raiz), Some(w)) = (raiz, w) else {
                     return None;
                 };
                 let w2 = w.clone();
-                let f =
-                    tokio::task::spawn_blocking(move || crate::worktree::fechar(&raiz, &w2, &msg))
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string()));
+                let f = tokio::task::spawn_blocking(move || {
+                    crate::worktree::fechar_com_juiz(
+                        &raiz,
+                        &w2,
+                        &msg,
+                        juiz.as_deref().map(|j| j as _),
+                    )
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
                 Some((crate::worktree::texto_para_o_pai(&w, &f), w, f.is_ok()))
             }
         };
@@ -285,6 +363,7 @@ impl Delegacao {
                 "estado": fim.estado,
                 "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
                 "segundos_parado": fim.segundos_parado,
+                "fontes_lidas": fim.fontes_lidas,
                 "falhou": falhou,
                 "worktree": isolada.map(|(_, w, ok)| serde_json::json!({
                     "pasta": w.pasta, "branch": w.branch, "base": w.base, "fechou": ok,
@@ -308,15 +387,46 @@ impl Drop for GuardaFilha {
 
 /// Fecha a worktree quando a chamada de `delegar` é largada antes do fim (o futuro foi
 /// cancelado de fora): sem isso, a worktree e a branch ficariam para trás.
-struct GuardaWorktree(Option<(std::path::PathBuf, crate::worktree::Worktree)>);
+/// O juiz vai junto: interromper não pode ser um jeito de a entrega entrar sem ser julgada.
+struct GuardaWorktree(
+    Option<(std::path::PathBuf, crate::worktree::Worktree)>,
+    Option<std::sync::Arc<dyn crate::juiz_imutavel::Rodar + Send + Sync>>,
+);
 
 impl Drop for GuardaWorktree {
     fn drop(&mut self) {
         if let Some((raiz, w)) = self.0.take() {
+            let juiz = self.1.take();
             std::thread::spawn(move || {
-                let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
+                let _ = crate::worktree::fechar_com_juiz(
+                    &raiz,
+                    &w,
+                    "subagente interrompido",
+                    juiz.as_deref().map(|j| j as _),
+                );
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod testes_54_17 {
+    use super::*;
+
+    #[test]
+    fn filha_comeca_pelo_worker_md_do_projeto() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(com_regras_do_projeto(Some(dir.path()), "t".into()), "t");
+        assert_eq!(com_regras_do_projeto(None, "t".into()), "t");
+        std::fs::write(dir.path().join("worker.md"), "nunca use unwrap").unwrap();
+        let t = com_regras_do_projeto(Some(dir.path()), "corrija o bug".into());
+        assert!(t.starts_with("Regras do projeto (worker.md)"), "{t}");
+        assert!(t.contains("nunca use unwrap") && t.ends_with("Sua tarefa:\ncorrija o bug"));
+        // O de `.zylos/` tem preferência.
+        std::fs::create_dir_all(dir.path().join(".zylos")).unwrap();
+        std::fs::write(dir.path().join(".zylos/worker.md"), "regra zylos").unwrap();
+        let t = com_regras_do_projeto(Some(dir.path()), "x".into());
+        assert!(t.contains("regra zylos") && !t.contains("unwrap"));
     }
 }
 
@@ -558,5 +668,22 @@ mod tests {
         );
         assert!(destino_acp(&c(json!({"tarefa": "x", "perfil": "revisor"}))).is_none());
         assert!(destino_acp(&c(json!({"tarefa": "x", "destino": "bot"}))).is_none());
+    }
+
+    #[test]
+    fn resposta_enorme_da_filha_volta_cortada() {
+        let d = Delegado {
+            execucao_id: "f1".into(),
+            estado: EstadoExecucao::Concluida,
+            resposta: Some("x".repeat(MAX_RESPOSTA_FILHA + 500)),
+            erro: None,
+            gasto: Gasto::default(),
+            fontes_lidas: vec![],
+            segundos_parado: 0.0,
+        };
+        let (t, falhou) = resultado_para_o_pai("pesquisador", &d);
+        assert!(!falhou);
+        assert!(t.chars().count() < MAX_RESPOSTA_FILHA + 300, "{}", t.len());
+        assert!(t.contains("resposta cortada") && t.contains("execução f1"));
     }
 }

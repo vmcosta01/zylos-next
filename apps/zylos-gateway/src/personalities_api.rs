@@ -9,7 +9,7 @@
 //! - `GET /personalities/divisions` — contagem por divisão
 //!
 //! O PersonalityRegistry usa rusqlite::Connection (não Send+Sync), então usamos
-//! wrapper com unsafe impl Send+Sync + spawn_blocking para acesso thread-safe.
+//! wrapper (Send+Sync pelos próprios tipos, sem `unsafe`; F58.12) + spawn_blocking.
 
 use crate::execucoes_api::problema_simples;
 use crate::identidade::{Identidade, IdentidadeAdmin};
@@ -29,8 +29,6 @@ use zylos_personalities::{Division, PersonalityProfile, PersonalityQuery, Person
 pub struct PersonalitiesHandleInner {
     pub registry: PersonalityRegistry,
 }
-unsafe impl Send for PersonalitiesHandleInner {}
-unsafe impl Sync for PersonalitiesHandleInner {}
 
 pub type PersonalitiesHandle = Arc<PersonalitiesHandleInner>;
 

@@ -79,6 +79,7 @@ fn pedido() -> PedidoExecucao {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 
@@ -231,5 +232,38 @@ async fn bifurcacao_nao_repete_o_comeco() {
         1,
         "{}",
         copia.sistema
+    );
+}
+
+/// F60.8: um ZYLOS.local.md troca só a seção de testes do ZYLOS.md e envolve o resto; a pilha
+/// diz o que aconteceu com cada arquivo.
+#[test]
+fn camadas_trocam_secao_e_pilha_relata() {
+    let d = tempfile::tempdir().unwrap();
+    escreve(
+        d.path(),
+        "ZYLOS.md",
+        "# Projeto\n\n## Testes\nrode tudo\n\n## Estilo\nsem tabs\n",
+    );
+    escreve(
+        d.path(),
+        "ZYLOS.local.md",
+        "---\nmodo: trocar\nsecao: Testes\n---\nrode só o crate meu",
+    );
+    let fontes = instrucoes::do_inicio(Some(d.path()), None, &mut Vec::new());
+    let bloco = instrucoes::bloco(&fontes, false);
+    assert!(bloco.contains("rode só o crate meu"), "{bloco}");
+    assert!(!bloco.contains("rode tudo"), "{bloco}");
+    assert!(bloco.contains("sem tabs"), "{bloco}");
+    assert!(!bloco.contains("modo: trocar"), "{bloco}");
+
+    let (_, pilha) = instrucoes::pilha_do_inicio(Some(d.path()), None);
+    assert_eq!(pilha.relatorio[0].origem, "ZYLOS.md");
+    assert_eq!(
+        pilha.relatorio[0].estados,
+        [camadas::Estado::SecaoTrocada {
+            secao: "Testes".into(),
+            por: "ZYLOS.local.md".into()
+        }]
     );
 }

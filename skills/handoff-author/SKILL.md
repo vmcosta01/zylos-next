@@ -28,6 +28,7 @@ metadata:
 ## Regras
 - Handoff é artefato salvo em disco, nunca verbal (Conceito #8)
 - Agente receptor confirma entendimento antes de executar
+- O handoff começa com data e hora (UTC) e manda conferir branches e PRs abertos antes de agir (54.17)
 - Track-record medido alimenta escolha de agentes (agent-track)
 - Cross-link: HANDOFF_[fase].md → IMPLEMENTATION_PLAN.md, → MEMORY.md
 
@@ -37,14 +38,14 @@ metadata:
 - Blockers não documentados = problema recorrente
 - Sem confirmação de entendimento = execução equivocada
 
-## Verificação Pós-Criação
-1. 5 seções presentes
-2. Paths de artefatos válidos
-3. Próximo passo claro e acionável
-4. Salvo em disco como HANDOFF_[fase].md
-
 ## No zylos
 - **Onde o resultado mora:** `docs/handoffs/HANDOFF_F<N>.md`.
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler handoff-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Verificação Pós-Criação
+1. 5 seções presentes
+2. Paths de artefatos válidos
+3. Próximo passo claro e acionável
+4. Salvo em disco como HANDOFF_[fase].md

@@ -54,15 +54,15 @@ metadata:
 - UPDATE DOCS esquecido = docs desatualizadas
 - Loop tratado como sugestão = violação sistêmica
 
+## No zylos
+- **Onde o resultado mora:** todo ciclo de trabalho.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler professional-loop` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. 9 etapas documentadas com artefatos
 2. Procedimento de enforcement definido
 3. Gate de bloqueio por etapa pulada configurado
 4. Links para handoff/memory/verification funcionam
 5. Teste de loop completo executado com sucesso
-
-## No zylos
-- **Onde o resultado mora:** todo ciclo de trabalho.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler professional-loop` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

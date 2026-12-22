@@ -6,6 +6,7 @@ description = "SaaS OAuth integration catalog for zylos-gateway"
 license = "MIT"
 
 [dependencies]
+zylos-egress = { workspace = true }
 zylos-migracoes = { workspace = true, features = ["sqlx"] }
 zylos-agent-shield = { workspace = true }
 # Async runtime
@@ -54,3 +55,6 @@ tokio-test = "0.4"
 tempfile = "3"
 mockall = "0.13"
 axum = { workspace = true }
+
+[lints]
+workspace = true

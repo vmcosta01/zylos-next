@@ -86,6 +86,19 @@ fn montar(nome: &str, itens: &[Value], max: usize, trecho: &[&str]) -> Vec<Searc
         .collect()
 }
 
+use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+
+/// Grava o recibo de saída antes do envio. Retorna erro formatado se bloqueado.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    let destino = Destino::de_url(TipoDestino::Web, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 /// SearXNG auto-hospedado.
 pub struct Searxng {
     base: String,
@@ -107,18 +120,21 @@ impl SearchProvider for Searxng {
         "searxng"
     }
     async fn search(&self, query: &str, max: usize) -> Result<Vec<SearchResult>> {
-        let r = self
+        let req = self
             .cliente
             .get(format!("{}/search", self.base))
             .query(&[("q", query), ("format", "json")])
-            .send()
-            .await
-            .map_err(|e| {
-                falha(
-                    "searxng",
-                    format!("{e} (o SearXNG está rodando em {}?)", self.base),
-                )
-            })?;
+            .build()
+            .map_err(|e| falha("searxng", e.to_string()))?;
+        let url_completa = req.url().to_string();
+        recibo_saida(&url_completa, url_completa.as_bytes(), "provedor:searxng")
+            .map_err(|e| falha("searxng", e))?;
+        let r = self.cliente.execute(req).await.map_err(|e| {
+            falha(
+                "searxng",
+                format!("{e} (o SearXNG está rodando em {}?)", self.base),
+            )
+        })?;
         let v = ler_json("searxng", "", r).await?;
         let itens = v["results"].as_array().cloned().unwrap_or_default();
         Ok(montar("searxng", &itens, max, &["content"]))
@@ -152,13 +168,20 @@ impl SearchProvider for Brave {
     }
     async fn search(&self, query: &str, max: usize) -> Result<Vec<SearchResult>> {
         let n = max.clamp(1, 20).to_string();
-        let r = self
+        let req = self
             .cliente
             .get(format!("{}/res/v1/web/search", self.base))
             .query(&[("q", query), ("count", n.as_str())])
             .header("X-Subscription-Token", &self.chave)
             .header("Accept", "application/json")
-            .send()
+            .build()
+            .map_err(|e| falha("brave", sem_chave(&e.to_string(), &self.chave)))?;
+        let url_completa = req.url().to_string();
+        recibo_saida(&url_completa, url_completa.as_bytes(), "provedor:brave")
+            .map_err(|e| falha("brave", sem_chave(&e, &self.chave)))?;
+        let r = self
+            .cliente
+            .execute(req)
             .await
             .map_err(|e| falha("brave", sem_chave(&e.to_string(), &self.chave)))?;
         let v = ler_json("brave", &self.chave, r).await?;
@@ -193,11 +216,18 @@ impl SearchProvider for Tavily {
         "tavily"
     }
     async fn search(&self, query: &str, max: usize) -> Result<Vec<SearchResult>> {
+        let corpo_json = json!({"query": query, "max_results": max.clamp(1, 20)});
+        let corpo_bytes =
+            serde_json::to_vec(&corpo_json).map_err(|e| falha("tavily", e.to_string()))?;
+        let url = format!("{}/search", self.base);
+        recibo_saida(&url, &corpo_bytes, "provedor:tavily")
+            .map_err(|e| falha("tavily", sem_chave(&e, &self.chave)))?;
         let r = self
             .cliente
-            .post(format!("{}/search", self.base))
+            .post(&url)
             .bearer_auth(&self.chave)
-            .json(&json!({"query": query, "max_results": max.clamp(1, 20)}))
+            .header("content-type", "application/json")
+            .body(corpo_bytes)
             .send()
             .await
             .map_err(|e| falha("tavily", sem_chave(&e.to_string(), &self.chave)))?;
@@ -233,15 +263,22 @@ impl SearchProvider for Exa {
         "exa"
     }
     async fn search(&self, query: &str, max: usize) -> Result<Vec<SearchResult>> {
+        let corpo_json = json!({
+            "query": query,
+            "numResults": max.clamp(1, 20),
+            "contents": {"text": {"maxCharacters": 500}}
+        });
+        let corpo_bytes =
+            serde_json::to_vec(&corpo_json).map_err(|e| falha("exa", e.to_string()))?;
+        let url = format!("{}/search", self.base);
+        recibo_saida(&url, &corpo_bytes, "provedor:exa")
+            .map_err(|e| falha("exa", sem_chave(&e, &self.chave)))?;
         let r = self
             .cliente
-            .post(format!("{}/search", self.base))
+            .post(&url)
             .header("x-api-key", &self.chave)
-            .json(&json!({
-                "query": query,
-                "numResults": max.clamp(1, 20),
-                "contents": {"text": {"maxCharacters": 500}}
-            }))
+            .header("content-type", "application/json")
+            .body(corpo_bytes)
             .send()
             .await
             .map_err(|e| falha("exa", sem_chave(&e.to_string(), &self.chave)))?;

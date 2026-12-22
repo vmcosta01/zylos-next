@@ -7,6 +7,9 @@
 //! - \[`Judge`\] / [`AdversarialPanel`]: Multi-judge deliberation (Sprint 3.2)
 //! - \[`TreeOfThoughts`\]: BFS/DFS reasoning exploration (Sprint 3.3)
 
+#![forbid(unsafe_code)]
+
+pub mod citacao;
 pub mod finding_validator;
 pub mod goal_contract;
 pub mod ground;

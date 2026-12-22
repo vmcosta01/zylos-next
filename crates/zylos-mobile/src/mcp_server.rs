@@ -170,7 +170,7 @@ impl Default for AuthConfig {
     fn default() -> Self {
         Self {
             api_key: std::env::var("ZYLOS_MCP_API_KEY").ok(),
-            jwt_secret: std::env::var("ZYLOS_JWT_SECRET").ok(),
+            jwt_secret: std::env::var("ZYLOS_AUTH_SECRET").ok(),
         }
     }
 }

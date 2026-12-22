@@ -3,6 +3,8 @@
 //! Provides a pluggable search engine that queries multiple providers concurrently,
 //! merges results by score, and deduplicates by URL.
 
+#![forbid(unsafe_code)]
+
 pub mod engine;
 pub mod error;
 pub mod provider;

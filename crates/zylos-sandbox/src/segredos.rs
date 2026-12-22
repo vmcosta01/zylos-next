@@ -153,6 +153,40 @@ impl Cofre {
     }
 }
 
+/// F56.12: o proxy de saída usa o cofre para trocar marcador por valor real.
+impl zylos_egress::saida::Injetor for Cofre {
+    fn trocar(
+        &self,
+        host: &str,
+        cabecalhos: &mut [(String, String)],
+        corpo: &mut Vec<u8>,
+    ) -> Vec<String> {
+        self.injetar(host, cabecalhos, corpo)
+            .into_iter()
+            .map(|t| t.segredo)
+            .collect()
+    }
+
+    fn negados(&self, cabecalhos: &[(String, String)], corpo: &[u8]) -> Vec<String> {
+        self.entradas
+            .iter()
+            .filter(|(_, e)| {
+                cabecalhos.iter().any(|(_, v)| v.contains(&e.marcador))
+                    || encontrar_bytes(corpo, e.marcador.as_bytes()).is_some()
+            })
+            .map(|(nome, _)| nome.clone())
+            .collect()
+    }
+
+    fn mascarar(&self, corpo: &mut Vec<u8>) {
+        self.mascarar_resposta(corpo);
+    }
+
+    fn segredos(&self) -> Vec<String> {
+        self.entradas.iter().map(|(nome, _)| nome.clone()).collect()
+    }
+}
+
 /// Verifica se um padrão de host casa com o host fornecido.
 /// Suporta curinga "*.x.com", ignora porta e diferença de maiúsculas.
 #[must_use]
@@ -279,6 +313,9 @@ mod testes {
         assert!(host_casa("API.OPENAI.COM", "api.openai.com"));
         assert!(host_casa("api.openai.com", "API.OPENAI.COM:443"));
         assert!(!host_casa("*.", "qualquer.coisa"));
+        // Rótulo vazio ou com caractere estranho também não vale (F58.8).
+        assert!(!host_casa("*.a..com", "x.a..com"));
+        assert!(!host_casa("*.a b.com", "x.a b.com"));
         assert!(!host_casa("*. ", "qualquer.coisa"));
         assert!(!host_casa("*..com", "x..com"));
     }

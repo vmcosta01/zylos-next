@@ -22,6 +22,32 @@ use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 
 use crate::identidade::Identidade;
 
+/// Assinatura ligada quando a variável de ambiente vale "1".
+pub(crate) fn assinatura_ligada() -> bool {
+    std::env::var("ZYLOS_APROVACAO_ASSINADA").as_deref() == Ok("1")
+}
+
+/// Extrai chaves separadas por vírgula de um texto, ignorando espaços e vazios.
+fn chaves_de(texto: &str) -> Vec<String> {
+    texto
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Lê as chaves cadastradas da variável de ambiente.
+fn chaves_cadastradas() -> Vec<String> {
+    let texto = std::env::var("ZYLOS_APROVACAO_CHAVES").unwrap_or_default();
+    chaves_de(&texto)
+}
+
+/// SHA-256 em hexadecimal dos argumentos do pedido.
+fn hash_argumentos(p: &ApprovalRequest) -> String {
+    zylos_approval::assinatura_local::hash_argumentos(&p.arguments_json)
+}
+
 fn sem_permissao() -> axum::response::Response {
     (
         axum::http::StatusCode::FORBIDDEN,
@@ -38,6 +64,14 @@ pub struct ApprovalsState {
     ponte: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
     /// Remediações do Sentinela esperando uma pessoa: decidir aqui decide no gate (F15.4).
     sentinela: Option<crate::sentinel_runtime::SentinelRuntimeHandle>,
+    /// F39.48: chaves públicas que podem assinar aprovações de alta consequência.
+    /// `None` = assinatura desligada (lida de `ZYLOS_APROVACAO_ASSINADA`/`_CHAVES`).
+    assinatura: Option<Arc<Vec<String>>>,
+    /// Nonces já usados e quando: uma assinatura vale uma vez. Os mais velhos que a
+    /// validade (com folga do relógio) saem a cada conferência, então não cresce sem fim.
+    nonces: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    /// Onde a correção de documento aprovada aqui registra a decisão (F33.15).
+    livro_correcao: crate::correcao_api::LivroDaCorrecao,
 }
 
 impl ApprovalsState {
@@ -47,7 +81,22 @@ impl ApprovalsState {
             bus: None,
             ponte: None,
             sentinela: None,
+            assinatura: assinatura_ligada().then(|| Arc::new(chaves_cadastradas())),
+            nonces: Arc::default(),
+            livro_correcao: Default::default(),
         }
+    }
+
+    /// A vaga do livro para as correções aprovadas na caixa.
+    pub fn com_livro_correcao(mut self, l: crate::correcao_api::LivroDaCorrecao) -> Self {
+        self.livro_correcao = l;
+        self
+    }
+
+    /// Liga a exigência de assinatura com estas chaves (testes e configuração explícita).
+    pub fn com_assinatura(mut self, chaves: Vec<String>) -> Self {
+        self.assinatura = Some(Arc::new(chaves));
+        self
     }
 
     /// O mesmo estado preso ao tenant de quem pede (F16): pedidos e regras de outro
@@ -354,11 +403,11 @@ struct HandledItem {
     rule_id: Option<String>,
 }
 
-/// `GET /approvals/handled` — pedidos que uma regra "sempre permitir" resolveu sem perguntar.
-async fn list_handled(
+/// `GET /aprovacoes/tratadas` — pedidos que uma regra "sempre permitir" resolveu sem perguntar.
+async fn listar_tratadas(
     State(state): State<ApprovalsState>,
     identidade: Identidade,
-) -> impl IntoResponse {
+) -> axum::response::Response {
     let state = state.do_tenant(&identidade.tenant);
 
     match state.store.list_auto_resolved(50).await {
@@ -390,7 +439,17 @@ async fn list_handled(
     }
 }
 
-/// `GET /approvals/rules` — regras permanentes criadas por "Sempre permitir".
+/// `GET /approvals/handled` — rota antiga; use `GET /aprovacoes/tratadas`.
+async fn list_handled(
+    state: State<ApprovalsState>,
+    identidade: Identidade,
+) -> axum::response::Response {
+    depreciada(
+        listar_tratadas(state, identidade).await,
+        "/aprovacoes/tratadas",
+    )
+}
+
 /// `GET /approvals/rules` — rota antiga; use `GET /aprovacoes/regras`.
 async fn list_rules(
     State(state): State<ApprovalsState>,
@@ -485,11 +544,17 @@ async fn aplicar_decisao(
     quem: Option<&str>,
     regra: Option<zylos_approval::regras::NovaRegra>,
 ) -> Result<String, axum::http::StatusCode> {
-    aplicar_decisao_com(state, identidade, id, decision, motivo, quem, regra, None).await
+    aplicar_decisao_com(
+        state, identidade, id, decision, motivo, quem, regra, None, None,
+    )
+    .await
 }
 
 /// Como [`aplicar_decisao`], com a opção escolhida quando o pedido é um cartão de projeto.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a assinatura espelha os campos da decisão"
+)]
 async fn aplicar_decisao_com(
     state: &ApprovalsState,
     identidade: &Identidade,
@@ -499,8 +564,57 @@ async fn aplicar_decisao_com(
     quem: Option<&str>,
     regra: Option<zylos_approval::regras::NovaRegra>,
     opcao: Option<usize>,
+    assinada: Option<&zylos_approval::assinatura_local::DecisaoAssinada>,
 ) -> Result<String, axum::http::StatusCode> {
     use axum::http::StatusCode;
+
+    // F39.48: exige assinatura local nas aprovações de alta consequência.
+    if let (Some(chaves), true) = (
+        state.assinatura.clone(),
+        decision != ApprovalDecision::Refuse,
+    ) {
+        // Fecha na dúvida: sem ler o pedido não há como saber se exige assinatura. E só
+        // pedido pendente gasta o nonce (decidido/vencido devolve o erro de sempre abaixo).
+        let pedido = match state.store.get(id).await {
+            Ok(p) => p,
+            Err(zylos_approval::ApprovalError::NotFound(_)) => return Err(StatusCode::NOT_FOUND),
+            Err(e) => {
+                tracing::error!(error = %e, "falha ao ler pedido para conferir assinatura");
+                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        };
+        if pedido.status == "pending"
+            && zylos_approval::assinatura_local::exige_assinatura(&pedido.action_category)
+        {
+            let Some(ass) = assinada else {
+                return Err(StatusCode::PRECONDITION_REQUIRED);
+            };
+            if ass.decisao != decision.as_str() {
+                tracing::warn!(motivo = "decisao divergente na assinatura", %id);
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let h = hash_argumentos(&pedido);
+            let agora = chrono::Utc::now();
+            // O cadeado fica preso da conferência até guardar o nonce: duas decisões
+            // com a mesma assinatura ao mesmo tempo não passam as duas.
+            let mut nonces = state.nonces.lock().unwrap_or_else(|e| e.into_inner());
+            let validade = std::time::Duration::from_secs(300 + 120);
+            nonces.retain(|_, quando| quando.elapsed() < validade);
+            let vistos: std::collections::HashSet<String> = nonces.keys().cloned().collect();
+            match zylos_approval::assinatura_local::conferir(
+                ass, id, &h, &chaves, agora, 300, &vistos,
+            ) {
+                Ok(()) => {
+                    nonces.insert(ass.nonce.clone(), std::time::Instant::now());
+                }
+                Err(recusa) => {
+                    tracing::warn!(?recusa, %id, "assinatura recusada");
+                    return Err(StatusCode::FORBIDDEN);
+                }
+            }
+        }
+    }
+
     // F21: o bloco `humano` que guarda uma revogação no cofre só é decidido por dono ou
     // admin do tenant (a mesma regra da rota do cofre); senão um operador escreveria o
     // fluxo e aprovaria o próprio pedido.
@@ -540,7 +654,7 @@ async fn aplicar_decisao_com(
     if decision != ApprovalDecision::Refuse {
         if let Ok(pedido) = state.store.get(id).await {
             if pedido.tool_name == crate::correcao_api::FERRAMENTA_CORRECAO {
-                crate::correcao_api::aprovado_na_caixa(&pedido, quem).await;
+                crate::correcao_api::aprovado_na_caixa(&pedido, quem, &state.livro_correcao).await;
             }
         }
     }
@@ -608,6 +722,31 @@ async fn resolve_approval(
             &sucessora,
         );
     };
+    if decision == ApprovalDecision::AllowAlways {
+        // A mesma regra da rota nova: risco alto não vira "sempre permitir".
+        // Sem conseguir ler o pedido, não arrisca criar a regra (falha fechada).
+        let categoria = match state.store.get(&body.approval_id).await {
+            Ok(p) => p.action_category,
+            Err(zylos_approval::ApprovalError::NotFound(_)) => {
+                return depreciada(
+                    axum::http::StatusCode::NOT_FOUND.into_response(),
+                    &sucessora,
+                )
+            }
+            Err(_) => {
+                return depreciada(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                    &sucessora,
+                )
+            }
+        };
+        if !zylos_contrato::aprovacoes::Risco::da_categoria(&categoria).permite_regra() {
+            return depreciada(
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+                &sucessora,
+            );
+        }
+    }
     let resp = match aplicar_decisao(
         &state,
         &identidade,
@@ -1005,6 +1144,9 @@ struct CorpoDecidir {
     /// recomendada). Negar retira o cartão.
     #[serde(default)]
     opcao: Option<usize>,
+    /// Assinatura local para decisões de alta consequência (F39.48).
+    #[serde(default)]
+    assinada: Option<zylos_approval::assinatura_local::DecisaoAssinada>,
 }
 
 /// Lê o corpo de decisão: a decisão e, com `lembrar: bot|sempre`, a regra a criar.
@@ -1036,6 +1178,12 @@ fn decisao_do_corpo(
     Ok((decision, regra))
 }
 
+/// Risco alto (pagamento, deploy, assinatura) nunca vira regra "sempre permitir": sempre
+/// pergunta (decisão D1). Antes só o cockpit escondia o botão; agora o gateway recusa (422).
+fn regra_proibida(categoria: &str, regra: &Option<zylos_approval::regras::NovaRegra>) -> bool {
+    regra.is_some() && !zylos_contrato::aprovacoes::Risco::da_categoria(categoria).permite_regra()
+}
+
 /// `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` — a rota única de decisão.
 async fn decidir_aprovacao(
     State(state): State<ApprovalsState>,
@@ -1059,6 +1207,9 @@ async fn decidir_aprovacao(
         Ok(d) => d,
         Err(st) => return st.into_response(),
     };
+    if regra_proibida(&pedido.action_category, &regra) {
+        return axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
     if crate::caixa_aprovacoes::cartao_do_pedido(&pedido).is_some() {
         // Cartão não vira regra "sempre permitir", e a opção precisa existir.
         regra = None;
@@ -1081,6 +1232,7 @@ async fn decidir_aprovacao(
         c.decidido_por.as_deref(),
         regra,
         c.opcao,
+        c.assinada.as_ref(),
     )
     .await
     {
@@ -1131,6 +1283,12 @@ async fn decidir_grupo(
         Ok(d) => d,
         Err(st) => return st.into_response(),
     };
+    if pendentes
+        .iter()
+        .any(|p| regra_proibida(&p.action_category, &regra))
+    {
+        return axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
     let (mut decididos, mut falhas) = (Vec::new(), Vec::new());
     for p in pendentes {
         match aplicar_decisao(
@@ -1226,6 +1384,7 @@ pub fn create_approvals_router(state: ApprovalsState) -> Router {
         .route("/aprovacoes/grupos", get(listar_grupos))
         .route("/aprovacoes/grupos/:hash/decidir", post(decidir_grupo))
         .route("/aprovacoes/regras", get(listar_regras))
+        .route("/aprovacoes/tratadas", get(listar_tratadas))
         .route("/aprovacoes/regras/:id/revogar", post(revogar_regra))
         .route("/aprovacoes/:id", get(obter_aprovacao))
         .route("/aprovacoes/:id/decidir", post(decidir_aprovacao))
@@ -1982,6 +2141,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn risco_alto_nao_vira_regra_e_tratadas_tem_rota_unica() {
+        let (state, _store) = setup().await;
+        let app = create_approvals_router(state);
+        let (st, _, v) = pedir_json(
+            &app,
+            "POST",
+            "/approvals",
+            Some(serde_json::json!({
+                "bot_id": "b1", "tool_name": "pagar",
+                "action_category": "payment", "summary": "Pagar",
+                "arguments_json": "{}"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        let decidir = format!("/aprovacoes/{id}/decidir");
+        for lembrar in ["bot", "sempre"] {
+            let corpo = serde_json::json!({"decisao": "aprovar", "lembrar": lembrar});
+            let (st, _, _) = pedir_json(&app, "POST", &decidir, Some(corpo)).await;
+            assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{lembrar}");
+        }
+        // Aprovar só desta vez continua valendo.
+        let corpo = serde_json::json!({"decisao": "aprovar", "lembrar": "nunca"});
+        let (st, _, _) = pedir_json(&app, "POST", &decidir, Some(corpo)).await;
+        assert_eq!(st, StatusCode::OK);
+
+        let (st, h, v) = pedir_json(&app, "GET", "/aprovacoes/tratadas", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(h.get("deprecation").is_none());
+        assert!(v["items"].is_array(), "{v}");
+        let (_, h, _) = pedir_json(&app, "GET", "/approvals/handled", None).await;
+        assert!(h.get("deprecation").is_some());
+    }
+
+    #[tokio::test]
     async fn rota_unica_lista_mostra_e_decide() {
         let (state, store) = setup().await;
         let id = pedido_novo(&store, "bot-a").await;
@@ -2235,5 +2430,106 @@ mod tests {
         assert_eq!(h["deprecation"], "true");
         let h = store.historico_de_regras().await.unwrap();
         assert_eq!(h[0].revogada_por.as_deref(), Some("ana"));
+    }
+
+    /// F39.48: com a assinatura ligada, aprovar um envio exige decisão assinada por chave
+    /// cadastrada, presa a este pedido e a estes argumentos, e cada assinatura vale uma vez.
+    #[tokio::test]
+    async fn aprovacao_de_alta_consequencia_exige_assinatura() {
+        use zylos_approval::assinatura_local::ChaveLocal;
+        let d = tempfile::tempdir().unwrap();
+        let chave = ChaveLocal::abrir_ou_criar(&d.path().join("chave")).unwrap();
+        let outra = ChaveLocal::abrir_ou_criar(&d.path().join("outra")).unwrap();
+        let (state, store) = setup().await;
+        let state = state.com_assinatura(vec![chave.publica_hex()]);
+        let criar = || CreateApprovalRequest {
+            bot_id: "b".into(),
+            tool_name: "enviar_email".into(),
+            action_category: "send_message".into(),
+            summary: "envio".into(),
+            arguments_json: r#"{"para":"x"}"#.into(),
+            expires_in_seconds: Some(300),
+            ..Default::default()
+        };
+        let id = store.create(criar()).await.unwrap();
+        let app = create_approvals_router(state);
+        let decidir = |id: &str, corpo: serde_json::Value| {
+            Request::post(format!("/aprovacoes/{id}/decidir"))
+                .header("content-type", "application/json")
+                .body(Body::from(corpo.to_string()))
+                .unwrap()
+        };
+        let hash = hash_argumentos(&store.get(&id).await.unwrap());
+
+        // Sem assinatura: 428.
+        let r = app
+            .clone()
+            .oneshot(decidir(&id, serde_json::json!({"decisao": "aprovar"})))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::PRECONDITION_REQUIRED);
+        // Chave não cadastrada: 403.
+        let a = outra.assinar(&id, "allow_once", &hash, chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": a}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // Argumentos diferentes dos assinados: 403.
+        let a = chave.assinar(&id, "allow_once", &"0".repeat(64), chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": a}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // Decisão assinada diferente da pedida: 403.
+        let a = chave.assinar(&id, "allow_always", &hash, chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": a}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        assert_eq!(store.get(&id).await.unwrap().status, "pending");
+        // Certa: decide.
+        let boa = chave.assinar(&id, "allow_once", &hash, chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": boa}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_ne!(store.get(&id).await.unwrap().status, "pending");
+        // A mesma assinatura em outro pedido não serve (outro id e nonce já usado).
+        let id2 = store.create(criar()).await.unwrap();
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id2,
+                serde_json::json!({"decisao": "aprovar", "assinada": boa}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // Negar não precisa de assinatura.
+        let r = app
+            .oneshot(decidir(&id2, serde_json::json!({"decisao": "negar"})))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
     }
 }

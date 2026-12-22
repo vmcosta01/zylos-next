@@ -7,7 +7,7 @@
 
 use regex::Regex;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,14 @@ pub const TTL_PADRAO: Duration = Duration::from_secs(30 * 60);
 
 /// Vida máxima absoluta: 8 × TTL desde a inserção, mesmo com leituras.
 pub const MULTIPLICADOR_VIDA_MAX: u32 = 8;
+
+/// 57.8: teto de bytes do depósito; acima dele sai o menos usado que nenhuma execução viva
+/// segura.
+pub const TETO_BYTES: usize = 500 * 1024 * 1024;
+
+/// 57.8: o que uma execução viva segura não expira, mas um dono esquecido (execução que caiu
+/// sem `soltar`) não segura para sempre.
+pub const VIDA_SEGURADA: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Quantas inserções entre varreduras de expiração.
 const VARREDURA_A_CADA: u64 = 64;
@@ -54,6 +62,29 @@ struct Entrada {
     texto: String,
     inserido: Instant,
     ultimo_uso: Instant,
+    /// Execuções vivas que citam esta saída (57.8).
+    donos: HashSet<String>,
+}
+
+impl Entrada {
+    fn nova(texto: &str, agora: Instant) -> Self {
+        Self {
+            texto: texto.to_string(),
+            inserido: agora,
+            ultimo_uso: agora,
+            donos: HashSet::new(),
+        }
+    }
+
+    /// Segurada por execução viva: só a vida de [`VIDA_SEGURADA`]; solta: janela ociosa
+    /// `ttl` e vida máxima 8 × `ttl`.
+    fn viva(&self, agora: Instant, ttl: Duration) -> bool {
+        let idade = agora.duration_since(self.inserido);
+        if !self.donos.is_empty() {
+            return idade <= VIDA_SEGURADA;
+        }
+        idade <= ttl * MULTIPLICADOR_VIDA_MAX && agora.duration_since(self.ultimo_uso) <= ttl
+    }
 }
 
 /// Depósito em memória. Guardar é idempotente (mesma chave = mesmo texto).
@@ -61,6 +92,7 @@ pub struct DepositoMemoria {
     mapa: Mutex<HashMap<String, Entrada>>,
     ttl: Duration,
     insercoes: Mutex<u64>,
+    teto_bytes: usize,
 }
 
 impl DepositoMemoria {
@@ -73,6 +105,20 @@ impl DepositoMemoria {
             mapa: Mutex::new(HashMap::new()),
             ttl,
             insercoes: Mutex::new(0),
+            teto_bytes: TETO_BYTES,
+        }
+    }
+
+    /// Outro teto de bytes (testes).
+    pub fn com_teto(mut self, bytes: usize) -> Self {
+        self.teto_bytes = bytes;
+        self
+    }
+
+    fn travar(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entrada>> {
+        match self.mapa.lock() {
+            Ok(m) => m,
+            Err(e) => e.into_inner(),
         }
     }
 
@@ -82,13 +128,9 @@ impl DepositoMemoria {
             Ok(m) => m,
             Err(e) => e.into_inner(),
         };
-        let vida_max = self.ttl * MULTIPLICADOR_VIDA_MAX;
         let chaves_mortas: Vec<String> = mapa
             .iter()
-            .filter(|(_, e)| {
-                agora.duration_since(e.inserido) > vida_max
-                    || agora.duration_since(e.ultimo_uso) > self.ttl
-            })
+            .filter(|(_, e)| !e.viva(agora, self.ttl))
             .map(|(k, _)| k.clone())
             .collect();
         for k in chaves_mortas {
@@ -111,24 +153,29 @@ impl Deposito for DepositoMemoria {
             Ok(m) => m,
             Err(e) => e.into_inner(),
         };
-        let vida_max = self.ttl * MULTIPLICADOR_VIDA_MAX;
         match mapa.get_mut(chave) {
-            Some(e)
-                if agora.duration_since(e.inserido) <= vida_max
-                    && agora.duration_since(e.ultimo_uso) <= self.ttl =>
-            {
+            Some(e) if e.viva(agora, self.ttl) => {
                 e.texto = texto.to_string();
                 e.ultimo_uso = agora;
             }
             _ => {
-                mapa.insert(
-                    chave.to_string(),
-                    Entrada {
-                        texto: texto.to_string(),
-                        inserido: agora,
-                        ultimo_uso: agora,
-                    },
-                );
+                mapa.insert(chave.to_string(), Entrada::nova(texto, agora));
+            }
+        }
+        // 57.8: acima do teto, sai o menos usado que ninguém segura (nunca o que acabou de
+        // entrar nem o de uma execução viva).
+        let mut total: usize = mapa.values().map(|e| e.texto.len()).sum();
+        while total > self.teto_bytes {
+            let Some(k) = mapa
+                .iter()
+                .filter(|(k, e)| k.as_str() != chave && e.donos.is_empty())
+                .min_by_key(|(_, e)| e.ultimo_uso)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(e) = mapa.remove(&k) {
+                total -= e.texto.len();
             }
         }
         drop(mapa);
@@ -149,14 +196,9 @@ impl Deposito for DepositoMemoria {
             Ok(m) => m,
             Err(e) => e.into_inner(),
         };
-        let ttl = self.ttl;
-        let vida_max = ttl * MULTIPLICADOR_VIDA_MAX;
         let morta = match mapa.get(chave) {
             None => true,
-            Some(e) => {
-                agora.duration_since(e.inserido) > vida_max
-                    || agora.duration_since(e.ultimo_uso) > ttl
-            }
+            Some(e) => !e.viva(agora, self.ttl),
         };
         if morta {
             mapa.remove(chave);
@@ -179,6 +221,28 @@ impl Deposito for DepositoMemoria {
     fn ttl(&self) -> Duration {
         self.ttl
     }
+
+    fn segurar(&self, dono: &str, chaves: &[String]) {
+        let agora = Instant::now();
+        let mut mapa = self.travar();
+        for c in chaves {
+            // Só segura o que ainda vale: uma saída já vencida não ganha vida nova.
+            if let Some(e) = mapa.get_mut(c).filter(|e| e.viva(agora, self.ttl)) {
+                e.donos.insert(dono.to_string());
+            }
+        }
+    }
+
+    fn soltar(&self, dono: &str) {
+        let agora = Instant::now();
+        let mut mapa = self.travar();
+        for e in mapa.values_mut() {
+            // Solta a partir de agora: a janela ociosa recomeça.
+            if e.donos.remove(dono) && e.donos.is_empty() {
+                e.ultimo_uso = agora;
+            }
+        }
+    }
 }
 
 /// Depósito: guardar é idempotente; TTL é janela OCIOSA; vida máxima 8 × TTL.
@@ -190,6 +254,11 @@ pub trait Deposito: Send + Sync {
     fn ttl(&self) -> Duration {
         TTL_PADRAO
     }
+    /// 57.8: a execução `dono` (viva) cita estas saídas: elas não expiram nem saem pelo teto
+    /// até [`Deposito::soltar`].
+    fn segurar(&self, _dono: &str, _chaves: &[String]) {}
+    /// A execução `dono` acabou: o que ela segurava volta à regra comum.
+    fn soltar(&self, _dono: &str) {}
 }
 
 // ---------- compactação ----------
@@ -284,6 +353,12 @@ pub fn compactar(
         }
     }
 
+    // F44.4: contagens por molde, raras e extremos quando a saída tem forma repetitiva.
+    if let Some(forma) = crate::forma::resumo(texto) {
+        partes.push(String::new());
+        partes.push(forma);
+    }
+
     // Seção de erros/avisos.
     if !com_erro.is_empty() {
         partes.push(String::new());
@@ -330,6 +405,44 @@ fn juntar_linhas(linhas: &[&str], de_linha: usize, com_numeros: bool) -> String 
 
 // ---------- recuperação ----------
 
+/// Folga para o cabeçalho da página dentro de `max_chars`.
+const CABECALHO_PAGINA: usize = 120;
+
+/// 57.9: a página de `texto` que começa no byte `inicio`, com até `max_chars` (menos o
+/// cabeçalho) bytes, cortada no último fim de linha da segunda metade da janela quando há
+/// um (senão no último limite de caractere). O cabeçalho diz `bytes a-b de N`; os trechos
+/// depois do cabeçalho, juntos em ordem, são o texto exato.
+pub fn pagina_bytes(texto: &str, inicio: usize, max_chars: usize) -> Result<String, String> {
+    let n = texto.len();
+    if inicio > n || !texto.is_char_boundary(inicio) {
+        return Err(format!(
+            "a_partir_de={inicio} não é um começo de página válido (o texto tem {n} bytes; use o número que a página anterior deu)"
+        ));
+    }
+    let janela = max_chars.saturating_sub(CABECALHO_PAGINA).max(64);
+    let mut fim = (inicio + janela).min(n);
+    while !texto.is_char_boundary(fim) {
+        fim -= 1;
+    }
+    if fim < n {
+        if let Some(q) = texto[inicio..fim].rfind('\n') {
+            if q + 1 > janela / 2 {
+                fim = inicio + q + 1;
+            }
+        }
+    }
+    if fim == inicio && fim < n {
+        // Janela menor que um caractere: avança um caractere inteiro.
+        fim += texto[inicio..].chars().next().map_or(1, char::len_utf8);
+    }
+    let cabecalho = if fim < n {
+        format!("[bytes {inicio}-{fim} de {n}; continue com a_partir_de={fim}]")
+    } else {
+        format!("[bytes {inicio}-{fim} de {n}; fim]")
+    };
+    Ok(format!("{cabecalho}\n{}", &texto[inicio..fim]))
+}
+
 /// Pedido da ferramenta `contexto.recuperar`.
 pub fn recuperar(
     pedido: &serde_json::Value,
@@ -360,6 +473,17 @@ pub fn recuperar_limitado(
                 deposito.ttl().as_secs().div_ceil(60)
             )
         })?;
+
+    // 57.9: a saída inteira, em ordem, por bytes.
+    if let Some(inicio) = pedido.get("a_partir_de").and_then(|v| v.as_u64()) {
+        if ["busca", "de", "ate"]
+            .iter()
+            .any(|k| pedido.get(*k).is_some())
+        {
+            return Err("\"a_partir_de\" não combina com \"busca\", \"de\" ou \"ate\"".into());
+        }
+        return pagina_bytes(&texto, inicio as usize, max_chars);
+    }
 
     let linhas = separar_linhas(&texto);
     let total = linhas.len();
@@ -757,5 +881,134 @@ mod tests {
         )
         .unwrap_err();
         assert!(erro.contains("5 min"), "{erro}");
+    }
+
+    #[test]
+    fn saida_de_execucao_viva_nao_expira_e_volta_a_regra_ao_soltar() {
+        let d = DepositoMemoria::com_ttl(Duration::from_secs(60));
+        let t0 = Instant::now();
+        d.guardar_em("a", "texto a", t0);
+        d.guardar_em("b", "texto b", t0);
+        d.segurar("exec-1", &["a".to_string()]);
+        // Bem depois da janela ociosa e da vida máxima (8 min): a segurada continua.
+        let depois = t0 + Duration::from_secs(20 * 60);
+        assert_eq!(d.ler_em("a", depois).as_deref(), Some("texto a"));
+        assert_eq!(d.ler_em("b", depois), None);
+        d.soltar("exec-1");
+        // Solta, a janela ociosa recomeça agora: ainda está lá logo em seguida.
+        assert!(d.ler_em("a", Instant::now()).is_some());
+    }
+
+    #[test]
+    fn teto_de_bytes_tira_o_menos_usado_e_nunca_o_segurado() {
+        let d = DepositoMemoria::novo().com_teto(30);
+        let t0 = Instant::now();
+        d.guardar_em("velho", &"v".repeat(10), t0);
+        d.segurar("exec-viva", &["velho".to_string()]);
+        d.guardar_em("meio", &"m".repeat(10), t0 + Duration::from_secs(1));
+        d.guardar_em("usado", &"u".repeat(10), t0 + Duration::from_secs(2));
+        // Uma leitura renova o último uso de "meio".
+        assert!(d.ler_em("meio", t0 + Duration::from_secs(3)).is_some());
+        d.guardar_em("novo", &"n".repeat(10), t0 + Duration::from_secs(4));
+        let agora = t0 + Duration::from_secs(5);
+        assert!(d.ler_em("velho", agora).is_some(), "o segurado não sai");
+        assert!(d.ler_em("usado", agora).is_none(), "o menos usado sai");
+        assert!(d.ler_em("meio", agora).is_some());
+        assert!(d.ler_em("novo", agora).is_some());
+    }
+
+    #[test]
+    fn chave_desconhecida_devolve_vazio() {
+        let d = DepositoMemoria::novo();
+        d.guardar_em("abc", "ultimo texto guardado", Instant::now());
+        let r = recuperar(
+            &serde_json::json!({"chave": "nao-existe"}),
+            &d,
+            Instant::now(),
+        );
+        let erro = r.expect_err("chave errada não devolve nada");
+        assert!(!erro.contains("ultimo texto guardado"));
+    }
+
+    fn juntar_paginas(texto: &str, max: usize) -> (String, usize) {
+        let mut juntas = String::new();
+        let mut a = 0;
+        let mut chamadas = 0;
+        loop {
+            chamadas += 1;
+            let p = pagina_bytes(texto, a, max).expect("página");
+            let (cab, corpo) = p.split_once('\n').expect("cabeçalho");
+            juntas.push_str(corpo);
+            match cab.split("a_partir_de=").nth(1) {
+                Some(r) => a = r.trim_end_matches(']').parse().expect("número"),
+                None => return (juntas, chamadas),
+            }
+            assert!(chamadas < 10_000, "não termina");
+        }
+    }
+
+    #[test]
+    fn paginas_juntas_sao_o_texto_exato() {
+        // Propriedade em vários textos e tamanhos de janela (inclui UTF-8 de vários bytes,
+        // linhas longas e texto sem fim de linha).
+        let mut semente: u64 = 57;
+        let mut proximo = || {
+            semente ^= semente << 13;
+            semente ^= semente >> 7;
+            semente ^= semente << 17;
+            semente
+        };
+        let pedacos = [
+            "linha",
+            "\n",
+            "ç",
+            "ã",
+            "🦀",
+            "{\"a\": 1}",
+            " ",
+            "\r\n",
+            "x".repeat(300).leak(),
+        ];
+        for _ in 0..200 {
+            let mut t = String::new();
+            for _ in 0..(proximo() % 400) {
+                t.push_str(pedacos[(proximo() % pedacos.len() as u64) as usize]);
+            }
+            let max = 1 + (proximo() % 700) as usize;
+            assert_eq!(juntar_paginas(&t, max).0, t, "max={max}");
+        }
+    }
+
+    #[test]
+    fn documento_de_24_5_kb_em_duas_chamadas() {
+        let doc: String = (0..1200)
+            .map(|i| format!("registro {i:04}: valor {}\n", i * 7))
+            .collect::<String>();
+        let doc = &doc[..24_500.min(doc.len())];
+        assert!(doc.len() >= 24_000);
+        let (juntas, chamadas) = juntar_paginas(doc, 20_000);
+        assert_eq!(juntas, doc);
+        assert!(chamadas <= 2, "{chamadas}");
+        let d = DepositoMemoria::novo();
+        let k = chave(doc);
+        d.guardar_em(&k, doc, Instant::now());
+        let r = recuperar_limitado(
+            &serde_json::json!({"chave": k, "a_partir_de": 0}),
+            &d,
+            Instant::now(),
+            20_000,
+        )
+        .unwrap();
+        assert!(
+            r.starts_with("[bytes 0-") && r.contains(&format!(" de {}", doc.len())),
+            "{}",
+            &r[..80]
+        );
+        assert!(recuperar(
+            &serde_json::json!({"chave": k, "a_partir_de": 3, "de": 1}),
+            &d,
+            Instant::now()
+        )
+        .is_err());
     }
 }

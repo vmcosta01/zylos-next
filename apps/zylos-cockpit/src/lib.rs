@@ -5,6 +5,7 @@
 //! wasm-bindgen. A lógica real da UI vive em `main.rs` e nos componentes
 //! Leptos; este arquivo re-exporta o necessário para o build WASM funcionar.
 #![recursion_limit = "256"]
+#![forbid(unsafe_code)]
 
 // Sem `#[wasm_bindgen(start)]` aqui: o binário (`main.rs`) importa esta lib e,
 // se a lib tivesse um start, o wasm-bindgen o usaria NO LUGAR de `main()` — o
@@ -50,6 +51,7 @@ pub mod gateway_config;
 pub mod nativo;
 
 /// HTTP autenticado ao gateway (GET/POST/DELETE JSON).
+pub mod contrato;
 pub mod gateway_http;
 
 /// Traduções pt-BR / en-US.
@@ -65,3 +67,15 @@ pub mod comandos;
 pub mod spring;
 
 pub mod ui_error;
+
+/// Avisa o gateway de que a pessoa está no cockpit (F56.10).
+pub mod presenca;
+
+/// Atalhos por contexto e os da pessoa (F62.5).
+pub mod atalhos;
+
+// Lista que só desenha o que aparece, para conversas longas (F62.6): a doc fica no módulo.
+pub mod lista_virtual;
+
+/// Teclado por padrão nos componentes (F56.17): setas, Home/End e digitar para buscar.
+pub mod teclado;

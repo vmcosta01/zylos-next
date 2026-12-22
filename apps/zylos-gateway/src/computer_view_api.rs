@@ -29,7 +29,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use zylos_computer_view::{
-    schema::{CreateSessionRequest, SessionState, TakeControlRequest},
+    schema::{ComputerSession, CreateSessionRequest, SessionState, TakeControlRequest},
     session::ComputerSessionManager,
 };
 
@@ -51,8 +51,6 @@ pub struct ComputerViewHandle {
 }
 
 // Safety: ComputerSessionManager wraps a DashMap which is Sync.
-unsafe impl Send for ComputerViewHandle {}
-unsafe impl Sync for ComputerViewHandle {}
 
 impl ComputerViewHandle {
     pub fn new() -> Self {
@@ -175,7 +173,7 @@ pub fn spawn_captura_local(handle: ComputerViewHandle, intervalo: std::time::Dur
             let h = handle.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 rodada_de_captura(&h, |id| {
-                    let d = h.manager.capture_screenshot(id)?;
+                    let d = h.manager.capture_screenshot(id).map_err(String::from)?;
                     base64::engine::general_purpose::STANDARD
                         .decode(d.image_base64)
                         .map_err(|e| e.to_string())
@@ -638,15 +636,35 @@ async fn take_control(
         return tela_da_maquina();
     }
     match handle.manager.take_control(&id, req) {
-        Ok(session) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "session": session })),
-        )
-            .into_response(),
+        Ok(session) => {
+            avisar_agente_que_assumiu(&session);
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "session": session })),
+            )
+                .into_response()
+        }
         Err(e) => {
             error_response(StatusCode::CONFLICT, "control_unavailable", Some(e)).into_response()
         }
     }
+}
+
+/// F56.16: o bot da sessão para de mexer na tela enquanto a pessoa estiver no controle
+/// (a marca vence junto com a concessão).
+fn avisar_agente_que_assumiu(session: &ComputerSession) {
+    let Some(lease) = &session.control_lease else {
+        return;
+    };
+    let validade = chrono::DateTime::parse_from_rfc3339(&lease.expires_at)
+        .inspect_err(|e| tracing::warn!("concessão com prazo ilegível ({e}): marca sem prazo"))
+        .ok()
+        .and_then(|ate| {
+            (ate.with_timezone(&chrono::Utc) - chrono::Utc::now())
+                .to_std()
+                .ok()
+        });
+    zylos_agente::humano::assumiu(&session.bot_id, &lease.user_id, validade);
 }
 
 /// Body para liberar controle.
@@ -666,7 +684,10 @@ async fn release_control(
         return nao_encontrada(&id);
     }
     match handle.manager.release_control(&id, &body.user_id) {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(session) => {
+            zylos_agente::humano::devolveu(&session.bot_id);
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => error_response(StatusCode::CONFLICT, "release_failed", Some(e)).into_response(),
     }
 }
@@ -731,10 +752,13 @@ async fn get_screenshot(
                 };
             (StatusCode::OK, [(header::CONTENT_TYPE, "image/png")], bytes).into_response()
         }
-        Err(e) if e.contains("not found") => {
-            error_response(StatusCode::NOT_FOUND, "session_not_found", Some(e)).into_response()
-        }
-        Err(e) => error_response(
+        Err(e @ zylos_computer_view::ErroCaptura::SessaoInexistente(_)) => error_response(
+            StatusCode::NOT_FOUND,
+            "session_not_found",
+            Some(e.to_string()),
+        )
+        .into_response(),
+        Err(zylos_computer_view::ErroCaptura::Tela(e)) => error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "screenshot_unavailable",
             Some(e),

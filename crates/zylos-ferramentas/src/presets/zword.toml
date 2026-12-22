@@ -1,0 +1,34 @@
+# Preset F65.20: zword (sai2fast/zword, Apache-2.0) como servidor MCP opcional para
+# "o que faz este programa". O zylos não constrói descompilador: usa o `zword-mcp` baixado
+# da página de versões oficial do projeto.
+# `zylos-cli mcp preset zword --sha256 <hash>` acrescenta este servidor ao mcp.toml com o
+# SHA-256 do `zword-mcp` fixado; se o arquivo mudar, o servidor não sobe.
+# `{casa}` vira a pasta do zylos (loja de análises e pasta de amostras ficam lá dentro).
+# Executar o programa analisado (emulação e depurador) sempre pede aprovação.
+
+[[servidor]]
+nome = "zword"
+comando = "zword-mcp"
+args = ["--store", "{casa}/zword/loja", "--import-root", "{casa}/zword/amostras"]
+efeito = "escrita_local"
+sempre_aprovar = ["emulate_function", "debug_open", "debug_breakpoint", "debug_run"]
+
+[servidor.efeitos]
+find_function = "leitura"
+function_at = "leitura"
+decompile = "leitura"
+callers = "leitura"
+caller_args = "leitura"
+find_string = "leitura"
+metadata = "leitura"
+list_classes = "leitura"
+read_class = "leitura"
+diff_binaries = "leitura"
+search_bytes = "leitura"
+search_instructions = "leitura"
+search_constants = "leitura"
+signature_matches = "leitura"
+emulate_function = "irreversivel"
+debug_open = "irreversivel"
+debug_breakpoint = "irreversivel"
+debug_run = "irreversivel"

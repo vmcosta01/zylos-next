@@ -61,7 +61,9 @@ pub fn texto_da_falha(e: &Execucao) -> String {
                     .iter()
                     .filter_map(|p| match p {
                         Parte::Texto { texto } => Some(texto.as_str()),
-                        Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
+                        Parte::Imagem { .. } | Parte::Raciocinio { .. } | Parte::Bloco { .. } => {
+                            None
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -83,6 +85,24 @@ pub fn contrato_contra(e: &Execucao) -> Contrato {
         sem_erro_de_ferramenta: erro_de_ferramenta,
         estado: falhou.then_some(EstadoExecucao::Concluida),
         ..Default::default()
+    }
+}
+
+/// O cartão de valor (54.10) de um caso minerado, escrito a partir do grupo de falhas.
+fn cartao_do_grupo(g: &zylos_regressao::Grupo) -> zylos_regressao::Cartao {
+    zylos_regressao::Cartao {
+        protege: format!("o harness não repetir a falha \"{}\"", g.resumo),
+        erro_que_quebra: format!(
+            "uma mudança que traga de volta a falha de assinatura {}",
+            g.assinatura
+        ),
+        por_que_novo: format!(
+            "nenhum caso gravado tem essa assinatura; ela apareceu em {} execuções reais",
+            g.quantidade
+        ),
+        nao_prova: "que um modelo real acerte a tarefa: o replay usa as respostas gravadas e só \
+                    prova que o harness não cai mais nessa falha"
+            .into(),
     }
 }
 
@@ -145,6 +165,18 @@ pub async fn minerar(
     let por_id: BTreeMap<&str, &Execucao> = execucoes.iter().map(|e| (e.id.as_str(), e)).collect();
     let conhecidos = pasta_casos(pastas);
     let heldout = pastas.heldout();
+    // 54.10: um caso novo que repete um que já existe é podado.
+    let mut existentes: Vec<zylos_regressao::Caso> = [&conhecidos, &heldout]
+        .iter()
+        .filter(|p| p.exists())
+        .filter_map(|p| {
+            zylos_regressao::carregar_casos(p)
+                .map_err(|e| tracing::warn!(erro = %e, "minerador: casos existentes não lidos"))
+                .ok()
+        })
+        .flatten()
+        .map(|(_, c)| c)
+        .collect();
     for g in grupos {
         let ignorar = |m: String| Ignorado {
             assinatura: g.assinatura.clone(),
@@ -190,6 +222,11 @@ pub async fn minerar(
             g.quantidade,
             g.exemplos.join(", ")
         );
+        caso.cartao = Some(cartao_do_grupo(&g));
+        if let Err(p) = zylos_regressao::conferir_cartao(&caso, &existentes) {
+            rel.ignorados.push(ignorar(p.to_string()));
+            continue;
+        }
         std::fs::create_dir_all(pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
         let caminho = arquivo(pasta, &g.assinatura);
         let json = serde_json::to_string_pretty(&caso).map_err(|e| e.to_string())?;
@@ -207,6 +244,7 @@ pub async fn minerar(
             }
             Err(e) => return Err(format!("{}: {e}", caminho.display())),
         }
+        existentes.push(caso);
         rel.novos.push(Minerado {
             assinatura: g.assinatura,
             caso: id,

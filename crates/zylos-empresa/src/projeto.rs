@@ -36,6 +36,29 @@ pub enum EstadoConversa {
 }
 
 impl EstadoConversa {
+    /// A ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou
+    /// (o cockpit a lê de `GET /api/v1/contrato`).
+    pub const ORDEM_DA_BARRA: [EstadoConversa; 6] = [
+        EstadoConversa::PrecisaDeVoce,
+        EstadoConversa::ProntaParaRevisao,
+        EstadoConversa::Trabalhando,
+        EstadoConversa::Falhou,
+        EstadoConversa::Parada,
+        EstadoConversa::Concluida,
+    ];
+
+    /// O nome como vai no JSON (`precisa_de_voce`).
+    pub fn chave(self) -> &'static str {
+        match self {
+            EstadoConversa::Trabalhando => "trabalhando",
+            EstadoConversa::PrecisaDeVoce => "precisa_de_voce",
+            EstadoConversa::ProntaParaRevisao => "pronta_para_revisao",
+            EstadoConversa::Concluida => "concluida",
+            EstadoConversa::Falhou => "falhou",
+            EstadoConversa::Parada => "parada",
+        }
+    }
+
     pub fn rotulo(self) -> &'static str {
         match self {
             EstadoConversa::Trabalhando => "trabalhando",
@@ -82,6 +105,49 @@ pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
         Situacao::Feita => EstadoConversa::Concluida,
         Situacao::Falhou | Situacao::Recusada => EstadoConversa::Falhou,
         Situacao::Parada => EstadoConversa::Parada,
+    }
+}
+
+/// Por que a conversa está onde está (43.10): um estágio só, que o cockpit mostra ao lado
+/// do estado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Estagio {
+    EsperaResposta,
+    EsperaRevisao,
+    Bloqueada,
+    Falhou,
+    Trabalhando,
+    Ociosa,
+    Concluida,
+}
+
+impl Estagio {
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            Estagio::EsperaResposta => "espera resposta",
+            Estagio::EsperaRevisao => "espera revisão",
+            Estagio::Bloqueada => "bloqueada",
+            Estagio::Falhou => "falhou",
+            Estagio::Trabalhando => "trabalhando",
+            Estagio::Ociosa => "ociosa",
+            Estagio::Concluida => "concluída",
+        }
+    }
+}
+
+/// O estágio pela primeira regra que casa: precisa de você = espera resposta; pronta para
+/// revisão = espera revisão; parada = bloqueada; falhou; concluída; e "trabalhando" só com a
+/// execução rodando de verdade, senão ociosa.
+pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
+    match estado {
+        EstadoConversa::PrecisaDeVoce => Estagio::EsperaResposta,
+        EstadoConversa::ProntaParaRevisao => Estagio::EsperaRevisao,
+        EstadoConversa::Parada => Estagio::Bloqueada,
+        EstadoConversa::Falhou => Estagio::Falhou,
+        EstadoConversa::Concluida => Estagio::Concluida,
+        EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
+        EstadoConversa::Trabalhando => Estagio::Ociosa,
     }
 }
 
@@ -581,9 +647,18 @@ pub struct FilaAvisos {
 }
 
 impl FilaAvisos {
-    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera.
+    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera, e
+    /// substitui o aviso da mesma conversa que ainda não saiu num resumo (43.12).
     pub fn chegou(&mut self, a: Aviso, fora: bool) -> Option<Aviso> {
         if fora {
+            let lidos = self.ja_resumidos.min(self.pendentes.len());
+            if let Some(i) = a.tarefa.and_then(|t| {
+                self.pendentes[lidos..]
+                    .iter()
+                    .position(|p| p.tarefa == Some(t))
+            }) {
+                self.pendentes.remove(lidos + i);
+            }
             self.pendentes.push(a);
             None
         } else {
@@ -603,6 +678,12 @@ impl FilaAvisos {
     /// `quieto_min` minutos (para não mandar um resumo a cada aviso). Os avisos continuam
     /// na fila para o resumo de quando a pessoa voltar.
     pub fn resumo_de_fora(&mut self, agora: DateTime<Utc>, quieto_min: i64) -> Option<String> {
+        resumo(&self.de_fora(agora, quieto_min)?)
+    }
+
+    /// Como [`FilaAvisos::resumo_de_fora`], mas devolve os avisos (para o 61.8 decidir se o
+    /// resumo passa por um modelo barato) e marca-os como resumidos.
+    pub fn de_fora(&mut self, agora: DateTime<Utc>, quieto_min: i64) -> Option<Vec<Aviso>> {
         let novos = self
             .pendentes
             .get(self.ja_resumidos.min(self.pendentes.len())..)?;
@@ -610,11 +691,39 @@ impl FilaAvisos {
         if ler_data(&ultimo.em).is_some_and(|u| (agora - u).num_minutes() < quieto_min) {
             return None;
         }
-        let r = resumo(novos);
+        let novos = novos.to_vec();
         self.ja_resumidos = self.pendentes.len();
-        r
+        Some(novos)
     }
 }
+
+/// F61.8: aviso que pede a pessoa ou conta uma falha. Só um lote com algum destes passa por um
+/// modelo barato; o resto sai pronto pelo [`resumo`], sem modelo.
+pub fn importante(a: &Aviso) -> bool {
+    matches!(
+        a.estado,
+        EstadoConversa::PrecisaDeVoce | EstadoConversa::Falhou
+    )
+}
+
+/// F61.8: o pedido ao modelo barato para escrever o aviso de um lote importante, ou `None`
+/// quando o lote só tem avisos simples (aí vale o [`resumo`] pronto). O modelo recebe o
+/// resumo pronto e só o reescreve curto: não pode trazer fato que não esteja nele.
+pub fn pedido_de_aviso(projeto: &str, avisos: &[Aviso]) -> Option<String> {
+    if !avisos.iter().any(importante) {
+        return None;
+    }
+    let base = resumo(avisos)?;
+    Some(format!(
+        "Reescreva este resumo do projeto \"{projeto}\" como um aviso de celular curto, em \
+         português simples, com no máximo 3 linhas. Comece pelo que precisa da pessoa ou pelo \
+         que falhou e por quê; junte o resto numa frase. Use só o que está no resumo, sem \
+         inventar nada, e responda só com o texto do aviso.\n\n{base}"
+    ))
+}
+
+/// Tamanho máximo do aviso escrito pelo modelo; maior que isso, vale o resumo pronto.
+pub const MAX_AVISO_MODELO: usize = 600;
 
 /// Junta avisos num resumo. Vale o último aviso de cada conversa; a ordem é "precisa de
 /// você", "pronta para revisão", "falhou", "concluída", e o resto vira uma contagem.
@@ -772,8 +881,12 @@ pub fn pedido_do_coordenador(
          (um assunto por arquivo).\n\
          - Responda curto, em frases completas, começando pelo resultado ou pelo pedido. \
          Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\" \
-         (não vai para o chat).",
+         (não vai para o chat).\n\
+         - Antes de abrir duas ou mais conversas que mexem no código do mesmo repositório, \
+         use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
+         anterior terminar.",
     );
+    s.push_str(&bloco_entrevista());
     s.push_str(&bloco_regras_de_trabalho(e));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
@@ -820,6 +933,25 @@ pub fn pedido_do_coordenador(
     for m in motivos {
         s.push_str(&format!("\n- {m}"));
     }
+    s
+}
+
+/// F47.1: como o coordenador conduz a entrevista que vira skill. As perguntas são as de
+/// `zylos_skills::entrevista::PERGUNTAS`, na mesma ordem que `skills.da_entrevista` espera.
+pub fn bloco_entrevista() -> String {
+    let mut s = String::from(
+        "\n\nEntrevista de tarefa: se a pessoa quiser ensinar uma tarefa que se repete (\"aprenda \
+         a fazer X\", \"entrevista\"), faça estas perguntas, uma por mensagem, na ordem:",
+    );
+    for (i, (_, p)) in zylos_skills::entrevista::PERGUNTAS.iter().enumerate() {
+        s.push_str(&format!("\n{}. {p}", i + 1));
+    }
+    let n = zylos_skills::entrevista::PERGUNTAS.len();
+    s.push_str(&format!(
+        "\nGrave cada resposta com projeto.memoria.gravar (assunto entrevista-<tarefa>) para não \
+         perder. Com as {n}, abra uma conversa que chame skills.da_entrevista com as {n} \
+         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar."
+    ));
     s
 }
 
@@ -880,7 +1012,7 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Sem novidade (resultado, bloqueio ou pergunta), não fale; progresso vai no checklist.\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
-     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu.\n\
+     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu. Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -1868,6 +2000,20 @@ impl Loja {
         )
     }
 
+    /// Le o estado dos check-ins do projeto.
+    pub fn estado_checkins(&self, nome: &str) -> crate::checkins::EstadoCheckins {
+        self.ler_json(nome, "checkins.json")
+    }
+
+    /// Salva o estado dos check-ins do projeto.
+    pub fn gravar_estado_checkins(
+        &self,
+        nome: &str,
+        e: &crate::checkins::EstadoCheckins,
+    ) -> Result<(), String> {
+        self.gravar_json(nome, "checkins.json", e)
+    }
+
     fn arquivo_memoria(&self, nome: &str, assunto: &str) -> Result<PathBuf, String> {
         if !assunto_valido(assunto) {
             return Err(format!("assunto inválido: {assunto}"));
@@ -2367,7 +2513,33 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estagio_pela_primeira_regra() {
+        use EstadoConversa as E;
+        assert_eq!(estagio(E::PrecisaDeVoce, true), Estagio::EsperaResposta);
+        assert_eq!(estagio(E::ProntaParaRevisao, false), Estagio::EsperaRevisao);
+        assert_eq!(estagio(E::Parada, true), Estagio::Bloqueada);
+        assert_eq!(estagio(E::Falhou, false), Estagio::Falhou);
+        assert_eq!(estagio(E::Concluida, false), Estagio::Concluida);
+        assert_eq!(estagio(E::Trabalhando, true), Estagio::Trabalhando);
+        assert_eq!(estagio(E::Trabalhando, false), Estagio::Ociosa);
+    }
     use crate::{Quadro, TarefaNova};
+
+    #[test]
+    fn chave_do_estado_e_a_do_json_e_a_barra_tem_todos() {
+        for e in EstadoConversa::ORDEM_DA_BARRA {
+            assert_eq!(serde_json::to_value(e).unwrap(), e.chave());
+        }
+        let mut chaves: Vec<_> = EstadoConversa::ORDEM_DA_BARRA
+            .iter()
+            .map(|e| e.chave())
+            .collect();
+        chaves.sort();
+        chaves.dedup();
+        assert_eq!(chaves.len(), 6);
+    }
 
     fn tarefa(s: Situacao) -> Tarefa {
         let e = crate::tests::redacao();
@@ -2742,6 +2914,20 @@ mod tests {
     }
 
     #[test]
+    fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
+        let e = crate::tests::redacao();
+        let c = pedido_do_coordenador(&e, &[], &[], &[], "");
+        assert!(c.contains("projeto.dividir_lote"));
+        assert!(c.contains("skills.da_entrevista"));
+        let mut ultima = 0;
+        for (_, p) in zylos_skills::entrevista::PERGUNTAS {
+            let pos = c.find(p).expect("pergunta no pedido");
+            assert!(pos > ultima, "perguntas fora de ordem");
+            ultima = pos;
+        }
+    }
+
+    #[test]
     fn regras_de_trabalho_vao_para_conversa_e_coordenador() {
         let mut e = crate::tests::redacao();
         e.instrucoes = "Sem emojis.".into();
@@ -2752,6 +2938,7 @@ mod tests {
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
+            assert!(p.contains("escopo ou de segurança e privacidade nunca se adivinha"));
             assert!(p.contains("palpite"));
             assert!(p.contains("nunca aprovação"));
         }
@@ -3157,6 +3344,54 @@ mod tests {
         assert!(a
             .marcar("2026-12-03T00:00:00Z", "demais", "eu", agora)
             .is_err());
+    }
+
+    #[test]
+    fn so_lote_importante_vai_ao_modelo() {
+        let aviso = |estado, texto: &str| Aviso {
+            em: "2026-12-15T10:00:00Z".into(),
+            tarefa: Some(1),
+            titulo: "Relatório".into(),
+            estado,
+            texto: texto.into(),
+        };
+        let simples = vec![aviso(EstadoConversa::Concluida, "pronto")];
+        assert!(pedido_de_aviso("x", &simples).is_none());
+        let mut lote = simples.clone();
+        lote.push(Aviso {
+            tarefa: Some(2),
+            titulo: "Deploy".into(),
+            ..aviso(EstadoConversa::Falhou, "sem acesso ao servidor")
+        });
+        let p = pedido_de_aviso("x", &lote).unwrap();
+        assert!(
+            p.contains("Falhou (1):") && p.contains("sem acesso ao servidor"),
+            "{p}"
+        );
+        assert!(p.contains("sem inventar"), "{p}");
+    }
+
+    #[test]
+    fn cinco_avisos_da_mesma_conversa_viram_um() {
+        use EstadoConversa as E;
+        let mut f = FilaAvisos::default();
+        for estado in [E::Trabalhando, E::PrecisaDeVoce, E::Trabalhando] {
+            assert!(f.chegou(aviso(1, "Login", estado), true).is_none());
+        }
+        f.chegou(aviso(2, "Relatório", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        let vistos: Vec<_> = f.pendentes.iter().map(|a| (a.tarefa, a.estado)).collect();
+        assert_eq!(vistos, [(Some(2), E::Trabalhando), (Some(1), E::Falhou)]);
+
+        // O que já saiu num resumo de fora fica; o novo só substitui o não lido.
+        let depois = ler_data(&agora()).unwrap() + chrono::Duration::hours(1);
+        assert!(f.resumo_de_fora(depois, 10).is_some());
+        f.chegou(aviso(1, "Login", E::Concluida), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        assert_eq!(f.pendentes.len(), 3);
+        assert_eq!(f.pendentes[1].estado, E::Falhou);
+        assert_eq!(f.pendentes[2].estado, E::Falhou);
     }
 
     #[test]

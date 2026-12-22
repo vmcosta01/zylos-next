@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zylos_pensar::bots::{SecaoAprovacao, SecaoLimites};
+use zylos_pensar::bots::{ModoEspaco, SecaoAprovacao, SecaoLimites};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, UsoConversa};
 
 /// Limites de uma execução.
@@ -26,6 +26,9 @@ pub struct Limites {
     pub sem_juiz_objetivo: bool,
     /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
     pub max_subagentes: u32,
+    /// F45.2: padrões absolutos (com `/`) que nenhuma ferramenta pode ler nesta execução.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nao_carregar: Vec<String>,
 }
 
 /// Padrão de `max_subagentes`: folga para dividir uma tarefa grande sem deixar o modelo
@@ -43,6 +46,7 @@ impl Default for Limites {
             max_caracteres_resultado: 20_000,
             sem_juiz_objetivo: false,
             max_subagentes: MAX_SUBAGENTES_PADRAO,
+            nao_carregar: Vec::new(),
         }
     }
 }
@@ -77,6 +81,8 @@ impl Limites {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
         self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
+        self.nao_carregar
+            .extend(pedido.nao_carregar.iter().cloned());
         self
     }
 }
@@ -93,6 +99,9 @@ pub struct LimitesPedidos {
     /// bot forte revisar contra o "pronto quando".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_juiz_objetivo: bool,
+    /// F45.2: padrões absolutos que nenhuma ferramenta pode ler nesta execução (só somam).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nao_carregar: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +166,14 @@ pub enum MotivoFim {
     /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
     /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
     SemVerificacao,
+    /// F38.9: o modelo quis encerrar sem a entrega declarada existir, mesmo depois dos avisos.
+    SemEntrega,
+    /// F56.16: chamadas demais com identificadores que não existem (o modelo estava chutando).
+    IdsInventados,
+    /// F56.16: voltas de leitura seguidas sem nenhum fato novo.
+    SemProgresso,
+    /// F56.16: a pessoa assumiu a tela (navegador/desktop) que o bot ia usar.
+    HumanoAssumiu,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +207,163 @@ pub struct Passo {
     pub detalhe: Value,
 }
 
+impl Passo {
+    /// O detalhe tipado, se for passo de ferramenta (ver [`DetalheFerramenta`]).
+    pub fn ferramenta(&self) -> Option<DetalheFerramenta> {
+        (self.tipo == TipoPasso::Ferramenta)
+            .then(|| DetalheFerramenta::de(&self.detalhe))
+            .flatten()
+    }
+
+    /// O detalhe tipado, se for passo de verificação (ver [`DetalheVerificacao`]).
+    pub fn verificacao(&self) -> Option<DetalheVerificacao> {
+        (self.tipo == TipoPasso::Verificacao).then(|| DetalheVerificacao::de(&self.detalhe))
+    }
+}
+
+/// O que outros módulos leem do detalhe de um passo de ferramenta, com tipo (desembaraço C2):
+/// o laço escreve por aqui e quem lê (placares, rastro, skills, gateway) não fareja chaves.
+/// O JSON guardado tem as mesmas chaves de antes; as que só a tela lê seguem soltas no
+/// detalhe. Campo opcional com valor estranho (dado antigo) vira `None`, não erro.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DetalheFerramenta {
+    #[serde(default)]
+    pub id_chamada: String,
+    pub nome: String,
+    #[serde(default)]
+    pub argumentos: Value,
+    #[serde(default)]
+    pub erro: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub duracao_s: Option<f64>,
+    /// Passo do programa (code mode) que fez esta chamada.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub pai: Value,
+    /// Qual versão de skill a chamada usou (F40.9).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub skill: Option<SkillUsada>,
+    /// Veredito dos testes, quando a ferramenta roda testes.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub passou: Option<bool>,
+    /// O endereço que a chamada leu ou criou (`Comuns::url`), ex.: o PR de
+    /// `github.abrir_pr`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub url: Option<String>,
+    /// Execução filha que a chamada abriu (`agente.delegar`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub execucao_filha: Option<String>,
+    /// O que a governança decidiu, quando não foi só liberar.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub egress: Option<crate::governanca::Decisao>,
+    /// Bytes que a ferramenta produziu e que foram ao modelo (44.7).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub bytes: Option<crate::economia_ferramentas::Bytes>,
+}
+
+/// Nome e versão de uma skill usada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillUsada {
+    pub nome: String,
+    pub versao: String,
+}
+
+impl DetalheFerramenta {
+    /// Lê o detalhe guardado; `None` se nem o nome da ferramenta está lá.
+    pub fn de(detalhe: &Value) -> Option<Self> {
+        serde_json::from_value(detalhe.clone()).ok()
+    }
+
+    /// O JSON do detalhe (base para as chaves que só a tela lê).
+    pub fn json(&self) -> Value {
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    /// A governança barrou a chamada?
+    pub fn barrada(&self) -> bool {
+        self.egress
+            .as_ref()
+            .is_some_and(|d| matches!(d.veredito, crate::governanca::Veredito::Bloquear { .. }))
+    }
+}
+
+/// O que um passo de verificação registrou, com tipo (desembaraço C2).
+#[derive(Debug, Clone, PartialEq)]
+pub enum DetalheVerificacao {
+    /// O juiz de objetivo ou o verificador deu o veredito.
+    Juiz {
+        juiz: String,
+        veredito: Option<crate::objetivo::Veredito>,
+    },
+    /// A verificação antes de encerrar (F40.3) mandou continuar.
+    AntesDeEncerrar,
+    /// Outra conferência (formato, condição de parada...).
+    Outra,
+}
+
+impl DetalheVerificacao {
+    pub fn de(d: &Value) -> Self {
+        if let Some(juiz) = d["juiz"].as_str() {
+            return DetalheVerificacao::Juiz {
+                juiz: juiz.to_string(),
+                veredito: serde_json::from_value(d["resultado"].clone()).ok(),
+            };
+        }
+        if !d["antes_de_encerrar"].is_null() {
+            return DetalheVerificacao::AntesDeEncerrar;
+        }
+        DetalheVerificacao::Outra
+    }
+
+    /// Esta verificação pegou uma conclusão sem evidência?
+    pub fn recusou(&self) -> bool {
+        match self {
+            DetalheVerificacao::Juiz { veredito, .. } => {
+                veredito.as_ref().is_some_and(|v| !v.comprovado())
+            }
+            DetalheVerificacao::AntesDeEncerrar => true,
+            DetalheVerificacao::Outra => false,
+        }
+    }
+}
+
+/// Campo opcional: valor que não casa com o tipo vira `None` (dado antigo não derruba a leitura).
+fn ou_nada<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let v = Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
+}
+
 /// O que a execução já gastou.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Gasto {
@@ -197,6 +371,9 @@ pub struct Gasto {
     pub tokens_saida: u64,
     pub tokens_cache_lido: u64,
     pub tokens_cache_escrito: u64,
+    /// Toda a entrada lida pelo modelo, com o cache (base da taxa de acerto do cache).
+    #[serde(default)]
+    pub tokens_entrada_total: u64,
     /// `None` enquanto nenhum passo teve preço conhecido.
     pub custo_usd: Option<f64>,
     pub chamadas_modelo: u32,
@@ -240,6 +417,7 @@ impl Gasto {
         }
         self.tokens_cache_lido += u.cache_lido;
         self.tokens_cache_escrito += u.cache_escrito;
+        self.tokens_entrada_total += u.entrada_total();
     }
 
     /// Fração da entrada que veio do cache de prompt (F37.7); `None` sem entrada.
@@ -301,6 +479,10 @@ pub struct PedidoExecucao {
     pub aprovacao: SecaoAprovacao,
     #[serde(default)]
     pub conversa_id: Option<String>,
+    /// Modo do espaço de trabalho (`[espaco] modo`). Propagado do bot.toml para que o
+    /// agente monte o armazém virtual correto sem precisar da definição completa do bot.
+    #[serde(default)]
+    pub espaco_modo: ModoEspaco,
 }
 
 /// De onde veio uma execução bifurcada.
@@ -356,6 +538,10 @@ pub struct Execucao {
     pub pendentes: Vec<ChamadaFerramenta>,
     pub limites: Limites,
     pub aprovacao: SecaoAprovacao,
+    /// Modo do espaço de trabalho (`[espaco] modo`). Propagado do pedido para que o
+    /// agente monte o armazém virtual correto sem precisar da definição completa do bot.
+    #[serde(default)]
+    pub espaco_modo: ModoEspaco,
     pub gasto: Gasto,
     pub criada_em: DateTime<Utc>,
     pub atualizada_em: DateTime<Utc>,
@@ -364,6 +550,12 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// 63.22: impressões das últimas voltas, para pegar o agente andando em círculo.
+    #[serde(default)]
+    pub circulo: crate::circulo::Circulo,
+    /// Aviso de círculo esperando para ir ao modelo na próxima volta.
+    #[serde(default)]
+    pub aviso_circulo: Option<String>,
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
@@ -376,9 +568,22 @@ pub struct Execucao {
     /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub erros_seguidos: u32,
+    /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub ids_inventados: u32,
+    /// F61.2: respostas que prometiam agir sem agir (detector "promete e não faz").
+    #[serde(default, skip_serializing_if = "crate::reforcos::Promessas::vazio")]
+    pub promessas: crate::reforcos::Promessas,
+    /// F56.16: resultados de leitura já vistos, para parar a busca sem fato novo.
+    #[serde(skip)]
+    pub progresso: crate::reforcos::Progresso,
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,
+    /// F30: o code mode sob demanda já ligou nesta execução. Fica ligado mesmo depois de a
+    /// compactação apagar o resultado grande ou o aviso que o ligaram.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub programa_ligado: bool,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -409,6 +614,9 @@ pub struct Execucao {
     /// Worktree própria do subagente (F37.15, `isolar`): a pasta onde ele trabalha.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::Worktree>,
+    /// F58.2: afrouxamentos que estiveram ligados nesta execução (só cresce). Vazio = selo verde.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,
@@ -416,6 +624,57 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categorias_abertas: Vec<String>,
+    /// F52.3 ligada: ferramentas que não vão ao modelo nesta execução (sem uso no bot). Fica
+    /// vazia se o modelo chamar uma delas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_podadas: Vec<String>,
+    /// Estado compartilhado com o cliente AG-UI (CopilotKit `useCoAgent`, F25.1j): vem no
+    /// `state` do pedido, o modelo lê e muda com `estado.atualizar`, e cada mudança sai num
+    /// `STATE_DELTA`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estado_cliente: Option<Value>,
+    /// Ferramentas que o cliente executa (as `tools` do pedido AG-UI). Quando o modelo chama
+    /// uma, a execução termina com a chamada; o resultado volta no próximo pedido.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_cliente: Vec<zylos_pensar::conversa::DefinicaoFerramenta>,
+    /// `[programador]` do bot (F25.1l): o laço de testes e a revisão das edições.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub programador: Option<zylos_pensar::bots::SecaoProgramador>,
+    /// Onde o laço de testes está.
+    #[serde(default, skip_serializing_if = "LacoTestes::vazio")]
+    pub laco_testes: LacoTestes,
+    /// O diff que cada edição pendente faria (chave: `id` da chamada). O cartão de
+    /// aprovação mostra isto antes de qualquer arquivo mudar.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub previas: std::collections::BTreeMap<String, String>,
+    /// Impressão do conteúdo dos alvos de cada chamada pendente de aprovação (CÓRTEX C2),
+    /// por id da chamada.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub alvos_aprovacao: std::collections::BTreeMap<String, String>,
+    /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
+    /// URLs lidas com `web.ler` nesta execução e nos subagentes (normalizadas).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub fontes_lidas: std::collections::BTreeSet<String>,
+    /// Leituras de arquivo desta execução (CÓRTEX C4): reler sem mudança devolve "já lido".
+    #[serde(default, skip_serializing_if = "crate::leituras::Leituras::vazio")]
+    pub leituras: crate::leituras::Leituras,
+    /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citacoes: Option<crate::pesquisa::Conferencia>,
+    /// `[[ganchos]]` do bot (F25.1h): ações antes/depois de ferramenta e ao concluir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ganchos: Vec<zylos_pensar::bots::Gancho>,
+    /// Quantas vezes um gancho `ao_concluir` devolveu a resposta ao modelo.
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub rodadas_ganchos: u32,
+    /// Arquivos de regras do repositório já lidos nesta execução (F25.1i), relativos ao espaço.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regras_lidas: Vec<String>,
     /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedido: Option<crate::pedidos::PedidoHumano>,
@@ -428,6 +687,10 @@ pub struct Execucao {
     /// Conferência dos recibos feita ao terminar (F35.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verificacao_recibos: Option<crate::recibos::Relatorio>,
+    /// 63.6: tempo e falhas de cada gancho no motor de ganchos desta execução (o gateway
+    /// monta um motor por execução), para o cockpit mostrar qual gancho pesa.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub medidas_ganchos: Vec<(String, zylos_ganchos::saude::Medida)>,
     /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
     #[serde(default)]
     pub continuacoes_gancho: u32,
@@ -458,9 +721,43 @@ pub struct Execucao {
     /// Quantas vezes o avaliador mandou continuar.
     #[serde(default)]
     pub voltas_condicao: u32,
+    /// F38.9: a entrega declarada no início; a execução só conclui quando ela existe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrega: Option<crate::entrega::Entrega>,
+    /// Quantas vezes o laço avisou que a entrega ainda falta.
+    #[serde(default)]
+    pub avisos_entrega: u32,
+    /// F38.10: o tamanho da tarefa já foi conferido nesta execução.
+    #[serde(default)]
+    pub porte_conferido: bool,
     /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_chamada_modelo: Option<DateTime<Utc>>,
+    /// F39.18: conteúdo arquivado pela compactação, recuperável por ferramenta.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::arquivo_contexto::ArquivoContexto::vazio"
+    )]
+    pub arquivo_contexto: crate::arquivo_contexto::ArquivoContexto,
+    /// F56.4: turnos que o modelo dobrou, com as partes exatas para desdobrar.
+    #[serde(default, skip_serializing_if = "crate::dobras::Dobras::vazio")]
+    pub dobras: crate::dobras::Dobras,
+    /// F56.4: objetivo, achados, hipóteses e pendências anotados pelo modelo.
+    #[serde(default, skip_serializing_if = "crate::dobras::GrafoTrabalho::vazio")]
+    pub grafo_trabalho: crate::dobras::GrafoTrabalho,
+    /// 44.8 (aposta perdida): chaves de depósito CCR que o modelo paginou com
+    /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub apostas_perdidas: std::collections::BTreeSet<String>,
+    /// F61.6: perto do teto de gasto o agente passou para o modelo econômico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modelo_economico: bool,
+    /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::cache_prefixo::EstadoCache::vazio"
+    )]
+    pub cache_prompt: crate::cache_prefixo::EstadoCache,
 }
 
 /// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de
@@ -477,6 +774,9 @@ pub struct EscolhaModelo {
     /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub temporaria: bool,
+    /// Conselheiro só desta execução (`/conselheiro <modelo>`, F47.10); vazio = o do bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
 }
 
 impl EscolhaModelo {
@@ -485,6 +785,32 @@ impl EscolhaModelo {
             && self.raciocinio.is_none()
             && self.rapido.is_none()
             && !self.temporaria
+            && self.conselheiro.is_none()
+    }
+}
+
+/// Estado do laço "testa, corrige, testa" (F25.1l).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LacoTestes {
+    /// Houve edição de arquivo desde o último teste que passou.
+    #[serde(default)]
+    pub pendente: bool,
+    /// Quantas vezes o laço devolveu o trabalho ao modelo (rodando os testes ou lembrando
+    /// da falha).
+    #[serde(default)]
+    pub rodadas: u32,
+    /// Houve edição desde a última vez que os testes rodaram.
+    #[serde(default)]
+    pub editou: bool,
+    /// O último teste que rodou (qualquer ferramenta que diz se passou) falhou (F51.1): mudar
+    /// arquivo de teste pede aprovação até um teste passar.
+    #[serde(default)]
+    pub teste_falhou: bool,
+}
+
+impl LacoTestes {
+    pub fn vazio(&self) -> bool {
+        !self.pendente && self.rodadas == 0 && !self.editou && !self.teste_falhou
     }
 }
 
@@ -574,12 +900,19 @@ pub enum EventoAgente {
     EsperandoProvedor {
         segundos: u64,
         ate: String,
-        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada`, `rede` ou `sem_saldo`.
         motivo: String,
+        /// Só em `sem_saldo` (F43.13): "HH:MM" de quando o saldo acabou.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desde: Option<String>,
     },
     /// O plano mudou.
     Plano {
         itens: Vec<ItemPlano>,
+    },
+    /// O modelo mudou estas chaves do estado compartilhado com o cliente.
+    EstadoCliente {
+        mudancas: serde_json::Map<String, Value>,
     },
     /// Aviso de progresso de uma ferramenta que ainda roda (ex.: passo de um agente A2A).
     Progresso {
@@ -604,4 +937,50 @@ pub enum EventoAgente {
 /// Para `skip_serializing_if` de contadores.
 fn contador_zero(n: &u32) -> bool {
     *n == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn detalhe_de_ferramenta_tipado_e_tolerante() {
+        let d = DetalheFerramenta {
+            id_chamada: "c1".into(),
+            nome: "skills.ler".into(),
+            skill: Some(SkillUsada {
+                nome: "s".into(),
+                versao: "2".into(),
+            }),
+            ..Default::default()
+        };
+        let mut v = d.json();
+        assert_eq!(v["skill"]["versao"], "2");
+        assert!(v.get("egress").is_none() && v.get("passou").is_none());
+        v["diff"] = json!("só a tela lê");
+        assert_eq!(DetalheFerramenta::de(&v), Some(d));
+        // Dado antigo com campo estranho: o resto continua legível.
+        let antigo = json!({"nome": "x", "erro": true, "skill": "velho",
+                            "egress": {"veredito": "bloquear"}});
+        let a = DetalheFerramenta::de(&antigo).unwrap();
+        assert!(a.erro && a.skill.is_none() && a.barrada());
+        assert!(DetalheFerramenta::de(&json!({"erro": true})).is_none());
+    }
+
+    #[test]
+    fn verificacao_so_conta_recusa_do_juiz_e_aviso_de_encerrar() {
+        let de = |v: Value| DetalheVerificacao::de(&v).recusou();
+        assert!(de(
+            json!({"juiz": "h", "resultado": {"veredito": "sem_evidencia"}})
+        ));
+        assert!(!de(
+            json!({"juiz": "h", "resultado": {"veredito": "comprovado"}})
+        ));
+        assert!(de(json!({"antes_de_encerrar": {"avisos": 1}})));
+        // A condição de parada também tem `resultado`, mas não é veredito de juiz.
+        assert!(!de(
+            json!({"condicao": "c", "resultado": {"veredito": "sem_evidencia"}})
+        ));
+    }
 }

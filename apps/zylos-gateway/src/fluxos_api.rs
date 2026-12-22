@@ -8,6 +8,10 @@
 //! - `GET /api/v1/fluxos/:id/exportar?formato=toml|json`, `POST /api/v1/fluxos/importar`.
 //! - `POST /api/v1/fluxos/:id/gatilho/:segredo` (webhook), e a agenda (cron) roda sozinha.
 //! - `GET /api/v1/fluxos/esquemas`, `POST /api/v1/fluxos/validar`.
+//! - `GET /api/v1/fluxos/ferramentas`: cada ferramenta do registro como um bloco pronto.
+//! - Passo a passo (F25.1b): `executar` com `passo_a_passo: true` e
+//!   `POST .../:eid/continuar` libera um nó por vez (o evento `esperando` mostra a entrada).
+//! - `GET /api/v1/fluxos/:id/api[?formato=html]`: o fluxo como API, com exemplos em curl.
 //!
 //! Tudo fica em `ZYLOS_FLUXOS_DIR` (padrão `~/.zylos/fluxos`): `<id>/vN.json` por versão,
 //! `<id>/segredo` do webhook e `<id>/execucoes/<eid>.json`.
@@ -20,7 +24,7 @@ use std::time::Instant;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dashmap::DashMap;
@@ -37,7 +41,17 @@ use crate::orchestrate_api::{executar_fluxo_com, Contexto, DagNode};
 /// Execuções guardadas por fluxo (as mais velhas saem).
 const MAX_EXECUCOES: usize = 200;
 
-type Ativos = DashMap<String, (CancellationToken, broadcast::Sender<Value>)>;
+/// Uma execução em andamento: o cancelamento, os eventos ao vivo e, no passo a passo, as
+/// licenças que o `continuar` libera.
+struct Ativo {
+    cancelar: CancellationToken,
+    eventos: broadcast::Sender<Value>,
+    passo: Option<Arc<tokio::sync::Semaphore>>,
+    /// O estado de cada nó até agora (o arquivo só ganha `nos` no fim).
+    nos: Arc<Mutex<serde_json::Map<String, Value>>>,
+}
+
+type Ativos = DashMap<String, Ativo>;
 
 /// Os fluxos guardados e as execuções em andamento.
 ///
@@ -54,9 +68,6 @@ pub struct Fluxos {
     disparos: Arc<DashMap<String, String>>,
     gravando: Arc<Mutex<()>>,
 }
-
-/// Pasta dos tenants que não são o local.
-const PASTA_TENANTS: &str = ".tenants";
 
 /// Pasta dos fluxos: `ZYLOS_FLUXOS_DIR`, senão `~/.zylos/fluxos`.
 pub fn pasta_do_ambiente() -> PathBuf {
@@ -83,15 +94,6 @@ fn agora() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// Comparação que não para no primeiro byte diferente.
-fn iguais(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-            == 0
-}
-
 impl Fluxos {
     pub fn novo(dir: impl Into<PathBuf>) -> Self {
         Fluxos {
@@ -108,10 +110,7 @@ impl Fluxos {
         let mut f = self.clone();
         f.tenant = tenant.to_string();
         if tenant != zylos_agente::TENANT_LOCAL {
-            f.dir = self
-                .dir
-                .join(PASTA_TENANTS)
-                .join(crate::identidade::pasta_do_tenant(tenant));
+            f.dir = crate::identidade::raiz_do_tenant(&self.dir, tenant);
             // O nome do tenant fica na pasta para a agenda saber de quem ela é.
             if !f.dir.join("tenant").is_file() && std::fs::create_dir_all(&f.dir).is_ok() {
                 let _ = std::fs::write(f.dir.join("tenant"), tenant);
@@ -120,7 +119,7 @@ impl Fluxos {
         f
     }
 
-    /// Quem roda o fluxo quando ninguém pediu na hora (agenda, webhook): o dono dele, no
+    /// Quem roda o fluxo quando ninguém pediu na hora (agenda, webhook, evento): o dono dele, no
     /// tenant dele, como operador.
     pub(crate) fn em_nome_do_dono(&self, id: &str) -> Identidade {
         Identidade {
@@ -132,10 +131,10 @@ impl Fluxos {
         }
     }
 
-    /// A visão de cada tenant que tem fluxos (o local sempre), para a agenda.
-    fn todos_os_tenants(&self) -> Vec<Fluxos> {
+    /// A visão de cada tenant que tem fluxos (o local sempre), para a agenda e gatilhos.
+    pub(crate) fn todos_os_tenants(&self) -> Vec<Fluxos> {
         let mut v = vec![self.clone()];
-        let outros = std::fs::read_dir(self.dir.join(PASTA_TENANTS))
+        let outros = std::fs::read_dir(self.dir.join(crate::identidade::PASTA_TENANTS))
             .into_iter()
             .flatten()
             .flatten()
@@ -215,7 +214,7 @@ impl Fluxos {
         criar: bool,
         dono: &str,
     ) -> Result<Fluxo, (StatusCode, Value)> {
-        let problemas = zylos_fluxos::validar(&f);
+        let problemas = conferir(self, &f);
         if !problemas.is_empty() {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -322,6 +321,142 @@ impl Fluxos {
     }
 }
 
+/// F60.11: o fluxo pronto para rodar. Derivado (`base`) vira a base com os encaixes dele.
+pub(crate) fn resolver(fl: &Fluxos, f: Fluxo) -> Result<Fluxo, Vec<zylos_fluxos::Problema>> {
+    let Some(b) = f.base.clone() else {
+        return Ok(f);
+    };
+    let base = fl.ler(&b, None).ok_or_else(|| {
+        vec![zylos_fluxos::Problema {
+            no: None,
+            mensagem: format!("a base {b} não existe"),
+        }]
+    })?;
+    zylos_fluxos::aplicar_encaixes(&base, &f)
+}
+
+/// Tudo o que impede o fluxo de rodar: os blocos, os encaixes (derivado) e as chamadas a
+/// outros fluxos (existem, contrato, sem ciclo, profundidade).
+pub(crate) fn conferir(fl: &Fluxos, f: &Fluxo) -> Vec<zylos_fluxos::Problema> {
+    let mut p = zylos_fluxos::validar(f);
+    if !p.is_empty() {
+        return p;
+    }
+    let pronto = match resolver(fl, f.clone()) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if f.base.is_some() {
+        p = zylos_fluxos::validar(&pronto);
+        if !p.is_empty() {
+            return p;
+        }
+    }
+    zylos_fluxos::validar_chamadas(&pronto, &|id| {
+        fl.ler(id, None).and_then(|x| resolver(fl, x).ok())
+    })
+}
+
+/// As saídas de uma execução: o valor de cada bloco de saída que rodou com sucesso.
+fn saidas_da_execucao(
+    f: &Fluxo,
+    r: &crate::orchestrate_api::OrchestrateResponse,
+) -> serde_json::Map<String, Value> {
+    f.nos
+        .iter()
+        .filter(|n| n.tipo == zylos_fluxos::TipoNo::Saida)
+        .filter_map(|n| {
+            let r = r.results.iter().find(|x| x.node_id == n.id)?;
+            r.success.then(|| (n.id.clone(), r.output.clone()))
+        })
+        .collect()
+}
+
+/// O bloco `chamar` (F60.11): roda outro fluxo do mesmo tenant com as entradas dadas (já
+/// preenchidas com `{{no.campo}}`) e devolve as saídas dele. Profundidade e ciclo são
+/// conferidos de novo aqui, porque o fluxo chamado pode ter mudado depois de gravado.
+/// Devolve um futuro em caixa: a execução do fluxo chamado volta a passar por aqui.
+pub(crate) fn chamar<'a>(
+    motor: &'a ExecucoesState,
+    payload: &'a Value,
+    ctx: &'a Contexto,
+) -> futures_util::future::BoxFuture<'a, Result<Value, (String, Value)>> {
+    Box::pin(chamar_dentro(motor, payload, ctx))
+}
+
+async fn chamar_dentro(
+    motor: &ExecucoesState,
+    payload: &Value,
+    ctx: &Contexto,
+) -> Result<Value, (String, Value)> {
+    let erro = |m: String| (m, Value::Null);
+    let nivel = ctx.profundidade_chamada as usize + 2;
+    if nivel > zylos_fluxos::MAX_PROFUNDIDADE_CHAMADA {
+        return Err(erro(format!(
+            "chamadas fundas demais: no máximo {} níveis",
+            zylos_fluxos::MAX_PROFUNDIDADE_CHAMADA
+        )));
+    }
+    let tenant = ctx
+        .quem
+        .as_ref()
+        .map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str());
+    let fl = motor.areas.fluxos.do_tenant(tenant);
+    let id = payload
+        .get("fluxo")
+        .and_then(Value::as_str)
+        .ok_or_else(|| erro("falta o campo fluxo".into()))?;
+    let f = fl
+        .ler(id, None)
+        .ok_or_else(|| erro(format!("o fluxo {id} não existe")))?;
+    let problemas = conferir(&fl, &f);
+    if !problemas.is_empty() {
+        return Err((
+            format!("o fluxo {id} não pode rodar"),
+            json!({"problemas": problemas}),
+        ));
+    }
+    let f = resolver(&fl, f).map_err(|p| {
+        (
+            format!("o fluxo {id} não pode rodar"),
+            json!({"problemas": p}),
+        )
+    })?;
+    let nodes = dag(&f).map_err(erro)?;
+    let filho = Contexto {
+        entradas: payload
+            .get("entradas")
+            .cloned()
+            .unwrap_or_else(|| json!({})),
+        avisar: None,
+        cancelar: ctx.cancelar.clone(),
+        rotulo: Some(f.id.clone()),
+        quem: ctx.quem.clone(),
+        profundidade_evento: ctx.profundidade_evento,
+        passo_a_passo: None,
+        profundidade_chamada: ctx.profundidade_chamada + 1,
+    };
+    let r = executar_fluxo_com(motor, &nodes, false, &filho)
+        .await
+        .map_err(|fora| {
+            (
+                format!("o fluxo {id} tem blocos que não podem rodar"),
+                json!({"fora": fora}),
+            )
+        })?;
+    if let Some(x) = r.results.iter().find(|x| !x.success && !x.skipped) {
+        return Err((
+            format!(
+                "o fluxo {id} falhou no bloco {}: {}",
+                x.node_id,
+                x.error.clone().unwrap_or_default()
+            ),
+            Value::Null,
+        ));
+    }
+    Ok(Value::Object(saidas_da_execucao(&f, &r)))
+}
+
 /// O DAG do orquestrador para um fluxo.
 fn dag(f: &Fluxo) -> Result<Vec<DagNode>, String> {
     serde_json::from_value(
@@ -339,6 +474,19 @@ pub fn lancar(
     origem: &str,
     quem: Identidade,
 ) -> (String, tokio::task::JoinHandle<Value>) {
+    lancar_com(st, fl, f, entradas, origem, quem, false)
+}
+
+/// [`lancar`] com a opção de rodar passo a passo (cada nó espera o `continuar`).
+pub fn lancar_com(
+    st: &ExecucoesState,
+    fl: Fluxos,
+    f: Fluxo,
+    entradas: Value,
+    origem: &str,
+    quem: Identidade,
+    passo_a_passo: bool,
+) -> (String, tokio::task::JoinHandle<Value>) {
     let eid = format!(
         "{}-{}",
         chrono::Utc::now().format("%Y%m%dT%H%M%S%3f"),
@@ -346,10 +494,20 @@ pub fn lancar(
     );
     let cancelar = CancellationToken::new();
     let (tx, _) = broadcast::channel::<Value>(512);
-    fl.ativos
-        .insert(eid.clone(), (cancelar.clone(), tx.clone()));
+    let passo = passo_a_passo.then(|| Arc::new(tokio::sync::Semaphore::new(0)));
+    let nos: Arc<Mutex<serde_json::Map<String, Value>>> = Default::default();
+    fl.ativos.insert(
+        eid.clone(),
+        Ativo {
+            cancelar: cancelar.clone(),
+            eventos: tx.clone(),
+            passo: passo.clone(),
+            nos: nos.clone(),
+        },
+    );
     let mut registro = json!({
         "id": eid, "fluxo": f.id, "versao": f.versao, "origem": origem,
+        "passo_a_passo": passo_a_passo,
         "entradas": entradas, "situacao": "rodando", "inicio": agora(), "nos": {},
     });
     let arquivo = fl.arquivo_execucao(&f.id, &eid);
@@ -361,7 +519,6 @@ pub fn lancar(
     let fl2 = fl.clone();
     let fim = tokio::spawn(async move {
         let t0 = Instant::now();
-        let nos: Arc<Mutex<serde_json::Map<String, Value>>> = Default::default();
         let (tx2, nos2) = (tx.clone(), nos.clone());
         let avisar: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(move |v: Value| {
             if let Some(no) = v["no"].as_str() {
@@ -378,15 +535,44 @@ pub fn lancar(
             let _ = tx2.send(e);
         });
         let _ = tx.send(json!({"tipo": "inicio", "execucao_id": id_exec, "fluxo": f.id}));
+        // Profundidade da cadeia de gatilhos por evento: vem das entradas quando o fluxo
+        // foi disparado por evento; manual/agenda/webhook não têm o campo (default 0).
+        let prof_evento = entradas
+            .get("profundidade")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
         let ctx = Contexto {
             entradas: entradas.clone(),
             avisar: Some(avisar),
             cancelar: Some(cancelar.clone()),
             rotulo: Some(f.id.clone()),
             quem: Some(quem),
+            profundidade_evento: prof_evento,
+            passo_a_passo: passo,
+            profundidade_chamada: 0,
         };
-        let (situacao, resultado, erro) = match dag(&f) {
-            Err(e) => ("falhou", Value::Null, Some(e)),
+        // Fluxo derivado: roda a base com os encaixes dele (F60.11).
+        // A base pode ter mudado depois de o derivado ser gravado: confere de novo.
+        let (f, pronto) = match resolver(&fl2, f.clone()) {
+            Ok(r) => {
+                let p = zylos_fluxos::validar(&r);
+                let pronto = if p.is_empty() {
+                    Ok(())
+                } else {
+                    Err(json!({"problemas": p}))
+                };
+                (r, pronto)
+            }
+            Err(p) => (f, Err(json!({"problemas": p}))),
+        };
+        let (situacao, resultado, erro) = match pronto.and_then(|()| dag(&f).map_err(|e| json!(e)))
+        {
+            Err(Value::String(e)) => ("falhou", Value::Null, Some(e)),
+            Err(p) => (
+                "falhou",
+                p,
+                Some("o fluxo derivado não encaixa na base".to_string()),
+            ),
             Ok(nodes) => match executar_fluxo_com(&st, &nodes, false, &ctx).await {
                 Err(fora) => (
                     "falhou",
@@ -394,15 +580,7 @@ pub fn lancar(
                     Some("o fluxo tem blocos que não podem rodar".to_string()),
                 ),
                 Ok(r) => {
-                    let saidas: serde_json::Map<String, Value> = f
-                        .nos
-                        .iter()
-                        .filter(|n| n.tipo == zylos_fluxos::TipoNo::Saida)
-                        .filter_map(|n| {
-                            let r = r.results.iter().find(|x| x.node_id == n.id)?;
-                            r.success.then(|| (n.id.clone(), r.output.clone()))
-                        })
-                        .collect();
+                    let saidas = saidas_da_execucao(&f, &r);
                     let s = if cancelar.is_cancelled() {
                         "cancelado"
                     } else if r.failed > 0 {
@@ -481,7 +659,7 @@ where
         t.minute()
     );
     let mut disparados = vec![];
-    for fl in st.fluxos.todos_os_tenants() {
+    for fl in st.areas.fluxos.todos_os_tenants() {
         disparados.extend(disparar_agenda_de(st, &fl, &t, &minuto));
     }
     disparados
@@ -519,6 +697,7 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/fluxos", get(get_lista).post(post_fluxo))
         .route("/fluxos/esquemas", get(get_esquemas))
+        .route("/fluxos/ferramentas", get(get_ferramentas))
         .route("/fluxos/validar", post(post_validar))
         .route("/fluxos/importar", post(post_importar))
         .route(
@@ -533,6 +712,8 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/fluxos/:id/execucoes/:eid", get(get_execucao))
         .route("/fluxos/:id/execucoes/:eid/eventos", get(get_eventos))
         .route("/fluxos/:id/execucoes/:eid/cancelar", post(post_cancelar))
+        .route("/fluxos/:id/execucoes/:eid/continuar", post(post_continuar))
+        .route("/fluxos/:id/api", get(get_api))
 }
 
 fn sem_permissao() -> Response {
@@ -545,7 +726,10 @@ fn sem_permissao() -> Response {
 }
 
 /// Para mudar ou apagar: o fluxo é do tenant (senão 404) e quem pede pode mexer (senão 403).
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn pode_mexer(fl: &Fluxos, quem: &Identidade, id: &str) -> Result<(), Response> {
     match fl.dono(id) {
         None => Err(nao_achou(id)),
@@ -599,7 +783,7 @@ fn com_extras(fl: &Fluxos, f: &Fluxo) -> Value {
 }
 
 async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let l: Vec<Value> = fl.listar().iter().map(zylos_fluxos::resumo).collect();
     Json(json!({"fluxos": l})).into_response()
 }
@@ -608,13 +792,40 @@ async fn get_esquemas() -> Response {
     Json(zylos_fluxos::esquemas()).into_response()
 }
 
+/// As ferramentas do registro como blocos `ferramenta` prontos para a paleta do editor.
+async fn get_ferramentas(State(st): State<ExecucoesState>, _quem: Identidade) -> Response {
+    let mut defs = st
+        .ferramentas
+        .read()
+        .map(|r| r.definicoes())
+        .unwrap_or_default();
+    defs.sort_by(|a, b| a.nome.cmp(&b.nome));
+    let blocos: Vec<Value> = defs
+        .into_iter()
+        .map(|d| {
+            json!({
+                "nome": d.nome,
+                "descricao": d.descricao,
+                "esquema": d.esquema,
+                "bloco": {"tipo": "ferramenta", "config": {"ferramenta": d.nome, "argumentos": {}}},
+            })
+        })
+        .collect();
+    Json(json!({"ferramentas": blocos})).into_response()
+}
+
 async fn post_validar(Json(corpo): Json<Value>) -> Response {
     match ler_fluxo(corpo) {
         Err(r) => *r,
         Ok(f) => {
             let p = zylos_fluxos::validar(&f);
-            Json(json!({"valido": p.is_empty(), "problemas": p, "dag": zylos_fluxos::para_dag(&f)}))
-                .into_response()
+            Json(json!({
+                "valido": p.is_empty(),
+                "problemas": p,
+                "avisos": zylos_fluxos::avisos(&f),
+                "dag": zylos_fluxos::para_dag(&f)
+            }))
+            .into_response()
         }
     }
 }
@@ -624,7 +835,7 @@ async fn post_fluxo(
     quem: Identidade,
     Json(corpo): Json<Value>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let f = match ler_fluxo(corpo) {
         Ok(f) => f,
         Err(r) => return *r,
@@ -644,7 +855,7 @@ async fn put_fluxo(
     Path(id): Path<String>,
     Json(mut corpo): Json<Value>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if corpo.get("id").is_none() {
         corpo["id"] = json!(id);
     }
@@ -680,7 +891,7 @@ async fn get_fluxo(
     Path(id): Path<String>,
     Query(q): Query<QualVersao>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.ler(&id, q.versao) {
         Some(f) => Json(com_extras(&fl, &f)).into_response(),
         None => nao_achou(&id),
@@ -692,7 +903,7 @@ async fn delete_fluxo(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if let Err(r) = pode_mexer(&fl, &quem, &id) {
         return r;
     }
@@ -708,7 +919,7 @@ async fn get_versoes(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let ns = fl.numeros(&id);
     if ns.is_empty() {
         return nao_achou(&id);
@@ -742,7 +953,7 @@ async fn get_exportar(
     Path(id): Path<String>,
     Query(q): Query<Formato>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let Some(mut f) = fl.ler(&id, q.versao) else {
         return nao_achou(&id);
     };
@@ -803,7 +1014,7 @@ async fn post_importar(
     quem: Identidade,
     Json(p): Json<PedidoImportar>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let erro = |m: String| {
         invalido(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -823,7 +1034,8 @@ async fn post_importar(
         _ => "json".into(),
     });
     let id_padrao = p.id.clone().unwrap_or_else(|| "importado".into());
-    let (mut f, avisos) = match (formato.as_str(), &conteudo) {
+    let mut bots: Vec<zylos_fluxos::langflow::BotImportado> = Vec::new();
+    let (mut f, mut avisos) = match (formato.as_str(), &conteudo) {
         ("toml", Value::String(s)) => match zylos_fluxos::de_toml(s) {
             Ok(f) => (f, vec![]),
             Err(e) => return erro(e),
@@ -832,8 +1044,11 @@ async fn post_importar(
             Ok(f) => (f, vec![]),
             Err(e) => return erro(e.to_string()),
         },
-        ("langflow", v) => match zylos_fluxos::langflow::importar(v, &id_padrao) {
-            Ok(x) => x,
+        ("langflow", v) => match zylos_fluxos::langflow::importar_completo(v, &id_padrao) {
+            Ok(x) => {
+                bots = x.bots;
+                (x.fluxo, x.avisos)
+            }
             Err(e) => return erro(e),
         },
         (outro, _) => return erro(format!("formato {outro}: use toml, json ou langflow")),
@@ -850,21 +1065,82 @@ async fn post_importar(
         };
         return (
             s,
-            Json(json!({"fluxo": f, "avisos": avisos, "problemas": problemas, "gravado": false})),
+            Json(json!({"fluxo": f, "avisos": avisos, "problemas": problemas, "gravado": false, "bots": bots})),
         )
             .into_response();
     }
     if !quem.pode_executar() {
         return sem_permissao();
     }
+    // F25.1b: cada agente do langflow ganha um bot com o modelo padrão da instalação, para o
+    // fluxo rodar sem ajuste. A pasta de bots é da instalação: só quem a administra cria.
+    let mut criados = Vec::new();
+    if !bots.is_empty() {
+        if quem.administra_a_instalacao() {
+            let cfg = st.cfg.clone();
+            let lista = bots.clone();
+            match tokio::task::spawn_blocking(move || criar_bots(&cfg, &lista)).await {
+                Ok((c, mut a)) => {
+                    criados = c;
+                    avisos.append(&mut a);
+                }
+                Err(_) => avisos.push("não consegui criar os bots dos agentes".into()),
+            }
+        } else {
+            avisos.push(format!(
+                "os blocos agente usam os bots {}; peça a quem administra a instalação para importar, ou troque o bot de cada bloco",
+                bots.iter().map(|b| b.nome.as_str()).collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
     match fl.gravar(f, true, &quem.dono) {
         Ok(f) => (
             StatusCode::CREATED,
-            Json(json!({"fluxo": com_extras(&fl, &f), "avisos": avisos, "problemas": [], "gravado": true})),
+            Json(json!({"fluxo": com_extras(&fl, &f), "avisos": avisos, "problemas": [], "gravado": true, "bots": bots, "bots_criados": criados})),
         )
             .into_response(),
         Err((s, d)) => invalido(s, d),
     }
+}
+
+/// Grava a pasta de cada bot importado do langflow (`provedor = "padrao"`). Não mexe num bot
+/// que já existe. Devolve (criados, avisos).
+fn criar_bots(
+    cfg: &zylos_pensar::Config,
+    bots: &[zylos_fluxos::langflow::BotImportado],
+) -> (Vec<String>, Vec<String>) {
+    let (mut criados, mut avisos) = (Vec::new(), Vec::new());
+    if !matches!(zylos_pensar::modelo_padrao(cfg), Ok(Some(_))) {
+        avisos.push(
+            "não há modelo padrão na instalação: escolha um em Provedores para os bots do fluxo rodarem"
+                .into(),
+        );
+    }
+    let aspas = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
+    for b in bots {
+        if !zylos_pensar::bots::nome_valido(&b.nome) {
+            continue;
+        }
+        let pasta = cfg.pasta_bots.join(&b.nome);
+        if pasta.join("bot.toml").exists() {
+            avisos.push(format!("o bot {} já existia e ficou como estava", b.nome));
+            continue;
+        }
+        let permitidas: Vec<String> = b.permitidas.iter().map(|p| aspas(p)).collect();
+        let toml = format!(
+            "# Criado ao importar um fluxo do langflow. Ajuste à vontade.\nprovedor = \"padrao\"\nnome_exibicao = {}\n\n[ferramentas]\npermitidas = [{}]\n",
+            aspas(&b.nome_exibicao),
+            permitidas.join(", ")
+        );
+        let ok = std::fs::create_dir_all(&pasta)
+            .and_then(|_| std::fs::write(pasta.join("bot.toml"), toml))
+            .and_then(|_| std::fs::write(pasta.join("ALMA.md"), &b.alma));
+        match ok {
+            Ok(()) => criados.push(b.nome.clone()),
+            Err(e) => avisos.push(format!("não criei o bot {}: {e}", b.nome)),
+        }
+    }
+    (criados, avisos)
 }
 
 #[derive(Deserialize, Default)]
@@ -876,6 +1152,9 @@ struct PedidoExecutar {
     esperar: bool,
     #[serde(default)]
     versao: Option<u32>,
+    /// Roda um nó por vez: cada um espera `POST .../execucoes/:eid/continuar`.
+    #[serde(default)]
+    passo_a_passo: bool,
 }
 
 async fn executar(
@@ -886,7 +1165,7 @@ async fn executar(
     origem: &str,
     quem: Identidade,
 ) -> Response {
-    let problemas = zylos_fluxos::validar(&f);
+    let problemas = conferir(&fl, &f);
     if !problemas.is_empty() {
         return invalido(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -894,7 +1173,7 @@ async fn executar(
         );
     }
     let entradas = p.entradas.unwrap_or_else(|| json!({}));
-    let (eid, fim) = lancar(st, fl, f, entradas, origem, quem);
+    let (eid, fim) = lancar_com(st, fl, f, entradas, origem, quem, p.passo_a_passo);
     if p.esperar {
         return match fim.await {
             Ok(r) => Json(r).into_response(),
@@ -915,7 +1194,7 @@ async fn post_executar(
     Path(id): Path<String>,
     corpo: Option<Json<PedidoExecutar>>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let p = corpo.map(|c| c.0).unwrap_or_default();
     let Some(f) = fl.ler(&id, p.versao) else {
         return nao_achou(&id);
@@ -940,19 +1219,20 @@ async fn post_gatilho(
     Query(q): Query<Esperar>,
     corpo: Option<Json<Value>>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let f = fl.ler(&id, None).filter(|f| f.webhook);
     let certo = fl.segredo(&id);
     let (Some(f), Some(certo)) = (f, certo) else {
         return nao_achou(&id);
     };
-    if !iguais(&certo, &segredo) {
+    if !crate::tempo_constante::iguais(certo.as_bytes(), segredo.as_bytes()) {
         return nao_achou(&id);
     }
     let p = PedidoExecutar {
         entradas: Some(corpo.map(|c| c.0).unwrap_or_else(|| json!({}))),
         esperar: q.esperar.unwrap_or(false),
         versao: None,
+        passo_a_passo: false,
     };
     let dono = fl.em_nome_do_dono(&id);
     executar(&st, fl, f, p, "webhook", dono).await
@@ -963,7 +1243,7 @@ async fn get_execucoes(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if fl.ler(&id, None).is_none() {
         return nao_achou(&id);
     }
@@ -996,10 +1276,17 @@ async fn get_execucao(
     quem: Identidade,
     Path((id, eid)): Path<(String, String)>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.execucao(&id, &eid) {
         Some(mut e) => {
-            e["ativo"] = json!(fl.ativos.contains_key(&eid));
+            let vivo = fl
+                .ativos
+                .get(&eid)
+                .map(|a| a.nos.lock().map(|m| m.clone()).unwrap_or_default());
+            e["ativo"] = json!(vivo.is_some());
+            if let Some(m) = vivo {
+                e["nos"] = Value::Object(m);
+            }
             Json(e).into_response()
         }
         None => execucao_inexistente(&eid),
@@ -1011,14 +1298,14 @@ async fn post_cancelar(
     quem: Identidade,
     Path((id, eid)): Path<(String, String)>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if fl.execucao(&id, &eid).is_none() {
         return execucao_inexistente(&eid);
     }
     if !quem.pode_executar() {
         return sem_permissao();
     }
-    let ativo = fl.ativos.get(&eid).map(|a| a.0.clone());
+    let ativo = fl.ativos.get(&eid).map(|a| a.cancelar.clone());
     match ativo {
         Some(c) => {
             c.cancel();
@@ -1032,14 +1319,172 @@ async fn post_cancelar(
     }
 }
 
+/// Passo a passo: libera o próximo nó (ou `nos` nós) da execução.
+async fn post_continuar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((id, eid)): Path<(String, String)>,
+    corpo: Option<Json<Value>>,
+) -> Response {
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
+    if fl.execucao(&id, &eid).is_none() {
+        return execucao_inexistente(&eid);
+    }
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let nos = corpo
+        .and_then(|c| c.0.get("nos").and_then(Value::as_u64))
+        .unwrap_or(1)
+        .clamp(1, 1000) as usize;
+    let passo = fl.ativos.get(&eid).map(|a| a.passo.clone());
+    match passo {
+        Some(Some(s)) => {
+            s.add_permits(nos);
+            (
+                StatusCode::ACCEPTED,
+                Json(json!({"continuando": eid, "nos": nos})),
+            )
+                .into_response()
+        }
+        Some(None) => (
+            StatusCode::CONFLICT,
+            Json(json!({"erro": "a execução não está no passo a passo"})),
+        )
+            .into_response(),
+        None => (
+            StatusCode::CONFLICT,
+            Json(json!({"erro": "a execução já terminou"})),
+        )
+            .into_response(),
+    }
+}
+
+/// O fluxo como API (F25.1b): as entradas que ele espera, as saídas e como chamar (curl).
+async fn get_api(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Query(q): Query<Formato>,
+) -> Response {
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
+    let Some(f) = fl.ler(&id, None) else {
+        return nao_achou(&id);
+    };
+    let doc = documentar_api(&fl, &f);
+    if q.formato.as_deref() == Some("html") {
+        return Html(api_em_html(&doc)).into_response();
+    }
+    Json(doc).into_response()
+}
+
+/// A descrição da API do fluxo, com exemplos prontos.
+fn documentar_api(fl: &Fluxos, f: &Fluxo) -> Value {
+    use zylos_fluxos::TipoNo;
+    let entradas: Vec<Value> = f
+        .nos
+        .iter()
+        .filter(|n| n.tipo == TipoNo::Entrada)
+        .map(|n| json!({"nome": n.id, "padrao": n.config.get("padrao")}))
+        .collect();
+    let saidas: Vec<&str> = f
+        .nos
+        .iter()
+        .filter(|n| n.tipo == TipoNo::Saida)
+        .map(|n| n.id.as_str())
+        .collect();
+    let exemplo: serde_json::Map<String, Value> = entradas
+        .iter()
+        .filter_map(|e| {
+            let nome = e["nome"].as_str()?;
+            let v = e["padrao"].clone();
+            Some((nome.to_string(), if v.is_null() { json!("...") } else { v }))
+        })
+        .collect();
+    let corpo = json!({"entradas": exemplo, "esperar": true});
+    let base = "http://127.0.0.1:8080/api/v1";
+    let executar = format!(
+        "curl -X POST {base}/fluxos/{}/executar \\\n  -H \"Authorization: Bearer $ZYLOS_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{}'",
+        f.id, corpo
+    );
+    let mut doc = json!({
+        "fluxo": f.id,
+        "nome": f.nome,
+        "versao": f.versao,
+        "entradas": entradas,
+        "saidas": saidas,
+        "executar": {
+            "metodo": "POST",
+            "caminho": format!("/api/v1/fluxos/{}/executar", f.id),
+            "corpo": corpo,
+            "resposta": "com esperar=true, 200 com {situacao, saidas, erro?}; sem, 202 com {execucao_id}",
+            "curl": executar,
+        },
+        "eventos": format!("/api/v1/fluxos/{}/execucoes/{{execucao_id}}/eventos", f.id),
+    });
+    if f.webhook {
+        if let Some(s) = fl.segredo(&f.id) {
+            let caminho = format!("/api/v1/fluxos/{}/gatilho/{s}", f.id);
+            doc["webhook"] = json!({
+                "metodo": "POST",
+                "caminho": caminho,
+                "corpo": Value::Object(exemplo.clone()),
+                "observacao": "sem token: o segredo do caminho é a chave; ?esperar=true espera o fim",
+                "curl": format!(
+                    "curl -X POST \"http://127.0.0.1:8080{caminho}?esperar=true\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{}'",
+                    Value::Object(exemplo)
+                ),
+            });
+        }
+    }
+    doc
+}
+
+fn escapar_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn api_em_html(doc: &Value) -> String {
+    let t = |v: &Value| escapar_html(v.as_str().unwrap_or_default());
+    let mut h = format!(
+        "<!doctype html><meta charset=utf-8><title>API do fluxo {}</title>\
+         <style>body{{font-family:system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}}\
+         pre{{background:#f4f4f5;padding:1rem;overflow:auto}}</style>\
+         <h1>{}</h1><p>Fluxo <code>{}</code>, versão {}.</p><h2>Entradas</h2><ul>",
+        t(&doc["fluxo"]),
+        t(&doc["nome"]),
+        t(&doc["fluxo"]),
+        doc["versao"]
+    );
+    for e in doc["entradas"].as_array().into_iter().flatten() {
+        h.push_str(&format!("<li><code>{}</code></li>", t(&e["nome"])));
+    }
+    h.push_str("</ul><h2>Executar</h2><pre>");
+    h.push_str(&t(&doc["executar"]["curl"]));
+    h.push_str("</pre>");
+    if doc.get("webhook").is_some() {
+        h.push_str("<h2>Webhook</h2><pre>");
+        h.push_str(&t(&doc["webhook"]["curl"]));
+        h.push_str("</pre>");
+    }
+    h.push_str(&format!(
+        "<h2>Eventos ao vivo (SSE)</h2><pre>{}</pre>",
+        t(&doc["eventos"])
+    ));
+    h
+}
+
 /// Eventos ao vivo: `estado` (o registro atual), `inicio`, `no` (um por mudança) e `fim`.
 async fn get_eventos(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path((id, eid)): Path<(String, String)>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
-    let rx = fl.ativos.get(&eid).map(|a| a.1.subscribe());
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
+    let rx = fl.ativos.get(&eid).map(|a| a.eventos.subscribe());
     let Some(e) = fl.execucao(&id, &eid) else {
         return execucao_inexistente(&eid);
     };

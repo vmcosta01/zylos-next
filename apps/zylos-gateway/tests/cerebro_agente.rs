@@ -3,6 +3,11 @@
 //!
 //! Binário de teste próprio: mexe em variáveis do processo (`ZYLOS_CLAUDE_BIN`, `HOME`,
 //! `ZYLOS_ASSINATURA_COMO_CEREBRO`), o que atrapalharia os testes do `execucoes_api`.
+
+#![allow(
+    unsafe_code,
+    reason = "set_var no processo deste binário, que tem um teste só"
+)]
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -115,6 +120,7 @@ async fn bot_pensa_pelo_agente_da_assinatura_so_quando_ligado() {
     assert!(!bin.join("args.txt").exists());
 
     // Ligado: o bot pensa pelo agente, a ferramenta roda no laço do zylos.
+    // SAFETY: Único teste deste binário: nenhuma outra thread lê o ambiente enquanto ele muda.
     unsafe { std::env::set_var("ZYLOS_ASSINATURA_COMO_CEREBRO", "1") };
     let (s, v) = pedir(
         &app,

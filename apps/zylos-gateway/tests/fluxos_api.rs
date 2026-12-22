@@ -485,3 +485,276 @@ async fn cada_tenant_tem_os_seus_fluxos() {
     }
     assert!(achou, "a execução da agenda ficou no tenant do acme");
 }
+
+/// F25.1b: passo a passo (um nó por vez, com a entrada à vista), o fluxo como API e as
+/// ferramentas do registro como blocos.
+#[tokio::test]
+async fn passo_a_passo_api_e_blocos_de_ferramenta() {
+    let d = tempfile::tempdir().unwrap();
+    let st = ExecucoesState::novo(
+        Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        },
+        Precos::de_json("{\"modelos\":{}}").unwrap(),
+        Registro::padrao_do_ambiente(&|_| None),
+    )
+    .com_espacos(d.path().join("espacos"))
+    .com_fluxos(d.path().join("fluxos"));
+    let app = app(st);
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(saudacao())).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/executar",
+        Some(json!({"entradas": {"nome": "Ana", "lista": ["a"]}, "passo_a_passo": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    let eid = r["execucao_id"].as_str().unwrap().to_string();
+    let ler = |app: Router, eid: String| async move {
+        pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v1/fluxos/saudacao/execucoes/{eid}"),
+            None,
+        )
+        .await
+        .1
+    };
+    // Parado no primeiro nó, esperando; nada rodou ainda.
+    let mut e = Value::Null;
+    for _ in 0..50 {
+        e = ler(app.clone(), eid.clone()).await;
+        if e["situacao"] == "rodando" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(e["situacao"], "rodando", "{e}");
+    assert_eq!(e["passo_a_passo"], true, "{e}");
+    // Libera um nó por vez até o fim (6 nós, um pulado não espera).
+    let mut vezes = 0;
+    loop {
+        let e = ler(app.clone(), eid.clone()).await;
+        if e["situacao"] != "rodando" {
+            assert_eq!(e["situacao"], "ok", "{e}");
+            assert_eq!(e["saidas"]["sim"], "Olá, Ana!", "{e}");
+            break;
+        }
+        let (s, v) = pedir(
+            &app,
+            Method::POST,
+            &format!("/api/v1/fluxos/saudacao/execucoes/{eid}/continuar"),
+            None,
+        )
+        .await;
+        assert!(
+            s == StatusCode::ACCEPTED || s == StatusCode::CONFLICT,
+            "{s} {v}"
+        );
+        vezes += 1;
+        assert!(vezes < 40, "não terminou: {e}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(vezes >= 4, "rodou sem esperar: {vezes}");
+    // Depois do fim, continuar é 409; numa execução normal também.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/fluxos/saudacao/execucoes/{eid}/continuar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A frase espera com a entrada já preenchida.
+    let (_, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/executar",
+        Some(json!({"entradas": {"nome": "Bia", "lista": []}, "passo_a_passo": true})),
+    )
+    .await;
+    let eid = r["execucao_id"].as_str().unwrap().to_string();
+    let mut achou = false;
+    for _ in 0..60 {
+        let e = ler(app.clone(), eid.clone()).await;
+        if e["nos"]["frase"]["estado"] == "esperando" {
+            assert_eq!(e["nos"]["frase"]["entrada"]["modelo"], "Olá, Bia!", "{e}");
+            achou = true;
+            break;
+        }
+        pedir(
+            &app,
+            Method::POST,
+            &format!("/api/v1/fluxos/saudacao/execucoes/{eid}/continuar"),
+            None,
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(achou, "a frase nunca esperou");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/fluxos/saudacao/execucoes/{eid}/cancelar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let mut fim = Value::Null;
+    for _ in 0..50 {
+        fim = ler(app.clone(), eid.clone()).await;
+        if fim["situacao"] != "rodando" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(fim["situacao"], "cancelado", "{fim}");
+
+    // O fluxo como API.
+    let (s, a) = pedir(&app, Method::GET, "/api/v1/fluxos/saudacao/api", None).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(a["entradas"][0]["nome"], "inicio", "{a}");
+    assert_eq!(a["saidas"], json!(["sim", "nao"]), "{a}");
+    assert!(
+        a["executar"]["curl"]
+            .as_str()
+            .unwrap()
+            .contains("/fluxos/saudacao/executar"),
+        "{a}"
+    );
+    let (s, h) = bruto(
+        &app,
+        Method::GET,
+        "/api/v1/fluxos/saudacao/api?formato=html",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        h.contains("<h1>Saudação</h1>") && h.contains("curl -X POST"),
+        "{h}"
+    );
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/fluxos/nao_tem/api", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // As ferramentas do registro como blocos prontos.
+    let (_, f) = pedir(&app, Method::GET, "/api/v1/fluxos/ferramentas", None).await;
+    let l = f["ferramentas"].as_array().unwrap();
+    let calc = l
+        .iter()
+        .find(|x| x["nome"] == "matematica.calcular")
+        .unwrap_or_else(|| panic!("{f}"));
+    assert_eq!(calc["bloco"]["tipo"], "ferramenta");
+    assert_eq!(calc["bloco"]["config"]["ferramenta"], "matematica.calcular");
+    assert!(calc["esquema"].is_object());
+}
+
+/// F60.11: um fluxo chama outro (entradas e saídas), um derivado preenche o encaixe da base
+/// sem copiá-la, chamada em ciclo não grava e a validação explica condição enganosa.
+#[tokio::test]
+async fn chamar_outro_fluxo_encaixes_e_avisos() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(estado(d.path()));
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(saudacao())).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
+    // Chamar com entrada que o outro fluxo não usa: não grava.
+    let pai = |entradas: Value| {
+        json!({"id": "pai", "nome": "Pai", "nos": [
+            {"id": "comeco", "tipo": "entrada"},
+            {"id": "ola", "tipo": "chamar", "config": {"fluxo": "saudacao", "entradas": entradas}},
+            {"id": "fim", "tipo": "saida", "config": {"valor": "{{ola.sim}}"}}
+        ], "arestas": [{"de": "comeco", "para": "ola"}, {"de": "ola", "para": "fim"}]})
+    };
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos",
+        Some(pai(json!({"apelido": "x"}))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v.to_string().contains("não usa a entrada apelido"), "{v}");
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos",
+        Some(pai(json!({"nome": "{{entrada.quem}}", "lista": []}))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/pai/executar",
+        Some(json!({"entradas": {"quem": "Ana"}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["situacao"], "ok", "{r}");
+    assert_eq!(r["saidas"]["fim"], "Olá, Ana!", "{r}");
+
+    // Ciclo: saudacao passa a chamar pai → recusado ao gravar.
+    let mut ciclo = saudacao();
+    ciclo["nos"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "volta", "tipo": "chamar", "config": {"fluxo": "pai"}}));
+    let (s, v) = pedir(&app, Method::PUT, "/api/v1/fluxos/saudacao", Some(ciclo)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v.to_string().contains("ciclo de chamadas"), "{v}");
+
+    // Base com encaixe: vazio só repassa; o derivado põe um passo nele.
+    let base = json!({"id": "base", "nome": "Base", "nos": [
+        {"id": "e", "tipo": "entrada"},
+        {"id": "aqui", "tipo": "encaixe", "config": {"nome": "meio"}},
+        {"id": "s", "tipo": "saida"}
+    ], "arestas": [{"de": "e", "para": "aqui"}, {"de": "aqui", "para": "s"}]});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(base)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/base/executar",
+        Some(json!({"entradas": {"x": 1}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(r["situacao"], "ok", "{r}");
+    let derivado = json!({"id": "meu", "nome": "Meu", "base": "base", "encaixes": {"meio": {
+        "nos": [{"id": "carimbo", "tipo": "juntar", "config": {"modelo": "carimbado {{entrada.x}}"}}]
+    }}});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(derivado)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/meu/executar",
+        Some(json!({"entradas": {"x": 7}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(r["situacao"], "ok", "{r}");
+    assert!(r["saidas"]["s"].to_string().contains("carimbado 7"), "{r}");
+
+    // Validar explica a condição sem bloquear.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/validar",
+        Some(json!({"id": "c", "nome": "c", "nos": [
+            {"id": "se", "tipo": "condicao", "config": {"expressao": "!entrada.x == 1"}},
+            {"id": "s", "tipo": "saida"}
+        ], "arestas": [{"de": "se", "para": "s", "porta": "verdadeiro"}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["valido"], true, "{v}");
+    assert!(v["avisos"].to_string().contains("!(entrada.x == 1)"), "{v}");
+}

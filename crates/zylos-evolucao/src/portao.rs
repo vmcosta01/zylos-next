@@ -27,6 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::anti_sorte::{self, Evidencia, Medida, RegrasAntiSorte, Veredito};
+
 /// As partes do harness que a evolução pode editar (uma por candidato).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -155,6 +157,12 @@ pub struct Regras {
     /// Taxa mínima de acerto do harness atual no grupo alvo para valer evoluir.
     /// Abaixo disso o sinal é ralo demais (Zhou: nenhum ganho onde o modelo base não alcança).
     pub fidelidade_minima: f64,
+    /// F44.12: depois do aceite do portão, o candidato ainda passa pelo portão anti-sorte
+    /// (fatia selada = casos separados, segundo conjunto = os demais). Desligado por
+    /// padrão até uma rodada real medir quanto ele recusa; `ZYLOS_ANTI_SORTE=1` liga
+    /// no laço do gateway ([`RegrasAntiSorte::do_ambiente`]).
+    #[serde(default)]
+    pub anti_sorte: Option<RegrasAntiSorte>,
 }
 
 impl Default for Regras {
@@ -169,6 +177,7 @@ impl Default for Regras {
             rodadas_total: 10,
             paciencia: 3,
             fidelidade_minima: 0.0,
+            anti_sorte: None,
         }
     }
 }
@@ -259,6 +268,9 @@ pub struct Placar {
     /// caso → passou nas k rodadas.
     pub passou: BTreeMap<String, bool>,
     pub tokens: u64,
+    /// Rodadas feitas (o caso que falha para cedo, então tokens/rodagens é o custo justo).
+    #[serde(default)]
+    pub rodagens: u32,
     pub prontos_sem_prova: u32,
     /// Casos em que o juiz falhou (36.2): fora do denominador.
     #[serde(default)]
@@ -301,6 +313,7 @@ pub async fn placar(
                 }
             };
             p.tokens += g.tokens;
+            p.rodagens += 1;
             if g.pronto_sem_prova {
                 p.prontos_sem_prova += 1;
             }
@@ -332,7 +345,10 @@ pub enum Decisao {
 }
 
 /// Decide um candidato (função pura sobre os placares).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "decidir é função pura sobre o contexto completo do laço"
+)]
 pub fn decidir(
     c: &Candidato,
     casos: &[CasoAval],
@@ -577,7 +593,56 @@ pub async fn avaliar(
         &laco.recusados,
         r,
     );
+    let d = match (d, r.anti_sorte) {
+        (Decisao::Aceito { ganho }, Some(regras)) => {
+            sem_sorte(casos, &base, &novo, laco, &regras).unwrap_or(Decisao::Aceito { ganho })
+        }
+        (d, _) => d,
+    };
     Ok((d, base, novo))
+}
+
+/// F44.12: o aceite passa pelo portão anti-sorte. `None` quando não há como julgar
+/// (faltam casos separados ou casos de fora deles), e então vale a decisão do portão.
+fn sem_sorte(
+    casos: &[CasoAval],
+    base: &Placar,
+    novo: &Placar,
+    laco: &Laco,
+    regras: &RegrasAntiSorte,
+) -> Option<Decisao> {
+    let nota = |p: &Placar, id: &str| p.passou.get(id).map(|ok| f64::from(u8::from(*ok)));
+    let medida = |separado: bool| {
+        let mut m = Medida::default();
+        for k in casos.iter().filter(|k| k.separado == separado) {
+            if let (Some(b), Some(n)) = (nota(base, &k.id), nota(novo, &k.id)) {
+                m.base.push(b);
+                m.novo.push(n);
+            }
+        }
+        m
+    };
+    let evidencia = Evidencia {
+        selada: medida(true),
+        segundo: medida(false),
+        vizinhos: vec![],
+        variantes: u32::try_from(laco.recusados.len() + 1).unwrap_or(u32::MAX),
+        tokens_base: base.tokens / u64::from(base.rodagens.max(1)),
+        tokens_novo: novo.tokens / u64::from(novo.rodagens.max(1)),
+    };
+    if evidencia.selada.base.is_empty() || evidencia.segundo.base.is_empty() {
+        return None;
+    }
+    Some(match anti_sorte::decidir(&evidencia, regras) {
+        Veredito::Aceito { ganho, .. } => Decisao::Aceito { ganho },
+        Veredito::Recusado { motivo } => Decisao::Recusado {
+            motivo: format!("anti-sorte: {motivo}"),
+        },
+        Veredito::Auditoria { ganho } => Decisao::Indecisivo {
+            razao: format!("anti-sorte: ganho {ganho:.3} grande demais, pede auditoria humana"),
+            casos_afetados: 0,
+        },
+    })
 }
 
 #[cfg(test)]

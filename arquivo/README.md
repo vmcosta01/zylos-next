@@ -24,7 +24,6 @@ workspace dependia deles.
 | `zylos-ag-ui` | Tipos e codificação AG-UI | Reimplementado em `zylos-agente::agui` (tradutor de eventos) e `zylos-gateway::agui_api`. O pacote AG-UI reutilizável é a 25.1j |
 | `zylos-bot-system` | Ciclo de vida de agentes, DAG, P2P, DSL de workflow (fase 0-2) | Agente: `zylos-agente` (subagentes, durável); DAG: `zylos-fluxos` |
 | `zylos-brief` | Resumo da manhã (calendário e metas eram TODO) | Sem equivalente. O "o que precisa de você" está na aba Triagem do cockpit, que lê as APIs reais. Pode virar fluxo de exemplo na F25 |
-| `zylos-browser-persistent` | Perfis de navegador persistentes por agente | `zylos-browser::cdp::OpcoesNavegador::perfil` (pasta de perfil com login e cookies). Login no rastreador é a 25.1a |
 | `zylos-cerebelo` | Checkpoint/rollback com shadow-git e catraca de testes | Sem dono. Consultar na 25.1e (minerador de skills, otimizador) ou 25.1l (laço testa-corrige) |
 | `zylos-core` | Tipos base (AgentId, CoreError) que nenhum crate usava | Cada crate tem os seus; nada a reaproveitar |
 | `zylos-docker` | Contêiner por agente com aprovação | `zylos-sandbox::docker_sandbox` e `executor_conteiner` (F17) |
@@ -36,6 +35,7 @@ workspace dependia deles.
 | `zylos-task-durability` | Lease SQL com heartbeat, circuit breaker | Execução durável: `zylos-agente::duravel`. O lease para várias réplicas é a 26.5: trazer daqui quando ela começar |
 | `zylos-templates` | Modelos de bot compartilháveis | Personas: `zylos-personalities` (F9); assistente inicial do desktop (F19.C1) |
 | `zylos-triage` | Triagem em dois estágios (regras e modelo) | Triagem de mensagens do SOAR: `zylos-soar::triage_message` (também arquivado). Aba Triagem do cockpit lê APIs reais |
+| `zylos-router` | Roteamento "grounded" com limites e canais Feishu/WeChat (fase 2). Arquivado em 2026-12-09 | A 25.1k fez o roteamento de modelos em `zylos-agente::roteador` (`CerebroRoteado`) e os canais Discord/WhatsApp em `zylos-gateway::canais_nativos` |
 | `zylos-soar` | Motor de playbooks SOAR próprio e `webhook.rs` (sem autenticação, nunca montado). Arquivado no F20 (20.5, 2026-12-02) | O SOAR real são fluxos com gatilho de incidente (F21, ADR-063, `zylos-gateway::soar_api` + `zylos-fluxos`) |
 
 ## Módulos (`arquivo/modulos/`)
@@ -55,6 +55,6 @@ para a F24.
 
 ## Ficaram no workspace sem dono, reservados
 
-Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-router` (25.1k), `zylos-panel`
-(25.1e) e `zylos-mobile` (25.3 e F29). O `zylos-hermes-adapter`, que também estava aqui, foi
+Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-mobile` (25.3 e F29) e
+`zylos-visual-qa` (F39.102). O `zylos-hermes-adapter`, que também estava aqui, foi
 apagado na F27.7: o perfil Hermes vive no servidor MCP do gateway.

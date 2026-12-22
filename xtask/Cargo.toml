@@ -15,11 +15,14 @@ tokio = { workspace = true, features = ["full"] }
 base64 = "0.22"
 # F35.11: quarentena de dependências novas (lê o Cargo.lock e pergunta a data ao crates.io).
 toml = "0.8"
+regex = "1"
 chrono = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"
 # `cargo xtask telas-mobile`: desenha as telas de avaliação do F29 (29.D1).
 image = { version = "0.25", default-features = false, features = ["png"] }
+# `cargo xtask orcamento` (F59.2): memória e CPU dos processos medidos, de fora.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 ab_glyph = "0.2"
 # `cargo xtask plugins`: transforma o módulo do plugin em componente sem imports WASI.
 wit-component = "0.247"
@@ -27,6 +30,10 @@ rustc-demangle = "0.1"
 zylos-skills = { path = "../crates/zylos-skills" }
 zylos-browser = { path = "../crates/zylos-browser" }
 zylos-documentos = { path = "../crates/zylos-documentos" }
+# `cargo xtask olhar`: confere o bloco "o que o Victor precisa olhar" do PR (F58.3).
+zylos-prs = { path = "../crates/zylos-prs" }
+# `cargo xtask manifesto`: SHA-256 dos arquivos críticos (F58.7).
+sha2 = { workspace = true }
 # Fonte de ícones: decodifica WOFF2, corta o subconjunto e comprime de novo, tudo em Rust.
 woff2-patched = { version = "0.4", default-features = false }
 fontcull = { version = "2", default-features = false }

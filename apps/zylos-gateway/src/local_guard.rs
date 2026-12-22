@@ -153,14 +153,19 @@ pub async fn so_desta_maquina(req: Request, next: Next) -> Response {
         }
     }
 
-    let host_ok = match req.headers().get(header::HOST) {
-        Some(h) => h.to_str().map(|h| host_aceito(h, publica)).unwrap_or(false),
-        None => req
-            .uri()
-            .authority()
-            .map(|a| host_aceito(a.as_str(), publica))
-            .unwrap_or(true), // sem Host nem autoridade: não é navegador
-    };
+    // Webhooks assinados (Discord, WhatsApp) chegam por túnel com outro nome; a assinatura é
+    // a autenticação deles. Pedido de navegador traz Origin e já parou acima.
+    let assinado = crate::canais_nativos::CAMINHOS.contains(&instance.as_str())
+        && req.headers().get(header::ORIGIN).is_none();
+    let host_ok = assinado
+        || match req.headers().get(header::HOST) {
+            Some(h) => h.to_str().map(|h| host_aceito(h, publica)).unwrap_or(false),
+            None => req
+                .uri()
+                .authority()
+                .map(|a| host_aceito(a.as_str(), publica))
+                .unwrap_or(true), // sem Host nem autoridade: não é navegador
+        };
     if !host_ok {
         return recusa("o cabeçalho Host não é desta máquina", &instance);
     }

@@ -635,3 +635,23 @@ async fn cofre_do_tenant_vence_a_chave_da_instalacao() {
         Err(ErroPensar::ChaveInvalida { .. })
     ));
 }
+
+/// F56.9: as reservas `{nome}_2..` vêm junto da principal, na ordem, sem repetir; sem reserva,
+/// a lista fica vazia.
+#[tokio::test]
+async fn reservas_da_chave_vem_na_ordem_sem_repetir() {
+    use zylos_pensar::preparar_com_cofre;
+    let c = cena().await;
+    let ambiente = |n: &str| match n {
+        "FALSA_KEY_2" => Some("reserva-2".to_string()),
+        "FALSA_KEY_3" => Some(CHAVE.to_string()),
+        "FALSA_KEY_4" => Some("reserva-2".to_string()),
+        _ => None,
+    };
+    let cofre = |n: &str| (n == "FALSA_KEY_5").then(|| "do-cofre-5".to_string());
+    let p = preparar_com_cofre(&c.cfg, &ambiente, &cofre, "vigia").unwrap();
+    let reservas: Vec<&str> = p.chaves_extra.iter().map(|s| s.expor()).collect();
+    assert_eq!(reservas, ["reserva-2", "do-cofre-5"]);
+    let p = preparar_com_cofre(&c.cfg, &sem_ambiente, &|_| None, "vigia").unwrap();
+    assert!(p.chaves_extra.is_empty());
+}

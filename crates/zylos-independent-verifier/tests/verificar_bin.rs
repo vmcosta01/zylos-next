@@ -90,3 +90,64 @@ async fn uso_errado_sai_dois() {
     let (c, _) = rodar(&j, "curta", &[]);
     assert_eq!(c, 2);
 }
+
+#[tokio::test]
+async fn cabecas_pegam_livro_cortado() {
+    use zylos_evidence_ledger::cabeca::{emitir, para_jsonl};
+    let l = EvidenceLedger::open(":memory:").await.unwrap();
+    let k = LedgerKeys::generate();
+    for i in 0..4 {
+        l.append(
+            &AppendRequest {
+                evidence_type: "chamada_ferramenta".into(),
+                actor: "ana".into(),
+                description: format!("passo {i}"),
+                payload: serde_json::json!({"passo": i}),
+                tags: vec![],
+            },
+            &k,
+        )
+        .await
+        .unwrap();
+    }
+    let entradas = l.list_entries(0, 100).await.unwrap();
+    let ultima = entradas.iter().max_by_key(|e| e.sequence).unwrap();
+    let cab = para_jsonl(&emitir(&k, ultima, chrono::Utc::now()));
+    let d = tempfile::tempdir().unwrap();
+    let fc = d.path().join("cab.jsonl");
+    std::fs::write(&fc, format!("{cab}\n")).unwrap();
+    let fc = fc.to_str().unwrap().to_string();
+    let j = l.export_jsonl().await.unwrap();
+    let pub_hex = k.public_hex();
+
+    let (c, s) = rodar(&j, &pub_hex, &["--cabecas", &fc]);
+    assert_eq!(c, 0, "{s}");
+
+    let cortado: Vec<&str> = j.lines().take(2).collect();
+    let (c, s) = rodar(&cortado.join("\n"), &pub_hex, &["--cabecas", &fc, "--json"]);
+    assert_eq!(c, 1, "{s}");
+    let v: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
+    assert_eq!(v["cabecas"][0]["problema"], "truncado", "{s}");
+
+    // Remendado: a última entrada foi trocada (e o resto da cadeia refeito por quem tem
+    // acesso ao banco); a cabeça guardada fora aponta para o hash antigo.
+    let mut linhas: Vec<serde_json::Value> = j
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    linhas.last_mut().unwrap()["entry_hash"] = serde_json::json!("ab".repeat(32));
+    let remendado: Vec<String> = linhas.iter().map(|v| v.to_string()).collect();
+    let (c, s) = rodar(
+        &remendado.join("\n"),
+        &pub_hex,
+        &["--cabecas", &fc, "--json"],
+    );
+    assert_eq!(c, 1, "{s}");
+    let v: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
+    assert_eq!(v["cabecas"][0]["problema"], "divergente", "{s}");
+
+    // Arquivo de cabeças com linha inválida: erro de uso, não "ok".
+    std::fs::write(&fc, "isto não é json\n").unwrap();
+    let (c, s) = rodar(&j, &pub_hex, &["--cabecas", &fc]);
+    assert_eq!(c, 2, "{s}");
+}

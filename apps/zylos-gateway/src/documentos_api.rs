@@ -28,11 +28,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_rag::Indice;
 
-use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::execucoes_api::{problema_simples, Areas, ExecucoesState};
 use crate::identidade::Identidade;
 
 /// O maior documento aceito pela API (depois de decodificar).
-const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
+pub(crate) const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
 /// Quantas páginas de um rastreamento entram de uma vez.
 const MAX_PAGINAS: usize = 5000;
 
@@ -57,6 +57,11 @@ impl Documentos {
         }
     }
 
+    /// O modelo de embeddings (o rastreador usa no filtro de relevância).
+    pub fn embeddings(&self) -> Arc<dyn zylos_rag::Embeddings> {
+        self.emb.clone()
+    }
+
     /// Passa os primeiros achados de cada busca pelo reordenador (F22.3).
     pub fn com_reordenador(mut self, r: Option<Arc<dyn zylos_rag::Reordenar>>) -> Self {
         self.reordenador = r;
@@ -65,13 +70,7 @@ impl Documentos {
 
     /// A pasta do índice de um tenant.
     pub fn pasta_do_tenant(&self, tenant: &str) -> PathBuf {
-        if tenant == zylos_agente::TENANT_LOCAL {
-            self.pasta.clone()
-        } else {
-            self.pasta
-                .join(".tenants")
-                .join(crate::identidade::pasta_do_tenant(tenant))
-        }
+        crate::identidade::raiz_do_tenant(&self.pasta, tenant)
     }
 
     /// O índice do tenant (aberto na primeira vez).
@@ -142,25 +141,24 @@ fn indisponivel(m: String) -> Response {
     )
 }
 
-/// Erros do índice: nomes ruins e troca de modelo são do pedido; o resto é do servidor.
+/// Erro do índice: é do servidor. Nome ruim é conferido antes com [`zylos_rag::nome_ok`]
+/// ([`nome_ruim`]); a troca de modelo o índice resolve sozinho, refazendo os vetores.
 fn do_indice(m: String) -> Response {
-    if m.contains("reindexe") {
-        problema_simples(
-            StatusCode::CONFLICT,
-            "modelo-diferente",
-            "Modelo diferente",
-            m,
-        )
-    } else if m.contains("nome") {
-        invalido(m)
-    } else {
-        problema_simples(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "erro-indice",
-            "Não deu",
-            m,
-        )
-    }
+    problema_simples(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "erro-indice",
+        "Não deu",
+        m,
+    )
+}
+
+/// Confere os nomes vindos do pedido antes de mexer no índice: nome ruim é pedido inválido.
+fn nome_ruim(nomes: &[&str]) -> Option<Response> {
+    nomes.iter().find_map(|n| {
+        zylos_rag::nome_ok(n)
+            .err()
+            .map(|e| invalido(format!("{e}: {n:?}")))
+    })
 }
 
 fn nao_achou(col: &str) -> Response {
@@ -190,7 +188,7 @@ macro_rules! indice {
     };
 }
 
-async fn get_colecoes(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+async fn get_colecoes(State(st): State<Areas>, quem: Identidade) -> Response {
     let i = indice!(st, quem);
     match i.colecoes() {
         Ok(c) => Json(json!({"colecoes": c, "modelo": i.modelo()})).into_response(),
@@ -203,7 +201,7 @@ fn existe(i: &Indice, col: &str) -> Result<bool, String> {
 }
 
 async fn get_colecao(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
 ) -> Response {
@@ -220,7 +218,7 @@ async fn get_colecao(
 }
 
 async fn delete_colecao(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
 ) -> Response {
@@ -247,7 +245,7 @@ struct NovoDocumento {
 }
 
 async fn post_documento(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
@@ -275,6 +273,9 @@ async fn post_documento(
             format!("o limite é {} MB", MAX_DOCUMENTO / 1024 / 1024),
         );
     }
+    if let Some(r) = nome_ruim(&[&col, &d.nome]) {
+        return r;
+    }
     let texto = match zylos_rag::formatos::ler(&d.nome, &bytes) {
         Ok(t) => t,
         Err(e) => return invalido(e),
@@ -300,7 +301,7 @@ struct QualDocumento {
 }
 
 async fn delete_documento(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     Query(q): Query<QualDocumento>,
@@ -329,7 +330,7 @@ struct Busca {
 }
 
 async fn post_buscar(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
@@ -357,7 +358,7 @@ async fn post_buscar(
 }
 
 async fn post_reindexar(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
 ) -> Response {
@@ -384,7 +385,7 @@ struct DoRastreio {
 }
 
 async fn post_importar_rastreio(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
@@ -404,6 +405,9 @@ async fn post_importar_rastreio(
             "Rastreamento não encontrado",
             format!("não há rastreamento {}", p.crawl_id),
         );
+    }
+    if let Some(r) = nome_ruim(&[&col]) {
+        return r;
     }
     let i = indice!(st, quem);
     let mut feitos = 0usize;
@@ -425,9 +429,6 @@ async fn post_importar_rastreio(
             Err(e) => {
                 if erros.len() < 20 {
                     erros.push(format!("{}: {e}", pg.url));
-                }
-                if e.contains("reindexe") {
-                    return do_indice(e);
                 }
             }
         }

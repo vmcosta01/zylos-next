@@ -2,7 +2,7 @@
 
 **Versão:** 1.0
 **Data:** 2026-12-01
-**Playbook Relacionado:** [`incident-response.md`](./incident-response.md), [`soar-guardrail-enforcement.md`](./soar-guardrail-enforcement.md)
+**Playbook Relacionado:** [`incident-response.md`](../arquivo/operacao/playbooks/incident-response.md), [`soar-guardrail-enforcement.md`](./soar-guardrail-enforcement.md)
 **Runbook Relacionado:** [`runbooks/rb-zylos-desktop-app.md`](../runbooks/rb-zylos-desktop-app.md) (§3.4)
 **SOAR:** [`soar-computer-control-breach.md`](../docs/soar/soar-computer-control-breach.md) [VERIFICAR: escrito para o Computer View/VNC; não automatiza este POP]
 **Plano/Status:** [PLANO-100 §F19, Bloco G](../docs/PLANO-100.md#bloco-g-opcional-diferencial-controle-do-computador-pelo-agente) · [TRACKRECORD 19.G1–19.G3](../docs/TRACKRECORD.md#f19--app-desktop-completo)

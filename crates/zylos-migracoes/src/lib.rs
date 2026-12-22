@@ -14,6 +14,10 @@
 //!   [`aplicar_nomeado`] / [`aplicar_sqlx_nomeado`]: a versão fica na tabela `zylos_migracoes`,
 //!   uma linha por esquema, e a `user_version` do arquivo fica livre para o dono do arquivo.
 
+#![forbid(unsafe_code)]
+
+pub mod saude;
+
 use std::fmt;
 
 /// O banco foi gravado por uma versão mais nova do programa.
@@ -65,18 +69,24 @@ pub fn aplicar(c: &rusqlite::Connection, migracoes: &[&str]) -> rusqlite::Result
 #[cfg(feature = "sqlx")]
 pub fn aplicar_sqlx<'a>(pool: &'a sqlx::SqlitePool, migracoes: &'a [&'a str]) -> Futuro<'a> {
     Box::pin(async move {
-        let atual: i64 = sqlx::query_scalar("PRAGMA user_version")
-            .fetch_one(pool)
-            .await?;
-        conferir(atual, migracoes.len()).map_err(|e| sqlx::Error::Configuration(Box::new(e)))?;
-        for (i, sql) in migracoes.iter().enumerate().skip(atual as usize) {
-            let mut tx = pool.begin().await?;
+        // Como em `aplicar_sqlx_nomeado`: a versão é lida dentro da transação `IMMEDIATE`.
+        loop {
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+            let atual: i64 = sqlx::query_scalar("PRAGMA user_version")
+                .fetch_one(&mut *tx)
+                .await?;
+            conferir(atual, migracoes.len())
+                .map_err(|e| sqlx::Error::Configuration(Box::new(e)))?;
+            let Some(sql) = migracoes.get(atual as usize) else {
+                tx.commit().await?;
+                break;
+            };
             sqlx::query(sqlx::AssertSqlSafe(*sql))
                 .execute(&mut *tx)
                 .await?;
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "PRAGMA user_version = {};",
-                i + 1
+                atual + 1
             )))
             .execute(&mut *tx)
             .await?;
@@ -141,14 +151,23 @@ pub fn aplicar_sqlx_nomeado<'a>(
 ) -> Futuro<'a> {
     Box::pin(async move {
         sqlx::raw_sql(TABELA).execute(pool).await?;
-        let atual: i64 = sqlx::query_scalar("SELECT versao FROM zylos_migracoes WHERE esquema = ?")
-            .bind(esquema)
-            .fetch_optional(pool)
-            .await?
-            .unwrap_or(0);
-        conferir(atual, migracoes.len()).map_err(|e| sqlx::Error::Configuration(Box::new(e)))?;
-        for (i, sql) in migracoes.iter().enumerate().skip(atual as usize) {
-            let mut tx = pool.begin().await?;
+        // Cada passo lê a versão dentro de uma transação `IMMEDIATE`: duas aberturas do mesmo
+        // arquivo ao mesmo tempo (outro processo, ou outra instância no mesmo processo) não
+        // rodam a mesma migração duas vezes; a segunda espera a trava e vê a versão nova.
+        loop {
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+            let atual: i64 =
+                sqlx::query_scalar("SELECT versao FROM zylos_migracoes WHERE esquema = ?")
+                    .bind(esquema)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .unwrap_or(0);
+            conferir(atual, migracoes.len())
+                .map_err(|e| sqlx::Error::Configuration(Box::new(e)))?;
+            let Some(sql) = migracoes.get(atual as usize) else {
+                tx.commit().await?;
+                break;
+            };
             sqlx::query(sqlx::AssertSqlSafe(*sql))
                 .execute(&mut *tx)
                 .await?;
@@ -157,7 +176,7 @@ pub fn aplicar_sqlx_nomeado<'a>(
              ON CONFLICT(esquema) DO UPDATE SET versao = excluded.versao",
             )
             .bind(esquema)
-            .bind((i + 1) as i64)
+            .bind(atual + 1)
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
@@ -291,9 +310,43 @@ mod testes {
         assert!(aplicar_sqlx_nomeado(&pool, "a", &[V1]).await.is_err());
     }
 
+    /// Vários processos (ou várias instâncias no mesmo processo, como nos testes do gateway)
+    /// abrindo o mesmo arquivo novo ao mesmo tempo: todos sobem sem erro e cada migração
+    /// roda uma vez só.
+    #[cfg(feature = "sqlx")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn sqlx_nomeado_em_paralelo_no_mesmo_arquivo() {
+        let d = tempfile::tempdir().unwrap();
+        let arquivo = d.path().join("x.db");
+        // Sem `IF NOT EXISTS`: se duas aberturas rodassem a migração, a segunda falharia.
+        const CRIA: &str = "CREATE TABLE so_uma_vez (id INTEGER PRIMARY KEY);";
+        for rodada in 0..5 {
+            let _ = std::fs::remove_file(&arquivo);
+            let tarefas: Vec<_> = (0..8)
+                .map(|_| {
+                    let arquivo = arquivo.clone();
+                    tokio::spawn(async move {
+                        let opcoes = sqlx::sqlite::SqliteConnectOptions::new()
+                            .filename(&arquivo)
+                            .create_if_missing(true);
+                        let pool = sqlx::SqlitePool::connect_with(opcoes).await?;
+                        aplicar_sqlx_nomeado(&pool, "p", &[CRIA]).await
+                    })
+                })
+                .collect();
+            for t in tarefas {
+                let r = t.await.unwrap();
+                assert!(r.is_ok(), "rodada {rodada}: {r:?}");
+            }
+        }
+    }
+
     /// As funções `sqlx` rodam dentro de handlers do axum: o futuro tem de ser `Send`.
     #[cfg(feature = "sqlx")]
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "função que só compila para provar que os futuros são Send"
+    )]
     fn futuros_sao_send(pool: &'static sqlx::SqlitePool) {
         fn send<T: Send>(_: T) {}
         send(aplicar_sqlx(pool, &[V1]));

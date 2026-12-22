@@ -135,6 +135,6 @@ rsync -avz dist/ deploy@cdn:/var/www/cockpit/
 
 ## 6. Referências
 
-- Playbook: `playbooks/deploy-release.md` (para frontend releases)
-- SOAR: `docs/soar/runbooks/zylos-cockpit.runbook.yaml`
+- Playbook: `arquivo/operacao/playbooks/deploy-release.md` (para frontend releases)
+- SOAR: `runbooks/zylos-cockpit.md`
 - Runbook relacionado: `runbooks/fase6-cockpit-wasm.md` (build detalhado)

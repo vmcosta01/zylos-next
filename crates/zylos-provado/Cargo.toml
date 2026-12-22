@@ -1,0 +1,12 @@
+[package]
+name = "zylos-provado"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decisões puras do zylos (só inteiros e bool) com prova formal pelo anneal (F58.14)"
+
+# Sem dependência nenhuma, nem de teste: o anneal só captura crate sem dependências.
+[dependencies]
+
+[lints]
+workspace = true

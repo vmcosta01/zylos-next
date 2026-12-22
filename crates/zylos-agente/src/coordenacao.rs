@@ -33,14 +33,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
-/// Nome das ferramentas de arquivo que gravam (o laço confere e avisa nelas).
-pub const GRAVAM: [&str; 3] = [
-    "arquivos.escrever",
-    "arquivos.editar",
-    "arquivos.editar_varios",
-];
-/// Ferramenta de arquivo que lê.
-pub const LE: &str = "arquivos.ler";
+/// Ferramenta de arquivo que lê: o quadro registra o que o modelo viu (ver [`caminho_lido`]).
+const LE: &str = "arquivos.ler";
 pub const LISTAR: &str = "agentes.listar";
 pub const MENSAGEM: &str = "agentes.mensagem";
 
@@ -527,28 +521,27 @@ pub fn diff_linhas(antes: &str, depois: &str, max: usize) -> String {
     s.trim_end().to_string()
 }
 
-/// Caminhos (relativos) que uma chamada de gravação toca.
-pub fn caminhos_gravados(nome: &str, argumentos: &Value) -> Vec<String> {
-    match nome {
-        "arquivos.escrever" | "arquivos.editar" => argumentos["caminho"]
-            .as_str()
-            .map(|c| vec![c.to_string()])
-            .unwrap_or_default(),
-        "arquivos.editar_varios" => {
-            let mut v: Vec<String> = argumentos["edicoes"]
-                .as_array()
-                .map(|l| {
-                    l.iter()
-                        .filter_map(|e| e["caminho"].as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            v.sort();
-            v.dedup();
-            v
-        }
-        _ => Vec::new(),
+/// Caminhos (relativos) que uma chamada grava, pelo que a ferramenta declara no `Perfil`
+/// (desembaraço C1). Ferramenta que não grava arquivo: nenhum.
+pub fn caminhos_gravados(perfil: &Perfil, argumentos: &Value) -> Vec<String> {
+    if perfil.capacidades.grava_arquivos {
+        perfil.capacidades.caminhos(argumentos)
+    } else {
+        Vec::new()
     }
+}
+
+/// O caminho (relativo) que uma chamada lê e o quadro registra, se for leitura de arquivo.
+pub fn caminho_lido(nome: &str, argumentos: &Value) -> Option<String> {
+    (nome == LE).then(|| argumentos["caminho"].as_str().map(str::to_string))?
+}
+
+/// Os caminhos que a chamada trava antes de rodar: os que grava e o que lê (a leitura também
+/// trava, para nenhum agente gravar entre a leitura e o registro dela no quadro).
+pub fn caminhos_travados(perfil: &Perfil, argumentos: &Value) -> Vec<String> {
+    let mut v = caminhos_gravados(perfil, argumentos);
+    v.extend(caminho_lido(&perfil.nome, argumentos));
+    v
 }
 
 // ---------------------------------------------------------------------------
@@ -814,17 +807,26 @@ mod testes {
 
     #[test]
     fn caminhos_das_chamadas() {
+        let p = |n: &str| Perfil::novo(n, "", json!({}), Efeito::EscritaLocal);
+        let escrever = p("arquivos.escrever").que_grava(&["caminho"]);
         assert_eq!(
-            caminhos_gravados("arquivos.escrever", &json!({"caminho": "a.txt"})),
+            caminhos_gravados(&escrever, &json!({"caminho": "a.txt"})),
             vec!["a.txt"]
         );
+        let varios = p("arquivos.editar_varios").que_grava(&["edicoes"]);
         assert_eq!(
             caminhos_gravados(
-                "arquivos.editar_varios",
+                &varios,
                 &json!({"edicoes": [{"caminho": "b"}, {"caminho": "a"}, {"caminho": "b"}]})
             ),
             vec!["a", "b"]
         );
-        assert!(caminhos_gravados("arquivos.ler", &json!({"caminho": "a"})).is_empty());
+        let ler = Perfil::novo("arquivos.ler", "", json!({}), Efeito::Leitura);
+        assert!(caminhos_gravados(&ler, &json!({"caminho": "a"})).is_empty());
+        assert_eq!(caminhos_travados(&ler, &json!({"caminho": "a"})), vec!["a"]);
+        assert_eq!(
+            caminho_lido("arquivos.escrever", &json!({"caminho": "a"})),
+            None
+        );
     }
 }

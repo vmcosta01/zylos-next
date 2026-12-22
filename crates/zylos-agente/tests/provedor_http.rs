@@ -140,6 +140,7 @@ fn bot(endereco: String, lingua: Lingua) -> BotPronto {
         provedor,
         modelo: "m".into(),
         chave,
+        chaves_extra: Vec::new(),
         tempo_limite: Duration::from_secs(5),
     }
 }
@@ -153,6 +154,7 @@ fn pedido() -> PedidoExecucao {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 
@@ -182,14 +184,14 @@ async fn openai_com_429_e_ferramenta() {
     assert_eq!(e.gasto.tokens_entrada, 130);
     let corpos = s.corpos.lock().unwrap();
     assert_eq!(corpos.len(), 3, "429 + duas voltas");
-    // Ferramentas foram oferecidas com o nome do fio.
+    // Ferramentas foram oferecidas com o nome do fio (curto quando não há ambiguidade, F25.2).
     let nomes: Vec<&str> = corpos[1]["tools"]
         .as_array()
         .unwrap()
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap())
         .collect();
-    assert!(nomes.contains(&"matematica__calcular"));
+    assert!(nomes.contains(&"calcular"), "{nomes:?}");
     // A terceira chamada leva o resultado da ferramenta.
     let ultima = corpos[2]["messages"].as_array().unwrap().last().unwrap();
     assert_eq!(ultima["role"], "tool");
@@ -304,7 +306,28 @@ async fn cota_esgotada_nao_martela_o_provedor() {
     assert!(r.is_err());
     assert_eq!(s.vez.load(Ordering::SeqCst), 1, "repetiu a recusa de cota");
     // O conselho (F34.11) vê o provedor como sem cota.
-    assert!(cerebro::sem_cota_ate("falso").is_some());
+    assert!(cerebro::capacidades().sem_cota_ate("falso").is_some());
+}
+
+#[tokio::test]
+async fn sem_saldo_vira_cartao_e_429_nao() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (_, c) = cerebro_com(vec![
+        (429, "rate limit", Some("0")),
+        (402, "{\"error\":\"payment required\"}", Some("0")),
+    ])
+    .await;
+    let r = cerebro::AVISOS_ESPERA
+        .scope(tx, c.pensar("s", &[], &[]))
+        .await;
+    assert!(r.is_ok(), "{r:?}");
+    let mut avisos = Vec::new();
+    while let Ok(a) = rx.try_recv() {
+        avisos.push(a);
+    }
+    let saldo: Vec<_> = avisos.iter().filter(|a| a.motivo == "sem_saldo").collect();
+    assert_eq!(saldo.len(), 1, "só o 402 marca, o 429 não");
+    assert!(saldo[0].desde.as_deref().is_some_and(|d| d.contains(':')));
 }
 
 #[tokio::test]

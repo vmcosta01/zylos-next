@@ -9,7 +9,10 @@ use tracing::{info, warn};
 
 /// Configuração do cliente Axiom
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "token e dataset só são lidos ao serializar a configuração"
+)]
 pub struct AxiomConfig {
     pub token: String,
     pub dataset: String,
@@ -58,7 +61,10 @@ struct AxiomLogEntry {
 
 /// Cliente Axiom assíncrono com buffer interno
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "cliente de envio de logs estruturados sem chamador neste alvo"
+)]
 pub struct AxiomClient {
     config: AxiomConfig,
     client: reqwest::Client,
@@ -93,7 +99,10 @@ impl AxiomClient {
     }
 
     /// Envia log estruturado para o buffer. Não bloqueia se buffer cheio.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "o log estruturado carrega todos os campos opcionais do pedido HTTP"
+    )]
     pub fn send_log(
         &self,
         level: &str,
@@ -157,6 +166,18 @@ impl AxiomClient {
         }
     }
 
+    /// Registra recibo de saída antes do envio; devolve erro se bloqueado.
+    fn recibo_egresso(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Telemetria, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.into(),
+        };
+        recibo::registrar(&destino, corpo, consentimento)
+            .map(|_| ())
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+    }
+
     /// Envia batch de logs para o Axiom ingest API.
     async fn flush_batch(
         client: &reqwest::Client,
@@ -170,12 +191,32 @@ impl AxiomClient {
 
         let events: Vec<_> = std::mem::take(batch);
         let body = serde_json::json!({ "events": events });
+        let body_bytes = match serde_json::to_vec(&body) {
+            Ok(b) => b,
+            Err(e) => {
+                warn!(error = %e, "Falha ao serializar batch para recibo");
+                *batch = events;
+                return;
+            }
+        };
+
+        if let Err(e) = Self::recibo_egresso(url, &body_bytes, "telemetria:axiom") {
+            // Livro de recibos fora: guarda o lote para a próxima vez, mas com teto, para a
+            // memória não crescer sem fim enquanto o livro não volta.
+            warn!(error = %e, "Envio de telemetria bloqueado");
+            let mut events = events;
+            if events.len() > 1000 {
+                events.drain(..events.len() - 1000);
+            }
+            *batch = events;
+            return;
+        }
 
         match client
             .post(url)
             .header("Authorization", format!("Bearer {}", token))
             .header("Content-Type", "application/json")
-            .json(&body)
+            .body(body_bytes)
             .send()
             .await
         {

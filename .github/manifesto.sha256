@@ -1,0 +1,28 @@
+# Manifesto SHA-256 dos arquivos críticos (F58.7), conferido por `cargo xtask manifesto` no CI.
+# Mudou um arquivo daqui de propósito? Rode `cargo xtask manifesto --base` e explique a mudança
+# no bloco "o que olhar" do PR (F58.3). Finais de linha CRLF contam como LF.
+60610ad05877b6b433ffbcec4571a5b89cab14e246bb6fd0ff2e117239f0ac3e  .github/CODEOWNERS
+e990b2b7cc11044cc557e591ea2290e993a53355507c700f5a7b68260152e2bc  .github/workflows/bench-bugs.yml
+dbe4417f653a6213923e38a1a470e0d15cec9111dd641c63c096c0812d1a8ac8  .github/workflows/bench-otimizador.yml
+5775cb7153a1878dd8852ca7b334f927427ca67ffb14e0330a47804f884826bd  .github/workflows/bench-pesquisa.yml
+e2bdb0cb230502674e11855abdfb56a2a2824b31a48de3f59269397d3a561f91  .github/workflows/bench-rastreador.yml
+d444d914176f3687b8759c0bd54e7eb0d80ad815d5476e8d42b36a9297307ecb  .github/workflows/bench-regras.yml
+bc0ae27f12e4b073354d5d1ad4f7764a59ae29954897e1c432525d7a3c7d6652  .github/workflows/ci.yml
+a611aca4eb0dbab68274ca4209e04a92d8e675df6640656c325a9782931eea36  .github/workflows/delegar.yml
+72218f8c4531599db2f6582cd56b46f9ab577448da32e15fb418e45620553fc7  .github/workflows/deploy-preview.yml
+51d4ed3d49e222600bd4b2edc1cf6e60b2aa4299763af8cca5f5bde1a097a5d7  .github/workflows/deploy-prod.yml
+41bf6edfc6fb8222fd301b4be05fd54896b17f0dc95f55188e2a2fe670967360  .github/workflows/desktop-e2e.yml
+71c60a78b9880ae7e2af52d0dbe4cf36b8023d89113435d446afa1a32824298d  .github/workflows/ghostcli-mcp.yml
+ed45bcd581869175c035d24f52badbcb117040b15fdf3324870239c359dfb206  .github/workflows/integrations-sandbox.yml
+98d57773160740349dc746fc33c50a537dbf88e58f04930e4811d88f0db23362  .github/workflows/mobile-android.yml
+44be288988cb21531880c7f4f89d59a0b33cadad1c54f0c2b289abad0b00a4fb  .github/workflows/noturno.yml
+1e71fb26df8b94c17636f0c01fa6e5cf5eebd58d0c71843edebfe6a70883e5ff  .github/workflows/release.yml
+f06e4a2168f53de4552985b190e68d2a6750f68345672081d7a270eb2d5d2632  .github/workflows/revisao.yml
+9079deb0baadd3c8bab0221c17c825fd5d80380be183f6d19a4ad66204f490c6  .github/workflows/segredos.yml
+e75e797ef33afc7a39d9bc519fb4a2ddceea864e3201faf69c9f0503acefc9cb  AGENTS.md
+4632841075330492844701a6a818472d77715a5bd0d09b5ae2a6f132ee376736  Cargo.lock
+75d9c70289a1a013b82cccea4ec070f64bd62b6a18fc072a2b4dee35a2359a30  aneis.toml
+c9b4ac1852e3cc645a11270dfe2ca4b0a088d3cb2d803e07f27943beb1fb81db  crates/zylos-agente/src/ganchos.rs
+dae968538f52e6596320aeef77d503c9802e34b1b5ab911dff3e41fe9c2d831b  crates/zylos-ganchos/src/aprovacoes.rs
+5edb125c324379a48b3b085d9221cce225774939b956ed088f880bbb7ee36db0  deny.toml
+84e3d4c56234ddc61d6bd8aa927014aab8decd55bc665b7f1cad14cb4afb5eaa  quarentena.toml

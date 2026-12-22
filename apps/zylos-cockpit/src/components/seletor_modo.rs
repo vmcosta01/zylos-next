@@ -17,34 +17,7 @@
 use leptos::prelude::*;
 use serde_json::Value;
 
-/// Os modos, do mais segurado ao mais solto: (chave, rótulo, explicação curta).
-pub const MODOS: [(&str, &str, &str); 5] = [
-    (
-        "manual",
-        "Perguntar antes de mudar",
-        "Pergunta antes de qualquer mudança, até antes de gravar um arquivo.",
-    ),
-    (
-        "aceitar_edicoes",
-        "Aceitar edições",
-        "Grava arquivos na pasta de trabalho sem perguntar; o resto pergunta.",
-    ),
-    (
-        "plano",
-        "Só planejar",
-        "Só lê e pesquisa, mostra o plano e espera a sua aprovação antes de mudar algo.",
-    ),
-    (
-        "automatico",
-        "Automático",
-        "Como aceitar edições, e o revisor automático decide o que der; o resto pergunta.",
-    ),
-    (
-        "sem_perguntar",
-        "Sem perguntar",
-        "Nunca espera ninguém: o que pediria aprovação é negado. Para testes automáticos.",
-    ),
-];
+use crate::contrato::Modo;
 
 fn sem_acento(s: &str) -> String {
     s.chars()
@@ -75,21 +48,21 @@ pub fn achar_modo(pedido: &str) -> Option<&'static str> {
     Some(chave)
 }
 
-/// O rótulo de um modo; desconhecido = "Padrão do bot".
-pub fn rotulo_modo(chave: &str) -> &'static str {
-    MODOS
+/// O rótulo de um modo, pela lista do gateway; desconhecido = "Padrão do bot".
+pub fn rotulo_modo(modos: &[Modo], chave: &str) -> String {
+    modos
         .iter()
-        .find(|(k, _, _)| *k == chave)
-        .map(|(_, r, _)| *r)
-        .unwrap_or("Padrão do bot")
+        .find(|m| m.chave == chave)
+        .map(|m| m.rotulo.clone())
+        .unwrap_or_else(|| "Padrão do bot".into())
 }
 
-fn explicacao(chave: &str) -> &'static str {
-    MODOS
+fn explicacao(modos: &[Modo], chave: &str) -> String {
+    modos
         .iter()
-        .find(|(k, _, _)| *k == chave)
-        .map(|(_, _, e)| *e)
-        .unwrap_or("")
+        .find(|m| m.chave == chave)
+        .map(|m| m.descricao.clone())
+        .unwrap_or_default()
 }
 
 fn eh_padrao(t: &str) -> bool {
@@ -206,14 +179,22 @@ impl EscolhaModo {
     /// Executa um comando com barra; devolve o texto que aparece no chat.
     pub fn executar(self, c: ComandoModo) -> String {
         match c {
-            ComandoModo::Listar => texto_da_lista(self.modo.get_untracked().as_deref()),
+            ComandoModo::Listar => texto_da_lista(
+                &crate::contrato::agora().modos,
+                self.modo.get_untracked().as_deref(),
+            ),
             ComandoModo::Modo(None) => {
                 self.definir(None);
                 "Pronto: o modo volta ao padrão do bot.".into()
             }
             ComandoModo::Modo(Some(m)) => {
                 self.definir(Some(m.to_string()));
-                let mut s = format!("Pronto: modo \"{}\". {}", rotulo_modo(m), explicacao(m));
+                let modos = &crate::contrato::agora().modos;
+                let mut s = format!(
+                    "Pronto: modo \"{}\". {}",
+                    rotulo_modo(modos, m),
+                    explicacao(modos, m)
+                );
                 if let Some(a) = aviso(m) {
                     s.push(' ');
                     s.push_str(a);
@@ -233,14 +214,20 @@ pub fn aplicar(modo: Option<&str>, corpo: &mut Value) {
 }
 
 /// A lista dos modos em texto, com o atual marcado.
-pub fn texto_da_lista(atual: Option<&str>) -> String {
+pub fn texto_da_lista(modos: &[Modo], atual: Option<&str>) -> String {
     let mut s = format!(
         "Modo atual: {}.\nModos:",
-        atual.map(rotulo_modo).unwrap_or("Padrão do bot")
+        atual
+            .map(|a| rotulo_modo(modos, a))
+            .unwrap_or_else(|| "Padrão do bot".into())
     );
-    for (k, r, e) in MODOS {
-        let marca = if atual == Some(k) { " (atual)" } else { "" };
-        s.push_str(&format!("\n• {r}{marca}: {e}"));
+    for m in modos {
+        let marca = if atual == Some(m.chave.as_str()) {
+            " (atual)"
+        } else {
+            ""
+        };
+        s.push_str(&format!("\n• {}{marca}: {}", m.rotulo, m.descricao));
     }
     s.push_str(
         "\nPara trocar: /modo plano. Para voltar ao do bot: /modo padrao. Só para uma \
@@ -289,11 +276,12 @@ pub async fn trocar_modo_da_execucao(id: &str, modo: &str) -> Result<String, Str
 pub fn SeletorModo(escolha: EscolhaModo) -> impl IntoView {
     let opcoes = move || {
         let atual = escolha.modo.get();
-        let itens = MODOS
+        let itens = crate::contrato::atual()
+            .modos
             .iter()
-            .map(|(k, r, e)| {
-                let sel = atual.as_deref() == Some(*k);
-                view! { <option value=*k title=*e selected=sel>{*r}</option> }
+            .map(|m| {
+                let sel = atual.as_deref() == Some(m.chave.as_str());
+                view! { <option value=m.chave.clone() title=m.descricao.clone() selected=sel>{m.rotulo.clone()}</option> }
             })
             .collect_view();
         view! {
@@ -305,7 +293,7 @@ pub fn SeletorModo(escolha: EscolhaModo) -> impl IntoView {
         escolha
             .modo
             .get()
-            .map(|m| explicacao(&m).to_string())
+            .map(|m| explicacao(&crate::contrato::atual().modos, &m))
             .unwrap_or_else(|| "Quanto o agente pode fazer sem parar para perguntar".into())
     };
     let aviso_atual = move || escolha.modo.get().and_then(|m| aviso(&m));
@@ -367,9 +355,10 @@ pub fn TrocarModoExecucao(id: String, modo_atual: Option<String>) -> impl IntoVi
                 >
                     {move || {
                         let atual = escolhido.get();
-                        MODOS
+                        crate::contrato::atual()
+                            .modos
                             .iter()
-                            .map(|(k, r, e)| view! { <option value=*k title=*e selected=atual == *k>{*r}</option> })
+                            .map(|m| view! { <option value=m.chave.clone() title=m.descricao.clone() selected=atual == m.chave>{m.rotulo.clone()}</option> })
                             .collect_view()
                     }}
                 </select>
@@ -399,8 +388,9 @@ mod tests {
         assert_eq!(achar_modo("acceptEdits"), Some("aceitar_edicoes"));
         assert_eq!(achar_modo("Só planejar"), Some("plano"));
         assert_eq!(achar_modo("enorme"), None);
-        assert_eq!(rotulo_modo("sem_perguntar"), "Sem perguntar");
-        assert_eq!(rotulo_modo("inventado"), "Padrão do bot");
+        let modos = crate::contrato::exemplo().modos;
+        assert_eq!(rotulo_modo(&modos, "sem_perguntar"), "Sem perguntar");
+        assert_eq!(rotulo_modo(&modos, "inventado"), "Padrão do bot");
     }
 
     #[test]
@@ -443,7 +433,7 @@ mod tests {
         assert!(aviso("automatico").is_some());
         assert!(aviso("sem_perguntar").unwrap().contains("não para"));
         assert!(aviso("manual").is_none());
-        let l = texto_da_lista(Some("plano"));
+        let l = texto_da_lista(&crate::contrato::exemplo().modos, Some("plano"));
         assert!(l.contains("Só planejar (atual)"));
         assert!(l.starts_with("Modo atual: Só planejar."));
     }

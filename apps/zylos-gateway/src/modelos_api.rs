@@ -67,36 +67,63 @@ fn guardadas() -> &'static Guardadas {
 const VALIDADE_FALHA: Duration = Duration::from_secs(60);
 
 async fn modelos_do_provedor(st: &BotsState, nome: &str) -> Result<Vec<String>, String> {
-    if let Ok(g) = guardadas().lock() {
-        if let Some((quando, r)) = g.get(nome) {
-            let validade = if r.is_ok() { VALIDADE } else { VALIDADE_FALHA };
-            if quando.elapsed() < validade {
-                return r.clone();
+    guardada_ou(nome, || async {
+        let r = tokio::time::timeout(
+            ESPERA,
+            zylos_pensar::listar_modelos(&st.cfg, &st.cliente, &ambiente, nome),
+        )
+        .await;
+        match r {
+            Ok(Ok(m)) => {
+                // Na ordem do catálogo (os provedores põem os mais novos primeiro), sem
+                // repetidos.
+                let mut vistos = std::collections::HashSet::new();
+                Ok(m.into_iter()
+                    .filter(|x| crate::execucoes_api::alvo_de_modelo_valido(x))
+                    .filter(|x| vistos.insert(x.clone()))
+                    .take(MAX_POR_PROVEDOR)
+                    .collect::<Vec<_>>())
             }
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err(format!("não respondeu em {} s", ESPERA.as_secs())),
         }
-    }
-    let r = tokio::time::timeout(
-        ESPERA,
-        zylos_pensar::listar_modelos(&st.cfg, &st.cliente, &ambiente, nome),
-    )
-    .await;
-    let r = match r {
-        Ok(Ok(m)) => {
-            // Na ordem do catálogo (os provedores põem os mais novos primeiro), sem repetidos.
-            let mut vistos = std::collections::HashSet::new();
-            Ok(m.into_iter()
-                .filter(|x| crate::execucoes_api::alvo_de_modelo_valido(x))
-                .filter(|x| vistos.insert(x.clone()))
-                .take(MAX_POR_PROVEDOR)
-                .collect::<Vec<_>>())
-        }
-        Ok(Err(e)) => Err(e.to_string()),
-        Err(_) => Err(format!("não respondeu em {} s", ESPERA.as_secs())),
+    })
+    .await
+}
+
+/// A lista guardada do provedor, se ainda vale; senão pergunta com `buscar`. Várias telas
+/// abrindo juntas com a lista vencida fazem uma pergunta só ao provedor (F62.7).
+async fn guardada_ou<F, Fut>(nome: &str, buscar: F) -> Result<Vec<String>, String>
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<String>, String>>,
+{
+    static EM_VOO: OnceLock<zylos_ferramentas::em_voo::EmVoo<String, Result<Vec<String>, String>>> =
+        OnceLock::new();
+    let guardada = || {
+        let g = guardadas().lock().unwrap_or_else(|e| e.into_inner());
+        let (quando, r) = g.get(nome)?;
+        let validade = if r.is_ok() { VALIDADE } else { VALIDADE_FALHA };
+        (quando.elapsed() < validade).then(|| r.clone())
     };
-    if let Ok(mut g) = guardadas().lock() {
-        g.insert(nome.to_string(), (Instant::now(), r.clone()));
+    if let Some(r) = guardada() {
+        return r;
     }
-    r
+    EM_VOO
+        .get_or_init(Default::default)
+        .obter(nome.to_string(), || async {
+            // Quem esperava a busca anterior terminar já acha a lista nova guardada.
+            if let Some(r) = guardada() {
+                return r;
+            }
+            let r = buscar().await;
+            guardadas()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(nome.to_string(), (Instant::now(), r.clone()));
+            r
+        })
+        .await
 }
 
 /// `"provedor/modelo"` do bot, como o `executar` entende.
@@ -231,6 +258,28 @@ fn niveis() -> Vec<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn telas_juntas_perguntam_uma_vez_ao_provedor() {
+        let perguntas = std::sync::atomic::AtomicUsize::new(0);
+        let buscar = || async {
+            perguntas.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Ok(vec!["m1".to_string()])
+        };
+        let nome = "provedor-do-teste-em-voo";
+        let (a, b, c) = tokio::join!(
+            guardada_ou(nome, buscar),
+            guardada_ou(nome, buscar),
+            guardada_ou(nome, buscar)
+        );
+        assert_eq!(perguntas.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(a, Ok(vec!["m1".to_string()]));
+        assert_eq!((a.clone(), a), (b, c));
+        // Depois, a lista guardada responde sem perguntar de novo.
+        assert!(guardada_ou(nome, buscar).await.is_ok());
+        assert_eq!(perguntas.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn lista_junta_provedores_bot_e_precos() {

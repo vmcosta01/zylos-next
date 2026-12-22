@@ -9,6 +9,8 @@
 //!   `git --version`, faz as duas coisas pelo cliente e responde "Feito pelo ACP.".
 //! - Com `ZYLOS_FALSO_ARGS`, acrescenta os argumentos recebidos (uma linha JSON) nesse arquivo.
 
+#![forbid(unsafe_code)]
+
 use serde_json::json;
 
 fn main() {

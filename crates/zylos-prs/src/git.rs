@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use zylos_repo_armadilha::diff::{auditar, ler_diff_tree, ler_ls_tree, resumo, Politica};
 
 /// Erro de git ou do comando de teste.
 #[derive(Debug, thiserror::Error)]
@@ -124,6 +125,12 @@ pub struct GitLocal {
     /// Nome e e-mail dos commits que a fila faz (merges do master, resolução de conflito).
     pub autor_nome: String,
     pub autor_email: String,
+    /// Caminhos exatos que uma pessoa já aceitou: neles mudar configuração de build/agentes ou
+    /// criar `build.rs` não barra o PR (F58.1).
+    pub higiene_aceitos: Vec<String>,
+    /// F46.9: com `Some`, só publica em ramos que uma concessão viva cobre (prefixo e prazo),
+    /// conferido antes de qualquer acesso à rede. `None` mantém o comportamento de antes.
+    pub concessoes: Option<std::sync::Arc<crate::concessao::Concessoes>>,
 }
 
 /// Resultado de atualizar o ramo de um PR com o master.
@@ -152,6 +159,8 @@ impl GitLocal {
             segredos: vec![],
             autor_nome: "zylos".into(),
             autor_email: "zylos@localhost".into(),
+            higiene_aceitos: vec![],
+            concessoes: None,
         }
     }
 
@@ -201,6 +210,95 @@ impl GitLocal {
 
     fn git(&self, args: &[&str]) -> Result<String, ErroGit> {
         self.git_em(&self.repo, args)
+    }
+
+    /// 48.1: um arquivo direto de um commit (`git show {sha}:{caminho}`), sem tocar na pasta de
+    /// trabalho. Teto de 64 KiB, UTF-8 com perdas; sha vazio, caminho inseguro ou erro → None.
+    pub fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
+        const TETO_ARQUIVO: usize = 64 * 1024;
+        if sha.is_empty() || sha.starts_with('-') || !caminho_relativo_seguro(caminho) {
+            return None;
+        }
+        let bytes = self
+            .git_bytes(&["show", &format!("{sha}:{caminho}")])
+            .ok()?;
+        let fim = bytes.len().min(TETO_ARQUIVO);
+        Some(String::from_utf8_lossy(&bytes[..fim]).into_owned())
+    }
+
+    /// 54.8: hash da árvore de um commit (`git rev-parse {sha}^{tree}`), em minúsculas. Sha
+    /// vazio ou começando com `-`, commit desconhecido ou saída estranha → None.
+    pub fn arvore(&self, sha: &str) -> Option<String> {
+        if sha.is_empty() || sha.starts_with('-') {
+            return None;
+        }
+        let alvo = format!("{sha}^{{tree}}");
+        let hash = self
+            .git(&["rev-parse", "--verify", "--quiet", &alvo])
+            .ok()?
+            .trim()
+            .to_ascii_lowercase();
+        let valido = matches!(hash.len(), 40 | 64) && hash.chars().all(|c| c.is_ascii_hexdigit());
+        valido.then_some(hash)
+    }
+
+    /// Como [`GitLocal::git`], mas devolve a saída em bytes (nomes de arquivo podem não ser UTF-8).
+    fn git_bytes(&self, args: &[&str]) -> Result<Vec<u8>, ErroGit> {
+        let s = self
+            .comando_git(&self.repo, args)
+            .output()
+            .map_err(|e| ErroGit::Io("git".into(), e))?;
+        if !s.status.success() {
+            return Err(ErroGit::Falhou {
+                args: args.join(" "),
+                saida: mascarar(
+                    &cortar_fim(String::from_utf8_lossy(&s.stderr).trim(), 2000),
+                    &self.segredos,
+                ),
+            });
+        }
+        Ok(s.stdout)
+    }
+
+    /// Higiene do diff do PR (F58.1), lida só dos objetos do git: nada é posto na pasta de
+    /// trabalho nem rodado antes. `Err` traz o motivo para a pessoa.
+    fn auditar_pr(&self, principal: &str, pr: &Pr) -> Result<(), String> {
+        let erro = |e: ErroGit| format!("não consegui ler o diff do #{}: {e}", pr.numero);
+        let base = self
+            .git(&["merge-base", principal, &pr.sha])
+            .map_err(erro)?;
+        let diff = self
+            .git_bytes(&[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--raw",
+                "--no-renames",
+                base.trim(),
+                &pr.sha,
+            ])
+            .map_err(erro)?;
+        let arvore_bytes = self
+            .git_bytes(&["ls-tree", "-r", "-z", "--name-only", &pr.sha])
+            .map_err(erro)?;
+        let entradas = ler_diff_tree(&diff).map_err(|e| format!("#{}: {e}", pr.numero))?;
+        let arvore = ler_ls_tree(&arvore_bytes).map_err(|e| format!("#{}: {e}", pr.numero))?;
+        let politica = Politica {
+            aceitos: self.higiene_aceitos.clone(),
+            escopo: vec![],
+        };
+        let achados = auditar(&entradas, &arvore, &politica);
+        if achados.is_empty() {
+            return Ok(());
+        }
+        Err(mascarar(
+            &format!(
+                "#{} recusado pela higiene do diff (F58.1), nada foi rodado:\n{}",
+                pr.numero,
+                resumo(&achados)
+            ),
+            &self.segredos,
+        ))
     }
 
     fn wt(&self, args: &[&str]) -> Result<String, ErroGit> {
@@ -304,7 +402,8 @@ impl GitLocal {
     }
 
     /// Roda o comando de teste na worktree, sem segredos no ambiente e com tempo limite.
-    fn rodar_teste(&self) -> ResultadoTeste {
+    /// `so` não vazio roda só esses testes (filtros depois do `--`, 54.12).
+    fn rodar_teste(&self, so: &[String]) -> ResultadoTeste {
         let Some((prog, args)) = self.comando_teste.split_first() else {
             return ResultadoTeste::Vermelho {
                 motivo: "comando de teste não configurado".into(),
@@ -317,8 +416,14 @@ impl GitLocal {
             use std::os::unix::process::CommandExt;
             c.process_group(0);
         }
-        c.args(args)
-            .current_dir(self.pasta_trabalho())
+        c.args(args);
+        if !so.is_empty() {
+            if !args.iter().any(|a| a == "--") {
+                c.arg("--");
+            }
+            c.args(so);
+        }
+        c.current_dir(self.pasta_trabalho())
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -375,17 +480,26 @@ impl GitLocal {
             &e.recv_timeout(espera).unwrap_or_default(),
         ));
         match status {
+            Some(s) if s.success() && crate::ci::zero_run(&saida) => ResultadoTeste::Vermelho {
+                motivo: "ZERO-RUN: o comando de teste passou sem rodar nenhum teste".into(),
+            },
             Some(s) if s.success() => ResultadoTeste::Verde,
-            Some(s) => ResultadoTeste::Vermelho {
-                motivo: mascarar(
+            Some(s) => {
+                let motivo = mascarar(
                     &format!(
                         "o teste saiu com {}:\n{}",
                         s.code().map_or("sinal".into(), |c| c.to_string()),
                         cortar_fim(saida.trim(), 1500)
                     ),
                     &self.segredos,
-                ),
-            },
+                );
+                let testes = testes_falhos(&saida);
+                if testes.is_empty() {
+                    ResultadoTeste::Vermelho { motivo }
+                } else {
+                    ResultadoTeste::Falharam { motivo, testes }
+                }
+            }
             None => ResultadoTeste::Vermelho {
                 motivo: format!(
                     "o teste passou do tempo limite de {} min",
@@ -447,6 +561,215 @@ impl GitLocal {
         Ok(ramo)
     }
 
+    /// F58.3: arquivos que mudaram entre dois commits (`git diff --name-only`). `None` quando o
+    /// git falha (commit ausente, por exemplo).
+    pub fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        if [de, ate].iter().any(|r| r.is_empty() || r.starts_with('-')) {
+            return None;
+        }
+        let saida = self
+            .git(&["diff", "--name-only", "--no-renames", de, ate, "--"])
+            .ok()?;
+        Some(
+            saida
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
+    /// `true` se o ramo existe no remoto (depois de `buscar`).
+    pub fn ramo_existe(&self, ramo: &str) -> Result<bool, ErroGit> {
+        self.buscar()?;
+        Ok(self
+            .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])
+            .is_ok())
+    }
+
+    /// Publica um ramo novo a partir do master remoto com os arquivos dados (caminho relativo à
+    /// raiz do repositório, conteúdo) num único commit com `mensagem`, e envia (push normal,
+    /// nunca forçado). Recusa caminho absoluto, com `..`, vazio, ou dentro de `.git`. Recusa se o
+    /// ramo já existir no remoto (não sobrescreve trabalho de ninguém). Devolve o sha do commit.
+    pub fn publicar_ramo(
+        &self,
+        ramo: &str,
+        arquivos: &[(String, String)],
+        mensagem: &str,
+    ) -> Result<String, ErroGit> {
+        self.publicar_ramo_removendo(ramo, arquivos, &[], mensagem)
+    }
+
+    /// Como [`GitLocal::publicar_ramo`], apagando também os caminhos de `remover` (que não
+    /// precisam existir). Usado pelo PR de carimbo (54.11).
+    pub fn publicar_ramo_removendo(
+        &self,
+        ramo: &str,
+        arquivos: &[(String, String)],
+        remover: &[String],
+        mensagem: &str,
+    ) -> Result<String, ErroGit> {
+        if ramo.is_empty()
+            || ramo.starts_with('-')
+            || self.git(&["check-ref-format", "--branch", ramo]).is_err()
+        {
+            return Err(ErroGit::Falhou {
+                args: "publicar_ramo".into(),
+                saida: format!("nome de ramo inválido: `{ramo}`"),
+            });
+        }
+        if let Some(c) = &self.concessoes {
+            c.permite(ramo, crate::concessao::agora_unix())
+                .map_err(|r| ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: r.to_string(),
+                })?;
+        }
+        if arquivos.is_empty() && remover.is_empty() {
+            return Err(ErroGit::Falhou {
+                args: "publicar_ramo".into(),
+                saida: "lista de arquivos vazia: nada para publicar".into(),
+            });
+        }
+        for caminho in arquivos.iter().map(|(c, _)| c).chain(remover) {
+            if !caminho_relativo_seguro(caminho) {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: format!(
+                        "caminho recusado: `{caminho}` não é um caminho relativo seguro"
+                    ),
+                });
+            }
+        }
+        self.buscar()?;
+        // F54.2: no repositório público, nada com caminho pessoal, id interno ou segredo sai.
+        // Só conta linha nova: o que já está no ramo principal já foi publicado.
+        if matches!(
+            crate::vazamento::visibilidade(&self.repo),
+            crate::vazamento::Visibilidade::Publico
+        ) {
+            let principal = self.ref_remota(&self.principal);
+            let mut achados = Vec::new();
+            for (caminho, conteudo) in arquivos {
+                let antes = self
+                    .git(&["show", &format!("{principal}:{caminho}")])
+                    .unwrap_or_default();
+                let antigas: std::collections::HashSet<&str> = antes.lines().collect();
+                let novas: String = conteudo
+                    .lines()
+                    .map(|l| if antigas.contains(l) { "" } else { l })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                achados.extend(crate::vazamento::varrer_texto(caminho, &novas));
+            }
+            if let Some(a) = achados.first() {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: format!(
+                        "vazamento recusado no repositório público: {}:{} ({:?}) e mais {}",
+                        a.arquivo,
+                        a.linha,
+                        a.tipo,
+                        achados.len() - 1
+                    ),
+                });
+            }
+        }
+        if self
+            .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])
+            .is_ok()
+        {
+            return Err(ErroGit::Falhou {
+                args: "publicar_ramo".into(),
+                saida: format!("o ramo `{ramo}` já existe no remoto; não vou sobrescrevê-lo"),
+            });
+        }
+        let principal = self.ref_remota(&self.principal);
+        self.preparar(&principal)?;
+        for (caminho, conteudo) in arquivos {
+            let mut prefixo = String::new();
+            for parte in caminho.split('/') {
+                if !prefixo.is_empty() {
+                    prefixo.push('/');
+                }
+                prefixo.push_str(parte);
+                let alvo = self.pasta_trabalho().join(&prefixo);
+                if let Ok(meta) = std::fs::symlink_metadata(&alvo) {
+                    if meta.file_type().is_symlink() {
+                        return Err(ErroGit::Falhou {
+                            args: "publicar_ramo".into(),
+                            saida: format!(
+                                "caminho recusado: `{caminho}` passa por um link simbólico"
+                            ),
+                        });
+                    }
+                }
+            }
+            let destino = self.pasta_trabalho().join(caminho);
+            if let Some(pai) = destino.parent() {
+                std::fs::create_dir_all(pai)
+                    .map_err(|e| ErroGit::Io(format!("criar pasta {}", pai.display()), e))?;
+            }
+            std::fs::write(&destino, conteudo)
+                .map_err(|e| ErroGit::Io(format!("gravar {}", destino.display()), e))?;
+            let rel = caminho.as_str();
+            self.wt(&["add", "--", rel])?;
+        }
+        for caminho in remover {
+            self.wt(&["rm", "-q", "--ignore-unmatch", "--", caminho])?;
+        }
+        self.wt(&["commit", "-q", "-m", mensagem])?;
+        let destino = format!("HEAD:refs/heads/{ramo}");
+        self.wt(&["push", "--quiet", &self.remoto, &destino])?;
+        Ok(self.wt(&["rev-parse", "HEAD"])?.trim().to_string())
+    }
+
+    /// 54.11: monta e publica o ramo de carimbo depois de um lote. Lê do master atual o
+    /// TRACKRECORD, o CHANGELOG e os registros `docs/trackrecord.d/<n>.md` dos PRs que
+    /// entraram, junta tudo e apaga os registros copiados. `Ok(None)` quando não há nada a
+    /// carimbar (nenhum arquivo mudaria).
+    pub fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let ler = |caminho: &str| self.git(&["show", &format!("{principal}:{caminho}")]).ok();
+        let mut registros = vec![];
+        let mut remover = vec![];
+        let mut arquivos = vec![];
+        // Sem TRACKRECORD no master os registros ficam onde estão: apagar seria perdê-los.
+        if let Some(tr) = ler("docs/TRACKRECORD.md") {
+            for (n, _) in prs {
+                let caminho = format!("docs/trackrecord.d/{n}.md");
+                if let Some(t) = ler(&caminho) {
+                    registros.push((*n, t));
+                    remover.push(caminho);
+                }
+            }
+            let novo = crate::carimbo::juntar_trackrecord(&tr, &registros);
+            if novo != tr {
+                arquivos.push(("docs/TRACKRECORD.md".to_string(), novo));
+            }
+        }
+        if let Some(cl) = ler("CHANGELOG.md") {
+            let novo = crate::carimbo::changelog_com(&cl, prs);
+            if novo != cl {
+                arquivos.push(("CHANGELOG.md".to_string(), novo));
+            }
+        }
+        if arquivos.is_empty() && remover.is_empty() {
+            return Ok(None);
+        }
+        let sha = self.git(&["rev-parse", &principal])?;
+        let ramo = crate::carimbo::ramo_do_carimbo(sha.trim());
+        let numeros: Vec<u64> = prs.iter().map(|(n, _)| *n).collect();
+        self.publicar_ramo_removendo(
+            &ramo,
+            &arquivos,
+            &remover,
+            &crate::carimbo::titulo(&numeros),
+        )?;
+        Ok(Some(ramo))
+    }
+
     /// Como `git_em` no clone, mas devolve (código de saída, stdout) sem tratar código
     /// diferente de zero como erro. Só falha se o git não rodar.
     fn git_bruto(&self, args: &[&str]) -> Result<(i32, String), ErroGit> {
@@ -466,6 +789,33 @@ impl GitLocal {
     /// objetos. Sem conflito devolve texto vazio. Com conflito, devolve os blocos `<<<<<<<` …
     /// `>>>>>>>` (com 3 linhas de contexto) de até 8 arquivos, cada um sob `### <caminho>`,
     /// sem segredos e com no máximo 12000 caracteres.
+    /// Commit da base (master remoto), merge-base com o head do PR e o diff entre os dois
+    /// (cortado em `teto` caracteres, guardando o começo), para a revisão de código presa ao par
+    /// base × head (F58.9).
+    pub fn contexto_revisao(
+        &self,
+        pr: &Pr,
+        teto: usize,
+    ) -> Result<(String, String, String), ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let base = self.git(&["rev-parse", &principal])?.trim().to_string();
+        let mb = self
+            .git(&["merge-base", &base, &pr.sha])?
+            .trim()
+            .to_string();
+        let diff = self.git(&["diff", "--no-color", "--no-ext-diff", &mb, &pr.sha])?;
+        let diff = mascarar(&diff, &self.segredos);
+        let diff = if diff.chars().count() > teto {
+            let mut d: String = diff.chars().take(teto).collect();
+            d.push_str("\n[… diff cortado aqui; o resto não foi enviado]\n");
+            d
+        } else {
+            diff
+        };
+        Ok((base, mb, diff))
+    }
+
     pub fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
@@ -532,6 +882,45 @@ const TETO_TRECHOS: usize = 12000;
 /// Só os blocos de conflito (`<<<<<<<` até `>>>>>>>`, inclusive) com `contexto` linhas antes e
 /// depois. Blocos cujos contextos se sobrepõem ou encostam viram um trecho só (sem repetir
 /// linhas); trechos separados ficam divididos por uma linha `...`. Sem marcadores: vazio.
+/// Caminho relativo à raiz do repositório que pode ser gravado: sem `..`, `.`, partes vazias,
+/// `.git` (em qualquer caixa), raiz absoluta ou letra de unidade. Aceita `/` ou `\\`.
+/// Nomes dos testes que falharam na saída do libtest (`test modulo::nome ... FAILED`), sem
+/// repetição e na ordem em que aparecem. Nome estranho (espaço, aspas) fica de fora.
+pub fn testes_falhos(saida: &str) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for l in saida.lines() {
+        let Some(nome) = l
+            .trim()
+            .strip_prefix("test ")
+            .and_then(|r| r.strip_suffix(" ... FAILED"))
+        else {
+            continue;
+        };
+        // O nome vira argumento do comando de teste: nada que pareça opção (`-x`, `--y`).
+        let valido = nome.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            && nome
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '.'));
+        if valido && !v.iter().any(|x| x == nome) {
+            v.push(nome.to_string());
+        }
+    }
+    v
+}
+
+fn caminho_relativo_seguro(caminho: &str) -> bool {
+    let c = caminho.replace('\\', "/");
+    !c.is_empty()
+        && !c.starts_with('/')
+        && !c.contains(':')
+        && c.split('/').all(|parte| {
+            !parte.is_empty()
+                && parte != "."
+                && parte != ".."
+                && !parte.eq_ignore_ascii_case(".git")
+        })
+}
+
 fn blocos_com_contexto(texto: &str, contexto: usize) -> String {
     let linhas: Vec<&str> = texto.lines().collect();
     let mut trechos: Vec<(usize, usize)> = Vec::new();
@@ -604,12 +993,22 @@ fn matar_arvore(pid: u32) {
 
 impl Bancada for GitLocal {
     fn testar(&mut self, prefixo: &[Pr], lote: &[Pr]) -> ResultadoTeste {
+        self.testar_so(prefixo, lote, &[])
+    }
+
+    fn testar_so(&mut self, prefixo: &[Pr], lote: &[Pr], testes: &[String]) -> ResultadoTeste {
         if let Err(e) = self.buscar() {
             return ResultadoTeste::Vermelho {
                 motivo: format!("não consegui buscar o remoto: {e}"),
             };
         }
         let principal = self.ref_remota(&self.principal);
+        // F58.1: antes de pôr qualquer arquivo de PR na pasta ou rodar teste.
+        for pr in prefixo.iter().chain(lote) {
+            if let Err(motivo) = self.auditar_pr(&principal, pr) {
+                return ResultadoTeste::Vermelho { motivo };
+            }
+        }
         if let Err(e) = self.preparar(&principal) {
             return ResultadoTeste::Vermelho {
                 motivo: format!("não consegui preparar a pasta da fila: {e}"),
@@ -633,7 +1032,7 @@ impl Bancada for GitLocal {
                 }
             }
         }
-        self.rodar_teste()
+        self.rodar_teste(testes)
     }
 }
 
@@ -776,8 +1175,36 @@ mod testes_trechos {
     }
 
     #[test]
+    fn le_os_testes_que_falharam() {
+        let saida = "running 3 tests\ntest a::ok ... ok\ntest a::quebra ... FAILED\ntest b::c::d ... FAILED\n\nfailures:\n    a::quebra\ntest a::quebra ... FAILED\ntest x y ... FAILED\ntest --config=x ... FAILED\ntest -q ... FAILED\n";
+        assert_eq!(testes_falhos(saida), vec!["a::quebra", "b::c::d"]);
+        assert!(testes_falhos("test result: ok. 3 passed").is_empty());
+    }
+
+    #[test]
     fn sem_marcadores_e_vazio() {
         assert_eq!(blocos_com_contexto("a\nb\n", 3), "");
+    }
+
+    #[test]
+    fn ler_no_commit_le_do_commit_e_recusa_caminho_inseguro() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let r = dir.path();
+        let ok = |args: &[&str]| assert_eq!(git_teste(r, args).0, 0, "git {args:?}");
+        ok(&["init", "-q", "-b", "master"]);
+        std::fs::write(r.join("a.txt"), "conteudo\n").expect("escrever");
+        ok(&["add", "a.txt"]);
+        ok(&["commit", "-qm", "base"]);
+        let (_, sha) = git_teste(r, &["rev-parse", "HEAD"]);
+        let sha = sha.trim();
+        let gl = GitLocal::novo(r.to_path_buf(), vec![]);
+        assert_eq!(
+            gl.ler_no_commit(sha, "a.txt").as_deref(),
+            Some("conteudo\n")
+        );
+        assert_eq!(gl.ler_no_commit(sha, "../x"), None);
+        assert_eq!(gl.ler_no_commit(sha, "nao-existe.txt"), None);
+        assert_eq!(gl.ler_no_commit("", "a.txt"), None);
     }
 
     fn git_teste(dir: &Path, args: &[&str]) -> (i32, String) {
@@ -858,5 +1285,404 @@ mod testes_trechos {
         // A pasta continua no master, sem marcadores.
         let disco = std::fs::read_to_string(r.join("a.txt")).expect("ler");
         assert!(!disco.contains("<<<<<<<"));
+    }
+}
+
+#[cfg(test)]
+mod testes_publicar {
+    use super::*;
+
+    /// Como `git_teste` dos outros testes: roda git em `dir` e devolve (código, stdout).
+    fn git_t(dir: &Path, args: &[&str]) -> (i32, String) {
+        let s = Command::new("git")
+            .current_dir(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .expect("git não rodou");
+        (
+            s.status.code().unwrap_or(-1),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&s.stdout),
+                String::from_utf8_lossy(&s.stderr)
+            ),
+        )
+    }
+
+    /// Monta remoto bare + clone de trabalho (com commit no master) + clone dedicado da fila.
+    fn montar() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let base = dir.path();
+        let bare = base.join("remoto.git");
+        let trabalho = base.join("trabalho");
+        let clone = base.join("fila");
+        let (c1, _) = git_t(
+            base,
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "master",
+                &bare.to_string_lossy(),
+            ],
+        );
+        let bare_str = bare.to_string_lossy().to_string();
+        assert_eq!(c1, 0, "bare: {bare_str}");
+        let (c2, o2) = git_t(
+            base,
+            &["clone", "-q", &bare_str, &trabalho.to_string_lossy()],
+        );
+        assert_eq!(c2, 0, "clone: {o2}");
+        std::fs::write(trabalho.join("inicial.txt"), "base\n").expect("escrever");
+        git_t(&trabalho, &["add", "--", "inicial.txt"]);
+        let (c3, o3) = git_t(&trabalho, &["commit", "-q", "-m", "inicial"]);
+        assert_eq!(c3, 0, "commit: {o3}");
+        let (c4, o4) = git_t(&trabalho, &["push", "-q", "origin", "master"]);
+        assert_eq!(c4, 0, "push: {o4}");
+        let (c5, o5) = git_t(base, &["clone", "-q", &bare_str, &clone.to_string_lossy()]);
+        assert_eq!(c5, 0, "clone fila: {o5}");
+        (dir, bare, trabalho, clone)
+    }
+
+    fn g(bare: &Path, args: &[&str]) -> (i32, String) {
+        let mut a = vec!["--git-dir".to_string(), bare.to_string_lossy().to_string()];
+        a.extend(args.iter().map(|s| s.to_string()));
+        let refs: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
+        git_t(Path::new("."), &refs)
+    }
+
+    #[test]
+    fn contexto_da_revisao_traz_base_merge_base_e_diff_do_pr() {
+        let (_dir, _bare, trabalho, clone) = montar();
+        let (_, inicial) = git_t(&trabalho, &["rev-parse", "HEAD"]);
+        git_t(&trabalho, &["checkout", "-qb", "pr-1"]);
+        std::fs::write(trabalho.join("novo.txt"), "linha do PR\n").expect("escrever");
+        git_t(&trabalho, &["add", "--", "novo.txt"]);
+        git_t(&trabalho, &["commit", "-q", "-m", "pr"]);
+        let (_, head) = git_t(&trabalho, &["rev-parse", "HEAD"]);
+        git_t(&trabalho, &["push", "-q", "origin", "pr-1"]);
+        // O master anda depois: a base muda, o merge-base continua o commit inicial.
+        git_t(&trabalho, &["checkout", "-q", "master"]);
+        std::fs::write(trabalho.join("outro.txt"), "do master\n").expect("escrever");
+        git_t(&trabalho, &["add", "--", "outro.txt"]);
+        git_t(&trabalho, &["commit", "-q", "-m", "master anda"]);
+        let (_, base) = git_t(&trabalho, &["rev-parse", "HEAD"]);
+        git_t(&trabalho, &["push", "-q", "origin", "master"]);
+
+        let gl = GitLocal::novo(clone, vec![]);
+        let pr = Pr {
+            numero: 1,
+            titulo: "t".into(),
+            ramo: "pr-1".into(),
+            base: "master".into(),
+            sha: head.trim().into(),
+            autor: "zylos".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: String::new(),
+        };
+        let (b, mb, diff) = gl.contexto_revisao(&pr, 10_000).expect("contexto");
+        assert_eq!(b, base.trim());
+        assert_eq!(mb, inicial.trim());
+        assert!(diff.contains("+linha do PR"), "{diff}");
+        assert!(!diff.contains("do master"), "o diff é só do PR: {diff}");
+        let (_, _, cortado) = gl.contexto_revisao(&pr, 20).expect("contexto");
+        assert!(cortado.contains("diff cortado aqui"));
+    }
+
+    #[test]
+    fn concessao_libera_so_o_prefixo_e_revogar_fecha_na_hora() {
+        use crate::concessao::{agora_unix, Concessoes};
+        let (_dir, bare, _trabalho, clone) = montar();
+        let mut gl = GitLocal::novo(clone, vec![]);
+        let c = std::sync::Arc::new(Concessoes::nova());
+        gl.concessoes = Some(c.clone());
+        let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
+        // Sem concessão: recusa antes da rede.
+        let e = gl.publicar_ramo("zylos/a", &arquivos, "m").unwrap_err();
+        assert!(e.to_string().contains("permissão"), "{e}");
+        let id = c
+            .conceder(vec!["zylos/".into()], 600, agora_unix())
+            .expect("conceder");
+        gl.publicar_ramo("zylos/a", &arquivos, "m")
+            .expect("dentro do prefixo");
+        let e = gl.publicar_ramo("outro/b", &arquivos, "m").unwrap_err();
+        assert!(e.to_string().contains("fora dos prefixos"), "{e}");
+        c.revogar(&id).expect("revogar");
+        let e = gl.publicar_ramo("zylos/c", &arquivos, "m").unwrap_err();
+        assert!(e.to_string().contains("revogada"), "{e}");
+        let (_, ramos) = git_t(&bare, &["branch", "--list"]);
+        assert!(
+            ramos.contains("zylos/a") && !ramos.contains("outro/b") && !ramos.contains("zylos/c")
+        );
+    }
+
+    #[test]
+    fn cria_ramo_no_remoto_com_arquivo_e_mensagem() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let arquivos = vec![
+            ("docs/leia-me.md".to_string(), "# olá\n".to_string()),
+            ("codigo.rs".to_string(), "fn main() {}\n".to_string()),
+        ];
+        let sha = gl
+            .publicar_ramo("zylos/fix-1", &arquivos, "corrige a coisa")
+            .expect("publicar_ramo falhou");
+        assert_eq!(sha.len(), 40);
+        let (c, saida) = g(&bare, &["show", "zylos/fix-1:docs/leia-me.md"]);
+        assert_eq!(c, 0, "show: {saida}");
+        assert_eq!(saida, "# olá\n");
+        let (c2, s2) = g(&bare, &["show", "zylos/fix-1:codigo.rs"]);
+        assert_eq!(c2, 0, "show: {s2}");
+        assert_eq!(s2, "fn main() {}\n");
+        let (c3, s3) = g(&bare, &["log", "-1", "--format=%s", "zylos/fix-1"]);
+        assert_eq!(c3, 0, "log: {s3}");
+        assert_eq!(s3.trim(), "corrige a coisa");
+        // O ramo novo parte do master remoto.
+        let (c4, s4) = g(
+            &bare,
+            &["merge-base", "--is-ancestor", "master", "zylos/fix-1"],
+        );
+        assert_eq!(c4, 0, "merge-base: {s4}");
+    }
+
+    #[test]
+    fn carimbo_junta_registros_e_changelog_e_apaga_os_copiados() {
+        let (_dir, bare, trabalho, clone) = montar();
+        std::fs::create_dir_all(trabalho.join("docs/trackrecord.d")).expect("pasta");
+        std::fs::write(trabalho.join("docs/TRACKRECORD.md"), "# Registro\n").expect("tr");
+        std::fs::write(
+            trabalho.join("CHANGELOG.md"),
+            "# Changelog\n\n## [1.0.0]\n\n- velho\n",
+        )
+        .expect("cl");
+        std::fs::write(trabalho.join("docs/trackrecord.d/7.md"), "### 7: feito\n").expect("r7");
+        git_t(&trabalho, &["add", "-A"]);
+        git_t(&trabalho, &["commit", "-q", "-m", "docs"]);
+        let (c, o) = git_t(&trabalho, &["push", "-q", "origin", "master"]);
+        assert_eq!(c, 0, "push: {o}");
+        let gl = GitLocal::novo(clone, vec![]);
+        let ramo = gl
+            .carimbar(&[(7, "Sete".into()), (8, "Oito".into())])
+            .expect("carimbar")
+            .expect("tinha o que carimbar");
+        assert!(ramo.starts_with("zylos/carimbo/"));
+        let (_, tr) = g(&bare, &["show", &format!("{ramo}:docs/TRACKRECORD.md")]);
+        assert_eq!(tr, "# Registro\n\n### 7: feito\n");
+        let (_, cl) = g(&bare, &["show", &format!("{ramo}:CHANGELOG.md")]);
+        assert!(
+            cl.contains("## [Não lançado]\n\n- #7 Sete\n- #8 Oito\n\n## [1.0.0]"),
+            "{cl}"
+        );
+        let (c, _) = g(
+            &bare,
+            &["cat-file", "-e", &format!("{ramo}:docs/trackrecord.d/7.md")],
+        );
+        assert_ne!(c, 0, "o registro copiado sai do ramo");
+    }
+
+    #[test]
+    fn ramo_ja_existente_da_erro() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
+        gl.publicar_ramo("zylos/dup", &arquivos, "primeira")
+            .expect("primeira publicação falhou");
+        let r = gl.publicar_ramo("zylos/dup", &arquivos, "segunda");
+        assert!(r.is_err(), "segunda publicação devia falhar");
+        let (c, s) = g(&bare, &["log", "-1", "--format=%s", "zylos/dup"]);
+        assert_eq!(c, 0, "log: {s}");
+        assert_eq!(s.trim(), "primeira", "o remoto não devia ter mudado");
+    }
+
+    #[test]
+    fn caminho_seguro_so_relativo_e_fora_do_git() {
+        for ok in ["a.txt", "crates/x/tests/cacador_1.rs", "docs/a b.md"] {
+            assert!(caminho_relativo_seguro(ok), "{ok}");
+        }
+        for ruim in [
+            "",
+            "/abs",
+            "../fora",
+            "a/../b",
+            "a//b",
+            "./a",
+            ".git/config",
+            ".GIT/hooks/x",
+            "a/.Git/x",
+            "C:/x",
+            "..\\fora",
+            "a\\..\\b",
+        ] {
+            assert!(!caminho_relativo_seguro(ruim), "{ruim}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_no_caminho_e_recusado() {
+        let (_dir, bare, trabalho, clone) = montar();
+        std::os::unix::fs::symlink("/tmp", trabalho.join("atalho")).expect("symlink");
+        assert_eq!(git_t(&trabalho, &["add", "--", "atalho"]).0, 0);
+        assert_eq!(git_t(&trabalho, &["commit", "-q", "-m", "link"]).0, 0);
+        assert_eq!(git_t(&trabalho, &["push", "-q", "origin", "master"]).0, 0);
+        let gl = GitLocal::novo(clone, vec![]);
+        assert!(!gl.ramo_existe("zylos/link").expect("ramo_existe"));
+        let r = gl.publicar_ramo("zylos/link", &[("atalho/x.txt".into(), "x".into())], "m");
+        let erro = r.expect_err("devia recusar o link").to_string();
+        assert!(erro.contains("link simbólico"), "{erro}");
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/link"]);
+        assert!(ramos.trim().is_empty(), "{ramos}");
+        gl.publicar_ramo("zylos/link", &[("ok.txt".into(), "ok".into())], "m")
+            .expect("publicação boa");
+        assert!(gl.ramo_existe("zylos/link").expect("ramo_existe"));
+    }
+
+    #[test]
+    fn nome_de_ramo_que_o_git_nao_aceita_e_recusado() {
+        let (_dir, _bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        for ruim in ["a:b", "a b", "a..b", "x.lock", "a~1"] {
+            assert!(
+                gl.publicar_ramo(ruim, &[("a.txt".into(), "a".into())], "m")
+                    .is_err(),
+                "{ruim}"
+            );
+        }
+    }
+
+    #[test]
+    fn caminhos_perigosos_sao_recusados() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        for caminho in ["../fora.txt", "/abs.txt", ".git/config"] {
+            let arquivos = vec![(caminho.to_string(), "x\n".to_string())];
+            let r = gl.publicar_ramo("zylos/ruim", &arquivos, "não deve valer");
+            assert!(r.is_err(), "`{caminho}` devia ser recusado");
+        }
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/ruim"]);
+        assert!(
+            ramos.trim().is_empty(),
+            "nenhum ramo novo devia existir: {ramos}"
+        );
+    }
+
+    #[test]
+    fn lista_vazia_e_ramo_invalido_da_erro() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
+        assert!(gl.publicar_ramo("zylos/vazia", &[], "nada").is_err());
+        assert!(gl.publicar_ramo("", &arquivos, "sem nome").is_err());
+        assert!(gl.publicar_ramo("-dash", &arquivos, "traço").is_err());
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/*"]);
+        assert!(
+            ramos.trim().is_empty(),
+            "nenhum ramo devia ter sido criado: {ramos}"
+        );
+    }
+
+    fn commitar_no_ramo(trabalho: &Path, ramo: &str, arquivos: &[(&str, &str)]) -> String {
+        git_t(trabalho, &["checkout", "-q", "-b", ramo]);
+        for (caminho, conteudo) in arquivos {
+            let destino = trabalho.join(caminho);
+            std::fs::create_dir_all(destino.parent().expect("pai")).expect("mkdir");
+            std::fs::write(&destino, conteudo).expect("escrever");
+        }
+        #[cfg(unix)]
+        if ramo == "link" {
+            std::os::unix::fs::symlink("inicial.txt", trabalho.join("atalho")).expect("link");
+        }
+        git_t(trabalho, &["add", "-A"]);
+        let (c, o) = git_t(trabalho, &["commit", "-q", "-m", ramo]);
+        assert_eq!(c, 0, "commit: {o}");
+        let (_, sha) = git_t(trabalho, &["rev-parse", "HEAD"]);
+        let (c, o) = git_t(trabalho, &["push", "-q", "origin", ramo]);
+        assert_eq!(c, 0, "push: {o}");
+        git_t(trabalho, &["checkout", "-q", "master"]);
+        sha.trim().to_string()
+    }
+
+    fn pr_de(numero: u64, ramo: &str, sha: &str) -> Pr {
+        Pr {
+            numero,
+            titulo: ramo.into(),
+            ramo: ramo.into(),
+            base: "master".into(),
+            sha: sha.into(),
+            autor: "zylos".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: String::new(),
+        }
+    }
+
+    #[test]
+    fn higiene_passa_pr_limpo_e_barra_cargo_config_ate_ser_aceito() {
+        let (_dir, _bare, trabalho, clone) = montar();
+        let limpo = commitar_no_ramo(&trabalho, "limpo", &[("docs/ok.md", "ok\n")]);
+        let cargo = commitar_no_ramo(&trabalho, "cargo", &[(".cargo/config.toml", "[build]\n")]);
+        let mut gl = GitLocal::novo(clone, vec![]);
+        gl.buscar().unwrap();
+        assert_eq!(
+            gl.auditar_pr("origin/master", &pr_de(1, "limpo", &limpo)),
+            Ok(())
+        );
+        let e = gl
+            .auditar_pr("origin/master", &pr_de(2, "cargo", &cargo))
+            .unwrap_err();
+        assert!(e.contains("#2") && e.contains(".cargo/config.toml"), "{e}");
+        gl.higiene_aceitos = vec![".cargo/config.toml".into()];
+        assert_eq!(
+            gl.auditar_pr("origin/master", &pr_de(2, "cargo", &cargo)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn bancada_recusa_pr_com_truque_sem_rodar_o_teste() {
+        let (dir, _bare, trabalho, clone) = montar();
+        let sha = commitar_no_ramo(&trabalho, "toolchain", &[("rust-toolchain.toml", "x\n")]);
+        let marca = dir.path().join("rodou");
+        let mut gl = GitLocal::novo(
+            clone.clone(),
+            vec![
+                "git".into(),
+                "init".into(),
+                marca.to_string_lossy().to_string(),
+            ],
+        );
+        let r = gl.testar(&[], &[pr_de(7, "toolchain", &sha)]);
+        assert!(
+            matches!(&r, ResultadoTeste::Vermelho { motivo } if motivo.contains("rust-toolchain.toml")),
+            "{r:?}"
+        );
+        assert!(!marca.exists(), "o teste não podia ter rodado");
+        assert!(
+            !clone.join(".zylos-fila").exists(),
+            "a pasta da fila não podia ser montada"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn higiene_barra_link_simbolico() {
+        let (_dir, _bare, trabalho, clone) = montar();
+        let sha = commitar_no_ramo(&trabalho, "link", &[]);
+        let gl = GitLocal::novo(clone, vec![]);
+        gl.buscar().unwrap();
+        let e = gl
+            .auditar_pr("origin/master", &pr_de(3, "link", &sha))
+            .unwrap_err();
+        assert!(e.contains("atalho") && e.contains("link simbólico"), "{e}");
     }
 }

@@ -193,6 +193,50 @@ impl Evolucao {
         &self.orcamento
     }
 
+    /// 63.2: freio das janelas de cota. Primeiro grava o `cota.json` com a cota que as
+    /// últimas respostas dos provedores informaram (se houver leva recente). Sem o arquivo,
+    /// ninguém mede a cota desta instalação e o freio fica solto; com o arquivo, ilegível ou
+    /// velho bloqueia, menos a medida automática velha: ela só envelheceu porque ninguém chamou
+    /// o provedor desde então, e prender a evolução aí a deixaria presa para sempre.
+    pub fn freio_cota(&self) -> crate::cota::Freio {
+        self.freio_cota_em(chrono::Utc::now(), &zylos_pensar::limites::ultimas())
+    }
+
+    /// [`Self::freio_cota`] com a hora e as levas de cabeçalhos dadas (para testar).
+    pub fn freio_cota_em(
+        &self,
+        agora: chrono::DateTime<chrono::Utc>,
+        levas: &[zylos_pensar::limites::Leva],
+    ) -> crate::cota::Freio {
+        use crate::cota::{
+            decidir, gravar, medida_dos_cabecalhos, Medida, MedidorArquivo, MedidorCota, ARQUIVO,
+            LIMIAR_PADRAO,
+        };
+        let caminho = self.pastas.estado.join(ARQUIVO);
+        if let Some(m) = medida_dos_cabecalhos(levas, agora) {
+            if let Err(e) = gravar(&caminho, &m) {
+                tracing::warn!(%e, "não gravei a medida de cota");
+            }
+        }
+        if !caminho.exists() {
+            return crate::cota::Freio::Livre;
+        }
+        let medida = MedidorArquivo {
+            caminho: caminho.clone(),
+            agora,
+        }
+        .medir();
+        if medida.is_err()
+            && std::fs::read(&caminho)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Medida>(&b).ok())
+                .is_some_and(|m| m.automatica && m.medido_em <= agora)
+        {
+            return crate::cota::Freio::Livre;
+        }
+        decidir(medida, LIMIAR_PADRAO)
+    }
+
     pub fn politica(&self) -> Politica {
         self.politica
     }

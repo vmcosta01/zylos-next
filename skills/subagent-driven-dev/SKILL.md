@@ -106,3 +106,11 @@ No zylos, delegar uma fase a outro modelo é escolher o provedor do bot (`bot.to
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler subagent-driven-dev` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Autoconferência
+1. Cada partição tem entrada clara, saída definida e critério de sucesso verificável.
+2. Os contratos de handoff dizem o artefato, o caminho em disco e o limite do resumo.
+3. Um só subagente escreve em cada arquivo.
+4. O contexto passado a cada subagente é explícito, sem depender da sessão anterior.
+5. Os resultados foram conferidos contra os critérios pelos artefatos produzidos, não pelo auto-relato.
+6. O handoff estruturado (`HANDOFF_[fase].md`) ficou salvo em disco ao final.

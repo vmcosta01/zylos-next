@@ -1,215 +1,271 @@
-# PB-E2E-Test-Setup — Configuração e Execução de Testes E2E Browser Headless
+# PB-E2E-Test-Setup — Testes E2E do Cockpit no Navegador (Headless)
 
-**Versão:** 1.0.0
-**Data:** 2026-11-12
-**Playbook Relacionado:** [`IMPLEMENTATION_PLAN_FASE10.md`](../docs/IMPLEMENTATION_PLAN_FASE10.md) §10.6
-**Runbooks Relacionados:** [`rb-cockpit-release.md`](../runbooks/rb-cockpit-release.md), [`pop-wasm-build-troubleshoot.md`](../runbooks/pop-wasm-build-troubleshoot.md)
-**SOAR Workflow:** N/A (procedimento manual)
-**Público:** Dev Pleno, QA Engineer, SRE
-**Tempo Estimado:** 30–60 minutos (setup inicial), 5–10 minutos (execução)
+**Versão:** 2.0.1
+**Data:** 2026-12-15
+**Documento relacionado:** `docs/IMPLEMENTATION_PLAN_FASE10.md` §10.6
+**Runbooks relacionados:** `arquivo/operacao/runbooks/rb-cockpit-release.md`, `runbooks/pop-wasm-build-troubleshoot.md`
+**SOAR Workflow:** N/A (procedimento executado localmente pela dona ou pelo agente zylos)
+**Público:** a dona do zylos (que não programa) e o próprio agente zylos que executa o procedimento
+**Tempo estimado:** 20–40 minutos no primeiro uso (compilação inclusa); 5–10 minutos nas execuções seguintes
 
 ---
 
 ## 1. Visão Geral
 
-Este playbook define o procedimento estratégico para configurar e executar testes E2E do cockpit Zylos em browser headless usando `wasm-pack test --headless --chrome`. Cobre instalação de dependências, validação de ambiente, execução de testes e interpretação de resultados.
+Este playbook define a estratégia para configurar e executar o teste de navegador do
+cockpit (F23.4): o binário `zylos-cockpit-navegador` sobe o gateway de verdade numa pasta
+temporária, serve o `dist/` do cockpit compilado, abre o Chrome sem janela pelo
+`chromedriver` e visita cada aba do cockpit conferindo que nenhum erro apareceu no console
+e que nenhuma requisição ao gateway voltou 4xx/5xx. No fim, grava capturas de tela por aba
+e um relatório (`relatorio.md` e `relatorio.json`).
 
-**Gatilho de ativação:** Gate da Fase 10.6 (`wasm-pack test --headless --chrome`) ou validação pré-release.
+**Gatilho de ativação:** antes de um release do cockpit (gate do `arquivo/operacao/runbooks/rb-cockpit-release.md`)
+ou a pedido da dona quando algo no cockpit parece quebrado.
 
-**SLA/RTO/RPO:** N/A (ferramenta de qualidade, não serviço crítico).
+**SLA/RTO/RPO:** N/A (ferramenta de qualidade local, não é um serviço). Tudo roda no PC
+da dona, em `127.0.0.1`, sem nuvem.
 
 **Runbooks referenciados:**
-- [`rb-cockpit-release.md`](../runbooks/rb-cockpit-release.md) — Pipeline de release completo
-- [`pop-wasm-build-troubleshoot.md`](../runbooks/pop-wasm-build-troubleshoot.md) — Diagnóstico de falhas WASM
+- `arquivo/operacao/runbooks/rb-cockpit-release.md` — checklist de release do cockpit
+- `runbooks/pop-wasm-build-troubleshoot.md` — diagnóstico de falha do build WASM
+
+**Componentes (código real):**
+- `apps/zylos-cockpit/navegador/` — o teste de navegador (crate `zylos-cockpit-navegador`)
+- `apps/zylos-cockpit/navegador/src/main.rs` — o laço do teste: sobe tudo, visita cada aba
+- `apps/zylos-cockpit/navegador/src/servidores.rs` — gateway temporário, site e chromedriver
+- `apps/zylos-cockpit/navegador/src/webdriver.rs` — cliente WebDriver (console e rede)
+- `apps/zylos-cockpit/navegador/src/relatorio.rs` — relatório por aba e inventário (F23.1)
+- `apps/zylos-cockpit/Trunk.toml` — build do cockpit WASM (saída em `dist/`)
+- `apps/zylos-gateway` — o binário `zylos-gateway` que o teste sobe de verdade
 
 ---
 
-## 2. Nível Senior (Tech Lead / Arquiteto / SRE Senior)
+## 2. Nível Senior (a dona decide; o agente zylos prepara e executa)
+
+O projeto é de uso pessoal de UMA pessoa: não existe equipe, plantão ou canal corporativo.
+O papel de "quem decide" é da dona; o papel de "quem executa" é do agente zylos (ou da
+própria dona copiando os comandos). O zylos-documentos emparelha este playbook com um
+`.runbook.yaml`, seguindo `crates/zylos-documentos/src/runbook.rs`.
 
 ### Matriz RACI
 
 | Atividade | Responsible | Accountable | Consulted | Informed |
-|-----------|------------|-------------|-----------|----------|
-| Setup ambiente E2E | Dev Pleno | Tech Lead | SRE | PM |
-| Execução testes headless | QA Engineer | Tech Lead | Dev Pleno | PM |
-| Interpretação resultados | QA Engineer | Tech Lead | Dev Senior | All |
-| Decisão gate verde/vermelho | Tech Lead | Tech Lead | QA Engineer | PM |
-| Atualização deste playbook | Dev Senior | Tech Lead | QA Engineer | All |
+|-----------|-------------|-------------|-----------|----------|
+| Preparar ambiente (Chrome + chromedriver) | agente zylos | dona | — | — |
+| Compilar cockpit (`trunk build`) e gateway | agente zylos | dona | — | — |
+| Executar o teste e ler o relatório | agente zylos | dona | — | — |
+| Decidir release verde/vermelho | dona | dona | agente zylos | — |
+| Atualizar este playbook após falha real | agente zylos | dona | — | — |
 
-### Critérios de Severidade
+### Critérios de severidade
 
 | Severidade | Condição | Ação |
 |-----------|----------|------|
-| SEV-1 | Testes E2E falham em >50% dos casos | Bloquear release, investigar imediatamente |
-| SEV-2 | Testes E2E falham em 10–50% dos casos | Investigar antes do próximo deploy |
-| SEV-3 | Testes E2E flaky (<10% falha intermitente) | Documentar, criar ticket de fix |
-| SEV-4 | Warnings de teste sem falha | Monitorar, priorizar no backlog |
+| SEV-1 | Várias abas falham (erros de console ou 4xx/5xx em rotas principais) | Não liberar o release; investigar antes de qualquer uso |
+| SEV-2 | Uma aba falha de forma constante | Investigar antes do release; pode usar o cockpit para o resto |
+| SEV-3 | Falha intermitente (passa e falha sem mudança de código) | Anotar no relatório; repetir o teste para confirmar |
+| SEV-4 | Aviso no console sem falha de aba | Só anotar; não bloqueia nada |
 
-### Gates de Decisão
+### Gates de decisão (condições objetivas)
 
-| Gate | Condição Objetiva | Ação se Falhar |
-|------|------------------|----------------|
-| G1: Ambiente válido | `chromedriver --version` retorna versão compatível com Chrome instalado | Resolver pré-condição, NÃO prosseguir |
-| G2: Build WASM OK | `trunk build` exit code 0 | Verificar `pop-wasm-build-troubleshoot.md` |
-| G3: Testes passam | `wasm-pack test --headless --chrome` exit code 0 | Investigar falhas, bloquear release se SEV-1/SEV-2 |
-| G4: Cobertura mínima | ≥80% dos componentes têm pelo menos 1 teste E2E | Criar testes faltantes antes do release |
+| Gate | Condição objetiva | Se falhar |
+|------|-------------------|-----------|
+| G1: Chrome e chromedriver presentes | `chromedriver --version` responde e o Chrome está instalado no PC | Resolver a instalação; NÃO prosseguir |
+| G2: build do cockpit OK | `trunk build` termina sem erro e a pasta `apps/zylos-cockpit/dist` existe | Seguir `runbooks/pop-wasm-build-troubleshoot.md` |
+| G3: teste do navegador OK | `cargo run -p zylos-cockpit-navegador` termina sem erro | Ler `target/navegador/relatorio.md` e classificar a severidade |
+| G4: relatório sem requisições ruins | No relatório, todas as abas com `ok` (nenhum console SEVERE, nenhum 4xx/5xx) | Bloquear o release se SEV-1/SEV-2 |
 
-### Trade-offs Documentados
+### Trade-offs documentados
 
-| Decisão | Racional | Alternativa Rejeitada |
-|---------|----------|----------------------|
-| Chrome headless (não Firefox) | Maior compatibilidade com wasm-bindgen-test, melhor suporte CI | Firefox headless (menos estável com WASM) |
-| `wasm-pack test` (não Playwright) | Nativo ao ecossistema Rust/WASM, sem dependência Node.js pesada | Playwright (mais flexível mas overhead maior) |
-| Headless por padrão | CI/CD friendly, sem display server necessário | Browser visível (apenas para debug local) |
-
-### Referências
-
-- ADR-006: Migrations SQL individuais (lição aprendida Fase 8)
-- Post-mortem: Timeout trunk build (>7min) documentado em HANDOFF_FASE10.md §10.6
+| Decisão | Por quê | Alternativa rejeitada |
+|---------|---------|----------------------|
+| Teste próprio em Rust (`zylos-cockpit-navegador`) | Reusa o gateway de verdade, grava relatório e inventário e não depende de Node.js | Ferramenta externa de teste E2E |
+| Chrome via chromedriver (WebDriver W3C) | Lê o console e o log de rede do navegador, base do julgamento do teste | Avaliar só o HTML final |
+| Gateway em pasta temporária a cada execução | Nenhum dado da dona é tocado; o teste some sozinho ao terminar | Usar os dados reais do dia a dia |
 
 ---
 
-## 3. Nível Pleno (Dev Pleno / On-call Engineer)
+## 3. Nível Pleno (fluxo de decisão e escalação — a dona ou o agente zylos)
 
-### Fluxograma de Decisão
+### Fluxograma de decisão (texto)
 
 ```
-START
- │
- ├─ Chrome instalado? ─── NÃO → Instalar Chrome/Chromium → RETORNAR
- │ SIM
- ├─ wasm-pack instalado? ─── NÃO → cargo install wasm-pack → RETORNAR
- │ SIM
- ├─ chromedriver compatível? ─── NÃO → Atualizar chromedriver → RETORNAR
- │ SIM
- ├─ trunk build OK? ─── NÃO → pop-wasm-build-troubleshoot.md → RETORNAR
- │ SIM
- ├─ wasm-pack test --headless --chrome → EXIT CODE?
- │ 0 → GATE VERDE ✅ → END
- │ ≠0 → Classificar severidade (SEV-1/2/3/4)
- │ SEV-1/2 → BLOQUEAR RELEASE → Investigar → RETORNAR
- │ SEV-3/4 → Documentar → Criar ticket → END
+INÍCIO
+│
+├─ Chrome instalado? ──── NÃO → instalar o Chrome → voltar ao início
+│ SIM
+├─ chromedriver no PATH (ou CHROMEDRIVER apontando)? ──── NÃO → instalar/baixar chromedriver → voltar
+│ SIM
+├─ `trunk build` em apps/zylos-cockpit OK? ──── NÃO → runbooks/pop-wasm-build-troubleshoot.md → parar
+│ SIM
+├─ binário do gateway disponível (padrão target/debug/zylos-gateway)? ──── NÃO → compilar o gateway → voltar
+│ SIM
+├─ cargo run -p zylos-cockpit-navegador → resultado?
+│ sem erro → GATE VERDE → fim
+│ com erro → abrir target/navegador/relatorio.md
+│ SEV-1/SEV-2 → NÃO liberar release → investigar a aba culpada
+│ SEV-3/SEV-4 → anotar e repetir depois → fim
 ```
 
-### Tabela de Escalação
+### Escalação (uma pessoa só: quem faz o quê)
 
-| Condição | Quem Contatar | Canal | Timeout |
-|----------|--------------|-------|---------|
-| Chrome/chromedriver incompatível | SRE | Slack #infra | 30min |
-| Build WASM falha repetidamente | Dev Senior | Slack #dev | 1h |
-| Testes E2E SEV-1 | Tech Lead | PagerDuty | 15min |
-| Testes E2E SEV-2 | Dev Senior | Slack #dev | 2h |
-| Testes flaky recorrentes | QA Engineer | Jira ticket | 24h |
+| Condição | Quem age | O que fazer | Prazo sugerido |
+|----------|----------|-------------|----------------|
+| Chrome/chromedriver incompatível | dona (com ajuda do agente zylos) | alinhar as versões dos dois | mesmo dia |
+| `trunk build` falha repetidamente | agente zylos | seguir `runbooks/pop-wasm-build-troubleshoot.md` | antes do release |
+| Falha SEV-1 | dona decide | não liberar; o agente zylos investiga a aba no relatório | imediato |
+| Falha intermitente (SEV-3) | agente zylos | repetir o teste e anotar no relatório | 1–2 dias |
 
-### Checklist de Comunicação
+### Checklist de comunicação (consigo mesma e com o zylos)
 
-- [ ] Notificar #dev no Slack antes de iniciar setup (aviso de manutenção)
-- [ ] Se SEV-1/SEV-2: notificar Tech Lead via PagerDuty IMEDIATAMENTE
-- [ ] Se gate vermelho: atualizar status no Kanban board
-- [ ] Após resolução: postar resumo no #dev com link para este playbook
+- [ ] Antes de rodar: avisar o agente zylos (uma mensagem basta; nada de "manutenção").
+- [ ] Gate vermelho: registrar a decisão no relatório (`relatorio.md` já é o registro).
+- [ ] Falha real que vira correção de código: o caso entra no teste de regressão hermético
+(`crates/zylos-regressao`), que roda sem navegador e sem chave.
+- [ ] Depois de corrigir: rodar o teste de novo e conferir o gate verde.
 
-### Runbooks Acionáveis por Fase
+### Runbooks por fase
 
-| Fase | Runbook | Quando Usar |
-|------|---------|-------------|
-| Pré-execução | `pop-wasm-build-troubleshoot.md` | Build WASM falha |
-| Execução | Este playbook (§4 Júnior) | Setup e execução normal |
-| Pós-falha | `rb-cockpit-release.md` §Rollback | Release bloqueado por testes |
-| Otimização | `pot-wasm-size-optimization.md` | Bundle muito grande |
+| Fase | Documento | Quando usar |
+|------|-----------|-------------|
+| Pré-execução | `runbooks/pop-wasm-build-troubleshoot.md` | o build WASM falha |
+| Execução | este playbook (seção 4) | preparo e execução normal |
+| Pós-falha | `arquivo/operacao/runbooks/rb-cockpit-release.md` | release bloqueado pelo teste |
 
-### Métricas de Sucesso
+### Métricas de sucesso
 
-| Métrica | Target | Medição |
-|---------|--------|---------|
-| Pass rate testes E2E | 100% | `wasm-pack test` exit code 0 |
-| Tempo execução suite completa | <5min | Timer no CI |
-| Flaky rate | <2% | Histórico de 30 dias |
-| Cobertura componentes | ≥80% | Contagem manual vs total |
+| Métrica | Alvo | Como medir |
+|---------|------|------------|
+| Abas no relatório com `ok` | todas | `target/navegador/relatorio.md` |
+| Requisições 4xx/5xx no relatório | zero | campo de requisições ruins por aba |
+| Erros de console SEVERE | zero | campo de erros por aba |
+| Tempo de execução do teste | < 10 min | relógio (o teste da F23.4 visita cada aba em sequência) |
 
 ---
 
-## 4. Nível Júnior (Dev Júnior / Estagiário / Agente Automatizado)
+## 4. Nível Júnior (passo a passo — a dona copia os comandos ou o agente zylos executa)
 
-### Passo a Passo de Triagem Inicial
+### Passo 1: Verificar Chrome (2 min)
 
-#### Passo 1: Verificar Chrome (2 min)
-```bash
-google-chrome --version || chromium-browser --version
+Confirme que o Chrome (ou Chromium/Edge) está instalado no PC Windows. O teste também
+aceita `CHROME_BIN` apontando para o executável do navegador, se ele não estiver no
+caminho de costume.
+
+**Esperado:** o navegador abre normalmente quando você clica nele.
+
+### Passo 2: Verificar chromedriver (2 min)
+
 ```
-**Output esperado:** `Google Chrome 120.x.x.x` ou `Chromium 120.x.x.x`
-**Se falhar:** Instalar Chrome: `sudo apt install chromium-browser` (Linux) ou download oficial. Vá para § Rollback se instalação falhar.
-
-#### Passo 2: Verificar wasm-pack (1 min)
-```bash
-wasm-pack --version
-```
-**Output esperado:** `wasm-pack 0.13.x`
-**Se falhar:** `cargo install wasm-pack`. Aguardar compilação (~2min).
-
-#### Passo 3: Verificar chromedriver (2 min)
-```bash
 chromedriver --version
 ```
-**Output esperado:** `ChromeDriver 120.x.x.x` (versão DEVE coincidir com Chrome do Passo 1)
-**Se falhar:** 
-- Linux: `sudo apt install chromium-chromedriver`
-- macOS: `brew install chromedriver`
-- Windows: `npm install -g chromedriver`
-**Se versão incompatível:** Atualizar Chrome OU chromedriver para match.
 
-#### Passo 4: Build WASM (5–35 min)
-```bash
-cd apps/zylos-cockpit && trunk build
+**Esperado:** uma linha `ChromeDriver <número>`. A versão do chromedriver deve ser
+compatível com a versão do Chrome do Passo 1. Se estiver em outro lugar, defina a
+variável `CHROMEDRIVER` com o caminho completo.
+
+**Se falhar:** instalar/baixar o chromedriver compatível com o Chrome instalado. NÃO
+prosseguir sem ele — o teste não abre navegador sozinho.
+
+### Passo 3: Compilar o cockpit (5–35 min na primeira vez)
+
+Na pasta do repositório:
+
 ```
-**Output esperado:** `Finished` sem erros, `dist/` populado
-**Se falhar:** Consultar [`pop-wasm-build-troubleshoot.md`](../runbooks/pop-wasm-build-troubleshoot.md). NÃO prosseguir sem build bem-sucedido.
-
-#### Passo 5: Executar Testes E2E (5–10 min)
-```bash
-wasm-pack test --headless --chrome
+cd apps/zylos-cockpit
+trunk build
 ```
-**Output esperado:** `test result: ok. X passed; 0 failed`
-**Se falhar:** Ler mensagem de erro, classificar severidade (§2 Senior), escalar conforme tabela (§3 Pleno).
 
-### Regras de Quando NÃO Agir e Escalar Imediatamente
+**Esperado:** término sem erro e a pasta `dist/` preenchida (o `Trunk.toml` define
+`dist = "dist"` e adiciona o alvo `wasm32-unknown-unknown` antes do build).
 
-- ❌ **NÃO** tente corrigir falhas de teste SEV-1 sozinho → Escalar para Tech Lead via PagerDuty
-- ❌ **NÃO** modifique código do cockpit para "fazer teste passar" sem approval → Criar ticket primeiro
-- ❌ **NÃO** ignore warnings de compatibilidade Chrome/chromedriver → Versões mismatch causam falhas silenciosas
-- ❌ **NÃO** execute testes em branch não-mergeada sem avisar no #dev → Pode conflitar com CI de outros devs
+**Se falhar:** consultar `runbooks/pop-wasm-build-troubleshoot.md`. NÃO prosseguir sem
+build bem-sucedido.
+
+### Passo 4: Compilar o gateway (só se ainda não existir)
+
+O teste espera o binário em `target/debug/zylos-gateway` (padrão; mude com
+`ZYLOS_NAV_GATEWAY`). Se ele não existe ainda, compile o workspace uma vez com o
+`cargo build` normal do Rust.
+
+### Passo 5: Executar o teste (5–10 min)
+
+Na raiz do repositório:
+
+```
+cargo run -p zylos-cockpit-navegador
+```
+
+O teste sobe sozinho: o gateway numa pasta temporária (modelo falso, bot `calc`), o site
+do cockpit apontando para ele e o chromedriver. Nenhum dado real é tocado.
+
+**Esperado:** o comando termina sem erro; capturas de tela por aba e o relatório ficam em
+`target/navegador/` (`relatorio.md` e `relatorio.json`).
+
+**Se falhar:** abrir `target/navegador/relatorio.md` e classificar a severidade (seção 2);
+SEV-1/SEV-2 bloqueiam o release.
+
+### Variáveis úteis (todas opcionais, do código)
+
+| Variável | Para quê |
+|----------|----------|
+| `ZYLOS_NAV_DIST` | pasta do cockpit compilado (padrão `apps/zylos-cockpit/dist`) |
+| `ZYLOS_NAV_GATEWAY` | binário do gateway (padrão `target/debug/zylos-gateway`) |
+| `ZYLOS_NAV_SAIDA` | onde gravar capturas e relatório (padrão `target/navegador`) |
+| `ZYLOS_NAV_ABAS` | testar só algumas abas, ex.: `ZYLOS_NAV_ABAS=tab-chat,tab-skills` |
+| `CHROMEDRIVER` / `CHROME_BIN` | caminhos do driver e do navegador |
+| `ZYLOS_NAV_AXE` / `ZYLOS_NAV_SEM_AXE=1` | checagem de acessibilidade axe-core (ou pular) |
+
+### Regras de quando NÃO agir
+
+- ❌ NÃO modifique o código do cockpit "para o teste passar" sem entender a falha: o
+relatório diz a aba e a rota culpada.
+- ❌ NÃO rode o teste apontando para os dados reais do dia a dia: ele foi feito para pasta
+temporária; mudar `ZYLOS_NAV_GATEWAY` para outra coisa é só para casos especiais.
+- ❌ NÃO ignore aviso de versão entre Chrome e chromedriver: causa falha silenciosa.
+- ❌ NÃO prossiga com release se o gate G4 (relatório sem requisições ruins) falhar.
 
 ### Glossário
 
 | Termo | Definição |
 |-------|-----------|
-| `wasm-pack` | Ferramenta Rust para build/test de crates WASM |
-| `headless` | Modo browser sem interface gráfica (para CI/CD) |
-| `chromedriver` | Driver que permite automação do Chrome via WebDriver protocol |
-| `SEV-1/2/3/4` | Classificação de severidade (1=crítico, 4=cosmético) |
-| `flaky` | Teste que passa/falha intermitentemente sem mudança de código |
-| `gate` | Ponto de verificação obrigatório antes de prosseguir |
+| `trunk` | ferramenta que compila o cockpit Leptos para WASM (saída em `dist/`) |
+| `chromedriver` | driver que automatiza o Chrome pelo protocolo WebDriver (W3C) |
+| headless | navegador sem janela visível, como o teste usa |
+| SEV-1/2/3/4 | severidade: 1 = crítico (várias abas), 4 = só aviso |
+| flaky | teste que passa e falha sem mudança de código |
+| gate | ponto de verificação obrigatório antes de seguir |
+| inventário (F23.1) | lista das rotas que cada aba chamou de verdade, com o status |
 
 ---
 
 ## 5. Referências Cruzadas
 
-### Runbooks Operacionais
-- [`rb-cockpit-release.md`](../runbooks/rb-cockpit-release.md) — Pipeline LOCAL→PREVIEW→QA→PROD
-- [`pop-wasm-build-troubleshoot.md`](../runbooks/pop-wasm-build-troubleshoot.md) — Diagnóstico de falhas WASM build
+### Runbooks operacionais
 
-### Dashboards de Monitoramento
-- Cockpit tab **Sentinel** — Anomalias em tempo real
-- Cockpit tab **Fleet** — Métricas de bots (inclui testes)
+- `arquivo/operacao/runbooks/rb-cockpit-release.md` — checklist de release do cockpit
+- `runbooks/pop-wasm-build-troubleshoot.md` — diagnóstico do build WASM
 
-### Canais de Comunicação
-- Slack: `#dev` (geral), `#infra` (SRE), `#qa` (testes)
-- PagerDuty: Tech Lead on-call (SEV-1/SEV-2)
-- Jira: Board "Cockpit QA" para tickets de testes flaky
+### Observação no próprio sistema
+
+- Cockpit, aba **Sentinel** (`crates/zylos-sentinel`): saúde do sistema, com as rotas
+`/sentinel/stats` e `/sentinel/metrics` do gateway.
+- Relatórios do teste em `target/navegador/relatorio.md` (leitura direta; não existe
+ainda um dashboard dedicado a este teste).
+- Para automatizar a execução, o agente zylos pode rodar o
+`cargo run -p zylos-cockpit-navegador` quando a dona pedir.
+
+### Comunicação (uma pessoa, um PC)
+
+- Não há Slack, PagerDuty, Grafana ou canais corporativos: a decisão e o registro ficam
+neste playbook e no relatório do teste (`target/navegador/relatorio.md`).
 
 ### Revisão
-- **Última revisão:** 2026-11-12
-- **Próximo review obrigatório:** 2027-05-12 (180 dias) OU após próximo incidente SEV-1/SEV-2 relacionado a testes E2E
+
+- **Última revisão:** 2026-12-15
+- **Próxima revisão obrigatória:** 2027-06-13 (180 dias) OU logo após a primeira falha
+SEV-1/SEV-2 relacionada a testes E2E do cockpit.
 
 ---
 
-*Documento gerado via skill `playbook-author` v1.0.0. Para questões, consultar Tech Lead ou skill `testing-checklist-author`.*
+*Documento mantido via skill `playbook-author` v1.0.0 (zylos). Dúvidas sobre o formato:
+ler a skill `playbook-author` no repositório.*

@@ -3,7 +3,8 @@
 //! `GET /api/v1/health` continua público e curto (só diz que o gateway responde). O detalhe
 //! (`GET /api/v1/health/detalhada`) conta o que existe na instalação, então só quem a
 //! administra lê: `{versao, uptime_s, pasta_dados, bancos: {nome: "ok" | "erro: ..."},
-//! executores, provedores_configurados, pendentes_aprovacao}`. Provedores saem só pelo nome.
+//! executores, provedores_configurados, pendentes_aprovacao, vigia}`. Provedores saem só pelo nome.
+//! `vigia` (F62.4) diz se o laço do gateway travou: `{voltas, travamentos, pior_atraso_ms, dormido_s}`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +15,31 @@ use axum::{extract::State, routing::get, Json, Router};
 use serde_json::{json, Value};
 
 static INICIO: OnceLock<Instant> = OnceLock::new();
+static VIGIA: OnceLock<zylos_relogio::vigia::VigiaAtivo> = OnceLock::new();
+
+/// F62.4: começa a vigiar o laço do gateway (a primeira chamada vale). Precisa do runtime.
+pub fn iniciar_vigia() {
+    VIGIA.get_or_init(|| {
+        zylos_relogio::vigia::iniciar(
+            "gateway",
+            Arc::new(zylos_relogio::RelogioSistema),
+            zylos_relogio::vigia::Config::default(),
+        )
+    });
+}
+
+/// O relatório do vigia em JSON: travamentos, pior atraso e quanto o PC dormiu.
+pub fn vigia_json() -> Value {
+    VIGIA.get().map_or(Value::Null, |v| {
+        let r = v.relatorio();
+        json!({
+            "voltas": r.voltas,
+            "travamentos": r.travamentos,
+            "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
+            "dormido_s": r.dormido.as_secs(),
+        })
+    })
+}
 
 /// Marca a subida do gateway (a primeira chamada vale).
 pub fn marcar_inicio() {
@@ -53,6 +79,20 @@ struct Estado {
     aprovacoes: Arc<zylos_approval::ApprovalStore>,
 }
 
+/// Idade máxima do marcador do backup antes de virar alerta.
+pub const BACKUP_IDADE_MAXIMA_DIAS: i64 = 8;
+
+/// 63.18: situação de cada verificação que grava marcador.
+pub fn verificacoes(pasta: &Path, agora: chrono::DateTime<chrono::Utc>) -> Value {
+    let c = zylos_sentinel::marcador::checar(
+        &crate::backup::pasta_marcadores(pasta),
+        crate::backup::VERIFICACAO_BACKUP,
+        std::time::Duration::from_secs(BACKUP_IDADE_MAXIMA_DIAS as u64 * 86_400),
+        agora,
+    );
+    json!({ crate::backup::VERIFICACAO_BACKUP: c })
+}
+
 /// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
 async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado>) -> Json<Value> {
     let amb = |n: &str| std::env::var(n).ok();
@@ -70,6 +110,11 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
     .await
     .unwrap_or_default();
     let pendentes = st.aprovacoes.list_pending().await.map(|v| v.len()).ok();
+    // 63.18: só conta como verificado o que deixou marcador recente dizendo que verificou.
+    let p = pasta.clone();
+    let verificacoes = tokio::task::spawn_blocking(move || verificacoes(&p, chrono::Utc::now()))
+        .await
+        .unwrap_or_default();
     Json(json!({
         "versao": env!("CARGO_PKG_VERSION"),
         "uptime_s": INICIO.get().map(|i| i.elapsed().as_secs()),
@@ -78,6 +123,8 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         "executores": executores,
         "provedores_configurados": provedores,
         "pendentes_aprovacao": pendentes,
+        "vigia": vigia_json(),
+        "verificacoes": verificacoes,
     }))
 }
 

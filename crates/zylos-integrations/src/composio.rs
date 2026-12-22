@@ -232,6 +232,22 @@ impl ComposioAdapter {
         Ok(actions)
     }
 
+    /// Grava o recibo de saída antes do envio; bloqueia se não houver consentimento.
+    pub(crate) fn recibo_saida(
+        url: &str,
+        corpo: &[u8],
+        chave: &str,
+    ) -> std::result::Result<(), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Conector, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.into(),
+        };
+        recibo::registrar(&destino, corpo, consentimento)
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
+        Ok(())
+    }
+
     /// Execute an action on a Composio app.
     ///
     /// Returns the raw JSON response from Composio. The caller is responsible
@@ -255,7 +271,16 @@ impl ComposioAdapter {
             "input": params,
         });
 
-        let mut req = self.http.post(&url).json(&body);
+        let body_bytes =
+            serde_json::to_vec(&body).map_err(|e| ComposioError::Serialization(e.to_string()))?;
+        Self::recibo_saida(&url, &body_bytes, &format!("provedor:composio:{app_id}"))
+            .map_err(ComposioError::Http)?;
+
+        let mut req = self
+            .http
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(body_bytes);
         if let Some(key) = &self.config.api_key {
             req = req.header("x-api-key", key);
         }
@@ -455,14 +480,38 @@ impl ClienteComposio {
         consulta: &[(&str, String)],
         corpo: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
+        let url_completa = format!("{}{caminho}", self.base);
         let mut r = self
             .http
-            .request(metodo, format!("{}{caminho}", self.base))
+            .request(metodo.clone(), &url_completa)
             .header("x-api-key", &self.chave)
             .query(consulta);
-        if let Some(c) = corpo {
-            r = r.json(&c);
+
+        // Grava recibo apenas quando há dados da pessoa no corpo ou na URL (GET com consulta)
+        if let Some(ref c) = corpo {
+            let body_bytes =
+                serde_json::to_vec(c).map_err(|e| ComposioError::Serialization(e.to_string()))?;
+            ComposioAdapter::recibo_saida(&url_completa, &body_bytes, "integracao:composio")
+                .map_err(|e| ComposioError::Http(self.esconder(&e)))?;
+            r = r
+                .header("content-type", "application/json")
+                .body(body_bytes);
+        } else if metodo == reqwest::Method::GET && !consulta.is_empty() {
+            // Para GET, os bytes gravados são os da URL inteira já montada com a consulta
+            let req_build = r
+                .build()
+                .map_err(|e| ComposioError::Http(self.esconder(&e.to_string())))?;
+            let url_final = req_build.url().to_string();
+            ComposioAdapter::recibo_saida(&url_final, url_final.as_bytes(), "integracao:composio")
+                .map_err(|e| ComposioError::Http(self.esconder(&e)))?;
+            // Reconstrói o builder pois `build()` consumiu o anterior
+            r = self
+                .http
+                .request(metodo, &url_completa)
+                .header("x-api-key", &self.chave)
+                .query(consulta);
         }
+
         let resp = r
             .send()
             .await

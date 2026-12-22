@@ -88,7 +88,10 @@ fn default_skills_path() -> PathBuf {
     PathBuf::from(".")
 }
 
-#[allow(clippy::derivable_impls)]
+#[allow(
+    clippy::derivable_impls,
+    reason = "Default escrito à mão documenta cada parte da configuração"
+)]
 impl Default for GatewayConfig {
     fn default() -> Self {
         Self {
@@ -153,10 +156,10 @@ impl GatewayConfig {
         };
 
         // Env overrides
-        if let Ok(addr) = std::env::var("ZYLOS_LISTEN") {
+        if let Ok(addr) = std::env::var(zylos_contrato::gateway::env::LISTEN) {
             config.server.listen_addr = addr;
         }
-        if let Ok(v) = std::env::var("ZYLOS_SHUTDOWN_TIMEOUT_SECS") {
+        if let Ok(v) = std::env::var(zylos_contrato::gateway::env::SHUTDOWN_TIMEOUT_SECS) {
             if let Ok(n) = v.parse() {
                 config.server.shutdown_timeout_secs = n;
             }

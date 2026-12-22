@@ -9,6 +9,9 @@
 //! Implementação própria e enxuta, como o cliente em `zylos-ferramentas::mcp`: o SDK oficial
 //! (`rmcp`) pede Rust mais novo que o MSRV do workspace.
 
+#![forbid(unsafe_code)]
+
+pub mod indisponivel;
 pub mod stdio;
 
 use std::collections::HashMap;
@@ -567,8 +570,20 @@ fn resposta(id: &Value, result: Value) -> Value {
 }
 
 /// Uma resposta de erro JSON-RPC.
+/// Resposta de erro. `error.data` leva o código fixo do contrato de erros (F60.12), igual ao
+/// que o HTTP do gateway devolve para a mesma falha.
 pub fn erro(id: &Value, e: &ErroMcp) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": e.codigo, "message": e.mensagem}})
+    use zylos_contrato::erros;
+    let c = erros::Codigo::do_erro_mcp(e.codigo);
+    json!({"jsonrpc": "2.0", "id": id, "error": {
+        "code": e.codigo,
+        "message": e.mensagem,
+        "data": {
+            (erros::CAMPO_CODIGO): c.nome(),
+            (erros::CAMPO_TENTAR): c.tentar_de_novo(),
+            (erros::CAMPO_VERSAO): erros::VERSAO,
+        },
+    }})
 }
 
 /// O tipo de uma mensagem que chegou.

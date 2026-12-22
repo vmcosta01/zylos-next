@@ -104,7 +104,7 @@ Zylos-Next é organizado em camadas dentro de um workspace Cargo com 23 crates:
 | **Core** | `zylos-core` | Tipos fundamentais, traits, erros compartilhados |
 | **Comunicação** | `zylos-live-comm` | AG-UI, EventBus, SSE, approval, triage, sentinel, cockpit |
 | **Memória** | `zylos-memory-system` | Consolidação, contradições, decay temporal, Ground levels |
-| **Verificação** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-router`, `zylos-cerebelo`, `zylos-learn`, `zylos-verification` | Provas em 5 níveis, painéis adversariais, roteamento |
+| **Verificação** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-cerebelo`, `zylos-learn`, `zylos-verification` | Provas em 5 níveis, painéis adversariais, roteamento |
 | **Sandbox** | `zylos-sandbox`, `zylos-docker`, `zylos-browser` | WASM (wasmtime), Docker (bollard), browser anti-detect |
 | **Integração** | `zylos-soar`, `zylos-approval`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem 2-stage, AIOps, registry |
 | **Apps** | `zylos-gateway`, `zylos-cockpit`, `zylos-cli`, `zylos-daemon` | Servidor HTTP/SSE, dashboard Leptos, CLI, daemon |
@@ -128,7 +128,6 @@ Para diagramas C4 completos, veja [ARCHITECTURE.md](ARCHITECTURE.md).
 - **zylos-proof**: Construção de provas em 5 níveis (Assumed → Observed → Confirmed → Verified → Proven).
 - **zylos-resolver**: Resolução de claims contra evidências disponíveis.
 - **zylos-panel**: Painéis adversariais para validação de outputs críticos.
-- **zylos-router**: Roteamento de requests para verificadores apropriados.
 - **zylos-cerebelo**: Executor de DAGs longos com recovery estruturado.
 - **zylos-verification**: Orquestração do pipeline de verificação completo.
 

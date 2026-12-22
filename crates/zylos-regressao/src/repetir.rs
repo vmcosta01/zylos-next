@@ -74,7 +74,10 @@ impl zylos_agente::subagentes::Delegador for DelegadorGravado {
              tem)"
                 .to_string()
         })?;
-        let id = id_da_filha(&s.texto)
+        let id = s
+            .execucao_filha
+            .clone()
+            .or_else(|| id_da_filha(&s.texto))
             .unwrap_or_else(|| format!("gravada-{}", self.prontos.lock().unwrap().len() + 1));
         self.prontos.lock().unwrap().insert(id.clone(), s);
         Ok(id)
@@ -90,7 +93,8 @@ impl zylos_agente::subagentes::Delegador for DelegadorGravado {
     }
 }
 
-/// `Subagente x (execução ID) terminou em ...`: o id que a filha teve.
+/// Gravações antigas (sem `execucao_filha`): o id sai do texto
+/// `Subagente x (execução ID) terminou em ...`.
 fn id_da_filha(texto: &str) -> Option<String> {
     let resto = texto.split_once("(execução ")?.1;
     Some(resto.split_once(')')?.0.to_string())
@@ -132,6 +136,7 @@ fn delegado_gravado(
         erro,
         gasto: Default::default(),
         segundos_parado: 0.0,
+        fontes_lidas: Vec::new(),
     }
 }
 
@@ -264,6 +269,7 @@ pub async fn repetir(caso: &Caso) -> Execucao {
         limites: caso.pedido.limites.clone().unwrap_or_default(),
         aprovacao: caso.pedido.aprovacao.clone(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let cancelar = CancellationToken::new();
     let mut e = agente.executar(pedido, cancelar.clone()).await;

@@ -90,6 +90,8 @@ curl -X POST http://127.0.0.1:3000/api/v1/tokens -H "Authorization: Bearer $JWT"
   -d '{"nome": "claude-code", "escopos": ["mcp:ferramentas", "mcp:bots"]}'
 ```
 
+**Atalho** (F57.1): `zylos-cli mcp inscrever <claude-code|claude-desktop|cursor|vscode|zed> [--bot X]` põe a entrada abaixo no arquivo do programa sem estragá-lo (grava de uma vez, guarda o original em `<arquivo>.zylos-<carimbo>.bak`, mantém comentários, BOM e CRLF e volta ao original se o resultado não conferir). `--desfazer` tira só a entrada do zylos; `--arquivo` aponta outro arquivo. O comando gravado é o caminho completo do `zylos-cli` em uso. O Codex (TOML) fica à mão.
+
 **Claude Code**
 
 ```bash
@@ -145,3 +147,9 @@ Opções de `zylos-cli mcp`: `--bot X` (só o bot X), `--ferramentas a,b` (só e
 ## 6. Diagnóstico
 
 Ver `runbooks/rb-zylos-servidor-mcp.md`.
+
+Quando o zylos não consegue subir com `--mcp-stdio` (configuração inválida, banco travado por
+outro processo, pasta de dados sem permissão), o servidor MCP sobe assim mesmo (F61.16): o
+`initialize` responde normalmente, `tools/list` mostra só `zylos.estado`, e qualquer chamada
+devolve `isError` com o motivo e o que fazer, em vez de a conexão cair sem explicação. Depois
+de corrigir, reinicie o servidor no cliente.

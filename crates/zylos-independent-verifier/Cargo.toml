@@ -15,8 +15,12 @@ thiserror = "2"
 zylos-evidence-ledger = { workspace = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 tempfile = { workspace = true }
 [[bin]]
 name = "zylos-verificar"
 path = "src/bin/zylos-verificar.rs"
+
+[lints]
+workspace = true

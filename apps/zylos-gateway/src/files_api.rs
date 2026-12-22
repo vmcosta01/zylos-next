@@ -54,11 +54,7 @@ impl FilesState {
         if tenant == zylos_agente::TENANT_LOCAL {
             self.clone()
         } else {
-            Self::new(
-                self.dir
-                    .join(".tenants")
-                    .join(crate::identidade::pasta_do_tenant(tenant)),
-            )
+            Self::new(crate::identidade::raiz_do_tenant(&self.dir, tenant))
         }
     }
 
@@ -268,7 +264,7 @@ fn bytes_na_pasta(dir: &Path) -> u64 {
         return 0;
     };
     ler.flatten()
-        .filter(|e| e.file_name() != ".tenants")
+        .filter(|e| e.file_name() != crate::identidade::PASTA_TENANTS)
         .map(|e| match e.file_type() {
             Ok(t) if t.is_dir() => bytes_na_pasta(&e.path()),
             Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),

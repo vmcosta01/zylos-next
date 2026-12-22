@@ -13,7 +13,7 @@
 //! dele, e o do tenant local deixa de fora os `t:`. Criar e apagar pedem papel que executa.
 //!
 //! O MemoryStore usa rusqlite::Connection (não Send+Sync), então usamos
-//! wrapper com unsafe impl Send+Sync + spawn_blocking para acesso thread-safe.
+//! wrapper (Send+Sync pelos próprios tipos, sem `unsafe`; F58.12) + spawn_blocking.
 
 use axum::{
     extract::{Path, Query, State},
@@ -29,14 +29,10 @@ use zylos_memory_sync::{MemoryEntry, MemoryQuery, MemoryStore};
 
 use crate::identidade::{pasta_do_tenant, Identidade};
 
-/// Wrapper Send+Sync para MemoryStore (rusqlite Connection não é Sync).
-/// SAFETY: O acesso à Connection é serializado via std::sync::Mutex externo
-/// no caller; aqui apenas garantimos que o wrapper seja Send+Sync para o Axum.
+/// Handle do MemoryStore; já é Send+Sync pelos tipos (o store guarda a Connection atrás de lock).
 pub struct MemoryHandleInner {
     pub store: MemoryStore,
 }
-unsafe impl Send for MemoryHandleInner {}
-unsafe impl Sync for MemoryHandleInner {}
 
 pub type MemoryHandle = Arc<MemoryHandleInner>;
 

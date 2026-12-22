@@ -7,27 +7,40 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+#![forbid(unsafe_code)]
+
 pub mod a2a;
+pub mod acordar;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod armazem;
 pub mod arquivos;
+pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub(crate) mod corte;
+pub mod dados;
+pub mod design;
+pub mod diff;
+pub mod em_voo;
 pub mod embutidas;
 pub mod fundo;
+pub mod gh;
 pub mod grafo;
 pub mod http;
 pub mod idempotencia;
 pub mod lsp;
+pub mod orcamento_imagem;
 pub mod orquestradores;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod retomada;
 pub mod video;
 pub use embutidas::{
-    interna, pedido_humano, CONTEXTO_RECUPERAR, CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA,
-    PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,
+    interna, pedido_humano, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA,
+    CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+    SEGREDO,
 };
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -35,8 +48,11 @@ pub mod interface;
 pub mod mcp;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
+pub mod mcp_skills;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+pub mod normaliza;
+pub mod politica_mcp;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
@@ -46,13 +62,21 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod patch;
+pub mod planilha;
 pub mod pontos;
 pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod recorte_leitura;
 pub mod repositorio;
+pub mod roteiro;
 pub mod skills;
+pub mod skills_importar;
+pub mod skills_lock;
+pub mod skills_varredura;
+pub mod trailer;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -98,6 +122,62 @@ impl Efeito {
     }
 }
 
+/// O que a ferramenta faz de fato, declarado por ela no [`Perfil`] (desembaraço C1). Quem
+/// precisa decidir (ganchos, piso de caminhos, coordenação, juiz do objetivo) lê daqui, nunca
+/// de listas de nomes ou prefixos: uma ferramenta nova diz o que faz ao se registrar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capacidades {
+    /// Grava arquivos do espaço de trabalho diretamente. Os caminhos vêm nos argumentos
+    /// listados em `campos_de_caminho`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grava_arquivos: bool,
+    /// Nomes dos argumentos que trazem caminhos de arquivo: texto (`caminho`), lista de
+    /// textos ou lista de objetos com `caminho` (`edicoes`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub campos_de_caminho: Vec<String>,
+    /// Roda código ou comando: pode ler e mudar qualquer arquivo por dentro, sem passar
+    /// pelo laço.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub roda_codigo: bool,
+    /// Entrega os argumentos a outro processo (servidor MCP), que pode fazer qualquer coisa
+    /// com eles na máquina: quem protege arquivos confere todo o texto, como em quem roda
+    /// código. Não conta como "roda código" para aprovação nem como mudança de arquivo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outro_processo: bool,
+    /// O resultado traz conteúdo de fora (servidor MCP, página), que não é confiável.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conteudo_externo: bool,
+}
+
+impl Capacidades {
+    /// Os argumentos podem virar comando na máquina (roda código ou vão para outro processo)?
+    /// Quem protege arquivos confere então todo o texto, não só os caminhos.
+    pub fn age_pelo_texto(&self) -> bool {
+        self.roda_codigo || self.outro_processo
+    }
+
+    /// Os caminhos citados nos argumentos de `campos_de_caminho`, ordenados e sem repetição.
+    pub fn caminhos(&self, argumentos: &Value) -> Vec<String> {
+        let mut v = Vec::new();
+        for k in &self.campos_de_caminho {
+            match &argumentos[k.as_str()] {
+                // F46.4: o patch leva os caminhos dentro do texto.
+                Value::String(s) if k == "patch" => v.extend(crate::patch::caminhos_do_patch(s)),
+                Value::String(s) => v.push(s.clone()),
+                Value::Array(l) => v.extend(
+                    l.iter()
+                        .filter_map(|x| x.as_str().or_else(|| x["caminho"].as_str()))
+                        .map(str::to_string),
+                ),
+                _ => {}
+            }
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
 /// Descrição de uma ferramenta.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Perfil {
@@ -124,7 +204,8 @@ pub struct Perfil {
     #[serde(default)]
     pub campos_sensiveis: Vec<String>,
     /// Pede aprovação por padrão mesmo sem o efeito pedir (ex.: `computador.*`, que age na
-    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
+    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence,
+    /// exceto quando `aprovacao_obrigatoria` é `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aprovacao_por_padrao: Option<bool>,
     /// Ferramenta paga (F35.2): quanto custa cada chamada, em dólares (estimativa). Com
@@ -138,10 +219,26 @@ pub struct Perfil {
     /// sozinho as que declaram isto; as outras param para uma pessoa confirmar.
     #[serde(default)]
     pub idempotente: bool,
+    /// Aprovação humana obrigatória: ignora `[aprovacao] nunca` do bot. Use para ações
+    /// que alteram estado compartilhado ou irreversível (ex.: publicar skill).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aprovacao_obrigatoria: bool,
+    /// O que a ferramenta faz de fato (ver [`Capacidades`]).
+    #[serde(default, skip_serializing_if = "capacidades_vazias")]
+    pub capacidades: Capacidades,
+}
+
+fn capacidades_vazias(c: &Capacidades) -> bool {
+    *c == Capacidades::default()
 }
 
 fn verdadeiro() -> bool {
     true
+}
+
+/// O grupo de um nome de ferramenta: até o primeiro ponto (`git` em `git.status`).
+pub fn grupo(nome: &str) -> &str {
+    nome.split('.').next().unwrap_or(nome)
 }
 
 impl Perfil {
@@ -163,7 +260,40 @@ impl Perfil {
             aprovacao_por_padrao: None,
             custo_por_chamada_usd: None,
             idempotente: false,
+            aprovacao_obrigatoria: false,
+            capacidades: Capacidades::default(),
         }
+    }
+
+    /// O grupo da ferramenta: o nome até o primeiro ponto (`arquivos` em `arquivos.ler`).
+    pub fn grupo(&self) -> &str {
+        grupo(&self.nome)
+    }
+
+    /// Declara que a ferramenta grava arquivos, com os caminhos nestes argumentos.
+    pub fn que_grava(mut self, campos_de_caminho: &[&str]) -> Self {
+        self.capacidades.grava_arquivos = true;
+        self.capacidades.campos_de_caminho =
+            campos_de_caminho.iter().map(|c| c.to_string()).collect();
+        self
+    }
+
+    /// Declara que a ferramenta roda código ou comando.
+    pub fn que_roda_codigo(mut self) -> Self {
+        self.capacidades.roda_codigo = true;
+        self
+    }
+
+    /// Declara que os argumentos vão para outro processo (servidor MCP).
+    pub fn que_usa_outro_processo(mut self) -> Self {
+        self.capacidades.outro_processo = true;
+        self
+    }
+
+    /// Declara que o resultado traz conteúdo de fora, não confiável.
+    pub fn com_conteudo_externo(mut self) -> Self {
+        self.capacidades.conteudo_externo = true;
+        self
     }
 
     /// Marca a ferramenta como paga, com o custo estimado de cada chamada (F35.2).
@@ -187,6 +317,12 @@ impl Perfil {
     /// Força pedir (ou não) aprovação por padrão, independentemente do efeito.
     pub fn com_aprovacao_por_padrao(mut self, pede: bool) -> Self {
         self.aprovacao_por_padrao = Some(pede);
+        self
+    }
+
+    /// Marca a aprovação como obrigatória: `[aprovacao] nunca` do bot é ignorado.
+    pub fn com_aprovacao_obrigatoria(mut self, obriga: bool) -> Self {
+        self.aprovacao_obrigatoria = obriga;
         self
     }
 
@@ -257,7 +393,7 @@ mod segundos {
 }
 
 /// O que uma chamada recebe além dos argumentos.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Contexto {
     pub id_execucao: String,
     /// Disparado quando a execução é cancelada.
@@ -273,9 +409,16 @@ pub struct Contexto {
     pub http: http::PoliticaHttp,
     /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
     pub tenant: Option<String>,
+    /// Usuário dono da execução (`sub` do token ou `local:dono`). Usado pela memória para
+    /// isolar fatos por usuário dentro do mesmo bot/tenant; `None` = sem isolamento de
+    /// usuário (modo legado, só em testes antigos).
+    pub dono: Option<String>,
     /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
     /// laço mostra ao vivo no chat. `None` fora do laço.
     pub progresso: Option<Progresso>,
+    /// Armazém virtual de arquivos. Quando presente, as ferramentas `arquivos.*` usam
+    /// esta camada em vez de tocar o disco direto. `None` = disco direto (padrão).
+    pub armazem: Option<std::sync::Arc<dyn armazem::Armazem>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -288,6 +431,21 @@ impl Contexto {
         if let Some(p) = &self.progresso {
             let _ = p.0.send(texto.into());
         }
+    }
+}
+
+impl std::fmt::Debug for Contexto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Contexto")
+            .field("id_execucao", &self.id_execucao)
+            .field("cancelar", &self.cancelar)
+            .field("pasta_trabalho", &self.pasta_trabalho)
+            .field("bot", &self.bot)
+            .field("tenant", &self.tenant)
+            .field("dono", &self.dono)
+            .field("progresso", &self.progresso.as_ref().map(|_| "<Progresso>"))
+            .field("armazem", &self.armazem.as_ref().map(|_| "<dyn Armazem>"))
+            .finish()
     }
 }
 
@@ -311,6 +469,68 @@ impl Saida {
     pub fn com_dados(mut self, d: Value) -> Self {
         self.dados = Some(d);
         self
+    }
+
+    /// Os campos de `dados` que o laço do agente entende em qualquer ferramenta.
+    pub fn comuns(&self) -> Comuns {
+        self.dados.as_ref().map(Comuns::de).unwrap_or_default()
+    }
+}
+
+/// Contrato das chaves de `Saida.dados` que valem para toda ferramenta: quem escreve usa
+/// estes nomes, e o agente lê por aqui em vez de farejar o JSON. Um valor do tipo errado
+/// conta como ausente.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Comuns {
+    /// Veredito de quem roda testes ou código (`false` = falhou).
+    pub passou: Option<bool>,
+    /// A ferramenta rodou, mas o resultado é uma falha (vira erro para o modelo).
+    pub falhou: bool,
+    /// Código de saída do processo, quando a ferramenta roda um.
+    pub codigo_saida: Option<i64>,
+    /// Custo real cobrado pela chamada (modelo ajudante, subagente, API paga).
+    pub custo_usd: Option<f64>,
+    /// O endereço que a ferramenta leu ou criou (página lida, PR aberto).
+    pub url: Option<String>,
+    /// Diferença de arquivos que a ferramenta aplicou.
+    pub diff: Option<String>,
+    /// Endereços que um subagente leu (`agente.delegar`).
+    pub fontes_lidas: Vec<String>,
+    /// Segundos que um subagente ficou parado esperando uma pessoa.
+    pub segundos_parado: Option<f64>,
+    /// Execução filha que a chamada abriu.
+    pub execucao_id: Option<String>,
+    /// Nome e versão da skill usada (`skills.*`).
+    pub skill: Option<(String, String)>,
+}
+
+impl Comuns {
+    pub fn de(d: &Value) -> Self {
+        let texto = |k: &str| d[k].as_str().map(str::to_string);
+        Comuns {
+            passou: d["passou"].as_bool(),
+            falhou: d["falhou"].as_bool().unwrap_or(false),
+            codigo_saida: d["codigo_saida"].as_i64(),
+            custo_usd: d["custo_usd"].as_f64(),
+            url: texto("url"),
+            diff: texto("diff").filter(|x| !x.is_empty()),
+            fontes_lidas: d["fontes_lidas"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|u| u.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            segundos_parado: d["segundos_parado"].as_f64(),
+            execucao_id: texto("execucao_id"),
+            skill: texto("nome").zip(texto("versao")),
+        }
+    }
+
+    /// Rodou e deu errado: testes recusados, falha declarada ou saída diferente de zero.
+    pub fn deu_errado(&self) -> bool {
+        self.passou == Some(false) || self.falhou || self.codigo_saida.is_some_and(|c| c != 0)
     }
 }
 
@@ -434,6 +654,15 @@ impl Registro {
         }
         for f in interface::todas() {
             r.registrar_arc(f).expect("interface é válida");
+        }
+        for f in design::todas() {
+            r.registrar_arc(f).expect("design é válida");
+        }
+        for f in dados::todas() {
+            r.registrar_arc(f).expect("dados é válida");
+        }
+        for f in planilha::todas() {
+            r.registrar_arc(f).expect("planilha é válida");
         }
         r
     }
@@ -652,10 +881,88 @@ impl Registro {
             biased;
             _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::Cancelada),
             r = tokio::time::timeout(limite, e.ferramenta.executar(argumentos, ctx)) => match r {
-                Ok(r) => r,
+                Ok(Ok(saida)) => Ok(orcar_imagens(saida).await),
+                Ok(Err(e)) => Err(e),
                 Err(_) => Err(ErroFerramenta::TempoEsgotado(limite.as_secs_f64())),
             },
         }
+    }
+}
+
+/// F39.92: aplica o orçamento de imagem (`orcamento_imagem`) à saída de uma ferramenta. Sem
+/// imagem, devolve igual. Os textos ficam onde estavam, cada imagem mantida volta à posição de
+/// origem e, se algo foi cortado ou reduzido, um texto com o resumo vai no fim.
+pub async fn orcar_imagens(saida: Saida) -> Saida {
+    use orcamento_imagem::{ImagemB64, Orcamento};
+    if !saida
+        .partes
+        .iter()
+        .any(|p| matches!(p, Parte::Imagem { .. }))
+    {
+        return saida;
+    }
+    let orcamento = Orcamento::do_ambiente(&|n| std::env::var(n).ok());
+    let imagens: Vec<ImagemB64> = saida
+        .partes
+        .iter()
+        .filter_map(|p| match p {
+            Parte::Imagem { mime, base64 } => Some(ImagemB64 {
+                mime: mime.clone(),
+                base64: base64.clone(),
+            }),
+            _ => None,
+        })
+        .collect();
+    let (mantidas, relatorio) =
+        match tokio::task::spawn_blocking(move || orcamento_imagem::aplicar(imagens, &orcamento))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                // Falha no processamento: as imagens saem (não entram inteiras no contexto).
+                tracing::warn!("orçamento de imagem falhou: {e}");
+                let mut partes: Vec<Parte> = saida
+                    .partes
+                    .into_iter()
+                    .filter(|p| !matches!(p, Parte::Imagem { .. }))
+                    .collect();
+                partes.push(Parte::texto(
+                    "[imagens removidas: falha ao processar o orçamento de imagem]",
+                ));
+                return Saida {
+                    partes,
+                    dados: saida.dados,
+                };
+            }
+        };
+    let descartadas: std::collections::HashSet<usize> =
+        relatorio.descartadas.iter().copied().collect();
+    let mut mantidas = mantidas.into_iter();
+    let mut partes = Vec::with_capacity(saida.partes.len() + 1);
+    let mut n_imagem = 0;
+    for parte in saida.partes {
+        if matches!(parte, Parte::Imagem { .. }) {
+            let i = n_imagem;
+            n_imagem += 1;
+            if descartadas.contains(&i) {
+                continue;
+            }
+            if let Some(m) = mantidas.next() {
+                partes.push(Parte::Imagem {
+                    mime: m.mime,
+                    base64: m.base64,
+                });
+            }
+        } else {
+            partes.push(parte);
+        }
+    }
+    if let Some(r) = relatorio.resumo() {
+        partes.push(Parte::texto(r));
+    }
+    Saida {
+        partes,
+        dados: saida.dados,
     }
 }
 
@@ -783,7 +1090,10 @@ pub fn referencia_markdown(reg: &Registro) -> String {
                     if p.envia_para_fora {
                         e.push_str(", sai (egress)");
                     }
-                    if p.aprovacao_por_padrao == Some(true) && !p.efeito.pede_aprovacao_por_padrao()
+                    if p.aprovacao_obrigatoria {
+                        e.push_str(", aprovação obrigatória");
+                    } else if p.aprovacao_por_padrao == Some(true)
+                        && !p.efeito.pede_aprovacao_por_padrao()
                     {
                         e.push_str(", pede aprovação");
                     }
@@ -805,26 +1115,171 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
-        let esq =
-            json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
-        let mut a = json!({"enter": "True", "texto": "true"});
+        let esq = serde_json::json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
+        let mut a = serde_json::json!({"enter": "True", "texto": "true"});
         booleanos_em_texto(&esq, &mut a);
-        assert_eq!(a, json!({"enter": true, "texto": "true"}));
-        let mut b = json!({"enter": "talvez"});
+        assert_eq!(a, serde_json::json!({"enter": true, "texto": "true"}));
+        let mut b = serde_json::json!({"enter": "talvez"});
         booleanos_em_texto(&esq, &mut b);
-        assert_eq!(b, json!({"enter": "talvez"}));
-        let mut c = json!({"enter": " FALSE "});
+        assert_eq!(b, serde_json::json!({"enter": "talvez"}));
+        let mut c = serde_json::json!({"enter": " FALSE "});
         booleanos_em_texto(&esq, &mut c);
-        assert_eq!(c, json!({"enter": false}));
-        let anulavel = json!({"properties": {"enter": {"type": ["boolean", "null"]}}});
-        let mut d = json!({"enter": "true"});
+        assert_eq!(c, serde_json::json!({"enter": false}));
+        let anulavel = serde_json::json!({"properties": {"enter": {"type": ["boolean", "null"]}}});
+        let mut d = serde_json::json!({"enter": "true"});
         booleanos_em_texto(&anulavel, &mut d);
-        assert_eq!(d, json!({"enter": true}));
+        assert_eq!(d, serde_json::json!({"enter": true}));
     }
+
+    /// As ferramentas embutidas declaram o que as listas de nomes do agente diziam (C1).
+    #[cfg(feature = "codigo")]
+    #[test]
+    fn embutidas_declaram_capacidades() {
+        use crate::codigo::{Executar, ExecutarWasm, OpcoesCodigo, TestesIsolados};
+        let op = OpcoesCodigo::default;
+        let gravam: Vec<Perfil> = vec![
+            crate::arquivos::Escrever::default().perfil().clone(),
+            crate::arquivos::Editar::default().perfil().clone(),
+            crate::repositorio::EditarVarios::default().perfil().clone(),
+            crate::patch::AplicarPatch::default().perfil().clone(),
+        ];
+        for p in &gravam {
+            assert!(
+                p.capacidades.grava_arquivos && !p.capacidades.roda_codigo,
+                "{}",
+                p.nome
+            );
+            assert!(
+                !p.capacidades
+                    .caminhos(&serde_json::json!({"caminho": "a", "edicoes": [{"caminho": "a"}], "patch": "*** Update File: a"}))
+                    .is_empty(),
+                "{}",
+                p.nome
+            );
+        }
+        let rodam: Vec<Perfil> = vec![
+            Executar::novo(op()).perfil().clone(),
+            Executar::wsl(op()).perfil().clone(),
+            ExecutarWasm::novo(op()).perfil().clone(),
+            TestesIsolados::novo(op()).perfil().clone(),
+            crate::programador::Testes::default().perfil().clone(),
+            crate::programa::perfil(&["javascript"], &[]),
+            crate::programa::SalvarPrograma::novo(Vec::new())
+                .perfil()
+                .clone(),
+        ];
+        for p in &rodam {
+            assert!(
+                p.capacidades.roda_codigo && !p.capacidades.grava_arquivos,
+                "{}",
+                p.nome
+            );
+        }
+        let ler = crate::arquivos::Ler::default();
+        assert_eq!(ler.perfil().capacidades, Capacidades::default());
+    }
+
+    #[test]
+    fn comuns_le_o_contrato_e_ignora_tipo_errado() {
+        let s = Saida::texto("x").com_dados(json!({
+            "passou": false, "custo_usd": 0.5, "url": "https://a", "diff": "",
+            "fontes_lidas": ["u", 3], "nome": "s", "versao": "1", "codigo_saida": "0"
+        }));
+        let k = s.comuns();
+        assert_eq!(k.passou, Some(false));
+        assert_eq!(k.custo_usd, Some(0.5));
+        assert_eq!(k.url.as_deref(), Some("https://a"));
+        assert_eq!(k.diff, None);
+        assert_eq!(k.fontes_lidas, vec!["u".to_string()]);
+        assert_eq!(k.skill, Some(("s".into(), "1".into())));
+        assert_eq!(k.codigo_saida, None);
+        assert!(k.deu_errado());
+        assert_eq!(Saida::texto("y").comuns(), Comuns::default());
+        assert!(!Comuns::de(&json!({"codigo_saida": 0})).deu_errado());
+        assert!(Comuns::de(&json!({"codigo_saida": 2})).deu_errado());
+    }
+
+    #[test]
+    fn capacidades_declaradas_e_caminhos() {
+        let p = Perfil::novo(
+            "arquivos.editar_varios",
+            "",
+            serde_json::json!({}),
+            Efeito::EscritaLocal,
+        )
+        .que_grava(&["caminho", "edicoes"]);
+        assert_eq!(p.grupo(), "arquivos");
+        assert!(p.capacidades.grava_arquivos && !p.capacidades.age_pelo_texto());
+        let args = serde_json::json!({
+            "caminho": "b.rs",
+            "edicoes": [{"caminho": "a.rs"}, {"caminho": "b.rs"}, "c.rs", 3],
+            "outro": "x.rs"
+        });
+        assert_eq!(p.capacidades.caminhos(&args), ["a.rs", "b.rs", "c.rs"]);
+        let ida = serde_json::to_value(&p).unwrap();
+        assert_eq!(serde_json::from_value::<Perfil>(ida).unwrap(), p);
+        let simples = Perfil::novo("relogio.agora", "", serde_json::json!({}), Efeito::Leitura);
+        assert!(serde_json::to_value(&simples)
+            .unwrap()
+            .get("capacidades")
+            .is_none());
+        assert_eq!(grupo("sem_ponto"), "sem_ponto");
+    }
+
+    fn png_56() -> String {
+        use base64::Engine;
+        let mut buf = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(56, 56))
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .unwrap();
+        base64::engine::general_purpose::STANDARD.encode(&buf)
+    }
+
+    #[tokio::test]
+    async fn chamar_corta_imagens_demais() {
+        let b64 = png_56();
+        let mut partes = vec![Parte::texto("texto inicial")];
+        partes.extend((0..30).map(|_| Parte::Imagem {
+            mime: "image/png".into(),
+            base64: b64.clone(),
+        }));
+        let r = orcar_imagens(Saida {
+            partes,
+            dados: None,
+        })
+        .await;
+        assert!(matches!(&r.partes[0], Parte::Texto { texto } if texto == "texto inicial"));
+        let n = r
+            .partes
+            .iter()
+            .filter(|p| matches!(p, Parte::Imagem { .. }))
+            .count();
+        assert_eq!(n, 20);
+        match r.partes.last() {
+            Some(Parte::Texto { texto }) => assert!(texto.contains("descartadas"), "{texto}"),
+            outra => panic!("esperava o resumo no fim: {outra:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn orcar_imagens_sem_corte_nao_muda() {
+        let s = Saida {
+            partes: vec![
+                Parte::Imagem {
+                    mime: "image/png".into(),
+                    base64: png_56(),
+                },
+                Parte::texto("depois"),
+            ],
+            dados: None,
+        };
+        let r = orcar_imagens(s.clone()).await;
+        assert_eq!(r.partes, s.partes);
+    }
+    use serde_json::json;
 
     struct Lenta;
     #[async_trait]

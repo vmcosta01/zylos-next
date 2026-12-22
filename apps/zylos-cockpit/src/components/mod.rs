@@ -4,6 +4,7 @@ pub mod agent_awareness_panel;
 pub mod agent_card;
 pub mod agents_panel;
 pub mod anexos;
+pub mod app_artefato;
 pub mod assistente_inicial;
 pub mod avaliacoes_panel;
 pub mod barra_status;
@@ -11,44 +12,64 @@ pub mod cartoes_chat;
 pub mod chat_panel;
 pub mod configuracao;
 pub mod documentos_panel;
+pub mod economia;
 pub mod employee_governance_panel;
 pub mod empresas_panel;
 pub mod evidence_ledger_panel;
 pub mod execucao_ao_vivo;
 pub mod extra_host;
+pub mod f52_painel;
+pub mod fila_revisao;
 pub mod fluxos_panel;
 pub mod goals_panel;
+pub mod grafos_panel;
 pub mod hitl_approval_panel;
 pub mod inbox_panel;
 pub mod inline_computer;
 pub mod interface_gerada;
 pub mod linha_do_tempo;
 pub mod logs_do_app;
+pub mod medidas_ganchos;
+pub mod meu_mes;
 pub mod pergunta_rapida;
 pub mod perguntas_mcp;
+pub mod planilha_grade;
 pub mod preferencias;
 pub mod previa_app;
 pub mod processos_fundo;
 pub mod projetos_panel;
 pub mod prs_sim;
+pub mod quadros;
 pub mod rastreios_panel;
 pub mod rastro_visual;
+pub mod resposta_pendente;
+pub(crate) mod rolagem_chat;
+pub mod sala;
+pub mod sala_cifra;
 pub mod spaces_rail;
+pub mod terminais;
 pub mod tokens_panel;
 pub mod versoes;
+pub mod visao_diff;
+pub mod visitante;
 pub use agents_panel::AgentsPanel;
 pub mod assimilador_panel;
 pub mod comandos_contexto;
 pub mod evolucao_panel;
 pub mod ganchos_painel;
 pub mod lazy_roster;
+pub mod memoria_bots;
 pub mod memory_timeline;
+pub mod mods_painel;
+pub mod mods_telas;
 pub mod personalities_panel;
 pub mod security_panel;
+pub mod seletor_fluxo;
 pub mod seletor_modelo;
 pub mod seletor_modo;
 pub mod sentinel_panel;
 pub mod skill_evolution_panel;
+pub mod skill_importar;
 pub mod skills_panel;
 pub mod soar_dashboard;
 pub mod swarm_dag_panel;
@@ -90,7 +111,10 @@ pub use phone_relay_panel::PhoneRelayPanel;
 pub mod vnc_canvas;
 pub use vnc_canvas::VncStream;
 pub mod integrations_panel;
+pub mod metodos_que_faltam;
 pub use integrations_panel::IntegrationsPanel;
+pub mod openapi_panel;
+pub use openapi_panel::ApisOpenApiPanel;
 pub mod auth_login;
 pub use auth_login::AuthHeaderButton;
 pub mod collab_panel;
@@ -106,7 +130,10 @@ pub use painel_atalhos::PainelAtalhos;
 pub use translucent_header::{GatewayStatus, TranslucentHeader};
 
 pub use agent_awareness_panel::AgentAwarenessPanel;
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "reexporta a superfície pública do cockpit para quem usa de fora"
+)]
 pub use agent_card::{AgentCard, AgentInfo, AgentStatus};
 pub use chat_panel::{provide_chat, ChatPanel};
 pub use employee_governance_panel::EmployeeGovernancePanel;
@@ -120,6 +147,7 @@ pub use hitl_approval_panel::{
 pub use inbox_panel::{ActivityPanel, InboxPanel};
 pub use inline_computer::InlineComputers;
 pub use lazy_roster::LazyRoster;
+pub use memoria_bots::MemoriaBots;
 pub use memory_timeline::MemoryTimeline;
 pub use personalities_panel::PersonalitiesPanel;
 pub use security_panel::SecurityPanel;
@@ -130,7 +158,10 @@ pub use spaces_rail::SpacesRail;
 pub use swarm_dag_panel::SwarmDagPanel;
 pub use tasks_dag::TasksDag;
 pub use theme_toggle::{provide_theme, ThemeToggle};
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "reexporta a superfície pública do cockpit para quem usa de fora"
+)]
 pub use theme_toggle::{use_theme, Theme, ThemeContext};
 pub mod toast_container;
 pub use toast_container::{

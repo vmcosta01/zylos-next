@@ -129,7 +129,8 @@ pub fn rota_publica(path: &str) -> bool {
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
-    ) || webhook_do_soar(path)
+    ) || crate::canais_nativos::CAMINHOS.contains(&path)
+        || webhook_do_soar(path)
         || crate::a2a_api::rota_publica(path)
 }
 
@@ -287,7 +288,10 @@ fn veio_do_loopback(req: &Request) -> bool {
 
 /// Grava a autoria no corpo JSON da decisão. Com `autor`, ele substitui o que veio; sem
 /// (modo local), vira `local:<o que veio>` ou `local:operador`.
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta, devolvida uma vez
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 async fn com_autoria(
     req: Request,
     campo: &'static str,

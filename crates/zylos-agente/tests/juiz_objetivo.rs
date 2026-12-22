@@ -8,7 +8,10 @@ use serde_json::{json, Value};
 use zylos_agente::objetivo::{banco_de_casos, Evidencia, JuizHeuristico};
 use zylos_ferramentas::Efeito;
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "auxiliar de teste com campos que nem todo caso usa"
+)]
 fn ev(nome: &str, efeito: Efeito, erro: bool, resumo: &str, args: Value) -> Evidencia {
     Evidencia {
         id_chamada: format!("id-{nome}"),
@@ -17,6 +20,7 @@ fn ev(nome: &str, efeito: Efeito, erro: bool, resumo: &str, args: Value) -> Evid
         argumentos: args,
         erro,
         resumo: resumo.into(),
+        externo: nome.starts_with("mcp."),
     }
 }
 

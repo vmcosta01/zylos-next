@@ -29,9 +29,12 @@
 //! - SOAR: [soar-computer-control-breach.md](../../docs/soar/soar-computer-control-breach.md)
 //! - Implementation Plan: [IMPLEMENTATION_PLAN_DETAILED.md](../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.4
 
+#![forbid(unsafe_code)]
+
 pub mod rfb;
+pub mod roteiro_gravacao;
 pub mod schema;
 pub mod session;
 
 pub use schema::*;
-pub use session::ComputerSessionManager;
+pub use session::{ComputerSessionManager, ErroCaptura};

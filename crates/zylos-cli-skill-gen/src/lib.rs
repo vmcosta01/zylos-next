@@ -11,6 +11,8 @@
 //!
 //! Ideia do CLI-Anything (HKUDS, Apache-2.0); o código é nosso e não chama Python.
 
+#![forbid(unsafe_code)]
+
 pub mod emitter;
 pub mod parser;
 pub mod verifier;

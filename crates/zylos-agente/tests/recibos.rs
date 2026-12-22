@@ -125,6 +125,7 @@ fn pedido(historico: Vec<Mensagem>) -> PedidoExecucao {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 
@@ -295,6 +296,46 @@ async fn reais(chave: &Arc<ChaveRecibos>) -> Vec<(String, Execucao)> {
     v
 }
 
+/// F45.6: a citação entre aspas da resposta final tem de estar no resultado do recibo.
+#[tokio::test]
+async fn citacao_literal_confere_com_o_resultado_do_recibo() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let busca = || {
+        chamada(
+            "c1",
+            "web.buscar",
+            json!({"q": "o prazo não vence em março"}),
+        )
+    };
+    let casos = [
+        ("\"resultados para o prazo\" [{recibo}]", None),
+        (
+            "\"o prazo vence em abril\" [{recibo}]",
+            Some("não está na fonte"),
+        ),
+        (
+            "\"para o prazo ... vence em marco\" [{recibo}]",
+            Some("o corte tira a negação: nao"),
+        ),
+    ];
+    for (resposta, esperado) in casos {
+        let e = rodar(&chave, vec![busca(), texto(resposta)], vec![]).await;
+        let motivos: Vec<String> = conferir(&chave, &e)
+            .marcas
+            .into_iter()
+            .filter_map(|m| match m {
+                Marca::CitacaoNaoLiteral { motivo, .. } => Some(motivo),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            motivos,
+            esperado.map(String::from).into_iter().collect::<Vec<_>>(),
+            "{resposta}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn marca_100_por_cento_dos_inventados_e_0_dos_reais() {
     let chave = Arc::new(ChaveRecibos::aleatoria());
@@ -393,4 +434,75 @@ async fn recibo_chega_ao_modelo_e_fica_no_passo() {
     // A chave nunca vai para a execução gravada.
     let tudo = serde_json::to_string(&e).unwrap();
     assert!(!tudo.contains(&hex::encode(chave.bytes())));
+}
+
+/// F58.2: cada afrouxamento ligado entra no recibo da execução, mesmo sem uso, e tira o selo
+/// verde; sem nada ligado, o selo é verde.
+#[tokio::test]
+async fn contaminacoes_ligadas_entram_no_recibo_e_tiram_o_selo_verde() {
+    use zylos_agente::contaminacoes::{Ambiente, Contaminacao};
+    use zylos_pensar::permissoes::ModoPermissao;
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let nomes = ["web.buscar"];
+    let roda = |aprovacao: SecaoAprovacao, ambiente: Ambiente| {
+        let chave = chave.clone();
+        async move {
+            let a = Agente::novo(roteiro(vec![texto("pronto")]), registro())
+                .com_recibos(chave.clone())
+                .com_contaminacoes(ambiente);
+            let e = a
+                .executar(
+                    PedidoExecucao {
+                        aprovacao,
+                        ..pedido(vec![])
+                    },
+                    CancellationToken::new(),
+                )
+                .await;
+            recibos::verificar(&chave, &e, nomes)
+        }
+    };
+    let limpo = roda(SecaoAprovacao::default(), Ambiente::default()).await;
+    assert!(
+        limpo.contaminacoes.is_empty() && limpo.selo_verde(),
+        "{limpo:?}"
+    );
+    let ambiente = Ambiente {
+        sem_sandbox: true,
+        rede_liberada: true,
+        chave_fora_do_cofre: true,
+    };
+    let aprovacao = SecaoAprovacao {
+        modo: ModoPermissao::Automatico,
+        revisor: Some("falso/m".into()),
+        ..Default::default()
+    };
+    let sujo = roda(aprovacao, ambiente).await;
+    assert_eq!(sujo.contaminacoes, Contaminacao::TODAS.to_vec());
+    assert!(!sujo.selo_verde());
+}
+
+/// 63.4: frase que cita o recibo com um número que não está no resultado vira aviso,
+/// sem marcar a execução; a frase que bate com o resultado passa.
+#[tokio::test]
+async fn frase_com_numero_fora_do_resultado_citado_e_avisada() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let e = rodar(
+        &chave,
+        vec![
+            chamada("c1", "web.buscar", json!({"q": "rust"})),
+            texto("Achei 3 resultados para rust {recibo}.\nForam 7 resultados para rust {recibo}."),
+        ],
+        vec![],
+    )
+    .await;
+    let r = conferir(&chave, &e);
+    assert!(!r.marcado(), "{:?}", r.marcas);
+    assert_eq!(r.sem_apoio.len(), 1, "{:?}", r.sem_apoio);
+    assert!(
+        r.sem_apoio[0].frase.contains("Foram 7"),
+        "{:?}",
+        r.sem_apoio
+    );
+    assert!(r.sem_apoio[0].motivo.contains('7'), "{:?}", r.sem_apoio);
 }

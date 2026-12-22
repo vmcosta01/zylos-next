@@ -9,29 +9,32 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Família | Ferramentas |
 | --- | --- |
 | [`agente`](#agente) | 2 |
-| [`arquivos`](#arquivos) | 6 |
-| [`codigo`](#codigo) | 13 |
+| [`arquivos`](#arquivos) | 8 |
+| [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
-| [`contexto`](#contexto) | 1 |
+| [`contexto`](#contexto) | 3 |
+| [`dados`](#dados) | 1 |
+| [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
-| [`github`](#github) | 2 |
+| [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 1 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
-| [`mobile`](#mobile) | 10 |
+| [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
+| [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
-| [`skills`](#skills) | 3 |
-| [`testes`](#testes) | 1 |
+| [`skills`](#skills) | 9 |
+| [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
 
@@ -40,16 +43,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `agente.a2a` | rede, sai (egress), pede aprovação | `contexto`, `minutos`, `tarefa`*, `tarefa_id`, `url`* | Delega uma tarefa a um agente remoto pelo protocolo A2A (Agent2Agent): lê o cartão do agente na URL, manda a tarefa e devolve a resposta. A tarefa sai desta máquina. Se o agente pedir mais informação, chame de novo com `tarefa_id`. |
-| `agente.delegar` | leitura | `destino`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
+| `agente.delegar` | leitura | `destino`, `escopo`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`*, `verificar` | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. Com `isolar`, `verificar` (só um corredor de testes: `cargo test ...`, `npm test`, `go test ./...`, `make test`, `pytest`, `python -m pytest`) pede o juiz imutável: se o dono o ligou, a entrega que só passa porque mexeu nos testes ou na configuração deles é recusada; se a verificação falhar mesmo com os arquivos do subagente, a entrega entra e você é avisado. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
 
 ## arquivos
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `arquivos.aplicar` | escrita local, aprovação obrigatória | — | Aplica as mudanças pendentes da sobreposição ao disco. Só funciona quando [espaco] modo = "sobreposicao". Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). Devolve o resumo das mudanças antes de gravar. |
+| `arquivos.aplicar_patch` | escrita local | `patch`* | Muda vários arquivos de uma vez no formato `*** Begin Patch` ... `*** End Patch` (`*** Add File:`, `*** Delete File:`, `*** Update File:` com trechos `@@` e linhas ' '/'-'/'+', `*** Move to:`). Tudo ou nada: se um trecho não bater ou uma escrita falhar, nenhum arquivo muda. |
 | `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
-| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes. |
+| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes. |
 | `arquivos.listar` | leitura | `caminho`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
 
@@ -63,9 +68,10 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.delegar_claude` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Claude Code instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
 | `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
-| `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. |
+| `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
+| `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `rede`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
-| `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
+| `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `intencao`, `linguagem`*, `rede`, `sessao`, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
 | `codigo.impacto` | leitura | `caminho`, `desde`, `diff`, `limite`, `profundidade`, `simbolos` | Raio de impacto de uma mudança: quem chama o que mudou, direta ou indiretamente, com arquivo e linha. Passe uma fonte: 'simbolos' (nomes), 'diff' (texto de git diff) ou 'desde' (ref git, ex.: HEAD~1). |
 | `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
@@ -76,7 +82,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `computador.capturar_tela` | leitura, pede aprovação | — | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. |
-| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique. |
+| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). |
 | `computador.digitar` | escrita local, pede aprovação | `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
@@ -86,7 +92,21 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `contexto.recuperar` | leitura | `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar. |
+| `contexto.buscar` | leitura | `consulta`*, `pagina` | Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou. |
+| `contexto.recuperar` | leitura | `a_partir_de`, `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate), uma busca por texto, ou a saída inteira em ordem com a_partir_de (byte; comece em 0 e siga o número que a resposta der). Use quando o resumo não bastar. |
+| `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
+
+## dados
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `dados.perguntar` | leitura | `arquivo`, `banco`, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) ou um banco Postgres configurado (`banco`) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
+
+## design
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `design.conferir` | leitura | `caminho`, `ignorar` | Confere páginas HTML/CSS do espaço contra o piso de design e acessibilidade (contraste, foco, movimento, viewport, alt, rótulos) e os vícios de página gerada por IA (gradiente roxo-azul, caixa alta espaçada, transition: all, formulário que não envia). Devolve `passou` e os achados com arquivo e linha. |
 
 ## documentos
 
@@ -111,6 +131,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
+| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto ou ../ são recusados. |
 
 ## grafico
 
@@ -150,9 +171,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `memoria.buscar` | leitura | `consulta`*, `etiqueta`, `limite` | Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. |
+| `memoria.buscar` | leitura | `consulta`*, `etiqueta`, `incluir_arquivadas`, `limite` | Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. |
 | `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
-| `memoria.lembrar` | escrita local | `etiquetas`, `texto`* | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. |
+| `memoria.lembrar` | escrita local | `chave`, `etiquetas`, `fontes`, `origem`, `substitui`, `texto`*, `validade_horas` | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico ("antes X, agora Y"). Num resumo, `fontes` lista os ids resumidos. |
 | `memoria.liberar` | leitura, pede aprovação | `ids`* | Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas. |
 
 ## mobile
@@ -164,6 +185,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.deslizar` | escrita local | `aparelho`, `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe). |
 | `mobile.digitar` | escrita local, sai (egress) | `aparelho`, `elemento`, `enter`, `esperar_ver`, `id`, `limpar`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
+| `mobile.explorar` | escrita local | `aparelho`, `evitar`, `max_acoes`, `max_telas`, `pacote` | Robô explorador sem modelo: percorre o app tocando em cada botão ainda não tocado e voltando, sem tocar no que parece perigoso (apagar, pagar, comprar, sair, enviar, ligar) nem em campos de texto. Devolve o mapa das telas; onde travar, mostra a tela para você decidir. |
 | `mobile.fluxo` | escrita local, sai (egress) | `aparelho`, `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
 | `mobile.parear_wifi` | escrita externa, sai (egress) | `codigo`, `endereco`*, `endereco_pareamento` | Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local. |
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
@@ -175,7 +197,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `multimodal.edu_verificar` | leitura | `funcao`*, `pasta` | Verificações de projetos de vídeo educativo (HyperFrames) do Qwen-MM-Plugins: legendas, KaTeX, SVG, composições e cenas. Passe a pasta do projeto em `pasta`; devolve o código de saída e o relatório. |
-| `multimodal.edu_verificar_render` | leitura | `funcao`*, `pasta`* | Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos e circuito com fio solto. Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório. |
+| `multimodal.edu_verificar_render` | leitura | `funcao`*, `pasta`* | Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos, circuito com fio solto e linha/curva que some do vídeo renderizado (compara a cena no Chrome com quadros do output.mp4 tirados pelo ffmpeg). Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório. |
 | `multimodal.legendas` | leitura | `funcao`* | Lê legendas SRT/VTT e intervalos de páginas como o Qwen-MM-Plugins. |
 | `multimodal.mhs` | leitura | `funcao`* | Protocolo MHS do Qwen-MM-Plugins: normaliza resumo e metadados de dispositivo, confere leitura e escrita, monta blocos de conteúdo e segmenta. |
 | `multimodal.midia_info` | leitura | `caminho`*, `raw` | Rodando ffprobe para obter metadados de mídia, como o plugin media_info do Qwen-MM-Plugins. Passe o arquivo em `caminho`. |
@@ -204,6 +226,18 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `orquestrador.herdr.ver` | leitura | `acao`*, `alvo`, `linhas`, `segundos`, `workspace` | Olha o herdr (multiplexador de terminal que roda agentes de código em painéis) sem mudar nada: `status`, `agentes` (estado de cada um: idle, working, blocked, done), `paineis`, `ler` (a saída de um agente), `esperar` (até o agente ficar idle, done ou blocked). |
 | `orquestrador.orca.agir` | escrita externa, sai (egress) | `acao`*, `agente`, `nome`, `repo`, `segundos`, `terminal`, `texto` | Comanda o Orca (app que roda agentes de código em paralelo, cada um numa worktree): `criar` (worktree nova com um agente e um pedido inicial), `enviar` (texto para um terminal), `fechar` (fecha um terminal). Abre e fecha agentes e manda pedidos a eles; pede aprovação. O texto vai para um agente de código, que pode usar a rede. |
 | `orquestrador.orca.ver` | leitura | `acao`*, `segundos`, `terminal`, `worktree` | Olha o Orca (app que roda agentes de código em paralelo, cada um numa worktree) sem mudar nada: `status`, `worktrees`, `terminais`, `ler` (a saída de um terminal), `esperar` (até o terminal ficar parado). |
+
+## planilha
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `planilha.criar` | escrita local | `abas`, `de_arquivo`, `nome`* | Cria uma planilha nova (vazia, com as abas pedidas, ou a partir de um .xlsx ou .csv do espaço de trabalho). Fórmulas usam os nomes em inglês do Excel (SUM, VLOOKUP, IF). |
+| `planilha.desfazer` | escrita local | `confirmar`, `nome`*, `versao` | Desfaz a última mudança inteira (uma chamada de escrever/formatar/criar) ou, com `versao`, volta a uma versão guardada. Sem `versao` e sem `confirmar`, só lista as versões. |
+| `planilha.escrever` | escrita local | `celulas`*, `nome`*, `novas_abas` | Escreve valores e fórmulas em lote (até 1000 células por chamada) e recalcula. Entrada como no teclado: '=...' é fórmula. Uma chamada = uma mudança que planilha.desfazer tira de uma vez. |
+| `planilha.exportar` | escrita local | `aba`, `destino`*, `formato`*, `nome`* | Exporta para um arquivo do espaço de trabalho: xlsx (a planilha inteira) ou csv (uma aba, valores mostrados). |
+| `planilha.formatar` | escrita local | `formato`*, `intervalo`*, `nome`* | Formata um intervalo: numero (moeda = R$, pct, data, numero, inteiro, texto ou código do Excel), negrito, italico, cor_texto/cor_fundo (#RRGGBB), alinhamento (left/center/right), quebrar_texto. |
+| `planilha.grafico` | escrita local | `destino`, `intervalo`*, `nome`*, `tipo`*, `titulo` | Desenha um gráfico (barras, linhas, pizza ou dispersao) de um intervalo e grava como SVG no espaço de trabalho. Primeira coluna = rótulos (ou X na dispersão), demais = séries; primeira linha sem números = nomes das séries. |
+| `planilha.ler` | leitura | `intervalo`*, `nome`* | Lê só o intervalo pedido (ex.: Resumo!A1:D20), até 2000 células: valor mostrado e fórmula de cada célula, mais a lista de abas. |
 
 ## plano
 
@@ -239,15 +273,22 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `skills.carta_de_despedida` | escrita local | `carta`*, `modelo_antigo`* | Guarda a carta de despedida do modelo (F47.4): de 10 a 16 skills no formato `=== skill: nome \| ganho: 1-5 \| descrição ===` + corpo, terminando em `=== fim ===`. Cada skill vira RASCUNHO e o índice por ganho também; nada fica ativo sem skills.publicar e aprovação humana. |
 | `skills.copiar` | escrita local | `nome`* | Copia os arquivos de uma skill para skills/<nome>/ no espaço de trabalho, para rodar com codigo.executar. |
+| `skills.copiar_aprovado` | escrita local, aprovação obrigatória | `nome`* | Como skills.copiar, para a skill de terceiros com scripts ou que a varredura mandou revisar. Sempre pede aprovação da pessoa. |
+| `skills.da_entrevista` | escrita local | `descricao`*, `nome`*, `respostas`* | Transforma uma tarefa explicada pela pessoa num RASCUNHO de skill (F47.1). Faça as 8 perguntas da descrição de `respostas`, UMA POR VEZ, esperando cada resposta, e depois chame esta ferramenta com as respostas dela, sem inventar. O rascunho só vira skill com skills.publicar e aprovação humana. |
 | `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
 | `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
+| `skills.melhorar` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`* | Propõe nova versão de uma skill existente como rascunho, guardando a versão anterior. Exige aprovação via skills.publicar. |
+| `skills.propor` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`* | Cria um RASCUNHO de skill (não publica). O rascunho fica isolado por inquilino e só vira skill após skills.publicar com aprovação humana. |
+| `skills.publicar` | escrita local, aprovação obrigatória | `nome`* | Publica um rascunho criado por skills.propor/skills.melhorar, tornando-o visível em skills.listar. Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). |
 
 ## testes
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `esperar_s`, `filtro`, `fundo`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. Se passar de esperar_s (padrão 120 s), continua em segundo plano: as linhas novas e o fim chegam sozinhos, e processo.ler / processo.parar acompanham. fundo=true volta na hora. |
+| `testes.rodar_isolado` | escrita local | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. Devolve se passaram e o fim da saída. Use depois de cada correção. |
 
 ## video
 

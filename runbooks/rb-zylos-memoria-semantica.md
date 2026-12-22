@@ -4,7 +4,7 @@
 **Data:** 2026-12-01
 **Fase:** F22 — Memória semântica local (ONNX) (PR #62, merge `19ceadc`)
 **Componentes:** `crates/zylos-rag` (`embeddings_onnx.rs`, `indice.rs`, `formatos.rs`, `lib.rs`), `crates/zylos-ferramentas` (`documentos.*`, `memoria.*`), `apps/zylos-gateway/src/documentos_api.rs`, `apps/zylos-cli` (`modelos`), cockpit (aba Documentos, fontes no chat)
-**Playbook Relacionado:** [`onboarding-devs.md`](../playbooks/onboarding-devs.md) [VERIFICAR: não há playbook estratégico de memória/RAG; este é o mais próximo]
+**Playbook Relacionado:** [`onboarding-devs.md`](../arquivo/operacao/playbooks/onboarding-devs.md) [VERIFICAR: não há playbook estratégico de memória/RAG; este é o mais próximo]
 **POP Relacionado:** [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md)
 **SOAR:** nenhum
 **Plano:** [PLANO-100 §F22](../docs/PLANO-100.md#f22-memória-semântica-local-de-verdade-5-a-6-dias) · **Status:** [TRACKRECORD §F22](../docs/TRACKRECORD.md#f22--memória-semântica-local-onnx) · **Resultado:** [`evals/rag/RESULTADO.md`](../evals/rag/RESULTADO.md)

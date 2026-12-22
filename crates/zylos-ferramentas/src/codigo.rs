@@ -331,6 +331,153 @@ fn erro_ferramenta(e: ErroExecucao) -> ErroFerramenta {
     ErroFerramenta::falhou(e.to_string())
 }
 
+// ------------------------------------------------------------ rede pelo proxy (F56.12)
+
+mod rede {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use zylos_egress::proxy_saida::{Config, ProxySaida};
+    use zylos_egress::saida::{
+        Acao, Caso, Desfecho, GerentePolitica, Log, Politica, Registro, Regra,
+    };
+    use zylos_sandbox::executor::RedeProxy;
+    use zylos_sandbox::segredos::{Cofre, Segredo};
+
+    use crate::{Contexto, ErroFerramenta};
+
+    /// Proxy de uma execução: vive só enquanto o código roda.
+    pub struct Saida {
+        proxy: ProxySaida,
+        ca: PathBuf,
+        pub rede: RedeProxy,
+    }
+
+    /// Política da execução: cada host de `[http] hosts` com injeção (o proxy abre o HTTPS
+    /// com o certificado dele, que é o único em que o sandbox confia), o resto negado.
+    pub fn politica(hosts: &[String]) -> (Politica, Vec<Caso>) {
+        let regras: Vec<Regra> = hosts
+            .iter()
+            .map(|h| Regra {
+                host: h.trim().to_ascii_lowercase(),
+                acao: Acao::Injetar,
+            })
+            .collect();
+        let mut casos: Vec<Caso> = regras
+            .iter()
+            .map(|r| Caso {
+                host: r
+                    .host
+                    .strip_prefix("*.")
+                    .map_or(r.host.clone(), |d| format!("a.{d}")),
+                esperado: Acao::Injetar,
+            })
+            .collect();
+        casos.push(Caso {
+            host: "fora-da-lista.invalid".into(),
+            esperado: Acao::Negar,
+        });
+        (
+            Politica {
+                regras,
+                padrao: Acao::Negar,
+            },
+            casos,
+        )
+    }
+
+    impl Saida {
+        pub async fn preparar(ctx: &Contexto, pasta: &Path) -> Result<Self, ErroFerramenta> {
+            if ctx.http.hosts.is_empty() {
+                return Err(ErroFerramenta::Negada(
+                    "rede no código só para os hosts de `[http] hosts` do bot.toml, e a lista \
+                     está vazia"
+                        .into(),
+                ));
+            }
+            let mut cofre = Cofre::novo();
+            for nome in &ctx.http.segredos {
+                let nome = nome.trim();
+                if nome == "*" {
+                    continue; // curinga não diz quais chaves pôr no ambiente
+                }
+                if let Some(v) = ctx.segredos.valor(nome) {
+                    cofre.guardar(
+                        Segredo {
+                            nome: nome.to_string(),
+                            hosts: ctx.http.hosts.clone(),
+                        },
+                        v,
+                    );
+                }
+            }
+            let marcadores = cofre.ambiente_do_sandbox();
+            let (p, casos) = politica(&ctx.http.hosts);
+            let gerente = GerentePolitica::nova(p, &casos).map_err(|e| {
+                ErroFerramenta::falhou(format!("política de saída: {}", e.join("; ")))
+            })?;
+            let proxy = ProxySaida::iniciar(Config {
+                politica: gerente,
+                injetor: Arc::new(cofre),
+                log: Log::novo(500),
+                raizes_destino_pem: vec![],
+                max_corpo: 32 * 1024 * 1024,
+            })
+            .await
+            .map_err(|e| ErroFerramenta::falhou(format!("proxy de saída: {e}")))?;
+            let ca = pasta
+                .join(".zylos")
+                .join(format!("proxy-ca-{}.pem", proxy.endereco().port()));
+            let gravou = std::fs::create_dir_all(pasta.join(".zylos"))
+                .and_then(|_| std::fs::write(&ca, proxy.pacote_ca_pem()));
+            if let Err(e) = gravou {
+                proxy.parar();
+                return Err(ErroFerramenta::falhou(format!("certificado do proxy: {e}")));
+            }
+            let mut ambiente = proxy.ambiente(&ca);
+            ambiente.extend(marcadores);
+            let rede = RedeProxy {
+                porta: proxy.endereco().port(),
+                ambiente,
+            };
+            Ok(Saida { proxy, ca, rede })
+        }
+
+        /// Para o proxy, apaga o certificado e devolve o log da execução.
+        pub async fn encerrar(self) -> Vec<Registro> {
+            let r = self.proxy.registros(500).await;
+            self.proxy.parar();
+            let _ = std::fs::remove_file(&self.ca);
+            r
+        }
+    }
+
+    /// Uma linha para o modelo: quantos pedidos, com chave, negados, avisos.
+    pub fn resumo(regs: &[Registro]) -> String {
+        if regs.is_empty() {
+            return "\nrede: nenhum pedido.".into();
+        }
+        let conta = |d: Desfecho| regs.iter().filter(|r| r.desfecho == d).count();
+        let mut s = format!(
+            "\nrede: {} pedido(s); {} com chave, {} negado(s), {} com erro.",
+            regs.len(),
+            conta(Desfecho::Injetado),
+            conta(Desfecho::Negado),
+            conta(Desfecho::Erro)
+        );
+        let mut negados: Vec<&str> = regs
+            .iter()
+            .filter(|r| r.desfecho == Desfecho::Negado)
+            .map(|r| r.host.as_str())
+            .collect();
+        negados.dedup();
+        if !negados.is_empty() {
+            s.push_str(&format!(" Fora de `[http] hosts`: {}.", negados.join(", ")));
+        }
+        s
+    }
+}
+
 // ------------------------------------------------------------ codigo.executar / _wsl
 
 pub struct Executar {
@@ -346,7 +493,10 @@ fn esquema_codigo() -> Value {
         "properties": {
             "linguagem": {"type": "string", "enum": ["python", "node", "javascript", "bash"]},
             "codigo": {"type": "string", "minLength": 1, "maxLength": 200000},
-            "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300}
+            "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300},
+            "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "rede": {"type": "boolean"},
+            "intencao": {"type": "string", "maxLength": 500, "description": "Opcional: o que você procura na saída. Saída grande traz junto os trechos que mais casam."}
         },
         "required": ["linguagem", "codigo"],
         "additionalProperties": false
@@ -364,7 +514,11 @@ impl Executar {
              dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão \
              WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
              Node, sem Bash). Devolve o executor usado, a saída, \
-             o código de saída e os arquivos criados.",
+             o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para \
+             salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
+             os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
+             segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
+             desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent próprio: alguns sites recusam o do urllib do Python.",
             esquema_codigo(),
             Efeito::EscritaLocal,
         )
@@ -390,7 +544,7 @@ impl Executar {
 
     fn com(perfil: Perfil, op: OpcoesCodigo, escada: Escada) -> Self {
         Executar {
-            perfil,
+            perfil: perfil.que_roda_codigo(),
             vagas: Arc::new(Semaphore::new(op.max_simultaneos.max(1))),
             escada,
             op,
@@ -410,7 +564,8 @@ impl Ferramenta for Executar {
         let linguagem = Linguagem::de_nome(nome_ling).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome_ling}"))
         })?;
-        let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        let mut codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        let sessao = a["sessao"].as_str();
         // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
         // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
         let risco = zylos_risco_comando::avaliar_codigo(
@@ -442,6 +597,25 @@ impl Ferramenta for Executar {
             .acquire_owned()
             .await
             .map_err(|_| ErroFerramenta::falhou("fila de execução fechada"))?;
+        if let Some(id) = sessao {
+            codigo = com_sessao(linguagem, &codigo, id)?;
+        }
+        // F56.12: com rede, só o executor nativo sabe prender a rede na porta do proxy.
+        let (executor, saida_rede) = if a["rede"].as_bool() == Some(true) {
+            let nativo = self
+                .op
+                .executor("nativo")
+                .filter(|_| self.escada.nomes().contains(&"nativo"))
+                .ok_or_else(|| {
+                    ErroFerramenta::Negada(
+                        "rede no código só pelo executor nativo, que esta ferramenta não usa"
+                            .into(),
+                    )
+                })?;
+            (nativo, Some(rede::Saida::preparar(ctx, &raiz).await?))
+        } else {
+            (executor, None)
+        };
         let antes = retrato(&raiz);
         let pedido = PedidoExecucao {
             linguagem,
@@ -449,17 +623,124 @@ impl Ferramenta for Executar {
             pasta_trabalho: raiz.clone(),
             tempo_limite: Duration::from_secs(tempo),
             memoria_bytes: self.op.memoria_bytes,
+            rede: saida_rede.as_ref().map(|s| s.rede.clone()),
         };
-        let r = executor.executar(&pedido).await.map_err(erro_ferramenta)?;
+        let r = executor.executar(&pedido).await;
+        let registros = match saida_rede {
+            Some(s) => Some(s.encerrar().await),
+            None => None,
+        };
+        let r = r.map_err(|e| match (&e, &registros) {
+            (ErroExecucao::Indisponivel { .. }, Some(_)) => ErroFerramenta::falhou(format!(
+                "{e}; rede pelo proxy de saída só existe no sandbox nativo (Linux 6.7+, macOS, Windows)"
+            )),
+            _ => match &registros {
+                // O log da rede explica muitas falhas (um 403 de host fora da lista).
+                Some(regs) => ErroFerramenta::falhou(format!("{e}{}", rede::resumo(regs))),
+                None => erro_ferramenta(e),
+            },
+        })?;
         let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
-        Ok(Saida::texto(texto_resultado(&r, &arts)).com_dados(json!({
+        let mut texto = texto_resultado(&r, &arts);
+        if let Some(regs) = &registros {
+            texto.push_str(&rede::resumo(regs));
+        }
+        Ok(Saida::texto(texto).com_dados(json!({
+            "rede": registros,
             "executor": r.executor,
             "codigo_saida": r.codigo_saida,
             "linguagem": linguagem.nome(),
             "artefatos": arts,
             "morto": r.morto,
             "falhou": falhou(&r),
+            "sessao": sessao,
         })))
+    }
+}
+
+/// F56.16 (ideia do agent-infra/sandbox): embrulha o código para guardar as variáveis entre
+/// chamadas da mesma sessão em `.zylos/sessoes-codigo/` (fica fora dos artefatos). Vale em
+/// qualquer executor, porque o espaço de trabalho persiste: Python guarda com pickle (módulos
+/// são reimportados; funções e o que não dá para salvar ficam de fora), JavaScript com JSON
+/// (só no Node; sem `require`, roda sem sessão e avisa).
+fn com_sessao(linguagem: Linguagem, codigo: &str, sessao: &str) -> Result<String, ErroFerramenta> {
+    let valido = (1..=64).contains(&sessao.len())
+        && sessao
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !valido {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "sessao inválida: use letras, números, _ ou - (até 64)".into(),
+        ));
+    }
+    // Uma string JSON também é literal válido em Python e em JavaScript.
+    let literal = serde_json::to_string(codigo)
+        .map_err(|e| ErroFerramenta::falhou(format!("código ilegível: {e}")))?;
+    match linguagem {
+        Linguagem::Python => Ok(format!(
+            r#"import os as _zo, pickle as _zp, importlib as _zi, types as _zt
+_zc = ".zylos/sessoes-codigo/{sessao}.pkl"
+if _zo.path.exists(_zc):
+    try:
+        with open(_zc, "rb") as _zf:
+            _zd = _zp.load(_zf)
+        for _zk, _zn in _zd.pop("__zylos_modulos__", {{}}).items():
+            globals()[_zk] = _zi.import_module(_zn)
+        globals().update(_zd)
+    except Exception as _ze:
+        import sys as _zs
+        print(f"aviso: a sessão não pôde ser recarregada ({{_ze}}); começando do zero", file=_zs.stderr)
+try:
+    exec(compile({literal}, "<celula>", "exec"), globals())
+finally:
+    _zd, _zm = {{}}, {{}}
+    for _zk, _zv in list(globals().items()):
+        if _zk.startswith("_"):
+            continue
+        if isinstance(_zv, _zt.ModuleType):
+            _zm[_zk] = _zv.__name__
+            continue
+        # O que foi definido na própria célula (funções, classes e seus objetos) não volta.
+        if "__main__" in (getattr(_zv, "__module__", None), type(_zv).__module__):
+            continue
+        try:
+            _zp.dumps(_zv)
+            _zd[_zk] = _zv
+        except Exception:
+            pass
+    _zd["__zylos_modulos__"] = _zm
+    _zo.makedirs(".zylos/sessoes-codigo", exist_ok=True)
+    with open(_zc, "wb") as _zf:
+        _zp.dump(_zd, _zf)
+"#
+        )),
+        Linguagem::Javascript => Ok(format!(
+            r#"if (typeof require !== "function") {{
+  console.error("aviso: sessão só funciona no Node; rodando sem sessão");
+  (0, eval)({literal});
+}} else {{
+  const _zfs = require("fs");
+  const _zc = ".zylos/sessoes-codigo/{sessao}.json";
+  if (_zfs.existsSync(_zc)) Object.assign(globalThis, JSON.parse(_zfs.readFileSync(_zc, "utf8")));
+  const _zantes = new Set(Object.keys(globalThis));
+  const _zsalvas = new Set(_zfs.existsSync(_zc) ? Object.keys(JSON.parse(_zfs.readFileSync(_zc, "utf8"))) : []);
+  try {{
+    require("vm").runInThisContext({literal});
+  }} finally {{
+    const _zd = {{}};
+    for (const k of Object.keys(globalThis)) {{
+      if (_zantes.has(k) && !_zsalvas.has(k)) continue;
+      try {{ JSON.stringify(globalThis[k]); _zd[k] = globalThis[k]; }} catch (e) {{}}
+    }}
+    _zfs.mkdirSync(".zylos/sessoes-codigo", {{ recursive: true }});
+    _zfs.writeFileSync(_zc, JSON.stringify(_zd));
+  }}
+}}
+"#
+        )),
+        Linguagem::Bash => Err(ErroFerramenta::ArgumentosInvalidos(
+            "sessao só vale para python e javascript".into(),
+        )),
     }
 }
 
@@ -492,6 +773,7 @@ impl ExecutarWasm {
                 }),
                 Efeito::EscritaLocal,
             )
+            .que_roda_codigo()
             .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 60)),
             op,
         }
@@ -577,11 +859,130 @@ pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Executar::novo(op.clone())),
         Arc::new(ExecutarWasm::novo(op.clone())),
+        Arc::new(TestesIsolados::novo(op.clone())),
     ];
     if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {
         v.push(Arc::new(Executar::wsl(op)));
     }
     v
+}
+
+// ------------------------------------------------------------ testes.rodar_isolado (25.1l)
+
+/// `testes.rodar_isolado`: os testes do projeto no sandbox do F17 (contêiner sem rede, o
+/// espaço de trabalho em `/work`). Diferente de `testes.rodar`, o código do repositório não
+/// roda nesta máquina, então não pede aprovação: serve ao laço "testa, corrige, testa".
+pub struct TestesIsolados {
+    perfil: Perfil,
+    op: OpcoesCodigo,
+    escada: Escada,
+}
+
+impl TestesIsolados {
+    pub fn novo(op: OpcoesCodigo) -> Self {
+        // Só executores que rodam Bash (o WASM não roda).
+        let escada = op.escada();
+        let perfil = Perfil::novo(
+            "testes.rodar_isolado",
+            "Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em \
+             /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. \
+             Devolve se passaram e o fim da saída. Use depois de cada correção.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "caminho": {"type": "string", "description": "Pasta do projeto. Padrão: raiz."},
+                    "corredor": {"type": "string", "enum": ["auto", "cargo", "npm", "pytest", "go", "make"]},
+                    "filtro": {"type": "string", "description": "Nome (ou parte) dos testes a rodar."},
+                    "tempo_limite_s": {"type": "integer", "minimum": 10, "maximum": 1800}
+                },
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        )
+        .que_roda_codigo()
+        .com_tempo_limite(Duration::from_secs(1800 + 240));
+        TestesIsolados { perfil, op, escada }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for TestesIsolados {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let raiz = arquivos::raiz(ctx)?;
+        let rel = a["caminho"].as_str().unwrap_or("").trim_matches('/');
+        let pasta = arquivos::resolver(&raiz, rel)?;
+        let Some(cr) = crate::programador::corredor(&pasta, a["corredor"].as_str()) else {
+            return Err(ErroFerramenta::falhou(
+                "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
+            ));
+        };
+        let filtro = a["filtro"].as_str();
+        if let Some(f) = filtro.filter(|f| !crate::programador::filtro_ok(f)) {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "filtro {f:?} inválido"
+            )));
+        }
+        let dentro = pasta
+            .strip_prefix(&raiz)
+            .unwrap_or(Path::new(""))
+            .to_string_lossy()
+            .replace('\\', "/");
+        if dentro.contains('\'') {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "caminho com aspas simples".into(),
+            ));
+        }
+        let script = format!(
+            "cd '/work/{dentro}' && {} 2>&1",
+            crate::programador::comando_shell(&cr, filtro)
+        );
+        let tempo = a["tempo_limite_s"].as_u64().unwrap_or(600).clamp(10, 1800);
+        let executor = self
+            .escada
+            .escolher(Linguagem::Bash)
+            .await
+            .map_err(erro_ferramenta)?;
+        let inicio = std::time::Instant::now();
+        let r = executor
+            .executar(&PedidoExecucao {
+                linguagem: Linguagem::Bash,
+                codigo: script,
+                pasta_trabalho: raiz.clone(),
+                tempo_limite: Duration::from_secs(tempo),
+                memoria_bytes: self.op.memoria_bytes.max(1024 * 1024 * 1024),
+                rede: None,
+            })
+            .await
+            .map_err(erro_ferramenta)?;
+        let passou = r.codigo_saida == 0 && !r.morto;
+        let tudo = format!("{}{}", r.saida, r.erros);
+        let n = tudo.chars().count();
+        let fim: String = tudo.chars().skip(n.saturating_sub(12_000)).collect();
+        Ok(Saida::texto(format!(
+            "{} no {} ({}) em {:.1} s, código {}.{}\n{}",
+            if passou { "Passou" } else { "Falhou" },
+            r.executor,
+            cr.nome,
+            inicio.elapsed().as_secs_f64(),
+            r.codigo_saida,
+            r.motivo_morte
+                .as_deref()
+                .map(|m| format!(" Cortado: {m}."))
+                .unwrap_or_default(),
+            fim.trim()
+        ))
+        .com_dados(json!({
+            "passou": passou,
+            "codigo": r.codigo_saida,
+            "corredor": cr.nome,
+            "executor": r.executor,
+            "segundos": inicio.elapsed().as_secs_f64(),
+        })))
+    }
 }
 
 /// Docker responde? (compatibilidade com quem só quer saber do Docker.)
@@ -622,6 +1023,104 @@ mod tests {
             .await
             .expect("runtimes wasm");
         op
+    }
+
+    /// F56.12: com rede, o código só vê o marcador; a chave real chega ao host liberado e o
+    /// resto é negado e fica no log.
+    #[tokio::test]
+    async fn rede_pelo_proxy_so_o_marcador_no_sandbox() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let d = tempfile::tempdir().unwrap();
+        let op = OpcoesCodigo {
+            executores: vec!["nativo".into()],
+            casa: d.path().join("casa"),
+            tempo_maximo_s: 60,
+            ..Default::default()
+        };
+        let disp = op.executor("nativo").unwrap().verificar().await;
+        if !disp.disponivel {
+            eprintln!("pulando: {disp:?}");
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if zylos_sandbox::executor_nativo::abi_landlock() < 4 {
+            eprintln!("pulando: Landlock ABI < 4");
+            return;
+        }
+        // Destino que devolve o cabeçalho Authorization que recebeu.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = l.local_addr().unwrap().port();
+        let visto = Arc::new(std::sync::Mutex::new(String::new()));
+        let v = visto.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let mut b = vec![0u8; 8192];
+                let n = s.read(&mut b).await.unwrap_or(0);
+                let pedido = String::from_utf8_lossy(&b[..n]).to_string();
+                let auth = pedido
+                    .lines()
+                    .find(|x| x.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .to_string();
+                *v.lock().unwrap() = auth.clone();
+                let corpo = format!("eco {auth}");
+                let _ = s
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+                            corpo.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            }
+        });
+        std::fs::create_dir_all(d.path().join("e")).unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            segredos: crate::http::Segredos::de_pares(&[("TOKEN_API", "valor-real-123456")]),
+            http: crate::http::PoliticaHttp {
+                hosts: vec!["127.0.0.1".into()],
+                segredos: vec!["TOKEN_API".into()],
+            },
+            ..Default::default()
+        };
+        let codigo = format!(
+            "import os, urllib.request\n\
+             m = os.environ['TOKEN_API']\n\
+             print('marcador', m.startswith('zylos-seg-'), 'valor-real' in m)\n\
+             r = urllib.request.Request('http://127.0.0.1:{porta}/', headers={{'Authorization': 'Bearer ' + m}})\n\
+             print(urllib.request.urlopen(r, timeout=10).read().decode())\n\
+             try:\n    urllib.request.urlopen('http://outro.invalid/', timeout=10)\nexcept Exception as e:\n    print('negado', getattr(e, 'code', e))\n"
+        );
+        let f = Executar::novo(op);
+        let s = f
+            .executar(
+                json!({"linguagem": "python", "codigo": codigo, "rede": true}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(t.contains("marcador True False"), "{t}");
+        assert!(
+            !t.contains("valor-real-123456"),
+            "a chave voltou ao sandbox: {t}"
+        );
+        assert!(t.contains("negado 403"), "{t}");
+        assert!(visto.lock().unwrap().contains("Bearer valor-real-123456"));
+        let regs = s.dados.as_ref().unwrap()["rede"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert!(regs.iter().any(|r| r["desfecho"] == "injetado"));
+        assert!(regs
+            .iter()
+            .any(|r| r["desfecho"] == "negado" && r["host"] == "outro.invalid"));
+        assert!(
+            t.contains("rede: 2 pedido(s); 1 com chave, 1 negado(s)"),
+            "{t}"
+        );
     }
 
     fn texto(s: &Saida) -> String {
@@ -883,6 +1382,130 @@ mod tests {
             }
         }
         assert!(v["recomendacao"].as_str().unwrap().contains("modo leve"));
+    }
+    /// `testes.rodar_isolado`: falha com o bug, passa depois da correção, tudo no contêiner.
+    /// Só com WASM, diz que precisa de um executor que rode Bash.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn testes_isolados_no_conteiner() {
+        let d = tempfile::tempdir().unwrap();
+        let e = d.path().join("e");
+        std::fs::create_dir_all(e.join("tests")).unwrap();
+        std::fs::write(e.join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+        std::fs::write(e.join("soma.py"), "def soma(a, b):\n    return a - b\n").unwrap();
+        std::fs::write(e.join("tests/__init__.py"), "").unwrap();
+        std::fs::write(
+            e.join("tests/test_soma.py"),
+            "import unittest\nfrom soma import soma\n\nclass T(unittest.TestCase):\n    def test_soma(self):\n        self.assertEqual(soma(2, 3), 5)\n",
+        )
+        .unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(e.clone()),
+            ..Default::default()
+        };
+        let so_wasm = TestesIsolados::novo(op_wasm(d.path()));
+        let err = so_wasm
+            .executar(json!({}), &ctx)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("bash"), "{err}");
+        assert!(!so_wasm.perfil().efeito.pede_aprovacao_por_padrao());
+
+        if !zylos_sandbox::testes::pode_usar_docker("testes_isolados_no_conteiner").await {
+            return;
+        }
+        let f = TestesIsolados::novo(OpcoesCodigo {
+            executores: vec!["docker".into()],
+            casa: d.path().join("casa"),
+            ..Default::default()
+        });
+        let s = f.executar(json!({}), &ctx).await.unwrap();
+        let dados = s.dados.clone().unwrap();
+        assert_eq!(dados["passou"], false, "{}", texto(&s));
+        assert_eq!(dados["executor"], "docker");
+        assert!(texto(&s).contains("test_soma"), "{}", texto(&s));
+        std::fs::write(e.join("soma.py"), "def soma(a, b):\n    return a + b\n").unwrap();
+        let s = f
+            .executar(json!({"filtro": "test_soma"}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(s.comuns().passou, Some(true));
+    }
+
+    // ------------------------------------------------------------ F56.16: sessão com estado
+
+    fn rodar(programa: &str, flag: &str, codigo: &str, pasta: &Path) -> Option<String> {
+        let saida = std::process::Command::new(programa)
+            .args([flag, codigo])
+            // Windows: a saída do Python sai em cp1252 sem isto.
+            .env("PYTHONIOENCODING", "utf-8")
+            .current_dir(pasta)
+            .output()
+            .ok()?;
+        assert!(
+            saida.status.success(),
+            "{}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        Some(String::from_utf8_lossy(&saida.stdout).into_owned())
+    }
+
+    #[test]
+    fn sessao_recusa_id_invalido_e_bash() {
+        for id in ["", "com espaço", "../fora", &"x".repeat(65)] {
+            let e = com_sessao(Linguagem::Python, "x = 1", id).unwrap_err();
+            assert!(e.to_string().contains("sessao inválida"), "{id}: {e}");
+        }
+        let e = com_sessao(Linguagem::Bash, "echo 1", "s1").unwrap_err();
+        assert!(e.to_string().contains("só vale para python e javascript"));
+    }
+
+    #[test]
+    fn sessao_python_guarda_variaveis_e_modulos() {
+        let d = tempfile::tempdir().unwrap();
+        let um = com_sessao(Linguagem::Python, "x = 41\nimport math as m", "s1").unwrap();
+        if rodar("python3", "-c", &um, d.path()).is_none() {
+            return; // sem python3 nesta máquina
+        }
+        // Função e objeto de classe da célula não são guardados (não voltariam) e não quebram.
+        let defs = "def f():\n    return 1\nclass C:\n    pass\nc = C()";
+        let defs = com_sessao(Linguagem::Python, defs, "s1").unwrap();
+        rodar("python3", "-c", &defs, d.path()).unwrap();
+        let dois = com_sessao(
+            Linguagem::Python,
+            "print(x + 1, m.floor(2.5), 'ação')",
+            "s1",
+        )
+        .unwrap();
+        let saida = rodar("python3", "-c", &dois, d.path()).unwrap();
+        assert_eq!(saida.trim(), "42 2 ação");
+        // Outra sessão não enxerga as variáveis.
+        let outra = com_sessao(Linguagem::Python, "print('x' in globals())", "s2").unwrap();
+        assert_eq!(
+            rodar("python3", "-c", &outra, d.path()).unwrap().trim(),
+            "False"
+        );
+    }
+
+    #[test]
+    fn sessao_node_guarda_variaveis() {
+        let d = tempfile::tempdir().unwrap();
+        let um = com_sessao(
+            Linguagem::Javascript,
+            "globalThis.y = 41; var z = 'ação'",
+            "s1",
+        )
+        .unwrap();
+        if rodar("node", "-e", &um, d.path()).is_none() {
+            return; // sem node nesta máquina
+        }
+        let dois = com_sessao(Linguagem::Javascript, "y = y + 1; console.log(y, z)", "s1").unwrap();
+        assert_eq!(
+            rodar("node", "-e", &dois, d.path()).unwrap().trim(),
+            "42 ação"
+        );
+        let tres = com_sessao(Linguagem::Javascript, "console.log(y)", "s1").unwrap();
+        assert_eq!(rodar("node", "-e", &tres, d.path()).unwrap().trim(), "42");
     }
 }
 

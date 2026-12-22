@@ -35,7 +35,7 @@ async fn token_endpoint(Form(f): Form<HashMap<String, String>>) -> Json<serde_js
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn f12_oauth_code_exchange_and_refresh_against_local_server() {
     let dir = tempfile::tempdir().unwrap();
-    std::env::set_var("ZYLOS_DATA_DIR", dir.path());
+    std::env::set_var("ZYLOS_DADOS", dir.path());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

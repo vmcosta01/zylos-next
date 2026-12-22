@@ -1,0 +1,54 @@
+name: Fluxos mobile no emulador Android
+
+# F25.1g: os fluxos de docs/exemplos/mobile/ci rodam num emulador Android de verdade, com vídeo,
+# relatório HTML e JUnit (tudo vai nos artefatos). Só roda à mão e uma vez por semana, para não
+# entupir a fila do Actions.
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: "Nível da API do Android do emulador"
+        default: "34"
+  schedule:
+    - cron: "17 6 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.repository == 'vmcosta01/zylos-next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Compilar o zylos-cli
+        run: cargo build -p zylos-cli
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Rodar os fluxos no emulador
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ inputs.api || '34' }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./target/debug/zylos-cli mobile docs/exemplos/mobile/ci --video --saida capturas --junit capturas/junit.xml
+      - name: Guardar relatório, capturas e vídeos
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fluxos-mobile
+          path: capturas/
+          if-no-files-found: warn

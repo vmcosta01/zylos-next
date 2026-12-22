@@ -1,78 +1,54 @@
 ---
 metadata:
   name: live-comm-gateway
-  version: "1.0"
-  trigger: "gateway_health_fail OR websocket_disconnect"
-  audience: ["dev_pleno", "dev_senior", "sre"]
-  estimated_duration_minutes: 10
-  tags: ["live-comm", "gateway", "websocket", "ag-ui"]
-  related_playbooks:
-    - "../playbooks/incident-response.md"
-  playbook_ref: "../../playbooks/incident-response.md"
-  runbook_refs:
-    - "../../runbooks/zylos-gateway.md"
-
+  version: "2.1"
+  trigger: "gateway_health_fail OR cockpit_sem_eventos_ao_vivo"
 preconditions:
-  - check: "Live-comm crate compiled"
-    command: "cargo build -p zylos-live-comm 2>&1 | tail -1"
+  - check: "Compilar o crate live-comm"
+    command: "cargo build -p zylos-live-comm"
     expected: "exit_code:0"
-    on_failure: "abort"
-  - check: "Gateway port available"
-    command: "! ss -tlnp | grep -q ':8765' && echo free || echo busy"
-    expected: "free|busy"
-    on_failure: "warn"
-
+  - check: "Gateway responde health"
+    command: "curl -sf http://127.0.0.1:3000/api/v1/health"
+    expected: "exit_code:0"
 steps:
-  - id: "check_gateway_health"
-    action: "execute"
-    command: "curl -sf http://localhost:8765/health 2>/dev/null || echo unhealthy"
+  - id: conferir_saude
+    action: "conferir que o gateway responde o health"
+    command: "curl -sf http://127.0.0.1:3000/api/v1/health"
     timeout_seconds: 10
-    on_success: "validate_connections"
-    on_failure: "restart_gateway"
-  - id: "validate_connections"
-    action: "validate"
-    command: "cargo run -p zylos-live-comm --bin gateway-status -- --check-ws"
-    expected: "exit_code:0"
+    on_success: conferir_eventos
+    on_failure: encerrar_gateway
+  - id: conferir_eventos
+    action: "abrir o fluxo SSE do painel e ver eventos chegar"
+    command: "curl -N --max-time 20 http://127.0.0.1:3000/api/v1/eventos/painel"
     timeout_seconds: 30
-  - id: "restart_gateway"
-    action: "execute"
-    command: "cargo run -p zylos-live-comm --bin gateway -- --restart"
-    timeout_seconds: 30
+    on_failure: encerrar_gateway
+  - id: encerrar_gateway
+    action: "encerramento limpo pelo gateway; o daemon zylos-daemon vigia o health e sobe o gateway de volta"
+    command: "curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar"
+    timeout_seconds: 45
     human_approval_required: true
-    on_success: "validate_connections"
-    on_failure: "escalate"
-  - id: "drain_connections"
-    action: "execute"
-    command: "cargo run -p zylos-live-comm --bin gateway -- --drain --timeout 30"
-    timeout_seconds: 60
-
+    on_success: validar_pos_reinicio
+    on_failure: subir_gateway_manual
+  - id: subir_gateway_manual
+    action: "só se o daemon não estiver rodando e o gateway continuar caído: sobe o binário zylos-gateway no terminal"
+    command: "cargo run -p zylos-gateway --bin zylos-gateway"
+    timeout_seconds: 120
+    retry:
+      max_attempts: 2
+      delay_seconds: 5
+    on_success: validar_pos_reinicio
+  - id: validar_pos_reinicio
+    action: "conferir o health detalhado depois do reinício"
+    command: "curl -sf http://127.0.0.1:3000/api/v1/health/detalhada"
+    timeout_seconds: 15
 validation:
-  - check: "Health endpoint returns 200"
-    command: "curl -sf http://localhost:8765/health"
+  - check: "Health devolve 200"
+    command: "curl -sf http://127.0.0.1:3000/api/v1/health"
     expected: "exit_code:0"
-  - check: "Active WS connections stable"
-    command: "cargo run -p zylos-live-comm --bin gateway-status -- --count"
+  - check: "Barramento de eventos entrega ao vivo (SSE do painel emite linhas id: e data: dentro de 20 segundos)"
+    command: "curl -N --max-time 20 http://127.0.0.1:3000/api/v1/eventos/painel"
     expected: "exit_code:0"
-
 rollback:
-  - id: "stop_gateway"
-    action: "execute"
-    command: "pkill -f zylos-live-comm.*gateway || true"
-  - id: "clear_state"
-    action: "execute"
-    command: "rm -f ~/.local/share/zylos/gateway/state.json"
-
-escalation:
-  max_retries: 3
-  escalation_path:
-    - level: "sre"
-      contact: "#zylos-infra Slack"
-      timeout_minutes: 5
-    - level: "tech_lead"
-      contact: "#zylos-emergency Slack"
-      timeout_minutes: 10
-
-audit:
-  log_level: "info"
-  capture_output: true
-  immutable_log: true
+  - id: encerrar_gateway
+    action: "encerrar limpo e deixar o daemon subir a última versão boa"
+    command: "curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar"

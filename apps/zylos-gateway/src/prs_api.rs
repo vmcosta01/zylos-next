@@ -54,9 +54,24 @@ fn segredo_janela() -> Option<&'static str> {
     SEGREDO_JANELA.get().and_then(|s| s.as_deref())
 }
 
-/// Compara sem parar no primeiro byte diferente (o tempo não entrega o prefixo certo).
-fn iguais_tempo_constante(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+/// Forja e clone da fila de PRs, para a trilha D abrir PRs. `None` se a fila não está
+/// configurada (`<dados>/prs/config.json`); `Some(Err)` se está mas falta token ou o arquivo é inválido.
+pub fn forja_e_git() -> Option<Result<(zylos_prs::forja::Github, zylos_prs::git::GitLocal), String>>
+{
+    let g = do_ambiente()?;
+    let cfg = match arquivo::ler(&g.pasta) {
+        Ok(c) => c,
+        Err(e) => return Some(Err(e)),
+    };
+    let token = match arquivo::token(&|k| std::env::var(k).ok()) {
+        Some(t) => t,
+        None => {
+            return Some(Err(
+                "defina ZYLOS_GITHUB_TOKEN com um token do GitHub".to_string()
+            ))
+        }
+    };
+    Some(arquivo::montar(&cfg, &g.pasta, &token))
 }
 
 /// A fila ligada: onde ficam config, estado e clone.
@@ -122,6 +137,10 @@ async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
     let mut estado = Estado::ler(&caminho).map_err(|e| format!("estado.json: {e}"))?;
     let (revisor, falha_revisor) =
         zylos_prs::revisor::montar(cfg.fila.revisor.clone(), &|k| std::env::var(k).ok());
+    let (revisao_codigo, falha_revisao) =
+        zylos_prs::revisor_codigo::montar(cfg.fila.revisao_codigo.clone(), &|k| {
+            std::env::var(k).ok()
+        });
     let h = tokio::runtime::Handle::current();
     // O teste do lote é síncrono e longo: fora das threads do tokio.
     tokio::task::spawn_blocking(move || {
@@ -133,22 +152,46 @@ async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
                 avisos: &AvisosTelegram,
                 investigador: &InvestigadorCi,
                 revisor: revisor.as_ref(),
-                revisao: None,
+                revisao: revisao_codigo.as_deref(),
             },
             &mut estado,
             &cfg.fila,
             &agora,
         ));
         r.erros.extend(falha_revisor);
+        r.erros.extend(falha_revisao);
         if !cfg.fila.simular {
             estado
                 .gravar(&caminho)
                 .map_err(|e| format!("não gravei o estado: {e}"))?;
+            // 54.12: o pior teste instável do dia vira pedido de conserto na trilha D.
+            if let Some((nome, vezes)) = r.pior_instavel.clone().filter(|(_, v)| *v >= 2) {
+                if let Err(e) = anotar_instavel(&nome, vezes) {
+                    r.erros
+                        .push(format!("não anotei o teste instável {nome}: {e}"));
+                }
+            }
         }
         Ok(r)
     })
     .await
     .map_err(|e| format!("a rodada caiu: {e}"))?
+}
+
+/// Põe o teste instável na lista da trilha D (que abre o PR de conserto pelo caminho de
+/// sempre). Já estando lá, não faz nada.
+fn anotar_instavel(nome: &str, vezes: u32) -> Result<(), String> {
+    use zylos_evolucao::melhorias;
+    let p = zylos_evolucao::Pastas::na_casa(&zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+    let mut b = melhorias::Backlog::ler(&p)?;
+    if b.adicionar(melhorias::de_teste_instavel(
+        nome,
+        vezes,
+        chrono::Utc::now(),
+    )) {
+        b.gravar(&p)?;
+    }
+    Ok(())
 }
 
 /// Avisos da fila no Telegram; pedido de sim vai com os botões.
@@ -283,6 +326,38 @@ async fn rota_estado(
     }
 }
 
+/// 51.6: `GET /prs/metricas` — medianas da fila de revisão (todos e por risco) e os PRs que
+/// pedem atenção (risco alto ou fila acima do histórico).
+async fn rota_metricas(
+    _quem: IdentidadeAdmin,
+    State(st): State<Option<Arc<PrsGateway>>>,
+) -> Resposta {
+    let Some(g) = st else {
+        return (StatusCode::OK, Json(json!({"ligada": false})));
+    };
+    match Estado::ler(&g.estado_arq()) {
+        Ok(e) => (
+            StatusCode::OK,
+            Json(metricas(&e, &chrono::Utc::now().to_rfc3339())),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": format!("estado.json: {e}")})),
+        ),
+    }
+}
+
+fn metricas(e: &Estado, agora: &str) -> Value {
+    use zylos_prs::auditavel;
+    let (todos, por_risco) = auditavel::resumo(&e.medidas, agora);
+    json!({
+        "ligada": true,
+        "todos": todos,
+        "por_risco": por_risco,
+        "avisos": auditavel::avisos(&e.medidas, agora),
+    })
+}
+
 #[derive(Deserialize, Default)]
 struct CorpoRodar {
     #[serde(default)]
@@ -336,7 +411,7 @@ async fn rota_sim_janela(
         .get("x-zylos-janela")
         .map(|v| v.as_bytes())
         .unwrap_or_default();
-    if !iguais_tempo_constante(segredo.as_bytes(), recebido) {
+    if !crate::tempo_constante::iguais(segredo.as_bytes(), recebido) {
         return recusa();
     }
     (
@@ -440,6 +515,7 @@ async fn rota_nao(
 pub fn router(st: Option<Arc<PrsGateway>>) -> Router {
     Router::new()
         .route("/prs/estado", get(rota_estado))
+        .route("/prs/metricas", get(rota_metricas))
         .route("/prs/rodar", post(rota_rodar))
         .route("/prs/:numero/nao", post(rota_nao))
         .route("/prs/:numero/pedir", post(rota_pedir))
@@ -503,6 +579,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn metricas_da_fila() {
+        let d = tempfile::tempdir().unwrap();
+        let mut e = Estado::default();
+        let mut m = zylos_prs::auditavel::Medida::nova(
+            zylos_prs::auditavel::Risco::Alto,
+            "2026-12-01T00:00:00Z",
+        );
+        m.observar(false, "a", true, "2026-12-01T01:00:00Z");
+        e.medidas.insert(9, m);
+        e.gravar(&d.path().join("estado.json")).unwrap();
+        let r = app(ligada(&d))
+            .oneshot(Request::get("/prs/metricas").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let v: Value =
+            serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap())
+                .unwrap();
+        assert_eq!(v["todos"]["prs"], 1);
+        assert_eq!(v["por_risco"]["alto"]["horas_ate_comentario"], 1.0);
+        assert!(v["avisos"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("#9: risco alto"));
+    }
+
+    #[tokio::test]
     async fn sem_identidade_nao_entra() {
         let d = tempfile::tempdir().unwrap();
         let r = router(ligada(&d))
@@ -561,15 +664,6 @@ mod tests {
         assert_eq!(titulo_limpo("a\nb\u{1b}[31m"), "ab[31m");
         assert_eq!(titulo_limpo(&"x".repeat(130)).chars().count(), 121);
         assert_eq!(titulo_limpo("  ok "), "ok");
-    }
-
-    #[test]
-    fn tempo_constante() {
-        assert!(iguais_tempo_constante(b"abc", b"abc"));
-        assert!(iguais_tempo_constante(b"", b""));
-        assert!(!iguais_tempo_constante(b"abc", b"abd"));
-        assert!(!iguais_tempo_constante(b"abc", b"ab"));
-        assert!(!iguais_tempo_constante(b"", b"a"));
     }
 
     #[tokio::test]

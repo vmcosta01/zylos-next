@@ -286,6 +286,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         for (nome, args, erro, texto) in chs {
             let mut d = json!({"nome": nome, "argumentos": args, "erro": erro});

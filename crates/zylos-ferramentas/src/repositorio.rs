@@ -171,14 +171,14 @@ fn ignorada(nome: &str) -> bool {
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -337,7 +337,8 @@ ferramenta!(
         "required": ["edicoes"],
         "additionalProperties": false
     }),
-    Efeito::EscritaLocal
+    Efeito::EscritaLocal,
+    que_grava(&["edicoes"])
 );
 
 #[async_trait]
@@ -346,9 +347,128 @@ impl Ferramenta for EditarVarios {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = raiz(ctx)?;
         let edicoes = a["edicoes"].as_array().cloned().unwrap_or_default();
-        // caminho absoluto → (relativo, texto original, texto novo)
+        // Via armazém: lê/escreve pela camada virtual (sobreposição ou disco).
+        if let Some(arm) = &ctx.armazem {
+            // rel → (original opcional, texto atual)
+            let mut arquivos: BTreeMap<String, (Option<String>, String)> = BTreeMap::new();
+            let mut erros = Vec::new();
+            let mut trocas: BTreeMap<String, usize> = BTreeMap::new();
+            for (i, e) in edicoes.iter().enumerate() {
+                let n = i + 1;
+                let rel = e["caminho"].as_str().unwrap_or("");
+                // Validação de caminho via armazém.
+                if let Err(err) = arm.metadados(rel) {
+                    erros.push(format!("edição {n}: {err}"));
+                    continue;
+                }
+                if !arquivos.contains_key(rel) {
+                    let bytes: Vec<u8> = arm.ler(rel).unwrap_or_default();
+                    let texto = match String::from_utf8(bytes) {
+                        Ok(t) => t,
+                        Err(_) => {
+                            erros.push(format!("edição {n}: {rel} não é texto UTF-8"));
+                            continue;
+                        }
+                    };
+                    let original = if texto.is_empty() {
+                        None
+                    } else {
+                        Some(texto.clone())
+                    };
+                    arquivos.insert(rel.to_string(), (original, texto));
+                }
+                let Some(entrada) = arquivos.get_mut(rel) else {
+                    continue;
+                };
+                let texto = &mut entrada.1;
+                if let Some(c) = e.get("conteudo").and_then(Value::as_str) {
+                    if e.get("antigo").is_some() {
+                        erros.push(format!(
+                            "edição {n}: use 'conteudo' ou 'antigo'/'novo', não os dois"
+                        ));
+                        continue;
+                    }
+                    *texto = c.to_string();
+                    *trocas.entry(rel.to_string()).or_default() += 1;
+                    continue;
+                }
+                let (Some(antigo), Some(novo)) = (
+                    e.get("antigo").and_then(Value::as_str),
+                    e.get("novo").and_then(Value::as_str),
+                ) else {
+                    erros.push(format!(
+                        "edição {n}: falta 'antigo' e 'novo' (ou 'conteudo')"
+                    ));
+                    continue;
+                };
+                let todas = e.get("todas").and_then(Value::as_bool).unwrap_or(false);
+                let vezes = texto.matches(antigo).count();
+                if vezes == 0 {
+                    erros.push(format!(
+                        "edição {n}: o trecho antigo não aparece em {rel} (confira espaços e quebras de linha)"
+                    ));
+                    continue;
+                }
+                if vezes > 1 && !todas {
+                    erros.push(format!(
+                        "edição {n}: o trecho aparece {vezes} vezes em {rel}; inclua mais contexto ou use todas = true"
+                    ));
+                    continue;
+                }
+                *texto = if todas {
+                    texto.replace(antigo, novo)
+                } else {
+                    texto.replacen(antigo, novo, 1)
+                };
+                *trocas.entry(rel.to_string()).or_default() += if todas { vezes } else { 1 };
+            }
+            if !erros.is_empty() {
+                return Err(ErroFerramenta::falhou(format!(
+                    "nada foi alterado. {}",
+                    erros.join("; ")
+                )));
+            }
+            // Grava tudo ou nada via armazém. Se uma escrita falhar, reverte as anteriores.
+            let mut escritos: Vec<(String, Option<String>)> = Vec::new();
+            for (rel, (original, novo)) in &arquivos {
+                if let Err(err) = arm.escrever(rel, novo.as_bytes()) {
+                    for (r, o) in &escritos {
+                        let _ = match o {
+                            Some(t) => arm.escrever(r, t.as_bytes()),
+                            None => arm.apagar(r).map(|_| ()),
+                        };
+                    }
+                    return Err(ErroFerramenta::falhou(format!(
+                        "não deu para gravar {rel}: {err}; nada foi alterado"
+                    )));
+                }
+                escritos.push((rel.clone(), original.clone()));
+            }
+            let lista: Vec<String> = trocas
+                .iter()
+                .map(|(a, n)| format!("{a} ({n} troca(s))"))
+                .collect();
+            let novos: Vec<&str> = arquivos
+                .values()
+                .filter(|v| v.0.is_none())
+                .map(|(_, _)| "")
+                .collect();
+            let novos_rel: Vec<&str> = arquivos
+                .iter()
+                .filter(|(_, (o, _))| o.is_none())
+                .map(|(r, _)| r.as_str())
+                .collect();
+            let _ = novos;
+            return Ok(Saida::texto(format!(
+                "Editei {} arquivo(s): {}.",
+                arquivos.len(),
+                lista.join(", ")
+            ))
+            .com_dados(json!({"arquivos": trocas, "criados": novos_rel})));
+        }
+        // Fallback: disco direto (comportamento anterior).
+        let raiz = raiz(ctx)?;
         let mut arquivos: BTreeMap<std::path::PathBuf, (String, Option<String>, String)> =
             BTreeMap::new();
         let mut erros = Vec::new();
@@ -427,7 +547,6 @@ impl Ferramenta for EditarVarios {
                 erros.join("; ")
             )));
         }
-        // Grava; se uma gravação falhar, desfaz as anteriores.
         let mut feitos: Vec<(&std::path::PathBuf, &Option<String>)> = Vec::new();
         for (p, (rel, original, novo)) in &arquivos {
             crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, p);
@@ -574,7 +693,7 @@ impl OpcoesGithub {
         }
     }
 
-    fn esconder(&self, t: &str) -> String {
+    pub(crate) fn esconder(&self, t: &str) -> String {
         match &self.token {
             Some(k) if !k.is_empty() => t.replace(k.as_str(), "***"),
             _ => t.to_string(),
@@ -735,6 +854,19 @@ impl AbrirPr {
     }
 }
 
+// Registra o recibo de saída antes de enviar dados da pessoa.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    let destino =
+        zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::Conector, url);
+    let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+        chave: chave.to_string(),
+    };
+    if let Err(b) = zylos_egress::recibo::registrar(&destino, corpo, consentimento) {
+        return Err(format!("saída bloqueada antes do envio: {b:?}"));
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl Ferramenta for AbrirPr {
     fn perfil(&self) -> &Perfil {
@@ -788,14 +920,16 @@ impl Ferramenta for AbrirPr {
             "base": base,
             "draft": a.get("rascunho").and_then(Value::as_bool).unwrap_or(true),
         });
-        let r = pedir(
-            self.cliente
-                .post(format!("{api}/repos/{dono}/{repo}/pulls")),
-        )
-        .json(&corpo)
-        .send()
-        .await
-        .map_err(|e| ErroFerramenta::falhou(self.op.esconder(&e.to_string())))?;
+        let url_pr = format!("{api}/repos/{dono}/{repo}/pulls");
+        let bytes_corpo =
+            serde_json::to_vec(&corpo).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        recibo_saida(&url_pr, &bytes_corpo, "integracao:github").map_err(ErroFerramenta::falhou)?;
+        let r = pedir(self.cliente.post(&url_pr))
+            .header("content-type", "application/json")
+            .body(bytes_corpo)
+            .send()
+            .await
+            .map_err(|e| ErroFerramenta::falhou(self.op.esconder(&e.to_string())))?;
         let status = r.status();
         let v: Value = r.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
@@ -974,8 +1108,13 @@ impl Ferramenta for ComentarPr {
                 json!({"event": "COMMENT", "body": corpo, "comments": comentarios}),
             )
         };
+        let bytes_comentario =
+            serde_json::to_vec(&corpo_req).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        recibo_saida(&rota, &bytes_comentario, "integracao:github")
+            .map_err(ErroFerramenta::falhou)?;
         let r = pedir(self.cliente.post(rota))
-            .json(&corpo_req)
+            .header("content-type", "application/json")
+            .body(bytes_comentario)
             .send()
             .await
             .map_err(erro)?;
@@ -1000,13 +1139,18 @@ impl Ferramenta for ComentarPr {
                 "{}\n{lista}{RODAPE_PR}",
                 a["corpo"].as_str().unwrap_or("").trim()
             );
-            let r = pedir(self.cliente.post(format!(
-                "{api}/repos/{dono}/{repo}/issues/{numero}/comments"
-            )))
-            .json(&json!({"body": texto}))
-            .send()
-            .await
-            .map_err(erro)?;
+            let rota_fallback = format!("{api}/repos/{dono}/{repo}/issues/{numero}/comments");
+            let corpo_fallback = json!({"body": texto});
+            let bytes_fallback = serde_json::to_vec(&corpo_fallback)
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+            recibo_saida(&rota_fallback, &bytes_fallback, "integracao:github")
+                .map_err(ErroFerramenta::falhou)?;
+            let r = pedir(self.cliente.post(rota_fallback))
+                .header("content-type", "application/json")
+                .body(bytes_fallback)
+                .send()
+                .await
+                .map_err(erro)?;
             status = r.status();
             v = r.json().await.unwrap_or(Value::Null);
             em_linha = 0;
@@ -1038,6 +1182,7 @@ fn locais_sem_lsp() -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Mapa::default()),
         Arc::new(EditarVarios::default()),
+        Arc::new(crate::patch::AplicarPatch::default()),
         Arc::new(Ramo::default()),
     ];
     v.extend(crate::grafo::ferramentas());
@@ -1049,7 +1194,8 @@ pub fn remotas(op: OpcoesGithub) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Enviar::novo(op.clone())),
         Arc::new(AbrirPr::novo(op.clone())),
-        Arc::new(ComentarPr::novo(op)),
+        Arc::new(ComentarPr::novo(op.clone())),
+        Arc::new(crate::gh::Gh::novo(op)),
     ]
 }
 

@@ -116,14 +116,21 @@ pub fn especificacao_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> E
 /// Textos por chamada ao modelo.
 pub const LOTE: usize = 32;
 
-/// A pasta dos modelos: `ZYLOS_MODELOS_DIR`, senão `~/.zylos/modelos`.
+/// A pasta dos modelos: `ZYLOS_MODELOS_DIR`, senão `~/.zylos/modelos` (fica fora de
+/// `ZYLOS_DADOS` de propósito: o app e o serviço usam pastas de dados diferentes e dividem os
+/// modelos já baixados). Quem chama com um ambiente sem a casa (só algumas variáveis) cai na
+/// casa do processo: antes caía em `.zylos\modelos` relativo à pasta atual e procurava ou
+/// baixava o modelo ali (aceite de 2026-12-08).
 pub fn pasta_modelos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
     let v = |k: &str| ambiente(k).filter(|s| !s.trim().is_empty());
     if let Some(p) = v("ZYLOS_MODELOS_DIR") {
         return PathBuf::from(p);
     }
+    let processo = |k: &str| std::env::var(k).ok().filter(|s| !s.trim().is_empty());
     v("USERPROFILE")
         .or_else(|| v("HOME"))
+        .or_else(|| processo("USERPROFILE"))
+        .or_else(|| processo("HOME"))
         .map(|c| PathBuf::from(c).join(".zylos"))
         .unwrap_or_else(|| PathBuf::from(".zylos"))
         .join("modelos")
@@ -995,5 +1002,9 @@ mod tests {
         assert_eq!(pasta_modelos(&amb), PathBuf::from("/casa/.zylos/modelos"));
         let amb = |k: &str| (k == "ZYLOS_MODELOS_DIR").then(|| "/m".to_string());
         assert_eq!(pasta_modelos(&amb), PathBuf::from("/m"));
+        // Ambiente sem casa nenhuma não vira caminho relativo à pasta atual.
+        if std::env::var_os("USERPROFILE").is_some() || std::env::var_os("HOME").is_some() {
+            assert!(pasta_modelos(&|_| None).is_absolute());
+        }
     }
 }

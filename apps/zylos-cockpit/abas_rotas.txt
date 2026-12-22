@@ -44,6 +44,7 @@ tab-execucoes /api/v1/execucoes
 tab-avaliacoes /api/v1/experimentos
 tab-rastreios /api/v1/crawl
 tab-fluxos /api/v1/fluxos
+tab-grafos /api/v1/grafos
 tab-empresas /api/v1/empresas
 tab-documentos /api/v1/documentos/colecoes
 tab-tokens /api/v1/tokens

@@ -5,7 +5,7 @@
 use leptos::prelude::*;
 use serde::Deserialize;
 
-use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
+use crate::gateway_http::{get_json_detalhado_http, post_json_detalhado, ErroHttp};
 
 /// Uma regra de gancho, explicada em português pelo gateway.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -90,6 +90,19 @@ pub fn pode_remover(f: &Fonte) -> bool {
     matches!(f.situacao.as_str(), "aprovada" | "mudou" | "apagada")
 }
 
+/// O 403 do gateway (decidido pelo código, não pelo texto) vira uma explicação amigável.
+fn texto_do_erro(e: ErroHttp) -> String {
+    if e.status == Some(403) {
+        crate::t!(
+            "Só o dono ou um admin desta instalação vê e aprova as regras.",
+            "Only the owner or an admin of this installation can see and approve the rules."
+        )
+        .to_string()
+    } else {
+        e.texto
+    }
+}
+
 #[component]
 pub fn ConfigGanchos() -> impl IntoView {
     let estado = RwSignal::new(None::<Result<Resposta, String>>);
@@ -100,7 +113,9 @@ pub fn ConfigGanchos() -> impl IntoView {
         mensagem.set(None);
         leptos::task::spawn_local(async move {
             estado.set(Some(
-                get_json_detalhado::<Resposta>("/api/v1/ganchos").await,
+                get_json_detalhado_http::<Resposta>("/api/v1/ganchos")
+                    .await
+                    .map_err(texto_do_erro),
             ));
         });
     };
@@ -116,16 +131,7 @@ pub fn ConfigGanchos() -> impl IntoView {
             </div>
             {move || match estado.get() {
                 None => view! { <p>{crate::t!("Carregando…", "Loading…")}</p> }.into_any(),
-                Some(Err(e)) => {
-                    // 403 do gateway vira uma explicação amigável.
-                    let texto = if e.contains("403") {
-                        crate::t!("Só o dono ou um admin desta instalação vê e aprova as regras.",
-                                  "Only the owner or an admin of this installation can see and approve the rules.").to_string()
-                    } else {
-                        e
-                    };
-                    view! { <p class="error-banner">{texto}</p> }.into_any()
-                }
+                Some(Err(e)) => view! { <p class="error-banner">{e}</p> }.into_any(),
                 Some(Ok(r)) if r.aprovacoes_ilegiveis.is_some() => view! {
                     <p class="error-banner" data-teste="ganchos-ilegiveis">
                         {crate::t!("O arquivo de aprovações dos ganchos está ilegível: nenhuma regra está valendo e as execuções não começam. Confira com `zylos-cli ganchos` e aprove de novo. Detalhe: ",
@@ -325,7 +331,9 @@ fn carta_fonte(
 fn recarregar(estado: RwSignal<Option<Result<Resposta, String>>>) {
     leptos::task::spawn_local(async move {
         estado.set(Some(
-            get_json_detalhado::<Resposta>("/api/v1/ganchos").await,
+            get_json_detalhado_http::<Resposta>("/api/v1/ganchos")
+                .await
+                .map_err(texto_do_erro),
         ));
     });
 }

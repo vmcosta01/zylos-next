@@ -7,27 +7,29 @@ on:
 
 permissions:
   contents: read
-  deployments: write
 
 jobs:
   validate:
     name: Pre-Deploy Validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
       - name: Clippy (zero warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run all tests
         run: cargo test --workspace --all-features
       - name: Install trunk
-        uses: taiki-e/install-action@trunk
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: trunk
       - name: Install wasm-opt dependencies
-        run: sudo apt-get update && sudo apt-get install -y binaryen
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build cockpit WASM (release)
         working-directory: apps/zylos-cockpit
         run: trunk build --release
@@ -42,9 +44,11 @@ jobs:
             exit 1
           fi
       - name: Install wasm-pack
-        uses: taiki-e/install-action@wasm-pack
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: wasm-pack
       - name: Setup Chrome for headless testing
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1
         with:
           chrome-version: stable
       - name: Run E2E tests (headless Chrome)
@@ -52,7 +56,7 @@ jobs:
         run: wasm-pack test --headless --chrome
         timeout-minutes: 10
       - name: Upload production WASM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cockpit-production-${{ github.ref_name }}
           path: apps/zylos-cockpit/dist/
@@ -61,13 +65,16 @@ jobs:
   deploy-production:
     name: Deploy to Cloudflare Pages (Production)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
     needs: [validate]
     environment:
       name: production
       url: ${{ steps.deploy.outputs.deployment-url }}
     steps:
       - name: Download production WASM artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cockpit-production-${{ github.ref_name }}
           path: dist/
@@ -86,18 +93,20 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Generate Release Notes
         id: notes
+        env:
+          VERSAO: ${{ github.ref_name }}
         run: |
-          echo "## Cockpit Release ${{ github.ref_name }}" > release-notes.md
-          echo "" >> release-notes.md
-          echo "**Preview URL:** ${{ needs.deploy-production.outputs.preview-url }}" >> release-notes.md
+          echo "## Cockpit Release $VERSAO" > release-notes.md
           echo "" >> release-notes.md
           echo "### Changes" >> release-notes.md
-          git log $(git describe --tags --abbrev=0 HEAD^)..HEAD --oneline >> release-notes.md || true
+          git log "$(git describe --tags --abbrev=0 HEAD^)"..HEAD --oneline >> release-notes.md || true
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
           name: "Cockpit ${{ github.ref_name }}"

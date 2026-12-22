@@ -132,7 +132,7 @@ impl Modelo for ModeloGateway {
             .custo_usd(&provedor, &modelo, entrada, SAIDA_MAXIMA)
             .unwrap_or(CUSTO_SEM_PRECO_USD);
         let hoje = zylos_evolucao::orcamento::hoje_local();
-        let orc = self.evo.ev.orcamento();
+        let orc = self.evo.evolucao().orcamento();
         let reserva = orc
             .reservar(estimativa, hoje)
             .map_err(|e| format!("teto diário da evolução: {e}"))?;
@@ -223,7 +223,7 @@ pub async fn rodar(
     ))?;
     let inc_json = match (&p.incidente, &p.incidente_id) {
         (Some(v), _) => v.clone(),
-        (None, Some(id)) => st.soar.ler(tenant, id).ok_or((
+        (None, Some(id)) => st.areas.soar.ler(tenant, id).ok_or((
             StatusCode::NOT_FOUND,
             format!("incidente {id} não existe neste tenant"),
         ))?,
@@ -235,7 +235,7 @@ pub async fn rodar(
         }
     };
     let inc = Incidente::do_json(&inc_json);
-    let evo = st.evolucao.clone().ok_or((
+    let evo = st.memoria.evolucao.clone().ok_or((
         StatusCode::CONFLICT,
         "a evolução está desligada: o ciclo usa o teto diário dela para o modelo".to_string(),
     ))?;
@@ -274,7 +274,7 @@ pub async fn rodar(
     let indice = tokio::task::spawn_blocking(move || Indice::montar(&r2))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let registro = RegistroGateway(st.livro.clone(), RegistroEmMemoria::default());
+    let registro = RegistroGateway(st.seguranca.livro.clone(), RegistroEmMemoria::default());
     let ciclo = Ciclo {
         raiz: &raiz,
         indice: &indice,
@@ -315,6 +315,7 @@ async fn abrir_pedido(
     rel: &zylos_documentos::correcao::RelatorioCiclo,
 ) -> Result<String, String> {
     let caixa = st
+        .seguranca
         .caixa
         .as_ref()
         .ok_or("a caixa de aprovações está desligada")?;
@@ -390,19 +391,26 @@ pub fn aplicar_aprovada(raiz: &Path, arguments_json: &str) -> Result<Vec<String>
     Ok(correcoes.into_iter().map(|c| c.caminho).collect())
 }
 
-/// O livro do gateway, para registrar a aplicação de uma correção aprovada na caixa (que
-/// nasce antes do estado das execuções).
-static LIVRO: std::sync::OnceLock<Arc<crate::livro::LivroGateway>> = std::sync::OnceLock::new();
+/// O livro do gateway, para registrar a aplicação de uma correção aprovada na caixa. A caixa
+/// nasce antes do estado das execuções: guarda esta vaga e o livro entra nela depois.
+#[derive(Clone, Default)]
+pub struct LivroDaCorrecao(Arc<std::sync::OnceLock<Arc<crate::livro::LivroGateway>>>);
 
-/// Liga o livro das execuções às correções aprovadas na caixa.
-pub fn ligar_livro(st: &ExecucoesState) {
-    if let Some(l) = &st.livro {
-        let _ = LIVRO.set(l.clone());
+impl LivroDaCorrecao {
+    /// Liga o livro das execuções às correções aprovadas na caixa.
+    pub fn ligar(&self, st: &ExecucoesState) {
+        if let Some(l) = &st.seguranca.livro {
+            let _ = self.0.set(l.clone());
+        }
     }
 }
 
 /// Chamado quando a caixa aprova um pedido `documentos.corrigir`: grava e registra.
-pub async fn aprovado_na_caixa(pedido: &zylos_approval::ApprovalRequest, quem: Option<&str>) {
+pub async fn aprovado_na_caixa(
+    pedido: &zylos_approval::ApprovalRequest,
+    quem: Option<&str>,
+    livro: &LivroDaCorrecao,
+) {
     let Some(raiz) = crate::manifesto_api::raiz() else {
         tracing::warn!("correção aprovada sem pasta de documentos");
         return;
@@ -440,10 +448,11 @@ pub async fn aprovado_na_caixa(pedido: &zylos_approval::ApprovalRequest, quem: O
     if let Err(e) = &r {
         tracing::error!(erro = %e, pedido = %pedido.id, "correção aprovada não aplicada: rode o ciclo de novo");
     }
-    if LIVRO.get().is_none() {
+    let livro = livro.0.get().cloned();
+    if livro.is_none() {
         tracing::warn!(pedido = %pedido.id, "correção aprovada: livro desligado, a decisão não fica registrada");
     }
-    if let Err(e) = RegistroGateway(LIVRO.get().cloned(), RegistroEmMemoria::default())
+    if let Err(e) = RegistroGateway(livro, RegistroEmMemoria::default())
         .registrar(&d)
         .await
     {

@@ -176,7 +176,7 @@ Se não existir exemplo, reporte ao Pleno como gap de documentação.
 
 ## 🔗 Referências Cruzadas
 - **Master Plan:** `zylos-next-master-plan.md` linhas 350-500 (Fase 2)
-- **Pré-requisito:** `runbooks/fase1-bot-system.md`
+- **Pré-requisito:** `arquivo/operacao/runbooks/fase1-bot-system.md`
 - **Próxima Fase:** `runbooks/fase3-verification-proof.md`
 - **Auditorias:** `evals/audits/fase2-audit.md`, `evals/audits/fase2-audit-v2.md`
 - **Manifesto:** Conceitos #9 (Trait-First Abstraction), #14 (Provenance-Gated Recall)

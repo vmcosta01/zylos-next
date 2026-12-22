@@ -66,6 +66,17 @@ impl ModoPermissao {
         })
     }
 
+    /// Nome curto para a tela (o seletor do cockpit usa este, vindo de `GET /api/v1/contrato`).
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            ModoPermissao::Manual => "Perguntar antes de mudar",
+            ModoPermissao::AceitarEdicoes => "Aceitar edições",
+            ModoPermissao::Plano => "Só planejar",
+            ModoPermissao::Automatico => "Automático",
+            ModoPermissao::SemPerguntar => "Sem perguntar",
+        }
+    }
+
     /// Uma frase, para quem não programa, sobre o que o modo faz.
     pub fn descricao(self) -> &'static str {
         match self {
@@ -256,7 +267,9 @@ pub fn casa_regra(regra: &str, nome: &str, argumentos: &Value) -> bool {
     let Ok((padrao, pares)) = partes(regra) else {
         return false;
     };
-    casa_padrao(padrao, nome)
+    // Regra que restringe casa sem diferenciar maiúsculas (falha fechada, F39.85):
+    // `Arquivos.Escrever` não escapa de `negar = ["arquivos.escrever"]`.
+    casa_padrao(&padrao.to_lowercase(), &nome.to_lowercase())
         && pares.iter().all(|(campo, glob)| {
             campo_de(argumentos, campo)
                 .and_then(escalar)
@@ -273,7 +286,9 @@ pub fn casa_regra_restritiva(regra: &str, nome: &str, argumentos: &Value) -> boo
     let Ok((padrao, pares)) = partes(regra) else {
         return false;
     };
-    casa_padrao(padrao, nome)
+    // Regra que restringe casa sem diferenciar maiúsculas (falha fechada, F39.85):
+    // `Arquivos.Escrever` não escapa de `negar = ["arquivos.escrever"]`.
+    casa_padrao(&padrao.to_lowercase(), &nome.to_lowercase())
         && pares.iter().all(|(campo, glob)| {
             let Some(v) = campo_de(argumentos, campo) else {
                 return false;

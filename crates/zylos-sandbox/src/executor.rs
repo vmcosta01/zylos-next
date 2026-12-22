@@ -114,6 +114,30 @@ pub struct PedidoExecucao {
     pub pasta_trabalho: PathBuf,
     pub tempo_limite: Duration,
     pub memoria_bytes: u64,
+    /// F56.12: rede só pelo proxy de saída (porta em 127.0.0.1 e variáveis do proxy e dos
+    /// marcadores do cofre). `None` = sem rede, como sempre. Executor que não sabe prender a
+    /// rede nessa porta recusa o pedido.
+    pub rede: Option<RedeProxy>,
+}
+
+/// Executor que não sabe prender a rede na porta do proxy recusa pedido com rede (a escada
+/// passa para o próximo).
+pub fn recusar_rede(p: &PedidoExecucao, executor: &str) -> Result<(), ErroExecucao> {
+    match p.rede {
+        Some(_) => Err(ErroExecucao::Indisponivel {
+            executor: executor.into(),
+            detalhe: "não sabe limitar a rede ao proxy de saída (F56.12)".into(),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Rede pelo proxy de saída (F56.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedeProxy {
+    pub porta: u16,
+    /// Variáveis a somar no ambiente do processo (proxy, certificado, marcadores).
+    pub ambiente: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -145,6 +169,9 @@ pub enum ErroExecucao {
     Runtime(String),
     #[error("falha ao executar: {0}")]
     Falha(String),
+    /// 63.7: o canário antes da execução mostrou que a trava não está contendo.
+    #[error("a contenção do sandbox falhou no canário, execução abortada: {0}")]
+    ContencaoFurou(String),
 }
 
 #[async_trait]
@@ -310,16 +337,8 @@ pub fn caminho_simples(p: &std::path::Path) -> String {
 /// Procura um programa no PATH (com as extensões do Windows).
 pub fn achar_no_path(programa: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
-            .split(';')
-            .map(|s| s.to_ascii_lowercase())
-            .chain(std::iter::once(String::new()))
-            .collect()
-    } else {
-        vec![String::new()]
-    };
+    let exts = zylos_egress::sistema::Sistema::ATUAL
+        .extensoes_do_path(std::env::var("PATHEXT").ok().as_deref());
     for dir in std::env::split_paths(&path) {
         for ext in &exts {
             let p = dir.join(format!("{programa}{ext}"));

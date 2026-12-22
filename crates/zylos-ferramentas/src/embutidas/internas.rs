@@ -16,12 +16,23 @@ pub const DELEGAR: &str = "agente.delegar";
 pub const PLANO_APRESENTAR: &str = "plano.apresentar";
 /// F39.21: trechos exatos de uma saída grande que o laço guardou sem perda (`<<ccr:...>>`).
 pub const CONTEXTO_RECUPERAR: &str = "contexto.recuperar";
+/// 44.1: busca por texto em todas as saídas de ferramenta da execução, inclusive as que já
+/// saíram da conversa.
+pub const CONTEXTO_BUSCAR: &str = "contexto.buscar";
+/// F39.18: lê de volta uma faixa do conteúdo que a compactação tirou da conversa.
+pub const CONTEXTO_RECUPERAR_FAIXA: &str = "contexto.recuperar_faixa";
 
 /// O laço do agente trata esta ferramenta por dentro?
 pub fn interna(nome: &str) -> bool {
     matches!(
         nome,
-        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR | CONTEXTO_RECUPERAR
+        PLANO_ESCREVER
+            | PLANO_ATUALIZAR
+            | PLANO_APRESENTAR
+            | DELEGAR
+            | CONTEXTO_RECUPERAR
+            | CONTEXTO_RECUPERAR_FAIXA
+            | CONTEXTO_BUSCAR
     )
 }
 
@@ -104,7 +115,7 @@ impl Interna {
         Interna {
             perfil: Perfil::novo(
                 CONTEXTO_RECUPERAR,
-                "Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar.",
+                "Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate), uma busca por texto, ou a saída inteira em ordem com a_partir_de (byte; comece em 0 e siga o número que a resposta der). Use quando o resumo não bastar.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -112,7 +123,8 @@ impl Interna {
                         "de": {"type": "integer", "minimum": 1},
                         "ate": {"type": "integer", "minimum": 1},
                         "busca": {"type": "string", "minLength": 1, "maxLength": 500},
-                        "max_linhas": {"type": "integer", "minimum": 1, "maximum": 2000}
+                        "max_linhas": {"type": "integer", "minimum": 1, "maximum": 2000},
+                        "a_partir_de": {"type": "integer", "minimum": 0}
                     },
                     "required": ["chave"],
                     "additionalProperties": false
@@ -126,11 +138,53 @@ impl Interna {
         Self::delegar_para(&[])
     }
 
+    /// 44.1: busca nas saídas de ferramenta desta execução.
+    pub fn contexto_buscar() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                CONTEXTO_BUSCAR,
+                "Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "consulta": {"type": "string", "minLength": 1, "maxLength": 500},
+                        "pagina": {"type": "integer", "minimum": 1, "maximum": 100}
+                    },
+                    "required": ["consulta"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+
+    /// F39.18: recupera uma faixa do arquivo de contexto da execução.
+    pub fn contexto_recuperar_faixa() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                CONTEXTO_RECUPERAR_FAIXA,
+                "Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "chave": {"type": "string", "minLength": 1},
+                        "de": {"type": "integer", "minimum": 1},
+                        "ate": {"type": "integer", "minimum": 1},
+                        "termo": {"type": "string", "minLength": 1, "maxLength": 200}
+                    },
+                    "required": ["chave"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+
     /// `agente.delegar` com os bots que existem nesta instalação: o esquema só aceita esses
     /// nomes em `perfil` e a descrição os lista, para o modelo não inventar um (B14). Lista
     /// vazia = qualquer nome (o registro de referência e quem não sabe os bots).
     pub fn delegar_para(bots: &[String]) -> Self {
-        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
+        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. Com `isolar`, `verificar` (só um corredor de testes: `cargo test ...`, `npm test`, `go test ./...`, `make test`, `pytest`, `python -m pytest`) pede o juiz imutável: se o dono o ligou, a entrega que só passa porque mexeu nos testes ou na configuração deles é recusada; se a verificação falhar mesmo com os arquivos do subagente, a entrega entra e você é avisado.".to_string();
         let mut perfil = json!({"type": "string", "maxLength": 64});
         descricao.push_str(" `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina.");
         if !bots.is_empty() {
@@ -152,6 +206,8 @@ impl Interna {
                         "skill": {"type": "string", "maxLength": 64},
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100},
                         "isolar": {"type": "boolean"},
+                        "escopo": {"type": "array", "maxItems": 50, "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+                        "verificar": {"type": "string", "minLength": 1, "maxLength": 500},
                         "herdar": {"type": "boolean"},
                         "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"}
                     },

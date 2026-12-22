@@ -6,13 +6,15 @@
 //! - SQLite WAL persistence with full audit trail
 //! - Integration hooks for skills, playbooks, and integrations
 
+#![forbid(unsafe_code)]
+
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 /// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
@@ -78,7 +80,10 @@ impl std::fmt::Display for GoalStatus {
 
 impl GoalStatus {
     /// Parse a lowercase string into a [`GoalStatus`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "draft" => Ok(Self::Draft),
@@ -116,7 +121,10 @@ impl std::fmt::Display for Priority {
 
 impl Priority {
     /// Parse a lowercase string into a [`Priority`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "low" => Ok(Self::Low),
@@ -180,7 +188,10 @@ impl std::fmt::Display for MetricType {
 
 impl MetricType {
     /// Parse a lowercase string into a [`MetricType`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "percentage" => Ok(Self::Percentage),
@@ -217,7 +228,10 @@ impl std::fmt::Display for KrStatus {
 
 impl KrStatus {
     /// Parse a lowercase string into a [`KrStatus`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "not_started" => Ok(Self::NotStarted),
@@ -273,7 +287,10 @@ impl std::fmt::Display for MilestoneStatus {
 
 impl MilestoneStatus {
     /// Parse a lowercase string into a [`MilestoneStatus`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "pending" => Ok(Self::Pending),
@@ -340,7 +357,10 @@ impl std::fmt::Display for WatcherSourceType {
 
 impl WatcherSourceType {
     /// Parse a lowercase string into a [`WatcherSourceType`].
-    #[allow(clippy::should_implement_trait)]
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "from_str é construtor do tipo, sem implementar FromStr"
+    )]
     pub fn from_str(s: &str) -> Result<Self, GoalsError> {
         match s {
             "skill_execution" => Ok(Self::SkillExecution),
@@ -411,9 +431,11 @@ pub enum GoalsError {
 
 /// SQLite WAL-backed store for goals, key results, milestones, watchers, and audit logs.
 ///
-/// All public methods are async-safe via an internal [`RwLock`] around the connection.
+/// All public methods are async-safe via an internal [`Mutex`] around the connection: a
+/// rusqlite `Connection` is `Send` but not `Sync`, so two readers at once would race
+/// (F58.12; it used to be a `RwLock` plus `unsafe impl Sync` in the gateway).
 pub struct GoalStore {
-    conn: Arc<RwLock<Connection>>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl GoalStore {
@@ -423,8 +445,11 @@ impl GoalStore {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         Self::run_migrations(&conn)?;
         Ok(Self {
-            #[allow(clippy::arc_with_non_send_sync)]
-            conn: Arc::new(RwLock::new(conn)),
+            #[allow(
+                clippy::arc_with_non_send_sync,
+                reason = "a conexão do rusqlite não é Send; o Mutex cuida do acesso"
+            )]
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
@@ -434,8 +459,11 @@ impl GoalStore {
         conn.execute_batch("PRAGMA foreign_keys=ON;")?;
         Self::run_migrations(&conn)?;
         Ok(Self {
-            #[allow(clippy::arc_with_non_send_sync)]
-            conn: Arc::new(RwLock::new(conn)),
+            #[allow(
+                clippy::arc_with_non_send_sync,
+                reason = "a conexão do rusqlite não é Send; o Mutex cuida do acesso"
+            )]
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
@@ -448,7 +476,7 @@ impl GoalStore {
 
     /// Insert a new goal and write an audit-log entry.
     pub async fn create_goal(&self, goal: &Goal) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let tags_json = serde_json::to_string(&goal.tags)?;
         conn.execute(
             "INSERT INTO goals (id, title, description, owner, status, priority, created_at, updated_at, due_date, parent_goal_id, tags)
@@ -481,7 +509,7 @@ impl GoalStore {
 
     /// Fetch a single goal by ID. Returns [`GoalsError::NotFound`] if missing.
     pub async fn get_goal(&self, id: &str) -> Result<Goal, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         conn.query_row(
             "SELECT id, title, description, owner, status, priority, created_at, updated_at, due_date, parent_goal_id, tags FROM goals WHERE id = ?1",
             params![id],
@@ -493,7 +521,7 @@ impl GoalStore {
 
     /// List goals, optionally filtered by parent. Pass `None` for top-level goals.
     pub async fn list_goals(&self, parent_id: Option<&str>) -> Result<Vec<Goal>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = match parent_id {
             Some(pid) => {
                 let mut s = conn.prepare("SELECT id, title, description, owner, status, priority, created_at, updated_at, due_date, parent_goal_id, tags FROM goals WHERE parent_goal_id = ?1 ORDER BY created_at DESC")?;
@@ -513,7 +541,7 @@ impl GoalStore {
         status: GoalStatus,
         actor: Option<&str>,
     ) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let old: Option<String> = conn
             .query_row("SELECT status FROM goals WHERE id = ?1", params![id], |r| {
                 r.get(0)
@@ -539,7 +567,7 @@ impl GoalStore {
 
     /// Delete a goal and its cascaded children. Returns [`GoalsError::NotFound`] if missing.
     pub async fn delete_goal(&self, id: &str) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let affected = conn.execute("DELETE FROM goals WHERE id = ?1", params![id])?;
         if affected == 0 {
             return Err(GoalsError::NotFound(id.to_string()));
@@ -552,7 +580,7 @@ impl GoalStore {
 
     /// Attach a new key result to an existing goal.
     pub async fn create_key_result(&self, kr: &KeyResult) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         conn.execute(
             "INSERT INTO key_results (id, goal_id, title, metric_type, target_value, current_value, unit, status, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -589,7 +617,7 @@ impl GoalStore {
         value: f64,
         actor: Option<&str>,
     ) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let old: Option<f64> = conn
             .query_row(
                 "SELECT current_value FROM key_results WHERE id = ?1",
@@ -617,7 +645,7 @@ impl GoalStore {
 
     /// List all key results belonging to a goal, ordered by creation time.
     pub async fn list_key_results(&self, goal_id: &str) -> Result<Vec<KeyResult>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, goal_id, title, metric_type, target_value, current_value, unit, status, created_at, updated_at FROM key_results WHERE goal_id = ?1 ORDER BY created_at",
         )?;
@@ -629,7 +657,7 @@ impl GoalStore {
 
     /// Add a checkpoint milestone to a goal's timeline.
     pub async fn create_milestone(&self, ms: &Milestone) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         conn.execute(
             "INSERT INTO milestones (id, goal_id, title, description, due_date, completed_at, status, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -649,7 +677,7 @@ impl GoalStore {
 
     /// Mark a milestone as completed with the current timestamp.
     pub async fn complete_milestone(&self, id: &str) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let now = Utc::now().to_rfc3339();
         let affected = conn.execute(
             "UPDATE milestones SET status = 'completed', completed_at = ?1 WHERE id = ?2",
@@ -663,7 +691,7 @@ impl GoalStore {
 
     /// List milestones for a goal, ordered by due date ascending.
     pub async fn list_milestones(&self, goal_id: &str) -> Result<Vec<Milestone>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, goal_id, title, description, due_date, completed_at, status, created_at FROM milestones WHERE goal_id = ?1 ORDER BY due_date",
         )?;
@@ -679,7 +707,7 @@ impl GoalStore {
         // Validate cron expression
         cron::Schedule::from_str(&w.cron_expr)
             .map_err(|e| GoalsError::InvalidCron(e.to_string()))?;
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let config_json = serde_json::to_string(&w.source_config)?;
         conn.execute(
             "INSERT INTO progress_watchers (id, key_result_id, cron_expr, source_type, source_config, enabled, last_run_at, last_result, last_error, created_at)
@@ -702,7 +730,7 @@ impl GoalStore {
 
     /// Return all watchers that are currently enabled.
     pub async fn list_enabled_watchers(&self) -> Result<Vec<ProgressWatcher>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, key_result_id, cron_expr, source_type, source_config, enabled, last_run_at, last_result, last_error, created_at FROM progress_watchers WHERE enabled = 1",
         )?;
@@ -717,7 +745,7 @@ impl GoalStore {
         result: Option<f64>,
         error: Option<&str>,
     ) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "UPDATE progress_watchers SET last_run_at = ?1, last_result = ?2, last_error = ?3 WHERE id = ?4",
@@ -728,7 +756,10 @@ impl GoalStore {
 
     // -- Audit Log --
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "grava todos os campos do registro de auditoria"
+    )]
     fn log_audit_sync(
         &self,
         conn: &Connection,
@@ -754,7 +785,7 @@ impl GoalStore {
         entity_id: &str,
         limit: usize,
     ) -> Result<Vec<GoalAuditEntry>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, entity_type, entity_id, action, old_value, new_value, actor, timestamp FROM goal_audit_log WHERE entity_id = ?1 ORDER BY timestamp DESC LIMIT ?2",
         )?;
@@ -779,7 +810,7 @@ impl GoalStore {
 
     /// Compute an aggregate dashboard snapshot across all goals, KRs, milestones, and watchers.
     pub async fn dashboard_summary(&self) -> Result<DashboardSummary, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let total_goals: usize = conn.query_row("SELECT COUNT(*) FROM goals", [], |r| r.get(0))?;
         let active_goals: usize = conn.query_row("SELECT COUNT(*) FROM goals WHERE status IN ('active', 'on_track', 'at_risk', 'blocked')", [], |r| r.get(0))?;
         let completed_goals: usize = conn.query_row(
@@ -843,9 +874,20 @@ pub struct DashboardSummary {
 // Row mapping helpers
 // ---------------------------------------------------------------------------
 
+/// Valor da coluna `i` que não se deixa ler vira erro da linha, em vez de um padrão silencioso
+/// (um status inválido no banco não pode virar "rascunho" sem ninguém saber).
+fn campo<T, E>(i: usize, r: Result<T, E>) -> Result<T, rusqlite::Error>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    r.map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
 fn row_to_goal(row: &rusqlite::Row) -> Result<Goal, rusqlite::Error> {
     let tags_raw: String = row.get(10)?;
-    let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+    let tags: Vec<String> = campo(10, serde_json::from_str(&tags_raw))?;
     let due_raw: Option<String> = row.get(8)?;
     let due_date = due_raw
         .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
@@ -855,13 +897,11 @@ fn row_to_goal(row: &rusqlite::Row) -> Result<Goal, rusqlite::Error> {
         title: row.get(1)?,
         description: row.get(2)?,
         owner: row.get(3)?,
-        status: GoalStatus::from_str(&row.get::<_, String>(4)?).unwrap_or(GoalStatus::Draft),
-        priority: Priority::from_str(&row.get::<_, String>(5)?).unwrap_or(Priority::Medium),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(6)?)
-            .unwrap_or_default()
+        status: campo(4, GoalStatus::from_str(&row.get::<_, String>(4)?))?,
+        priority: campo(5, Priority::from_str(&row.get::<_, String>(5)?))?,
+        created_at: campo(6, DateTime::parse_from_rfc3339(&row.get::<_, String>(6)?))?
             .with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?)
-            .unwrap_or_default()
+        updated_at: campo(7, DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?))?
             .with_timezone(&Utc),
         due_date,
         parent_goal_id: row.get(9)?,
@@ -874,16 +914,14 @@ fn row_to_kr(row: &rusqlite::Row) -> Result<KeyResult, rusqlite::Error> {
         id: row.get(0)?,
         goal_id: row.get(1)?,
         title: row.get(2)?,
-        metric_type: MetricType::from_str(&row.get::<_, String>(3)?).unwrap_or(MetricType::Custom),
+        metric_type: campo(3, MetricType::from_str(&row.get::<_, String>(3)?))?,
         target_value: row.get(4)?,
         current_value: row.get(5)?,
         unit: row.get(6)?,
-        status: KrStatus::from_str(&row.get::<_, String>(7)?).unwrap_or(KrStatus::NotStarted),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(8)?)
-            .unwrap_or_default()
+        status: campo(7, KrStatus::from_str(&row.get::<_, String>(7)?))?,
+        created_at: campo(8, DateTime::parse_from_rfc3339(&row.get::<_, String>(8)?))?
             .with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?)
-            .unwrap_or_default()
+        updated_at: campo(9, DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?))?
             .with_timezone(&Utc),
     })
 }
@@ -898,21 +936,18 @@ fn row_to_milestone(row: &rusqlite::Row) -> Result<Milestone, rusqlite::Error> {
         goal_id: row.get(1)?,
         title: row.get(2)?,
         description: row.get(3)?,
-        due_date: DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?)
-            .unwrap_or_default()
+        due_date: campo(4, DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?))?
             .with_timezone(&Utc),
         completed_at,
-        status: MilestoneStatus::from_str(&row.get::<_, String>(6)?)
-            .unwrap_or(MilestoneStatus::Pending),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?)
-            .unwrap_or_default()
+        status: campo(6, MilestoneStatus::from_str(&row.get::<_, String>(6)?))?,
+        created_at: campo(7, DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?))?
             .with_timezone(&Utc),
     })
 }
 
 fn row_to_watcher(row: &rusqlite::Row) -> Result<ProgressWatcher, rusqlite::Error> {
     let config_raw: String = row.get(4)?;
-    let source_config: serde_json::Value = serde_json::from_str(&config_raw).unwrap_or_default();
+    let source_config: serde_json::Value = campo(4, serde_json::from_str(&config_raw))?;
     let last_run_raw: Option<String> = row.get(6)?;
     let last_run_at = last_run_raw
         .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
@@ -921,15 +956,13 @@ fn row_to_watcher(row: &rusqlite::Row) -> Result<ProgressWatcher, rusqlite::Erro
         id: row.get(0)?,
         key_result_id: row.get(1)?,
         cron_expr: row.get(2)?,
-        source_type: WatcherSourceType::from_str(&row.get::<_, String>(3)?)
-            .unwrap_or(WatcherSourceType::Manual),
+        source_type: campo(3, WatcherSourceType::from_str(&row.get::<_, String>(3)?))?,
         source_config,
         enabled: row.get::<_, i32>(5)? != 0,
         last_run_at,
         last_result: row.get(7)?,
         last_error: row.get(8)?,
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?)
-            .unwrap_or_default()
+        created_at: campo(9, DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?))?
             .with_timezone(&Utc),
     })
 }
@@ -964,6 +997,34 @@ mod tests {
         assert_eq!(fetched.title, "Launch MVP");
         assert_eq!(fetched.priority, Priority::High);
         assert_eq!(fetched.tags, vec!["product"]);
+    }
+
+    #[tokio::test]
+    async fn status_invalido_no_banco_vira_erro_e_nao_rascunho() {
+        let store = GoalStore::in_memory().unwrap();
+        let now = Utc::now();
+        let goal = Goal {
+            id: "g1".into(),
+            title: "t".into(),
+            description: None,
+            owner: None,
+            status: GoalStatus::Active,
+            priority: Priority::High,
+            created_at: now,
+            updated_at: now,
+            due_date: None,
+            parent_goal_id: None,
+            tags: vec![],
+        };
+        store.create_goal(&goal).await.unwrap();
+        store
+            .conn
+            .lock()
+            .await
+            .execute("UPDATE goals SET status = 'xyz' WHERE id = 'g1'", [])
+            .unwrap();
+        let erro = store.get_goal("g1").await.unwrap_err().to_string();
+        assert!(erro.contains("xyz"), "{erro}");
     }
 
     #[tokio::test]
@@ -1403,7 +1464,7 @@ mod tests {
         assert_eq!(store.get_goal("g-antiga").await.unwrap().title, "Antiga");
         let v: i64 = store
             .conn
-            .read()
+            .lock()
             .await
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();

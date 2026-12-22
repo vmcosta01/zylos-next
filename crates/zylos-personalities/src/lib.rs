@@ -11,6 +11,8 @@
 //! O módulo `roles` define 8 papéis de negócio padronizados para AI Employees,
 //! cada um mapeado para um personality preset e conjunto de rotinas padrão.
 
+#![forbid(unsafe_code)]
+
 /// Módulo guardrails — GuardrailEnforcer com regras declarativas por role/recurso (T8.5.5).
 pub mod guardrails;
 /// Módulo plan_first_gate — Gate de aprovação humana antes de execução (T8.5.3).
@@ -57,6 +59,20 @@ pub enum Division {
     Support,
     /// User-defined division for custom personalities.
     Custom,
+}
+
+impl Division {
+    /// Todas as divisões, na ordem do seletor do cockpit (`GET /api/v1/contrato`).
+    pub const TODAS: [Division; 8] = [
+        Division::Engineering,
+        Division::Research,
+        Division::Operations,
+        Division::Creative,
+        Division::Security,
+        Division::Management,
+        Division::Support,
+        Division::Custom,
+    ];
 }
 
 impl std::fmt::Display for Division {
@@ -317,6 +333,9 @@ pub enum PersonalityError {
     /// YAML parsing error (e.g. loading profiles from files).
     #[error("YAML parse error: {0}")]
     YamlParse(#[from] serde_yaml::Error),
+    /// A stored row has a value that does not parse (division or date).
+    #[error("Invalid stored row: {0}")]
+    InvalidRow(String),
     /// Requested personality was not found.
     #[error("Not found: {0}")]
     NotFound(String),
@@ -433,7 +452,7 @@ impl PersonalityRegistry {
             .fetch_optional(&self.pool)
             .await?;
         match row {
-            Some(r) => Ok(Some(row_to_profile(&r))),
+            Some(r) => Ok(Some(row_to_profile(&r)?)),
             None => Ok(None),
         }
     }
@@ -448,7 +467,7 @@ impl PersonalityRegistry {
             .fetch_optional(&self.pool)
             .await?;
         match row {
-            Some(r) => Ok(Some(row_to_profile(&r))),
+            Some(r) => Ok(Some(row_to_profile(&r)?)),
             None => Ok(None),
         }
     }
@@ -550,7 +569,7 @@ impl PersonalityRegistry {
         }
 
         let rows = query.fetch_all(&self.pool).await?;
-        Ok(rows.iter().map(row_to_profile).collect())
+        rows.iter().map(row_to_profile).collect()
     }
 
     /// Lists all available divisions with profile counts.
@@ -649,7 +668,15 @@ impl PersonalityRegistry {
 // Row Mapping
 // ---------------------------------------------------------------------------
 
-fn row_to_profile(row: &sqlx::sqlite::SqliteRow) -> PersonalityProfile {
+/// Required RFC 3339 column; an unreadable date is an error, not "now".
+fn data(row: &sqlx::sqlite::SqliteRow, col: &str) -> Result<DateTime<Utc>, PersonalityError> {
+    let v: String = row.get(col);
+    DateTime::parse_from_rfc3339(&v)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|e| PersonalityError::InvalidRow(format!("{col} = {v:?}: {e}")))
+}
+
+fn row_to_profile(row: &sqlx::sqlite::SqliteRow) -> Result<PersonalityProfile, PersonalityError> {
     let comm_str: String = row.get("communication_style");
     let traits_str: String = row.get("behavioral_traits");
     let expertise_str: String = row.get("expertise_domains");
@@ -657,27 +684,23 @@ fn row_to_profile(row: &sqlx::sqlite::SqliteRow) -> PersonalityProfile {
     let tags_str: String = row.get("tags");
     let division_str: String = row.get("division");
 
-    PersonalityProfile {
+    Ok(PersonalityProfile {
         id: row.get("id"),
         slug: row.get("slug"),
         display_name: row.get("display_name"),
-        division: division_str.parse().unwrap_or(Division::Custom),
+        division: division_str.parse().map_err(PersonalityError::InvalidRow)?,
         description: row.get("description"),
         system_prompt_fragment: row.get("system_prompt_fragment"),
-        communication_style: serde_json::from_str(&comm_str).unwrap_or_default(),
-        behavioral_traits: serde_json::from_str(&traits_str).unwrap_or_default(),
-        expertise_domains: serde_json::from_str(&expertise_str).unwrap_or_default(),
-        collaboration: serde_json::from_str(&collab_str).unwrap_or_default(),
-        tags: serde_json::from_str(&tags_str).unwrap_or_default(),
+        communication_style: serde_json::from_str(&comm_str)?,
+        behavioral_traits: serde_json::from_str(&traits_str)?,
+        expertise_domains: serde_json::from_str(&expertise_str)?,
+        collaboration: serde_json::from_str(&collab_str)?,
+        tags: serde_json::from_str(&tags_str)?,
         active: row.get::<i32, _>("active") != 0,
         version: row.get::<i32, _>("version") as u32,
-        created_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("created_at"))
-            .unwrap_or_else(|_| Utc::now().into())
-            .with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("updated_at"))
-            .unwrap_or_else(|_| Utc::now().into())
-            .with_timezone(&Utc),
-    }
+        created_at: data(row, "created_at")?,
+        updated_at: data(row, "updated_at")?,
+    })
 }
 
 // ---------------------------------------------------------------------------

@@ -6,12 +6,15 @@
 //! - Embedding-based similarity search
 //! - Neighborhood queries and shortest path calculations
 
+#![forbid(unsafe_code)]
+
 pub mod auto_improvement;
 pub mod context_graph;
 pub mod context_room;
 pub mod contradiction;
 pub mod document_spaces;
 pub mod error;
+pub mod forca;
 #[cfg(feature = "lancedb")]
 pub mod lancedb_adapter;
 pub mod lifecycle;
@@ -19,6 +22,7 @@ pub mod memory_agent;
 pub mod memory_kind;
 pub mod mental_models;
 pub mod migration;
+pub mod origem;
 #[cfg(feature = "qdrant")]
 pub mod qdrant_adapter;
 pub mod rerank;

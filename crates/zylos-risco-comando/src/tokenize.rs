@@ -28,10 +28,11 @@ impl Token {
         }
     }
 
-    /// The command name without its directory, so `/bin/rm` matches `rm`.
+    /// O nome do programa sem a pasta, para bater com as listas de risco.
+    /// Divide por `/` e por `\` (caminhos do Windows já trocados antes).
     pub fn basename(&self) -> String {
         self.text
-            .rsplit('/')
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or(&self.text)
             .to_string()
@@ -104,7 +105,10 @@ pub fn tokenize(command: &str) -> Vec<Token> {
         () => {
             if has_content {
                 let mut token = Token::word(std::mem::take(&mut current));
-                #[allow(unused_assignments)]
+                #[allow(
+                    unused_assignments,
+                    reason = "a atribuição vem da macro expandida e o compilador não vê o uso"
+                )]
                 {
                     if pending_redirect {
                         token.is_truncating_redirect_target = true;

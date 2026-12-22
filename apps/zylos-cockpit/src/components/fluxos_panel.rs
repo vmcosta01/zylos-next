@@ -14,7 +14,7 @@ pub const LARGURA: f64 = 168.0;
 pub const ALTURA: f64 = 56.0;
 
 /// Os tipos de bloco, com o nome que aparece no botão.
-pub const TIPOS: [(&str, &str); 8] = [
+pub const TIPOS: [(&str, &str); 10] = [
     ("entrada", "Entrada"),
     ("agente", "Agente"),
     ("ferramenta", "Ferramenta"),
@@ -23,6 +23,8 @@ pub const TIPOS: [(&str, &str); 8] = [
     ("juntar", "Juntar"),
     ("humano", "Humano"),
     ("saida", "Saída"),
+    ("chamar", "Chamar fluxo"),
+    ("encaixe", "Encaixe"),
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -80,6 +82,8 @@ pub fn config_inicial(tipo: &str) -> Value {
         }
         "juntar" => json!({"modelo": ""}),
         "humano" => json!({"mensagem": "Posso continuar?"}),
+        "chamar" => json!({"fluxo": "", "entradas": {}}),
+        "encaixe" => json!({"nome": ""}),
         _ => json!({}),
     }
 }
@@ -99,6 +103,8 @@ pub fn campos(tipo: &str) -> &'static [(&'static str, &'static str)] {
         "juntar" => &[("modelo", "Modelo de texto")],
         "humano" => &[("mensagem", "Mensagem")],
         "saida" => &[("valor", "Valor")],
+        "chamar" => &[("fluxo", "Fluxo")],
+        "encaixe" => &[("nome", "Nome do encaixe")],
         _ => &[],
     }
 }
@@ -441,6 +447,9 @@ pub fn PainelFluxos() -> impl IntoView {
     let falha = RwSignal::new(None::<String>);
     let aviso = RwSignal::new(None::<String>);
     let entradas = RwSignal::new("{}".to_string());
+    // Passo a passo (F25.1b): a execução para antes de cada nó até "Próximo passo".
+    let passo = RwSignal::new(false);
+    let exec_atual = RwSignal::new(None::<String>);
     let config_txt = RwSignal::new(String::new());
     let importar_txt = RwSignal::new(String::new());
     let exportado = RwSignal::new(None::<String>);
@@ -592,11 +601,11 @@ pub fn PainelFluxos() -> impl IntoView {
         falha.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             let c = caminho(&id, "/executar");
-            match crate::gateway_http::post_json::<Value, Value>(&c, &json!({"entradas": ent}))
-                .await
-            {
+            let corpo = json!({"entradas": ent, "passo_a_passo": passo.get_untracked()});
+            match crate::gateway_http::post_json::<Value, Value>(&c, &corpo).await {
                 Ok(v) => {
                     let eid = txt(&v["execucao_id"]);
+                    exec_atual.set(Some(eid.clone()));
                     aviso.set(Some(crate::tf!("Executando ({eid})…", "Running ({eid})…")));
                     let id2 = id.clone();
                     if let Err(e) =
@@ -606,6 +615,23 @@ pub fn PainelFluxos() -> impl IntoView {
                     }
                 }
                 Err(e) => falha.set(Some(crate::ui_error::user_message(&e))),
+            }
+        });
+    };
+
+    let proximo = move |_| {
+        let id = rascunho.get_untracked().id;
+        let Some(eid) = exec_atual.get_untracked() else {
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let c = caminho(
+                &id,
+                &format!("/execucoes/{}/continuar", crate::auth::url_encode(&eid)),
+            );
+            if let Err(e) = crate::gateway_http::post_json::<Value, Value>(&c, &json!({})).await {
+                falha.set(Some(crate::ui_error::user_message(&e)));
+                exec_atual.set(None);
             }
         });
     };
@@ -1021,6 +1047,14 @@ pub fn PainelFluxos() -> impl IntoView {
                     <textarea class="input mono" rows="2" aria-label={crate::t!("Entradas da execução (JSON)", "Run inputs (JSON)")}
                         prop:value=move || entradas.get() on:input=move |ev| entradas.set(event_target_value(&ev)) />
                     <button class="btn btn-primary" on:click=executar>{crate::t!("Executar", "Run")}</button>
+                    <label class="muted">
+                        <input type="checkbox" prop:checked=move || passo.get()
+                            on:change=move |ev| passo.set(event_target_checked(&ev)) />
+                        {crate::t!(" Passo a passo", " Step by step")}
+                    </label>
+                    {move || (passo.get() && exec_atual.get().is_some()).then(|| view! {
+                        <button class="btn btn-sm" on:click=proximo>{crate::t!("Próximo passo", "Next step")}</button>
+                    })}
                 </div>
                 <details>
                     <summary>{crate::t!("Importar (TOML, JSON do zylos ou do langflow)", "Import (TOML, zylos JSON or langflow JSON)")}</summary>

@@ -25,6 +25,8 @@ pub fn aplicar(a: Agente, sem: Option<Componente>, cerebro: Arc<dyn Cerebro>) ->
         .com_pre_parada(pre_parada::Config {
             testar: liga(Componente::PreParada),
             exigir_mudanca: false,
+            simplificar: false,
+            podar_testes: false,
         });
     if liga(Componente::JuizObjetivo) {
         a = a.com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico));

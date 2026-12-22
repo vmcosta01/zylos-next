@@ -2,7 +2,7 @@
   "versao": 1,
   "id": "0041-arquivo-grande-lido-por-faixa",
   "titulo": "arquivo de 2 MB é lido por faixa de linhas",
-  "descricao": "GLM-5.3 Flash leu a última linha de um anexo de 2 MB com arquivos.ler e inicio_linha. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "descricao": "GLM-5.3 Flash leu a última linha de um anexo de 2 MB com arquivos.ler e inicio_linha. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta. Desde a F39.57 o segundo codigo.executar (Python rotulado como Bash) pede aprovação por ter curinga no nome do programa; o caso grava a aprovação.",
   "origem": {
     "execucao_id": "343f84e4-d35f-43fa-9f63-cd33e26e52d1",
     "bot": "glmf",
@@ -216,7 +216,12 @@
       "texto": "linha 40000: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nULTIMA LINHA: fim do arquivo grande"
     }
   ],
-  "decisoes": [],
+  "decisoes": [
+    {
+      "aprovar": true,
+      "motivo": "F39.57: o código Python mandado como Bash tem nome de programa com curinga (.stdout[-500:]), que agora vai para uma pessoa; aprovado como no original"
+    }
+  ],
   "contrato": {
     "estado": "concluida",
     "ferramentas_obrigatorias": [

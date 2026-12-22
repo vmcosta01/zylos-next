@@ -37,6 +37,65 @@ const DICAS = {
   404: 'modelo ou rota inexistente: liste os ids com a ferramenta "modelos"',
 };
 
+// Resposta em stream (SSE do /v1/messages) remontada no formato sem stream. Motivo: o Cloudflare
+// na frente da GhostCLI corta com 502 aos ~110 s a resposta que não manda nenhum byte; em stream
+// os pedaços chegam desde o começo (medido em 2026-12-09: sem stream caiu aos 110 s; com stream
+// terminou aos 142 s).
+export function juntarSSE(txt) {
+  const r = { type: 'message', content: [], usage: {} };
+  let texto = '';
+  let algum = false;
+  for (const bruta of txt.split('\n')) {
+    const linha = bruta.replace(/\r$/, '');
+    if (!linha.startsWith('data:')) continue;
+    const dado = linha.slice(5).trim();
+    if (!dado || dado === '[DONE]') continue;
+    let ev;
+    try { ev = JSON.parse(dado); } catch { throw new Error(`GhostCLI mandou um pedaço do stream que não é JSON: ${dado.slice(0, 200)}`); }
+    algum = true;
+    if (ev.type === 'error' || ev.error) throw new Error(`GhostCLI (no stream): ${ev.error?.message || JSON.stringify(ev.error)}`);
+    if (ev.type === 'message_start') {
+      r.model = ev.message?.model;
+      Object.assign(r.usage, ev.message?.usage || {});
+    } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+      texto += ev.delta.text || '';
+    } else if (ev.type === 'message_delta') {
+      if (ev.delta?.stop_reason) r.stop_reason = ev.delta.stop_reason;
+      Object.assign(r.usage, ev.usage || {});
+    }
+  }
+  if (!algum) throw new Error('GhostCLI devolveu um stream vazio.');
+  r.content.push({ type: 'text', text: texto });
+  return r;
+}
+
+// Desde 2026-12-16 a GhostCLI responde 307 a todo POST em ghostcli.cloud/v1 e manda para um servidor
+// regional (us-server-….ghostcli.cloud). O fetch não segue por conta própria (redirect: 'manual'):
+// segue aqui só 307/308, de GhostCLI para GhostCLI por https, sem credencial no endereço, até MAX_SALTOS,
+// repetindo método, corpo e chave. Qualquer outro 3xx volta como erro. O TIMEOUT_MS de `chamar` vale
+// para a chamada inteira (todos os saltos juntos): é o tempo que quem pediu aceita esperar.
+const MAX_SALTOS = 3;
+const ehGhostcli = (h) => h === 'ghostcli.cloud' || h.endsWith('.ghostcli.cloud');
+const ehLocal = (h) => h === '127.0.0.1';
+function saltoPermitido(origem, destino) {
+  // Só para os testes: entre servidores falsos locais (nunca leva a chave para fora da máquina).
+  if (process.env.GHOSTCLI_SALTO_LOCAL === '1' && ehLocal(origem.hostname) && ehLocal(destino.hostname)) return true;
+  return origem.protocol === 'https:' && ehGhostcli(origem.hostname) && ehGhostcli(destino.hostname) && destino.protocol === 'https:' &&
+    destino.port === '' && destino.username === '' && destino.password === '';
+}
+
+async function buscar(url, opcoes) {
+  for (let saltos = 0; ; saltos++) {
+    const r = await fetch(url, { ...opcoes, redirect: 'manual' });
+    if (saltos >= MAX_SALTOS || (r.status !== 307 && r.status !== 308)) return r;
+    let destino;
+    try { destino = new URL(r.headers.get('location') || '', url); } catch { return r; }
+    if (!saltoPermitido(new URL(url), destino)) return r;
+    await r.body?.cancel();
+    url = destino.href;
+  }
+}
+
 async function chamar(caminho, corpo) {
   const k = chave();
   if (!k) throw new Error('GHOSTCLI_API_KEY ausente no ambiente e no registro do usuário.');
@@ -44,7 +103,7 @@ async function chamar(caminho, corpo) {
   const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   let r;
   try {
-    r = await fetch(BASE + caminho, {
+    r = await buscar(BASE + caminho, {
       method: corpo ? 'POST' : 'GET',
       headers: { 'x-api-key': k, authorization: `Bearer ${k}`, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: corpo ? JSON.stringify(corpo) : undefined,
@@ -54,9 +113,11 @@ async function chamar(caminho, corpo) {
     if (!r.ok) {
       let msg = txt.slice(0, 400);
       try { const j = JSON.parse(txt); msg = j?.error?.message || msg; } catch { /* corpo não-JSON: fica o texto */ }
+      if (r.status >= 300 && r.status < 400) msg = `redirecionamento não seguido para ${(r.headers.get('location') || '(sem destino)').slice(0, 200)}`;
       const dica = DICAS[r.status] ? ` (${DICAS[r.status]})` : '';
       throw new Error(`GhostCLI HTTP ${r.status}: ${msg}${dica}`);
     }
+    if ((r.headers.get('content-type') || '').includes('text/event-stream')) return juntarSSE(txt);
     try { return JSON.parse(txt); } catch { throw new Error(`GhostCLI devolveu resposta que não é JSON: ${txt.slice(0, 200)}`); }
   } catch (e) {
     if (e.name === 'AbortError') throw new Error(`GhostCLI não respondeu em ${Math.round(TIMEOUT_MS / 1000)} s; tente de novo ou um modelo mais rápido.`);
@@ -114,7 +175,7 @@ async function executar(nome, a = {}) {
     const ctx = anexos(a.arquivos);
     const conteudo = ctx ? `${ctx}\n\n${a.prompt}` : a.prompt;
     const modelo = a.modelo || MODELO_PADRAO;
-    const corpo = { model: modelo, max_tokens: a.max_tokens || 8000, messages: [{ role: 'user', content: conteudo }] };
+    const corpo = { model: modelo, max_tokens: a.max_tokens || 8000, stream: true, messages: [{ role: 'user', content: conteudo }] };
     if (a.sistema) corpo.system = a.sistema;
     const r = await chamar('/v1/messages', corpo);
     const texto = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');

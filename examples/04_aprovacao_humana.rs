@@ -24,6 +24,7 @@ async fn main() {
     let mut e = agente
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "financeiro".into(),
                 sistema: "Calcule descontos.".into(),
                 tarefa: "Qual é 15% de 1200?".into(),

@@ -356,10 +356,42 @@ impl Navegador {
 
     /// Abre uma aba nova e se conecta a ela.
     pub async fn nova_aba(&self) -> Resultado<Aba> {
+        self.aba_em(None).await
+    }
+
+    /// Abre uma aba num contexto só dela (como uma janela anônima): cookies e armazenamento
+    /// não se misturam com as outras abas e somem quando ela fecha.
+    pub async fn nova_aba_isolada(&self) -> Resultado<Aba> {
+        let ctx = self
+            .conexao
+            .comando(
+                None,
+                "Target.createBrowserContext",
+                json!({"disposeOnDetach": true}),
+            )
+            .await?["browserContextId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        self.aba_em(Some(ctx)).await
+    }
+
+    /// Os cookies do navegador (contexto padrão, que é o do perfil).
+    pub async fn cookies(&self) -> Resultado<Vec<Value>> {
+        let v = self
+            .conexao
+            .comando(None, "Storage.getCookies", json!({}))
+            .await?;
+        Ok(v["cookies"].as_array().cloned().unwrap_or_default())
+    }
+
+    async fn aba_em(&self, contexto: Option<String>) -> Resultado<Aba> {
         let c = &self.conexao;
-        let alvo = c
-            .comando(None, "Target.createTarget", json!({"url": "about:blank"}))
-            .await?["targetId"]
+        let mut pedido = json!({"url": "about:blank"});
+        if let Some(ctx) = &contexto {
+            pedido["browserContextId"] = json!(ctx);
+        }
+        let alvo = c.comando(None, "Target.createTarget", pedido).await?["targetId"]
             .as_str()
             .unwrap_or_default()
             .to_string();
@@ -377,6 +409,7 @@ impl Navegador {
             conexao: c.clone(),
             alvo,
             sessao,
+            contexto,
         };
         aba.cmd("Page.enable", json!({})).await?;
         aba.cmd("Runtime.enable", json!({})).await?;
@@ -389,6 +422,8 @@ pub struct Aba {
     conexao: Arc<Conexao>,
     alvo: String,
     sessao: String,
+    /// Contexto próprio (aba isolada), descartado ao fechar.
+    contexto: Option<String>,
 }
 
 /// O que sabemos de um elemento antes de clicar ou digitar.
@@ -632,10 +667,59 @@ impl Aba {
             .ok_or_else(|| ErroCdp::Protocolo("captura vazia".into()))
     }
 
+    /// Põe cookies nesta aba (no contexto dela). Cada um no formato do CDP
+    /// (`name`, `value`, `domain` ou `url`, `path`...).
+    pub async fn definir_cookies(&self, cookies: Vec<Value>) -> Resultado<()> {
+        if cookies.is_empty() {
+            return Ok(());
+        }
+        self.cmd("Network.setCookies", json!({"cookies": cookies}))
+            .await?;
+        Ok(())
+    }
+
+    /// Rola até o fim da página; devolve a altura antes e depois.
+    pub async fn rolar_ate_o_fim(&self) -> Resultado<(f64, f64)> {
+        let v = self
+            .avaliar(
+                "(() => { const a = document.documentElement.scrollHeight; window.scrollTo(0, a); return [a, document.documentElement.scrollHeight]; })()",
+            )
+            .await?;
+        Ok((v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0)))
+    }
+
+    /// Altura atual da página.
+    pub async fn altura(&self) -> Resultado<f64> {
+        Ok(self
+            .avaliar("document.documentElement.scrollHeight")
+            .await?
+            .as_f64()
+            .unwrap_or(0.0))
+    }
+
+    /// Existe um elemento com o seletor?
+    pub async fn existe(&self, seletor: &str) -> Resultado<bool> {
+        Ok(self
+            .avaliar(&format!("!!document.querySelector({})", js_texto(seletor)))
+            .await?
+            .as_bool()
+            .unwrap_or(false))
+    }
+
     pub async fn fechar(&self) -> Resultado<()> {
         self.conexao
             .comando(None, "Target.closeTarget", json!({"targetId": self.alvo}))
             .await?;
+        if let Some(ctx) = &self.contexto {
+            let _ = self
+                .conexao
+                .comando(
+                    None,
+                    "Target.disposeBrowserContext",
+                    json!({"browserContextId": ctx}),
+                )
+                .await;
+        }
         Ok(())
     }
 }

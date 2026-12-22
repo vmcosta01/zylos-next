@@ -65,6 +65,8 @@ struct Conversa {
 #[derive(Default)]
 pub struct Canais {
     conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+    /// Discord e WhatsApp nativos (F25.1k).
+    pub nativos: crate::canais_nativos::Nativos,
     /// O Telegram ligado, para mandar os cartões de projeto (F31 31.5).
     telegram: std::sync::OnceLock<Telegram>,
     /// Cartões mandados ao Telegram: número curto do botão → (quem, projeto, cartão). O
@@ -76,6 +78,15 @@ pub struct Canais {
     rodando: DashMap<String, (String, String)>,
     /// Execuções canceladas por preempção: terminam sem responder.
     preemptadas: DashMap<String, ()>,
+}
+
+impl Canais {
+    pub fn com_nativos(nativos: crate::canais_nativos::Nativos) -> Self {
+        Canais {
+            nativos,
+            ..Default::default()
+        }
+    }
 }
 
 fn preempcao_ligada() -> bool {
@@ -92,7 +103,13 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
     if msg.starts_with('/') || !preempcao_ligada() {
         return;
     }
-    let Some((id, dono)) = st.canais.rodando.get(chave).map(|v| v.value().clone()) else {
+    let Some((id, dono)) = st
+        .areas
+        .canais
+        .rodando
+        .get(chave)
+        .map(|v| v.value().clone())
+    else {
         return;
     };
     if dono != quem {
@@ -105,7 +122,7 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
         .is_some_and(|s| matches!(s, EstadoExecucao::Rodando | EstadoExecucao::Pendente));
     if rodando {
         tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
-        st.canais.preemptadas.insert(id.clone(), ());
+        st.areas.canais.preemptadas.insert(id.clone(), ());
         let _ = crate::execucoes_api::cancelar(st, &id);
     }
 }
@@ -185,6 +202,7 @@ pub async fn receber(
     }
     preemptar(st, &chave, quem, msg);
     let trava = st
+        .areas
         .canais
         .conversas
         .entry(chave.clone())
@@ -198,7 +216,7 @@ pub async fn receber(
     {
         return vec![texto(vincular(st, canal, quem, codigo.trim()).await)];
     }
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let (canal_dono, quem_dono) = (canal.to_string(), quem.to_string());
     let vinculo = tokio::task::spawn_blocking(move || v.de(&canal_dono, &quem_dono))
         .await
@@ -222,6 +240,20 @@ pub async fn receber(
         *c = Conversa::default();
         return vec![texto("Pronto, esqueci esta conversa.")];
     }
+    // F61.15: acordar o PC de casa pelo zylos que fica ligado.
+    if let Some(nome) = msg
+        .strip_prefix("/acordar")
+        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    {
+        return vec![texto(crate::acordar_api::no_canal(&eu, nome.trim()).await)];
+    }
+    // F41.15: comando com barra de um mod responde aqui, sem gastar o modelo. Mods rodam
+    // código instalado pelo dono, então só quem administra a instalação usa pelo canal.
+    if msg.starts_with('/') && c.pendente.is_none() && eu.administra_a_instalacao() {
+        if let Some(r) = crate::mods_api::comando_no_canal(msg).await {
+            return vec![texto(r)];
+        }
+    }
     let entrada = match c.pendente.clone() {
         Some(Pendente::Aprovacao(id)) => {
             let Some(aprovar) = sim(msg) else {
@@ -234,6 +266,14 @@ pub async fn receber(
                     "{} não pode decidir esta aprovação.",
                     eu.dono
                 ))];
+            }
+            if crate::execucoes_api::conferir_assinatura(st, &id, aprovar)
+                .await
+                .is_err()
+            {
+                return vec![texto(
+                    "Esta aprovação exige sua assinatura local: aprove pela caixa de aprovações no computador.",
+                )];
             }
             let d = Decisao {
                 aprovar,
@@ -276,6 +316,8 @@ pub async fn receber(
                 ))];
             }
             let inicio = Inicio {
+                vaga: crate::cotas::Vaga::Pessoa,
+                profundidade_evento: 0,
                 tarefa: msg.to_string(),
                 historico: c.historico.clone(),
                 conversa_id: Some(chave.clone()),
@@ -284,6 +326,8 @@ pub async fn receber(
                 pai: None,
                 anexos: Vec::new(),
                 quem: eu.clone(),
+                sistema: None,
+                cliente: Default::default(),
                 modo: None,
                 escolha: Default::default(),
                 fim: Default::default(),
@@ -313,7 +357,8 @@ pub async fn receber(
         return vec![texto("Não achei a execução desta conversa.")];
     };
     if let Ok(id) = entrada.execucao.lock().map(|x| x.id.clone()) {
-        st.canais
+        st.areas
+            .canais
             .rodando
             .insert(chave.clone(), (id, quem.to_string()));
     }
@@ -321,12 +366,27 @@ pub async fn receber(
     tokio::time::sleep(Duration::from_millis(20)).await;
     // Um subagente esperando alguém também para aqui (B7): o pedido vai para o canal.
     let e = esperar_fim_na_arvore(st, &entrada, ESPERA).await;
-    st.canais
+    st.areas
+        .canais
         .rodando
         .remove_if(&chave, |_, (id, _)| *id == e.id);
-    if st.canais.preemptadas.remove(&e.id).is_some() {
+    if st.areas.canais.preemptadas.remove(&e.id).is_some() {
         // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
         return Vec::new();
+    }
+    // F61.3: o Telegram, o Discord (com token do bot) e o webhook de saída têm entregador;
+    // se a resposta final não sair agora (ou a execução passar do tempo de espera), ele manda
+    // de novo.
+    if entrega_ligada(st, canal)
+        && matches!(
+            e.estado,
+            EstadoExecucao::Concluida
+                | EstadoExecucao::Falhou
+                | EstadoExecucao::Rodando
+                | EstadoExecucao::Pendente
+        )
+    {
+        crate::nao_lidas::anotar_canal(&e.id, canal, conversa);
     }
     match e.estado {
         EstadoExecucao::Concluida => {
@@ -434,7 +494,7 @@ async fn orientar_pelo_canal(
     if texto.is_empty() {
         return "Escreva a orientação depois de /orientar.".into();
     }
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let (c, q) = (canal.to_string(), quem.to_string());
     let Some(vinculo) = tokio::task::spawn_blocking(move || v.de(&c, &q))
         .await
@@ -444,7 +504,13 @@ async fn orientar_pelo_canal(
         return SEM_VINCULO.into();
     };
     let eu = vinculo.identidade();
-    let Some(id) = st.canais.rodando.get(chave).map(|v| v.value().0.clone()) else {
+    let Some(id) = st
+        .areas
+        .canais
+        .rodando
+        .get(chave)
+        .map(|v| v.value().0.clone())
+    else {
         return "Não há tarefa rodando nesta conversa.".into();
     };
     if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
@@ -471,7 +537,7 @@ async fn vincular(st: &ExecucoesState, canal: &str, quem: &str, codigo: &str) ->
     if codigo.is_empty() {
         return "Mande /vincular seguido do código que o zylos mostrou.".into();
     }
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let (canal, quem, codigo) = (canal.to_string(), quem.to_string(), codigo.to_string());
     match tokio::task::spawn_blocking(move || v.vincular(&codigo, &canal, &quem)).await {
         Ok(Ok(Some(vin))) => format!(
@@ -502,7 +568,13 @@ pub async fn receber_botao(
     execucao: &str,
 ) -> Vec<Resposta> {
     let chave = format!("{canal}:{conversa}");
-    let atual = match st.canais.conversas.get(&chave).map(|c| c.value().clone()) {
+    let atual = match st
+        .areas
+        .canais
+        .conversas
+        .get(&chave)
+        .map(|c| c.value().clone())
+    {
         Some(c) => c.lock().await.pendente.clone(),
         None => None,
     };
@@ -548,7 +620,7 @@ async fn post_webhook(
         .get("x-zylos-segredo")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if !iguais(veio.as_bytes(), segredo.as_bytes()) {
+    if !crate::tempo_constante::iguais(veio.as_bytes(), segredo.as_bytes()) {
         return problema_simples(
             StatusCode::UNAUTHORIZED,
             "segredo-errado",
@@ -568,11 +640,6 @@ async fn post_webhook(
     let canal = v["canal"].as_str().unwrap_or("webhook");
     let r = receber(&st, canal, conversa, &bot, quem, msg).await;
     Json(json!({"respostas": r})).into_response()
-}
-
-/// Comparação em tempo constante.
-fn iguais(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 
 /// Configuração do Telegram.
@@ -632,9 +699,22 @@ impl Telegram {
     }
 }
 
+/// Grava o recibo de saída antes do envio. Retorna erro em texto se bloqueado.
+fn recibo(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::Conector, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 /// Partes de até 4000 caracteres (o Telegram aceita 4096).
+/// Parte em pedaços de 4000 caracteres, já limpo para a tela (F58.5: ANSI, controles, bidi).
 fn partir(t: &str) -> Vec<String> {
-    let cs: Vec<char> = t.chars().collect();
+    let cs: Vec<char> = zylos_egress::tela::limpar(t).chars().collect();
     cs.chunks(4000).map(|c| c.iter().collect()).collect()
 }
 
@@ -648,7 +728,27 @@ pub(crate) async fn enviar_texto(
     let mut ok = true;
     for parte in partir(texto) {
         let corpo = serde_json::json!({"chat_id": chat, "text": parte});
-        match cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+        let url = tg.url("sendMessage");
+        let bytes = match serde_json::to_vec(&corpo) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(erro = %e, "telegram: falha ao serializar corpo");
+                ok = false;
+                continue;
+            }
+        };
+        if let Err(e) = recibo(&url, &bytes, "canal:telegram") {
+            tracing::warn!(erro = %e, "telegram: sendMessage bloqueado");
+            ok = false;
+            continue;
+        }
+        match cli
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
             Ok(r) if r.status().is_success() => {}
             Ok(r) => {
                 tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
@@ -663,9 +763,28 @@ pub(crate) async fn enviar_texto(
     ok
 }
 
-async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
+async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) -> bool {
+    enviar_com(cli, tg, chat, r, None).await
+}
+
+/// Como [`enviar`]; um texto com `lida` (id da execução) leva o botão "✓ Lida" (F61.3).
+/// `true` se o Telegram aceitou todas as partes.
+async fn enviar_com(
+    cli: &reqwest::Client,
+    tg: &Telegram,
+    chat: i64,
+    r: &Resposta,
+    lida: Option<&str>,
+) -> bool {
     let (t, teclado) = match r {
-        Resposta::Texto { texto } => (texto.clone(), None),
+        Resposta::Texto { texto } => (
+            texto.clone(),
+            lida.map(|id| {
+                json!({"inline_keyboard": [[
+                    {"text": "✓ Lida", "callback_data": format!("{BOTAO_LIDA}{id}")}
+                ]]})
+            }),
+        ),
         Resposta::Aprovacao { texto, execucao_id } => (
             texto.clone(),
             Some(json!({"inline_keyboard": [[
@@ -690,6 +809,7 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
     };
     let partes = partir(&t);
     let n = partes.len();
+    let mut chegou = true;
     for (i, p) in partes.into_iter().enumerate() {
         let mut corpo = json!({"chat_id": chat, "text": p});
         if i + 1 == n {
@@ -697,16 +817,95 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
                 corpo["reply_markup"] = k.clone();
             }
         }
-        if let Err(e) = cli.post(tg.url("sendMessage")).json(&corpo).send().await {
-            tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
+        let url = tg.url("sendMessage");
+        let bytes = match serde_json::to_vec(&corpo) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(erro = %e, "telegram: falha ao serializar corpo");
+                chegou = false;
+                continue;
+            }
+        };
+        if let Err(e) = recibo(&url, &bytes, "canal:telegram") {
+            tracing::warn!(erro = %e, "telegram: sendMessage bloqueado");
+            chegou = false;
+            continue;
+        }
+        match cli
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {}
+            Ok(r) => {
+                tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
+                chegou = false;
+            }
+            Err(e) => {
+                tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
+                chegou = false;
+            }
         }
     }
+    chegou
+}
+
+/// `callback_data` do botão "✓ Lida": `lida:<id da execução>`.
+const BOTAO_LIDA: &str = "lida:";
+
+/// Manda as respostas; a última, se for texto e houver resultado anotado desta conversa,
+/// leva o botão "✓ Lida" e conta como entregue (ou fica para o entregador).
+async fn enviar_respostas(cli: &reqwest::Client, tg: &Telegram, chat: i64, respostas: &[Resposta]) {
+    let n = respostas.len();
+    let ultima_texto = matches!(respostas.last(), Some(Resposta::Texto { .. }));
+    let lida = ultima_texto
+        .then(|| crate::nao_lidas::a_entregar_na_conversa("telegram", &chat.to_string()))
+        .flatten();
+    for (i, r) in respostas.iter().enumerate() {
+        let id = lida.as_deref().filter(|_| i + 1 == n);
+        let chegou = enviar_com(cli, tg, chat, r, id).await;
+        if let Some(id) = id {
+            crate::nao_lidas::entrega(id, chegou);
+        }
+    }
+}
+
+/// F61.3: de minuto em minuto, manda de novo ao Telegram os resultados que não chegaram.
+fn ligar_entregador(tg: Telegram) {
+    tokio::spawn(async move {
+        let cli = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap_or_default();
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            for (id, item) in crate::nao_lidas::para_entregar("telegram") {
+                let Some(chat) = item
+                    .canal
+                    .as_ref()
+                    .and_then(|c| c.conversa.parse::<i64>().ok())
+                else {
+                    continue;
+                };
+                if tg.chats.as_ref().is_some_and(|ok| !ok.contains(&chat)) {
+                    continue;
+                }
+                let r = Resposta::Texto {
+                    texto: format!("Resultado pronto ({}):\n\n{}", item.tarefa, item.texto),
+                };
+                let chegou = enviar_com(&cli, &tg, chat, &r, Some(&id)).await;
+                crate::nao_lidas::entrega(&id, chegou);
+            }
+        }
+    });
 }
 
 /// Liga o Telegram por long polling. Roda até o processo acabar. O primeiro Telegram
 /// ligado também recebe os cartões dos projetos (F31 31.5).
 pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()> {
-    let _ = st.canais.telegram.set(tg.clone());
+    let _ = st.areas.canais.telegram.set(tg.clone());
     tokio::spawn(async move {
         let cli = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
@@ -736,15 +935,27 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                 offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
                 let mut pr_botao = None;
                 let mut cartao = None;
+                let mut lida = None;
                 let (chat, quem, texto, botao) = if let Some(cb) = u.get("callback_query") {
                     let dado = cb["data"].as_str().unwrap_or("");
                     pr_botao = botao_pr(dado);
                     cartao = botao_do_cartao(dado);
-                    let _ = cli
-                        .post(tg.url("answerCallbackQuery"))
-                        .json(&json!({"callback_query_id": cb["id"]}))
-                        .send()
-                        .await;
+                    lida = dado.strip_prefix(BOTAO_LIDA).map(str::to_string);
+                    let acq_url = tg.url("answerCallbackQuery");
+                    let acq_corpo = json!({"callback_query_id": cb["id"]});
+                    if let Ok(acq_bytes) = serde_json::to_vec(&acq_corpo) {
+                        match recibo(&acq_url, &acq_bytes, "canal:telegram") {
+                            Ok(()) => {
+                                let _ = cli
+                                    .post(&acq_url)
+                                    .header("content-type", "application/json")
+                                    .body(acq_bytes)
+                                    .send()
+                                    .await;
+                            }
+                            Err(e) => tracing::warn!("telegram: aviso não enviado: {e}"),
+                        }
+                    }
                     (
                         cb["message"]["chat"]["id"].as_i64(),
                         cb["from"]["id"].to_string(),
@@ -785,6 +996,44 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     });
                     continue;
                 }
+                if let Some(id) = lida {
+                    let (tg, cli, st) = (tg.clone(), cli.clone(), st.clone());
+                    tokio::spawn(async move {
+                        // Só quem está vinculado à dona tira a marca (num grupo, outra
+                        // pessoa do chat não).
+                        let v = st.seguranca.vinculos.clone();
+                        let q = quem.clone();
+                        let eu = tokio::task::spawn_blocking(move || v.de("telegram", &q))
+                            .await
+                            .ok()
+                            .flatten()
+                            .map(|v| v.identidade());
+                        let marcou = eu.is_some_and(|eu| {
+                            crate::nao_lidas::lida_na_conversa(
+                                &id,
+                                "telegram",
+                                &chat.to_string(),
+                                &eu.tenant,
+                                &eu.dono,
+                            )
+                        });
+                        let texto = if marcou {
+                            "Marcada como lida."
+                        } else {
+                            "Nada a marcar: já estava lida ou não é sua."
+                        };
+                        enviar(
+                            &cli,
+                            &tg,
+                            chat,
+                            &Resposta::Texto {
+                                texto: texto.into(),
+                            },
+                        )
+                        .await;
+                    });
+                    continue;
+                }
                 let (st, tg, cli) = (st.clone(), tg.clone(), cli.clone());
                 if let Some((n, o)) = cartao {
                     tokio::spawn(async move {
@@ -794,11 +1043,21 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     continue;
                 }
                 tokio::spawn(async move {
-                    let _ = cli
-                        .post(tg.url("sendChatAction"))
-                        .json(&json!({"chat_id": chat, "action": "typing"}))
-                        .send()
-                        .await;
+                    let sca_url = tg.url("sendChatAction");
+                    let sca_corpo = json!({"chat_id": chat, "action": "typing"});
+                    if let Ok(sca_bytes) = serde_json::to_vec(&sca_corpo) {
+                        match recibo(&sca_url, &sca_bytes, "canal:telegram") {
+                            Ok(()) => {
+                                let _ = cli
+                                    .post(&sca_url)
+                                    .header("content-type", "application/json")
+                                    .body(sca_bytes)
+                                    .send()
+                                    .await;
+                            }
+                            Err(e) => tracing::warn!("telegram: aviso não enviado: {e}"),
+                        }
+                    }
                     let conversa = chat.to_string();
                     let respostas = match botao {
                         Some((aprovar, id)) => {
@@ -807,9 +1066,7 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                         }
                         None => receber(&st, "telegram", &conversa, &tg.bot, &quem, &texto).await,
                     };
-                    for r in respostas {
-                        enviar(&cli, &tg, chat, &r).await;
-                    }
+                    enviar_respostas(&cli, &tg, chat, &respostas).await;
                 });
             }
         }
@@ -819,28 +1076,34 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
 /// Manda um aviso (sem conversa) aos chats do Telegram listados em `ZYLOS_TELEGRAM_CHATS`.
 /// Com `*` (todos) não manda: não há lista de quem recebe. Devolve para quantos chats foi.
 pub async fn avisar(texto: &str) -> usize {
-    let Some(tg) = Telegram::do_ambiente() else {
-        return 0;
-    };
-    let Some(chats) = tg.chats.clone() else {
-        return 0;
-    };
-    let cli = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap_or_default();
-    let r = Resposta::Texto {
-        texto: texto.to_string(),
-    };
-    for chat in &chats {
-        enviar(&cli, &tg, *chat, &r).await;
-    }
-    chats.len()
+    entregar(crate::presenca::Aviso::Texto(texto.to_string())).await
 }
 
 /// F37.1: manda um pedido de sim da fila de PRs, com os botões, aos chats listados. Com `*`
 /// não manda (não há lista de quem pode aprovar). Devolve para quantos chats foi.
 pub async fn avisar_pr(texto: &str, numero: u64, sha: &str) -> usize {
+    entregar(crate::presenca::Aviso::Pr {
+        texto: texto.to_string(),
+        numero,
+        sha: sha.to_string(),
+    })
+    .await
+}
+
+/// F56.10: com a pessoa no cockpit, o aviso fica guardado (o liberador manda quando ela sai);
+/// conta os chats do mesmo jeito, para quem chamou saber que vai chegar.
+async fn entregar(aviso: crate::presenca::Aviso) -> usize {
+    let Some(chats) = Telegram::do_ambiente().and_then(|tg| tg.chats) else {
+        return 0;
+    };
+    match crate::presenca::guardar_se_presente(aviso) {
+        Some(aviso) => enviar_agora(aviso).await,
+        None => chats.len(),
+    }
+}
+
+/// Manda o aviso já, a todos os chats listados. Devolve para quantos foi.
+pub async fn enviar_agora(aviso: crate::presenca::Aviso) -> usize {
     let Some(tg) = Telegram::do_ambiente() else {
         return 0;
     };
@@ -851,10 +1114,11 @@ pub async fn avisar_pr(texto: &str, numero: u64, sha: &str) -> usize {
         .timeout(Duration::from_secs(30))
         .build()
         .unwrap_or_default();
-    let r = Resposta::PedidoPr {
-        texto: texto.to_string(),
-        numero,
-        sha: sha.to_string(),
+    let r = match aviso {
+        crate::presenca::Aviso::Texto(texto) => Resposta::Texto { texto },
+        crate::presenca::Aviso::Pr { texto, numero, sha } => {
+            Resposta::PedidoPr { texto, numero, sha }
+        }
     };
     for chat in &chats {
         enviar(&cli, &tg, *chat, &r).await;
@@ -896,10 +1160,135 @@ fn botao(dado: &str) -> Option<(bool, String)> {
     Some((aprovar, id.to_string()))
 }
 
+/// F61.3: se o canal tem como mandar de novo um resultado não lido. WhatsApp fica de fora
+/// (a parte da Meta espera o celular, F29).
+fn entrega_ligada(st: &ExecucoesState, canal: &str) -> bool {
+    match canal {
+        "telegram" => true,
+        "discord" => st
+            .areas
+            .canais
+            .nativos
+            .discord
+            .as_ref()
+            .is_some_and(|d| d.token_bot.is_some()),
+        "whatsapp" => false,
+        _ => webhook_saida().is_some(),
+    }
+}
+
+/// Webhook de saída (F61.3): `ZYLOS_CANAIS_WEBHOOK_SAIDA` (http ou https), assinado com
+/// `ZYLOS_CANAIS_SEGREDO`. `(url, segredo)`.
+pub fn webhook_saida() -> Option<(String, String)> {
+    let url = crate::bots_api::ambiente("ZYLOS_CANAIS_WEBHOOK_SAIDA")
+        .map(|s| s.trim().to_string())
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))?;
+    let segredo = crate::bots_api::ambiente("ZYLOS_CANAIS_SEGREDO").filter(|s| s.len() >= 16)?;
+    Some((url, segredo))
+}
+
+/// `sha256=<hex>`: HMAC-SHA256 do corpo com o segredo, no cabeçalho `x-zylos-assinatura`.
+pub fn assinar(segredo: &str, corpo: &[u8]) -> String {
+    use hmac::{Hmac, Mac};
+    let mut m = <Hmac<sha2::Sha256> as Mac>::new_from_slice(segredo.as_bytes())
+        .expect("HMAC aceita chave de qualquer tamanho");
+    m.update(corpo);
+    format!("sha256={}", hex::encode(m.finalize().into_bytes()))
+}
+
+/// Manda um resultado não lido ao webhook de saída: `POST {tipo: "resultado", canal,
+/// conversa, execucao, tarefa, estado, texto}`. `true` com resposta 2xx.
+pub async fn entregar_webhook(
+    cli: &reqwest::Client,
+    (url, segredo): (&str, &str),
+    id: &str,
+    item: &crate::nao_lidas::Item,
+) -> bool {
+    let Some(c) = item.canal.as_ref() else {
+        return false;
+    };
+    let corpo = json!({
+        "tipo": "resultado",
+        "canal": c.canal,
+        "conversa": c.conversa,
+        "execucao": id,
+        "tarefa": item.tarefa,
+        "estado": item.estado,
+        "texto": item.texto,
+    });
+    let Ok(bytes) = serde_json::to_vec(&corpo) else {
+        return false;
+    };
+    if let Err(e) = recibo(url, &bytes, "canal:webhook") {
+        tracing::warn!("{e}");
+        return false;
+    }
+    cli.post(url)
+        .header("content-type", "application/json")
+        .header("x-zylos-assinatura", assinar(segredo, &bytes))
+        .body(bytes)
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
+}
+
+/// Entregador do Discord e do webhook de saída: a cada minuto, o que está pronto e ainda não
+/// chegou (mesmas regras do Telegram: espera crescente, desiste em 24 h).
+fn ligar_entregador_outros(st: ExecucoesState) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            for (id, item) in crate::nao_lidas::para_entregar_fora_do_telegram() {
+                let Some(c) = item.canal.as_ref() else {
+                    continue;
+                };
+                let texto = format!("Resultado pronto ({}):\n\n{}", item.tarefa, item.texto);
+                let chegou = match c.canal.as_str() {
+                    "discord" => match st.areas.canais.nativos.discord.as_ref() {
+                        Some(dc) => {
+                            crate::canais_nativos::entregar_discord(
+                                &st.cliente,
+                                dc,
+                                &c.conversa,
+                                &texto,
+                            )
+                            .await
+                        }
+                        None => continue,
+                    },
+                    "whatsapp" => continue,
+                    _ => match webhook_saida() {
+                        Some((url, segredo)) => {
+                            entregar_webhook(&st.cliente, (&url, &segredo), &id, &item).await
+                        }
+                        None => continue,
+                    },
+                };
+                crate::nao_lidas::entrega(&id, chegou);
+            }
+        }
+    });
+}
+
 /// Liga os canais configurados no ambiente.
 pub fn ligar(st: &ExecucoesState) {
+    let discord_com_token = st
+        .areas
+        .canais
+        .nativos
+        .discord
+        .as_ref()
+        .is_some_and(|d| d.token_bot.is_some());
+    if discord_com_token || webhook_saida().is_some() {
+        ligar_entregador_outros(st.clone());
+    }
     if let Some(tg) = Telegram::do_ambiente() {
-        telegram(st.clone(), tg);
+        telegram(st.clone(), tg.clone());
+        ligar_entregador(tg);
+        // F56.10: os avisos guardados enquanto a pessoa estava no cockpit.
+        crate::presenca::ligar_liberador(|aviso| async move {
+            enviar_agora(aviso).await;
+        });
     }
 }
 
@@ -954,7 +1343,7 @@ pub(crate) async fn cartao_no_telegram(
     projeto: &str,
     c: &zylos_empresa::projeto::Cartao,
 ) {
-    let Some(tg) = st.canais.telegram.get() else {
+    let Some(tg) = st.areas.canais.telegram.get() else {
         return;
     };
     let Some(chats) = tg.chats.as_ref().filter(|c| !c.is_empty()) else {
@@ -964,11 +1353,13 @@ pub(crate) async fn cartao_no_telegram(
         return;
     }
     let n = st
+        .areas
         .canais
         .proximo_cartao
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
-    st.canais
+    st.areas
+        .canais
         .cartoes
         .insert(n, (quem.clone(), projeto.to_string(), c.id));
     let (texto, teclado) = mensagem_do_cartao(projeto, c, n);
@@ -978,7 +1369,25 @@ pub(crate) async fn cartao_no_telegram(
         .unwrap_or_default();
     for chat in chats {
         let corpo = json!({"chat_id": chat, "text": texto, "reply_markup": teclado});
-        if let Err(e) = cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+        let url = tg.url("sendMessage");
+        let bytes = match serde_json::to_vec(&corpo) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(erro = %e, "telegram: falha ao serializar cartão");
+                continue;
+            }
+        };
+        if let Err(e) = recibo(&url, &bytes, "canal:telegram") {
+            tracing::warn!(erro = %e, "telegram: cartão bloqueado");
+            continue;
+        }
+        if let Err(e) = cli
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
             tracing::warn!(erro = %e.without_url(), "telegram: cartão não foi");
         }
     }
@@ -991,6 +1400,7 @@ pub(crate) fn telegram_para_avisos(
 ) -> bool {
     quem.tenant == zylos_agente::TENANT_LOCAL
         && st
+            .areas
             .canais
             .telegram
             .get()
@@ -1007,7 +1417,7 @@ pub(crate) async fn aviso_no_telegram(
     if !telegram_para_avisos(st, quem) {
         return;
     }
-    let Some(tg) = st.canais.telegram.get() else {
+    let Some(tg) = st.areas.canais.telegram.get() else {
         return;
     };
     let cli = reqwest::Client::builder()
@@ -1029,7 +1439,7 @@ pub(crate) async fn aviso_no_telegram(
 
 /// A pessoa tocou num botão de cartão no Telegram: responde o cartão no projeto.
 async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) -> String {
-    let Some((quem, projeto, id)) = st.canais.cartoes.get(&numero).map(|v| v.clone()) else {
+    let Some((quem, projeto, id)) = st.areas.canais.cartoes.get(&numero).map(|v| v.clone()) else {
         return "Esse cartão não está mais aqui (o gateway reiniciou?). Responda no projeto."
             .into();
     };
@@ -1057,6 +1467,20 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assinatura_do_webhook_e_hmac_sha256() {
+        assert_eq!(
+            assinar("segredo-de-teste-1234", br#"{"a":1}"#),
+            "sha256=c90eb1a156ab8c05d6ab424c5224564d5315efef901adb65c7caf699bd17ad3f"
+        );
+    }
+
+    #[test]
+    fn telegram_recebe_texto_limpo() {
+        // F58.5: ANSI, retorno de carro e bidi não chegam ao Telegram.
+        assert_eq!(partir("ok\x1b[31m\r\u{202E}x"), vec!["ok\nx".to_string()]);
+    }
 
     #[test]
     fn botoes_da_fila_de_prs() {

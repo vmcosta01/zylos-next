@@ -29,7 +29,7 @@ use zylos_agente::avaliacao::{self, Caso, Criterio, Dataset, Juiz, JuizModelo, N
 use zylos_agente::LimitesPedidos;
 
 use crate::execucoes_api::{cancelar, iniciar, problema_simples, ExecucoesState, Inicio};
-use crate::identidade::{pasta_do_tenant, Identidade};
+use crate::identidade::Identidade;
 
 /// Casos rodando ao mesmo tempo num experimento.
 const PARALELO: usize = 3;
@@ -50,18 +50,11 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/experimentos/:id", get(ler_experimento))
 }
 
-fn pasta(st: &ExecucoesState, tenant: &str, tipo: &str) -> PathBuf {
-    if tenant == zylos_agente::TENANT_LOCAL {
-        st.avaliacoes.join(tipo)
-    } else {
-        st.avaliacoes
-            .join(".tenants")
-            .join(pasta_do_tenant(tenant))
-            .join(tipo)
-    }
+pub(crate) fn pasta(st: &ExecucoesState, tenant: &str, tipo: &str) -> PathBuf {
+    crate::identidade::raiz_do_tenant(&st.areas.avaliacoes, tenant).join(tipo)
 }
 
-fn sem_permissao() -> Response {
+pub(crate) fn sem_permissao() -> Response {
     problema_simples(
         StatusCode::FORBIDDEN,
         "sem-permissao",
@@ -70,7 +63,7 @@ fn sem_permissao() -> Response {
     )
 }
 
-fn id_valido(id: &str) -> bool {
+pub(crate) fn id_valido(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -78,7 +71,7 @@ fn id_valido(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn ruim(detalhe: impl Into<String>) -> Response {
+pub(crate) fn ruim(detalhe: impl Into<String>) -> Response {
     problema_simples(
         StatusCode::BAD_REQUEST,
         "pedido-invalido",
@@ -87,7 +80,7 @@ fn ruim(detalhe: impl Into<String>) -> Response {
     )
 }
 
-fn nao_achou(o_que: &str, id: &str) -> Response {
+pub(crate) fn nao_achou(o_que: &str, id: &str) -> Response {
     problema_simples(
         StatusCode::NOT_FOUND,
         "nao-encontrado",
@@ -96,7 +89,7 @@ fn nao_achou(o_que: &str, id: &str) -> Response {
     )
 }
 
-fn erro_interno(e: impl std::fmt::Display) -> Response {
+pub(crate) fn erro_interno(e: impl std::fmt::Display) -> Response {
     tracing::warn!(erro = %e, "avaliações");
     problema_simples(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -106,7 +99,7 @@ fn erro_interno(e: impl std::fmt::Display) -> Response {
     )
 }
 
-fn ler<T: for<'de> Deserialize<'de>>(dir: &Caminho, id: &str) -> Option<T> {
+pub(crate) fn ler<T: for<'de> Deserialize<'de>>(dir: &Caminho, id: &str) -> Option<T> {
     if !id_valido(id) {
         return None;
     }
@@ -114,14 +107,14 @@ fn ler<T: for<'de> Deserialize<'de>>(dir: &Caminho, id: &str) -> Option<T> {
     serde_json::from_str(&t).ok()
 }
 
-fn gravar<T: Serialize>(dir: &Caminho, id: &str, v: &T) -> std::io::Result<()> {
+pub(crate) fn gravar<T: Serialize>(dir: &Caminho, id: &str, v: &T) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{id}.json.tmp"));
     std::fs::write(&tmp, serde_json::to_vec_pretty(v)?)?;
     std::fs::rename(tmp, dir.join(format!("{id}.json")))
 }
 
-fn todos<T: for<'de> Deserialize<'de>>(dir: &Caminho) -> Vec<T> {
+pub(crate) fn todos<T: for<'de> Deserialize<'de>>(dir: &Caminho) -> Vec<T> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -474,7 +467,11 @@ async fn criar_experimento(
         .into_response()
 }
 
-async fn rodar_um(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a avaliação recebe todos os dados do fluxo de uma vez"
+)]
+pub(crate) async fn rodar_um(
     st: &ExecucoesState,
     quem: &Identidade,
     lado: usize,
@@ -482,8 +479,11 @@ async fn rodar_um(
     caso: &Caso,
     juiz: Option<&dyn Juiz>,
     limites: &LimitesPedidos,
+    sistema: Option<String>,
 ) -> Rodada {
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Automatica,
+        profundidade_evento: 0,
         tarefa: caso.entrada.clone(),
         historico: Vec::new(),
         conversa_id: None,
@@ -492,6 +492,8 @@ async fn rodar_um(
         pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
+        sistema,
+        cliente: Default::default(),
         modo: None,
         escolha: Default::default(),
         fim: Default::default(),
@@ -519,7 +521,10 @@ async fn rodar_um(
     let limite = Duration::from_secs(limites.max_segundos.unwrap_or(600).saturating_add(30));
     let e = crate::execucoes_api::esperar_fim(&entrada, limite, true).await;
     if !e.estado.terminou() {
-        let _ = cancelar(st, &id);
+        let cancelou = cancelar(st, &id).status();
+        if !cancelou.is_success() {
+            tracing::warn!(execucao = %id, status = %cancelou, "avaliação: cancelamento recusado");
+        }
         r.erro = Some(if e.estado.aguardando() {
             "a execução parou pedindo aprovação ou resposta; nos experimentos ela é cancelada"
                 .into()
@@ -561,15 +566,18 @@ async fn rodar(
         .flat_map(|(i, l)| casos.iter().map(move |c| (i, l.bot.clone(), c.clone())))
         .collect();
     let pares = x.pares();
-    let mut fluxo = futures_util::stream::iter(trabalhos)
-        .map(|(i, bot, caso)| {
-            let st = st.clone();
-            let juiz = juiz.clone();
-            let limites = limites.clone();
-            let quem = quem.clone();
-            async move { rodar_um(&st, &quem, i, &bot, &caso, juiz.as_deref(), &limites).await }
-        })
-        .buffer_unordered(PARALELO);
+    let mut fluxo =
+        futures_util::stream::iter(trabalhos)
+            .map(|(i, bot, caso)| {
+                let st = st.clone();
+                let juiz = juiz.clone();
+                let limites = limites.clone();
+                let quem = quem.clone();
+                async move {
+                    rodar_um(&st, &quem, i, &bot, &caso, juiz.as_deref(), &limites, None).await
+                }
+            })
+            .buffer_unordered(PARALELO);
     while let Some(r) = fluxo.next().await {
         x.rodadas.push(r);
         x.resumo = resumir(&pares, &x.rodadas);

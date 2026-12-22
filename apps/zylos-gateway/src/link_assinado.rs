@@ -53,13 +53,7 @@ pub fn conferir(chave: &[u8], token: &str, agora: i64) -> Option<Conteudo> {
     let (corpo, assinatura) = token.split_once('.')?;
     let veio = b64().decode(assinatura).ok()?;
     let certa = hmac_sha256(chave, corpo.as_bytes());
-    if veio.len() != certa.len()
-        || veio
-            .iter()
-            .zip(certa.iter())
-            .fold(0u8, |a, (x, y)| a | (x ^ y))
-            != 0
-    {
+    if !crate::tempo_constante::iguais(&veio, &certa) {
         return None;
     }
     let c: Conteudo = serde_json::from_slice(&b64().decode(corpo).ok()?).ok()?;

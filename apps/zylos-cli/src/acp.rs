@@ -105,11 +105,24 @@ fn locais(args: &Value, cwd: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+/// O texto das partes de uma mensagem, sem o raciocínio do modelo (esse vai como
+/// `agent_thought_chunk`; misturado, o editor mostrava o pensamento como resposta e repetia o
+/// final, aceite de 2026-12-08).
 fn texto_das_partes(m: &Value) -> String {
+    partes_do_tipo(m, |t| t != "raciocinio")
+}
+
+/// O raciocínio visível da mensagem (partes `raciocinio`).
+fn raciocinio_das_partes(m: &Value) -> String {
+    partes_do_tipo(m, |t| t == "raciocinio")
+}
+
+fn partes_do_tipo(m: &Value, quer: impl Fn(&str) -> bool) -> String {
     m["partes"]
         .as_array()
         .map(|ps| {
             ps.iter()
+                .filter(|p| quer(p["tipo"].as_str().unwrap_or("texto")))
                 .filter_map(|p| p["texto"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -446,6 +459,10 @@ impl Motor for MotorGateway {
             for m in msgs.iter().skip(vistas) {
                 match m["papel"].as_str() {
                     Some("assistente") => {
+                        let r = raciocinio_das_partes(m);
+                        if !r.trim().is_empty() {
+                            s.pensamento(&r);
+                        }
                         let t = texto_das_partes(m);
                         if !t.trim().is_empty() {
                             s.texto(&t);
@@ -574,6 +591,21 @@ pub async fn acp(base: &str, bot: &str) -> Result<()> {
 mod tests {
     use super::*;
     use axum::extract::{Path, State};
+
+    #[test]
+    fn raciocinio_nao_vira_resposta() {
+        let m = json!({"papel": "assistente", "partes": [
+            {"tipo": "raciocinio", "texto": "Okay, the user wants 144."},
+            {"tipo": "texto", "texto": "144"}
+        ]});
+        assert_eq!(texto_das_partes(&m), "144");
+        assert_eq!(raciocinio_das_partes(&m), "Okay, the user wants 144.");
+        // Parte sem tipo conta como texto.
+        assert_eq!(
+            texto_das_partes(&json!({"partes": [{"texto": "oi"}]})),
+            "oi"
+        );
+    }
     use axum::routing::{get, post};
     use axum::{Json, Router};
     use zylos_acp::cliente::{opcao_por_tipo, Anfitriao, ClienteAcp};

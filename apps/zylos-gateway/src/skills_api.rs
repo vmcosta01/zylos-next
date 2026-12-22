@@ -323,8 +323,9 @@ fn raizes_dos_agentes() -> Vec<PathBuf> {
 const MAX_INSTRUCOES: usize = 60_000;
 
 /// A lista de `GET /skills/instaladas` para estas pastas.
-fn listar_instaladas(raizes: &[PathBuf]) -> serde_json::Value {
-    let lista: Vec<serde_json::Value> = zylos_ferramentas::skills::descobrir(raizes)
+/// Só as skills globais e as do inquilino `tenant` (as de outro inquilino ficam de fora).
+fn listar_instaladas(raizes: &[PathBuf], tenant: &str) -> serde_json::Value {
+    let lista: Vec<serde_json::Value> = zylos_ferramentas::skills::descobrir(raizes, Some(tenant))
         .iter()
         .map(|s| {
             serde_json::json!({
@@ -341,8 +342,8 @@ fn listar_instaladas(raizes: &[PathBuf]) -> serde_json::Value {
 }
 
 /// Uma skill com as instruções (cortadas em `MAX_INSTRUCOES`), se existir nestas pastas.
-fn ler_instalada(raizes: &[PathBuf], nome: &str) -> Option<serde_json::Value> {
-    let s = zylos_ferramentas::skills::descobrir(raizes)
+fn ler_instalada(raizes: &[PathBuf], tenant: &str, nome: &str) -> Option<serde_json::Value> {
+    let s = zylos_ferramentas::skills::descobrir(raizes, Some(tenant))
         .into_iter()
         .find(|s| s.nome == nome)?;
     let mut conteudo = std::fs::read_to_string(&s.arquivo).unwrap_or_default();
@@ -362,24 +363,113 @@ fn ler_instalada(raizes: &[PathBuf], nome: &str) -> Option<serde_json::Value> {
 }
 
 /// `GET /skills/instaladas` — as skills instaladas que os agentes enxergam.
-async fn get_instaladas(_quem: Identidade) -> Response {
+async fn get_instaladas(quem: Identidade) -> Response {
     let raizes = raizes_dos_agentes();
-    let corpo = tokio::task::spawn_blocking(move || listar_instaladas(&raizes))
+    let corpo = tokio::task::spawn_blocking(move || listar_instaladas(&raizes, &quem.tenant))
         .await
         .unwrap_or_else(|_| serde_json::json!({"skills": [], "pastas": []}));
     Json(corpo).into_response()
 }
 
 /// `GET /skills/instaladas/:nome` — a skill com as instruções.
-async fn get_instalada(_quem: Identidade, UrlPath(nome): UrlPath<String>) -> Response {
+async fn get_instalada(quem: Identidade, UrlPath(nome): UrlPath<String>) -> Response {
     let raizes = raizes_dos_agentes();
-    let achada = tokio::task::spawn_blocking(move || ler_instalada(&raizes, &nome))
+    let achada = tokio::task::spawn_blocking(move || ler_instalada(&raizes, &quem.tenant, &nome))
         .await
         .ok()
         .flatten();
     match achada {
         Some(corpo) => Json(corpo).into_response(),
         None => problema(StatusCode::NOT_FOUND, "skill não encontrada"),
+    }
+}
+
+/// Pedido de prévia ou de instalação de uma skill de fora (F51.5 no cockpit).
+#[derive(Debug, Deserialize)]
+struct PedidoImportar {
+    /// URL `https://` de um repositório git (pasta do servidor não é aceita aqui).
+    fonte: String,
+    /// Nome ou caminho relativo da skill, quando a fonte é um catálogo.
+    #[serde(default)]
+    nome: Option<String>,
+    /// Só na instalação: a impressão que a prévia mostrou.
+    #[serde(default)]
+    impressao: Option<String>,
+    /// Só na instalação: a pessoa confirmou a licença copyleft.
+    #[serde(default)]
+    aceitar_copyleft: bool,
+}
+
+/// Faz a prévia da skill achada em `pasta` e, se o pedido traz a impressão, instala em `raiz`.
+/// Puro de rede: a rota já abriu (clonou) a fonte.
+fn previa_ou_instalar(
+    pasta: &Path,
+    pedido: &PedidoImportar,
+    raiz: &Path,
+    hosts: &[String],
+) -> Result<serde_json::Value, String> {
+    use zylos_ferramentas::skills_importar as imp;
+    let origem = imp::achar(pasta, pedido.nome.as_deref())?;
+    let p = imp::previa(&origem, raiz, hosts)?;
+    let corpo = serde_json::json!({
+        "nome": p.nome,
+        "descricao": p.descricao,
+        "instrucoes": p.instrucoes,
+        "ferramentas": p.ferramentas,
+        "modelo": p.modelo,
+        "subagente": p.subagente,
+        "licenca": p.licenca,
+        "licenca_copyleft": p.licenca_copyleft,
+        "substitui": p.substitui,
+        "veredito": p.varredura.veredito,
+        "scripts": p.varredura.scripts,
+        "avisos": p.avisos(),
+        "bloqueada": p.bloqueada(),
+        "impressao": p.impressao,
+        "instalada": pedido.impressao.is_some(),
+    });
+    let Some(vista) = pedido.impressao.as_deref() else {
+        return Ok(corpo);
+    };
+    if vista != p.impressao {
+        return Err("a skill mudou depois da prévia; veja a prévia de novo".into());
+    }
+    if p.licenca_copyleft && !pedido.aceitar_copyleft {
+        return Err("licença copyleft: confirme antes de instalar".into());
+    }
+    imp::instalar(&p, &pedido.fonte, raiz)?;
+    Ok(corpo)
+}
+
+/// `POST /skills/importar` — prévia (sem `impressao`) ou instalação (com a `impressao` da
+/// prévia) de uma skill de um repositório git. Só administrador: instalar muda o que os
+/// agentes do servidor carregam.
+async fn post_importar(_quem: IdentidadeAdmin, Json(pedido): Json<PedidoImportar>) -> Response {
+    let raizes = raizes_dos_agentes();
+    // Uma importação por vez: duas instalações juntas brigariam pela pasta e pelo skills.lock.
+    static VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let r = tokio::task::spawn_blocking(move || {
+        let _vez = VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let ambiente = |k: &str| std::env::var(k).ok();
+        let teto = zylos_ferramentas::skills_importar::teto_do_clone(&ambiente);
+        let fonte = zylos_ferramentas::skills_importar::abrir_fonte(&pedido.fonte, false, teto)?;
+        let raiz = raizes
+            .iter()
+            .find(|r| r.is_dir())
+            .or(raizes.first())
+            .cloned()
+            .ok_or_else(|| "nenhuma pasta de skills configurada".to_string())?;
+        let hosts = zylos_ferramentas::skills::hosts_aceitos(&ambiente);
+        previa_ou_instalar(&fonte.pasta, &pedido, &raiz, &hosts)
+    })
+    .await;
+    match r {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => problema(StatusCode::UNPROCESSABLE_ENTITY, &e),
+        Err(_) => problema(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "falha ao importar a skill",
+        ),
     }
 }
 
@@ -393,6 +483,7 @@ pub fn create_skills_router(state: SkillsState) -> Router {
         )
         .route("/skills/instaladas", get(get_instaladas))
         .route("/skills/instaladas/:nome", get(get_instalada))
+        .route("/skills/importar", axum::routing::post(post_importar))
         .merge(crate::assimilador_api::rotas())
         .with_state(state)
 }
@@ -444,18 +535,47 @@ mod tests {
         std::fs::create_dir_all(d.path().join("vazia")).unwrap();
         let raizes = vec![d.path().to_path_buf()];
 
-        let l = listar_instaladas(&raizes);
+        let l = listar_instaladas(&raizes, "local");
         let skills = l["skills"].as_array().unwrap();
         assert_eq!(skills.len(), 1, "{l}");
         assert_eq!(skills[0]["nome"], "resumir");
         assert_eq!(skills[0]["descricao"], "Resume textos");
         assert_eq!(l["pastas"][0], d.path().display().to_string());
 
-        let s = ler_instalada(&raizes, "resumir").unwrap();
+        let s = ler_instalada(&raizes, "local", "resumir").unwrap();
         let c = s["conteudo"].as_str().unwrap();
         assert!(c.starts_with("---\nname: resumir"));
         assert!(c.len() <= MAX_INSTRUCOES, "corta em {MAX_INSTRUCOES}");
-        assert!(ler_instalada(&raizes, "vazia").is_none());
-        assert!(ler_instalada(&raizes, "nao-existe").is_none());
+        assert!(ler_instalada(&raizes, "local", "vazia").is_none());
+        assert!(ler_instalada(&raizes, "local", "nao-existe").is_none());
+    }
+    #[test]
+    fn importar_mostra_previa_e_so_instala_com_a_impressao_certa() {
+        let fonte = tempfile::tempdir().unwrap();
+        let raiz = tempfile::tempdir().unwrap();
+        let s = fonte.path().join("resumir");
+        std::fs::create_dir_all(&s).unwrap();
+        std::fs::write(
+            s.join("SKILL.md"),
+            "---\nname: resumir\ndescription: Resume textos\nlicense: MIT\n---\nResuma.\n",
+        )
+        .unwrap();
+        let mut pedido = PedidoImportar {
+            fonte: "https://exemplo.invalid/skills.git".into(),
+            nome: Some("resumir".into()),
+            impressao: None,
+            aceitar_copyleft: false,
+        };
+        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).unwrap();
+        assert_eq!(v["nome"], "resumir");
+        assert_eq!(v["licenca"], "MIT");
+        assert_eq!(v["bloqueada"], false);
+        assert!(!raiz.path().join("resumir").exists(), "prévia não grava");
+        pedido.impressao = Some("sha256:outra".into());
+        assert!(previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).is_err());
+        pedido.impressao = v["impressao"].as_str().map(String::from);
+        let v = previa_ou_instalar(fonte.path(), &pedido, raiz.path(), &[]).unwrap();
+        assert_eq!(v["instalada"], true);
+        assert!(raiz.path().join("resumir/zylos-origem.json").is_file());
     }
 }

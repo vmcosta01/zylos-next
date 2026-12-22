@@ -22,6 +22,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+pub mod fotografia;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -241,12 +242,36 @@ pub struct OpcoesAgentes {
     pub fichas_acp: Vec<zylos_acp::fichas::FichaAgente>,
 }
 
+/// O programa padrão de um agente externo. No Windows o `CreateProcess` só acha um nome sem
+/// extensão se ele for `.exe`: o Codex instalado pelo npm é `codex.cmd` (com um `codex` sem
+/// extensão ao lado, que é script de shell). Aqui o PATH é varrido na ordem do `PATHEXT` e o
+/// primeiro arquivo achado vira o caminho completo; fora do Windows, ou sem achar, fica o nome.
+pub(crate) fn programa_padrao(nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> String {
+    if !cfg!(windows) {
+        return nome.into();
+    }
+    let Some(path) = ambiente("PATH") else {
+        return nome.into();
+    };
+    let exts = ambiente("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
+    for dir in std::env::split_paths(&path) {
+        for ext in exts.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+            let p = dir.join(format!("{nome}{}", ext.to_ascii_lowercase()));
+            if p.is_file() {
+                return p.to_string_lossy().into_owned();
+            }
+        }
+    }
+    nome.into()
+}
+
 impl OpcoesAgentes {
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
         let valor = |k: &str| ambiente(k).filter(|v| !v.trim().is_empty());
         OpcoesAgentes {
-            claude: valor("ZYLOS_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
-            codex: valor("ZYLOS_CODEX_BIN").unwrap_or_else(|| "codex".into()),
+            claude: valor("ZYLOS_CLAUDE_BIN")
+                .unwrap_or_else(|| programa_padrao("claude", ambiente)),
+            codex: valor("ZYLOS_CODEX_BIN").unwrap_or_else(|| programa_padrao("codex", ambiente)),
             pasta_delegacoes: valor("ZYLOS_DELEGACOES_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("delegacoes")),
@@ -533,15 +558,9 @@ async fn git_ou_erro(
 }
 
 fn cortar(t: &str, max: usize) -> String {
-    let n = t.chars().count();
-    if n <= max {
-        return t.to_string();
-    }
-    let mut s: String = t.chars().take(max).collect();
-    s.push_str(&format!(
-        "\n[cortado: {n} caracteres; o diff inteiro está guardado]"
-    ));
-    s
+    crate::corte::inicio(t, max, |n| {
+        format!("\n[cortado: {n} caracteres; o diff inteiro está guardado]")
+    })
 }
 
 /// `codigo.delegar_<agente>`.
@@ -761,6 +780,13 @@ impl Ferramenta for DelegarCodigo {
             modelo: opcao(&a, "modelo")?,
             retomar: opcao(&a, "retomar")?,
         };
+        // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
+        let pasta_foto = pedido.pasta.clone();
+        let antes = tokio::task::spawn_blocking(move || {
+            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
+        })
+        .await
+        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
         // Também viram progresso ao vivo no chat (a cópia do canal some quando o agente
@@ -781,11 +807,27 @@ impl Ferramenta for DelegarCodigo {
         });
         let r = agente.executar(&pedido, tx, ctx.cancelar.clone()).await;
         let _ = registro.await;
+        let pasta_foto = pedido.pasta.clone();
+        let depois = tokio::task::spawn_blocking(move || {
+            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
+        })
+        .await
+        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
+        // Só com a prova de que nada foi tocado a tarefa pode ir a outro provedor.
+        let nada_tocado = antes.nada_tocado(&depois);
         let res = match r {
             Ok(r) => r,
             Err(e) if e == "cancelada" => return Err(ErroFerramenta::Cancelada),
-            Err(e) => return Err(ErroFerramenta::falhou(e)),
+            Err(e) => {
+                let prova = if nada_tocado {
+                    "nada foi tocado na pasta"
+                } else {
+                    "a pasta pode ter sido mexida; confira antes de mandar a outro agente"
+                };
+                return Err(ErroFerramenta::falhou(format!("{e} ({prova})")));
+            }
         };
+        let mexidos = antes.diferencas(&depois);
 
         let mut dados = json!({
             "agente": agente.nome(),
@@ -797,7 +839,11 @@ impl Ferramenta for DelegarCodigo {
             "passos": res.passos,
             "passos_cortados": res.passos_cortados,
             "permissoes": permissoes,
+            "nada_tocado": nada_tocado,
         });
+        if !permissoes.edita() && !mexidos.is_empty() {
+            dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());
+        }
         let mut texto = String::new();
         if let Some(e) = &res.erro {
             texto.push_str(&format!("{} não concluiu: {e}\n\n", agente.titulo()));
@@ -807,6 +853,12 @@ impl Ferramenta for DelegarCodigo {
         } else {
             res.resposta.trim()
         });
+        if !permissoes.edita() && !mexidos.is_empty() {
+            texto.push_str(&format!(
+                "\n\nAtenção: em só leitura, {} arquivo(s) mudaram na pasta (63.1).",
+                mexidos.len()
+            ));
+        }
         if let Some(s) = &res.sessao {
             texto.push_str(&format!(
                 "\n\nSessão: {s} (use em `retomar` para continuar)."
@@ -834,6 +886,14 @@ impl Ferramenta for DelegarCodigo {
             let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
             if diff.trim().is_empty() {
                 let _ = std::fs::remove_dir_all(&dir);
+                // 63.1: terminou "com sucesso" sem mudar nada numa tarefa que podia editar.
+                if res.erro.is_none() {
+                    return Err(ErroFerramenta::falhou(format!(
+                        "{} disse que terminou, mas não mudou nenhum arquivo: entrega recusada \
+                         (63.1). Se a tarefa não pedia mudança, use permissoes = so_leitura.",
+                        agente.titulo()
+                    )));
+                }
                 texto.push_str("\n\nNenhum arquivo mudou.");
             } else {
                 std::fs::write(dir.join("mudancas.patch"), &diff)
@@ -961,6 +1021,25 @@ impl Ferramenta for AplicarDelegacao {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn programa_padrao_acha_o_cmd_do_npm_no_windows() {
+        let pasta = tempfile::tempdir().unwrap();
+        // O npm deixa um script de shell sem extensão e o .cmd ao lado.
+        std::fs::write(pasta.path().join("codex"), "#!/bin/sh").unwrap();
+        std::fs::write(pasta.path().join("codex.cmd"), "@echo off").unwrap();
+        let path = pasta.path().to_string_lossy().into_owned();
+        let amb = move |k: &str| match k {
+            "PATH" => Some(path.clone()),
+            "PATHEXT" => Some(".COM;.EXE;.BAT;.CMD".into()),
+            _ => None,
+        };
+        let p = programa_padrao("codex", &amb);
+        assert!(p.to_ascii_lowercase().ends_with("codex.cmd"), "{p}");
+        // Sem achar, fica o nome puro (o aviso de "não encontrado" continua o mesmo).
+        assert_eq!(programa_padrao("nao-existe-xyz", &amb), "nao-existe-xyz");
+    }
 
     #[test]
     fn juntar_guarda_ultimo_texto_e_fim() {

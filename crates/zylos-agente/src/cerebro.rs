@@ -11,6 +11,7 @@ use zylos_pensar::conversa::{
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
 use zylos_pensar::raciocinio::NivelRaciocinio;
+use zylos_pensar::rodizio;
 use zylos_pensar::BotPronto;
 
 use crate::ferramentas_texto;
@@ -21,6 +22,11 @@ pub trait Cerebro: Send + Sync {
     /// Nome do provedor (para a tabela de preços).
     fn provedor(&self) -> &str;
     fn modelo(&self) -> &str;
+    /// O modelo roda nesta máquina? Padrão `false` (o lado seguro): só quem sabe o
+    /// endereço diz que é local. Usado para dado que não pode sair (63.10).
+    fn local(&self) -> bool {
+        false
+    }
     async fn pensar(
         &self,
         sistema: &str,
@@ -64,46 +70,152 @@ pub struct AvisoEspera {
     pub segundos: u64,
     pub ate: String,
     pub motivo: String,
+    /// Só em `motivo = "sem_saldo"` (F43.13): "HH:MM" local de quando o saldo acabou.
+    pub desde: Option<String>,
 }
 
-/// Provedores que disseram "cota esgotada" e até quando (memória do processo). O conselho
-/// (F34.11) consulta antes de sentar um bot: assento cujo provedor está sem cota fica de fora
-/// em vez de gastar um pedido recusado.
-fn sem_cota() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>
-{
-    static S: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
-    > = std::sync::OnceLock::new();
+type ParModelo = (String, String);
+
+/// O que este processo aprendeu sobre provedores e modelos (memória do processo, um dono só).
+#[derive(Default)]
+pub struct Capacidades {
+    /// Provedores que disseram "cota esgotada" e até quando. O conselho (F34.11) consulta
+    /// antes de sentar um bot: assento cujo provedor está sem cota fica de fora em vez de
+    /// gastar um pedido recusado.
+    sem_cota: std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
+    /// (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o pedido
+    /// sai sem ele.
+    sem_raciocinio: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) que recusaram o modo rápido: dali em diante sai sem ele.
+    sem_rapido: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// Sondagens de `suporta_ferramentas = "auto"`: a sondagem custa uma chamada e o modelo
+    /// não muda de capacidade.
+    sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
+    /// Provedores que recusaram por falta de saldo e desde quando (F43.13). A próxima
+    /// resposta boa do mesmo provedor limpa.
+    sem_saldo: std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
+}
+
+/// As capacidades aprendidas neste processo.
+pub fn capacidades() -> &'static Capacidades {
+    static S: std::sync::OnceLock<Capacidades> = std::sync::OnceLock::new();
     S.get_or_init(Default::default)
 }
 
-/// Anota que `provedor` está sem cota até `ate`.
-pub fn marcar_sem_cota(provedor: &str, ate: std::time::SystemTime) {
-    if let Ok(mut m) = sem_cota().lock() {
-        m.insert(provedor.to_string(), ate);
+fn trava<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn par(endereco: &str, modelo: &str) -> ParModelo {
+    (endereco.to_string(), modelo.to_string())
+}
+
+impl Capacidades {
+    /// Anota que `provedor` está sem cota até `ate`.
+    pub fn marcar_sem_cota(&self, provedor: &str, ate: std::time::SystemTime) {
+        trava(&self.sem_cota).insert(provedor.to_string(), ate);
+    }
+
+    /// Até quando `provedor` está sem cota, se ainda estiver.
+    pub fn sem_cota_ate(&self, provedor: &str) -> Option<std::time::SystemTime> {
+        let mut m = trava(&self.sem_cota);
+        match m.get(provedor).copied() {
+            Some(t) if t > std::time::SystemTime::now() => Some(t),
+            Some(_) => {
+                m.remove(provedor);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Anota que `provedor` está sem saldo; devolve desde quando (o primeiro aviso vale).
+    pub fn marcar_sem_saldo(
+        &self,
+        provedor: &str,
+        agora: std::time::SystemTime,
+    ) -> std::time::SystemTime {
+        *trava(&self.sem_saldo)
+            .entry(provedor.to_string())
+            .or_insert(agora)
+    }
+
+    pub fn limpar_sem_saldo(&self, provedor: &str) {
+        trava(&self.sem_saldo).remove(provedor);
+    }
+
+    pub fn sem_saldo_desde(&self, provedor: &str) -> Option<std::time::SystemTime> {
+        trava(&self.sem_saldo).get(provedor).copied()
+    }
+
+    fn aceita_raciocinio(&self, endereco: &str, modelo: &str) -> bool {
+        !trava(&self.sem_raciocinio).contains(&par(endereco, modelo))
+    }
+
+    fn recusou_raciocinio(&self, endereco: &str, modelo: &str) {
+        trava(&self.sem_raciocinio).insert(par(endereco, modelo));
+    }
+
+    fn aceita_rapido(&self, endereco: &str, modelo: &str) -> bool {
+        !trava(&self.sem_rapido).contains(&par(endereco, modelo))
+    }
+
+    fn recusou_rapido(&self, endereco: &str, modelo: &str) {
+        trava(&self.sem_rapido).insert(par(endereco, modelo));
+    }
+
+    /// O que já se sabe sobre (endereço, modelo): `Some(true)` = nativo, `Some(false)` = por
+    /// texto.
+    pub fn sondagem(&self, endereco: &str, modelo: &str) -> Option<bool> {
+        trava(&self.sondagens).get(&par(endereco, modelo)).copied()
+    }
+
+    /// Todas as sondagens feitas neste processo: (endereço, modelo, nativo?).
+    pub fn sondagens_feitas(&self) -> Vec<(String, String, bool)> {
+        let mut v: Vec<_> = trava(&self.sondagens)
+            .iter()
+            .map(|((e, mo), b)| (e.clone(), mo.clone(), *b))
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn guardar_sondagem(&self, endereco: &str, modelo: &str, nativo: bool) {
+        trava(&self.sondagens).insert(par(endereco, modelo), nativo);
     }
 }
 
-/// Até quando `provedor` está sem cota, se ainda estiver.
-pub fn sem_cota_ate(provedor: &str) -> Option<std::time::SystemTime> {
-    let mut m = sem_cota().lock().ok()?;
-    match m.get(provedor).copied() {
-        Some(t) if t > std::time::SystemTime::now() => Some(t),
-        Some(_) => {
-            m.remove(provedor);
-            None
-        }
-        None => None,
-    }
-}
+/// Teto de saída da sondagem de ferramentas. Modelos que raciocinam gastam os primeiros tokens
+/// pensando; com 64 a resposta era cortada antes da chamada e o modelo caía no modo por texto.
+const MAX_TOKENS_SONDAGEM: u32 = 1024;
 
 fn avisar_espera(espera: Duration, motivo: &str) {
     let a = AvisoEspera {
         segundos: espera.as_secs().max(1),
         ate: zylos_pensar::espera::quando_volta(espera, chrono::Local::now()),
         motivo: motivo.to_string(),
+        desde: None,
     };
+    enviar_aviso(a);
+}
+
+fn enviar_aviso(a: AvisoEspera) {
+    // Sem ninguém ouvindo (fora de uma execução) o aviso não tem para onde ir: ignorar é certo.
     let _ = AVISOS_ESPERA.try_with(|tx| tx.send(a));
+}
+
+/// Cartão "esperando saldo desde HH:MM" (F43.13).
+fn avisar_sem_saldo(desde: std::time::SystemTime) {
+    enviar_aviso(AvisoEspera {
+        segundos: 0,
+        ate: String::new(),
+        motivo: "sem_saldo".into(),
+        desde: Some(
+            chrono::DateTime::<chrono::Local>::from(desde)
+                .format("%H:%M")
+                .to_string(),
+        ),
+    });
 }
 
 /// O que fazer com um erro na tentativa `tentativa` (já feitas), com a espera do backoff.
@@ -118,11 +230,20 @@ pub fn proxima_espera(
     if tentativa >= r.tentativas {
         return None;
     }
+    // x-should-retry: o provedor pode dizer na sua cara se vale repetir.
+    let repetir = match e {
+        ErroProvedor::Recusou { repetir, .. } => *repetir,
+        _ => None,
+    };
+    if repetir == Some(false) {
+        return None;
+    }
     let (dita, tipo) = match e {
         ErroProvedor::Recusou {
             status,
             trecho,
             espera_s,
+            ..
         } => (
             espera_s.map(Duration::from_secs),
             classificar(*status, trecho),
@@ -136,6 +257,8 @@ pub fn proxima_espera(
         (_, TipoRecusa::CotaEsgotada) => "cota_esgotada",
         (_, TipoRecusa::LimiteDeTaxa) => "limite_de_taxa",
         (_, TipoRecusa::Outra) if passageiro(e) => "sobrecarga",
+        // A classificação não achava passageiro, mas o cabeçalho pediu de novo.
+        (_, TipoRecusa::Outra) if repetir == Some(true) => "provedor_pediu",
         _ => return None,
     };
     if tipo == TipoRecusa::CotaEsgotada && dita.is_none() {
@@ -143,6 +266,25 @@ pub fn proxima_espera(
     }
     let espera = dita.map_or(backoff, |d| d.max(backoff.min(Duration::from_secs(1))));
     (espera <= r.espera_maxima).then_some((espera, motivo))
+}
+
+/// Recusa por limite de taxa ou cota (F56.9): `Some(espera pedida pelo provedor)`.
+fn limite_da_chave(e: &ErroProvedor) -> Option<Option<Duration>> {
+    use zylos_pensar::espera::{classificar, TipoRecusa};
+    let ErroProvedor::Recusou {
+        status,
+        trecho,
+        espera_s,
+        ..
+    } = e
+    else {
+        return None;
+    };
+    matches!(
+        classificar(*status, trecho),
+        TipoRecusa::LimiteDeTaxa | TipoRecusa::CotaEsgotada
+    )
+    .then(|| espera_s.map(Duration::from_secs))
 }
 
 /// Erro que vale tentar de novo.
@@ -159,7 +301,10 @@ pub struct CerebroProvedor {
     cliente: reqwest::Client,
     provedor: Provedor,
     modelo: String,
-    chave: Segredo,
+    /// A principal primeiro, depois as reservas (F56.9).
+    chaves: Vec<Segredo>,
+    /// [`rodizio::impressao`] de cada chave, na mesma ordem.
+    impressoes: Vec<u64>,
     tempo_limite: Duration,
     max_tokens: Option<u32>,
     temperatura: Option<f32>,
@@ -172,14 +317,6 @@ pub struct CerebroProvedor {
     rapido: bool,
     /// Legendador automático de imagens para provedores sem visão (F39.91).
     legendas: Option<Arc<crate::legendas::Legendas>>,
-}
-
-/// Pares (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o
-/// pedido sai sem ele.
-fn sem_raciocinio() -> &'static std::sync::Mutex<std::collections::HashSet<(String, String)>> {
-    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, String)>>> =
-        std::sync::OnceLock::new();
-    S.get_or_init(Default::default)
 }
 
 /// 400 que fala do campo de raciocínio (`reasoning_effort`, `thinking`, `output_config`…).
@@ -195,13 +332,6 @@ fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
     }
 }
 
-/// Pares (endereço, modelo) que recusaram o modo rápido: dali em diante sai sem ele.
-fn sem_rapido() -> &'static std::sync::Mutex<std::collections::HashSet<(String, String)>> {
-    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, String)>>> =
-        std::sync::OnceLock::new();
-    S.get_or_init(Default::default)
-}
-
 /// 400 que fala do campo do modo rápido (`speed`, `service_tier`).
 fn recusa_por_rapido(e: &ErroProvedor) -> bool {
     match e {
@@ -212,45 +342,6 @@ fn recusa_por_rapido(e: &ErroProvedor) -> bool {
                 .any(|k| t.contains(k))
         }
         _ => false,
-    }
-}
-
-/// Resultado das sondagens de `suporta_ferramentas = "auto"`, por (endereço, modelo). Vive o
-/// tempo do processo: a sondagem custa uma chamada e o modelo não muda de capacidade.
-fn sondagens() -> &'static std::sync::Mutex<std::collections::HashMap<(String, String), bool>> {
-    static S: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<(String, String), bool>>,
-    > = std::sync::OnceLock::new();
-    S.get_or_init(Default::default)
-}
-
-/// O que já se sabe sobre (endereço, modelo): `Some(true)` = nativo, `Some(false)` = por texto.
-pub fn sondagem_guardada(endereco: &str, modelo: &str) -> Option<bool> {
-    sondagens()
-        .lock()
-        .ok()?
-        .get(&(endereco.to_string(), modelo.to_string()))
-        .copied()
-}
-
-/// Todas as sondagens feitas neste processo: (endereço, modelo, nativo?).
-pub fn sondagens_feitas() -> Vec<(String, String, bool)> {
-    sondagens()
-        .lock()
-        .map(|m| {
-            let mut v: Vec<_> = m
-                .iter()
-                .map(|((e, mo), b)| (e.clone(), mo.clone(), *b))
-                .collect();
-            v.sort();
-            v
-        })
-        .unwrap_or_default()
-}
-
-fn guardar_sondagem(endereco: &str, modelo: &str, nativo: bool) {
-    if let Ok(mut m) = sondagens().lock() {
-        m.insert((endereco.to_string(), modelo.to_string()), nativo);
     }
 }
 
@@ -313,6 +404,7 @@ fn somar_uso(
             saida: a.saida + b.saida,
             cache_lido: a.cache_lido + b.cache_lido,
             cache_escrito: a.cache_escrito + b.cache_escrito,
+            cache_fora_da_entrada: a.cache_fora_da_entrada || b.cache_fora_da_entrada,
             rapido: a.rapido || b.rapido,
         }),
     }
@@ -320,11 +412,15 @@ fn somar_uso(
 
 impl CerebroProvedor {
     pub fn novo(cliente: reqwest::Client, bot: &BotPronto) -> Self {
+        let chaves: Vec<Segredo> = std::iter::once(bot.chave.clone())
+            .chain(bot.chaves_extra.iter().cloned())
+            .collect();
         CerebroProvedor {
             cliente,
             provedor: bot.provedor.clone(),
             modelo: bot.modelo.clone(),
-            chave: bot.chave.clone(),
+            chaves: chaves.clone(),
+            impressoes: chaves.iter().map(rodizio::impressao).collect(),
             tempo_limite: bot.tempo_limite,
             max_tokens: None,
             temperatura: None,
@@ -371,12 +467,73 @@ impl CerebroProvedor {
             SuporteFerramentas::Sim => "nativo",
             SuporteFerramentas::Nao => "texto",
             SuporteFerramentas::Auto => {
-                match sondagem_guardada(&self.provedor.endereco, &self.modelo) {
+                match capacidades().sondagem(&self.provedor.endereco, &self.modelo) {
                     Some(true) => "nativo",
                     Some(false) => "texto",
                     None => "auto",
                 }
             }
+        }
+    }
+
+    /// A chave da vez (F56.9). Com uma chave só, sempre ela. Com reservas, a primeira que não
+    /// está em espera; todas em espera = nenhum pedido sai: a pessoa vê o cartão de espera e o
+    /// provedor fica marcado sem cota até a primeira voltar (sem cascata de pedidos recusados).
+    fn escolher_chave(&self) -> Result<usize, ErroProvedor> {
+        if self.chaves.len() == 1 {
+            return Ok(0);
+        }
+        let agora = std::time::SystemTime::now();
+        let volta = match rodizio::global().escolher(&self.impressoes, agora) {
+            Ok(i) => return Ok(i),
+            Err(volta) => volta,
+        };
+        let espera = volta.duration_since(agora).unwrap_or_default();
+        avisar_espera(espera, "chaves_esgotadas");
+        capacidades().marcar_sem_cota(&self.provedor.nome, volta);
+        Err(ErroProvedor::Recusou {
+            status: 429,
+            trecho: format!(
+                "todas as {} chaves de {} estão em espera",
+                self.chaves.len(),
+                self.provedor.nome
+            ),
+            espera_s: Some(espera.as_secs().max(1)),
+            repetir: None,
+        })
+    }
+
+    /// F61.7: com limite por minuto na ficha, espera a vez do provedor antes de mandar
+    /// (aviso "ritmo" no cartão de espera). Tokens estimados: ~4 caracteres por token da
+    /// entrada, mais a saída pedida.
+    async fn esperar_o_ritmo(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        max_tokens: Option<u32>,
+    ) {
+        let limites = self.provedor.limites();
+        if limites.vazio() {
+            return;
+        }
+        let caracteres = sistema.len()
+            + mensagens
+                .iter()
+                .map(|m| serde_json::to_string(m).map_or(0, |t| t.len()))
+                .sum::<usize>();
+        let tokens = u32::try_from(caracteres / 4)
+            .unwrap_or(u32::MAX)
+            .saturating_add(max_tokens.or(self.max_tokens).unwrap_or(0));
+        let espera = zylos_pensar::ritmo::global().reservar(
+            &self.provedor.nome,
+            limites,
+            tokens,
+            std::time::Instant::now(),
+        );
+        if !espera.is_zero() {
+            avisar_espera(espera, "ritmo");
+            tracing::info!(provedor = %self.provedor.nome, espera_s = espera.as_secs(), "esperando o ritmo do provedor");
+            tokio::time::sleep(espera).await;
         }
     }
 
@@ -391,16 +548,19 @@ impl CerebroProvedor {
     ) -> Result<RespostaConversa, ErroProvedor> {
         let mut espera = self.repeticao.espera_inicial;
         let mut tentativa = 0;
-        let chave_sem = (self.provedor.endereco.clone(), self.modelo.clone());
+        let cap = capacidades();
+        let (endereco, modelo) = (self.provedor.endereco.as_str(), self.modelo.as_str());
         let mut raciocinio = self
             .raciocinio
-            .filter(|_| !sem_raciocinio().lock().unwrap().contains(&chave_sem));
-        let mut rapido = self.rapido && !sem_rapido().lock().unwrap().contains(&chave_sem);
+            .filter(|_| cap.aceita_raciocinio(endereco, modelo));
+        let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
         loop {
+            let indice = self.escolher_chave()?;
+            self.esperar_o_ritmo(sistema, mensagens, max_tokens).await;
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
                 modelo: &self.modelo,
-                chave: &self.chave,
+                chave: &self.chaves[indice],
                 sistema,
                 mensagens,
                 ferramentas,
@@ -411,12 +571,32 @@ impl CerebroProvedor {
                 raciocinio,
                 rapido,
             };
-            match conversar(&self.cliente, pedido).await {
-                Ok(r) => return Ok(r),
+            let resposta = conversar(&self.cliente, pedido).await;
+            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
+            if let Err(e) = &resposta {
+                if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
+                    let agora = std::time::SystemTime::now();
+                    rodizio::global().marcar_limite(self.impressoes[indice], pedida, agora);
+                    tracing::info!(
+                        provedor = %self.provedor.nome,
+                        chave = indice + 1,
+                        "a chave bateu no limite; passando à próxima"
+                    );
+                    continue;
+                }
+            }
+            match resposta {
+                Ok(r) => {
+                    cap.limpar_sem_saldo(&self.provedor.nome);
+                    if self.chaves.len() > 1 {
+                        rodizio::global().marcar_ok(self.impressoes[indice]);
+                    }
+                    return Ok(r);
+                }
                 // Modelo ou conta sem modo rápido: lembra e segue no normal.
                 Err(e) if rapido && recusa_por_rapido(&e) => {
                     tracing::warn!(modelo = %self.modelo, "o provedor recusou o modo rápido; seguindo sem ele");
-                    sem_rapido().lock().unwrap().insert(chave_sem.clone());
+                    cap.recusou_rapido(endereco, modelo);
                     rapido = false;
                 }
                 // Modelo que não aceita nível de raciocínio: lembra e tenta de novo sem ele.
@@ -425,7 +605,7 @@ impl CerebroProvedor {
                         modelo = %self.modelo,
                         "o modelo recusou o nível de raciocínio; seguindo sem ele"
                     );
-                    sem_raciocinio().lock().unwrap().insert(chave_sem.clone());
+                    cap.recusou_raciocinio(endereco, modelo);
                     raciocinio = None;
                 }
                 Err(e) => {
@@ -433,6 +613,7 @@ impl CerebroProvedor {
                         status,
                         trecho,
                         espera_s,
+                        ..
                     } = &e
                     {
                         if zylos_pensar::espera::classificar(*status, trecho)
@@ -440,10 +621,14 @@ impl CerebroProvedor {
                         {
                             // Sem hora de volta, uma hora de castigo: melhor que martelar.
                             let s = espera_s.unwrap_or(3600);
-                            marcar_sem_cota(
+                            cap.marcar_sem_cota(
                                 &self.provedor.nome,
                                 std::time::SystemTime::now() + Duration::from_secs(s),
                             );
+                        }
+                        if zylos_pensar::espera::sem_saldo(*status, trecho) {
+                            let agora = std::time::SystemTime::now();
+                            avisar_sem_saldo(cap.marcar_sem_saldo(&self.provedor.nome, agora));
                         }
                     }
                     let Some((agora, motivo)) =
@@ -473,7 +658,7 @@ impl CerebroProvedor {
     /// nativo; respondeu em texto ou recusou por causa das ferramentas = por texto. Outros erros
     /// (rede, chave) sobem e nada fica guardado.
     async fn sondar(&self) -> Result<bool, ErroProvedor> {
-        if let Some(b) = sondagem_guardada(&self.provedor.endereco, &self.modelo) {
+        if let Some(b) = capacidades().sondagem(&self.provedor.endereco, &self.modelo) {
             return Ok(b);
         }
         let eco = [DefinicaoFerramenta {
@@ -488,23 +673,38 @@ impl CerebroProvedor {
         let msgs = [Mensagem::usuario(
             "Chame a ferramenta eco com texto \"ok\". Não escreva mais nada.",
         )];
-        let nativo = match self
-            .chamar("", &msgs, &eco, EscolhaFerramenta::Auto, Some(64))
+        let (nativo, inconclusiva) = match self
+            .chamar(
+                "",
+                &msgs,
+                &eco,
+                EscolhaFerramenta::Auto,
+                Some(MAX_TOKENS_SONDAGEM),
+            )
             .await
         {
             // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
             // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
-            Ok(r) => !r.chamadas.is_empty(),
-            Err(e) if recusa_por_ferramentas(&e) => false,
+            Ok(r) if !r.chamadas.is_empty() => (true, false),
+            // Cortada no limite sem chamada não prova nada (o modelo pode ter gastado tudo
+            // raciocinando): usa o nativo nesta execução e sonda de novo na próxima.
+            Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
+                (true, true)
+            }
+            Ok(_) => (false, false),
+            Err(e) if recusa_por_ferramentas(&e) => (false, false),
             Err(e) => return Err(e),
         };
         tracing::info!(
             provedor = %self.provedor.nome,
             modelo = %self.modelo,
             nativo,
+            inconclusiva,
             "sondagem de chamada de ferramentas"
         );
-        guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        if !inconclusiva {
+            capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        }
         Ok(nativo)
     }
 
@@ -574,6 +774,10 @@ impl Cerebro for CerebroProvedor {
         &self.provedor.nome
     }
 
+    fn local(&self) -> bool {
+        zylos_egress::processo::endereco_local(&self.provedor.endereco)
+    }
+
     fn modelo(&self) -> &str {
         &self.modelo
     }
@@ -628,7 +832,7 @@ impl Cerebro for CerebroProvedor {
             // Sondou "nativo", mas o provedor recusou por causa das ferramentas: corrige o que
             // ficou guardado e segue por texto.
             Err(e) if self.suporte == SuporteFerramentas::Auto && recusa_por_ferramentas(&e) => {
-                guardar_sondagem(&self.provedor.endereco, &self.modelo, false);
+                capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, false);
                 self.pensar_por_texto(sistema, mensagens, ferramentas).await
             }
             r => r,
@@ -688,6 +892,11 @@ impl CerebroComReserva {
 impl Cerebro for CerebroComReserva {
     fn provedor(&self) -> &str {
         self.agora().provedor()
+    }
+
+    /// Local só se todos forem: a troca para a reserva acontece depois da checagem.
+    fn local(&self) -> bool {
+        self.cerebros.iter().all(|c| c.local())
     }
 
     fn modelo(&self) -> &str {
@@ -752,6 +961,7 @@ mod tests {
                     status,
                     trecho: "x".into(),
                     espera_s: None,
+                    repetir: None,
                 }),
                 None => Ok(RespostaConversa {
                     partes: vec![Parte::texto(self.nome)],
@@ -768,11 +978,44 @@ mod tests {
     }
 
     fn recusa(status: u16, trecho: &str, espera_s: Option<u64>) -> ErroProvedor {
+        recusa_com(status, trecho, espera_s, None)
+    }
+
+    /// Igual a [`recusa`], com o `x-should-retry` do provedor.
+    fn recusa_com(
+        status: u16,
+        trecho: &str,
+        espera_s: Option<u64>,
+        repetir: Option<bool>,
+    ) -> ErroProvedor {
         ErroProvedor::Recusou {
             status,
             trecho: trecho.into(),
             espera_s,
+            repetir,
         }
+    }
+
+    /// 529 com `x-should-retry: false` manda parar, mesmo com cara de sobrecarga.
+    #[test]
+    fn provedor_diz_para_parar() {
+        let r = Repeticao::default();
+        let b = Duration::from_millis(500);
+        assert_eq!(
+            proxima_espera(&r, &recusa_com(529, "overloaded", None, Some(false)), 0, b),
+            None
+        );
+    }
+
+    /// 400 que não parecia passageiro, mas o cabeçalho pediu de novo.
+    #[test]
+    fn provedor_pede_para_repetir() {
+        let r = Repeticao::default();
+        let b = Duration::from_millis(500);
+        assert_eq!(
+            proxima_espera(&r, &recusa_com(400, "x", None, Some(true)), 0, b),
+            Some((b, "provedor_pediu"))
+        );
     }
 
     #[test]
@@ -822,6 +1065,20 @@ mod tests {
         assert!(a.ate.contains(':'));
         // Fora de um pensar, o aviso não tem para onde ir e não quebra nada.
         avisar_espera(Duration::from_secs(1), "rede");
+    }
+
+    #[test]
+    fn sem_saldo_guarda_o_primeiro_desde_e_limpa() {
+        let cap = Capacidades::default();
+        let antes = std::time::SystemTime::now() - Duration::from_secs(60);
+        assert_eq!(cap.marcar_sem_saldo("p", antes), antes);
+        assert_eq!(
+            cap.marcar_sem_saldo("p", std::time::SystemTime::now()),
+            antes
+        );
+        assert_eq!(cap.sem_saldo_desde("p"), Some(antes));
+        cap.limpar_sem_saldo("p");
+        assert_eq!(cap.sem_saldo_desde("p"), None);
     }
 
     #[tokio::test]

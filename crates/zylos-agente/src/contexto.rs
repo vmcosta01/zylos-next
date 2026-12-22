@@ -126,6 +126,7 @@ fn somar(alvo: &mut Parcela, partes: &[Parte], raciocinio: &mut Parcela) {
                 raciocinio.itens += 1;
                 raciocinio.tokens += tokens(texto.len() + cifrado.as_ref().map_or(0, String::len));
             }
+            Parte::Bloco { bruto } => alvo.tokens += tokens(bruto.to_string().len()),
         }
     }
 }
@@ -195,6 +196,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         e.sistema = "s".repeat(400);
         e.limites.max_tokens_contexto = 1_000;

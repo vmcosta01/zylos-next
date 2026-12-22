@@ -219,6 +219,9 @@ pub struct EvalReport {
     #[serde(default)]
     /// Campo goal contract refs.
     pub goal_contract_refs: Vec<GoalContractCriterionRef>,
+    /// 63.14: com que régua a nota foi medida.
+    #[serde(default)]
+    pub regua: Option<crate::regua::Regua>,
 }
 
 fn generate_run_id() -> String {
@@ -344,6 +347,9 @@ pub struct RegressionReport {
     pub threshold_pct: f64,
     /// Campo criterion deltas.
     pub criterion_deltas: Vec<CriterionDelta>,
+    /// 63.14: preenchido quando as réguas diferem; aí `is_regression` é sempre falso.
+    #[serde(default)]
+    pub incomparavel: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -729,6 +735,12 @@ impl EvalFlywheel {
         &self.config.test_cases
     }
 
+    /// 63.21: selo do conjunto de casos como está agora (guardar junto com as notas e
+    /// conferir na próxima rodada com [`crate::regua::Selo::conferir`]).
+    pub fn selo(&self) -> crate::regua::Selo {
+        crate::regua::Selo::selar(&self.config.test_cases)
+    }
+
     /// Função evaluate mock.
     pub fn evaluate_mock(
         &mut self,
@@ -789,6 +801,16 @@ impl EvalFlywheel {
             notes: vec![],
             tags: test_case.tags.clone(),
             goal_contract_refs,
+            regua: Some(crate::regua::Regua::de(
+                &(
+                    &self.config.criteria,
+                    &test_case.criteria_override,
+                    self.config.pass_threshold,
+                    self.config.review_threshold,
+                ),
+                &self.config.default_provider.to_string(),
+                1,
+            )),
         };
 
         if let Some(ref store) = self.store {
@@ -907,7 +929,13 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
         } else {
             0.0
         };
-        let is_regression = delta_pct > self.config.regression_threshold_pct;
+        let incomparavel =
+            match crate::regua::Regua::comparar(current.regua.as_ref(), baseline.regua.as_ref()) {
+                crate::regua::Comparacao::Comparavel => None,
+                crate::regua::Comparacao::Incomparavel(m) => Some(m),
+            };
+        let is_regression =
+            incomparavel.is_none() && delta_pct > self.config.regression_threshold_pct;
         let mut criterion_deltas = Vec::new();
         for cs in &current.criteria_scores {
             let bs = baseline
@@ -932,6 +960,7 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
             is_regression,
             threshold_pct: self.config.regression_threshold_pct,
             criterion_deltas,
+            incomparavel,
         }
     }
 
@@ -1085,7 +1114,11 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
         }
         let export = FullExport {
             metrics: &self.metrics,
-            reports: self.list_reports(),
+            reports: self
+                .list_reports()
+                .into_iter()
+                .filter(|r| !crate::regua::privado(&r.tags))
+                .collect(),
             generated_at: chrono::Utc::now().to_rfc3339(),
         };
         serde_json::to_string_pretty(&export).map_err(EvalError::ParseError)
@@ -1093,7 +1126,11 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
 
     fn export_csv(&self) -> EvalResult<String> {
         let mut lines = vec!["run_id,test_case_id,skill_name,judge_provider,overall_score,verdict,evaluated_at,total_duration_ms,tags".to_string()];
-        for r in self.cache.values() {
+        for r in self
+            .cache
+            .values()
+            .filter(|r| !crate::regua::privado(&r.tags))
+        {
             lines.push(format!(
                 "{},{},{},{},{:.4},{},{},{:.1},\"{}\"",
                 r.run_id,
@@ -1238,8 +1275,22 @@ Seja rigoroso mas justo. Penalize alucinações, incompletude e instruções amb
             }
             lines.push(String::new());
         }
+        // 63.21: caso privado não aparece; só a contagem e a média.
+        let (privados, publicos): (Vec<&EvalReport>, Vec<&EvalReport>) = self
+            .cache
+            .values()
+            .partition(|r| crate::regua::privado(&r.tags));
+        if !privados.is_empty() {
+            let media =
+                privados.iter().map(|r| r.overall_score).sum::<f64>() / privados.len() as f64;
+            lines.push(format!(
+                "## Casos privados\n- {} caso(s), média {:.2} (detalhes não saem em relatório)\n",
+                privados.len(),
+                media
+            ));
+        }
         lines.push("## Detalhes por Caso de Teste".to_string());
-        for report in self.cache.values() {
+        for report in publicos {
             lines.push(format!(
                 "\n### {} ({})\n- Score: {:.2}\n- Veredito: {}\n- Juiz: {}",
                 report.test_case_id,
@@ -1820,5 +1871,48 @@ mod tests {
         fw.add_test_case(sample_test_case("tc-001", "count-skill"));
         fw.evaluate_mock("tc-001", sample_scores()).unwrap();
         assert_eq!(fw.store.as_ref().unwrap().count().unwrap(), 1);
+    }
+
+    /// 63.14: com a régua trocada (outro juiz), a queda não vira "piorou".
+    #[test]
+    fn queda_com_regua_diferente_e_incomparavel() {
+        let mut fw = EvalFlywheel::empty();
+        fw.add_test_case(sample_test_case("tc-001", "skill-a"));
+        let baseline = fw.evaluate_mock("tc-001", sample_scores()).unwrap();
+        let mut ruim: Vec<CriterionScore> = sample_scores();
+        for c in &mut ruim {
+            c.score = 0.1;
+        }
+        let mut atual = fw.evaluate_mock("tc-001", ruim).unwrap();
+        assert!(fw.detect_regression(&atual, &baseline).is_regression);
+        atual.regua.as_mut().unwrap().motor = "outro-juiz".into();
+        let reg = fw.detect_regression(&atual, &baseline);
+        assert!(!reg.is_regression);
+        assert!(reg.incomparavel.unwrap().contains("motor"));
+    }
+
+    /// 63.21: caso privado não sai no relatório nem nas exportações.
+    #[test]
+    fn caso_privado_nao_aparece_em_relatorio() {
+        let mut fw = EvalFlywheel::empty();
+        fw.add_test_case(sample_test_case("tc-publico", "skill-a"));
+        let mut p = sample_test_case("tc-segredo", "skill-a");
+        p.tags.push(crate::regua::TAG_PRIVADO.into());
+        fw.add_test_case(p);
+        fw.evaluate_mock("tc-publico", sample_scores()).unwrap();
+        fw.evaluate_mock("tc-segredo", sample_scores()).unwrap();
+        for f in [
+            EvalExportFormat::Markdown,
+            EvalExportFormat::Json,
+            EvalExportFormat::Csv,
+        ] {
+            let t = fw.export_reports(f).unwrap();
+            assert!(t.contains("tc-publico"), "{t}");
+            assert!(!t.contains("tc-segredo"), "{t}");
+        }
+        assert!(fw
+            .export_reports(EvalExportFormat::Markdown)
+            .unwrap()
+            .contains("1 caso(s)"));
     }
 }

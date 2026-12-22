@@ -179,29 +179,61 @@ pub async fn guardar_chave(nome: &str, valor: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct RespPadrao {
-    padrao: Option<String>,
+/// O modelo padrão global como o gateway devolve: `padrao` é o texto inteiro
+/// (`"provedor/modelo"`), `provedor` e `modelo` já separados (`modelo` vazio = o da ficha).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct ModeloPadrao {
+    pub padrao: Option<String>,
+    #[serde(default)]
+    pub provedor: Option<String>,
+    #[serde(default)]
+    pub modelo: Option<String>,
+    /// F47.4: depois de uma troca, a carta de despedida sugerida (`de`, `para`, `tarefa`).
+    #[serde(default)]
+    pub despedida: Option<Despedida>,
 }
 
-/// O modelo padrão global (`"provedor/modelo"`) que o gateway guarda.
-pub async fn ler_modelo_padrao() -> Result<Option<String>, String> {
-    get_json_detalhado::<RespPadrao>("/api/v1/provedores/padrao")
-        .await
-        .map(|r| r.padrao)
+/// A carta de despedida que a troca do modelo padrão sugere (F47.4).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Despedida {
+    pub de: String,
+    pub para: String,
+    pub tarefa: String,
 }
 
-/// Troca o modelo padrão global (`None` tira).
-pub async fn gravar_modelo_padrao(alvo: Option<String>) -> Result<Option<String>, String> {
-    put_json_detalhado::<_, RespPadrao>(
+/// O corpo do `executar` que pede a carta ao modelo antigo: o atalho `/despedida` rodando
+/// com `modelo` = o antigo, que é quem sabe como trabalhava aqui.
+pub fn corpo_da_carta(d: &Despedida) -> serde_json::Value {
+    serde_json::json!({ "tarefa": d.tarefa, "modelo": d.de })
+}
+
+/// O modelo padrão global que o gateway guarda.
+pub async fn ler_modelo_padrao() -> Result<ModeloPadrao, String> {
+    get_json_detalhado::<ModeloPadrao>("/api/v1/provedores/padrao").await
+}
+
+/// Troca o modelo padrão global; `provedor` vazio tira o padrão, `modelo` vazio usa o da ficha.
+pub async fn gravar_modelo_padrao(provedor: &str, modelo: &str) -> Result<ModeloPadrao, String> {
+    put_json_detalhado::<_, ModeloPadrao>(
         "/api/v1/provedores/padrao",
-        &serde_json::json!({ "padrao": alvo }),
+        &corpo_padrao(provedor, modelo),
     )
     .await
-    .map(|r| r.padrao)
 }
 
-/// `"provedor/modelo"` → (provedor, modelo). Só a primeira barra separa.
+/// O corpo do `PUT /api/v1/provedores/padrao` (campos vazios viram `null`).
+pub fn corpo_padrao(provedor: &str, modelo: &str) -> serde_json::Value {
+    let campo = |x: &str| Some(x.trim().to_string()).filter(|x| !x.is_empty());
+    let provedor = campo(provedor);
+    // Modelo sem provedor não vale nada: o gateway recusaria.
+    let modelo = if provedor.is_some() {
+        campo(modelo)
+    } else {
+        None
+    };
+    serde_json::json!({ "provedor": provedor, "modelo": modelo })
+}
+
 /// Lista digitada (vírgula ou linha) → itens sem espaços, vazios e repetidos.
 pub fn separar_lista(texto: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
@@ -211,24 +243,6 @@ pub fn separar_lista(texto: &str) -> Vec<String> {
         }
     }
     v
-}
-
-pub fn separar_padrao(alvo: &str) -> (String, String) {
-    match alvo.split_once('/') {
-        Some((p, m)) => (p.trim().to_string(), m.trim().to_string()),
-        None => (alvo.trim().to_string(), String::new()),
-    }
-}
-
-/// O texto que vai para o gateway: `"provedor/modelo"`, ou só `"provedor"` sem modelo
-/// (vale o modelo da ficha). `None` sem provedor.
-pub fn juntar_padrao(provedor: &str, modelo: &str) -> Option<String> {
-    let (p, m) = (provedor.trim(), modelo.trim());
-    match (p.is_empty(), m.is_empty()) {
-        (true, _) => None,
-        (false, true) => Some(p.to_string()),
-        (false, false) => Some(format!("{p}/{m}")),
-    }
 }
 
 /// Preferências → Modelo padrão: o modelo que os bots que "seguem o padrão"
@@ -241,6 +255,8 @@ pub fn ModeloPadrao() -> impl IntoView {
     let modelos = RwSignal::new(Vec::<String>::new());
     let atual = RwSignal::new(None::<String>);
     let msg = RwSignal::new(None::<(bool, String)>);
+    let carta = RwSignal::new(None::<Despedida>);
+    let bot_da_carta = RwSignal::new("assistente".to_string());
 
     leptos::task::spawn_local(async move {
         if let Ok(r) = get_json_detalhado::<RespProvedores>("/api/v1/provedores").await {
@@ -248,12 +264,9 @@ pub fn ModeloPadrao() -> impl IntoView {
         }
         match ler_modelo_padrao().await {
             Ok(a) => {
-                if let Some(a) = &a {
-                    let (p, m) = separar_padrao(a);
-                    provedor.set(p);
-                    modelo.set(m);
-                }
-                atual.set(a);
+                provedor.set(a.provedor.unwrap_or_default());
+                modelo.set(a.modelo.unwrap_or_default());
+                atual.set(a.padrao);
             }
             Err(e) => msg.set(Some((
                 false,
@@ -281,10 +294,13 @@ pub fn ModeloPadrao() -> impl IntoView {
         });
     });
 
-    let salvar = move |alvo: Option<String>| {
+    let salvar = move |p: String, m: String| {
         msg.set(None);
         leptos::task::spawn_local(async move {
-            match gravar_modelo_padrao(alvo).await {
+            match gravar_modelo_padrao(&p, &m).await.map(|r| {
+                carta.set(r.despedida);
+                r.padrao
+            }) {
                 Ok(a) => {
                     msg.set(Some((
                         true,
@@ -323,14 +339,56 @@ pub fn ModeloPadrao() -> impl IntoView {
                 </datalist>
                 <button class="btn btn-sm btn-primary" data-teste="salvar-padrao"
                     disabled=move || provedor.get().is_empty()
-                    on:click=move |_| salvar(juntar_padrao(&provedor.get_untracked(), &modelo.get_untracked()))>
+                    on:click=move |_| salvar(provedor.get_untracked(), modelo.get_untracked())>
                     {crate::t!("Salvar", "Save")}</button>
                 <button class="btn btn-sm" data-teste="tirar-padrao"
                     disabled=move || atual.get().is_none()
-                    on:click=move |_| salvar(None)>{crate::t!("Tirar", "Remove")}</button>
+                    on:click=move |_| salvar(String::new(), String::new())>{crate::t!("Tirar", "Remove")}</button>
             </div>
             {move || msg.get().map(|(ok, t)| view! {
                 <small role="status" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small>
+            })}
+            {move || carta.get().map(|d| {
+                let pedir = {
+                    let d = d.clone();
+                    move |_| {
+                        let d = d.clone();
+                        let bot = bot_da_carta.get_untracked().trim().to_string();
+                        carta.set(None);
+                        leptos::task::spawn_local(async move {
+                            let url = format!("/api/v1/bots/{}/executar", crate::auth::url_encode(&bot));
+                            let corpo = corpo_da_carta(&d);
+                            match post_json_detalhado::<_, serde_json::Value>(&url, &corpo).await {
+                                Ok(_) => msg.set(Some((true, crate::t!(
+                                    "Carta pedida. As skills chegam em rascunho em Skills, para você aprovar.",
+                                    "Letter requested. The skills arrive as drafts in Skills, for you to approve."
+                                ).into()))),
+                                Err(e) => {
+                                    // O aviso volta para tentar com outro bot.
+                                    carta.set(Some(d));
+                                    msg.set(Some((false, e)));
+                                }
+                            }
+                        });
+                    }
+                };
+                view! {
+                    <div class="success-banner" role="status" data-teste="carta-de-despedida">
+                        <p style="margin:0">{crate::tf!(
+                            "O modelo antigo ({}) pode deixar uma carta de despedida: um guia de como trabalhava aqui, que vira skills em rascunho para o {} usar depois que você aprovar. Custa uma execução do modelo antigo.",
+                            "The old model ({}) can leave a farewell letter: a guide to how it worked here, turned into draft skills for {} to use once you approve. It costs one run of the old model.",
+                            d.de, d.para
+                        )}</p>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                            <input class="input" style="max-width:200px" aria-label={crate::t!("Bot que escreve a carta", "Bot that writes the letter")}
+                                prop:value=move || bot_da_carta.get()
+                                on:input=move |ev| bot_da_carta.set(event_target_value(&ev)) />
+                            <button class="btn btn-sm btn-primary" prop:disabled=move || bot_da_carta.get().trim().is_empty()
+                                on:click=pedir>{crate::t!("Pedir a carta", "Request the letter")}</button>
+                            <button class="btn btn-sm" on:click=move |_| carta.set(None)>{crate::t!("Agora não", "Not now")}</button>
+                        </div>
+                    </div>
+                }
             })}
         </div>
     }
@@ -784,18 +842,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modelo_padrao_ida_e_volta() {
+    fn carta_de_despedida_roda_com_o_modelo_antigo() {
+        let r: ModeloPadrao = serde_json::from_value(serde_json::json!({
+            "padrao": "b/novo", "provedor": "b", "modelo": "novo",
+            "despedida": {"de": "a/velho", "para": "b/novo", "tarefa": "/despedida b/novo"}
+        }))
+        .unwrap();
+        let d = r.despedida.unwrap();
         assert_eq!(
-            separar_padrao("openrouter/meta/llama-3"),
-            ("openrouter".into(), "meta/llama-3".into())
+            corpo_da_carta(&d),
+            serde_json::json!({"tarefa": "/despedida b/novo", "modelo": "a/velho"})
         );
-        assert_eq!(separar_padrao("ollama"), ("ollama".into(), String::new()));
-        assert_eq!(juntar_padrao("ollama", " "), Some("ollama".into()));
+        let sem: ModeloPadrao =
+            serde_json::from_value(serde_json::json!({"padrao": null})).unwrap();
+        assert!(sem.despedida.is_none());
+    }
+
+    #[test]
+    fn corpo_do_modelo_padrao() {
         assert_eq!(
-            juntar_padrao(" lmstudio ", "qwen"),
-            Some("lmstudio/qwen".into())
+            corpo_padrao(" lmstudio ", "qwen"),
+            serde_json::json!({"provedor": "lmstudio", "modelo": "qwen"})
         );
-        assert_eq!(juntar_padrao("", "qwen"), None);
+        assert_eq!(
+            corpo_padrao("ollama", " "),
+            serde_json::json!({"provedor": "ollama", "modelo": null})
+        );
+        assert_eq!(
+            corpo_padrao("", "qwen"),
+            serde_json::json!({"provedor": null, "modelo": null})
+        );
+        let r: ModeloPadrao = serde_json::from_value(serde_json::json!({
+            "padrao": "openrouter/meta/llama-3", "provedor": "openrouter", "modelo": "meta/llama-3"
+        }))
+        .unwrap();
+        assert_eq!(r.modelo.as_deref(), Some("meta/llama-3"));
     }
 
     fn p(nome: &str, chave: Option<&str>, pronta: bool) -> Provedor {

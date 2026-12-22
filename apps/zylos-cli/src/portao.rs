@@ -28,7 +28,10 @@ pub struct ArgsPortao {
 }
 
 #[derive(Subcommand)]
-#[allow(clippy::large_enum_variant)] // argumentos de linha de comando, lidos uma vez
+#[allow(
+    clippy::large_enum_variant,
+    reason = "argumentos de linha de comando, lidos uma vez; o tamanho extra não pesa"
+)]
 enum AcaoPortao {
     /// Repete todos os casos e falha se algum não cumprir o contrato
     Rodar {

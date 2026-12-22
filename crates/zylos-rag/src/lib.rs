@@ -14,7 +14,7 @@ pub mod formatos;
 mod indice;
 pub mod multimodal;
 
-pub use indice::{Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca};
+pub use indice::{nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca};
 
 use std::sync::Arc;
 
@@ -207,10 +207,25 @@ impl Embeddings for Remoto {
         let mut out = Vec::with_capacity(textos.len());
         for lote in textos.chunks(self.lote.max(1)) {
             let url = format!("{}/embeddings", self.base.trim_end_matches('/'));
+            let corpo = serde_json::to_vec(&json!({"model": self.modelo, "input": lote}))
+                .map_err(|e| format!("embeddings: serializar: {e}"))?;
+            let destino = zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::ProvedorIa,
+                &url,
+            );
+            zylos_egress::recibo::registrar(
+                &destino,
+                &corpo,
+                zylos_egress::recibo::Consentimento::Configuracao {
+                    chave: "provedor:embeddings".into(),
+                },
+            )
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
             let mut r = self
                 .cliente
                 .post(&url)
-                .json(&json!({"model": self.modelo, "input": lote}));
+                .header("content-type", "application/json")
+                .body(corpo);
             if let Some(c) = &self.chave {
                 r = r.bearer_auth(c);
             }
@@ -464,47 +479,235 @@ fn titulo(linha: &str) -> Option<(usize, String)> {
     (!t.is_empty()).then(|| (n, t.to_string()))
 }
 
-/// Corta em pedaços de até `tamanho` caracteres seguindo a estrutura do texto (F22.4):
-/// páginas de PDF (`\x0c`), títulos Markdown (o caminho de títulos vira a seção) e
-/// parágrafos. Parágrafos da mesma seção e página se juntam até o tamanho; dentro da
-/// mesma seção, o fim do pedaço anterior (`sobreposicao`) se repete no começo do próximo.
-pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> {
-    let tamanho = tamanho.max(100);
-    let sobreposicao = sobreposicao.min(tamanho / 3);
-    let texto = texto.replace("\r\n", "\n");
-    let paginado = texto.contains('\x0c');
-    // (seção, página, parte) na ordem do texto.
-    let mut partes: Vec<(String, Option<usize>, String)> = Vec::new();
-    let mut titulos: Vec<(usize, String)> = Vec::new();
-    let mut em_codigo = false;
-    for (np, pagina) in texto.split('\x0c').enumerate() {
-        let pag = paginado.then_some(np + 1);
-        for bloco in pagina.split("\n\n") {
-            let b = bloco.trim();
-            if b.is_empty() {
+/// Teto de um pedaço em caracteres, qualquer que seja o `tamanho` pedido (F44.3).
+pub const MAX_PEDACO: usize = 4096;
+
+/// A cerca de código no começo da linha (CommonMark): o caractere e quantas vezes ele se
+/// repete (3 ou mais).
+fn cerca_de(l: &str) -> Option<(char, usize)> {
+    let t = l.trim_start();
+    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then_some((c, n))
+}
+
+/// A linha fecha a cerca `aberta`: mesmo caractere, pelo menos o mesmo tamanho, nada depois.
+fn fecha(l: &str, aberta: (char, usize)) -> bool {
+    cerca_de(l).is_some_and(|(c, n)| {
+        c == aberta.0 && n >= aberta.1 && l.trim().chars().skip(n).all(char::is_whitespace)
+    })
+}
+
+/// Uma unidade da estrutura: um parágrafo, ou um bloco de código cercado inteiro (mesmo com
+/// linhas em branco dentro).
+fn unidades(pagina: &str) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    let mut aberta: Option<(char, usize)> = None;
+    for bloco in pagina.split("\n\n") {
+        let dentro = aberta.is_some();
+        let mut tem_cerca = false;
+        for l in bloco.lines() {
+            match aberta {
+                Some(c) if fecha(l, c) => {
+                    aberta = None;
+                    tem_cerca = true;
+                }
+                None => {
+                    if let Some(c) = cerca_de(l) {
+                        aberta = Some(c);
+                        tem_cerca = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if dentro {
+            if let Some((t, _)) = out.last_mut() {
+                t.push_str("\n\n");
+                t.push_str(bloco);
                 continue;
             }
-            // Um `# comentário` dentro de bloco de código não é título.
-            let titulo_bloco = (!em_codigo)
-                .then(|| b.lines().next().and_then(titulo))
-                .flatten();
-            for l in b.lines() {
-                let l = l.trim_start();
-                if l.starts_with("```") || l.starts_with("~~~") {
-                    em_codigo = !em_codigo;
-                }
+        }
+        let b = bloco.trim();
+        if !b.is_empty() {
+            out.push((b.to_string(), tem_cerca));
+        }
+    }
+    out
+}
+
+/// Bloco de código longo: cada parte repete a linha de abertura e fecha a cerca. As linhas
+/// antes da cerca (prosa colada no bloco) vão só na primeira parte.
+fn partir_codigo(b: &str, max: usize) -> Vec<String> {
+    let linhas: Vec<&str> = b.lines().collect();
+    let Some(i) = linhas.iter().position(|l| cerca_de(l).is_some()) else {
+        return partir(b, max);
+    };
+    let antes = linhas[..i].join("\n");
+    let abre = linhas[i];
+    let (c, n) = cerca_de(abre).unwrap_or(('`', 3));
+    let cerca = c.to_string().repeat(n);
+    let fim = linhas[i + 1..]
+        .iter()
+        .position(|l| fecha(l, (c, n)))
+        .map_or(linhas.len(), |k| i + 1 + k);
+    let corpo = &linhas[i + 1..fim];
+    let depois = linhas.get(fim + 1..).unwrap_or_default().join("\n");
+    let mut out = partir_corpo(
+        abre,
+        &cerca,
+        corpo,
+        max.saturating_sub(antes.chars().count()),
+    );
+    if !antes.is_empty() {
+        if let Some(p) = out.first_mut() {
+            *p = format!("{antes}\n{p}");
+        }
+    }
+    if !depois.trim().is_empty() {
+        out.extend(partir(&depois, max));
+    }
+    out
+}
+
+fn partir_corpo(abre: &str, cerca: &str, corpo: &[&str], max: usize) -> Vec<String> {
+    let espaco = max
+        .saturating_sub(abre.chars().count() + cerca.len() + 2)
+        .max(40);
+    let mut out = Vec::new();
+    let mut atual: Vec<String> = Vec::new();
+    let mut n = 0;
+    for l in corpo {
+        let pedacos = if l.chars().count() < espaco {
+            vec![l.to_string()]
+        } else {
+            partir(l, espaco)
+        };
+        for pedaco in pedacos {
+            let c = pedaco.chars().count() + 1;
+            if n + c > espaco && !atual.is_empty() {
+                out.push(format!("{abre}\n{}\n{cerca}", atual.join("\n")));
+                atual.clear();
+                n = 0;
             }
-            if let Some((nivel, t)) = titulo_bloco {
-                titulos.retain(|(n, _)| *n < nivel);
-                titulos.push((nivel, t));
+            n += c;
+            atual.push(pedaco);
+        }
+    }
+    if !atual.is_empty() || out.is_empty() {
+        out.push(format!("{abre}\n{}\n{cerca}", atual.join("\n")));
+    }
+    out
+}
+
+/// Recuo de uma linha, em caracteres.
+fn recuo(l: &str) -> usize {
+    l.chars().take_while(|c| c.is_whitespace()).count()
+}
+
+/// Bloco recuado longo (JSON, YAML, log com contexto): cada parte começa com as linhas-pai
+/// (as de recuo menor acima dela) da primeira linha da parte.
+fn partir_recuado(b: &str, max: usize) -> Vec<String> {
+    let linhas: Vec<&str> = b.lines().collect();
+    let mut out = Vec::new();
+    let mut atual: Vec<&str> = Vec::new();
+    let mut pais: Vec<&str> = Vec::new();
+    let mut pais_da_parte: Vec<&str> = Vec::new();
+    let tamanho = |v: &[&str]| v.iter().map(|l| l.chars().count() + 1).sum::<usize>();
+    for l in linhas {
+        let r = recuo(l);
+        let cabe = tamanho(&pais_da_parte) + tamanho(&atual) + l.chars().count() < max;
+        if !atual.is_empty() && !cabe {
+            out.push(
+                [pais_da_parte.as_slice(), atual.as_slice()]
+                    .concat()
+                    .join("\n"),
+            );
+            atual.clear();
+            pais_da_parte = pais.iter().copied().filter(|p| recuo(p) < r).collect();
+            // Pais demais não cabem: ficam só os mais próximos.
+            while !pais_da_parte.is_empty() && tamanho(&pais_da_parte) > max / 2 {
+                pais_da_parte.remove(0);
+            }
+        }
+        if l.chars().count() + 1 > max {
+            out.extend(partir(l, max));
+            continue;
+        }
+        atual.push(l);
+        pais.retain(|p| recuo(p) < r);
+        pais.push(l);
+    }
+    if !atual.is_empty() {
+        out.push(
+            [pais_da_parte.as_slice(), atual.as_slice()]
+                .concat()
+                .join("\n"),
+        );
+    }
+    out
+}
+
+/// Parece HTML inteiro (página ou trecho com marcação de bloco)?
+fn e_html(t: &str) -> bool {
+    let c: String = t
+        .trim_start()
+        .chars()
+        .take(200)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    c.starts_with("<!doctype html") || c.starts_with("<html") || c.contains("<body")
+}
+
+/// Corta em pedaços de até `tamanho` caracteres (no máximo [`MAX_PEDACO`]) seguindo a
+/// estrutura do texto (F22.4, F44.3): páginas de PDF (`\x0c`), títulos Markdown (o caminho de
+/// títulos vira a seção e um pedaço nunca cruza título) e parágrafos. Bloco de código cercado
+/// não se parte em parágrafos; se for maior que o pedaço, cada parte repete a abertura e fecha
+/// a cerca. Bloco recuado (JSON, YAML) longo leva as linhas-pai em cada parte. HTML vira texto
+/// legível antes. Parágrafos da mesma seção e página se juntam até o tamanho; dentro da mesma
+/// seção, o fim do pedaço anterior (`sobreposicao`) se repete no começo do próximo, menos
+/// perto de código.
+pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> {
+    let tamanho = tamanho.clamp(100, MAX_PEDACO);
+    let sobreposicao = sobreposicao.min(tamanho / 3);
+    let texto = texto.replace("\r\n", "\n");
+    let texto = if e_html(&texto) {
+        formatos::html_para_texto(&texto)
+    } else {
+        texto
+    };
+    let paginado = texto.contains('\x0c');
+    // (seção, página, parte, é código) na ordem do texto.
+    let mut partes: Vec<(String, Option<usize>, String, bool)> = Vec::new();
+    let mut titulos: Vec<(usize, String)> = Vec::new();
+    let max_parte = tamanho - sobreposicao - 2;
+    for (np, pagina) in texto.split('\x0c').enumerate() {
+        let pag = paginado.then_some(np + 1);
+        for (b, codigo) in unidades(pagina) {
+            // Um `# comentário` dentro de bloco de código não é título.
+            if !codigo {
+                if let Some((nivel, t)) = b.lines().next().and_then(titulo) {
+                    titulos.retain(|(n, _)| *n < nivel);
+                    titulos.push((nivel, t));
+                }
             }
             let secao = titulos
                 .iter()
                 .map(|x| x.1.as_str())
                 .collect::<Vec<_>>()
                 .join(" > ");
-            for x in partir(b, tamanho - sobreposicao - 2) {
-                partes.push((secao.clone(), pag, x));
+            let recuado = b.lines().filter(|l| recuo(l) > 0).count() >= 2;
+            let pedacos = if b.chars().count() <= max_parte {
+                vec![b]
+            } else if codigo {
+                partir_codigo(&b, max_parte)
+            } else if recuado {
+                partir_recuado(&b, max_parte)
+            } else {
+                partir(&b, max_parte)
+            };
+            for x in pedacos {
+                partes.push((secao.clone(), pag, x, codigo));
             }
         }
     }
@@ -512,7 +715,8 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
     let mut atual = String::new();
     let mut sec_atual = String::new();
     let mut pag_atual: Option<usize> = None;
-    for (sec, pag, parte) in partes {
+    let mut codigo_atual = false;
+    for (sec, pag, parte, codigo) in partes {
         let muda = sec != sec_atual;
         let cabe = atual.chars().count() + 2 + parte.chars().count() <= tamanho;
         if !atual.is_empty() && (muda || pag != pag_atual || !cabe) {
@@ -522,9 +726,9 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
                 texto: atual.clone(),
                 pagina: pag_atual,
             });
-            // A sobreposição só fica dentro da mesma seção e página: a citação aponta
-            // a página certa.
-            atual = if muda || pag != pag_atual {
+            // A sobreposição só fica dentro da mesma seção e página (a citação aponta a página
+            // certa) e longe de código (não abre nem fecha cerca pela metade).
+            atual = if muda || pag != pag_atual || codigo || codigo_atual {
                 String::new()
             } else {
                 cauda(&atual, sobreposicao)
@@ -536,6 +740,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
         atual.push_str(&parte);
         sec_atual = sec;
         pag_atual = pag;
+        codigo_atual = codigo;
     }
     if !atual.trim().is_empty() {
         out.push(Pedaco {
@@ -698,6 +903,95 @@ mod tests {
         assert!(p[1].texto.starts_with("Segunda"));
         // "#hashtag" não é título.
         assert_eq!(pedacos("#zylos é legal", 300, 0)[0].secao, "");
+    }
+
+    /// Cada cerca aberta no pedaço é fechada nele.
+    fn cercas_fechadas(t: &str) -> bool {
+        t.lines()
+            .filter(|l| l.trim_start().starts_with("```"))
+            .count()
+            % 2
+            == 0
+    }
+
+    #[test]
+    fn bloco_de_codigo_longo_repete_a_abertura_e_fecha() {
+        let corpo: String = (0..200)
+            .map(|i| format!("    let x{i} = calcular({i});\n\n"))
+            .collect();
+        let md = format!("# Guia\n\n## Código\n\n```rust\nfn main() {{\n{corpo}}}\n```\n\nFim.");
+        let ps = pedacos(&md, 1000, 100);
+        let codigo: Vec<&Pedaco> = ps.iter().filter(|p| p.texto.contains("calcular")).collect();
+        assert!(codigo.len() >= 3, "{ps:#?}");
+        for p in &codigo {
+            assert!(p.texto.contains("```rust\n"), "{}", p.texto);
+            assert!(
+                p.texto.contains("\n    let x"),
+                "recuo perdido: {}",
+                p.texto
+            );
+            assert!(cercas_fechadas(&p.texto), "{}", p.texto);
+            assert_eq!(p.secao, "Guia > Código");
+        }
+        assert!(ps.iter().all(|p| !p.secao.is_empty()), "{ps:#?}");
+        assert!(ps.iter().all(|p| p.texto.chars().count() <= 1000 + 2));
+        assert!(ps.last().is_some_and(|p| p.texto.contains("Fim.")));
+    }
+
+    #[test]
+    fn cerca_maior_guarda_cerca_menor_e_prosa_colada_vai_na_primeira_parte() {
+        let corpo: String = (0..120)
+            .map(|i| format!("linha {i} do exemplo\n\n"))
+            .collect();
+        let md =
+            format!("# Doc\n\nVeja o exemplo:\n````md\n```bash\nls\n```\n\n{corpo}````\n\nFim.");
+        let ps = pedacos(&md, 600, 0);
+        let codigo: Vec<&Pedaco> = ps
+            .iter()
+            .filter(|p| p.texto.contains("do exemplo"))
+            .collect();
+        assert!(codigo.len() >= 3, "{ps:#?}");
+        for p in &codigo {
+            assert!(p.texto.contains("````md\n"), "{}", p.texto);
+            assert!(p.texto.lines().any(|l| l == "````"), "{}", p.texto);
+        }
+        assert!(codigo[0].texto.contains("Veja o exemplo:"));
+        assert!(!codigo[1].texto.contains("Veja o exemplo:"));
+        assert!(ps.last().is_some_and(|p| p.texto.contains("Fim.")));
+    }
+
+    #[test]
+    fn json_longo_leva_as_linhas_pai() {
+        let itens: String = (0..300)
+            .map(|i| format!("      {{\"id\": {i}, \"nome\": \"item número {i}\"}},\n"))
+            .collect();
+        let json = format!("{{\n  \"pedidos\": {{\n    \"abertos\": [\n{itens}    ]\n  }}\n}}");
+        let ps = pedacos(&json, 800, 0);
+        assert!(ps.len() >= 5, "{}", ps.len());
+        for p in ps.iter().skip(1).filter(|p| p.texto.contains("\"id\"")) {
+            assert!(p.texto.contains("\"abertos\": ["), "sem pai:\n{}", p.texto);
+            assert!(p.texto.contains("\"pedidos\": {"), "sem avô:\n{}", p.texto);
+        }
+    }
+
+    #[test]
+    fn html_vira_texto_com_secoes() {
+        let h = "<!DOCTYPE html><html><body><h1>Manual</h1><p>Intro &amp; uso.</p>\
+                 <h2>Instalação</h2><p>Baixe o instalador.</p><script>x()</script></body></html>";
+        let ps = pedacos(h, 300, 0);
+        let secoes: Vec<&str> = ps.iter().map(|p| p.secao.as_str()).collect();
+        assert_eq!(secoes, ["Manual", "Manual > Instalação"], "{ps:#?}");
+        assert!(ps.iter().all(|p| !p.texto.contains('<')), "{ps:#?}");
+        assert!(ps[0].texto.contains("Intro & uso."));
+    }
+
+    #[test]
+    fn nunca_passa_do_teto_nem_corta_caractere() {
+        let t = format!("# Título\n\n{}", "ação çé ".repeat(3000));
+        let ps = pedacos(&t, 100_000, 0);
+        assert!(ps.len() >= 5);
+        assert!(ps.iter().all(|p| p.texto.chars().count() <= MAX_PEDACO + 2));
+        assert!(ps.iter().all(|p| p.secao == "Título"));
     }
 
     #[test]

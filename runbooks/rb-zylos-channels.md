@@ -71,6 +71,6 @@ REINDEX;
 ```
 
 ## Escalonamento
-- Problemas de dados → POP: `docs/pop-channel-recovery.md`
+- Problemas de dados → POP: `playbooks/pop-channel-recovery.md`
 - Perda total → SOAR: `docs/soar/soar-channel-data-loss.md`
-- Evolução de schema → POT: `docs/pot-channels-schema-evolution.md`
+- Evolução de schema → POT: `playbooks/pot-channels-schema-evolution.md`

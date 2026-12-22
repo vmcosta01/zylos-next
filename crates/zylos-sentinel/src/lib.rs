@@ -14,7 +14,10 @@
 //!
 //! Source: OpenDuet `sentinel.ts`, `health-check.ts`, `incident-rate-limiter.ts`.
 
+#![forbid(unsafe_code)]
+
 pub mod alert_rules;
+pub mod marcador;
 pub mod metrics;
 pub mod remediation;
 
@@ -525,6 +528,22 @@ impl HealthScanner {
         self.detectors.push((name.into(), Box::new(detector)));
     }
 
+    /// 63.18: vigia o marcador de uma verificação (ver [`marcador`]). Sem marcador
+    /// recente dizendo que verificou, a varredura acusa.
+    pub fn vigiar_marcador(
+        &mut self,
+        pasta: impl Into<PathBuf>,
+        verificacao: impl Into<String>,
+        idade_maxima: Duration,
+    ) {
+        let pasta = pasta.into();
+        let verificacao = verificacao.into();
+        let nome = format!("marcador:{verificacao}");
+        self.add_detector(nome, move || {
+            marcador::checar(&pasta, &verificacao, idade_maxima, Utc::now())
+        });
+    }
+
     /// Run a single scan cycle: execute detectors, generate incidents, log results.
     ///
     /// Returns the list of newly generated (non-rate-limited) incidents. Each
@@ -559,7 +578,9 @@ impl HealthScanner {
                 "incidents_generated": incidents.len(),
             })),
         };
-        let _ = append_jsonl_log(&self.config.output_dir, &scan_entry).await;
+        if let Err(e) = append_jsonl_log(&self.config.output_dir, &scan_entry).await {
+            tracing::error!(erro = %e, "sentinel: linha do log de auditoria não gravou");
+        }
 
         // Log each incident
         for incident in &incidents {
@@ -576,7 +597,9 @@ impl HealthScanner {
                     .as_ref()
                     .map(|d| serde_json::json!({"detail": d})),
             };
-            let _ = append_jsonl_log(&self.config.output_dir, &entry).await;
+            if let Err(e) = append_jsonl_log(&self.config.output_dir, &entry).await {
+                tracing::error!(erro = %e, "sentinel: linha do log de auditoria não gravou");
+            }
         }
 
         incidents

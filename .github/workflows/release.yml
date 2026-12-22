@@ -28,8 +28,7 @@ on:
         default: false
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -56,11 +55,11 @@ jobs:
             ext: ''
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # O `ring` precisa do clang para ARM64 no Windows.
       - name: clang (Windows ARM64)
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
@@ -73,7 +72,7 @@ jobs:
           }
       - name: Dependências do Linux
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libsqlite3-dev protobuf-compiler libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libwayland-dev
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libssl-dev libsqlite3-dev protobuf-compiler libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libwayland-dev
       - name: Compilar
         run: cargo build --release --locked -p zylos-gateway -p zylos-cli
       - name: Empacotar
@@ -84,19 +83,19 @@ jobs:
           cp "target/release/zylos-gateway${{ matrix.ext }}" "target/release/zylos-cli${{ matrix.ext }}" "$d/"
           cp README.md CHANGELOG.md LICENSE "$d/"
           if [ "${{ runner.os }}" = "Windows" ]; then 7z a "$d.zip" "$d"; else tar czf "$d.tar.gz" "$d"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: binarios-${{ matrix.alvo }}
           path: zylos-*.*z*
       - name: Gateway para o instalador
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gateway-${{ matrix.alvo }}
           path: target/release/zylos-gateway.exe
       - name: Gateway para os pacotes Linux
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gateway-linux
           path: target/release/zylos-gateway
@@ -119,11 +118,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [binarios]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # O `ring` precisa do clang para ARM64 no Windows.
       - name: clang (Windows ARM64)
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
@@ -153,7 +152,7 @@ jobs:
           cp wasm-bindgen-*/wasm-bindgen.exe binaryen-version_131/bin/wasm-opt.exe .
           ./wasm-bindgen.exe --version && ./wasm-opt.exe --version
           cygpath -w "$d" >> "$GITHUB_PATH"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: gateway-${{ matrix.alvo }}
           path: apps/zylos-desktop/src-tauri/binaries
@@ -182,7 +181,7 @@ jobs:
           if [ "${{ matrix.arq }}" = x64 ] && ls target/release/bundle/msi/*.msi >/dev/null 2>&1; then
             7z l target/release/bundle/msi/*.msi | grep -i "zylos-gateway" || { echo "o MSI não tem o zylos-gateway"; exit 1; }
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: instalador-windows-${{ matrix.arq }}
           if-no-files-found: ignore
@@ -198,19 +197,19 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [binarios]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Dependências do Tauri
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libgbm-dev libegl-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxdo-dev patchelf file
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libgbm-dev libegl-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxdo-dev patchelf file
       - name: Alvo WASM, trunk e tauri-cli
         run: |
           rustup target add wasm32-unknown-unknown
           cargo install trunk --version 0.22.2 --locked
           cargo install tauri-cli --version "^2" --locked
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: gateway-linux
           path: apps/zylos-desktop/src-tauri/binaries
@@ -234,7 +233,7 @@ jobs:
           deb=$(ls target/release/bundle/deb/*.deb)
           dpkg-deb -c "$deb" | grep -q "usr/bin/zylos-gateway" || { echo "o .deb não tem o zylos-gateway"; exit 1; }
           ls target/release/bundle/appimage/*.AppImage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pacotes-linux
           path: |
@@ -245,12 +244,16 @@ jobs:
   docker:
     name: Imagem Docker (GHCR)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ github.event.inputs.ref || env.TAG }}
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -258,7 +261,7 @@ jobs:
       - name: Nome da imagem
         id: img
         run: echo "nome=ghcr.io/${GITHUB_REPOSITORY,,}/zylos-gateway" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
         with:
@@ -275,12 +278,13 @@ jobs:
     if: github.event.inputs.somente_docker != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
       - run: helm lint helm/zylos-gateway && helm package helm/zylos-gateway
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: helm
           path: zylos-gateway-*.tgz
@@ -288,26 +292,29 @@ jobs:
   publicar:
     name: Publicar no release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: [binarios, instalador-windows, pacotes-linux, helm]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
       # Só os artefatos do release: o build-push-action também sobe um registro
       # `.dockerbuild` que não é zip e quebra o download de tudo.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: binarios-*
           path: pacotes
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: instalador-windows-*
           path: pacotes
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: pacotes-linux
           path: pacotes/pacotes-linux
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: helm
           path: pacotes/helm
@@ -343,7 +350,7 @@ jobs:
           else
             echo "::warning::sem TAURI_SIGNING_PRIVATE_KEY: pacotes sem .sig e sem latest.json (sem atualização automática)"
           fi
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ env.TAG }}
           name: Zylos ${{ env.TAG }}
@@ -352,7 +359,7 @@ jobs:
           files: sair/*
       - name: Canal beta
         if: hashFiles('beta/latest.json') != ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: canal-beta
           name: Canal beta do atualizador

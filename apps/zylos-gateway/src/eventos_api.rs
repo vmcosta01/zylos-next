@@ -72,13 +72,7 @@ pub fn conferir(base: &[u8], token: &str, agora: i64) -> Option<LinkEvento> {
     let (corpo, ass) = token.split_once('.')?;
     let veio = b64().decode(ass).ok()?;
     let certa = crate::cofre_tenant::hmac_sha256(&chave_de(base), corpo.as_bytes());
-    if veio.len() != certa.len()
-        || veio
-            .iter()
-            .zip(certa.iter())
-            .fold(0u8, |a, (x, y)| a | (x ^ y))
-            != 0
-    {
+    if !crate::tempo_constante::iguais(&veio, &certa) {
         return None;
     }
     let l: LinkEvento = serde_json::from_slice(&b64().decode(corpo).ok()?).ok()?;

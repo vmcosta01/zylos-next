@@ -46,6 +46,26 @@ pub fn classificar(status: u16, trecho: &str) -> TipoRecusa {
     TipoRecusa::Outra
 }
 
+/// F43.13: a recusa é falta de saldo/crédito na conta do provedor? 401/403 (chave) e 429 de
+/// taxa nunca contam; 429 só conta com texto de saldo (o `insufficient_quota` da OpenAI).
+pub fn sem_saldo(status: u16, trecho: &str) -> bool {
+    if matches!(status, 401 | 403) {
+        return false;
+    }
+    let minusculo = trecho.to_lowercase();
+    status == 402
+        || [
+            "insufficient_quota",
+            "credit balance",
+            "insufficient balance",
+            "insufficient_balance",
+            "payment required",
+            "saldo insuficiente",
+        ]
+        .iter()
+        .any(|m| minusculo.contains(m))
+}
+
 /// Converte uma data HTTP IMF-fixdate para `DateTime<Utc>`.
 pub fn data_http(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc2822(s)
@@ -119,6 +139,20 @@ fn parse_retry_after(valor: &str, agora: DateTime<Utc>) -> Option<Duration> {
         } else {
             Some(diff.to_std().ok()?)
         }
+    } else {
+        None
+    }
+}
+
+/// Lê `retry-after-ms` (milissegundos, número decimal como "1500" ou "1500.5").
+///
+/// Devolve `None` apenas quando o valor não é um número válido (aí quem chama
+/// decide se cai em outro cabeçalho); o teto de 7 dias é checado no chamador,
+/// igual ao `retry-after`.
+fn parse_retry_after_ms(valor: &str) -> Option<f64> {
+    let ms = valor.trim().parse::<f64>().ok()?;
+    if ms.is_finite() {
+        Some(ms)
     } else {
         None
     }
@@ -221,9 +255,19 @@ fn espera_generico(cab: &HeaderMap, agora: DateTime<Utc>) -> Option<Duration> {
 
 /// Calcula quanto tempo esperar com base nos cabeçalhos do provedor.
 ///
-/// Considera `retry-after`, cabeçalhos específicos da Anthropic, OpenAI e genéricos.
-/// Devolve o maior valor encontrado no grupo aplicável, limitado a 7 dias.
+/// Considera `retry-after-ms`, `retry-after`, cabeçalhos específicos da Anthropic,
+/// OpenAI e genéricos. Devolve o maior valor encontrado no grupo aplicável,
+/// limitado a 7 dias.
 pub fn espera_do_provedor(cab: &HeaderMap, agora: DateTime<Utc>) -> Option<Duration> {
+    // `retry-after-ms` tem prioridade: se é um número válido, decide sozinho.
+    if let Some(ms) = cabecalho_str(cab, "retry-after-ms").and_then(parse_retry_after_ms) {
+        if ms <= 0.0 {
+            return Some(Duration::ZERO);
+        }
+        let dur = Duration::from_secs_f64(ms / 1000.0);
+        return if dur > SETE_DIAS { None } else { Some(dur) };
+    }
+
     if let Some(val) = cabecalho_str(cab, "retry-after") {
         if let Some(dur) = parse_retry_after(val, agora) {
             return if dur > SETE_DIAS { None } else { Some(dur) };
@@ -255,6 +299,20 @@ pub fn espera_s(cab: &HeaderMap) -> Option<u64> {
     })
 }
 
+/// Lê `x-should-retry`: `true` ou `false`, em qualquer caixa e com espaços sobrando.
+///
+/// Qualquer outro valor, ou a ausência do cabeçalho, devolve `None` (indiferença).
+pub fn repetir_dito(cab: &HeaderMap) -> Option<bool> {
+    let val = cabecalho_str(cab, "x-should-retry")?.trim();
+    if val.eq_ignore_ascii_case("true") {
+        return Some(true);
+    }
+    if val.eq_ignore_ascii_case("false") {
+        return Some(false);
+    }
+    None
+}
+
 /// Formata o horário local em que a espera termina, para exibição ao usuário.
 ///
 /// Se for no mesmo dia, devolve "HH:MM". Se for em outro dia, "DD/MM HH:MM".
@@ -277,6 +335,19 @@ pub fn quando_volta(espera: Duration, agora_local: DateTime<Local>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sem_saldo_nao_confunde_chave_nem_taxa() {
+        assert!(sem_saldo(402, ""));
+        assert!(sem_saldo(
+            429,
+            "You exceeded your current quota: insufficient_quota"
+        ));
+        assert!(sem_saldo(400, "Your credit balance is too low"));
+        assert!(!sem_saldo(429, "rate limit reached"));
+        assert!(!sem_saldo(401, "billing"));
+        assert!(!sem_saldo(403, "insufficient_quota"));
+    }
+
     use super::*;
     use chrono::{TimeZone, Utc};
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -292,6 +363,61 @@ mod tests {
             HeaderValue::from_str(valor).unwrap(),
         );
         cab
+    }
+
+    fn dois_cabecalhos(nome_a: &str, val_a: &str, nome_b: &str, val_b: &str) -> HeaderMap {
+        let mut cab = cabecalho(nome_a, val_a);
+        cab.insert(
+            HeaderName::from_bytes(nome_b.as_bytes()).unwrap(),
+            HeaderValue::from_str(val_b).unwrap(),
+        );
+        cab
+    }
+
+    #[test]
+    fn retry_after_ms_tem_prioridade() {
+        let cab = cabecalho("retry-after-ms", "1500");
+        assert_eq!(
+            espera_do_provedor(&cab, agora_fixo()),
+            Some(Duration::from_millis(1500))
+        );
+
+        // Valor negativo vale como "já pode tentar".
+        let neg = cabecalho("retry-after-ms", "-5");
+        assert_eq!(espera_do_provedor(&neg, agora_fixo()), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn retry_after_ms_invalido_cai_no_retry_after() {
+        let cab = dois_cabecalhos("retry-after-ms", "abc", "retry-after", "30");
+        assert_eq!(
+            espera_do_provedor(&cab, agora_fixo()),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn espera_s_arredonda_cima_milissegundos() {
+        let cab = cabecalho("retry-after-ms", "1500");
+        assert_eq!(espera_s(&cab), Some(2));
+    }
+
+    #[test]
+    fn repetir_dito_le_o_cabecalho() {
+        assert_eq!(
+            repetir_dito(&cabecalho("x-should-retry", "true")),
+            Some(true)
+        );
+        assert_eq!(
+            repetir_dito(&cabecalho("x-should-retry", "FALSE")),
+            Some(false)
+        );
+        assert_eq!(
+            repetir_dito(&cabecalho("x-should-retry", " true ")),
+            Some(true)
+        );
+        assert_eq!(repetir_dito(&cabecalho("x-should-retry", "talvez")), None);
+        assert_eq!(repetir_dito(&HeaderMap::new()), None);
     }
 
     #[test]

@@ -92,7 +92,8 @@ pub struct AoVivo {
     pub raciocinio: String,
     pub ferramentas: Vec<Cartao>,
     /// Chamadas à espera de aprovação (nome e argumentos).
-    pub aprovacao: Option<Vec<(String, String)>>,
+    /// Chamadas à espera de aprovação: nome, argumentos e o diff da edição (F25.1l).
+    pub aprovacao: Option<Vec<(String, String, Option<String>)>>,
     pub pergunta: Option<Pergunta>,
     /// O pedido tipado da pausa (F35.3): `tipo`, `titulo`, `detalhe`, `dados`, `opcoes`.
     pub pedido: Option<Value>,
@@ -103,6 +104,8 @@ pub struct AoVivo {
     pub plano: Vec<(String, String)>,
     /// Subagentes criados: (perfil, id da execução filha).
     pub subagentes: Vec<(String, String)>,
+    /// Selo da execução no fim (F58.2): "verde" ou "contaminado: ...".
+    pub selo: Option<String>,
     /// Tabelas e gráficos que o agente mandou desenhar (`zylos.interface`).
     pub componentes: Vec<Value>,
     /// Trechos de documento que a resposta usou (`zylos.fontes`, F22.7), sem repetição.
@@ -118,11 +121,21 @@ pub struct AoVivo {
 /// O texto do cartão de espera para um `zylos.esperando_provedor`.
 pub fn texto_espera(v: &Value) -> String {
     let ate = s(v, "ate");
-    let por = match v["motivo"].as_str().unwrap_or_default() {
-        "cota_esgotada" => "a cota do provedor acabou",
-        "limite_de_taxa" => "o provedor pediu para ir mais devagar",
-        "rede" => "a rede falhou",
-        _ => "o provedor está sobrecarregado",
+    let motivo = v["motivo"].as_str().unwrap_or_default();
+    if motivo == "sem_saldo" {
+        return format!(
+            "Esperando saldo no provedor desde {}. Recarregue o crédito; a próxima resposta \
+             do provedor limpa este aviso.",
+            s(v, "desde")
+        );
+    }
+    let por = match motivo {
+        "sobrecarga" => "o provedor está sobrecarregado".to_string(),
+        "cota_esgotada" => "a cota do provedor acabou".to_string(),
+        "limite_de_taxa" => "o provedor pediu para ir mais devagar".to_string(),
+        "rede" => "a rede falhou".to_string(),
+        "" => "motivo não informado".to_string(),
+        outro => format!("motivo desconhecido \"{outro}\""),
     };
     format!("Esperando o provedor até {ate}: {por}. O pedido continua sozinho.")
 }
@@ -256,7 +269,13 @@ impl AoVivo {
                                 .as_array()
                                 .into_iter()
                                 .flatten()
-                                .map(|c| (s(c, "nome"), c["argumentos"].to_string()))
+                                .map(|c| {
+                                    let diff = v["previas"][s(c, "id")]
+                                        .as_str()
+                                        .filter(|d| !d.is_empty())
+                                        .map(str::to_string);
+                                    (s(c, "nome"), c["argumentos"].to_string(), diff)
+                                })
                                 .collect(),
                         )
                     }
@@ -320,6 +339,7 @@ impl AoVivo {
                                             (
                                                 format!("{bot}: {}", s(c, "nome")),
                                                 c["argumentos"].to_string(),
+                                                None,
                                             )
                                         })
                                         .collect(),
@@ -343,6 +363,7 @@ impl AoVivo {
                 self.aprovacao = None;
                 self.pergunta = None;
                 self.pedido = None;
+                self.selo = ev["result"]["selo"].as_str().map(str::to_string);
                 self.fim = Some(Fim::Resposta(
                     ev["result"]["resposta"].as_str().map(str::to_string),
                 ));
@@ -362,7 +383,7 @@ impl AoVivo {
 
     /// O texto final para guardar na conversa.
     pub fn texto_final(&self) -> String {
-        let t = match &self.fim {
+        let mut t = match &self.fim {
             Some(Fim::Resposta(Some(r))) if !r.trim().is_empty() => r.clone(),
             Some(Fim::Erro { mensagem, codigo }) => {
                 if codigo == "cancelada" {
@@ -376,6 +397,10 @@ impl AoVivo {
             }
             _ => self.texto.clone(),
         };
+        // F58.2: o selo contaminado fica guardado na conversa; o verde não enche cada resposta.
+        if let Some(selo) = self.selo.as_deref().filter(|s| *s != "verde") {
+            t = format!("{t}\n\n{}", crate::tf!("⚠ Selo: {selo}", "⚠ Seal: {selo}"));
+        }
         if self.fontes.is_empty() || matches!(self.fim, Some(Fim::Erro { .. })) {
             return t;
         }
@@ -680,7 +705,10 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
         let aprovacao = e.aprovacao.clone().filter(|_| proprio.is_none()).map(|chamadas| {
             let lista = chamadas
                 .into_iter()
-                .map(|(nome, args)| view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> })
+                .map(|(nome, args, diff)| match diff {
+                    Some(diff) => view! { <li><code>{nome}</code><crate::components::visao_diff::VisaoDiff diff=diff /></li> }.into_any(),
+                    None => view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> }.into_any(),
+                })
                 .collect_view();
             let topo = match cabecalho.clone() {
                 Some((icone, titulo, detalhe)) => view! {
@@ -811,6 +839,14 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
             <div class="live-run">
                 <div class="live-run-bar">
                     <span>{e.passo.clone().unwrap_or_else(|| "começando".into())}{custo}</span>
+                    {e.selo.clone().map(|s| {
+                        let rotulo = if s == "verde" {
+                            crate::t!("selo verde", "green seal")
+                        } else {
+                            crate::t!("contaminado", "contaminated")
+                        };
+                        view! { <span class="badge" title=s>{rotulo}</span> }
+                    })}
                     {rodando.then(|| view! {
                         <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>{crate::t!("Parar", "Stop")}</button>
                     })}
@@ -836,6 +872,15 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motivo_da_espera_desconhecido_aparece_cru() {
+        let t = |m: Value| texto_espera(&serde_json::json!({"ate": "10:00", "motivo": m}));
+        assert!(t("sobrecarga".into()).contains("sobrecarregado"));
+        assert!(t("rede".into()).contains("a rede falhou"));
+        assert!(t("manutencao".into()).contains("motivo desconhecido \"manutencao\""));
+        assert!(t(Value::Null).contains("motivo não informado"));
+    }
 
     #[test]
     fn reconexao_espera_cada_vez_mais_ate_30_s() {
@@ -908,6 +953,18 @@ mod tests {
             e.aplicar(Some(i + 1), v);
         }
         assert_eq!(e.texto, "boa");
+    }
+
+    #[test]
+    fn cartao_de_sem_saldo_mostra_desde_quando() {
+        let v = json!({"segundos": 0, "ate": "", "motivo": "sem_saldo", "desde": "09:30"});
+        let t = texto_espera(&v);
+        assert!(
+            t.starts_with("Esperando saldo no provedor desde 09:30"),
+            "{t}"
+        );
+        let v = json!({"segundos": 60, "ate": "10:00", "motivo": "limite_de_taxa"});
+        assert!(!texto_espera(&v).contains("saldo"));
     }
 
     #[test]
@@ -1077,6 +1134,21 @@ mod tests {
         );
         assert_eq!(e.texto_final(), "A execução falhou: chegou ao limite");
         assert_eq!(bonito("{\"a\":1}"), "{\n  \"a\": 1\n}");
+    }
+
+    #[test]
+    fn selo_contaminado_fica_na_resposta_e_o_verde_nao() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(None, &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto", "selo": "contaminado: sem sandbox", "selo_verde": false}}));
+        assert!(
+            e.texto_final().ends_with("Selo: contaminado: sem sandbox"),
+            "{}",
+            e.texto_final()
+        );
+        let mut e = AoVivo::novo("x");
+        e.aplicar(None, &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto", "selo": "verde", "selo_verde": true}}));
+        assert_eq!(e.selo.as_deref(), Some("verde"));
+        assert_eq!(e.texto_final(), "pronto");
     }
 
     #[test]

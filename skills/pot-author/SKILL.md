@@ -45,3 +45,11 @@ O Hermes não tinha skill de POT; esta nasce no zylos a partir da [pop-author](.
 - **Onde o resultado mora:** `playbooks/pot-*.md` e `runbooks/pot-*.md`; aparecem na seção "Operação: POPs e POTs" do índice.
 - **Como o bot carrega:** `skills.ler pot-author`.
 - **Índice e links:** rode `cargo xtask indice` e `cargo xtask links`; veja [docs/INDICE.md](../../docs/INDICE.md).
+
+## Autoconferência
+1. O cabeçalho segue `# POT-NNN: {Nome}` com versão, dono, data e links para playbook, runbook e SOAR relacionados.
+2. A tabela de alvos tem Parâmetro, Alvo, Aceitável e Crítico, todos com unidade.
+3. Cada alvo cita o comando exato usado para medir.
+4. O tuning muda um parâmetro por vez e registra a medição depois de cada mudança.
+5. O rollback guarda os valores anteriores e o passo para restaurá-los.
+6. O documento diz quando não usar o POT (falha funcional vai para runbook, rotina para POP).

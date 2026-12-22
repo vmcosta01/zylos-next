@@ -7,6 +7,10 @@
 //!
 //! - `GET /api/v1/cofre`: os nomes guardados no cofre do tenant (nunca os valores).
 //! - `PUT /api/v1/cofre/:nome` `{ "valor": "..." }`: guarda (dono ou admin do tenant).
+//!   Antes de guardar, se algum provedor usa esta chave, ela é testada com uma chamada que
+//!   não gasta (lista de modelos, F56.14): recusada (HTTP 401/403) → 422 e nada é guardado.
+//!   O cabeçalho `x-zylos-chave` diz `aceita`, `nao-conferida` (rede, prazo) ou `sem-teste`.
+//!   `?testar=nao` pula o teste.
 //! - `DELETE /api/v1/cofre/:nome`: apaga (dono ou admin do tenant).
 //!
 //! Quem usa: ao montar o agente de uma execução, a chave do provedor vem primeiro do cofre do
@@ -233,7 +237,7 @@ fn erro(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 fn cofres(st: &ExecucoesState) -> Arc<Cofres> {
-    st.cofres.clone()
+    st.seguranca.cofres.clone()
 }
 
 async fn get_cofre(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
@@ -260,10 +264,52 @@ struct NovoValor {
     valor: String,
 }
 
+#[derive(Deserialize, Default)]
+struct OpcoesGuardar {
+    #[serde(default)]
+    testar: Option<String>,
+}
+
+/// O que o teste da chave (F56.14) achou: `Ok(cabeçalho)` guarda; `Err(motivo)` recusa.
+async fn conferir_chave(
+    st: &ExecucoesState,
+    nome: &str,
+    valor: &str,
+) -> Result<&'static str, String> {
+    use zylos_pensar::TesteChave;
+    match zylos_pensar::testar_chave(&st.cfg, &st.cliente, nome, valor).await {
+        Ok(TesteChave::SemProvedor) => Ok("sem-teste"),
+        Ok(TesteChave::Aceita { .. }) => Ok("aceita"),
+        Ok(TesteChave::Recusada {
+            provedor,
+            status,
+            trecho,
+        }) => {
+            let http = if status == 0 {
+                String::new()
+            } else {
+                format!(" (HTTP {status})")
+            };
+            Err(format!(
+                "{provedor} recusou esta chave{http}: {trecho}. Nada foi guardado; confira a chave."
+            ))
+        }
+        Ok(TesteChave::NaoConferida { provedor, motivo }) => {
+            tracing::warn!(%provedor, %motivo, chave = nome, "chave guardada sem conferir");
+            Ok("nao-conferida")
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, chave = nome, "teste da chave não rodou; guardando");
+            Ok("nao-conferida")
+        }
+    }
+}
+
 async fn put_cofre(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Caminho(nome): Caminho<String>,
+    opcoes: Option<axum::extract::Query<OpcoesGuardar>>,
     Json(p): Json<NovoValor>,
 ) -> Response {
     if !quem.papel_amplo() {
@@ -282,10 +328,21 @@ async fn put_cofre(
     if valor.is_empty() || valor.len() > VALOR_MAX {
         return erro(StatusCode::BAD_REQUEST, "valor vazio ou grande demais");
     }
+    let pular = opcoes
+        .and_then(|axum::extract::Query(o)| o.testar)
+        .is_some_and(|t| matches!(t.trim(), "nao" | "não" | "0" | "false"));
+    let conferida = if pular {
+        "sem-teste"
+    } else {
+        match conferir_chave(&st, &nome, &valor).await {
+            Ok(c) => c,
+            Err(m) => return erro(StatusCode::UNPROCESSABLE_ENTITY, m),
+        }
+    };
     let c = cofres(&st);
     let (tenant, dono) = (quem.tenant.clone(), quem.dono.clone());
     match tokio::task::spawn_blocking(move || c.guardar(&tenant, &nome, &valor, &dono)).await {
-        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(())) => (StatusCode::NO_CONTENT, [("x-zylos-chave", conferida)]).into_response(),
         Ok(Err(e)) => erro(StatusCode::INTERNAL_SERVER_ERROR, e),
         Err(e) => erro(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }

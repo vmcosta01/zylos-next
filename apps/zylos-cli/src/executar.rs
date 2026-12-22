@@ -5,11 +5,12 @@
 //! pessoa, pergunta no terminal (aprovar? qual a resposta?). Fora de um terminal, imprime o
 //! comando `bot decidir` / `bot responder` e sai com código 2.
 
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, Write};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+use zylos_egress::tela;
 
 const INTERVALO: Duration = Duration::from_millis(400);
 const TRECHO: usize = 300;
@@ -46,11 +47,13 @@ fn cortar(s: &str) -> String {
     t.replace('\n', " ")
 }
 
-fn texto_das_partes(m: &Value) -> String {
+/// O texto das partes, sem o raciocínio do modelo (partes `raciocinio`).
+pub(crate) fn texto_das_partes(m: &Value) -> String {
     m["partes"]
         .as_array()
         .map(|ps| {
             ps.iter()
+                .filter(|p| p["tipo"] != "raciocinio")
                 .filter_map(|p| p["texto"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -147,7 +150,7 @@ pub async fn executar(
         if !json_saida {
             for m in msgs.iter().skip(vistas) {
                 for l in linhas_da_mensagem(m) {
-                    println!("{l}");
+                    println!("{}", tela::limpar(&l));
                 }
             }
         }
@@ -157,7 +160,7 @@ pub async fn executar(
                 if json_saida {
                     println!("{}", serde_json::to_string_pretty(&resumo_da_execucao(&e))?);
                 } else if let Some(r) = e["resposta"].as_str() {
-                    println!("\n{r}");
+                    println!("\n{}", tela::limpar(r));
                 } else {
                     let motivo = e["erro"]
                         .as_str()
@@ -183,7 +186,7 @@ pub async fn executar(
 /// Pergunta no terminal (ou explica como seguir, se não há terminal) e manda a decisão.
 async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Result<()> {
     let pend = e["pendentes"].as_array().cloned().unwrap_or_default();
-    let terminal = std::io::stdin().is_terminal();
+    let terminal = crate::pergunta::ha_tela();
     if aprovacao {
         for c in &pend {
             eprintln!(
@@ -208,7 +211,7 @@ async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Res
             .iter()
             .find_map(|c| c["argumentos"]["pergunta"].as_str())
             .unwrap_or("O agente fez uma pergunta.");
-        eprintln!("\n{pergunta}");
+        eprintln!("\n{}", tela::limpar(pergunta));
         if let Some(op) = pend
             .iter()
             .find_map(|c| c["argumentos"]["opcoes"].as_array())

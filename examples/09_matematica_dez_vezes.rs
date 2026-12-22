@@ -60,6 +60,7 @@ async fn main() {
         let e = agente(roteiro, Registro::com_embutidas())
             .executar(
                 PedidoExecucao {
+                    espaco_modo: Default::default(),
                     bot: "calculadora".into(),
                     sistema: "Você nunca faz contas de cabeça: use sempre uma ferramenta \
                               matematica.* e responda só com o número."

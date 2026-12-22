@@ -12,7 +12,11 @@
 //! sobe. Se nada disso chegar, a fonte desiste sozinha e a linha manda Esc.
 
 #[cfg(windows)]
-#[allow(unsafe_code, non_snake_case)]
+#[allow(
+    unsafe_code,
+    non_snake_case,
+    reason = "a FFI de automação do Windows usa nomes CamelCase e unsafe"
+)]
 mod imp {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};

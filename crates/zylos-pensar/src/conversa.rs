@@ -13,17 +13,21 @@ use std::time::Duration;
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
 
 use crate::chaves::Segredo;
 use crate::linguas::{
-    cliente_da_ficha, cortar, erro_de_rede_com, por_chave, sem_chave, ErroProvedor,
-    MAX_TOKENS_ANTHROPIC, VERSAO_ANTHROPIC,
+    cliente_da_ficha, erro_de_rede_com, por_chave, sem_chave, ErroProvedor, MAX_TOKENS_ANTHROPIC,
+    VERSAO_ANTHROPIC,
 };
 use crate::provedores::{Lingua, Provedor};
 use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
 
 /// Um pedaço de conteúdo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Sem `Eq`: a variante [`Parte::Bloco`] guarda um `serde_json::Value`, e `Value` não
+/// é `Eq` (tem `f64` dentro). Quem dependia de `Eq` em `Parte` passa a `PartialEq`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Parte {
     Texto {
@@ -42,6 +46,12 @@ pub enum Parte {
         assinatura: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cifrado: Option<String>,
+    },
+    /// Bloco da resposta que o zylos não conhece (tipo novo da API, ferramenta do
+    /// servidor etc.). Volta ao provedor Anthropic com o mesmo conteúdo (a ordem das chaves pode mudar, o que a API ignora); não é texto
+    /// da resposta nem vai para provedores OpenAI.
+    Bloco {
+        bruto: Value,
     },
 }
 
@@ -122,15 +132,31 @@ pub enum MotivoParada {
 /// Tokens informados pelo provedor numa resposta.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsoConversa {
+    /// Tokens de entrada que NÃO vieram do cache. O formato OpenAI conta os do cache dentro
+    /// de `prompt_tokens`; o leitor tira a parte do cache para valer o mesmo que no Anthropic.
     pub entrada: u64,
     pub saida: u64,
     /// Lidos do cache de prompt (cobrados mais barato).
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
+    /// O cache vem fora de `entrada` (Anthropic) em vez de dentro (OpenAI).
+    #[serde(default)]
+    pub cache_fora_da_entrada: bool,
     /// A resposta saiu no modo rápido ou de prioridade (F37.25), que custa mais.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rapido: bool,
+}
+
+impl UsoConversa {
+    /// Todos os tokens de entrada que o modelo leu, com ou sem cache.
+    pub fn entrada_total(&self) -> u64 {
+        if self.cache_fora_da_entrada {
+            self.entrada + self.cache_lido + self.cache_escrito
+        } else {
+            self.entrada
+        }
+    }
 }
 
 /// A resposta de uma volta da conversa.
@@ -149,7 +175,7 @@ impl RespostaConversa {
             .iter()
             .filter_map(|p| match p {
                 Parte::Texto { texto } => Some(texto.as_str()),
-                Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
+                Parte::Imagem { .. } | Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
             })
             .collect::<Vec<_>>()
             .join("")
@@ -239,6 +265,8 @@ fn texto_das_partes(partes: &[Parte]) -> String {
             Parte::Texto { texto } => Some(texto.as_str()),
             Parte::Imagem { .. } => Some("[imagem]"),
             Parte::Raciocinio { .. } => None,
+            // Bloco desconhecido não é texto: não entra na conversa em texto.
+            Parte::Bloco { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -259,6 +287,9 @@ fn partes_openai(partes: &[Parte]) -> Value {
                 })),
                 // O raciocínio não volta aos provedores OpenAI (alguns recusam o campo).
                 Parte::Raciocinio { .. } => None,
+                // Nem o bloco que o zylos não conhece: não há tradução para o formato
+                // chat de complemento.
+                Parte::Bloco { .. } => None,
             })
             .collect(),
     )
@@ -273,6 +304,8 @@ fn partes_anthropic(partes: &[Parte]) -> Vec<Value> {
                 "type": "image",
                 "source": {"type": "base64", "media_type": mime, "data": base64}
             })),
+            // Desconhecido: volta com o mesmo conteúdo que veio.
+            Parte::Bloco { bruto } => Some(bruto.clone()),
             // Volta como veio: a API confere a assinatura e descarta, sem cobrar, o bloco que
             // o modelo atual não lê (outro modelo). Sem assinatura (veio de um provedor
             // OpenAI) não há o que devolver.
@@ -302,7 +335,12 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
             Mensagem::Assistente { partes, chamadas } => {
                 let mut a = json!({"role": "assistant"});
                 let t = texto_das_partes(partes);
-                a["content"] = if t.is_empty() { Value::Null } else { json!(t) };
+                // Com chamadas e sem texto, `content` pode faltar: `null` só gasta tokens (F25.2).
+                if !t.is_empty() {
+                    a["content"] = json!(t);
+                } else if chamadas.is_empty() {
+                    a["content"] = Value::Null;
+                }
                 if !chamadas.is_empty() {
                     a["tool_calls"] = Value::Array(
                         chamadas
@@ -349,14 +387,18 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                 })
                 .collect(),
         );
-        corpo["tool_choice"] = match &p.escolha {
-            EscolhaFerramenta::Auto => json!("auto"),
+        // `auto` é o padrão da OpenAI: não mandar economiza tokens (F25.2).
+        let escolha = match &p.escolha {
+            EscolhaFerramenta::Auto => Value::Null,
             EscolhaFerramenta::Nenhuma => json!("none"),
             EscolhaFerramenta::Obrigatoria => json!("required"),
             EscolhaFerramenta::Especifica(n) => {
                 json!({"type": "function", "function": {"name": nome_no_fio(n)}})
             }
         };
+        if !escolha.is_null() {
+            corpo["tool_choice"] = escolha;
+        }
     }
     if let Some(m) = p.max_tokens {
         corpo["max_tokens"] = json!(m);
@@ -538,7 +580,7 @@ pub const MAX_TOKENS_COM_RACIOCINIO: u32 = 16_000;
 pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
+    por_chave(&mut cab, p.provedor, p.chave)?;
     match p.provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => Ok((
@@ -643,10 +685,13 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
             };
             let u = &v["usage"];
             let uso = u.is_object().then(|| UsoConversa {
-                entrada: numero(&u["prompt_tokens"]),
+                entrada: numero(&u["prompt_tokens"])
+                    .saturating_sub(numero(&u["prompt_tokens_details"]["cached_tokens"])),
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
+                // O formato OpenAI não informa escrita de cache (não cobra à parte).
                 cache_escrito: 0,
+                cache_fora_da_entrada: false,
                 rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
             Ok(RespostaConversa {
@@ -694,7 +739,15 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                         assinatura: None,
                         cifrado: b["data"].as_str().map(str::to_string),
                     }),
-                    _ => {}
+                    // Tipo que o zylos não conhece (tipo novo da API, ferramenta do
+                    // servidor etc.): fica guardado como veio, para voltar igual ao
+                    // provedor. Não é texto da resposta.
+                    Some(tipo) => {
+                        tracing::debug!(tipo, "bloco desconhecido da Anthropic guardado como veio");
+                        partes.push(Parte::Bloco { bruto: b.clone() });
+                    }
+                    // Bloco sem `type` não dá para reconhecer nem para devolver.
+                    None => {}
                 }
             }
             let motivo_parada = match v["stop_reason"].as_str() {
@@ -712,6 +765,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
+                cache_fora_da_entrada: true,
                 rapido: u["speed"].as_str() == Some("fast"),
             });
             Ok(RespostaConversa {
@@ -729,33 +783,83 @@ pub async fn conversar(
     cliente: &reqwest::Client,
     p: PedidoConversa<'_>,
 ) -> Result<RespostaConversa, ErroProvedor> {
-    let (url, cab, corpo) = montar_conversa(&p)?;
+    let (url, cab, mut corpo) = montar_conversa(&p)?;
+    // Stream só onde a ficha diz que aceita: atrás do Cloudflare, resposta sem stream que
+    // passa de ~100 s cai com 502 (ver `crate::sse`).
+    let em_stream =
+        p.provedor.lingua == Lingua::OpenaiChat && p.provedor.suporta_streaming == Some(true);
+    if em_stream {
+        corpo["stream"] = json!(true);
+        corpo["stream_options"] = json!({"include_usage": true});
+    }
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
-    let resp = cliente
-        .post(&url)
-        .headers(cab)
-        .timeout(p.tempo_limite)
-        .json(&corpo)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
+    // F54.3: o recibo de saída é gravado antes de o pedido sair; sem recibo, não sai.
+    let bytes = serde_json::to_vec(&corpo).map_err(|e| estranha(e.to_string()))?;
+    let destino = Destino::de_url(TipoDestino::ProvedorIa, &url);
+    let consentimento = Consentimento::Configuracao {
+        chave: format!("provedor:{}", p.provedor.nome),
+    };
+    if let Err(e) = recibo::registrar(&destino, &bytes, consentimento.clone()) {
+        return Err(ErroProvedor::Recusou {
+            status: 0,
+            trecho: format!("saída bloqueada antes do envio: {e:?}"),
+            espera_s: None,
+            repetir: None,
+        });
+    }
+    // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
+    // Um 307/308 dentro da GhostCLI é seguido com recibo novo para o novo destino.
+    let mut resp = crate::redirecionamento::enviar(
+        &cliente,
+        crate::redirecionamento::Envio {
+            metodo: reqwest::Method::POST,
+            url: &url,
+            cab,
+            corpo: Some(bytes),
+            tempo_limite: p.tempo_limite,
+            consentimento,
+        },
+        |trecho| ErroProvedor::Recusou {
+            status: 0,
+            trecho,
+            espera_s: None,
+            repetir: None,
+        },
+        |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
-    let texto = resp
-        .text()
-        .await
-        .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
+    // 63.2: a cota que sobrou, para o freio da evolução.
+    crate::limites::anotar(&p.provedor.nome, resp.headers());
+    let cab_resp = resp.headers().clone();
+    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
+        Ok(t) => t,
+        Err(crate::corpo::Falha::Rede(e)) => {
+            return Err(erro_de_rede_com(e, p.chave, p.tempo_limite))
+        }
+        Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
+    };
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, p.chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
+            repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }
     // A chave nunca sai: tirada do texto antes de qualquer leitura.
     let limpo = sem_chave(&texto, p.chave);
-    let v: Value =
-        serde_json::from_str(&limpo).map_err(|_| estranha("a resposta do provedor não é JSON"))?;
+    // Em stream o corpo é SSE; se o provedor ignorar o pedido e mandar JSON, lê como sempre.
+    let v: Value = match serde_json::from_str(&limpo) {
+        Ok(v) => v,
+        Err(_) if em_stream => {
+            let mut v = crate::sse::juntar_sse_openai(&limpo).map_err(estranha)?;
+            crate::sse::estimar_uso_se_faltar(&corpo, &mut v);
+            v
+        }
+        Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
+    };
     extrair_conversa(p.provedor.lingua, &v)
 }
 
@@ -855,7 +959,10 @@ mod tests {
             corpo["tools"][0]["function"]["name"],
             "matematica__calcular"
         );
-        assert_eq!(corpo["tool_choice"], "auto");
+        assert!(
+            corpo.get("tool_choice").is_none(),
+            "auto é o padrão e não vai"
+        );
         assert!(corpo.get("max_tokens").is_none());
     }
 
@@ -949,7 +1056,7 @@ mod tests {
             "nao json"
         );
         let u = r.uso.unwrap();
-        assert_eq!((u.entrada, u.saida, u.cache_lido), (10, 5, 3));
+        assert_eq!((u.entrada, u.saida, u.cache_lido), (7, 5, 3));
     }
 
     #[test]
@@ -1101,6 +1208,48 @@ mod tests {
         ped.raciocinio = None;
         let (_, _, corpo) = montar_conversa(&ped).unwrap();
         assert!(corpo.get("reasoning_effort").is_none());
+    }
+
+    /// O bloco que o zylos não conhece não se perde: fica na conversa (no meio, entre
+    /// os outros), não é texto da resposta, não vai para a OpenAI e volta à Anthropic
+    /// idêntico.
+    #[test]
+    fn bloco_desconhecido_da_anthropic_volta_como_veio() {
+        let bruto =
+            json!({"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}});
+        let a = json!({
+          "content": [
+         {"type": "thinking", "thinking": "vou pesquisar", "signature": "s1"},
+         {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}},
+          {"type": "text", "text": "achei"},
+          {"type": "text", "text": ""}
+        ],
+          "stop_reason": "end_turn"
+        });
+        let r = extrair_conversa(Lingua::AnthropicMessages, &a).unwrap();
+        assert_eq!(r.partes.len(), 3);
+        assert!(matches!(&r.partes[0], Parte::Raciocinio { texto,.. } if texto == "vou pesquisar"));
+        assert_eq!(
+            &r.partes[1],
+            &Parte::Bloco {
+                bruto: bruto.clone()
+            }
+        );
+        assert!(matches!(&r.partes[2], Parte::Texto { texto } if texto == "achei"));
+        // Texto e raciocínio não trazem o bloco.
+        assert_eq!(r.texto(), "achei");
+        assert_eq!(r.raciocinio(), "vou pesquisar");
+        // Anthropic: volta igual.
+        let blocos = super::partes_anthropic(&r.partes);
+        assert_eq!(blocos.len(), 3);
+        assert_eq!(blocos[1], bruto);
+        // OpenAI: nem como texto, nem como bloco de complemento.
+        let s = super::texto_das_partes(&r.partes);
+        assert_eq!(s, "achei");
+        assert!(
+            !s.contains("server_tool_use") && !s.contains("web_search"),
+            "{s}"
+        );
     }
 
     /// O raciocínio da Anthropic volta com a assinatura (exigido no meio do uso de

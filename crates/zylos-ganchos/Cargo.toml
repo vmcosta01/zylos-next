@@ -7,6 +7,7 @@ license.workspace = true
 description = "Ganchos do laço do agente (F37.3): regras do dono que rodam antes e depois das ações e podem bloquear, reescrever, acrescentar contexto ou manter o agente trabalhando."
 
 [dependencies]
+zylos-egress = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"

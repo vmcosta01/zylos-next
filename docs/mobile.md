@@ -108,7 +108,7 @@ repetir.
 
 ### Modo cuidadoso
 
-```toml
+```toml bot
 [mobile]
 modo = "cuidadoso"   # "rapido" (padrão) ou "cuidadoso"
 ```
@@ -126,6 +126,30 @@ Na hora de concluir, se houve ação no celular, o Zylos lê a tela de agora e p
 verificador se ela mostra o pedido feito (sem comando de shell e sem saber a resposta da
 tarefa). Se não mostra, o agente recebe o motivo e pode continuar; na segunda recusa a
 execução falha com "sem evidência" em vez de dizer que fez o que não fez.
+
+## Explorar um app sem o modelo
+
+`mobile.explorar` percorre o app sozinho, sem chamar o modelo a cada passo: toca em cada
+botão que ainda não tocou naquela tela, e quando não sobra nada novo aperta "voltar". Cada
+tela é reconhecida pela estrutura (classes, ids e textos dos botões), então um relógio ou
+um contador que muda não vira tela nova.
+
+- Não toca no que parece perigoso (apagar, excluir, pagar, comprar, sair, enviar, ligar,
+  desinstalar, entre outros, com ou sem acento) nem em campos de texto. O argumento
+  `evitar` junta palavras suas a essa lista.
+- Para em `max_acoes` (padrão 40, até 200) ou `max_telas` (padrão 30, até 100).
+- Dois botões com o mesmo texto na mesma tela são tocados os dois.
+- Não sai do app: se um toque abre outro app (um link no navegador, por exemplo), volta
+  uma vez; se não voltar, para (`SaiuDoApp`). Telas de outros apps não entram no mapa.
+- Termina sozinho quando tudo o que era seguro foi tocado e voltou à tela de partida
+  (inclusive quando o "voltar" ali sai do app, como no Android).
+- Se travar (voltar não muda a tela e não há nada novo para tocar), devolve a tela travada.
+  Só aí o agente pensa: escolhe o toque com `mobile.tocar` e chama `mobile.explorar` de
+  novo.
+
+O resultado traz o mapa em `dados`: as telas, o que foi tocado e evitado em cada uma, as
+passagens entre telas (de, botão, para), o número de ações e como terminou (`Completo`,
+`Travou`, `LimiteDeAcoes`, `LimiteDeTelas`, `SaiuDoApp`).
 
 ## Fluxos
 
@@ -157,6 +181,8 @@ passos:
 | `deslizar_ate: {texto, direcao, vezes}` | Desliza até o alvo aparecer (8 vezes no máximo). |
 | `pausa: ms` | Espera um tempo fixo. |
 | `captura: nome` | Grava `nome.png` na pasta de capturas. |
+| `ver_na_imagem: texto` ou `{texto, segundos}` | Lê a tela pela imagem (OCR) até o texto aparecer (5 s). Para apps sem árvore de acessibilidade, como jogos e Flutter. Precisa de `ZYLOS_VLM_OCR_URL`. |
+| `parecido_com: imagem` ou `{imagem, tolerancia, regiao}` | Compara a tela com a imagem de referência, pixel a pixel. Veja abaixo. |
 
 O alvo é um texto, ou `{texto}`, `{id}`, `{elemento}` ou `{x, y}`. O fluxo para no primeiro
 passo que falha: o erro diz o que havia na tela, e a tela é gravada em `falha-N.png`.
@@ -197,3 +223,80 @@ zylos-cli mobile testes/ --dispositivo emulator-5554 --saida capturas --junit re
 
 Uma pasta roda todos os `.yaml` dela, em ordem. O comando sai com código 1 se algum fluxo
 falhar, e `--junit` grava o resultado no formato que as CIs mostram.
+
+| Opção | O que faz |
+| --- | --- |
+| `--dispositivo S` (repetida) | Roda nos aparelhos dados, ao mesmo tempo. |
+| `--todos` | Usa todos os aparelhos ligados (`adb devices`). |
+| `--em-cada` | Cada fluxo roda em todos os aparelhos. Sem ela, os fluxos são repartidos: cada aparelho pega o próximo da fila. |
+| `--video` | Grava a tela durante cada fluxo (`video-N.mp4`, em pedaços de 170 s). |
+| `--atualizar-referencias` | Regrava as imagens de `parecido_com` com a tela atual. |
+| `--gravar fluxo.yaml [--app pacote]` | Grava um fluxo novo a partir dos toques (veja abaixo). |
+
+Ao fim, `relatorio.html` fica na pasta de saída: cada fluxo com o aparelho, os passos com o
+tempo de cada um, os erros, as capturas e o vídeo. O tempo de cada passo é um link para o
+vídeo naquele ponto. Com vários aparelhos, cada fluxo fica em `saida/<aparelho>/<fluxo>/`.
+
+A CI roda os fluxos de `docs/exemplos/mobile/ci` num emulador de verdade, à mão e uma vez por
+semana (`.github/workflows/mobile-android.yml`); o relatório, os vídeos e o JUnit vão nos
+artefatos.
+
+## Asserção visual
+
+`parecido_com` serve para o que a árvore de acessibilidade não mostra: um gráfico, uma cor,
+um layout que quebrou. A referência fica na pasta do fluxo (caminho relativo, sem `..`):
+
+```yaml
+- parecido_com: ref/tela-inicial.png
+- parecido_com: {imagem: ref/grafico.png, tolerancia: 0.05, regiao: {x: 0, y: 300, largura: 1080, altura: 600}}
+```
+
+- Na primeira vez, sem a imagem, a tela é gravada como referência e o passo passa com uma
+  nota. `--atualizar-referencias` regrava todas.
+- Um pixel só conta como diferente quando um canal muda mais de 24 (de 255). A barra de status
+  (os 4% de cima) fica de fora, porque o relógio muda; com `regiao`, só ela é comparada.
+- `tolerancia` é a fração dos pixels que pode mudar (padrão 0,02). Na falha, `diferenca-N.png`
+  mostra a tela apagada com os pixels diferentes em vermelho, e entra no relatório.
+- Telas de tamanhos diferentes não se comparam: grave uma referência por aparelho.
+
+## Gravar um fluxo pelos toques
+
+```bash
+zylos-cli mobile --gravar testes/login.yaml --app com.exemplo.app
+```
+
+Use o aparelho normalmente e aperte Ctrl+C no fim. O zylos lê os toques crus
+(`getevent`) e a tela antes de cada toque, e escreve o fluxo:
+
+- Um toque vira `tocar:` com o texto do elemento, se só ele tem aquele texto; senão o `id`;
+  senão as coordenadas.
+- Deslizes viram `deslizar:` e as teclas voltar, início e enter viram `tecla:`.
+- O que se digita num campo vira `digitar: {em: {id: ...}, texto: ...}`, lido da tela depois
+  de cada toque; os toques no teclado na tela não viram passos. Campo de senha sai como
+  `TROQUE-PELA-SENHA`, porque a tela só mostra pontinhos.
+
+Espere a tela reagir entre um toque e outro, e revise o arquivo no fim: acrescente `ver:` e
+`esperar:` no que precisa ser conferido.
+
+
+## Roteiro de uma tarefa que deu certo (F61.9)
+
+Quando o bot resolve uma tarefa no celular uma vez, `GET /api/v1/execucoes/:id/roteiro`
+devolve `{yaml, avisos}`: as chamadas `mobile.*` que deram certo, na ordem, como fluxo que roda
+com `mobile.fluxo` (ou `zylos-cli mobile`) sem modelo entre os passos.
+
+- Os alvos ficam pelo nome: texto ou `id`, como o bot usou. O `esperar_ver` de cada ação vira
+  `esperar:`, para o roteiro conferir a tela no mesmo ponto.
+- Toque pelo número de `mobile.tela` não entra: o número muda a cada leitura, e a resposta é
+  422 com a chamada e o motivo. Toque por coordenada entra com aviso.
+- O que foi digitado num campo de senha, PIN, token ou código sai como `TROQUE-PELA-SENHA`.
+- Quando um passo do fluxo falha, o relatório diz o passo e o motivo, sem a lista de textos
+  da tela (que pode ter saldo, nome ou mensagem da pessoa).
+
+O mesmo pedido cobre o navegador: se a execução usou `navegador.*`, a resposta traz também
+`navegador: {url, acoes}`, no formato das `acoes` de `POST /api/v1/crawl` (veja
+[rastreador.md](rastreador.md)). A primeira página aberta vira a `url`; cliques, digitação e
+teclas viram ações pelo seletor CSS ou pelo texto visível do botão, como o bot usou. Clique pela
+ref `@eN` do retrato dá 422 (a ref muda a cada retrato), assim como abrir outra página no meio.
+O que foi digitado num campo de senha sai como `{{cofre:SENHA}}`: troque `SENHA` pelo nome no
+cofre e rode como login de um perfil (`POST /api/v1/crawl/perfis`), que é onde o cofre vale.

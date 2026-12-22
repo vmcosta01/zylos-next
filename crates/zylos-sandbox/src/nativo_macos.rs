@@ -7,7 +7,7 @@
 //! Atividade, que conta páginas comprimidas) a cada 15 ms e mata todos quando a soma passa
 //! do limite. Como o Seatbelt não impede `setsid`, os processos são acompanhados pelo grupo
 //! e pela árvore de descendentes, não só pelo grupo.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "Seatbelt e medição de memória exigem FFI")]
 
 use std::io::Read;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -71,7 +71,12 @@ pub fn perfil(l: &Lancamento) -> String {
          (literal \"/dev/urandom\") (literal \"/dev/random\") (literal \"/dev/dtracehelper\"))\n\
          (allow file-write* (subpath {pasta}) (subpath {tmp}) (literal \"/dev/null\"))\n\
          (allow file-ioctl (literal \"/dev/null\"))\n\
-         (deny network*)\n",
+         (deny network*)\n{rede}",
+        // F56.12: só o proxy de saída, por TCP em 127.0.0.1 (a regra posterior vale).
+        rede = l
+            .porta_proxy
+            .map(|p| format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"))
+            .unwrap_or_default(),
         le = le.join(" "),
         pasta = aspas(&l.pasta),
         tmp = aspas(&l.temporaria),
@@ -121,6 +126,7 @@ fn acompanhar(lider: libc::pid_t, vistos: &mut Vec<libc::pid_t>) {
     let mut i = 0;
     while i < vistos.len() && vistos.len() < 4096 {
         let pai = vistos[i];
+        // SAFETY: `listar` passa um buffer de 512 pids válido e o tamanho dele em bytes; a API não escreve além disso.
         for p in listar(|b, t| unsafe { proc_listchildpids(pai, b, t) }) {
             if !vistos.contains(&p) {
                 vistos.push(p);
@@ -132,6 +138,7 @@ fn acompanhar(lider: libc::pid_t, vistos: &mut Vec<libc::pid_t>) {
 
 /// Quantos processos do usuário existem agora (o RLIMIT_NPROC do macOS é por usuário).
 fn processos_do_usuario() -> Option<u64> {
+    // SAFETY: `getuid` não recebe ponteiro e não falha.
     let uid = unsafe { libc::getuid() };
     let o = Command::new("/bin/ps")
         .args(["-U", &uid.to_string(), "-o", "pid="])
@@ -242,7 +249,9 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let mut vistos: Vec<libc::pid_t> = vec![pid];
     loop {
         acompanhar(pid, &mut vistos);
+        // SAFETY: `siginfo_t` é uma struct C em que zero é válido; `waitid` a preenche antes de qualquer leitura.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` está na pilha durante a chamada; `WNOWAIT` não colhe o processo.
         let r = unsafe {
             libc::waitid(
                 libc::P_PID,
@@ -251,6 +260,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
                 libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
             )
         };
+        // SAFETY: `waitid` devolveu 0, então o kernel preencheu `info` e `si_pid()` lê um campo válido.
         if r == 0 && unsafe { info.si_pid() } == pid {
             break;
         }
@@ -266,8 +276,10 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     }
     // O líder ainda não foi colhido: o pid dele e do grupo seguem reservados.
     acompanhar(pid, &mut vistos);
+    // SAFETY: `killpg` só recebe um número; o `setsid` do `pre_exec` fez do pid o líder do grupo criado pela sandbox.
     unsafe { libc::killpg(pid, libc::SIGKILL) };
     for &p in vistos.iter().filter(|&&p| p != pid) {
+        // SAFETY: `kill` só recebe números; os pids em `vistos` foram coletados da árvore do processo da sandbox.
         unsafe { libc::kill(p, libc::SIGKILL) };
     }
     let status = filho.wait().map_err(|e| e.to_string())?;

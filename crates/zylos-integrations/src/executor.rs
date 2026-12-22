@@ -268,6 +268,23 @@ impl ActionExecutor {
         url
     }
 
+    /// Registra o recibo de saída antes do envio. Retorna erro se bloqueado.
+    fn recibo_saida(&self, url: &str, corpo: &[u8], chave: &str) -> Result<()> {
+        use zylos_egress::recibo::{Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Conector, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.into(),
+        };
+        if let Err(bloqueio) = zylos_egress::recibo::registrar(&destino, corpo, consentimento) {
+            return Err(IntegrationError::ProviderExecution {
+                provider: "unknown".into(),
+                action: "recibo_saida".into(),
+                detail: format!("saída bloqueada antes do envio: {:?}", bloqueio),
+            });
+        }
+        Ok(())
+    }
+
     /// Build an HTTP request with bearer auth and optional JSON body.
     fn build_request(
         &self,
@@ -290,6 +307,20 @@ impl ActionExecutor {
                 })
             }
         };
+
+        // Grava o recibo de saída com os dados que serão enviados (params).
+        // A chave do consentimento identifica a integração/conector configurado pela pessoa.
+        // GET não leva corpo: o que sai é a própria URL.
+        let bytes_saida = if method.to_uppercase() == "GET" || params.is_null() {
+            url.as_bytes().to_vec()
+        } else {
+            serde_json::to_vec(params).map_err(|e| IntegrationError::ProviderExecution {
+                provider: "unknown".into(),
+                action: "egress_recibo".into(),
+                detail: format!("corpo não serializa: {e}"),
+            })?
+        };
+        self.recibo_saida(url, &bytes_saida, "integracao:conector")?;
 
         builder = builder.bearer_auth(access_token);
 

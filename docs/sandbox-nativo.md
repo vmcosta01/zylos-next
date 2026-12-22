@@ -174,6 +174,32 @@ residual: um pico mais rápido que 15 ms passa um pouco do limite antes do corte
 neto que nasce, sai do grupo e perde o pai dentro da mesma janela de 15 ms escapa do
 acompanhamento.
 
+## Rede só pelo proxy de saída (F56.12)
+
+Com `rede` no pedido (`codigo.executar` com `rede: true`), o código continua sem rede, com
+uma exceção: o proxy de saída do zylos, que troca o marcador pela chave real só nos hosts
+da política. Cada sistema prende a conexão de um jeito:
+
+- **Linux**: Landlock ABI 4 (kernel 6.7+) libera só a porta do proxy; o seccomp só cria
+  socket TCP e barra `listen` (o autobind passaria por fora do Landlock). Sem ABI 4, o
+  pedido com rede é recusado.
+- **macOS**: o perfil do Seatbelt ganha `(allow network-outbound (remote ip
+  "localhost:PORTA"))` depois do `(deny network*)`.
+- **Windows**: o AppContainer não alcança o `127.0.0.1` de fora, e a isenção de loopback
+  pede administrador e abriria todas as portas locais. Então o zylos abre um cano nomeado
+  (`\\.\pipe\zylos-ponte-<id>`) que só a capability da pasta deste sandbox abre (rótulo de
+  integridade baixa), ligado à porta do proxy. Dentro do sandbox, um prelúdio da linguagem
+  (`sitecustomize.py` pelo `PYTHONPATH`, ou `--require` no Node) escuta numa porta do
+  `127.0.0.1` de dentro, que o AppContainer permite, e leva cada conexão pelo cano. As
+  variáveis `HTTPS_PROXY` e afins já chegam com essa porta.
+
+Risco residual: no Linux, o código conecta em qualquer IP na mesma porta do proxy (o
+Landlock filtra por porta, não por IP). No Windows, o prelúdio é código da linguagem; se o
+bot o desligar (`python -S`, apagar o `sitecustomize`), ele só perde a rede. A porta de
+dentro é escolhida pelo zylos um instante antes de o sandbox abrir: se outro programa a
+tomar nesse meio-tempo, o bot também só fica sem rede (de dentro do AppContainer ele não
+alcança o programa que tomou a porta).
+
 ## Teste de fumaça antes de usar
 
 `verificar()` não confia só na versão do sistema. Ele roda o interpretador dentro da
@@ -183,6 +209,18 @@ num socket do zylos em `127.0.0.1`; (c) **não** consegue ler um
 arquivo de prova fora da pasta. Se qualquer trava não estiver valendo (firewall do Windows
 desligado, kernel sem Landlock), o executor fica indisponível com o motivo e a escada passa
 para o próximo (WASM). O resultado fica guardado durante a vida do processo.
+
+## Canário antes de cada execução (63.7)
+
+O teste de fumaça roda uma vez por processo. Antes de **cada** execução, um canário curto, na
+mesma linguagem e com a mesma pasta de trabalho, tenta três escritas que a trava tem de barrar:
+um arquivo numa pasta temporária fora da área, um caminho com `..` que sobe da pasta de
+trabalho e um arquivo numa pasta irmã de nome parecido (`proj-canario-<id>` ao lado de
+`proj`), que pega quem compara caminho como texto em vez de por segmento. Quem decide é o
+disco, olhado de fora: se qualquer arquivo apareceu, ou se o canário não imprimiu a marca do
+fim, a execução aborta com `ContencaoFurou`. A pasta irmã é criada vazia e apagada logo depois;
+se a pasta de cima não deixa criar, essa tentativa fica de fora. Custo: uma partida a mais do
+interpretador por execução.
 
 ## Como é testado
 

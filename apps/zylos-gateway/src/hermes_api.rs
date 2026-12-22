@@ -70,27 +70,21 @@ fn forward(state: &AppState, env: &HermesEnvelope, instance: &str) -> Response {
             "receivers": receivers,
         }))
         .into_response(),
-        Err(e) => {
-            let msg = e.to_string();
-            // Broadcast sem ouvintes (nenhum cockpit conectado) não é falha do cliente.
-            if msg.contains("no active receivers") || msg.contains("BroadcastSend") {
-                Json(json!({
-                    "status": "accepted",
-                    "source": env.source,
-                    "event_type": env.event_type,
-                    "receivers": 0,
-                }))
-                .into_response()
-            } else {
-                problem(
-                    StatusCode::BAD_REQUEST,
-                    "invalid-event",
-                    "Invalid Hermes Event",
-                    msg,
-                    instance,
-                )
-            }
-        }
+        // Broadcast sem ouvintes (nenhum cockpit conectado) não é falha do cliente.
+        Err(zylos_live_comm::LiveCommError::BroadcastSend(_)) => Json(json!({
+            "status": "accepted",
+            "source": env.source,
+            "event_type": env.event_type,
+            "receivers": 0,
+        }))
+        .into_response(),
+        Err(e) => problem(
+            StatusCode::BAD_REQUEST,
+            "invalid-event",
+            "Invalid Hermes Event",
+            e.to_string(),
+            instance,
+        ),
     }
 }
 
@@ -149,14 +143,6 @@ fn chrono_now() -> String {
     format!("unix:{secs}")
 }
 
-/// Comparação em tempo constante (evita timing attack no token).
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// Exige `Authorization: Bearer <token>`. Sem token configurado, nega tudo (fail-closed).
 async fn require_token(
     State(token): State<Arc<Option<String>>>,
@@ -179,7 +165,7 @@ async fn require_token(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if !ct_eq(provided.as_bytes(), expected.as_bytes()) {
+    if !crate::tempo_constante::iguais(provided.as_bytes(), expected.as_bytes()) {
         return problem(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
@@ -241,7 +227,10 @@ enum DispatchTaskRequest {
 
 /// Valida e normaliza o pedido de dispatch-task, retornando os DagNodes prontos
 /// para o `execute_dag` e metadados derivados (label, rollback).
-#[allow(clippy::type_complexity)]
+#[allow(
+    clippy::type_complexity,
+    reason = "a tupla junta os nós do DAG e os metadados, usada num lugar só"
+)]
 fn normalize_dispatch_request(
     req: DispatchTaskRequest,
 ) -> Result<

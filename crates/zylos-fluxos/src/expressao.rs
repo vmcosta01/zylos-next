@@ -111,6 +111,192 @@ pub fn compilar(texto: &str) -> Result<Expressao, String> {
     })
 }
 
+/// F60.11: uma condição que compila mas pode não dizer o que quem escreveu pensou.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Aviso {
+    /// O que vai acontecer de verdade.
+    pub mensagem: String,
+    /// A mesma condição com parênteses explícitos. É a leitura que o zylos já faz, então
+    /// trocar por ela nunca muda (e nunca inverte) o resultado.
+    pub lido_como: String,
+}
+
+/// Avisos de uma condição bem escrita na forma mas talvez enganosa: `!a == b`, `&&` e `||`
+/// misturados sem parênteses, comparação que é sempre igual e campo solto. Expressão que
+/// não compila devolve o erro de [`compilar`].
+pub fn explicar(texto: &str) -> Result<Vec<Aviso>, String> {
+    let e = compilar(texto)?;
+    let fichas = fichar(texto)?;
+    let lido_como = mostrar(&e.raiz, true);
+    let mut v = Vec::new();
+    let aviso = |mensagem: String| Aviso {
+        mensagem,
+        lido_como: lido_como.clone(),
+    };
+    if nao_antes_de_comparacao(&fichas) {
+        v.push(aviso(
+            "'!' (ou 'nao') vale para a comparação inteira que vem depois: `!a == b` é \
+             verdadeiro quando a é diferente de b"
+                .into(),
+        ));
+    }
+    if e_e_ou_misturados(&fichas) {
+        v.push(aviso(
+            "'&&' (e) é feito antes de '||' (ou): `a || b && c` é `a || (b && c)`".into(),
+        ));
+    }
+    let mut constantes = Vec::new();
+    comparacoes_constantes(&e.raiz, &mut constantes);
+    for (c, resultado) in constantes {
+        v.push(aviso(format!(
+            "`{c}` compara dois valores fixos e é sempre {}",
+            if resultado { "verdadeiro" } else { "falso" }
+        )));
+    }
+    if let No::Caminho(_) = &e.raiz {
+        v.push(aviso(format!(
+            "`{lido_como}` sozinho é verdadeiro quando existe e não é nulo, falso, 0, texto vazio, \
+             \"false\" ou \"falso\", nem lista ou objeto vazio"
+        )));
+    }
+    Ok(v)
+}
+
+/// `!` (ou `nao`) seguido de algo que não é parêntese nem outro `!`, e depois uma comparação
+/// no mesmo nível antes de `&&`, `||` ou do fim.
+fn nao_antes_de_comparacao(f: &[Ficha]) -> bool {
+    (0..f.len()).any(|i| {
+        if f[i] != Ficha::Nao || matches!(f.get(i + 1), Some(Ficha::AbreP | Ficha::Nao) | None) {
+            return false;
+        }
+        let mut nivel = 0i32;
+        for x in &f[i + 1..] {
+            match x {
+                Ficha::AbreP | Ficha::AbreC => nivel += 1,
+                Ficha::FechaP | Ficha::FechaC if nivel == 0 => return false,
+                Ficha::FechaP | Ficha::FechaC => nivel -= 1,
+                Ficha::E | Ficha::Ou if nivel == 0 => return false,
+                Ficha::Op(_) if nivel == 0 => return true,
+                _ => {}
+            }
+        }
+        false
+    })
+}
+
+/// `&&` e `||` no mesmo nível de parênteses.
+fn e_e_ou_misturados(f: &[Ficha]) -> bool {
+    let mut pilha = vec![(false, false)];
+    for x in f {
+        match x {
+            Ficha::AbreP => pilha.push((false, false)),
+            Ficha::FechaP if pilha.len() > 1 => {
+                pilha.pop();
+            }
+            Ficha::E => pilha.last_mut().expect("não vazia").0 = true,
+            Ficha::Ou => pilha.last_mut().expect("não vazia").1 = true,
+            _ => {}
+        }
+        if pilha.last().is_some_and(|&(e, o)| e && o) {
+            return true;
+        }
+    }
+    false
+}
+
+fn so_literais(n: &No) -> bool {
+    match n {
+        No::Literal(_) => true,
+        No::Lista(l) => l.iter().all(so_literais),
+        _ => false,
+    }
+}
+
+fn comparacoes_constantes(n: &No, out: &mut Vec<(String, bool)>) {
+    match n {
+        No::Comparar(op, a, b) if so_literais(a) && so_literais(b) => out.push((
+            mostrar(n, false),
+            comparar(*op, &valor(a, &Value::Null), &valor(b, &Value::Null)),
+        )),
+        No::Nao(a) => comparacoes_constantes(a, out),
+        No::E(a, b) | No::Ou(a, b) => {
+            comparacoes_constantes(a, out);
+            comparacoes_constantes(b, out);
+        }
+        _ => {}
+    }
+}
+
+/// Um texto entre aspas duplas, com os escapes que [`fichar`] entende.
+fn citar(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '\n' => o.push_str("\\n"),
+            '\t' => o.push_str("\\t"),
+            outro => o.push(outro),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// A expressão de volta em texto, com parênteses em toda operação composta (menos na de
+/// fora, se `raiz`). Compilar o resultado dá a mesma árvore.
+fn mostrar(n: &No, raiz: bool) -> String {
+    let embrulhar = |s: String| if raiz { s } else { format!("({s})") };
+    match n {
+        No::Literal(Value::String(s)) => citar(s),
+        No::Literal(Value::Null) => "nulo".into(),
+        No::Literal(v) => v.to_string(),
+        No::Caminho(p) => {
+            let mut s = String::new();
+            for (i, passo) in p.iter().enumerate() {
+                match passo {
+                    Passo::Campo(c) if i == 0 => s.push_str(c),
+                    Passo::Campo(c)
+                        if c.chars().all(|x| x.is_alphanumeric() || x == '_')
+                            && !c.starts_with(|x: char| x.is_ascii_digit()) =>
+                    {
+                        s.push('.');
+                        s.push_str(c);
+                    }
+                    Passo::Campo(c) => s.push_str(&format!("[{}]", citar(c))),
+                    Passo::Indice(k) => s.push_str(&format!("[{k}]")),
+                }
+            }
+            s
+        }
+        No::Lista(l) => format!(
+            "[{}]",
+            l.iter()
+                .map(|x| mostrar(x, true))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        No::Nao(a) => format!("!{}", mostrar(a, false)),
+        No::E(a, b) => embrulhar(format!("{} && {}", mostrar(a, false), mostrar(b, false))),
+        No::Ou(a, b) => embrulhar(format!("{} || {}", mostrar(a, false), mostrar(b, false))),
+        No::Comparar(op, a, b) => {
+            let o = match op {
+                Op::Igual => "==",
+                Op::Diferente => "!=",
+                Op::Menor => "<",
+                Op::MenorIgual => "<=",
+                Op::Maior => ">",
+                Op::MaiorIgual => ">=",
+                Op::Contem => "contem",
+                Op::ComecaCom => "comeca_com",
+                Op::Em => "em",
+            };
+            embrulhar(format!("{} {o} {}", mostrar(a, false), mostrar(b, false)))
+        }
+    }
+}
+
 /// Compila e avalia de uma vez.
 pub fn avaliar(texto: &str, ctx: &Value) -> Result<bool, String> {
     Ok(compilar(texto)?.avaliar(ctx))
@@ -666,6 +852,58 @@ mod tests {
             assert_eq!(avaliar(t, &c).unwrap(), esperado, "{t}");
         }
         assert_eq!(compilar("a.b && c").unwrap().raizes(), ["a", "c"]);
+    }
+
+    #[test]
+    fn explicar_avisa_sem_inverter() {
+        let casos = [
+            ("!severidade == \"alta\"", "a comparação inteira"),
+            ("a || b && c", "antes de '||'"),
+            ("1 > 2 || x", "sempre falso"),
+            ("revisor.resposta", "sozinho"),
+        ];
+        let contextos = [
+            json!({}),
+            json!({"severidade": "alta", "a": true}),
+            json!({"severidade": "baixa", "b": 1, "c": "sim", "x": true}),
+            json!({"revisor": {"resposta": "ok"}, "a": false, "b": true, "c": false}),
+        ];
+        for (texto, trecho) in casos {
+            let avisos = explicar(texto).unwrap();
+            assert!(
+                avisos.iter().any(|a| a.mensagem.contains(trecho)),
+                "{texto}: {avisos:?}"
+            );
+            for a in &avisos {
+                // A leitura sugerida dá sempre o mesmo resultado do texto original.
+                let original = compilar(texto).unwrap();
+                let lido = compilar(&a.lido_como).unwrap();
+                assert_eq!(original.raiz, lido.raiz, "{texto} vs {}", a.lido_como);
+                for c in &contextos {
+                    assert_eq!(original.avaliar(c), lido.avaliar(c));
+                }
+            }
+        }
+        assert!(explicar("!(a == b) && (c || d)").unwrap().is_empty());
+        assert!(explicar("dados[\"x y\"].z == 1").unwrap().is_empty());
+        assert!(explicar("a ==").is_err());
+    }
+
+    #[test]
+    fn mostrar_volta_na_mesma_arvore() {
+        for t in [
+            "!(a == b) || c.d[0] em [1, \"x\", nulo, verdadeiro]",
+            "a && !b && (c || d >= -2.5)",
+            "dados[\"com espaco\"] contem 'oi'",
+            r#"x == "a\"b\\c\nd\te" || y["q\"r"] == 'z'"#,
+        ] {
+            let e = compilar(t).unwrap();
+            assert_eq!(
+                compilar(&mostrar(&e.raiz, true)).unwrap().raiz,
+                e.raiz,
+                "{t}"
+            );
+        }
     }
 
     #[test]

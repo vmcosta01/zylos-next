@@ -99,7 +99,233 @@ pub fn formatar(v: &Value) -> String {
     s
 }
 
-pub async fn doutor(json: bool) -> anyhow::Result<()> {
+/// F57.2: confere cada banco do zylos e, com `curar`, conserta. Devolve o JSON da seção.
+fn bancos(curar: bool) -> Value {
+    use zylos_migracoes::saude::{self, Cura, Estado};
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    let carimbo = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let mut v = serde_json::Map::new();
+    if curar {
+        match saude::guardar_orfaos(&casa, &carimbo) {
+            Ok(movidos) if !movidos.is_empty() => {
+                v.insert("orfaos_guardados".into(), movidos.len().into());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                v.insert("erro_orfaos".into(), e.to_string().into());
+            }
+        }
+    }
+    let mut lista = Vec::new();
+    for banco in saude::bancos(&casa) {
+        let estado = match saude::conferir(&banco) {
+            Estado::Ok => "ok".to_string(),
+            Estado::Corrompido(l) => format!("com defeito: {}", l.join("; ")),
+            Estado::Ilegivel(e) => format!("ilegível: {e}"),
+        };
+        let mut item = serde_json::json!({"banco": banco.display().to_string(), "estado": estado});
+        if curar && estado != "ok" {
+            item["cura"] = match saude::curar(&banco, &carimbo) {
+                Ok(Cura::Nada) => "nada a fazer".into(),
+                Ok(Cura::Copiado { backup }) => {
+                    format!("curado; original em {}", backup.display()).into()
+                }
+                Ok(Cura::Recriar { backup }) => format!(
+                    "não deu para copiar; original em {} e o zylos recria vazio",
+                    backup.display()
+                )
+                .into(),
+                Ok(Cura::EmUso) => "em uso: feche o zylos e rode de novo".into(),
+                Err(e) => format!("falhou: {e}").into(),
+            };
+        }
+        lista.push(item);
+    }
+    v.insert("bancos".into(), lista.into());
+    Value::Object(v)
+}
+
+/// F57.5: prova cada gancho aprovado (pedido de exemplo, pasta pessoal temporária) e mede o
+/// custo. Devolve o JSON da seção.
+async fn ganchos() -> Value {
+    use zylos_ganchos::prova;
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    let ap = match zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa)) {
+        Ok(a) => a,
+        Err(e) => return serde_json::json!({"erro": e}),
+    };
+    let mut fontes = vec![zylos_ganchos::normalizar(&casa.join("ganchos.toml"))];
+    for f in ap.fontes() {
+        let p = std::path::PathBuf::from(f);
+        if !fontes.contains(&p) {
+            fontes.push(p);
+        }
+    }
+    let (carregados, avisos) = zylos_ganchos::Ganchos::carregar(&fontes, &ap);
+    let lista: Vec<_> = carregados
+        .lista()
+        .iter()
+        .cloned()
+        .map(|g| prova::para_prova(g, std::time::Duration::from_secs(30)))
+        .collect();
+    let provas = prova::provar_todos(&lista, &std::env::temp_dir()).await;
+    serde_json::json!({"provas": provas, "avisos": avisos})
+}
+
+fn formatar_ganchos(v: &Value) -> String {
+    let mut s = String::from("\nGanchos\n");
+    if let Some(e) = v["erro"].as_str() {
+        s.push_str(&format!("  [!!] não consegui ler as aprovações: {e}\n"));
+        return s;
+    }
+    let provas = v["provas"].as_array().cloned().unwrap_or_default();
+    if provas.is_empty() {
+        s.push_str("  nenhum gancho aprovado (nada a provar)\n");
+    }
+    for p in &provas {
+        let situacao = p["veredito"]["situacao"].as_str().unwrap_or("?");
+        let marca = match situacao {
+            "ok" => "ok",
+            "lento" => "LENTO",
+            "nao_provado" => "--",
+            _ => "FAIL",
+        };
+        let custo = p["custo_ms"]
+            .as_f64()
+            .map(|c| format!(" (+{c:.0} ms)"))
+            .unwrap_or_default();
+        s.push_str(&format!(
+            "  [{marca}] {} em {}{custo}\n",
+            p["nome"].as_str().unwrap_or("?"),
+            p["evento"].as_str().unwrap_or("?")
+        ));
+        if let Some(m) = p["veredito"]["motivo"].as_str() {
+            s.push_str(&format!("       {m}\n"));
+        }
+    }
+    for a in v["avisos"].as_array().into_iter().flatten() {
+        s.push_str(&format!("  aviso: {}\n", a.as_str().unwrap_or("?")));
+    }
+    s
+}
+
+fn formatar_bancos(v: &Value) -> String {
+    let mut s = String::from("\nBancos do zylos\n");
+    for b in v["bancos"].as_array().into_iter().flatten() {
+        let estado = b["estado"].as_str().unwrap_or("?");
+        let marca = if estado == "ok" { "ok" } else { "!!" };
+        s.push_str(&format!(
+            "  [{marca}] {}: {estado}\n",
+            b["banco"].as_str().unwrap_or("?")
+        ));
+        if let Some(c) = b["cura"].as_str() {
+            s.push_str(&format!("       cura: {c}\n"));
+        } else if estado != "ok" {
+            s.push_str("       rode: zylos-cli doutor --curar (com o zylos fechado)\n");
+        }
+    }
+    if let Some(n) = v["orfaos_guardados"].as_u64() {
+        s.push_str(&format!(
+            "  {n} arquivos -wal/-shm sem banco guardados em orfao-<data>\n"
+        ));
+    }
+    s
+}
+
+/// F57.4: o que sobrou de instalações do zylos (só lê).
+fn restos() -> Vec<crate::desinstalar::Resto> {
+    let ambiente = |k: &str| std::env::var(k).ok();
+    crate::desinstalar::restos(
+        &ambiente,
+        &std::env::current_dir().unwrap_or_default(),
+        &zylos_pensar::casa_zylos(&ambiente),
+        &|p| p.exists(),
+        &crate::desinstalar::pid_vivo,
+    )
+}
+
+/// 63.3: prova de vida de cada bot. A lista de modelos responde 200 até com chave revogada;
+/// só o eco da palavra-senha prova que o modelo do bot responde de verdade.
+pub async fn provar_bots(
+    cfg: &zylos_pensar::Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Value {
+    let mut lista = Vec::new();
+    for bot in zylos_pensar::bots::listar(&cfg.pasta_bots) {
+        let mut item = serde_json::json!({"bot": bot.nome});
+        match zylos_pensar::preparar(cfg, ambiente, &bot.nome) {
+            Err(e) => {
+                item["viva"] = false.into();
+                item["detalhe"] = format!("não preparei o bot: {e}").into();
+            }
+            Ok(p) => {
+                item["provedor"] = p.provedor.nome.clone().into();
+                item["modelo"] = p.modelo.clone().into();
+                let prova = zylos_pensar::prova_vida::provar(
+                    &p.provedor,
+                    &p.modelo,
+                    &p.chave,
+                    p.tempo_limite.min(std::time::Duration::from_secs(60)),
+                )
+                .await;
+                let (viva, detalhe) = match prova {
+                    Ok(pv) => (pv.viva(), format!("{pv:?}")),
+                    Err(e) => (false, format!("{e:?}")),
+                };
+                // Por garantia, a chave nunca sai no detalhe, venha o erro de onde vier.
+                let chave = p.chave.expor();
+                let detalhe = if chave.len() >= 4 {
+                    detalhe.replace(chave, "***")
+                } else {
+                    detalhe
+                };
+                item["viva"] = viva.into();
+                item["detalhe"] = detalhe.chars().take(300).collect::<String>().into();
+            }
+        }
+        lista.push(item);
+    }
+    Value::Array(lista)
+}
+
+fn formatar_provas(v: &Value) -> String {
+    let mut s = String::from("\nProva de vida dos bots\n");
+    let provas = v.as_array().cloned().unwrap_or_default();
+    if provas.is_empty() {
+        s.push_str("  nenhum bot\n");
+    }
+    for p in &provas {
+        let marca = if p["viva"].as_bool() == Some(true) {
+            "ok"
+        } else {
+            "FAIL"
+        };
+        s.push_str(&format!(
+            "  [{marca}] {} ({}/{})\n",
+            p["bot"].as_str().unwrap_or("?"),
+            p["provedor"].as_str().unwrap_or("-"),
+            p["modelo"].as_str().unwrap_or("-"),
+        ));
+        if marca != "ok" {
+            s.push_str(&format!(
+                "       {}\n",
+                p["detalhe"].as_str().unwrap_or("?")
+            ));
+        }
+    }
+    s
+}
+
+pub async fn doutor(
+    json: bool,
+    curar: bool,
+    economia: Option<&str>,
+    banco: Option<&std::path::Path>,
+    provar: bool,
+) -> anyhow::Result<()> {
+    if let Some(id) = economia {
+        return mostrar_economia(id, banco, json);
+    }
     let mut v = codigo::diagnostico(&opcoes()).await;
     let ambiente = |n: &str| std::env::var(n).ok();
     let agentes =
@@ -114,12 +340,51 @@ pub async fn doutor(json: bool) -> anyhow::Result<()> {
         let ffmpeg = verificar_programa("ffmpeg");
         let ffprobe = verificar_programa("ffprobe");
         mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
+        mapa.insert("saude_bancos".into(), bancos(curar));
+        mapa.insert("ganchos".into(), ganchos().await);
+        mapa.insert("restos".into(), serde_json::to_value(restos())?);
+        mapa.insert(
+            "versao".into(),
+            serde_json::to_value(crate::versao::situacao().await)?,
+        );
+        if provar {
+            let cfg = zylos_pensar::Config::do_ambiente();
+            mapa.insert("prova_de_vida".into(), provar_bots(&cfg, &ambiente).await);
+        }
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
         let ffmpeg = verificar_programa("ffmpeg");
         let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
+        print!("{}", formatar_bancos(&bancos(curar)));
+        print!("{}", formatar_ganchos(&ganchos().await));
+        print!("{}", crate::desinstalar::formatar_restos(&restos()));
+        print!(
+            "{}",
+            crate::versao::formatar(&crate::versao::situacao().await)
+        );
+        if provar {
+            let cfg = zylos_pensar::Config::do_ambiente();
+            print!("{}", formatar_provas(&provar_bots(&cfg, &ambiente).await));
+        }
+    }
+    Ok(())
+}
+
+/// 44.7: o que cada ferramenta da execução produziu e o que foi ao modelo.
+fn mostrar_economia(id: &str, banco: Option<&std::path::Path>, json: bool) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use zylos_agente::economia_ferramentas;
+    let e = crate::execucao::abrir_leitor(banco)?
+        .execucao(id)
+        .map_err(|e| anyhow::anyhow!("{e}"))
+        .with_context(|| format!("não consegui ler a execução {id}"))?;
+    let r = economia_ferramentas::relatorio(&e);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r)?);
+    } else {
+        print!("{}", economia_ferramentas::texto(&r));
     }
     Ok(())
 }
@@ -213,6 +478,68 @@ pub async fn sandbox(acao: SandboxAcao) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 63.3: só o bot cujo modelo repete a palavra-senha sai "ok"; recusa e eco ausente falham.
+    #[tokio::test]
+    async fn prova_de_vida_dos_bots() {
+        use axum::{routing::post, Json, Router};
+        let app = Router::new()
+            .route(
+                "/eco/chat/completions",
+                post(|Json(c): Json<Value>| async move {
+                    let t = c["messages"]
+                        .as_array()
+                        .and_then(|m| m.last())
+                        .map(|m| m["content"].clone());
+                    Json(serde_json::json!({"choices": [{"message": {"content": t}}]}))
+                }),
+            )
+            .route(
+                "/mudo/chat/completions",
+                post(|| async {
+                    Json(serde_json::json!({"choices": [{"message": {"content": "oi"}}]}))
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let d = tempfile::tempdir().unwrap();
+        let ficha = |nome: &str| {
+            format!("[[provedor]]\nnome = \"{nome}\"\nlingua = \"openai_chat\"\nendereco = \"{end}/{nome}\"\nnome_chave = \"K\"\n")
+        };
+        std::fs::write(
+            d.path().join("p.toml"),
+            format!("{}\n{}", ficha("eco"), ficha("mudo")),
+        )
+        .unwrap();
+        std::fs::write(d.path().join(".env"), "K=sk-teste\n").unwrap();
+        for (bot, prov) in [("a", "eco"), ("b", "mudo")] {
+            let b = d.path().join("bots").join(bot);
+            std::fs::create_dir_all(&b).unwrap();
+            std::fs::write(
+                b.join("bot.toml"),
+                format!("provedor = \"{prov}\"\nmodelo = \"m\"\n"),
+            )
+            .unwrap();
+            std::fs::write(b.join("ALMA.md"), "x").unwrap();
+        }
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: Some(d.path().join("p.toml")),
+            tempo_limite: std::time::Duration::from_secs(5),
+        };
+        let v = provar_bots(&cfg, &|_| None).await;
+        assert_eq!(v[0]["bot"], "a");
+        assert_eq!(v[0]["viva"], true, "{v}");
+        assert_eq!(v[1]["viva"], false, "{v}");
+        assert!(!v.to_string().contains("sk-teste"));
+        let s = formatar_provas(&v);
+        assert!(
+            s.contains("[ok] a (eco/m)") && s.contains("[FAIL] b"),
+            "{s}"
+        );
+    }
     use serde_json::json;
 
     #[test]

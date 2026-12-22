@@ -149,13 +149,6 @@ fn err(status: StatusCode, msg: &str) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let (scheme, tok) = v.split_once(' ')?;
@@ -205,7 +198,7 @@ fn login(st: &AuthState, headers: &HeaderMap, req: LoginRequest) -> Response {
         );
     };
     let provided = bearer(headers).unwrap_or("");
-    if !ct_eq(provided.as_bytes(), expected.as_bytes()) {
+    if !crate::tempo_constante::iguais(provided.as_bytes(), expected.as_bytes()) {
         return err(StatusCode::UNAUTHORIZED, "invalid credentials");
     }
     if req.user_id.trim().is_empty()

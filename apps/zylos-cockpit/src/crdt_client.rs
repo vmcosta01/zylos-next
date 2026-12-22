@@ -25,10 +25,8 @@ use yrs::updates::decoder::{Decode, DecoderV1};
 use yrs::updates::encoder::Encode;
 use yrs::{ClientID, Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
 
-/// Root de texto compartilhado com o servidor (`zylos_auth::crdt_persistence::TEXT_ROOT`).
-pub const TEXT_ROOT: &str = "content";
-/// Tag `Message::Custom` de ping/pong (igual a `crdt_sync::PING_TAG`).
-pub const PING_TAG: u8 = 100;
+/// Root de texto e tag de ping/pong: as mesmas do servidor, de `zylos_contrato::crdt`.
+pub use zylos_contrato::crdt::{PING_TAG, TEXT_ROOT};
 
 /// Paleta de cores de presença via CSS custom properties (ADR-008).
 /// Valores definidos em `styles/design-tokens.css` como --peer-1..--peer-8.
@@ -322,7 +320,10 @@ impl CrdtClient {
     }
 
     /// Frame de ping (RTT) — usado por ferramentas de diagnóstico (POT sync-tuning).
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "quadro de diagnóstico usado só pelo POT de ajuste de sincronização"
+    )]
     pub fn ping(seq: u32) -> Vec<u8> {
         Message::Custom(PING_TAG, seq.to_le_bytes().to_vec()).encode_v1()
     }

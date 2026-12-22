@@ -5,19 +5,39 @@
 //! chave no arquivo de chaves do Hermes e fala a língua do provedor.
 //! Provedor local (Ollama, LM Studio...) pode vir sem chave.
 
+#![forbid(unsafe_code)]
+
 pub mod bots;
 pub mod cache;
 pub mod chaves;
 pub mod ciclo_local;
+pub mod config_inteira;
 pub mod conversa;
+mod corpo;
 pub mod descoberta;
+pub mod donos;
+pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
+pub mod hardware;
+pub mod limites;
 pub mod linguas;
+pub mod memoria_prompt;
 pub mod permissoes;
+pub mod politicas;
+pub mod precos;
+pub mod prova_vida;
 pub mod provedores;
 pub mod raciocinio;
+mod redirecionamento;
+pub mod ritmo;
+pub mod rodizio;
+pub mod sigilo;
+pub mod sse;
 pub mod texto;
+
+/// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
+pub use reqwest;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -32,6 +52,18 @@ use crate::provedores::{Catalogo, Lingua, Provedor};
 pub const TEMPO_LIMITE_PADRAO: Duration = Duration::from_secs(120);
 /// Tamanho máximo de uma pergunta.
 pub const LIMITE_PERGUNTA: usize = 32 * 1024;
+
+/// O cliente HTTP para falar com provedores: não segue redirecionamento sozinho.
+///
+/// O `reqwest` padrão seguiria qualquer 3xx e, ao trocar de host, tiraria a chave do pedido
+/// (o 307 regional da GhostCLI viraria 401). Aqui o único salto aceito é o da GhostCLI,
+/// feito por `redirecionamento::enviar` com a chave e o recibo de saída. Sem recaída para
+/// `Client::new()` se o construtor falhar: esse cliente seguiria redirecionamentos.
+pub fn cliente_provedor() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
 
 /// A pasta de dados do zylos (F18.1): `ZYLOS_DADOS` quando definida (o app desktop e o
 /// serviço apontam para a pasta deles), senão `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`;
@@ -288,10 +320,27 @@ fn chave_do_provedor(
     let Some(nome_chave) = provedor.nome_chave.as_deref() else {
         return Ok(chaves::Segredo::nenhum());
     };
+    let chave = ler_chave_por_nome(cfg, nome_chave, ambiente, cofre)?;
+    if provedor.lingua == Lingua::AnthropicMessages && chave.expor().starts_with("sk-ant-oat") {
+        return Err(ErroPensar::ChaveInvalida {
+            nome: nome_chave.to_string(),
+            motivo: "é um token de assinatura do Claude, não uma chave de API; assinatura fica para outra fatia".into(),
+        });
+    }
+    Ok(chave)
+}
+
+/// Lê uma chave pelo nome: cofre do tenant, depois arquivo de chaves, depois ambiente.
+fn ler_chave_por_nome(
+    cfg: &Config,
+    nome_chave: &str,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Result<chaves::Segredo, ErroPensar> {
     let do_cofre = cofre(nome_chave)
         .map(|v| chaves::Segredo::de_fora(&v))
         .filter(|s| !s.vazio());
-    let chave = match do_cofre {
+    match do_cofre {
         Some(s) if s.expor().contains("${") => {
             return Err(ErroPensar::ChaveInvalida {
                 nome: nome_chave.to_string(),
@@ -314,14 +363,32 @@ fn chave_do_provedor(
             nome: nome_chave.to_string(),
             motivo: format!("arquivo de chaves ilegível: {motivo}"),
         },
-    })?;
-    if provedor.lingua == Lingua::AnthropicMessages && chave.expor().starts_with("sk-ant-oat") {
-        return Err(ErroPensar::ChaveInvalida {
-            nome: nome_chave.to_string(),
-            motivo: "é um token de assinatura do Claude, não uma chave de API; assinatura fica para outra fatia".into(),
-        });
+    })
+}
+
+/// As reservas `{nome}_2` .. `{nome}_9` do provedor (F56.9), na ordem: só as achadas, sem
+/// repetir a principal nem entre si.
+fn chaves_reserva(
+    cfg: &Config,
+    provedor: &Provedor,
+    principal: &chaves::Segredo,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Vec<chaves::Segredo> {
+    let Some(nome_chave) = provedor.nome_chave.as_deref() else {
+        return Vec::new();
+    };
+    let mut reservas: Vec<chaves::Segredo> = Vec::new();
+    for i in 2..=rodizio::MAX_CHAVES {
+        let nome = rodizio::nome_extra(nome_chave, i);
+        let Ok(chave) = ler_chave_por_nome(cfg, &nome, ambiente, cofre) else {
+            continue;
+        };
+        if !chave.vazio() && chave != *principal && !reservas.contains(&chave) {
+            reservas.push(chave);
+        }
     }
-    Ok(chave)
+    reservas
 }
 
 /// Um provedor como aparece na lista: a ficha + se a chave está pronta para uso.
@@ -407,6 +474,74 @@ pub async fn listar_modelos(
         .map_err(erro_do_provedor)
 }
 
+/// Resultado de [`testar_chave`] (F56.14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TesteChave {
+    /// Nenhum provedor usa esta chave: não há o que testar.
+    SemProvedor,
+    /// O provedor aceitou a chave.
+    Aceita { provedor: String },
+    /// O provedor recusou a chave (HTTP 401 ou 403): não guarde.
+    Recusada {
+        provedor: String,
+        status: u16,
+        trecho: String,
+    },
+    /// Não deu para conferir (rede, prazo, provedor sem lista de modelos). A chave pode
+    /// estar certa; quem chama decide.
+    NaoConferida { provedor: String, motivo: String },
+}
+
+/// Testa uma chave antes de guardá-la (F56.14): pede a lista de modelos, que não gasta
+/// nada, ao primeiro provedor cuja ficha usa `nome_chave`, com `valor` no lugar da chave.
+/// A chave nunca aparece no resultado (o trecho da resposta sai sem ela).
+pub async fn testar_chave(
+    cfg: &Config,
+    cliente: &reqwest::Client,
+    nome_chave: &str,
+    valor: &str,
+) -> Result<TesteChave, ErroPensar> {
+    let catalogo = carregar_catalogo(cfg)?;
+    let Some(provedor) = catalogo
+        .nomes()
+        .into_iter()
+        .filter_map(|n| catalogo.achar(n))
+        .find(|p| p.nome_chave.as_deref() == Some(nome_chave))
+    else {
+        return Ok(TesteChave::SemProvedor);
+    };
+    let nome = provedor.nome.clone();
+    let valor = valor.to_string();
+    let so_esta = move |n: &str| (n == nome_chave).then(|| valor.clone());
+    let chave = match chave_do_provedor(cfg, provedor, &|_| None, &so_esta) {
+        Ok(c) => c,
+        Err(ErroPensar::ChaveInvalida { motivo, .. }) => {
+            return Ok(TesteChave::Recusada {
+                provedor: nome,
+                status: 0,
+                trecho: motivo,
+            })
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(
+        match linguas::listar_modelos(cliente, provedor, &chave, cfg.tempo_limite).await {
+            Ok(_) => TesteChave::Aceita { provedor: nome },
+            Err(ErroProvedor::Recusou { status, trecho, .. }) if matches!(status, 401 | 403) => {
+                TesteChave::Recusada {
+                    provedor: nome,
+                    status,
+                    trecho,
+                }
+            }
+            Err(e) => TesteChave::NaoConferida {
+                provedor: nome,
+                motivo: erro_do_provedor(e).to_string(),
+            },
+        },
+    )
+}
+
 /// Erro do provedor na forma que o resto do zylos mostra.
 pub fn erro_do_provedor(e: ErroProvedor) -> ErroPensar {
     match e {
@@ -476,13 +611,15 @@ pub async fn perguntar(
 }
 
 /// Um bot pronto para conversar: ficha do provedor, modelo e chave já resolvidos.
-/// O `Debug` não mostra a chave.
+/// O `Debug` não mostra a chave. `chaves_extra` traz as reservas `{nome}_2` .. `{nome}_9`
+/// na ordem, só as que foram achadas.
 #[derive(Debug, Clone)]
 pub struct BotPronto {
     pub bot: bots::Bot,
     pub provedor: Provedor,
     pub modelo: String,
     pub chave: chaves::Segredo,
+    pub chaves_extra: Vec<chaves::Segredo>,
     pub tempo_limite: Duration,
 }
 
@@ -518,12 +655,15 @@ pub fn preparar_com_cofre(
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
     let provedor = provedor.clone();
     conferir_agente_ligado(&bot.nome, &provedor, ambiente)?;
+    sigilo::conferir(&bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
+    let chaves_extra = chaves_reserva(cfg, &provedor, &chave, ambiente, cofre);
     Ok(BotPronto {
         bot,
         provedor,
         modelo,
         chave,
+        chaves_extra,
         tempo_limite: cfg.tempo_limite,
     })
 }
@@ -555,12 +695,15 @@ pub fn preparar_alvo_com_cofre(
     let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
     let provedor = provedor.clone();
     conferir_agente_ligado(&base.bot.nome, &provedor, ambiente)?;
+    sigilo::conferir(&base.bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
+    let chaves_extra = chaves_reserva(cfg, &provedor, &chave, ambiente, cofre);
     Ok(BotPronto {
         bot: base.bot.clone(),
         provedor,
         modelo,
         chave,
+        chaves_extra,
         tempo_limite: base.tempo_limite,
     })
 }

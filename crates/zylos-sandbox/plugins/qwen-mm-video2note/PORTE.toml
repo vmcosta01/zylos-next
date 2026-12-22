@@ -1,0 +1,105 @@
+# Tabela de porte do qwen-mm-video2note (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/QwenLM/Qwen-MM-Plugins"
+commit = "eea016154bf6e85a9a2d45331e7ae4e786a412c1"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/schemas.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/esquemas.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/note_builder.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/nota.rs", "crates/zylos-sandbox/plugins/qwen-mm-video2note/src/difflib.rs", "crates/zylos-sandbox/plugins/qwen-mm-video2note/src/casefold.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/model_gateway.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/gateway.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só as partes puras); as chamadas ao modelo não"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/media.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/tempos.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só as funções de tempo)"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/frame_selection.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/tempos.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só as funções de tempo e de candidatos)"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/image_quality.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/tempos.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só duplicata, entropia e histograma sobre dados já lidos)"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/rendering.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/tempos.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só rótulos e detecção de CJK)"
+
+[[arquivo]]
+caminho = "src/shared/api_omni.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/gateway.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só o extract_json)"
+
+[[arquivo]]
+caminho = "src/shared/video.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-video2note/src/gateway.rs", "crates/zylos-sandbox/plugins/qwen-mm-video2note/src/nota.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_video2note.rs::porte_wasm_passa_no_portao"
+falta = "o resto do arquivo (portado só o parse_time)"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/config.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/omni_client.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/capabilities/omni-video2note/qwen_mm_plugins_omni_video2note/pipeline/artifacts.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/shared/__init__.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/shared/api_openai.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/shared/dashscope_upload.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/shared/env.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"
+
+[[arquivo]]
+caminho = "src/shared/syscmd.py"
+status = "nao_se_aplica"
+motivo = "dependência copiada só para o original rodar na gravação; nada dele é portado"

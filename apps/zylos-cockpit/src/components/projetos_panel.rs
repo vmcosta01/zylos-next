@@ -14,33 +14,25 @@ use serde_json::{json, Value};
 /// De quanto em quanto tempo o painel aberto se atualiza.
 const PERIODO_SEGUNDOS: u64 = 3;
 
-/// Ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou.
-pub const ORDEM_ESTADOS: [&str; 6] = [
-    "precisa_de_voce",
-    "pronta_para_revisao",
-    "trabalhando",
-    "falhou",
-    "parada",
-    "concluida",
-];
-
 fn txt(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-fn posicao_do_estado(e: &str) -> usize {
-    ORDEM_ESTADOS
-        .iter()
-        .position(|x| *x == e)
-        .unwrap_or(ORDEM_ESTADOS.len())
+fn posicao_do_estado(ordem: &[String], e: &str) -> usize {
+    ordem.iter().position(|x| x == e).unwrap_or(ordem.len())
 }
 
-/// As conversas na ordem da barra: por estado e, dentro dele, a mais recente primeiro.
-pub fn ordenar_conversas(cs: &[Value]) -> Vec<Value> {
+/// As conversas na ordem da barra: por estado, na ordem que o gateway manda no contrato
+/// (primeiro o que espera a pessoa, por último o que acabou) e, dentro dele, a mais recente
+/// primeiro.
+pub fn ordenar_conversas(ordem: &[String], cs: &[Value]) -> Vec<Value> {
     let mut v = cs.to_vec();
     v.sort_by(|a, b| {
-        posicao_do_estado(a["estado"].as_str().unwrap_or_default())
-            .cmp(&posicao_do_estado(b["estado"].as_str().unwrap_or_default()))
+        posicao_do_estado(ordem, a["estado"].as_str().unwrap_or_default())
+            .cmp(&posicao_do_estado(
+                ordem,
+                b["estado"].as_str().unwrap_or_default(),
+            ))
             .then_with(|| txt(&b["atualizada_em"]).cmp(&txt(&a["atualizada_em"])))
     });
     v
@@ -291,6 +283,56 @@ pub fn selo_do_projeto(p: &Value) -> Option<String> {
 }
 
 /// O filtro do chat no formato que o gateway espera.
+/// Uma lista do "o que precisa de você" (43.11, dados do F44.11), pronta para a tela.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListaPrecisa {
+    pub titulo: &'static str,
+    /// (título, fonte, conversa da fonte quando é uma conversa deste projeto).
+    pub itens: Vec<(String, String, Option<u64>)>,
+    pub a_mais: usize,
+}
+
+/// As três listas de `GET .../precisa-de-mim` (`listas`); vazio quando nada espera a pessoa.
+pub fn listas_do_precisa(listas: &Value) -> Vec<ListaPrecisa> {
+    let titulos = [
+        (
+            "resposta",
+            crate::t!("A quem você deve resposta", "Who is waiting for your reply"),
+        ),
+        (
+            "decisao",
+            crate::t!("O que espera sua decisão", "What waits for your decision"),
+        ),
+        ("mudanca", crate::t!("O que mudou", "What changed")),
+    ];
+    let r: Vec<ListaPrecisa> = titulos
+        .iter()
+        .enumerate()
+        .map(|(k, &(chave, titulo))| ListaPrecisa {
+            titulo,
+            itens: listas[chave]
+                .as_array()
+                .map(|v| {
+                    v.iter()
+                        .map(|i| {
+                            let fonte = txt(&i["fonte"]);
+                            let conversa = fonte
+                                .rsplit_once("/conversas/")
+                                .and_then(|(_, n)| n.parse().ok());
+                            (txt(&i["titulo"]), fonte, conversa)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            a_mais: listas["a_mais"][k].as_u64().unwrap_or(0) as usize,
+        })
+        .collect();
+    if r.iter().all(|l| l.itens.is_empty()) {
+        return Vec::new();
+    }
+    r
+}
+
 fn filtro_do_chat(f: Option<u64>) -> String {
     f.map(|n| n.to_string())
         .unwrap_or_else(|| "principal".into())
@@ -305,6 +347,7 @@ pub fn PainelProjetos() -> impl IntoView {
     let conversa = RwSignal::new(None::<u64>);
     let filtro_estado = RwSignal::new(String::new());
     let artefatos = RwSignal::new(Vec::<Value>::new());
+    let precisa = RwSignal::new(Vec::<ListaPrecisa>::new());
     let comentario = RwSignal::new(String::new());
     let mostrar_concluidas = RwSignal::new(false);
     let texto = RwSignal::new(String::new());
@@ -351,6 +394,13 @@ pub fn PainelProjetos() -> impl IntoView {
             if let Ok(v) = crate::gateway_http::get_json::<Value>(&format!("{b}/artefatos")).await {
                 if ainda(&b, &f) {
                     artefatos.set(v["artefatos"].as_array().cloned().unwrap_or_default());
+                }
+            }
+            if let Ok(v) =
+                crate::gateway_http::get_json::<Value>(&format!("{b}/precisa-de-mim")).await
+            {
+                if ainda(&b, &f) {
+                    precisa.set(listas_do_precisa(&v["listas"]));
                 }
             }
             match crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await {
@@ -461,9 +511,56 @@ pub fn PainelProjetos() -> impl IntoView {
         carregar_projeto();
     };
 
+    // 43.11: o que espera a pessoa neste projeto, em três listas, cada item com a fonte.
+    let painel_precisa = move || {
+        let ls = precisa.get();
+        if ls.is_empty() {
+            return None;
+        }
+        let blocos = ls
+            .into_iter()
+            .map(|l| {
+                let sem_itens = l.itens.is_empty();
+                let itens = l
+                    .itens
+                    .into_iter()
+                    .map(|(titulo, fonte, conversa)| match conversa {
+                        Some(id) => view! {
+                            <li><button class="btn btn-link" title=fonte
+                                on:click=move |_| escolher_conversa(Some(id))>{titulo}</button></li>
+                        }
+                        .into_any(),
+                        None => view! { <li title=fonte>{titulo}</li> }.into_any(),
+                    })
+                    .collect_view();
+                let vazio = crate::t!(
+                    "nada nas fontes conferidas",
+                    "nothing in the checked sources"
+                );
+                view! {
+                    <div>
+                        <h4>{l.titulo}</h4>
+                        <ul>{itens}</ul>
+                        {(l.a_mais > 0).then(|| view! {
+                            <p class="muted">{crate::tf!("e mais {}", "and {} more", l.a_mais)}</p>
+                        })}
+                        {sem_itens.then(|| view! { <p class="muted">{vazio}</p> })}
+                    </div>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <section class="projeto-precisa" aria-label={crate::t!("O que precisa de você", "What needs you")}>
+                <h3>{crate::t!("O que precisa de você", "What needs you")}</h3>
+                {blocos}
+            </section>
+        })
+    };
+
     let barra = move || {
         let d = detalhe.get()?;
         let todas = ordenar_conversas(
+            &crate::contrato::atual().estados_conversa,
             d["conversas"]
                 .as_array()
                 .map(Vec::as_slice)
@@ -489,6 +586,7 @@ pub fn PainelProjetos() -> impl IntoView {
                         <button class="run-item" on:click=move |_| escolher_conversa(Some(id))>
                             <strong>{format!("#{id} {}", txt(&c["titulo"]))}</strong>
                             <span class=classe_do_estado(&estado)>{txt(&c["rotulo"])}</span>
+                            {c["estagio_rotulo"].as_str().filter(|e| !e.is_empty()).map(|e| view! { <span class="muted">{format!("· {e}")}</span> })}
                             {(total > 0).then(|| view! { <span class="muted">{format!("{feitos}/{total}")}</span> })}
                             {selo_do_pr(&c["pr"]).map(|(t, classe)| view! { <span class=classe>{t}</span> })}
                         </button>
@@ -605,6 +703,29 @@ pub fn PainelProjetos() -> impl IntoView {
                 let href = crate::gateway_http::api_url(&caminho).unwrap_or(caminho);
                 let n = a["comentarios"].as_array().map_or(0, Vec::len);
                 let rota = format!("/artefatos/{}/comentarios", crate::auth::url_encode(&slug));
+                // F47.9: no desktop, a página vira app com janela própria.
+                let instalar = crate::nativo::no_desktop().then(|| {
+                    let (projeto, slug, titulo) = (aberto.get_untracked().unwrap_or_default(), slug.clone(), txt(&a["titulo"]));
+                    view! {
+                        <button class="btn btn-sm" prop:disabled=move || ocupado.get()
+                            on:click=move |_| {
+                                let args = json!({"projeto": projeto, "slug": slug, "titulo": titulo, "abrirNoInicio": false});
+                                wasm_bindgen_futures::spawn_local(async move {
+                                    let r: Result<Value, String> = crate::nativo::invocar("instalar_app_artefato", args).await;
+                                    match r {
+                                        Ok(app) => {
+                                            let id = app["id"].as_str().unwrap_or_default().to_string();
+                                            let _: Result<(), String> = crate::nativo::invocar("abrir_app_artefato", json!({"id": id})).await;
+                                            resumo.set(Some(crate::t!("Instalado como app.", "Installed as an app.").to_string()));
+                                        }
+                                        Err(e) => falha.set(Some(e)),
+                                    }
+                                });
+                            }>
+                            {crate::t!("Instalar como app", "Install as app")}
+                        </button>
+                    }
+                });
                 view! {
                     <li>
                         <a href=href target="_blank" rel="noopener noreferrer">{txt(&a["titulo"])}</a>
@@ -617,6 +738,7 @@ pub fn PainelProjetos() -> impl IntoView {
                             }>
                             {crate::t!("Comentar", "Comment")}
                         </button>
+                        {instalar}
                     </li>
                 }
             })
@@ -796,8 +918,10 @@ pub fn PainelProjetos() -> impl IntoView {
                     </div>
                 })}
                 {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
+                {painel_precisa}
                 {cartoes}
                 {lista_de_artefatos}
+                {move || aberto.get().map(|p| view! { <crate::components::extra_host::ExtraPorChave chave=format!("planilhas:{p}") /> })}
                 {detalhe_da_conversa}
                 {move || conversa.get().map(|id| view! {
                     <details class="projeto-renomear">
@@ -911,6 +1035,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn precisa_de_voce_em_tres_listas_com_a_conversa_da_fonte() {
+        let listas = json!({
+            "resposta": [],
+            "decisao": [{"titulo": "Aprovar o PR", "fonte": "/projetos/p/conversas/7"}],
+            "mudanca": [{"titulo": "Pedido não atendido", "fonte": "/projetos/p"}],
+            "a_mais": [0, 2, 0]
+        });
+        let ls = listas_do_precisa(&listas);
+        assert_eq!(ls.len(), 3);
+        assert!(ls[0].itens.is_empty());
+        assert_eq!(
+            ls[1].itens,
+            vec![(
+                "Aprovar o PR".to_string(),
+                "/projetos/p/conversas/7".to_string(),
+                Some(7)
+            )]
+        );
+        assert_eq!(ls[1].a_mais, 2);
+        assert_eq!(ls[2].itens[0].2, None);
+        // Nada esperando: o quadro não aparece.
+        assert!(
+            listas_do_precisa(&json!({"resposta": [], "decisao": [], "mudanca": []})).is_empty()
+        );
+    }
+
+    #[test]
     fn conversas_ficam_na_ordem_da_barra() {
         let cs = vec![
             json!({"id": 1, "estado": "concluida", "atualizada_em": "2026-12-02T10:00:00Z"}),
@@ -918,7 +1069,7 @@ mod tests {
             json!({"id": 3, "estado": "precisa_de_voce", "atualizada_em": "2026-12-02T08:00:00Z"}),
             json!({"id": 4, "estado": "trabalhando", "atualizada_em": "2026-12-02T11:00:00Z"}),
         ];
-        let ids: Vec<u64> = ordenar_conversas(&cs)
+        let ids: Vec<u64> = ordenar_conversas(&crate::contrato::exemplo().estados_conversa, &cs)
             .iter()
             .map(|c| c["id"].as_u64().unwrap())
             .collect();

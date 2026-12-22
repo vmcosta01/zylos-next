@@ -70,7 +70,7 @@ fn texto_de(partes: &[Parte]) -> String {
             Parte::Texto { texto } => Some(texto.as_str()),
             Parte::Imagem { .. } => Some("[imagem]"),
             // O raciocínio de outro modelo não vai para o agente externo.
-            Parte::Raciocinio { .. } => None,
+            Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

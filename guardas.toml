@@ -1,0 +1,315 @@
+# Catálogo de guardas para teste de mutação (F58.8). Cada guarda é um ponto que bloqueia ou
+# eleva o risco de algo perigoso; a mutação desliga a guarda. `cargo xtask guardas` confere que
+# cada trecho `antes` existe uma vez só; `cargo xtask guardas --rodar` aplica cada mutação, roda
+# os testes do crate e lista as guardas "mortas" (mutação que nenhum teste pegou).
+# Primeira leva: classificador de risco de comandos (rascunho GPTAstra, conferido).
+
+[[guarda]]
+nome = "variavel-de-caminho-trocada"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = 'if ["HOME=", "USERPROFILE=", "ZYLOS_RASCUNHO="]'
+depois = 'if ([] as [&str; 0])'
+porque = "Comando que troca HOME/USERPROFILE antes de agir deixa de ser notado."
+
+[[guarda]]
+nome = "substituicoes-embutidas"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "for source in tokenize::embedded_substitutions(command) {"
+depois = "for source in std::iter::empty::<String>() {"
+porque = "Comandos dentro de $(...) e crases deixam de ser analisados."
+
+[[guarda]]
+nome = "cd-sem-argumento-vai-para-casa"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = 'None => ctx.casa.clone().unwrap_or_else(|| PathBuf::from("~")),'
+depois = 'None => PathBuf::from("."),'
+porque = "cd sem argumento passaria a ficar na pasta atual, escondendo alvos na pasta pessoal."
+teste = "guarda_cd_sem_argumento_vai_para_casa"
+
+[[guarda]]
+nome = "redirecionamento-que-trunca"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "for target in tokens.iter().filter(|t| t.is_truncating_redirect_target) {"
+depois = "for target in tokens.iter().filter(|_| false) {"
+porque = "`> arquivo` (apaga o conteúdo) deixa de ser avaliado."
+
+[[guarda]]
+nome = "prefixos-de-controle-do-shell"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = ".is_some_and(|token| SHELL_CONTROL_PREFIXES.contains(&token.text.as_str()))"
+depois = ".is_some_and(|_| false)"
+porque = "`then rm -rf ...` esconderia o programa real atrás de then/do."
+
+[[guarda]]
+nome = "atribuicao-antes-do-programa"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "while tokens.first().is_some_and(|t| eh_atribuicao(&t.text)) {"
+depois = "while tokens.first().is_some_and(|_| false) {"
+porque = "`X=1 rm -rf /` esconderia o rm atrás da atribuição."
+
+[[guarda]]
+nome = "programa-calculado-na-hora"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if program_name.contains(['$', '`', '*', '?', '[']) {"
+depois = "if false {"
+porque = "Programa vindo de variável ou glob passaria sem confirmação."
+
+[[guarda]]
+nome = "embrulho-com-comando-calculado"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if wrapped_by.is_some() && program.text.contains(['$', '`']) {"
+depois = "if false {"
+porque = "`sudo $X` ou `env $X` passariam sem confirmação."
+teste = "guarda_embrulho_com_comando_calculado_morde"
+
+[[guarda]]
+nome = "shell-rodando-script-de-variavel"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if tem_c && i == 0 && token.text.trim_start().starts_with('$') {"
+depois = "if false {"
+porque = "`bash -c \"$X\"` passaria sem confirmação."
+teste = "guarda_shell_rodando_script_de_variavel_morde"
+
+[[guarda]]
+nome = "destrutivo-com-alvo-pelo-pipe"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if triggered && tokens.first().is_some_and(|t| t.receives_pipe) {"
+depois = "if false {"
+porque = "`... | xargs rm -rf` esconderia os alvos no pipe."
+teste = "guarda_destrutivo_com_alvo_pelo_pipe_morde"
+
+[[guarda]]
+nome = "destrutivo-sem-alvo-visivel"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if triggered && targets.is_empty() {"
+depois = "if false {"
+porque = "Comando destrutivo sem alvo visível passaria como seguro."
+
+[[guarda]]
+nome = "dd-escreve-pelo-of"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = 'if program_name == "dd" && !target.text.starts_with("of=") {'
+depois = 'if program_name == "dd" {'
+porque = "`dd of=/dev/sda` deixaria de ter o destino avaliado."
+
+[[guarda]]
+nome = "find-delete-apaga-as-raizes"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = '"-delete" => classify_roots(achados),'
+depois = '"-delete" => {}'
+porque = "`find / -delete` deixaria de ser catastrófico."
+
+[[guarda]]
+nome = "find-exec-com-acao-que-escreve"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "if !read_only_find_payload(payload) || end == tokens.len() {"
+depois = "if false {"
+porque = "`find -exec rm` passaria como leitura."
+
+[[guarda]]
+nome = "comando-do-windows"
+arquivo = "crates/zylos-risco-comando/src/lib.rs"
+antes = "|| WINDOWS_DESTRUCTIVE.contains(&primeira)"
+depois = "|| false"
+porque = "Comandos destrutivos do Windows (del, rd, format) deixariam de ser reconhecidos."
+teste = "guarda_comando_do_windows_morde"
+
+[[guarda]]
+nome = "portao-justificativa-substantiva"
+arquivo = "crates/zylos-risco-comando/src/gate.rs"
+antes = "if justificativa.substantiva() {"
+depois = "if true {"
+porque = "Nível Confirmar passaria sem justificativa."
+
+[[guarda]]
+nome = "portao-tamanho-minimo-da-justificativa"
+arquivo = "crates/zylos-risco-comando/src/gate.rs"
+antes = "const MIN_JUSTIFICATION_LEN: usize = 25;"
+depois = "const MIN_JUSTIFICATION_LEN: usize = 0;"
+porque = "Justificativa curta demais destravaria o portão."
+
+[[guarda]]
+nome = "portao-recusa-ok-e-sim"
+arquivo = "crates/zylos-risco-comando/src/gate.rs"
+antes = "!EMPTY_AFFIRMATIONS.contains(&stripped)"
+depois = "true"
+porque = "\"ok\"/\"sim\" contariam como justificativa."
+teste = "guarda_portao_recusa_ok_e_sim_morde"
+
+[[guarda]]
+nome = "pasta-pessoal-inteira-e-catastrofica"
+arquivo = "crates/zylos-risco-comando/src/paths.rs"
+antes = "if igual(path, &home) {"
+depois = "if false {"
+porque = "Apagar a pasta pessoal inteira deixaria de ser catastrófico."
+teste = "guarda_pasta_pessoal_inteira_e_catastrofica_morde"
+
+[[guarda]]
+nome = "glob-numa-pasta-protegida"
+arquivo = "crates/zylos-risco-comando/src/paths.rs"
+antes = "if let Some(parent_of_glob) = pai(alvo) {"
+depois = "if let Some(parent_of_glob) = None::<&str> {"
+porque = "`rm -rf /*` deixaria de ser avaliado pela pasta-mãe protegida."
+
+[[guarda]]
+nome = "caminho-que-sai-com-dotdot"
+arquivo = "crates/zylos-risco-comando/src/paths.rs"
+antes = "if relativo && raw.split(['/', '\\\\']).any(|c| c == \"..\") {"
+depois = "if false {"
+porque = "`rm -rf ../../x` sairia da pasta de trabalho sem confirmação."
+
+[[guarda]]
+nome = "maiusculas-em-disco-do-windows"
+arquivo = "crates/zylos-risco-comando/src/paths.rs"
+antes = "return comeca_txt(&path.to_lowercase(), &prefixo.to_lowercase());"
+depois = "return comeca_txt(path, prefixo);"
+porque = "`C:\\WINDOWS` escaparia da proteção de `C:\\Windows`."
+teste = "guarda_maiusculas_em_disco_do_windows_morde"
+
+[[guarda]]
+nome = "python-shutil-rmtree"
+arquivo = "crates/zylos-risco-comando/src/codigo.rs"
+antes = '("shutil.rmtree", Forma::ApagarArvore),'
+depois = '("shutil.rmtree_x", Forma::ApagarArvore),'
+porque = "shutil.rmtree no código inline deixaria de contar como apagar árvore."
+
+[[guarda]]
+nome = "node-rmsync"
+arquivo = "crates/zylos-risco-comando/src/codigo.rs"
+antes = '("rmSync", Forma::ApagarSeRecursivo),'
+depois = '("rmSync_x", Forma::ApagarSeRecursivo),'
+porque = "fs.rmSync recursivo deixaria de contar como rm -rf."
+
+[[guarda]]
+nome = "leitura-com-crase-nao-e-leitura"
+arquivo = "crates/zylos-risco-comando/src/leitura.rs"
+antes = "|| comando.contains(\"`\")"
+depois = "|| false"
+porque = "Comando com crase passaria como só leitura."
+
+[[guarda]]
+nome = "portao-catastrofico-nega"
+arquivo = "crates/zylos-risco-comando/src/gate.rs"
+antes = "RaioDeExplosao::Seguro | RaioDeExplosao::Baixo => GateOutcome::Liberar,"
+depois = "RaioDeExplosao::Seguro | RaioDeExplosao::Baixo | RaioDeExplosao::Catastrofico => GateOutcome::Liberar,"
+porque = "Comando catastrófico seria liberado em vez de negado."
+
+[[guarda]]
+nome = "dispositivo-cru"
+arquivo = "crates/zylos-risco-comando/src/paths.rs"
+antes = 'if comeca_txt(alvo, "/dev")'
+depois = 'if comeca_txt(alvo, "/dev_x")'
+porque = "Escrever direto em /dev/sda deixaria de ser bloqueado."
+redundante = "/dev já está na lista de sistema protegida por dentro."
+
+[[guarda]]
+nome = "credencial-ssh"
+arquivo = "crates/zylos-risco-comando/src/paths.rs"
+antes = '".ssh",'
+depois = '".ssh_x",'
+porque = "Apagar ~/.ssh deixaria de ser protegido."
+
+[[guarda]]
+nome = "rm-nunca-e-leitura"
+arquivo = "crates/zylos-risco-comando/src/leitura.rs"
+antes = '    "rm",'
+depois = '    "rm_x",'
+porque = "rm poderia passar pelo atalho de comando só de leitura."
+redundante = "somente_leitura é lista de permissão: rm não está nela e cai no nega por padrão."
+
+
+# CÓRTEX C8: as proteções do CÓRTEX entram no catálogo; apagar a linha deixa o CI vermelho
+# (`cargo xtask guardas`) e a mutação tem de ser pega por um teste (noturno).
+
+[[guarda]]
+nome = "trailer-execucao-no-commit"
+arquivo = "crates/zylos-ferramentas/src/programador.rs"
+antes = "let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);"
+depois = "let mensagem = mensagem.clone();"
+porque = "Commit do agente deixaria de levar o id da execução (CÓRTEX C22)."
+
+[[guarda]]
+nome = "alvo-mudou-derruba-aprovacao"
+arquivo = "crates/zylos-agente/src/lib.rs"
+antes = "            if !mudaram.is_empty() {"
+depois = "            if false && !mudaram.is_empty() {"
+porque = "Aprovação valeria para um arquivo que mudou depois do pedido (CÓRTEX C2)."
+
+[[guarda]]
+nome = "catraca-de-assercoes"
+arquivo = "crates/zylos-agente/src/catraca.rs"
+antes = "        if let Some(m) = piorou(rel, contar(rel, &antes), contar(rel, &depois)) {"
+depois = "        if let Some(m) = None::<String> {"
+porque = "Apagar teste ou asserção deixaria de impedir o \"concluída\" (CÓRTEX C1)."
+
+# Segunda leva (2026-12-16): aprovação e sandbox (rascunho GLM-5.3, conferido rodando a mutação).
+
+[[guarda]]
+nome = "nivel-de-seguranca-vem-primeiro"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = "ordenadas.sort_by_key(|r| r.nivel());"
+depois = "let _ = &mut ordenadas;"
+porque = "Sem a ordem por nível, uma regra pessoal poderia aprovar por cima de um limite de segurança."
+
+[[guarda]]
+nome = "argumentos-entram-no-hash"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = "h.update(estavel(argumentos, 0).as_bytes());"
+depois = 'h.update(b"arg");'
+porque = "Pedidos com argumentos diferentes pareceriam o mesmo e cairiam na mesma permissão."
+
+[[guarda]]
+nome = "campos-volateis-fora-do-hash"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = ".filter(|(k, _)| !CAMPOS_VOLATEIS.contains(&k.as_str()))"
+depois = ".filter(|(k, _)| k.starts_with(\"__nunca__\"))"
+porque = "Campos que mudam a cada chamada entrariam ou sairiam do hash sem critério."
+
+[[guarda]]
+nome = "alvo-da-regra-confere-objeto"
+arquivo = "crates/zylos-approval/src/regras.rs"
+antes = "(a, b) => a == b,"
+depois = "(_, _) => true,"
+porque = "Uma regra \"sempre permitir neste alvo\" passaria a valer para qualquer valor."
+
+[[guarda]]
+nome = "recusa-http-e-falha"
+arquivo = "crates/zylos-approval/src/politica.rs"
+antes = "400..=499 => Resultado::Falha,"
+depois = "400..=499 => Resultado::Sucesso,"
+porque = "Uma ação que o serviço recusou seria registrada como feita."
+
+[[guarda]]
+nome = "segredo-so-para-host-permitido"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = "let permitido = entrada.hosts.iter().any(|h| host_casa(h, host));"
+depois = "let permitido = true;"
+porque = "O segredo real seria posto em pedido para qualquer servidor."
+
+[[guarda]]
+nome = "uso-proibido-de-segredo-registrado"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = "if presente_em_cabecalho || presente_em_corpo {"
+depois = "if false {"
+porque = "Tentativa de mandar segredo a host proibido deixaria de ser notada."
+
+[[guarda]]
+nome = "resposta-com-segredo-mascarada"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = "if entrada.valor_real.len() >= 8 {"
+depois = "if false {"
+porque = "Resposta que ecoa o valor real do segredo chegaria crua ao programa."
+
+[[guarda]]
+nome = "curinga-com-rotulo-invalido-recusado"
+arquivo = "crates/zylos-sandbox/src/segredos.rs"
+antes = ".any(|r| r.is_empty() || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))"
+depois = ".any(|_| false)"
+porque = "Curinga com rótulo vazio ou caractere estranho (`*.a..com`, `*.a b.com`) liberaria o segredo para hosts que não são do domínio."
+
+[[guarda]]
+nome = "sandbox-em-uso-nao-desce"
+arquivo = "crates/zylos-sandbox/src/niveis.rs"
+antes = "if estado.em_uso {"
+depois = "if false {"
+porque = "Sandbox no meio de um turno poderia ser congelado."

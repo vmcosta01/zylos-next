@@ -132,6 +132,15 @@ async fn indexa_busca_e_apaga() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    // Nome com caractere de controle é do pedido (422), decidido antes de chegar ao índice.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("{base}/documentos"),
+        Some(json!({"nome": "a\u{7}b.md", "texto": "oi"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     let (s, _) = pedir(
         &app,
         Method::POST,

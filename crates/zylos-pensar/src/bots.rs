@@ -40,9 +40,19 @@ struct BotToml {
     #[serde(default)]
     egress: SecaoEgress,
     #[serde(default)]
+    programador: SecaoProgramador,
+    #[serde(default)]
+    pesquisa: SecaoPesquisa,
+    #[serde(default)]
+    ganchos: Vec<Gancho>,
+    #[serde(default)]
     http: SecaoHttp,
     #[serde(default)]
     codigo_modo: SecaoCodigoModo,
+    /// Injeção automática de memória e perfil do usuário no prompt de sistema (desligado por
+    /// padrão; quando ligado, o gateway consulta a memória do bot antes de cada chamada ao LLM).
+    #[serde(default)]
+    memoria_prompt: SecaoMemoriaPrompt,
     #[serde(default)]
     encerrar: SecaoEncerrar,
     #[serde(default)]
@@ -59,6 +69,8 @@ struct BotToml {
 /// testar = true            # padrão: depois de mudar arquivos, só encerra com testes.rodar verde
 /// exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
 /// verificar_coordenador = true  # F40.5: coordenador de projeto passa por um verificador
+/// simplificar = true       # padrão: depois dos testes verdes, uma passada do simplificador-codigo
+/// podar_testes = true      # padrão: testes criados ou mudados passam pelo verificador-poda
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +81,12 @@ pub struct SecaoEncerrar {
     pub exigir_mudanca: bool,
     #[serde(default = "verdadeiro")]
     pub verificar_coordenador: bool,
+    /// Simplificação automática (versão zylos do code-simplifier da Anthropic).
+    #[serde(default = "verdadeiro")]
+    pub simplificar: bool,
+    /// Poda automática de testes (versão zylos do prune-tests da caldoai).
+    #[serde(default = "verdadeiro")]
+    pub podar_testes: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -81,6 +99,8 @@ impl Default for SecaoEncerrar {
             testar: true,
             exigir_mudanca: false,
             verificar_coordenador: true,
+            simplificar: true,
+            podar_testes: true,
         }
     }
 }
@@ -132,6 +152,68 @@ pub struct SecaoMobile {
     pub modo: ModoMobile,
 }
 
+/// Teto rígido de `max_bytes` da seção `[memoria_prompt]`. Acima disto, o bot.toml é recusado.
+pub const MEMORIA_PROMPT_MAX_BYTES_TETO: usize = 8192;
+/// Valor padrão de `max_bytes` quando a seção existe mas o campo não.
+pub const MEMORIA_PROMPT_MAX_BYTES_PADRAO: usize = 2048;
+/// Valor padrão de `max_fatos` quando a seção existe mas o campo não.
+pub const MEMORIA_PROMPT_MAX_FATOS_PADRAO: usize = 8;
+
+/// `[memoria_prompt]` do `bot.toml`: injeção automática de memória e perfil do usuário no
+/// prompt de sistema antes de cada chamada ao LLM. Desligado por padrão (seguro); quando
+/// ligado, o gateway consulta a memória do bot e monta um bloco delimitado após a ALMA.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoMemoriaPrompt {
+    /// Liga a injeção. `false` = comportamento idêntico ao anterior (só ALMA).
+    #[serde(default)]
+    pub ativo: bool,
+    /// Limite de bytes do bloco injetado (UTF-8; corte seguro, nunca no meio de caractere).
+    #[serde(default = "memoria_prompt_max_bytes_padrao")]
+    pub max_bytes: usize,
+    /// Quantos fatos, no máximo, entram no bloco (ordenados por relevância ou recência).
+    #[serde(default = "memoria_prompt_max_fatos_padrao")]
+    pub max_fatos: usize,
+    /// Injeta também um resumo do perfil do usuário (se existir) dentro do mesmo limite.
+    #[serde(default)]
+    pub perfil: bool,
+}
+
+fn memoria_prompt_max_bytes_padrao() -> usize {
+    MEMORIA_PROMPT_MAX_BYTES_PADRAO
+}
+
+fn memoria_prompt_max_fatos_padrao() -> usize {
+    MEMORIA_PROMPT_MAX_FATOS_PADRAO
+}
+
+impl Default for SecaoMemoriaPrompt {
+    fn default() -> Self {
+        Self {
+            ativo: false,
+            max_bytes: MEMORIA_PROMPT_MAX_BYTES_PADRAO,
+            max_fatos: MEMORIA_PROMPT_MAX_FATOS_PADRAO,
+            perfil: false,
+        }
+    }
+}
+
+impl SecaoMemoriaPrompt {
+    /// Valida os limites contra o teto rígido. Chamado após o parse do bot.toml.
+    pub fn validar(&self) -> Result<(), String> {
+        if self.max_bytes > MEMORIA_PROMPT_MAX_BYTES_TETO {
+            return Err(format!(
+                "[memoria_prompt]: max_bytes {} passa do teto {}",
+                self.max_bytes, MEMORIA_PROMPT_MAX_BYTES_TETO
+            ));
+        }
+        if self.max_fatos == 0 {
+            return Err("[memoria_prompt]: max_fatos precisa ser >= 1".to_string());
+        }
+        Ok(())
+    }
+}
+
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
 /// ferramentas (`programa.executar`) em vez de chamar uma por uma.
 ///
@@ -180,6 +262,173 @@ impl SecaoCodigoModo {
                     && !PROVEDORES_LOCAIS.contains(&provedor.trim().to_ascii_lowercase().as_str())
             }
         }
+    }
+}
+
+/// Quando um gancho roda (F25.1h).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuandoGancho {
+    /// Antes de cada chamada de ferramenta que casa com `ferramentas`.
+    AntesFerramenta,
+    /// Depois de cada chamada que casa com `ferramentas`.
+    DepoisFerramenta,
+    /// Quando o modelo diz que terminou, antes de a resposta ser aceita.
+    AoConcluir,
+}
+
+/// Mais ganchos que isto no `bot.toml` é erro.
+pub const MAX_GANCHOS: usize = 16;
+
+/// `[[ganchos]]` do `bot.toml` (F25.1h): ações do ciclo de vida do agente, como os hooks do
+/// ruflo e do ecc. Um gancho chama uma ferramenta do próprio bot (com as permissões dele) ou
+/// só dá um aviso.
+///
+/// ```toml
+/// [[ganchos]]
+/// quando = "depois_ferramenta"          # antes_ferramenta | depois_ferramenta | ao_concluir
+/// ferramentas = ["arquivos.*"]          # só estas (vazio = todas); não vale em ao_concluir
+/// executar = "testes.rodar_isolado"     # a ferramenta do gancho
+/// argumentos = { comando = "cargo fmt --check" }
+/// bloquear = true
+///
+/// [[ganchos]]
+/// quando = "antes_ferramenta"
+/// ferramentas = ["git.push"]
+/// aviso = "Nunca faça push direto; abra um PR."
+/// bloquear = true
+/// ```
+///
+/// Com `bloquear`: antes, uma falha impede a chamada e o motivo volta ao modelo; depois, a
+/// falha vai junto do resultado como erro; ao concluir, a falha devolve a resposta ao modelo
+/// (até [`MAX_RODADAS_GANCHOS`] vezes). Sem `bloquear`, o gancho só fica registrado no passo
+/// (e o aviso vai junto do resultado). Nos argumentos, `{{ferramenta}}` vira o nome da
+/// chamada e `{{resposta}}` a resposta final (só em `ao_concluir`).
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gancho {
+    pub quando: QuandoGancho,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argumentos: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso: Option<String>,
+    #[serde(default)]
+    pub bloquear: bool,
+}
+
+/// Quantas vezes um gancho `ao_concluir` com `bloquear` devolve a resposta ao modelo.
+pub const MAX_RODADAS_GANCHOS: u32 = 3;
+
+impl Gancho {
+    /// O gancho vale para a chamada `nome`?
+    pub fn casa(&self, nome: &str) -> bool {
+        self.ferramentas.is_empty() || self.ferramentas.iter().any(|p| casa_padrao(p, nome))
+    }
+
+    fn validar(&self, i: usize) -> Result<(), String> {
+        let n = i + 1;
+        if self.executar.is_none() && self.aviso.is_none() {
+            return Err(format!("gancho {n}: diga `executar` ou `aviso`"));
+        }
+        if self.quando == QuandoGancho::AoConcluir && !self.ferramentas.is_empty() {
+            return Err(format!(
+                "gancho {n}: `ferramentas` não vale em `ao_concluir`"
+            ));
+        }
+        if self.argumentos.as_ref().is_some_and(|a| !a.is_object()) {
+            return Err(format!("gancho {n}: `argumentos` precisa ser uma tabela"));
+        }
+        Ok(())
+    }
+}
+
+/// Confere a lista de ganchos do `bot.toml`.
+pub fn validar_ganchos(g: &[Gancho]) -> Result<(), String> {
+    if g.len() > MAX_GANCHOS {
+        return Err(format!("no máximo {MAX_GANCHOS} ganchos"));
+    }
+    g.iter().enumerate().try_for_each(|(i, x)| x.validar(i))
+}
+
+/// `[pesquisa]` do `bot.toml` (F25.1d): o relatório final só é aceito com as citações
+/// conferidas.
+///
+/// ```toml
+/// [pesquisa]
+/// min_fontes = 20   # fontes distintas, lidas com web.ler (por este agente ou um subagente) e citadas
+/// max_rodadas = 2   # quantas vezes o relatório volta ao modelo para corrigir
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoPesquisa {
+    /// Liga a conferência. Cada fonte conta uma vez: URL citada no texto como `[n]`, listada
+    /// no fim (`[n] título — URL`) e lida de verdade na execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_fontes: Option<u32>,
+    /// Padrão 2, no máximo 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rodadas: Option<u32>,
+}
+
+/// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das
+/// edições.
+///
+/// ```toml
+/// [programador]
+/// testar = "testes.rodar_isolado"   # roda antes de aceitar a resposta final
+/// max_rodadas = 3                   # quantas vezes devolve a falha ao modelo
+/// revisar_edicoes = true            # cada edição de arquivo pede aprovação, com o diff
+/// regras = true                     # lê AGENTS.md/CLAUDE.md do repositório (F25.1i)
+/// pre_commit = ["cargo fmt --check"] # roda isolado antes de cada git.commit; falha barra
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoProgramador {
+    /// Ferramenta de testes que o agente roda sozinho quando o modelo diz que terminou e
+    /// houve edição desde o último teste que passou. `None` = laço desligado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub testar: Option<String>,
+    /// Quantas vezes a falha volta ao modelo antes de aceitar a resposta (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rodadas: Option<u32>,
+    /// `arquivos.escrever` e `arquivos.editar` pedem aprovação e o cartão mostra o diff.
+    #[serde(default)]
+    pub revisar_edicoes: bool,
+    /// Lê as regras do repositório (`AGENTS.md` e `CLAUDE.md` da raiz e das subpastas que o
+    /// agente toca) e segue (F25.1i).
+    #[serde(default)]
+    pub regras: bool,
+    /// Comandos de pré-commit (Bash, no sandbox, com o espaço em `/work`): rodam antes de cada
+    /// `git.commit`, e um que falha barra o commit (F25.1i).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pre_commit: Vec<String>,
+}
+
+impl SecaoProgramador {
+    /// Os comandos de `pre_commit` como ganchos `antes_ferramenta` do `git.commit`, rodando
+    /// com `codigo.executar` (o bot precisa ter essa ferramenta).
+    pub fn ganchos_pre_commit(&self) -> Vec<Gancho> {
+        self.pre_commit
+            .iter()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| Gancho {
+                quando: QuandoGancho::AntesFerramenta,
+                ferramentas: vec!["git.commit".into()],
+                executar: Some("codigo.executar".into()),
+                argumentos: Some(serde_json::json!({"linguagem": "bash", "codigo": c})),
+                aviso: Some(format!("Pré-commit `{c}` falhou; o commit não foi feito.")),
+                bloquear: true,
+            })
+            .collect()
+    }
+
+    /// Algo da seção está ligado.
+    pub fn ligado(&self) -> bool {
+        self.testar.is_some() || self.revisar_edicoes || self.regras || !self.pre_commit.is_empty()
     }
 }
 
@@ -268,6 +517,7 @@ impl SecaoHttp {
 /// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
 /// juiz = "ghostcli/claude-sonnet-5-5"
 /// legendas = "openai/gpt-4o-mini"
+/// economico = "ghostcli/zai-org/GLM-5.3-Flash"
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -278,6 +528,10 @@ pub struct SecaoModelos {
     /// Modelo barato para resumir o que sai do contexto.
     #[serde(default)]
     pub resumo: Option<String>,
+    /// Liga o roteador sobre o principal e as reservas (F25.1k): `ordem`, `custo`,
+    /// `latencia`, `tarefa` ou `recompensa` (F32.16) (ver `zylos_agente::roteador`).
+    #[serde(default)]
+    pub rotear: Option<String>,
     /// Modelos que o bot pode consultar com `modelo.perguntar` (direto ou de dentro de um
     /// programa do code mode). O primeiro é o padrão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -309,6 +563,15 @@ pub struct SecaoModelos {
     /// Modelo com visão que descreve imagens quando o principal não vê (F39.91).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legendas: Option<String>,
+    /// F61.6: modelo barato para o fim do orçamento. Perto do teto de gasto (80%), as
+    /// chamadas passam a ele, com aviso no rastro. Sem ele, vale a reserva mais barata que o
+    /// principal pela tabela de preços; sem preços, não troca.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economico: Option<String>,
+    /// CÓRTEX C12: só provedores desta máquina ou da rede de casa (principal, reservas, juiz,
+    /// resumo, ajudantes, escolhido no chat). Principal fora de casa falha antes do 1º pedido.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sigilo: bool,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -337,6 +600,22 @@ pub struct SecaoEspaco {
     /// `ZYLOS.md` da pasta de dados do zylos).
     #[serde(default)]
     pub ignorar_instrucoes: bool,
+    /// Modo do sistema de arquivos virtual. `"disco"` (padrão) = comportamento atual,
+    /// lê e escreve direto no disco. `"sobreposicao"` = overlay em memória; nada toca
+    /// o disco até `arquivos.aplicar` com aprovação humana.
+    #[serde(default)]
+    pub modo: ModoEspaco,
+}
+
+/// Modo do espaço de trabalho (`[espaco] modo`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoEspaco {
+    /// Lê e escreve direto no disco (comportamento atual).
+    #[default]
+    Disco,
+    /// Overlay em memória: escritas ficam em RAM até `arquivos.aplicar`.
+    Sobreposicao,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).
@@ -364,7 +643,7 @@ pub struct SecaoLimites {
 }
 
 /// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SecaoAprovacao {
     #[serde(default)]
@@ -398,6 +677,34 @@ pub struct SecaoAprovacao {
     /// O juiz nunca libera: nega com o motivo ou manda para a pessoa. Desligado por padrão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub juiz_risco: bool,
+    /// Sobrescreve o custo declarado pela ferramenta (F35.2).
+    /// Nome da ferramenta -> dólares por chamada; vence o custo declarado pela própria
+    /// ferramenta; `0` marca como grátis uma ferramenta que se declara paga.
+    ///
+    /// Exemplo no `bot.toml`:
+    /// ```toml
+    /// [aprovacao.custos]
+    /// "web.buscar" = 0.005
+    /// ```
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub custos: std::collections::BTreeMap<String, f64>,
+}
+
+impl SecaoAprovacao {
+    /// Retorna o custo efetivo de uma ferramenta.
+    ///
+    /// Se há entrada em `custos`, usa ela (só se finita e > 0; 0 ou inválido = grátis, `None`).
+    /// Senão devolve `declarado` filtrado (finito e > 0).
+    #[must_use]
+    pub fn custo_da(&self, ferramenta: &str, declarado: Option<f64>) -> Option<f64> {
+        if let Some(&c) = self.custos.get(ferramenta) {
+            if c.is_finite() && c > 0.0 {
+                return Some(c);
+            }
+            return None;
+        }
+        declarado.filter(|c| c.is_finite() && *c > 0.0)
+    }
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -501,12 +808,18 @@ pub struct ConfigAgente {
     /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
+    pub programador: SecaoProgramador,
+    pub pesquisa: SecaoPesquisa,
+    /// `[[ganchos]]` do ciclo de vida (F25.1h).
+    pub ganchos: Vec<Gancho>,
     pub http: SecaoHttp,
     pub codigo_modo: SecaoCodigoModo,
     pub encerrar: SecaoEncerrar,
     pub contexto: SecaoContexto,
     /// `[mobile]` (F29 D3): modo rápido ou cuidadoso.
     pub mobile: SecaoMobile,
+    /// Injeção automática de memória/perfil no prompt (ver [`SecaoMemoriaPrompt`]).
+    pub memoria_prompt: SecaoMemoriaPrompt,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -605,6 +918,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
+    validar_ganchos(&cfg.ganchos).map_err(ErroBot::MalFeito)?;
     cfg.http.validar().map_err(ErroBot::MalFeito)?;
     for r in cfg
         .aprovacao
@@ -620,7 +934,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
         .modelo
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    Ok(Bot {
+    let bot = Bot {
         nome: nome.to_string(),
         provedor: cfg.provedor.trim().to_string(),
         modelo,
@@ -634,13 +948,22 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             modelos: cfg.modelos,
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
+            programador: cfg.programador,
+            pesquisa: cfg.pesquisa,
+            ganchos: cfg.ganchos,
             http: cfg.http,
             codigo_modo: cfg.codigo_modo,
             encerrar: cfg.encerrar,
             contexto: cfg.contexto,
             mobile: cfg.mobile,
+            memoria_prompt: cfg.memoria_prompt.clone(),
         },
-    })
+    };
+    bot.agente
+        .memoria_prompt
+        .validar()
+        .map_err(|m| ErroBot::MalFeito(format!("{}: {m}", nome)))?;
+    Ok(bot)
 }
 
 /// Mais bots que isto na pasta: o resto é ignorado (a lista vai inteira para a tela).
@@ -727,6 +1050,47 @@ mod testes {
         assert_eq!(l[0].problema, None);
         assert!(l[1].problema.as_deref().unwrap().contains("ALMA.md"));
         assert_eq!(l[2].modelo.as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn ganchos_lidos_e_conferidos() {
+        let t = tempfile::tempdir().unwrap();
+        bot(
+            t.path(),
+            "dev",
+            "provedor = \"openai\"\n\n[[ganchos]]\nquando = \"depois_ferramenta\"\nferramentas = [\"arquivos.*\"]\nexecutar = \"testes.rodar_isolado\"\nargumentos = { comando = \"cargo fmt --check\" }\nbloquear = true\n\n[[ganchos]]\nquando = \"antes_ferramenta\"\nferramentas = [\"git.push\"]\naviso = \"abra um PR\"\nbloquear = true\n",
+            Some(b"a"),
+        );
+        let b = carregar(t.path(), "dev").unwrap();
+        let g = &b.agente.ganchos;
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].quando, QuandoGancho::DepoisFerramenta);
+        assert!(g[0].casa("arquivos.escrever") && !g[0].casa("web.ler"));
+        assert_eq!(
+            g[0].argumentos.as_ref().unwrap()["comando"],
+            "cargo fmt --check"
+        );
+        assert!(g[1].casa("git.push") && g[1].bloquear);
+        for (toml, erro) in [
+            ("[[ganchos]]\nquando = \"ao_concluir\"\n", "executar"),
+            (
+                "[[ganchos]]\nquando = \"ao_concluir\"\nferramentas = [\"x\"]\naviso = \"a\"\n",
+                "ferramentas",
+            ),
+            (
+                "[[ganchos]]\nquando = \"nunca\"\naviso = \"a\"\n",
+                "inválido",
+            ),
+        ] {
+            bot(
+                t.path(),
+                "ruim",
+                &format!("provedor = \"openai\"\n{toml}"),
+                Some(b"a"),
+            );
+            let e = carregar(t.path(), "ruim").unwrap_err();
+            assert!(format!("{e:?}").contains(erro), "{toml}: {e:?}");
+        }
     }
 
     fn bot(pasta: &Path, nome: &str, toml: &str, alma: Option<&[u8]>) {
@@ -1006,14 +1370,18 @@ mod testes_agente {
         assert!(bot.agente.encerrar.testar);
         assert!(!bot.agente.encerrar.exigir_mudanca);
         assert!(bot.agente.encerrar.verificar_coordenador);
+        assert!(bot.agente.encerrar.simplificar);
+        assert!(bot.agente.encerrar.podar_testes);
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\n",
+            "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\nsimplificar = false\npodar_testes = false\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "en").unwrap();
         assert!(!bot.agente.encerrar.testar);
         assert!(bot.agente.encerrar.exigir_mudanca);
+        assert!(!bot.agente.encerrar.simplificar);
+        assert!(!bot.agente.encerrar.podar_testes);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[encerrar]\ncompilar = true\n",
@@ -1116,5 +1484,39 @@ mod testes_legendas {
         let modelos: SecaoModelos =
             toml::from_str("legendas = \"openai/gpt-4o-mini\"").expect("parse");
         assert_eq!(modelos.legendas.as_deref(), Some("openai/gpt-4o-mini"));
+    }
+}
+
+#[cfg(test)]
+mod testes_custos {
+    use super::SecaoAprovacao;
+
+    #[test]
+    fn bot_vence_declarado() {
+        let s: SecaoAprovacao =
+            toml::from_str("[custos]\n\"web.buscar\" = 0.005").expect("toml valido");
+        assert_eq!(s.custo_da("web.buscar", Some(1.0)), Some(0.005));
+    }
+
+    #[test]
+    fn zero_no_bot_eh_gratis() {
+        let s: SecaoAprovacao =
+            toml::from_str("[custos]\n\"web.buscar\" = 0.0").expect("toml valido");
+        assert_eq!(s.custo_da("web.buscar", Some(1.0)), None);
+    }
+
+    #[test]
+    fn sem_entrada_usa_declarado() {
+        let s: SecaoAprovacao = toml::from_str("[custos]\n\"outra\" = 0.1").expect("toml valido");
+        assert_eq!(s.custo_da("web.buscar", Some(0.5)), Some(0.5));
+    }
+
+    #[test]
+    fn declarado_invalido_retorna_none() {
+        let s = SecaoAprovacao::default();
+        assert_eq!(s.custo_da("web.buscar", Some(f64::NAN)), None);
+        assert_eq!(s.custo_da("web.buscar", Some(f64::INFINITY)), None);
+        assert_eq!(s.custo_da("web.buscar", Some(-1.0)), None);
+        assert_eq!(s.custo_da("web.buscar", Some(0.0)), None);
     }
 }

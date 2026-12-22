@@ -1642,6 +1642,26 @@ body {
   font-size: var(--text-xs); cursor: pointer; min-height: 32px; padding: 0 var(--space-2);
 }
 
+/* F56.3: o que os agentes lembram, com a origem de cada fato. */
+.painel-memoria-bots { margin-top: var(--space-6); }
+.memoria-bots-select { margin-bottom: var(--space-3); min-height: 32px; }
+.memoria-bots { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.memoria-bot {
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3); background: var(--color-bg-secondary);
+}
+.memoria-bot.vencida { border-color: var(--color-status-warning); }
+.memoria-texto { margin: var(--space-1) 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.selo-origem {
+  display: inline-block; font-size: var(--text-xs); padding: 0 var(--space-2);
+  border-radius: var(--radius-md); border: 1px solid var(--color-border-default);
+  color: var(--color-text-secondary);
+}
+.selo-origem.origem-pessoa { border-color: var(--color-status-success); color: var(--color-status-success); }
+.selo-origem.origem-fonte { border-color: var(--color-status-info); color: var(--color-status-info); }
+.selo-origem.origem-deduzido { border-style: dashed; }
+.aviso-vencida { margin: var(--space-1) 0 0; color: var(--color-status-warning); font-size: var(--text-xs); }
+
 /* ── Chat (ChatPanel): bots | conversa | detalhes. Escopado em .cockpit-layout para não colidir com a sidebar do shell. ── */
 .cockpit-layout {
   display: grid;
@@ -2163,6 +2183,7 @@ body {
 .fluxo-bloco.tipo-agente { fill: #1c2233; }
 .fluxo-bloco.tipo-humano { fill: #2b1f2b; }
 .fluxo-bloco.estado-rodando { stroke: #e0af68; stroke-dasharray: 6 4; }
+.fluxo-bloco.estado-esperando { stroke: #7aa2f7; stroke-dasharray: 2 4; }
 .fluxo-bloco.estado-ok { stroke: #9ece6a; stroke-width: 2.5; }
 .fluxo-bloco.estado-falhou { stroke: #f7768e; stroke-width: 2.5; }
 .fluxo-bloco.estado-pulado { opacity: 0.45; }
@@ -2227,7 +2248,7 @@ body {
 /* F23.9: rastro em cascata (estilo LangSmith) e comparação de execuções */
 .rastro-cascata { list-style: none; margin: 0 0 .75rem; padding: 0; }
 .rastro-linha { display: grid; grid-template-columns: minmax(10rem, 1fr) 2fr auto; gap: .5rem; align-items: center;
-  width: 100%; background: none; border: 0; border-bottom: 1px solid var(--color-border); padding: .25rem .25rem;
+  width: 100%; min-height: 1.75rem; background: none; border: 0; border-bottom: 1px solid var(--color-border); padding: .25rem .25rem;
   color: var(--color-text-primary); text-align: left; cursor: pointer; font-size: .85rem; }
 .rastro-linha:hover, .rastro-cascata li.aberta .rastro-linha { background: var(--color-surface-hover, rgba(127,127,127,.12)); }
 .rastro-linha:focus-visible { outline: 2px solid var(--color-accent, #4c8dff); outline-offset: -2px; }
@@ -2242,8 +2263,57 @@ body {
 .rastro-detalhe { border: 1px solid var(--color-border); border-radius: 6px; padding: .5rem .75rem; margin-bottom: .75rem; }
 .tabela-comparacao { border-collapse: collapse; margin: .5rem 0; font-size: .85rem; }
 .tabela-comparacao th, .tabela-comparacao td { border-bottom: 1px solid var(--color-border); padding: .25rem .6rem; text-align: left; }
+/* 32.13: terminais ao vivo; quem espera por você fica em destaque. */
+.selo-esperando { display: inline-block; margin: .25rem 0; padding: .1rem .5rem; border-radius: 999px; background: var(--color-status-warning); color: var(--color-bg-primary); font-weight: 600; font-size: .8rem; }
+.linha-esperando td { border-left: 3px solid var(--color-status-warning); }
 .rastro-lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 @media (max-width: 900px) { .rastro-lado-a-lado { grid-template-columns: 1fr; } }
+/* F25.1m: visor quadro a quadro das capturas, com a linha do tempo dos passos */
+.quadros { border: 1px solid var(--color-border); border-radius: 8px; padding: .75rem; margin: 0 0 1rem; }
+.quadros:focus-visible { outline: 2px solid var(--color-accent, #4c8dff); outline-offset: 2px; }
+.quadros h4 { margin: 0 0 .5rem; }
+.quadros-controles { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.quadros-barra { flex: 1 1 10rem; min-width: 8rem; }
+.quadros-legenda { margin: .4rem 0; font-variant-numeric: tabular-nums; }
+.quadros-imagem { display: flex; justify-content: center; align-items: center; min-height: 12rem;
+  background: var(--color-bg-secondary); border-radius: 6px; overflow: hidden; }
+.quadros-imagem img { max-width: 100%; max-height: 60vh; object-fit: contain; display: block; }
+.quadros-tempo { position: relative; height: 3.5rem; margin-top: .6rem; border-bottom: 1px solid var(--color-border); }
+.quadros-passo { position: absolute; bottom: 0; min-width: 3px; padding: 0; border: 0; border-radius: 2px 2px 0 0;
+  background: #4c8dff; opacity: .75; cursor: pointer; }
+.quadros-passo:hover, .quadros-passo:focus-visible { opacity: 1; outline: 2px solid var(--color-accent, #4c8dff); }
+.quadros-pensamento { background: #8a63d2; }
+.quadros-ferramenta { background: #2f9e6e; }
+.quadros-aprovacao { background: #c98a1b; }
+.quadros-cursor { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--color-text-primary); pointer-events: none; }
+.quadros-dica { font-size: .8rem; margin: .4rem 0 0; }
+/* F25.1l: diff de edição de arquivo (linha do tempo e cartão de aprovação) */
+.diff {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin: var(--space-2) 0;
+}
+.diff-resumo {
+  padding: var(--space-1) var(--space-2);
+  font-size: 0.85em;
+  background: var(--color-bg-secondary);
+}
+.diff-corpo {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.85em;
+  line-height: 1.4;
+}
+.diff-corpo span { display: block; white-space: pre; }
+.diff-mais { color: var(--color-status-success); }
+.diff-corpo .diff-mais { background: color-mix(in srgb, var(--color-status-success) 12%, transparent); }
+.diff-menos { color: var(--color-status-error); }
+.diff-corpo .diff-menos { background: color-mix(in srgb, var(--color-status-error) 12%, transparent); }
+.diff-bloco { opacity: 0.7; }
+.diff-arquivo { font-weight: 600; }
 
 /* F37.23 e F37.24: seletor de modelo e raciocínio, e o raciocínio dobrado */
 .model-picker {
@@ -2260,7 +2330,11 @@ body {
   gap: var(--space-1);
   max-width: 100%;
 }
-.model-picker-item select {
+.model-picker-item select,
+.model-picker-item select.input.input-sm {
+  /* `.input.input-sm` (6rem) cortava "Do bot (modelo)" e "Padrão do bot (nível)":
+     aqui a caixa cresce até caber o texto escolhido. */
+  width: auto;
   max-width: 22rem;
 }
 .model-picker-warning {
@@ -2314,6 +2388,24 @@ body {
 .projeto-reacao-nova:hover { opacity: 1; }
 .projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
+/* F47.11: grade da planilha do projeto. */
+.planilha { margin: .5rem 0; }
+.planilha-formula { flex: 1; font-family: monospace; }
+.planilha-endereco { min-width: 4rem; font-family: monospace; }
+.planilha-area { border: 1px solid var(--color-border-default); border-radius: var(--radius-md); font-size: var(--text-xs); }
+.planilha-area:focus { outline: 2px solid var(--color-accent-primary); }
+.planilha-cabecalho, .planilha-linha { display: flex; width: max-content; }
+.planilha-cabecalho { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.planilha-linha { position: absolute; left: 0; }
+.planilha-num, .planilha-cel { box-sizing: border-box; height: 24px; line-height: 24px; padding: 0 4px; border-right: 1px solid var(--color-border-default); border-bottom: 1px solid var(--color-border-default); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.planilha-num { width: 48px; flex: none; text-align: right; color: var(--color-text-tertiary); background: var(--color-bg-secondary); position: sticky; left: 0; }
+.planilha-cel { width: 96px; flex: none; color: var(--color-text-primary); cursor: cell; }
+.planilha-sel { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+.planilha-presa { background: var(--color-bg-secondary); }
+.planilha-fixa { border-bottom: 2px solid var(--color-border-default); }
+.planilha-fixa .planilha-cel { color: var(--color-text-primary); background: var(--color-bg-secondary); }
+.planilha-filtradas { max-height: 240px; overflow: auto; margin-bottom: .5rem; font-size: var(--text-xs); }
+.planilha-svg { max-width: 100%; background: #fff; border-radius: var(--radius-md); margin-top: .5rem; }
 .projetos-empresas { padding: 0 1rem 1rem; }
 
 /* F37.14: processos em segundo plano no chat */
@@ -2367,3 +2459,11 @@ body {
 .projeto-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .projeto-artefatos ul { margin: 4px 0; padding-left: 18px; }
 .projeto-artefatos li { margin: 2px 0; }
+/* F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, na tela de Análises. */
+.meu-mes, .mapa-automacao { margin: .75rem 0; }
+.meu-mes-numeros { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
+.meu-mes-numeros dt { font-size: var(--text-xs); color: var(--color-text-secondary); }
+.meu-mes-numeros dd { margin: 0; font-size: var(--text-sm); color: var(--color-text-primary); }
+.meu-mes-barras li { display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: .5rem; }
+.meu-mes-barra { display: block; height: 8px; border-radius: var(--radius-md); background: var(--color-accent-primary); }
+.mapa-form td, .mapa-resultado td, .mapa-resultado th { padding: 2px 4px; font-size: var(--text-sm); }

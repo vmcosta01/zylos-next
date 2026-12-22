@@ -44,14 +44,14 @@ docs/            # Documentação
 - Estrutura sem documentação de propósito = agente adivinha
 - Scaffold manual repetitivo = usar script automatizado
 
-## Verificação Pós-Criação
-1. Todos os diretórios padrão presentes
-2. Propósito de cada diretório documentado
-3. Separação memória/lógica verificada
-4. Links cruzados funcionam
-
 ## No zylos
 - **Onde o resultado mora:** `PROJECT_STRUCTURE.md` (raiz).
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler project-structure-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Verificação Pós-Criação
+1. Todos os diretórios padrão presentes
+2. Propósito de cada diretório documentado
+3. Separação memória/lógica verificada
+4. Links cruzados funcionam

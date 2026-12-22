@@ -1,0 +1,27 @@
+[package]
+name = "zylos-grafo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Grafo de estado explícito do zylos: nós, arestas condicionais, ciclos, subgrafos, checkpoints com time-travel, interrupção humana, streaming e armazém de longo prazo."
+
+[dependencies]
+zylos-rag = { path = "../zylos-rag" }
+zylos-agente = { workspace = true }
+zylos-pensar = { workspace = true }
+zylos-ferramentas = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = "0.7"
+async-trait = "0.1"
+futures = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

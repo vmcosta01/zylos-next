@@ -198,6 +198,19 @@ impl<S: Send + Sync> FromRequestParts<S> for IdentidadeAdmin {
     }
 }
 
+/// Subpasta, dentro de cada raiz por área, onde ficam os tenants que não são o local.
+pub const PASTA_TENANTS: &str = ".tenants";
+
+/// A pasta de um tenant dentro de `raiz`: o local usa a própria raiz; os outros,
+/// `<raiz>/.tenants/<pasta_do_tenant>`.
+pub fn raiz_do_tenant(raiz: &std::path::Path, tenant: &str) -> std::path::PathBuf {
+    if tenant == zylos_agente::TENANT_LOCAL {
+        raiz.to_path_buf()
+    } else {
+        raiz.join(PASTA_TENANTS).join(pasta_do_tenant(tenant))
+    }
+}
+
 /// Nome de pasta seguro para um tenant: letras, dígitos, `-` e `_` ficam como estão; qualquer
 /// outra coisa (inclusive `.` e `/`) vira hexadecimal, para que dois tenants nunca caiam na
 /// mesma pasta nem saiam da raiz.
@@ -301,6 +314,17 @@ mod tests {
             roles.iter().map(|r| r.to_string()).collect(),
             60,
         )
+    }
+
+    #[test]
+    fn raiz_do_tenant_separa_os_tenants_do_local() {
+        let r = std::path::Path::new("/r");
+        assert_eq!(raiz_do_tenant(r, zylos_agente::TENANT_LOCAL), r);
+        assert_eq!(raiz_do_tenant(r, "acme"), r.join(".tenants").join("acme"));
+        assert_eq!(
+            raiz_do_tenant(r, "a/b"),
+            r.join(".tenants").join("x.612f62")
+        );
     }
 
     #[test]

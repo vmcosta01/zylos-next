@@ -543,15 +543,11 @@ async fn extrair_quadro(
 }
 
 fn truncar(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
-    } else {
-        let mut corte = max;
-        while !s.is_char_boundary(corte) {
-            corte -= 1;
-        }
-        format!("{}…", &s[..corte])
+    let mut t = s.to_string();
+    if crate::corte::truncar_bytes(&mut t, max) {
+        t.push('…');
     }
+    t
 }
 
 /// Retorna todas as ferramentas de vídeo registradas.

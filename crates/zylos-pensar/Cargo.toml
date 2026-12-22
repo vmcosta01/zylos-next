@@ -7,14 +7,19 @@ license.workspace = true
 description = "O zylos pensa sozinho: fichas de provedor, chaves do Hermes, duas linguas (OpenAI chat / Anthropic messages) e bots com personalidade."
 
 [dependencies]
+regex = "1"
 serde = { workspace = true }
+async-trait = "0.1"
+tracing = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 toml = "0.8"
 toml_edit = "0.22"
 reqwest = { version = "0.12", features = ["json"] }
 tokio = { workspace = true }
 url = "2.5"
+zylos-egress = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]

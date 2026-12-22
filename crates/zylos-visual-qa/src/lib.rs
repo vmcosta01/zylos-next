@@ -3,6 +3,10 @@
 //! Este crate é puro: recebe capturas PNG e listas de estilos já extraídas
 //! e devolve um relatório estruturado das divergências.
 
+#![forbid(unsafe_code)]
+
+pub mod zonas;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Representa um nó capturado do DOM com seus estilos computados.

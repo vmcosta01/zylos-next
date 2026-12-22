@@ -1,0 +1,15 @@
+[package]
+name = "zylos-repo-armadilha"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zylos-egress = { workspace = true }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -145,8 +145,22 @@ pub async fn baixar_condicional(
     etag: Option<&str>,
     modificado: Option<&str>,
 ) -> Result<Pagina, ErroFerramenta> {
+    baixar_com_cookies(url, op, max_bytes, etag, modificado, &[]).await
+}
+
+/// Como [`baixar_condicional`], mandando os `cookies` que valem para cada URL do caminho
+/// (inclusive depois de um redirecionamento; cookie sem domínio só vai ao host pedido).
+pub async fn baixar_com_cookies(
+    url: &str,
+    op: &OpcoesWeb,
+    max_bytes: usize,
+    etag: Option<&str>,
+    modificado: Option<&str>,
+    cookies: &[crate::roteiro::CookieSimples],
+) -> Result<Pagina, ErroFerramenta> {
     let mut atual = Url::parse(url)
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("URL inválida: {e}")))?;
+    let host_pedido = atual.host_str().unwrap_or_default().to_string();
     for _ in 0..=op.max_redirecionamentos {
         if !matches!(atual.scheme(), "http" | "https") {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
@@ -178,6 +192,21 @@ pub async fn baixar_condicional(
         if let Some(m) = modificado {
             pedido = pedido.header(reqwest::header::IF_MODIFIED_SINCE, m);
         }
+        if let Some(c) = crate::roteiro::cabecalho_cookie(cookies, &atual, &host_pedido) {
+            pedido = pedido.header(reqwest::header::COOKIE, c);
+        }
+        // F54.3: a URL pode levar texto da pessoa (busca, parâmetros): recibo antes de sair.
+        zylos_egress::recibo::registrar(
+            &zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::Web,
+                atual.as_str(),
+            ),
+            atual.as_str().as_bytes(),
+            zylos_egress::recibo::Consentimento::Configuracao {
+                chave: "ferramenta:web".into(),
+            },
+        )
+        .map_err(|b| falhou(format!("saída bloqueada antes do envio: {b:?}")))?;
         let mut r = pedido
             .send()
             .await
@@ -308,6 +337,9 @@ fn numerar_links(md: &str) -> String {
 pub struct Ler {
     perfil: Perfil,
     op: OpcoesWeb,
+    /// Leituras iguais ao mesmo tempo baixam a página uma vez só (F62.7).
+    /// O resultado vai num `Arc` para quem espera não copiar a página inteira.
+    em_voo: crate::em_voo::EmVoo<String, std::sync::Arc<Result<Pagina, ErroFerramenta>>>,
 }
 
 impl Ler {
@@ -327,6 +359,7 @@ impl Ler {
             )
             .com_tempo_limite(op.tempo_limite + Duration::from_secs(10)),
             op,
+            em_voo: Default::default(),
         }
     }
 }
@@ -347,7 +380,13 @@ impl Ferramenta for Ler {
                 alvo.host_str().unwrap_or("")
             )));
         }
-        let p = baixar(url, &self.op, self.op.max_bytes).await?;
+        let baixada = self
+            .em_voo
+            .obter(url.to_string(), || async {
+                std::sync::Arc::new(baixar(url, &self.op, self.op.max_bytes).await)
+            })
+            .await;
+        let p = baixada.as_ref().as_ref().map_err(Clone::clone)?;
         if p.status >= 400 {
             return Err(ErroFerramenta::Falhou {
                 mensagem: format!("a página respondeu HTTP {}", p.status),
@@ -465,6 +504,14 @@ impl Ferramenta for Buscar {
             .join("\n");
         Ok(Saida::texto(texto).com_dados(json!({ "resultados": itens })))
     }
+}
+
+/// Os resultados que `web.buscar` deixou em `dados` (o mesmo tipo que ela grava).
+pub fn resultados_da_busca(s: &Saida) -> Vec<zylos_search_mcp::SearchResult> {
+    s.dados
+        .as_ref()
+        .and_then(|d| serde_json::from_value(d["resultados"].clone()).ok())
+        .unwrap_or_default()
 }
 
 /// `web.ler` e `web.buscar` configurados pelo ambiente.

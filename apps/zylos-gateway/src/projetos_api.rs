@@ -17,6 +17,8 @@
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
+//! - `GET /api/v1/projetos/:nome/precisa-de-mim` (F44.11): três listas (resposta, decisão,
+//!   mudança), até 5 por lista, com a fonte de cada item; só lê, não envia nada.
 //! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
 //!   `cartao`, `conversa`, `aviso`, `memoria`).
 //!
@@ -37,8 +39,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_empresa::projeto::{
-    checklist_do_plano, esta_fora, estado_conversa, lembretes_vencidos, Autor, CartaoNovo, Espera,
-    EstadoConversa, ItemChecklist,
+    checklist_do_plano, esta_fora, estado_conversa, estagio, lembretes_vencidos, Autor, CartaoNovo,
+    Espera, EstadoConversa, ItemChecklist,
 };
 use zylos_empresa::{Loja, Situacao, Tarefa};
 
@@ -94,6 +96,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             get(get_assunto).put(put_assunto).delete(delete_assunto),
         )
         .route("/projetos/:nome/presenca", post(post_presenca))
+        .route("/projetos/:nome/precisa-de-mim", get(get_precisa_de_mim))
         .route("/projetos/:nome/eventos", get(get_eventos))
 }
 
@@ -106,7 +109,7 @@ fn gravacao(m: String) -> Erro {
 }
 
 fn loja_com(st: &ExecucoesState, quem: &Identidade, nome: &str) -> Result<Loja, Erro> {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     if loja.existe(nome) {
         Ok(loja)
     } else {
@@ -114,17 +117,17 @@ fn loja_com(st: &ExecucoesState, quem: &Identidade, nome: &str) -> Result<Loja, 
     }
 }
 
-/// O que a execução da conversa espera da pessoa e o checklist que ela tem agora.
-fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemChecklist>>) {
+/// Da execução da conversa: se espera a pessoa, se ainda roda e o checklist que ela tem agora.
+fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, bool, Option<Vec<ItemChecklist>>) {
     let Some(id) = &t.execucao_id else {
-        return (false, None);
+        return (false, false, None);
     };
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
-        return (false, None);
+        return (false, false, None);
     };
     // A vista da árvore: um subagente esperando alguém conta como esperando (B7).
     let Some(e) = crate::execucoes_api::vista_da_arvore(st, &entrada) else {
-        return (false, None);
+        return (false, false, None);
     };
     let checklist = (!e.plano.is_empty()).then(|| {
         checklist_do_plano(
@@ -133,11 +136,11 @@ fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemCheckli
                 .map(|i| (i.descricao.as_str(), i.estado.as_str())),
         )
     });
-    (e.estado.aguardando(), checklist)
+    (e.estado.aguardando(), !e.estado.terminou(), checklist)
 }
 
 fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Value {
-    let (esperando, checklist) = da_execucao(st, t);
+    let (esperando, rodando, checklist) = da_execucao(st, t);
     let estado = estado_conversa(
         t,
         Espera {
@@ -145,12 +148,15 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
             cartao_aberto: cartoes_abertos.contains(&t.id),
         },
     );
+    let estagio = estagio(estado, rodando);
     json!({
         "id": t.id,
         "titulo": t.titulo,
         "cargo": t.cargo,
         "estado": estado,
         "rotulo": estado.rotulo(),
+        "estagio": estagio,
+        "estagio_rotulo": estagio.rotulo(),
         "situacao": t.situacao,
         "checklist": checklist.unwrap_or_else(|| t.checklist.clone()),
         "execucao_id": t.execucao_id,
@@ -170,7 +176,7 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
 
 /// As conversas do projeto, com os lembretes vencidos já de volta.
 async fn conversas(st: &ExecucoesState, loja: &Loja, nome: &str) -> Vec<Value> {
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(nome);
     let vencidos: Vec<u64> = lembretes_vencidos(&q.tarefas, chrono::Utc::now())
         .iter()
@@ -220,7 +226,7 @@ fn contagem(cs: &[Value]) -> Value {
 }
 
 async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let mut v = Vec::new();
     for e in loja.listar() {
         let cs = conversas(&st, &loja, &e.nome).await;
@@ -269,7 +275,7 @@ async fn get_projeto(
     Path(nome): Path<String>,
     Query(f): Query<FiltroConversas>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
         return resposta_erro(nao_achou(&nome));
     };
@@ -356,7 +362,7 @@ async fn post_reagir(
     if !quem.pode_executar() {
         return sem_permissao("reagir no chat dos projetos");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|_| {
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
@@ -379,7 +385,7 @@ async fn post_editar(
     if !quem.pode_executar() {
         return sem_permissao("corrigir mensagens dos projetos");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|_| {
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
@@ -404,7 +410,7 @@ async fn post_chat(
     }
     // O número da mensagem sai da última linha do chat: sem a trava, duas mensagens ao mesmo
     // tempo (ou uma mensagem e um cartão) ganhavam o mesmo número.
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         if let Some(t) = p.conversa {
             if loja.quadro(&nome).tarefa(t).is_none() {
@@ -465,7 +471,7 @@ async fn acordar_conversa(st: &ExecucoesState, quem: &Identidade, nome: &str, t:
     if let Err(e) = coordenador::zerar_testes(&proj, t).await {
         tracing::warn!(conversa = t, erro = %e, "contagem de testes não zerada");
     }
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let tarefa = loja.quadro(nome).tarefa(t).cloned();
     if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(st, x)) {
         coordenador::orientar_conversa(st, x, &format!("{}: {}", quem.dono, texto));
@@ -525,7 +531,7 @@ async fn post_cartao(
         Ok(l) => l,
         Err(e) => return resposta_erro(e),
     };
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     if let Some(t) = c.tarefa {
         if loja.quadro(&nome).tarefa(t).is_none() {
             return resposta_erro(erro(
@@ -594,7 +600,7 @@ pub(crate) async fn responder_cartao(
     r: RespostaCartao,
 ) -> Result<zylos_empresa::projeto::Cartao, Erro> {
     let loja = loja_com(st, quem, nome)?;
-    let g = st.empresas.trava.lock().await;
+    let g = st.areas.empresas.trava.lock().await;
     let mut cs = loja.cartoes(nome);
     let feito = match r {
         RespostaCartao::Escolher(o) => cs.escolher(
@@ -654,7 +660,7 @@ fn respondido(
     if tokio::runtime::Handle::try_current().is_err() {
         return;
     }
-    if let Some(p) = st.caixa.clone() {
+    if let Some(p) = st.seguranca.caixa.clone() {
         let (tenant, nome, id, escolhido) = (
             quem.tenant.clone(),
             nome.to_string(),
@@ -679,7 +685,7 @@ fn aplicar_proposta_de_memoria(
     nome: &str,
     c: &zylos_empresa::projeto::Cartao,
 ) {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let mut v = loja.propostas_memoria(nome);
     let Some(i) = v.iter().position(|p| p.cartao == c.id) else {
         return;
@@ -762,7 +768,7 @@ async fn mudar_conversa(
             )
         })?;
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(nome);
     let t = q.tarefa(id).cloned().ok_or_else(|| {
         erro(
@@ -890,7 +896,7 @@ async fn post_importar(
     if !quem.pode_executar() {
         return sem_permissao("importar conversas");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let loja = match loja_com(&st, &quem, &nome) {
         Ok(l) => l,
         Err(e) => return resposta_erro(e),
@@ -967,7 +973,7 @@ async fn post_comentario(
     if !quem.pode_executar() {
         return sem_permissao("comentar artefatos");
     }
-    let g = st.empresas.trava.lock().await;
+    let g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
@@ -1212,7 +1218,7 @@ async fn post_concluir(
         Err(e) => return resposta_erro(e),
     };
     let v = {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&nome);
         let Some(t) = q.tarefa(id).cloned() else {
             return resposta_erro(erro(
@@ -1343,9 +1349,9 @@ async fn post_presenca(
     };
     let agora = chrono::Utc::now();
     let chave = chave_presenca(&quem, &nome);
-    let antes = st.empresas.presencas.insert(chave, agora);
+    let antes = st.areas.empresas.presencas.insert(chave, agora);
     let estava_fora = esta_fora(antes, agora, MINUTOS_FORA);
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut f = loja.avisos(&nome);
     let resumo = if estava_fora { f.voltou() } else { None };
     if resumo.is_some() {
@@ -1356,9 +1362,67 @@ async fn post_presenca(
     ok(json!({"estava_fora": estava_fora, "resumo": resumo}))
 }
 
+/// F44.11: o que precisa da pessoa em três listas (resposta, decisão, mudança), até 5 por
+/// lista, cada item com a fonte. Só lê: não envia nada nem esvazia a fila de avisos. Aviso
+/// de uma conversa que já não espera a pessoa (ela respondeu, a conversa seguiu) não aparece.
+async fn get_precisa_de_mim(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    use std::collections::BTreeSet;
+    use zylos_empresa::precisa_de_mim::{self, Item, Lista};
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let cs = conversas(&st, &loja, &nome).await;
+    let esperando = |estado: &Value| {
+        *estado == json!(EstadoConversa::PrecisaDeVoce)
+            || *estado == json!(EstadoConversa::ProntaParaRevisao)
+    };
+    let feitos: BTreeSet<String> = cs
+        .iter()
+        .filter(|c| !esperando(&c["estado"]))
+        .filter_map(|c| c["id"].as_u64())
+        .map(|t| format!("conversa:{t}"))
+        .collect();
+    let link = |t: Option<u64>| match t {
+        Some(t) => format!("/projetos/{nome}/conversas/{t}"),
+        None => format!("/projetos/{nome}"),
+    };
+    let avisos = loja.avisos(&nome).pendentes;
+    // O que mudou não some quando a conversa segue: só as decisões são conferidas. Cartão
+    // aberto de uma conversa tem a chave dela, e o mais novo dos dois fica.
+    let mut itens: Vec<Item> = precisa_de_mim::de_avisos(&avisos, &link)
+        .into_iter()
+        .map(|mut i| {
+            if i.lista == Lista::Mudanca {
+                i.chave = format!("mudou:{}", i.chave);
+            }
+            i
+        })
+        .collect();
+    itens.extend(loja.cartoes(&nome).abertos(None).into_iter().map(|c| {
+        Item {
+            lista: Lista::Decisao,
+            chave: c
+                .tarefa
+                .map(|t| format!("conversa:{t}"))
+                .unwrap_or_else(|| format!("cartao:{}", c.id)),
+            titulo: c.pergunta.clone(),
+            fonte: format!("/projetos/{nome}/cartoes/{}", c.id),
+            em: c.criado_em.clone(),
+        }
+    }));
+    let r = precisa_de_mim::montar(&itens, &feitos);
+    ok(json!({"texto": precisa_de_mim::texto(&r), "listas": r}))
+}
+
 /// A pessoa está olhando este projeto agora? (usado por quem gera avisos).
 pub fn pessoa_presente(st: &ExecucoesState, quem: &Identidade, nome: &str) -> bool {
     let u = st
+        .areas
         .empresas
         .presencas
         .get(&chave_presenca(quem, nome))

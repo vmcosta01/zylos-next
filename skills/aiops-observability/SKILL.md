@@ -28,7 +28,7 @@ Don't use for: escrever runbook de troubleshooting (use runbook-authoring), proj
 
 ## Prerequisites
 - Acesso a Grafana/Prometheus/Loki
-- `docs/runbooks/monitoring-observability.md` lido
+- `runbooks/rb-zylos-observabilidade.md` lido
 - Endpoints de métricas dos componentes conhecidos
 
 ## Procedure
@@ -46,11 +46,11 @@ Don't use for: escrever runbook de troubleshooting (use runbook-authoring), proj
 - Métrica sem unidade = ambígua e perigosa
 - Anomalia sem threshold definido = ruído ignorado
 
-## Verification
-Queries retornam dados; alertas disparam em teste; dashboard renderiza; traces aparecem no collector; logs pesquisáveis.
-
 ## No zylos
 - **Onde o resultado mora:** `EVALUATION.md`, `runbooks/sentinel-aiops.md` e `docs/soar/`.
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler aiops-observability` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Verification
+Queries retornam dados; alertas disparam em teste; dashboard renderiza; traces aparecem no collector; logs pesquisáveis.

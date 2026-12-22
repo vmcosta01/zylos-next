@@ -57,7 +57,7 @@ Per master plan linhas 1833+:
 - `crates/zylos-live-comm/src/lib.rs` — registered 3 new modules
 - `crates/zylos-verification/src/guardrail.rs` — added ProofStatus import
 - `apps/zylos-cockpit/src/streaming.rs` — deterministic backoff
-- `runbooks/fase7c-external-patterns.md` — NEW
-- `runbooks/fase0-3-foundation.md` — NEW
+- `runbooks/fase7c-sentinel-aiops.md` — NEW
+- `runbooks/fase0-core-foundation.md` — NEW
 - `runbooks/fase4-7b-sandbox-skills-cortex.md` — NEW
 - `playbooks/soar-workflows.md` — NEW

@@ -39,14 +39,14 @@ Para cada tela/fluxo:
 - Estados listados mas não testados = doc falsa
 - Fluxo sem recuperação de erro = usuário preso
 
-## Verificação Pós-Criação
-1. Todas as telas do PRD mapeadas
-2. 6 estados documentados por tela
-3. Entradas e saídas definidas
-4. Links cruzados funcionam
-
 ## No zylos
 - **Onde o resultado mora:** `APP_FLOW.md` (raiz).
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler app-flow-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Verificação Pós-Criação
+1. Todas as telas do PRD mapeadas
+2. 6 estados documentados por tela
+3. Entradas e saídas definidas
+4. Links cruzados funcionam

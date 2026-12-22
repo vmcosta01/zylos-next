@@ -3,7 +3,10 @@
 //!
 //! Veja `docs/sandbox-nativo.md` (seção Linux). Tudo o que aloca memória é preparado no
 //! processo pai; no filho, entre o `fork` e o `exec`, só há chamadas de sistema diretas.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "seccomp e fork/exec exigem chamadas de sistema diretas"
+)]
 
 use std::ffi::CString;
 use std::io::Read;
@@ -24,6 +27,7 @@ pub const DESCRICAO: &str = "Linux: Landlock + seccomp + rlimits";
 
 const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1;
 const LANDLOCK_RULE_PATH_BENEATH: u32 = 1;
+const LANDLOCK_RULE_NET_PORT: u32 = 2;
 
 const FS_EXECUTE: u64 = 1 << 0;
 const FS_WRITE_FILE: u64 = 1 << 1;
@@ -50,6 +54,13 @@ struct RulesetAttr {
     scoped: u64,
 }
 
+/// F56.12: regra de porta TCP (ABI 4).
+#[repr(C, packed)]
+struct NetPortAttr {
+    allowed_access: u64,
+    port: u64,
+}
+
 #[repr(C, packed)]
 struct PathBeneathAttr {
     allowed_access: u64,
@@ -58,6 +69,7 @@ struct PathBeneathAttr {
 
 /// Versão da ABI do Landlock neste kernel (0 = não tem ou está desligado).
 pub fn abi_landlock() -> u32 {
+    // SAFETY: Ponteiro nulo com tamanho 0 e a flag de versão é o uso documentado para perguntar a ABI do Landlock sem criar ruleset.
     let r = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -147,6 +159,7 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
     } else {
         8
     };
+    // SAFETY: `&attr` aponta para uma struct na pilha viva durante a chamada, e `tam` corresponde ao layout da ABI detectada.
     let fd = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -161,6 +174,7 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             std::io::Error::last_os_error()
         ));
     }
+    // SAFETY: O valor foi conferido (>= 0): é um descritor novo, de posse única, que o `OwnedFd` passa a fechar.
     let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
 
     let mut regras: Vec<(PathBuf, u64)> = Vec::new();
@@ -182,12 +196,16 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
         let Ok(c) = CString::new(p.as_os_str().as_bytes()) else {
             continue;
         };
+        // SAFETY: O `CString` termina em nulo e vive até o fim da chamada de `open`; `O_CLOEXEC` evita vazar o fd para filhos.
         let pfd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
         if pfd < 0 {
             continue; // não existe nesta distro
         }
+        // SAFETY: `pfd` foi conferido contra negativo e é um fd `O_PATH` recém-aberto, de posse única.
         let pfd = unsafe { OwnedFd::from_raw_fd(pfd) };
+        // SAFETY: `libc::stat` é uma struct C de inteiros; zero é um valor válido.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: `pfd` é um fd válido e `st` está na pilha durante a chamada de `fstat`.
         let eh_pasta = unsafe { libc::fstat(pfd.as_raw_fd(), &mut st) } == 0
             && (st.st_mode & libc::S_IFMT) == libc::S_IFDIR;
         let mut d = direitos & fs;
@@ -198,6 +216,7 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             allowed_access: d,
             parent_fd: pfd.as_raw_fd(),
         };
+        // SAFETY: O fd do ruleset e o fd `O_PATH` da regra são válidos neste escopo; `&regra` aponta para a pilha.
         let r = unsafe {
             libc::syscall(
                 libc::SYS_landlock_add_rule,
@@ -215,6 +234,34 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             ));
         }
     }
+    // F56.12: rede só pela porta do proxy de saída (connect; bind continua fechado).
+    if let Some(porta) = l.porta_proxy {
+        if abi < 4 {
+            return Err("rede pelo proxy precisa do Landlock ABI 4 (kernel 6.7+)".into());
+        }
+        let regra = NetPortAttr {
+            allowed_access: NET_CONNECT_TCP,
+            port: u64::from(porta),
+        };
+        // SAFETY: o fd do ruleset é válido neste escopo; `&regra` aponta para a pilha, com o
+        // layout `repr(C, packed)` que o kernel espera para LANDLOCK_RULE_NET_PORT, e o kernel
+        // só lê a struct durante a chamada.
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_add_rule,
+                fd.as_raw_fd(),
+                LANDLOCK_RULE_NET_PORT,
+                &regra as *const NetPortAttr,
+                0u32,
+            )
+        };
+        if r < 0 {
+            return Err(format!(
+                "landlock_add_rule(porta {porta}): {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
     Ok(fd)
 }
 
@@ -227,6 +274,7 @@ const BPF_JEQ_K: u16 = 0x15; // BPF_JMP | BPF_JEQ | BPF_K
 const BPF_JGE_K: u16 = 0x35; // BPF_JMP | BPF_JGE | BPF_K
 const BPF_JSET_K: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
 const BPF_RET_K: u16 = 0x06; // BPF_RET | BPF_K
+const BPF_ALU_AND_K: u16 = 0x54; // BPF_ALU | BPF_AND | BPF_K
 
 const RET_ALLOW: u32 = 0x7fff_0000;
 const RET_KILL_PROCESS: u32 = 0x8000_0000;
@@ -327,7 +375,10 @@ fn proibidas() -> Vec<libc::c_long> {
 /// quebraria `shutil.copy` (que copia o modo); o `fchmod` (por fd, que o Landlock já
 /// controlou ao abrir) continua valendo.
 fn chmod_por_caminho() -> Vec<libc::c_long> {
-    #[allow(unused_mut)]
+    #[allow(
+        unused_mut,
+        reason = "a lista só precisa de mut no x86_64, que acrescenta SYS_chmod"
+    )]
     let mut v = vec![libc::SYS_fchmodat, 452 /* fchmodat2 */];
     #[cfg(target_arch = "x86_64")]
     v.push(libc::SYS_chmod);
@@ -347,7 +398,9 @@ fn ins(code: u16, jt: u8, jf: u8, k: u32) -> libc::sock_filter {
 
 /// Monta o filtro. Sem a ABI 6 do Landlock (sinais isolados), `kill`, `tkill`, `tgkill` e
 /// `rt_*sigqueueinfo` só valem para o próprio processo e o próprio grupo.
-pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
+/// Com `rede` (F56.12, proxy de saída), `socket` vale só para TCP em IPv4/IPv6; o Landlock
+/// limita o `connect` à porta do proxy.
+pub(crate) fn montar_filtro(isolar_sinais: bool, rede: bool) -> Filtro {
     let mut p = Vec::new();
     let mut lugares = Vec::new();
     let errno = RET_ERRNO | libc::EPERM as u32;
@@ -361,6 +414,23 @@ pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
     {
         p.push(ins(BPF_JGE_K, 0, 1, 0x4000_0000));
         p.push(ins(BPF_RET_K, 0, 0, RET_KILL_PROCESS));
+    }
+    if rede {
+        // socket(domínio, tipo): AF_INET/AF_INET6 e SOCK_STREAM (sem contar CLOEXEC/NONBLOCK).
+        p.push(ins(BPF_JEQ_K, 0, 9, libc::SYS_socket as u32));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(0)));
+        p.push(ins(BPF_JEQ_K, 1, 0, libc::AF_INET as u32));
+        p.push(ins(BPF_JEQ_K, 0, 4, libc::AF_INET6 as u32));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(1)));
+        p.push(ins(BPF_ALU_AND_K, 0, 0, 0xF));
+        p.push(ins(BPF_JEQ_K, 0, 1, libc::SOCK_STREAM as u32));
+        p.push(ins(BPF_RET_K, 0, 0, RET_ALLOW));
+        p.push(ins(BPF_RET_K, 0, 0, errno));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+        // `listen` num socket sem `bind` pega uma porta sozinho (o Landlock só olha `bind`
+        // e `connect`): seria um servidor aberto para fora.
+        p.push(ins(BPF_JEQ_K, 0, 1, libc::SYS_listen as u32));
+        p.push(ins(BPF_RET_K, 0, 0, errno));
     }
     for nr in proibidas() {
         p.push(ins(BPF_JEQ_K, 0, 1, nr as u32));
@@ -487,7 +557,9 @@ fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<
 /// O processo `pid` já saiu? (sem colher: o pid e o grupo continuam reservados até o
 /// `wait`, então o `killpg` não acerta outro grupo).
 fn saiu_sem_colher(pid: i32) -> bool {
+    // SAFETY: `siginfo_t` é uma struct C em que zero é válido; `waitid` a preenche antes de qualquer leitura.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` está na pilha durante a chamada; `WNOWAIT` não colhe o processo.
     let r = unsafe {
         libc::waitid(
             libc::P_PID,
@@ -496,12 +568,14 @@ fn saiu_sem_colher(pid: i32) -> bool {
             libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
         )
     };
+    // SAFETY: `waitid` devolveu 0, então o kernel preencheu `info` e `si_pid()` lê um campo válido.
     r == 0 && unsafe { info.si_pid() } == pid
 }
 
 /// Quantos processos (e threads, que o kernel também conta) o usuário atual tem agora.
 fn processos_do_usuario() -> u64 {
     use std::os::unix::fs::MetadataExt;
+    // SAFETY: `getuid` não recebe ponteiro e não falha.
     let uid = unsafe { libc::getuid() };
     let Ok(d) = std::fs::read_dir("/proc") else {
         return 4096;
@@ -524,6 +598,7 @@ fn processos_do_usuario() -> u64 {
 
 /// Soma do RSS (inclui memória compartilhada já tocada) dos processos do grupo `pgid`.
 fn memoria_do_grupo(pgid: i32) -> u64 {
+    // SAFETY: `sysconf` só recebe uma constante; o `.max(4096)` cobre retorno de erro.
     let pagina = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
     let Ok(d) = std::fs::read_dir("/proc") else {
         return 0;
@@ -564,7 +639,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     }
     let ruleset = criar_ruleset(abi, l)?;
     let ruleset_fd = ruleset.as_raw_fd();
-    let mut filtro = montar_filtro(abi >= 6);
+    let mut filtro = montar_filtro(abi >= 6, l.porta_proxy.is_some());
     let memoria = l.memoria_bytes.saturating_add(l.reserva_virtual_bytes);
     // O RLIMIT_NPROC conta todos os processos do usuário: o teto é o que ele já tem mais a
     // folga do zylos (contém fork bomb sem travar quem já tem muitos processos abertos).
@@ -662,6 +737,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         std::thread::sleep(Duration::from_millis(15));
     }
     // No tempo limite e sempre no fim: o grupo inteiro morre (o filtro impede sair dele).
+    // SAFETY: `killpg` só recebe números; o `setsid` do `pre_exec` fez do pid o líder do grupo da sandbox.
     unsafe { libc::killpg(pid, libc::SIGKILL) };
     let status = filho.wait().map_err(|e| e.to_string())?;
     let saida = le_saida.join().unwrap_or_default();
@@ -692,7 +768,7 @@ mod tests {
 
     #[test]
     fn filtro_comeca_conferindo_a_arquitetura_e_termina_permitindo() {
-        let f = montar_filtro(false);
+        let f = montar_filtro(false, false);
         assert_eq!(f.prog[0].k, OFF_ARCH);
         assert_eq!(f.prog[1].k, ARCH);
         assert_eq!(f.prog[2].k, RET_KILL_PROCESS);
@@ -700,13 +776,13 @@ mod tests {
         // prlimit64/sched_*: 5; kill: 2 lugares (pid e -pid); tkill/tgkill/sigqueue: 4.
         assert_eq!(f.lugares_pid.len(), 11);
         assert!(f.prog.len() < 4096);
-        let f6 = montar_filtro(true);
+        let f6 = montar_filtro(true, false);
         assert_eq!(f6.lugares_pid.len(), 5);
     }
 
     #[test]
     fn saltos_do_filtro_ficam_dentro_do_programa() {
-        for f in [montar_filtro(false), montar_filtro(true)] {
+        for f in [montar_filtro(false, false), montar_filtro(true, false)] {
             for (i, x) in f.prog.iter().enumerate() {
                 if x.code & 0x07 == 0x05 {
                     assert!(i + 1 + (x.jt as usize) < f.prog.len(), "jt em {i}");

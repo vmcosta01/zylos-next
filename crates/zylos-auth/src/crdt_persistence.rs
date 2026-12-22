@@ -24,7 +24,7 @@ use yrs::{Doc, GetString, ReadTxn, StateVector, Transact, Update};
 pub const DEFAULT_RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Nome do tipo raiz `Y.Text` usado pelo cockpit para documentos de texto.
-pub const TEXT_ROOT: &str = "content";
+pub use zylos_contrato::crdt::TEXT_ROOT;
 
 /// Erros do armazenamento CRDT.
 #[derive(Debug, thiserror::Error)]

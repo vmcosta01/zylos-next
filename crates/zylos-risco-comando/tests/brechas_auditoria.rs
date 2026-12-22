@@ -51,12 +51,20 @@ fn comandos_comuns_continuam_livres() {
         "rsync -a --delete src/ servidor:/srv/app/",
         "python -c 'print(1)'",
         "node -e \"console.log(6*7)\"",
-        "$EDITOR nota.txt",
         "cd $PASTA && ls",
         "ls -la",
     ] {
         assert!(avaliar(cmd, &ctx()).nivel.roda_direto(), "{cmd}");
     }
+}
+
+/// F39.88 (#172): programa vindo de variável não se vê antes de rodar, então pede confirmação
+/// (antes da F39 C, `$EDITOR nota.txt` rodava direto).
+#[test]
+fn programa_de_variavel_pede_confirmacao() {
+    let r = avaliar("$EDITOR nota.txt", &ctx());
+    assert!(!r.nivel.roda_direto(), "{:?}", r.nivel);
+    assert_eq!(r.nivel, Confirmar);
 }
 
 #[test]

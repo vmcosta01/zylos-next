@@ -232,12 +232,27 @@ pub struct ApprovalRequest {
 
 impl ApprovalRequest {
     pub fn is_expired(&self) -> bool {
-        if let Some(ref expires) = self.expires_at {
-            // Comparação lexicográfica funciona para ISO 8601
-            let now = chrono::Utc::now().to_rfc3339();
-            return expires < &now;
+        // Compara instantes, não texto: "Z" e "+00:00" (ou outro fuso) são o mesmo formato
+        // ISO 8601 mas não ordenam igual como texto. Prazo ilegível conta como vencido: na
+        // dúvida, a aprovação não vale.
+        self.expires_at.as_deref().is_some_and(|e| {
+            chrono::DateTime::parse_from_rfc3339(e).map_or(true, |d| d <= chrono::Utc::now())
+        })
+    }
+
+    /// Como `is_expired`, mas com o instante dado (use `ApprovalStore::agora`, que resiste
+    /// a relógio voltado).
+    pub fn is_expired_em(&self, agora: chrono::DateTime<chrono::Utc>) -> bool {
+        match self
+            .expires_at
+            .as_deref()
+            .map(chrono::DateTime::parse_from_rfc3339)
+        {
+            Some(Ok(expira)) => expira.with_timezone(&chrono::Utc) < agora,
+            // Data ilegível: trata como vencida (falha fechada).
+            Some(Err(_)) => true,
+            None => false,
         }
-        false
     }
 
     pub fn is_pending(&self) -> bool {
@@ -344,6 +359,36 @@ pub struct CreateApprovalRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn com_prazo(expira: Option<&str>) -> ApprovalRequest {
+        serde_json::from_value(serde_json::json!({
+            "id": "1", "bot_id": "b", "tool_name": "t", "action_category": "low_risk",
+            "summary": "s", "arguments_json": "{}", "status": "pending", "decision": null,
+            "refuse_reason": null, "created_at": "x", "decided_at": null, "expires_at": expira,
+            "receipt_json": null
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn vencimento_compara_instantes_e_nao_texto() {
+        let futuro = chrono::Utc::now() + chrono::Duration::hours(1);
+        // Mesmo instante futuro em três grafias: nenhuma vence.
+        for e in [
+            futuro.to_rfc3339(),
+            futuro.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            futuro
+                .with_timezone(&chrono::FixedOffset::west_opt(3 * 3600).unwrap())
+                .to_rfc3339(),
+        ] {
+            assert!(!com_prazo(Some(&e)).is_expired(), "{e}");
+        }
+        let passado = chrono::Utc::now() - chrono::Duration::hours(1);
+        let em_sp = passado.with_timezone(&chrono::FixedOffset::west_opt(3 * 3600).unwrap());
+        assert!(com_prazo(Some(&em_sp.to_rfc3339())).is_expired());
+        assert!(com_prazo(Some("lixo")).is_expired());
+        assert!(!com_prazo(None).is_expired());
+    }
 
     #[test]
     fn test_approval_decision_roundtrip() {

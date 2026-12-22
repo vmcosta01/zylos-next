@@ -27,9 +27,13 @@
 //! - POP: [pop-approval-decide.md](../../playbooks/pop-approval-decide.md)
 //! - SOAR: [soar-approval-timeout.md](../soar/soar-approval-timeout.md)
 
+#![forbid(unsafe_code)]
+
+pub mod assinatura_local;
 pub mod error;
 pub mod politica;
 pub mod regras;
+pub mod relogio;
 pub mod schema;
 pub mod store;
 

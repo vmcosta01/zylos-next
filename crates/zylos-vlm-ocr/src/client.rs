@@ -112,14 +112,40 @@ impl VlmOcrClient {
         Err(OcrError::RetriesExhausted(self.config.max_retries))
     }
 
+    /// Grava o recibo de saída antes de enviar dados da pessoa.
+    fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+        let destino = zylos_egress::recibo::Destino::de_url(
+            zylos_egress::recibo::TipoDestino::ProvedorIa,
+            url,
+        );
+        let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+            chave: chave.to_string(),
+        };
+        zylos_egress::recibo::registrar(&destino, corpo, consentimento)
+            .map(|_| ())
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+    }
+
     async fn do_request(&self, request: &OcrRequest) -> OcrResult<OcrResponse> {
         let url = format!("{}/ocr", self.config.endpoint);
         self.check_egress(&url).await?;
+
+        // Serializa o corpo para gravar o recibo com os bytes exatos que serão enviados
+        let body_bytes = serde_json::to_vec(request)
+            .map_err(|e| OcrError::Network(format!("falha ao serializar requisição: {}", e)))?;
+
+        // Registra o recibo antes do envio; aborta se bloqueado
+        Self::recibo_saida(&url, &body_bytes, "provedor:vlm-ocr").map_err(OcrError::Network)?;
+
         let mut req = self.http.post(&url);
         if let Some(ref key) = self.config.api_key {
             req = req.header("Authorization", format!("Bearer {}", key));
         }
-        let resp = req.json(request).send().await?;
+        let resp = req
+            .header("content-type", "application/json")
+            .body(body_bytes)
+            .send()
+            .await?;
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();

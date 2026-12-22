@@ -4,8 +4,10 @@
 //!   confiança de cada ligação. Só responde com símbolos que existem no código lido.
 //! - `codigo.impacto`: raio de impacto de uma mudança. Parte de nomes de símbolos, de um diff
 //!   ou de uma ref git (`desde`), e lista quem é afetado, com a distância em chamadas.
+//! - `codigo.empacotar_contexto` (F39.73): pacote de contexto de código que cabe num orçamento
+//!   de tokens, com os símbolos mais relevantes para a pergunta (ranking F39.72).
 //!
-//! As duas montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
+//! As três montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
 //! thread separada, e só leem: nada é escrito.
 
 use std::path::Path;
@@ -14,6 +16,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use zylos_grafo_codigo::empacotar::{empacotar, Candidato, FonteDisco, NOME_FERRAMENTA};
+use zylos_grafo_codigo::ranking::ranquear;
+use zylos_grafo_codigo::reversa::{comparar_retratos, Achado, Retrato};
 use zylos_grafo_codigo::{linhas_do_diff, ArestaEvidencia, GrafoCodigo, OpcoesGrafo, RaioImpacto};
 
 use crate::programador::{git, pasta_arg, rodar};
@@ -28,6 +33,64 @@ async fn montar(pasta: &Path) -> Result<GrafoCodigo, ErroFerramenta> {
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("montagem do grafo parou: {e}")))?
         .map_err(|e| ErroFerramenta::falhou(format!("grafo: {e}")))
+}
+
+/// 63.20: compara o mapa de agora com o retrato guardado da última leitura desta pasta
+/// (em `<casa>/grafo/`, fora do repositório) e guarda o novo. Falha aqui não atrapalha a
+/// ferramenta: só não há aviso.
+async fn desde_a_ultima_leitura(pasta: &Path, g: &GrafoCodigo) -> Vec<Achado> {
+    use sha2::{Digest, Sha256};
+    let agora = Retrato::de(g);
+    let chave = hex::encode(Sha256::digest(
+        pasta
+            .canonicalize()
+            .unwrap_or_else(|_| pasta.to_path_buf())
+            .to_string_lossy()
+            .as_bytes(),
+    ));
+    let caminho = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok())
+        .join("grafo")
+        .join(format!("{}.json", &chave[..16]));
+    tokio::task::spawn_blocking(move || {
+        let achados = match Retrato::ler(&caminho) {
+            Ok(Some(_)) if agora.arquivos.is_empty() => vec![],
+            Ok(Some(antes)) => comparar_retratos(&antes, &agora),
+            Ok(None) => vec![],
+            Err(e) => {
+                tracing::warn!(%e, "retrato do grafo ilegível; recomeça");
+                vec![]
+            }
+        };
+        // Leitura vazia (pasta errada, nada legível) não apaga o retrato bom: senão a próxima
+        // leitura acusaria tudo como sumido.
+        if agora.arquivos.is_empty() {
+            return achados;
+        }
+        if let Err(e) = agora.gravar(&caminho) {
+            tracing::warn!(%e, "não gravei o retrato do grafo");
+        }
+        achados
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Até 10 linhas sobre arquivos que sumiram ou mudaram de nome desde a última leitura.
+fn texto_desde(achados: &[Achado]) -> String {
+    if achados.is_empty() {
+        return String::new();
+    }
+    let mut t = String::from("\nDesde a última leitura deste repositório:\n");
+    for a in achados.iter().take(10) {
+        t.push_str(&match a {
+            Achado::Sumiu { arquivo } => format!("  {arquivo} sumiu\n"),
+            Achado::MudouDeNome { de, para, .. } => format!("  {de} provavelmente virou {para}\n"),
+        });
+    }
+    if achados.len() > 10 {
+        t.push_str(&format!("  [e mais {}]\n", achados.len() - 10));
+    }
+    t
 }
 
 fn confianca(c: &impl serde::Serialize) -> String {
@@ -112,13 +175,15 @@ impl Ferramenta for Ligacoes {
             .to_string();
         let so_firmes = a.get("so_firmes").and_then(Value::as_bool).unwrap_or(false);
         let g = montar(&pasta).await?;
+        let desde = desde_a_ultima_leitura(&pasta, &g).await;
         let achados: Vec<usize> = g.buscar(&nome).iter().map(|s| s.id).collect();
         if achados.is_empty() {
             return Ok(Saida::texto(format!(
-                "Nenhum símbolo chamado {nome:?} no código lido ({} arquivos).",
-                g.arquivos_lidos
+                "Nenhum símbolo chamado {nome:?} no código lido ({} arquivos).{}",
+                g.arquivos_lidos,
+                texto_desde(&desde).trim_end()
             ))
-            .com_dados(json!({"simbolos": []})));
+            .com_dados(json!({"simbolos": [], "desde_a_ultima_leitura": desde})));
         }
         let firme = |x: &&ArestaEvidencia| !so_firmes || confianca(&x.confianca) != "baixa";
         let mut t = String::new();
@@ -167,7 +232,9 @@ impl Ferramenta for Ligacoes {
                 achados.len()
             ));
         }
-        Ok(Saida::texto(t.trim_end().to_string()).com_dados(json!({"simbolos": dados})))
+        t.push_str(&texto_desde(&desde));
+        Ok(Saida::texto(t.trim_end().to_string())
+            .com_dados(json!({"simbolos": dados, "desde_a_ultima_leitura": desde})))
     }
 }
 
@@ -338,9 +405,115 @@ async fn diff_desde(
     Ok(saida.saida)
 }
 
-/// `codigo.ligacoes` e `codigo.impacto`.
+pub struct EmpacotarContexto {
+    perfil: Perfil,
+}
+
+impl Default for EmpacotarContexto {
+    fn default() -> Self {
+        EmpacotarContexto {
+            perfil: Perfil::novo(
+                NOME_FERRAMENTA,
+                "Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais \
+                 relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência \
+                 quando não cabem; cada omissão traz um marcador para arquivos.ler.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "caminho": {"type": "string", "description": "Pasta. Padrão: raiz do espaço."},
+                        "pergunta": {"type": "string", "minLength": 1, "maxLength": 2000},
+                        "orcamento_tokens": {"type": "integer", "minimum": 100, "maximum": 20000, "description": "Teto de tokens do pacote. Padrão: 4000."},
+                        "arquivos_recentes": {"type": "array", "items": {"type": "string"}, "maxItems": 20, "description": "Arquivos mexidos há pouco (sobem no ranking)."}
+                    },
+                    "required": ["pergunta"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for EmpacotarContexto {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (_raiz, pasta) = pasta_arg(&a, ctx)?;
+        let pergunta = a
+            .get("pergunta")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("falta 'pergunta'".into()))?
+            .to_string();
+        let orcamento = a
+            .get("orcamento_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(4000)
+            .clamp(100, 20_000) as usize;
+        let recentes: Vec<String> = a
+            .get("arquivos_recentes")
+            .and_then(Value::as_array)
+            .map(|v| {
+                v.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let g = montar(&pasta).await?;
+        let pacote = tokio::task::spawn_blocking(move || {
+            let cands: Vec<Candidato> = ranquear(&g, &pergunta, &recentes, 80)
+                .into_iter()
+                .map(|s| Candidato {
+                    nome: s.nome,
+                    arquivo: s.arquivo,
+                    linha: s.linha,
+                    linha_fim: s.linha_fim,
+                    nota: s.nota,
+                })
+                .collect();
+            (!cands.is_empty()).then(|| empacotar(&cands, &FonteDisco { raiz: pasta }, orcamento))
+        })
+        .await
+        .map_err(|e| ErroFerramenta::falhou(format!("empacotamento parou: {e}")))?;
+        let Some(pacote) = pacote else {
+            return Ok(Saida::texto("Nenhum símbolo relevante no código lido.")
+                .com_dados(json!({"itens": []})));
+        };
+        let itens: Vec<Value> = pacote
+            .itens
+            .iter()
+            .map(|i| {
+                json!({
+                    "nome": i.nome,
+                    "arquivo": i.arquivo,
+                    "linha": i.linha,
+                    "linha_fim": i.linha_fim,
+                    "nivel": i.nivel,
+                    "tokens": i.tokens,
+                })
+            })
+            .collect();
+        Ok(Saida::texto(pacote.texto).com_dados(json!({
+            "tokens": pacote.tokens,
+            "orcamento": pacote.orcamento,
+            "omitidos": pacote.omitidos,
+            "itens": itens,
+        })))
+    }
+}
+
+/// `codigo.ligacoes`, `codigo.impacto` e `codigo.empacotar_contexto`.
 pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
-    vec![Arc::new(Ligacoes::default()), Arc::new(Impacto::default())]
+    vec![
+        Arc::new(Ligacoes::default()),
+        Arc::new(Impacto::default()),
+        Arc::new(EmpacotarContexto::default()),
+    ]
 }
 
 #[cfg(test)]
@@ -364,6 +537,26 @@ mod testes {
         )
         .unwrap();
         d
+    }
+
+    #[tokio::test]
+    async fn empacotar_contexto_cabe_no_orcamento() {
+        let d = repo();
+        let s = EmpacotarContexto::default()
+            .executar(
+                json!({"pergunta": "meio", "orcamento_tokens": 200}),
+                &ctx(d.path()),
+            )
+            .await
+            .unwrap();
+        let dados = s.dados.clone().unwrap();
+        assert!(dados["tokens"].as_u64().unwrap() <= 200, "{dados}");
+        assert_eq!(dados["itens"][0]["nome"], "meio", "{dados}");
+        let texto = match &s.partes[0] {
+            zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+            _ => String::new(),
+        };
+        assert!(texto.contains("src/lib.rs"), "{texto}");
     }
 
     #[tokio::test]
@@ -435,5 +628,24 @@ mod testes {
             .await
             .unwrap_err();
         assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)));
+    }
+
+    #[test]
+    fn texto_desde_a_ultima_leitura() {
+        assert_eq!(texto_desde(&[]), "");
+        let t = texto_desde(&[
+            Achado::Sumiu {
+                arquivo: "src/a.rs".into(),
+            },
+            Achado::MudouDeNome {
+                de: "src/b.rs".into(),
+                para: "src/c.rs".into(),
+                semelhanca: 0.9,
+            },
+        ]);
+        assert!(
+            t.contains("src/a.rs sumiu") && t.contains("src/b.rs provavelmente virou src/c.rs"),
+            "{t}"
+        );
     }
 }

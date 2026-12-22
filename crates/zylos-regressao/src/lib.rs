@@ -17,10 +17,14 @@
 //! - [`promover`]: monta um caso a partir de uma execução gravada.
 //! - [`assinatura_da_falha`] e [`agrupar`]: falhas iguais viram um grupo com contagem.
 
+#![forbid(unsafe_code)]
+
+mod cartao;
 mod caso;
 mod contrato;
 mod repetir;
 
+pub use cartao::{conferir_cartao, Cartao, Poda};
 pub use caso::{
     caso_de_execucao, Caso, DecisaoGravada, FerramentaGravada, Origem, PedidoGravado,
     RespostaGravada, SaidaGravada,
@@ -67,7 +71,7 @@ fn texto(partes: &[Parte]) -> String {
         .iter()
         .filter_map(|p| match p {
             Parte::Texto { texto } => Some(texto.as_str()),
-            Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
+            Parte::Imagem { .. } | Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

@@ -11,7 +11,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 
-use crate::gateway_http::{get_json, post_json};
+use crate::gateway_http::{get_json, post_json, post_json_http};
 use crate::ui_error::user_message;
 
 /// Canal do sistema de comunicação
@@ -163,7 +163,7 @@ pub fn ChannelPanel() -> impl IntoView {
         }
         spawn_local(async move {
             let body = serde_json::json!({ "name": name, "description": "" });
-            match post_json::<_, ChannelCreated>("/api/v1/channels", &body).await {
+            match post_json_http::<_, ChannelCreated>("/api/v1/channels", &body).await {
                 Ok(created) => {
                     error.set(None);
                     new_channel_name.set(String::new());
@@ -171,14 +171,14 @@ pub fn ChannelPanel() -> impl IntoView {
                     channels.update(|c| c.push(created.channel));
                     active_channel_id.set(id);
                 }
-                Err(e) if e == "HTTP 409" => error.set(Some(
+                Err(e) if e.status == Some(409) => error.set(Some(
                     crate::t!(
                         "Já existe um canal com esse nome.",
                         "A channel with this name already exists."
                     )
                     .into(),
                 )),
-                Err(e) => show_err(e),
+                Err(e) => show_err(e.into()),
             }
         });
     };
@@ -194,7 +194,7 @@ pub fn ChannelPanel() -> impl IntoView {
                 crate::auth::url_encode(&cid)
             );
             let body = serde_json::json!({ "user_id": crate::auth::current_user() });
-            match post_json::<_, serde_json::Value>(&path, &body).await {
+            match post_json_http::<_, serde_json::Value>(&path, &body).await {
                 Ok(_) => {
                     error.set(None);
                     notice.set(Some(if action == "join" {
@@ -206,21 +206,21 @@ pub fn ChannelPanel() -> impl IntoView {
                         channels.set(resp.channels);
                     }
                 }
-                Err(e) if e == "HTTP 409" => notice.set(Some(
+                Err(e) if e.status == Some(409) => notice.set(Some(
                     crate::t!(
                         "Você já é membro deste canal.",
                         "You are already a member of this channel."
                     )
                     .into(),
                 )),
-                Err(e) if e == "HTTP 404" && action == "leave" => notice.set(Some(
+                Err(e) if e.status == Some(404) && action == "leave" => notice.set(Some(
                     crate::t!(
                         "Você não é membro deste canal.",
                         "You are not a member of this channel."
                     )
                     .into(),
                 )),
-                Err(e) => show_err(e),
+                Err(e) => show_err(e.into()),
             }
         });
     };

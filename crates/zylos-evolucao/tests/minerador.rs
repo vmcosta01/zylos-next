@@ -53,6 +53,13 @@ async fn grupo_repetido_vira_caso_uma_vez_so() {
         caso.origem.assinatura_falha.as_deref(),
         Some(n.assinatura.as_str())
     );
+    // 54.10: o caso minerado vem com o cartão de valor completo.
+    let cartao = caso
+        .cartao
+        .as_ref()
+        .expect("caso minerado sem cartão de valor");
+    assert!(!cartao.nao_prova.trim().is_empty());
+    assert_eq!(zylos_regressao::conferir_cartao(&caso, &[]), Ok(()));
 
     // De novo: não regrava.
     let m = minerar(&duas, &perfis, &pastas, &r).await.unwrap();
@@ -79,6 +86,7 @@ async fn execucao_que_deu_certo_nao_vira_caso() {
                 limites: Default::default(),
                 aprovacao: Default::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             })
         })
         .collect();

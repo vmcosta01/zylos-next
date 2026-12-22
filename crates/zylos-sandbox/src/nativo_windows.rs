@@ -5,7 +5,7 @@
 //! Este é o único lugar do crate que fala direto com a API Win32; todo `unsafe` aqui é uma
 //! chamada FFI com ponteiros para buffers que vivem até o fim da chamada (ou até o fim de
 //! `rodar`, no caso da lista de atributos e dos SIDs).
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "chamadas à API Win32 por FFI")]
 
 use std::ffi::{c_void, OsStr, OsString};
 use std::mem::{size_of, zeroed};
@@ -19,9 +19,9 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ConvertSidToStringSidW, ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW,
+    SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -98,6 +98,7 @@ impl Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         if self.valido() {
+            // SAFETY: O handle foi verificado por `valido()` e o `Drop` só roda uma vez, então `CloseHandle` recebe um handle aberto válido.
             unsafe { CloseHandle(self.0) };
         }
     }
@@ -109,6 +110,7 @@ impl Sid {
     fn ptr(&self) -> PSID {
         self.0.as_ptr() as PSID
     }
+    // SAFETY: `GetLengthSid` devolve o tamanho exato do SID e `CopySid` copia para o buffer `v` já alocado com esse tamanho.
     unsafe fn copiar(p: PSID) -> Result<Sid, String> {
         let n = GetLengthSid(p);
         let mut v = vec![0u8; n as usize];
@@ -127,6 +129,7 @@ pub fn sid_perfil() -> Result<Sid, String> {
         "Isolamento do código que os agentes do zylos executam (sem rede)",
     ));
     let mut sid: PSID = null_mut();
+    // SAFETY: Os vetores `nome`, `exibir` e `desc` vivem até o fim do bloco e `sid` é ponteiro de saída preenchido pela API.
     unsafe {
         let hr = CreateAppContainerProfile(
             nome.as_ptr(),
@@ -152,6 +155,30 @@ pub fn sid_perfil() -> Result<Sid, String> {
     }
 }
 
+/// F56.12: SDDL do cano da ponte do proxy de saída. Só o dono (este usuário), o sistema e
+/// quem tem a capability da pasta deste sandbox abrem; o rótulo de integridade baixa deixa
+/// o AppContainer escrever nele.
+pub fn sddl_cano(pasta: &Path) -> Result<String, String> {
+    let cap = sid_capability(&nome_capability_pasta(pasta))?;
+    let mut texto: *mut u16 = null_mut();
+    // SAFETY: `cap` vive até o fim; o texto do Windows termina em zero e é solto com LocalFree.
+    let sid = unsafe {
+        if ConvertSidToStringSidW(cap.ptr(), &mut texto) == 0 {
+            return Err(erro_win("ConvertSidToStringSidW"));
+        }
+        let mut n = 0usize;
+        while *texto.add(n) != 0 {
+            n += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(texto, n));
+        LocalFree(texto as _);
+        s
+    };
+    Ok(format!(
+        "D:P(A;;GA;;;SY)(A;;GA;;;OW)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"
+    ))
+}
+
 /// SID de uma capability com nome nosso (ex.: `zylos-espaco-<hash>`).
 pub fn sid_capability(nome: &str) -> Result<Sid, String> {
     let n = largo(OsStr::new(nome));
@@ -159,6 +186,7 @@ pub fn sid_capability(nome: &str) -> Result<Sid, String> {
     let mut ng: u32 = 0;
     let mut sids: *mut PSID = null_mut();
     let mut ns: u32 = 0;
+    // SAFETY: As variáveis de saída são inicializadas em nulo e os ponteiros retornados pela API são liberados com `LocalFree` logo após a cópia.
     unsafe {
         if DeriveCapabilitySidsFromName(n.as_ptr(), &mut grupos, &mut ng, &mut sids, &mut ns) == 0 {
             return Err(erro_win("DeriveCapabilitySidsFromName"));
@@ -192,6 +220,7 @@ pub fn tem_ace(caminho: &Path, sid: &Sid, mascara: u32) -> bool {
     let c = largo(caminho.as_os_str());
     let mut dacl: *mut ACL = null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+    // SAFETY: O caminho largo vive até o fim da chamada e `dacl`/`sd` são ponteiros de saída que o Windows preenche; `sd` é liberado antes de cada retorno.
     unsafe {
         let e = GetNamedSecurityInfoW(
             c.as_ptr(),
@@ -254,6 +283,7 @@ pub fn conceder(caminho: &Path, sid: &Sid, mascara: u32) -> Result<(), String> {
     let c = largo(caminho.as_os_str());
     let mut dacl: *mut ACL = null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+    // SAFETY: Buffers largos válidos durante a chamada e descritor de segurança liberado em todos os caminhos de saída.
     unsafe {
         let e = GetNamedSecurityInfoW(
             c.as_ptr(),
@@ -417,6 +447,7 @@ fn ler_em_thread(h: Handle) -> std::thread::JoinHandle<Vec<u8>> {
         loop {
             let mut n: u32 = 0;
             let ok =
+                // SAFETY: O handle `h.0` pertence ao pipe herdável e `buf` tem 8192 bytes, que é o tamanho passado como terceiro argumento.
                 unsafe { ReadFile(h.0, buf.as_mut_ptr(), buf.len() as u32, &mut n, null_mut()) };
             if ok == 0 || n == 0 {
                 break;
@@ -438,6 +469,7 @@ fn pipe_herdavel() -> Result<(Handle, Handle), String> {
     };
     let mut r: HANDLE = null_mut();
     let mut w: HANDLE = null_mut();
+    // SAFETY: `SECURITY_ATTRIBUTES` está na pilha e os handles `r` e `w` são de saída, preenchidos por `CreatePipe`.
     unsafe {
         if CreatePipe(&mut r, &mut w, &sa, 0) == 0 {
             return Err(erro_win("CreatePipe"));
@@ -449,6 +481,7 @@ fn pipe_herdavel() -> Result<(Handle, Handle), String> {
 }
 
 fn criar_job(memoria: u64) -> Result<Handle, String> {
+    // SAFETY: A struct zerada é válida para `CreateJobObjectW` (nomes nulos) e o handle resultante é encapsulado em `Handle`, que garante o fechamento.
     unsafe {
         let job = Handle(CreateJobObjectW(null(), null()));
         if !job.valido() {
@@ -500,6 +533,7 @@ struct ListaAtributos {
 impl ListaAtributos {
     fn nova(n: u32) -> Result<Self, String> {
         let mut tam: usize = 0;
+        // SAFETY: A primeira chamada com nulo calcula o tamanho necessário em `tam`; a segunda usa o buffer recém-alocado com esse mesmo tamanho.
         unsafe {
             InitializeProcThreadAttributeList(null_mut(), n, 0, &mut tam);
             let mut buf = vec![0u8; tam];
@@ -513,6 +547,7 @@ impl ListaAtributos {
         self.buf.as_mut_ptr() as _
     }
     /// `valor` precisa viver até o `CreateProcessW`.
+    // SAFETY: `valor` aponta para dados vivos até o `CreateProcessW`, e o buffer da lista foi alocado com o tamanho que a API pediu.
     unsafe fn por(
         &mut self,
         atributo: u32,
@@ -536,6 +571,7 @@ impl ListaAtributos {
 }
 impl Drop for ListaAtributos {
     fn drop(&mut self) {
+        // SAFETY: O buffer foi inicializado por `InitializeProcThreadAttributeList` e esta função roda exatamente uma vez, no fim da vida dele.
         unsafe { DeleteProcThreadAttributeList(self.ptr()) };
     }
 }
@@ -546,6 +582,7 @@ impl Drop for ListaAtributos {
 pub fn sid_todos_os_pacotes() -> Result<Sid, String> {
     let texto = largo(OsStr::new("S-1-15-2-1"));
     let mut p: PSID = null_mut();
+    // SAFETY: O vetor `texto` termina em nulo e `p` é ponteiro de saída que recebe memória alocada pela API, liberada logo depois da cópia.
     unsafe {
         if ConvertStringSidToSidW(texto.as_ptr(), &mut p) == 0 {
             return Err(erro_win("ConvertStringSidToSidW"));
@@ -596,6 +633,7 @@ fn preparar_acessos(l: &Lancamento, perfil: &Sid, cap: &Sid) -> Result<(), Strin
 fn memoria_do_job(job: HANDLE) -> u64 {
     // JOBOBJECT_BASIC_PROCESS_ID_LIST: dois u32 (cabem no primeiro usize) e os pids.
     let mut lista = [0usize; 1 + 2 * MAX_PROCESSOS as usize];
+    // SAFETY: O array `lista` tem espaço para o cabeçalho e até `MAX_PROCESSOS` PIDs, e o tamanho passado à API corresponde ao buffer real.
     let ok = unsafe {
         QueryInformationJobObject(
             job,
@@ -611,13 +649,16 @@ fn memoria_do_job(job: HANDLE) -> u64 {
     let n = ((lista[0] as u64) >> 32) as usize; // NumberOfProcessIdsInList
     let mut total = 0u64;
     for &pid in lista.iter().skip(1).take(n.min(lista.len() - 1)) {
+        // SAFETY: O PID vem da lista de processos do job recém-consultada e o handle é imediatamente encapsulado em `Handle`, que garante o fechamento.
         let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
         if h.is_null() {
             continue;
         }
         let h = Handle(h);
+        // SAFETY: A struct é só de inteiros (zero é válido) e `cb` recebe o tamanho certo antes da chamada.
         let mut c: PROCESS_MEMORY_COUNTERS = unsafe { zeroed() };
         c.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        // SAFETY: O handle `h.0` foi aberto com sucesso na linha anterior e o buffer `c` tem o tamanho indicado em `cb`.
         if unsafe { K32GetProcessMemoryInfo(h.0, &mut c, c.cb) } != 0 {
             total = total.saturating_add(c.WorkingSetSize as u64);
         }
@@ -638,6 +679,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         bInheritHandle: 1,
     };
     let nul = largo(OsStr::new("NUL"));
+    // SAFETY: O nome "NUL" largo termina em nulo e `SECURITY_ATTRIBUTES` está na pilha durante toda a chamada de `CreateFileW`.
     let entrada = Handle(unsafe {
         CreateFileW(
             nul.as_ptr(),
@@ -667,6 +709,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     };
     let herdados: [HANDLE; 3] = [entrada.0, saida_w.0, erros_w.0];
     let mut attrs = ListaAtributos::nova(2)?;
+    // SAFETY: `seg` e `herdados` estão na pilha e vivem até o `CreateProcessW` mais abaixo, como `UpdateProcThreadAttribute` exige.
     unsafe {
         attrs.por(
             PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
@@ -680,6 +723,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         )?;
     }
 
+    // SAFETY: `STARTUPINFOEXW` é só de inteiros e ponteiros; zero significa "sem configuração extra" para esta API.
     let mut si: STARTUPINFOEXW = unsafe { zeroed() };
     si.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -692,7 +736,9 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let mut linha = linha_de_comando(&l.programa, &l.argumentos);
     let amb = bloco_ambiente(&l.ambiente);
     let pasta = largo(l.pasta.as_os_str());
+    // SAFETY: `PROCESS_INFORMATION` é só de handles e ids; zero é válido e a API preenche tudo.
     let mut pi: PROCESS_INFORMATION = unsafe { zeroed() };
+    // SAFETY: `app`, `linha`, `amb` e `pasta` são `Vec<u16>` terminados em nulo que vivem neste escopo; a herança de handles vem da lista de atributos.
     let ok: BOOL = unsafe {
         CreateProcessW(
             app.as_ptr(),
@@ -718,6 +764,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     }
     let processo = Handle(pi.hProcess);
     let thread = Handle(pi.hThread);
+    // SAFETY: O processo foi criado suspenso (`CREATE_SUSPENDED`) e entra no job antes de rodar; `ResumeThread` recebe o handle válido devolvido por `CreateProcessW`.
     unsafe {
         if AssignProcessToJobObject(job.0, processo.0) == 0 {
             let e = erro_win("AssignProcessToJobObject");
@@ -738,6 +785,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let mut morto_tempo = false;
     let mut morto_pelo_zylos = false;
     loop {
+        // SAFETY: O handle do processo principal é válido e ainda não foi fechado.
         if unsafe { WaitForSingleObject(processo.0, 45) } != WAIT_TIMEOUT {
             break;
         }
@@ -750,14 +798,18 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
             break;
         }
     }
+    // SAFETY: O job ainda está aberto (o handle só fecha no drop, depois daqui).
     unsafe {
         // No tempo limite e sempre no fim: nada do que o código criou sobrevive.
         TerminateJobObject(job.0, 137);
         WaitForSingleObject(processo.0, 10_000);
     }
     let mut codigo: u32 = 0;
+    // SAFETY: O handle do processo continua válido (ainda não foi dropado) e `codigo` aponta para variável local na pilha.
     unsafe { GetExitCodeProcess(processo.0, &mut codigo) };
+    // SAFETY: A struct de limites estendidos é só de inteiros; zero é válido e a API preenche os campos.
     let mut lim: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
+    // SAFETY: O handle `job.0` ainda não foi dropado e `lim` tem exatamente o tamanho passado à API.
     let pico = unsafe {
         if QueryInformationJobObject(
             job.0,

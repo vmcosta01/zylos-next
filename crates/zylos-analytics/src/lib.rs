@@ -16,6 +16,8 @@
 //!
 //! Timestamps são sempre segundos Unix em UTC (`i64`).
 
+#![forbid(unsafe_code)]
+
 pub mod aggregations;
 pub mod event;
 pub mod export;

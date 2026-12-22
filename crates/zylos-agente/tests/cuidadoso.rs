@@ -91,6 +91,7 @@ fn pedido(t: &str) -> PedidoExecucao {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 

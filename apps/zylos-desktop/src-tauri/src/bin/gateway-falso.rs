@@ -8,6 +8,11 @@
 //! - `FALSO_ROTA_ENCERRAR=1`: aceita `POST /api/v1/sistema/encerrar` e sai com código 0;
 //! - `FALSO_IGNORA_SINAL=1`: ignora SIGINT (Unix), para testar o "mata depois do prazo".
 
+#![allow(
+    unsafe_code,
+    reason = "signal do libc para testar o sinal ignorado; o bloco tem SAFETY"
+)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::time::Duration;
@@ -31,6 +36,7 @@ fn main() {
     }
     #[cfg(unix)]
     if std::env::var("FALSO_IGNORA_SINAL").is_ok() {
+        // SAFETY: `signal` com `SIG_IGN` no começo do `main`, antes de qualquer outra thread existir.
         unsafe {
             libc::signal(libc::SIGINT, libc::SIG_IGN);
         }

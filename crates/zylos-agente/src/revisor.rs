@@ -928,8 +928,13 @@ pub const TEMPO_REVISAO: std::time::Duration = std::time::Duration::from_secs(60
 /// Revisões por volta; o que passar disso vai para a pessoa.
 pub const MAX_REVISOES_POR_VOLTA: usize = 8;
 
-/// A ferramenta roda código ou comando (pelo nome ou pelos argumentos)?
+/// A ferramenta roda código ou comando? Vale o que ela declara no `Perfil`; para as que não
+/// declaram (plugins, ferramentas novas), o revisor ainda desconfia pelo nome e pelos
+/// argumentos, por precaução.
 pub fn roda_codigo(perfil: &Perfil, argumentos: &Value) -> bool {
+    if perfil.capacidades.roda_codigo {
+        return true;
+    }
     let t = tokens(&perfil.nome);
     let por_nome = t.iter().any(|x| {
         [
@@ -1313,6 +1318,16 @@ mod testes {
         assert!(!roda_codigo(
             &p("navegador.digitar", Efeito::EscritaExterna),
             &json!({"texto": "oi"})
+        ));
+        // A declaração basta, mesmo com nome que não diz nada.
+        assert!(roda_codigo(
+            &p("plugin.mexer", Efeito::EscritaExterna).que_roda_codigo(),
+            &json!({})
+        ));
+        // MCP entrega a outro processo, mas não "roda código" para aprovação e modos.
+        assert!(!roda_codigo(
+            &p("mcp.banco.ler", Efeito::Leitura).que_usa_outro_processo(),
+            &json!({})
         ));
     }
 }

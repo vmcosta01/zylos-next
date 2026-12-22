@@ -460,15 +460,15 @@ Este plano consolida **todos os gaps restantes** entre o estado atual do Zylos-N
 **Status:** ✅ Todos os 5 artefatos criados e verificados em disco
 
 #### Task F.1: Playbook Disaster Recovery (S4.1) ✅
-- **Arquivo:** `playbooks/disaster-recovery.md` (309 linhas, 11.369 bytes)
+- **Arquivo:** `arquivo/operacao/playbooks/disaster-recovery.md` (309 linhas, 11.369 bytes)
 - **Conteúdo:** Declaração formal, RTO/RPO por componente, sequência recuperação, integridade dados, comunicação regulatória LGPD, teste anual
 
 #### Task F.2: Runbook Canary Deployment (S4.2) ✅
-- **Arquivo:** `runbooks/canary-deployment.md` (346 linhas, 12.013 bytes)
+- **Arquivo:** `arquivo/operacao/runbooks/canary-deployment.md` (346 linhas, 12.013 bytes)
 - **Conteúdo:** Estratégia 5%→25%→50%→100%, métricas health, rollback automático, validação schema, approval gates
 
 #### Task F.3: Playbook Incident Response SOAR (S4.3) ✅
-- **Arquivo:** `playbooks/incident-response-soar.md` (542 linhas, 16.973 bytes)
+- **Arquivo:** `arquivo/operacao/playbooks/incident-response-soar.md` (542 linhas, 16.973 bytes)
 - **Conteúdo:** Severidade P1-P4, triage automatizado zylos-triage, escalação humana, forensics checklist, post-mortem 5 Whys
 
 #### Task F.4: Runbook Backup e Restore (S4.4) ✅

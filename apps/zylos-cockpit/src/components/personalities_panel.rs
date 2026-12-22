@@ -4,22 +4,11 @@
 //! divisão, descrição e trecho de prompt) e apaga. Estados: carregando, vazio honesto, erro
 //! com "Tentar novamente" e a lista.
 //!
-//! [`rotulo_divisao`] e [`DIVISOES`] são puros e testados fora do navegador.
+//! As divisões vêm do contrato do gateway. [`rotulo_divisao`] é puro e testado fora do
+//! navegador.
 
 use leptos::prelude::*;
 use serde_json::{json, Value};
-
-/// As divisões aceitas pelo gateway, na ordem do seletor.
-pub const DIVISOES: [&str; 8] = [
-    "engineering",
-    "research",
-    "operations",
-    "creative",
-    "security",
-    "management",
-    "support",
-    "custom",
-];
 
 /// Nome da divisão em português.
 pub fn rotulo_divisao(d: &str) -> &'static str {
@@ -170,7 +159,7 @@ pub fn PersonalitiesPanel() -> impl IntoView {
                     <select class="input input-sm" aria-label={crate::t!("Filtrar por divisão", "Filter by division")}
                         on:change=move |ev| { divisao.set(event_target_value(&ev)); carregar(); }>
                         <option value="">{crate::t!("Todas as divisões", "All divisions")}</option>
-                        {DIVISOES.iter().map(|d| view! { <option value=*d>{rotulo_divisao(d)}</option> }).collect_view()}
+                        {move || crate::contrato::atual().divisoes.iter().map(|d| view! { <option value=d.clone()>{rotulo_divisao(d)}</option> }).collect_view()}
                     </select>
                 </div>
                 {move || match estado.get() {
@@ -227,8 +216,8 @@ pub fn PersonalitiesPanel() -> impl IntoView {
                 <input class="input" placeholder={crate::t!("Nome", "Name")} aria-label={crate::t!("Nome", "Name")}
                     prop:value=move || novo_nome.get() on:input=move |ev| novo_nome.set(event_target_value(&ev)) />
                 <select class="input" aria-label={crate::t!("Divisão", "Division")} on:change=move |ev| nova_divisao.set(event_target_value(&ev))>
-                    {DIVISOES.iter().map(|d| view! {
-                        <option value=*d selected=*d == "custom">{rotulo_divisao(d)}</option>
+                    {move || crate::contrato::atual().divisoes.iter().map(|d| view! {
+                        <option value=d.clone() selected=d == "custom">{rotulo_divisao(d)}</option>
                     }).collect_view()}
                 </select>
                 <textarea class="input" rows="2" placeholder={crate::t!("Descrição", "Description")} aria-label={crate::t!("Descrição", "Description")}
@@ -249,7 +238,7 @@ mod tests {
 
     #[test]
     fn divisoes_tem_rotulo() {
-        for d in DIVISOES {
+        for d in &crate::contrato::exemplo().divisoes {
             assert_ne!(rotulo_divisao(d), "Outra", "{d}");
         }
         assert_eq!(rotulo_divisao("xyz"), "Outra");

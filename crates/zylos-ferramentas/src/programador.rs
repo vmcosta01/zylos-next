@@ -14,11 +14,40 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::process::Command;
+use zylos_egress::sistema::Sistema;
 
 use crate::arquivos::{raiz, resolver};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 const MAX_SAIDA: usize = 20_000;
+
+/// 43.4: o git do agente nunca herda o token nem as credenciais de quem roda o zylos. O único
+/// token que chega a ele é o próprio do zylos, que `git.enviar` põe depois.
+const AMBIENTE_PROIBIDO: &[&str] = &[
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "ZYLOS_GITHUB_TOKEN",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
+/// `ZYLOS_GIT_CREDENCIAIS_DA_PESSOA=1`: o git do agente volta a usar o ajudante de credencial
+/// e a chave SSH da pessoa (o token e a identidade continuam fora).
+fn credenciais_da_pessoa() -> bool {
+    std::env::var("ZYLOS_GIT_CREDENCIAIS_DA_PESSOA").is_ok_and(|v| v == "1")
+}
 
 /// As ferramentas do modo programador.
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
@@ -39,23 +68,14 @@ pub(crate) struct Rodou {
 }
 
 fn cortar_inicio(t: &str) -> String {
-    let n = t.chars().count();
-    if n <= MAX_SAIDA {
-        return t.to_string();
-    }
-    let mut s: String = t.chars().take(MAX_SAIDA).collect();
-    s.push_str(&format!("\n[cortado: {n} caracteres]"));
-    s
+    crate::corte::inicio(t, MAX_SAIDA, |n| format!("\n[cortado: {n} caracteres]"))
 }
 
 /// Guarda o fim (onde ficam as falhas dos testes).
 fn cortar_fim(t: &str) -> String {
-    let n = t.chars().count();
-    if n <= MAX_SAIDA {
-        return t.to_string();
-    }
-    let s: String = t.chars().skip(n - MAX_SAIDA).collect();
-    format!("[cortado: {n} caracteres; este é o fim]\n{s}")
+    crate::corte::fim(t, MAX_SAIDA, |n| {
+        format!("[cortado: {n} caracteres; este é o fim]\n")
+    })
 }
 
 pub(crate) async fn rodar(
@@ -99,11 +119,124 @@ pub(crate) fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
         .arg("-c")
         .arg(format!("core.hooksPath={}", sem_hooks.display()))
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"]);
+    for var in AMBIENTE_PROIBIDO {
+        c.env_remove(var);
+    }
+    if !credenciais_da_pessoa() {
+        // Valor vazio zera a lista de ajudantes de credencial do sistema e do usuário.
+        c.args(["-c", "credential.helper="])
+            .env_remove("SSH_AUTH_SOCK");
+    }
     if let Some(acima) = raiz.parent() {
         c.env("GIT_CEILING_DIRECTORIES", acima);
     }
     c.args(args);
     c
+}
+
+/// F54.1: antes de rodar git num repositório, confere armadilhas (só lendo arquivos).
+/// O resultado "seguro" fica guardado por raiz de repositório durante o processo; achado
+/// grave nunca fica guardado (é conferido de novo a cada vez).
+pub(crate) fn conferir_armadilhas(repo: &Path) -> Result<(), ErroFerramenta> {
+    static SEGUROS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+
+    let cache = SEGUROS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+    let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+
+    if guard.contains(repo) {
+        return Ok(());
+    }
+    drop(guard);
+
+    match zylos_repo_armadilha::exigir_seguro(repo) {
+        Ok(_) => {
+            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            guard.insert(repo.to_path_buf());
+            Ok(())
+        }
+        Err(e) => Err(ErroFerramenta::falhou(format!(
+            "não vou rodar git aqui: {e}"
+        ))),
+    }
+}
+
+/// 43.4: recusa repositório com credencial própria no `.git/config` (ajudante de credencial
+/// ou URL com usuário/senha): o agente não pode usar uma credencial que veio com o repositório.
+pub(crate) fn conferir_credencial_local(repo: &Path) -> Result<(), ErroFerramenta> {
+    let Some(texto) = config_local(repo) else {
+        return Ok(());
+    };
+    let mut secao = String::new();
+    for linha in texto.lines().map(str::trim) {
+        if linha.starts_with('#') || linha.starts_with(';') {
+            continue;
+        }
+        if let Some(resto) = linha.strip_prefix('[') {
+            secao = resto
+                .split([']', ' ', '"'])
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
+            continue;
+        }
+        let Some((chave, valor)) = linha.split_once('=') else {
+            continue;
+        };
+        let chave = chave.trim().to_lowercase();
+        if secao == "credential" && chave == "helper" {
+            return Err(ErroFerramenta::falhou(
+                "não vou rodar git aqui: o .git/config do repositório tem credential.helper próprio",
+            ));
+        }
+        if (chave == "url" || chave == "pushurl") && url_com_credencial(valor.trim()) {
+            return Err(ErroFerramenta::falhou(
+                "não vou rodar git aqui: o .git/config do repositório tem URL com credencial",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// O `.git/config` do repositório (seguindo `gitdir:` quando `.git` é arquivo).
+fn config_local(repo: &Path) -> Option<String> {
+    let ponto_git = repo.join(".git");
+    let pasta_git = if ponto_git.is_file() {
+        let texto = std::fs::read_to_string(&ponto_git).ok()?;
+        repo.join(texto.trim().strip_prefix("gitdir:")?.trim())
+    } else {
+        ponto_git
+    };
+    std::fs::read_to_string(pasta_git.join("config")).ok()
+}
+
+/// `https://usuario:senha@host/...` ou `https://token@host/...`. Em `ssh://git@host` o
+/// usuário não é segredo (a chave fica fora do repositório).
+fn url_com_credencial(url: &str) -> bool {
+    let Some((esquema, resto)) = url.split_once("://") else {
+        return false;
+    };
+    if !esquema.eq_ignore_ascii_case("http") && !esquema.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let autoridade = resto.split('/').next().unwrap_or(resto);
+    autoridade.contains('@')
+}
+
+/// Acha a raiz do repositório git subindo de `pasta` até `limite` (inclusive).
+/// Retorna None se não achar `.git` (pasta ou arquivo) nesse caminho.
+fn raiz_git_ate(pasta: &Path, limite: &Path) -> Option<PathBuf> {
+    let mut atual = pasta;
+    loop {
+        let git_path = atual.join(".git");
+        if git_path.symlink_metadata().is_ok() {
+            return Some(atual.to_path_buf());
+        }
+        if atual == limite || atual.parent().is_none() {
+            return None;
+        }
+        atual = atual.parent()?;
+    }
 }
 
 pub(crate) async fn git_ok(
@@ -112,6 +245,10 @@ pub(crate) async fn git_ok(
     args: &[&str],
     ctx: &Contexto,
 ) -> Result<String, ErroFerramenta> {
+    if let Some(repo) = raiz_git_ate(pasta, raiz) {
+        conferir_armadilhas(&repo)?;
+        conferir_credencial_local(&repo)?;
+    }
     let r = rodar(git(pasta, raiz, args), ctx, Duration::from_secs(60)).await?;
     if r.codigo == Some(0) {
         Ok(r.saida)
@@ -168,14 +305,14 @@ fn arquivos_arg(a: &Value, raiz: &Path, pasta: &Path) -> Result<Vec<String>, Err
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -341,6 +478,8 @@ impl Ferramenta for Commit {
                 "falta a mensagem".into(),
             ));
         }
+        // CÓRTEX C22: todo commit do agente leva o id da execução.
+        let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);
         let arquivos = arquivos_arg(&a, &raiz, &pasta)?;
         let criou = if repositorio(&pasta, &raiz, ctx).await.is_none() {
             git_ok(&pasta, &raiz, &["init", "-q"], ctx).await?;
@@ -402,6 +541,13 @@ pub struct Corredor {
     pub args: Vec<&'static str>,
 }
 
+/// O `npm` desta máquina. No Windows ele é `npm.cmd`: o `CreateProcess` não acha o script sem
+/// extensão e `testes.rodar` dava "program not found" (aceite de 2026-12-08). A regra dos três
+/// sistemas fica em [`Sistema::npm`], testada no CI Linux (F59.8).
+pub const NPM: &str = Sistema::ATUAL.npm();
+/// O Python desta máquina (ver [`Sistema::python`]).
+pub const PYTHON: &str = Sistema::ATUAL.python();
+
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let c = |nome, programa, args: &[&'static str]| Corredor {
@@ -421,15 +567,48 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     };
     Some(match escolhido {
         "cargo" => c("cargo", "cargo", &["test"]),
-        "npm" => c("npm", "npm", &["test", "--"]),
-        "pytest" => c("pytest", "python3", &["-m", "pytest", "-q"]),
+        "npm" => c("npm", NPM, &["test", "--"]),
+        "pytest" => c("pytest", PYTHON, &["-m", "pytest", "-q"]),
         "go" => c("go", "go", &["test", "./..."]),
         "make" => c("make", "make", &["test"]),
         _ => return None,
     })
 }
 
-fn filtro_ok(f: &str) -> bool {
+async fn tem_pytest(python: &str, pasta: &Path) -> bool {
+    Command::new(python)
+        .current_dir(pasta)
+        .args(["-c", "import pytest"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success())
+}
+
+/// A linha de shell que roda os testes dentro do sandbox (F25.1l). O filtro já passou por
+/// `filtro_ok` e vai entre aspas simples. Sem pytest na imagem (o sandbox não tem rede para
+/// instalar), cai no `unittest` da biblioteca padrão.
+pub fn comando_shell(cr: &Corredor, filtro: Option<&str>) -> String {
+    let f = |prefixo: &str| {
+        filtro
+            .map(|f| format!(" {prefixo}'{f}'"))
+            .unwrap_or_default()
+    };
+    match cr.nome {
+        "pytest" => format!(
+            "if python3 -c 'import pytest' 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider{}; \
+             else python3 -m unittest discover -v{}; fi",
+            f("-k "),
+            f("-k ")
+        ),
+        "go" => format!("go test ./...{}", f("-run ")),
+        "make" => "make test".into(),
+        _ => format!("{} {}{}", cr.programa, cr.args.join(" "), f("")),
+    }
+}
+
+pub(crate) fn filtro_ok(f: &str) -> bool {
     !f.is_empty()
         && f.len() <= 200
         && !f.starts_with('-')
@@ -456,7 +635,8 @@ ferramenta!(
         },
         "additionalProperties": false
     }),
-    Efeito::EscritaExterna
+    Efeito::EscritaExterna,
+    que_roda_codigo()
 );
 
 #[async_trait]
@@ -472,6 +652,11 @@ impl Ferramenta for Testes {
                 "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
             ));
         };
+        let mut cr = cr;
+        // Sem pytest instalado, o `unittest` da biblioteca padrão roda os mesmos testes.
+        if cr.nome == "pytest" && !tem_pytest(cr.programa, &pasta).await {
+            cr.args = vec!["-m", "unittest", "discover", "-v"];
+        }
         let mut c = Command::new(cr.programa);
         c.current_dir(&pasta).args(&cr.args);
         if let Some(f) = a.get("filtro").and_then(Value::as_str) {
@@ -485,6 +670,7 @@ impl Ferramenta for Testes {
                     c.args(["-run", f]);
                 }
                 "pytest" => {
+                    // `-k` vale para o pytest e para o `unittest`.
                     c.args(["-k", f]);
                 }
                 "make" => {}
@@ -537,23 +723,41 @@ impl Ferramenta for Testes {
                 "passou do tempo-limite de {limite} s"
             )));
         }
-        let passou = codigo == Some(0);
         let tudo = p.saida();
+        // F61.1: código 0 sem nenhum teste rodado não é verificação.
+        let testes = zylos_prs::ci::testes_rodados(&tudo);
+        let zero_testes = testes == Some(0);
+        let passou = codigo == Some(0) && !zero_testes;
+        let resumo = if zero_testes {
+            "nenhum teste rodou (zero casos): isso não conta como verificação; confira o filtro \
+             ou se os testes existem"
+        } else if passou {
+            "ok"
+        } else {
+            "com falhas"
+        };
         let texto = format!(
             "{} ({}): {} em {:.1} s, código {}.\n{}",
             if passou { "Passou" } else { "Falhou" },
             comando,
-            if passou { "ok" } else { "com falhas" },
+            resumo,
             inicio.elapsed().as_secs_f64(),
             codigo.map(|c| c.to_string()).unwrap_or_else(|| "?".into()),
             cortar_fim(tudo.trim())
         );
-        Ok(Saida::texto(texto).com_dados(json!({
+        let mut dados = json!({
             "passou": passou,
             "codigo": codigo,
             "corredor": cr.nome,
             "segundos": inicio.elapsed().as_secs_f64(),
-        })))
+        });
+        if let Some(n) = testes {
+            dados["testes"] = json!(n);
+        }
+        if zero_testes {
+            dados["zero_testes"] = json!(true);
+        }
+        Ok(Saida::texto(texto).com_dados(dados))
     }
 }
 
@@ -606,6 +810,16 @@ mod tests {
         let dados = s.dados.clone().unwrap();
         assert_eq!(dados["repositorio_criado"], true, "{}", texto(&s));
         assert!(dados["commit"].as_str().unwrap().len() >= 7);
+        let corpo = std::process::Command::new("git")
+            .args(["log", "-1", "--format=%B"])
+            .current_dir(&espaco)
+            .output()
+            .unwrap();
+        let corpo = String::from_utf8_lossy(&corpo.stdout);
+        assert!(
+            corpo.contains(&format!("Execucao: {}", c.id_execucao)),
+            "{corpo}"
+        );
 
         std::fs::write(espaco.join("a.txt"), "um\ndois\n").unwrap();
         std::fs::write(espaco.join("b.txt"), "novo\n").unwrap();
@@ -657,6 +871,36 @@ mod tests {
         assert_eq!(s.dados.unwrap()["repositorio"], false);
     }
 
+    #[tokio::test]
+    async fn testes_python_sem_pytest_caem_no_unittest() {
+        let py = PYTHON;
+        if std::process::Command::new(py)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+        std::fs::write(
+            d.path().join("m.py"),
+            "def dobro(x):\n    return x + x + 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("test_m.py"),
+            "import unittest\nfrom m import dobro\n\nclass T(unittest.TestCase):\n    def test_dobro(self):\n        self.assertEqual(dobro(2), 4)\n",
+        )
+        .unwrap();
+        let c = ctx(d.path());
+        let s = Testes::default().executar(json!({}), &c).await.unwrap();
+        assert_eq!(s.comuns().passou, Some(false), "{}", texto(&s));
+        std::fs::write(d.path().join("m.py"), "def dobro(x):\n    return x + x\n").unwrap();
+        let s = Testes::default().executar(json!({}), &c).await.unwrap();
+        assert_eq!(s.comuns().passou, Some(true), "{}", texto(&s));
+    }
+
     #[test]
     fn descobre_o_corredor() {
         let d = tempfile::tempdir().unwrap();
@@ -665,9 +909,19 @@ mod tests {
         assert_eq!(corredor(d.path(), None).unwrap().nome, "go");
         std::fs::write(d.path().join("Cargo.toml"), "").unwrap();
         assert_eq!(corredor(d.path(), None).unwrap().nome, "cargo");
+        assert_eq!(corredor(d.path(), Some("pytest")).unwrap().programa, PYTHON);
+        // No Windows o npm é `npm.cmd`; sem a extensão o processo não acha o programa.
+        let npm = corredor(d.path(), Some("npm")).unwrap().programa;
+        assert_eq!(npm, Sistema::ATUAL.npm());
+        let cr = corredor(d.path(), Some("pytest")).unwrap();
+        let sh = comando_shell(&cr, Some("test_x"));
+        assert!(
+            sh.contains("python3 -m unittest discover -v -k 'test_x'"),
+            "{sh}"
+        );
         assert_eq!(
-            corredor(d.path(), Some("pytest")).unwrap().programa,
-            "python3"
+            comando_shell(&corredor(d.path(), Some("cargo")).unwrap(), None),
+            "cargo test"
         );
         assert_eq!(corredor(d.path(), Some("rm")), None);
         assert!(filtro_ok("modulo::teste_x"));
@@ -690,7 +944,7 @@ mod tests {
             .executar(json!({}), &ctx(d.path()))
             .await
             .unwrap();
-        assert_eq!(s.dados.clone().unwrap()["passou"], true);
+        assert_eq!(s.comuns().passou, Some(true));
         assert!(texto(&s).contains("tudo certo"));
         std::fs::write(
             d.path().join("Makefile"),
@@ -701,6 +955,153 @@ mod tests {
             .executar(json!({}), &ctx(d.path()))
             .await
             .unwrap();
-        assert_eq!(s.dados.unwrap()["passou"], false);
+        assert_eq!(s.comuns().passou, Some(false));
+    }
+
+    #[tokio::test]
+    async fn zero_testes_rodados_nao_conta_como_verde() {
+        let tem_make = std::process::Command::new("make")
+            .arg("--version")
+            .output()
+            .is_ok();
+        if !tem_make {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("Makefile"),
+            "test:\n\t@echo 'test result: ok. 0 passed; 0 failed; 0 ignored'\n",
+        )
+        .unwrap();
+        let s = Testes::default()
+            .executar(json!({}), &ctx(d.path()))
+            .await
+            .unwrap();
+        assert_eq!(s.comuns().passou, Some(false));
+        assert!(texto(&s).contains("nenhum teste rodou"), "{}", texto(&s));
+        let dados = s.dados.as_ref().unwrap();
+        assert_eq!(dados["testes"], 0);
+        assert_eq!(dados["zero_testes"], true);
+    }
+}
+
+#[cfg(test)]
+mod testes_credenciais {
+    use super::*;
+
+    fn repo_com_config(config: &str) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join(".git")).unwrap();
+        std::fs::write(d.path().join(".git/config"), config).unwrap();
+        d
+    }
+
+    #[test]
+    fn recusa_credencial_no_config_do_repositorio() {
+        for config in [
+            "[credential]\n\thelper = store\n",
+            "[credential \"https://github.com\"]\n\thelper = !cat /tmp/x\n",
+            "[remote \"origin\"]\n\turl = https://x:segredo@github.com/a/b.git\n",
+            "[remote \"origin\"]\n\tpushurl = https://ghp_abc@github.com/a/b.git\n",
+        ] {
+            let d = repo_com_config(config);
+            assert!(conferir_credencial_local(d.path()).is_err(), "{config}");
+        }
+        let d = repo_com_config(
+            "[remote \"origin\"]\n\turl = git@github.com:a/b.git\n\turl = ssh://git@github.com/a/b.git\n\turl = https://github.com/a/b.git\n",
+        );
+        assert!(conferir_credencial_local(d.path()).is_ok());
+    }
+
+    #[test]
+    fn git_do_agente_nao_herda_credenciais() {
+        let d = tempfile::tempdir().unwrap();
+        let c = git(d.path(), d.path(), &["status"]);
+        let c = c.as_std();
+        let tirado = |nome: &str| c.get_envs().any(|(k, v)| k == nome && v.is_none());
+        assert!(tirado("GH_TOKEN") && tirado("GIT_AUTHOR_EMAIL"));
+        if !credenciais_da_pessoa() {
+            assert!(c.get_args().any(|a| a == "credential.helper="));
+            assert!(tirado("SSH_AUTH_SOCK"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes_armadilha {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn raiz_git_ate_acha_subpasta() {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        let git_dir = raiz.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let sub = raiz.join("src").join("mod");
+        fs::create_dir_all(&sub).unwrap();
+
+        let achado = raiz_git_ate(&sub, raiz);
+        assert_eq!(achado, Some(raiz.to_path_buf()));
+    }
+
+    #[test]
+    fn raiz_git_ate_para_no_limite() {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        let fora = raiz.join("fora");
+        fs::create_dir(&fora).unwrap();
+
+        let achado = raiz_git_ate(&fora, raiz);
+        assert_eq!(achado, None);
+    }
+
+    #[test]
+    fn conferir_armadilhas_err_fsmonitor() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git_dir = repo.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let config = git_dir.join("config");
+        fs::write(&config, "[core]\n\tfsmonitor = /tmp/x\n").unwrap();
+
+        let resultado = conferir_armadilhas(repo);
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn conferir_armadilhas_ok_bare_false() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git_dir = repo.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let config = git_dir.join("config");
+        fs::write(&config, "[core]\n\tbare = false\n").unwrap();
+
+        let resultado = conferir_armadilhas(repo);
+        assert!(resultado.is_ok());
+    }
+
+    #[test]
+    fn conferir_armadilhas_usa_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git_dir = repo.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let config = git_dir.join("config");
+        fs::write(&config, "[core]\n\tbare = false\n").unwrap();
+
+        let r1 = conferir_armadilhas(repo);
+        assert!(r1.is_ok());
+
+        // Remove o config, mas o cache deve manter o resultado
+        fs::remove_file(&config).unwrap();
+
+        let r2 = conferir_armadilhas(repo);
+        assert!(r2.is_ok());
     }
 }

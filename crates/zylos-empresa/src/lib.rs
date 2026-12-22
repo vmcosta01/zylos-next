@@ -14,13 +14,19 @@
 //! conversa com seu estado e checklist, e a pasta ganha `chat.jsonl`, `cartoes.json`,
 //! `avisos.json` e `memoria/`.
 
+#![forbid(unsafe_code)]
+
 pub mod bots_prontos;
 pub mod checkins;
 pub mod conselho;
+pub mod conselho_formato;
 pub mod enxame;
 pub mod personas;
+pub mod precisa_de_mim;
 pub mod projeto;
+pub mod questionario;
 pub mod registro;
+pub mod relatorio;
 pub mod worktree;
 
 use std::collections::{HashMap, HashSet};
@@ -285,6 +291,10 @@ pub struct Tarefa {
     /// Esta conversa revisa a conversa N (42.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisa: Option<u64>,
+    /// Quem pediu de fora, como a origem do chat: `github:dono/repo#7 @login` (43.6). A
+    /// regra de quem pode pedir é conferida de novo antes de retomar a conversa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedido_por: Option<String>,
     /// Recados com prioridade "depois" (42.9), entregues quando a execução atual termina.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recados: Vec<String>,
@@ -397,6 +407,7 @@ impl Quadro {
             modelo: None,
             esforco: None,
             revisa: None,
+            pedido_por: None,
             recados: Vec::new(),
             testes_seguidos: 0,
         });

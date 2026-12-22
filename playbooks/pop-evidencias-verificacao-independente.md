@@ -10,7 +10,7 @@
 **Tempo Estimado:** 5–10 minutos
 
 > Substitui, para o livro do gateway F14, os comandos `zylos-cli ledger ...` de
-> [`pop-evidence-ledger-query.md`](./pop-evidence-ledger-query.md), que não existem na CLI atual.
+> [`pop-evidence-ledger-query.md`](pop-evidencias-verificacao-independente.md), que não existem na CLI atual.
 
 ---
 
@@ -85,12 +85,12 @@ Este POP só lê — não altera o livro. O "rollback" aqui é **contenção** q
 1. **Preservar a prova:** copie `evidencias.jsonl`, `verificacao.json` e o banco (`ZYLOS_EVIDENCIAS_DB` ou `~/.zylos/evidencias.db`) para uma pasta só de leitura, com o `sha256` de cada um.
 2. **Parar novas escritas:** encerre o gateway ([`pop-gateway-restart.md`](./pop-gateway-restart.md), só a parte de parada) para que nenhuma entrada nova se misture à investigação.
 3. **Não apagar nem "consertar" entradas** — qualquer edição destrói a cadeia de custódia ([`evidence-chain-of-custody.md`](./evidence-chain-of-custody.md)).
-4. **Notificar** Tech Lead e abrir incidente ([`incident-response.md`](./incident-response.md)).
+4. **Notificar** Tech Lead e abrir incidente ([`incident-response.md`](../arquivo/operacao/playbooks/incident-response.md)).
 5. **Validação pós-contenção:** cópias com `sha256` registrados; gateway parado ou religado só após decisão do Tech Lead.
 
 ## 6. Quando NÃO Usar Este POP
 
 - Para consultar entradas de uma execução no dia a dia → `zylos-cli evidencias listar --execucao <id>` ([runbook §4.2](../runbooks/rb-zylos-governanca-agente.md))
 - Para falso positivo do egress → [`pop-egress-false-positive.md`](./pop-egress-false-positive.md)
-- Para o "Evidence Ledger" com tiers hot/warm/cold e `zylos-cli ledger` → descrito em [`pop-evidence-ledger-query.md`](./pop-evidence-ledger-query.md); esses comandos não existem na CLI atual [VERIFICAR com o dono do documento antigo]
-- Para provas de execução do `zylos-proof` → [`runbooks/proof-verification.md`](../runbooks/proof-verification.md)
+- Para o "Evidence Ledger" com tiers hot/warm/cold e `zylos-cli ledger` → descrito em [`pop-evidence-ledger-query.md`](pop-evidencias-verificacao-independente.md); esses comandos não existem na CLI atual [VERIFICAR com o dono do documento antigo]
+- Para provas de execução do `zylos-proof` → [`runbooks/fase7a-proof-verification.md`](../runbooks/fase7a-proof-verification.md)

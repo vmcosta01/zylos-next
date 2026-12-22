@@ -18,6 +18,9 @@ tauri-plugin-opener = "2"
 rand = { workspace = true }
 # Detector de segredos do F14: mascara logs e diagnóstico (19.E3).
 zylos-egress = { path = "../../../crates/zylos-egress" }
+# Aprovação assinada com a chave deste computador (F39.48).
+zylos-approval = { path = "../../../crates/zylos-approval" }
+chrono = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
@@ -52,6 +55,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Security",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -78,3 +82,6 @@ required-features = ["teste"]
 [[test]]
 name = "ciclo_gateway"
 required-features = ["teste"]
+
+[lints]
+workspace = true

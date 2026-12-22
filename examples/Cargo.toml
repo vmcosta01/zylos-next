@@ -11,10 +11,11 @@ autoexamples = false
 [dependencies]
 zylos-agente = { workspace = true }
 zylos-pensar = { workspace = true }
-zylos-ferramentas = { workspace = true }
+zylos-ferramentas = { workspace = true, features = ["codigo"] }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-evolucao = { workspace = true }
+zylos-avaliacao = { path = "../crates/zylos-avaliacao" }
 serde = { workspace = true }
 zylos-gateway = { path = "../apps/zylos-gateway" }
 tokio = { workspace = true, features = ["full"] }
@@ -26,6 +27,10 @@ tempfile = { workspace = true }
 axum = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 tracing-subscriber = { workspace = true }
+zylos-egress = { workspace = true }
+zylos-sandbox = { workspace = true }
+zylos-browser = { workspace = true }
+anyhow = { workspace = true }
 
 [features]
 # 29.D4: mobile.tela lê a captura pelo OCR quando a árvore não sai (ZYLOS_OCR_MODELOS).
@@ -112,3 +117,39 @@ path = "16_ablacoes_dificeis.rs"
 [[example]]
 name = "17_melhorar_skills"
 path = "17_melhorar_skills.rs"
+
+[[example]]
+name = "18_economia_contexto"
+path = "18_economia_contexto.rs"
+
+[[example]]
+name = "19_dobras_turnos"
+path = "19_dobras_turnos.rs"
+
+[[example]]
+name = "20_proxy_saida"
+path = "20_proxy_saida.rs"
+
+[[example]]
+name = "20_busca_contexto"
+path = "20_busca_contexto.rs"
+
+[[example]]
+name = "21_busca_entre_saidas"
+path = "21_busca_entre_saidas.rs"
+
+[[example]]
+name = "21_compactacao_dura"
+path = "21_compactacao_dura.rs"
+
+[[example]]
+name = "22_conector_site_real"
+path = "22_conector_site_real.rs"
+
+[[example]]
+name = "23_harness_minimo"
+path = "23_harness_minimo.rs"
+
+[[example]]
+name = "24_f52_ab"
+path = "24_f52_ab.rs"

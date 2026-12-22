@@ -20,7 +20,7 @@ zylos-integrations = "0.1"
 | Variável | Descrição |
 |---|---|
 | `ZYLOS_VAULT_KEY` | Chave AES-256 em hex (64 caracteres / 32 bytes). Usada para criptografar tokens no SQLite. |
-| `ZYLOS_DATA_DIR` | *(Opcional)* Diretório onde o banco `integration_tokens.db` será criado. Padrão: `$DATA_DIR/zylos`. |
+| `ZYLOS_DADOS` | *(Opcional)* Pasta de dados do zylos; diretório onde o banco `integration_tokens.db` será criado. Padrão: `$DATA_DIR/zylos`. |
 
 Sem `ZYLOS_VAULT_KEY`, o crate usa uma chave de desenvolvimento (todos zeros) e emite um warning — **nunca use isso em produção**.
 

@@ -179,13 +179,32 @@ pub mod wechat_work {
     ///
     /// Uses the WeChat Work API with OAuth2 PKCE authentication.
     /// Supports sending messages, listing users/departments, and basic user info.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "adaptador do WeChat Work ainda fora do registro de canais"
+    )]
     pub struct WeChatWorkAdapter {
         client: Client,
         corp_id: String,
         agent_id: String,
         access_token: Arc<RwLock<Option<String>>>,
         base_url: String,
+    }
+
+    /// Grava o recibo de saída antes de enviar dados da pessoa.
+    pub(crate) fn recibo_egress(
+        url: &str,
+        corpo: &[u8],
+        chave: &str,
+    ) -> std::result::Result<(), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Conector, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.into(),
+        };
+        recibo::registrar(&destino, corpo, consentimento)
+            .map(|_| ())
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
     }
 
     impl WeChatWorkAdapter {
@@ -244,10 +263,28 @@ pub mod wechat_work {
             let token = self.ensure_token().await?;
             let url = format!("{}{}?access_token={}", self.base_url, path, token);
 
+            // Serializa o corpo para gravar o recibo com os bytes exatos que serão enviados
+            let bytes =
+                serde_json::to_vec(body).map_err(|e| IntegrationError::ProviderExecution {
+                    provider: "wechat_work".to_string(),
+                    action: path.to_string(),
+                    detail: e.to_string(),
+                })?;
+
+            // Registra o recibo antes do envio; aborta se bloqueado
+            recibo_egress(&url, &bytes, "canal:wechat_work").map_err(|msg| {
+                IntegrationError::ProviderExecution {
+                    provider: "wechat_work".to_string(),
+                    action: path.to_string(),
+                    detail: msg,
+                }
+            })?;
+
             let resp = self
                 .client
                 .post(&url)
-                .json(body)
+                .header("content-type", "application/json")
+                .body(bytes)
                 .send()
                 .await
                 .map_err(|e| IntegrationError::ProviderExecution {
@@ -469,7 +506,10 @@ pub mod feishu {
     ///
     /// Uses the Feishu Open Platform API with tenant_access_token authentication.
     /// Supports sending messages, listing chats/users, departments, and calendar events.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "adaptador do Feishu ainda fora do registro de canais"
+    )]
     pub struct FeishuAdapter {
         client: Client,
         app_id: String,
@@ -537,11 +577,29 @@ pub mod feishu {
             let token = self.ensure_token().await?;
             let url = format!("{}{}", self.base_url, path);
 
+            // Serializa o corpo para gravar o recibo com os bytes exatos que serão enviados
+            let bytes =
+                serde_json::to_vec(body).map_err(|e| IntegrationError::ProviderExecution {
+                    provider: "feishu".to_string(),
+                    action: path.to_string(),
+                    detail: e.to_string(),
+                })?;
+
+            // Registra o recibo antes do envio; aborta se bloqueado
+            super::wechat_work::recibo_egress(&url, &bytes, "canal:feishu").map_err(|msg| {
+                IntegrationError::ProviderExecution {
+                    provider: "feishu".to_string(),
+                    action: path.to_string(),
+                    detail: msg,
+                }
+            })?;
+
             let resp = self
                 .client
                 .post(&url)
                 .header("Authorization", format!("Bearer {}", token))
-                .json(body)
+                .header("content-type", "application/json")
+                .body(bytes)
                 .send()
                 .await
                 .map_err(|e| IntegrationError::ProviderExecution {

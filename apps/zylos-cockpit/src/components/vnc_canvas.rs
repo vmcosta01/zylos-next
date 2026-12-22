@@ -23,7 +23,7 @@ use web_sys::{
     ImageBitmap, MessageEvent, WebSocket,
 };
 
-use crate::gateway_http::{delete_json, get_json, post_json};
+use crate::gateway_http::{delete_json, get_json};
 
 /// Estado da conexão VNC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -482,7 +482,7 @@ pub fn VncStream(
                                       duration_minutes: Some(5),
                                       reason: Some("Manual control from Cockpit".into()),
                                   };
-                                  match post_json::<_, serde_json::Value>(
+                                  match crate::gateway_http::post_json_http::<_, serde_json::Value>(
                                       &format!("/api/v1/computer-view/sessions/{sid}/control"),
                                       &req,
                                   ).await {
@@ -524,11 +524,11 @@ pub fn VncStream(
 
 /// Texto para a tela quando "Assumir controle" falha. O gateway responde 409 se a sessão ainda não
 /// está ativa (nenhum frame chegou) ou se outra pessoa já está no controle.
-fn erro_de_controle(e: &str) -> String {
-    if e.contains("403") || e.contains("503") {
+fn erro_de_controle(e: &crate::gateway_http::ErroHttp) -> String {
+    if matches!(e.status, Some(403 | 503)) {
         "Assumir o controle exige entrar como administrador (o gateway precisa de login configurado)."
             .to_string()
-    } else if e.contains("409") {
+    } else if e.status == Some(409) {
         "Não deu para assumir o controle: a sessão ainda não está ativa (nenhum quadro chegou) ou outra pessoa já está no controle."
             .to_string()
     } else {
@@ -714,13 +714,23 @@ mod tests {
 
     #[test]
     fn erro_de_controle_explica_o_409() {
-        assert!(erro_de_controle("HTTP 409").contains("ainda não está ativa"));
-        assert!(erro_de_controle("HTTP 403").contains("administrador"));
-        assert!(erro_de_controle("HTTP 503").contains("administrador"));
+        let e = |status: u16| crate::gateway_http::ErroHttp {
+            status: Some(status),
+            texto: format!("HTTP {status}"),
+        };
+        assert!(erro_de_controle(&e(409)).contains("ainda não está ativa"));
+        assert!(erro_de_controle(&e(403)).contains("administrador"));
+        assert!(erro_de_controle(&e(503)).contains("administrador"));
         assert_eq!(
-            erro_de_controle("HTTP 500"),
+            erro_de_controle(&e(500)),
             "Não deu para assumir o controle: HTTP 500"
         );
+        // Uma porta 4030 no texto de uma falha de rede não é um 403.
+        let rede = crate::gateway_http::ErroHttp {
+            status: None,
+            texto: "falha ao conectar em :4030".into(),
+        };
+        assert!(!erro_de_controle(&rede).contains("administrador"));
     }
 
     #[test]

@@ -23,6 +23,28 @@
 //! nome = "com_login"
 //! url = "https://exemplo.com/mcp"   # pede OAuth: `zylos-cli mcp login com_login`
 //! oauth_client_id = "..."           # só se o servidor não aceitar registro automático
+//!
+//! [[servidor]]
+//! nome = "gmail"                    # servidores MCP do Google: `zylos-cli mcp preset google`
+//! url = "https://gmailmcp.googleapis.com/mcp/v1"
+//! oauth_grupo = "google"            # um login para o grupo: `zylos-cli mcp login google`
+//! oauth_cliente_arquivo = "~/.zylos/google-cliente.json" # id e segredo ficam só nesse arquivo
+//! oauth_escopos = ["https://www.googleapis.com/auth/gmail.readonly"]
+//! oauth_extras = { access_type = "offline", prompt = "consent" }
+//! sempre_aprovar = ["send_message"] # aprovação que nem `[aprovacao] nunca` nem modo dispensa
+//!
+//! [[servidor]]
+//! nome = "zword"                    # descreve binários: `zylos-cli mcp preset zword --sha256 <hash>`
+//! comando = "zword-mcp"
+//! sha256_comando = "<64 hex>"       # programa que não confere não sobe (F65.20)
+//!
+//! [[servidor]]
+//! nome = "pago"
+//! url = "https://exemplo.com/mcp"
+//! custo_por_chamada_usd = 0.01      # custo padrão de qualquer ferramenta deste servidor
+//!
+//! [servidor.custos]
+//! buscar = 0.005                    # custo específico por ferramenta (vence o anterior)
 //! ```
 //!
 //! Sem classificação, toda ferramenta MCP é `escrita_externa` (pede aprovação).
@@ -117,6 +139,81 @@ pub struct ConfigServidor {
     /// `client_id` OAuth registrado à mão, para servidores sem registro automático (F37.16).
     #[serde(default)]
     pub oauth_client_id: Option<String>,
+    /// Custo estimado em USD de cada chamada de qualquer ferramenta deste servidor.
+    /// Ferramentas específicas podem sobrescrever este valor no campo `custos`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_por_chamada_usd: Option<f64>,
+    /// Custo estimado em USD por ferramenta específica (nome original anunciado pelo servidor).
+    /// Este valor vence o `custo_por_chamada_usd`. Um valor `0.0` indica que a ferramenta é gratuita.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub custos: BTreeMap<String, f64>,
+    /// JSON do cliente OAuth no formato baixado do Google Cloud (`installed` ou `web`): o
+    /// segredo fica nesse arquivo, nunca no `mcp.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_cliente_arquivo: Option<String>,
+    /// Escopos pedidos no login; vazio = os que o servidor anuncia.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oauth_escopos: Vec<String>,
+    /// Parâmetros a mais na URL de autorização (ex.: `access_type = "offline"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub oauth_extras: BTreeMap<String, String>,
+    /// Servidores do mesmo grupo dividem um só login (tokens com o nome do grupo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_grupo: Option<String>,
+    /// Ferramentas (nome original) que sempre pedem aprovação: nem `[aprovacao] nunca` nem
+    /// modo algum dispensam.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sempre_aprovar: Vec<String>,
+    /// SHA-256 fixado do programa em `comando` (F65.20): se o arquivo achado não confere, o
+    /// servidor não sobe. Use com programas baixados (ex.: o preset `zword`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256_comando: Option<String>,
+}
+
+/// Parâmetros da URL de autorização que o próprio login define.
+const EXTRAS_RESERVADOS: [&str; 8] = [
+    "response_type",
+    "client_id",
+    "redirect_uri",
+    "code_challenge",
+    "code_challenge_method",
+    "state",
+    "resource",
+    "scope",
+];
+
+fn nome_valido(nome: &str) -> bool {
+    !nome.is_empty()
+        && nome
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+impl ConfigServidor {
+    /// Nome do login guardado: o grupo, se houver, senão o próprio servidor.
+    pub fn nome_login(&self) -> &str {
+        self.oauth_grupo.as_deref().unwrap_or(&self.nome)
+    }
+
+    fn tem_oauth(&self) -> bool {
+        self.oauth_client_id.is_some()
+            || self.oauth_cliente_arquivo.is_some()
+            || !self.oauth_escopos.is_empty()
+            || !self.oauth_extras.is_empty()
+            || self.oauth_grupo.is_some()
+    }
+
+    /// Devolve o custo da ferramenta pelo nome original anunciado pelo servidor.
+    /// Prioriza o mapa `custos`; se ausente, usa `custo_por_chamada_usd`.
+    /// Retorna `None` se o valor não for finito ou não for maior que zero.
+    /// Um valor `0.0` explícito em `custos` significa "grátis" e não cai no custo do servidor.
+    pub fn custo_da_ferramenta(&self, nome_original: &str) -> Option<f64> {
+        if let Some(custo) = self.custos.get(nome_original) {
+            return (custo.is_finite() && *custo > 0.0).then_some(*custo);
+        }
+        self.custo_por_chamada_usd
+            .filter(|c| c.is_finite() && *c > 0.0)
+    }
 }
 
 fn verdadeiro() -> bool {
@@ -135,12 +232,7 @@ impl ArquivoMcp {
     pub fn de_toml(t: &str) -> Result<Self, String> {
         let a: ArquivoMcp = toml::from_str(t).map_err(|e| format!("mcp.toml inválido: {e}"))?;
         for s in &a.servidores {
-            if !s
-                .nome
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-                || s.nome.is_empty()
-            {
+            if !nome_valido(&s.nome) {
                 return Err(format!(
                     "nome de servidor MCP inválido: {:?} (use minúsculas, números e _)",
                     s.nome
@@ -152,10 +244,47 @@ impl ArquivoMcp {
                     s.nome
                 ));
             }
+            if let Some(g) = s.oauth_grupo.as_deref().filter(|g| !nome_valido(g)) {
+                return Err(format!(
+                    "servidor {}: oauth_grupo inválido: {g:?} (use minúsculas, números e _)",
+                    s.nome
+                ));
+            }
+            if let Some(h) = &s.sha256_comando {
+                if s.comando.is_none() || !sha256_valido(h) {
+                    return Err(format!(
+                        "servidor {}: sha256_comando precisa de `comando` e de 64 dígitos hexadecimais",
+                        s.nome
+                    ));
+                }
+            }
+            if s.comando.is_some() && s.tem_oauth() {
+                return Err(format!(
+                    "servidor {}: os campos oauth_* só valem com `url`",
+                    s.nome
+                ));
+            }
+            if let Some(k) = s
+                .oauth_extras
+                .keys()
+                .find(|k| EXTRAS_RESERVADOS.contains(&k.as_str()))
+            {
+                return Err(format!(
+                    "servidor {}: oauth_extras não pode ter {k:?}, que o login já define",
+                    s.nome
+                ));
+            }
         }
         Ok(a)
     }
 }
+
+/// Servidores MCP oficiais do Google Workspace (F55), prontos para `zylos-cli mcp preset google`.
+pub const PRESET_GOOGLE: &str = include_str!("presets/google.toml");
+
+/// zword (F65.20): servidor MCP opcional que descreve o que um binário faz. Sem hash: o
+/// `zylos-cli mcp preset zword --sha256 <hash>` exige o SHA-256 do `zword-mcp` baixado.
+pub const PRESET_ZWORD: &str = include_str!("presets/zword.toml");
 
 /// `nome-Da Ferramenta` → `nome_da_ferramenta`.
 pub fn nome_interno(nome: &str) -> String {
@@ -208,23 +337,40 @@ pub fn parametros_chamada(nome: &str, argumentos: Value, chave: Option<String>) 
 type Pendentes = Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>;
 type Progresso = Arc<std::sync::Mutex<HashMap<String, u64>>>;
 
+// `Stdio` carrega `tokio::process::Child` + buffers; `Http` é bem menor. O clippy avisa,
+// mas a variante maior é a quente (99% dos servidores MCP são stdio) e boxar pioraria a
+// legibilidade sem ganho real de stack. Mantido após a mudança de memória_prompt porque
+// o build com `-D warnings` exige o allow explícito.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a variante Stdio é a usada sempre; um Box só piora a leitura"
+)]
 enum Transporte {
     Stdio {
         _filho: tokio::process::Child,
         entrada: Arc<Mutex<tokio::process::ChildStdin>>,
         pendentes: Pendentes,
+        /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+        rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
     },
     Http {
         url: String,
         cliente: reqwest::Client,
         cabecalhos: BTreeMap<String, String>,
         sessao: Mutex<Option<String>>,
+        /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+        rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
     },
 }
+
+/// Rastro do fio e contagem dos métodos que o outro lado pediu e o zylos não atende (F59.11).
+pub use zylos_acp::rastro;
 
 /// Conexão com um servidor MCP.
 pub struct ClienteMcp {
     pub nome: String,
+    /// Nome do login OAuth guardado (o grupo, se houver).
+    login: String,
     transporte: Transporte,
     proximo: AtomicU64,
     /// O servidor avisou que a lista de ferramentas mudou (`notifications/tools/list_changed`).
@@ -236,6 +382,9 @@ pub struct ClienteMcp {
     /// Quem está chamando agora (execução, tenant), para a pergunta do servidor ir à pessoa
     /// certa, e quantas perguntas esperam resposta (o prazo da chamada não corre enquanto isso).
     chamadores: Chamadores,
+    /// Catálogo de skills deste servidor (F47.6): de cada cliente, nunca dividido com outro
+    /// servidor de mesmo nome (outro projeto ou inquilino).
+    skills: crate::mcp_skills::Cache,
 }
 
 /// Uma pergunta que um servidor MCP faz à pessoa no meio de uma chamada
@@ -338,7 +487,10 @@ pub fn resposta_confere(esquema: &Value, conteudo: &Value) -> Result<(), String>
     if !conteudo.is_object() {
         return Err("a resposta tem de ser um objeto".into());
     }
-    #[allow(clippy::let_and_return)] // o resultado empresta `v`: precisa sair antes dele
+    #[allow(
+        clippy::let_and_return,
+        reason = "o resultado empresta v e precisa sair antes dele"
+    )]
     let r = match v.validate(conteudo) {
         Ok(()) => Ok(()),
         Err(erros) => Err(erros
@@ -450,10 +602,14 @@ pub fn responder_servidor(v: &Value) -> Option<Value> {
         "elicitation/create" => {
             json!({"jsonrpc": "2.0", "id": id, "result": {"action": "decline"}})
         }
-        _ => json!({"jsonrpc": "2.0", "id": id, "error": {
-            "code": -32601,
-            "message": format!("o zylos não atende {metodo}")
-        }}),
+        // Erro tipado: o servidor segue, e a contagem diz o que falta implementar (F59.11).
+        _ => {
+            zylos_acp::rastro::contar_falta("mcp", metodo);
+            json!({"jsonrpc": "2.0", "id": id, "error": {
+                "code": -32601,
+                "message": format!("o zylos não atende {metodo}")
+            }})
+        }
     })
 }
 
@@ -584,7 +740,17 @@ impl ClienteMcp {
         let criado = std::time::Instant::now();
         let chamadores: Chamadores = Arc::default();
         let transporte = if let Some(cmd) = &cfg.comando {
-            let mut filho = tokio::process::Command::new(cmd)
+            let programa = match cfg.sha256_comando.clone() {
+                Some(h) => {
+                    let (nome, c) = (cfg.nome.clone(), cmd.clone());
+                    tokio::task::spawn_blocking(move || conferir_binario(&nome, &c, &h))
+                        .await
+                        .map_err(|e| erro(format!("conferência do binário falhou: {e}")))?
+                        .map_err(erro)?
+                }
+                None => std::path::PathBuf::from(cmd),
+            };
+            let mut filho = tokio::process::Command::new(programa)
                 .args(&cfg.args)
                 .envs(&cfg.env)
                 .stdin(Stdio::piped())
@@ -597,6 +763,8 @@ impl ClienteMcp {
                 filho.stdin.take().ok_or_else(|| erro("sem stdin"))?,
             ));
             let saida = filho.stdout.take().ok_or_else(|| erro("sem stdout"))?;
+            let rastro = zylos_acp::rastro::Rastro::do_ambiente("mcp", &cfg.nome);
+            let r2 = rastro.clone();
             let pendentes: Pendentes = Arc::new(Mutex::new(HashMap::new()));
             let p2 = pendentes.clone();
             let e2 = entrada.clone();
@@ -605,6 +773,9 @@ impl ClienteMcp {
             tokio::spawn(async move {
                 let mut linhas = BufReader::new(saida).lines();
                 while let Ok(Some(l)) = linhas.next_line().await {
+                    if let Some(r) = &r2 {
+                        r.chegou(&l);
+                    }
                     let Ok(v) = serde_json::from_str::<Value>(&l) else {
                         continue;
                     };
@@ -613,8 +784,12 @@ impl ClienteMcp {
                         // Pergunta à pessoa: responde em outra tarefa, sem travar a leitura.
                         if eh_pergunta(&v) {
                             let (e3, quem, nome_srv) = (e2.clone(), quem.clone(), nome_srv.clone());
+                            let r3 = r2.clone();
                             tokio::spawn(async move {
                                 let r = responder_elicitacao(&nome_srv, &v, &quem).await;
+                                if let Some(rastro) = &r3 {
+                                    rastro.saiu(&r.to_string());
+                                }
                                 let mut e = e3.lock().await;
                                 let _ = e.write_all(format!("{r}\n").as_bytes()).await;
                                 let _ = e.flush().await;
@@ -623,6 +798,9 @@ impl ClienteMcp {
                         }
                         // Pedido do servidor: responde (ping, roots/list...).
                         if let Some(r) = responder_servidor(&v) {
+                            if let Some(rastro) = &r2 {
+                                rastro.saiu(&r.to_string());
+                            }
                             let mut e = e2.lock().await;
                             let _ = e.write_all(format!("{r}\n").as_bytes()).await;
                             let _ = e.flush().await;
@@ -644,6 +822,7 @@ impl ClienteMcp {
                 _filho: filho,
                 entrada,
                 pendentes,
+                rastro,
             }
         } else {
             Transporte::Http {
@@ -654,20 +833,24 @@ impl ClienteMcp {
                     .map_err(|e| erro(e.to_string()))?,
                 cabecalhos: cfg.cabecalhos.clone(),
                 sessao: Mutex::new(None),
+                rastro: zylos_acp::rastro::Rastro::do_ambiente("mcp", &cfg.nome),
             }
         };
         let c = ClienteMcp {
             nome: cfg.nome.clone(),
+            login: cfg.nome_login().to_string(),
             transporte,
             proximo: AtomicU64::new(1),
             lista_mudou,
             progresso,
             criado,
             chamadores,
+            skills: Default::default(),
         };
-        // Só anuncia que sabe perguntar à pessoa quando há quem pergunte.
+        // Só anuncia que sabe perguntar à pessoa quando há quem pergunte. `form` explícito: os
+        // servidores do Google recusam pedir confirmação (ex.: apagar evento) sem ele.
         let capacidades = if perguntador().is_some() {
-            json!({"elicitation": {}})
+            json!({"elicitation": {"form": {}}})
         } else {
             json!({})
         };
@@ -687,7 +870,12 @@ impl ClienteMcp {
     async fn notificar(&self, metodo: &str) -> Result<(), ErroFerramenta> {
         let msg = json!({"jsonrpc": "2.0", "method": metodo});
         match &self.transporte {
-            Transporte::Stdio { entrada, .. } => {
+            Transporte::Stdio {
+                entrada, rastro, ..
+            } => {
+                if let Some(r) = rastro {
+                    r.saiu(&msg.to_string());
+                }
                 let mut e = entrada.lock().await;
                 e.write_all(format!("{msg}\n").as_bytes())
                     .await
@@ -748,6 +936,7 @@ impl ClienteMcp {
             return self.ler_sse(&mut r, id.unwrap_or_default()).await.map(Some);
         }
         let corpo = r.text().await.map_err(|e| erro(e.to_string()))?;
+        self.rastro_chegou(&corpo);
         if !status.is_success() {
             let t: String = corpo.chars().take(200).collect();
             return Err(erro(format!(
@@ -761,6 +950,18 @@ impl ClienteMcp {
         serde_json::from_str(&corpo)
             .map(Some)
             .map_err(|_| erro("a resposta do MCP não é JSON"))
+    }
+
+    /// Anota no rastro do fio (F59.11) o que o servidor HTTP mandou.
+    fn rastro_chegou(&self, linha: &str) {
+        if let Transporte::Http {
+            rastro: Some(r), ..
+        } = &self.transporte
+        {
+            if !linha.is_empty() {
+                r.chegou(linha);
+            }
+        }
     }
 
     /// Token OAuth do login (F37.16), quando o `mcp.toml` não fixa um `Authorization`.
@@ -778,8 +979,8 @@ impl ClienteMcp {
             return None;
         }
         match recusado {
-            None => crate::mcp_oauth::token_valido(&self.nome, cliente).await,
-            Some(_) => crate::mcp_oauth::renovar_agora(&self.nome, cliente).await,
+            None => crate::mcp_oauth::token_valido(&self.login, cliente).await,
+            Some(_) => crate::mcp_oauth::renovar_agora(&self.login, cliente).await,
         }
     }
 
@@ -795,10 +996,14 @@ impl ClienteMcp {
             cliente,
             cabecalhos,
             sessao,
+            rastro,
         } = &self.transporte
         else {
             return Err(erro("transporte não é HTTP"));
         };
+        if let Some(r) = rastro {
+            r.saiu(&msg.to_string());
+        }
         let mut req = cliente
             .post(url)
             .header("Accept", "application/json, text/event-stream")
@@ -838,6 +1043,7 @@ impl ClienteMcp {
                 None => leitor.fim(),
             };
             for d in eventos {
+                self.rastro_chegou(&d);
                 let Ok(v) = serde_json::from_str::<Value>(&d) else {
                     continue;
                 };
@@ -912,8 +1118,14 @@ impl ClienteMcp {
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": metodo, "params": params});
         let resposta = match &self.transporte {
             Transporte::Stdio {
-                entrada, pendentes, ..
+                entrada,
+                pendentes,
+                rastro,
+                ..
             } => {
+                if let Some(r) = rastro {
+                    r.saiu(&msg.to_string());
+                }
                 let (tx, rx) = oneshot::channel();
                 pendentes.lock().await.insert(id, tx);
                 {
@@ -1141,12 +1353,14 @@ pub async fn ferramentas_do_servidor(
         if !vistos.insert(nome.clone()) {
             continue;
         }
+        let custo = cfg.custo_da_ferramenta(&a.name);
         let efeito = cfg
             .efeitos
             .get(&a.name)
             .copied()
             .or(cfg.efeito)
             .unwrap_or(Efeito::EscritaExterna);
+        let obrigatoria = cfg.sempre_aprovar.contains(&a.name);
         let idempotente = a
             .annotations
             .as_ref()
@@ -1158,19 +1372,26 @@ pub async fn ferramentas_do_servidor(
         if esquema.get("type").is_none() {
             esquema["type"] = json!("object");
         }
+        let mut perfil = Perfil::novo(
+            nome,
+            a.description
+                .unwrap_or_else(|| format!("Ferramenta {} do servidor MCP {}", a.name, cfg.nome)),
+            esquema,
+            efeito,
+        )
+        // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
+        .com_envio_para_fora(true)
+        // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+        .que_usa_outro_processo()
+        .com_conteudo_externo()
+        .com_idempotencia(idempotente)
+        .com_aprovacao_obrigatoria(obrigatoria)
+        .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5));
+        if let Some(c) = custo {
+            perfil = perfil.com_custo(c);
+        }
         fs.push(Arc::new(FerramentaMcp {
-            perfil: Perfil::novo(
-                nome,
-                a.description.unwrap_or_else(|| {
-                    format!("Ferramenta {} do servidor MCP {}", a.name, cfg.nome)
-                }),
-                esquema,
-                efeito,
-            )
-            // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
-            .com_envio_para_fora(true)
-            .com_idempotencia(idempotente)
-            .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5)),
+            perfil,
             nome_original: a.name,
             cliente: cliente.clone(),
         }));
@@ -1195,6 +1416,24 @@ pub fn ferramentas_gerais(
         Arc::new(conhecidas.iter().cloned().collect());
     let nomes: Vec<String> = clientes.iter().map(|c| c.nome.clone()).collect();
     let servidor = json!({"type": "string", "enum": nomes});
+    // As já registradas são recusadas pelo esquema, antes de qualquer pedido de aprovação
+    // (o `executar` confere de novo, para nomes que só batem depois de `nome_interno`).
+    let mut por_servidor: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for c in conhecidas.iter() {
+        if let Some((srv, f)) = c.strip_prefix("mcp.").and_then(|r| r.split_once('.')) {
+            por_servidor.entry(srv).or_default().push(f);
+        }
+    }
+    por_servidor.values_mut().for_each(|fs| fs.sort_unstable());
+    let ja_registradas: Vec<Value> = por_servidor
+        .iter()
+        .map(|(srv, fs)| {
+            json!({
+                "if": {"properties": {"servidor": {"const": srv}}},
+                "then": {"properties": {"ferramenta": {"not": {"enum": fs}}}}
+            })
+        })
+        .collect();
     let todos: Arc<Vec<Arc<ClienteMcp>>> = Arc::new(clientes.to_vec());
     vec![
         Arc::new(Geral {
@@ -1204,7 +1443,8 @@ pub fn ferramentas_gerais(
             perfil: Perfil::novo(
                 "mcp.chamar",
                 "Lista (sem `ferramenta`) ou chama pelo nome uma ferramenta de um servidor MCP, \
-                 inclusive as que ele passou a oferecer depois de conectar.",
+                 inclusive as que ele passou a oferecer depois de conectar. Ferramenta que já \
+                 existe como `mcp.<servidor>.<nome>` se chama direto, não por aqui.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -1213,11 +1453,15 @@ pub fn ferramentas_gerais(
                         "argumentos": {"type": "object"}
                     },
                     "required": ["servidor"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "allOf": ja_registradas
                 }),
                 Efeito::EscritaExterna,
             )
             .com_envio_para_fora(true)
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
+            .com_conteudo_externo()
             .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5)),
         }),
         Arc::new(Geral {
@@ -1240,7 +1484,35 @@ pub fn ferramentas_gerais(
                 Efeito::Leitura,
             )
             .com_envio_para_fora(true)
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
+            .com_conteudo_externo()
             .com_tempo_limite(TEMPO_PEDIDO + Duration::from_secs(5)),
+        }),
+        Arc::new(Geral {
+            conhecidas: conhecidas.clone(),
+            tipo: TipoGeral::Skills,
+            clientes: todos.clone(),
+            perfil: Perfil::novo(
+                "mcp.skills",
+                "Lista as skills que um servidor MCP oferece (sem `skill`, como servidor:nome) ou \
+                 traz o SKILL.md de uma, conferido pelo hash anunciado, como instruções para seguir.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "servidor": servidor.clone(),
+                        "skill": {"type": "string", "maxLength": 200}
+                    },
+                    "required": ["servidor"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            )
+            .com_envio_para_fora(true)
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
+            .com_conteudo_externo()
+            .com_tempo_limite(TEMPO_PEDIDO * 3 + Duration::from_secs(5)),
         }),
         Arc::new(Geral {
             conhecidas: conhecidas.clone(),
@@ -1263,6 +1535,9 @@ pub fn ferramentas_gerais(
                 Efeito::Leitura,
             )
             .com_envio_para_fora(true)
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
+            .com_conteudo_externo()
             .com_tempo_limite(TEMPO_PEDIDO + Duration::from_secs(5)),
         }),
     ]
@@ -1273,6 +1548,37 @@ enum TipoGeral {
     Chamar,
     Recursos,
     Prompts,
+    Skills,
+}
+
+/// O catálogo de skills do servidor: do cache ou de `skills/list` (até 10 páginas).
+async fn catalogo_de_skills(c: &ClienteMcp) -> Result<Vec<Value>, ErroFerramenta> {
+    if let Some(v) = c.skills.pegar() {
+        return Ok(v);
+    }
+    let (mut entradas, mut cursor, mut ttl) = (Vec::new(), None::<String>, None);
+    for _ in 0..10 {
+        let params = cursor
+            .as_ref()
+            .map_or_else(|| json!({}), |k| json!({"cursor": k}));
+        let r = c.pedir("skills/list", params).await.map_err(|e| {
+            erro(format!(
+                "o servidor {} não oferece skills (extensão io.modelcontextprotocol/skills): {e}",
+                c.nome
+            ))
+        })?;
+        entradas.extend(r["skills"].as_array().cloned().unwrap_or_default());
+        ttl = ttl.or(r["ttlMs"].as_u64());
+        cursor = r["nextCursor"].as_str().map(str::to_string);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    // Lista que parou no limite de páginas não vai ao cache: seria tomada por completa.
+    if cursor.is_none() {
+        c.skills.guardar(entradas.clone(), ttl);
+    }
+    Ok(entradas)
 }
 
 struct Geral {
@@ -1321,12 +1627,26 @@ impl Ferramenta for Geral {
                             "{f} já é a ferramenta {registrada}: chame-a direto"
                         )));
                     }
-                    c.chamar_por(
-                        f,
-                        a.get("argumentos").cloned().unwrap_or_else(|| json!({})),
-                        Some(ctx),
-                    )
-                    .await
+                    let mut args = a.get("argumentos").cloned().unwrap_or_else(|| json!({}));
+                    // Arquivo grande por referência (F47.6): o conteúdo só vai ao servidor.
+                    let texto_args = args.to_string();
+                    let avisos =
+                        if texto_args.contains("\"$arquivo\"") || texto_args.contains("\"$ref\"") {
+                            let raiz = crate::arquivos::raiz(ctx)?;
+                            crate::mcp_skills::expandir_referencias(&mut args, &raiz, &|r, rel| {
+                                crate::arquivos::resolver(r, rel).map_err(|e| e.to_string())
+                            })
+                            .map_err(ErroFerramenta::ArgumentosInvalidos)?
+                        } else {
+                            Vec::new()
+                        };
+                    let mut saida = c.chamar_por(f, args, Some(ctx)).await?;
+                    if !avisos.is_empty() {
+                        saida
+                            .partes
+                            .insert(0, crate::Parte::texto(avisos.join("\n")));
+                    }
+                    Ok(saida)
                 }
                 None => {
                     let lista = c.listar().await?;
@@ -1380,6 +1700,56 @@ impl Ferramenta for Geral {
                         .com_dados(json!({"recursos": v})))
                 }
             },
+            TipoGeral::Skills => {
+                use crate::mcp_skills as sk;
+                let entradas = catalogo_de_skills(c).await?;
+                let Some(pedida) = a.get("skill").and_then(Value::as_str) else {
+                    let lista = sk::linhas_do_catalogo(nome, &entradas);
+                    return Ok(Saida::texto(if lista.is_empty() {
+                        format!("{nome} não listou skills (a lista pode ser parcial).")
+                    } else {
+                        format!("Skills de {nome}:\n{lista}")
+                    })
+                    .com_dados(json!({"skills": entradas})));
+                };
+                let pedida = pedida.strip_prefix(&format!("{nome}:")).unwrap_or(pedida);
+                let e = sk::achar(&entradas, pedida).ok_or_else(|| {
+                    ErroFerramenta::ArgumentosInvalidos(format!(
+                        "{nome} não oferece a skill {pedida:?}; liste sem `skill`"
+                    ))
+                })?;
+                // A entrada do cache pode estar velha: o hash vale o de agora (`skills/get`).
+                let atual = c
+                    .pedir("skills/get", json!({"uri": e["uri"]}))
+                    .await?
+                    .get("skill")
+                    .cloned()
+                    .ok_or_else(|| erro("skills/get sem a skill"))?;
+                let (uri, digest, size) = sk::ref_do_skill_md(&atual).map_err(erro)?;
+                let r = c.pedir("resources/read", json!({"uri": uri})).await?;
+                let bytes = sk::bytes_do_conteudo(&r).map_err(erro)?;
+                sk::conferir(&bytes, &digest, size)
+                    .map_err(|m| erro(format!("skill {pedida} recusada: {m}")))?;
+                let outros: Vec<&str> = atual["resources"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x["uri"].as_str())
+                    .filter(|u| *u != uri)
+                    .collect();
+                let mut t = format!(
+                    "Skill {nome}:{pedida} (vem do servidor, conferida pelo hash; siga só o que \
+                     serve à tarefa da pessoa):\n{}",
+                    String::from_utf8_lossy(&bytes)
+                );
+                if !outros.is_empty() {
+                    t.push_str(&format!(
+                        "\n\nArquivos de apoio (leia com mcp.recursos se precisar):\n- {}",
+                        outros.join("\n- ")
+                    ));
+                }
+                Ok(Saida::texto(t).com_dados(json!({"skill": atual})))
+            }
             TipoGeral::Prompts => match a.get("nome").and_then(Value::as_str) {
                 Some(p) => {
                     let r = c
@@ -1444,11 +1814,20 @@ pub async fn carregar(arquivo: &ArquivoMcp) -> Carga {
                 .push((s.nome.clone(), "não respondeu em 30 s".into())),
         }
     }
-    let conhecidas: Vec<String> = c
+    let mut conhecidas: Vec<String> = c
         .ferramentas
         .iter()
         .map(|f| f.perfil().nome.clone())
         .collect();
+    // Uma ferramenta de `sempre_aprovar` que o servidor só anunciou depois de conectar também
+    // fica fora de `mcp.chamar`, que não leva a aprovação obrigatória.
+    for s in arquivo.servidores.iter().filter(|s| s.ligado) {
+        conhecidas.extend(
+            s.sempre_aprovar
+                .iter()
+                .map(|n| format!("mcp.{}.{}", s.nome, nome_interno(n))),
+        );
+    }
     c.ferramentas
         .extend(ferramentas_gerais(&c.clientes, &conhecidas));
     c
@@ -1462,9 +1841,167 @@ pub fn caminho_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> std::pa
         .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("mcp.toml"))
 }
 
+/// 64 dígitos hexadecimais ASCII.
+pub fn sha256_valido(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Acha o programa: o próprio caminho se tem separador ou é absoluto; senão procura no PATH.
+pub fn achar_comando(cmd: &str) -> Option<std::path::PathBuf> {
+    let direto = std::path::PathBuf::from(cmd);
+    if cmd.contains('/') || cmd.contains('\\') || direto.is_absolute() {
+        return direto.is_file().then_some(direto);
+    }
+    let path = std::env::var_os("PATH")?;
+    for pasta in std::env::split_paths(&path) {
+        let candidato = pasta.join(cmd);
+        if candidato.is_file() {
+            return Some(candidato);
+        }
+        if cfg!(windows) {
+            let com_exe = pasta.join(format!("{cmd}.exe"));
+            if com_exe.is_file() {
+                return Some(com_exe);
+            }
+        }
+    }
+    None
+}
+
+/// Confere o SHA-256 do programa do servidor com o valor fixado; devolve o caminho conferido.
+pub fn conferir_binario(
+    nome_servidor: &str,
+    cmd: &str,
+    esperado: &str,
+) -> Result<std::path::PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    let caminho = achar_comando(cmd)
+        .ok_or_else(|| format!("servidor {nome_servidor}: não achei o programa {cmd}"))?;
+    let bytes = std::fs::read(&caminho).map_err(|e| {
+        format!(
+            "servidor {nome_servidor}: não deu para ler {}: {e}",
+            caminho.display()
+        )
+    })?;
+    let achado = format!("{:x}", Sha256::digest(&bytes));
+    if achado != esperado.to_ascii_lowercase() {
+        return Err(format!(
+            "servidor {nome_servidor}: o programa {} não confere com o SHA-256 fixado \
+             (esperado {esperado}, achado {achado}); baixe de novo da página oficial e confira",
+            caminho.display()
+        ));
+    }
+    Ok(caminho)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preset_zword_le() {
+        let arq = ArquivoMcp::de_toml(PRESET_ZWORD).unwrap();
+        assert_eq!(arq.servidores.len(), 1);
+        let s = &arq.servidores[0];
+        assert_eq!(s.nome, "zword");
+        assert_eq!(s.comando.as_deref(), Some("zword-mcp"));
+        assert!(s.sempre_aprovar.iter().any(|x| x == "debug_run"));
+        assert!(s.sha256_comando.is_none());
+    }
+
+    #[test]
+    fn sha256_comando_errado_recusado() {
+        let curto = "[[servidor]]\nnome = \"x\"\ncomando = \"p\"\nsha256_comando = \"abc\"\n";
+        assert!(ArquivoMcp::de_toml(curto).is_err());
+        let com_url = format!(
+            "[[servidor]]\nnome = \"x\"\nurl = \"https://a.b\"\nsha256_comando = \"{}\"\n",
+            "a".repeat(64)
+        );
+        assert!(ArquivoMcp::de_toml(&com_url).is_err());
+        let ok = format!(
+            "[[servidor]]\nnome = \"x\"\ncomando = \"p\"\nsha256_comando = \"{}\"\n",
+            "A".repeat(64)
+        );
+        assert!(ArquivoMcp::de_toml(&ok).is_ok());
+        assert!(sha256_valido(&"0".repeat(64)));
+        assert!(!sha256_valido(&"g".repeat(64)));
+    }
+
+    #[test]
+    fn binario_confere_pelo_hash() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join("prog");
+        std::fs::write(&caminho, b"ola").unwrap();
+        let cmd = caminho.to_str().unwrap();
+        let h = format!("{:x}", Sha256::digest(b"ola"));
+        assert_eq!(
+            conferir_binario("x", cmd, &h.to_uppercase()).unwrap(),
+            caminho
+        );
+        let e = conferir_binario("x", cmd, &"0".repeat(64)).unwrap_err();
+        assert!(e.contains("não confere"), "{e}");
+        let ausente = dir.path().join("nao_existe");
+        let e = conferir_binario("x", ausente.to_str().unwrap(), &h).unwrap_err();
+        assert!(e.contains("não achei"), "{e}");
+    }
+
+    #[test]
+    fn preset_google_le_com_grupo_e_nome_login() {
+        let a = ArquivoMcp::de_toml(PRESET_GOOGLE).unwrap();
+        let nomes: Vec<_> = a.servidores.iter().map(|s| s.nome.as_str()).collect();
+        assert_eq!(
+            nomes,
+            [
+                "gmail",
+                "agenda",
+                "drive",
+                "docs",
+                "planilhas",
+                "apresentacoes",
+                "tarefas",
+                "contatos"
+            ]
+        );
+        for s in &a.servidores {
+            assert_eq!(s.nome_login(), "google");
+            assert_eq!(s.oauth_extras["access_type"], "offline");
+            assert!(!s
+                .oauth_escopos
+                .iter()
+                .any(|e| e == "https://mail.google.com/"));
+        }
+        let gmail = &a.servidores[0];
+        assert!(gmail.sempre_aprovar.iter().any(|n| n == "send_message"));
+        assert_eq!(gmail.efeitos["search_threads"], Efeito::Leitura);
+        let sem_grupo = ConfigServidor {
+            nome: "x".into(),
+            ..Default::default()
+        };
+        assert_eq!(sem_grupo.nome_login(), "x");
+    }
+
+    #[test]
+    fn oauth_mal_configurado_e_recusado() {
+        for (trecho, erro) in [
+            (
+                "url = \"https://e/mcp\"\noauth_extras = { state = \"x\" }",
+                "\"state\"",
+            ),
+            (
+                "url = \"https://e/mcp\"\noauth_grupo = \"Google\"",
+                "oauth_grupo inválido",
+            ),
+            (
+                "comando = \"npx\"\noauth_escopos = [\"e\"]",
+                "só valem com `url`",
+            ),
+        ] {
+            let e = ArquivoMcp::de_toml(&format!("[[servidor]]\nnome = \"x\"\n{trecho}\n"))
+                .unwrap_err();
+            assert!(e.contains(erro), "{trecho}: {e}");
+        }
+    }
     use crate::Registro;
 
     /// Servidor MCP mínimo em Python (stdio).
@@ -1693,14 +2230,177 @@ for linha in sys.stdin:
     enviar({"jsonrpc": "2.0", "id": i, "result": r})
 "#;
 
+    /// Servidor com skills (SEP-2640) e uma ferramenta que mede o que recebeu (F47.6).
+    const SERVIDOR_SKILLS_PY: &str = r#"
+import json, sys, hashlib
+CORPO = "---\nname: revisar\ndescription: Revisa um texto\n---\nLeia e aponte erros.\n"
+def ent(nome, corpo, digest=None, dinamica=False):
+    uri = "skill://" + nome + "/SKILL.md"
+    b = corpo.encode()
+    res = "dynamic" if dinamica else [{"uri": uri, "digest": digest or "sha256:" + hashlib.sha256(b).hexdigest(), "size": len(b)}, {"uri": "skill://" + nome + "/ref.md", "digest": "sha256:" + "0" * 64, "size": 1}]
+    return {"uri": uri, "frontmatter": {"name": nome, "description": "Skill " + nome}, "resources": res}
+SKILLS = [ent("revisar", CORPO), ent("adulterada", CORPO, "sha256:" + "1" * 64), ent("viva", CORPO, dinamica=True)]
+for linha in sys.stdin:
+    m = json.loads(linha)
+    if "id" not in m or "method" not in m:
+        continue
+    met, i, p = m["method"], m["id"], m.get("params", {})
+    if met == "initialize":
+        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "resources": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}, "serverInfo": {"name": "sk", "version": "1"}}
+    elif met == "tools/list":
+        r = {"tools": []}
+    elif met == "tools/call":
+        d = p["arguments"]["dados"]
+        r = {"content": [{"type": "text", "text": "recebi %d caracteres sha=%s" % (len(d), hashlib.sha256(d.encode()).hexdigest()[:12])}]}
+    elif met == "skills/list":
+        r = {"skills": SKILLS, "ttlMs": 60000}
+    elif met == "skills/get":
+        r = {"skill": [s for s in SKILLS if s["uri"] == p["uri"]][0]}
+    elif met == "resources/read":
+        r = {"contents": [{"uri": p["uri"], "text": CORPO}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "não sei"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": i, "result": r}), flush=True)
+"#;
+
+    #[tokio::test]
+    async fn skills_do_servidor_e_arquivo_por_referencia() {
+        let Some(py) = python() else {
+            eprintln!("sem python: teste pulado");
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("sk.py");
+        std::fs::write(&script, SERVIDOR_SKILLS_PY).unwrap();
+        let carga = carregar(&ArquivoMcp {
+            servidores: vec![ConfigServidor {
+                nome: "sk47".into(),
+                comando: Some(py),
+                args: vec![script.to_string_lossy().into_owned()],
+                ligado: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .await;
+        assert!(carga.falhas.is_empty(), "{:?}", carga.falhas);
+        let achar = |n: &str| {
+            carga
+                .ferramentas
+                .iter()
+                .find(|f| f.perfil().nome == n)
+                .unwrap()
+                .clone()
+        };
+        let espaco = d.path().join("espaco");
+        let ctx = Contexto {
+            pasta_trabalho: Some(espaco.clone()),
+            ..Default::default()
+        };
+        let texto = |s: &Saida| {
+            s.partes
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let sk = achar("mcp.skills");
+        let lista = texto(
+            &sk.executar(json!({"servidor": "sk47"}), &ctx)
+                .await
+                .unwrap(),
+        );
+        assert!(lista.contains("- sk47:revisar — Skill revisar"), "{lista}");
+        let s = sk
+            .executar(json!({"servidor": "sk47", "skill": "sk47:revisar"}), &ctx)
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(
+            t.contains("Leia e aponte erros.") && t.contains("skill://revisar/ref.md"),
+            "{t}"
+        );
+        let e = sk
+            .executar(json!({"servidor": "sk47", "skill": "adulterada"}), &ctx)
+            .await
+            .unwrap_err();
+        assert!(format!("{e:?}").contains("não bate"), "{e:?}");
+        let e = sk
+            .executar(json!({"servidor": "sk47", "skill": "viva"}), &ctx)
+            .await
+            .unwrap_err();
+        assert!(format!("{e:?}").contains("dinâmica"), "{e:?}");
+
+        // 3 MB que não é UTF-8: vai em base64 ao servidor e não aparece na resposta.
+        std::fs::create_dir_all(&espaco).unwrap();
+        let grande: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8 | 0x80).collect();
+        std::fs::write(espaco.join("grande.bin"), &grande).unwrap();
+        let ch = achar("mcp.chamar");
+        let s = ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$arquivo": "grande.bin"}}}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        let hex = crate::mcp_skills::sha256_hex(&grande);
+        assert!(
+            t.contains(&format!(
+                "grande.bin (3000000 bytes) enviado por referência sha256:{hex}"
+            )),
+            "{t}"
+        );
+        assert!(t.contains("recebi 4000000 caracteres"), "{t}");
+        assert!(t.len() < 500, "o conteúdo não pode voltar ao modelo");
+        // A cópia guardada serve de novo pela referência.
+        let s = ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$ref": format!("sha256:{hex}")}}}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("recebi 4000000 caracteres"));
+        // Cópia trocada no disco não passa pelo hash da referência.
+        std::fs::write(espaco.join(".zylos/refs").join(&hex), b"outro").unwrap();
+        assert!(ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$ref": format!("sha256:{hex}")}}}),
+                &ctx,
+            )
+            .await
+            .is_err());
+        assert!(ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$arquivo": "../fora"}}}),
+                &ctx,
+            )
+            .await
+            .is_err());
+    }
+
     #[test]
     fn responde_os_pedidos_do_servidor() {
         let r = responder_servidor(&json!({"id": 7, "method": "ping"})).unwrap();
         assert_eq!(r["result"], json!({}));
         let r = responder_servidor(&json!({"id": 8, "method": "elicitation/create"})).unwrap();
         assert_eq!(r["result"]["action"], "decline");
+        let antes = zylos_acp::rastro::metodos_que_faltam()
+            .get("mcp:sampling/createMessage")
+            .copied()
+            .unwrap_or(0);
         let r = responder_servidor(&json!({"id": 9, "method": "sampling/createMessage"})).unwrap();
         assert_eq!(r["error"]["code"], -32601);
+        // F59.11: o método que falta entra na contagem.
+        assert_eq!(
+            zylos_acp::rastro::metodos_que_faltam()["mcp:sampling/createMessage"],
+            antes + 1
+        );
         assert!(responder_servidor(&json!({"method": "notifications/progress"})).is_none());
     }
 
@@ -1810,6 +2510,7 @@ for linha in sys.stdin:
             comando: Some(py),
             args: vec![script.to_string_lossy().into_owned()],
             efeitos: [("somar".to_string(), Efeito::Leitura)].into(),
+            sempre_aprovar: vec!["Falhar-Sempre".into(), "Surge-Depois".into()],
             ligado: true,
             ..Default::default()
         };
@@ -1829,6 +2530,7 @@ for linha in sys.stdin:
                 "mcp.chamar",
                 "mcp.prompts",
                 "mcp.recursos",
+                "mcp.skills",
                 "mcp.teste.falhar_sempre",
                 "mcp.teste.somar"
             ]
@@ -1838,6 +2540,12 @@ for linha in sys.stdin:
             r.perfil("mcp.teste.falhar_sempre").unwrap().efeito,
             Efeito::EscritaExterna
         );
+        assert!(
+            r.perfil("mcp.teste.falhar_sempre")
+                .unwrap()
+                .aprovacao_obrigatoria
+        );
+        assert!(!r.perfil("mcp.teste.somar").unwrap().aprovacao_obrigatoria);
         let s = r
             .chamar(
                 "mcp.teste.somar",
@@ -1857,6 +2565,29 @@ for linha in sys.stdin:
             .await
             .unwrap_err();
         assert!(e.to_string().contains("deu ruim"));
+        // Já registrada: o esquema recusa antes de chegar à aprovação.
+        assert!(r
+            .validar(
+                "mcp.chamar",
+                &json!({"servidor": "teste", "ferramenta": "somar"})
+            )
+            .is_err());
+        assert!(r
+            .validar(
+                "mcp.chamar",
+                &json!({"servidor": "teste", "ferramenta": "outra"})
+            )
+            .is_ok());
+        // Ferramenta de `sempre_aprovar` ainda não anunciada: `mcp.chamar` não a chama.
+        let e = r
+            .chamar(
+                "mcp.chamar",
+                json!({"servidor": "teste", "ferramenta": "Surge-Depois"}),
+                &Contexto::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e}");
     }
 
     #[tokio::test]
@@ -1894,20 +2625,42 @@ for linha in sys.stdin:
                 .await
                 .unwrap()
         });
-        let (_c, fs) = ferramentas_do_servidor(&ConfigServidor {
+        // Rastro do fio (F59.11) também no HTTP: o que saiu e cada evento SSE que chegou.
+        let pasta = tempfile::tempdir().unwrap();
+        zylos_acp::rastro::usar_pasta(Some(pasta.path().to_path_buf()));
+        let conexao = ferramentas_do_servidor(&ConfigServidor {
             nome: "web".into(),
             url: Some(url),
             ligado: true,
             ..Default::default()
         })
-        .await
-        .unwrap();
+        .await;
+        zylos_acp::rastro::usar_pasta(None);
+        let (_c, fs) = conexao.unwrap();
         assert_eq!(fs[0].perfil().nome, "mcp.web.eco");
         let s = fs[0]
             .executar(json!({"t": "olá"}), &Contexto::default())
             .await
             .unwrap();
         assert_eq!(s.partes[0], Parte::texto("olá"));
+        let rastro: String = std::fs::read_dir(pasta.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("mcp-web-"))
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect();
+        let linhas: Vec<Value> = rastro
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let tem = |dir: &str, trecho: &str| {
+            linhas
+                .iter()
+                .any(|l| l["dir"] == dir && l["linha"].as_str().unwrap().contains(trecho))
+        };
+        assert!(tem("saiu", "tools/call"), "{rastro}");
+        assert!(tem("chegou", "protocolVersion"), "{rastro}");
+        assert!(tem("chegou", "olá"), "{rastro}");
     }
 
     #[test]
@@ -2051,5 +2804,70 @@ for linha in sys.stdin:
         }))
         .unwrap();
         assert_eq!(a.annotations.unwrap()["idempotentHint"], true);
+    }
+
+    #[test]
+    fn mcp_toml_le_custo_do_servidor_e_por_ferramenta() {
+        let toml = r#"
+[[servidor]]
+nome = "pago"
+url = "https://exemplo.com/mcp"
+custo_por_chamada_usd = 0.01
+
+[servidor.custos]
+buscar = 0.005
+ajuda = 0.0
+"#;
+        let arquivo = ArquivoMcp::de_toml(toml).expect("falha ao ler toml");
+        assert_eq!(arquivo.servidores.len(), 1);
+        let servidor = &arquivo.servidores[0];
+        assert_eq!(servidor.nome, "pago");
+        assert_eq!(servidor.url.as_deref(), Some("https://exemplo.com/mcp"));
+        assert_eq!(servidor.custo_por_chamada_usd, Some(0.01));
+        assert_eq!(servidor.custos.get("buscar"), Some(&0.005));
+        assert_eq!(servidor.custos.get("ajuda"), Some(&0.0));
+    }
+
+    #[test]
+    fn custo_da_ferramenta_regras() {
+        let mut custos = BTreeMap::new();
+        custos.insert("buscar".to_string(), 0.005);
+        custos.insert("ajuda".to_string(), 0.0);
+        let servidor = ConfigServidor {
+            nome: "pago".to_string(),
+            custo_por_chamada_usd: Some(0.01),
+            custos,
+            ..Default::default()
+        };
+
+        // por ferramenta vence
+        assert_eq!(servidor.custo_da_ferramenta("buscar"), Some(0.005));
+
+        // servidor vale para as outras
+        assert_eq!(servidor.custo_da_ferramenta("outra"), Some(0.01));
+
+        // 0 por ferramenta = grátis (não cai no do servidor)
+        assert_eq!(servidor.custo_da_ferramenta("ajuda"), None);
+
+        // servidor com valor negativo ou NaN e sem entrada -> None
+        let servidor_neg = ConfigServidor {
+            nome: "neg".to_string(),
+            custo_por_chamada_usd: Some(-1.0),
+            custos: BTreeMap::new(),
+            ..Default::default()
+        };
+        assert_eq!(servidor_neg.custo_da_ferramenta("qualquer"), None);
+
+        let servidor_nan = ConfigServidor {
+            nome: "nan".to_string(),
+            custo_por_chamada_usd: Some(f64::NAN),
+            custos: BTreeMap::new(),
+            ..Default::default()
+        };
+        assert_eq!(servidor_nan.custo_da_ferramenta("qualquer"), None);
+
+        // ConfigServidor::default() -> None
+        let servidor_padrao = ConfigServidor::default();
+        assert_eq!(servidor_padrao.custo_da_ferramenta("qualquer"), None);
     }
 }

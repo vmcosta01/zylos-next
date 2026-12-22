@@ -324,3 +324,124 @@ pub const CIRCUIT_CLOSED: &str = r##"(function PAGE_FN(TOL_UNITS) {
     dangling,
   };
 })"##;
+
+/// Página de `check_curves_rendered.py` (lote 9c): recebe os parâmetros `P` e a duração da cena.
+pub const CURVES_RENDERED: &str = r##"((P, clipDur) => {
+        const FW = P.FRAME_W, FH = P.FRAME_H;
+        const root = document.querySelector('[data-composition-id]') || document.body;
+        const tls = (window.__timelines && typeof window.__timelines === 'object')
+          ? Object.values(window.__timelines) : [];
+        let dur = clipDur;
+        if (!dur) { try { dur = tls[0] && tls[0].duration ? tls[0].duration() : null; } catch(e) { dur = null; } }
+        const L1 = dur ? dur * P.FRAC1 : null;
+        const L2 = dur ? dur * P.FRAC2 : null;
+        function settle(L) {
+          tls.forEach(t => { try { t.pause(); if (L == null) t.progress(0.9); else t.time(Math.min(L, t.duration())); } catch(e){} });
+          void root.getBoundingClientRect();
+        }
+        function rgb(str) {
+          if (!str) return null;
+          const m = str.match(/rgba?\(([^)]+)\)/); if (!m) return null;
+          const p = m[1].split(',').map(s => parseFloat(s.trim()));
+          if (p.length < 3 || p.some(isNaN)) return null;
+          if (p.length >= 4 && p[3] < 0.5) return null;
+          return [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
+        }
+        function contentColor(c) {
+          if (!c) return false;
+          const luma = 0.299*c[0] + 0.587*c[1] + 0.114*c[2];
+          const sat = Math.max(c[0],c[1],c[2]) - Math.min(c[0],c[1],c[2]);
+          if (luma >= 228) return false;              // near white (background/panels)
+          if (sat <= 30 && luma >= 195) return false; // light gray (gridlines/ticks)
+          return true;
+        }
+        function ancestorVisible(el) {
+          let n = el;
+          while (n && n.nodeType === 1) {
+            const s = getComputedStyle(n);
+            if (s.display === 'none' || s.visibility === 'hidden') return false;
+            if (parseFloat(s.opacity || '1') < 0.5) return false;
+            n = n.parentElement;
+          }
+          return true;
+        }
+        function samplePts(el, L) {
+          const ctm = el.getScreenCTM && el.getScreenCTM();
+          const svg = el.ownerSVGElement || el.closest('svg');
+          if (!ctm || !svg || !svg.createSVGPoint) return null;
+          if (L < P.DEGENERATE_LEN) return null;
+          const pts = [];
+          for (let i = 0; i < P.N_SAMPLES; i++) {
+            let up; try { up = el.getPointAtLength(L * i / (P.N_SAMPLES - 1)); } catch(e) { up = null; }
+            if (!up) continue;
+            const sp = svg.createSVGPoint(); sp.x = up.x; sp.y = up.y;
+            const q = sp.matrixTransform(ctm);
+            pts.push([q.x, q.y]);
+          }
+          return pts;
+        }
+
+        // enumerate candidate content strokes at L2
+        settle(L2);
+        const els = Array.from(root.querySelectorAll('svg path, svg polyline, svg line'));
+        const cands = [];
+        for (const el of els) {
+          if (cands.length >= P.MAX_STROKES) break;
+          if (el.closest('defs') || el.closest('marker') || el.closest('symbol')) continue;
+          const cs = getComputedStyle(el);
+          const col = rgb(cs.stroke) || rgb(el.getAttribute('stroke'));
+          if (!col || !contentColor(col)) continue;
+          const w = parseFloat(cs.strokeWidth) || parseFloat(el.getAttribute('stroke-width')) || 1;
+          if (w < P.MIN_WIDTH) continue;
+          let len = 0; try { len = el.getTotalLength ? el.getTotalLength() : 0; } catch(e) { len = 0; }
+          const fill = (cs.fill || el.getAttribute('fill') || '').trim().toLowerCase();
+          const fillNone = (!fill || fill === 'none' || fill === 'transparent');
+          if (len < P.DEGENERATE_LEN) {
+            if (fillNone && w >= 3) cands.push({ el, degenerate: true, color: col, width: w,
+                                                 tag: el.tagName.toLowerCase(), id: el.id || (el.getAttribute('class')||'') });
+            continue;
+          }
+          // Decorative dash pattern (e.g. "6 7") repeats many times → thin dashed guide, unreliable to
+          // pixel-match. A draw-on reveal uses stroke-dasharray == full length (one period ≈ len), which
+          // renders SOLID once revealed — keep that.
+          let dashedDecorative = false;
+          const da = (el.getAttribute('stroke-dasharray') || cs.strokeDasharray || '').trim();
+          if (da && da !== 'none') {
+            const vals = da.split(/[ ,]+/).map(parseFloat).filter(v => !isNaN(v) && v > 0);
+            const period = vals.reduce((a, b) => a + b, 0);
+            if (period > 0 && period < 0.5 * len) dashedDecorative = true;
+          }
+          cands.push({ el, degenerate: false, color: col, width: w, len, dashedDecorative,
+                       tag: el.tagName.toLowerCase(), id: el.id || (el.getAttribute('class')||'') });
+        }
+        // points at L2
+        for (const c of cands) { if (!c.degenerate) c.p2 = samplePts(c.el, c.len); }
+        // points at L1 (for movement detection)
+        settle(L1);
+        for (const c of cands) { if (!c.degenerate) c.p1 = samplePts(c.el, c.len); }
+        // back to L2 for final visibility check
+        settle(L2);
+
+        const strokes = [];
+        for (const c of cands) {
+          if (c.degenerate) {
+            strokes.push({ degenerate: true, color: c.color, width: c.width, tag: c.tag, id: c.id });
+            continue;
+          }
+          const p2 = (c.p2 || []).filter(q => q[0] >= 0 && q[1] >= 0 && q[0] < FW && q[1] < FH);
+          if (p2.length < 4) continue;
+          let minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;
+          for (const q of p2){ minx=Math.min(minx,q[0]); maxx=Math.max(maxx,q[0]); miny=Math.min(miny,q[1]); maxy=Math.max(maxy,q[1]); }
+          if (Math.hypot(maxx-minx, maxy-miny) < P.MIN_SCREEN_LEN) continue;
+          if (!ancestorVisible(c.el)) continue;
+          // movement between L1 and L2
+          let moved = 0;
+          if (c.p1 && c.p1.length === c.p2.length) {
+            for (let i = 0; i < c.p2.length; i++) moved = Math.max(moved, Math.hypot(c.p2[i][0]-c.p1[i][0], c.p2[i][1]-c.p1[i][1]));
+          } else { moved = 1e9; }  // couldn't compare → treat as dynamic (exclude)
+          strokes.push({ degenerate: false, color: c.color, width: c.width, tag: c.tag, id: c.id,
+                         dynamic: moved > P.MOVE_TOL, dashedDecorative: !!c.dashedDecorative,
+                         pts: p2.map(q => [Math.round(q[0]), Math.round(q[1])]) });
+        }
+        return { ok: true, strokes, hadTimeline: tls.length > 0, gsap: (typeof window.gsap !== 'undefined'), dur };
+      })"##;

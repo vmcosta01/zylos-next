@@ -803,11 +803,16 @@ pub fn achar_binario() -> PathBuf {
 }
 
 #[cfg(unix)]
+#[allow(
+    unsafe_code,
+    reason = "prctl e kill do libc no processo filho; cada bloco tem SAFETY"
+)]
 mod sistema {
     use tokio::process::{Child, Command};
 
     pub fn preparar(cmd: &mut Command) {
         #[cfg(target_os = "linux")]
+        // SAFETY: Entre fork e exec só chama `prctl` com constantes: nada aloca nem trava, como o POSIX exige ali.
         unsafe {
             // Se o desktop morrer (até com kill -9), o kernel manda SIGINT ao gateway,
             // que encerra limpo. Sem isso o gateway ficaria órfão segurando a porta.
@@ -824,6 +829,7 @@ mod sistema {
 
     /// Ctrl+C: o gateway trata SIGINT como pedido de encerramento limpo.
     pub fn pedir_para_sair(pid: u32) {
+        // SAFETY: `kill` só recebe números (pid do filho que o app abriu e SIGINT).
         unsafe {
             libc::kill(pid as i32, libc::SIGINT);
         }
@@ -831,6 +837,10 @@ mod sistema {
 }
 
 #[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "Job Object do Windows por FFI; cada bloco tem SAFETY"
+)]
 mod sistema {
     use std::sync::OnceLock;
     use tokio::process::{Child, Command};
@@ -845,11 +855,14 @@ mod sistema {
     /// Job Object do processo do desktop. O handle nunca é fechado à mão: quando o desktop
     /// termina (de qualquer jeito), o Windows fecha o handle e mata o que está no job.
     struct Job(HANDLE);
+    // SAFETY: O `OnceLock` garante uma única inicialização; nenhum ponteiro é guardado além do handle do job.
     unsafe impl Send for Job {}
+    // SAFETY: `CreateJobObjectW` com nulos cria um job anônimo; o handle fica guardado para a vida do processo.
     unsafe impl Sync for Job {}
 
     fn job() -> Option<&'static Job> {
         static JOB: OnceLock<Option<Job>> = OnceLock::new();
+        // SAFETY: A struct de limites é só de inteiros (zero é válido) e o ponteiro aponta para a variável local na pilha.
         JOB.get_or_init(|| unsafe {
             let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if h.is_null() {
@@ -882,6 +895,7 @@ mod sistema {
             tracing::warn!("sem Job Object: o gateway pode ficar órfão se o desktop travar");
             return;
         };
+        // SAFETY: O handle bruto vem do `Child` vivo do tokio e o job foi criado com sucesso.
         let ok = unsafe { AssignProcessToJobObject(job.0, h as HANDLE) };
         if ok == 0 {
             tracing::warn!("não deu para pôr o gateway no Job Object");

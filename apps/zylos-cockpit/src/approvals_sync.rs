@@ -1,7 +1,7 @@
 //! Sinal compartilhado entre o stream SSE (bin) e os componentes HITL (lib).
 //!
 //! O stream sobe o contador a cada evento de aprovação (pedida, resolvida, expirada);
-//! o painel HITL e as aprovações inline no chat refazem o `GET /api/v1/approvals` quando ele muda.
+//! o painel HITL e as aprovações inline no chat refazem o `GET /api/v1/aprovacoes` quando ele muda.
 
 use leptos::prelude::*;
 

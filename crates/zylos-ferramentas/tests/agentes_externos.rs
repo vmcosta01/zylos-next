@@ -189,6 +189,25 @@ async fn codex_so_leitura_roda_na_pasta_sem_diff() {
     assert_eq!(d["tokens_saida"], 3);
     assert!(d.get("delegacao_id").is_none());
     assert!(texto(&s.partes[0]).contains("Só li."));
+    // 63.1: a fotografia antes e depois prova que nada foi tocado.
+    assert_eq!(d["nada_tocado"], true);
+    assert!(d.get("mexeu_em_so_leitura").is_none());
+}
+
+/// 63.1: com permissão de editar, "terminei" sem mudar nenhum arquivo é entrega recusada.
+#[tokio::test]
+async fn sucesso_sem_mudar_nada_e_recusado() {
+    let c = cena(true);
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "olhe o projeto", "caminho": "repo"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("não mudou nenhum arquivo"), "{e}");
 }
 
 #[tokio::test]
