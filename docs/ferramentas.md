@@ -82,11 +82,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `computador.capturar_tela` | leitura, pede aprovação | — | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. |
-| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). |
-| `computador.digitar` | escrita local, pede aprovação | `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
+| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `print`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). |
+| `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
-| `computador.tecla` | escrita local, pede aprovação | `modificadores`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
+| `computador.tecla` | escrita local, pede aprovação | `modificadores`, `print`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
 
 ## contexto
 

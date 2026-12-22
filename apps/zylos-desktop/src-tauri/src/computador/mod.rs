@@ -114,6 +114,8 @@ struct Sessao {
     repeticao: Option<(String, u32)>,
     /// Hash de diferença do último print desta execução, para notar tela mudada.
     visto: Option<u64>,
+    /// Número do último print desta execução (1, 2, ...); 0 = nenhum.
+    print: u32,
 }
 
 /// O servidor e o estado das sessões.
@@ -276,6 +278,7 @@ impl Controle {
             alvo: None,
             repeticao: None,
             visto: None,
+            print: 0,
         });
         if x.parada {
             return Err(Recusa::negada(
@@ -377,11 +380,56 @@ impl Controle {
         }
     }
 
-    fn marcar_visto(&self, execucao: &str, h: u64) {
+    /// Guarda o hash do print que o modelo vai ver e devolve o número dele (0 sem sessão).
+    fn marcar_visto(&self, execucao: &str, h: u64) -> u32 {
         let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(x) = s.get_mut(execucao) {
-            x.visto = Some(h);
+        match s.get_mut(execucao) {
+            Some(x) => {
+                x.visto = Some(h);
+                x.print += 1;
+                x.print
+            }
+            None => 0,
         }
+    }
+
+    /// F67.8 e 67.4: recusa confirmação embutida no pedido (só o botão da pessoa confirma)
+    /// e ação baseada num print que não é o último desta execução.
+    fn conferir_pedido(&self, execucao: &str, a: &Value) -> Result<(), Recusa> {
+        let Some(obj) = a.as_object() else {
+            return Ok(());
+        };
+        const CONFIRMACOES: [&str; 7] = [
+            "confirmar",
+            "confirmado",
+            "confirmacao",
+            "aprovar",
+            "aprovado",
+            "confirm",
+            "approved",
+        ];
+        if CONFIRMACOES.iter().any(|c| obj.contains_key(*c)) {
+            return Err(Recusa::negada(
+                "confirmação só vale pelo botão da pessoa, nunca dentro do pedido",
+            ));
+        }
+        if let Some(v) = obj.get("print") {
+            let pedido = v
+                .as_u64()
+                .ok_or_else(|| Recusa::invalida("print precisa ser um número"))?;
+            let atual = self
+                .sessoes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(execucao)
+                .map_or(0, |x| x.print);
+            if pedido != u64::from(atual) {
+                return Err(Recusa::negada(format!(
+                    "esta ação usa o print {pedido}, mas o último é o {atual}: confira o print mais novo antes de agir"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Recusa se a tela mudou demais desde o último print desta execução: o modelo
@@ -538,7 +586,7 @@ impl Controle {
                 })?;
                 // Nenhuma janela bloqueada à vista (senha, banco) entra no print.
                 let tela = m.tela().map_err(Recusa::falhou)?;
-                self.marcar_visto(&p.execucao, impressao(&tela.imagem));
+                let n = self.marcar_visto(&p.execucao, impressao(&tela.imagem));
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
                 if let Some(b) = js.iter().find(|j| {
                     !j.minimizada
@@ -557,15 +605,16 @@ impl Controle {
                 let caminho = self.guardar(p, passo, &png);
                 Ok(json!({
                     "texto": format!(
-                        "Tela {}x{} (imagem {w}x{h}; clique nas coordenadas da imagem). Em foco: {} \"{}\".",
+                        "Tela {}x{} (imagem {w}x{h}; clique nas coordenadas da imagem). Em foco: {} \"{}\". Print {n}: passe \"print\": {n} nas próximas ações.",
                         tela.imagem.width(), tela.imagem.height(), foco.app, foco.titulo
                     ),
                     "imagem_png": base64::engine::general_purpose::STANDARD.encode(&png),
-                    "dados": { "rastro": { "acao": p.acao, "print": caminho, "janela": foco.titulo } }
+                    "dados": { "print": n, "rastro": { "acao": p.acao, "print": caminho, "janela": foco.titulo } }
                 }))
             }
             "clicar" => {
                 self.sem_pessoa_no_teclado()?;
+                self.conferir_pedido(&p.execucao, a)?;
                 self.conferir_tela(&p.execucao)?;
                 let x = a["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
                 let y = a["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
@@ -602,6 +651,7 @@ impl Controle {
             }
             "digitar" => {
                 self.sem_pessoa_no_teclado()?;
+                self.conferir_pedido(&p.execucao, a)?;
                 self.conferir_tela(&p.execucao)?;
                 let texto = a["texto"]
                     .as_str()
@@ -626,6 +676,7 @@ impl Controle {
             }
             "tecla" => {
                 self.sem_pessoa_no_teclado()?;
+                self.conferir_pedido(&p.execucao, a)?;
                 self.conferir_tela(&p.execucao)?;
                 let tecla = a["tecla"]
                     .as_str()
@@ -695,6 +746,7 @@ impl Controle {
             rastro["janela"] = json!(j.titulo);
         }
         let mut imagem_png = None;
+        let mut print = None;
         if !bloqueado {
             if let Ok(tela) = self.maquina.tela() {
                 if let Some(a) = antes {
@@ -718,7 +770,9 @@ impl Controle {
                         }
                     });
                 }
-                self.marcar_visto(&p.execucao, impressao(&tela.imagem));
+                let n = self.marcar_visto(&p.execucao, impressao(&tela.imagem));
+                texto.push_str(&format!(" Print {n}."));
+                print = Some(n);
                 if let Ok((png, _, _)) = png_da_tela(&tela.imagem) {
                     rastro["print"] = json!(self.guardar(p, passo, &png));
                     imagem_png = Some(base64::engine::general_purpose::STANDARD.encode(&png));
@@ -726,6 +780,9 @@ impl Controle {
             }
         }
         let mut v = json!({ "texto": texto, "dados": { "rastro": rastro } });
+        if let Some(n) = print {
+            v["dados"]["print"] = json!(n);
+        }
         if let Some(png) = imagem_png {
             v["imagem_png"] = json!(png);
         }
@@ -1164,6 +1221,50 @@ mod tests {
         let v = c.atender(Some(&aut(&c)), clicar()).await.unwrap();
         assert!(v["texto"].as_str().unwrap().contains("NÃO mudou"), "{v}");
         assert_eq!(v["dados"]["rastro"]["tela_mudou"], false);
+    }
+
+    #[tokio::test]
+    async fn acao_de_print_velho_ou_com_confirmacao_embutida_e_recusada() {
+        let (c, m, _av, _d) = montar(false, true);
+        let v = c
+            .atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        assert_eq!(v["dados"]["print"], 1);
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100, "confirmar": true})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("botão da pessoa"), "{e:?}");
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("digitar", json!({"texto": "oi", "print": 7})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("o último é o 1"), "{e:?}");
+        assert!(m.feitos.lock().unwrap().is_empty());
+        let v = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100, "print": 1})),
+            )
+            .await
+            .unwrap();
+        // O print de depois do clique vira o último: o 1 já não vale.
+        assert_eq!(v["dados"]["print"], 2);
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("tecla", json!({"tecla": "enter", "print": 1})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("o último é o 2"), "{e:?}");
     }
 
     #[tokio::test]

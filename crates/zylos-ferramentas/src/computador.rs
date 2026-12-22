@@ -196,14 +196,18 @@ fn esquema(acao: &str) -> Value {
                 "x": {"type": "integer", "minimum": 0},
                 "y": {"type": "integer", "minimum": 0},
                 "botao": {"type": "string", "enum": ["esquerdo", "direito", "meio"]},
-                "duplo": {"type": "boolean"}
+                "duplo": {"type": "boolean"},
+                "print": {"type": "integer", "minimum": 1}
             },
             "required": ["x", "y"],
             "additionalProperties": false
         }),
         "digitar" => json!({
             "type": "object",
-            "properties": {"texto": {"type": "string", "minLength": 1, "maxLength": 4000}},
+            "properties": {
+                "texto": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "print": {"type": "integer", "minimum": 1}
+            },
             "required": ["texto"],
             "additionalProperties": false
         }),
@@ -215,7 +219,8 @@ fn esquema(acao: &str) -> Value {
                     "type": "array",
                     "items": {"type": "string", "enum": ["ctrl", "alt", "shift", "meta"]},
                     "maxItems": 4
-                }
+                },
+                "print": {"type": "integer", "minimum": 1}
             },
             "required": ["tecla"],
             "additionalProperties": false
