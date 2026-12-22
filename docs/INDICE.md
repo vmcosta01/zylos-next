@@ -128,7 +128,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F61)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F77)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
