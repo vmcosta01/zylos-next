@@ -189,6 +189,7 @@ mod testes {
     /// A chamada ao sistema de verdade: no Windows cria, liga e solta o pedido de energia.
     #[test]
     fn chamada_ao_sistema_segura_e_solta() {
+        // A trava é solta no fim do bloco.
         {
             let t = segurar("teste do zylos").expect("o pedido ao sistema funciona");
             if cfg!(windows) {
@@ -196,7 +197,7 @@ mod testes {
             } else {
                 assert!(t.is_none());
             }
-        } // A trava é solta aqui.
+        }
         // Pode pedir de novo depois de soltar.
         assert!(segurar("de novo").is_ok());
     }
