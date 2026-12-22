@@ -59,15 +59,14 @@ pub struct Registro {
 fn de_partes(partes: &[Parte]) -> Vec<(Modalidade, String)> {
     let mut v = Vec::new();
     for p in partes {
-        match p {
-            Parte::Texto { texto } => {
-                let t = texto.trim();
-                if t.chars().count() >= MIN_CHARS {
-                    v.push((Modalidade::Texto, sha_hex(t)));
-                }
+        // Só texto e imagem contam; raciocínio e blocos desconhecidos ficam de fora.
+        if let Parte::Texto { texto } = p {
+            let t = texto.trim();
+            if t.chars().count() >= MIN_CHARS {
+                v.push((Modalidade::Texto, sha_hex(t)));
             }
-            Parte::Imagem { base64, .. } => v.push((Modalidade::Imagem, sha_hex(base64))),
-            Parte::Raciocinio { .. } => {}
+        } else if let Parte::Imagem { base64, .. } = p {
+            v.push((Modalidade::Imagem, sha_hex(base64)));
         }
     }
     v
