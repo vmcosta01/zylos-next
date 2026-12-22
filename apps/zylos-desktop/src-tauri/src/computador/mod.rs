@@ -399,6 +399,23 @@ impl Controle {
         }
     }
 
+    /// Confere, logo antes de agir, que a pessoa não parou a execução (Esc) nem pegou o
+    /// mouse ou o teclado enquanto o alvo estava na tela.
+    fn ainda_liberado(&self, execucao: &str) -> Result<(), Recusa> {
+        let parada = self
+            .sessoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(execucao)
+            .is_some_and(|x| x.parada);
+        if parada {
+            return Err(Recusa::negada(
+                "a pessoa parou o controle do computador (Esc) nesta execução",
+            ));
+        }
+        self.sem_pessoa_no_teclado()
+    }
+
     /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou ou o prazo venceu.
     fn tocar_sessao(&self, execucao: &str, prazo_min: u32) -> Result<u32, Recusa> {
         let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
@@ -610,7 +627,7 @@ impl Controle {
         };
         self.maquina.focar(alvo).map_err(Recusa::falhou)?;
         std::thread::sleep(Duration::from_millis(300));
-        let js = self.maquina.janelas().map_err(Recusa::falhou)?;
+        let js = self.janelas_sem_alvo().map_err(Recusa::falhou)?;
         js.into_iter()
             .find(|j| j.id == alvo.id && j.foco)
             .ok_or_else(|| {
@@ -667,12 +684,19 @@ impl Controle {
         r
     }
 
+    /// Lista de janelas sem a janela do alvo (67.12), que é do próprio zylos e só desenha:
+    /// nunca é alvo nem obstáculo. Toda leitura da lista passa por aqui, para a comparação
+    /// do recorte (`recorte::mesmo_lugar`) nunca ver o alvo numa leitura e não na outra.
+    fn janelas_sem_alvo(&self) -> Result<Vec<Janela>, String> {
+        let mut js = self.maquina.janelas()?;
+        js.retain(|j| !(j.pid == self.meu_pid && j.titulo == alvo::TITULO));
+        Ok(js)
+    }
+
     fn agir(&self, regras: &ControleComputador, p: &Pedido, passo: u32) -> Result<Value, Recusa> {
         let m = &self.maquina;
         let a = &p.argumentos;
-        let mut js = m.janelas().map_err(Recusa::falhou)?;
-        // A janela do alvo (67.12) é do próprio zylos e só desenha: nunca é alvo nem obstáculo.
-        js.retain(|j| !(j.pid == self.meu_pid && j.titulo == alvo::TITULO));
+        let js = self.janelas_sem_alvo().map_err(Recusa::falhou)?;
         match p.acao.as_str() {
             "listar_janelas" => {
                 let v = regras.visiveis(&p.bot, &js, self.meu_pid);
@@ -743,7 +767,7 @@ impl Controle {
                 }
                 // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print. Se uma
                 // janela mexeu entre a lista e a captura, o recorte usaria lugares velhos.
-                if !recorte::mesmo_lugar(&js, &m.janelas().unwrap_or_default()) {
+                if !recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default()) {
                     return Err(Recusa::falhou(
                         "print não enviado: as janelas mudaram durante a captura; capture de novo",
                     ));
@@ -789,14 +813,20 @@ impl Controle {
                     _ => Botao::Esquerdo,
                 };
                 let duplo = a["duplo"].as_bool().unwrap_or(false);
+                // F67.12: a pessoa vê onde o agente vai clicar um instante antes. O Esc e a
+                // mão dela valem durante esse instante: só depois o cursor do agente passa a
+                // ser tratado como injetado, e a parada é conferida de novo antes do clique.
+                self.avisos
+                    .mostrar_alvo(tx, ty, &format!("clicar em \"{}\"", alvo.titulo));
+                std::thread::sleep(Duration::from_millis(250));
+                if let Err(e) = self.ainda_liberado(&p.execucao) {
+                    self.avisos.esconder_alvo();
+                    return Err(e);
+                }
                 // O cursor que o agente move (SetCursorPos no Windows pode não vir marcado
                 // como injetado) não é a mão da pessoa.
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(800));
-                // F67.12: a pessoa vê onde o agente vai clicar um instante antes.
-                self.avisos
-                    .mostrar_alvo(tx, ty, &format!("clicar em \"{}\"", alvo.titulo));
-                std::thread::sleep(Duration::from_millis(250));
                 let inicio = Instant::now();
                 let clique = m.clicar(tx, ty, botao, duplo);
                 self.medir("clique", inicio);
@@ -897,7 +927,7 @@ impl Controle {
         mut texto: String,
         antes: Option<&image::RgbaImage>,
     ) -> Result<Value, Recusa> {
-        let js = self.maquina.janelas().unwrap_or_default();
+        let js = self.janelas_sem_alvo().unwrap_or_default();
         let foco = js.iter().find(|j| j.foco).cloned();
         // Depois da ação o foco pode ter ido para uma janela bloqueada ou não liberada: aí não
         // há print. Com print, só a janela em foco aparece (F65.11).
@@ -941,7 +971,8 @@ impl Controle {
                 // anunciado quando a imagem sai de fato, para o modelo nunca receber um print
                 // que não viu.
                 let h = impressao(&tela.imagem);
-                let parado = recorte::mesmo_lugar(&js, &self.maquina.janelas().unwrap_or_default());
+                let parado =
+                    recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default());
                 let recortada = parado
                     && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
