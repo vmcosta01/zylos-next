@@ -42,6 +42,8 @@ Commands:
   citacoes          Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
   processo          Acompanha um processo pelo DataJud: movimentações novas e alertas
   provas-juridicas  Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
+  prescricao        Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
+  sustenta          Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
   djen-parte        Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
   nfse              NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
   audiencia         Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina

@@ -31,6 +31,7 @@
 //! ```
 
 pub mod acervo_ctresb;
+pub mod apoio;
 pub mod ato;
 pub mod audiencia;
 pub mod autos;
@@ -40,6 +41,7 @@ pub mod cnj;
 pub mod comportamento;
 pub mod contraditorio;
 pub mod datajud;
+pub mod divisao;
 pub mod djen;
 pub mod djen_parte;
 pub mod exner;
@@ -51,6 +53,8 @@ pub mod indice;
 pub mod indice_autos;
 pub mod nfse;
 pub mod normas;
+pub mod prescricao;
+pub mod prescricao_regras;
 pub mod prosa;
 pub mod protocolo;
 pub mod prova;

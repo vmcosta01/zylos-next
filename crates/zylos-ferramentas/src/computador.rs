@@ -160,7 +160,10 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     (
         "clicar",
         "Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print \
-         depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado).",
+         depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga \
+         em \"espera\" o que deve acontecer (\"texto\" é parte do título, em abre_janela e \
+         titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. \
+         Diga em \"intencao\" para que serve: enviar, pagar e apagar pedem um sim a cada vez.",
         Efeito::EscritaLocal,
     ),
     (
@@ -188,7 +191,35 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     ),
 ];
 
+/// Intenções que a pessoa aprova uma a uma (F78.6).
+const INTENCOES_GRAVES: [&str; 3] = ["enviar", "pagar", "apagar"];
+
+/// A intenção declarada numa chamada `computador.*`, se for das que a pessoa aprova uma a uma.
+pub fn intencao_grave<'a>(ferramenta: &str, argumentos: &'a Value) -> Option<&'a str> {
+    argumentos
+        .get("intencao")
+        .and_then(Value::as_str)
+        .filter(|i| ferramenta.starts_with("computador.") && INTENCOES_GRAVES.contains(i))
+}
+
 fn esquema(acao: &str) -> Value {
+    // O que o agente espera que a ação faça; o desktop confere (F78.6).
+    let espera = json!({
+        "type": "object",
+        "properties": {
+            "tipo": {
+                "type": "string",
+                "enum": ["abre_janela", "fecha_janela", "titulo_muda", "tela_muda", "nada_muda"]
+            },
+            "texto": {"type": "string", "maxLength": 200}
+        },
+        "required": ["tipo"],
+        "additionalProperties": false
+    });
+    let intencao = json!({
+        "type": "string",
+        "enum": ["navegar", "preencher", "enviar", "pagar", "apagar"]
+    });
     match acao {
         "clicar" => json!({
             "type": "object",
@@ -197,9 +228,11 @@ fn esquema(acao: &str) -> Value {
                 "y": {"type": "integer", "minimum": 0},
                 "botao": {"type": "string", "enum": ["esquerdo", "direito", "meio"]},
                 "duplo": {"type": "boolean"},
-                "print": {"type": "integer", "minimum": 1}
+                "print": {"type": "integer", "minimum": 1},
+                "espera": espera,
+                "intencao": intencao
             },
-            "required": ["x", "y"],
+            "required": ["x", "y", "espera", "intencao"],
             "additionalProperties": false
         }),
         "digitar" => json!({
@@ -220,7 +253,9 @@ fn esquema(acao: &str) -> Value {
                     "items": {"type": "string", "enum": ["ctrl", "alt", "shift", "meta"]},
                     "maxItems": 4
                 },
-                "print": {"type": "integer", "minimum": 1}
+                "print": {"type": "integer", "minimum": 1},
+                "espera": espera,
+                "intencao": intencao
             },
             "required": ["tecla"],
             "additionalProperties": false
@@ -305,7 +340,7 @@ pub fn ferramentas(canal: Option<Canal>) -> Vec<Arc<dyn Ferramenta>> {
                 .com_envio_para_fora(false)
                 .com_aprovacao_por_padrao(true)
                 // Aprovada uma vez na execução, vale para as próximas chamadas da mesma
-                // ferramenta (nenhum argumento entra na assinatura).
+                // ferramenta (nenhum argumento entra na assinatura, fora a intenção grave).
                 .com_equivalencia(&["__execucao"])
                 .com_tempo_limite(Duration::from_secs(tempo)),
                 acao,
@@ -397,7 +432,12 @@ mod tests {
             // Uma aprovação vale para a ferramenta na execução inteira.
             assert_eq!(
                 p.assinatura(&json!({"x": 1, "y": 2})),
-                p.assinatura(&json!({"x": 300, "y": 9}))
+                p.assinatura(&json!({"x": 300, "y": 9, "intencao": "navegar"}))
+            );
+            // Menos para enviar, pagar e apagar: cada um pede de novo (F78.6).
+            assert_ne!(
+                p.assinatura(&json!({"x": 1, "y": 2, "intencao": "pagar"})),
+                p.assinatura(&json!({"x": 300, "y": 9, "intencao": "pagar"}))
             );
         }
     }

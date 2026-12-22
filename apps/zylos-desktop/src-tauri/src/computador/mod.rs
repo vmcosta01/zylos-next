@@ -11,6 +11,7 @@
 //! gateway para cancelar a execução. A barra some 20 s depois da última ação. Cada ação
 //! guarda um print em `<dados>/computador/<execução>/` e o caminho vai para o rastro.
 
+pub mod esperado;
 pub mod maquina;
 #[allow(
     dead_code,
@@ -29,6 +30,7 @@ use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use esperado::Vista;
 use maquina::{Botao, Maquina};
 use regras::{ControleComputador, Janela};
 
@@ -120,6 +122,9 @@ struct Sessao {
     visto: Option<u64>,
     /// Número do último print desta execução (1, 2, ...); 0 = nenhum.
     print: u32,
+    /// A última ação não deu no que o agente esperava (F78.6): nada mais mexe na máquina até
+    /// ele capturar a tela.
+    contrariada: bool,
 }
 
 /// O servidor e o estado das sessões.
@@ -428,6 +433,7 @@ impl Controle {
             repeticao: None,
             visto: None,
             print: 0,
+            contrariada: false,
         });
         if x.parada {
             return Err(Recusa::negada(
@@ -542,6 +548,13 @@ impl Controle {
         }
     }
 
+    fn marcar_contrariada(&self, execucao: &str, contrariada: bool) {
+        let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = s.get_mut(execucao) {
+            x.contrariada = contrariada;
+        }
+    }
+
     /// F67.8 e 67.4: recusa confirmação embutida no pedido (só o botão da pessoa confirma)
     /// e ação baseada num print que não é o último desta execução.
     fn conferir_pedido(&self, execucao: &str, a: &Value) -> Result<(), Recusa> {
@@ -561,6 +574,17 @@ impl Controle {
         if CONFIRMACOES.iter().any(|c| obj.contains_key(*c)) {
             return Err(Recusa::negada(
                 "confirmação só vale pelo botão da pessoa, nunca dentro do pedido",
+            ));
+        }
+        let contrariada = self
+            .sessoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(execucao)
+            .is_some_and(|x| x.contrariada);
+        if contrariada {
+            return Err(Recusa::negada(
+                "a ação anterior não deu no que você esperava: use computador.capturar_tela e reveja o plano antes de agir",
             ));
         }
         if let Some(v) = obj.get("print") {
@@ -697,6 +721,9 @@ impl Controle {
         let m = &self.maquina;
         let a = &p.argumentos;
         let js = self.janelas_sem_alvo().map_err(Recusa::falhou)?;
+        // Lida antes de agir: um pedido torto não pode clicar primeiro e reclamar depois.
+        esperado::ler(a).map_err(Recusa::invalida)?;
+        let vista = Vista::de(&js);
         match p.acao.as_str() {
             "listar_janelas" => {
                 let v = regras.visiveis(&p.bot, &js, self.meu_pid);
@@ -737,7 +764,7 @@ impl Controle {
                 m.focar(j).map_err(Recusa::falhou)?;
                 self.marcar_alvo(&p.execucao, j.id);
                 std::thread::sleep(Duration::from_millis(300));
-                self.depois(p, passo, format!("Foquei \"{}\".", j.titulo), None)
+                self.depois(p, passo, format!("Foquei \"{}\".", j.titulo), None, &vista)
             }
             "capturar_tela" => {
                 let foco = self.janela_em_foco(&js)?;
@@ -779,6 +806,7 @@ impl Controle {
                 // Só marca o print quando ele vai mesmo ao modelo: uma recusa acima não pode
                 // invalidar o número do print anterior.
                 let n = self.marcar_visto(&p.execucao, hash);
+                self.marcar_contrariada(&p.execucao, false);
                 let caminho = self.guardar(p, passo, &png);
                 Ok(json!({
                     "texto": format!(
@@ -844,6 +872,7 @@ impl Controle {
                     passo,
                     format!("Cliquei em ({x},{y}) em \"{}\".", alvo.titulo),
                     antes.as_ref().map(|t| &t.imagem),
+                    &vista,
                 )
             }
             "digitar" => {
@@ -869,6 +898,7 @@ impl Controle {
                         foco.titulo
                     ),
                     antes.as_ref().map(|t| &t.imagem),
+                    &vista,
                 )
             }
             "tecla" => {
@@ -912,6 +942,7 @@ impl Controle {
                     passo,
                     format!("Apertei {combo} em \"{}\".", foco.titulo),
                     antes.as_ref().map(|t| &t.imagem),
+                    &vista,
                 )
             }
             outra => Err(Recusa::invalida(format!("ação desconhecida: {outra}"))),
@@ -926,6 +957,7 @@ impl Controle {
         passo: u32,
         mut texto: String,
         antes: Option<&image::RgbaImage>,
+        vista_antes: &Vista,
     ) -> Result<Value, Recusa> {
         let js = self.janelas_sem_alvo().unwrap_or_default();
         let foco = js.iter().find(|j| j.foco).cloned();
@@ -944,11 +976,13 @@ impl Controle {
         }
         let mut imagem_png = None;
         let mut print = None;
+        let mut efeito_visto = None;
         if let (false, Some(alvo)) = (bloqueado, &foco) {
             if let Ok(mut tela) = self.maquina.tela() {
                 if let Some(a) = antes {
                     let mudanca = regras::mudanca_na_tela(a, &tela.imagem);
                     let efeito = regras::efeito(mudanca);
+                    efeito_visto = Some(efeito);
                     rastro["tela_mudou"] = json!(mudanca > regras::MUDANCA_MINIMA);
                     rastro["mudanca"] = json!(mudanca);
                     rastro["efeito"] = json!(match efeito {
@@ -983,6 +1017,15 @@ impl Controle {
                     imagem_png = Some(base64::engine::general_purpose::STANDARD.encode(&png));
                 }
             }
+        }
+        if let Some(espera) = esperado::ler(&p.argumentos).map_err(Recusa::invalida)? {
+            let r = esperado::conferir(&espera, vista_antes, &Vista::de(&js), efeito_visto);
+            rastro["esperado"] = json!(r.nome());
+            texto.push_str(&esperado::aviso(&r));
+            self.marcar_contrariada(
+                &p.execucao,
+                matches!(r, esperado::Resultado::Contrariado(_)),
+            );
         }
         let mut v = json!({ "texto": texto, "dados": { "rastro": rastro } });
         if let Some(n) = print {
@@ -1521,6 +1564,30 @@ mod tests {
 
     fn aut(c: &Controle) -> String {
         format!("Bearer {}", c.token)
+    }
+
+    /// F78.6: o que o agente esperava não aconteceu, então ele não segue às cegas.
+    #[tokio::test]
+    async fn resultado_contrariado_trava_ate_capturar_a_tela() {
+        let (c, m, _, _d) = montar(false, true);
+        let agir = |acao: &'static str, args: Value| {
+            let c = c.clone();
+            async move { c.atender(Some(&aut(&c)), pedido(acao, args)).await }
+        };
+        let clicar = |tipo: &str| json!({"x": 100, "y": 100, "espera": {"tipo": tipo, "texto": "Salvar como"}});
+
+        assert!(agir("clicar", clicar("explode")).await.is_err());
+        assert!(m.feitos.lock().unwrap().is_empty(), "não pode clicar antes");
+
+        // A tela muda no primeiro clique da máquina falsa: o esperado se confirma.
+        let v = agir("clicar", clicar("tela_muda")).await.unwrap();
+        assert_eq!(v["dados"]["rastro"]["esperado"], "confirmado");
+        // No segundo nada muda.
+        let v = agir("clicar", clicar("abre_janela")).await.unwrap();
+        assert_eq!(v["dados"]["rastro"]["esperado"], "contrariado");
+        assert!(agir("digitar", json!({"texto": "oi"})).await.is_err());
+        agir("capturar_tela", json!({})).await.unwrap();
+        agir("digitar", json!({"texto": "oi"})).await.unwrap();
     }
 
     #[tokio::test]

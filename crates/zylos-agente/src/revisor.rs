@@ -376,6 +376,14 @@ pub fn piso(
     if let Some(x) = tem(NOME_ENVIAR).or_else(|| radical(&t, RADICAL_ENVIAR)) {
         return Some(Piso::EnviarParaFora(x));
     }
+    if let Some(i) = zylos_ferramentas::computador::intencao_grave(&perfil.nome, argumentos) {
+        let i = i.to_string();
+        return Some(match i.as_str() {
+            "pagar" => Piso::Pagar(i),
+            "apagar" => Piso::Apagar(i),
+            _ => Piso::EnviarParaFora(i),
+        });
+    }
     let mut cru = String::new();
     texto_dos_argumentos(argumentos, &mut cru);
     let texto = normalizar(&cru);
@@ -1167,6 +1175,22 @@ mod testes {
 
     fn sem_regra() -> SecaoAprovacao {
         SecaoAprovacao::default()
+    }
+
+    #[test]
+    fn intencao_grave_na_tela_e_piso() {
+        let clicar = |i: &str| {
+            piso(
+                &p("computador.clicar", Efeito::EscritaLocal),
+                &json!({"x": 1, "y": 2, "intencao": i}),
+                &sem_regra(),
+                None,
+            )
+        };
+        assert!(matches!(clicar("pagar"), Some(Piso::Pagar(_))));
+        assert!(matches!(clicar("apagar"), Some(Piso::Apagar(_))));
+        assert!(matches!(clicar("enviar"), Some(Piso::EnviarParaFora(_))));
+        assert_eq!(clicar("navegar"), None);
     }
 
     #[test]

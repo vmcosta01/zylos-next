@@ -6,7 +6,9 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::achados::{self, Leitura};
+use crate::achados::{self, Achado, Leitura};
+use crate::exclusoes::{self, Excluido};
+use crate::releitura;
 use crate::revisao::{MotivoPulo, Papel, Parecer, PedidoRevisao, Veredito};
 use crate::seguranca::{cortar_fim, mascarar};
 
@@ -112,6 +114,7 @@ impl RevisorCodigoHttp {
                 },
             },
             resolvidos: Vec::new(),
+            descartados: Vec::new(),
         };
         (p, 0.0)
     }
@@ -133,7 +136,6 @@ impl RevisorCodigoHttp {
         modelo: &str,
         pedido: &PedidoRevisao,
     ) -> Result<Chamada, String> {
-        let url = format!("{}/chat/completions", self.cfg.api.trim_end_matches('/'));
         // A chave do revisor nunca sai, nem se o próprio diff a trouxer.
         let corpo = if pedido.diff.contains(self.chave.as_str()) {
             let mut p = pedido.clone();
@@ -148,7 +150,47 @@ impl RevisorCodigoHttp {
                 self.lente(papel),
             )
         };
-        let bytes = serde_json::to_vec(&corpo).map_err(|e| format!("corpo inválido: {e}"))?;
+        self.enviar(modelo, &corpo).await
+    }
+
+    /// F78.8: relê os arquivos inteiros antes de deixar um achado travar o PR. Devolve também
+    /// quanto custou; falha na releitura não tira achado nenhum.
+    async fn reler(
+        &self,
+        modelo: &str,
+        achados: Vec<Achado>,
+        pedido: &PedidoRevisao,
+    ) -> (Vec<Achado>, Vec<Excluido>, f64) {
+        let conteudos: Vec<(String, String)> = pedido
+            .conteudos
+            .iter()
+            .map(|(c, t)| (c.clone(), self.limpar(t)))
+            .collect();
+        let Some(texto) = releitura::montar(&achados, &conteudos) else {
+            return (achados, Vec::new(), 0.0);
+        };
+        let corpo = corpo_de(modelo, self.cfg.max_tokens, releitura::INSTRUCOES, &texto);
+        match self.enviar(modelo, &corpo).await {
+            Ok(Chamada::Texto(resposta, _)) => {
+                let (ficam, saem) =
+                    releitura::aplicar(&self.limpar(&resposta), achados, &conteudos);
+                (ficam, saem, self.cfg.custo_por_revisao_usd)
+            }
+            Ok(Chamada::Ilegivel(e)) => {
+                tracing::warn!("releitura ilegível, os achados ficam: {}", self.limpar(&e));
+                (achados, Vec::new(), self.cfg.custo_por_revisao_usd)
+            }
+            Err(e) => {
+                tracing::warn!("releitura falhou, os achados ficam: {e}");
+                (achados, Vec::new(), 0.0)
+            }
+        }
+    }
+
+    /// Grava o recibo e faz o POST de um corpo pronto.
+    async fn enviar(&self, modelo: &str, corpo: &serde_json::Value) -> Result<Chamada, String> {
+        let url = format!("{}/chat/completions", self.cfg.api.trim_end_matches('/'));
+        let bytes = serde_json::to_vec(corpo).map_err(|e| format!("corpo inválido: {e}"))?;
         recibo_saida(&url, &bytes, &format!("provedor:{modelo}"))?;
         let resposta = self
             .cliente
@@ -232,7 +274,8 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
     }
 
     fn custo_estimado(&self, _papel: Papel) -> f64 {
-        self.cfg.custo_por_revisao_usd
+        // A revisão e, se algo travar, a releitura (F78.8).
+        self.cfg.custo_por_revisao_usd * 2.0
     }
 
     fn copias(&self) -> u8 {
@@ -267,10 +310,22 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
                         Ok(resto) => {
                             let mut leitura =
                                 ancorar(pedido, achados::ler_resposta(&self.limpar(resto), fim));
+                            let mut descartados = Vec::new();
                             if let Leitura::Revisado { achados, .. } = &mut leitura {
                                 crate::lentes::aplicar_teto(self.lente(papel), achados);
+                                let (ficam, fixos) = exclusoes::separar(std::mem::take(achados));
+                                let (ficam, relidos, gasto) =
+                                    self.reler(&modelo, ficam, pedido).await;
+                                *achados = ficam;
+                                descartados = fixos;
+                                descartados.extend(relidos);
+                                custo += gasto;
                             }
-                            leitura
+                            let parecer = Parecer {
+                                descartados,
+                                ..Parecer::de_leitura(papel, modelo, leitura)
+                            };
+                            return (parecer, custo);
                         }
                         Err(m) => {
                             motivo = self.limpar(&m);
@@ -409,6 +464,15 @@ pub fn montar_corpo(
     max_tokens: u32,
     lente: Option<&str>,
 ) -> serde_json::Value {
+    corpo_de(
+        modelo,
+        max_tokens,
+        &instrucoes(papel, lente),
+        &pedido_em_texto(pedido),
+    )
+}
+
+fn corpo_de(modelo: &str, max_tokens: u32, sistema: &str, usuario: &str) -> serde_json::Value {
     serde_json::json!({
         "model": modelo,
         "max_tokens": max_tokens,
@@ -416,8 +480,8 @@ pub fn montar_corpo(
         // corta com 502 a resposta longa que não mandou nenhum byte.
         "stream": true,
         "messages": [
-            {"role": "system", "content": instrucoes(papel, lente)},
-            {"role": "user", "content": pedido_em_texto(pedido)},
+            {"role": "system", "content": sistema},
+            {"role": "user", "content": usuario},
         ],
     })
 }
@@ -438,7 +502,7 @@ pub fn montar(
 #[cfg(test)]
 mod testes {
     use super::*;
-    use crate::achados::{Achado, Gravidade};
+    use crate::achados::Gravidade;
     use crate::modelo::{ArquivoMudado, StatusArquivo};
     use crate::revisao::Revisor;
 

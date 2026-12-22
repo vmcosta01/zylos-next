@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::conferir_digitado::{self, Conferencia};
+
 #[derive(Debug, thiserror::Error)]
 pub enum ErroCdp {
     #[error("não achei Chrome, Chromium nem Edge; defina ZYLOS_CHROME")]
@@ -631,6 +633,43 @@ impl Aba {
         }
         self.cmd("Input.insertText", json!({"text": texto})).await?;
         Ok(())
+    }
+
+    /// Limpa o campo, digita e relê (F78.7): se as letras saíram embaralhadas, digita mais uma
+    /// vez. Devolve o aviso para o agente, que nunca traz o valor do campo (pode ser senha).
+    pub async fn digitar_conferindo(
+        &self,
+        el: &Elemento,
+        texto: &str,
+    ) -> Resultado<Option<&'static str>> {
+        self.digitar(el, texto, true).await?;
+        let Some(antes) = self.conferir_campo(texto).await? else {
+            return Ok(None);
+        };
+        if antes != Conferencia::Embaralhado {
+            return Ok(conferir_digitado::aviso(antes, false));
+        }
+        self.digitar(el, texto, true).await?;
+        let depois = self.conferir_campo(texto).await?.unwrap_or(antes);
+        Ok(conferir_digitado::aviso(depois, true))
+    }
+
+    /// Compara o campo em foco com o texto pedido. `None` = o foco não está num campo com valor.
+    async fn conferir_campo(&self, texto: &str) -> Resultado<Option<Conferencia>> {
+        // Dá tempo para a página formatar o que recebeu.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let campo = self
+            .avaliar(
+                "(() => { const e = document.activeElement; return e && typeof e.value === 'string' ? {valor: e.value, maximo: e.maxLength} : null; })()",
+            )
+            .await?;
+        // `maxLength` é -1 quando o campo não tem limite.
+        let maximo = campo["maximo"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        Ok(campo["valor"]
+            .as_str()
+            .map(|lido| conferir_digitado::conferir(texto, lido, maximo)))
     }
 
     /// Aperta uma tecla especial (`Enter`, `Tab`, `Escape`).

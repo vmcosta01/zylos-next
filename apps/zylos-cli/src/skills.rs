@@ -4,12 +4,15 @@
 //! `zylos-cli skills buscar|importar` (F51.3, F51.5, F51.7): acha skills num catálogo (pasta
 //! ou repositório git) e instala uma como "não verificada", depois de mostrar a prévia e a
 //! pessoa confirmar.
+//!
+//! `zylos-cli skills escolha` (F78.9): o banco de prova da escolha.
 
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Subcommand};
 use zylos_ferramentas::{skills, skills_importar, skills_lock};
+use zylos_skills::escolha;
 
 #[derive(Args)]
 pub struct ArgsSkills {
@@ -27,6 +30,11 @@ enum AcaoSkills {
     },
     /// Mostra o que mudou desde o skills.lock (sai com erro se algo mudou)
     Conferir {
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
+    /// Mede se cada pedido de exemplo acha a skill certa e mostra as que se confundem
+    Escolha {
         #[arg(long)]
         pasta: Option<PathBuf>,
     },
@@ -98,6 +106,24 @@ pub fn rodar(a: ArgsSkills) -> Result<()> {
                 bail!("{total} diferença(s): confira e rode `zylos-cli skills travar`");
             }
             println!("Tudo igual ao {}.", skills_lock::ARQUIVO_LOCK);
+        }
+        AcaoSkills::Escolha { pasta } => {
+            let raizes = raizes(pasta)?;
+            let catalogo = skills::para_escolha(&skills::descobrir(&raizes, None));
+            let exemplos = skills::exemplos_de_escolha(&raizes).map_err(|e| anyhow!(e))?;
+            if exemplos.is_empty() {
+                println!("Nenhum pedido de exemplo ({}).", escolha::ARQUIVO_EXEMPLOS);
+            } else {
+                println!("{}", escolha::medir(&catalogo, &exemplos).relatorio());
+            }
+            for p in escolha::parecidas(&catalogo, escolha::LIMITE_PARECIDAS) {
+                println!(
+                    "Parecidas ({:.0}%): {} e {}",
+                    p.semelhanca * 100.0,
+                    p.a,
+                    p.b
+                );
+            }
         }
         AcaoSkills::Buscar { fonte, termo } => {
             let f = abrir_fonte(&fonte)?;

@@ -57,6 +57,7 @@ mod nfse;
 mod pergunta;
 mod politicas;
 mod portao;
+mod prescricao;
 mod problema;
 mod processo;
 mod provas_juridicas;
@@ -70,6 +71,7 @@ mod servico;
 mod sessao;
 mod skills;
 mod spec;
+mod sustenta;
 mod versao;
 
 use anyhow::{Context, Result};
@@ -355,6 +357,10 @@ enum Commands {
     Processo(processo::ArgsProcesso),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
+    /// Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
+    Prescricao(prescricao::ArgsPrescricao),
+    /// Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
+    Sustenta(sustenta::ArgsSustenta),
     /// Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
     DjenParte(djen_parte::ArgsDjenParte),
     /// NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
@@ -559,6 +565,8 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Citacoes(_)
  | Commands::Processo(_)
             | Commands::ProvasJuridicas(_)
+            | Commands::Prescricao(_)
+            | Commands::Sustenta(_)
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
             | Commands::Audiencia(_)
@@ -681,6 +689,10 @@ async fn principal() -> Result<()> {
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,
+        Commands::Sustenta(a) => {
+            std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
+        }
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }

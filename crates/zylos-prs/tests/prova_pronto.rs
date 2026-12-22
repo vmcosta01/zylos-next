@@ -569,6 +569,7 @@ impl zylos_prs::revisao::Revisor for RevisorFalso {
                 modelo: self.modelo(papel),
                 veredito,
                 resolvidos: vec![],
+                descartados: vec![],
             },
             0.0,
         )
@@ -776,6 +777,7 @@ impl zylos_prs::revisao::Revisor for RevisorEspiao {
                 modelo: self.modelo(papel),
                 veredito: zylos_prs::revisao::Veredito::Aprova,
                 resolvidos: vec![],
+                descartados: vec![],
             },
             0.0,
         )

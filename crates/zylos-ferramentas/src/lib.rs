@@ -351,7 +351,9 @@ impl Perfil {
 
     /// Assinatura de equivalência de uma chamada (para lembrar aprovações).
     pub fn assinatura(&self, argumentos: &Value) -> String {
-        if self.campos_equivalencia.is_empty() {
+        // Enviar, pagar ou apagar pela tela não fica lembrado: cada um pede o seu sim (F78.6).
+        let grave = computador::intencao_grave(&self.nome, argumentos).is_some();
+        if self.campos_equivalencia.is_empty() || grave {
             format!("{}|{}", self.nome, argumentos)
         } else {
             let vals: Vec<String> = self
