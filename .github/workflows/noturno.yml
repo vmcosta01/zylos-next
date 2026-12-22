@@ -373,6 +373,9 @@ jobs:
           ws="$RUNNER_WORKSPACE"
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
           export CARGO_TARGET_DIR="$ws/target-noturno"
+          # O runner herda as chaves de API do usuário do PC, e o ensaio se recusa a rodar com
+          # elas (é a trava certa). Tira as chaves só deste passo; só nomes, nenhum valor no log.
+          for v in $(compgen -e | grep -E '_KEY$|^ZYLOS_BOT$|^ANTHROPIC_API_KEY_GUARDADA$'); do unset "$v"; done
           cargo test -q -p zylos-exemplos --test ensaio || cargo test -q -j 1 -p zylos-exemplos --test ensaio
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
