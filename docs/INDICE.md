@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1036 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1039 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 158 | runbook 62, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
+| Operacionais | 159 | runbook 63, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 743 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 745 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,7 +28,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (67)
+- [Operação: runbooks](#operação-runbooks) (68)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
@@ -38,7 +38,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (399)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
-- [Outros documentos](#outros-documentos) (20)
+- [Outros documentos](#outros-documentos) (22)
 
 ## Manifesto e regras do agente
 
@@ -256,6 +256,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: o assimilador (zylos-assimilator)](../runbooks/rb-zylos-assimilador.md) · `runbooks/rb-zylos-assimilador.md`
 - [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md) · `runbooks/rb-zylos-audit-log.md`
 - [Runbook: zylos-auth (rb-zylos-auth)](../runbooks/rb-zylos-auth.md) · `runbooks/rb-zylos-auth.md`
+- [Runbook: zylos-bancada (F68.1)](../runbooks/rb-zylos-bancada.md) · `runbooks/rb-zylos-bancada.md`
 - [Runbook: Celular Android pareado com o zylos](../runbooks/rb-zylos-celular.md) · `runbooks/rb-zylos-celular.md`
 - [Runbook: zylos-channels](../runbooks/rb-zylos-channels.md) · `runbooks/rb-zylos-channels.md`
 - [Runbook: checagens automáticas do CI pelo `cargo xtask`](../runbooks/rb-zylos-checagens-ci.md) · `runbooks/rb-zylos-checagens-ci.md`
@@ -1162,6 +1163,8 @@ Arquivos que ainda não têm seção própria.
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
+- [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
+- [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
