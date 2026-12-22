@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 427 de 993 tarefas auditadas; 290 com código no master esperando teste real; 271 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 54 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67; o lote 52 somou o plano F71, 45 itens; o lote 53 trouxe código para a F77 (77.1 a 77.4) e a 68.1; o lote 54 trouxe itens da F39 (lote 1) e da F67 (lote 3))
+**Status geral:** 🟡 EM ANDAMENTO — 432 de 993 tarefas auditadas; 292 com código no master esperando teste real; 264 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 54 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67; o lote 52 somou o plano F71, 45 itens; o lote 53 trouxe código para a F77 (77.1 a 77.4) e a 68.1; o lote 54 trouxe itens da F39 (lote 1 e grupo D) e da F67 (lote 3))
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
@@ -91,7 +91,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F36 Lições do harness2 | 9 | 9 | 0 | 0 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 29 | 22 | 7 | 0 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 5 | 0 | 🔵 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 35 | 21 | 38 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
+| F39 Catálogo de repositórios | 95 | 40 | 23 | 31 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 8 | 7 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 1 | 16 | 0 | 🟡 | #205 (plano), #207 |
@@ -129,7 +129,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **993** | **427** | **290** | **271** | | |
+| **Total** | **993** | **432** | **292** | **264** | | |
 
 ---
 
@@ -779,7 +779,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.1 | Piso de caminhos protegidos acima de qualquer modo | ✅ | #155 | `piso_caminhos::tests::tabela_de_casos` (18 negados, 9 liberados, inclusive `../..` e `C:\`) | Opus 5.5 (GhostCLI) |
 | F39.2 | Comandos só de leitura (como ver o estado do git e procurar texto) rodam sem pedir aprovação, mas apagar arqui | 🟡 | #172 | — | — |
 | F39.3 | Quando a resposta é cortada, o bot avisa em vez de fingir que terminou | ✅ | #163 | `resposta_cortada*` em `tests/laco.rs` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
-| F39.4 | As regras de memória do item 34 | ⬜ | — | — | — |
+| F39.4 | As regras de memória do item 34 | ✅ | #475 | Em `crates/zylos-memgym`: ginásio de memória, `cargo run -p zylos-memgym -- sweep` grava `sweep-summary.json` (padrão 0,90, melhor 0,947); guardrails e empate testados | — |
 | F39.5 | Sessões longas gastam menos tokens por um jeito simples e previsível, sem alterar nada do histórico guardado | ✅ | #171 | — · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de minificar (niveis, idempotencia, historico intacto) passam. | — |
 | F39.6 | Se uma resposta é rejeitada, o usuário nunca vê o pedaço que já tinha aparecido na tela | ✅ | #163 | `resposta_descartada*`, `AoVivo::aplicar` no cockpit | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.7 | O portão do item 34 | ⬜ | — | — | — |
@@ -790,7 +790,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.13 | Quando um modelo mais fraco falha no meio da resposta, o sistema entende o tipo de problema (limite de uso, co | ✅ | #163 | `falhas::tests` em zylos-pensar | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.14 | Uma execução pai não termina "deixa por conta" enquanto um ajudante interno ainda está trabalhando | ✅ | #163 | `aviso_de_fechamento*`, cancelamento da filha em `subagentes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.15 | Cada modelo já nasce com sua ficha de limites (tamanho máximo, formato de raciocínio), então o primeiro uso é  | ⬜ | — | — | — |
-| F39.16 | O bot lembra fatos fixos sobre você (como "prefere Python" ou "fuso de Brasília") sem precisar achar a frase e | ⬜ | — | — | — |
+| F39.16 | O bot lembra fatos fixos sobre você (como "prefere Python" ou "fuso de Brasília") sem precisar achar a frase e | 🟡 | #475 | Em `crates/zylos-fatos/src/perfil.rs`: perfil com proveniência, curador adicionar/atualizar/descartar em JSON verificado; avaliação com 20 conversas sintéticas (perfil 19, busca crua 0) em `tests/avaliacao_perfil.rs` | aceite: ligado ao curador 32.6 e ao rastro real 14.5/14.6 |
 | F39.17 + F39.18 | Em conversas longas, conteúdo velho sai do contexto de forma mais inteligente, gastando menos sem piorar as re | ✅ | #171 | — · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de estimador, arquivo_contexto e busca_contexto passam; a meta de -30% e do item 44.1. | — |
 | F39.19 | Editar mensagens antigas da conversa não faz o desconto de custo do provedor se perder | ✅ | #171, #232 | `testes_break_even`; medição real no PC (12 execuções, economia ≈ 10×) | Opus 5.5 (GhostCLI) |
 | F39.20 | Se uma parte do "cérebro" do bot sair do ar, só ela degrada e o comando de diagnóstico mostra qual parte caiu | ⬜ | — | — | — |
@@ -815,7 +815,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.42 | No Windows, o histórico sobrevive a queda abrupta do processo | ⬜ | — | — | — |
 | F39.43 | Sessões muito longas abrem rápido e sem estourar RAM | ⬜ | — | — | — |
 | F39.44 | Portão da busca no CI (fixtures, MRR doc, linha de base, limiares) | ✅ | #155 | `cargo test -p zylos-rag --test avaliacao` com `evals/rag/limiares.json` | Opus 5.5 (GhostCLI) |
-| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2 | ⬜ | — | — | — |
+| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2 | 🟡 | #475 | Em `crates/zylos-medicao`: `zylos-medicao sessao` (tokens e custo a partir do `usage`) e `zylos-medicao portao julgar` (baseline da mesma máquina, MAD/IQR, regressão acima de 5% reprova); testes do crate | aceite: rodada real de sessão completa no noturno (39.45; a 39.46 já tem o portão testado) |
 | F39.47 | "Onde isso é definido e o que quebra se eu mudar" em uma chamada, sem depender de LSP ativo | ⬜ | — | — | — |
 | F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | 🟡 | #172 | — | — |
 | F39.49 | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar  | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `zylos_approval` (filtro `relogio`): relogio recuado nao ressuscita aprovacao vencida | — |
@@ -829,11 +829,11 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.57 | Comandos com `$()`, aspas e wrappers deixam de ser classificados por regex enganável | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `banco_200`: banco_200 e disfarces aprovados | — |
 | F39.58 + F39.59 | Recibos e respostas citam fatos por digest com fingerprint canônico, verificáveis de fora / Recibo prova qual  | 🟡 | #172 | — | — |
 | F39.60 | Login no desktop/CLI não pode ser sequestrado por outro processo local | ⬜ | — | — | — |
-| F39.61 | O agente lembra "por que" e de que tipo é cada memória: preferências e decisões voltam primeiro no contexto, e | ⬜ | — | — | — |
-| F39.62 | Perguntas do tipo "o que era verdade naquela época" têm resposta | ⬜ | — | — | — |
+| F39.61 | O agente lembra "por que" e de que tipo é cada memória: preferências e decisões voltam primeiro no contexto, e | ✅ | #475 | Em `crates/zylos-evolucao/src/tipo_memoria.rs`: classificador de tipo e confiança, 100 frases de teste com acerto ≥ 90%; `memoria.rs` grava `[tipo 0.NN]` e põe preferências e decisões primeiro | — |
+| F39.62 | Perguntas do tipo "o que era verdade naquela época" têm resposta | ✅ | #475 | Em `crates/zylos-fatos/src/grafo.rs`: grafo de fatos bitemporal com `as_of`, teste com 4 conexões concorrentes; ligado ao laço (`crates/zylos-agente/src/f52_armazem.rs`) e a `GET /api/v1/fatos/:bot/historico?as_of=` em `apps/zylos-gateway/src/rastro_api.rs`, com teste antes e depois de esquecer | — |
 | F39.63 | O agente conhece a estrutura do projeto de memória (quem chama o quê, o que depende de quê) sem precisar de fe | ⬜ | — | — | — |
 | F39.64 | Buscas de memória trazem o que importa, e não só o texto mais parecido | ⬜ | — | — | — |
-| F39.65 | Menos falha intermitente na instalação/local do RAG local (ONNX) | ⬜ | — | — | — |
+| F39.65 | Menos falha intermitente na instalação/local do RAG local (ONNX) | ✅ | #475 | Em `crates/zylos-rag/src/cache_modelos.rs`: esqueleto do cache apagado antes do download; passo "Cache de modelos completo" no CI (`tests/cache_modelos.rs`) | — |
 | F39.66 | Os programas do zylos no computador não quebram em versões antigas do Linux | ⬜ | — | — | — |
 | F39.67 | Testes que passam realmente rodaram | ⬜ | — | — | — |
 | F39.68 | O zylos audita o que um agente externo fez (arquivos tocados, custo) sem depender só da palavra do agente | 🟡 | #172 | — | — |
@@ -850,7 +850,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.81 | Os testes da tela do sistema param de falhar por sorte: eles esperam a confirmação real do sistema em vez de e | 🟡 | #174 | PR merged no master | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | F39.82 | Duas mudanças na mesma tela param de brigar no git antes de chegar ao teste automático | ⬜ | — | — | — |
 | F39.83 | O modo sem tela (`zylos -p`) nasce testado: a saída em texto estruturado é conferida antes e depois do fim do  | ⬜ | — | — | — |
-| F39.84 | Menos noites pagas perdidas: erros de coordenação são pegos num ensaio sem internet, antes da rodada de verdad | ⬜ | — | — | — |
+| F39.84 | Menos noites pagas perdidas: erros de coordenação são pegos num ensaio sem internet, antes da rodada de verdad | ✅ | #475 | Em `examples/tests/ensaio.rs`: 6 testes sem rede (falha do provedor, checkpoint e retomada, edição de plano, espera, trabalho pousado) e passo "Ensaio sem rede (F39.84)" no `noturno.yml` antes do passo pago | — |
 | F39.85 | Subagentes e agentes de código com limite provado por testes, não só prometido: nada de escrita, terminal ou c | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `limites_subagente`: escrita, terminal e codigo negados em todos os modos | — |
 | F39.86 | O ganho do coordenador deixa ser "achismo": é comparado com um agente único em 10 tarefas, com resultado no re | ⬜ | — | — | — |
 | F39.87 | "O encerramento ajudou?" vira curva com pontos conferidos | ⬜ | — | — | — |
@@ -5716,3 +5716,25 @@ Revisão do Opus: achados reais corrigidos (registro vencido impedia novo regist
 - 🟡 67.1 Ganchos `WH_MOUSE_LL`/`WH_KEYBOARD_LL` no Windows numa thread própria: mouse físico andou >6 px, botão, rolagem ou tecla da pessoa → agente parado 3 s; eventos injetados ignorados pela marca do sistema e o cursor movido pelo agente fica numa janela de "injetando". Teste: `tecla_ou_clique_fisico_da_pessoa_pausa_o_agente` (com evento simulado). O Esc único já para tudo (19.G2), então o "Esc duas vezes" não foi preciso. Aceite no PC real no fim do projeto.
 - Rascunhos: claude-sonnet-5-5 (67.8, 67.9) e gpt-6-astra (ganchos; corrigida a flag do mouse, `LLMHF_INJECTED`) pela GhostCLI. Revisão: claude-opus-5-5, 10 achados; 2 ajustes aplicados (texto do print novo depois da ação, "confirmada"), os outros conferidos e descartados (print opcional de propósito, ordem das recusas, folga do mouse).
 - Testes: `cargo test -p zylos-desktop-app --lib computador` (36 ok), `cargo test -p zylos-ferramentas --lib computador`, `cargo test -p zylos-gateway --test referencia_ferramentas` (docs/ferramentas.md regerado), clippy sem avisos no Linux e em `--target x86_64-pc-windows-gnu`.
+
+### 2026-12-22 — F39 grupo D: memória e medição (39.4, 39.16, 39.45, 39.46, 39.61, 39.62, 39.65, 39.84)
+
+Método: cada item escrito pelo GPTAstra numa conversa nova da GhostCLI, revisado pelo Opus 5.5 (modelo diferente), corrigido e revisado de novo antes de seguir. Detalhes em `docs/memoria-e-medicao.md`.
+
+- ✅ F39.61: classificador de tipo e confiança (`zylos-evolucao/src/tipo_memoria.rs`), 100 frases de teste, >= 12 por tipo, acerto >= 90%; `memoria.rs` grava `- [tipo 0.NN]` e põe preferências e decisões primeiro no prompt (formato antigo continua lido).
+- ✅ F39.62: grafo de fatos bitemporal (`zylos-fatos/src/grafo.rs`), consulta `as_of`, inserção idempotente, expiração por arquivo+commit, teste com 4 conexões concorrentes. Ligado ao laço (PR #475): ao aprender e ao esquecer, os fatos da F52 viram afirmações/retratações no grafo do bot; `GET /api/v1/fatos/:bot/historico?as_of=` responde o que valia no instante; teste confere o fato antes e depois de esquecer.
+- 🟡 F39.16: perfil com proveniência (`zylos-fatos/src/perfil.rs`), curador com adicionar/atualizar/descartar em JSON verificado; avaliação com 20 conversas sintéticas: perfil 19, busca crua 0. Falta ligar no curador 32.6 e no rastro real 14.5/14.6.
+- ✅ F39.4: ginásio de memória (`zylos-memgym`), `cargo run -p zylos-memgym -- sweep` grava `sweep-summary.json`; padrão nota 0,90, melhor 0,947 (limite_prompt menor); guardrails e empate mantendo o padrão testados.
+- 🟡 F39.45: relatório de tokens e custo de sessão completa a partir do `usage` (`zylos-medicao sessao`), recall por fronteira de palavra. Falta a rodada real no noturno.
+- ✅ F39.46: portão de desempenho (`zylos-medicao portao julgar`), exige baseline da mesma classe de máquina, rejeita amostra instável por MAD/IQR, regressão > 5% falha, bench sumido ou sem baseline falha.
+- ✅ F39.65: cache de modelos do RAG (`zylos-rag/src/cache_modelos.rs`): esqueleto apagado antes do download; passo de CI "Cache de modelos completo".
+- ✅ F39.84: ensaio sem rede (`examples/tests/ensaio.rs`, 6 testes) e passo "Ensaio sem rede (F39.84)" no noturno antes do passo pago; recusa rodar com chave real no ambiente.
+
+Revisões recusadas (com motivo):
+- Contagem de casos do classificador apontada pelo revisor estava errada: o teste conta 100 frases e >= 12 por tipo.
+- Retry manual de SQLITE_BUSY dispensado: busy_timeout de 5 s e transação IMMEDIATE já esperam; o teste concorrente passa.
+- Fallback de data sem espaço no arquivo de memória dispensado: o formato é gerado pelo próprio zylos.
+- Ginásio: `recuperar` devolve o ranking inteiro de propósito; o corte por `limite_prompt` fica em `montar_prompt` (desenho decidido). A paridade de restart já compara com uma instância nova carregada do JSON.
+- Portão: baseline instável reprova o bench (o motivo `Instavel` vale para os dois lados); mantido.
+
+Resgate (2026-12-22, PR #475, substitui o rascunho #168): juntado com o master atual (39.61 agora convive com o recibo da F56.2: recibo conferido antes da escolha por prioridade), ensaio ajustado aos campos novos, runbook dos pacotes novos. Ligação do grafo rascunhada pelo GPTAstra e revisada pelo Opus; achados corrigidos: tipo "preferência" com acento, empate por dia volta a pôr a mais nova primeiro, pânico na leitura do grafo vira aviso.
