@@ -18913,6 +18913,7 @@ dependencies = [
  "zylos-repo-armadilha",
  "zylos-sandbox",
  "zylos-skills",
+ "zylos-vault",
 ]
 
 [[package]]
@@ -19553,11 +19554,16 @@ dependencies = [
 name = "zylos-juridico"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
+ "flate2",
+ "hex",
  "regex",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
 ]

@@ -28,12 +28,61 @@ pub enum AcaoCaso {
     QuemSabia { declaracao: String },
     /// Desfaz uma aresta (contradição, sabia_de, participação) sem apagá-la
     Invalidar { aresta: i64, motivo: String },
+    /// Prazo de guarda do caso: define, mostra o que venceu, apaga o vencido ou apaga tudo agora
+    Guarda {
+        /// A pasta do caso
+        #[arg(long)]
+        pasta: PathBuf,
+        /// Dias de guarda a partir de hoje (define a guarda)
+        #[arg(long)]
+        dias: Option<u32>,
+        #[arg(long)]
+        motivo: Option<String>,
+        /// Padrões dos rascunhos (prefixo* ou *.ext)
+        #[arg(long, value_delimiter = ',')]
+        rascunhos: Vec<String>,
+        #[arg(long)]
+        dias_rascunho: Option<u32>,
+        #[arg(long)]
+        apagar_vencidos: bool,
+        #[arg(long)]
+        apagar_agora: bool,
+        /// Confirma que pode apagar (sem isto, só mostra)
+        #[arg(long)]
+        sim: bool,
+    },
 }
 
 pub fn rodar(a: ArgsCaso, json: bool) -> Result<i32> {
+    // A guarda mexe só na pasta do caso: não abre nem cria o banco.
+    let acao = match a.acao {
+        AcaoCaso::Guarda {
+            pasta,
+            dias,
+            motivo,
+            rascunhos,
+            dias_rascunho,
+            apagar_vencidos,
+            apagar_agora,
+            sim,
+        } => {
+            return guarda(
+                pasta,
+                dias,
+                motivo,
+                rascunhos,
+                dias_rascunho,
+                apagar_vencidos,
+                apagar_agora,
+                sim,
+                json,
+            );
+        }
+        outra => outra,
+    };
     let mut caso =
         Caso::abrir(&a.banco).with_context(|| format!("abrindo {}", a.banco.display()))?;
-    match a.acao {
+    match acao {
         AcaoCaso::Chave { chave, descricao } => {
             caso.adicionar_chave(&chave, &descricao)?;
             println!("chave '{chave}' cadastrada");
@@ -106,6 +155,80 @@ pub fn rodar(a: ArgsCaso, json: bool) -> Result<i32> {
                 return Ok(1);
             }
         }
+        // Tratada acima, antes de abrir o banco.
+        AcaoCaso::Guarda { .. } => {}
     }
+    Ok(0)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "cada argumento é uma opção do comando `zylos caso guarda`"
+)]
+fn guarda(
+    pasta: PathBuf,
+    dias: Option<u32>,
+    motivo: Option<String>,
+    rascunhos: Vec<String>,
+    dias_rascunho: Option<u32>,
+    apagar_vencidos: bool,
+    apagar_agora: bool,
+    sim: bool,
+    json: bool,
+) -> Result<i32> {
+    // data local do dia
+    let hoje = chrono::Local::now().date_naive();
+    if apagar_agora {
+        let m = motivo.clone().context("apagar_agora exige --motivo")?;
+        if !sim {
+            println!("apagaria TUDO de {}; repita com --sim", pasta.display());
+            return Ok(1);
+        }
+        let n = zylos_juridico::guarda::apagar_agora(&pasta, hoje, &m)
+            .context("falha ao apagar tudo")?;
+        println!("apagados {n} arquivo(s); ficou o registro da exclusão");
+        return Ok(0);
+    }
+    if let Some(d) = dias {
+        let m = motivo.clone().context("define a guarda com --motivo")?;
+        let g = zylos_juridico::guarda::definir(&pasta, hoje, d, &m, &rascunhos, dias_rascunho)
+            .context("falha ao definir guarda")?;
+        println!("guarda até {} ({})", g.guardar_ate, g.motivo);
+        return Ok(0);
+    }
+    let v = zylos_juridico::guarda::vencidos(&pasta, hoje).context("falha ao listar vencidos")?;
+    if json && !apagar_vencidos {
+        let g = zylos_juridico::guarda::ler(&pasta).context("falha ao ler guarda")?;
+        let arquivos: Vec<String> = v.arquivos.iter().map(|a| a.display().to_string()).collect();
+        let out = serde_json::json!({"guarda": g, "vencidos": {"caso_inteiro": v.caso_inteiro, "arquivos": arquivos}});
+        println!(
+            "{}",
+            serde_json::to_string(&out).context("falha ao serializar JSON")?
+        );
+        return Ok(0);
+    }
+    match zylos_juridico::guarda::ler(&pasta).context("falha ao ler guarda")? {
+        Some(g) => println!("guarda até {} ({})", g.guardar_ate, g.motivo),
+        None => println!("sem guarda definida"),
+    }
+    if v.caso_inteiro {
+        println!("caso inteiro vencido");
+    } else {
+        for a in &v.arquivos {
+            println!("vencido: {}", a.display());
+        }
+    }
+    if !apagar_vencidos {
+        return Ok(0);
+    }
+    if !sim {
+        println!(
+            "isto apagaria {} arquivo(s); repita com --sim",
+            v.arquivos.len()
+        );
+        return Ok(1);
+    }
+    let n = zylos_juridico::guarda::apagar(&pasta, &v, hoje).context("falha ao apagar vencidos")?;
+    println!("apagados {n}");
     Ok(0)
 }

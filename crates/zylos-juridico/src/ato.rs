@@ -12,6 +12,8 @@
 //! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota; nenhuma menção que o
 //!    verificador não leu; acervo em ordem.
 //! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
+//! 6. **Contraditório** (F66.10): juiz e adversário, em modelos diferentes, tentam derrubar o ato;
+//!    toda divergência precisa de resposta ([`crate::contraditorio`]).
 //!
 //! O estado é um JSON simples, para o agente e a pessoa lerem e versionarem.
 
@@ -96,6 +98,8 @@ pub struct Ato {
     pub enfrentamentos: Vec<(String, String)>,
     #[serde(default)]
     pub conferencias: Vec<Conferencia>,
+    #[serde(default)]
+    pub contraditorio: crate::contraditorio::Contraditorio,
 }
 
 /// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
@@ -284,6 +288,10 @@ pub struct Manifesto {
     pub mencoes_nao_lidas: usize,
     pub acervo_degradado: bool,
     pub voz_pontos: u32,
+    /// Números, datas e valores da peça sem apoio no caso (F66.8); vazio sem caso.
+    pub numeros_sem_apoio: Vec<String>,
+    /// Juiz e adversário rodaram e toda divergência foi respondida.
+    pub contraditorio_fechado: bool,
     /// Tudo verde.
     pub pronto: bool,
     /// O que falta, em frases.
@@ -292,6 +300,16 @@ pub struct Manifesto {
 
 /// Monta o manifesto do documento contra o estado do ato e o acervo de normas.
 pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
+    manifesto_com_apoios(ato, documento, acervo, None)
+}
+
+/// Como `manifesto`, e com `apoios` (textos do caso) reprova número, data ou valor sem apoio.
+pub fn manifesto_com_apoios(
+    ato: &Ato,
+    documento: &str,
+    acervo: &Acervo,
+    apoios: Option<&[String]>,
+) -> Manifesto {
     let questoes_pendentes = ato.pendencias();
     let teses_orfas = ato.teses_orfas();
     let secoes_sem_ancora: Vec<String> = ato
@@ -364,6 +382,25 @@ pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
             voz.pontos
         ));
     }
+    for f in ato.contraditorio.falta() {
+        falta.push(format!("contraditório: {f}"));
+    }
+
+    let numeros_sem_apoio: Vec<String> = apoios
+        .map(|a| {
+            crate::prosa::sem_apoio(documento, a)
+                .into_iter()
+                .map(|n| n.bruto)
+                .collect()
+        })
+        .unwrap_or_default();
+    if !numeros_sem_apoio.is_empty() {
+        falta.push(format!(
+            "{} número(s), data(s) ou valor(es) sem apoio no caso: {}",
+            numeros_sem_apoio.len(),
+            numeros_sem_apoio.join(", ")
+        ));
+    }
     Manifesto {
         portao_aberto: ato.portao_aberto(),
         pronto: falta.is_empty(),
@@ -375,6 +412,8 @@ pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
         mencoes_nao_lidas: r.nao_classificadas.len(),
         acervo_degradado: r.acervo_degradado,
         voz_pontos: voz.pontos,
+        numeros_sem_apoio,
+        contraditorio_fechado: ato.contraditorio.fechado(),
         falta,
     }
 }
@@ -449,6 +488,17 @@ mod tests {
         assert!(!m.pronto);
         assert_eq!(m.questoes_pendentes, ["q1"]);
         a.decidir("q1", "procedente", "Juíza Fulana")?;
+        // F66.10: sem juiz e adversário o contraditório segura o ato.
+        assert!(!manifesto(&a, DOC, &acervo()).contraditorio_fechado);
+        use crate::contraditorio::Papel;
+        assert!(a
+            .contraditorio
+            .registrar(Papel::Juiz, "modelo-a", &[])
+            .is_ok());
+        assert!(a
+            .contraditorio
+            .registrar(Papel::Adversario, "modelo-b", &[])
+            .is_ok());
         let m = manifesto(&a, DOC, &acervo());
         assert!(m.pronto, "{:?}", m.falta);
         Ok(())
@@ -482,6 +532,15 @@ mod tests {
             "Juíza Fulana",
             "conferido na redação vigente",
         )?;
+        assert!(!manifesto(&a, &doc, &acervo()).contraditorio_fechado);
+        assert!(a
+            .contraditorio
+            .registrar(crate::contraditorio::Papel::Juiz, "modelo-a", &[])
+            .is_ok());
+        assert!(a
+            .contraditorio
+            .registrar(crate::contraditorio::Papel::Adversario, "modelo-b", &[])
+            .is_ok());
         assert!(manifesto(&a, &doc, &acervo()).pronto);
         // Seção que não está no documento.
         let sem = DOC.replace("II - FUNDAMENTAÇÃO", "II. FUNDAMENTOS");
@@ -489,6 +548,15 @@ mod tests {
         // Voz de máquina.
         let voz = DOC.replace("Julgo procedente", "Em conclusão, julgo procedente");
         assert!(manifesto(&a, &voz, &acervo()).voz_pontos > 0);
+        // Valor sem apoio no caso (F66.8).
+        let valor = format!("{doc}\nCondeno ao pagamento de R$ 7.777,00.");
+        let mut apoios = vec![doc.clone()];
+        let m = manifesto_com_apoios(&a, &valor, &acervo(), Some(&apoios));
+        assert_eq!(m.numeros_sem_apoio, ["R$ 7.777,00"]);
+        assert!(!m.pronto);
+        apoios.push("R$ 7.777,00".into());
+        let m = manifesto_com_apoios(&a, &valor, &acervo(), Some(&apoios));
+        assert!(m.numeros_sem_apoio.is_empty());
         Ok(())
     }
 
