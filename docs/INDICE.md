@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1040 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1043 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 159 | runbook 63, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
+| Operacionais | 161 | runbook 65, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 746 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 747 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,11 +28,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (68)
+- [Operação: runbooks](#operação-runbooks) (70)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (37)
+- [Guias por tema](#guias-por-tema) (38)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (399)
@@ -128,7 +128,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F61)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F77)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -242,6 +242,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Fase 7A: Verificação de Provas (Proof Verification) — Runbook Zylos-Next](../runbooks/fase7a-proof-verification.md) · `runbooks/fase7a-proof-verification.md`
 - [Fase 7C: Sentinel AIOps — Runbook Zylos-Next](../runbooks/fase7c-sentinel-aiops.md) · `runbooks/fase7c-sentinel-aiops.md`
 - [Runbook: Finance CSV Skill — Operação e Troubleshooting](../runbooks/finance-csv-skill.md) · `runbooks/finance-csv-skill.md`
+- [Runbook: memória e medição (F39, grupo D)](../runbooks/memoria-e-medicao.md) · `runbooks/memoria-e-medicao.md`
 - [Runbook: Parallel Search MCP (Task 4.2.3)](../runbooks/parallel-search-mcp.md) · `runbooks/parallel-search-mcp.md`
 - [POP: CRDT Conflict Resolution (pop-crdt-conflict-resolve)](../runbooks/pop-crdt-conflict-resolve.md) · `runbooks/pop-crdt-conflict-resolve.md`
 - [POP — Validação dos Health Checks do Gateway (Procedimento Operacional Padrão)](../runbooks/pop-health-check-validation.md) · `runbooks/pop-health-check-validation.md`
@@ -262,6 +263,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: checagens automáticas do CI pelo `cargo xtask`](../runbooks/rb-zylos-checagens-ci.md) · `runbooks/rb-zylos-checagens-ci.md`
 - [Runbook: CI & Release — build, testes e release do zylos-next](../runbooks/rb-zylos-ci-release.md) · `runbooks/rb-zylos-ci-release.md`
 - [RB-zylos-computer-view: Runbook Operacional](../runbooks/rb-zylos-computer-view.md) · `runbooks/rb-zylos-computer-view.md`
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.4)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
 - [Runbook: delegar trabalho a modelos da GhostCLI](../runbooks/rb-zylos-delegar-ghostcli.md) · `runbooks/rb-zylos-delegar-ghostcli.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
 - [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
@@ -420,6 +422,7 @@ Documentação de referência de cada área do produto.
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
 - [O zylos como servidor MCP (F27A)](mcp.md) · `docs/mcp.md`
+- [Memória e medição (F39, grupo D)](memoria-e-medicao.md) · `docs/memoria-e-medicao.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
 - [Mods do zylos (F41)](mods.md) · `docs/mods.md`

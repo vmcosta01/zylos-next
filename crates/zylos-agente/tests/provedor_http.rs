@@ -344,3 +344,63 @@ async fn reset_longe_demais_sobe_na_hora() {
     assert!(t.elapsed() < Duration::from_secs(2));
     assert_eq!(s.vez.load(Ordering::SeqCst), 1);
 }
+
+/// F39.95: o provedor recusou o conteúdo uma vez; o mesmo conteúdo não vai de novo à rede.
+#[tokio::test]
+async fn conteudo_recusado_nao_vai_de_novo_ao_provedor() {
+    let vezes = Arc::new(AtomicUsize::new(0));
+    let v = vezes.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move || {
+            let v = v.clone();
+            async move {
+                v.fetch_add(1, Ordering::SeqCst);
+                Json(json!({
+                    "choices": [{
+                        "message": {"role": "assistant", "content": ""},
+                        "finish_reason": "content_filter"
+                    }],
+                    "usage": {"prompt_tokens": 30, "completion_tokens": 0}
+                }))
+            }
+        }),
+    );
+    let end = subir(app).await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let pedido = |extra: &str| {
+        vec![
+            zylos_pensar::conversa::Mensagem::usuario(extra),
+            zylos_pensar::conversa::Mensagem::usuario(
+                "um conteúdo que este provedor recusa sempre",
+            ),
+        ]
+    };
+    let r1 = c
+        .pensar("s", &pedido("primeira conversa"), &[])
+        .await
+        .unwrap();
+    assert_eq!(
+        r1.motivo_parada,
+        zylos_pensar::conversa::MotivoParada::Recusa
+    );
+    assert_eq!(vezes.load(Ordering::SeqCst), 1);
+    let r2 = c.pensar("s", &pedido("outra conversa"), &[]).await.unwrap();
+    assert_eq!(
+        r2.motivo_parada,
+        zylos_pensar::conversa::MotivoParada::Recusa
+    );
+    assert!(r2.texto().contains("já recusou"), "{}", r2.texto());
+    assert_eq!(vezes.load(Ordering::SeqCst), 1, "não podia ter ido à rede");
+    // Conteúdo novo vai normalmente.
+    c.pensar(
+        "s",
+        &[zylos_pensar::conversa::Mensagem::usuario(
+            "outra pergunta qualquer, bem diferente",
+        )],
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(vezes.load(Ordering::SeqCst), 2);
+}

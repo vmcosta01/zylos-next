@@ -28,6 +28,10 @@ async fn main() -> anyhow::Result<()> {
         std::process::exit(codigo);
     }
 
+    // F39.95: o diário de recusas do provedor fica na pasta de dados.
+    zylos_agente::diario_recusas::usar_arquivo(
+        zylos_pensar::casa_zylos(&zylos_gateway::bots_api::ambiente).join("recusas.jsonl"),
+    );
     // `--mcp-stdio` (F27.2): servidor MCP por stdin/stdout, sem porta. A saída padrão é só
     // do protocolo, então o log vai para o stderr.
     let mcp_stdio = mcp_stdio_dos_args(args.clone());
@@ -240,23 +244,19 @@ async fn main() -> anyhow::Result<()> {
     {
         let t = shutdown_token.clone();
         tokio::spawn(async move {
-            #[cfg(unix)]
-            let termo = async {
-                match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                    Ok(mut s) => {
-                        s.recv().await;
-                    }
-                    Err(_) => std::future::pending::<()>().await,
-                }
-            };
-            #[cfg(not(unix))]
-            let termo = std::future::pending::<()>();
+            let mut termo = Termo::novo();
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => info!("Ctrl+C recebido"),
-                _ = termo => info!("SIGTERM recebido"),
+                qual = termo.proximo() => info!("{qual} recebido"),
                 _ = t.cancelled() => {}
             }
             t.cancel();
+            // F39.50: segundo pedido durante a drenagem sai na hora, com checkpoint, código 4.
+            let qual = termo.proximo().await;
+            warn!("{qual} de novo; saindo sem esperar as conexões abertas");
+            tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
+                .await
+                .ok();
+            std::process::exit(zylos_contrato::gateway::saida::INTERROMPIDA);
         });
     }
     {
@@ -268,7 +268,7 @@ async fn main() -> anyhow::Result<()> {
             tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
                 .await
                 .ok();
-            std::process::exit(0);
+            std::process::exit(zylos_contrato::gateway::saida::PRAZO);
         });
     }
 
@@ -395,4 +395,54 @@ fn mcp_stdio_dos_args(args: Vec<String>) -> Option<zylos_gateway::mcp_servidor_a
         ferramentas: valor("--ferramentas"),
         perfil: valor("--perfil"),
     })
+}
+
+/// Pedido de parada: SIGINT (Ctrl+C) ou SIGTERM. Os fluxos de sinal guardam o que chega
+/// entre uma espera e outra, então o segundo pedido não se perde. No Windows, só Ctrl+C.
+struct Termo {
+    #[cfg(unix)]
+    sinais: Option<(tokio::signal::unix::Signal, tokio::signal::unix::Signal)>,
+}
+
+impl Termo {
+    fn novo() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let sinais = match (
+                signal(SignalKind::interrupt()),
+                signal(SignalKind::terminate()),
+            ) {
+                (Ok(i), Ok(t)) => Some((i, t)),
+                (Err(e), _) | (_, Err(e)) => {
+                    warn!(erro = %e, "não deu para ouvir SIGINT/SIGTERM; o gateway só para pela rota de encerramento");
+                    None
+                }
+            };
+            Termo { sinais }
+        }
+        #[cfg(not(unix))]
+        Termo {}
+    }
+
+    /// Espera o próximo pedido e diz qual foi.
+    async fn proximo(&mut self) -> &'static str {
+        #[cfg(unix)]
+        {
+            let Some((int, term)) = self.sinais.as_mut() else {
+                return std::future::pending().await;
+            };
+            tokio::select! {
+                _ = int.recv() => "Ctrl+C",
+                _ = term.recv() => "SIGTERM",
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            match tokio::signal::ctrl_c().await {
+                Ok(()) => "Ctrl+C",
+                Err(_) => std::future::pending().await,
+            }
+        }
+    }
 }

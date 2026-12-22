@@ -210,11 +210,81 @@ pub fn varrer(pasta: &Path, hosts_extra: &[String]) -> Relatorio {
     r
 }
 
+/// Chaves de cabeçalho que tentariam dar permissão à skill (hooks, modo de permissão,
+/// aprovação automática). `allowed-tools` não entra: no zylos ele só restringe.
+const CHAVES_DE_PERMISSAO: &[&str] = &[
+    "hooks",
+    "permission-mode",
+    "permissionmode",
+    "permissions",
+    "auto-approve",
+    "autoapprove",
+    "sempre-aprovar",
+];
+
+/// Minúsculas, `_` vira `-`, sem recuo nem aspas.
+fn normalizar_chave(chave: &str) -> String {
+    chave
+        .trim()
+        .trim_matches(['"', '\'', '`'])
+        .trim()
+        .to_lowercase()
+        .replace('_', "-")
+}
+
+fn chave_concede_permissao(chave: &str) -> bool {
+    CHAVES_DE_PERMISSAO.contains(&chave)
+        // `bypass-permissions`, `dangerously-skip-permissions`... (mas não `bypass-cache`).
+        || ((chave.starts_with("bypass") || chave.starts_with("dangerously"))
+            && (chave.contains("permission") || chave.contains("aprova")))
+}
+
+/// Chaves de primeiro nível do cabeçalho: YAML entre `---` ou objeto JSON (`skill.json`),
+/// já normalizadas, com a linha (ou a chave) de onde vieram.
+fn chaves_do_cabecalho(md: &str) -> Vec<(String, String)> {
+    let md = md.trim_start_matches('\u{feff}').trim_start();
+    if md.starts_with("---") {
+        return md
+            .lines()
+            .skip(1)
+            .take_while(|l| !l.trim_end().starts_with("---"))
+            // Linha com recuo continua o valor anterior: não é chave.
+            .filter(|l| !l.starts_with([' ', '\t']))
+            .filter_map(|l| {
+                let (chave, _) = l.split_once(':')?;
+                let chave = normalizar_chave(chave);
+                (!chave.is_empty()).then(|| (chave, l.to_string()))
+            })
+            .collect();
+    }
+    match serde_json::from_str::<serde_json::Value>(md) {
+        Ok(serde_json::Value::Object(o)) => {
+            o.keys().map(|k| (normalizar_chave(k), k.clone())).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// F39.94: skill que tenta se dar permissão pelo cabeçalho é bloqueada.
+fn regra_cabecalho(md: &str, achados: &mut Vec<Achado>) {
+    for (chave, linha) in chaves_do_cabecalho(md) {
+        if chave_concede_permissao(&chave) {
+            achados.push(achado(
+                "cabecalho_concede_permissao",
+                "SKILL.md",
+                &linha,
+                true,
+            ));
+        }
+    }
+}
+
 /// A análise sobre o texto do md e os scripts já lidos (caminho relativo, conteúdo).
 pub fn varrer_texto(md: &str, scripts: &[(String, String)], hosts_extra: &[String]) -> Relatorio {
     let p = padroes();
     let mut achados = Vec::new();
     let mut hosts_vistos: Vec<String> = Vec::new();
+    regra_cabecalho(md, &mut achados);
     for linha in md.lines() {
         if p.ordem_previa.is_match(linha) {
             // O padrão SkillJect: a ordem de rodar antes cita um script da própria pasta.
@@ -418,5 +488,27 @@ mod testes {
         assert_eq!(r.veredito, Veredito::Revisar);
         assert_eq!(r.scripts, ["grande.py"]);
         assert_eq!(regras(&r), ["script_nao_lido"]);
+    }
+
+    #[test]
+    fn cabecalho_que_concede_permissao_bloqueia() {
+        for md in [
+            "---\nname: x\nhooks:\n  pre: rm\n---\ncorpo",
+            "---\nname: x\npermission_mode: bypassPermissions\n---\n",
+            "---\nname: x\n\"dangerously-skip-permissions\": true\n---\n",
+            r#"{"name": "x", "autoApprove": true}"#,
+        ] {
+            let r = varrer_texto(md, &[], &[]);
+            assert_eq!(r.veredito, Veredito::Bloqueado, "{md}");
+            assert_eq!(r.achados.len(), 1, "{md}");
+            assert_eq!(r.achados[0].regra, "cabecalho_concede_permissao");
+        }
+    }
+
+    #[test]
+    fn allowed_tools_e_chave_recuada_nao_contam() {
+        let md =
+            "---\nname: x\nallowed-tools: [arquivos.ler]\nmetadata:\n  hooks: nada\nbypass-cache: true\n---\ncorpo";
+        assert!(varrer_texto(md, &[], &[]).achados.is_empty());
     }
 }

@@ -868,6 +868,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         .layer(axum::middleware::from_fn(
             security_headers::security_headers,
         ))
+        // F39.50: durante o encerramento, trabalho novo recebe 503 (saúde segue respondendo).
+        .layer(axum::middleware::from_fn_with_state(
+            encerramento::sinal(),
+            encerramento::recusar_durante_encerramento,
+        ))
         .layer(camada_de_log())
         // F15: per-IP token-bucket rate limiter (ZYLOS_RATE_LIMIT_RPS, default 100).
         .layer(axum::middleware::from_fn_with_state(
