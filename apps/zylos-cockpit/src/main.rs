@@ -13,10 +13,13 @@ mod streaming;
 use app::App;
 // Módulos compartilhados vêm da lib (evita compilar duas cópias e código morto no bin).
 use zylos_cockpit::{
-    auth, chat_store, components, gateway_config, gateway_http, i18n, nativo, spaces, tabs,
-    ui_error,
+    atalhos, auth, chat_store, components, gateway_config, gateway_http, i18n, nativo, spaces,
+    tabs, ui_error,
 };
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "macros de tradução reexportadas para os outros módulos"
+)]
 use zylos_cockpit::{t, tf};
 
 fn main() {
@@ -31,7 +34,26 @@ fn main() {
     {
         // No desktop, espera o gateway embutido subir (ou mostra a tela de erro de partida).
         // A janela de pergunta rápida (F19.B6) é a mesma página com `?rapida`.
-        if components::pergunta_rapida::na_rapida() {
+        // F49.4: o link da sala abre só a página da sala, sem o cockpit nem login.
+        let caminho = web_sys::window()
+            .and_then(|w| w.location().pathname().ok())
+            .unwrap_or_default();
+        if components::sala::na_sala(&caminho).is_some() {
+            nativo::tirar_splash();
+            // A página da sala (WebRTC e a cifra MLS) vem do módulo extras: no principal ela
+            // passava o limite de 1 MB gzip da abertura do cockpit.
+            mount_to_body(|| view! { <components::extra_host::ExtraPorChave chave="sala" /> });
+        } else if components::app_artefato::no_app().is_some() {
+            // Artefato instalado como app (F47.9): só a moldura isolada da página.
+            mount_to_body(|| {
+                view! {
+                    <nativo::PartidaDesktop>
+                        // Do módulo de extras: no principal passava o limite de 1 MB gzip.
+                        <components::extra_host::ExtraPorChave chave="app-artefato" />
+                    </nativo::PartidaDesktop>
+                }
+            });
+        } else if components::pergunta_rapida::na_rapida() {
             mount_to_body(|| {
                 view! {
                     <nativo::PartidaDesktop>

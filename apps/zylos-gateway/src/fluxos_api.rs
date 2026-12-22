@@ -214,7 +214,7 @@ impl Fluxos {
         criar: bool,
         dono: &str,
     ) -> Result<Fluxo, (StatusCode, Value)> {
-        let problemas = zylos_fluxos::validar(&f);
+        let problemas = conferir(self, &f);
         if !problemas.is_empty() {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -321,6 +321,142 @@ impl Fluxos {
     }
 }
 
+/// F60.11: o fluxo pronto para rodar. Derivado (`base`) vira a base com os encaixes dele.
+pub(crate) fn resolver(fl: &Fluxos, f: Fluxo) -> Result<Fluxo, Vec<zylos_fluxos::Problema>> {
+    let Some(b) = f.base.clone() else {
+        return Ok(f);
+    };
+    let base = fl.ler(&b, None).ok_or_else(|| {
+        vec![zylos_fluxos::Problema {
+            no: None,
+            mensagem: format!("a base {b} não existe"),
+        }]
+    })?;
+    zylos_fluxos::aplicar_encaixes(&base, &f)
+}
+
+/// Tudo o que impede o fluxo de rodar: os blocos, os encaixes (derivado) e as chamadas a
+/// outros fluxos (existem, contrato, sem ciclo, profundidade).
+pub(crate) fn conferir(fl: &Fluxos, f: &Fluxo) -> Vec<zylos_fluxos::Problema> {
+    let mut p = zylos_fluxos::validar(f);
+    if !p.is_empty() {
+        return p;
+    }
+    let pronto = match resolver(fl, f.clone()) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if f.base.is_some() {
+        p = zylos_fluxos::validar(&pronto);
+        if !p.is_empty() {
+            return p;
+        }
+    }
+    zylos_fluxos::validar_chamadas(&pronto, &|id| {
+        fl.ler(id, None).and_then(|x| resolver(fl, x).ok())
+    })
+}
+
+/// As saídas de uma execução: o valor de cada bloco de saída que rodou com sucesso.
+fn saidas_da_execucao(
+    f: &Fluxo,
+    r: &crate::orchestrate_api::OrchestrateResponse,
+) -> serde_json::Map<String, Value> {
+    f.nos
+        .iter()
+        .filter(|n| n.tipo == zylos_fluxos::TipoNo::Saida)
+        .filter_map(|n| {
+            let r = r.results.iter().find(|x| x.node_id == n.id)?;
+            r.success.then(|| (n.id.clone(), r.output.clone()))
+        })
+        .collect()
+}
+
+/// O bloco `chamar` (F60.11): roda outro fluxo do mesmo tenant com as entradas dadas (já
+/// preenchidas com `{{no.campo}}`) e devolve as saídas dele. Profundidade e ciclo são
+/// conferidos de novo aqui, porque o fluxo chamado pode ter mudado depois de gravado.
+/// Devolve um futuro em caixa: a execução do fluxo chamado volta a passar por aqui.
+pub(crate) fn chamar<'a>(
+    motor: &'a ExecucoesState,
+    payload: &'a Value,
+    ctx: &'a Contexto,
+) -> futures_util::future::BoxFuture<'a, Result<Value, (String, Value)>> {
+    Box::pin(chamar_dentro(motor, payload, ctx))
+}
+
+async fn chamar_dentro(
+    motor: &ExecucoesState,
+    payload: &Value,
+    ctx: &Contexto,
+) -> Result<Value, (String, Value)> {
+    let erro = |m: String| (m, Value::Null);
+    let nivel = ctx.profundidade_chamada as usize + 2;
+    if nivel > zylos_fluxos::MAX_PROFUNDIDADE_CHAMADA {
+        return Err(erro(format!(
+            "chamadas fundas demais: no máximo {} níveis",
+            zylos_fluxos::MAX_PROFUNDIDADE_CHAMADA
+        )));
+    }
+    let tenant = ctx
+        .quem
+        .as_ref()
+        .map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str());
+    let fl = motor.areas.fluxos.do_tenant(tenant);
+    let id = payload
+        .get("fluxo")
+        .and_then(Value::as_str)
+        .ok_or_else(|| erro("falta o campo fluxo".into()))?;
+    let f = fl
+        .ler(id, None)
+        .ok_or_else(|| erro(format!("o fluxo {id} não existe")))?;
+    let problemas = conferir(&fl, &f);
+    if !problemas.is_empty() {
+        return Err((
+            format!("o fluxo {id} não pode rodar"),
+            json!({"problemas": problemas}),
+        ));
+    }
+    let f = resolver(&fl, f).map_err(|p| {
+        (
+            format!("o fluxo {id} não pode rodar"),
+            json!({"problemas": p}),
+        )
+    })?;
+    let nodes = dag(&f).map_err(erro)?;
+    let filho = Contexto {
+        entradas: payload
+            .get("entradas")
+            .cloned()
+            .unwrap_or_else(|| json!({})),
+        avisar: None,
+        cancelar: ctx.cancelar.clone(),
+        rotulo: Some(f.id.clone()),
+        quem: ctx.quem.clone(),
+        profundidade_evento: ctx.profundidade_evento,
+        passo_a_passo: None,
+        profundidade_chamada: ctx.profundidade_chamada + 1,
+    };
+    let r = executar_fluxo_com(motor, &nodes, false, &filho)
+        .await
+        .map_err(|fora| {
+            (
+                format!("o fluxo {id} tem blocos que não podem rodar"),
+                json!({"fora": fora}),
+            )
+        })?;
+    if let Some(x) = r.results.iter().find(|x| !x.success && !x.skipped) {
+        return Err((
+            format!(
+                "o fluxo {id} falhou no bloco {}: {}",
+                x.node_id,
+                x.error.clone().unwrap_or_default()
+            ),
+            Value::Null,
+        ));
+    }
+    Ok(Value::Object(saidas_da_execucao(&f, &r)))
+}
+
 /// O DAG do orquestrador para um fluxo.
 fn dag(f: &Fluxo) -> Result<Vec<DagNode>, String> {
     serde_json::from_value(
@@ -413,9 +549,30 @@ pub fn lancar_com(
             quem: Some(quem),
             profundidade_evento: prof_evento,
             passo_a_passo: passo,
+            profundidade_chamada: 0,
         };
-        let (situacao, resultado, erro) = match dag(&f) {
-            Err(e) => ("falhou", Value::Null, Some(e)),
+        // Fluxo derivado: roda a base com os encaixes dele (F60.11).
+        // A base pode ter mudado depois de o derivado ser gravado: confere de novo.
+        let (f, pronto) = match resolver(&fl2, f.clone()) {
+            Ok(r) => {
+                let p = zylos_fluxos::validar(&r);
+                let pronto = if p.is_empty() {
+                    Ok(())
+                } else {
+                    Err(json!({"problemas": p}))
+                };
+                (r, pronto)
+            }
+            Err(p) => (f, Err(json!({"problemas": p}))),
+        };
+        let (situacao, resultado, erro) = match pronto.and_then(|()| dag(&f).map_err(|e| json!(e)))
+        {
+            Err(Value::String(e)) => ("falhou", Value::Null, Some(e)),
+            Err(p) => (
+                "falhou",
+                p,
+                Some("o fluxo derivado não encaixa na base".to_string()),
+            ),
             Ok(nodes) => match executar_fluxo_com(&st, &nodes, false, &ctx).await {
                 Err(fora) => (
                     "falhou",
@@ -423,15 +580,7 @@ pub fn lancar_com(
                     Some("o fluxo tem blocos que não podem rodar".to_string()),
                 ),
                 Ok(r) => {
-                    let saidas: serde_json::Map<String, Value> = f
-                        .nos
-                        .iter()
-                        .filter(|n| n.tipo == zylos_fluxos::TipoNo::Saida)
-                        .filter_map(|n| {
-                            let r = r.results.iter().find(|x| x.node_id == n.id)?;
-                            r.success.then(|| (n.id.clone(), r.output.clone()))
-                        })
-                        .collect();
+                    let saidas = saidas_da_execucao(&f, &r);
                     let s = if cancelar.is_cancelled() {
                         "cancelado"
                     } else if r.failed > 0 {
@@ -577,7 +726,10 @@ fn sem_permissao() -> Response {
 }
 
 /// Para mudar ou apagar: o fluxo é do tenant (senão 404) e quem pede pode mexer (senão 403).
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 fn pode_mexer(fl: &Fluxos, quem: &Identidade, id: &str) -> Result<(), Response> {
     match fl.dono(id) {
         None => Err(nao_achou(id)),
@@ -667,8 +819,13 @@ async fn post_validar(Json(corpo): Json<Value>) -> Response {
         Err(r) => *r,
         Ok(f) => {
             let p = zylos_fluxos::validar(&f);
-            Json(json!({"valido": p.is_empty(), "problemas": p, "dag": zylos_fluxos::para_dag(&f)}))
-                .into_response()
+            Json(json!({
+                "valido": p.is_empty(),
+                "problemas": p,
+                "avisos": zylos_fluxos::avisos(&f),
+                "dag": zylos_fluxos::para_dag(&f)
+            }))
+            .into_response()
         }
     }
 }
@@ -1008,7 +1165,7 @@ async fn executar(
     origem: &str,
     quem: Identidade,
 ) -> Response {
-    let problemas = zylos_fluxos::validar(&f);
+    let problemas = conferir(&fl, &f);
     if !problemas.is_empty() {
         return invalido(
             StatusCode::UNPROCESSABLE_ENTITY,

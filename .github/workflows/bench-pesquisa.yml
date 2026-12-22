@@ -42,6 +42,8 @@ jobs:
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.pronto.outputs.rodar == 'sim'
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: steps.pronto.outputs.rodar == 'sim'
         with:
@@ -64,6 +66,8 @@ jobs:
         run: |
           cargo build -q -p zylos-e2e --example bench_pesquisa || cargo build -q -j 1 -p zylos-e2e --example bench_pesquisa
       - name: Medir
+        env:
+          MODELO: ${{ inputs.modelo }}
         if: steps.pronto.outputs.rodar == 'sim'
         run: |
           b="$CARGO_TARGET_DIR/debug/examples/bench_pesquisa"
@@ -72,9 +76,9 @@ jobs:
           trap 'kill $web 2>/dev/null || true' EXIT
           sleep 3
           mkdir -p saida/deepagents
-          "$b" medir ghostcli "${{ inputs.modelo }}" http://127.0.0.1:8765 > saida/zylos.json
+          "$b" medir ghostcli "$MODELO" http://127.0.0.1:8765 > saida/zylos.json
           python -c "import json;r=json.load(open('saida/zylos.json',encoding='utf-8'));open('saida/zylos.md','w',encoding='utf-8').write(r['relatorio'])"
-          python docs/benchmarks/scripts/pesquisa_deepagents.py http://127.0.0.1:8765 "${{ inputs.modelo }}" saida/deepagents
+          python docs/benchmarks/scripts/pesquisa_deepagents.py http://127.0.0.1:8765 "$MODELO" saida/deepagents
           "$b" conferir saida/deepagents/relatorio.md saida/deepagents/lidas.json 20 > saida/deepagents/citacoes.json
           python - <<'PY'
           import json, sys

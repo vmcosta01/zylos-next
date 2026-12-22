@@ -285,3 +285,34 @@ fn explicar_custo_por_tokens_fala_do_teto_de_tokens() {
         "custo alto: 300000 tokens sem custo em USD (teto 200000 tokens) na execução abc"
     );
 }
+
+/// 63.17: avaliador esperado pela política que não rodou reprova o portão.
+#[test]
+fn avaliador_esperado_que_nao_rodou_reprova() {
+    let e: Execucao = serde_json::from_value(serde_json::json!({
+        "id": "x1", "bot": "b", "tenant": "t", "dono": "d",
+        "conversa_id": null, "tarefa": "tarefa", "estado": "concluida",
+        "motivo_fim": null, "resposta": null, "erro": null,
+        "sistema": "", "mensagens": [], "passos": [], "pendentes": [],
+        "limites": zylos_agente::Limites::default(), "aprovacao": {},
+        "gasto": zylos_agente::Gasto::default(),
+        "criada_em": "2026-01-01T00:00:00Z", "atualizada_em": "2026-01-01T00:00:00Z",
+        "ultima_assinatura": null, "repeticoes": 0, "rejeicoes_objetivo": 0
+    }))
+    .unwrap();
+    let mut so_tres = avaliadores_padrao();
+    so_tres.retain(|a| a.nome() != zylos_avaliacao::SUCESSO_FERRAMENTAS);
+    let v = avaliar_portao(std::slice::from_ref(&e), &so_tres, &Politica::default());
+    assert!(!v.passou());
+    let f = v
+        .falhas
+        .iter()
+        .find(|f| matches!(f, FalhaGate::VerificadorAusente { .. }))
+        .expect("falha de verificador ausente");
+    assert!(f
+        .explicar()
+        .starts_with("verificador ausente: sucesso_ferramentas"));
+    // Com todos, a mesma execução passa.
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(v.passou(), "{}", v.relatorio());
+}

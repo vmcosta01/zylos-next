@@ -16,6 +16,7 @@ pub mod aprovacao;
 pub mod caixa;
 pub mod catalogo;
 pub mod criar;
+pub mod fontes;
 pub mod gerente;
 pub mod pacote;
 pub mod recursos;
@@ -25,12 +26,14 @@ pub use aprovacao::{
     conferir_assinatura, conferir_tudo, Aprovacoes, Aprovado, ErroConfianca, Situacao,
 };
 
-pub use caixa::{CaixaMod, ClienteHttp, Contexto, ErroMod, EstadoMod, SemRede};
+pub use caixa::{
+    conferir_cabecalhos, CaixaMod, ClienteHttp, Contexto, ErroMod, EstadoMod, SemRede,
+};
 
 pub use gerente::{
     desligados, gravar_desligados, nativo_ligado, nativos, validar_pasta, ComandoInfo, Escopo,
-    EstiloMod, FerramentaInfo, Gerente, GerenteCompartilhado, InfoMod, Nativo, Opcoes, Relatorio,
-    StatusMod, TelaMod, TemaMod, ARQUIVO_DESLIGADOS, NATIVOS,
+    EstiloMod, FerramentaInfo, Gerente, GerenteCompartilhado, GerenteFixo, InfoMod, Nativo, Opcoes,
+    Relatorio, StatusMod, TelaMod, TemaMod, ARQUIVO_DESLIGADOS, NATIVOS,
 };
 pub use pacote::{
     ler_pacote, ler_pasta, ComandoMod, ErroPacote, FerramentaMod, Pacote, Permissoes, API_ATUAL,

@@ -81,10 +81,33 @@ O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai pa
 |---|---|
 | `zylos prs preparar <url>` | Clona o repositório na pasta da fila (uma vez). |
 | `zylos prs rodar --simular` | Mostra o que faria, sem merge, push, comentário nem rerun. |
-| `zylos prs rodar` | Uma rodada de verdade. |
+| `zylos prs rodar` | Uma rodada de verdade. Com `--jornadas`, repete depois a jornada (48.6) dos PRs prontos que ainda não têm prova no commit atual. |
 | `zylos prs sim <n>` | Dá o sim para o PR no commit atual dele. |
 | `zylos prs nao <n>` | Retira o sim. |
 | `zylos prs estado` | Sims, merges conferidos e gasto do dia. |
+| `zylos prs jornada <n>` | Repete na sandbox os passos da jornada descritos no PR e comenta a prova (48.6); sai 2 se um passo falha. `--sem-comentar` só grava e mostra; `--tempo` limita cada passo (padrão 600 s). |
+
+## Jornada do PR (48.6)
+
+O corpo do PR pode descrever, em passos, como provar que a mudança funciona:
+
+```text
+<!-- zylos:jornada -->
+### Jornada para conferir
+- `./meu-app ola` → `Olá`
+- `test -f saida.txt`
+- `./meu-app --quebrar` ✗ → `erro:`
+<!-- /zylos:jornada -->
+```
+
+Cada passo é uma linha de lista com o comando entre crases. `→` seguido de um trecho entre
+crases é o texto que a saída precisa conter; `✗` (ou `(falha)`) diz que o comando deve falhar
+(código diferente de 0). Até 20 passos. `zylos prs jornada <n>` busca o commit do PR numa
+worktree própria (`<dados>/prs/jornadas/<n>`, conferida contra armadilhas antes de rodar), roda
+cada passo como Bash na sandbox da escada de executores (`ZYLOS_CODIGO_EXECUTORES`; no nativo,
+sem rede e com a pasta do PR como pasta de trabalho), para no primeiro que falha e grava a
+prova em `<dados>/prs/jornadas/<n>-<commit>.md`: cada passo com ✅ ou ❌, o motivo, o código de
+saída e o fim da saída. `zylos prs rodar --jornadas` faz isso sozinho para os PRs prontos, uma vez por commit. Ainda não tira foto da tela.
 
 ## Prova de pronto
 
@@ -103,7 +126,8 @@ Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
   para os chats listados em `ZYLOS_TELEGRAM_CHATS` (com `*` não vai, porque não há lista de
   quem pode aprovar). O botão leva o commit: se o PR recebeu um commit novo depois do pedido,
   o sim não vale e chega um pedido novo.
-- Rotas: `GET /prs/estado` (inclui `pedidos`, os PRs verdes esperando o sim),
+- Rotas: `GET /prs/metricas` (51.6: medianas da fila por risco e os PRs que pedem atenção),
+  `GET /prs/estado` (inclui `pedidos`, os PRs verdes esperando o sim),
   `POST /prs/rodar` (`{"simular": true}` só mostra), `POST /prs/<n>/nao` e
   `POST /prs/<n>/pedir` (manda de novo o pedido com os botões no Telegram; não aprova).
 - O único sim por HTTP é `POST /prs/<n>/sim-janela`, que exige o segredo do cabeçalho
@@ -148,6 +172,39 @@ No `config.json` (API compatível com OpenAI, terminando em `/v1`):
   "custo_por_revisao_usd": 0.05
 }
 ```
+
+## Revisão de código por dois modelos (F58, F50)
+
+Com `"revisao_codigo"` na configuração, cada PR que entraria por regra passa antes por dois
+revisores de modelos diferentes (autor e auditor), às cegas: só o diff, sem a conversa de quem
+escreveu (um teste planta um marcador na conversa e prova que ele não chega ao revisor, 50.9).
+
+```json
+"revisao_codigo": {
+  "api": "https://provedor.exemplo/v1",
+  "variavel_chave": "ZYLOS_REVISAO_CHAVE",
+  "modelo_autor": "modelo-a",
+  "modelo_auditor": "modelo-b",
+  "custo_por_revisao_usd": 0.10,
+  "copias": 2,
+  "lente_autor": "compreensao",
+  "lente_auditor": "critico"
+}
+```
+
+- **Gravidade (50.1):** cada achado é bloqueador, maior ou detalhe; só detalhe aprova. Elogio ou
+  desculpa sem achado é descartado (50.10).
+- **Cópias (50.7):** `"copias": 2` pede duas revisões independentes de cada papel e junta os
+  achados (cada cópia custa uma revisão; o teto do dia precisa cobrir as duas, senão o papel é
+  pulado sem gastar). Uma cópia que não revisou não deixa a outra aprovar sozinha.
+- **Lentes (50.5):** `lente_autor` e `lente_auditor` escolhem onde o revisor olha: `zoom_out`,
+  `compreensao`, `critico`, `prontidao`, `codigo`, `estrutura`, `estilo` (só detalhe) ou
+  `triz` (nunca bloqueia). Os textos ficam em `crates/zylos-prs/lentes/`.
+- **Triagem do autor (50.3):** `zylos prs triar <pr> <id> consertar|contestar|escalar|recusar
+  --motivo "..."`. Contestação aceita (a próxima rodada com os dois revisores não repete o
+  achado) vira lição; perdida avisa o Victor. Escalar e recusar deixam o achado bloqueando.
+- **Laço com parada (50.4):** na 5ª rodada sem 2 limpas seguidas, ou quando um achado novo cai
+  em cima de um conserto, o Victor é avisado.
 
 ## Trem (F54)
 

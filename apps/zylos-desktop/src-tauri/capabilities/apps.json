@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "apps",
+  "description": "Janelas de artefato instalado como app (F47.9): saber onde está o gateway, saber qual app é a própria janela, pedir algo (hoje só notificação, com permissão por app) e guardar a resposta da pessoa. Nada de cofre, pastas, configuração, fs, shell ou opener.",
+  "windows": ["app-*"],
+  "permissions": [
+    "allow-estado-gateway",
+    "allow-meu-app-artefato",
+    "allow-pedido-app-artefato",
+    "allow-responder-permissao-app"
+  ]
+}

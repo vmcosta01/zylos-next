@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::empresas_panel::PainelEmpresas;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
@@ -29,7 +28,10 @@ pub struct HealthResponse {
 
 /// Dashboard state machine (APP_FLOW.md mandatory states)
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "estados do APP_FLOW.md; nem todos são exibidos hoje, mas todos são contrato"
+)]
 pub enum DashboardState {
     Loading,
     Empty,
@@ -94,16 +96,20 @@ pub fn App() -> impl IntoView {
         _ => "v0.1.0".to_string(),
     });
 
-    // Atalhos globais: Ctrl/Cmd+K (paleta de abas) e Ctrl/Cmd+1..9 (aba N).
+    // Atalhos por contexto (F62.5): os de fábrica e, por cima, os salvos pela pessoa.
+    let atalhos_fabrica = crate::atalhos::de_fabrica();
+    let atalhos_pessoa = crate::atalhos::salvos();
     let _shortcuts = window_event_listener(leptos::ev::keydown, move |ev| {
         use crate::tabs::Shortcut;
-        let Some(sc) = crate::tabs::shortcut_for(
+        let tecla = crate::atalhos::Tecla::do_evento(
             ev.ctrl_key() || ev.meta_key(),
             ev.alt_key(),
             ev.shift_key(),
             &ev.key(),
-            focus_in_editable(),
-        ) else {
+        );
+        let pilha = crate::atalhos::pilha(focus_in_editable());
+        let Some(sc) = crate::atalhos::resolver(pilha, &tecla, &atalhos_pessoa, &atalhos_fabrica)
+        else {
             return;
         };
         // No navegador, Ctrl+N e F5 continuam com o navegador.
@@ -478,16 +484,20 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
         Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Grafos => view! { <ExtraHost tab=Tab::Grafos /> }.into_any(),
-        Tab::Empresas => view! {
+        Tab::Empresas => {
+            let (empresas_aberto, set_empresas_aberto) = signal(false);
+            view! {
             <div class="tab-panel tab-panel-empresas">
                 <PainelProjetos />
-                <details class="projetos-empresas">
+                // Fica no módulo extras (limite de 1 MB do principal); só carrega ao abrir.
+                <details class="projetos-empresas" on:toggle=move |_| set_empresas_aberto.set(true)>
                     <summary>{crate::t!("Empresas: organograma, quadro e orçamento", "Companies: org chart, board and budget")}</summary>
-                    <PainelEmpresas />
+                    {move || empresas_aberto.get().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="empresas" /> })}
                 </details>
             </div>
+            }
+            .into_any()
         }
-        .into_any(),
         Tab::Preferencias => view! {
             <div class="tab-panel tab-panel-preferencias">
                 <crate::components::preferencias::PainelPreferencias />

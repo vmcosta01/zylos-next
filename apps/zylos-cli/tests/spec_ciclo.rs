@@ -28,10 +28,10 @@ const ATUAL: &str =
 #### Cenário: nome exato\n- QUANDO busca \"ana\"\n- ENTÃO mostra Ana\n";
 
 const DELTA: &str = "## ACRESCENTA Requisitos\n\n### Requisito: Buscar sem acento\n\
-O sistema DEVE ignorar acentos.\n\n#### Cenário: sem acento\n- QUANDO busca \"jose\"\n\
+O sistema DEVE ignorar acentos.\nAceito: erro — busca sem resultado não é erro\n\n#### Cenário: sem acento\n- QUANDO busca \"jose\"\n\
 - ENTÃO mostra José\n- TESTE: busca::sem_acento\n\n## ALTERA Requisitos\n\n\
-### Requisito: Buscar por nome\nO sistema DEVE achar pelo nome, sem diferenciar maiúsculas.\n\n\
-#### Cenário: nome exato\n- QUANDO busca \"ANA\"\n- ENTÃO mostra Ana\n- TESTE: busca::maiusculas\n";
+### Requisito: Buscar por nome\nO sistema DEVE achar pelo nome, sem diferenciar maiúsculas.\n\
+Aceito: erro — busca sem resultado não é erro\n\n#### Cenário: nome exato\n- QUANDO busca \"ANA\"\n- ENTÃO mostra Ana\n- TESTE: busca::maiusculas\n";
 
 #[test]
 fn ciclo_completo_com_bloqueios() {
@@ -66,7 +66,10 @@ fn ciclo_completo_com_bloqueios() {
     // Texto mexido depois da aprovação: precisa aprovar de novo.
     let proposta = pasta.join("proposta.md");
     let original = fs::read_to_string(&proposta).expect("proposta");
-    fs::write(&proposta, format!("{original}\nmais uma coisa\n")).expect("mexer");
+    // Na seção "Por quê": texto solto em "## Dúvidas" (a última) é recusado (F60.2).
+    let mexida = original.replacen("## Por quê\n", "## Por quê\nmais uma coisa\n", 1);
+    assert_ne!(mexida, original);
+    fs::write(&proposta, mexida).expect("mexer");
     let (_, t) = zylos(raiz, &["estado", "acentos"]);
     assert!(t.contains("mudou depois de aprovada"), "{t}");
     fs::write(&proposta, original).expect("voltar");

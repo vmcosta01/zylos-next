@@ -14,10 +14,12 @@
 //! - `ZYLOS_NAV_GATEWAY`: binário do gateway (padrão `target/debug/zylos-gateway`);
 //! - `ZYLOS_NAV_SAIDA`: onde gravar capturas e relatório (padrão `target/navegador`);
 //! - `ZYLOS_NAV_ABAS`: só estas abas (classes separadas por vírgula, ex.: `tab-chat,tab-skills`);
+//! - `ZYLOS_NAV_DALTONISMO=0`: não grava as simulações de daltonismo (F61.12) em `daltonismo/`;
 //! - `CHROMEDRIVER` e `CHROME_BIN`: caminhos do driver e do navegador.
 
 #![forbid(unsafe_code)]
 
+mod daltonismo;
 mod relatorio;
 mod servidores;
 mod webdriver;
@@ -261,6 +263,17 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         let png = s.tela().await.unwrap_or_default();
         let slug = classe.trim_start_matches("tab-");
         if !png.is_empty() {
+            // F61.12: a mesma tela como quem tem daltonismo a veria (meia escala).
+            if var("ZYLOS_NAV_DALTONISMO", "1") != "0" {
+                let pasta = saida.join("daltonismo");
+                std::fs::create_dir_all(&pasta)?;
+                for t in daltonismo::Tipo::TODOS {
+                    match daltonismo::simular_png(&png, t) {
+                        Ok(b) => std::fs::write(pasta.join(format!("{slug}-{}.png", t.nome())), b)?,
+                        Err(e) => erros_teste.push(format!("daltonismo: {e:#}")),
+                    }
+                }
+            }
             std::fs::write(saida.join(format!("{slug}.png")), png)?;
         }
         let mut console = std::mem::take(&mut pendentes_console);
@@ -770,6 +783,156 @@ async fn jornadas(
         erros.push(format!("idioma: {e}"));
     }
 
+    // F62.6: conversa longa. Com centenas de mensagens o chat desenha só a janela visível
+    // (mais uma folga), segura a posição de quem rolou para cima e segue o fim de quem está
+    // no fim.
+    let longa = async {
+        const TOTAL: usize = 300;
+        let http = reqwest::Client::new();
+        let bot = servidores::BOT_DO_TESTE;
+        let lista: Value = http
+            .get(format!("{gateway}/api/v1/threads?space=geral"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        // A tela abre a thread mais antiga do (Space, bot): usa essa, se já existe.
+        let existente = lista["threads"].as_array().and_then(|ts| {
+            ts.iter()
+                .filter(|t| t["space_id"] == "geral" && t["bot_id"] == bot)
+                .min_by_key(|t| t["position"].as_i64().unwrap_or(i64::MAX))
+                .and_then(|t| t["id"].as_str().map(str::to_string))
+        });
+        let thread = match existente {
+            Some(id) => id,
+            None => http
+                .post(format!("{gateway}/api/v1/threads"))
+                .json(&json!({"name": "Conversa longa", "bot_id": bot, "space_id": "geral"}))
+                .send()
+                .await?
+                .error_for_status()?
+                .json::<Value>()
+                .await?["id"]
+                .as_str()
+                .context("a thread nova não voltou o id")?
+                .to_string(),
+        };
+        for i in 0..TOTAL {
+            let (papel, linhas) = if i % 2 == 0 {
+                ("user", 1)
+            } else {
+                ("assistant", 1 + i % 7)
+            };
+            let texto = (0..linhas)
+                .map(|l| format!("Linha {l} da mensagem longa {i}."))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            // O gateway limita pedidos por segundo: espera e tenta de novo no 429.
+            loop {
+                let r = http
+                    .post(format!("{gateway}/api/v1/threads/{thread}/messages"))
+                    .json(&json!({"role": papel, "content": texto}))
+                    .send()
+                    .await?;
+                if r.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+                    r.error_for_status()?;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        }
+        // Recarrega para o chat ler a conversa inteira do gateway.
+        s.script("location.reload();", vec![]).await?;
+        esperar_painel(s).await?;
+        abrir_aba(s, "tab-chat").await?;
+        let ultima = format!("mensagem longa {}.", TOTAL - 1);
+        esperar_texto(s, &ultima, Duration::from_secs(15)).await?;
+        // Quem rola a conversa: a lista, se ela tem a própria barra, senão a página.
+        const ROLADOR: &str = "const c = document.querySelector('.chat2-coluna');
+            let e = c && c.parentElement;
+            while (e && e !== document.body) {
+              const o = getComputedStyle(e).overflowY;
+              if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight) break;
+              e = e.parentElement;
+            }
+            const r = (!e || e === document.body) ? document.scrollingElement : e;";
+        let desenhadas = || async {
+            let v = s
+                .script(
+                    "const is = [...document.querySelectorAll('.chat2-item[data-i]')].map(e => +e.dataset.i);
+                     return [is.length, Math.min(...is), Math.max(...is)];",
+                    vec![],
+                )
+                .await?;
+            let n = |k: usize| v[k].as_i64().unwrap_or(-1);
+            anyhow::Ok((n(0), n(1), n(2)))
+        };
+        let (n, _, max) = desenhadas().await?;
+        if n <= 0 || n as usize >= TOTAL / 2 {
+            bail!("desenhou {n} de {TOTAL} mensagens (esperava só a janela)");
+        }
+        if max as usize != TOTAL - 1 {
+            bail!("abriu sem a última mensagem (a maior desenhada é {max})");
+        }
+        // Rola até o começo: a janela anda e a primeira mensagem aparece.
+        s.script(&format!("{ROLADOR} r.scrollTop = 0;"), vec![])
+            .await?;
+        let fim = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (_, min, _) = desenhadas().await?;
+            if min == 0 {
+                break;
+            }
+            if Instant::now() >= fim {
+                bail!("rolar ao começo não trouxe a primeira mensagem (menor = {min})");
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        // No meio, a posição fica onde a pessoa deixou (não pula para o fim).
+        s.script(
+            &format!("{ROLADOR} r.scrollTop = Math.floor((r.scrollHeight - r.clientHeight) / 2);"),
+            vec![],
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let posicao = || async {
+            anyhow::Ok(
+                s.script(
+                    &format!("{ROLADOR} return [r.scrollTop, r.scrollHeight - r.clientHeight];"),
+                    vec![],
+                )
+                .await?,
+            )
+        };
+        let antes = posicao().await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let depois = posicao().await?;
+        let topo = |v: &Value| v[0].as_f64().unwrap_or(0.0);
+        let maximo = |v: &Value| v[1].as_f64().unwrap_or(0.0);
+        if (topo(&antes) - topo(&depois)).abs() > 4.0 || maximo(&depois) - topo(&depois) < 200.0 {
+            bail!("no meio a rolagem não ficou parada: {antes} → {depois}");
+        }
+        // De volta ao fim: a última mensagem está desenhada de novo.
+        s.script(&format!("{ROLADOR} r.scrollTop = r.scrollHeight;"), vec![])
+            .await?;
+        let fim = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (_, _, max) = desenhadas().await?;
+            if max as usize == TOTAL - 1 {
+                break;
+            }
+            if Instant::now() >= fim {
+                bail!("voltar ao fim não trouxe a última mensagem (maior = {max})");
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        anyhow::Ok(())
+    };
+    if let Err(e) = longa.await {
+        erros.push(format!("conversa longa: {e}"));
+    }
+
     let console = s.log("browser").await?;
     let rede = requisicoes(&s.log("performance").await?, gateway);
     Ok(Aba {
@@ -829,7 +992,9 @@ async fn esperar_painel(s: &Sessao) -> Result<()> {
     }
 }
 
-/// Violações WCAG 2 A/AA do axe-core no conteúdo principal e na barra lateral.
+/// Violações WCAG 2 A/AA do axe-core no conteúdo principal e na barra lateral. Inclui as da
+/// WCAG 2.2 AA (F61.12): alvo de toque menor que 24×24 px (`target-size`), além dos botões e
+/// links sem nome (`button-name`, `link-name`) que já vinham da 2.0.
 async fn acessibilidade(s: &Sessao, axe: &str) -> Result<Vec<String>> {
     let tem = s
         .script("return typeof window.axe !== 'undefined';", vec![])
@@ -841,7 +1006,7 @@ async fn acessibilidade(s: &Sessao, axe: &str) -> Result<Vec<String>> {
     }
     let js = "const cb = arguments[arguments.length - 1];
               axe.run(document.querySelector('.shell-body') || document,
-                { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+                { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
                   resultTypes: ['violations'] })
                 .then(r => cb(r.violations.map(v => ({ id: v.id, impacto: v.impact, ajuda: v.help,
                     n: v.nodes.length, alvo: (v.nodes[0] && v.nodes[0].target || []).join(' ') }))))

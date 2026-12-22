@@ -12,6 +12,8 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -427,6 +429,125 @@ impl Observador for ExportadorOtlp {
     }
 }
 
+/// F46.5: quem sabe mandar um rastro para longe, sem depender de como.
+pub trait Enviador: Send + Sync {
+    fn enviar<'a>(&'a self, e: &'a Execucao) -> futures::future::BoxFuture<'a, Result<(), String>>;
+}
+
+impl Enviador for ExportadorOtlp {
+    fn enviar<'a>(&'a self, e: &'a Execucao) -> futures::future::BoxFuture<'a, Result<(), String>> {
+        Box::pin(ExportadorOtlp::enviar(self, e))
+    }
+}
+
+/// F46.5: como vai a fila de envios OTLP.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct EstadoFila {
+    pub capacidade: usize,
+    pub na_fila: usize,
+    pub enviados: u64,
+    pub falhas: u64,
+    pub descartes: u64,
+}
+
+#[derive(Default)]
+struct Contadores {
+    enviados: AtomicU64,
+    falhas: AtomicU64,
+    descartes: AtomicU64,
+}
+
+/// F46.5: fila que manda os rastros numa thread própria, para um pico de execuções
+/// nunca segurar (nem inundar de tarefas) o gateway. Fila cheia descarta e conta.
+pub struct FilaOtlp {
+    tx: tokio::sync::mpsc::Sender<Execucao>,
+    contadores: Arc<Contadores>,
+    capacidade: usize,
+}
+
+impl FilaOtlp {
+    pub fn nova(enviador: Arc<dyn Enviador>, capacidade: usize) -> Self {
+        let capacidade = capacidade.max(1);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Execucao>(capacidade);
+        let contadores = Arc::new(Contadores::default());
+        let c = Arc::clone(&contadores);
+        let abriu = std::thread::Builder::new()
+            .name("zylos-otlp".into())
+            .spawn(move || {
+                let rt = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => rt,
+                    Err(err) => {
+                        tracing::warn!(erro = %err, "não abriu o runtime da fila OTLP");
+                        return;
+                    }
+                };
+                rt.block_on(async move {
+                    while let Some(e) = rx.recv().await {
+                        match enviador.enviar(&e).await {
+                            Ok(()) => {
+                                c.enviados.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(err) => {
+                                c.falhas.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!(erro = %err, "não exportou o rastro OTLP");
+                            }
+                        }
+                    }
+                });
+            });
+        if let Err(err) = abriu {
+            tracing::warn!(erro = %err, "não abriu a thread da fila OTLP");
+        }
+        FilaOtlp {
+            tx,
+            contadores,
+            capacidade,
+        }
+    }
+
+    /// Enfileira sem nunca esperar. Fila cheia descarta e conta em `descartes`; fila fechada
+    /// (a thread de envio morreu) conta em `falhas`, para não se confundir com um pico.
+    pub fn enfileirar(&self, e: Execucao) -> bool {
+        use tokio::sync::mpsc::error::TrySendError;
+        match self.tx.try_send(e) {
+            Ok(()) => true,
+            Err(TrySendError::Full(e)) => {
+                self.contadores.descartes.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(execucao = %e.id, "fila OTLP cheia: rastro descartado");
+                false
+            }
+            Err(TrySendError::Closed(e)) => {
+                self.contadores.falhas.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(execucao = %e.id, "fila OTLP parada: rastro não enviado");
+                false
+            }
+        }
+    }
+
+    pub fn estado(&self) -> EstadoFila {
+        let c = &self.contadores;
+        EstadoFila {
+            capacidade: self.capacidade,
+            na_fila: self.capacidade.saturating_sub(self.tx.capacity()),
+            enviados: c.enviados.load(Ordering::Relaxed),
+            falhas: c.falhas.load(Ordering::Relaxed),
+            descartes: c.descartes.load(Ordering::Relaxed),
+        }
+    }
+}
+
+#[async_trait]
+impl Observador for FilaOtlp {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        if matches!(ev, EventoAgente::Terminou { .. }) {
+            self.enfileirar(e.clone());
+        }
+    }
+}
+
 /// F40.2: uma fatia da trajetória crua de uma execução, para o otimizador do harness (laço da
 /// 34.18, F33/F36) ler o que de fato aconteceu, e não só a pontuação: passos por número, com o
 /// detalhe inteiro e o texto do resultado de cada ferramenta.
@@ -530,7 +651,96 @@ pub fn eventos(e: &Execucao, f: &Fatia) -> Value {
 mod tests {
     use super::*;
     use crate::PedidoExecucao;
+    use tokio::sync::Notify;
     use zylos_pensar::conversa::UsoConversa;
+
+    /// Enviador que fica preso até alguém avisar.
+    struct Trava {
+        notify: Notify,
+        enviados: AtomicU64,
+    }
+
+    impl Enviador for Trava {
+        fn enviar<'a>(
+            &'a self,
+            _e: &'a Execucao,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            Box::pin(async move {
+                self.notify.notified().await;
+                self.enviados.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            })
+        }
+    }
+
+    struct SempreFalha;
+
+    impl Enviador for SempreFalha {
+        fn enviar<'a>(
+            &'a self,
+            _e: &'a Execucao,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("coletor fora".into()) })
+        }
+    }
+
+    #[test]
+    fn fila_cheia_descarta_sem_esperar_e_depois_esvazia() {
+        let trava = Arc::new(Trava {
+            notify: Notify::new(),
+            enviados: AtomicU64::new(0),
+        });
+        let fila = FilaOtlp::nova(trava.clone(), 2);
+        let e = execucao();
+        let t0 = std::time::Instant::now();
+        let mut aceitos = 0;
+        for _ in 0..10 {
+            if fila.enfileirar(e.clone()) {
+                aceitos += 1;
+            }
+        }
+        assert!(
+            t0.elapsed() < Duration::from_secs(1),
+            "enfileirar não pode esperar"
+        );
+        // A thread pode já ter tirado um da fila: aceita 2 ou 3.
+        assert!((2..=3).contains(&aceitos), "aceitos: {aceitos}");
+        let st = fila.estado();
+        assert!(st.descartes >= 7);
+        // Libera os presos e espera drenar (enviados + descartes = 10).
+        let solta = Arc::clone(&trava);
+        std::thread::spawn(move || {
+            for _ in 0..100 {
+                solta.notify.notify_one();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        for _ in 0..200 {
+            let st = fila.estado();
+            if st.enviados + st.descartes == 10 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let st = fila.estado();
+        assert_eq!(st.enviados + st.descartes, 10);
+    }
+
+    #[test]
+    fn fila_conta_falhas_do_enviador() {
+        let fila = FilaOtlp::nova(Arc::new(SempreFalha), 4);
+        let e = execucao();
+        for _ in 0..3 {
+            fila.enfileirar(e.clone());
+        }
+        for _ in 0..200 {
+            if fila.estado().falhas == 3 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(fila.estado().falhas, 3);
+    }
 
     fn execucao() -> Execucao {
         let mut e = Execucao::nova(PedidoExecucao {

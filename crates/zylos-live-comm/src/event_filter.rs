@@ -1,4 +1,7 @@
-#![allow(clippy::len_without_is_empty)]
+#![allow(
+    clippy::len_without_is_empty,
+    reason = "len mostra o tamanho do cache de filtros; vazio não interessa"
+)]
 //! Server-side event filtering engine with compiled expression cache.
 //!
 //! Supports a CEL-like expression subset:

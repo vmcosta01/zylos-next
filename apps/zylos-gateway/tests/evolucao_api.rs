@@ -276,3 +276,33 @@ async fn lacos_pausados_listados_e_descartados() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
+
+/// 63.24: "faltou X" só conta; a mesma pessoa no mesmo dia não vale como outro pedido.
+#[tokio::test]
+async fn faltou_conta_pedido_sem_repetir_pessoa_no_mesmo_dia() {
+    let casa = tempfile::tempdir().unwrap();
+    let evo = Arc::new(evolucao_api::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let a = app(Some(evo));
+    let corpo = serde_json::json!({"texto": "faltou exportar o relatório em PDF"});
+    for _ in 0..2 {
+        let (st, v) = pedir(
+            &a,
+            Method::POST,
+            "/api/v1/evolucao/faltou",
+            Some(corpo.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["situacao"], "contando", "{v}");
+        assert_eq!(v["vezes"], 1, "{v}");
+        assert_eq!(v["precisa"], 3);
+    }
+    let (st, _) = pedir(
+        &a,
+        Method::POST,
+        "/api/v1/evolucao/faltou",
+        Some(serde_json::json!({"texto": "faltou"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}

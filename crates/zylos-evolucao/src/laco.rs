@@ -161,7 +161,10 @@ struct Estado {
     licoes: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "rodadas recebe evolução, config, proponente, casos e regras"
+)]
 async fn rodadas(
     ev: &Evolucao,
     cfg: &ConfigLaco,

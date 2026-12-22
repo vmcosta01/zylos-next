@@ -127,16 +127,6 @@ pub fn extrair(textos: &[&str]) -> Vec<Marcador> {
     marcadores
 }
 
-fn normalizar_modelo(modelo: &str) -> String {
-    let minusculas = modelo.to_lowercase();
-    let sem_espacos = minusculas.replace(' ', "");
-    if let Some(pos) = sem_espacos.find('[') {
-        sem_espacos[..pos].to_string()
-    } else {
-        sem_espacos
-    }
-}
-
 fn commits_batem(commit_marcador: &str, sha_atual: &str) -> bool {
     let a = commit_marcador.to_lowercase();
     let b = sha_atual.to_lowercase();
@@ -164,14 +154,17 @@ pub fn conferir(marcadores: &[Marcador], sha_atual: &str) -> Result<String, Vec<
         ));
     }
 
-    let mut modelos_distintos = std::collections::HashSet::new();
-    for r in &ultimo.revisores {
-        modelos_distintos.insert(normalizar_modelo(&r.modelo));
-    }
-    if modelos_distintos.len() < 2 {
+    // 63.5: conta famílias, não nomes (rotas do mesmo modelo e Opus/Sonnet são uma só).
+    let familias: std::collections::HashSet<String> = ultimo
+        .revisores
+        .iter()
+        .filter(|r| !r.modelo.trim().is_empty())
+        .map(|r| zylos_panel::familia::familia_do_modelo(&r.modelo))
+        .collect();
+    if familias.len() < 2 {
         erros.push(format!(
-            "só {} modelo(s) revisou(aram); precisa de 2 diferentes",
-            modelos_distintos.len()
+            "só {} família(s) de modelo revisou(aram); precisa de 2 diferentes",
+            familias.len()
         ));
     }
 
@@ -590,6 +583,7 @@ mod testes_registro {
             base: String::new(),
             merge_base: String::new(),
             achados: vec![],
+            pergunta: None,
         };
         let m = de_registro(&reg, &["crates/a/src/lib.rs".into(), "Cargo.lock".into()]);
         let texto = renderizar(&m);

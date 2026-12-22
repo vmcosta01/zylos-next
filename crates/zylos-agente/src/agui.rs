@@ -242,11 +242,18 @@ impl Tradutor {
                 segundos,
                 ate,
                 motivo,
-            } => vec![json!({
-                "type": "CUSTOM",
-                "name": "zylos.esperando_provedor",
-                "value": {"segundos": segundos, "ate": ate, "motivo": motivo},
-            })],
+                desde,
+            } => {
+                let mut valor = json!({"segundos": segundos, "ate": ate, "motivo": motivo});
+                if let Some(d) = desde {
+                    valor["desde"] = json!(d);
+                }
+                vec![json!({
+                    "type": "CUSTOM",
+                    "name": "zylos.esperando_provedor",
+                    "value": valor,
+                })]
+            }
             EventoAgente::Plano { itens } => vec![json!({
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],
@@ -291,7 +298,9 @@ impl Tradutor {
                         "type": "RUN_FINISHED",
                         "threadId": thread(e),
                         "runId": run,
-                        "result": {"resposta": e.resposta.as_deref().map(tela::limpar), "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
+                        "result": {"resposta": e.resposta.as_deref().map(tela::limpar), "motivo": motivo, "resposta_estruturada": e.resposta_estruturada,
+                            // F58.2: o selo sai com o fim para o cockpit mostrar.
+                            "selo_verde": crate::contaminacoes::selo_verde(&e.contaminacoes), "selo": crate::contaminacoes::selo(&e.contaminacoes)},
                     }));
                 } else {
                     let code = match motivo {
@@ -309,6 +318,7 @@ impl Tradutor {
                         Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
                         Some(MotivoFim::Truncada) => "truncada",
                         Some(MotivoFim::SemVerificacao) => "sem_verificacao",
+                        Some(MotivoFim::SemEntrega) => "sem_entrega",
                         Some(MotivoFim::IdsInventados) => "ids_inventados",
                         Some(MotivoFim::SemProgresso) => "sem_progresso",
                         Some(MotivoFim::HumanoAssumiu) => "humano_assumiu",
@@ -459,6 +469,9 @@ mod tests {
         assert_eq!(todos[7]["delta"], r#"{"expressao":"1+1"}"#);
         assert!(todos.iter().all(|v| v["timestamp"].is_i64()));
         assert!(e_fim(todos.last().unwrap()));
+        // F58.2: sem contaminação, o fim leva o selo verde.
+        assert_eq!(todos.last().unwrap()["result"]["selo_verde"], true);
+        assert_eq!(todos.last().unwrap()["result"]["selo"], "verde");
     }
 
     /// F37.24: o raciocínio vira os eventos REASONING_* do AG-UI, numerados à parte.

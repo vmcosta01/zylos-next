@@ -50,7 +50,7 @@ fn texto(partes: &[Parte]) -> String {
         .filter_map(|p| match p {
             Parte::Texto { texto } => Some(texto.as_str()),
             Parte::Imagem { .. } => Some("[imagem]"),
-            Parte::Raciocinio { .. } => None,
+            Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

@@ -570,7 +570,7 @@ pub mod ocr_assisted {
     //! OCR-assisted screenshot verification using VlmOcrClient.
 
     use super::*;
-    #[allow(unused_imports)]
+    #[allow(unused_imports, reason = "import usado só em parte das configurações")]
     use zylos_vlm_ocr::client::{OcrConfig, VlmOcrClient};
 
     /// Verify screenshot text content via OCR.

@@ -189,14 +189,16 @@ pub fn combinar(d: Decisao, r: &Resultado) -> Decisao {
 }
 
 /// Defesa fixa (não depende de configuração): o agente não escreve nas aprovações dos
-/// ganchos nem nos arquivos `ganchos.toml`. Mudar uma regra é coisa do dono, pela CLI.
+/// ganchos, nos arquivos `ganchos.toml` nem no `ganchos-desligados.txt` (63.6). Mudar uma regra é coisa do dono, pela CLI.
 pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if perfil.efeito.so_le() {
         return false;
     }
     let protegido = |t: &str| {
         let t = t.to_lowercase().replace('\\', "/");
-        t.contains(ARQUIVO_APROVACOES) || t.contains("ganchos.toml")
+        t.contains(ARQUIVO_APROVACOES)
+            || t.contains("ganchos.toml")
+            || t.contains(zylos_ganchos::ARQUIVO_DESLIGADOS)
     };
     if crate::piso_caminhos::caminhos_da_chamada(perfil, &c.argumentos)
         .iter()
@@ -286,6 +288,10 @@ pub struct GovernancaComGanchos {
     pub ganchos: Option<Arc<GanchosAgente>>,
     pub base: Entrada,
     pub pasta: Option<PathBuf>,
+    /// Um teste falhou nesta execução (F51.1): mudar arquivo de teste pede aprovação.
+    pub teste_falhou: bool,
+    /// F45.2: padrões absolutos do que esta etapa não carrega.
+    pub nao_carregar: Vec<String>,
 }
 
 #[async_trait]
@@ -312,6 +318,22 @@ impl Governanca for GovernancaComGanchos {
                 ..d
             };
         }
+        // F45.2: o que o contrato da etapa manda não carregar não entra por nenhuma ferramenta,
+        // em qualquer modo de permissão.
+        let pasta = self.pasta.as_deref();
+        if let Some(caminho) =
+            crate::contrato::chamada_bloqueada(&self.nao_carregar, &chamada.argumentos, pasta)
+        {
+            return Decisao {
+                veredito: Veredito::Bloquear {
+                    motivo: format!(
+                        "{PREFIXO_BLOQUEIO} {caminho} está na lista do que esta etapa não \
+                         carrega (contrato da etapa)"
+                    ),
+                },
+                ..d
+            };
+        }
         if mexe_nos_ganchos(chamada, perfil) {
             return Decisao {
                 veredito: Veredito::Bloquear {
@@ -323,6 +345,26 @@ impl Governanca for GovernancaComGanchos {
                 ..d
             };
         }
+        let trava = self
+            .teste_falhou
+            .then(|| {
+                crate::trava_teste::teste_editado(
+                    perfil,
+                    &chamada.argumentos,
+                    self.pasta.as_deref(),
+                )
+            })
+            .flatten();
+        let d = match trava {
+            Some(arquivo) => combinar(
+                d,
+                &Resultado {
+                    pedir_aprovacao: vec![format!("{} ({arquivo})", crate::trava_teste::MOTIVO)],
+                    ..Default::default()
+                },
+            ),
+            None => d,
+        };
         let Some(ganchos) = &self.ganchos else {
             return d;
         };
@@ -530,6 +572,14 @@ mod tests {
             &ch(
                 "arquivos.escrever",
                 json!({"caminho": "x/ganchos-aprovados.json"})
+            ),
+            &p
+        ));
+        // 63.6: o agente não desliga as próprias regras pelo arquivo.
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "arquivos.escrever",
+                json!({"caminho": "/casa/.zylos/ganchos-desligados.txt", "conteudo": "firme"})
             ),
             &p
         ));

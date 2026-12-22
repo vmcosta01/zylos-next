@@ -126,9 +126,28 @@ pub struct Provedor {
     /// dele (em vez do padrão de 100 mil).
     #[serde(default)]
     pub janela_contexto: Option<u32>,
+    /// Quantos pedidos por minuto o provedor aceita (F61.7). Dito, o zylos espera do lado de
+    /// cá em vez de levar 429.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedidos_por_minuto: Option<u32>,
+    /// Quantos tokens (entrada + saída pedida) por minuto o provedor aceita (F61.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_por_minuto: Option<u32>,
+    /// Numa ficha OpenAI, manda a chave em `x-api-key` em vez de `Authorization: Bearer`
+    /// (a GhostCLI passou a recusar Bearer com 401 em 2026-12-16).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chave_em_x_api_key: bool,
 }
 
 impl Provedor {
+    /// Os limites por minuto da ficha (F61.7).
+    pub fn limites(&self) -> crate::ritmo::Limites {
+        crate::ritmo::Limites {
+            pedidos_por_minuto: self.pedidos_por_minuto,
+            tokens_por_minuto: self.tokens_por_minuto,
+        }
+    }
+
     /// Ficha mínima (para as de fábrica e os testes): sem chave, sem modelo padrão,
     /// capacidades a sondar.
     pub fn novo(nome: &str, lingua: Lingua, endereco: &str, nome_chave: Option<&str>) -> Self {
@@ -143,11 +162,19 @@ impl Provedor {
             suporta_visao: None,
             suporta_streaming: None,
             janela_contexto: None,
+            pedidos_por_minuto: None,
+            tokens_por_minuto: None,
+            chave_em_x_api_key: false,
         }
     }
 
     fn em_stream(mut self) -> Self {
         self.suporta_streaming = Some(true);
+        self
+    }
+
+    fn chave_x_api_key(mut self) -> Self {
+        self.chave_em_x_api_key = true;
         self
     }
 
@@ -247,6 +274,9 @@ pub fn de_fabrica() -> Vec<Provedor> {
             Some("GHOSTCLI_API_KEY"),
         )
         .nativo()
+        // Desde 2026-12-16 a GhostCLI devolve 401 para `Authorization: Bearer` e 200 para a
+        // mesma chave em `x-api-key` (nas duas rotas).
+        .chave_x_api_key()
         // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
         // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
         .em_stream(),
@@ -461,6 +491,12 @@ impl Catalogo {
                     ));
                 }
             }
+            if p.pedidos_por_minuto == Some(0) || p.tokens_por_minuto == Some(0) {
+                return Err(format!(
+                    "ficha \"{}\": pedidos_por_minuto e tokens_por_minuto precisam ser maiores que zero (sem limite: apague a linha)",
+                    p.nome
+                ));
+            }
             if p.janela_contexto == Some(0) {
                 return Err(format!(
                     "ficha \"{}\": janela_contexto precisa ser maior que zero",
@@ -530,12 +566,22 @@ impl Catalogo {
 /// cliente vai sem proxy: um proxy corporativo não alcança a casa e veria a conversa.
 /// Nos outros casos devolve o próprio `base` (barato: o `Client` é um `Arc`).
 pub async fn cliente_para(base: &reqwest::Client, p: &Provedor) -> Result<reqwest::Client, String> {
+    cliente_para_com(base, p, reqwest::redirect::Policy::default).await
+}
+
+async fn cliente_para_com(
+    base: &reqwest::Client,
+    p: &Provedor,
+    redirecionar: fn() -> reqwest::redirect::Policy,
+) -> Result<reqwest::Client, String> {
     if !p.rede_interna || !p.endereco.starts_with("http://") || host_desta_maquina(&p.endereco) {
         return Ok(base.clone());
     }
     let url = reqwest::Url::parse(&p.endereco).map_err(|e| format!("endereço inválido: {e}"))?;
     let porta = url.port_or_known_default().unwrap_or(80);
-    let construtor = reqwest::Client::builder().no_proxy();
+    let construtor = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(redirecionar());
     match url.host() {
         Some(url::Host::Domain(nome)) => {
             let enderecos: Vec<SocketAddr> = tokio::net::lookup_host((nome, porta))
@@ -558,6 +604,16 @@ pub async fn cliente_para(base: &reqwest::Client, p: &Provedor) -> Result<reqwes
         }
         _ => construtor.build().map_err(|e| format!("cliente HTTP: {e}")),
     }
+}
+
+/// 63.3 — Cliente que nunca segue redirecionamento (a chave iria junto para outro
+/// endereço). Na rede interna, mantém o nome preso no IP conferido, como [`cliente_para`].
+pub async fn cliente_sem_redirecionar(p: &Provedor) -> Result<reqwest::Client, String> {
+    let base = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("cliente HTTP: {e}"))?;
+    cliente_para_com(&base, p, reqwest::redirect::Policy::none).await
 }
 
 #[cfg(test)]

@@ -196,7 +196,10 @@ pub async fn governanca(st: &ExecucoesState, quem: &Identidade) -> GovernancaEgr
 
 /// Executa uma operação: papel → argumentos → versão → egress → aprovação → ferramenta →
 /// evidência. `perfis`: as operações que quem chama vê (de [`visiveis`]).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "chamar recebe papel, argumentos, versão, saída e aprovação"
+)]
 pub async fn chamar(
     st: &ExecucoesState,
     quem: &Identidade,
@@ -307,7 +310,10 @@ pub async fn chamar(
 }
 
 /// O pedido de aprovação de uma operação na caixa única.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "o pedido de aprovação leva todos os dados da operação"
+)]
 pub fn pedido_de_aprovacao(
     quem: &Identidade,
     bot: &str,
@@ -535,7 +541,7 @@ async fn post_operacao(
                         Some(json!({"tipo": "imagem", "mime": mime, "base64": base64}))
                     }
                     // Raciocínio de modelo não sai pela API.
-                    Parte::Raciocinio { .. } => None,
+                    Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
                 })
                 .collect();
             Json(json!({

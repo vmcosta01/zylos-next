@@ -18,14 +18,20 @@ use leptos::prelude::*;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "todas as variantes de idioma fazem parte do contrato de tradução"
+)]
 pub enum Locale {
     PtBr,
     EnUs,
 }
 
 impl Locale {
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "código do idioma para Accept-Language e testes, sem chamador hoje"
+    )]
     pub fn code(&self) -> &'static str {
         match self {
             Locale::PtBr => "pt-BR",
@@ -186,7 +192,10 @@ impl I18n {
         }
     }
 
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "leitura do idioma usada pelos testes e pelo provedor"
+    )]
     pub fn locale(&self) -> RwSignal<Locale> {
         self.locale
     }
@@ -431,6 +440,10 @@ mod tests {
         "ffmpeg",
         "skill.py",
         "skill.py util.py",
+        "=SUM(A1:A10)",
+        "PRs",
+        "https://github.com/…",
+        "A1:C10",
         "Alice",
         "BRAVE_API_KEY",
         "CSV",

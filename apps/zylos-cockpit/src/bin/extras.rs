@@ -28,13 +28,36 @@ fn panel_for(key: &str) -> AnyView {
         let id = id.to_string();
         return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
     }
-    // 44.7: economia por ferramenta da execução, montada pela linha do tempo.
+    // 44.7: economia por ferramenta da execução, montada pela linha do tempo. F61.14: o link
+    // de visitante vem junto, para não somar nada ao módulo principal.
     if let Some(id) = key.strip_prefix("economia:") {
         let id = id.to_string();
-        return view! { <zylos_cockpit::components::economia::Economia execucao_id=id /> }
+        // 63.6: junto, o tempo de cada gancho na mesma execução.
+        let vid = id.clone();
+        let id2 = id.clone();
+        return view! {
+            <zylos_cockpit::components::economia::Economia execucao_id=id />
+            <zylos_cockpit::components::visitante::Visitante execucao_id=vid />
+            <zylos_cockpit::components::medidas_ganchos::MedidasGanchos execucao_id=id2 />
+        }
+        .into_any();
+    }
+    // F47.11: planilhas do projeto, montadas pela aba Projetos (fora do módulo principal
+    // pelo limite de 1 MB).
+    if let Some(projeto) = key.strip_prefix("planilhas:") {
+        let projeto = projeto.to_string();
+        return view! { <zylos_cockpit::components::planilha_grade::PlanilhasDoProjeto projeto=projeto /> }
             .into_any();
     }
     match key {
+        // F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, montados pela aba Análises.
+        // F47.9: artefato instalado como app, montado pelo `main` do cockpit.
+        "app-artefato" => view! { <zylos_cockpit::components::app_artefato::AppArtefato /> }.into_any(),
+        "meu-mes" => view! {
+            <zylos_cockpit::components::meu_mes::MeuMes />
+            <zylos_cockpit::components::meu_mes::MapaAutomacao />
+        }
+        .into_any(),
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
         "chat-cartoes" => view! {
             <zylos_cockpit::components::previa_app::PreviaApp />
@@ -42,8 +65,17 @@ fn panel_for(key: &str) -> AnyView {
             <zylos_cockpit::components::perguntas_mcp::ProjetosMcp />
         }
         .into_any(),
+        // Empresas dentro da aba Projetos (F62.6): fora do módulo principal pelo limite de 1 MB.
+        "empresas" => view! { <zylos_cockpit::components::empresas_panel::PainelEmpresas /> }.into_any(),
         // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
+        // Página da sala (F49), montada pelo app principal quando o caminho é `/sala/<id>`.
+        "sala" => view! { <zylos_cockpit::components::sala::PaginaSala /> }.into_any(),
+        // Modelo padrão das preferências, com a carta de despedida (F47.4): fora do módulo
+        // principal pelo limite de 1 MB.
+        "modelo-padrao" => view! { <zylos_cockpit::components::configuracao::ModeloPadrao /> }.into_any(),
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
+        // Fora do módulo principal pelo limite de 1 MB (lote 48).
+        "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -66,6 +98,8 @@ fn panel_for(key: &str) -> AnyView {
         "tab-tokens" => view! {
             <div class="tab-panel tab-panel-tokens">
                 <zylos_cockpit::components::tokens_panel::PainelTokens />
+                // F52: economia líquida e fatos aprendidos por bot.
+                <zylos_cockpit::components::f52_painel::PainelF52 />
             </div>
         }
         .into_any(),
@@ -169,6 +203,8 @@ fn panel_for(key: &str) -> AnyView {
         "tab-subagents" => view! {
         <div class="tab-panel tab-panel-subagents">
         <SubagentStatusCards />
+        // 32.13: terminais ao vivo (claude, codex...) abertos pelo serviço de fundo.
+        <zylos_cockpit::components::terminais::Terminais />
         </div>
         }
         .into_any(),
@@ -267,6 +303,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-evolucao" => view! {
             <div class="tab-panel tab-panel-evolucao">
                 <zylos_cockpit::components::evolucao_panel::PainelEvolucao />
+                <zylos_cockpit::components::fila_revisao::FilaRevisao />
             </div>
         }
         .into_any(),

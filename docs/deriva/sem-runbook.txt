@@ -2,9 +2,11 @@
 # Formato: nome-do-pacote # motivo (obrigatório). A lista é uma catraca: só encolhe.
 # Para tirar uma linha, escreva o runbook ou POP do pacote em runbooks/ ou playbooks/.
 zylos-adapters # pendente: escrever runbook
+zylos-artefatos # biblioteca: gravação de artefato com retomada e SHA-256, sem serviço próprio (F46.10)
 zylos-browser-persistent # pendente: escrever runbook
 zylos-grafo-codigo # pendente: escrever runbook
 zylos-memory-sync # pendente: escrever runbook
 zylos-modelo-falso # só para testes: modelo de IA falso usado pelos testes, não roda na operação
 zylos-rastreador # pendente: escrever runbook
+zylos-sala-cripto # pendente: runbook da sala de reunião (F49) inteira, que cobre também a sala cifrada
 zylos-visual-qa # pendente: escrever runbook

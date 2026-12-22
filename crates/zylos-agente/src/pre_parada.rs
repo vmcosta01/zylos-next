@@ -131,7 +131,20 @@ pub struct Estado {
     /// Avisos já dados nesta execução (não zeram quando o modelo volta a trabalhar).
     #[serde(default)]
     pub avisos: u32,
+    /// Arquivos (relativos à pasta da execução) que a execução gravou: onde procurar esboço
+    /// (CÓRTEX C6) e asserções a menos (C1) antes de encerrar.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub editados: std::collections::BTreeSet<String>,
+    /// Vezes que o agente quis terminar com esboço nos arquivos editados (C6).
+    #[serde(default)]
+    pub insistencias_esboco: u32,
+    /// Vezes que o agente quis terminar com testes mais fracos que no último commit (C1).
+    #[serde(default)]
+    pub avisos_catraca: u32,
 }
+
+/// Teto de arquivos lembrados em [`Estado::editados`].
+pub const MAX_EDITADOS: usize = 200;
 
 impl Estado {
     pub fn vazio(&self) -> bool {
@@ -175,6 +188,8 @@ impl Estado {
             "negado": self.negado,
             "simplificou": self.simplificou,
             "avisos": self.avisos,
+            "editados": self.editados.len(),
+            "insistencias_esboco": self.insistencias_esboco,
         })
     }
 }
@@ -214,6 +229,20 @@ fn nota_de_arremate(cfg: &Config) -> String {
     n
 }
 
+/// Faltam testes verdes depois da última mudança? Devolve o motivo. Vale para a regra de
+/// encerrar ([`decidir`], com `testar`) e para a condição do `/objetivo` (F61.1), que inclui
+/// testes verdes mesmo com `testar = false`.
+pub fn falta_para_objetivo(estado: &Estado, tem_testes: bool) -> Option<&'static str> {
+    if !tem_testes || !estado.sujo || estado.negado {
+        return None;
+    }
+    if estado.ultimo_teste == Some(false) {
+        Some("os testes falharam depois da última mudança")
+    } else {
+        Some("os arquivos mudaram e ainda não foram compilados e testados")
+    }
+}
+
 /// Decide se o agente pode encerrar. `tem_testes`: o bot tem `testes.rodar`. `pode_simplificar`:
 /// é a execução principal e o bot pode delegar (subagente nunca simplifica).
 pub fn decidir(
@@ -223,15 +252,15 @@ pub fn decidir(
     pode_simplificar: bool,
 ) -> Decisao {
     let falta_mudanca = cfg.exigir_mudanca && !estado.mudou;
-    let falta_teste = cfg.testar && tem_testes && estado.sujo && !estado.negado;
+    let falta_teste = if cfg.testar {
+        falta_para_objetivo(estado, tem_testes)
+    } else {
+        None
+    };
     let motivo = if falta_mudanca {
         "nenhum arquivo foi alterado nesta execução"
-    } else if falta_teste {
-        if estado.ultimo_teste == Some(false) {
-            "os testes falharam depois da última mudança"
-        } else {
-            "os arquivos mudaram e ainda não foram compilados e testados"
-        }
+    } else if let Some(m) = falta_teste {
+        m
     } else {
         let quer = cfg.simplificar || cfg.podar_testes;
         if quer
@@ -278,6 +307,26 @@ mod tests {
         let mut e = Estado::default();
         e.registrar(ESCREVE, true, true, false, None);
         e
+    }
+
+    #[test]
+    fn objetivo_pede_testes_verdes_depois_da_mudanca() {
+        let mut e = mudou();
+        assert_eq!(
+            falta_para_objetivo(&e, true),
+            Some("os arquivos mudaram e ainda não foram compilados e testados")
+        );
+        assert_eq!(falta_para_objetivo(&e, false), None);
+        e.registrar(TESTES, false, true, false, Some(false));
+        assert_eq!(
+            falta_para_objetivo(&e, true),
+            Some("os testes falharam depois da última mudança")
+        );
+        e.registrar(TESTES, false, true, false, Some(true));
+        assert_eq!(falta_para_objetivo(&e, true), None);
+        let mut negado = mudou();
+        negado.registrar(TESTES, false, false, false, None);
+        assert_eq!(falta_para_objetivo(&negado, true), None);
     }
 
     #[test]

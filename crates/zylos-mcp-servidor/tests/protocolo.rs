@@ -113,9 +113,12 @@ struct Cliente {
 
 impl Cliente {
     fn novo() -> Cliente {
+        Cliente::com(Arc::new(Falso))
+    }
+    fn com(b: Arc<dyn Backend>) -> Cliente {
         let (cli_esc, srv_ler) = tokio::io::duplex(1 << 16);
         let (srv_esc, cli_ler) = tokio::io::duplex(1 << 16);
-        tokio::spawn(stdio::servir(Arc::new(Falso), srv_ler, srv_esc));
+        tokio::spawn(stdio::servir(b, srv_ler, srv_esc));
         Cliente {
             escrever: cli_esc,
             ler: BufReader::new(cli_ler).lines(),
@@ -193,10 +196,12 @@ async fn erros_de_protocolo() {
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARSE);
     c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"nada"}))
         .await;
-    assert_eq!(
-        c.proxima().await["error"]["code"],
-        codigo::METODO_INEXISTENTE
-    );
+    let e = c.proxima().await;
+    assert_eq!(e["error"]["code"], codigo::METODO_INEXISTENTE);
+    // F60.12: o mesmo código fixo que o HTTP do gateway devolve num 404.
+    assert_eq!(e["error"]["data"]["codigo"], "nao_encontrado");
+    assert_eq!(e["error"]["data"]["tentar_de_novo"], false);
+    assert_eq!(e["error"]["data"]["versao_contrato"], 1);
     c.mandar(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"x"}}))
         .await;
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARAMS_INVALIDOS);
@@ -315,4 +320,34 @@ async fn recursos_e_prompts() {
         .await;
     let r = c.proxima().await;
     assert_eq!(r["result"]["messages"][0]["content"]["text"], "oi zé");
+}
+
+/// F61.16: sem o motor, o servidor sobe, lista a ferramenta de estado e cada chamada diz o
+/// motivo e o que fazer, em vez de a conexão cair.
+#[tokio::test]
+async fn sem_o_motor_responde_indisponivel_e_o_que_fazer() {
+    let mut c = Cliente::com(Arc::new(indisponivel::Indisponivel {
+        motivo: "o banco de dados está travado por outro processo".into(),
+        como_resolver: "feche o outro zylos aberto".into(),
+    }));
+    let r = c.iniciar("2025-06-18", json!({})).await;
+    assert!(r["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("feche o outro zylos"));
+    c.mandar(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}))
+        .await;
+    let l = c.proxima().await;
+    assert_eq!(l["result"]["tools"][0]["name"], indisponivel::NOME, "{l}");
+    for nome in [indisponivel::NOME, "zylos.bots.executar"] {
+        c.mandar(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name": nome, "arguments": {}}}))
+            .await;
+        let r = c.proxima().await;
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        let t = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(t.contains("travado") && t.contains("Faça: feche"), "{t}");
+    }
+    c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"ping"}))
+        .await;
+    assert!(c.proxima().await["result"].is_object());
 }

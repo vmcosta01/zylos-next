@@ -46,6 +46,51 @@ cockpit ou o app desktop: a aba visível e com foco manda `POST /api/v1/presenca
 fechada, PC dormindo) também conta como fora. As respostas a conversas no Telegram não
 esperam. `ZYLOS_AVISOS_PRESENCA=desligado` manda tudo na hora, como antes.
 
+**Resposta não lida (F61.3).** O resultado final de cada execução de primeiro nível (concluída
+ou com falha) fica marcado como não lido até você abrir: no cockpit ou no celular, ao abrir a
+execução (`GET /api/v1/execucoes/:id`) ou com `POST /api/v1/nao_lidas/:id/lida`; no Telegram,
+pelo botão **✓ Lida** que vem na resposta final (só vale para quem está vinculado à dona da
+execução). `GET /api/v1/nao_lidas` lista o que falta ler, mais novo primeiro: quem ficou
+desligado vê tudo ao voltar. No Telegram, a resposta que não chegou (rede ou Telegram fora) e a
+que passou do tempo de espera ("ainda estou trabalhando") são mandadas de novo como
+"Resultado pronto (…)": a cada minuto o gateway confere, com intervalo crescente entre as
+tentativas (1, 2, 4… minutos, no máximo uma hora), por até um dia. O registro fica em
+`nao_lidas.json` na pasta de dados (até 500 itens). O app do celular mostra o mesmo selo de
+não lidas na aba Atividade, porque usa o mesmo painel do cockpit.
+
+O reenvio também vale para o Discord e para os webhooks, com o mesmo ritmo:
+
+- **Discord:** com `ZYLOS_DISCORD_TOKEN=<token do bot do app>`, o que não chegou é mandado
+  como mensagem nova no canal da conversa (`POST /channels/:id/messages`). O token do
+  comando vale só 15 minutos, por isso o reenvio precisa do token do bot. Sem ele, nada é
+  anotado para reenvio.
+- **Webhook (Feishu, Slack e afins):** com `ZYLOS_CANAIS_WEBHOOK_SAIDA=https://...` (e o
+  `ZYLOS_CANAIS_SEGREDO` de pelo menos 16 caracteres), o gateway faz
+  `POST {"tipo":"resultado","canal","conversa","execucao","tarefa","estado","texto"}` nesse
+  endereço, assinado no cabeçalho `x-zylos-assinatura: sha256=<HMAC-SHA256 do corpo com o
+  segredo>`. Resposta 2xx conta como entregue.
+
+O WhatsApp ainda não reenvia (fica para depois do celular, F29): o que não chegou por ele
+aparece no cockpit.
+
+**Acordar o PC de casa (F61.15).** Num zylos que fica ligado na mesma rede do PC (outro
+computador, um Raspberry Pi, um celular velho), defina `ZYLOS_ACORDAR` com os computadores que
+podem ser acordados, no formato `nome=MAC[@broadcast[:porta]]` separado por `;` (exemplo:
+`pc=AA:BB:CC:DD:EE:FF@192.168.0.255`). Aí, do celular, mande `/acordar pc` para o bot do
+Telegram desse zylos: ele manda o "pacote mágico" pela rede e o PC liga em 10 a 60 segundos.
+`/acordar` sozinho lista os nomes. Só quem administra a instalação usa o comando, e só os
+nomes da lista são aceitos. A mesma coisa pela API: `GET /api/v1/acordar` (nomes) e
+`POST /api/v1/acordar {"alvo": "pc"}` (admin); e pelo terminal, de qualquer máquina da rede:
+`zylos acordar pc` (ou `zylos acordar AA:BB:CC:DD:EE:FF`).
+
+Para o PC aceitar o pacote, uma vez só: na BIOS/UEFI, ligue "Wake on LAN" (às vezes "Power
+On By PCI-E"); no Windows, Gerenciador de Dispositivos → placa de rede → Propriedades →
+Gerenciamento de Energia, marque "Permitir que este dispositivo ative o computador" e "Somente
+permitir um pacote mágico"; em Avançado, "Wake on Magic Packet" = Ativado. Desligue a
+"Inicialização rápida" (Opções de Energia) se o PC não acordar depois de desligado. Funciona
+pelo cabo de rede; por Wi-Fi depende da placa. O MAC aparece em `ipconfig /all` ("Endereço
+Físico") e o broadcast é o IP da rede com o último número trocado por 255.
+
 ## Webhook (Feishu, Slack e afins)
 
 Para ligar outro serviço, uma ponte pequena repassa as mensagens:

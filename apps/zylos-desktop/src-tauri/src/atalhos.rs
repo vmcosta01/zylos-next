@@ -123,7 +123,8 @@ fn criar<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         app,
         JANELA_RAPIDA,
         WebviewUrl::App("index.html?rapida=1".into()),
-    );
+    )
+    .on_navigation(crate::navegacao::tratador(app.clone()));
     // Mesmos argumentos da janela principal: as duas dividem a pasta da WebView2.
     if let Some(args) = crate::depuracao::do_ambiente() {
         b = b.additional_browser_args(&args);

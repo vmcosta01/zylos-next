@@ -73,6 +73,27 @@ pub trait Forja: Send + Sync {
     async fn comentarios(&self, _numero: u64) -> Result<Vec<String>, ErroForja> {
         Ok(Vec::new())
     }
+    /// 57.15: comentários de uma issue ou PR com id e autor, em ordem de criação.
+    async fn comentarios_com_autor(
+        &self,
+        _numero: u64,
+    ) -> Result<Vec<crate::conversa::Comentario>, ErroForja> {
+        Ok(Vec::new())
+    }
+    /// 57.15: troca o texto de um comentário já publicado.
+    async fn editar_comentario(&self, _id: u64, _texto: &str) -> Result<(), ErroForja> {
+        Err(ErroForja::Resposta(
+            "esta forja não edita comentários".into(),
+        ))
+    }
+    /// Um PR e o corpo dele (a jornada da 48.6 fica no corpo).
+    async fn pr(&self, _numero: u64) -> Result<Option<(Pr, String)>, ErroForja> {
+        Ok(None)
+    }
+    /// Corpo (descrição) do PR (F58.11). `None` quando a forja não sabe ler.
+    async fn corpo(&self, _numero: u64) -> Result<Option<String>, ErroForja> {
+        Ok(None)
+    }
 }
 
 /// GitHub pela API REST.
@@ -282,6 +303,11 @@ impl Forja for Github {
             .iter()
             .filter_map(pr_do_json)
             .collect())
+    }
+
+    async fn corpo(&self, numero: u64) -> Result<Option<String>, ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        Ok(Some(v["body"].as_str().unwrap_or_default().to_string()))
     }
 
     async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
@@ -523,6 +549,11 @@ impl Forja for Github {
         Ok(juntar_eventos(issues, comentarios))
     }
 
+    async fn pr(&self, numero: u64) -> Result<Option<(Pr, String)>, ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        Ok(pr_do_json(&v).map(|p| (p, v["body"].as_str().unwrap_or("").to_string())))
+    }
+
     async fn comentarios(&self, numero: u64) -> Result<Vec<String>, ErroForja> {
         let v = self
             .get(&format!("issues/{numero}/comments?per_page=100"))
@@ -534,6 +565,35 @@ impl Forja for Github {
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    async fn comentarios_com_autor(
+        &self,
+        numero: u64,
+    ) -> Result<Vec<crate::conversa::Comentario>, ErroForja> {
+        let todos = self
+            .paginas(&format!("issues/{numero}/comments"), None)
+            .await?;
+        Ok(todos
+            .iter()
+            .filter_map(|c| {
+                Some(crate::conversa::Comentario {
+                    id: c["id"].as_u64()?,
+                    autor: c["user"]["login"].as_str().unwrap_or("").to_string(),
+                    corpo: c["body"].as_str().unwrap_or("").to_string(),
+                })
+            })
+            .collect())
+    }
+
+    async fn editar_comentario(&self, id: u64, texto: &str) -> Result<(), ErroForja> {
+        self.pedir(
+            reqwest::Method::PATCH,
+            &self.url(&format!("issues/comments/{id}")),
+            Some(json!({ "body": self.esconder(&zylos_egress::tela::limpar(texto)) })),
+        )
+        .await
+        .map(|_| ())
     }
 }
 

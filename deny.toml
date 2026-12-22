@@ -14,6 +14,15 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "sem alternativa; revisar no F24" },
     # curve25519-dalek 4.1.3: só afeta o backend AVX-512 compilado em nightly. Usamos stable.
     { id = "RUSTSEC-2026-0620", reason = "não se aplica: compilamos em stable" },
+    # chrono-tz sem mantenedor e sem versão nova; dá o fuso dos agendamentos (zylos-fluxos,
+    # zylos-live-comm). Não é falha de segurança. Trocar por jiff (registrado no TRACKRECORD).
+    { id = "RUSTSEC-2026-0555", reason = "sem mantenedor, não é vulnerabilidade; trocar por jiff" },
+    # libcrux preso pelo openmls_libcrux_crypto 0.4 (a correção só existe no openmls 0.10, ainda rc).
+    # São travamentos, não vazamento: a sala usa a suíte X25519/Ed25519 (não a chave híbrida
+    # pós-quântica) e sorteia 32 bytes por vez (não múltiplos de 64 KB). Sai quando o 0.10 sair.
+    { id = "RUSTSEC-2026-0329", reason = "libcrux-hmac-drbg 0.0.1 preso pelo openmls; sala nunca pede 64 KB de uma vez" },
+    { id = "RUSTSEC-2026-0330", reason = "libcrux-kem 0.0.9 preso pelo hpke-rs; sala não usa chave híbrida" },
+    { id = "RUSTSEC-2026-0331", reason = "libcrux-kem 0.0.9 preso pelo hpke-rs; sala não usa chave híbrida" },
 ]
 
 [licenses]
@@ -45,6 +54,21 @@ ignore = true
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"
+# F62.13: dublê de teste nunca entra em programa de verdade (gateway, daemon, CLI, bancadas).
+# Os "wrappers" só podem usá-lo como dev-dependency; o teste `dubles_so_em_teste` do
+# xtask confere isso, e qualquer outro crate que o puxar (direto ou de tabela) reprova aqui.
+deny = [
+    { crate = "zylos-modelo-falso", wrappers = ["zylos-pensar", "zylos-gateway"], reason = "provedor falso só para testes (F62.13)" },
+]
+
+# Features que ligam dublês: proibidas no grafo normal (só `cargo test --features ...`).
+[[bans.features]]
+crate = "zylos-search-mcp"
+deny = ["simulado"]
+
+[[bans.features]]
+crate = "zylos-desktop-app"
+deny = ["teste"]
 
 [sources]
 unknown-registry = "deny"

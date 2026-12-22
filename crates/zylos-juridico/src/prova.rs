@@ -253,7 +253,7 @@ pub struct Revisao {
     /// Chaves que executam algo ao abrir (`/JavaScript`, `/OpenAction`, `/Launch`...).
     pub acoes_perigosas: Vec<&'static str>,
     pub alerta: bool,
-    /// Sempre com [VERIFICAR] quando há assinatura: bytes não validam a criptografia.
+    /// Sempre com \[VERIFICAR\] quando há assinatura: bytes não validam a criptografia.
     pub veredito: String,
 }
 

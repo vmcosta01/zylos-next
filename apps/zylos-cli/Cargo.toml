@@ -10,6 +10,8 @@ name = "zylos-cli"
 path = "src/main.rs"
 
 [dependencies]
+zylos-documentos = { workspace = true }
+zylos-grafo-codigo = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
@@ -37,7 +39,10 @@ zylos-ganchos = { workspace = true }
 zylos-mods = { workspace = true }
 zylos-assinatura = { workspace = true }
 zylos-prs = { workspace = true }
+zylos-skills = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-contrato = { workspace = true }
+dirs = "5"
 zylos-migracoes = { workspace = true }
 zylos-approval = { path = "../../crates/zylos-approval" }
 zylos-acp = { workspace = true }
@@ -52,3 +57,6 @@ regex = "1"
 sha2 = { workspace = true }
 axum = { workspace = true }
 tempfile = { workspace = true }
+
+[lints]
+workspace = true

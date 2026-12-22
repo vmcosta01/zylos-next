@@ -116,6 +116,8 @@ jobs:
           esac
           command -v openssl >/dev/null || { echo "::error::sem openssl no Git Bash"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
         env:

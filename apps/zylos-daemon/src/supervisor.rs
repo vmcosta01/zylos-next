@@ -8,7 +8,9 @@
 //!
 //! Atualização coordenada: um binário novo colocado em `<dados>/atualizacao/` é detectado na
 //! vigia; o supervisor pede backup (F18.4), encerra limpo (F18.7), guarda o atual como
-//! `.anterior`, troca e sobe. Se o novo não subir, volta o anterior sozinho.
+//! `.anterior`, troca e sobe. Se o novo não subir, volta o anterior sozinho. Cada passo da
+//! troca fica anotado em `atualizacao/troca.json` (F57.3): se o processo morrer no meio, a
+//! próxima subida deixa o anterior ou o novo inteiro, nunca nenhum.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -24,6 +26,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::{watch, RwLock};
 use tracing::{error, info, warn};
 use zylos_contrato::gateway::{env, rotas};
+
+use crate::troca;
 
 /// Configuração do supervisor.
 #[derive(Debug, Clone)]
@@ -110,6 +114,8 @@ pub struct EstadoSupervisor {
     pub reinicios_total: u64,
     pub ultimo_erro: Option<String>,
     pub ultima_atualizacao: Option<String>,
+    /// Desde quando o health do gateway passa do prazo (processo ocupado, não morto; 54.5).
+    pub ocupado_desde: Option<DateTime<Utc>>,
 }
 
 /// Estado compartilhado entre handlers e o loop do supervisor.
@@ -128,13 +134,14 @@ pub fn estado_inicial() -> EstadoCompartilhado {
         reinicios_total: 0,
         ultimo_erro: None,
         ultima_atualizacao: None,
+        ocupado_desde: None,
     }))
 }
 
 /// Resposta parcial do endpoint de health do gateway.
 #[derive(Deserialize)]
 struct HealthResposta {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "campo lido só para validar o contrato do health")]
     status: Option<String>,
     version: Option<String>,
 }
@@ -148,6 +155,9 @@ struct AnuncioGateway {
     versao: Option<String>,
     iniciado_em: DateTime<Utc>,
     dono: String,
+    /// Assinatura do processo (pid + boot + início + linha), para provar a identidade depois (54.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assinatura: Option<crate::processo::Assinatura>,
 }
 
 /// Contador de quedas com janela deslizante.
@@ -218,8 +228,12 @@ struct Gateway {
     iniciado_em: DateTime<Utc>,
 }
 
+/// O prazo de conectar é metade do total e tem o seu próprio erro: no Windows a porta fechada
+/// só recusa depois de ~2 s de novas tentativas, e sem isso o prazo total estourava no meio da
+/// conexão e "ninguém ouvindo" virava "ocupado" (54.5).
 fn cliente(timeout: Duration) -> reqwest::Client {
     reqwest::Client::builder()
+        .connect_timeout(timeout / 2)
         .timeout(timeout)
         .build()
         .unwrap_or_default()
@@ -260,11 +274,30 @@ pub async fn rodar(
     if let Ok(abs) = std::path::absolute(&cfg.binario) {
         cfg.binario = abs;
     }
+    match troca::arrumar_troca_pela_metade(&cfg.binario, &cfg.pasta_atualizacao) {
+        Ok(a @ (troca::Arrumacao::VoltouAnterior | troca::Arrumacao::ManteveNovo)) => {
+            let msg = if a == troca::Arrumacao::VoltouAnterior {
+                "uma troca de versão parou no meio; voltou a versão anterior"
+            } else {
+                "uma troca de versão parou no fim; ficou a versão nova"
+            };
+            warn!("{msg}");
+            atualizar_estado(&estado, |e| e.ultima_atualizacao = Some(msg.into())).await;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            let msg = format!("não deu para arrumar a troca de versão que parou no meio: {e}");
+            warn!("{msg}");
+            atualizar_estado(&estado, |e| e.ultima_atualizacao = Some(msg)).await;
+        }
+    }
 
     let mut contador = ContadorQuedas::novo(cfg.janela_reinicios);
     let mut quedas_seguidas: u32 = 0;
     let mut porta = escolher_porta(cfg.porta_preferida);
 
+    // Gateway órfão de um daemon anterior só é encerrado se a assinatura provar quem ele é.
+    recolher_gateway_orfao(&cfg.arquivo_anuncio).await;
     // Um anúncio que sobrou de um daemon que morreu de repente não vale mais.
     remover_anuncio_se_nosso(&cfg.arquivo_anuncio, None).await;
 
@@ -530,6 +563,7 @@ async fn vigiar_gateway(
         rotas::completa(rotas::SAUDE)
     );
     let mut falhas: u32 = 0;
+    let mut ocupado_logado = false;
     let mut relogio = tokio::time::interval(cfg.intervalo_saude);
     relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     relogio.tick().await;
@@ -546,12 +580,31 @@ async fn vigiar_gateway(
                 if r.is_err() || pediram_parar(parar) { return Fim::Parar; }
             }
             _ = relogio.tick() => {
-                match http.get(&url).send().await {
-                    Ok(r) if r.status().is_success() => {
+                match classificar_saude(&http.get(&url).send().await) {
+                    Saude::Ok => {
                         falhas = 0;
-                        atualizar_estado(estado, |e| e.ultima_saude_ok = Some(Utc::now())).await;
+                        ocupado_logado = false;
+                        atualizar_estado(estado, |e| {
+                            e.ultima_saude_ok = Some(Utc::now());
+                            e.ocupado_desde = None;
+                        })
+                        .await;
                     }
-                    _ => {
+                    Saude::Ocupado => {
+                        // Ocupado ≠ morto: um processo lento não é morto (54.5).
+                        if !ocupado_logado {
+                            ocupado_logado = true;
+                            warn!(
+                                "o gateway (pid {}) está ocupado: o health passou do prazo; não vou matar um processo lento",
+                                gw.pid
+                            );
+                        }
+                        atualizar_estado(estado, |e| {
+                            e.ocupado_desde.get_or_insert_with(Utc::now);
+                        })
+                        .await;
+                    }
+                    Saude::Falhou => {
                         falhas += 1;
                         if falhas >= 3 {
                             let _ = gw.filho.kill().await;
@@ -590,6 +643,41 @@ async fn encerrar_gateway_limpo(cfg: &ConfigSupervisor, gw: &mut Gateway) {
     match tokio::time::timeout(cfg.prazo_encerrar, gw.filho.wait()).await {
         Ok(_) => info!("gateway (pid {}) encerrado", gw.pid),
         Err(_) => {
+            // 63.19: com filho trabalhando (agente, build, teste), dá mais um prazo antes de
+            // matar. Consulta que falhou é "não verifiquei", nunca "sem filhos".
+            let pid = gw.pid;
+            let filhos = tokio::task::spawn_blocking(move || crate::processo::filhos_vivos(pid))
+                .await
+                .unwrap_or_else(|e| crate::processo::Filhos::NaoVerifiquei(e.to_string()));
+            let mais = match &filhos {
+                crate::processo::Filhos::Vivos(v) => {
+                    warn!(
+                        "gateway (pid {pid}) tem {} processo(s) filho(s) trabalhando ({v:?}); \
+                         espero mais {} s antes de matar",
+                        v.len(),
+                        cfg.prazo_encerrar.as_secs()
+                    );
+                    true
+                }
+                crate::processo::Filhos::NaoVerifiquei(e) => {
+                    // Sem prova de que não há filho trabalhando, dá o mesmo prazo a mais.
+                    warn!(
+                        "não verifiquei os filhos do gateway (pid {pid}): {e}; \
+                         espero mais {} s antes de matar",
+                        cfg.prazo_encerrar.as_secs()
+                    );
+                    true
+                }
+                crate::processo::Filhos::Nenhum => false,
+            };
+            if mais
+                && tokio::time::timeout(cfg.prazo_encerrar, gw.filho.wait())
+                    .await
+                    .is_ok()
+            {
+                info!("gateway (pid {pid}) encerrado depois de esperar os filhos");
+                return;
+            }
             warn!(
                 "gateway (pid {}) não saiu em {} s; matando",
                 gw.pid,
@@ -622,45 +710,71 @@ async fn atualizar_gateway(
     let versao_antiga = gw.versao.clone().unwrap_or_else(|| "?".into());
     info!("binário novo do gateway em {}; atualizando", novo.display());
 
-    // 1. Backup (F18.4). Sem backup, não troca.
+    // 1. Arquivos conferidos contra SHA256SUMS (F57.3) e backup (F18.4). Sem os dois, não troca.
     let url = format!(
         "http://127.0.0.1:{}{}",
         gw.porta,
         rotas::completa(rotas::BACKUP)
     );
-    let backup = match cliente(Duration::from_secs(120)).post(&url).send().await {
-        Ok(r) if r.status().is_success() => Ok(()),
-        Ok(r) => Err(format!("o backup respondeu {}", r.status())),
-        Err(e) => Err(format!("o backup falhou: {e}")),
+    let conferido = troca::conferir_somas(&cfg.pasta_atualizacao)
+        .and_then(|_| troca::sha256_arquivo(novo).map_err(|e| format!("{}: {e}", novo.display())));
+    let sha256_novo = match conferido {
+        Err(motivo) => Err(motivo),
+        Ok(sha) => match cliente(Duration::from_secs(120)).post(&url).send().await {
+            Ok(r) if r.status().is_success() => Ok(sha),
+            Ok(r) => Err(format!("o backup respondeu {}", r.status())),
+            Err(e) => Err(format!("o backup falhou: {e}")),
+        },
     };
-    if let Err(motivo) = backup {
-        let recusado = novo.with_extension("recusado");
-        let _ = fs::remove_file(&recusado).await;
-        let _ = mover(novo, &recusado).await;
-        let msg = format!(
-            "atualização recusada ({motivo}); o novo binário ficou em {}",
-            recusado.display()
-        );
-        warn!("{msg}");
-        atualizar_estado(estado, |e| {
-            e.ultima_atualizacao = Some(msg);
-            e.situacao = Situacao::Rodando;
-        })
-        .await;
-        return Ok(gw);
-    }
+    let sha256_novo = match sha256_novo {
+        Ok(sha) => sha,
+        Err(motivo) => {
+            let recusado = novo.with_extension("recusado");
+            let _ = fs::remove_file(&recusado).await;
+            let _ = mover(novo, &recusado).await;
+            let msg = format!(
+                "atualização recusada ({motivo}); o novo binário ficou em {}",
+                recusado.display()
+            );
+            warn!("{msg}");
+            atualizar_estado(estado, |e| {
+                e.ultima_atualizacao = Some(msg);
+                e.situacao = Situacao::Rodando;
+            })
+            .await;
+            return Ok(gw);
+        }
+    };
 
-    // 2. Encerra o atual e troca os arquivos.
+    // 2. Encerra o atual e troca os arquivos, anotando cada passo no diário (F57.3).
     encerrar_gateway_limpo(cfg, &mut gw).await;
-    let anterior = PathBuf::from(format!("{}.anterior", cfg.binario.display()));
+    let pasta = &cfg.pasta_atualizacao;
+    let mut diario = troca::Diario {
+        fase: troca::Fase::GuardandoAnterior,
+        sha256_novo,
+        iniciado_em: Utc::now().to_rfc3339(),
+    };
+    let anterior = troca::caminho_anterior(&cfg.binario);
     let _ = fs::remove_file(&anterior).await;
-    if let Err(e) = mover(&cfg.binario, &anterior).await {
+    let guardado = match troca::anotar(pasta, &diario) {
+        Ok(()) => mover(&cfg.binario, &anterior).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = guardado {
+        troca::concluir(pasta);
         let msg = format!("não deu para guardar o binário atual: {e}");
         atualizar_estado(estado, |e| e.ultima_atualizacao = Some(msg.clone())).await;
         return Err(msg);
     }
-    if let Err(e) = mover(novo, &cfg.binario).await {
+    diario.fase = troca::Fase::InstalandoNovo;
+    let instalado = match troca::anotar(pasta, &diario) {
+        Ok(()) => mover(novo, &cfg.binario).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = instalado {
+        let _ = fs::remove_file(&cfg.binario).await;
         let _ = mover(&anterior, &cfg.binario).await;
+        troca::concluir(pasta);
         let msg = format!("não deu para instalar o binário novo: {e}");
         atualizar_estado(estado, |e| e.ultima_atualizacao = Some(msg.clone())).await;
         return Err(msg);
@@ -670,6 +784,7 @@ async fn atualizar_gateway(
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&cfg.binario, std::fs::Permissions::from_mode(0o755));
     }
+    troca::concluir(pasta);
 
     // 3. Sobe o novo; se não subir, volta ao anterior.
     let porta = escolher_porta(cfg.porta_preferida);
@@ -734,6 +849,7 @@ async fn escrever_anuncio(
         versao: versao.map(|s| s.to_string()),
         iniciado_em,
         dono: "zylos-daemon".into(),
+        assinatura: crate::processo::assinar(pid),
     };
     let json = serde_json::to_vec_pretty(&anuncio).context("serializar anúncio")?;
     let tmp = caminho.with_extension("tmp");
@@ -752,6 +868,55 @@ async fn escrever_anuncio(
         .await
         .context("renomear anúncio para destino final")?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saude {
+    Ok,
+    Ocupado,
+    Falhou,
+}
+
+/// Timeout é o gateway ocupado, não morto; recusa de conexão ou HTTP de erro é falha.
+fn classificar_saude(r: &Result<reqwest::Response, reqwest::Error>) -> Saude {
+    match r {
+        Ok(resp) if resp.status().is_success() => Saude::Ok,
+        // Timeout ao conectar não é processo lento: ninguém aceitou a conexão.
+        Err(e) if e.is_timeout() && !e.is_connect() => Saude::Ocupado,
+        _ => Saude::Falhou,
+    }
+}
+
+/// Encerra um gateway órfão de um daemon anterior SÓ se a assinatura provar que é o mesmo
+/// processo anunciado (54.5). Anúncio antigo, sem assinatura, não prova nada: não mexe.
+async fn recolher_gateway_orfao(caminho: &Path) {
+    let Ok(conteudo) = fs::read_to_string(caminho).await else {
+        return;
+    };
+    let Ok(anuncio) = serde_json::from_str::<AnuncioGateway>(&conteudo) else {
+        return;
+    };
+    if anuncio.dono != "zylos-daemon" {
+        return;
+    }
+    let Some(assinatura) = anuncio.assinatura else {
+        warn!(
+            "anúncio anterior do gateway (pid {}) sem assinatura: não dá para provar quem é, não mexo nele",
+            anuncio.pid
+        );
+        return;
+    };
+    let pid = assinatura.pid;
+    let r =
+        tokio::task::spawn_blocking(move || crate::processo::encerrar_se_mesmo(&assinatura)).await;
+    match r {
+        Ok(crate::processo::ResultadoSinal::Encerrado) => {
+            info!("gateway órfão de um daemon anterior encerrado (pid {pid})")
+        }
+        Ok(crate::processo::ResultadoSinal::JaAusente) => {}
+        Ok(crate::processo::ResultadoSinal::Recusado { motivo }) => warn!("{motivo}"),
+        Err(e) => warn!("não deu para conferir o gateway anterior (pid {pid}): {e}"),
+    }
 }
 
 /// Remove o anúncio apenas se o PID bater (ou se pid for None, remove sempre).
@@ -774,7 +939,10 @@ async fn remover_anuncio_se_nosso(caminho: &Path, pid_esperado: Option<u32>) {
 }
 
 /// Aplica flags específicas de plataforma ao comando.
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_variables))]
+#[cfg_attr(
+    not(any(windows, target_os = "linux")),
+    allow(unused_variables, reason = "parâmetro usado só no Windows e no Linux")
+)]
 fn aplicar_flags_plataforma(cmd: &mut Command) {
     #[cfg(windows)]
     {
@@ -782,7 +950,7 @@ fn aplicar_flags_plataforma(cmd: &mut Command) {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(target_os = "linux")]
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "prctl entre fork e exec, onde é seguro")]
     {
         // SAFETY: o fecho só chama prctl, que é seguro entre fork e exec.
         unsafe {
@@ -806,6 +974,32 @@ where
             info!(target: "gateway", "{linha}");
         }
     });
+}
+
+/// F62.12: o que ainda está preso depois que [`rodar`] terminou, com quem segura: cópias do
+/// estado além das `donos` que quem chamou ainda tem (tarefa que não terminou) e gateways que
+/// o supervisor subiu (`pids`, executável com um dos `nomes`) e continuam vivos (processo órfão). Vazio é o esperado.
+/// Só os testes usam: o daemon em produção sai junto com o processo.
+#[cfg(test)]
+fn presos(estado: &EstadoCompartilhado, donos: usize, pids: &[u32], nomes: &[&str]) -> Vec<String> {
+    let mut presos = Vec::new();
+    let copias = Arc::strong_count(estado);
+    if copias > donos {
+        presos.push(format!(
+            "estado do supervisor: {} cópia(s) além das {donos} esperadas (tarefa que não terminou)",
+            copias - donos
+        ));
+    }
+    for &pid in pids {
+        // Só conta se ainda é o gateway (`nomes`): o pid pode ter ido para outro processo.
+        if matches!(
+            crate::processo::identificar(pid, nomes),
+            crate::processo::Identidade::Zylos { .. }
+        ) {
+            presos.push(format!("gateway {pid} ainda vivo depois de parar"));
+        }
+    }
+    presos
 }
 
 /// Atalho seguro para atualizar o estado compartilhado.
@@ -938,12 +1132,15 @@ mod tests {
         assert_eq!(anuncio.dono, "zylos-daemon");
         assert!(anuncio.porta > 0);
 
+        let pid = estado.read().await.pid.expect("deve ter pid");
         tx.send(true).unwrap();
         handle.await.unwrap().unwrap();
 
         assert!(!cfg.arquivo_anuncio.exists(), "anuncio deve ser removido");
-        let est = estado.read().await;
-        assert_eq!(est.situacao, Situacao::Parado);
+        assert_eq!(estado.read().await.situacao, Situacao::Parado);
+        // F62.12: parado, nada fica preso (nem tarefa com o estado nem gateway vivo).
+        let p = presos_depois(&estado, &[pid]).await;
+        assert!(p.is_empty(), "ficou preso: {p:?}");
     }
 
     #[tokio::test]
@@ -968,6 +1165,21 @@ mod tests {
         assert_eq!(est.reinicios_total, 2);
         assert_eq!(est.reinicios_na_janela, 3);
         assert!(!cfg.arquivo_anuncio.exists());
+    }
+
+    /// Espera o que [`presos`] acusa sumir (processo leva um instante para sair) e devolve o
+    /// que sobrou.
+    async fn presos_depois(estado: &EstadoCompartilhado, pids: &[u32]) -> Vec<String> {
+        let fim = Instant::now() + Duration::from_secs(5);
+        loop {
+            let exe = env::current_exe().unwrap();
+            let nome = exe.file_stem().unwrap().to_string_lossy();
+            let p = presos(estado, 1, pids, &[&nome]);
+            if p.is_empty() || Instant::now() >= fim {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// Espera até `cond` valer (ou o prazo vencer).
@@ -1008,7 +1220,7 @@ mod tests {
         let pid_original = estado.read().await.pid.expect("deve ter pid");
 
         #[cfg(unix)]
-        #[allow(unsafe_code)]
+        #[allow(unsafe_code, reason = "o teste mata o processo que ele mesmo abriu")]
         // SAFETY: kill num pid que o próprio teste acabou de ler.
         unsafe {
             libc::kill(pid_original as i32, libc::SIGKILL);
@@ -1028,9 +1240,33 @@ mod tests {
             "não voltou sozinho: {:?}",
             *estado.read().await
         );
+        let pid_novo = estado.read().await.pid.expect("deve ter pid");
 
         tx.send(true).unwrap();
         handle.await.unwrap().unwrap();
+        // F62.12: nem o gateway derrubado nem o que voltou ficam vivos depois de parar.
+        let p = presos_depois(&estado, &[pid_original, pid_novo]).await;
+        assert!(p.is_empty(), "ficou preso: {p:?}");
+    }
+
+    #[test]
+    fn presos_acusa_copia_do_estado_e_processo_vivo() {
+        let estado = estado_inicial();
+        assert!(presos(&estado, 1, &[], &[]).is_empty());
+        let copia = estado.clone();
+        let exe = env::current_exe().unwrap();
+        let nome = exe.file_stem().unwrap().to_string_lossy();
+        let p = presos(&estado, 1, &[std::process::id()], &[&nome]);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert!(p[0].contains("1 cópia"), "{p:?}");
+        assert!(p[1].contains("ainda vivo"), "{p:?}");
+        // Outro executável no mesmo pid não conta (pid reaproveitado).
+        assert_eq!(
+            presos(&estado, 1, &[std::process::id()], &["outro"]).len(),
+            1
+        );
+        drop(copia);
+        assert_eq!(presos(&estado, 1, &[], &[]), Vec::<String>::new());
     }
 
     #[tokio::test]
@@ -1084,6 +1320,33 @@ mod tests {
 
         tx.send(true).unwrap();
         handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn health_lento_e_ocupado_e_porta_fechada_e_falha() {
+        // Aceita a conexão e nunca responde: timeout = ocupado, não morto (54.5).
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = ouvinte.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut abertas = Vec::new();
+            while let Ok((sock, _)) = ouvinte.accept().await {
+                abertas.push(sock);
+            }
+        });
+        let http = cliente(Duration::from_millis(200));
+        let r = http.get(format!("http://127.0.0.1:{porta}/")).send().await;
+        assert_eq!(classificar_saude(&r), Saude::Ocupado);
+
+        let fechada = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let r = http
+            .get(format!("http://127.0.0.1:{fechada}/"))
+            .send()
+            .await;
+        assert_eq!(classificar_saude(&r), Saude::Falhou);
     }
 
     #[test]

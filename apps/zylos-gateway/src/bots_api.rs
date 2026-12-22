@@ -237,6 +237,7 @@ pub fn create_bots_router_with_precos(
         .route("/bots", get(get_bots))
         .route("/fleet/metrics", get(get_fleet_metrics))
         .route("/bots/:nome/perguntar", post(post_perguntar))
+        .route("/bots/:nome/provar", post(post_provar))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
@@ -397,6 +398,52 @@ pub(crate) fn problema(e: &ErroPensar, instancia: String) -> Response {
 
 pub fn ambiente(n: &str) -> Option<String> {
     std::env::var(n).ok()
+}
+
+/// 63.3: `POST /bots/:nome/provar` faz uma pergunta real com palavra-senha ao modelo do bot.
+/// A lista de modelos não prova nada (responde 200 até com chave revogada); só o eco prova.
+async fn post_provar(
+    State(st): State<BotsState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("provar os bots");
+    }
+    if !crate::identidade::eh_tenant_da_instalacao(&quem.tenant) {
+        return sem_permissao("provar bots com as chaves da instalação");
+    }
+    let pronto = match zylos_pensar::preparar(&st.cfg, &ambiente, &nome) {
+        Ok(p) => p,
+        Err(e) => {
+            let (status, tipo, titulo) = status_e_tipo(&e);
+            return crate::execucoes_api::problema_simples(status, tipo, titulo, e.to_string());
+        }
+    };
+    let prova = zylos_pensar::prova_vida::provar(
+        &pronto.provedor,
+        &pronto.modelo,
+        &pronto.chave,
+        pronto.tempo_limite.min(std::time::Duration::from_secs(60)),
+    )
+    .await;
+    let corpo = match prova {
+        Ok(p) => serde_json::json!({
+            "bot": nome,
+            "provedor": pronto.provedor.nome,
+            "modelo": pronto.modelo,
+            "viva": p.viva(),
+            "detalhe": format!("{p:?}"),
+        }),
+        Err(e) => serde_json::json!({
+            "bot": nome,
+            "provedor": pronto.provedor.nome,
+            "modelo": pronto.modelo,
+            "viva": false,
+            "detalhe": format!("{e:?}"),
+        }),
+    };
+    Json(corpo).into_response()
 }
 
 async fn post_perguntar(
@@ -594,6 +641,20 @@ fn resposta_padrao(alvo: Option<String>) -> serde_json::Value {
     serde_json::json!({ "padrao": alvo, "provedor": provedor, "modelo": modelo })
 }
 
+/// F47.4: a troca do padrão de `antigo` para `novo` sugere a carta de despedida do antigo. A
+/// tela pergunta à pessoa antes de pedir (custa uma execução do modelo antigo); `tarefa` é o
+/// atalho `/despedida` e `modelo` vai no `executar` para quem escreve ser o antigo.
+pub fn sugestao_de_despedida(
+    antigo: Option<&str>,
+    novo: Option<&str>,
+) -> Option<serde_json::Value> {
+    let (a, n) = (antigo?.trim(), novo?.trim());
+    if a.is_empty() || n.is_empty() || a == n {
+        return None;
+    }
+    Some(serde_json::json!({ "de": a, "para": n, "tarefa": format!("/despedida {n}") }))
+}
+
 /// `GET /api/v1/provedores/padrao` — o modelo padrão global, que os bots com
 /// `provedor = "padrao"` usam (ver [`resposta_padrao`]).
 async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response {
@@ -668,11 +729,20 @@ async fn put_padrao(
     let cfg = st.cfg.clone();
     let gravar = alvo.clone();
     match tokio::task::spawn_blocking(move || {
-        zylos_pensar::definir_modelo_padrao(&cfg, gravar.as_deref())
+        let antigo = zylos_pensar::modelo_padrao(&cfg).ok().flatten();
+        zylos_pensar::definir_modelo_padrao(&cfg, gravar.as_deref())?;
+        let novo = zylos_pensar::modelo_padrao(&cfg).ok().flatten();
+        Ok::<_, ErroPensar>(sugestao_de_despedida(antigo.as_deref(), novo.as_deref()))
     })
     .await
     {
-        Ok(Ok(())) => Json(resposta_padrao(alvo)).into_response(),
+        Ok(Ok(despedida)) => {
+            let mut r = resposta_padrao(alvo);
+            if let Some(d) = despedida {
+                r["despedida"] = d;
+            }
+            Json(r).into_response()
+        }
         Ok(Err(ErroPensar::Catalogo(m))) => crate::execucoes_api::problema_simples(
             StatusCode::UNPROCESSABLE_ENTITY,
             "padrao-invalido",

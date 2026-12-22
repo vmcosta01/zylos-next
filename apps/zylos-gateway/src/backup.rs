@@ -153,6 +153,34 @@ pub fn fazer(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
     Ok(m)
 }
 
+/// 63.18: pasta dos marcadores de verificação, dentro da pasta de dados.
+pub fn pasta_marcadores(pasta: &Path) -> PathBuf {
+    pasta.join("marcadores")
+}
+
+/// Nome da verificação do backup no marcador.
+pub const VERIFICACAO_BACKUP: &str = "backup";
+
+/// 63.18: faz o backup, confere que o `.zip` abre com o mesmo manifesto e grava o marcador
+/// (verificou ok ou verificou e falhou). Sem marcador recente, a saúde detalhada avisa.
+pub fn fazer_e_marcar(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
+    let r = fazer(pasta, destino).and_then(|m| {
+        let lido = manifesto(destino)?;
+        if lido == m {
+            Ok(m)
+        } else {
+            Err("o manifesto lido de volta do backup não bate com o gravado".into())
+        }
+    });
+    let estado = zylos_sentinel::marcador::Estado::Verificou { ok: r.is_ok() };
+    if let Err(e) =
+        zylos_sentinel::marcador::gravar(&pasta_marcadores(pasta), VERIFICACAO_BACKUP, estado)
+    {
+        tracing::warn!("não gravei o marcador do backup: {e}");
+    }
+    r
+}
+
 /// `a.b.c[-x]` → (a, b, c); o que não for número conta 0.
 fn versao(v: &str) -> (u64, u64, u64) {
     let base = v.split(['-', '+']).next().unwrap_or("");
@@ -240,6 +268,143 @@ pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<Path
     Ok((m, antes))
 }
 
+/// 63.11: backup agendado e espelho num segundo lugar que se recusa a encolher. Desligado até
+/// `ZYLOS_BACKUP_A_CADA_HORAS` (1 a 720); `ZYLOS_BACKUP_MANTER` (padrão 7) é quantos `.zip`
+/// ficam em `<pasta>/backups`; com `ZYLOS_COPIA_SEGURA_DESTINO`, a pasta de backups é
+/// espelhada lá por [`zylos_evolucao::copia_segura::espelhar`] (pasta de backups que encolheu
+/// ou voltou no tempo não substitui a cópia boa).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Agenda {
+    pub horas: u64,
+    pub manter: usize,
+    pub espelho: Option<PathBuf>,
+}
+
+pub fn agenda_do_ambiente(var: &dyn Fn(&str) -> Option<String>) -> Option<Agenda> {
+    let bruto = var("ZYLOS_BACKUP_A_CADA_HORAS")?;
+    let Some(horas) = bruto
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|h| (1..=720).contains(h))
+    else {
+        // Definida mas inválida: avisa, senão a pessoa acha que há cópias.
+        tracing::warn!(
+            valor = %bruto,
+            "ZYLOS_BACKUP_A_CADA_HORAS inválida (use horas de 1 a 720); cópia agendada desligada"
+        );
+        return None;
+    };
+    let manter = var("ZYLOS_BACKUP_MANTER")
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1)
+        .unwrap_or(7);
+    let espelho = var("ZYLOS_COPIA_SEGURA_DESTINO")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    Some(Agenda {
+        horas,
+        manter,
+        espelho,
+    })
+}
+
+/// Os `.zip` de backup automático (`zylos-AAAAMMDD-HHMMSS.zip`), do mais velho ao mais novo.
+fn zips_de_backup(pasta_backups: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(pasta_backups)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix("zylos-"))
+                .and_then(|n| n.strip_suffix(".zip"))
+                .is_some_and(|ts| {
+                    chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S").is_ok()
+                })
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// Uma volta da agenda: faz o backup se o último tem mais de `horas`, apaga os automáticos
+/// mais velhos além de `manter` e espelha. Devolve o que fez, para o registro.
+pub fn rodada(
+    pasta: &Path,
+    a: &Agenda,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> Result<String, String> {
+    let pasta_backups = pasta.join("backups");
+    let ultimo = zips_de_backup(&pasta_backups).last().and_then(|p| {
+        let n = p.file_name()?.to_str()?;
+        let ts = n.strip_prefix("zylos-")?.strip_suffix(".zip")?;
+        chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S")
+            .ok()
+            .map(|d| d.and_utc())
+    });
+    // Relógio que voltou (zip "do futuro") não pode travar a agenda: aí faz a cópia.
+    if ultimo.is_some_and(|u| {
+        let d = agora - u;
+        d >= chrono::Duration::zero() && d < chrono::Duration::hours(a.horas as i64)
+    }) {
+        return Ok("backup recente; nada a fazer".into());
+    }
+    let destino = pasta_backups.join(format!("zylos-{}.zip", agora.format("%Y%m%d-%H%M%S")));
+    // Relógio que voltou para um segundo que já tem cópia: não sobrescreve a cópia.
+    if destino.exists() {
+        return Ok("backup recente; nada a fazer".into());
+    }
+    let m = fazer_e_marcar(pasta, &destino)?;
+    let zips = zips_de_backup(&pasta_backups);
+    let sobra = zips.len().saturating_sub(a.manter);
+    for velho in &zips[..sobra] {
+        if let Err(e) = std::fs::remove_file(velho) {
+            tracing::warn!(arquivo = %velho.display(), %e, "não apaguei backup velho");
+        }
+    }
+    let mut feito = format!(
+        "backup feito: {} ({} arquivos); {sobra} antigo(s) apagado(s)",
+        destino.display(),
+        m.arquivos
+    );
+    if let Some(espelho) = &a.espelho {
+        let t = zylos_evolucao::copia_segura::espelhar(
+            &pasta_backups,
+            espelho,
+            zylos_evolucao::copia_segura::Limites::default(),
+            false,
+        )
+        .map_err(|e| format!("{feito}; espelho recusado: {e}"))?;
+        feito.push_str(&format!("; espelhado ({} arquivos)", t.arquivos));
+    }
+    Ok(feito)
+}
+
+/// Roda a agenda enquanto o gateway estiver de pé (confere a cada hora).
+pub async fn manter_agendado(cancelar: tokio_util::sync::CancellationToken) {
+    let Some(a) = agenda_do_ambiente(&|n| std::env::var(n).ok()) else {
+        return;
+    };
+    let pasta = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok());
+    loop {
+        let (p, a2) = (pasta.clone(), a.clone());
+        match tokio::task::spawn_blocking(move || rodada(&p, &a2, chrono::Utc::now())).await {
+            Ok(Ok(m)) => tracing::info!("{m}"),
+            Ok(Err(e)) => tracing::warn!(erro = %e, "backup agendado falhou"),
+            Err(e) => tracing::warn!(erro = %e, "backup agendado caiu"),
+        }
+        tokio::select! {
+            _ = cancelar.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(3600)) => {}
+        }
+    }
+}
+
 /// F18.4: `zylos-gateway dados backup [saida.zip]` e `zylos-gateway dados restaurar <arquivo.zip>`.
 /// Devolve `None` se os argumentos não são deste comando (o gateway sobe normal), ou o código
 /// de saída. Restaurar pede o gateway parado: a pasta antiga vira `<pasta>.antes-<data>`.
@@ -253,7 +418,7 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
             let destino = saida
                 .map(PathBuf::from)
                 .unwrap_or_else(|| destino_padrao(&pasta));
-            fazer(&pasta, &destino).map(|m| {
+            fazer_e_marcar(&pasta, &destino).map(|m| {
                 format!(
                     "backup feito: {} ({} bancos, {} arquivos)",
                     destino.display(),
@@ -306,6 +471,30 @@ mod testes {
         std::fs::write(d.join("modelos/grande.onnx"), vec![0u8; 1024]).unwrap();
         // A conexão fica aberta (com o -wal cheio) durante o backup, como no gateway.
         std::mem::forget(c);
+    }
+
+    #[test]
+    fn backup_deixa_marcador_e_a_saude_so_aceita_o_recente() {
+        let a = tempfile::tempdir().unwrap();
+        pasta_com_dados(a.path());
+        let agora = chrono::Utc::now();
+        // Sem backup ainda: sem prova, alerta.
+        let v = crate::saude::verificacoes(a.path(), agora);
+        assert_eq!(v["backup"]["reason"], "marcador_ausente", "{v}");
+        fazer_e_marcar(a.path(), &a.path().join("backups/z.zip")).unwrap();
+        let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(1));
+        assert_eq!(v["backup"]["reason"], "verificou", "{v}");
+        let velho = agora + chrono::Duration::days(crate::saude::BACKUP_IDADE_MAXIMA_DIAS + 1);
+        let v = crate::saude::verificacoes(a.path(), velho);
+        assert_eq!(v["backup"]["reason"], "verificacao_parou", "{v}");
+        // Backup que falha deixa marcador de falha.
+        // Destino dentro de um arquivo comum: falha em qualquer sistema (no Windows,
+        // `/proc/...` vira `C:\proc\...` e pode ser criado).
+        let arquivo = a.path().join("nao-e-pasta");
+        std::fs::write(&arquivo, b"x").unwrap();
+        assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
+        let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
+        assert_eq!(v["backup"]["reason"], "verificacao_falhou", "{v}");
     }
 
     #[test]
@@ -395,5 +584,69 @@ mod testes {
     fn compara_versoes() {
         assert!(versao("1.10.0") > versao("1.9.9"));
         assert_eq!(versao("1.1.0-beta.1"), (1, 1, 0));
+    }
+
+    #[test]
+    fn agenda_so_liga_com_horas_validas() {
+        let amb = |pares: &'static [(&'static str, &'static str)]| {
+            move |n: &str| {
+                pares
+                    .iter()
+                    .find(|(k, _)| *k == n)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        assert_eq!(agenda_do_ambiente(&amb(&[])), None);
+        assert_eq!(
+            agenda_do_ambiente(&amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "0")])),
+            None
+        );
+        let a = agenda_do_ambiente(&amb(&[("ZYLOS_BACKUP_A_CADA_HORAS", "24")])).unwrap();
+        assert_eq!((a.horas, a.manter, a.espelho), (24, 7, None));
+    }
+
+    #[test]
+    fn rodada_faz_poda_e_espelha_e_nao_repete_cedo() {
+        let a = tempfile::tempdir().unwrap();
+        let fora = tempfile::tempdir().unwrap();
+        std::fs::write(a.path().join("dado.txt"), "x").unwrap();
+        let ag = Agenda {
+            horas: 24,
+            manter: 2,
+            espelho: Some(fora.path().join("espelho")),
+        };
+        let t0 = chrono::Utc::now();
+        for d in 0..3 {
+            let r = rodada(a.path(), &ag, t0 + chrono::Duration::days(d)).unwrap();
+            assert!(r.contains("backup feito"), "{r}");
+        }
+        assert_eq!(zips_de_backup(&a.path().join("backups")).len(), 2);
+        let r = rodada(
+            a.path(),
+            &ag,
+            t0 + chrono::Duration::days(2) + chrono::Duration::hours(1),
+        );
+        assert_eq!(r.unwrap(), "backup recente; nada a fazer");
+        // Relógio que voltou para antes do último zip: faz a cópia em vez de travar.
+        let r = rodada(
+            a.path(),
+            &ag,
+            t0 + chrono::Duration::days(1) + chrono::Duration::minutes(30),
+        )
+        .unwrap();
+        assert!(r.contains("backup feito"), "{r}");
+        assert!(fora
+            .path()
+            .join("espelho")
+            .join(".testemunha.json")
+            .exists());
+        // A pasta de backups some: o espelho recusa trocar a cópia boa.
+        for z in zips_de_backup(&a.path().join("backups")) {
+            std::fs::remove_file(z).unwrap();
+        }
+        std::fs::write(a.path().join("backups/zylos-20000101-000000.zip"), "").unwrap();
+        let ag1 = Agenda { manter: 1, ..ag };
+        let e = rodada(a.path(), &ag1, t0 + chrono::Duration::days(9)).unwrap_err();
+        assert!(e.contains("espelho recusado"), "{e}");
     }
 }

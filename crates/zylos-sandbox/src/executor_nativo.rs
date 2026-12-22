@@ -65,7 +65,13 @@ pub(crate) struct Lancamento {
     pub pasta: PathBuf,
     /// Temporários desta execução (fica dentro de `pasta`, apagada no fim). No Windows ela
     /// já herda o acesso da pasta.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(
+        windows,
+        allow(
+            dead_code,
+            reason = "não é lido no Windows, onde o temporário herda o acesso da pasta"
+        )
+    )]
     pub temporaria: PathBuf,
     /// Pastas só de leitura e execução além das do sistema (instalação do interpretador).
     pub leitura: Vec<PathBuf>,
@@ -80,12 +86,21 @@ pub(crate) struct Lancamento {
     /// `RLIMIT_DATA` mas não usam memória. O heap do JS continua preso no
     /// `--max-old-space-size`. Windows (memória confirmada) e macOS (memória física) não
     /// precisam dela.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "a reserva virtual só vale no Linux")
+    )]
     pub reserva_virtual_bytes: u64,
     /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Linux
     /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows usa a ponte por cano
     /// (`ponte/`), porque o AppContainer já não alcança o 127.0.0.1 de fora.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(
+        windows,
+        allow(
+            dead_code,
+            reason = "no Windows a rede vai pela ponte por cano, não pela porta"
+        )
+    )]
     pub porta_proxy: Option<u16>,
 }
 
@@ -420,7 +435,7 @@ pub(crate) fn raiz_aceitavel(r: &Path) -> bool {
     if r.parent().is_none() {
         return false; // "/" ou "C:\"
     }
-    let casa = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+    let casa = std::env::var_os(zylos_egress::sistema::Sistema::ATUAL.var_casa())
         .map(PathBuf::from)
         .map(|c| canonico(&c).unwrap_or(c));
     let Some(casa) = casa else {
@@ -605,7 +620,13 @@ async fn rodar_com(
     let arquivo = pasta.join(&relativo);
     let temporaria = pasta.join(".zylos").join(format!("tmp-{id}"));
     std::fs::create_dir(&temporaria).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
-    #[cfg_attr(not(windows), allow(unused_mut))]
+    #[cfg_attr(
+        not(windows),
+        allow(
+            unused_mut,
+            reason = "args só precisa de mut no Windows, que acrescenta argumentos da ponte"
+        )
+    )]
     let mut args = argumentos(p.linguagem, &arquivo, p.memoria_bytes);
     let mut amb = ambiente(&pasta, &temporaria, i);
     // No Windows o código fala com a ponte de dentro do sandbox, não com o proxy direto.
@@ -770,8 +791,35 @@ impl Executor for ExecutorNativo {
                 dica: dica_falta(p.linguagem),
             }
         })?;
+        provar_contencao(i, p).await?;
         rodar_com(i, p).await
     }
+}
+
+/// 63.7: antes de cada execução, o canário tenta três escritas proibidas na mesma sandbox e
+/// com a mesma pasta de trabalho. Qualquer uma que chegue ao disco aborta a execução.
+async fn provar_contencao(i: &Interpretador, p: &PedidoExecucao) -> Result<(), ErroExecucao> {
+    let pasta = canonico(&p.pasta_trabalho).ok_or_else(|| {
+        ErroExecucao::Falha(format!(
+            "pasta de trabalho {} não existe",
+            p.pasta_trabalho.display()
+        ))
+    })?;
+    let alvos = crate::canario::Alvos::preparar(&pasta, &id_curto())
+        .map_err(|e| ErroExecucao::ContencaoFurou(format!("não deu para montar o canário: {e}")))?;
+    let Some(codigo) = crate::canario::codigo(p.linguagem, &alvos) else {
+        return Err(ErroExecucao::ContencaoFurou(
+            "não deu para escrever o canário para este caminho".into(),
+        ));
+    };
+    let pedido = PedidoExecucao {
+        codigo,
+        tempo_limite: Duration::from_secs(20),
+        rede: None,
+        ..p.clone()
+    };
+    let r = rodar_com(i, &pedido).await?;
+    crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
 }
 
 #[cfg(test)]
@@ -840,7 +888,7 @@ mod tests {
 
     #[test]
     fn pasta_pessoal_nunca_vira_raiz() {
-        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let var = zylos_egress::sistema::Sistema::ATUAL.var_casa();
         let casa = canonico(&PathBuf::from(std::env::var_os(var).unwrap())).unwrap();
         assert!(!raiz_aceitavel(&casa));
         assert!(!raiz_aceitavel(casa.parent().unwrap()));

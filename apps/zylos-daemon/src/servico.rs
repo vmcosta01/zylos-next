@@ -16,7 +16,13 @@ use serde::Serialize;
 pub const NOME_SERVICO: &str = "zylos";
 /// Rótulo do LaunchAgent no macOS.
 // Usado só no macOS; os testes o checam em todas as plataformas.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "rótulo do LaunchAgent usado só no macOS; os testes o conferem em todo sistema"
+    )
+)]
 pub const ROTULO_LAUNCHD: &str = "dev.zylos.gateway";
 
 /// Estado atual do serviço no sistema operacional.
@@ -29,7 +35,7 @@ pub struct EstadoServico {
 
 /// Opções para instalação do serviço.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // cada sistema usa uma parte dos campos
+#[allow(dead_code, reason = "cada sistema usa uma parte dos campos")]
 pub struct OpcoesInstalar {
     /// Caminho para o binário do zylos-daemon.
     pub executavel: PathBuf,
@@ -155,22 +161,37 @@ pub fn estado() -> anyhow::Result<EstadoServico> {
 
 /// Gera o conteúdo da unidade systemd user.
 // Usado só no Linux; os testes o checam em todas as plataformas.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(
+    target_os = "macos",
+    allow(
+        dead_code,
+        reason = "unidade systemd só no Linux; os testes conferem o texto em todo sistema"
+    )
+)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        reason = "unidade systemd só no Linux; os testes conferem o texto em todo sistema"
+    )
+)]
 pub fn texto_unidade_systemd(executavel: &Path, argumentos: &[String]) -> String {
-    // Cada palavra entre aspas, com o escape do systemd: `\` e `"` com barra; `%` vira `%%`
-    // (senão é especificador) e `$` vira `$$` (senão é variável).
-    fn aspas(p: &str) -> String {
+    // Executável (primeira palavra): entre aspas, `\` e `"` com barra e `%` → `%%`
+    // (senão é especificador), mas `$` NÃO é dobrado: o systemd (249) não desfaz `$$`
+    // na primeira palavra, então o caminho ficaria errado e `systemd-analyze verify` recusa.
+    fn aspas_executavel(p: &str) -> String {
         let e = p
             .replace('\\', "\\\\")
             .replace('"', "\\\"")
-            .replace('%', "%%")
-            .replace('$', "$$");
+            .replace('%', "%%");
         format!("\"{e}\"")
     }
-    let exec_line = std::iter::once(executavel.display().to_string())
-        .chain(argumentos.iter().cloned())
-        .map(|p| aspas(&p))
+    // Argumentos: escape completo do systemd, inclusive `$` → `$$` (senão é variável).
+    fn aspas_argumento(p: &str) -> String {
+        aspas_executavel(p).replace('$', "$$")
+    }
+    let exec_line = std::iter::once(aspas_executavel(&executavel.display().to_string()))
+        .chain(argumentos.iter().map(|p| aspas_argumento(p)))
         .collect::<Vec<_>>()
         .join(" ");
 
@@ -196,7 +217,13 @@ WantedBy=default.target
 }
 
 /// Gera o conteúdo do plist para launchd.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "plist só no macOS; os testes conferem o texto em todo sistema"
+    )
+)]
 pub fn texto_plist_launchd(executavel: &Path, argumentos: &[String], pasta_logs: &Path) -> String {
     let mut args_xml = String::new();
     args_xml.push_str(&format!(
@@ -243,7 +270,13 @@ pub fn texto_plist_launchd(executavel: &Path, argumentos: &[String], pasta_logs:
     )
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "auxiliar do plist, só no macOS; os testes o usam em todo sistema"
+    )
+)]
 fn escapar_xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -400,7 +433,7 @@ fn estado_systemd() -> anyhow::Result<EstadoServico> {
 // --- Implementações Privadas macOS ---
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "getuid não recebe argumento e nunca falha")]
 fn uid_atual() -> u32 {
     // SAFETY: getuid não recebe argumentos e nunca falha.
     unsafe { libc::getuid() }
@@ -566,8 +599,9 @@ mod tests {
         let texto = texto_unidade_systemd(&exe, &args);
 
         assert!(texto.contains(r#"ExecStart="/opt/minha pasta/app & tool/zylos-daemon" "rodar" "--config=/etc/zylos/config.toml""#));
-        let t = texto_unidade_systemd(Path::new("/x/50%$a"), &[]);
-        assert!(t.contains(r#"ExecStart="/x/50%%$$a""#), "{t}");
+        // No executável o `$` fica simples; no argumento ele dobra.
+        let t = texto_unidade_systemd(Path::new("/x/50%$a"), &["--y=$HOME".to_string()]);
+        assert!(t.contains(r#"ExecStart="/x/50%%$a" "--y=$$HOME""#), "{t}");
         assert!(texto.contains("Type=simple"));
         assert!(texto.contains("Restart=on-failure"));
         assert!(texto.contains("WantedBy=default.target"));

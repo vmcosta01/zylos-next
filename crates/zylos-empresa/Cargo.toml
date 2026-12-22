@@ -15,8 +15,12 @@ chrono = { workspace = true }
 jiff = "0.2"
 base64 = "0.22"
 zylos-fluxos = { workspace = true }
+zylos-skills = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
 tempfile = { workspace = true }
 zylos-pensar = { workspace = true }
+
+[lints]
+workspace = true

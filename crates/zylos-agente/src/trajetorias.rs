@@ -41,6 +41,8 @@ fn texto(partes: &[Parte]) -> String {
             Parte::Imagem { .. } => "[imagem]",
             // O raciocínio escondido do modelo não entra no treino.
             Parte::Raciocinio { .. } => "",
+            // Bloco desconhecido da API (ferramenta do servidor etc.): não é texto.
+            Parte::Bloco { .. } => "",
         })
         .collect::<Vec<_>>()
         .join("\n")

@@ -7,7 +7,7 @@
 //! Atividade, que conta páginas comprimidas) a cada 15 ms e mata todos quando a soma passa
 //! do limite. Como o Seatbelt não impede `setsid`, os processos são acompanhados pelo grupo
 //! e pela árvore de descendentes, não só pelo grupo.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, reason = "Seatbelt e medição de memória exigem FFI")]
 
 use std::io::Read;
 use std::os::unix::process::{CommandExt, ExitStatusExt};

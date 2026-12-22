@@ -210,6 +210,10 @@ impl Cerebro for CerebroComCache {
         self.interno.provedor()
     }
 
+    fn local(&self) -> bool {
+        self.interno.local()
+    }
+
     fn modelo(&self) -> &str {
         self.interno.modelo()
     }

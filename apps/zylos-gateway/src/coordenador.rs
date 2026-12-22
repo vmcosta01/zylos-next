@@ -54,6 +54,9 @@ const FALHAS_NO_PEDIDO: usize = 10;
 const VOLTA_MAXIMA: Duration = Duration::from_secs(30 * 60);
 /// Quanto tempo o vigia acompanha uma conversa (ela pode esperar uma pessoa por horas).
 const VIGIA_MAXIMO: Duration = Duration::from_secs(24 * 3600);
+/// Quantas vezes um motivo volta para a fila quando a volta do coordenador falha ou passa do
+/// tempo (43.9); depois disso ele aparece como "não atendido".
+const TENTATIVAS_DA_TRIAGEM: u32 = 2;
 /// A resposta do coordenador que quer dizer "nada a dizer à pessoa".
 use zylos_empresa::projeto::SEM_RESPOSTA;
 
@@ -155,6 +158,8 @@ struct Fila {
     motivos: Mutex<Vec<String>>,
     respostas: Mutex<Vec<Resposta>>,
     rodando: AtomicBool,
+    /// Falhas seguidas de cada motivo (43.9).
+    falhas: Mutex<std::collections::HashMap<String, u32>>,
 }
 
 impl Fila {
@@ -170,6 +175,35 @@ impl Fila {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .is_empty()
+    }
+
+    /// Depois de uma volta: com sucesso, os motivos dela zeram; com falha, cada um volta para
+    /// a fila até [`TENTATIVAS_DA_TRIAGEM`] vezes. Devolve os que esgotaram (não atendidos).
+    fn depois_da_volta(&self, motivos: Vec<String>, ok: bool) -> Vec<String> {
+        let mut falhas = self.falhas.lock().unwrap_or_else(|e| e.into_inner());
+        if ok {
+            for m in &motivos {
+                falhas.remove(m);
+            }
+            return Vec::new();
+        }
+        let mut voltam = Vec::new();
+        let mut esgotados = Vec::new();
+        for m in motivos {
+            let n = falhas.entry(m.clone()).or_insert(0);
+            *n += 1;
+            if *n <= TENTATIVAS_DA_TRIAGEM {
+                voltam.push(m);
+            } else {
+                falhas.remove(&m);
+                esgotados.push(m);
+            }
+        }
+        self.motivos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(voltam);
+        esgotados
     }
 }
 
@@ -424,6 +458,14 @@ fn acordar_com(
                 continue;
             }
             let r = uma_volta(&p, &motivos).await;
+            for m in fila.depois_da_volta(motivos, r.is_ok()) {
+                let texto = format!(
+                    "Pedido não atendido depois de {} tentativas: {m}",
+                    TENTATIVAS_DA_TRIAGEM + 1
+                );
+                let _ = p.postar(Autor::Sistema, &texto, None, None);
+                aviso_do_projeto(&p, zylos_empresa::projeto::EstadoConversa::Falhou, &texto).await;
+            }
             for tx in respostas {
                 let _ = tx.send(r.clone());
             }
@@ -627,6 +669,19 @@ pub(crate) async fn abrir_conversa(
             .map(|c| c.id.clone())
             .ok_or("o projeto não tem cargos")?,
     };
+    // 43.6: só guarda uma origem que chegou mesmo de fora, no chat do projeto.
+    if let Some(o) = &ajuste.pedido_por {
+        let veio = loja
+            .chat(&p.nome, Some(None))
+            .iter()
+            .any(|m| matches!(&m.autor, Autor::Fora { origem } if origem == o));
+        if !veio {
+            return Err(format!(
+                "\"{o}\" não é a origem de um pedido de fora deste projeto"
+            ));
+        }
+        crate::porta_github::reconferir(o)?;
+    }
     let (t, pedido, bot, resta) = {
         let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
@@ -672,6 +727,14 @@ pub(crate) async fn abrir_conversa(
     };
     let _ = p.postar(Autor::Coordenador, tarefa, Some(t.id), None);
     lancar_execucao(p, t.id, &bot, pedido, Vec::new(), resta).await
+}
+
+/// 43.6: antes de o zylos retomar sozinho uma conversa pedida de fora, confere de novo se
+/// quem pediu ainda pode pedir. Uma mensagem da própria pessoa não passa por aqui.
+fn quem_pediu_ainda_pode(t: &Tarefa) -> Result<(), String> {
+    t.pedido_por
+        .as_deref()
+        .map_or(Ok(()), crate::porta_github::reconferir)
 }
 
 /// Põe uma mensagem nova numa conversa que já terminou: outra execução, com a conversa
@@ -737,6 +800,8 @@ pub(crate) struct AjusteConversa {
     pub(crate) esforco: Option<String>,
     /// A conversa nova revisa esta outra (42.5); gravado antes de ela começar a rodar.
     pub(crate) revisa: Option<u64>,
+    /// A origem de um pedido de fora que está no chat do projeto (43.6).
+    pub(crate) pedido_por: Option<String>,
 }
 
 impl AjusteConversa {
@@ -745,6 +810,11 @@ impl AjusteConversa {
             modelo: a["modelo"].as_str().map(|m| m.trim().to_string()),
             esforco: a["esforco"].as_str().map(|e| e.trim().to_string()),
             revisa: None,
+            pedido_por: a["origem"]
+                .as_str()
+                .map(str::trim)
+                .filter(|o| !o.is_empty())
+                .map(str::to_string),
         }
     }
 
@@ -771,6 +841,9 @@ impl AjusteConversa {
         }
         if self.revisa.is_some() {
             t.revisa = self.revisa;
+        }
+        if self.pedido_por.is_some() {
+            t.pedido_por = self.pedido_por.clone();
         }
     }
 }
@@ -1213,7 +1286,11 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 "Recados que chegaram enquanto você trabalhava:\n- {}",
                 recados.join("\n- ")
             );
-            if let Err(m) = retomar_com_mensagem(&p, t.id, &texto).await {
+            let retomou = match quem_pediu_ainda_pode(&t) {
+                Ok(()) => retomar_com_mensagem(&p, t.id, &texto).await.map(|_| ()),
+                Err(m) => Err(m),
+            };
+            if let Err(m) = retomou {
                 // Não perde os recados: voltam para a conversa até a próxima entrega.
                 let _ = mudar_situacao(&p, t.id, |x| {
                     let mut r = recados.clone();
@@ -1298,6 +1375,7 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 modelo: Some(rev.modelo.clone()),
                 esforco: None,
                 revisa: Some(t.id),
+                pedido_por: None,
             },
         )
         .await
@@ -1487,7 +1565,8 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
             n += checkins(st, &loja, &quem, &e.nome, agora).await;
-            resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
+            let chefe = e.chefe_geral().map(|c| c.bot.clone());
+            resumo_de_fora(st, &loja, &quem, &e.nome, chefe.as_deref(), agora).await;
         }
     }
     n
@@ -2047,6 +2126,7 @@ async fn resumo_de_fora(
     loja: &Loja,
     quem: &Identidade,
     nome: &str,
+    chefe: Option<&str>,
     agora: chrono::DateTime<chrono::Utc>,
 ) {
     if !crate::canais_api::telegram_para_avisos(st, quem) {
@@ -2055,21 +2135,67 @@ async fn resumo_de_fora(
     if crate::projetos_api::pessoa_presente(st, quem, nome) {
         return;
     }
-    let r = {
+    let avisos = {
         let _g = st.areas.empresas.trava.lock().await;
         let mut f = loja.avisos(nome);
-        let r = f.resumo_de_fora(agora, quieto_min());
-        if r.is_some() {
+        let avisos = f.de_fora(agora, quieto_min());
+        if avisos.is_some() {
             if let Err(m) = loja.gravar_avisos(nome, &f) {
                 tracing::warn!(projeto = %nome, erro = %m, "resumo não marcado");
                 return;
             }
         }
-        r
+        avisos
     };
-    if let Some(r) = r {
-        crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{r}")).await;
-    }
+    let Some(avisos) = avisos else {
+        return;
+    };
+    // F61.8: os avisos de todas as conversas (bots) do projeto viram um aviso só. Lote
+    // simples sai pronto, sem modelo; com algo que pede a pessoa ou falhou, o modelo barato
+    // do coordenador reescreve curto (sem ele, ou se falhar, vale o pronto).
+    let Some(pronto) = zylos_empresa::projeto::resumo(&avisos) else {
+        return;
+    };
+    let texto = match zylos_empresa::projeto::pedido_de_aviso(nome, &avisos) {
+        Some(pedido) => match chefe {
+            Some(bot) => aviso_pelo_modelo(st, &quem.tenant, bot, &pedido)
+                .await
+                .unwrap_or(pronto),
+            None => pronto,
+        },
+        None => pronto,
+    };
+    crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{texto}")).await;
+}
+
+/// F61.8: o modelo barato (`[modelos] resumo`) do bot do coordenador escreve o aviso.
+/// `None` sem modelo barato, com erro, demora (30 s) ou resposta vazia ou longa demais.
+async fn aviso_pelo_modelo(
+    st: &ExecucoesState,
+    tenant: &str,
+    bot: &str,
+    pedido: &str,
+) -> Option<String> {
+    let cerebro = crate::execucoes_api::resumidor_do_bot(st, tenant, bot).await?;
+    let mensagens = [zylos_pensar::conversa::Mensagem::usuario(
+        pedido.to_string(),
+    )];
+    let resposta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        cerebro.pensar(
+            "Você escreve avisos curtos e fiéis ao que recebe.",
+            &mensagens,
+            &[],
+        ),
+    )
+    .await
+    .ok()?
+    .map_err(|e| tracing::debug!(erro = ?e, "aviso sem modelo"))
+    .ok()?;
+    let texto = resposta.texto();
+    let texto = texto.trim();
+    (!texto.is_empty() && texto.chars().count() <= zylos_empresa::projeto::MAX_AVISO_MODELO)
+        .then(|| texto.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -2103,6 +2229,7 @@ enum Acao {
     EditarMensagem,
     Anexar,
     PublicarArtefato,
+    DividirLote,
 }
 
 fn def_reagir() -> DefFerramenta {
@@ -2468,7 +2595,8 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "cargo": {"type": "string", "maxLength": 64},
                     "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
                     "modelo": modelo_arg(),
-                    "esforco": esforco_arg()
+                    "esforco": esforco_arg(),
+                    "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
                 },
                 "required": ["titulo", "tarefa"],
                 "additionalProperties": false
@@ -2650,8 +2778,75 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_publicar_artefato(),
         def_registrar(),
         def_buscar_registro(),
+        (
+            Acao::DividirLote,
+            "projeto.dividir_lote",
+            "Antes de abrir várias conversas que mexem no código do repositório do projeto, prevê os arquivos que cada tarefa toca e monta ondas: as tarefas de uma onda não se cruzam e podem rodar em paralelo; as outras esperam a onda anterior terminar. Passe cada tarefa com um id curto e o texto (e, se souber, arquivos e símbolos).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "tarefas": {
+                        "type": "array", "minItems": 2, "maxItems": MAX_TAREFAS_LOTE,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "minLength": 1, "maxLength": 40},
+                                "texto": {"type": "string", "minLength": 1, "maxLength": 4000},
+                                "arquivos": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 300}},
+                                "simbolos": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 200}}
+                            },
+                            "required": ["id", "texto"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "por_arquivo": {"type": "boolean"}
+                },
+                "required": ["tarefas"],
+                "additionalProperties": false
+            }),
+            Efeito::Leitura,
+        ),
     ];
     montar_ferramentas(p, None, defs)
+}
+
+/// Máximo de tarefas num `projeto.dividir_lote` (F47.3).
+const MAX_TAREFAS_LOTE: usize = 20;
+
+/// F47.3: as ondas sem conflito para as tarefas, a partir do mapa de código do repositório.
+/// Granularidade por pacote por padrão (a previsão por texto acerta pouco arquivo a arquivo).
+fn dividir_lote(
+    pastas: &[PathBuf],
+    tarefas: &[zylos_grafo_codigo::lote::TarefaLote],
+    por_arquivo: bool,
+) -> Result<(String, Value), String> {
+    use zylos_grafo_codigo::lote;
+    let ids: std::collections::BTreeSet<&str> = tarefas.iter().map(|t| t.id.as_str()).collect();
+    if ids.len() != tarefas.len() {
+        return Err("cada tarefa precisa de um id diferente".into());
+    }
+    let repo = zylos_empresa::worktree::repositorio(pastas)
+        .ok_or("o projeto não tem um repositório git ligado: não há código para dividir")?;
+    let grafo = zylos_grafo_codigo::GrafoCodigo::construir(
+        &repo,
+        &zylos_grafo_codigo::OpcoesGrafo::default(),
+    )
+    .map_err(|e| format!("não deu para montar o mapa de código: {e}"))?;
+    let previsoes: Vec<_> = tarefas.iter().map(|t| lote::prever(&grafo, t)).collect();
+    let g = if por_arquivo {
+        lote::Granularidade::Arquivo
+    } else {
+        lote::Granularidade::Pacote
+    };
+    let d = lote::dividir(&previsoes, g);
+    let texto = format!(
+        "{}\nAbra só as conversas da primeira onda; as das ondas seguintes, depois que as anteriores terminarem.",
+        lote::relatorio(&d, &previsoes)
+    );
+    Ok((
+        texto,
+        json!({"ondas": d.ondas, "sem_previsao": d.sem_previsao}),
+    ))
 }
 
 fn texto_arg<'a>(a: &'a Value, campo: &str) -> &'a str {
@@ -2796,6 +2991,7 @@ impl FerramentaProjeto {
                         "a conversa #{id} está esperando uma pessoa; a mensagem não entra agora"
                     )));
                 }
+                quem_pediu_ainda_pode(&t).map_err(ErroFerramenta::falhou)?;
                 p.postar(Autor::Coordenador, texto, Some(id), None)
                     .map_err(ErroFerramenta::falhou)?;
                 retomar_com_mensagem(p, id, texto)
@@ -3015,6 +3211,25 @@ impl FerramentaProjeto {
                 Ok(Saida::texto(
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
+            }
+            Acao::DividirLote => {
+                let tarefas: Vec<zylos_grafo_codigo::lote::TarefaLote> =
+                    serde_json::from_value(a["tarefas"].clone())
+                        .map_err(|e| ErroFerramenta::ArgumentosInvalidos(e.to_string()))?;
+                if !(2..=MAX_TAREFAS_LOTE).contains(&tarefas.len()) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "mande de 2 a {MAX_TAREFAS_LOTE} tarefas"
+                    )));
+                }
+                let por_arquivo = a["por_arquivo"].as_bool().unwrap_or(false);
+                let pastas = p.loja().ler(&p.nome).map(|e| e.pastas).unwrap_or_default();
+                let (texto, dados) = tokio::task::spawn_blocking(move || {
+                    dividir_lote(&pastas, &tarefas, por_arquivo)
+                })
+                .await
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+                .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(texto).com_dados(dados))
             }
             Acao::PublicarArtefato => {
                 let slug = texto_arg(&a, "slug").to_string();
@@ -3749,6 +3964,78 @@ pub(crate) async fn escolha_para_a_conversa(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn triagem_que_falha_volta_duas_vezes_e_depois_nao_atendido() {
+        let f = Fila::default();
+        for _ in 0..TENTATIVAS_DA_TRIAGEM {
+            assert!(f.depois_da_volta(vec!["pedido".into()], false).is_empty());
+            assert_eq!(f.tirar().0, ["pedido"]);
+        }
+        assert_eq!(f.depois_da_volta(vec!["pedido".into()], false), ["pedido"]);
+        assert!(f.vazia());
+        // Contagem zerada: o mesmo motivo mais tarde ganha as tentativas de novo.
+        assert!(f.depois_da_volta(vec!["pedido".into()], false).is_empty());
+        f.tirar();
+        assert!(f.depois_da_volta(vec!["pedido".into()], true).is_empty());
+        assert!(f.vazia());
+        assert!(f.falhas.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn dividir_lote_separa_quem_mexe_no_mesmo_pacote() {
+        use zylos_grafo_codigo::lote::TarefaLote;
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("repo");
+        for (c, t) in [
+            ("crates/a/src/lib.rs", "pub fn base() -> u32 { 1 }\n"),
+            ("crates/b/src/lib.rs", "pub fn outra() -> u32 { 2 }\n"),
+        ] {
+            std::fs::create_dir_all(r.join(c).parent().unwrap()).unwrap();
+            std::fs::write(r.join(c), t).unwrap();
+        }
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&r)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@t"]);
+        git(&["config", "user.name", "t"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "c"]);
+        let t = |id: &str, arquivo: &str| TarefaLote {
+            id: id.into(),
+            texto: format!("mudar {arquivo}"),
+            arquivos: vec![arquivo.into()],
+            simbolos: vec![],
+        };
+        let tarefas = [
+            t("x", "crates/a/src/lib.rs"),
+            t("y", "crates/b/src/lib.rs"),
+            t("z", "crates/a/src/lib.rs"),
+        ];
+        let (texto, dados) = dividir_lote(std::slice::from_ref(&r), &tarefas, false).unwrap();
+        assert!(texto.contains("primeira onda"), "{texto}");
+        let ondas = dados["ondas"].as_array().unwrap();
+        assert_eq!(ondas.len(), 2, "{dados}");
+        let primeira: Vec<&str> = ondas[0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(primeira.contains(&"y") && !(primeira.contains(&"x") && primeira.contains(&"z")));
+        // Ids repetidos e projeto sem repositório são recusados.
+        assert!(dividir_lote(&[r], &[t("x", "a"), t("x", "b")], false).is_err());
+        assert!(dividir_lote(&[d.path().join("nada")], &tarefas, false).is_err());
+    }
 
     #[test]
     fn pr_aberto_vem_do_resultado_sem_erro_do_abrir_pr() {

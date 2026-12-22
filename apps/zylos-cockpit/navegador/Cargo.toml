@@ -10,6 +10,8 @@ description = "Teste de navegador do cockpit (F23.4): abre cada aba no Chrome co
 anyhow = { workspace = true }
 axum = { workspace = true }
 base64 = "0.22"
+# F61.12: simulação de daltonismo nas capturas.
+image = { version = "0.25", default-features = false, features = ["png"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

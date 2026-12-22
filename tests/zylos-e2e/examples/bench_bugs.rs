@@ -42,6 +42,12 @@ fn testes(pasta: &Path) -> Vec<(String, String)> {
     v
 }
 
+/// O nome do bot de um bug: nome de bot só aceita minúsculas, dígitos e `-`, então `_` vira
+/// `-` (o id original continua achando a pasta do bug).
+fn nome_do_bot(id: &str) -> String {
+    format!("bug-{}", id.replace('_', "-"))
+}
+
 #[tokio::main]
 async fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -70,7 +76,7 @@ async fn main() {
         for outro in carregar(&repo).iter().filter(|o| o.id != b.id) {
             corrigir(&pasta, outro);
         }
-        let bot = p.join("bots").join(format!("bug-{}", b.id));
+        let bot = p.join("bots").join(nome_do_bot(&b.id));
         std::fs::create_dir_all(&bot).unwrap();
         let caminho = pasta.canonicalize().unwrap().display().to_string();
         std::fs::write(
@@ -117,7 +123,7 @@ async fn main() {
             b.teste, b.arquivo
         );
         let r: Value = http
-            .post(format!("{url}/bots/bug-{}/executar", b.id))
+            .post(format!("{url}/bots/{}/executar", nome_do_bot(&b.id)))
             .json(&json!({"tarefa": tarefa}))
             .send()
             .await

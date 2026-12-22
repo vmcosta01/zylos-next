@@ -50,7 +50,10 @@ impl MessageRole {
         }
     }
 
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "classe CSS das bolhas pronta, ainda não aplicada no CSS"
+    )]
     pub fn css_class(&self) -> &'static str {
         match self {
             Self::User => "msg-user",
@@ -452,8 +455,8 @@ async fn ensure_thread(
     }
 }
 
-/// Guarda a mensagem no gateway; falha não interrompe o chat, só acende o aviso.
-async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSignal<bool>) {
+/// Guarda a mensagem no gateway; falha não interrompe o chat, só acende o aviso. Diz se gravou.
+async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSignal<bool>) -> bool {
     let ok = match thread {
         Some(id) => match crate::chat_store::save_message(id, role, content).await {
             Ok(()) => true,
@@ -467,6 +470,7 @@ async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSig
     if !ok {
         warning.set(true);
     }
+    ok
 }
 
 /// O bot que entra sozinho no chat: só quando há exatamente um.
@@ -474,6 +478,24 @@ pub fn bot_unico(nomes: &[String]) -> Option<String> {
     match nomes {
         [b] => Some(b.clone()),
         _ => None,
+    }
+}
+
+/// Altura estimada de uma mensagem ainda não medida (px).
+const ALTURA_ESTIMADA: f64 = 160.0;
+/// A partir de quantas mensagens a lista desenha só o que aparece (F62.6). Abaixo disso
+/// desenha tudo, como sempre.
+const LIMIAR_LISTA_LONGA: usize = 60;
+
+/// `(início, fim, espaço antes, espaço depois)` das mensagens a desenhar; sem janela (lista
+/// curta), todas. Limita à lista de agora (a janela pode ser de antes de ela encolher).
+fn faixa(janela: Option<crate::lista_virtual::Janela>, total: usize) -> (usize, usize, f64, f64) {
+    match janela {
+        Some(j) if total > LIMIAR_LISTA_LONGA => {
+            let fim = j.fim.min(total);
+            (j.inicio.min(fim), fim, j.espaco_antes, j.espaco_depois)
+        }
+        _ => (0, total, 0.0, 0.0),
     }
 }
 
@@ -515,6 +537,7 @@ pub fn ChatPanel() -> impl IntoView {
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
     let escolha_modo = super::seletor_modo::EscolhaModo::nova();
+    let escolha_fluxo = super::seletor_fluxo::EscolhaFluxo::nova();
     Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
     // F37.5: a última execução deste chat, para o `/desfazer`.
     let ultima_execucao = RwSignal::new(None::<String>);
@@ -593,6 +616,57 @@ pub fn ChatPanel() -> impl IntoView {
                     let visto = ler_visto(&space, &bot);
                     ao_voltar
                         .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
+                    // F46.6: resposta que pode ter sido cortada por fechamento do app:
+                    // religa o fluxo para gravar a mensagem que ficou faltando.
+                    // A marca nasce depois da pergunta gravada: se a última mensagem guardada já é
+                    // do bot, a resposta entrou e só a limpeza da marca não chegou a rodar.
+                    let respondida = msgs.last().is_some_and(|m| m.role == MessageRole::Bot);
+                    if respondida {
+                        super::resposta_pendente::limpar(&id);
+                    }
+                    let pendente = (!respondida)
+                        .then(|| super::resposta_pendente::ler(&id, now_ms()))
+                        .flatten();
+                    if let (Some(run), None) = (pendente, live.get_untracked()) {
+                        live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run.clone())));
+                        let (espaco, nome, id_run) = (space.clone(), bot.clone(), id.clone());
+                        let encerrar = move |fim: super::execucao_ao_vivo::AoVivo| {
+                            let answer = fim.texto_final();
+                            let pensado =
+                                (!fim.raciocinio.trim().is_empty()).then(|| fim.raciocinio.clone());
+                            let t = id_run.clone();
+                            let guardar = answer.clone();
+                            wasm_bindgen_futures::spawn_local(async move {
+                                if persist(Some(t.as_str()), "assistant", &guardar, save_warning)
+                                    .await
+                                {
+                                    super::resposta_pendente::limpar(&t);
+                                }
+                            });
+                            live.set(None);
+                            // Só mostra se a conversa continua em tela: mesmo bot e Space.
+                            if selected_bot.get_untracked().as_deref() == Some(nome.as_str())
+                                && active_space() == espaco
+                            {
+                                messages.update(|m| {
+                                    m.push(ChatMessage {
+                                        role: MessageRole::Bot,
+                                        content: answer,
+                                        timestamp_ms: now_ms(),
+                                        // O AoVivo não traz o modelo da execução religada.
+                                        model: None,
+                                        raciocinio: pensado,
+                                        versoes: Vec::new(),
+                                        versao: 0,
+                                    })
+                                });
+                                state.set(ChatState::Active);
+                            }
+                        };
+                        if super::execucao_ao_vivo::acompanhar(live, encerrar).is_err() {
+                            live.set(None);
+                        }
+                    }
                     thread_id.set(Some(id));
                     messages.set(msgs);
                     carregada.set(Some((space.clone(), bot.clone())));
@@ -661,28 +735,114 @@ pub fn ChatPanel() -> impl IntoView {
         }
     });
 
-    // Scroll to bottom when messages change
+    // F62.6: a lista segue o fim só quando a pessoa está no fim; quem subiu para ler fica
+    // parado mesmo com mensagem crescendo acima; conversa longa desenha só o que aparece.
     let scroll_ref = NodeRef::<leptos::html::Div>::new();
-    Effect::new(move |_| {
-        let _ = messages.get(); // trigger on change
-                                // Um pedido de aprovação ou uma pergunta do bot também descem a tela: a caixa de
-                                // mensagem fica presa embaixo e cobriria o botão de aprovar.
-        let _ = live.with(|l| {
-            l.as_ref()
-                .map(|l| (l.aprovacao.is_some(), l.pergunta.is_some()))
+    let coluna_ref = NodeRef::<leptos::html::Div>::new();
+    let janela = RwSignal::new(None::<crate::lista_virtual::Janela>);
+    let alturas = StoredValue::new(crate::lista_virtual::Alturas::nova(ALTURA_ESTIMADA));
+    let seguir = StoredValue::new(crate::lista_virtual::Seguir::Fim);
+    let ancora = StoredValue::new(None::<crate::lista_virtual::Ancora>);
+    // Onde a pessoa está e quais mensagens desenhar; não mexe na rolagem.
+    let olhar = move || {
+        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
+        else {
+            return;
+        };
+        let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
+            return;
+        };
+        let caixa = super::rolagem_chat::Caixa::de(&rol);
+        let (rolagem, visivel) = caixa.geometria(&origem);
+        alturas.with_value(|a| {
+            ancora.set_value(crate::lista_virtual::Ancora::de(a, rolagem));
+            let nova = (a.len() > LIMIAR_LISTA_LONGA)
+                .then(|| crate::lista_virtual::janela(a, rolagem, visivel, visivel));
+            let mudou = match (janela.get_untracked(), nova) {
+                (Some(x), Some(y)) => (x.inicio, x.fim) != (y.inicio, y.fim),
+                (x, y) => x.is_some() != y.is_some(),
+            };
+            if mudou {
+                janela.set(nova);
+            }
         });
-        if let Some(el) = scroll_ref.get() {
-            el.set_scroll_top(el.scroll_height());
+    };
+    // Depois de o DOM mudar: mede, segue o fim ou devolve a âncora ao lugar, e olha de novo.
+    let ajustar = move || {
+        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
+        else {
+            return;
+        };
+        let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
+            return;
+        };
+        let n = messages.with_untracked(Vec::len);
+        alturas.update_value(|a| {
+            a.ajustar(n);
+            for (i, h) in super::rolagem_chat::medidas(&col) {
+                a.medir(i, h);
+            }
+        });
+        let caixa = super::rolagem_chat::Caixa::de(&rol);
+        match (seguir.get_value(), ancora.get_value()) {
+            (crate::lista_virtual::Seguir::Fim, _) => caixa.ao_fim(),
+            (crate::lista_virtual::Seguir::Livre, Some(a)) => {
+                let (agora, _) = caixa.geometria(&origem);
+                let alvo = alturas.with_value(|al| a.rolagem(al));
+                caixa.rolar_por(alvo - agora);
+            }
+            _ => {}
         }
-        // Na casca v2.1 quem rola é a página, não a lista.
-        if let Some(w) = web_sys::window() {
-            let fim = w
-                .document()
-                .and_then(|d| d.document_element())
-                .map(|e| e.scroll_height())
-                .unwrap_or(0);
-            w.scroll_to_with_x_and_y(0.0, f64::from(fim));
+        olhar();
+    };
+    let depois_de_desenhar = move || {
+        request_animation_frame(ajustar);
+    };
+    // Última posição vista no evento de rolagem: só sai de "seguir o fim" quem subiu. O evento
+    // de uma descida nossa pode chegar depois de a resposta crescer, e aí já não estaria no fim.
+    let ultima_rolagem = StoredValue::new(0.0f64);
+    let ao_rolar = move || {
+        let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
+        else {
+            return;
+        };
+        let Some(origem) = col.query_selector(".chat2-lista-topo").ok().flatten() else {
+            return;
+        };
+        let caixa = super::rolagem_chat::Caixa::de(&rol);
+        let (rolagem, _) = caixa.geometria(&origem);
+        let subiu = rolagem < ultima_rolagem.get_value() - 1.0;
+        ultima_rolagem.set_value(rolagem);
+        seguir.update_value(|s| *s = s.apos_rolar(subiu, caixa.no_fim()));
+        olhar();
+    };
+    let _rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
+    let mensagens_antes = StoredValue::new(0usize);
+    Effect::new(move |_| {
+        // Mensagem nova da pessoa volta a seguir o fim (ela acabou de mandar).
+        let (n, ultima_da_pessoa) = messages.with(|m| {
+            (
+                m.len(),
+                m.last().is_some_and(|x| x.role == MessageRole::User),
+            )
+        });
+        if n > mensagens_antes.get_value() && ultima_da_pessoa {
+            seguir.set_value(crate::lista_virtual::Seguir::Fim);
         }
+        mensagens_antes.set_value(n);
+        // Um pedido de aprovação ou uma pergunta do bot também descem a tela: a caixa de
+        // mensagem fica presa embaixo e cobriria o botão de aprovar.
+        let pausa = live.with(|l| {
+            l.as_ref()
+                .is_some_and(|l| l.aprovacao.is_some() || l.pergunta.is_some())
+        });
+        if pausa {
+            seguir.set_value(crate::lista_virtual::Seguir::Fim);
+        }
+        // A resposta crescendo também mexe nas alturas.
+        let _ = live.with(|l| l.as_ref().map(|l| (l.texto.len(), l.ferramentas.len())));
+        let _ = janela.get();
+        depois_de_desenhar();
     });
 
     // Comandos com barra: "/projetos" abre a tela em vez de ir para o modelo.
@@ -718,6 +878,8 @@ pub fn ChatPanel() -> impl IntoView {
         let lista_anexos = anexos;
         let fixa = escolha.agora();
         let modo_fixo = escolha_modo.agora();
+        // F50.11: fluxo forçado no seletor (sem escolha, o gateway entende pelo texto).
+        let tarefa = super::seletor_fluxo::aplicar(escolha_fluxo.agora().as_deref(), &tarefa);
         let user_texto = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
@@ -781,6 +943,13 @@ pub fn ChatPanel() -> impl IntoView {
             {
                 Ok(run_id) => {
                     ultima_execucao.set(Some(run_id.clone()));
+                    // F46.6: marca a execução em andamento, para religar o fluxo se o
+                    // app fechar antes da resposta terminar.
+                    if !temporario {
+                        if let Some(t) = tid.as_deref() {
+                            super::resposta_pendente::marcar(t, &run_id, now_ms());
+                        }
+                    }
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
                     let modelo_usado = fixa.nome.clone();
@@ -795,7 +964,14 @@ pub fn ChatPanel() -> impl IntoView {
                         let mesma_geracao = geracao.get_untracked() == minha_geracao;
                         wasm_bindgen_futures::spawn_local(async move {
                             if !temporario && mesma_geracao {
-                                persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
+                                let gravou =
+                                    persist(tid.as_deref(), "assistant", &guardar, save_warning)
+                                        .await;
+                                // F46.6: a resposta já está na thread; a marca pode sair. Se não
+                                // gravou, a marca fica e a próxima abertura tenta de novo.
+                                if let (true, Some(t)) = (gravou, tid.as_deref()) {
+                                    super::resposta_pendente::limpar(t);
+                                }
                             }
                         });
                         live.set(None);
@@ -1135,8 +1311,8 @@ pub fn ChatPanel() -> impl IntoView {
                 >{crate::t!("Temporária", "Temporary")}</button>
             </div>
 
-            <div node_ref=scroll_ref class="chat-messages chat2-rolagem">
-                <div class="chat2-coluna">
+            <div node_ref=scroll_ref class="chat-messages chat2-rolagem" on:scroll=move |_| ao_rolar()>
+                <div node_ref=coluna_ref class="chat2-coluna">
                     {move || temporaria.get().then(|| view! {
                         <div class="chat2-aviso temporaria-aviso" role="status">
                             <span>{crate::t!(
@@ -1165,9 +1341,10 @@ pub fn ChatPanel() -> impl IntoView {
                             let loading = matches!(state.get(), ChatState::Loading);
                             let editando_agora = editando.get();
                             let total = msgs.len();
-                            msgs.iter().enumerate().map(|(i, msg)| {
+                            let (ini, fim, antes, depois) = faixa(janela.get(), total);
+                            let itens = msgs.iter().enumerate().skip(ini).take(fim - ini).map(|(i, msg)| {
                                 let content = msg.content.clone();
-                                match msg.role {
+                                let item = match msg.role {
                                     MessageRole::User => {
                                         let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
                                         // F37.26: editar a mensagem refaz a conversa a partir dela.
@@ -1281,8 +1458,14 @@ pub fn ChatPanel() -> impl IntoView {
                                             </div>
                                         }.into_any()
                                     }
-                                }
-                            }).collect_view().into_any()
+                                };
+                                view! { <div class="chat2-item" data-i=i.to_string()>{item}</div> }
+                            }).collect_view();
+                            view! {
+                                <div class="chat2-lista-topo" style:height=format!("{antes}px")></div>
+                                {itens}
+                                <div class="chat2-lista-fundo" style:height=format!("{depois}px")></div>
+                            }.into_any()
                         }
                     }}
 
@@ -1322,6 +1505,7 @@ pub fn ChatPanel() -> impl IntoView {
                     {move || selected_bot.get().is_some().then(|| view! {
                         <super::seletor_modelo::SeletorModelo escolha=escolha />
                         <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                        <super::seletor_fluxo::SeletorFluxo escolha=escolha_fluxo />
                     })}
                     {move || ao_voltar.get().map(|(n, comeco, desde)| {
                         let hora = hora_curta(desde);
