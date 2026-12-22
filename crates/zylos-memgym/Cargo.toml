@@ -1,0 +1,19 @@
+[package]
+name = "zylos-memgym"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ginásio de memória (F39.4): avalia as políticas de memória do 34.20 com cenários determinísticos, sem modelo e sem rede."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "zylos-memgym"
+path = "src/main.rs"

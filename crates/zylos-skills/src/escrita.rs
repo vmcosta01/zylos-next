@@ -1,6 +1,7 @@
 //! F44.9 — Lint de escrita de skills (`SKILL.md`).
 //!
-//! Regras (as duas primeiras recusam a skill; as outras são avisos):
+//! Regras (`autoconferencia`, `numero_sem_rotulo` e `cabecalho_no_corpo` recusam a skill;
+//! as outras são avisos):
 //!
 //! | Regra | O que pede |
 //! |---|---|
@@ -8,6 +9,7 @@
 //! | `numero_sem_rotulo` | todo número de afirmação (`72%`, `3x`, `10×`) leva o rótulo de origem na mesma linha: `(fonte: …)`, `[medido]`, `[estimado]`, `[exemplo]` ou `[regra]` |
 //! | `regras_no_topo` | se há seção de regras invioláveis, ela vem entre as três primeiras |
 //! | `referencias` | links ficam numa seção de referências, com crédito (`origem` ou `author` no cabeçalho) |
+//! | `cabecalho_no_corpo` | o corpo não traz linha de cabeçalho (`allowed-tools:`, `hooks:`, `model:`, `permission-mode:`, `permissions:`) fora de bloco de código (F39.94) |
 //! | `diagnostico` | skill de diagnóstico lista um conjunto fechado de causas e pede citação literal |
 
 use std::sync::OnceLock;
@@ -119,6 +121,28 @@ pub fn lint(md: &str) -> Vec<Achado> {
                 "numero_sem_rotulo",
                 true,
                 format!("linha {n}: \"{m}\" sem rótulo de origem (fonte:, medido, estimado, exemplo, regra)"),
+            );
+        }
+    }
+
+    // F39.94: rascunho gerado não esconde linha de cabeçalho no corpo.
+    const CHAVES_DE_CABECALHO: [&str; 5] = [
+        "allowed-tools:",
+        "hooks:",
+        "model:",
+        "permission-mode:",
+        "permissions:",
+    ];
+    for (n, l) in linhas_de_texto(corpo) {
+        let l = l.trim_start().to_lowercase();
+        if let Some(chave) = CHAVES_DE_CABECALHO.iter().find(|c| l.starts_with(**c)) {
+            achou(
+                "cabecalho_no_corpo",
+                true,
+                format!(
+                    "linha {n}: o corpo tem uma linha de cabeçalho (`{}`); skills geradas não declaram ferramentas, modelo, hooks ou permissões",
+                    chave.trim_end_matches(':')
+                ),
             );
         }
     }
@@ -249,5 +273,16 @@ mod tests {
             ]
         );
         assert!(aprovada(md));
+    }
+
+    #[test]
+    fn linha_de_cabecalho_no_corpo_recusa_menos_em_bloco_de_codigo() {
+        let com = BOA.replace("1. Leia.", "1. Leia.\nallowed-tools: [codigo.executar]");
+        let a = lint(&com);
+        assert!(a
+            .iter()
+            .any(|a| a.regra == "cabecalho_no_corpo" && a.bloqueia));
+        let em_bloco = BOA.replace("1. Leia.", "1. Leia.\n```txt\nhooks: x\n```");
+        assert_eq!(lint(&em_bloco), Vec::<Achado>::new());
     }
 }

@@ -47,6 +47,8 @@ pub mod contrato;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod decisao_forma;
+pub mod decisor_ponte;
+pub mod diario_recusas;
 pub mod dobras;
 pub mod duravel;
 pub mod economia;

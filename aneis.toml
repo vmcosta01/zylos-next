@@ -11,7 +11,7 @@ anel0 = [
     "zylos-egress",
     "zylos-repo-armadilha",
 ]
-base = ["zylos-migracoes"]
+base = ["zylos-decisor", "zylos-migracoes"]
 proc_macros = [
     "async-trait",
     "curve25519-dalek-derive",

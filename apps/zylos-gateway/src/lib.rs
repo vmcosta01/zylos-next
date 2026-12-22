@@ -41,6 +41,7 @@ pub mod crawl_api;
 pub mod crawl_perfis;
 pub mod crdt_sync;
 pub mod dados;
+pub mod decisor_sombra;
 pub mod desembaracar;
 pub mod desempenho_api;
 pub mod documentos_api;
@@ -541,6 +542,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         canais_api::ligar(&estado_execucoes);
         // F25.1f: sandboxes vencidos e sobras de antes são apagados.
         sandboxes_api::ligar(&estado_execucoes);
+        // F77.2: decisor em sombra (só com ZYLOS_DECISOR=sombra).
+        decisor_sombra::ligar(&estado_execucoes);
     }
     // `zylos-gateway --mcp-stdio` (F27.2) usa o mesmo estado sem servir HTTP.
     let _ = ESTADO_EXECUCOES.set(estado_execucoes.clone());
@@ -864,6 +867,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         ))
         .layer(axum::middleware::from_fn(
             security_headers::security_headers,
+        ))
+        // F39.50: durante o encerramento, trabalho novo recebe 503 (saúde segue respondendo).
+        .layer(axum::middleware::from_fn_with_state(
+            encerramento::sinal(),
+            encerramento::recusar_durante_encerramento,
         ))
         .layer(camada_de_log())
         // F15: per-IP token-bucket rate limiter (ZYLOS_RATE_LIMIT_RPS, default 100).

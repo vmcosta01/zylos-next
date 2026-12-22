@@ -23,6 +23,7 @@ members = [
     "crates/zylos-audit-log",
     "crates/zylos-auth",
     "crates/zylos-avaliacao",
+    "crates/zylos-bancada",
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
     "crates/zylos-channels",
@@ -33,6 +34,9 @@ members = [
     "crates/zylos-evidence-ledger",
     "crates/zylos-documentos",
     "crates/zylos-evolucao",
+    "crates/zylos-fatos",
+    "crates/zylos-medicao",
+    "crates/zylos-memgym",
     "crates/zylos-ferramentas",
     "crates/zylos-grafo-codigo",
     "crates/zylos-planilha",
@@ -64,6 +68,7 @@ members = [
     "crates/zylos-redteam",
     "crates/zylos-provado",
     "crates/zylos-risco-comando",
+    "crates/zylos-decisor",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
     "crates/zylos-sandbox",
@@ -150,6 +155,7 @@ tempfile = "3.12"
 zylos-memory-system = { path = "crates/zylos-memory-system" }
 zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
+zylos-fatos = { path = "crates/zylos-fatos" }
 zylos-panel = { path = "crates/zylos-panel" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
@@ -174,6 +180,7 @@ zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-repo-armadilha = { path = "crates/zylos-repo-armadilha" }
 zylos-provado = { path = "crates/zylos-provado" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
+zylos-decisor = { path = "crates/zylos-decisor" }
 zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-mods = { path = "crates/zylos-mods" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }

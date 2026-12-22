@@ -58,6 +58,7 @@ pub mod contabilidade;
 pub mod copia_segura;
 pub mod cota;
 pub mod curador;
+pub mod decisor;
 pub mod desvio;
 mod erro;
 pub mod evolucao;
@@ -85,6 +86,7 @@ pub mod revisor;
 pub mod seletor;
 pub mod sessoes_externas;
 pub mod superficie;
+pub mod tipo_memoria;
 pub mod trilha_d;
 pub mod vetos;
 
