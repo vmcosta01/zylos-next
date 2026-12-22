@@ -18783,6 +18783,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-bancada"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zylos-pensar",
+]
+
+[[package]]
 name = "zylos-browser"
 version = "1.0.0"
 dependencies = [
