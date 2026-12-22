@@ -19421,6 +19421,7 @@ dependencies = [
  "zylos-empresa",
  "zylos-evidence-ledger",
  "zylos-evolucao",
+ "zylos-fatos",
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-ganchos",

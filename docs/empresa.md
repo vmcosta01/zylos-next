@@ -172,6 +172,7 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
 | `projeto.ajustar_conversa` | Troca o modelo (do mesmo provedor do bot) ou o esforço de uma conversa; vale na próxima execução dela |
 | `projeto.propor_memoria` | Propõe o texto novo de um assunto da memória num cartão com a diferença; só muda se você aplicar |
+| `projeto.perfil` | Grava fatos fixos seus (fuso, idioma, linguagem, editor, formato de resposta) no perfil do projeto, com a execução de origem; valor com cara de senha é recusado |
 | `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |
 | `projeto.conectores` | Diz quais conectores (Slack, Notion, Linear, GitHub) estão ligados |
 | `projeto.sugerir_conector` | Abre um cartão pedindo para você ligar um conector que falta (um por conector) |
@@ -194,6 +195,9 @@ minutos, as respostas ficam em até 80 palavras.
 chat acorda o coordenador para revisar a memória. Ele propõe cada mudança com
 `projeto.propor_memoria`: um cartão mostra a diferença (`-` sai, `+` entra) e nada muda até
 você aplicar. Aplicar guarda a versão anterior em `memoria/.historico/`; nada é apagado.
+Fatos fixos seus (fuso, idioma, linguagem preferida) vão para o perfil do projeto
+(`perfil.db` na pasta dele) com `projeto.perfil`, cada um com a execução de onde veio, e
+entram no pedido do coordenador como o bloco "## Perfil" (F39.16).
 
 **Aparelho por conversa.** Aberta com `aparelho` (um serial do `adb`), a conversa usa as
 ferramentas `mobile.*` naquele Android (`adb -s <serial>`), e outra conversa pode usar
