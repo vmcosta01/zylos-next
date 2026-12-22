@@ -2218,6 +2218,8 @@ async fn montar(
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
     }
+    // F67.10: `computador.achar` (só onde o computador já está liberado para o bot).
+    agente = agente.com_achar_na_tela(&|k| std::env::var(k).ok());
     // F61.6: perto do teto de gasto, o resto da execução vai a um modelo mais barato.
     if let Some(c) = economico {
         agente = agente.com_cerebro_economico(c);

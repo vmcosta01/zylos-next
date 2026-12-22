@@ -78,7 +78,7 @@ impl Canal {
         Some(c)
     }
 
-    async fn pedir(
+    pub async fn pedir(
         &self,
         acao: &str,
         argumentos: Value,
@@ -445,5 +445,196 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e, ErroFerramenta::falhou("token"));
+    }
+}
+
+/// F67.10: achar um elemento da tela por descrição (recorte, leitura do ponto do modelo de visão).
+pub mod achar {
+    use base64::Engine;
+    #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+    pub struct Regiao {
+        pub x: u32,
+        pub y: u32,
+        pub largura: u32,
+        pub altura: u32,
+    }
+    /// Largura e altura de um PNG em base64, só pelo cabeçalho.
+    pub fn tamanho_png(b64: &str) -> Option<(u32, u32)> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+        if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+            return None;
+        }
+        let largura = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let altura = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        Some((largura, altura))
+    }
+    /// Recorta a região (cortada à imagem) e devolve o PNG e a região usada.
+    pub fn recortar(b64: &str, r: &Regiao) -> Result<(String, Regiao), String> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|e| e.to_string())?;
+        let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let (largura, altura) = (img.width(), img.height());
+        if r.x >= largura || r.y >= altura {
+            return Err("a região está fora da tela".to_string());
+        }
+        let largura = r.largura.min(largura - r.x);
+        let altura = r.altura.min(altura - r.y);
+        if largura == 0 || altura == 0 {
+            return Err("a região está fora da tela".to_string());
+        }
+        let recortada = img.crop_imm(r.x, r.y, largura, altura);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        recortada
+            .write_to(&mut buf, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
+        Ok((
+            b64,
+            Regiao {
+                x: r.x,
+                y: r.y,
+                largura,
+                altura,
+            },
+        ))
+    }
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Achado {
+        Ponto { x: u32, y: u32 },
+        NaoEncontrado,
+    }
+    /// Lê `{"x","y"}` ou `{"nao_encontrado": true}` da resposta; ponto fora da imagem é erro.
+    pub fn ler_resposta(texto: &str, largura: u32, altura: u32) -> Result<Achado, String> {
+        let inicio = texto.find('{').ok_or("o modelo não devolveu um ponto")?;
+        let fim = texto.rfind('}').ok_or("o modelo não devolveu um ponto")?;
+        if fim < inicio {
+            return Err("o modelo não devolveu um ponto".to_string());
+        }
+        let json: serde_json::Value = serde_json::from_str(&texto[inicio..=fim])
+            .map_err(|_| "o modelo não devolveu um ponto")?;
+        if json
+            .get("nao_encontrado")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            return Ok(Achado::NaoEncontrado);
+        }
+        let x = json
+            .get("x")
+            .and_then(|v| v.as_f64())
+            .ok_or("o modelo não devolveu um ponto")?;
+        let y = json
+            .get("y")
+            .and_then(|v| v.as_f64())
+            .ok_or("o modelo não devolveu um ponto")?;
+        let x = x.round() as i64;
+        let y = y.round() as i64;
+        if x < 0 || y < 0 || x >= largura as i64 || y >= altura as i64 {
+            return Err(format!(
+                "o modelo apontou fora da imagem ({x}, {y}) numa imagem {largura}x{altura}"
+            ));
+        }
+        Ok(Achado::Ponto {
+            x: x as u32,
+            y: y as u32,
+        })
+    }
+    /// O pedido ao modelo de visão.
+    pub fn instrucao(descricao: &str) -> String {
+        format!("Ache na imagem: {descricao}. Responda só com JSON: {{\"x\": N, \"y\": N}} com o centro do elemento, em pixels desta imagem (origem no canto de cima à esquerda). Se não estiver na imagem, ou se houver dúvida, responda {{\"nao_encontrado\": true}}. Não chute.")
+    }
+    #[cfg(test)]
+    mod testes {
+        use super::*;
+        fn png_4x3() -> String {
+            let mut img = image::RgbImage::new(4, 3);
+            for (x, y, pixel) in img.enumerate_pixels_mut() {
+                *pixel = image::Rgb([x as u8 * 40, y as u8 * 60, 128]);
+            }
+            let mut buf = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+            base64::engine::general_purpose::STANDARD.encode(buf.into_inner())
+        }
+        #[test]
+        fn tamanho_do_png() {
+            assert_eq!(tamanho_png(&png_4x3()), Some((4, 3)));
+        }
+        #[test]
+        fn recorte_cortado_na_borda() {
+            let (b64, regiao) = recortar(
+                &png_4x3(),
+                &Regiao {
+                    x: 2,
+                    y: 1,
+                    largura: 10,
+                    altura: 10,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                regiao,
+                Regiao {
+                    x: 2,
+                    y: 1,
+                    largura: 2,
+                    altura: 2
+                }
+            );
+            assert_eq!(tamanho_png(&b64), Some((2, 2)));
+        }
+        #[test]
+        fn regiao_fora_e_erro() {
+            assert!(recortar(
+                &png_4x3(),
+                &Regiao {
+                    x: 4,
+                    y: 0,
+                    largura: 1,
+                    altura: 1
+                }
+            )
+            .is_err());
+            assert!(recortar(
+                &png_4x3(),
+                &Regiao {
+                    x: 0,
+                    y: 3,
+                    largura: 1,
+                    altura: 1
+                }
+            )
+            .is_err());
+        }
+        #[test]
+        fn ponto_dentro() {
+            assert_eq!(
+                ler_resposta("{\"x\": 1, \"y\": 2}", 4, 3).unwrap(),
+                Achado::Ponto { x: 1, y: 2 }
+            );
+        }
+        #[test]
+        fn ponto_decimal_arredonda() {
+            assert_eq!(
+                ler_resposta("{\"x\": 1.6, \"y\": 2.4}", 4, 3).unwrap(),
+                Achado::Ponto { x: 2, y: 2 }
+            );
+        }
+        #[test]
+        fn ponto_fora_e_erro() {
+            assert!(ler_resposta("{\"x\": 4, \"y\": 0}", 4, 3).is_err());
+            assert!(ler_resposta("{\"x\": 0, \"y\": -1}", 4, 3).is_err());
+        }
+        #[test]
+        fn nao_encontrado() {
+            assert_eq!(
+                ler_resposta("{\"nao_encontrado\": true}", 4, 3).unwrap(),
+                Achado::NaoEncontrado
+            );
+        }
+        #[test]
+        fn texto_sem_json_e_erro() {
+            assert!(ler_resposta("não sei", 4, 3).is_err());
+        }
     }
 }
