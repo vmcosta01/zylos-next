@@ -788,3 +788,65 @@ async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
         .iter()
         .any(|n| n == "programa.executar" || n == "executar"));
 }
+
+/// Guarda as ferramentas que o modelo vê em cada volta.
+struct Espia(Mutex<Vec<Vec<DefinicaoFerramenta>>>);
+
+#[async_trait]
+impl Cerebro for Espia {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        "modelo-falso"
+    }
+    async fn pensar(
+        &self,
+        _: &str,
+        _: &[Mensagem],
+        defs: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.0.lock().unwrap().push(defs.to_vec());
+        Ok(texto("fim"))
+    }
+}
+
+/// Decisão do dono (2026-12-09): o code mode aparece desde a primeira volta, mesmo quando o
+/// bot tem tantas ferramentas que as outras categorias ficam fechadas (F25.2).
+#[tokio::test]
+async fn com_muitas_ferramentas_o_programa_aparece_na_primeira_volta() {
+    let (mut r, feitas) = registro();
+    for i in 0..20 {
+        r.registrar(Falsa {
+            perfil: Perfil::novo(
+                format!("loja.f{i:02}"),
+                "falsa",
+                json!({"type": "object"}),
+                Efeito::Leitura,
+            ),
+            feitas: feitas.clone(),
+        })
+        .unwrap();
+    }
+    let espia = Arc::new(Espia(Mutex::new(Vec::new())));
+    let a = Agente::novo(espia.clone(), r).com_programas(Arc::new(ProgramasFalsos));
+    a.executar(pedido(), CancellationToken::new()).await;
+    let vistas = espia.0.lock().unwrap()[0].clone();
+    // No fio vai o nome curto (`executar`); a descrição prova que é a do code mode.
+    for (curto, longo, descricao) in [
+        ("executar", "programa.executar", "Roda um programa curto"),
+        ("api", "programa.api", "Mostra as funções do módulo `zylos`"),
+    ] {
+        assert!(
+            vistas
+                .iter()
+                .any(|d| (d.nome == curto || d.nome == longo)
+                    && d.descricao.starts_with(descricao)),
+            "{longo} não apareceu na primeira volta: {vistas:?}"
+        );
+    }
+    assert!(
+        !vistas.iter().any(|d| d.nome.ends_with("f00")),
+        "as outras categorias continuam fechadas: {vistas:?}"
+    );
+}

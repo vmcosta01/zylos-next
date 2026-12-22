@@ -35,7 +35,16 @@ pub const LIMITE_PREGUICOSO: usize = 16;
 
 /// Categorias sempre abertas (são o esqueleto do agente). `projeto` são as ferramentas que o
 /// coordenador e as conversas de um projeto recebem por execução (F31): é o trabalho delas.
-const SEMPRE: &[&str] = &["plano", "agente", "humano", "matematica", "projeto"];
+/// `programa` é o code mode (F30): o dono decidiu em 2026-12-09 que ele aparece desde a
+/// primeira volta, porque ligar depois da primeira leitura grande perde a maior economia.
+const SEMPRE: &[&str] = &[
+    "plano",
+    "agente",
+    "humano",
+    "matematica",
+    "projeto",
+    "programa",
+];
 
 /// Tamanho máximo da descrição curta.
 const MAX_DESCRICAO: usize = 160;
