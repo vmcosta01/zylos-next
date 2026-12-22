@@ -397,7 +397,10 @@ fn registrar_recusa(
 }
 
 /// F65.9: anota na memória as linhas do diário que ainda não foram (a base fica de fora).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "função interna do laço; agrupar em struct só mudaria o nome"
+)]
 fn anotar_novas(
     r: &Relatorio,
     anotadas: &mut usize,

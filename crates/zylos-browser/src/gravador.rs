@@ -491,7 +491,10 @@ enum Achado {
     Rotulo,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "função interna do laço; agrupar em struct só mudaria o nome"
+)]
 async fn tentar(
     aba: &Aba,
     indice: usize,

@@ -7,7 +7,10 @@
 //! processo principal sair.
 
 // Chamadas ao sistema (Job Object, killpg): cada `unsafe` diz por que é seguro.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "chamadas ao sistema (Windows/Unix) para controlar processos e energia"
+)]
 
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};

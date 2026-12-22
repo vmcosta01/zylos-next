@@ -10,7 +10,10 @@
 //! o Windows o solta sozinho se o processo morrer. A tela pode apagar; só o sono do sistema é
 //! barrado. Nos outros sistemas não há pedido (servidor não costuma dormir); `segurar` devolve
 //! `Ok(None)`.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "chamadas ao sistema (Windows/Unix) para controlar processos e energia"
+)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -186,13 +189,14 @@ mod testes {
     /// A chamada ao sistema de verdade: no Windows cria, liga e solta o pedido de energia.
     #[test]
     fn chamada_ao_sistema_segura_e_solta() {
-        let t = segurar("teste do zylos").expect("o pedido ao sistema funciona");
-        if cfg!(windows) {
-            assert!(t.is_some(), "no Windows o pedido existe");
-        } else {
-            assert!(t.is_none());
-        }
-        drop(t);
+        {
+            let t = segurar("teste do zylos").expect("o pedido ao sistema funciona");
+            if cfg!(windows) {
+                assert!(t.is_some(), "no Windows o pedido existe");
+            } else {
+                assert!(t.is_none());
+            }
+        } // A trava é solta aqui.
         // Pode pedir de novo depois de soltar.
         assert!(segurar("de novo").is_ok());
     }
