@@ -513,6 +513,9 @@ pub mod achar {
     /// ponto em pixels. Fora da escala é erro; `{"sem_imagem": true}` também (o provedor jogou
     /// a imagem fora e o modelo chutaria).
     pub fn ler_resposta(texto: &str, largura: u32, altura: u32) -> Result<Achado, String> {
+        if largura == 0 || altura == 0 {
+            return Err("print vazio".to_string());
+        }
         let inicio = texto.find('{').ok_or("o modelo não devolveu um ponto")?;
         // Só o primeiro objeto: o modelo pode escrever mais coisa depois.
         let json: serde_json::Value = serde_json::Deserializer::from_str(&texto[inicio..])
@@ -520,13 +523,6 @@ pub mod achar {
             .next()
             .and_then(Result::ok)
             .ok_or("o modelo não devolveu um ponto")?;
-        if json
-            .get("nao_encontrado")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-        {
-            return Ok(Achado::NaoEncontrado);
-        }
         if json
             .get("sem_imagem")
             .and_then(|v| v.as_bool())
@@ -537,6 +533,13 @@ pub mod achar {
                         use um modelo com visão"
                     .to_string(),
             );
+        }
+        if json
+            .get("nao_encontrado")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            return Ok(Achado::NaoEncontrado);
         }
         let x = json
             .get("x")
@@ -641,6 +644,9 @@ pub mod achar {
         fn sem_imagem_e_erro() {
             let e = ler_resposta("{\"sem_imagem\": true}", 200, 100).unwrap_err();
             assert!(e.contains("não recebeu o print"), "{e}");
+            // Vale mesmo se o modelo também disser que não achou.
+            let r = ler_resposta("{\"sem_imagem\": true, \"nao_encontrado\": true}", 200, 100);
+            assert!(r.is_err());
         }
         #[test]
         fn ponto_decimal_arredonda() {

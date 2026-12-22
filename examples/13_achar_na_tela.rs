@@ -141,7 +141,12 @@ async fn main() {
             }];
             match juiz.pensar("", &msgs, &[]).await {
                 Ok(r) => {
-                    let sim = r.texto().trim().to_lowercase().starts_with("sim");
+                    let resposta = r.texto().to_lowercase();
+                    let primeira = resposta
+                        .split(|c: char| !c.is_alphanumeric())
+                        .find(|p| !p.is_empty())
+                        .unwrap_or("");
+                    let sim = primeira == "sim";
                     println!("  juiz: {}", if sim { "sim" } else { "nao" });
                     confirmados += usize::from(sim);
                 }
