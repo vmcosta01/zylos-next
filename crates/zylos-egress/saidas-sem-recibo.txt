@@ -23,11 +23,13 @@ apps/zylos-gateway/src/execucoes_api.rs  # Gerencia estado de execuções e pré
 apps/zylos-gateway/src/ferramentas_api.rs  # Rotas locais para listar e checar estado de ferramentas e servidores MCP.
 apps/zylos-gateway/src/modelo_local_api.rs  # Interage com modelos de IA rodando na própria máquina.
 crates/zylos-assimilator/src/effects.rs  # Conecta via TCP a sinks internos de efeitos na própria infraestrutura.
+crates/zylos-bancada/src/bin/zylos-bancada.rs  # Bancada da F68: manda só as tarefas sintéticas do corpus dourado ao servidor de modelo local que está sendo medido.
+crates/zylos-bancada/src/medicao.rs  # Bancada da F68: envia só o corpus sintético (sem dados da pessoa) ao llama-server/motor local medido.
 crates/zylos-browser/src/cdp.rs  # Comunica via WebSocket com o navegador local usando o protocolo CDP.
+crates/zylos-ferramentas/src/acordar.rs  # Wake-on-LAN (F61.15): só manda o pacote mágico (FF×6 + MAC×16) por broadcast UDP na rede local; não leva dados da pessoa.
 crates/zylos-ferramentas/src/computador.rs  # Envia ações para o servidor de controle do computador local.
 crates/zylos-ferramentas/src/mcp.rs  # Cliente para interagir com servidores MCP locais ou controlados pelo gateway.
 crates/zylos-ferramentas/src/previa.rs  # Gera prévias executando scripts e consultando URLs de desenvolvimento locais.
-crates/zylos-ferramentas/src/acordar.rs  # Wake-on-LAN (F61.15): só manda o pacote mágico (FF×6 + MAC×16) por broadcast UDP na rede local; não leva dados da pessoa.
 crates/zylos-pensar/src/ciclo_local.rs  # Consulta saúde, status e lista de modelos de servidores LLM locais (Ollama).
 crates/zylos-pensar/src/descoberta.rs  # Descobre modelos e serviços de IA rodando na rede local via UDP/TCP.
 crates/zylos-sandbox/src/cliente.rs  # Cliente HTTP para interagir com o serviço de sandbox isolado local.
