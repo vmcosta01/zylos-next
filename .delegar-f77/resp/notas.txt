@@ -113,3 +113,10 @@ Para o t9 o prompt curto disse ao modelo que zylos_evolucao::decisor ainda nao e
 - r3.md -> resp/r3.md: claude-opus-5-5, ~106 s, sem erro. Entrada 9292 / saida 2151. 10 itens, nenhuma linha repetida (sem loop).
 - r5.md -> resp/r5.md: claude-opus-5-5, ~114 s, sem erro. Entrada 6856 / saida 1705. Sem linha repetida (sem loop).
 Reserva Fable nao foi necessaria.
+
+--- Rodada 9 (simplificador; anexo = so o pedido com o diff; limite 900 s) ---
+Tentativa de 21/12 ~22:10 (antes de o PC desligar): gpt-6-astra[1m] respondeu s1 e s2 so com "Sou o GPT 6.3 Astra, da OpenAI." (~19 s e ~17 s, 14 tokens de saida) -> descartado. A reserva Sonnet do s2 respondeu "NADA A SIMPLIFICAR"; a do s1 nao terminou (PC desligou).
+Nova rodada (22:12, prompt curto reescrito):
+- s1.md -> resp/s1.md: gpt-6-astra[1m] (o servidor informa gpt-6.3-astra), ~40 s, sem erro. Entrada 19990 / saida 8: "NADA A SIMPLIFICAR".
+- s2.md -> resp/s2.md: gpt-6-astra[1m], ~6 s, sem erro de chamada, mas a GhostCLI contou so 60 tokens de entrada (o pedido tem 61 KB, ~18 mil tokens): a resposta nao corresponde ao pedido (um BUSCAR/TROCAR sem efeito em apps/zylos-cli/src/main.rs, com o "===" de cabecalho torto). Descartada -> reserva.
+  resp/s2s.md: claude-sonnet-5-5 (prompt curto diferente), ~16 s, sem erro. Entrada 18644 / saida 7: "NADA A SIMPLIFICAR".
