@@ -70,6 +70,11 @@ pub fn definir(
             "dias fora do intervalo 1..{DIAS_MAX}"
         )));
     }
+    if dias_rascunho.is_some_and(|d| d == 0 || d > DIAS_MAX) {
+        return Err(ErroGuarda::Contrato(format!(
+            "dias dos rascunhos fora do intervalo 1..{DIAS_MAX}"
+        )));
+    }
     let motivo = motivo.trim();
     if motivo.is_empty() {
         return Err(ErroGuarda::Contrato("motivo vazio".into()));

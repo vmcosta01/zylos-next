@@ -36,7 +36,9 @@ pub fn portao(peca: &str, paginas_dos_autos: Option<u32>) -> Vec<String> {
     if g(2).is_empty() {
         out.push("sem valor da causa em reais".to_owned());
     }
-    if peca.to_lowercase().contains("contestação") {
+    // "contestacao" sem acento também (texto colado de outro lugar).
+    let minusc = peca.to_lowercase();
+    if minusc.contains("contestação") || minusc.contains("contestacao") {
         for t in g(3) {
             out.push(format!(
                 "negativa geral: {t} (impugnação deve ser específica)"
