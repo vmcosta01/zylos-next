@@ -1,0 +1,20 @@
+[package]
+name = "zylos-fatos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Fatos do bot com tempo e origem: grafo bitemporal (F39.62) e perfil do usuário com proveniência (F39.16)."
+
+[dependencies]
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

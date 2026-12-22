@@ -9,6 +9,7 @@
 //! - [`formatos`]: lê Markdown, texto, HTML, DOCX e PDF.
 
 #[cfg(feature = "local")]
+pub mod cache_modelos;
 pub mod embeddings_onnx;
 pub mod formatos;
 mod indice;
