@@ -160,7 +160,12 @@ fn normalizar(texto: &str) -> String {
             c => c,
         })
         .collect();
-    let mut s = sem_acento.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut s = sem_acento
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches(['.', '!', '?', ' '])
+        .to_string();
     for resto in ["por favor", "pf", "please"] {
         if let Some(t) = s.strip_suffix(resto) {
             s = t.trim_end_matches([' ', ',']).to_string();
@@ -336,7 +341,7 @@ mod testes {
             "Voltar.",
             "próxima aba",
             "aba anterior",
-            "Atualizar, por favor",
+            "Atualizar, por favor!",
             "fechar aba",
             "nova aba",
             "copiar",

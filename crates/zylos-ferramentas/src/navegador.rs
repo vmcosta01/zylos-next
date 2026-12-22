@@ -537,7 +537,7 @@ const RISCO_JS: &str = r#"(el, modo) => {
     const rotulo = (x.labels && x.labels[0] ? x.labels[0].innerText : '') || (x.closest && x.closest('label') ? x.closest('label').innerText : '');
     const r = tira([rotulo, x.name, x.id, x.placeholder,
       x.getAttribute('aria-label'), ac].filter(Boolean).join(' '));
-    if (/cartao|\bcard\b|cardnumber|card.number|cvv|cvc|codigo de seguranca|security code|validade|vencimento|expira|expiry|valid thru|mm\s*\/\s*[ay]{2}/.test(r)) return 'campo de cartão';
+    if (/cartao|\bcard\b|cardnumber|\bcc[-_ ]?(num|number|no|cvv|cvc|csc|exp)|card.number|cvv|cvc|codigo de seguranca|security code|validade|vencimento|expira|expiry|valid thru|mm\s*\/\s*[ay]{2}/.test(r)) return 'campo de cartão';
     if (ac === 'one-time-code' || /\botp\b|2fa|codigo de verificacao|verification code|one.time/.test(r)) return 'campo de código de verificação';
     if (/senha|password|passcode|\bpin\b/.test(r)) return 'campo de senha';
     return null;
@@ -550,7 +550,8 @@ const RISCO_JS: &str = r#"(el, modo) => {
       return 'botão "' + texto(alvo).slice(0, 40) + '"';
   }
   // Qualquer botão dentro de formulário com cartão ou senha (checkout com botão JS também).
-  const envia = modo === 'enter' || (alvo.matches && alvo.matches('button:not([type=reset]),input[type=submit],input[type=image],input[type=button],[role=button]'));
+  // Fora de campo, clique dentro de formulário sensível também conta (div com onclick).
+  const envia = modo === 'enter' || (alvo.matches && (alvo.matches('button:not([type=reset]),input[type=submit],input[type=image],input[type=button],[role=button]') || !alvo.matches('input,textarea,select,option,label')));
   const form = (modo === 'enter' ? el.form : alvo.form) || (el.closest && el.closest('form'));
   if (form && envia) {
     for (const c of form.querySelectorAll('input,textarea,select')) {

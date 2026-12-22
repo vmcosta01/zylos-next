@@ -554,7 +554,13 @@ impl Controle {
                         b.titulo
                     )));
                 }
-                // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print.
+                // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print. Se uma
+                // janela mexeu entre a lista e a captura, o recorte usaria lugares velhos.
+                if !recorte::mesmo_lugar(&js, &m.janelas().unwrap_or_default()) {
+                    return Err(Recusa::falhou(
+                        "print não enviado: as janelas mudaram durante a captura; capture de novo",
+                    ));
+                }
                 let mut imagem = tela.imagem;
                 recorte::so_a_janela(&mut imagem, tela.origem, &foco, &js)
                     .map_err(|e| Recusa::falhou(format!("print não enviado: {e}")))?;
@@ -713,8 +719,9 @@ impl Controle {
                     });
                 }
                 self.marcar_visto(&p.execucao, impressao(&tela.imagem));
-                let recortada =
-                    recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
+                let parado = recorte::mesmo_lugar(&js, &self.maquina.janelas().unwrap_or_default());
+                let recortada = parado
+                    && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
                     rastro["print"] = json!(self.guardar(p, passo, &png));
                     imagem_png = Some(base64::engine::general_purpose::STANDARD.encode(&png));

@@ -75,6 +75,14 @@ pub fn so_a_janela(
     Ok(())
 }
 
+/// As duas listas têm as mesmas janelas nos mesmos lugares e na mesma ordem de cima para
+/// baixo (o título pode mudar). Lida antes e depois da captura: se algo mexeu no meio, o
+/// recorte com a lista velha poderia mostrar outra janela.
+pub fn mesmo_lugar(antes: &[Janela], depois: &[Janela]) -> bool {
+    let lugar = |j: &Janela| (j.id, j.x, j.y, j.largura, j.altura, j.z, j.minimizada);
+    antes.len() == depois.len() && antes.iter().zip(depois).all(|(a, d)| lugar(a) == lugar(d))
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -136,5 +144,19 @@ mod testes {
         let tampa = janela(2, 0, 0, 200, 200, 9);
         let erro = so_a_janela(&mut img, (0, 0), &alvo, &[tampa]).unwrap_err();
         assert!(erro.contains("coberta"), "{erro}");
+    }
+
+    #[test]
+    fn janela_que_mexeu_durante_a_captura_conta() {
+        let a = janela(1, 0, 0, 100, 100, 1);
+        let mut b = a.clone();
+        b.titulo = "outro título".into();
+        assert!(mesmo_lugar(
+            std::slice::from_ref(&a),
+            std::slice::from_ref(&b)
+        ));
+        b.x = 5;
+        assert!(!mesmo_lugar(std::slice::from_ref(&a), &[b]));
+        assert!(!mesmo_lugar(&[a], &[]));
     }
 }

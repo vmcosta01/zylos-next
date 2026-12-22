@@ -17,7 +17,9 @@ const LOJA: &str = r##"<html><body>
   <label for="num">Número do cartão</label><input id="num">
   <input id="cvc" autocomplete="cc-csc">
   <button id="enviar">Continuar</button>
+  <div id="seguir" onclick="void 0">Seguir</div>
 </form>
+<input id="cc-num" name="x">
 <label>CVV do cartão <input id="implicito"></label>
 <input id="otp" autocomplete="one-time-code">
 <input id="venc" placeholder="MM/AA">
@@ -123,8 +125,18 @@ async fn pagina_de_teste_pede_confirmacao_pelo_campo() {
             json!({"seletor": "#venc", "texto": "1"}),
             "cartão",
         ),
+        (
+            "digitar",
+            json!({"seletor": "#cc-num", "texto": "1"}),
+            "cartão",
+        ),
         ("clicar", json!({"seletor": "#lixo"}), "botão"),
         ("clicar", json!({"seletor": "#amz"}), "Place your order"),
+        (
+            "clicar",
+            json!({"seletor": "#seguir"}),
+            "formulário com campo de cartão",
+        ),
     ] {
         let m = pede(acao, a.clone()).await;
         assert!(
