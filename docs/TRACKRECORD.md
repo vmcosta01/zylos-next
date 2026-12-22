@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 356 com código no master esperando teste real; 239 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 58 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 e o primeiro lote da F53)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 356 com código no master esperando teste real; 239 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 58 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11))
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -793,7 +793,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.13 | Quando um modelo mais fraco falha no meio da resposta, o sistema entende o tipo de problema (limite de uso, co | ✅ | #163 | `falhas::tests` em zylos-pensar | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.14 | Uma execução pai não termina "deixa por conta" enquanto um ajudante interno ainda está trabalhando | ✅ | #163 | `aviso_de_fechamento*`, cancelamento da filha em `subagentes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.15 | Cada modelo já nasce com sua ficha de limites (tamanho máximo, formato de raciocínio), então o primeiro uso é  | ⬜ | — | — | — |
-| F39.16 | O bot lembra fatos fixos sobre você (como "prefere Python" ou "fuso de Brasília") sem precisar achar a frase e | 🟡 | #475 | Em `crates/zylos-fatos/src/perfil.rs`: perfil com proveniência, curador adicionar/atualizar/descartar em JSON verificado; avaliação com 20 conversas sintéticas (perfil 19, busca crua 0) em `tests/avaliacao_perfil.rs` | aceite: ligado ao curador 32.6 e ao rastro real 14.5/14.6 |
+| F39.16 | O bot lembra fatos fixos sobre você (como "prefere Python" ou "fuso de Brasília") sem precisar achar a frase e | 🟡 | #475, #487 | Em `crates/zylos-fatos/src/perfil.rs`: perfil com proveniência, curador adicionar/atualizar/descartar em JSON verificado; avaliação com 20 conversas sintéticas (perfil 19, busca crua 0) em `tests/avaliacao_perfil.rs`; ligado ao coordenador do projeto (`projeto.perfil`, bloco "## Perfil" no pedido) em `apps/zylos-gateway/src/coordenador.rs`, teste `perfil_gravado_pelo_coordenador_volta_no_pedido_seguinte` | aceite: com modelo real no PC, a pessoa diz o fuso, o coordenador grava e usa depois |
 | F39.17 + F39.18 | Em conversas longas, conteúdo velho sai do contexto de forma mais inteligente, gastando menos sem piorar as re | ✅ | #171 | — · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de estimador, arquivo_contexto e busca_contexto passam; a meta de -30% e do item 44.1. | — |
 | F39.19 | Editar mensagens antigas da conversa não faz o desconto de custo do provedor se perder | ✅ | #171, #232 | `testes_break_even`; medição real no PC (12 execuções, economia ≈ 10×) | Opus 5.5 (GhostCLI) |
 | F39.20 | Se uma parte do "cérebro" do bot sair do ar, só ela degrada e o comando de diagnóstico mostra qual parte caiu | ⬜ | — | — | — |
@@ -822,7 +822,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.47 | "Onde isso é definido e o que quebra se eu mudar" em uma chamada, sem depender de LSP ativo | ⬜ | — | — | — |
 | F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | 🟡 | #172 | — | — |
 | F39.49 | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar  | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `zylos_approval` (filtro `relogio`): relogio recuado nao ressuscita aprovacao vencida | — |
-| F39.50 | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado | 🟡 | #471 | Em `crates/zylos-contrato/src/lib.rs` e `apps/zylos-gateway/src/encerramento.rs`: contrato de saída (0 limpa, 4 segundo sinal, 5 prazo), 503 a trabalho novo durante a drenagem; o daemon só reinicia em queda (`fim_da_saida` em `apps/zylos-daemon/src/supervisor.rs`); testes de unidade | aceite: no PC, parar o gateway com processo de verdade e ver os três códigos |
+| F39.50 | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado | 🟡 | #471, #487 | Em `crates/zylos-contrato/src/lib.rs` e `apps/zylos-gateway/src/encerramento.rs`: contrato de saída (0 limpa, 4 segundo sinal, 5 prazo), 503 a trabalho novo durante a drenagem; o daemon só reinicia em queda (`fim_da_saida` em `apps/zylos-daemon/src/supervisor.rs`); testes de unidade | aceite: gateway conferido no PC em 2026-12-22 (0, 4 e 5; 503 com Retry-After na drenagem); falta o daemon inteiro reiniciando de verdade |
 | F39.51 | Ferramentas de manutenção do zylos nunca apagam dados sem recusa prévia, snapshot exato e restauração garantid | ⬜ | — | — | — |
 | F39.52 | Fim de turno nunca prende o agente | ✅ | #155 | `zylos-ganchos` testes `fim_turno_*` (trava 30 s → volta em < 3 s; pausa espera 2 s de verdade) | Opus 5.5 (GhostCLI) |
 | F39.53 | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | ✅ | #174 | PR merged no master · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de processo cobrem recusa de PID reservado ou inexistente, do proprio e de alheio ao sinalizar. | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
@@ -1072,7 +1072,7 @@ Aprovada pelo Victor em 2026-12-10 (4 itens; 47.5 a 47.11 acrescentados no mesmo
 | 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | 🟡 | #342, #398 | `crates/zylos-ferramentas/src/dados.rs` (`dados.perguntar` em SQLite/CSV/TSV e Postgres só leitura pelo argumento `banco`, endereço em variável de ambiente, sessão só leitura, funções que escapam barradas, um comando SELECT/WITH, `readonly()`, banco só leitura + `query_only`, 20 s de limite, painel HTML sem script com gráfico SVG); testes `cargo test -p zylos-ferramentas --lib dados`. aceite: pergunta real com modelo real sobre uma planilha exportada e painel publicado como artefato; Postgres real do Victor com usuário só leitura | — |
 | 47.9 | Artefato instalável como app: janela própria pelo Tauri, ícone, notificações, p… | 🟡 | #347 | `apps/zylos-desktop/src-tauri/src/apps_artefato.rs` (lista de apps, janela `app-<id>`, permissão de notificação por app) + moldura isolada `apps/zylos-cockpit/src/components/app_artefato.rs` + botão Instalar como app; testes `cargo test -p zylos-desktop-app --lib apps_artefato`, `cargo test -p zylos-cockpit --lib app_artefato`. aceite: instalar, abrir e permitir notificação no desktop Windows | — |
 | 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | 🟡 | #336 | `apps/zylos-gateway/src/atalhos_pr.rs` (`/enviar [dias]`, `/vigiar N [dias]` viram roteiros que chamam `zylos prs enviar\|vigiar --dias`; `/conselheiro <modelo>` troca o conselheiro só na execução, outro tenant só com modelo liberado), vigia com prazo em `crates/zylos-prs/src/estado.rs` (`podar_vigias` tira o vigia e o sim do /enviar no fim do prazo), paleta em `apps/zylos-cockpit/src/components/comandos_contexto.rs`; testes `cargo test -p zylos-gateway --lib atalhos_pr`, `cargo test -p zylos-prs --lib estado`. aceite: /enviar de verdade num PR de teste até o merge pela fila | — |
-| 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ✅ | #351, #378, #398 | parte 1: `crates/zylos-planilha` (IronCalc: abas, fórmulas, xlsx, CSV, versões e desfazer) + ferramentas `crates/zylos-ferramentas/src/planilha.rs`; parte 2: gráficos `crates/zylos-planilha/src/grafico.rs` + planilha.grafico, rotas `apps/zylos-gateway/src/planilhas_api.rs`, tela `apps/zylos-cockpit/src/components/planilha_grade.rs` (rolagem virtual, barra de fórmula, colar do Excel, gráfico); #398: congelar painéis (vai no .xlsx) e filtro "contém" na grade; testes `cargo test -p zylos-planilha`, `cargo test -p zylos-ferramentas --lib planilha`, `cargo test -p zylos-gateway --test projetos_api planilha`, `cargo test -p zylos-cockpit --lib planilha_grade`. aceite: cockpit real com .xlsx do Excel e 100 mil linhas, conferindo congelar e filtro na tela · aceite no PC 2026-12-19 (#455): zylos-planilha (6 + doc) e ferramentas planilha (2) verdes: formulas entre abas, xlsx/csv ida e volta, desfazer, limites. | aceite no PC 2026-12-19 (#455) |
+| 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ✅ | #351, #378, #398, #488 | parte 1: `crates/zylos-planilha` (IronCalc: abas, fórmulas, xlsx, CSV, versões e desfazer) + ferramentas `crates/zylos-ferramentas/src/planilha.rs`; parte 2: gráficos `crates/zylos-planilha/src/grafico.rs` + planilha.grafico, rotas `apps/zylos-gateway/src/planilhas_api.rs`, tela `apps/zylos-cockpit/src/components/planilha_grade.rs` (rolagem virtual, barra de fórmula, colar do Excel, gráfico); #398: congelar painéis (vai no .xlsx) e filtro "contém" na grade; testes `cargo test -p zylos-planilha`, `cargo test -p zylos-ferramentas --lib planilha`, `cargo test -p zylos-gateway --test projetos_api planilha`, `cargo test -p zylos-cockpit --lib planilha_grade`. aceite: cockpit real com .xlsx do Excel e 100 mil linhas, conferindo congelar e filtro na tela · aceite no PC 2026-12-19 (#455): zylos-planilha (6 + doc) e ferramentas planilha (2) verdes: formulas entre abas, xlsx/csv ida e volta, desfazer, limites. | aceite no PC 2026-12-19 (#455) |
 
 ### F48 — Ideias do CodeRabbit para a revisão de PRs do zylos
 
@@ -6039,3 +6039,29 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
   Ficaram de fora:
   - `is_none_or` (o valor é um `Result`);
   - mudanças só em testes.
+
+### 2026-12-22 — F39.16: perfil da pessoa ligado ao coordenador (curador 32.6)
+
+- 🟡 F39.16: `projeto.perfil` (coordenador) grava fatos fixos em `<pasta do projeto>/perfil.db`
+  com a execução de origem conferida no rastro vivo; o bloco "## Perfil" entra no pedido do
+  coordenador em toda volta e a volta noturna do curador cita a ferramenta. O perfil recusa
+  quebra de linha no valor e segredo no tópico/subtópico. Testes: `tests/coordenador.rs`
+  `perfil_gravado_pelo_coordenador_volta_no_pedido_seguinte`; `zylos-fatos`
+  `controle_e_segredo_em_topico_sao_recusados`. Rascunho GPTAstra, revisão Opus (GhostCLI).
+  Falta: aceite com modelo real no PC (a pessoa diz o fuso, o coordenador grava e usa depois).
+  Limite conhecido: o perfil é por projeto e tenant, não por pessoa.
+
+### 2026-12-22 — F39.50: desligamento do gateway conferido no PC
+
+- 🟡 F39.50: no PC, gateway do master: um Ctrl+C sai com 0, dois com 4, conexão presa além do
+  prazo sai com 5; na drenagem, numa conexão já aberta, saúde dá 200 e trabalho dá 503 com
+  `Retry-After: 5`; conexão nova é recusada (comentário do código corrigido). O supervisor do
+  daemon não reinicia com saída 0 ou 4 e reinicia em ~1 s depois de `taskkill /F` (testado só o
+  `supervisor.rs`, num programa à parte; o daemon inteiro mexeria na casa real).
+
+### 2026-12-22 — F47.11 — planilha aberta na memória
+
+- Medido no PC: cada pedido da tela (janela, filtro) relia o `.xlsx` inteiro, uns 7 s numa planilha de 100 mil linhas (build de teste). A rolagem ia engasgar.
+- Agora o gateway guarda até 3 planilhas abertas e confere data e tamanho do arquivo antes de reaproveitar. Uma mudança que falha no meio não volta para a memória. O desfazer tira a planilha da memória antes de trocar o arquivo.
+- Teste: `cargo test -p zylos-gateway --lib planilhas_api`.
+- Revisão: Fable 5.2 (GhostCLI). Aplicados: lock envenenado recuperado, desfazer esquece a cópia.
