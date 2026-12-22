@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F77)
+# TRACKRECORD — Plano zylos 100% (F13 a F78)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1026 tarefas auditadas; 348 com código no master esperando teste real; 232 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 56 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lotes 3 e 4), a F65.1 a 65.14 e a F66.4 a 66.16)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 348 com código no master esperando teste real; 247 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 56 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lotes 3 e 4), a F65.1 a 65.14 e a F66.4 a 66.16)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -128,8 +128,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
+| F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1026** | **441** | **348** | **232** | | |
+| **Total** | **1041** | **441** | **348** | **247** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1704,6 +1705,27 @@ Aprovada pelo Victor em 2026-12-21 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | 77.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionai… | ⬜ | — | — | — |
 | 77.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um mod… | ⬜ | — | — | — |
 | 77.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo… | ⬜ | — | — | — |
+
+### F78 — Colheita dos 46 links
+Aprovada pelo Victor em 2026-12-22 (15 itens). Plano: `docs/PLANO-100.md`, seção F78. Análise: `docs/reverse-engineering/links-46-2026-12-22.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas c… | ⬜ | — | — | — |
+| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista… | ⬜ | — | — | — |
+| 78.3 | Calculadora de prescrição e decadência em crates/zylos-juridico: regras do Códig… | ⬜ | — | — | — |
+| 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde co… | ⬜ | — | — | — |
+| 78.5 | AG-UI 1.0 em crates/zylos-agente/src/agui.rs: término com resultado (sucesso, pa… | ⬜ | — | — | — |
+| 78.6 | Clique com resultado esperado: o agente declara antes o que deve acontecer; depo… | ⬜ | — | — | — |
+| 78.7 | Conferir o que foi digitado no navegador: digitar em crates/zylos-browser/src/cd… | ⬜ | — | — | — |
+| 78.8 | Revisor com menos alarme falso em crates/zylos-prs: exclusões fixas por tipo de… | ⬜ | — | — | — |
+| 78.9 | Prova de que a skill certa é escolhida, em crates/zylos-skills: aviso de descriç… | ⬜ | — | — | — |
+| 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simula… | ⬜ | — | — | — |
+| 78.11 | Busca nos documentos com mais de uma forma da pergunta em crates/zylos-rag: vari… | ⬜ | — | — | — |
+| 78.12 | Motor local: rascunho a partir do próprio texto repetido, sem modelo extra, que… | ⬜ | — | — | — |
+| 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em crates/zy… | ⬜ | — | — | — |
+| 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sob… | ⬜ | — | — | — |
+| 78.15 | Piloto: repositório vira conjunto de skills ligadas (método do arXiv 2609.02749)… | ⬜ | — | — | — |
 
 ## Log cronológico
 

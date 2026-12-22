@@ -2406,3 +2406,26 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 77.1 a 77.4 primeiro (já dão valor sozinhos, sem treino). Depois 77.5 e 77.6, então 77.7 e 77.9; 77.8 só com o sim do Victor; 77.10 e 77.11 depois da 77.6.
 
+## F78. Colheita dos 46 links: justiça, tela e revisão (aprovada pelo Victor em 2026-12-22, 15 itens, ~48 dias)
+
+**Objetivo.** Trazer o que valeu a pena de 46 links lidos no código em 2026-12-22: pesquisa e conferência jurídica, menos erro do agente na tela e no navegador, revisão com menos alarme falso e skills bem escolhidas. São 8 itens P1 (23 dias) e 7 P2 (25 dias), nenhum P0. Origem, licença e veredito de cada link em `docs/reverse-engineering/links-46-2026-12-22.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas cinco bases (1º grau, 2º grau, monocráticas do 2º grau, legado e turmas recursais legado), com ementa, relator, órgão, data, inteiro teor, fonte e data da consulta. Falha nunca vira "nada encontrado"; certificado inválido é recusado. Primeiro passo: confirmar que o endereço responde (da nuvem deu 403); se recusar, o item para e volta ao Victor, sem burlar bloqueio. Complementa 66.3. | P1 | 3 |
+| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista num teto, dividir o período em janelas menores; motivo de cada falha, prazo total e retomada de onde parou. Aceite: num portal falso com teto, total baixado igual ao total real. Usada pela 78.1. | P1 | 4 |
+| 78.3 | Calculadora de prescrição e decadência em `crates/zylos-juridico`: regras do Código Civil em tabela Rust com o artigo citado; três respostas (calculado, falta tal prova, depende de decisão do juiz); suspensão e interrupção informadas por quem usa; sempre estimativa a conferir. | P1 | 4 |
+| 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde confirmada, substituível, forçada (decidiu outra coisa) ou sem precedente direto, sempre com o trecho literal. Delta de 63.4 e 66.15. | P1 | 2 |
+| 78.5 | AG-UI 1.0 em `crates/zylos-agente/src/agui.rs`: término com resultado (sucesso, pausado, cancelado), retomada padrão com prazo, início e fim de subagente e uso de tokens, mantendo os eventos atuais. Aceite: o cliente oficial pausa, aprova e continua. | P2 | 4 |
+| 78.6 | Clique com resultado esperado: o agente declara antes o que deve acontecer; depois o zylos responde confirmado, contrariado ou incerto, e contrariado para a sequência. A intenção declarada (enviar, pagar, apagar) também conta para pedir aprovação. Delta de 67.9. | P1 | 2 |
+| 78.7 | Conferir o que foi digitado no navegador: `digitar` em `crates/zylos-browser/src/cdp.rs` relê o campo e corrige só quando as letras saíram embaralhadas; não mexe quando o site formata sozinho; valor de senha nunca vai para o rastro. Ideia do Skyvern (AGPL): código escrito do zero. | P1 | 2 |
+| 78.8 | Revisor com menos alarme falso em `crates/zylos-prs`: exclusões fixas por tipo de arquivo e segunda leitura com o arquivo inteiro antes de barrar; o descartado fica visível. Aceite: menos alarme falso nas revisões guardadas sem perder problema real. Delta de 48.2 e 50.2. | P1 | 3 |
+| 78.9 | Prova de que a skill certa é escolhida, em `crates/zylos-skills`: aviso de descrições parecidas e banca de pedidos de exemplo com acerto na 1ª e nas 5 primeiras, sem rede; skill nova que piora o acerto não entra. | P1 | 3 |
+| 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simuladas (Wi-Fi fraco, 4G, roteador doméstico, queda) no Linux do CI, com n0-computer/patchbay só como ferramenta de teste. | P2 | 3 |
+| 78.11 | Busca nos documentos com mais de uma forma da pergunta em `crates/zylos-rag`: variantes por palavra, por sentido e por resposta imaginada, e atalho quando o primeiro resultado é claramente o melhor. Só liga se superar os 88% já medidos nos 5 primeiros. | P2 | 4 |
+| 78.12 | Motor local: rascunho a partir do próprio texto repetido, sem modelo extra, que se desliga sozinho quando o custo passa do ganho, sem mudar a resposta. Medir antes na placa disponível. Depende da 68.8. | P2 | 4 |
+| 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em `crates/zylos-fluxos/src/gatilhos.rs` (fim de processo e texto na saída), com limite de quantidade e espera de silêncio. Delta de 34.12. | P2 | 2 |
+| 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sobrepostas, seta solta, letra pequena) e correção antes de mostrar. | P2 | 3 |
+| 78.15 | Piloto: repositório vira conjunto de skills ligadas (método do arXiv 2609.02749), com 3 repositórios e teto de gasto; só vira recurso se ganhar na comparação com e sem. | P2 | 5 |
+
+**Ordem.** 78.1 (pelo teste de acesso) com 78.2; depois 78.3 e 78.4; 78.6 e 78.7; 78.8 e 78.9. Os P2 vêm depois dos P1.
