@@ -22,6 +22,43 @@ pub fn sinal() -> CancellationToken {
     SINAL.get_or_init(CancellationToken::new).clone()
 }
 
+/// Caminhos de saúde seguem respondendo durante o encerramento: o supervisor e o desktop
+/// perguntam por eles para saber se o gateway ainda está de pé.
+fn e_de_saude(caminho: &str) -> bool {
+    matches!(
+        caminho,
+        "/health"
+            | "/api/v1/health"
+            | "/api/v1/cockpit/health"
+            | "/gateway/health"
+            | "/gateway/ready"
+            | "/gateway/live"
+    ) || caminho.starts_with("/health/")
+        || caminho.starts_with("/api/v1/health/")
+}
+
+/// F39.50: com o encerramento em andamento, trabalho novo recebe 503 (e `Retry-After`);
+/// só as rotas de saúde passam. Estado: o [`sinal`] do processo (nos testes, um próprio).
+pub async fn recusar_durante_encerramento(
+    axum::extract::State(sinal): axum::extract::State<CancellationToken>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if sinal.is_cancelled() && !e_de_saude(req.uri().path()) {
+        let corpo = Json(serde_json::json!({
+            "erro": "encerrando",
+            "detalhe": "o gateway está parando; tente de novo depois",
+        }));
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "5")],
+            corpo,
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 /// `PRAGMA wal_checkpoint(TRUNCATE)` em cada `.db` direto na pasta. Devolve quantos deram certo.
 pub fn checkpoint_dos_bancos(pasta: &Path) -> usize {
     let Ok(ls) = std::fs::read_dir(pasta) else {
@@ -121,5 +158,34 @@ mod testes {
             .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 3);
+    }
+
+    #[tokio::test]
+    async fn durante_o_encerramento_so_a_saude_passa() {
+        use tower::ServiceExt;
+        let sinal = CancellationToken::new();
+        let app = Router::new()
+            .route("/api/v1/x", axum::routing::get(|| async { "ok" }))
+            .route("/gateway/health", axum::routing::get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(
+                sinal.clone(),
+                recusar_durante_encerramento,
+            ));
+        let pedir = |uri: &str| {
+            let app = app.clone();
+            let req = axum::http::Request::builder()
+                .uri(uri)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            async move { app.oneshot(req).await.unwrap() }
+        };
+        assert_eq!(pedir("/api/v1/x").await.status(), StatusCode::OK);
+        sinal.cancel();
+        let r = pedir("/api/v1/x").await;
+        assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(r.headers()["retry-after"], "5");
+        assert_eq!(pedir("/gateway/health").await.status(), StatusCode::OK);
+        assert!(e_de_saude("/api/v1/health/detalhada") && e_de_saude("/gateway/live"));
+        assert!(!e_de_saude("/api/v1/x/health") && !e_de_saude("/api/v1/healthy"));
     }
 }
