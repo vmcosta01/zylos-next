@@ -49,6 +49,10 @@ max_chamadas = 50    # chamadas de ferramenta por programa (1 a 500)
   tokens (F25.2), que manda só a primeira frase da descrição: `programa.executar` e
   `programa.api` somam hoje cerca de 180 tokens por pedido (contados com o tokenizador do
   GPT-4o).
+- **Medida de 2026-12-22, já com a economia de tokens** (4 modelos, 20 tarefas): o acerto foi
+  de 80/80 com o code mode visível contra 66/80 no direto, com a diferença toda em dados
+  grandes (20/20 contra 6/20). Os tokens enviados subiram de 9% a 24% contra o direto, em
+  parte porque muitas execuções diretas pararam no teto de custo. Veja o registro do PR 476.
 - `programa.*` em `[ferramentas] negadas` também desliga o code mode.
 
 Com o code mode ligado, o bot ganha duas ferramentas:
