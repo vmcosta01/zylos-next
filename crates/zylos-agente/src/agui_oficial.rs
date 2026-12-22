@@ -163,8 +163,8 @@ impl Tradutor {
     }
 
     fn anotar_gasto(&mut self, ev: &Value) {
-        let mudancas = ev["delta"].as_array().into_iter().flatten();
-        if let Some(m) = mudancas.filter(|m| m["path"] == "/gasto").last() {
+        let mut mudancas = ev["delta"].as_array().into_iter().flatten();
+        if let Some(m) = mudancas.rfind(|m| m["path"] == "/gasto") {
             self.gasto = m["value"].clone();
         }
     }

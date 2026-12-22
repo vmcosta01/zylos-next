@@ -34,7 +34,7 @@ pub struct Regra {
 
 const PADRAO: &str = "da violação do direito (CC, art. 189)";
 
-#[allow(clippy::too_many_arguments)] // é só o construtor da tabela
+#[allow(clippy::too_many_arguments, reason = "é só o construtor da tabela")]
 const fn montar(
     id: &'static str,
     nome: &'static str,

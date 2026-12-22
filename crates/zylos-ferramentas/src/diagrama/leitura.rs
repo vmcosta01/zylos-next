@@ -217,10 +217,8 @@ fn numeros(t: &str) -> Vec<f64> {
 }
 
 fn pontos(t: &str) -> Vec<Ponto> {
-    numeros(t)
-        .chunks_exact(2)
-        .filter_map(|p| Some((*p.first()?, *p.get(1)?)))
-        .collect()
+    let n = numeros(t);
+    n.as_chunks::<2>().0.iter().map(|&[x, y]| (x, y)).collect()
 }
 
 /// Aplica `translate` e `scale` (igual nos dois eixos); `None` para qualquer outro.
