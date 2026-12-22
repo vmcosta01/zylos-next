@@ -31,3 +31,12 @@ Nada muda nas decisões: as regras continuam decidindo. O decisor
 só observa e grava. Nos pontos de segurança (juiz, detector de
 injeção e risco de comando), ele nunca manda sozinho — só soma
 opinião ao registro.
+
+O decisor atende até 8 casos ao mesmo tempo, cada um com no máximo
+60 s. Se a fila (256 casos) encher, os casos novos são descartados
+sem atrasar o caminho principal. Um erro ou pânico do decisor perde
+só aquele caso.
+
+O detector de injeção pode ser chamado várias vezes num mesmo pedido
+(por exemplo, uma vez por campo que o juiz confere). Cada chamada é
+uma decisão própria sobre um texto diferente e vira um caso separado.

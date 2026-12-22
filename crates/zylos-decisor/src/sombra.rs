@@ -14,6 +14,8 @@ pub const CAPACIDADE: usize = 256;
 
 /// Tempo máximo de espera pela decisão do decisor em sombra.
 pub const TEMPO_LIMITE: Duration = Duration::from_secs(60);
+/// Quantos casos podem estar com o decisor ao mesmo tempo.
+pub const PARALELO: usize = 8;
 
 /// Uma observação de decisão: o caso e a escolha já feita pelas regras.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,46 +104,70 @@ pub fn instalar(
     if FILA.set(tx).is_err() {
         return false;
     }
-    let nome = decisor.nome().to_string();
+    let nome: Arc<str> = Arc::from(decisor.nome());
+    // Cada caso roda na sua própria tarefa, com no máximo PARALELO ao mesmo tempo:
+    // um caso lento não trava a fila, e um pânico do decisor só derruba aquele caso.
+    let vagas = Arc::new(tokio::sync::Semaphore::new(PARALELO));
     handle.spawn(async move {
-        while let Some(mut observacao) = rx.recv().await {
-            // O estado é mascarado ANTES de sair para o modelo: dado pessoal não vai à GhostCLI.
-            // Se a máscara falhar, o caso não sai da máquina (nada vai sem máscara).
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                mascarar(&observacao.caso.estado)
-            })) {
-                Ok(mascarado) => observacao.caso.estado = mascarado,
-                Err(_) => {
-                    eprintln!("decisor/sombra: a máscara entrou em pânico; caso descartado");
-                    continue;
-                }
-            }
-            let inicio = Instant::now();
-            let resultado =
-                tokio::time::timeout(TEMPO_LIMITE, decisor.decidir(&observacao.caso)).await;
-            let (sombra, erro) = match resultado {
-                Ok(Ok(distribuicao)) => (Some(distribuicao), None),
-                Ok(Err(e)) => (None, Some(e.to_string())),
-                Err(_) => (None, Some("tempo esgotado".to_string())),
+        while let Some(observacao) = rx.recv().await {
+            let Ok(vaga) = vagas.clone().acquire_owned().await else {
+                break;
             };
-            let registro = Registro {
-                caso: observacao.caso,
-                escolha_da_regra: observacao.escolha_da_regra,
-                decisor: nome.clone(),
-                sombra,
-                erro,
-                ms: inicio.elapsed().as_millis() as u64,
-            };
-            // Um gravador que entra em pânico não pode matar a tarefa (a sombra pararia calada).
-            let gravou = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                gravador.gravar(&registro)
-            }));
-            if gravou.is_err() {
-                eprintln!("decisor/sombra: o gravador entrou em pânico; registro perdido");
-            }
+            let (decisor, gravador, mascarar, nome) = (
+                decisor.clone(),
+                gravador.clone(),
+                mascarar.clone(),
+                nome.clone(),
+            );
+            tokio::spawn(async move {
+                let _vaga = vaga;
+                processar(observacao, &*decisor, &*gravador, &mascarar, &nome).await;
+            });
         }
     });
     true
+}
+
+/// Mascara, pergunta ao decisor e grava um caso. Roda numa tarefa própria.
+async fn processar(
+    mut observacao: Observacao,
+    decisor: &dyn Decisor,
+    gravador: &dyn Gravador,
+    mascarar: &Mascarar,
+    nome: &str,
+) {
+    // O estado é mascarado ANTES de sair para o modelo: dado pessoal não vai à GhostCLI.
+    // Se a máscara falhar, o caso não sai da máquina (nada vai sem máscara).
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        mascarar(&observacao.caso.estado)
+    })) {
+        Ok(mascarado) => observacao.caso.estado = mascarado,
+        Err(_) => {
+            eprintln!("decisor/sombra: a máscara entrou em pânico; caso descartado");
+            return;
+        }
+    }
+    let inicio = Instant::now();
+    let resultado = tokio::time::timeout(TEMPO_LIMITE, decisor.decidir(&observacao.caso)).await;
+    let (sombra, erro) = match resultado {
+        Ok(Ok(distribuicao)) => (Some(distribuicao), None),
+        Ok(Err(e)) => (None, Some(e.to_string())),
+        Err(_) => (None, Some("tempo esgotado".to_string())),
+    };
+    let registro = Registro {
+        caso: observacao.caso,
+        escolha_da_regra: observacao.escolha_da_regra,
+        decisor: nome.to_string(),
+        sombra,
+        erro,
+        ms: inicio.elapsed().as_millis() as u64,
+    };
+    // Um gravador que entra em pânico não pode matar a sombra.
+    let gravou =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gravador.gravar(&registro)));
+    if gravou.is_err() {
+        eprintln!("decisor/sombra: o gravador entrou em pânico; registro perdido");
+    }
 }
 
 #[cfg(test)]

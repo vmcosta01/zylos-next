@@ -157,7 +157,9 @@ pub fn juntar(pasta: &Path) -> io::Result<Vec<Exemplo>> {
     entradas.sort();
 
     let mut casos: Vec<(String, Caso, String, Option<Distribuicao>)> = Vec::new();
-    let mut desfechos: Vec<(String, String, String)> = Vec::new();
+    // O último desfecho anotado para um caso vence.
+    let mut desfechos: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
     for caminho in entradas {
         let conteudo = fs::read_to_string(&caminho)?;
         for linha in conteudo.lines() {
@@ -199,7 +201,7 @@ pub fn juntar(pasta: &Path) -> io::Result<Vec<Exemplo>> {
                     let Ok(fonte) = serde_json::from_value::<String>(valor["fonte"].clone()) else {
                         continue;
                     };
-                    desfechos.push((caso_id, opcao_certa, fonte));
+                    desfechos.insert(caso_id, (opcao_certa, fonte));
                 }
                 _ => {}
             }
@@ -208,13 +210,7 @@ pub fn juntar(pasta: &Path) -> io::Result<Vec<Exemplo>> {
 
     let mut exemplos = Vec::new();
     for (caso_id, caso, escolha_da_regra, sombra) in casos {
-        let mut desfecho: Option<(String, String)> = None;
-        for (id, opcao_certa, fonte) in &desfechos {
-            if id == &caso_id {
-                desfecho = Some((opcao_certa.clone(), fonte.clone()));
-            }
-        }
-        let Some((opcao_certa, fonte)) = desfecho else {
+        let Some((opcao_certa, fonte)) = desfechos.get(&caso_id).cloned() else {
             continue;
         };
         if !caso.opcoes.iter().any(|opcao| opcao.id == opcao_certa) {

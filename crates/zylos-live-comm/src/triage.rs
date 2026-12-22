@@ -37,11 +37,12 @@ fn caso_para_sombra(input: &TriageInput) -> Caso {
     let inicio_corpo: String = input.body.chars().take(800).collect();
     let estado = format!(
         "Assunto: {}\nRemetente: {}\nRótulos: {}\nIniciador: {} ({})\n\nCorpo (início):\n{}",
-        input.subject,
-        input.sender,
+        input.subject.chars().take(300).collect::<String>(),
+        input.sender.chars().take(200).collect::<String>(),
         input
             .labels
             .iter()
+            .take(10)
             .map(|l| l.chars().take(100).collect::<String>())
             .collect::<Vec<_>>()
             .join(", "),
