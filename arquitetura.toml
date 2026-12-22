@@ -12,8 +12,11 @@ nao_pode = ["apps/", "tests/", "examples/", "xtask/"]
 [[regra]]
 nome = "base-sem-dependencias-internas"
 motivo = "a base (rede, contrato, migrações, risco de comando, assinatura) é usada por todos; se depender de outro crate do zylos vira ciclo ou arrasta o sistema inteiro (as armadilhas de repositório ficam fora: a F58.1 usa o detector de caracteres invisíveis do egress)"
-de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-assinatura"]
+de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-assinatura", "zylos-decisor"]
 nao_pode = ["crates/", "apps/"]
+# F77: o decisor em sombra também é base (não depende de nenhum crate do zylos); o egress e o
+# risco de comando só chamam `sombra::observar`, que não faz nada enquanto ninguém liga.
+exceto = ["zylos-decisor"]
 
 [[regra]]
 nome = "guarda-nao-depende-do-cerebro"

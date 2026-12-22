@@ -18,9 +18,12 @@
 //! tempo esgotar de novo). Se todos estiverem de lado, tenta assim mesmo.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
+
+/// Numera os casos de sombra do roteador (F77).
+static CONTADOR_SOMBRA: AtomicU64 = AtomicU64::new(0);
 
 use async_trait::async_trait;
 use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, Parte, RespostaConversa};
@@ -52,6 +55,17 @@ impl Politica {
             "recompensa" => Politica::Recompensa,
             _ => return None,
         })
+    }
+
+    /// Rótulo curto da política, para o estado do caso de sombra.
+    fn rotulo(&self) -> &'static str {
+        match self {
+            Politica::Ordem => "ordem",
+            Politica::Custo => "custo",
+            Politica::Latencia => "latencia",
+            Politica::Tarefa => "tarefa",
+            Politica::Recompensa => "recompensa",
+        }
     }
 }
 
@@ -267,7 +281,61 @@ impl CerebroRoteado {
                 .fora_ate
                 .is_some_and(|t| t > agora)
         });
+        if zylos_decisor::sombra::ativa() && idx.len() >= 2 {
+            let (caso, escolha) = self.caso_para_sombra(&idx, mensagens);
+            zylos_decisor::sombra::observar(caso, &escolha);
+        }
         idx
+    }
+
+    /// Monta o caso de sombra do roteador: as opções são os modelos
+    /// configurados (id = nome curto do provedor/modelo, com sufixo de
+    /// índice quando dois forem iguais) e a escolha da regra é o
+    /// primeiro da ordem devolvida (devolvida junto com o caso).
+    fn caso_para_sombra(
+        &self,
+        ordem: &[usize],
+        mensagens: &[Mensagem],
+    ) -> (zylos_decisor::Caso, String) {
+        let mut vistos: Vec<String> = Vec::with_capacity(ordem.len());
+        let mut opcoes: Vec<zylos_decisor::Opcao> = Vec::with_capacity(ordem.len());
+        for (pos, &i) in ordem.iter().enumerate() {
+            let base = chave(&*self.opcoes[i].cerebro);
+            let id = if vistos.contains(&base) {
+                format!("{base}#{pos}")
+            } else {
+                base.clone()
+            };
+            vistos.push(id.clone());
+            let custo = self.opcoes[i]
+                .custo_volta
+                .map(|c| format!("custo de volta: US$ {c:.4}"))
+                .unwrap_or_else(|| "custo desconhecido".to_string());
+            let latencia = saude(&base)
+                .latencia_ms
+                .map(|ms| format!("latência média: {ms:.0} ms"))
+                .unwrap_or_else(|| "latência desconhecida".to_string());
+            opcoes.push(zylos_decisor::Opcao {
+                id,
+                descricao: format!("{custo}; {latencia}"),
+            });
+        }
+        let escolha = opcoes.first().map(|o| o.id.clone()).unwrap_or_default();
+        let estado = format!(
+            "política: {}; volta leve: {}",
+            self.politica.rotulo(),
+            volta_leve(mensagens)
+        );
+        let caso = zylos_decisor::Caso {
+            id: format!(
+                "roteador-{}",
+                CONTADOR_SOMBRA.fetch_add(1, Ordering::Relaxed)
+            ),
+            ponto: zylos_decisor::Ponto::Roteador,
+            estado: estado.chars().take(2000).collect(),
+            opcoes,
+        };
+        (caso, escolha)
     }
 
     /// O índice que a memória de recompensa manda para a frente. Vetor e escolha são
@@ -542,6 +610,30 @@ mod tests {
         .com_rota(rota.clone());
         assert_eq!(r.ordem(&oi()), vec![1, 0]);
         assert_eq!(rota.escolha().unwrap().fonte, Fonte::Historico);
+    }
+
+    #[test]
+    fn sombra_roteador_caso_valido() {
+        let (a, b) = (
+            Falso::novo("sombra-a", false),
+            Falso::novo("sombra-b", false),
+        );
+        let r = CerebroRoteado::novo(vec![opcao(a, None), opcao(b, None)], Politica::Ordem);
+        let ordem = r.ordem(&oi());
+        assert_eq!(ordem.len(), 2);
+        let (caso, escolha) = r.caso_para_sombra(&ordem, &oi());
+        assert!(caso.validar().is_ok());
+        assert_eq!(caso.ponto, zylos_decisor::Ponto::Roteador);
+        assert_eq!(caso.opcoes.len(), 2);
+        assert!(caso
+            .opcoes
+            .iter()
+            .any(|o| o.id == "sombra-a/m" && o.descricao.contains("custo desconhecido")));
+        assert!(caso
+            .opcoes
+            .iter()
+            .any(|o| o.id == "sombra-b/m" && o.descricao.contains("latência desconhecida")));
+        assert_eq!(escolha, "sombra-a/m");
     }
 
     #[test]

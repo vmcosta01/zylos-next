@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 423 de 993 tarefas auditadas; 283 com código no master esperando teste real; 282 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 52 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67; o lote 52 somou o plano F71, 45 itens)
+**Status geral:** 🟡 EM ANDAMENTO — 423 de 993 tarefas auditadas; 288 com código no master esperando teste real; 277 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 53 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62, a F49 (sala de reunião), as F70 e F72, os 60 itens aprovados na aceitação real no PC (#438) e itens das F32, F34 e do CÓRTEX (lote 43) e das F43, F60, F61 e F62 (lote 44) e das F43 e F45 (lote 45, que também trouxe o CÓRTEX F63, a F64 e a F66, sem linhas na tabela) e a F47 e a F66 (lote 46, que também trouxe os planos F63 e F65 a F69) e a F45 (lote 47, com os planos F73 a F75) que ganharam código; o lote 47 também trouxe 18 itens aprovados na aceitação no PC, rodada 4 (#455); o lote 48 juntou 22 PRs prontos de 16 a 18/12 das F38, F46, F48, F50 a F52, F56 a F58, F61, F65 e F67; o lote 52 somou o plano F71, 45 itens; o lote 53 trouxe código para a F77 (77.1 a 77.4) e a 68.1)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 804 tarefas auditadas; 250 com código no master esperando teste real; 234 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código; F68 somada em 2026-12-17)
 **Status geral:** 🟡 EM ANDAMENTO — 315 de 793 tarefas auditadas; 250 com código no master esperando teste real; 223 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
@@ -118,7 +118,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 1 | 6 | 14 | ⬜ | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 4 | 12 | 🟡 | #406 (plano), #408, #409 |
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 3 | 4 | 5 | ⬜ | (plano) |
-| F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
+| F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | ⬜ | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 0 | 0 | 45 | ⬜ | — |
@@ -127,9 +127,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
-| F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
+| F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 9 | 6 | 🔵 | — |
-| **Total** | **993** | **423** | **283** | **282** | | |
+| **Total** | **993** | **423** | **288** | **277** | | |
 
 ---
 
@@ -1443,7 +1443,7 @@ Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais: llmfit (… | ⬜ | — | — | — |
+| 68.1 | Bancada de medição e planejador "cabe ou não cabe" para modelos locais: llmfit (… | 🟡 | #470 | Em `crates/zylos-bancada`: binário `zylos-bancada medir`, `resumir`, `comparar`, `planejar`, corpus dourado de 36 tarefas, mediana com bootstrap, McNemar exato, planejador; 48 testes; mediu o Qwen4-35B-A3B só na CPU (`docs/motor-local/medicoes-68-2.md`) | aceite: comparação contra o motor próprio e a parte da GPU |
 | 68.2 | Qwen4-35B-A3B (alvo do nosso próprio modelo, decisão do Victor em 2026-12-19) pe… | ⬜ | — | — | — |
 | 68.3 | Nosso Qwen4 em ~4 bits por destilação com quantização no treino (QUASAR: o origi… | ⬜ | — | — | — |
 | 68.4 | Crate `zylos-motor`, armário de experts: cada expert num bloco contínuo no arqui… | ⬜ | — | — | — |
@@ -1644,10 +1644,10 @@ Aprovada pelo Victor em 2026-12-21 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 77.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e dev… | ⬜ | — | — | — |
-| 77.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabili… | ⬜ | — | — | — |
-| 77.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimiz… | ⬜ | — | — | — |
-| 77.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibraçã… | ⬜ | — | — | — |
+| 77.1 | Encaixe de "decisor" trocável em Rust: recebe o estado do caso e as opções e dev… | 🟡 | #468 | Em `crates/zylos-decisor`: `Ponto`, `Caso`, trait `Decisor`, `sombra::observar` sem bloqueio, ligado nos 6 pontos (roteador, juiz, injeção, triagem de mensagens e de PRs, risco de comando); testes do crate e um por ponto, nenhuma decisão mudou | aceite: rodada real em modo sombra no PC |
+| 77.2 | Primeiro decisor sem custo pela GhostCLI: GLM-5.3-Flash responde com a probabili… | 🟡 | #468 | Em `crates/zylos-decisor/src/chat.rs` e `apps/zylos-gateway/src/decisor_sombra.rs`: `DecisorChat` só-JSON pela GhostCLI, ligado com `ZYLOS_DECISOR=sombra`, estado mascarado antes de sair | aceite: rodada real no PC com o modelo da GhostCLI |
+| 77.3 | Guardar cada decisão real e o que aconteceu depois como dado de treino, anonimiz… | 🟡 | #468 | Em `crates/zylos-decisor/src/registro.rs`: `GravadorJsonl` por dia com estado mascarado, `anotar_desfecho`, `juntar`; `trajetorias::exportar_decisor` separa treino e validação | aceite: `anotar_desfecho` ligado aos desfechos reais de cada ponto |
+| 77.4 | Portão de avaliação: compara o decisor com as regras de hoje (acerto e calibraçã… | 🟡 | #468 | Em `crates/zylos-decisor/src/portao.rs` e `crates/zylos-evolucao/src/decisor.rs`: placar por ponto (acerto, Brier, ECE), veredito Trocar/Manter/PoucosDados, anti-sorte p10; `zylos-cli decisor portao` e `zylos-cli decisor exportar` | aceite: primeiro julgamento com dados reais |
 | 77.5 | Rotulagem pelos professores da GhostCLI (Opus, Fable, GPTAstra) com alvos suaves… | ⬜ | — | — | — |
 | 77.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Deci… | ⬜ | — | — | — |
 | 77.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (77.4) confere que acerto e c… | ⬜ | — | — | — |
@@ -5681,3 +5681,17 @@ Testes: `cargo test` em zylos-rastreador, zylos-ferramentas (348), zylos-grafo-c
 - 🟡 67.1 Mouse mexido pela pessoa pausa o agente: o controle guarda onde deixou o cursor no último clique; se antes da próxima ação o cursor andou mais de 4 px, a ação é recusada e o agente fica parado 3 s desde o último movimento (soma com a recusa por modificador apertado, que já vinha da 46.2). Teste: `mouse_mexido_pela_pessoa_pausa_o_agente`. Falta: ganchos de baixo nível do Windows (clique e tecla da pessoa no meio de uma ação, Esc duas vezes encerra).
 - Rascunhos: claude-sonnet-5-5 pela GhostCLI (GLM, MiMo, DeepSeek e Hy4 responderam "instável" em 21/12). Revisão: claude-opus-5-5 pela GhostCLI, 12 achados; 3 reais consertados (clique fora do monitor principal no Windows, monitor com falha derrubava o print, clone da imagem no hash), os outros conferidos no código e descartados (overflow com coordenadas reais de monitor, imagem de largura 0 não entra em pânico) ou anotados como limite acima.
 - Testes: `cargo test -p zylos-desktop-app --lib computador` (32 ok), `cargo clippy -p zylos-desktop-app --lib --tests` sem avisos. A parte Windows (`SetCursorPos`) só compila no CI do Windows.
+
+### 2026-12-22 — F77.1 a F77.4: decisor em modo sombra (PR #468)
+
+- 🟡 **77.1** Encaixe de decisor trocável: crate `zylos-decisor` (`Ponto`, `Caso`, `Distribuicao`, trait `Decisor`, `Modo`), `sombra::observar` sem bloqueio (fila limitada, conta descartes, sem efeito quando desligada) ligado nos 6 pontos (roteador, juiz, injeção, triagem de mensagens etapa 2, triagem de PRs, risco de comando). Nos pontos de segurança `pode_mandar() == false`. Evidência: testes do crate (núcleo, sombra) e 1 teste por ponto (`caso_para_sombra` válido, escolha entre as opções); nenhuma decisão mudou (suítes dos 5 crates passando, 783 testes da lib do zylos-agente).
+- 🟡 **77.2** Primeiro decisor pela GhostCLI: `DecisorChat` (pedido só-JSON, lê o primeiro objeto, string numérica aceita), ponte `PerguntadorCerebro`, `decisor_sombra::ligar` no gateway com `ZYLOS_DECISOR=sombra` e bot `decisor` (`z-ai/glm-5.3-flash`). Estado mascarado antes de sair; máscara que falha descarta o caso. Falta: rodada real no PC.
+- 🟡 **77.3** Dado de treino: `GravadorJsonl` (um arquivo por dia, estado mascarado, uma trava para casos e desfechos), `anotar_desfecho`, `juntar` (último desfecho vence, descarta inválidos), `trajetorias::exportar_decisor` (treino/validação estável com `na_validacao`). Falta: ligar `anotar_desfecho` aos desfechos reais de cada ponto.
+- 🟡 **77.4** Portão: placar por ponto (acerto regra x decisor, Brier, ECE em 10 faixas, nenhuma opção pior), veredito Trocar/Manter/PoucosDados/SóOpinião; anti-sorte (p10 do ganho pareado, F44.12) em `zylos-evolucao::decisor`; `zylos-cli decisor portao` e `zylos-cli decisor exportar`. Falta: dados reais para o primeiro julgamento.
+- Método: rascunhos GPTAstra/Sonnet 5.5 via GhostCLI, revisão Opus 5.5 depois de cada tarefa, simplificador (nada a simplificar), revisão final Opus 5.5.
+
+### 2026-12-22 — F68.1: bancada de medição de modelos locais (crate zylos-bancada)
+
+- 🟡 68.1 código pronto, com uso real na 68.2: crate `crates/zylos-bancada` (biblioteca + binário `zylos-bancada medir`, `resumir`, `comparar`, `planejar`), corpus dourado com 36 tarefas sintéticas em português (6 categorias), leitura SSE com tempos do llama.cpp, mediana com intervalo bootstrap, McNemar exato entre duas medições e planejador "cabe ou não cabe" com fórmulas do llmfit (MIT, copiadas, não é dependência). 48 testes (`cargo test -p zylos-bancada`), clippy limpo. Runbook: `runbooks/rb-zylos-bancada.md`.
+- Escrito por modelos da GhostCLI (GPTAstra e Sonnet, em pedaços pequenos) e revisado por outro modelo: Opus (corpus, medição, binário, fim de estatística e relatório), Fable (planejador) e Sonnet (estatística, leitura, relatório). Achados reais corrigidos, entre eles o sinal do McNemar exato (dava sempre 1,0), a última linha SSE sem quebra, letra UTF-8 cortada entre pedaços e queda do servidor contada como resposta errada.
+- ✅ Uso real (19/12): a bancada mediu o Qwen4-35B-A3B QUASAR (Q2_K_XL e Q4_K_M) no llama.cpp só na CPU, no PC do projeto. Números em `docs/motor-local/medicoes-68-2.md` (parte da GPU pendente). Na tabela, a linha 68.1 passa a 🟡 (falta a comparação contra o motor próprio).

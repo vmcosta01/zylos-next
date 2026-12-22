@@ -67,3 +67,5 @@ apps/zylos-gateway/src/sala_sfu.rs  # F49.6: SFU embutido escuta UDP local e rep
 apps/zylos-gateway/src/sala_turn.rs  # F49.10: servidor TURN próprio; escuta UDP e retransmite só para as pessoas da sala (redes internas bloqueadas).
 apps/zylos-gateway/src/sala_turn/tcp.rs  # F49.10: TURN por TCP/TLS no próprio gateway; só repassa ao UDP local do TURN e do SFU.
 apps/zylos-gateway/src/terminais_api.rs  # F32.13: repassa /api/v1/terminais só ao daemon em 127.0.0.1; nada sai da máquina.
+crates/zylos-bancada/src/medicao.rs  # F68.1: bancada manda só as 36 tarefas sintéticas do corpus dourado ao modelo que está sendo medido (em geral llama-server local); nenhum dado da pessoa.
+crates/zylos-bancada/src/bin/zylos-bancada.rs  # F68.1: só monta o cliente HTTP da medição acima; nenhum dado da pessoa sai.

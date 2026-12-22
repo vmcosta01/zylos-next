@@ -6,6 +6,7 @@ description = "Verificador de egress — detecta PII, secrets e dados sensíveis
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+zylos-decisor = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 regex = "1"
 serde_json = { workspace = true }

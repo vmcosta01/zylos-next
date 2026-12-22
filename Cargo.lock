@@ -18645,6 +18645,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-contrato",
+ "zylos-decisor",
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-ganchos",
@@ -18782,6 +18783,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-bancada"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zylos-pensar",
+]
+
+[[package]]
 name = "zylos-browser"
 version = "1.0.0"
 dependencies = [
@@ -18878,6 +18891,7 @@ dependencies = [
  "zylos-assinatura",
  "zylos-browser",
  "zylos-contrato",
+ "zylos-decisor",
  "zylos-documentos",
  "zylos-egress",
  "zylos-evidence-ledger",
@@ -18996,6 +19010,17 @@ dependencies = [
  "zylos-contrato",
  "zylos-relogio",
  "zylos-terminais",
+]
+
+[[package]]
+name = "zylos-decisor"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -19126,6 +19151,7 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "webpki-root-certs",
+ "zylos-decisor",
 ]
 
 [[package]]
@@ -19183,6 +19209,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-agente",
+ "zylos-decisor",
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-memory-system",
@@ -19372,6 +19399,7 @@ dependencies = [
  "zylos-cli-skill-gen",
  "zylos-computer-view",
  "zylos-contrato",
+ "zylos-decisor",
  "zylos-documentos",
  "zylos-egress",
  "zylos-empresa",
@@ -19549,6 +19577,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "zylos-approval",
+ "zylos-decisor",
  "zylos-migracoes",
  "zylos-skills",
 ]
@@ -19760,6 +19789,7 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "tracing",
+ "zylos-decisor",
  "zylos-egress",
  "zylos-panel",
  "zylos-provado",
@@ -19877,6 +19907,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "zylos-decisor",
 ]
 
 [[package]]
