@@ -1,2 +1,0 @@
-https://huggingface.co/sabicap/sabi-noema
-https://cryptobriefing.com/sabi-open-sources-sabi-noema-1-5/
