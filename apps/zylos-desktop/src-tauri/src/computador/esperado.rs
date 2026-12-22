@@ -3,8 +3,8 @@
 //!
 //! Ideia do `expected_effect` de icodehq/icode-dive (Apache-2.0), escrita do zero.
 
-use super::regras::Janela;
 use super::regras::Efeito;
+use super::regras::Janela;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

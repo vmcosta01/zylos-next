@@ -291,6 +291,11 @@ jobs:
         timeout-minutes: 150
         env:
           ZYLOS_ATUALIZAR_DOCS: "1"
+      # F78.11: medição única das variantes da pergunta contra a busca simples.
+      - name: Variantes da pergunta (medição)
+        run: cargo test --release -p zylos-rag --test avaliacao variantes -- --ignored --nocapture
+        timeout-minutes: 90
+        continue-on-error: true
       - name: Uso da máquina durante a avaliação
         if: always()
         run: cat vmstat.log || true

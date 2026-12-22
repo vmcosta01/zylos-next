@@ -34,6 +34,8 @@ pub const REORDENAR: usize = 20;
 /// vezes tira do topo um trecho que as palavras exatas acharam (85,5% x 88% no top 5).
 const K_REORDENAR: f64 = 5.0;
 const PESO_FUSAO: f64 = 0.5;
+/// Peso da pergunta original quando há variantes: ela vale por duas.
+const PESO_ORIGINAL: f64 = 2.0;
 /// Quantos candidatos cada lista (texto e vetor) leva para a fusão.
 const CANDIDATOS: usize = 50;
 /// Versão do esquema (2 = FTS5 + sqlite-vec + página + hash por pedaço; 3 = FTS5 com
@@ -85,6 +87,18 @@ pub struct Achado {
     /// Nota do reordenador (cross-encoder), quando há um ligado.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nota_reordenador: Option<f32>,
+}
+
+/// Outro jeito de fazer a mesma pergunta (F78.11, ideia do tobi/qmd, MIT). Cada jeito só
+/// passa pela lista em que ajuda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Variante {
+    /// Termos que devem estar no texto: só a lista por palavras.
+    Palavras(String),
+    /// A pergunta com outras palavras: só a lista por significado.
+    Sentido(String),
+    /// Uma resposta imaginada, comparada com os pedaços como se fosse um deles.
+    Imaginada(String),
 }
 
 /// Ajustes da busca híbrida.
@@ -179,6 +193,35 @@ fn termos(nome: &str, secao: &str, texto: &str) -> String {
 }
 
 /// Consulta FTS5: as palavras da pergunta (sem as vazias) ligadas por OR.
+/// Funde por posição recíproca a lista da pergunta original (a primeira, com peso
+/// [`PESO_ORIGINAL`]) e as das variantes (peso 1).
+fn juntar(listas: Vec<Vec<Achado>>, k: f64) -> Vec<Achado> {
+    let mut unicos: Vec<Achado> = Vec::new();
+    let mut posicoes: Vec<Vec<usize>> = Vec::new();
+    for lista in listas {
+        let mut l = Vec::new();
+        for a in lista {
+            let igual = |u: &Achado| u.documento == a.documento && u.posicao == a.posicao;
+            l.push(unicos.iter().position(igual).unwrap_or_else(|| {
+                unicos.push(a);
+                unicos.len() - 1
+            }));
+        }
+        posicoes.push(l);
+    }
+    let mut pesos = vec![1.0; posicoes.len()];
+    if let Some(p) = pesos.first_mut() {
+        *p = PESO_ORIGINAL;
+    }
+    rrf_ponderado(&posicoes, &pesos, k)
+        .into_iter()
+        .map(|(i, nota)| Achado {
+            nota,
+            ..unicos[i].clone()
+        })
+        .collect()
+}
+
 fn consulta_fts(consulta: &str) -> String {
     let mut ps: Vec<String> = raizes(consulta);
     ps.sort();
@@ -839,6 +882,20 @@ impl Indice {
         limite: usize,
         op: &OpcoesBusca,
     ) -> Result<Vec<Achado>, String> {
+        self.buscar_com_variantes(colecao, consulta, &[], limite, op)
+            .await
+    }
+
+    /// A busca híbrida somada às listas de cada variante da pergunta. O reordenador compara
+    /// sempre com a pergunta original.
+    pub async fn buscar_com_variantes(
+        &self,
+        colecao: &str,
+        consulta: &str,
+        variantes: &[Variante],
+        limite: usize,
+        op: &OpcoesBusca,
+    ) -> Result<Vec<Achado>, String> {
         let limite = limite.clamp(1, 50);
         if self.modelo_da_colecao(colecao)?.is_none() {
             return Ok(vec![]);
@@ -860,6 +917,25 @@ impl Indice {
             limite
         };
         let mut out = self.fundir(colecao, consulta, &q_vet, quantos, op)?;
+        if !variantes.is_empty() {
+            let mut listas = vec![out];
+            for v in variantes {
+                let (palavras, vetor) = match v {
+                    Variante::Palavras(t) => (t.as_str(), vec![]),
+                    Variante::Sentido(t) => (
+                        "",
+                        self.emb.vetores_consulta(std::slice::from_ref(t)).await?,
+                    ),
+                    Variante::Imaginada(t) => {
+                        ("", self.emb.vetores(std::slice::from_ref(t)).await?)
+                    }
+                };
+                let vetor = vetor.into_iter().next().unwrap_or_default();
+                listas.push(self.fundir(colecao, palavras, &vetor, quantos, op)?);
+            }
+            out = juntar(listas, op.k);
+            out.truncate(quantos);
+        }
         if let Some(r) = reordenar {
             let n = out.len().min(REORDENAR);
             let textos: Vec<String> = out[..n].iter().map(Achado::texto_para_reordenar).collect();
