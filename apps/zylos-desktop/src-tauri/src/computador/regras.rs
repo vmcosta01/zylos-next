@@ -266,9 +266,37 @@ pub fn ponto_na_tela(x: u32, y: u32, largura_tela: u32, origem: (i32, i32)) -> (
     )
 }
 
+/// Resultado de conferir a tela depois de uma ação: mudou, não mudou ou incerto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Efeito {
+    Mudou,
+    NaoMudou,
+    Incerto,
+}
+
+/// Classifica a fração de pontos mudados em três faixas: abaixo de `MUDANCA_MINIMA / 4`
+/// não mudou; acima de `MUDANCA_MINIMA * 4` mudou; senão incerto. O caso incerto é o único
+/// em que vale gastar um olhar do modelo na imagem.
+pub fn efeito(mudanca: f64) -> Efeito {
+    if mudanca < MUDANCA_MINIMA / 4.0 {
+        Efeito::NaoMudou
+    } else if mudanca > MUDANCA_MINIMA * 4.0 {
+        Efeito::Mudou
+    } else {
+        Efeito::Incerto
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn efeito_tem_tres_faixas() {
+        assert_eq!(efeito(0.0), Efeito::NaoMudou);
+        assert_eq!(efeito(MUDANCA_MINIMA), Efeito::Incerto);
+        assert_eq!(efeito(0.5), Efeito::Mudou);
+    }
 
     fn janela(app: &str, titulo: &str) -> Janela {
         Janela {

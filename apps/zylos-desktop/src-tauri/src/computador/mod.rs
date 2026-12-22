@@ -610,6 +610,7 @@ impl Controle {
                 regras
                     .pode_digitar(&p.bot, &foco, self.meu_pid, m.campo_senha_em_foco())
                     .map_err(Recusa::negada)?;
+                let antes = m.tela().ok();
                 m.digitar(texto).map_err(Recusa::falhou)?;
                 std::thread::sleep(Duration::from_millis(300));
                 self.depois(
@@ -620,7 +621,7 @@ impl Controle {
                         texto.chars().count(),
                         foco.titulo
                     ),
-                    None,
+                    antes.as_ref().map(|t| &t.imagem),
                 )
             }
             "tecla" => {
@@ -648,6 +649,7 @@ impl Controle {
                 // O Esc que o agente aperta não é a pessoa parando.
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(800));
+                let antes = m.tela().ok();
                 m.tecla(tecla, &mods).map_err(Recusa::falhou)?;
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(500));
@@ -661,7 +663,7 @@ impl Controle {
                     p,
                     passo,
                     format!("Apertei {combo} em \"{}\".", foco.titulo),
-                    None,
+                    antes.as_ref().map(|t| &t.imagem),
                 )
             }
             outra => Err(Recusa::invalida(format!("ação desconhecida: {outra}"))),
@@ -697,14 +699,23 @@ impl Controle {
             if let Ok(tela) = self.maquina.tela() {
                 if let Some(a) = antes {
                     let mudanca = regras::mudanca_na_tela(a, &tela.imagem);
-                    let mudou = mudanca > regras::MUDANCA_MINIMA;
-                    rastro["tela_mudou"] = json!(mudou);
+                    let efeito = regras::efeito(mudanca);
+                    rastro["tela_mudou"] = json!(mudanca > regras::MUDANCA_MINIMA);
                     rastro["mudanca"] = json!(mudanca);
-                    texto.push_str(if mudou {
-                        " A tela mudou depois do clique."
-                    } else {
-                        " A tela NÃO mudou depois do clique: ele pode não ter pegado. Confira na \
-                         imagem antes de seguir; não repita o clique às cegas."
+                    rastro["efeito"] = json!(match efeito {
+                        regras::Efeito::Mudou => "mudou",
+                        regras::Efeito::NaoMudou => "nao_mudou",
+                        regras::Efeito::Incerto => "incerto",
+                    });
+                    texto.push_str(match efeito {
+                        regras::Efeito::Mudou => " A tela mudou depois da ação.",
+                        regras::Efeito::NaoMudou => {
+                            " A tela NÃO mudou depois da ação: ela pode não ter pegado. Confira na \
+                             imagem antes de seguir; não repita às cegas."
+                        }
+                        regras::Efeito::Incerto => {
+                            " A tela mudou muito pouco depois da ação: olhe a imagem para ver se pegou."
+                        }
                     });
                 }
                 self.marcar_visto(&p.execucao, impressao(&tela.imagem));
