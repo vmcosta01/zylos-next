@@ -30,19 +30,32 @@
 //! assert_eq!(r.confirmadas, 1);
 //! ```
 
+pub mod acervo_ctresb;
 pub mod ato;
 pub mod audiencia;
 pub mod autos;
 pub mod calendario;
 pub mod caso;
 pub mod cnj;
+pub mod comportamento;
+pub mod contraditorio;
 pub mod datajud;
 pub mod djen;
+pub mod djen_parte;
 pub mod exner;
 pub mod extrair;
+pub mod guarda;
+pub mod hashes;
+pub mod importar;
+pub mod indice;
+pub mod indice_autos;
+pub mod nfse;
 pub mod normas;
+pub mod prosa;
+pub mod protocolo;
 pub mod prova;
 pub mod verificar;
+pub mod vigencia;
 pub mod voz;
 
 pub use extrair::{extrair_citacoes, mencoes_nao_classificadas, Citacao, Tipo};

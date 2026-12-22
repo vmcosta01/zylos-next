@@ -230,7 +230,7 @@ Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perde
   da volta termina igual (`arquivos.ler` e `web.ler` mantêm a categoria). O laço traduz de
   volta, então rastro, aprovação e evidência usam sempre o nome interno.
 - **Carregamento preguiçoso**: com mais de 16 ferramentas, o modelo vê as essenciais
-  (`plano`, `agente`, `humano`, `matematica`) e `ferramentas.abrir`, que lista as outras
+  (`plano`, `agente`, `humano`, `matematica`, `projeto`, `programa`) e `ferramentas.abrir`, que lista as outras
   categorias e as abre quando ele pede. As categorias abertas ficam na execução e valem nas
   retomadas.
 - **Resultados antigos menores**: resultado de ferramenta com mais de 2.000 caracteres que já

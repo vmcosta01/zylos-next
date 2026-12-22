@@ -36,14 +36,23 @@ max_chamadas = 50    # chamadas de ferramenta por programa (1 a 500)
 
 - `auto` liga o code mode quando o modelo chama ferramentas de forma nativa e o provedor não é
   local (`ollama`, `llamacpp`, `lmstudio`, `jan`, `localai`, `vllm`, `gpt4all`). Ligado, o
-  programa fica visível desde a primeira volta.
+  programa fica visível desde a primeira volta, mesmo quando o bot tem mais de 16 ferramentas
+  e as outras categorias ficam fechadas em `ferramentas.abrir` (`docs/agente.md`, "Economia de
+  tokens").
 - **Por que sempre visível (decisão de 2026-12-09):** a descrição da ferramenta custa ~1.300 a
   1.500 tokens por pedido (+15% numa tarefa de um passo). Uma variante "sob demanda", que só
   mostrava o programa depois de um resultado de 8.000 caracteres ou de 12 chamadas, zerou esse
   custo, mas nos 10 modelos da GhostCLI gastou mais no total das 20 tarefas do benchmark: ela
   só ligava depois de ler a primeira página grande, que continuava no contexto. A variante
   segue na biblioteca (`Agente::com_programa_sob_demanda`) e no benchmark (modo
-  `sob_demanda`), para medir de novo quando mudar.
+  `sob_demanda`), para medir de novo quando mudar. Esses números são de antes da economia de
+  tokens (F25.2), que manda só a primeira frase da descrição: `programa.executar` e
+  `programa.api` somam hoje cerca de 180 tokens por pedido (contados com o tokenizador do
+  GPT-4o).
+- **Medida de 2026-12-22, já com a economia de tokens** (4 modelos, 20 tarefas): o acerto foi
+  de 80/80 com o code mode visível contra 66/80 no direto, com a diferença toda em dados
+  grandes (20/20 contra 6/20). Os tokens enviados subiram de 9% a 24% contra o direto, em
+  parte porque muitas execuções diretas pararam no teto de custo. Veja o registro do PR 476.
 - `programa.*` em `[ferramentas] negadas` também desliga o code mode.
 
 Com o code mode ligado, o bot ganha duas ferramentas:

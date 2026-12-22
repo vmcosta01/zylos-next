@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 440 de 1026 tarefas auditadas; 335 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 55 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lote 3) e a F65.1 a 65.14)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1026 tarefas auditadas; 348 com código no master esperando teste real; 232 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 56 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lotes 3 e 4), a F65.1 a 65.14 e a F66.4 a 66.16)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -116,8 +116,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F63 Lições do CÓRTEX: provar o efeito, frear o gasto e não confiar em verde vazio | 24 | 0 | 24 | 0 | 🟡 | #374 (plano), #379, #389, #397, #402, #412, #454 |
 | F64 Jurídico: pedido sem barra, citações, DJEN, sigilo, autos, caso, ato, Exner e audiência | 9 | 0 | 9 | 0 | 🟡 | #390, #393, #395, #396, #399, #400, #401, #403 |
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 10 | 11 | 0 | 🔵 | (plano) |
-| F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 4 | 12 | 🟡 | #406 (plano), #408, #409 |
-| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 5 | 4 | 3 | 🔵 | (plano) |
+| F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 16 | 0 | 🟡 | #406 (plano), #408, #409 |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 6 | 5 | 1 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -129,7 +129,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1026** | **440** | **335** | **246** | | |
+| **Total** | **1026** | **441** | **348** | **232** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -528,7 +528,7 @@ A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.2
 | 30.7 | Cockpit: programa e chamadas filhas | ✅ | #87 | `linha_do_tempo.rs`: passo do programa mostra linguagem, número de chamadas e o código; filhos com "↳ … (no programa do passo N)"; teste `programa_e_chamadas_filhas` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
 | 30.8 | Programa vira skill | ✅ | #87 | `programa.salvar` (pede aprovação; grava `SKILL.md` + `programa.js`/`.py` na pasta de skills) e `programa.executar {skill, entrada}`; teste `salva_e_acha_o_programa` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
 | 30.9 | Módulo `zylos` em Python | ✅ | #87 | `programa/preludio.py` (`zylos.x.y(...)`, `.pedido()` + `zylos.paralelo`, `resultado`/`zylos.responder`, traceback só com `programa.py`); testes `python_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
-| 30.10 | Benchmark e `docs/codigo-modo.md` | 🟡 | #87 | `examples/11_codigo_modo.rs` (20 tarefas, direto × programa, medianas por grupo), `docs/codigo-modo.md`, seção 3 de `docs/benchmarks/README.md`, noturno roda 6 tarefas | sem modelo: roteiro confere os dois modos (2026-12-01); falta a medida com modelos reais no noturno |
+| 30.10 | Benchmark e `docs/codigo-modo.md` | 🟡 | #87, #476 | `examples/11_codigo_modo.rs` (20 tarefas, direto × programa, medianas por grupo), `docs/codigo-modo.md`, seção 3 de `docs/benchmarks/README.md`, noturno roda 6 tarefas | sem modelo: roteiro confere os dois modos (2026-12-01); falta a medida com modelos reais no noturno |
 
 **Aceite da fase F30** (auditoria com build, testes e execução real):
 
@@ -1453,19 +1453,19 @@ Aprovada pelo Victor em 2026-12-16 (16 itens, com a nota fiscal). Plano: `docs/P
 | 66.1 | Calendário forense. Feriados nacionais (Páscoa calculada), recesso de 20/12 a 2… | 🟡 | #408 | Em `crates/zylos-juridico/src/calendario.rs`: dias úteis do CPC com feriados fixos e móveis, recesso e feriados locais | aceite: prazo real conferido contra o calendário do tribunal |
 | 66.2 | Número CNJ completo. Dígito verificador (módulo 97) e tribunal pelo J.TR, junto… | 🟡 | #409 | Em `crates/zylos-juridico/src/cnj.rs`: dígito verificador módulo 97, tribunal e índice do DataJud (2 testes) | aceite: números reais de vários tribunais |
 | 66.3 | `zylos processo <CNJ>` pelo DataJud. Capa e movimentações pela API pública do C… | 🟡 | #409 | Em `apps/zylos-cli/src/processo.rs` e `crates/zylos-juridico/src/datajud.rs`: `zylos processo` com recibo de saída e movimentações vistas | aceite: consulta real ao DataJud com chave |
-| 66.4 | DJEN por nome de parte ou empresa. Pela API oficial (`nomeParte`, sem captcha),… | ⬜ | — | — | — |
-| 66.5 | Acervo de leis a partir do ctresb/leis. Conversor Markdown→JSONL no formato que… | ⬜ | — | — | — |
-| 66.6 | Busca por texto no acervo e referência auditável. Índice SQLite FTS5 por artigo… | ⬜ | — | — | — |
-| 66.7 | Vigência no tempo. Quarto veredito ⏳ quando a redação citada não valia na data… | ⬜ | — | — | — |
-| 66.8 | Datas e valores na prosa. O `exner` e o `ato` reprovam número, data ou valor da… | ⬜ | — | — | — |
-| 66.9 | Voz forense. Em `voz.rs`: isenções para fórmulas forenses, *in verbis* e interv… | ⬜ | — | — | — |
-| 66.10 | Contraditório adversarial. Papéis "juiz" e "adversário" com modelos diferentes… | ⬜ | — | — | — |
+| 66.4 | DJEN por nome de parte ou empresa. Pela API oficial (`nomeParte`, sem captcha),… | 🟡 | #427 | Em `crates/zylos-juridico/src/djen_parte.rs` e `apps/zylos-cli/src/djen_parte.rs`: DJEN por nome da parte (`zylos djen-parte`), com recibo de saída de rede | aceite: consulta real ao DJEN |
+| 66.5 | Acervo de leis a partir do ctresb/leis. Conversor Markdown→JSONL no formato que… | 🟡 | #427 | Em `crates/zylos-juridico/src/acervo_ctresb.rs`: acervo de leis no formato ctresb/leis | aceite: rodada com modelo real e casos reais do dono |
+| 66.6 | Busca por texto no acervo e referência auditável. Índice SQLite FTS5 por artigo… | 🟡 | #427 | Em `crates/zylos-juridico/src/importar.rs`, `crates/zylos-juridico/src/indice.rs` e `apps/zylos-cli/src/citacoes.rs`: importar e verificar citações com índice FTS5 | aceite: rodada com modelo real e casos reais do dono |
+| 66.7 | Vigência no tempo. Quarto veredito ⏳ quando a redação citada não valia na data… | 🟡 | #427 | Em `crates/zylos-juridico/src/vigencia.rs`: `ForaDaVigencia` quando a redação é posterior ao ano dos fatos (`verificar_na_data`, `--ano-fatos`) | aceite: o portão do `zylos ato` ainda verifica sem data |
+| 66.8 | Datas e valores na prosa. O `exner` e o `ato` reprovam número, data ou valor da… | 🟡 | #427 | Em `crates/zylos-juridico/src/prosa.rs`: número, data ou valor sem apoio vira aviso no ato (`numeros_sem_apoio`) | aceite: rodada com modelo real e casos reais do dono |
+| 66.9 | Voz forense. Em `voz.rs`: isenções para fórmulas forenses, *in verbis* e interv… | 🟡 | #427 | Em `crates/zylos-juridico/src/voz.rs`: exceções forenses na voz | aceite: rodada com modelo real e casos reais do dono |
+| 66.10 | Contraditório adversarial. Papéis "juiz" e "adversário" com modelos diferentes… | 🟡 | #427 | Em `crates/zylos-juridico/src/contraditorio.rs` e `crates/zylos-juridico/src/protocolo.rs`: rodada e resposta no `zylos ato` e portão do protocolo | aceite: rodada com modelo real e casos reais do dono |
 | 66.11 | Anonimizar na origem em processo sigiloso. A máscara da 35.7 passa a cobrir núm… | 🟡 | #408 | Em `crates/zylos-egress/src/anonimizar.rs` e `crates/zylos-agente/src/mascara_provedor.rs`: processo em segredo vira marcas antes de sair | aceite: caso real em segredo com modelo remoto |
-| 66.12 | Hash de prova e fonte que mudou. SHA-256 dos autos e de cada peça no `zylos aut… | ⬜ | — | — | — |
-| 66.13 | Índice dos autos com página e linha para o agente navegar. | ⬜ | — | — | — |
-| 66.14 | Prazo de guarda dos dados de caso e rascunhos, com "apagar agora". | ⬜ | — | — | — |
-| 66.15 | Provas de comportamento jurídico. Casos exige/proíbe (não inventar alíquota, nã… | ⬜ | — | — | — |
-| 66.16 | Nota fiscal de honorários (NFS-e nacional). DPS, assinatura XML-DSig e mTLS com… | ⬜ | — | — | — |
+| 66.12 | Hash de prova e fonte que mudou. SHA-256 dos autos e de cada peça no `zylos aut… | 🟡 | #427 | Em `crates/zylos-juridico/src/hashes.rs`: SHA-256 dos autos e das fontes consultadas | aceite: rodada com modelo real e casos reais do dono |
+| 66.13 | Índice dos autos com página e linha para o agente navegar. | 🟡 | #427 | Em `crates/zylos-juridico/src/indice_autos.rs`: índice dos autos com `--achar` | aceite: rodada com modelo real e casos reais do dono |
+| 66.14 | Prazo de guarda dos dados de caso e rascunhos, com "apagar agora". | 🟡 | #427 | Em `crates/zylos-juridico/src/guarda.rs`: prazo de guarda, apagar só com `--sim`, registro mínimo | aceite: rodada com modelo real e casos reais do dono |
+| 66.15 | Provas de comportamento jurídico. Casos exige/proíbe (não inventar alíquota, nã… | 🟡 | #427 | Em `crates/zylos-juridico/src/comportamento.rs` e `apps/zylos-cli/src/provas_juridicas.rs`: `zylos provas-juridicas` com 10 casos embutidos | aceite: rodada com modelo real e casos reais do dono |
+| 66.16 | Nota fiscal de honorários (NFS-e nacional). DPS, assinatura XML-DSig e mTLS com… | 🟡 | #427 | Em `crates/zylos-juridico/src/nfse.rs` e `apps/zylos-cli/src/nfse.rs`: DPS e cancelamento assinados (RSA-SHA256), mTLS, credenciais no cofre, aprovação digitada a cada emissão | aceite: teste real em produção restrita com o certificado A1 do dono |
 
 ### F67 — Controle do computador seguro e rápido (ideias do DeskDive)
 
@@ -1483,8 +1483,8 @@ Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ✅ | #473 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: cada print tem número; clicar, digitar e tecla com print velho são recusados; teste `acao_de_print_velho_ou_com_confirmacao_embutida_e_recusada` | — |
 | 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ✅ | #473 | Em `apps/zylos-desktop/src-tauri/src/computador/regras.rs`: `regras::efeito` classifica a mudança da tela em mudou, não mudou ou incerto, também para digitar e tecla; o rastro ganha `"efeito"`; teste `efeito_tem_tres_faixas` | — |
 | 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
-| 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ⬜ | — | — | — |
-| 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | ⬜ | — | — | — |
+| 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ✅ | #477 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: p50/p95 de captura, clique e parada, captura de teste ao abrir; `zylos doutor` lê `~/.zylos/computador.json` | — |
+| 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | 🟡 | #477 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: janela "alvo" transparente e clicável-através mostra círculo e rótulo no ponto do clique 250 ms antes | aceite: no PC real, o desenho não rouba foco e não sai no print |
 
 ### F68 — Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores)
 
@@ -5920,3 +5920,34 @@ não tinham uma: 30 pontos, conferidos no código; 4 reais, corrigidos:
 Não corrigido de propósito: janelas com a mesma ordem de empilhamento (`z`) não se cobrem
 no recorte. Tratar empate como cobertura apagaria a tela toda quando o sistema não informa
 a ordem (`z` = 0 para todas). Os outros pontos não se confirmaram no código.
+
+### 2026-12-17 — F66 lote 3 (66.4 a 66.16) + sigilo que não esconde do dono
+
+Empilhado sobre o PR #409 (66.11, 66.1, 66.2, 66.3). Rascunhos de código pela GhostCLI (gpt-6-astra, claude-sonnet-5-5, MiMo), revisão por outro modelo (Opus 5.5 e GLM-5.3 via `delegar`), achados conferidos no código antes de consertar.
+
+- Sigilo (regra do dono): a máscara do 66.11 só vale no que vai para o modelo; o que o dono vê volta com os dados reais. Raciocínio também é mascarado/desmascarado; desmascarar tolera marcas escritas de outro jeito pelo modelo. 🟡 (testes de unidade; falta rodada com modelo real).
+- 66.4 DJEN por nome da parte (`djen_parte.rs` + `zylos djen-parte`), com recibo de saída de rede. 🟡
+- 66.5 acervo de leis no formato ctresb/leis (`acervo_ctresb.rs`). 🟡
+- 66.6 importar/verificar citações + índice FTS5 + `zylos citacoes`. 🟡
+- 66.7 vigência: ⏳ `ForaDaVigencia` quando a redação é posterior ao ano dos fatos (`verificar_na_data`, `--ano-fatos`). 🟡 (o portão do `zylos ato` ainda verifica sem data).
+- 66.8 prosa sem apoio vira aviso no ato (`numeros_sem_apoio`). 🟡
+- 66.9 exceções forenses na voz. 🟡
+- 66.10 contraditório (rodada/responder no `zylos ato`) e portão do protocolo. 🟡
+- 66.12 hashes SHA-256 dos autos e das fontes consultadas; 66.13 índice dos autos com `--achar`. 🟡
+- 66.14 guarda (prazo de guarda, apagar só com `--sim`, registro mínimo). 🟡
+- 66.15 provas de comportamento (`zylos provas-juridicas`, 10 casos embutidos). 🟡
+- 66.16 NFS-e nacional: DPS e cancelamento assinados (RSA-SHA256, XML canônico montado à mão; digest conferido com openssl), mTLS, credenciais no cofre, aprovação digitada a cada emissão e cancelamento. 🟡 (falta teste real em produção restrita com o certificado A1 do dono).
+
+Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clippy limpo nos arquivos novos; `cargo test -p zylos-egress --test fiacao` passa; `cargo xtask manifesto`, `olhar` e `travas` ok.
+
+### 2026-12-22 — F30/F25.2: code mode volta a aparecer desde a primeira volta
+
+- 🟡 30.10/25.2 — com mais de 16 ferramentas, a economia de tokens (`crates/zylos-agente/src/economia.rs`) fechava a categoria `programa` em `ferramentas.abrir`, contra a decisão do dono de 2026-12-09 (sempre visível). `programa` entrou nas categorias sempre abertas. Teste pelo laço inteiro: `com_muitas_ferramentas_o_programa_aparece_na_primeira_volta` (falha sem a mudança). `cargo test -p zylos-agente` ok. Revisão: claude-fable-5.2 (aprovado; o teste passou a conferir também a descrição).
+- O benchmark de 2026-12-09 rodou num commit sem `economia.rs`. Descrição de `programa.executar` + `programa.api`: 576 tokens completa, 179 como vai hoje (tokenizador do GPT-4o). aceite: repetir as 20 tarefas de `11_codigo_modo` com modelo real, antes e depois.
+
+### 2026-12-22 — F67 lote 4: desenho na tela e medidor (67.11, 67.12)
+
+- 🟡 67.12 Janela "alvo" (transparente, sempre na frente, sem foco, clicável-através, `content_protected`) mostra círculo e rótulo no ponto do clique 250 ms antes e some depois; o controle a tira da lista de janelas. Testes: `canto_poe_o_centro_do_circulo_no_ponto`, `rotulo_codificado_para_a_url`, alvo mostrado e escondido em `clique_diz_se_a_tela_mudou`. Aceite no PC real (FIM): o desenho não rouba foco e não sai no print.
+- ✅ 67.11 Medidas p50/p95 (últimas 200) de captura, clique e parada; captura de teste ao abrir o desktop; `~/.zylos/computador.json` lido pelo `zylos doutor` (captura, barra fora do print, medidas e conserto). Testes: `percentil_por_posicao`, `estado_tem_medidas_e_captura`, `controle_completo_ok`, `controle_sem_o_app_desktop`, `controle_sem_permissao_de_captura_diz_o_conserto`. As "tarefas de tela de teste" do aceite viram a captura de teste; benchmark com telas sintéticas não foi feito.
+- ⬜ 67.10 (clique por descrição) fica para um PR próprio: precisa chamar o modelo de visão do bot de dentro da ferramenta (recibo de saída, provedor do bot).
+- Rascunhos: gpt-6-astra pela GhostCLI. Revisão: claude-sonnet-5-5 (janela do alvo fora da lista de janelas; medida fora do lock). A revisão do claude-opus-5-5 voltou em laço e foi descartada.

@@ -100,6 +100,9 @@ pub trait Avisos: Send + Sync {
     fn mostrar_barra(&self);
     fn esconder_barra(&self);
     fn cancelar_execucao(&self, execucao: &str);
+    /// F67.12: mostra na tela onde o agente vai clicar (fora do print, sem foco).
+    fn mostrar_alvo(&self, _x: i32, _y: i32, _rotulo: &str) {}
+    fn esconder_alvo(&self) {}
 }
 
 #[derive(Debug, Clone)]
@@ -135,7 +138,28 @@ pub struct Controle {
     barra_visivel: Mutex<bool>,
     meu_pid: u32,
     pasta_prints: PathBuf,
+    /// F67.11: duração (ms) das últimas capturas, cliques e paradas.
+    medidas: Mutex<HashMap<&'static str, std::collections::VecDeque<u32>>>,
+    /// Última captura: deu certo ou o erro.
+    captura: Mutex<Option<Result<(), String>>>,
+    /// Arquivo de estado para o `zylos doutor` (None nos testes).
+    arquivo_estado: Option<PathBuf>,
 }
+
+/// Percentil por posição (nearest-rank) de amostras em ms; 0 sem amostras.
+pub fn percentil(amostras: &[u32], p: f64) -> u32 {
+    if amostras.is_empty() {
+        return 0;
+    }
+    let mut ordenadas = amostras.to_vec();
+    ordenadas.sort_unstable();
+    let n = ordenadas.len();
+    let i = ((p / 100.0 * n as f64).ceil() as usize).clamp(1, n) - 1;
+    ordenadas[i]
+}
+
+/// Quantas medidas de cada tipo ficam guardadas.
+const MEDIDAS_MAX: usize = 200;
 
 /// Token novo de 32 bytes em hexadecimal.
 pub fn token_novo() -> String {
@@ -201,10 +225,12 @@ impl Controle {
             barra_visivel: Mutex::new(false),
             meu_pid: std::process::id(),
             pasta_prints,
+            medidas: Mutex::new(HashMap::new()),
+            captura: Mutex::new(None),
+            arquivo_estado: dirs::home_dir().map(|h| h.join(".zylos").join("computador.json")),
         }
     }
 
-    /// O Esc da pessoa (ou o botão Parar): para todas as sessões ativas.
     /// F67.1: liga a vigia do mouse e do teclado físicos; quando a pessoa mexe, o agente
     /// pausa ([`PAUSA_MOUSE`]).
     pub fn vigiar_pessoa(self: &Arc<Self>) {
@@ -233,7 +259,82 @@ impl Controle {
             .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     }
 
+    fn medir(&self, tipo: &'static str, desde: Instant) {
+        let ms = desde.elapsed().as_millis() as u32;
+        let mut m = self.medidas.lock().unwrap_or_else(|e| e.into_inner());
+        let fila = m.entry(tipo).or_default();
+        fila.push_back(ms);
+        while fila.len() > MEDIDAS_MAX {
+            fila.pop_front();
+        }
+    }
+
+    fn anotar_captura(&self, r: &Result<maquina::Tela, String>) {
+        *self.captura.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(r.as_ref().map(|_| ()).map_err(Clone::clone));
+    }
+
+    /// F67.11: captura (permissão), barra fora do print e p50/p95 de captura, clique e
+    /// parada; é o que o `zylos doutor` mostra.
+    pub fn estado(&self) -> Value {
+        let medidas: serde_json::Map<String, Value> = self
+            .medidas
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(tipo, fila)| {
+                let v: Vec<u32> = fila.iter().copied().collect();
+                (
+                    (*tipo).to_string(),
+                    json!({"n": v.len(), "p50_ms": percentil(&v, 50.0), "p95_ms": percentil(&v, 95.0)}),
+                )
+            })
+            .collect();
+        let (ok, erro) = match &*self.captura.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some(Ok(())) => (Some(true), None),
+            Some(Err(e)) => (Some(false), Some(e.clone())),
+            None => (None, None),
+        };
+        json!({
+            "captura": {"ok": ok, "erro": erro},
+            "barra_fora_do_print": cfg!(any(windows, target_os = "macos")),
+            "medidas": medidas,
+            "atualizado_em": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        })
+    }
+
+    fn gravar_estado(&self) {
+        let Some(arquivo) = &self.arquivo_estado else {
+            return;
+        };
+        let r = arquivo
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| {
+                std::fs::write(
+                    arquivo,
+                    serde_json::to_vec_pretty(&self.estado()).unwrap_or_default(),
+                )
+            });
+        if let Err(e) = r {
+            tracing::debug!("estado do controle do computador não gravado: {e}");
+        }
+    }
+
+    /// Tenta uma captura (permissão de gravação de tela) e grava o estado; chamado uma vez
+    /// ao abrir.
+    pub fn conferir_captura(&self) {
+        let r = self.maquina.tela();
+        self.anotar_captura(&r);
+        self.gravar_estado();
+    }
+
+    /// O Esc da pessoa (ou o botão Parar): para todas as sessões ativas.
     pub fn parar_tudo(&self, motivo: &str) -> Vec<String> {
+        let inicio = Instant::now();
         if self
             .injetando_ate
             .lock()
@@ -266,7 +367,9 @@ impl Controle {
                 }
             });
         }
+        self.medir("parada", inicio);
         self.trocar_barra(false);
+        self.gravar_estado();
         paradas
     }
 
@@ -294,6 +397,23 @@ impl Controle {
                 self.avisos.esconder_barra();
             }
         }
+    }
+
+    /// Confere, logo antes de agir, que a pessoa não parou a execução (Esc) nem pegou o
+    /// mouse ou o teclado enquanto o alvo estava na tela.
+    fn ainda_liberado(&self, execucao: &str) -> Result<(), Recusa> {
+        let parada = self
+            .sessoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(execucao)
+            .is_some_and(|x| x.parada);
+        if parada {
+            return Err(Recusa::negada(
+                "a pessoa parou o controle do computador (Esc) nesta execução",
+            ));
+        }
+        self.sem_pessoa_no_teclado()
     }
 
     /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou ou o prazo venceu.
@@ -507,7 +627,7 @@ impl Controle {
         };
         self.maquina.focar(alvo).map_err(Recusa::falhou)?;
         std::thread::sleep(Duration::from_millis(300));
-        let js = self.maquina.janelas().map_err(Recusa::falhou)?;
+        let js = self.janelas_sem_alvo().map_err(Recusa::falhou)?;
         js.into_iter()
             .find(|j| j.id == alvo.id && j.foco)
             .ok_or_else(|| {
@@ -560,13 +680,23 @@ impl Controle {
         if let (Ok(_), Some(rep)) = (&r, repeticao) {
             self.contar_repeticao(&execucao, rep);
         }
+        self.gravar_estado();
         r
+    }
+
+    /// Lista de janelas sem a janela do alvo (67.12), que é do próprio zylos e só desenha:
+    /// nunca é alvo nem obstáculo. Toda leitura da lista passa por aqui, para a comparação
+    /// do recorte (`recorte::mesmo_lugar`) nunca ver o alvo numa leitura e não na outra.
+    fn janelas_sem_alvo(&self) -> Result<Vec<Janela>, String> {
+        let mut js = self.maquina.janelas()?;
+        js.retain(|j| !(j.pid == self.meu_pid && j.titulo == alvo::TITULO));
+        Ok(js)
     }
 
     fn agir(&self, regras: &ControleComputador, p: &Pedido, passo: u32) -> Result<Value, Recusa> {
         let m = &self.maquina;
         let a = &p.argumentos;
-        let js = m.janelas().map_err(Recusa::falhou)?;
+        let js = self.janelas_sem_alvo().map_err(Recusa::falhou)?;
         match p.acao.as_str() {
             "listar_janelas" => {
                 let v = regras.visiveis(&p.bot, &js, self.meu_pid);
@@ -615,7 +745,11 @@ impl Controle {
                     Recusa::negada(format!("{e}; foque uma janela liberada antes de capturar"))
                 })?;
                 // Nenhuma janela bloqueada à vista (senha, banco) entra no print.
-                let tela = m.tela().map_err(Recusa::falhou)?;
+                let inicio = Instant::now();
+                let tela = m.tela();
+                self.medir("captura", inicio);
+                self.anotar_captura(&tela);
+                let tela = tela.map_err(Recusa::falhou)?;
                 let hash = impressao(&tela.imagem);
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
                 if let Some(b) = js.iter().find(|j| {
@@ -633,7 +767,7 @@ impl Controle {
                 }
                 // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print. Se uma
                 // janela mexeu entre a lista e a captura, o recorte usaria lugares velhos.
-                if !recorte::mesmo_lugar(&js, &m.janelas().unwrap_or_default()) {
+                if !recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default()) {
                     return Err(Recusa::falhou(
                         "print não enviado: as janelas mudaram durante a captura; capture de novo",
                     ));
@@ -679,11 +813,25 @@ impl Controle {
                     _ => Botao::Esquerdo,
                 };
                 let duplo = a["duplo"].as_bool().unwrap_or(false);
+                // F67.12: a pessoa vê onde o agente vai clicar um instante antes. O Esc e a
+                // mão dela valem durante esse instante: só depois o cursor do agente passa a
+                // ser tratado como injetado, e a parada é conferida de novo antes do clique.
+                self.avisos
+                    .mostrar_alvo(tx, ty, &format!("clicar em \"{}\"", alvo.titulo));
+                std::thread::sleep(Duration::from_millis(250));
+                if let Err(e) = self.ainda_liberado(&p.execucao) {
+                    self.avisos.esconder_alvo();
+                    return Err(e);
+                }
                 // O cursor que o agente move (SetCursorPos no Windows pode não vir marcado
                 // como injetado) não é a mão da pessoa.
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(800));
-                m.clicar(tx, ty, botao, duplo).map_err(Recusa::falhou)?;
+                let inicio = Instant::now();
+                let clique = m.clicar(tx, ty, botao, duplo);
+                self.medir("clique", inicio);
+                self.avisos.esconder_alvo();
+                clique.map_err(Recusa::falhou)?;
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(300));
                 *self
@@ -779,7 +927,7 @@ impl Controle {
         mut texto: String,
         antes: Option<&image::RgbaImage>,
     ) -> Result<Value, Recusa> {
-        let js = self.maquina.janelas().unwrap_or_default();
+        let js = self.janelas_sem_alvo().unwrap_or_default();
         let foco = js.iter().find(|j| j.foco).cloned();
         // Depois da ação o foco pode ter ido para uma janela bloqueada ou não liberada: aí não
         // há print. Com print, só a janela em foco aparece (F65.11).
@@ -823,7 +971,8 @@ impl Controle {
                 // anunciado quando a imagem sai de fato, para o modelo nunca receber um print
                 // que não viu.
                 let h = impressao(&tela.imagem);
-                let parado = recorte::mesmo_lugar(&js, &self.maquina.janelas().unwrap_or_default());
+                let parado =
+                    recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default());
                 let recortada = parado
                     && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
@@ -956,6 +1105,19 @@ impl Avisos for AvisosTauri {
         let _ = self.app.run_on_main_thread(move || barra::esconder(&app));
     }
 
+    fn mostrar_alvo(&self, x: i32, y: i32, rotulo: &str) {
+        let app = self.app.clone();
+        let rotulo = rotulo.to_string();
+        let _ = self
+            .app
+            .run_on_main_thread(move || alvo::mostrar(&app, x, y, &rotulo));
+    }
+
+    fn esconder_alvo(&self) {
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || alvo::esconder(&app));
+    }
+
     fn cancelar_execucao(&self, execucao: &str) {
         use tauri::Manager;
         let Some(st) = self.app.try_state::<crate::estado::AppState>() else {
@@ -1057,6 +1219,118 @@ pub mod barra {
         let _ = app.global_shortcut().unregister(esc());
         if let Some(j) = app.get_webview_window(super::JANELA_BARRA) {
             let _ = j.hide();
+        }
+    }
+}
+
+pub mod alvo {
+    //! F67.12: mostra na tela onde o agente vai clicar (círculo + rótulo), numa janela
+    //! transparente, sempre na frente, que não rouba foco, não recebe clique e fica fora do
+    //! print (`content_protected`, como a barra).
+    use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+    /// Rótulo da janela do alvo.
+    pub const JANELA: &str = "alvo";
+    /// Título da janela (o controle a tira da lista de janelas).
+    pub const TITULO: &str = "Zylos: onde o agente vai agir";
+    /// Onde fica o centro do círculo dentro da janela, em pixels lógicos (ver `alvo.html`).
+    pub const CENTRO: f64 = 28.0;
+
+    /// Canto de cima à esquerda da janela (pixels físicos) para o centro do círculo cair em (x, y).
+    pub fn canto(x: i32, y: i32, escala: f64) -> (i32, i32) {
+        let d = (CENTRO * escala).round() as i32;
+        (x - d, y - d)
+    }
+
+    /// Codifica o rótulo para o `#` da URL (percent-encoding byte a byte, fora de
+    /// `[A-Za-z0-9-_.~]`).
+    pub fn codificar(t: &str) -> String {
+        let mut s = String::with_capacity(t.len());
+        for &b in t.as_bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                s.push(b as char);
+            } else {
+                s.push_str(&format!("%{b:02X}"));
+            }
+        }
+        s
+    }
+
+    pub fn mostrar(app: &AppHandle, x: i32, y: i32, rotulo: &str) {
+        let escala = match app.monitor_from_point(x as f64, y as f64) {
+            Ok(Some(m)) => m.scale_factor(),
+            _ => 1.0,
+        };
+        let (cx, cy) = canto(x, y, escala);
+        let janela = match app.get_webview_window(JANELA) {
+            Some(j) => {
+                let js = format!(
+                    "mostrar({})",
+                    serde_json::to_string(rotulo).unwrap_or_default()
+                );
+                if let Err(e) = j.eval(&js) {
+                    tracing::warn!("alvo do controle do computador: {e}");
+                }
+                j
+            }
+            None => {
+                let mut b = WebviewWindowBuilder::new(
+                    app,
+                    JANELA,
+                    WebviewUrl::App(format!("alvo.html#{}", codificar(rotulo)).into()),
+                )
+                .title(TITULO)
+                .inner_size(280.0, 56.0)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .focusable(false)
+                .content_protected(true)
+                .transparent(true)
+                .shadow(false)
+                .visible(false);
+                // Mesmos argumentos da janela principal (pasta da WebView2 dividida).
+                if let Some(args) = crate::depuracao::do_ambiente() {
+                    b = b.additional_browser_args(&args);
+                }
+                match b.build() {
+                    Ok(j) => {
+                        let _ = j.set_ignore_cursor_events(true);
+                        j
+                    }
+                    Err(e) => {
+                        tracing::warn!("alvo do controle do computador: {e}");
+                        return;
+                    }
+                }
+            }
+        };
+        let _ = janela.set_position(tauri::PhysicalPosition::new(cx, cy));
+        let _ = janela.show();
+    }
+
+    pub fn esconder(app: &AppHandle) {
+        if let Some(j) = app.get_webview_window(JANELA) {
+            let _ = j.hide();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn canto_poe_o_centro_do_circulo_no_ponto() {
+            assert_eq!(canto(100, 200, 1.0), (72, 172));
+            assert_eq!(canto(100, 200, 1.5), (58, 158));
+        }
+
+        #[test]
+        fn rotulo_codificado_para_a_url() {
+            assert_eq!(codificar("Salvar & sair"), "Salvar%20%26%20sair");
+            assert_eq!(codificar("ação"), "a%C3%A7%C3%A3o");
         }
     }
 }
@@ -1179,8 +1453,15 @@ mod tests {
         barra: AtomicUsize,
         escondeu: AtomicUsize,
         canceladas: Mutex<Vec<String>>,
+        alvos: Mutex<Vec<String>>,
     }
     impl Avisos for AvisosFalsos {
+        fn mostrar_alvo(&self, x: i32, y: i32, rotulo: &str) {
+            self.alvos.lock().unwrap().push(format!("{x},{y} {rotulo}"));
+        }
+        fn esconder_alvo(&self) {
+            self.alvos.lock().unwrap().push("esconder".into());
+        }
         fn mostrar_barra(&self) {
             self.barra.fetch_add(1, Ordering::SeqCst);
         }
@@ -1218,13 +1499,15 @@ mod tests {
                 .insert("escritor".into(), vec!["notepad".into()]);
             r
         };
-        let c = Arc::new(Controle::novo(
+        let mut c = Controle::novo(
             m.clone(),
             Arc::new(regras),
             av.clone(),
             d.path().to_path_buf(),
-        ));
-        (c, m, av, d)
+        );
+        // Os testes não escrevem o estado na pasta pessoal.
+        c.arquivo_estado = None;
+        (Arc::new(c), m, av, d)
     }
 
     fn pedido(acao: &str, args: Value) -> Pedido {
@@ -1267,11 +1550,35 @@ mod tests {
         assert!(e.erro.contains("desligado"));
     }
 
+    #[test]
+    fn percentil_por_posicao() {
+        assert_eq!(percentil(&[], 50.0), 0);
+        let amostras: Vec<u32> = (1..=10).collect();
+        assert_eq!(percentil(&amostras, 50.0), 5);
+        assert_eq!(percentil(&amostras, 95.0), 10);
+    }
+
+    #[tokio::test]
+    async fn estado_tem_medidas_e_captura() {
+        let (c, _m, _av, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        let e = c.estado();
+        assert_eq!(e["captura"]["ok"], true);
+        assert_eq!(e["medidas"]["captura"]["n"], 1);
+    }
+
     #[tokio::test]
     async fn clique_diz_se_a_tela_mudou() {
-        let (c, _m, _av, _d) = montar(false, true);
+        let (c, _m, av, _d) = montar(false, true);
         let clicar = || pedido("clicar", json!({"x": 100, "y": 100}));
         let v = c.atender(Some(&aut(&c)), clicar()).await.unwrap();
+        // F67.12: o alvo aparece no ponto do clique e some depois.
+        let alvos = av.alvos.lock().unwrap().clone();
+        assert_eq!(alvos.len(), 2, "{alvos:?}");
+        assert!(alvos[0].contains("clicar em"), "{alvos:?}");
+        assert_eq!(alvos[1], "esconder");
         assert!(v["texto"].as_str().unwrap().contains("A tela mudou"), "{v}");
         assert_eq!(v["dados"]["rastro"]["tela_mudou"], true);
         let v = c.atender(Some(&aut(&c)), clicar()).await.unwrap();
