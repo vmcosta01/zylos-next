@@ -222,10 +222,16 @@ Cada linha a mais custa: um ganho pequeno que soma muitas linhas é desfeito.\n\
         ));
     }
     let pode = lista_de_pode(c);
-    let linhas = ultimas_linhas(c);
+    let linhas = format!(
+        "{}{}",
+        super::memoria::para_a_pergunta(c.memoria),
+        ultimas_linhas(c)
+    );
     let formato = String::from(
 "\nResponda EXATAMENTE neste formato:\n\
 - A primeira linha: `DESCRICAO: <o que a mudança faz>`\n\
+- Depois: `PROBLEMA: <o que está ruim hoje>`, `PORQUE: <por que esta mudança melhora a nota>` e\n\
+  `PREVISAO: <a nota que você espera, só o número>` (sem porquê ou sem previsão = palpite).\n\
 - Depois, só linhas JSON (uma por bloco de troca), cada uma um objeto:\n\
 {\"arquivo\":\"caminho/relativo.rs\",\"antes\":\"trecho atual\",\"depois\":\"trecho novo\"}\n\
 Dentro de \"antes\" e \"depois\", as linhas de código são separadas por \\n dentro da\n\
@@ -315,6 +321,7 @@ fn limpar_bloco(mut b: Bloco) -> Bloco {
 pub fn ler_proposta(texto: &str) -> Result<Proposta, String> {
     let mut descricao: Option<String> = None;
     let mut blocos: Vec<Bloco> = Vec::new();
+    let (mut problema, mut porque, mut previsao) = (String::new(), String::new(), None);
     for linha in texto.lines() {
         let t = linha.trim();
         if t.starts_with("```") {
@@ -325,6 +332,18 @@ pub fn ler_proposta(texto: &str) -> Result<Proposta, String> {
                 descricao = Some(d.trim().to_string());
                 continue;
             }
+        }
+        if let Some(v) = t.strip_prefix("PROBLEMA:") {
+            problema = v.trim().to_string();
+            continue;
+        }
+        if let Some(v) = t.strip_prefix("PORQUE:") {
+            porque = v.trim().to_string();
+            continue;
+        }
+        if let Some(v) = t.strip_prefix("PREVISAO:") {
+            previsao = v.trim().replace(',', ".").parse::<f64>().ok();
+            continue;
         }
         if t.starts_with('{') {
             match serde_json::from_str::<Bloco>(t) {
@@ -344,7 +363,13 @@ pub fn ler_proposta(texto: &str) -> Result<Proposta, String> {
     if blocos.is_empty() {
         return Err("a resposta não tem nenhum bloco JSON".to_string());
     }
-    Ok(Proposta { descricao, blocos })
+    Ok(Proposta {
+        descricao,
+        blocos,
+        problema,
+        porque,
+        previsao,
+    })
 }
 
 /// Monta a pergunta do revisor: objetivo, o que é selado e os blocos da proposta.
@@ -427,6 +452,9 @@ async fn perguntar_repetindo(
 
 #[async_trait]
 impl Propositor for PropositorBot {
+    fn nome(&self) -> String {
+        self.bot.clone()
+    }
     async fn propor(&self, c: &Contexto<'_>) -> Result<Proposta, String> {
         let pergunta = montar_pergunta_propositor(c);
         let r = perguntar_repetindo(&self.cfg, &self.cliente, &self.bot, &pergunta).await?;
@@ -481,6 +509,7 @@ mod testes {
             linhas: &[],
             arquivos,
             direcao: None,
+            memoria: &[],
         }
     }
 
@@ -504,6 +533,16 @@ mod testes {
         let p = ler_proposta(texto).unwrap();
         assert_eq!(p.blocos.len(), 1);
         assert_eq!(p.blocos[0].depois, "a\nb");
+    }
+
+    #[test]
+    fn le_problema_porque_e_previsao() {
+        let texto = "DESCRICAO: troca a função\nPROBLEMA: laço lento\nPORQUE: tira alocação\nPREVISAO: 7,5\n\
+{\"arquivo\":\"a.rs\",\"antes\":\"x\",\"depois\":\"y\"}\n";
+        let p = ler_proposta(texto).unwrap();
+        assert_eq!(p.problema, "laço lento");
+        assert_eq!(p.porque, "tira alocação");
+        assert_eq!(p.previsao, Some(7.5));
     }
 
     #[test]

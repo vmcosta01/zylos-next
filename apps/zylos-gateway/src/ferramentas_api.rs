@@ -10,6 +10,8 @@
 //!   se cada um está disponível, por quê, e o que fazer para ligar (F17.8)
 //! - `GET    /api/v1/sistema/busca` → provedores de busca configurados e se o SearXNG responde
 //!   (assistente inicial e preferências, F19.C1/C2). Nunca devolve chaves.
+//! - `GET    /api/v1/sistema/pesados` → orçamento de processos pesados (F65.2): máximo da
+//!   máquina, o que roda e o que espera neste processo
 //!
 //! Valores de `env` e `cabecalhos` nunca saem (podem ser chaves).
 
@@ -57,6 +59,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/mcp/prompts", get(crate::mcp_prompts::get_prompts))
         .route("/sistema/executores", get(get_executores))
         .route("/sistema/busca", get(get_busca))
+        .route("/sistema/pesados", get(get_pesados))
 }
 
 /// SearXNG usado quando `ZYLOS_SEARXNG_URL` não está definido (o mesmo de `zylos-search-mcp`).
@@ -145,6 +148,10 @@ async fn get_busca(_quem: Identidade) -> Json<Value> {
 async fn get_executores(_quem: Identidade) -> Json<Value> {
     let op = zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok());
     Json(zylos_ferramentas::codigo::diagnostico(&op).await)
+}
+
+async fn get_pesados(_quem: Identidade) -> Json<zylos_sandbox::pesados::Situacao> {
+    Json(zylos_sandbox::pesados::situacao())
 }
 
 async fn get_ferramentas(State(st): State<ExecucoesState>, _quem: Identidade) -> Response {

@@ -89,3 +89,155 @@ async fn grava_o_login_sem_a_senha_e_repete_sozinho() {
     let e = reproduzir(&terceira, &lidos, &|_| None).await.unwrap_err();
     assert!(e.to_string().contains("senha"), "{e}");
 }
+
+/// F65.13: cinco páginas em que o seletor gravado não serve mais; cada passo acha o elemento
+/// por outro caminho e só termina pela condição dele.
+#[tokio::test]
+async fn seletor_trocado_termina_pela_condicao() {
+    use std::time::Duration;
+    use zylos_browser::gravador::{reproduzir_aprendendo, Condicao};
+
+    if achar_executavel().is_none() {
+        eprintln!("sem navegador; pulando");
+        return;
+    }
+    let nav = Navegador::abrir(&OpcoesNavegador::default()).await.unwrap();
+    let pasta = std::env::temp_dir().join(format!("zylos-f6513-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    let pasta_txt = pasta.display().to_string();
+    let clicar = |sel: &str, alts: &[&str], rotulo: &str, ate: Condicao| Passo::Clicar {
+        seletor: sel.into(),
+        rotulo: rotulo.into(),
+        alternativos: alts.iter().map(|s| s.to_string()).collect(),
+        ate: Some(ate),
+    };
+    let casos: Vec<(&str, Passo, Option<&str>)> = vec![
+        // 1. O id mudou; o data-testid gravado como alternativo acha o botão.
+        (
+            r#"<button id="novo" data-testid="enviar" onclick="document.body.insertAdjacentHTML('beforeend','<p>Enviado</p>')">Enviar</button>"#,
+            clicar(
+                "#antigo",
+                &["button[data-testid=\"enviar\"]"],
+                "Enviar",
+                Condicao::Texto {
+                    texto: "Enviado".into(),
+                },
+            ),
+            Some("button[data-testid=\"enviar\"]"),
+        ),
+        // 2. O seletor antigo agora pega um botão que não faz nada: a condição não vem e o
+        //    alternativo assume.
+        (
+            r#"<button id="b">Enfeite</button><button name="pagar" onclick="document.title='pago'; document.body.insertAdjacentHTML('beforeend','<p>Pagamento feito</p>')">Pagar</button>"#,
+            clicar(
+                "#b",
+                &["button[name=\"pagar\"]"],
+                "Pagar",
+                Condicao::Texto {
+                    texto: "Pagamento feito".into(),
+                },
+            ),
+            Some("button[name=\"pagar\"]"),
+        ),
+        // 3. Campo sem o id antigo: acha pelo name, termina com o valor no campo.
+        (
+            r#"<input name="cidade">"#,
+            Passo::Digitar {
+                seletor: "#cidade".into(),
+                rotulo: "Cidade".into(),
+                alternativos: vec!["input[name=\"cidade\"]".into()],
+                ate: None,
+                valor: Some("Recife".into()),
+                segredo: None,
+            },
+            Some("input[name=\"cidade\"]"),
+        ),
+        // 4. Nenhum seletor serve; acha pelo rótulo e termina pelo endereço (servida por
+        //    HTTP local: em `data:` o Chrome não muda o endereço).
+        (
+            "http",
+            clicar(
+                "#seguir",
+                &["a.seguir"],
+                "Continuar",
+                Condicao::Endereco {
+                    contem: "/pronto".into(),
+                },
+            ),
+            None,
+        ),
+        // 5. Download: termina quando o arquivo aparece na pasta.
+        (
+            r#"<a id="baixar2" download="nota.txt" href="data:text/plain,ola">Baixar nota</a>"#,
+            clicar(
+                "#baixar",
+                &["a#baixar2"],
+                "Baixar nota",
+                Condicao::Download {
+                    pasta: pasta_txt.clone(),
+                    extensao: "txt".into(),
+                },
+            ),
+            Some("a#baixar2"),
+        ),
+    ];
+    for (i, (corpo, passo, aprendido)) in casos.into_iter().enumerate() {
+        let aba = nav.nova_aba().await.unwrap();
+        if corpo == "http" {
+            let url =
+                servir_uma_pagina("<html><body><a href=\"/pronto\">Continuar</a></body></html>")
+                    .await;
+            let mut passos = vec![Passo::Abrir { url }, passo];
+            reproduzir_aprendendo(&aba, &mut passos, &|_| None, Duration::from_secs(3))
+                .await
+                .unwrap_or_else(|e| panic!("página {}: {e}", i + 1));
+            continue;
+        }
+        let html = format!("<html><body>{corpo}</body></html>");
+        let c: String = html
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        let mut passos = vec![
+            Passo::Abrir {
+                url: format!("data:text/html;charset=utf-8,{c}"),
+            },
+            passo,
+        ];
+        reproduzir_aprendendo(&aba, &mut passos, &|_| None, Duration::from_secs(3))
+            .await
+            .unwrap_or_else(|e| panic!("página {}: {e}", i + 1));
+        if let Some(esperado) = aprendido {
+            let (Passo::Clicar { seletor, .. } | Passo::Digitar { seletor, .. }) = &passos[1]
+            else {
+                panic!("{:?}", passos[1]);
+            };
+            assert_eq!(seletor, esperado, "página {}", i + 1);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&pasta);
+}
+
+/// Servidor HTTP mínimo em 127.0.0.1 que devolve `html` para qualquer caminho.
+async fn servir_uma_pagina(html: &'static str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf).await;
+            let r = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{html}",
+                html.len()
+            );
+            let _ = s.write_all(r.as_bytes()).await;
+        }
+    });
+    url
+}

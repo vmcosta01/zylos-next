@@ -12,6 +12,7 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -42,14 +43,28 @@ const OUVINTE: &str = r#"(() => {
   };
   const rotulo = (el) => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label')
     || el.placeholder || el.innerText || el.value || el.name || '').trim().slice(0, 80);
+  // F65.13: outros jeitos de achar o mesmo elemento, para quando a página mudar.
+  const alts = (el) => {
+    const v = [];
+    const t = el.tagName.toLowerCase();
+    const q = (x) => x.replace(/"/g, '\\"');
+    if (el.id) v.push('#' + CSS.escape(el.id));
+    if (el.name) v.push(t + '[name="' + q(el.name) + '"]');
+    for (const a of ['data-testid', 'data-test', 'aria-label', 'placeholder', 'title']) {
+      const x = el.getAttribute(a);
+      if (x) v.push(t + '[' + a + '="' + q(x) + '"]');
+    }
+    const principal = sel(el);
+    return [...new Set(v)].filter(x => x !== principal).slice(0, 5);
+  };
   const mandar = (o) => { try { window.zylosGravar(JSON.stringify(o)); } catch (e) {} };
   const campo = (el) => el && el.matches && el.matches('input:not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),textarea,select');
-  const preenchido = (el) => mandar({acao: 'digitar', seletor: sel(el), rotulo: rotulo(el), valor: el.value, senha: el.type === 'password'});
+  const preenchido = (el) => mandar({acao: 'digitar', seletor: sel(el), alternativos: alts(el), rotulo: rotulo(el), valor: el.value, senha: el.type === 'password'});
   document.addEventListener('change', e => { if (campo(e.target)) preenchido(e.target); }, true);
   document.addEventListener('click', e => {
     if (campo(e.target)) return;
     const el = (e.target.closest && e.target.closest('a,button,input,[role=button],[role=link],[onclick],label,summary')) || e.target;
-    mandar({acao: 'clicar', seletor: sel(el), rotulo: rotulo(el)});
+    mandar({acao: 'clicar', seletor: sel(el), alternativos: alts(el), rotulo: rotulo(el)});
   }, true);
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && campo(e.target) && e.target.tagName !== 'TEXTAREA') {
@@ -69,10 +84,21 @@ pub enum Passo {
     Clicar {
         seletor: String,
         rotulo: String,
+        /// Outros seletores que já acharam o elemento (F65.13), tentados depois do primeiro.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        alternativos: Vec<String>,
+        /// Quando o passo está feito. Sem condição, o clique basta.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ate: Option<Condicao>,
     },
     Digitar {
         seletor: String,
         rotulo: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        alternativos: Vec<String>,
+        /// Sem condição, o passo termina quando o campo fica com o texto digitado.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ate: Option<Condicao>,
         /// Texto comum. Vazio quando é segredo.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         valor: Option<String>,
@@ -83,6 +109,20 @@ pub enum Passo {
     Tecla {
         tecla: String,
     },
+}
+
+/// Como saber que um passo terminou (F65.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Condicao {
+    /// O texto aparece na página.
+    Texto { texto: String },
+    /// O campo fica com este valor.
+    Valor { seletor: String, valor: String },
+    /// O endereço da página passa a conter isto.
+    Endereco { contem: String },
+    /// Aparece um arquivo novo com esta extensão na pasta (download terminado).
+    Download { pasta: String, extensao: String },
 }
 
 /// Nome do segredo a partir do rótulo do campo: "Senha do banco" → `senha_do_banco`.
@@ -126,10 +166,28 @@ fn passo_do_evento(v: &Value, segredos: &Segredos) -> Option<Passo> {
             t
         }
     };
+    // Seletor alternativo com dado sensível fica de fora, como o principal.
+    let alternativos: Vec<String> = v["alternativos"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|t| {
+                    !tipos_no_texto(t, segredos)
+                        .iter()
+                        .any(|x| TIPOS_PADRAO.contains(x))
+                })
+                .take(5)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     match v["acao"].as_str()? {
         "clicar" => Some(Passo::Clicar {
             seletor: txt("seletor"),
             rotulo: txt("rotulo"),
+            alternativos,
+            ate: None,
         }),
         "tecla" => Some(Passo::Tecla {
             tecla: txt("tecla"),
@@ -146,12 +204,16 @@ fn passo_do_evento(v: &Value, segredos: &Segredos) -> Option<Passo> {
                     segredo: Some(nome_segredo(&rotulo, &seletor)),
                     seletor,
                     rotulo,
+                    alternativos,
+                    ate: None,
                     valor: None,
                 }
             } else {
                 Passo::Digitar {
                     seletor,
                     rotulo,
+                    alternativos,
+                    ate: None,
                     valor: Some(valor),
                     segredo: None,
                 }
@@ -290,7 +352,9 @@ pub fn escrever_skill(
     for (i, p) in passos.iter().enumerate() {
         let linha = match p {
             Passo::Abrir { url } => format!("Abra `{url}`."),
-            Passo::Clicar { seletor, rotulo } => {
+            Passo::Clicar {
+                seletor, rotulo, ..
+            } => {
                 format!("Clique em \"{rotulo}\" (`{seletor}`).")
             }
             Passo::Digitar {
@@ -326,47 +390,251 @@ pub fn ler_passos(pasta: &Path) -> std::io::Result<Vec<Passo>> {
     serde_json::from_value(v["passos"].clone()).map_err(std::io::Error::other)
 }
 
+/// Grava só o `passos.json` de uma skill (depois de [`reproduzir_aprendendo`]).
+pub fn atualizar_passos(pasta: &Path, passos: &[Passo]) -> std::io::Result<()> {
+    std::fs::write(
+        pasta.join("passos.json"),
+        serde_json::to_vec_pretty(&json!({ "passos": passos })).map_err(std::io::Error::other)?,
+    )
+}
+
+/// Espera padrão de cada tentativa pela condição do passo.
+pub const ESPERA_CONDICAO: Duration = Duration::from_secs(10);
+
 /// Repete os passos numa aba. `segredo(nome)` dá o valor de cada segredo.
 pub async fn reproduzir(
     aba: &Aba,
     passos: &[Passo],
     segredo: &dyn Fn(&str) -> Option<String>,
 ) -> Resultado<()> {
-    for p in passos {
+    let mut copia = passos.to_vec();
+    reproduzir_aprendendo(aba, &mut copia, segredo, ESPERA_CONDICAO).await
+}
+
+/// Repete os passos e aprende (F65.13). Cada passo tenta o seletor, depois os alternativos e
+/// por fim o rótulo; só termina quando a condição dele vale (até `espera` por tentativa).
+/// Um alternativo que funcionou passa a ser o seletor do passo, e o antigo vira alternativo:
+/// grave `passos` de volta com [`atualizar_passos`]. O erro diz o passo e o que foi tentado,
+/// sem conteúdo da página.
+pub async fn reproduzir_aprendendo(
+    aba: &Aba,
+    passos: &mut [Passo],
+    segredo: &dyn Fn(&str) -> Option<String>,
+    espera: Duration,
+) -> Resultado<()> {
+    for (i, p) in passos.iter_mut().enumerate() {
         match p {
             Passo::Abrir { url } => {
                 aba.navegar(url).await?;
             }
-            Passo::Clicar { seletor, rotulo } => {
-                let el = match aba.localizar(Some(seletor), None).await {
-                    Ok(e) => e,
-                    Err(_) => aba.localizar(None, Some(rotulo)).await?,
-                };
-                aba.clicar(&el).await?;
+            Passo::Tecla { tecla } => aba.tecla(tecla).await?,
+            Passo::Clicar {
+                seletor,
+                rotulo,
+                alternativos,
+                ate,
+            } => {
+                let acao = Acao::Clicar;
+                tentar(
+                    aba,
+                    i,
+                    seletor,
+                    rotulo,
+                    alternativos,
+                    ate.as_ref(),
+                    &acao,
+                    espera,
+                )
+                .await?;
             }
             Passo::Digitar {
                 seletor,
                 rotulo,
+                alternativos,
+                ate,
                 valor,
                 segredo: nome,
             } => {
-                let texto = match (valor, nome) {
+                let texto = match (valor.as_ref(), nome.as_ref()) {
                     (Some(v), _) => v.clone(),
                     (None, Some(n)) => segredo(n).ok_or_else(|| {
                         ErroCdp::Protocolo(format!("falta o segredo {n} para repetir a rotina"))
                     })?,
                     (None, None) => String::new(),
                 };
-                let el = match aba.localizar(Some(seletor), None).await {
-                    Ok(e) => e,
-                    Err(_) => aba.localizar(None, Some(rotulo)).await?,
-                };
-                aba.digitar(&el, &texto, true).await?;
+                let acao = Acao::Digitar(texto);
+                tentar(
+                    aba,
+                    i,
+                    seletor,
+                    rotulo,
+                    alternativos,
+                    ate.as_ref(),
+                    &acao,
+                    espera,
+                )
+                .await?;
             }
-            Passo::Tecla { tecla } => aba.tecla(tecla).await?,
         }
     }
     Ok(())
+}
+
+enum Acao {
+    Clicar,
+    Digitar(String),
+}
+
+/// Onde o elemento foi achado.
+enum Achado {
+    Seletor(String),
+    Rotulo,
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "função interna do laço; agrupar em struct só mudaria o nome"
+)]
+async fn tentar(
+    aba: &Aba,
+    indice: usize,
+    seletor: &mut String,
+    rotulo: &str,
+    alternativos: &mut Vec<String>,
+    ate: Option<&Condicao>,
+    acao: &Acao,
+    espera: Duration,
+) -> Resultado<()> {
+    let mut candidatos: Vec<Achado> = std::iter::once(seletor.clone())
+        .chain(alternativos.iter().cloned())
+        .filter(|s| !s.trim().is_empty())
+        .map(Achado::Seletor)
+        .collect();
+    if !rotulo.trim().is_empty() {
+        candidatos.push(Achado::Rotulo);
+    }
+    if let Some(Condicao::Download { pasta, .. }) = ate {
+        aba.comando(
+            "Page.setDownloadBehavior",
+            json!({"behavior": "allow", "downloadPath": pasta}),
+        )
+        .await?;
+    }
+    let mut achou_algum = false;
+    for c in candidatos {
+        let el = match &c {
+            Achado::Seletor(s) => aba.localizar(Some(s), None).await,
+            Achado::Rotulo => aba.localizar(None, Some(rotulo)).await,
+        };
+        let Ok(el) = el else { continue };
+        achou_algum = true;
+        let antes = match ate {
+            Some(Condicao::Download { pasta, .. }) => arquivos(pasta),
+            _ => Vec::new(),
+        };
+        let condicao = match (ate, acao) {
+            (Some(c), _) => Some(c.clone()),
+            (None, Acao::Digitar(t)) => match &c {
+                Achado::Seletor(s) => Some(Condicao::Valor {
+                    seletor: s.clone(),
+                    valor: t.clone(),
+                }),
+                Achado::Rotulo => None,
+            },
+            (None, Acao::Clicar) => None,
+        };
+        match acao {
+            Acao::Clicar => aba.clicar(&el).await?,
+            Acao::Digitar(t) => aba.digitar(&el, t, true).await?,
+        }
+        let feito = match &condicao {
+            None => true,
+            Some(cond) => esperar(aba, cond, &antes, espera).await?,
+        };
+        if feito {
+            if let Achado::Seletor(s) = c {
+                aprender(seletor, alternativos, s);
+            }
+            return Ok(());
+        }
+    }
+    Err(ErroCdp::Protocolo(if achou_algum {
+        format!(
+            "passo {}: o elemento foi achado, mas a condição de fim não aconteceu",
+            indice + 1
+        )
+    } else {
+        format!(
+            "passo {}: não achei o elemento por nenhum seletor nem pelo rótulo",
+            indice + 1
+        )
+    }))
+}
+
+/// O seletor que funcionou vira o principal; o antigo fica como alternativo.
+fn aprender(seletor: &mut String, alternativos: &mut Vec<String>, funcionou: String) {
+    if *seletor == funcionou {
+        return;
+    }
+    alternativos.retain(|a| *a != funcionou);
+    let antigo = std::mem::replace(seletor, funcionou);
+    alternativos.insert(0, antigo);
+    alternativos.truncate(5);
+}
+
+fn arquivos(pasta: &str) -> Vec<String> {
+    std::fs::read_dir(pasta)
+        .map(|l| {
+            l.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn esperar(
+    aba: &Aba,
+    cond: &Condicao,
+    antes: &[String],
+    espera: Duration,
+) -> Resultado<bool> {
+    let fim = tokio::time::Instant::now() + espera;
+    loop {
+        if vale(aba, cond, antes).await? {
+            return Ok(true);
+        }
+        if tokio::time::Instant::now() >= fim {
+            return Ok(false);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// A condição vale agora?
+async fn vale(aba: &Aba, cond: &Condicao, antes: &[String]) -> Resultado<bool> {
+    let js = |v: &str| serde_json::to_string(v).unwrap_or_else(|_| "\"\"".into());
+    let expr = match cond {
+        Condicao::Texto { texto } => format!(
+            "(document.body ? document.body.innerText : '').includes({})",
+            js(texto)
+        ),
+        Condicao::Valor { seletor, valor } => format!(
+            "(() => {{ const e = document.querySelector({}); return !!e && e.value === {}; }})()",
+            js(seletor),
+            js(valor)
+        ),
+        Condicao::Endereco { contem } => format!("location.href.includes({})", js(contem)),
+        Condicao::Download { pasta, extensao } => {
+            let ext = extensao.trim_start_matches('.').to_lowercase();
+            return Ok(arquivos(pasta).iter().any(|n| {
+                !antes.contains(n)
+                    && n.to_lowercase().ends_with(&format!(".{ext}"))
+                    && !n.ends_with(".crdownload")
+            }));
+        }
+    };
+    // Durante a troca de página o contexto some: conta como "ainda não".
+    Ok(aba.avaliar(&expr).await.ok().and_then(|v| v.as_bool()) == Some(true))
 }
 
 #[cfg(test)]
@@ -387,7 +655,9 @@ mod testes {
                 seletor: "#senha".into(),
                 rotulo: "Senha do banco".into(),
                 valor: None,
-                segredo: Some("senha_do_banco".into())
+                segredo: Some("senha_do_banco".into()),
+                alternativos: Vec::new(),
+                ate: None,
             }
         );
         let cpf = passo_do_evento(
@@ -415,9 +685,45 @@ mod testes {
             p,
             Passo::Clicar {
                 seletor: "#x".into(),
-                rotulo: "campo".into()
+                rotulo: "campo".into(),
+                alternativos: Vec::new(),
+                ate: None,
             }
         );
+    }
+
+    #[test]
+    fn alternativo_sensivel_fica_de_fora_e_o_que_funcionou_vira_principal() {
+        let p = passo_do_evento(
+            &json!({"acao": "clicar", "seletor": "#a", "rotulo": "Ok",
+                    "alternativos": ["button[title=\"529.982.247-25\"]", "button[name=\"ok\"]"]}),
+            &Segredos::novo(),
+        )
+        .unwrap();
+        let Passo::Clicar { alternativos, .. } = &p else {
+            panic!("{p:?}")
+        };
+        assert_eq!(alternativos, &vec!["button[name=\"ok\"]".to_string()]);
+        let mut sel = "#a".to_string();
+        let mut alts = vec!["#b".to_string(), "#c".to_string()];
+        aprender(&mut sel, &mut alts, "#c".into());
+        assert_eq!(sel, "#c");
+        assert_eq!(alts, vec!["#a".to_string(), "#b".to_string()]);
+        let v = serde_json::to_value(Passo::Clicar {
+            seletor: "#x".into(),
+            rotulo: "X".into(),
+            alternativos: Vec::new(),
+            ate: Some(Condicao::Texto {
+                texto: "Pronto".into(),
+            }),
+        })
+        .unwrap();
+        assert_eq!(v["ate"], json!({"tipo": "texto", "texto": "Pronto"}));
+        // passos.json antigo (sem os campos novos) continua legível.
+        let velho: Passo =
+            serde_json::from_value(json!({"acao": "clicar", "seletor": "#x", "rotulo": "X"}))
+                .unwrap();
+        assert!(matches!(velho, Passo::Clicar { ate: None, .. }));
     }
 
     #[test]
@@ -431,6 +737,8 @@ mod testes {
                     rotulo: "".into(),
                     valor: Some("x".into()),
                     segredo: None,
+                    alternativos: Vec::new(),
+                    ate: None,
                 },
             );
         }

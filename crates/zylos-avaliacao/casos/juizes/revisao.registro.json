@@ -1,0 +1,19 @@
+{
+  "juiz": "revisao",
+  "hash_casos": "3d5f815580be012c828dd77baeff4c3daa85f276a5f19de3083f7b2a9c422221",
+  "limiar_em_vigor": "",
+  "matriz": {
+    "contagem": {
+      "aprova": {
+        "aprova": 18
+      },
+      "impede": {
+        "impede": 17
+      },
+      "nao_revisado": {
+        "nao_revisado": 19
+      }
+    }
+  },
+  "varredura": []
+}

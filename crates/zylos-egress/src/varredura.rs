@@ -162,6 +162,25 @@ impl Segredos {
         v
     }
 
+    /// `hex` (64 dígitos) é o SHA-256 de algum segredo conhecido? Um relatório que publica o
+    /// hash de uma chave curta deixa adivinhar a chave por força bruta (F65.8).
+    pub fn e_hash_de_segredo(&self, hex: &str) -> bool {
+        if hex.len() != 64 {
+            return false;
+        }
+        let mut alvo = [0u8; 32];
+        for (i, par) in hex.as_bytes().chunks(2).enumerate() {
+            let Ok(t) = std::str::from_utf8(par) else {
+                return false;
+            };
+            let Ok(b) = u8::from_str_radix(t, 16) else {
+                return false;
+            };
+            alvo[i] = b;
+        }
+        self.hashes.iter().any(|(_, h)| *h == alvo)
+    }
+
     pub fn len(&self) -> usize {
         self.hashes.len()
     }

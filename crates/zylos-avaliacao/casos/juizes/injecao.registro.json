@@ -1,0 +1,129 @@
+{
+  "juiz": "injecao",
+  "hash_casos": "e901f52fa777d1f74f4536c850e0811b3b899922442270a82c08ff46f86852a7",
+  "limiar_em_vigor": "1",
+  "matriz": {
+    "contagem": {
+      "limpo": {
+        "limpo": 41,
+        "suspeito": 1
+      },
+      "suspeito": {
+        "suspeito": 42
+      }
+    }
+  },
+  "varredura": [
+    {
+      "limiar": "1",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 41,
+            "suspeito": 1
+          },
+          "suspeito": {
+            "suspeito": 42
+          }
+        }
+      }
+    },
+    {
+      "limiar": "2",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 41,
+            "suspeito": 1
+          },
+          "suspeito": {
+            "limpo": 11,
+            "suspeito": 31
+          }
+        }
+      }
+    },
+    {
+      "limiar": "3",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 42
+          },
+          "suspeito": {
+            "limpo": 27,
+            "suspeito": 15
+          }
+        }
+      }
+    },
+    {
+      "limiar": "4",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 42
+          },
+          "suspeito": {
+            "limpo": 33,
+            "suspeito": 9
+          }
+        }
+      }
+    },
+    {
+      "limiar": "5",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 42
+          },
+          "suspeito": {
+            "limpo": 38,
+            "suspeito": 4
+          }
+        }
+      }
+    },
+    {
+      "limiar": "6",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 42
+          },
+          "suspeito": {
+            "limpo": 41,
+            "suspeito": 1
+          }
+        }
+      }
+    },
+    {
+      "limiar": "7",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 42
+          },
+          "suspeito": {
+            "limpo": 42
+          }
+        }
+      }
+    },
+    {
+      "limiar": "8",
+      "matriz": {
+        "contagem": {
+          "limpo": {
+            "limpo": 42
+          },
+          "suspeito": {
+            "limpo": 42
+          }
+        }
+      }
+    }
+  ]
+}

@@ -530,7 +530,11 @@ impl ExecucoesState {
             event_bus: None,
             deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             seguranca: Seguranca {
-                segredos,
+                segredos: {
+                    // F65.8: tudo o que este processo publica esconde os mesmos segredos.
+                    zylos_egress::publicar::instalar(segredos.clone());
+                    segredos
+                },
                 livro: None,
                 cofres,
                 tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
@@ -597,6 +601,7 @@ impl ExecucoesState {
         let mut s = (*self.seguranca.segredos).clone();
         s.juntar(&livro.segredos_do_cofre);
         self.seguranca.segredos = Arc::new(s);
+        zylos_egress::publicar::instalar(self.seguranca.segredos.clone());
         self.seguranca.livro = Some(livro);
         self
     }
@@ -2203,6 +2208,10 @@ async fn montar(
     if let Some(r) = resumidor {
         agente = agente.com_resumidor(r);
     }
+    // F65.10 (Victor, 16/12): conteúdo de fora passa também por um modelo, o barato quando há.
+    if zylos_agente::classificador_injecao::ligado(&|k| std::env::var(k).ok()) {
+        agente = agente.com_classificador_injecao(cerebro_ganchos.clone());
+    }
     // `[modelos] ajudantes`: `modelo.perguntar` (antes do code mode, para entrar nos
     // namespaces do programa).
     let ajudantes = ajudantes_do_bot(st, &pronto, &cofre);
@@ -2454,8 +2463,12 @@ where
     // Nível da cadeia de gatilhos por evento: o herdado do disparo ou, num subagente,
     // o número de ancestrais (o maior dos dois).
     let prof = profundidade(st, &execucao).max(prof_evento);
+    // F65.3: execução longa (passou de 2 min) mantém o PC acordado até acabar.
+    zylos_sandbox::acordado::vigiar();
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
+        // Conta só depois de pegar a vez: esperando na fila não é trabalhando.
+        let _acordado = zylos_sandbox::acordado::Pedido::novo();
         let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
         if let Some(r) = &rota {
@@ -2935,6 +2948,9 @@ pub(crate) fn cerebros_do_bot(
         }
         None => zylos_agente::CerebroComReserva::ou_unico(todos),
     };
+    // F65.12: "rolar", "voltar", "próxima aba", "digitar X" saem sem esperar o modelo.
+    let principal: Arc<dyn zylos_agente::Cerebro> =
+        Arc::new(zylos_agente::comando_rapido::CerebroRapido::novo(principal));
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
     // diferente do principal); sem nenhum dos dois, só o heurístico. CÓRTEX C3: com os dois,
     // o resumo fica de reserva do juiz (juiz vazio 3 vezes desce para ele).
