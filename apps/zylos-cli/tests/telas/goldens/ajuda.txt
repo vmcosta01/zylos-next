@@ -41,6 +41,7 @@ Commands:
   acp               Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
   citacoes          Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
   processo          Acompanha um processo pelo DataJud: movimentações novas e alertas
+  jurisprudencia    Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
   provas-juridicas  Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
   prescricao        Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
   sustenta          Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal

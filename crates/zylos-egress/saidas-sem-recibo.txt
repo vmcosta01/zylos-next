@@ -41,6 +41,7 @@ apps/zylos-gateway/src/crawl_api.rs  # Faz rastreamento e busca pública na web 
 apps/zylos-gateway/src/federation_api.rs  # Consulta status e versão de nós federados públicos.
 crates/zylos-agente/src/cerebro.rs  # Só guarda o cliente HTTP; o envio ao provedor passa por zylos_pensar::conversar, que grava o recibo.
 crates/zylos-evolucao/src/experimento/bots.rs  # Só guarda o cliente HTTP; o envio ao provedor passa por zylos_pensar::perguntar, que grava o recibo (linguas::recibo_saida).
+apps/zylos-cli/src/sustenta.rs  # Só cria o cliente HTTP; o envio ao provedor passa por zylos_pensar::perguntar, que grava o recibo (linguas::recibo_saida).
 crates/zylos-ferramentas/src/mcp_oauth.rs  # Realiza fluxo OAuth (registro, discovery e token) contra endpoints públicos de autorização.
 crates/zylos-integrations/src/oauth/mod.rs  # Apenas constrói o cliente HTTP usado para trocas de token OAuth padrão.
 crates/zylos-mods/src/caixa.rs  # Baixa caixas e scripts de módulos públicos da rede.
