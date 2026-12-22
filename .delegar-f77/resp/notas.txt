@@ -120,3 +120,8 @@ Nova rodada (22:12, prompt curto reescrito):
 - s1.md -> resp/s1.md: gpt-6-astra[1m] (o servidor informa gpt-6.3-astra), ~40 s, sem erro. Entrada 19990 / saida 8: "NADA A SIMPLIFICAR".
 - s2.md -> resp/s2.md: gpt-6-astra[1m], ~6 s, sem erro de chamada, mas a GhostCLI contou so 60 tokens de entrada (o pedido tem 61 KB, ~18 mil tokens): a resposta nao corresponde ao pedido (um BUSCAR/TROCAR sem efeito em apps/zylos-cli/src/main.rs, com o "===" de cabecalho torto). Descartada -> reserva.
   resp/s2s.md: claude-sonnet-5-5 (prompt curto diferente), ~16 s, sem erro. Entrada 18644 / saida 7: "NADA A SIMPLIFICAR".
+
+--- Rodada 10 (revisao final; anexo = so o pedido; em paralelo a partir de 22:17:09, limite 900 s) ---
+- f1.md -> resp/f1.md: claude-opus-5-5 (o servidor informou "claude-opus-5-6"), ~86 s, sem erro. Entrada 22723 / saida 1330. Fala do diff (cita chat.rs, decisor_sombra.rs, lib.rs, portao.rs, registro.rs, sombra.rs).
+- f2.md -> resp/f2.md: claude-opus-5-5 (servidor: "claude-opus-5-6"), ~98 s, sem erro. Entrada 15615 / saida 1981. Fala do diff (cita decisor.rs, injecao.rs, juiz.rs, lib.rs, roteador.rs, triage.rs, triagem.rs).
+Tokens de entrada compativeis com o tamanho dos pedidos (75 KB e 52 KB). Reserva Fable nao foi necessaria.
