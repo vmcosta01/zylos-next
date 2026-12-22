@@ -46,6 +46,7 @@ mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
+mod jurisprudencia;
 mod login;
 mod lote;
 mod mcp;
@@ -355,6 +356,8 @@ enum Commands {
     Citacoes(citacoes::ArgsCitacoes),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
     Processo(processo::ArgsProcesso),
+    /// Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
+    Jurisprudencia(jurisprudencia::ArgsJurisprudencia),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
     /// Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
@@ -564,6 +567,7 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Decisor(_)
             | Commands::Citacoes(_)
  | Commands::Processo(_)
+            | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
             | Commands::Prescricao(_)
             | Commands::Sustenta(_)
@@ -697,6 +701,9 @@ async fn principal() -> Result<()> {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
+        Commands::Jurisprudencia(a) => {
+            std::process::exit(jurisprudencia::rodar(a, cli.format == "json").await?)
+        }
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }

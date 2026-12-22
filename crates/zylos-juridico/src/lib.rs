@@ -58,6 +58,7 @@ pub mod prescricao_regras;
 pub mod prosa;
 pub mod protocolo;
 pub mod prova;
+pub mod tjes;
 pub mod verificar;
 pub mod vigencia;
 pub mod voz;
