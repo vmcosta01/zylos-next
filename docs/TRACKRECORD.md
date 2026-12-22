@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F78)
+# TRACKRECORD — Plano zylos 100% (F13 a F79)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 356 com código no master esperando teste real; 239 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 58 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11))
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1058 tarefas auditadas; 356 com código no master esperando teste real; 256 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 59 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) e o plano da F79)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -129,8 +129,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
+| F79 Lições da construção e novidades do Claude | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1041** | **441** | **356** | **239** | | |
+| **Total** | **1058** | **441** | **356** | **256** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1726,6 +1727,29 @@ Aprovada pelo Victor em 2026-12-22 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em crates/zy… | ⬜ | — | — | — |
 | 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sob… | ⬜ | — | — | — |
 | 78.15 | Piloto: repositório vira conjunto de skills ligadas (método do arXiv 2609.02749)… | ⬜ | — | — | — |
+
+### F79 — Lições da construção e novidades do Claude
+Aprovada pelo Victor em 2026-12-22 (17 itens). Plano: `docs/PLANO-100.md`, seção F79.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 79.1 | Revisão conjunta do lote em crates/zylos-prs: antes do CI, junta os arquivos to… | ⬜ | — | — | — |
+| 79.2 | Prazo para CI que não começa, em crates/zylos-prs: verificação na fila além do… | ⬜ | — | — | — |
+| 79.3 | Reação do laço do agente a falha do modelo (crates/zylos-agente, crates/zylos-p… | ⬜ | — | — | — |
+| 79.4 | Fechar fase só com prova: conferência em xtask que aponta fase dada como pronta… | ⬜ | — | — | — |
+| 79.5 | Trabalho duplicado, em crates/zylos-empresa e no coordenador: antes de abrir co… | ⬜ | — | — | — |
+| 79.6 | Vigia de disco e memória do PC: leitura do espaço livre por unidade e da memóri… | ⬜ | — | — | — |
+| 79.7 | Caixa do que só a pessoa pode fazer, por projeto: guarda o pedido, a origem e o… | ⬜ | — | — | — |
+| 79.8 | Atualizar sem derrubar trabalho (apps/zylos-desktop): "Reiniciar agora" e a ins… | ⬜ | — | — | — |
+| 79.9 | Busca em todas as conversas: índice FTS5 do texto das mensagens, com projeto, d… | ⬜ | — | — | — |
+| 79.10 | Ordens permanentes do coordenador: regras guardadas por projeto (quantas conver… | ⬜ | — | — | — |
+| 79.11 | Modelo por papel em cada projeto: escrever, revisar, auditar e tarefa simples,… | ⬜ | — | — | — |
+| 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não cons… | ⬜ | — | — | — |
+| 79.13 | Recado entre projetos: envio e recebimento com a aprovação da pessoa, texto tra… | ⬜ | — | — | — |
+| 79.14 | Código de verificação com aprovação: procura o código só no e-mail autorizado e… | ⬜ | — | — | — |
+| 79.15 | Eventos de servidores MCP como gatilho: assinatura do evento, limite por minuto… | ⬜ | — | — | — |
+| 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o qu… | ⬜ | — | — | — |
+| 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecid… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -6070,3 +6094,10 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 
 - 2026-12-22 teste real no PC (exemplo `13_achar_na_tela`, prints de Calculadora, Bloco de Notas e Paint, sem dado pessoal; nada no repo). Rodada 1: 0 de 12 certos, por dois defeitos: a GhostCLI descarta a imagem sem avisar (6 modelos responderam "sem imagem") e o Gemini responde na escala 0..1000, que o zylos lia como pixels. Corrigido (pedido e conversão em 0..1000; `{"sem_imagem": true}` vira erro). Rodada 2 com `gemini-2.5-flash`: 11 de 12 pontos certos, 1 duvidoso ("a paleta de cores" apontou o botão de editar cores), 0 errados; 3 de 3 "não encontrei" corretos; 2,6 s por busca. Com a GhostCLI (Sonnet 5.5): 15 de 15 buscas dão o erro "o modelo não recebeu o print" em vez de ponto inventado. Falta provar: outro modelo com visão, o clique em si.
 - Revisão dos commits da escala e do exemplo por gpt-6-astra (GhostCLI; a escrita foi do Claude): aplicados `sem_imagem` antes de `nao_encontrado`, print vazio vira erro e o juiz do exemplo compara a primeira palavra; descartados borda 1000 (já vira o último pixel) e aspas na descrição (o pedido é texto, não JSON).
+
+### 2026-12-22 — F79 (plano): lições da construção e novidades do Claude
+
+- ✅ Lições registradas na construção e novidades oficiais do Claude Code e do Claude Desktop comparadas com o código do master `8447a493` e com o plano F13 a F78; ficaram só os itens sem código e sem fase.
+- ✅ Repetição com o plano conferida pelo Fable 5.2 via GhostCLI: nenhum item igual; os parecidos entraram como delta (39.13, 39.15, 59.1, 65.2, 34.12, 78.13).
+- ✅ Texto da fase revisado pelo Fable 5.2: 6 apontamentos aplicados (79.1, 79.3, 79.6, 79.9, 79.10 e 79.14).
+- Aprovada pelo Victor em 2026-12-22 (17 itens, os 9 P1 primeiro). Plano em `docs/PLANO-100.md` (F79) e linhas ⬜ no TRACKRECORD.
