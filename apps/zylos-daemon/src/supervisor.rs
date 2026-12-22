@@ -213,6 +213,9 @@ fn escolher_espera(esperas: &[Duration], quedas_consecutivas: u32) -> Duration {
 enum Fim {
     /// Pediram para o daemon parar.
     Parar,
+    /// F39.50: o gateway saiu sozinho com 0, 4 ou 5 (alguém pediu a parada direto a ele):
+    /// não reinicia.
+    Parou(String),
     /// O gateway caiu ou travou.
     Queda(String),
     /// Há um binário novo em `pasta_atualizacao`.
@@ -341,6 +344,17 @@ pub async fn rodar(
                             })
                             .await;
                             info!("gateway encerrado; daemon parando");
+                            return Ok(());
+                        }
+                        Fim::Parou(m) => {
+                            remover_anuncio_se_nosso(&cfg.arquivo_anuncio, Some(gw.pid)).await;
+                            atualizar_estado(&estado, |e| {
+                                e.situacao = Situacao::Parado;
+                                e.ultimo_erro = Some(m.clone());
+                                e.pid = None;
+                            })
+                            .await;
+                            info!("{m}; daemon parando sem reiniciar");
                             return Ok(());
                         }
                         Fim::Queda(m) => {
@@ -548,6 +562,20 @@ async fn binario_novo(cfg: &ConfigSupervisor) -> Option<PathBuf> {
     }
 }
 
+/// F39.50: o código de saída do gateway vira [`Fim`]. 0, 4 e 5 foram pedidos (parada limpa,
+/// segundo sinal, prazo esgotado) e não reiniciam; outro código ou morte por sinal é queda.
+fn fim_da_saida(pid: u32, codigo: Option<i32>) -> Fim {
+    let msg = match codigo {
+        Some(c) => format!("o gateway (pid {pid}) saiu com código {c}"),
+        None => format!("o gateway (pid {pid}) foi morto por sinal"),
+    };
+    if zylos_contrato::gateway::saida::classificar(codigo).reiniciar() {
+        Fim::Queda(msg)
+    } else {
+        Fim::Parou(msg)
+    }
+}
+
 /// Vigia até o gateway cair, travar, chegar binário novo ou pedirem para parar.
 async fn vigiar_gateway(
     cfg: &ConfigSupervisor,
@@ -573,8 +601,10 @@ async fn vigiar_gateway(
         }
         tokio::select! {
             r = gw.filho.wait() => {
-                let como = r.map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
-                return Fim::Queda(format!("o gateway (pid {}) saiu: {como}", gw.pid));
+                return match r {
+                    Ok(status) => fim_da_saida(gw.pid, status.code()),
+                    Err(e) => Fim::Queda(format!("o gateway (pid {}) saiu: {e}", gw.pid)),
+                };
             }
             r = parar.changed() => {
                 if r.is_err() || pediram_parar(parar) { return Fim::Parar; }
@@ -1268,5 +1298,15 @@ mod tests {
         assert_eq!(escolher_espera(&esperas, 3), Duration::from_secs(4));
         assert_eq!(escolher_espera(&esperas, 100), Duration::from_secs(4));
         assert_eq!(escolher_espera(&[], 5), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn fim_da_saida_so_reinicia_em_queda() {
+        for c in [0, 4, 5] {
+            assert!(matches!(fim_da_saida(42, Some(c)), Fim::Parou(_)), "{c}");
+        }
+        for c in [Some(1), Some(101), None] {
+            assert!(matches!(fim_da_saida(42, c), Fim::Queda(_)), "{c:?}");
+        }
     }
 }
