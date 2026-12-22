@@ -252,6 +252,10 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
             erros_teste.push(e.to_string());
         }
         esperar_quieto(s).await;
+        match nomes_na_navegacao(s, tab).await {
+            Ok(v) => erros_teste.extend(v),
+            Err(e) => erros_teste.push(format!("nomes da navegação: {e}")),
+        }
         let tempo_ms = inicio.elapsed().as_millis() as u64;
         if let Some(axe) = &axe {
             match acessibilidade(s, axe).await {
@@ -293,7 +297,7 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
 
         abas.push(Aba {
             classe,
-            chave: tab.i18n_key(),
+            chave: tab.chave(),
             erros_console: erros_de_console(&console),
             requisicoes: requisicoes(&rede, gateway),
             erros_teste,
@@ -313,6 +317,41 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         abas.push(jornadas(s, gateway, axe.as_deref(), saida).await?);
     }
     Ok(abas)
+}
+
+/// O item da barra lateral mostra o nome da aba, e nenhum texto da barra ou do cabeçalho é uma
+/// chave crua (`tab.chat`), que é o que o `I18n::t` devolve quando não acha a tradução.
+async fn nomes_na_navegacao(s: &Sessao, tab: Tab) -> Result<Vec<String>> {
+    let v = s
+        .script(
+            r"const item = document.querySelector(arguments[0]);
+              const cruas = [];
+              for (const raiz of document.querySelectorAll('nav.collapsible-sidebar, header')) {
+                const textos = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+                while (textos.nextNode()) {
+                  const t = textos.currentNode.data.trim();
+                  if (/^(tab|area|nav|health|error|empty|theme|agent|app)(\.[a-z_]+)+$/.test(t)) cruas.push(t);
+                }
+              }
+              return { nome: item ? item.textContent.trim() : null, cruas };",
+            vec![json!(format!(
+                ".sidebar-item.{} .item-label",
+                tab.css_class()
+            ))],
+        )
+        .await?;
+    let mut erros = Vec::new();
+    if v["nome"] != tab.nome() {
+        erros.push(format!(
+            "a barra lateral mostra {} em vez de {:?}",
+            v["nome"],
+            tab.nome()
+        ));
+    }
+    if v["cruas"].as_array().is_none_or(|c| !c.is_empty()) {
+        erros.push(format!("chaves sem tradução na navegação: {}", v["cruas"]));
+    }
+    Ok(erros)
 }
 
 /// Quanto tempo o cockpit fica parado no Chat no fim, procurando consultas que vazaram.

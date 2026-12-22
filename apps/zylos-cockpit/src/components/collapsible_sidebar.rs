@@ -251,7 +251,7 @@ pub fn CollapsibleSidebar(
                                                         aria-current=move || is_active.get().then_some("page")
                                                     >
                                                         <span class="item-icon"><i class=format!("ph ph-{}", tab_icon(tab)) aria-hidden="true"></i></span>
-                                                        <span class="item-label">{move || i18n.t(tab.i18n_key())}</span>
+                                                        <span class="item-label">{tab.nome()}</span>
                                                         {tab.experimental().then(|| view! { <span class="lat-beta">"beta"</span> })}
                                                         {selo(tab)}
                                                     </button>
