@@ -131,6 +131,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
 | **Total** | **1026** | **423** | **321** | **277** | | |
 
+A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
+
 ---
 
 ## Tarefas por fase
@@ -5737,3 +5739,4 @@ Passada só de documentação sobre o master `7c5295e0`, com a fila de merge vaz
 - Estavam ⬜ e têm código, conferido: F39.11 (memória mascara senha ao gravar e ao ler, teste `senha_nunca_fica_guardada`), C11 (canário da 63.7), C14 (citação conferida da 63.4), C18 (rotina por demonstração da 35.9) e 53.2 (até 3 dumps com XML inteiro em `mobile.rs`). Viraram 🟡.
 - Saíram as duas linhas antigas repetidas de "Status geral". O resumo foi recontado pelas linhas: 1026 tarefas, 423 ✅, 321 🟡, 277 ⬜, 3 🔵, 2 ➖. F53, F65 e F67 passam de ⬜ para 🔵 no resumo (já têm itens com código); F59 passa a 🟡 (não tem item sem código).
 - Não mexi nos itens que outras conversas estão resgatando (F65, F66, F53, F39 e 68.1): eles mudam pelos próprios PRs.
+- Revisão por outro modelo (Opus 5.5 pela GhostCLI, workflow `delegar`, em 3 partes): nenhum status errado nem tabela quebrada. Os achados de "F19 e F39 não somam" vinham dos itens ➖ sem coluna própria; ficou uma nota explicando abaixo do resumo. Os demais pediam citar teste por frase, o que já está no log de cada item.
