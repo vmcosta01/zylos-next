@@ -19,7 +19,7 @@ use zylos_juridico::indice_autos::{Entrada, Local};
 pub struct ArgsAutos {
     /// O PDF dos autos
     pub arquivo: PathBuf,
-    /// Grava os SHA-256 do PDF e de cada peça em <arquivo>.hashes.json; se já existe, compara e diz o que mudou
+    /// Grava os SHA-256 do PDF e de cada peça em `<arquivo>.hashes.json`; se já existe, compara e diz o que mudou
     #[arg(long)]
     pub hashes: bool,
     /// Mostra o índice página a página
