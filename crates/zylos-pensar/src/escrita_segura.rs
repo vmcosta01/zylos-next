@@ -102,6 +102,23 @@ fn gravar_atomico_com(
     }
 }
 
+fn gravar_temporario(tmp_caminho: &Path, caminho: &Path, conteudo: &[u8]) -> io::Result<()> {
+    let mut arquivo = fs::File::create(tmp_caminho)?;
+    std::io::Write::write_all(&mut arquivo, conteudo)?;
+    // O arquivo novo herda as permissões do que substitui (um script continua executável).
+    if let Ok(m) = fs::metadata(caminho) {
+        arquivo.set_permissions(m.permissions())?;
+    }
+    arquivo.sync_all()
+}
+
+/// Arquivo preso por outro programa: acesso negado e, no Windows, violação de
+/// compartilhamento (32) ou de trava (33), que o Rust não traduz para `PermissionDenied`.
+fn preso(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied
+        || (cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)))
+}
+
 fn gravar_e_tentar_rename(
     tmp_caminho: &Path,
     caminho: &Path,
@@ -110,16 +127,29 @@ fn gravar_e_tentar_rename(
     renomear: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
     esperar: &mut dyn FnMut(Duration),
 ) -> Result<(), ErroEscrita> {
-    let mut arquivo = fs::File::create(tmp_caminho)?;
-    std::io::Write::write_all(&mut arquivo, conteudo)?;
-    arquivo.sync_all()?;
-    drop(arquivo);
+    let mut espera_ms = 50u64;
+    // F65.1: o antivírus ou o indexador também prendem o temporário recém-criado.
+    for tentativa in 0..tentativas {
+        match gravar_temporario(tmp_caminho, caminho, conteudo) {
+            Ok(()) => break,
+            Err(e) if preso(&e) && tentativa + 1 < tentativas => {
+                esperar(Duration::from_millis(espera_ms));
+                espera_ms = (espera_ms * 2).min(1000);
+            }
+            Err(e) if preso(&e) => {
+                return Err(ErroEscrita::Preso {
+                    caminho: caminho.to_path_buf(),
+                })
+            }
+            Err(e) => return Err(ErroEscrita::Io(e)),
+        }
+    }
 
     let mut espera_ms = 50u64;
     for tentativa in 0..tentativas {
         match renomear(tmp_caminho, caminho) {
             Ok(()) => return Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            Err(e) if preso(&e) => {
                 if tentativa + 1 >= tentativas {
                     return Err(ErroEscrita::Preso {
                         caminho: caminho.to_path_buf(),
@@ -829,6 +859,16 @@ mod testes {
         assert_eq!(esperas, vec![50, 100, 200]);
 
         limpar(&dir);
+    }
+
+    #[test]
+    fn arquivo_preso_pelo_windows_espera() {
+        assert!(preso(&io::Error::new(io::ErrorKind::PermissionDenied, "x")));
+        // 32 e 33 são violação de compartilhamento e de trava no Windows; no unix, 5 é EIO.
+        for codigo in [5, 32, 33] {
+            assert_eq!(preso(&io::Error::from_raw_os_error(codigo)), cfg!(windows));
+        }
+        assert!(!preso(&io::Error::new(io::ErrorKind::NotFound, "x")));
     }
 
     #[test]

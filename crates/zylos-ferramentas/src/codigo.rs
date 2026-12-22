@@ -625,7 +625,11 @@ impl Ferramenta for Executar {
             memoria_bytes: self.op.memoria_bytes,
             rede: saida_rede.as_ref().map(|s| s.rede.clone()),
         };
+        // F65.2: código do bot conta no orçamento de processos pesados da máquina.
+        let vaga = crate::fundo::vaga_pesada(format!("codigo.executar ({})", executor.nome()), ctx)
+            .await?;
         let r = executor.executar(&pedido).await;
+        drop(vaga);
         let registros = match saida_rede {
             Some(s) => Some(s.encerrar().await),
             None => None,
@@ -946,6 +950,7 @@ impl Ferramenta for TestesIsolados {
             .escolher(Linguagem::Bash)
             .await
             .map_err(erro_ferramenta)?;
+        let _vaga = crate::fundo::vaga_pesada(format!("testes ({})", executor.nome()), ctx).await?;
         let inicio = std::time::Instant::now();
         let r = executor
             .executar(&PedidoExecucao {

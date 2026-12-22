@@ -589,6 +589,17 @@ pub trait Ferramenta: Send + Sync {
     ) -> Option<String> {
         None
     }
+
+    /// Como [`Ferramenta::aprovacao_pelo_alvo`], sabendo a execução (a aba do navegador é por
+    /// execução, F65.14). O padrão ignora a execução.
+    async fn aprovacao_pelo_alvo_na_execucao(
+        &self,
+        _execucao: &str,
+        argumentos: &Value,
+        cancelar: &Cancelamento,
+    ) -> Option<String> {
+        self.aprovacao_pelo_alvo(argumentos, cancelar).await
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -820,11 +831,13 @@ impl Registro {
     pub async fn aprovacao_pelo_alvo(
         &self,
         nome: &str,
+        execucao: &str,
         argumentos: &Value,
         cancelar: &Cancelamento,
     ) -> Option<String> {
         let f = self.entradas.get(nome)?.ferramenta.clone();
-        f.aprovacao_pelo_alvo(argumentos, cancelar).await
+        f.aprovacao_pelo_alvo_na_execucao(execucao, argumentos, cancelar)
+            .await
     }
 
     /// Só as ferramentas que `permite` aceita.

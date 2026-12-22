@@ -60,12 +60,21 @@ pub struct Linha {
 }
 
 /// Uma proposta de mudança do propositor.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Proposta {
     /// O que a mudança pretende conseguir.
     pub descricao: String,
     /// Blocos de troca a aplicar.
     pub blocos: Vec<Bloco>,
+    /// F65.9: o problema que ataca.
+    #[serde(default)]
+    pub problema: String,
+    /// F65.9: por que deveria melhorar a nota.
+    #[serde(default)]
+    pub porque: String,
+    /// F65.9: nota que o propositor espera.
+    #[serde(default)]
+    pub previsao: Option<f64>,
 }
 
 /// Uma troca de estratégia pedida porque o laço empacou (F43.17).
@@ -93,11 +102,17 @@ pub struct Contexto<'a> {
     pub arquivos: Vec<(String, String)>,
     /// Direção nova a seguir depois de uma troca de estratégia (F43.17).
     pub direcao: Option<&'a str>,
+    /// F65.9: tentativas lembradas de noites e modelos anteriores (e desta noite).
+    pub memoria: &'a [super::memoria::Tentativa],
 }
 
 /// Quem propõe as mudanças de cada tentativa.
 #[async_trait]
 pub trait Propositor: Send + Sync {
+    /// Nome para a memória (bot ou modelo).
+    fn nome(&self) -> String {
+        "propositor".into()
+    }
     /// Devolve uma proposta ou o motivo do erro.
     async fn propor(&self, c: &Contexto<'_>) -> Result<Proposta, String>;
 }
@@ -381,6 +396,45 @@ fn registrar_recusa(
     gravar_saidas(pasta, r)
 }
 
+/// F65.9: anota na memória as linhas do diário que ainda não foram (a base fica de fora).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "função interna do laço; agrupar em struct só mudaria o nome"
+)]
+fn anotar_novas(
+    r: &Relatorio,
+    anotadas: &mut usize,
+    propostas: &std::collections::HashMap<u32, Proposta>,
+    quem: &str,
+    memoria: &mut Vec<super::memoria::Tentativa>,
+    pasta: &Path,
+) {
+    while *anotadas < r.linhas.len() {
+        let l = &r.linhas[*anotadas];
+        *anotadas += 1;
+        if l.desfecho == Desfecho::Base {
+            continue;
+        }
+        let p = propostas.get(&l.n);
+        let t = super::memoria::Tentativa {
+            quando: chrono::Utc::now().to_rfc3339(),
+            ramo: r.ramo.clone(),
+            propositor: quem.to_string(),
+            n: l.n,
+            problema: p.map(|p| p.problema.clone()).unwrap_or_default(),
+            porque: p.map(|p| p.porque.clone()).unwrap_or_default(),
+            previsao: p.and_then(|p| p.previsao),
+            medido: l.nota,
+            desfecho: texto_do_desfecho(&l.desfecho),
+            descricao: l.descricao.clone(),
+        };
+        if let Err(e) = super::memoria::anotar(pasta, &t) {
+            tracing::warn!(erro = %e, "memória do experimento");
+        }
+        memoria.push(t);
+    }
+}
+
 /// Tabela markdown do relatório: uma linha por tentativa.
 pub fn tabela_markdown(r: &Relatorio) -> String {
     let mut t = String::from(
@@ -496,6 +550,10 @@ pub async fn rodar(
         trocas: Vec::new(),
     };
 
+    // F65.9: a memória é lida antes da primeira ação (de noites e modelos anteriores).
+    let mut memoria = super::memoria::ler(pasta_saida);
+    let quem = bots.propositor.nome();
+
     // Linha 0: a base.
     let base = match medir(alvo, raiz) {
         Medida::Nota { valor, .. } => valor,
@@ -521,7 +579,17 @@ pub async fn rodar(
     let mut erros_seguidos: u32 = 0;
     let mut tentadas: Vec<Proposta> = Vec::new();
     let mut direcao: Option<String> = None;
+    let mut anotadas = 0usize;
+    let mut propostas: std::collections::HashMap<u32, Proposta> = Default::default();
     for n in 1..=alvo.max_tentativas {
+        anotar_novas(
+            &r,
+            &mut anotadas,
+            &propostas,
+            &quem,
+            &mut memoria,
+            pasta_saida,
+        );
         if alvo
             .paciencia
             .is_some_and(|p| sem_ganho_desde(&r.linhas, 0) >= p)
@@ -541,6 +609,7 @@ pub async fn rodar(
                     linhas: &r.linhas,
                     arquivos: juntar_arquivos(raiz, alvo),
                     direcao: direcao.as_deref(),
+                    memoria: &memoria,
                 };
                 let nova = match e.novas_direcoes(&contexto, &motivo).await {
                     Ok(d) => limpar(&d),
@@ -568,12 +637,14 @@ pub async fn rodar(
             linhas: &r.linhas,
             arquivos,
             direcao: direcao.as_deref(),
+            memoria: &memoria,
         };
 
         // Propor; 3 erros seguidos do propositor encerram o experimento.
         let proposta = match bots.propositor.propor(&contexto).await {
             Ok(p) => {
                 erros_seguidos = 0;
+                propostas.insert(n, p.clone());
                 p
             }
             Err(motivo) => {
@@ -683,6 +754,19 @@ pub async fn rodar(
             descricao: proposta.descricao.clone(),
         });
         gravar_saidas(pasta_saida, &r)?;
+    }
+    anotar_novas(
+        &r,
+        &mut anotadas,
+        &propostas,
+        &quem,
+        &mut memoria,
+        pasta_saida,
+    );
+    // Relatório da manhã: palpites primeiro.
+    let manha = super::memoria::relatorio_manha(&memoria, &r.ramo);
+    if let Err(e) = std::fs::write(pasta_saida.join("manha.md"), manha) {
+        tracing::warn!(erro = %e, "relatório da manhã");
     }
 
     Ok(r)
@@ -829,6 +913,9 @@ mod testes {
                 antes: "x".into(),
                 depois: depois.into(),
             }],
+            problema: String::new(),
+            porque: String::new(),
+            previsao: None,
         };
         let tentadas = vec![p("Troca o laço por iterador!", "y")];
         assert!(repetida(&p("troca o laço por iterador", "z"), &tentadas));

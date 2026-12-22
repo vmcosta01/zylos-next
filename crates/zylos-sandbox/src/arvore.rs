@@ -1,0 +1,279 @@
+//! Árvore de processos que some inteira (F65.1).
+//!
+//! No Windows, matar o processo de um comando deixa filhos e netos vivos (cargo, node), e um
+//! neto que herdou a saída segura o pipe aberto: a leitura esperava 25-60 s. Aqui o comando
+//! vai num Job Object com `KILL_ON_JOB_CLOSE` (no unix, num grupo de processos próprio), então
+//! matar a árvore mata tudo o que ele abriu, e a leitura termina [`FECHO_ORFAOS`] depois de o
+//! processo principal sair.
+
+// Chamadas ao sistema (Job Object, killpg): cada `unsafe` diz por que é seguro.
+#![allow(
+    unsafe_code,
+    reason = "chamadas ao sistema (Windows/Unix) para controlar processos e energia"
+)]
+
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+/// Quanto a leitura espera pelos pipes depois que o processo principal saiu.
+pub const FECHO_ORFAOS: Duration = Duration::from_millis(150);
+
+/// Chame antes do `spawn`: no unix põe o filho num grupo de processos próprio. No Windows o
+/// Job Object de [`Arvore::prender`] cobre a árvore.
+pub fn preparar(c: &mut tokio::process::Command) {
+    #[cfg(unix)]
+    c.process_group(0);
+    #[cfg(not(unix))]
+    let _ = c;
+}
+
+/// A árvore de um processo: [`Arvore::matar`] mata filhos e netos. Soltar (`Drop`) também mata.
+pub struct Arvore {
+    #[cfg(unix)]
+    pgid: i32,
+    #[cfg(windows)]
+    job: windows_sys::Win32::Foundation::HANDLE,
+}
+
+// SAFETY: o handle do Job Object só é usado por chamadas do Windows que podem vir de qualquer
+// thread (TerminateJobObject, CloseHandle), e só é fechado no `Drop`.
+#[cfg(windows)]
+unsafe impl Send for Arvore {}
+// SAFETY: idem; `matar` só lê o handle.
+#[cfg(windows)]
+unsafe impl Sync for Arvore {}
+
+impl Arvore {
+    /// Prende o filho recém-criado (no unix, criado depois de [`preparar`]).
+    #[cfg(unix)]
+    pub fn prender(filho: &tokio::process::Child) -> std::io::Result<Arvore> {
+        let pid = filho
+            .id()
+            .ok_or_else(|| std::io::Error::other("o processo já terminou"))?;
+        Ok(Arvore { pgid: pid as i32 })
+    }
+
+    /// Prende o filho recém-criado num Job Object que mata tudo ao fechar.
+    #[cfg(windows)]
+    pub fn prender(filho: &tokio::process::Child) -> std::io::Result<Arvore> {
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        let processo = filho
+            .raw_handle()
+            .ok_or_else(|| std::io::Error::other("o processo já terminou"))?;
+        // SAFETY: sem atributos nem nome; o retorno é conferido antes de usar.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        // A partir daqui o `Drop` fecha o handle se algo falhar.
+        let arvore = Arvore { job };
+        // SAFETY: a struct zerada é um valor válido (só números e flags).
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `job` é válido e `info` vive na pilha com o tamanho informado.
+        let ok = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `job` é válido e `processo` é o handle vivo do filho.
+        if unsafe { AssignProcessToJobObject(job, processo as _) } == 0 {
+            // O `Drop` termina o job vazio (não toca no filho) e fecha o handle.
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(arvore)
+    }
+
+    /// Mata a árvore inteira. Pode chamar mais de uma vez.
+    pub fn matar(&self) {
+        #[cfg(unix)]
+        // SAFETY: só manda um sinal; grupo que já não existe devolve ESRCH, ignorado.
+        unsafe {
+            libc::killpg(self.pgid, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        // SAFETY: handle válido até o `Drop`; terminar duas vezes é inofensivo.
+        unsafe {
+            windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1);
+        }
+    }
+}
+
+impl Drop for Arvore {
+    fn drop(&mut self) {
+        self.matar();
+        #[cfg(windows)]
+        // SAFETY: handle criado em `prender`, fechado só aqui.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.job);
+        }
+    }
+}
+
+/// Lê o pipe em blocos para um buffer compartilhado: o que já chegou fica, mesmo se o leitor
+/// for abortado depois.
+async fn ler(mut pipe: impl AsyncRead + Unpin, destino: Arc<Mutex<Vec<u8>>>) {
+    let mut bloco = [0u8; 8192];
+    while let Ok(n) = pipe.read(&mut bloco).await {
+        if n == 0 {
+            break;
+        }
+        if let Ok(mut v) = destino.lock() {
+            v.extend_from_slice(&bloco[..n]);
+        }
+    }
+}
+
+/// Roda o comando com entrada vazia e saídas capturadas, preso numa árvore. Passou de `limite`:
+/// mata a árvore e devolve erro. O processo saiu: os pipes têm [`FECHO_ORFAOS`] para terminar
+/// (um neto pode segurá-los), depois a árvore morre e a saída volta com o que chegou.
+/// Se não der para prender a árvore, roda assim mesmo (com aviso no log).
+pub async fn saida(
+    mut c: tokio::process::Command,
+    limite: Duration,
+) -> Result<std::process::Output, String> {
+    preparar(&mut c);
+    c.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut filho = c.spawn().map_err(|e| e.to_string())?;
+    let arvore = Arvore::prender(&filho)
+        .map_err(|e| tracing::warn!("comando sem árvore de processos: {e}"))
+        .ok();
+    let saida = Arc::new(Mutex::new(Vec::new()));
+    let erro = Arc::new(Mutex::new(Vec::new()));
+    let mut leitores = Vec::new();
+    if let Some(p) = filho.stdout.take() {
+        leitores.push(tokio::spawn(ler(p, saida.clone())));
+    }
+    if let Some(p) = filho.stderr.take() {
+        leitores.push(tokio::spawn(ler(p, erro.clone())));
+    }
+    let status = match tokio::time::timeout(limite, filho.wait()).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => return Err(e.to_string()),
+        Err(_) => {
+            // `arvore` sai daqui e mata tudo; `kill_on_drop` cobre o caso sem árvore.
+            return Err(format!("não respondeu em {} s", limite.as_secs()));
+        }
+    };
+    for l in leitores {
+        let aborta = l.abort_handle();
+        if tokio::time::timeout(FECHO_ORFAOS, l).await.is_err() {
+            aborta.abort();
+        }
+    }
+    drop(arvore);
+    let tirar = |b: &Arc<Mutex<Vec<u8>>>| b.lock().map(|v| v.clone()).unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout: tirar(&saida),
+        stderr: tirar(&erro),
+    })
+}
+
+#[cfg(all(test, unix))]
+mod testes {
+    use super::*;
+    use std::time::Instant;
+    use tokio::io::AsyncBufReadExt;
+
+    fn sh(script: &str) -> tokio::process::Command {
+        let mut c = tokio::process::Command::new("/bin/sh");
+        c.arg("-c").arg(script);
+        c
+    }
+
+    /// Morto ou zumbi (estado `Z` em /proc).
+    fn morto(pid: i32) -> bool {
+        // SAFETY: sinal 0 só pergunta se o processo existe.
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return true;
+        }
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .map(|s| {
+                s.rsplit_once(')')
+                    .is_some_and(|(_, r)| r.trim_start().starts_with('Z'))
+            })
+            .unwrap_or(true)
+    }
+
+    async fn morre_em(pid: i32, teto: Duration) -> bool {
+        let inicio = Instant::now();
+        while inicio.elapsed() < teto {
+            if morto(pid) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// Sobe um shell com um neto dormindo e devolve a árvore e o pid do neto.
+    async fn com_neto() -> (Arvore, tokio::process::Child, i32) {
+        let mut c = sh("sleep 60 & echo $!; wait");
+        preparar(&mut c);
+        c.stdin(Stdio::null()).stdout(Stdio::piped());
+        let mut filho = c.spawn().expect("spawn");
+        let arvore = Arvore::prender(&filho).expect("prender");
+        let mut linha = String::new();
+        tokio::io::BufReader::new(filho.stdout.take().expect("stdout"))
+            .read_line(&mut linha)
+            .await
+            .expect("pid do neto");
+        (arvore, filho, linha.trim().parse().expect("pid"))
+    }
+
+    #[tokio::test]
+    async fn neto_morre_ao_matar() {
+        let (arvore, _filho, neto) = com_neto().await;
+        arvore.matar();
+        assert!(morre_em(neto, Duration::from_secs(2)).await);
+    }
+
+    #[tokio::test]
+    async fn soltar_a_arvore_mata() {
+        let (arvore, _filho, neto) = com_neto().await;
+        drop(arvore);
+        assert!(morre_em(neto, Duration::from_secs(2)).await);
+    }
+
+    #[tokio::test]
+    async fn leitura_nao_espera_o_neto() {
+        let inicio = Instant::now();
+        let o = saida(sh("sleep 30 & echo pronto"), Duration::from_secs(10))
+            .await
+            .expect("saída");
+        assert!(
+            inicio.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            inicio.elapsed()
+        );
+        assert!(o.status.success());
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "pronto");
+    }
+
+    #[tokio::test]
+    async fn tempo_limite_mata_a_arvore() {
+        let inicio = Instant::now();
+        let e = saida(sh("sleep 30"), Duration::from_millis(300))
+            .await
+            .expect_err("estoura");
+        assert!(inicio.elapsed() < Duration::from_secs(2));
+        assert!(e.contains("não respondeu"), "{e}");
+    }
+}

@@ -714,8 +714,87 @@ fn recibo(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), Strin
 /// Partes de até 4000 caracteres (o Telegram aceita 4096).
 /// Parte em pedaços de 4000 caracteres, já limpo para a tela (F58.5: ANSI, controles, bidi).
 fn partir(t: &str) -> Vec<String> {
-    let cs: Vec<char> = zylos_egress::tela::limpar(t).chars().collect();
+    // F65.8: o que vai ao Telegram sai da versão mascarada (chaves, segredos do cofre e hash
+    // deles).
+    let cs: Vec<char> =
+        zylos_egress::tela::limpar(&zylos_egress::publicar::limpo(&limpar_marcacao(t)))
+            .chars()
+            .collect();
     cs.chunks(4000).map(|c| c.iter().collect()).collect()
+}
+
+/// Blocos de chamada de ferramenta que o modelo às vezes deixa vazar no texto (F65.7c).
+const MARCACOES: [(&str, &str); 6] = [
+    ("<tool_call>", "</tool_call>"),
+    ("<function_calls>", "</function_calls>"),
+    ("<function_call>", "</function_call>"),
+    ("<tool_use>", "</tool_use>"),
+    ("<|tool_calls_section_begin|>", "<|tool_calls_section_end|>"),
+    ("<|tool_call_begin|>", "<|tool_call_end|>"),
+];
+
+/// Tira do texto os blocos de [`MARCACOES`] (sem fechamento: até o fim) e as linhas que
+/// começam com `[TOOL_CALLS]`.
+fn limpar_marcacao(t: &str) -> String {
+    let mut s = t.to_string();
+    for (abre, fecha) in MARCACOES {
+        while let Some(i) = s.find(abre) {
+            let fim = s[i + abre.len()..]
+                .find(fecha)
+                .map_or(s.len(), |j| i + abre.len() + j + fecha.len());
+            s.replace_range(i..fim, "");
+        }
+    }
+    let linhas: Vec<&str> = s
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("[TOOL_CALLS]"))
+        .collect();
+    let mut limpo = linhas.join("\n");
+    while limpo.contains("\n\n\n") {
+        limpo = limpo.replace("\n\n\n", "\n\n");
+    }
+    limpo.trim().to_string()
+}
+
+/// Quanto esperar antes de mandar de novo: só quando o Telegram garante que não entregou
+/// (429 com `retry_after`). Erro 5xx ou de rede é ambíguo: a mensagem pode ter chegado, então
+/// não reenvia (F65.7b).
+fn reenviar_em(status: u16, corpo: &Value) -> Option<Duration> {
+    let segundos = corpo["parameters"]["retry_after"].as_u64()?;
+    (status == 429).then(|| Duration::from_secs(segundos.clamp(1, 60)))
+}
+
+/// Posta no Telegram; com 429 espera o `retry_after` e tenta de novo (até 3 vezes).
+/// `true` se o Telegram aceitou.
+async fn postar(cli: &reqwest::Client, url: &str, bytes: Vec<u8>) -> bool {
+    for _ in 0..3 {
+        let r = cli
+            .post(url)
+            .header("content-type", "application/json")
+            .body(bytes.clone())
+            .send()
+            .await;
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou (sem reenviar)");
+                return false;
+            }
+        };
+        let status = r.status();
+        if status.is_success() {
+            return true;
+        }
+        let corpo: Value = r.json().await.unwrap_or(Value::Null);
+        match reenviar_em(status.as_u16(), &corpo) {
+            Some(espera) => tokio::time::sleep(espera).await,
+            None => {
+                tracing::warn!(status = %status, "telegram: sendMessage recusado");
+                return false;
+            }
+        }
+    }
+    false
 }
 
 /// Manda um texto simples num chat (o SOAR usa para avisar). `true` se o Telegram aceitou.
@@ -742,23 +821,7 @@ pub(crate) async fn enviar_texto(
             ok = false;
             continue;
         }
-        match cli
-            .post(&url)
-            .header("content-type", "application/json")
-            .body(bytes)
-            .send()
-            .await
-        {
-            Ok(r) if r.status().is_success() => {}
-            Ok(r) => {
-                tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
-                ok = false;
-            }
-            Err(e) => {
-                tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
-                ok = false;
-            }
-        }
+        ok &= postar(cli, &url, bytes).await;
     }
     ok
 }
@@ -831,25 +894,39 @@ async fn enviar_com(
             chegou = false;
             continue;
         }
-        match cli
-            .post(&url)
-            .header("content-type", "application/json")
-            .body(bytes)
-            .send()
-            .await
-        {
-            Ok(r) if r.status().is_success() => {}
-            Ok(r) => {
-                tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
-                chegou = false;
-            }
-            Err(e) => {
-                tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
-                chegou = false;
-            }
+        if !postar(cli, &url, bytes).await {
+            chegou = false;
         }
     }
     chegou
+}
+
+/// Onde fica o último `update_id` tratado deste bot (só letras, números, `-` e `_` no nome).
+fn arquivo_offset(bot: &str) -> std::path::PathBuf {
+    let nome: String = bot
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    crate::dados::caminho(&format!("telegram-{nome}.offset"))
+}
+
+/// O offset gravado; sem arquivo ou ilegível, 0 (o Telegram devolve o que não foi confirmado).
+fn ler_offset(arquivo: &std::path::Path) -> i64 {
+    std::fs::read_to_string(arquivo)
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn gravar_offset(arquivo: &std::path::Path, offset: i64) {
+    if let Some(pai) = arquivo.parent() {
+        let _ = std::fs::create_dir_all(pai);
+    }
+    if let Err(e) =
+        zylos_pensar::escrita_segura::gravar_atomico(arquivo, offset.to_string().as_bytes(), 5)
+    {
+        tracing::warn!("telegram: não gravei o offset: {e}");
+    }
 }
 
 /// `callback_data` do botão "✓ Lida": `lida:<id da execução>`.
@@ -911,8 +988,11 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
             .timeout(Duration::from_secs(60))
             .build()
             .unwrap_or_default();
-        let mut offset: i64 = 0;
-        tracing::info!(bot = %tg.bot, "telegram ligado");
+        // F65.7a: até onde já leu fica gravado; antes vivia só na memória e uma queda no meio
+        // de um lote fazia o bot responder de novo ao reiniciar.
+        let arquivo = arquivo_offset(&tg.bot);
+        let mut offset: i64 = ler_offset(&arquivo);
+        tracing::info!(bot = %tg.bot, offset, "telegram ligado");
         loop {
             let r = cli
                 .get(tg.url("getUpdates"))
@@ -932,7 +1012,11 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
             for u in lista {
-                offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
+                let proximo = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
+                if proximo != offset {
+                    offset = proximo;
+                    gravar_offset(&arquivo, offset);
+                }
                 let mut pr_botao = None;
                 let mut cartao = None;
                 let mut lida = None;
@@ -1552,6 +1636,50 @@ mod tests {
         assert_eq!(botao_do_cartao("c:7:1"), Some((7, 1)));
         assert_eq!(botao_do_cartao("sim:abc"), None);
         assert_eq!(botao_do_cartao("c:x:1"), None);
+    }
+
+    #[test]
+    fn offset_gravado_sobrevive_ao_reinicio() {
+        let d = tempfile::tempdir().expect("pasta");
+        let arq = d.path().join("sub").join("telegram-b.offset");
+        assert_eq!(ler_offset(&arq), 0, "sem arquivo começa do 0");
+        gravar_offset(&arq, 4242);
+        assert_eq!(ler_offset(&arq), 4242);
+        std::fs::write(&arq, "lixo").expect("grava");
+        assert_eq!(ler_offset(&arq), 0);
+        assert!(arquivo_offset("meu bot/../x")
+            .to_string_lossy()
+            .ends_with("telegram-meubotx.offset"));
+    }
+
+    #[test]
+    fn so_reenvia_quando_o_telegram_garante_que_nao_entregou() {
+        let com = json!({"ok": false, "parameters": {"retry_after": 7}});
+        assert_eq!(reenviar_em(429, &com), Some(Duration::from_secs(7)));
+        assert_eq!(reenviar_em(429, &json!({"ok": false})), None);
+        assert_eq!(reenviar_em(502, &com), None, "5xx é ambíguo");
+        assert_eq!(reenviar_em(400, &com), None);
+    }
+
+    #[test]
+    fn chave_vazada_sai_mascarada_no_telegram() {
+        let chave = format!("ghp_{}", "B".repeat(36));
+        let partes = partir(&format!("o token é {chave}, cuidado"));
+        assert_eq!(partes.len(), 1);
+        assert!(!partes[0].contains(&chave), "{}", partes[0]);
+        assert!(partes[0].contains("[segredo removido]"));
+    }
+
+    #[test]
+    fn marcacao_de_ferramenta_vazada_sai_do_texto() {
+        let t = "Pronto.\n<tool_call>{\"name\": \"x\"}</tool_call>\n\n\n\nFeito o envio.\n[TOOL_CALLS] [{\"a\":1}]";
+        assert_eq!(limpar_marcacao(t), "Pronto.\n\nFeito o envio.");
+        assert_eq!(limpar_marcacao("oi <function_calls><invoke>"), "oi");
+        assert_eq!(limpar_marcacao("texto normal <b>"), "texto normal <b>");
+        assert_eq!(
+            partir("<|tool_call_begin|>x<|tool_call_end|>ok"),
+            vec!["ok"]
+        );
     }
 
     #[test]

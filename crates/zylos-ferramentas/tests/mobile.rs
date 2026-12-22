@@ -281,7 +281,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
     let alvo = |n: &'static str, a: serde_json::Value| {
         let reg = &reg;
         let c = c.clone();
-        async move { reg.aprovacao_pelo_alvo(n, &a, &c).await }
+        async move { reg.aprovacao_pelo_alvo(n, "", &a, &c).await }
     };
     assert_eq!(alvo("mobile.tocar", json!({"texto": "Entrar"})).await, None);
     let m = alvo(
@@ -314,7 +314,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         reg2.registrar_arc(f).unwrap();
     }
     assert_eq!(
-        reg2.aprovacao_pelo_alvo("mobile.tecla", &json!({"tecla": "voltar"}), &c)
+        reg2.aprovacao_pelo_alvo("mobile.tecla", "", &json!({"tecla": "voltar"}), &c)
             .await,
         None
     );

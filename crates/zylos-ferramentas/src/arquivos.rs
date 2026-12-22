@@ -146,6 +146,13 @@ fn caminho_arg(a: &Value) -> &str {
     a.get("caminho").and_then(Value::as_str).unwrap_or(".")
 }
 
+/// Grava o arquivo inteiro de forma atômica, esperando o Windows ou o antivírus soltar o
+/// arquivo (F65.1).
+pub(crate) fn gravar(p: &Path, conteudo: &[u8]) -> std::io::Result<()> {
+    zylos_pensar::escrita_segura::gravar_atomico(p, conteudo, 8)
+        .map_err(|e| std::io::Error::other(e.to_string()))
+}
+
 fn io(e: std::io::Error) -> ErroFerramenta {
     ErroFerramenta::falhou(e.to_string())
 }
@@ -414,7 +421,7 @@ impl Ferramenta for Escrever {
         let existia = p.exists();
         let antes = existia.then(|| std::fs::read_to_string(&p).ok()).flatten();
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
-        std::fs::write(&p, conteudo).map_err(io)?;
+        gravar(&p, conteudo.as_bytes()).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         let diff = crate::diff::unificado(&rel, antes.as_deref(), conteudo);
         let saida = Saida::texto(format!(
@@ -538,7 +545,7 @@ impl Ferramenta for Editar {
         let texto = std::fs::read_to_string(&p).map_err(io)?;
         let (resultado, trocas) = editado(&texto, &a)?;
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
-        std::fs::write(&p, &resultado).map_err(io)?;
+        gravar(&p, resultado.as_bytes()).map_err(io)?;
         let rel_path = relativo_a(&raiz, &p);
         let diff = crate::diff::unificado(&rel_path, Some(&texto), &resultado);
         let saida =

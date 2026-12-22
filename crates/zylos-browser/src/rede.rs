@@ -315,6 +315,7 @@ pub fn digitados_dos_passos(passos: &[Passo]) -> Vec<(String, String)> {
             rotulo,
             valor,
             segredo,
+            ..
         } = passo
         {
             if segredo.is_some() {
@@ -532,28 +533,38 @@ mod testes {
                 rotulo: String::new(),
                 valor: Some("joao".to_string()),
                 segredo: None,
+                alternativos: Vec::new(),
+                ate: None,
             },
             Passo::Digitar {
                 seletor: "#senha".to_string(),
                 rotulo: "Senha".to_string(),
                 valor: Some("segredo123".to_string()),
                 segredo: Some("*".to_string()),
+                alternativos: Vec::new(),
+                ate: None,
             },
             Passo::Digitar {
                 seletor: "#email".to_string(),
                 rotulo: String::new(),
                 valor: Some("primeiro@teste.com".to_string()),
                 segredo: None,
+                alternativos: Vec::new(),
+                ate: None,
             },
             Passo::Digitar {
                 seletor: "#email".to_string(),
                 rotulo: String::new(),
                 valor: Some("ultimo@teste.com".to_string()),
                 segredo: None,
+                alternativos: Vec::new(),
+                ate: None,
             },
             Passo::Clicar {
                 seletor: "#botao".to_string(),
                 rotulo: "Enviar".to_string(),
+                alternativos: Vec::new(),
+                ate: None,
             },
         ];
 

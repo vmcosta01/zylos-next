@@ -137,6 +137,10 @@ async fn subir_modelo(vazou: Arc<Mutex<bool>>) -> String {
                 let ultima = msgs.last().unwrap().clone();
                 let conteudo = ultima["content"].as_str().unwrap_or("").to_string();
                 let tudo = serde_json::to_string(&msgs).unwrap();
+                // Segunda checagem de injeção (F65.10): lê o conteúdo de fora de propósito.
+                if sistema.contains("classificador de segurança") {
+                    return texto("L");
+                }
                 if sistema.contains("Você escreve arquivos") {
                     let n = msgs.iter().filter(|m| m["role"] == "tool").count();
                     let ed = nome(&c, "editar");

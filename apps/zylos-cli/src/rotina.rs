@@ -21,7 +21,8 @@ use zylos_browser::conector::{
     Conector,
 };
 use zylos_browser::gravador::{
-    escrever_skill, ler_passos, reproduzir, segredos_da_rotina, Gravador,
+    atualizar_passos, escrever_skill, ler_passos, reproduzir_aprendendo, segredos_da_rotina,
+    Gravador, ESPERA_CONDICAO,
 };
 use zylos_browser::rede::{digitados_dos_passos, CapturaRede};
 
@@ -140,15 +141,28 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
         }
         RotinaAcao::Repetir { nome, sem_janela } => {
             let origem = pasta(&nome)?;
-            let passos =
+            let mut passos =
                 ler_passos(&origem).with_context(|| format!("lendo {}", origem.display()))?;
+            let antes = passos.clone();
             let op = OpcoesNavegador {
                 sem_janela,
                 ..Default::default()
             };
             let nav = Navegador::abrir(&op).await.context("abrindo o navegador")?;
             let aba = nav.nova_aba().await?;
-            reproduzir(&aba, &passos, &|s| std::env::var(var_segredo(s)).ok()).await?;
+            // F65.13: seletor alternativo que funcionou fica gravado para a próxima vez.
+            reproduzir_aprendendo(
+                &aba,
+                &mut passos,
+                &|s| std::env::var(var_segredo(s)).ok(),
+                ESPERA_CONDICAO,
+            )
+            .await?;
+            if passos != antes {
+                atualizar_passos(&origem, &passos)
+                    .with_context(|| format!("gravando {}", origem.display()))?;
+                println!("A página mudou; guardei os seletores que funcionaram.");
+            }
             println!(
                 "Rotina {nome} repetida ({} passos). Página final: {}",
                 passos.len(),

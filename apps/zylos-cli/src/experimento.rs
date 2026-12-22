@@ -181,6 +181,10 @@ pub async fn rodar_experimento(o: &Opcoes) -> Result<()> {
         ganho_percentual(&r)
     );
     println!("resultados em {}", pasta.display());
+    println!(
+        "relatório da manhã (palpites primeiro): {}",
+        pasta.join("manha.md").display()
+    );
 
     if o.pr {
         abrir_pr(o, &raiz, &alvo, &r).await?;
