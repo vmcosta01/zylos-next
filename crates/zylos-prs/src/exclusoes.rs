@@ -88,6 +88,7 @@ fn so_documentacao(arquivo: &str, texto: &str) -> bool {
 
 fn memoria_em_rust_seguro(arquivo: &str, texto: &str, evidencia: &str) -> bool {
     arquivo.ends_with(".rs")
+        && !evidencia.trim().is_empty()
         && casa!(
             texto,
             r"estouro de buffer|buffer overflow|uso ap[óo]s libera[çc][ãa]o|use.after.free|double free|ponteiro solto"

@@ -182,7 +182,8 @@ impl RevisorCodigoHttp {
             }
             Err(e) => {
                 tracing::warn!("releitura falhou, os achados ficam: {e}");
-                (achados, Vec::new(), 0.0)
+                // O provedor pode ter cobrado antes de cair.
+                (achados, Vec::new(), self.cfg.custo_por_revisao_usd)
             }
         }
     }

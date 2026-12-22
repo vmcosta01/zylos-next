@@ -257,7 +257,7 @@ fn esquema(acao: &str) -> Value {
                 "espera": espera,
                 "intencao": intencao
             },
-            "required": ["tecla"],
+            "required": ["tecla", "intencao"],
             "additionalProperties": false
         }),
         "focar_janela" => json!({

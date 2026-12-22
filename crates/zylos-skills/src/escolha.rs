@@ -93,7 +93,7 @@ pub fn ordenar<'a>(pedido: &str, skills: &'a [Skill]) -> Vec<(&'a str, f64)> {
         .map(|s| frequencias(palavras(&format!("{0} {0} {1}", s.nome, s.descricao))))
         .collect();
     let tamanhos: Vec<f64> = docs.iter().map(|d| d.values().sum()).collect();
-    let medio = tamanhos.iter().sum::<f64>() / tamanhos.len().max(1) as f64;
+    let medio = (tamanhos.iter().sum::<f64>() / tamanhos.len().max(1) as f64).max(1.0);
     let termos: BTreeSet<String> = palavras(pedido).into_iter().collect();
     let mut notas: Vec<(&str, f64)> = skills
         .iter()
@@ -174,11 +174,13 @@ impl Placar {
             self.entre_cinco()
         )];
         for c in self.colocacoes.iter().filter(|c| c.lugar != Some(1)) {
+            let motivo = match (c.lugar, &c.na_frente) {
+                (Some(_), Some(outra)) => format!("veio antes {outra}"),
+                _ => "que não apareceu".to_string(),
+            };
             linhas.push(format!(
-                "- \"{}\": a certa é {}, veio antes {}",
-                c.pedido,
-                c.certa,
-                c.na_frente.as_deref().unwrap_or("nenhuma")
+                "- \"{}\": a certa é {}, {motivo}",
+                c.pedido, c.certa
             ));
         }
         linhas.join("\n")

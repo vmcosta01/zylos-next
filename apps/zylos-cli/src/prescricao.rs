@@ -10,7 +10,7 @@ use zylos_juridico::prescricao_regras::{regras, Prazo};
 #[derive(clap::Args)]
 pub struct ArgsPrescricao {
     /// JSON com os fatos: {"regra": "alugueis", "inicio": "2021-03-10", ...}
-    #[arg(required_unless_present = "regras")]
+    #[arg(required_unless_present = "regras", conflicts_with = "regras")]
     pub fatos: Option<PathBuf>,
     /// Lista as regras conhecidas, com o prazo e o artigo
     #[arg(long)]
@@ -18,7 +18,7 @@ pub struct ArgsPrescricao {
 }
 
 pub fn rodar(a: ArgsPrescricao, json: bool) -> anyhow::Result<()> {
-    let Some(caminho) = a.fatos.filter(|_| !a.regras) else {
+    let Some(caminho) = a.fatos else {
         if json {
             println!("{}", serde_json::to_string(regras())?);
             return Ok(());

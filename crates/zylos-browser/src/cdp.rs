@@ -551,7 +551,7 @@ impl Aba {
   if (!el) return null;
   el.scrollIntoView({{block: 'center', inline: 'center'}});
   const r = el.getBoundingClientRect();
-  const d = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + ' ' + (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 80);
+  const d = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + ' ' + (el.innerText || (el.type === 'password' ? '' : el.value) || el.getAttribute('aria-label') || '').trim().slice(0, 80);
   return {{x: r.left + r.width / 2, y: r.top + r.height / 2, d, w: r.width, h: r.height}};
 }})()"#,
             sel = seletor.map(js_texto).unwrap_or_else(|| "null".into()),

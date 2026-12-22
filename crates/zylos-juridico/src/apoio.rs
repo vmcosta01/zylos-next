@@ -70,9 +70,9 @@ pub fn instrucao(p: &Pedido) -> String {
     );
     texto.push_str("Tarefa: dizer se a decisão citada sustenta a tese.\n\n");
     texto.push_str("Pedido:\n");
-    texto.push_str(&format!("- id: {}\n", p.id));
-    texto.push_str(&format!("- tese: {}\n", p.tese));
-    texto.push_str(&format!("- citação: {}\n", p.citacao));
+    texto.push_str(&format!("- id: {}\n", neutralizar_marcas(&p.id)));
+    texto.push_str(&format!("- tese: {}\n", neutralizar_marcas(&p.tese)));
+    texto.push_str(&format!("- citação: {}\n", neutralizar_marcas(&p.citacao)));
     texto.push_str("\nClasses possíveis (use exatamente uma):\n");
     texto.push_str("- confirmada: a decisão decidiu esse ponto e no sentido da tese.\n");
     texto.push_str("- substituivel: apoia, mas de forma indireta ou fraca; convém procurar outra mais direta.\n");
@@ -103,7 +103,8 @@ fn normalizar(texto: &str) -> String {
     for caractere in texto.chars() {
         let caractere = match caractere {
             '\u{2018}' | '\u{2019}' | '\u{201b}' => '\'',
-            '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' => '"',
+            '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '«' | '»' => '"',
+            '\u{2010}'..='\u{2015}' => '-',
             _ => caractere,
         };
         if caractere.is_whitespace() {
