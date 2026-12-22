@@ -90,6 +90,20 @@ async fn subir_falso() -> String {
                 if primeiro.contains("deixou uma mensagem para a #1") {
                     return resposta("Vi o recado para a #1.");
                 }
+                if primeiro.contains("escreveu no chat: Eu programo em Python") {
+                    return chamada(
+                        "projeto__perfil",
+                        json!({"operacoes": [
+                            {"op": "adicionar", "topico": "preferencias", "subtopico": "linguagem", "valor": "Python"},
+                            {"op": "adicionar", "topico": "contas", "subtopico": "acesso", "valor": "senha 1234"}
+                        ]}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Qual minha linguagem") {
+                    let sabe = primeiro.contains("## Perfil")
+                        && primeiro.contains("preferencias/linguagem: Python");
+                    return resposta(if sabe { "Você programa em Python." } else { "Não sei." });
+                }
                 if primeiro.contains("Volta noturna: revise a memória") {
                     return chamada(
                         "projeto__propor_memoria",
@@ -1675,4 +1689,34 @@ async fn volta_noturna_propoe_memoria_e_aplicar_guarda_a_anterior() {
         .flatten()
         .collect();
     assert_eq!(historico.len(), 1);
+}
+
+/// F39.16: o coordenador grava fato fixo da pessoa com `projeto.perfil` (origem = a execução
+/// dele; valor com cara de segredo é recusado) e, na volta seguinte, o perfil vem no pedido.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn perfil_gravado_pelo_coordenador_volta_no_pedido_seguinte() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Eu programo em Python"})),
+    )
+    .await;
+    let principal = esperar_no_chat(&app, "principal", "Perfil: 1 aplicada(s).").await;
+    assert!(
+        principal
+            .iter()
+            .any(|m| m.contains("Recusadas: valor parece segredo")),
+        "{principal:?}"
+    );
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Qual minha linguagem?"})),
+    )
+    .await;
+    esperar_no_chat(&app, "principal", "Você programa em Python.").await;
 }

@@ -22,8 +22,9 @@ pub fn sinal() -> CancellationToken {
     SINAL.get_or_init(CancellationToken::new).clone()
 }
 
-/// Caminhos de saúde seguem respondendo durante o encerramento: o supervisor e o desktop
-/// perguntam por eles para saber se o gateway ainda está de pé.
+/// Caminhos de saúde seguem respondendo durante o encerramento nas conexões que já estavam
+/// abertas (o supervisor e o desktop reaproveitam a conexão); conexão nova é recusada desde
+/// o sinal, porque o gateway para de aceitar (conferido no PC em 2026-12-22).
 fn e_de_saude(caminho: &str) -> bool {
     matches!(
         caminho,
@@ -37,8 +38,8 @@ fn e_de_saude(caminho: &str) -> bool {
         || caminho.starts_with("/api/v1/health/")
 }
 
-/// F39.50: com o encerramento em andamento, trabalho novo recebe 503 (e `Retry-After`);
-/// só as rotas de saúde passam. Estado: o [`sinal`] do processo (nos testes, um próprio).
+/// F39.50: com o encerramento em andamento, trabalho novo numa conexão já aberta recebe 503
+/// (e `Retry-After`); só as rotas de saúde passam. Estado: o [`sinal`] do processo (nos testes, um próprio).
 pub async fn recusar_durante_encerramento(
     axum::extract::State(sinal): axum::extract::State<CancellationToken>,
     req: axum::extract::Request,

@@ -560,6 +560,14 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let conversas = vistas(st, &loja, &p.nome);
     let chat = loja.chat(&p.nome, Some(None));
     let memoria = loja.contexto_memoria(&p.nome, MEMORIA_DO_COORDENADOR);
+    let perfil = perfil_para_prompt(p);
+    let memoria = if perfil.is_empty() {
+        memoria
+    } else if memoria.trim().is_empty() {
+        perfil
+    } else {
+        format!("{memoria}\n\n{perfil}")
+    };
     let tarefa = pedido_do_coordenador(&e, motivos, &conversas, &chat, &memoria);
     let limites = LimitesPedidos {
         max_custo_usd: resta,
@@ -1616,7 +1624,9 @@ pub async fn volta_noturna(
                 "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
                  volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
                  deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
-                 ou descarta, e nada é apagado. Sem nada a mudar, responda só \"(sem resposta)\"."
+                 ou descarta, e nada é apagado. Fatos fixos da pessoa (fuso, idioma, linguagem, \
+                 editor, formato de resposta) vão em projeto.perfil. Sem nada a mudar, responda \
+                 só \"(sem resposta)\"."
                     .into(),
             );
             n += 1;
@@ -2220,6 +2230,7 @@ enum Acao {
     AcompanharPr,
     AjustarConversa,
     ProporMemoria,
+    Perfil,
     Aparelhos,
     Conectores,
     SugerirConector,
@@ -2764,6 +2775,33 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::EscritaLocal,
         ),
         (
+            Acao::Perfil,
+            "projeto.perfil",
+            "Grava fatos fixos da pessoa (fuso, idioma, linguagem preferida, editor, formato de resposta) no perfil do projeto, com a origem nesta execução. Operações: adicionar, atualizar, descartar. Nada de senha ou chave: valores que parecem segredo são recusados.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "operacoes": {
+                        "type": "array", "minItems": 1, "maxItems": 20,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": ["adicionar", "atualizar", "descartar"]},
+                                "topico": {"type": "string", "minLength": 1, "maxLength": 40},
+                                "subtopico": {"type": "string", "minLength": 1, "maxLength": 40},
+                                "valor": {"type": "string", "minLength": 1, "maxLength": 200}
+                            },
+                            "required": ["op", "topico", "subtopico"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["operacoes"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
             Acao::Aparelhos,
             "projeto.aparelhos",
             "Lista os Android ligados a esta máquina (USB ou adb por Wi-Fi), com o serial que vai em projeto.abrir_conversa {aparelho}.",
@@ -2847,6 +2885,58 @@ fn dividir_lote(
         texto,
         json!({"ondas": d.ondas, "sem_previsao": d.sem_previsao}),
     ))
+}
+
+/// O perfil da pessoa no projeto (F39.16): fatos fixos com a execução de origem, em
+/// `<pasta do projeto>/perfil.db`.
+fn caminho_perfil(p: &Projeto) -> Option<std::path::PathBuf> {
+    Some(p.loja().pasta_de(&p.nome)?.join("perfil.db"))
+}
+
+/// O bloco "## Perfil" para o pedido do coordenador; vazio sem perfil ou com erro (que vira
+/// aviso no log, sem parar a volta).
+fn perfil_para_prompt(p: &Projeto) -> String {
+    let Some(caminho) = caminho_perfil(p).filter(|c| c.exists()) else {
+        return String::new();
+    };
+    let fatos = zylos_fatos::perfil::Perfil::abrir(&caminho).and_then(|f| f.fatos(&p.quem.tenant));
+    match fatos {
+        Ok(fatos) if !fatos.is_empty() => zylos_fatos::perfil::para_prompt(&fatos, 1500),
+        Ok(_) => String::new(),
+        Err(e) => {
+            tracing::warn!(projeto = %p.nome, "perfil: {e}");
+            String::new()
+        }
+    }
+}
+
+/// `projeto.perfil`: aplica as operações com a origem nesta execução; o perfil só aceita
+/// origem que o rastro conhece (uma execução viva deste gateway).
+fn aplicar_perfil(
+    p: &Projeto,
+    argumentos: &Value,
+    id_execucao: &str,
+) -> Result<Saida, ErroFerramenta> {
+    let caminho = caminho_perfil(p).ok_or_else(|| ErroFerramenta::falhou("projeto sem pasta"))?;
+    if let Some(pai) = caminho.parent() {
+        std::fs::create_dir_all(pai).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+    }
+    let mut perfil = zylos_fatos::perfil::Perfil::abrir(&caminho)
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+    let json = json!({"operacoes": argumentos["operacoes"]}).to_string();
+    let origem = zylos_fatos::perfil::Origem {
+        execucao: id_execucao.to_string(),
+        passo: 0,
+    };
+    let conhece = |o: &zylos_fatos::perfil::Origem| p.st.execucoes.contains_key(&o.execucao);
+    let rel = perfil
+        .aplicar(&p.quem.tenant, &json, &origem, &conhece, chrono::Utc::now())
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+    let mut texto = format!("Perfil: {} aplicada(s).", rel.aplicadas);
+    if !rel.recusadas.is_empty() {
+        texto.push_str(&format!("\nRecusadas: {}", rel.recusadas.join("; ")));
+    }
+    Ok(Saida::texto(texto))
 }
 
 fn texto_arg<'a>(a: &'a Value, campo: &str) -> &'a str {
@@ -3413,7 +3503,7 @@ impl FerramentaProjeto {
                 let linhas: Vec<String> = achados.iter().map(|r| r.linha()).collect();
                 Ok(Saida::texto(linhas.join("\n")))
             }
-            Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::Perfil | Acao::Aparelhos => unreachable!("tratada em executar"),
             Acao::ProporMemoria => {
                 let assunto = texto_arg(&a, "assunto").trim();
                 let conteudo = texto_arg(&a, "conteudo");
@@ -3689,6 +3779,9 @@ impl Ferramenta for FerramentaProjeto {
     }
 
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        if matches!(self.acao, Acao::Perfil) {
+            return aplicar_perfil(&self.p, &argumentos, &ctx.id_execucao);
+        }
         if matches!(self.acao, Acao::Aparelhos) {
             // Os Android ligados a esta máquina, pelo mesmo `adb` das ferramentas mobile.*.
             let d = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&crate::bots_api::ambiente);
