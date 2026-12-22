@@ -43,6 +43,8 @@ reqwest = { version = "0.12", features = ["json"] }
 dom_smoothie = "0.12"
 htmd = "0.6"
 texting_robots = "0.2"
+# F78.14: ler o SVG que o bot desenhou.
+quick-xml = "0.41"
 url = "2"
 rand = { workspace = true }
 toml = "0.8"
