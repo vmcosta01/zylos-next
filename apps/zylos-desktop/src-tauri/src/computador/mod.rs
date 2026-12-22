@@ -427,9 +427,10 @@ impl Controle {
         let Some(obj) = a.as_object() else {
             return Ok(());
         };
-        const CONFIRMACOES: [&str; 7] = [
+        const CONFIRMACOES: [&str; 8] = [
             "confirmar",
             "confirmado",
+            "confirmada",
             "confirmacao",
             "aprovar",
             "aprovado",
@@ -805,7 +806,7 @@ impl Controle {
                     });
                 }
                 let n = self.marcar_visto(&p.execucao, impressao(&tela.imagem));
-                texto.push_str(&format!(" Print {n}."));
+                texto.push_str(&format!(" Print {n}: use \"print\": {n} na próxima ação."));
                 print = Some(n);
                 if let Ok((png, _, _)) = png_da_tela(&tela.imagem) {
                     rastro["print"] = json!(self.guardar(p, passo, &png));
