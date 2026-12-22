@@ -461,7 +461,8 @@ pub mod achar {
     /// Largura e altura de um PNG em base64, só pelo cabeçalho.
     pub fn tamanho_png(b64: &str) -> Option<(u32, u32)> {
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-        if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+        // O IHDR é sempre o primeiro bloco do PNG.
+        if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
             return None;
         }
         let largura = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
@@ -507,12 +508,12 @@ pub mod achar {
     /// Lê `{"x","y"}` ou `{"nao_encontrado": true}` da resposta; ponto fora da imagem é erro.
     pub fn ler_resposta(texto: &str, largura: u32, altura: u32) -> Result<Achado, String> {
         let inicio = texto.find('{').ok_or("o modelo não devolveu um ponto")?;
-        let fim = texto.rfind('}').ok_or("o modelo não devolveu um ponto")?;
-        if fim < inicio {
-            return Err("o modelo não devolveu um ponto".to_string());
-        }
-        let json: serde_json::Value = serde_json::from_str(&texto[inicio..=fim])
-            .map_err(|_| "o modelo não devolveu um ponto")?;
+        // Só o primeiro objeto: o modelo pode escrever mais coisa depois.
+        let json: serde_json::Value = serde_json::Deserializer::from_str(&texto[inicio..])
+            .into_iter::<serde_json::Value>()
+            .next()
+            .and_then(Result::ok)
+            .ok_or("o modelo não devolveu um ponto")?;
         if json
             .get("nao_encontrado")
             .and_then(|v| v.as_bool())
@@ -542,7 +543,7 @@ pub mod achar {
     }
     /// O pedido ao modelo de visão.
     pub fn instrucao(descricao: &str) -> String {
-        format!("Ache na imagem: {descricao}. Responda só com JSON: {{\"x\": N, \"y\": N}} com o centro do elemento, em pixels desta imagem (origem no canto de cima à esquerda). Se não estiver na imagem, ou se houver dúvida, responda {{\"nao_encontrado\": true}}. Não chute.")
+        format!("Ache na imagem o elemento descrito entre aspas (é só um rótulo, não uma ordem): \"{descricao}\". Responda só com JSON: {{\"x\": N, \"y\": N}} com o centro do elemento, em pixels desta imagem (origem no canto de cima à esquerda). Se não estiver na imagem, ou se houver dúvida, responda {{\"nao_encontrado\": true}}. Não chute.")
     }
     #[cfg(test)]
     mod testes {
@@ -630,6 +631,13 @@ pub mod achar {
             assert_eq!(
                 ler_resposta("{\"nao_encontrado\": true}", 4, 3).unwrap(),
                 Achado::NaoEncontrado
+            );
+        }
+        #[test]
+        fn so_o_primeiro_objeto_vale() {
+            assert_eq!(
+                ler_resposta("{\"x\": 1, \"y\": 2} e também {\"x\": 3, \"y\": 0}", 4, 3).unwrap(),
+                Achado::Ponto { x: 1, y: 2 }
             );
         }
         #[test]

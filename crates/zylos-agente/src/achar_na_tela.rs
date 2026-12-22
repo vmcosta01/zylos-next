@@ -12,7 +12,7 @@ use zylos_ferramentas::computador::{achar, Canal};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_pensar::conversa::{Mensagem, Parte};
 
-use crate::Cerebro;
+use crate::{Cerebro, Precificador};
 
 /// Nome da ferramenta.
 pub const ACHAR: &str = "computador.achar";
@@ -21,10 +21,16 @@ pub struct AcharNaTela {
     perfil: Perfil,
     canal: Canal,
     cerebro: Arc<dyn Cerebro>,
+    precificador: Option<Arc<dyn Precificador>>,
 }
 
 impl AcharNaTela {
-    pub fn novo(canal: Canal, cerebro: Arc<dyn Cerebro>) -> Self {
+    /// `precificador` põe o custo da consulta em `dados` (entra na conta da execução).
+    pub fn novo(
+        canal: Canal,
+        cerebro: Arc<dyn Cerebro>,
+        precificador: Option<Arc<dyn Precificador>>,
+    ) -> Self {
         let esquema = json!({
             "type": "object",
             "properties": {
@@ -61,6 +67,7 @@ impl AcharNaTela {
             .com_tempo_limite(std::time::Duration::from_secs(120)),
             canal,
             cerebro,
+            precificador,
         }
     }
 }
@@ -115,12 +122,17 @@ impl Ferramenta for AcharNaTela {
         .map_err(|e| ErroFerramenta::falhou(format!("modelo de visão: {e:?}")))?;
         let achado =
             achar::ler_resposta(&r.texto(), largura, altura).map_err(ErroFerramenta::falhou)?;
+        let custo = r.uso.as_ref().and_then(|u| {
+            self.precificador
+                .as_ref()
+                .and_then(|p| p.custo_usd(self.cerebro.provedor(), self.cerebro.modelo(), u))
+        });
         let uso = r.uso.unwrap_or_default();
         match achado {
             achar::Achado::NaoEncontrado => Ok(Saida::texto(format!(
                 "Não encontrei \"{descricao}\" na tela. Nada foi clicado."
             ))
-            .com_dados(json!({"achado": false, "print": print, "uso": uso}))),
+            .com_dados(json!({"achado": false, "print": print, "uso": uso, "custo_usd": custo}))),
             achar::Achado::Ponto { x, y } => {
                 let (x, y) = (x + dx, y + dy);
                 let p = print
@@ -130,7 +142,7 @@ impl Ferramenta for AcharNaTela {
                     "Achei \"{descricao}\" em ({x}, {y}). Para clicar, use computador.clicar \
                      com x={x} e y={y}{p}."
                 ))
-                .com_dados(json!({"achado": true, "x": x, "y": y, "print": print, "uso": uso})))
+                .com_dados(json!({"achado": true, "x": x, "y": y, "print": print, "uso": uso, "custo_usd": custo})))
             }
         }
     }
@@ -217,7 +229,7 @@ mod testes {
             resposta: resposta.into(),
             visto: Mutex::new(None),
         });
-        let f = AcharNaTela::novo(canal, visao.clone());
+        let f = AcharNaTela::novo(canal, visao.clone(), None);
         let r = f.executar(a, &Contexto::default()).await;
         let visto = *visao.visto.lock().unwrap();
         (r, visto)
@@ -289,7 +301,7 @@ mod testes {
             resposta: String::new(),
             visto: Mutex::new(None),
         });
-        assert!(AcharNaTela::novo(canal, visao)
+        assert!(AcharNaTela::novo(canal, visao, None)
             .perfil()
             .pede_aprovacao_por_padrao());
     }
