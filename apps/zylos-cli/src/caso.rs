@@ -160,7 +160,11 @@ pub fn rodar(a: ArgsCaso, json: bool) -> Result<i32> {
     }
     Ok(0)
 }
-#[allow(clippy::too_many_arguments)]
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "cada argumento é uma opção do comando `zylos caso guarda`"
+)]
 fn guarda(
     pasta: PathBuf,
     dias: Option<u32>,
