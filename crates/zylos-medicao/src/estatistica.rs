@@ -9,7 +9,7 @@ pub fn mediana(dados: &[f64]) -> Option<f64> {
     }
     v.sort_by(|a, b| a.total_cmp(b));
     let n = v.len();
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         Some((v[n / 2 - 1] + v[n / 2]) / 2.0)
     } else {
         Some(v[n / 2])

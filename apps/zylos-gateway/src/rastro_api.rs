@@ -10,6 +10,8 @@
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
 //! - `GET /api/v1/fatos/:bot` → fatos do projeto que a F52 aprendeu para o bot (52.1)
 //! - `DELETE /api/v1/fatos/:bot/:id` → esquece um fato; ele não é reaprendido (52.1)
+//! - `GET /api/v1/fatos/:bot/historico[?as_of=<RFC 3339>]` → fatos que valem agora ou que
+//!   valiam no instante pedido (grafo bitemporal, F39.62)
 
 use std::collections::BTreeMap;
 
@@ -37,6 +39,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/custos", get(get_custos))
         .route("/fatos/:bot", get(get_fatos))
         .route("/fatos/:bot/:id", delete(delete_fato))
+        .route("/fatos/:bot/historico", get(get_historico))
 }
 
 /// F46.5: como vai a fila de envios OTLP (404 se não houver exportador).
@@ -382,6 +385,35 @@ async fn get_fatos(
         "bloco": ap.fatos.bloco(),
     }))
     .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct Instante {
+    as_of: Option<String>,
+}
+
+/// F39.62: histórico dos fatos do bot (agora ou em `as_of`).
+async fn get_historico(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(bot): Path<String>,
+    Query(q): Query<Instante>,
+) -> Response {
+    let as_of = match q.as_of.as_deref().map(DateTime::parse_from_rfc3339) {
+        None => None,
+        Some(Ok(t)) => Some(t.with_timezone(&Utc)),
+        Some(Err(_)) => {
+            return problema_simples(
+                StatusCode::BAD_REQUEST,
+                "as-of-invalido",
+                "as_of inválido",
+                "use uma data RFC 3339, por exemplo 2026-12-22T10:00:00Z".into(),
+            )
+        }
+    };
+    let fatos =
+        zylos_agente::f52_armazem::historico(&pasta_fatos(&st, &quem.tenant), &bot, as_of).await;
+    Json(json!({ "fatos": fatos })).into_response()
 }
 
 /// 52.1: esquece um fato do bot (quem só lê ou só aprova não pode).

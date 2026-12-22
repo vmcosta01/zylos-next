@@ -153,6 +153,7 @@ tempfile = "3.12"
 zylos-memory-system = { path = "crates/zylos-memory-system" }
 zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
+zylos-fatos = { path = "crates/zylos-fatos" }
 zylos-panel = { path = "crates/zylos-panel" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }

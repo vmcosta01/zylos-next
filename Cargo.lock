@@ -18646,6 +18646,7 @@ dependencies = [
  "uuid",
  "zylos-contrato",
  "zylos-egress",
+ "zylos-fatos",
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
