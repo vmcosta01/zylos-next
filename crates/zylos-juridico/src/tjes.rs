@@ -272,25 +272,29 @@ mod tests {
 
     #[test]
     fn resposta_que_nao_e_a_do_pedido_e_erro_e_nunca_lista_vazia() -> Teste {
-        let ler = |c: &str, j| ler_resposta(c, Base::Pje1g, 1, j);
-        let doc = r#"{"id":1,"dt_juntada":"2020-01-01T00:00:00Z"}"#;
-        assert_eq!(ler(r#"{"total":0,"docs":[]}"#, None)?.total, 0);
-        assert!(ler(&format!(r#"{{"total":1,"docs":[{doc}]}}"#), None).is_ok());
+        let ler = |c: &str, j| {
+            let c = format!(r#"{{"core_used":"pje1g","page":1,"per_page":20,{c}}}"#);
+            ler_resposta(&c, Base::Pje1g, 1, j)
+        };
+        let antiga = r#""total":1,"docs":[{"id":1,"dt_juntada":"2020-01-01T00:00:00Z"}]"#;
+        assert_eq!(ler(r#""total":0,"docs":[]"#, None)?.total, 0);
+        assert!(ler(antiga, None).is_ok());
         let ruins = [
-            ("<html>bloqueado</html>".to_string(), None),
-            (r#"{"docs":[]}"#.into(), None),
-            (r#"{"total":0}"#.into(), None),
-            (r#"{"total":5,"docs":[]}"#.into(), None),
-            (r#"{"total":1,"docs":[{}]}"#.into(), None),
-            (r#"{"core_used":"legado","total":0,"docs":[]}"#.into(), None),
-            (r#"{"page":2,"total":0,"docs":[]}"#.into(), None),
-            (r#"{"per_page":10,"total":0,"docs":[]}"#.into(), None),
-            (format!(r#"{{"total":1,"docs":[{doc}]}}"#), Some(marco()?)),
-            (r#"{"total":1,"docs":[{"id":1}]}"#.into(), Some(marco()?)),
+            ("bloqueado", None),
+            (r#""docs":[]"#, None),
+            (r#""total":0"#, None),
+            (r#""total":5,"docs":[]"#, None),
+            (r#""total":1,"docs":[{}]"#, None),
+            (r#""total":0,"docs":[],"core_used":"legado""#, None),
+            (r#""total":0,"docs":[],"page":2"#, None),
+            (r#""total":0,"docs":[],"per_page":10"#, None),
+            (antiga, Some(marco()?)),
+            (r#""total":1,"docs":[{"id":1}]"#, Some(marco()?)),
         ];
         for (corpo, janela) in ruins {
-            assert!(ler(&corpo, janela).is_err(), "{corpo}");
+            assert!(ler(corpo, janela).is_err(), "{corpo}");
         }
+        assert!(ler_resposta(r#"{"total":0,"docs":[]}"#, Base::Pje1g, 1, None).is_err());
         Ok(())
     }
 }

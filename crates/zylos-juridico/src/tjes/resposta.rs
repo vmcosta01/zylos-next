@@ -45,12 +45,13 @@ pub fn ler_resposta(
 }
 
 fn conferir(raiz: &Value, campo: &str, pedido: &Value) -> Result<(), String> {
-    match raiz.get(campo) {
-        Some(veio) if veio != pedido => Err(format!(
-            "o tribunal respondeu outra busca: {campo} veio {veio} e o pedido era {pedido}"
-        )),
-        _ => Ok(()),
+    let veio = &raiz[campo];
+    if veio == pedido {
+        return Ok(());
     }
+    Err(format!(
+        "o tribunal respondeu outra busca: {campo} veio {veio} e o pedido era {pedido}"
+    ))
 }
 
 fn decisao(doc: &Value, base: Base) -> Result<Decisao, String> {

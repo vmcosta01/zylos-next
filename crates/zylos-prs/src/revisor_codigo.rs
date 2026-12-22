@@ -57,6 +57,11 @@ pub struct ConfigRevisaoCodigo {
     /// Teto de tokens da resposta. Resposta cortada nesse teto não conta como revisão.
     #[serde(default = "saida_padrao")]
     pub max_tokens: u32,
+    /// F78.8: relê o arquivo inteiro antes de um achado travar o PR. Desligada de fábrica: em 24
+    /// achados com resposta conhecida (22/12/2026, Opus 5.5) tirou 4 dos 16 falsos, mas também
+    /// 1 dos 8 defeitos reais.
+    #[serde(default)]
+    pub releitura: bool,
 }
 
 /// Revisor de código que chama a API configurada.
@@ -161,6 +166,9 @@ impl RevisorCodigoHttp {
         achados: Vec<Achado>,
         pedido: &PedidoRevisao,
     ) -> (Vec<Achado>, Vec<Excluido>, f64) {
+        if !self.cfg.releitura {
+            return (achados, Vec::new(), 0.0);
+        }
         let conteudos: Vec<(String, String)> = pedido
             .conteudos
             .iter()
@@ -275,8 +283,8 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
     }
 
     fn custo_estimado(&self, _papel: Papel) -> f64 {
-        // A revisão e, se algo travar, a releitura (F78.8).
-        self.cfg.custo_por_revisao_usd * 2.0
+        let chamadas = if self.cfg.releitura { 2.0 } else { 1.0 };
+        self.cfg.custo_por_revisao_usd * chamadas
     }
 
     fn copias(&self) -> u8 {
@@ -519,6 +527,7 @@ mod testes {
             lente_autor: None,
             lente_auditor: None,
             max_tokens: 4000,
+            releitura: true,
         }
     }
 
