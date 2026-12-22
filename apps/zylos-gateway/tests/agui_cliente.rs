@@ -63,6 +63,19 @@ async fn subir_falso() -> String {
             if ultima["role"] == "tool" {
                 return responder(format!("Feito: {}", texto(&ultima)));
             }
+            if fala.contains("calcule") {
+                if let Some(n) = nomes.iter().find(|n| n.ends_with("calcular")) {
+                    return chamar(n, json!({"expressao": "2+2"}));
+                }
+            }
+            if fala.contains("pergunte") {
+                if let Some(n) = nomes.iter().find(|n| n.ends_with("perguntar")) {
+                    return chamar(
+                        n,
+                        json!({"pergunta": "Qual cor?", "opcoes": ["azul", "verde"]}),
+                    );
+                }
+            }
             if fala.contains("cor") {
                 if let Some(n) = nomes.iter().find(|n| n.as_str() == "mudarCor") {
                     return chamar(n, json!({"cor": "azul"}));
@@ -111,6 +124,10 @@ async fn roteador() -> (tempfile::TempDir, Router) {
     std::fs::create_dir_all(&b).unwrap();
     std::fs::write(b.join("bot.toml"), "provedor = \"falso\"\nmodelo = \"m\"\n").unwrap();
     std::fs::write(b.join("ALMA.md"), "Você ajuda na tela.").unwrap();
+    let c = d.path().join("bots").join("cauteloso");
+    std::fs::create_dir_all(&c).unwrap();
+    std::fs::write(c.join("bot.toml"), "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\", \"humano.*\"]\n\n[aprovacao]\nsempre = [\"matematica.calcular\"]\n").unwrap();
+    std::fs::write(c.join("ALMA.md"), "Você confere antes.").unwrap();
     let cfg = Config {
         pasta_bots: d.path().join("bots"),
         arquivo_chaves: d.path().join(".env"),
@@ -134,13 +151,20 @@ async fn roteador() -> (tempfile::TempDir, Router) {
 
 /// Os eventos do fluxo SSE de um `POST /agui/copiloto/run`.
 async fn rodar(app: &Router, corpo: Value) -> Vec<Value> {
+    eventos(pedir(app, "copiloto", &corpo).await).await
+}
+
+async fn pedir(app: &Router, bot: &str, corpo: &Value) -> axum::response::Response {
     let req = Request::builder()
         .method(Method::POST)
-        .uri("/api/v1/agui/copiloto/run")
+        .uri(format!("/api/v1/agui/{bot}/run"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(corpo.to_string()))
         .unwrap();
-    let r = app.clone().oneshot(req).await.unwrap();
+    app.clone().oneshot(req).await.unwrap()
+}
+
+async fn eventos(r: axum::response::Response) -> Vec<Value> {
     assert!(r.status().is_success(), "{}", r.status());
     let bytes = tokio::time::timeout(
         Duration::from_secs(20),
@@ -279,4 +303,83 @@ async fn estado_compartilhado_vai_e_volta() {
     assert!(!do_tipo(&ev, "STATE_DELTA")
         .iter()
         .any(|e| e["delta"][0]["path"] == "/tema"));
+}
+
+/// Um pedido como o cliente AG-UI 1.0 manda.
+fn pedido_oficial(run: &str, fala: &str, resume: Value) -> Value {
+    json!({
+        "threadId": "conversa-1", "runId": run, "protocolVersion": "1.0",
+        "state": {}, "context": [], "tools": [], "forwardedProps": {},
+        "messages": [{"id": "u1", "role": "user", "content": fala}],
+        "resume": resume,
+    })
+}
+
+/// F78.5: a pausa acaba o fluxo, a resposta vem num pedido novo e uma pausa só vale uma vez.
+#[tokio::test]
+async fn cliente_oficial_pausa_aprova_e_continua() {
+    let (_d, app) = roteador().await;
+    let p = pedido_oficial("r1", "calcule 2+2", json!([]));
+    let ev = eventos(pedir(&app, "cauteloso", &p).await).await;
+    assert_eq!(
+        do_tipo(&ev, "CUSTOM").last().unwrap()["name"],
+        "zylos.aprovacao_pendente"
+    );
+    let fim = ev.last().unwrap();
+    assert_eq!(fim["type"], "RUN_FINISHED");
+    assert_eq!(
+        (&fim["threadId"], &fim["runId"]),
+        (&json!("conversa-1"), &json!("r1"))
+    );
+    assert_eq!(fim["outcome"]["type"], "interrupt");
+    assert_eq!(fim["usage"][0]["model"], "m");
+    let id = fim["outcome"]["interrupts"][0]["id"].clone();
+
+    // Sem dizer se aprova, nada anda.
+    let vazia = json!([{"interruptId": id, "status": "resolved"}]);
+    let r = pedir(
+        &app,
+        "cauteloso",
+        &pedido_oficial("r2", "calcule 2+2", vazia),
+    )
+    .await;
+    assert_eq!(r.status(), 422);
+
+    let sim = json!([{"interruptId": id, "status": "resolved", "payload": {"approved": true}}]);
+    let p = pedido_oficial("r2", "calcule 2+2", sim);
+    let ev = eventos(pedir(&app, "cauteloso", &p).await).await;
+    assert_eq!(
+        (&ev[0]["type"], &ev[0]["runId"]),
+        (&json!("RUN_STARTED"), &json!("r2"))
+    );
+    assert_eq!(do_tipo(&ev, "TOOL_CALL_RESULT").len(), 1);
+    let fim = ev.last().unwrap();
+    assert_eq!(fim["outcome"]["type"], "success");
+    let resposta = fim["result"]["resposta"].as_str().unwrap();
+    assert!(resposta.starts_with("Feito: 4"), "{resposta}");
+
+    let r = pedir(&app, "cauteloso", &p).await;
+    assert_eq!(r.status(), 409, "a mesma aprovação não vale duas vezes");
+}
+
+#[tokio::test]
+async fn cliente_oficial_responde_pergunta() {
+    let (_d, app) = roteador().await;
+    let p = pedido_oficial("r1", "pergunte algo", json!([]));
+    let ev = eventos(pedir(&app, "cauteloso", &p).await).await;
+    let pausa = &ev.last().unwrap()["outcome"]["interrupts"][0];
+    assert_eq!(pausa["reason"], "input_required");
+    assert_eq!(pausa["message"], "Qual cor?");
+    let r =
+        json!([{"interruptId": pausa["id"], "status": "resolved", "payload": {"answer": "verde"}}]);
+    let p = pedido_oficial("r2", "pergunte algo", r);
+    let ev = eventos(pedir(&app, "cauteloso", &p).await).await;
+    let fim = ev.last().unwrap();
+    assert!(
+        fim["result"]["resposta"]
+            .as_str()
+            .unwrap()
+            .contains("verde"),
+        "{fim}"
+    );
 }

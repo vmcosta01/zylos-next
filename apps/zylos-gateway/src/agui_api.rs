@@ -11,7 +11,12 @@
 //!
 //! O fluxo acaba em `RUN_FINISHED` ou `RUN_ERROR`. Enquanto a execução espera aprovação ou
 //! resposta, o fluxo fica aberto (com `zylos.aprovacao_pendente` ou `zylos.pergunta`).
+//!
+//! Cliente AG-UI 1.0 (manda `protocolVersion`, F78.5): recebe também os eventos oficiais de
+//! pausa, cancelamento, subagente e uso ([`zylos_agente::agui_oficial`]). Para ele a pausa
+//! acaba o fluxo, e o pedido seguinte traz a resposta em `resume`.
 
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -28,10 +33,14 @@ use axum::{
 use futures_util::stream::Stream;
 use serde::Deserialize;
 use serde_json::Value;
-use zylos_agente::LimitesPedidos;
+use zylos_agente::agui_oficial::{self, Resposta};
+use zylos_agente::{Decisao, EstadoExecucao, LimitesPedidos};
 use zylos_pensar::conversa::{ChamadaFerramenta, DefinicaoFerramenta, Mensagem, Parte};
 
-use crate::execucoes_api::{iniciar, problema_simples, Entrada, ExecucoesState, Inicio};
+use crate::execucoes_api::{
+    esperando_na_arvore, iniciar, problema_simples, Entrada, ExecucoesState, Inicio,
+};
+use crate::identidade::Identidade;
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
@@ -76,6 +85,188 @@ fn fluxo(entrada: Arc<Entrada>, desde: usize) -> impl Stream<Item = Result<Event
     )
 }
 
+/// De quanto em quanto tempo o fluxo oficial olha se um subagente parou para perguntar: o
+/// evento dele sai na execução dele, não na da mãe.
+const OLHAR_SUBAGENTES: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// O fluxo de um cliente AG-UI 1.0.
+struct Oficial {
+    st: ExecucoesState,
+    entrada: Arc<Entrada>,
+    rx: tokio::sync::watch::Receiver<usize>,
+    tradutor: agui_oficial::Tradutor,
+    /// Próximo evento da execução a traduzir.
+    cur: usize,
+    prontos: VecDeque<Value>,
+}
+
+impl Oficial {
+    fn novo(st: ExecucoesState, entrada: Arc<Entrada>, thread: &str, run: &str) -> Self {
+        Self {
+            rx: entrada.aviso.subscribe(),
+            tradutor: agui_oficial::Tradutor::novo(thread, run),
+            cur: 0,
+            prontos: VecDeque::new(),
+            st,
+            entrada,
+        }
+    }
+
+    /// O fluxo que continua depois do evento `desde`.
+    fn retomado(
+        st: ExecucoesState,
+        entrada: Arc<Entrada>,
+        thread: &str,
+        run: &str,
+        desde: usize,
+    ) -> Self {
+        let anteriores: Vec<Value> = entrada
+            .eventos
+            .lock()
+            .map(|v| v.iter().take(desde).cloned().collect())
+            .unwrap_or_default();
+        let (tradutor, inicio) = agui_oficial::Tradutor::retomado(thread, run, &anteriores);
+        Self {
+            rx: entrada.aviso.subscribe(),
+            tradutor,
+            cur: desde,
+            prontos: inicio.into(),
+            st,
+            entrada,
+        }
+    }
+
+    async fn proximo(&mut self) -> Option<Value> {
+        loop {
+            if let Some(ev) = self.prontos.pop_front() {
+                return Some(ev);
+            }
+            if self.tradutor.terminou() {
+                return None;
+            }
+            let ev = self.entrada.eventos.lock().ok()?.get(self.cur).cloned();
+            if let Some(ev) = ev {
+                self.cur += 1;
+                if let Some((provedor, modelo)) = self.modelo() {
+                    self.tradutor.usar_modelo(&provedor, &modelo);
+                }
+                self.prontos = self.tradutor.traduzir(self.cur, ev).into();
+                continue;
+            }
+            let terminou = self.entrada.execucao.lock().ok()?.estado.terminou();
+            if terminou && self.cur >= self.entrada.eventos.lock().ok()?.len() {
+                return None;
+            }
+            if !self.tradutor.tem_subagente() {
+                self.rx.changed().await.ok()?;
+                continue;
+            }
+            match tokio::time::timeout(OLHAR_SUBAGENTES, self.rx.changed()).await {
+                Ok(mudou) => mudou.ok()?,
+                Err(_) => {
+                    if let Some(p) = self.pausa_de_subagente() {
+                        self.prontos = self.tradutor.pausar(p).into();
+                    }
+                }
+            }
+        }
+    }
+
+    /// O modelo do último passo (pode trocar no meio da execução).
+    fn modelo(&self) -> Option<(String, String)> {
+        let e = self.entrada.execucao.lock().ok()?;
+        e.passos.iter().rev().find_map(|p| {
+            let campo = |c: &str| p.detalhe[c].as_str().map(str::to_string);
+            campo("provedor").zip(campo("modelo"))
+        })
+    }
+
+    fn pausa_de_subagente(&self) -> Option<Value> {
+        let raiz = self.entrada.execucao.lock().ok()?.id.clone();
+        let espera = esperando_na_arvore(&self.st, &raiz).filter(|e| e.id != raiz)?;
+        let (marca, ev) = ultima_pausa(&self.st, &espera.id)?;
+        agui_oficial::pausa(&raiz, self.cur, marca, &ev)
+    }
+
+    fn responder(self) -> Response {
+        let fluxo = futures_util::stream::unfold(self, |mut o| async move {
+            let ev = o.proximo().await?;
+            Some((
+                Ok::<_, Infallible>(Event::default().data(ev.to_string())),
+                o,
+            ))
+        });
+        Sse::new(fluxo)
+            .keep_alive(KeepAlive::default())
+            .into_response()
+    }
+}
+
+/// O último evento de pausa de uma execução e a posição dele (a partir de 1).
+fn ultima_pausa(st: &ExecucoesState, id: &str) -> Option<(usize, Value)> {
+    let entrada = st.execucoes.get(id).map(|e| e.value().clone())?;
+    let eventos = entrada.eventos.lock().ok()?;
+    let i = eventos.iter().rposition(agui_oficial::e_pausa)?;
+    Some((i + 1, eventos.get(i)?.clone()))
+}
+
+/// Responde às pausas de um pedido com `resume` e devolve o resto do fluxo.
+async fn retomar(st: ExecucoesState, quem: Identidade, e: EntradaRun) -> Response {
+    // O zylos para num ponto só: uma pausa, uma resposta.
+    let [resposta] = e.resume.as_slice() else {
+        return invalido("resume precisa ter uma resposta só");
+    };
+    let id: agui_oficial::IdDaPausa =
+        match resposta["interruptId"].as_str().unwrap_or_default().parse() {
+            Ok(id) => id,
+            Err(motivo) => return invalido(motivo),
+        };
+    if let Err(r) = crate::execucoes_api::alteravel(&st, &quem, &id.raiz) {
+        return r;
+    }
+    let Some(entrada) = crate::execucoes_api::visivel(&st, &quem, &id.raiz) else {
+        return invalido("a execução dessa pausa não existe mais");
+    };
+    let espera = esperando_na_arvore(&st, &id.raiz)
+        .filter(|x| ultima_pausa(&st, &x.id).is_some_and(|(marca, _)| marca == id.marca));
+    let Some(espera) = espera else {
+        return problema_simples(
+            StatusCode::CONFLICT,
+            "pausa-vencida",
+            "Esta pausa já foi respondida",
+            "a execução não está mais esperando essa resposta".into(),
+        );
+    };
+    let pergunta = espera.estado == EstadoExecucao::AguardandoResposta;
+    let mut decisao = Decisao {
+        aprovar: true,
+        motivo: None,
+        quem: Some(quem.dono.clone()),
+        resposta: None,
+        valor_usd: None,
+    };
+    match agui_oficial::ler_resposta(resposta, pergunta) {
+        Ok(Resposta::Aprovar) => {}
+        Ok(Resposta::Responder(r)) => decisao.resposta = Some(r),
+        Ok(Resposta::Negar(motivo)) => {
+            decisao.aprovar = false;
+            decisao.motivo = motivo;
+        }
+        Err(motivo) => return invalido(motivo),
+    }
+    if let Err(r) = crate::execucoes_api::conferir_assinatura(&st, &id.raiz, decisao.aprovar).await
+    {
+        return *r;
+    }
+    let thread = e.thread_id.unwrap_or_default();
+    let run = e.run_id.unwrap_or_else(|| id.raiz.clone());
+    let fluxo = Oficial::retomado(st.clone(), entrada, &thread, &run, id.desde);
+    match crate::execucoes_api::decidir(&st, &id.raiz, decisao).await {
+        Ok(()) => fluxo.responder(),
+        Err(r) => *r,
+    }
+}
+
 fn sse(entrada: Arc<Entrada>, desde: usize) -> Response {
     Sse::new(fluxo(entrada, desde))
         .keep_alive(KeepAlive::default())
@@ -89,7 +280,7 @@ struct Desde {
 
 async fn get_eventos(
     State(st): State<ExecucoesState>,
-    quem: crate::identidade::Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
     Query(q): Query<Desde>,
     cab: HeaderMap,
@@ -131,6 +322,12 @@ struct EntradaRun {
     /// O que a tela quer que o modelo saiba (CopilotKit `useCopilotReadable`).
     #[serde(default)]
     context: Vec<Contexto>,
+    /// Só os clientes AG-UI 1.0 mandam.
+    #[serde(default)]
+    protocol_version: Option<String>,
+    /// Respostas às pausas do pedido anterior (`{interruptId, status, payload}`).
+    #[serde(default)]
+    resume: Vec<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -263,12 +460,7 @@ fn invalido(detalhe: impl Into<String>) -> Response {
     )
 }
 
-async fn rodar(
-    st: ExecucoesState,
-    quem: crate::identidade::Identidade,
-    bot: String,
-    e: EntradaRun,
-) -> Response {
+async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun) -> Response {
     if !quem.pode_executar() {
         return problema_simples(
             StatusCode::FORBIDDEN,
@@ -277,6 +469,10 @@ async fn rodar(
             "seu papel não permite executar bots".into(),
         );
     }
+    if !e.resume.is_empty() {
+        return retomar(st, quem, e).await;
+    }
+    let oficial = e.protocol_version.is_some();
     let Some(ultima) = e.messages.iter().rposition(|m| m["role"] == "user") else {
         return invalido("messages precisa ter ao menos uma mensagem com role user");
     };
@@ -357,6 +553,7 @@ async fn rodar(
         Ok(t) => t,
         Err(motivo) => return invalido(motivo),
     };
+    let (thread, run) = (e.thread_id.clone(), e.run_id.clone());
     let id = e.run_id.filter(|r| id_valido(r));
     let conversa_id = e.thread_id.filter(|t| id_valido(t));
     match iniciar(
@@ -390,6 +587,11 @@ async fn rodar(
     )
     .await
     {
+        Ok((id, entrada)) if oficial => {
+            let run = run.unwrap_or(id);
+            let thread = thread.unwrap_or_else(|| run.clone());
+            Oficial::novo(st.clone(), entrada, &thread, &run).responder()
+        }
         Ok((_, entrada)) => sse(entrada, 0),
         Err(r) => *r,
     }
@@ -397,7 +599,7 @@ async fn rodar(
 
 async fn post_run(
     State(st): State<ExecucoesState>,
-    quem: crate::identidade::Identidade,
+    quem: Identidade,
     Json(e): Json<EntradaRun>,
 ) -> Response {
     let Some(bot) = e.forwarded_props["bot"].as_str().map(str::to_string) else {
@@ -408,7 +610,7 @@ async fn post_run(
 
 async fn post_run_bot(
     State(st): State<ExecucoesState>,
-    quem: crate::identidade::Identidade,
+    quem: Identidade,
     Path(bot): Path<String>,
     Json(e): Json<EntradaRun>,
 ) -> Response {

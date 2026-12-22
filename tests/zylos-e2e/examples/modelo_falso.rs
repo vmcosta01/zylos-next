@@ -184,6 +184,19 @@ fn copiloto(msgs: &[Value], ferramentas: &Value) -> Option<Value> {
             return Some(chamar(n, json!({"cor": "azul"})));
         }
     }
+    if fala.contains("calcule") {
+        if let Some(n) = nomes.iter().find(|n| n.ends_with("calcular")) {
+            return Some(chamar(n, json!({"expressao": "2+2"})));
+        }
+    }
+    if fala.contains("pergunte") {
+        if let Some(n) = nomes.iter().find(|n| n.ends_with("perguntar")) {
+            return Some(chamar(
+                n,
+                json!({"pergunta": "Qual cor?", "opcoes": ["azul", "verde"]}),
+            ));
+        }
+    }
     if fala.contains("tema") {
         if let Some(n) = nomes.iter().find(|n| n.ends_with("atualizar")) {
             return Some(chamar(n, json!({"mudancas": {"tema": "escuro"}})));
