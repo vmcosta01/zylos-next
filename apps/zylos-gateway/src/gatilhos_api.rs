@@ -6,6 +6,8 @@
 //!   com um aviso em `problemas` (aparece no cockpit);
 //! - horário: cron de 5 campos, uma vez por minuto;
 //! - bot terminou: as execuções do tenant local avisam ao terminar ([`ParaGatilhos`]);
+//! - processo terminou ou escreveu um texto (F78.13): os comandos em segundo plano do tenant
+//!   local avisam ([`fundo::ouvir`]);
 //! - `POST /api/v1/gatilhos/webhook/:id/:segredo`: o corpo vira `{corpo}`;
 //! - `POST /api/v1/gatilhos/github/:segredo`: evento do GitHub (cabeçalho `X-GitHub-Event`).
 //!
@@ -16,7 +18,7 @@
 //! Cada gatilho dispara no máximo uma vez a cada [`PAUSA_MINIMA`]: uma rajada de gravações
 //! vira um disparo só, e uma corrente de bots que se chamam não vira laço sem fim.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path as Caminho, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -28,6 +30,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use zylos_agente::tipos::{EventoAgente, Execucao};
+use zylos_ferramentas::fundo;
 use zylos_fluxos::gatilhos::{self, ArquivoGatilhos, Disparo, Evento};
 use zylos_fluxos::vigia::{Mudanca, Vigia};
 
@@ -130,6 +133,8 @@ pub struct Gatilhos {
     ultimos: Mutex<HashMap<String, Instant>>,
     minuto: Mutex<String>,
     segredo: Mutex<Option<String>>,
+    /// F78.13: os pares processo e gatilho que já acordaram alguém pelo texto escrito.
+    ja_escreveu: Mutex<HashSet<(String, String)>>,
 }
 
 static CANAL: OnceLock<tokio::sync::mpsc::UnboundedSender<(String, String)>> = OnceLock::new();
@@ -270,6 +275,52 @@ impl Gatilhos {
         saem
     }
 
+    /// F78.13: os disparos do que um comando em segundo plano fez. O texto combinado acorda
+    /// uma vez só por processo.
+    fn do_processo(&self, a: &fundo::Aviso) -> Vec<(PathBuf, Disparo)> {
+        let p = &a.processo;
+        if p.tenant
+            .as_deref()
+            .is_some_and(|t| t != zylos_agente::TENANT_LOCAL)
+        {
+            return Vec::new();
+        }
+        let (bot, comando) = (p.bot.as_deref(), p.comando.as_str());
+        let id = format!("{}#{}", p.execucao, p.id);
+        let Ok(mut ja) = self.ja_escreveu.lock() else {
+            return Vec::new();
+        };
+        match &a.fato {
+            fundo::Fato::Escreveu(linha) => {
+                let mut ds = self.casar(&Evento::ProcessoEscreveu {
+                    bot,
+                    comando,
+                    linha,
+                });
+                ds.retain(|(pasta, d)| {
+                    ja.insert((id.clone(), format!("{}#{}", pasta.display(), d.gatilho)))
+                });
+                ds
+            }
+            fundo::Fato::Terminou(fim) => {
+                ja.retain(|(processo, _)| *processo != id);
+                // Parado de propósito, ou porque a execução dele acabou: não é aviso.
+                if fim.como == "parado" {
+                    return Vec::new();
+                }
+                let resultado = match fim.codigo {
+                    Some(c) => format!("{} com código {c}", fim.como),
+                    None => fim.como.to_string(),
+                };
+                self.casar(&Evento::ProcessoTerminou {
+                    bot,
+                    comando,
+                    resultado: &resultado,
+                })
+            }
+        }
+    }
+
     /// Arquivos que mudaram desde a última colheita, em todas as pastas que têm gatilho de
     /// arquivo (a primeira só prepara).
     fn mudancas(&self) -> Vec<String> {
@@ -371,6 +422,8 @@ pub fn ligar(st: ExecucoesState) {
     if CANAL.set(tx).is_err() {
         return;
     }
+    let (tx, mut processos) = tokio::sync::mpsc::unbounded_channel();
+    fundo::ouvir(tx);
     let g = estado().clone();
     tokio::spawn(async move {
         let mut t = tokio::time::interval(INTERVALO);
@@ -400,6 +453,10 @@ pub fn ligar(st: ExecucoesState) {
                         ds.extend(g.casar(&Evento::Minuto(agora)));
                     }
                     let ds = g.filtrar(ds, Instant::now());
+                    rodar(&st, ds);
+                }
+                Some(aviso) = processos.recv() => {
+                    let ds = g.filtrar(g.do_processo(&aviso), Instant::now());
                     rodar(&st, ds);
                 }
                 Some((bot, resultado)) = rx.recv() => {
@@ -536,6 +593,44 @@ mod tests {
         assert_eq!(g.filtrar(vec![d(), d()], t).len(), 1);
         assert!(g.filtrar(vec![d()], t + Duration::from_secs(5)).is_empty());
         assert_eq!(g.filtrar(vec![d()], t + PAUSA_MINIMA).len(), 1);
+    }
+
+    /// F78.13: o texto combinado acorda uma vez só por processo, e parar de propósito não acorda.
+    #[tokio::test]
+    async fn comando_em_segundo_plano_acorda_uma_vez() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join(".zylos")).unwrap();
+        std::fs::write(
+            t.path().join(gatilhos::CAMINHO),
+            "[[gatilho]]\nid = \"no-ar\"\nquando = { processo_escreveu = { comando = \"servidor\", texto = \"pronto\" } }\nbot = \"b\"\nprompt = \"{linha}\"\n\
+             [[gatilho]]\nid = \"fim\"\nquando = { processo_terminou = \"servidor\" }\nbot = \"b\"\nprompt = \"{resultado}\"\n",
+        )
+        .unwrap();
+        let g = Gatilhos::default();
+        g.recarregar(&[t.path().to_path_buf()]);
+
+        let mut c = tokio::process::Command::new("git");
+        c.arg("--version");
+        let ctx = zylos_ferramentas::Contexto {
+            id_execucao: "gatilho-processo".into(),
+            ..Default::default()
+        };
+        let processo = fundo::iniciar(c, "servidor", &ctx, Duration::from_secs(30)).unwrap();
+        assert!(processo.esperar(Duration::from_secs(30)).await);
+        let fim = processo.fim().unwrap();
+        let quantos = |fato: fundo::Fato| {
+            let processo = processo.clone();
+            g.do_processo(&fundo::Aviso { processo, fato }).len()
+        };
+        assert_eq!(quantos(fundo::Fato::Escreveu("compilando".into())), 0);
+        assert_eq!(quantos(fundo::Fato::Escreveu("pronto".into())), 1);
+        assert_eq!(quantos(fundo::Fato::Escreveu("pronto de novo".into())), 0);
+        assert_eq!(quantos(fundo::Fato::Terminou(fim.clone())), 1);
+        let parado = fundo::Fim {
+            como: "parado",
+            ..fim
+        };
+        assert_eq!(quantos(fundo::Fato::Terminou(parado)), 0);
     }
 
     #[test]

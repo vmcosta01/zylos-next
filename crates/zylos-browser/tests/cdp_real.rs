@@ -36,6 +36,44 @@ async fn navega_digita_clica_e_captura() {
     aba.fechar().await.unwrap();
 }
 
+/// F78.7: a página embaralha só a primeira digitação; outra sempre perde letra; a terceira é um
+/// CPF que o site formata.
+const PAGINA_TEIMOSA: &str = r#"<html><body>
+<input id="uma" type="password" oninput="if (!window.ja && this.value) { window.ja = 1; this.value = 'terces'; }">
+<input id="sempre" oninput="this.value = this.value.slice(0, 4)">
+<input id="cpf" oninput="this.value = this.value.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')">
+</body></html>"#;
+
+#[tokio::test]
+async fn rele_o_campo_e_redigita_uma_vez() {
+    if achar_executavel().is_none() {
+        eprintln!("sem navegador; pulando");
+        return;
+    }
+    let nav = Navegador::abrir(&OpcoesNavegador::default()).await.unwrap();
+    let aba = nav.nova_aba().await.unwrap();
+    let url = format!(
+        "data:text/html;charset=utf-8,{}",
+        urlencoding(PAGINA_TEIMOSA)
+    );
+    aba.navegar(&url).await.unwrap();
+    let mut avisos = Vec::new();
+    for (campo, texto) in [
+        ("#uma", "secret"),
+        ("#sempre", "abcdef"),
+        ("#cpf", "52998224725"),
+    ] {
+        let el = aba.localizar(Some(campo), None).await.unwrap();
+        avisos.push(aba.digitar_conferindo(&el, texto).await.unwrap().unwrap());
+    }
+    assert!(avisos[0].contains("agora conferem"), "{}", avisos[0]);
+    assert!(avisos[1].starts_with("ATENÇÃO"), "{}", avisos[1]);
+    assert!(avisos[2].contains("formatou"), "{}", avisos[2]);
+    let senha = aba.avaliar("document.getElementById('uma').value").await;
+    assert_eq!(senha.unwrap(), "secret");
+    aba.fechar().await.unwrap();
+}
+
 fn urlencoding(s: &str) -> String {
     s.bytes()
         .map(|b| match b {

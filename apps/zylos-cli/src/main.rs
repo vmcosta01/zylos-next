@@ -46,6 +46,7 @@ mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
+mod jurisprudencia;
 mod login;
 mod lote;
 mod mcp;
@@ -57,6 +58,7 @@ mod nfse;
 mod pergunta;
 mod politicas;
 mod portao;
+mod prescricao;
 mod problema;
 mod processo;
 mod provas_juridicas;
@@ -70,6 +72,7 @@ mod servico;
 mod sessao;
 mod skills;
 mod spec;
+mod sustenta;
 mod versao;
 
 use anyhow::{Context, Result};
@@ -353,8 +356,14 @@ enum Commands {
     Citacoes(citacoes::ArgsCitacoes),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
     Processo(processo::ArgsProcesso),
+    /// Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
+    Jurisprudencia(jurisprudencia::ArgsJurisprudencia),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
+    /// Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
+    Prescricao(prescricao::ArgsPrescricao),
+    /// Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
+    Sustenta(sustenta::ArgsSustenta),
     /// Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
     DjenParte(djen_parte::ArgsDjenParte),
     /// NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
@@ -558,7 +567,10 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Decisor(_)
             | Commands::Citacoes(_)
  | Commands::Processo(_)
+            | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
+            | Commands::Prescricao(_)
+            | Commands::Sustenta(_)
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
             | Commands::Audiencia(_)
@@ -681,10 +693,17 @@ async fn principal() -> Result<()> {
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,
+        Commands::Sustenta(a) => {
+            std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
+        }
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
+        Commands::Jurisprudencia(a) => {
+            std::process::exit(jurisprudencia::rodar(a, cli.format == "json").await?)
+        }
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }

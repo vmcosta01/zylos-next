@@ -13,6 +13,7 @@ pub mod contract;
 pub mod debt;
 pub mod despedida;
 pub mod entrevista;
+pub mod escolha;
 pub mod escrita;
 /// Módulo eval.
 pub mod eval;

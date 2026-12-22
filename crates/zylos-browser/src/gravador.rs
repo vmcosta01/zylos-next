@@ -545,7 +545,7 @@ async fn tentar(
         };
         match acao {
             Acao::Clicar => aba.clicar(&el).await?,
-            Acao::Digitar(t) => aba.digitar(&el, t, true).await?,
+            Acao::Digitar(t) => aba.digitar_conferindo(&el, t).await.map(drop)?,
         }
         let feito = match &condicao {
             None => true,

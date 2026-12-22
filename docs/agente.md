@@ -282,6 +282,8 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 
 Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
 
+Quando o bot grava ou edita um `.svg`, o zylos confere o desenho (F78.14) e devolve junto do resultado o que ficou ruim: texto que não cabe na caixa ou sai do desenho, letra menor que 10 px na tela, caixas ou textos um sobre o outro, seta que não chega a nenhuma caixa e ponta de seta que não existe. A largura das letras é estimada; elemento girado ou com traçado desconhecido aparece como "não conferi".
+
 ## Web
 
 - `web.buscar` usa os provedores escolhidos por `ZYLOS_BUSCA_PROVEDORES` (padrão: SearXNG mais os que tiverem chave). SearXNG em `ZYLOS_SEARXNG_URL` (padrão `http://127.0.0.1:8888`, com `json` em `search.formats`); Brave, Tavily e Exa por `BRAVE_API_KEY`, `TAVILY_API_KEY` e `EXA_API_KEY`. Os resultados de vários provedores são juntados e deduplicados.
@@ -586,6 +588,13 @@ O que o CopilotKit manda além da conversa também vale (F25.1j):
 - `state` (estado compartilhado, `useCoAgent`): vai no `STATE_SNAPSHOT` (junto com `gasto`, `plano` e `pendentes`, que são do zylos) e no prompt de sistema. O modelo muda chaves com `estado.atualizar`, e cada mudança sai num `STATE_DELTA`.
 - `context` (`useCopilotReadable`): vai no prompt de sistema.
 
+Um cliente AG-UI 1.0 (manda `protocolVersion`; o `HttpAgent` atual já manda) recebe, além dos eventos de sempre, os oficiais do protocolo (F78.5):
+
+- **pausa**: o fluxo acaba com `RUN_FINISHED` e `outcome: {type: "interrupt", interrupts: [...]}`. A resposta vai num pedido novo, com `resume: [{interruptId, status, payload}]`: `payload.approved` (`true`/`false`, com `reason` opcional) para aprovação, `payload.answer` para pergunta, `status: "cancelled"` para recusar. Uma pausa vale uma vez só (depois, 409), e sem `approved` nada é aprovado (422).
+- **cancelada**: `RUN_FINISHED` com `outcome: {type: "cancelled"}` em vez de `RUN_ERROR`.
+- **subagente**: `SUBAGENT_STARTED` e `SUBAGENT_FINISHED` ou `SUBAGENT_ERROR`. Se é o subagente que para para perguntar, a pausa sai no fluxo da mãe com `subagentRunId`.
+- **uso**: `usage` no fim, com os tokens daquele pedido.
+
 O pacote fino `@zylos/agui` (`sdk/typescript/agui`) monta o `HttpAgent` para o `CopilotRuntime`; o README tem o exemplo Next.js + React e o teste com os clientes oficiais.
 
 ```bash
@@ -780,6 +789,11 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   espera você devolver. A marca vence junto com a concessão.
 - **Só para a tela:** já existia: as ferramentas `interface.*` desenham formulários, tabelas e
   gráficos no chat e o modelo recebe só um texto curto.
+- **Comando em segundo plano (F78.13):** `quando = { processo_terminou = "cargo build" }` acorda
+  o bot quando um comando com esse texto termina, e `quando = { processo_escreveu = { comando =
+  "npm run dev", texto = "ready in" } }`, na primeira linha com o texto combinado (uma vez por
+  processo). O bot que abriu o comando não acorda com ele, porque já recebe a saída na própria
+  execução, e comando parado de propósito não acorda ninguém.
 - **Batimento x cron:** em `.zylos/gatilhos.toml`, `quando = { batimento = 30 }` (5 a 1440
   minutos) junta todos os batimentos vencidos do mesmo bot num pedido só, uma rodada proativa
   em lote; `horario` continua sendo o cron de hora exata.

@@ -1,7 +1,7 @@
 {
   "name": "web-research-parallel",
   "version": "1.0.0",
-  "description": "Parallel AI search adapter with zylos-proof grounding pipeline",
+  "description": "Parallel AI search adapter: reads several sources at once, with zylos-proof grounding",
   "provider": "parallel",
   "api_base": "https://api.parallel.ai/v1",
   "auth": "bearer_token",

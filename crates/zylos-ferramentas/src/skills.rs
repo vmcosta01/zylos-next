@@ -25,6 +25,7 @@ use crate::arquivos::raiz;
 use crate::skills_varredura as varredura_skill;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_egress::varredura::{self, Segredos};
+use zylos_skills::escolha;
 
 const MAX_COPIA: u64 = 5 * 1024 * 1024;
 const MAX_LEITURA: usize = 60_000;
@@ -817,6 +818,64 @@ fn ler_meta(pasta: &Path) -> Result<MetaRascunho, ErroFerramenta> {
 }
 
 /// Escreve um rascunho completo (SKILL.md + anexos + meta) na pasta certa, validando tudo.
+/// O catálogo como o banco de escolha o vê (F78.9).
+pub fn para_escolha(skills: &[Skill]) -> Vec<escolha::Skill> {
+    skills
+        .iter()
+        .map(|s| escolha::Skill {
+            nome: s.nome.clone(),
+            descricao: s.descricao.clone(),
+        })
+        .collect()
+}
+
+/// Os pedidos de exemplo das pastas-raiz que têm o arquivo deles.
+pub fn exemplos_de_escolha(raizes: &[PathBuf]) -> Result<Vec<escolha::PedidoExemplo>, String> {
+    let mut v = Vec::new();
+    for arquivo in raizes.iter().map(|r| r.join(escolha::ARQUIVO_EXEMPLOS)) {
+        if arquivo.is_file() {
+            let ler = std::fs::read_to_string(&arquivo).map_err(|e| e.to_string());
+            v.extend(
+                ler.and_then(|t| escolha::ler_exemplos(&t))
+                    .map_err(|e| format!("{}: {e}", arquivo.display()))?,
+            );
+        }
+    }
+    Ok(v)
+}
+
+/// F78.9: recusa a skill que rouba o pedido de outra e avisa se a descrição se confunde.
+fn conferir_escolha(
+    raizes: &[PathBuf],
+    inquilino: &str,
+    nome: &str,
+    descricao: &str,
+) -> Result<String, ErroFerramenta> {
+    let mut catalogo = para_escolha(&descobrir(raizes, Some(inquilino)));
+    let nova = escolha::Skill {
+        nome: nome.to_string(),
+        descricao: descricao.to_string(),
+    };
+    let exemplos = exemplos_de_escolha(raizes).map_err(ErroFerramenta::falhou)?;
+    if let Some(motivo) = escolha::nova_piora(&catalogo, &nova, &exemplos) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "esta descrição atrapalha a escolha das outras skills: {motivo}. Deixe a descrição \
+             mais específica e proponha de novo"
+        )));
+    }
+    catalogo.retain(|s| s.nome != nome);
+    catalogo.push(nova);
+    Ok(escolha::parecidas(&catalogo, escolha::LIMITE_PARECIDAS)
+        .iter()
+        .filter_map(|p| match (p.a == nome, p.b == nome) {
+            (true, _) => Some(&p.b),
+            (_, true) => Some(&p.a),
+            _ => None,
+        })
+        .map(|outra| format!("\nAviso: a descrição está muito parecida com a da skill '{outra}'."))
+        .collect())
+}
+
 fn escrever_rascunho(
     raizes: &[PathBuf],
     ctx: &Contexto,
@@ -896,12 +955,13 @@ fn escrever_rascunho(
             bloqueios.join("\n")
         )));
     }
-    let avisos: String = achados
+    let mut avisos: String = achados
         .iter()
         .map(|a| format!("\nAviso de escrita ({}): {}", a.regra, a.detalhe))
         .collect();
 
     let inquilino = inquilino_do(ctx);
+    avisos.push_str(&conferir_escolha(raizes, &inquilino, nome, descricao)?);
     let pasta = pasta_rascunhos(raizes, &inquilino)?.join(nome);
     // Propor de novo substitui o rascunho inteiro: anexos antigos não vão junto na publicação.
     if pasta.exists() {

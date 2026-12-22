@@ -90,5 +90,40 @@ await caso("mesma conversa em dois pedidos (threadId)", async () => {
   assert.deepEqual(ini, ["conversa-compat"]);
 });
 
+// F78.5: no AG-UI 1.0 a pausa acaba o pedido, e a resposta vai em `resume`.
+async function pausar(fala) {
+  const a = agenteZylos({ gateway, bot: "cauteloso" });
+  a.addMessage({ id: "u1", role: "user", content: fala });
+  await a.runAgent();
+  assert.equal(a.pendingInterrupts.length, 1);
+  return [a, a.pendingInterrupts[0]];
+}
+
+await caso("pausa oficial: aprova e continua", async () => {
+  const [a, pausa] = await pausar("calcule 2+2");
+  assert.equal(pausa.reason, "tool_call");
+  const fins = [];
+  await a.runAgent({ resume: [{ interruptId: pausa.id, status: "resolved", payload: { approved: true } }] }, {
+    onRunFinishedEvent: ({ event }) => void fins.push(event),
+  });
+  assert.equal(fins[0].outcome.type, "success");
+  assert.ok(fins[0].usage[0].inputTokens > 0);
+  assert.match(a.messages.at(-1).content, /^Feito: 4/);
+  assert.equal(a.pendingInterrupts.length, 0);
+});
+
+await caso("pausa oficial: recusa não roda a ferramenta", async () => {
+  const [a, pausa] = await pausar("calcule 2+2");
+  await a.runAgent({ resume: [{ interruptId: pausa.id, status: "cancelled" }] });
+  assert.doesNotMatch(a.messages.at(-1).content, /Feito: 4/);
+});
+
+await caso("pausa oficial: responde a uma pergunta", async () => {
+  const [a, pausa] = await pausar("pergunte algo");
+  assert.equal(pausa.message, "Qual cor?");
+  await a.runAgent({ resume: [{ interruptId: pausa.id, status: "resolved", payload: { answer: "verde" } }] });
+  assert.match(a.messages.at(-1).content, /verde/);
+});
+
 console.log(falhas ? `${falhas} caso(s) falharam` : "todos os casos passaram");
 process.exit(falhas ? 1 : 0);

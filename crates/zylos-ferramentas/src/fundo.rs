@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::process::Stdio;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
-use tokio::sync::Notify;
+use tokio::sync::{mpsc::UnboundedSender, Notify};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
@@ -41,6 +41,8 @@ pub struct Processo {
     pub id: String,
     pub execucao: String,
     pub tenant: Option<String>,
+    /// O bot que abriu.
+    pub bot: Option<String>,
     /// O que roda, para mostrar (`cargo test`).
     pub comando: String,
     pub inicio: DateTime<Utc>,
@@ -84,6 +86,26 @@ pub struct Resumo {
     pub ultimas: Vec<String>,
 }
 
+/// O que um processo fez, para quem está de fora da execução (os gatilhos, F78.13).
+#[derive(Clone)]
+pub struct Aviso {
+    pub processo: Arc<Processo>,
+    pub fato: Fato,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fato {
+    Escreveu(String),
+    Terminou(Fim),
+}
+
+static OUVINTE: OnceLock<UnboundedSender<Aviso>> = OnceLock::new();
+
+/// Liga o único ouvinte dos avisos; sem ouvinte nada é guardado. `false` = já havia um.
+pub fn ouvir(tx: UnboundedSender<Aviso>) -> bool {
+    OUVINTE.set(tx).is_ok()
+}
+
 static REGISTRO: LazyLock<Mutex<HashMap<String, Arc<Processo>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -96,7 +118,17 @@ impl Processo {
         self.estado.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn empurrar(&self, linha: String) {
+    fn avisar(self: &Arc<Self>, fato: Fato) {
+        if let Some(tx) = OUVINTE.get() {
+            // Só falha se o ouvinte acabou, e aí não há a quem avisar.
+            let _ = tx.send(Aviso {
+                processo: self.clone(),
+                fato,
+            });
+        }
+    }
+
+    fn empurrar(self: &Arc<Self>, linha: String) {
         let linha = if linha.chars().count() > MAX_LINHA {
             let mut l: String = linha.chars().take(MAX_LINHA).collect();
             l.push_str(" [linha cortada]");
@@ -104,6 +136,7 @@ impl Processo {
         } else {
             linha
         };
+        self.avisar(Fato::Escreveu(linha.clone()));
         let mut s = self.estado();
         s.linhas.push_back(linha);
         if s.linhas.len() > MAX_LINHAS {
@@ -114,14 +147,16 @@ impl Processo {
         self.mudou.notify_waiters();
     }
 
-    fn terminar(&self, codigo: Option<i32>, como: &'static str) {
+    fn terminar(self: &Arc<Self>, codigo: Option<i32>, como: &'static str) {
         let mut s = self.estado();
         if s.fim.is_none() {
-            s.fim = Some(Fim {
+            let fim = Fim {
                 codigo,
                 como,
                 em: Utc::now(),
-            });
+            };
+            s.fim = Some(fim.clone());
+            self.avisar(Fato::Terminou(fim));
         }
         drop(s);
         self.mudou.notify_waiters();
@@ -306,6 +341,7 @@ pub fn iniciar_segurando(
         id: id.clone(),
         execucao: ctx.id_execucao.clone(),
         tenant: ctx.tenant.clone(),
+        bot: ctx.bot.clone(),
         comando: comando.into(),
         inicio: Utc::now(),
         estado: Mutex::new(Estado::default()),
@@ -710,6 +746,27 @@ mod tests {
         assert_eq!(rodando("fundo-t1"), 0);
     }
 
+    /// F78.13: quem está de fora fica sabendo de cada linha e do fim, uma vez só.
+    #[tokio::test]
+    async fn ouvinte_recebe_as_linhas_e_um_fim() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(ouvir(tx));
+        let c = ctx("fundo-ouvinte");
+        let p = iniciar(sh("echo pronto"), "sh", &c, Duration::from_secs(20)).unwrap();
+        assert!(p.esperar(Duration::from_secs(10)).await);
+        p.parar();
+        let mut fatos = Vec::new();
+        // Os outros testes deste arquivo usam o mesmo ouvinte.
+        while let Ok(a) = rx.try_recv() {
+            if a.processo.execucao == "fundo-ouvinte" {
+                fatos.push(a.fato);
+            }
+        }
+        assert_eq!(fatos.len(), 2, "{fatos:?}");
+        assert_eq!(fatos[0], Fato::Escreveu("pronto".into()));
+        assert!(matches!(&fatos[1], Fato::Terminou(f) if f.codigo == Some(0)));
+    }
+
     #[tokio::test]
     async fn tempo_limite_e_ferramentas() {
         let c = ctx("fundo-t2");
@@ -754,16 +811,17 @@ mod tests {
 
     #[test]
     fn novas_pula_quando_passa_do_maximo() {
-        let p = Processo {
+        let p = Arc::new(Processo {
             id: "p1".into(),
             execucao: "x".into(),
             tenant: None,
+            bot: None,
             comando: "c".into(),
             inicio: Utc::now(),
             estado: Mutex::new(Estado::default()),
             mudou: Notify::new(),
             parar: CancellationToken::new(),
-        };
+        });
         for i in 0..10 {
             p.empurrar(format!("l{i}"));
         }

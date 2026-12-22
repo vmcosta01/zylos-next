@@ -423,7 +423,9 @@ async fn fazer_acoes(aba: &Aba, acoes: &[AcaoPagina]) -> Result<(), ErroFerramen
                         crate::roteiro::descrever_alvo(seletor, texto_visivel)
                     ))
                 })?;
-                aba.digitar(&el, texto, true).await.map_err(falha)?;
+                if let Some(aviso) = aba.digitar_conferindo(&el, texto).await.map_err(falha)? {
+                    tracing::warn!("ação {n} (digitar): {aviso}");
+                }
             }
             AcaoPagina::Tecla { tecla } => aba.tecla(tecla).await.map_err(falha)?,
             AcaoPagina::Esperar { seletor, ms } => {
@@ -707,14 +709,20 @@ impl Ferramenta for FerramentaNavegador {
                 let el = s.elemento(id, &aba, &a).await?;
                 let texto = a["texto"].as_str().unwrap_or_default();
                 let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
-                aba.digitar(&el, texto, limpar).await.map_err(falha)?;
+                let aviso = if limpar {
+                    aba.digitar_conferindo(&el, texto).await.map_err(falha)?
+                } else {
+                    aba.digitar(&el, texto, false).await.map_err(falha)?;
+                    None
+                };
                 if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
                     aba.tecla("Enter").await.map_err(falha)?;
                 }
                 Ok(Saida::texto(format!(
-                    "Digitei {} caracteres em {}.",
+                    "Digitei {} caracteres em {}. {}",
                     texto.chars().count(),
-                    el.descricao
+                    el.descricao,
+                    aviso.unwrap_or_default()
                 )))
             }
             Acao::Tecla => {

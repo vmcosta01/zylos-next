@@ -15,7 +15,7 @@ pub mod formatos;
 mod indice;
 pub mod multimodal;
 
-pub use indice::{nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca};
+pub use indice::{nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Variante};
 
 use std::sync::Arc;
 

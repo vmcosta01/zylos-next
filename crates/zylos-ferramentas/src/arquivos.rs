@@ -397,12 +397,13 @@ impl Ferramenta for Escrever {
                     ..
                 })
             );
-            return Ok(Saida::texto(format!(
+            let saida = Saida::texto(format!(
                 "{} {rel} ({} bytes)",
                 if existia { "Substituí" } else { "Criei" },
                 conteudo.len()
             ))
-            .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia})));
+            .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+            return Ok(crate::diagrama::anexar_nota(saida, rel, conteudo));
         }
         // Fallback: disco direto.
         let raiz = raiz(ctx)?;
@@ -432,6 +433,7 @@ impl Ferramenta for Escrever {
         .com_dados(
             json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia, "diff": diff}),
         );
+        let saida = crate::diagrama::anexar_nota(saida, &rel, conteudo);
         let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
         Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
@@ -531,14 +533,14 @@ impl Ferramenta for Editar {
                 .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
             let (resultado, trocas) = editado(&texto, &a)?;
             arm.escrever(rel, resultado.as_bytes())?;
-            return Ok(
+            let saida =
                 Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
                     "caminho": rel,
                     "trocas": trocas,
                     "antigo": a["antigo"],
                     "novo": a["novo"],
-                })),
-            );
+                }));
+            return Ok(crate::diagrama::anexar_nota(saida, rel, &resultado));
         }
         let raiz = raiz(ctx)?;
         let p = resolver(&raiz, rel)?;
@@ -556,6 +558,7 @@ impl Ferramenta for Editar {
                 "novo": a["novo"],
                 "diff": diff,
             }));
+        let saida = crate::diagrama::anexar_nota(saida, &rel_path, &resultado);
         let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
         Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
