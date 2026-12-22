@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ablacao;
+pub mod achar_na_tela;
 pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
@@ -1628,6 +1629,28 @@ impl Agente {
                 self.ferramentas
                     .registrar(t)
                     .expect("modelo.perguntar é válida");
+            }
+        }
+        self
+    }
+
+    /// F67.10: liga `computador.achar` quando o bot já tem as ferramentas do computador e o
+    /// app desktop está no ambiente. Usa o modelo do próprio bot, que já vê os prints.
+    pub fn com_achar_na_tela(mut self, ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
+        if self
+            .ferramentas
+            .perfil("computador.capturar_tela")
+            .is_some()
+            && self.ferramentas.perfil(achar_na_tela::ACHAR).is_none()
+        {
+            if let Some(canal) = zylos_ferramentas::computador::Canal::do_ambiente(ambiente) {
+                self.ferramentas
+                    .registrar(achar_na_tela::AcharNaTela::novo(
+                        canal,
+                        self.cerebro.clone(),
+                        self.precificador.clone(),
+                    ))
+                    .expect("computador.achar é válida");
             }
         }
         self
@@ -4731,8 +4754,9 @@ impl Agente {
                     filha = k.execucao_id;
                     let filho = c.nome == zylos_ferramentas::DELEGAR;
                     // Modelo consultado pela ferramenta: tokens e custo entram no pai.
-                    let consulta =
-                        c.nome == ajudantes::PERGUNTAR || c.nome == conselheiro::PERGUNTAR;
+                    let consulta = c.nome == ajudantes::PERGUNTAR
+                        || c.nome == conselheiro::PERGUNTAR
+                        || c.nome == achar_na_tela::ACHAR;
                     if filho {
                         lidas_filha = k.fontes_lidas;
                     }

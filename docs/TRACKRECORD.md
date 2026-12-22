@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F77)
+# TRACKRECORD — Plano zylos 100% (F13 a F78)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1026 tarefas auditadas; 348 com código no master esperando teste real; 232 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 56 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lotes 3 e 4), a F65.1 a 65.14 e a F66.4 a 66.16)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 349 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 57 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16 e o plano da F78)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -117,7 +117,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F64 Jurídico: pedido sem barra, citações, DJEN, sigilo, autos, caso, ato, Exner e audiência | 9 | 0 | 9 | 0 | 🟡 | #390, #393, #395, #396, #399, #400, #401, #403 |
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 10 | 11 | 0 | 🔵 | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 16 | 0 | 🟡 | #406 (plano), #408, #409 |
-| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 6 | 5 | 1 | 🔵 | (plano) |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 6 | 6 | 0 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -128,8 +128,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
+| F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1026** | **441** | **348** | **232** | | |
+| **Total** | **1041** | **441** | **349** | **246** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1482,7 +1483,7 @@ Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs` (`argumentos_para_rastro`): o rastro não guarda o texto digitado | — |
 | 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ✅ | #473 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: cada print tem número; clicar, digitar e tecla com print velho são recusados; teste `acao_de_print_velho_ou_com_confirmacao_embutida_e_recusada` | — |
 | 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ✅ | #473 | Em `apps/zylos-desktop/src-tauri/src/computador/regras.rs`: `regras::efeito` classifica a mudança da tela em mudou, não mudou ou incerto, também para digitar e tecla; o rastro ganha `"efeito"`; teste `efeito_tem_tres_faixas` | — |
-| 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
+| 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | 🟡 | #483 | Em `crates/zylos-agente/src/achar_na_tela.rs` e `crates/zylos-ferramentas/src/computador.rs`: `computador.achar` pede ao modelo do bot o ponto pela descrição, confere dentro da imagem e diz "não encontrei" em vez de chutar | aceite: com modelo real no PC |
 | 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ✅ | #477 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: p50/p95 de captura, clique e parada, captura de teste ao abrir; `zylos doutor` lê `~/.zylos/computador.json` | — |
 | 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | 🟡 | #477 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: janela "alvo" transparente e clicável-através mostra círculo e rótulo no ponto do clique 250 ms antes | aceite: no PC real, o desenho não rouba foco e não sai no print |
 
@@ -1704,6 +1705,27 @@ Aprovada pelo Victor em 2026-12-21 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | 77.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionai… | ⬜ | — | — | — |
 | 77.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um mod… | ⬜ | — | — | — |
 | 77.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo… | ⬜ | — | — | — |
+
+### F78 — Colheita dos 46 links
+Aprovada pelo Victor em 2026-12-22 (15 itens). Plano: `docs/PLANO-100.md`, seção F78. Análise: `docs/reverse-engineering/links-46-2026-12-22.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas c… | ⬜ | — | — | — |
+| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista… | ⬜ | — | — | — |
+| 78.3 | Calculadora de prescrição e decadência em crates/zylos-juridico: regras do Códig… | ⬜ | — | — | — |
+| 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde co… | ⬜ | — | — | — |
+| 78.5 | AG-UI 1.0 em crates/zylos-agente/src/agui.rs: término com resultado (sucesso, pa… | ⬜ | — | — | — |
+| 78.6 | Clique com resultado esperado: o agente declara antes o que deve acontecer; depo… | ⬜ | — | — | — |
+| 78.7 | Conferir o que foi digitado no navegador: digitar em crates/zylos-browser/src/cd… | ⬜ | — | — | — |
+| 78.8 | Revisor com menos alarme falso em crates/zylos-prs: exclusões fixas por tipo de… | ⬜ | — | — | — |
+| 78.9 | Prova de que a skill certa é escolhida, em crates/zylos-skills: aviso de descriç… | ⬜ | — | — | — |
+| 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simula… | ⬜ | — | — | — |
+| 78.11 | Busca nos documentos com mais de uma forma da pergunta em crates/zylos-rag: vari… | ⬜ | — | — | — |
+| 78.12 | Motor local: rascunho a partir do próprio texto repetido, sem modelo extra, que… | ⬜ | — | — | — |
+| 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em crates/zy… | ⬜ | — | — | — |
+| 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sob… | ⬜ | — | — | — |
+| 78.15 | Piloto: repositório vira conjunto de skills ligadas (método do arXiv 2609.02749)… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -5943,7 +5965,18 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 ### 2026-12-22 — F30/F25.2: code mode volta a aparecer desde a primeira volta
 
 - 🟡 30.10/25.2 — com mais de 16 ferramentas, a economia de tokens (`crates/zylos-agente/src/economia.rs`) fechava a categoria `programa` em `ferramentas.abrir`, contra a decisão do dono de 2026-12-09 (sempre visível). `programa` entrou nas categorias sempre abertas. Teste pelo laço inteiro: `com_muitas_ferramentas_o_programa_aparece_na_primeira_volta` (falha sem a mudança). `cargo test -p zylos-agente` ok. Revisão: claude-fable-5.2 (aprovado; o teste passou a conferir também a descrição).
-- O benchmark de 2026-12-09 rodou num commit sem `economia.rs`. Descrição de `programa.executar` + `programa.api`: 576 tokens completa, 179 como vai hoje (tokenizador do GPT-4o). aceite: repetir as 20 tarefas de `11_codigo_modo` com modelo real, antes e depois.
+- O benchmark de 2026-12-09 rodou num commit sem `economia.rs`. Descrição de `programa.executar` + `programa.api`: 576 tokens completa, 179 como vai hoje (tokenizador do GPT-4o).
+- Medição de 2026-12-22 no PC, antes (7c5295e0) e depois (e59b12ef): as 20 tarefas de `11_codigo_modo`, 1 repetição, com claude-opus-5-6, claude-sonnet-5-5, claude-fable-5.2 e claude-gpt-6.3-astra (480 execuções). Tokens = entrada + lidos do cache, somados nos 4 modelos:
+
+| Modo programa | Antes: tokens, acertos | Depois: tokens, acertos | Direto (depois) |
+|---|---|---|---|
+| um passo | 117 mil, 20/20 | 128 mil, 20/20 | 117 mil, 20/20 |
+| vários passos | 387 mil, 40/40 | 420 mil, 40/40 | 393 mil, 40/40 |
+| dados grandes | 458 mil, 4/20 | 579 mil, 20/20 | 464 mil, 6/20 |
+| total | 962 mil, 64/80 | 1.127 mil, 80/80 | 974 mil, 66/80 |
+
+  Antes, nenhuma execução do modo programa usou o programa; depois, 19 das 20 de dados grandes usaram, e nenhuma das outras. O acerto subiu, mas a economia de tokens de 2026-12-09 (−34% a −77%) **não se repetiu**: depois da correção, o modo programa enviou de 9% a 24% mais tokens que o direto. A comparação de tokens em dados grandes é limitada: das 70 execuções sem acerto nos 3 modos, 35 pararam no teto de US$ 0,30 (preço pessimista) e têm o gasto cortado ali. Uma repetição por tarefa; o modo direto também variou entre as versões.
+- aceite: a meta de −50% de tokens da F30 continua sem prova na versão atual; para medir, repetir dados grandes com teto maior.
 
 ### 2026-12-22 — F67 lote 4: desenho na tela e medidor (67.11, 67.12)
 
@@ -5951,3 +5984,15 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - ✅ 67.11 Medidas p50/p95 (últimas 200) de captura, clique e parada; captura de teste ao abrir o desktop; `~/.zylos/computador.json` lido pelo `zylos doutor` (captura, barra fora do print, medidas e conserto). Testes: `percentil_por_posicao`, `estado_tem_medidas_e_captura`, `controle_completo_ok`, `controle_sem_o_app_desktop`, `controle_sem_permissao_de_captura_diz_o_conserto`. As "tarefas de tela de teste" do aceite viram a captura de teste; benchmark com telas sintéticas não foi feito.
 - ⬜ 67.10 (clique por descrição) fica para um PR próprio: precisa chamar o modelo de visão do bot de dentro da ferramenta (recibo de saída, provedor do bot).
 - Rascunhos: gpt-6-astra pela GhostCLI. Revisão: claude-sonnet-5-5 (janela do alvo fora da lista de janelas; medida fora do lock). A revisão do claude-opus-5-5 voltou em laço e foi descartada.
+
+### 2026-12-22 — F67.10: clicar pela descrição
+
+- 🟡 67.10 `computador.achar` (zylos-agente `achar_na_tela.rs` + `zylos_ferramentas::computador::achar`): print pelo desktop, recorte opcional, ponto pedido ao modelo do próprio bot e conferido dentro da imagem; "não encontrei" em vez de chute; devolve x, y e print para `computador.clicar`. Pede aprovação; custo entra na execução. Aceite com modelo falso: 5 telas acertam (`cinco_telas_com_modelo_falso_acertam`), ponto fora vira erro (`ponto_fora_da_tela_vira_erro`). Falta o aceite com modelo real no PC.
+- Revisão claude-sonnet-5-5: aplicados custo na conta da execução, só o primeiro JSON da resposta, IHDR conferido, descrição entre aspas. Descartados: estouro de u32 (ponto já limitado à imagem), print velho (o `clicar` recusa print velho e confere a tela, 67.4/67.8), aprovação do clique (o `clicar` tem a sua), PNG gigante (é o print do próprio desktop).
+- Com isto a F67 fica com todos os 12 itens codificados.
+
+### 2026-12-22 — F78 (plano): colheita dos 46 links
+
+- ✅ 46 links conferidos: código lido em pacotes de trechos pela GhostCLI, lacunas conferidas por busca no master; 14 links geram item, os demais reforçam o plano, nada trazem ou foram descartados. Nada foi executado: os números de ganho são dos autores.
+- ✅ Proposta escrita pela GPTAstra, revisada pelo Opus 5.6 e auditada pelo Fable 5.2; a 78.5 (AG-UI 1.0) caiu para P2 na revisão.
+- Aprovada pelo Victor em 2026-12-22 (15 itens). Plano em `docs/PLANO-100.md` (F78) e linhas ⬜ no TRACKRECORD.
