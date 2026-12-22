@@ -64,6 +64,9 @@ pub trait Maquina: Send + Sync {
     fn posicao_mouse(&self) -> Option<(i32, i32)> {
         None
     }
+    /// Começa a vigiar o mouse e o teclado físicos: `aviso` é chamado quando a pessoa mexe
+    /// (eventos injetados pelo próprio zylos não contam). Sem suporte no sistema, nada faz.
+    fn vigiar_pessoa(&self, _aviso: std::sync::Arc<dyn Fn() + Send + Sync>) {}
     /// Solta Ctrl, Alt, Shift, Meta e os três botões do mouse, para nada ficar
     /// pressionado depois de parar.
     fn soltar_tudo(&self) -> Result<(), String>;
@@ -277,6 +280,13 @@ impl Maquina for Real {
         sistema::modificador_apertado()
     }
 
+    fn vigiar_pessoa(&self, aviso: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        #[cfg(windows)]
+        sistema::vigiar_pessoa(aviso);
+        #[cfg(not(windows))]
+        let _ = aviso;
+    }
+
     fn posicao_mouse(&self) -> Option<(i32, i32)> {
         use enigo::Mouse;
         self.com_enigo(|e| e.location().map_err(|e| e.to_string()))
@@ -318,6 +328,116 @@ mod sistema {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
+
+    pub use mao::vigiar_pessoa;
+
+    /// F67.1: ganchos de baixo nível do mouse e do teclado físicos.
+    mod mao {
+        use std::sync::{Arc, Mutex, OnceLock};
+        use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CallNextHookEx, GetMessageW, SetWindowsHookExW, HC_ACTION, KBDLLHOOKSTRUCT,
+            LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL,
+            WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+            WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+        };
+
+        /// Quantos pixels o mouse físico anda antes de contar como mão da pessoa.
+        const FOLGA: i32 = 6;
+
+        static AVISO: OnceLock<Arc<dyn Fn() + Send + Sync>> = OnceLock::new();
+        static ULTIMO: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+
+        fn avisar() {
+            if let Some(aviso) = AVISO.get() {
+                aviso();
+            }
+        }
+
+        unsafe extern "system" fn mouse(codigo: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            if codigo == HC_ACTION as i32 {
+                // SAFETY: com HC_ACTION o sistema passa em lparam um MSLLHOOKSTRUCT válido.
+                let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+                if info.flags & LLMHF_INJECTED == 0 {
+                    match wparam as u32 {
+                        WM_MOUSEMOVE => {
+                            let (x, y) = (info.pt.x, info.pt.y);
+                            let andou = {
+                                let mut u = ULTIMO.lock().unwrap_or_else(|e| e.into_inner());
+                                let andou = u.is_some_and(|(px, py)| {
+                                    (x - px).abs() > FOLGA || (y - py).abs() > FOLGA
+                                });
+                                *u = Some((x, y));
+                                andou
+                            };
+                            if andou {
+                                avisar();
+                            }
+                        }
+                        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL => {
+                            avisar()
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            // SAFETY: repassa o evento ao próximo gancho; hhk nulo é aceito.
+            unsafe { CallNextHookEx(std::ptr::null_mut(), codigo, wparam, lparam) }
+        }
+
+        unsafe extern "system" fn teclado(codigo: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            if codigo == HC_ACTION as i32 {
+                // SAFETY: com HC_ACTION o sistema passa em lparam um KBDLLHOOKSTRUCT válido.
+                let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+                if info.flags & LLKHF_INJECTED == 0
+                    && matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN)
+                {
+                    avisar();
+                }
+            }
+            // SAFETY: repassa o evento ao próximo gancho; hhk nulo é aceito.
+            unsafe { CallNextHookEx(std::ptr::null_mut(), codigo, wparam, lparam) }
+        }
+
+        /// Vigia mouse e teclado físicos numa thread própria e chama `aviso` quando a pessoa
+        /// mexe: mouse andou mais de 6 px, botão apertado, rolagem ou tecla. Eventos injetados
+        /// (o próprio zylos, `SendInput`) são ignorados. Chamar de novo não instala outra vez.
+        pub fn vigiar_pessoa(aviso: Arc<dyn Fn() + Send + Sync>) {
+            if AVISO.set(aviso).is_err() {
+                return;
+            }
+            let r = std::thread::Builder::new()
+                .name("zylos-mao-da-pessoa".into())
+                .spawn(|| {
+                    // SAFETY: ganchos globais de baixo nível (thread 0) com funções de
+                    // assinatura HOOKPROC; o laço de mensagens abaixo os mantém vivos.
+                    let (m, t) = unsafe {
+                        (
+                            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), std::ptr::null_mut(), 0),
+                            SetWindowsHookExW(
+                                WH_KEYBOARD_LL,
+                                Some(teclado),
+                                std::ptr::null_mut(),
+                                0,
+                            ),
+                        )
+                    };
+                    if m.is_null() || t.is_null() {
+                        tracing::warn!(
+                            "controle do computador: ganchos do mouse/teclado não instalados"
+                        );
+                    }
+                    // SAFETY: MSG zerado é válido; GetMessageW só escreve nele.
+                    unsafe {
+                        let mut msg: MSG = std::mem::zeroed();
+                        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {}
+                    }
+                });
+            if let Err(e) = r {
+                tracing::warn!("controle do computador: sem vigia da mão da pessoa: {e}");
+            }
+        }
+    }
 
     pub fn modificador_apertado() -> bool {
         // SAFETY: GetAsyncKeyState só lê o estado do teclado; um código inválido só devolve 0.

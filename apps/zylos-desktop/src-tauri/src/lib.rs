@@ -396,6 +396,7 @@ pub fn run() {
                 }
                 Err(e) => tracing::warn!("controle do computador indisponível: {e}"),
             }
+            controle.vigiar_pessoa();
             app.manage(controle);
             let vars = ambiente_do_gateway(&cfg);
             let controle = GatewayControle::iniciar_com_ambiente(

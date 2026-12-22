@@ -204,6 +204,34 @@ impl Controle {
     }
 
     /// O Esc da pessoa (ou o botão Parar): para todas as sessões ativas.
+    /// F67.1: liga a vigia do mouse e do teclado físicos; quando a pessoa mexe, o agente
+    /// pausa ([`PAUSA_MOUSE`]).
+    pub fn vigiar_pessoa(self: &Arc<Self>) {
+        let fraco = Arc::downgrade(self);
+        self.maquina.vigiar_pessoa(Arc::new(move || {
+            if let Some(c) = fraco.upgrade() {
+                c.pessoa_mexeu();
+            }
+        }));
+    }
+
+    /// A pessoa mexeu no mouse ou no teclado: o agente fica parado por [`PAUSA_MOUSE`]. Um
+    /// evento logo depois de uma ação do próprio agente (tecla injetada) não conta.
+    fn pessoa_mexeu(&self) {
+        if self
+            .injetando_ate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|ate| Instant::now() < ate)
+        {
+            return;
+        }
+        *self
+            .pessoa_mexeu_em
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
     pub fn parar_tudo(&self, motivo: &str) -> Vec<String> {
         if self
             .injetando_ate
@@ -326,7 +354,7 @@ impl Controle {
         {
             if t.elapsed() < PAUSA_MOUSE {
                 return Err(Recusa::negada(
-                    "a pessoa mexeu no mouse; o agente pausou. Espere a pessoa soltar o mouse, capture a tela de novo e tente outra vez",
+                    "a pessoa mexeu no mouse ou no teclado; o agente pausou. Espere a pessoa soltar o mouse, capture a tela de novo e tente outra vez",
                 ));
             }
         }
@@ -636,7 +664,13 @@ impl Controle {
                     _ => Botao::Esquerdo,
                 };
                 let duplo = a["duplo"].as_bool().unwrap_or(false);
+                // O cursor que o agente move (SetCursorPos no Windows pode não vir marcado
+                // como injetado) não é a mão da pessoa.
+                *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(800));
                 m.clicar(tx, ty, botao, duplo).map_err(Recusa::falhou)?;
+                *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(300));
                 *self
                     .mouse_do_agente
                     .lock()
@@ -1520,6 +1554,25 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(m.feitos.lock().unwrap()[0], "digitar oi");
+    }
+
+    #[tokio::test]
+    async fn tecla_ou_clique_fisico_da_pessoa_pausa_o_agente() {
+        let (c, m, _, _d) = montar(false, true);
+        // Logo depois de uma ação do agente, o evento é dele: não pausa.
+        *c.injetando_ate.lock().unwrap() = Some(Instant::now() + Duration::from_secs(10));
+        c.pessoa_mexeu();
+        *c.injetando_ate.lock().unwrap() = None;
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "a"})))
+            .await
+            .unwrap();
+        c.pessoa_mexeu();
+        let e = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "b"})))
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("mexeu no mouse"), "{e:?}");
+        assert_eq!(m.feitos.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
