@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 348 com código no master esperando teste real; 247 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 56 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), da F67 (lotes 3 e 4), a F65.1 a 65.14 e a F66.4 a 66.16)
+**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 349 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 57 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16 e o plano da F78)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -117,7 +117,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F64 Jurídico: pedido sem barra, citações, DJEN, sigilo, autos, caso, ato, Exner e audiência | 9 | 0 | 9 | 0 | 🟡 | #390, #393, #395, #396, #399, #400, #401, #403 |
 | F65 Robusto no PC, entrega sem duplicar, navegador e juízes medidos (rodada de 35 links) | 21 | 10 | 11 | 0 | 🔵 | (plano) |
 | F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 16 | 0 | 🟡 | #406 (plano), #408, #409 |
-| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 6 | 5 | 1 | 🔵 | (plano) |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 6 | 6 | 0 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -130,7 +130,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1041** | **441** | **348** | **247** | | |
+| **Total** | **1041** | **441** | **349** | **246** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1483,7 +1483,7 @@ Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ✅ | #414 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs` (`argumentos_para_rastro`): o rastro não guarda o texto digitado | — |
 | 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ✅ | #473 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: cada print tem número; clicar, digitar e tecla com print velho são recusados; teste `acao_de_print_velho_ou_com_confirmacao_embutida_e_recusada` | — |
 | 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ✅ | #473 | Em `apps/zylos-desktop/src-tauri/src/computador/regras.rs`: `regras::efeito` classifica a mudança da tela em mudou, não mudou ou incerto, também para digitar e tecla; o rastro ganha `"efeito"`; teste `efeito_tem_tres_faixas` | — |
-| 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
+| 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | 🟡 | #483 | Em `crates/zylos-agente/src/achar_na_tela.rs` e `crates/zylos-ferramentas/src/computador.rs`: `computador.achar` pede ao modelo do bot o ponto pela descrição, confere dentro da imagem e diz "não encontrei" em vez de chutar | aceite: com modelo real no PC |
 | 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ✅ | #477 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: p50/p95 de captura, clique e parada, captura de teste ao abrir; `zylos doutor` lê `~/.zylos/computador.json` | — |
 | 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | 🟡 | #477 | Em `apps/zylos-desktop/src-tauri/src/computador/mod.rs`: janela "alvo" transparente e clicável-através mostra círculo e rótulo no ponto do clique 250 ms antes | aceite: no PC real, o desenho não rouba foco e não sai no print |
 
@@ -5984,3 +5984,15 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - ✅ 67.11 Medidas p50/p95 (últimas 200) de captura, clique e parada; captura de teste ao abrir o desktop; `~/.zylos/computador.json` lido pelo `zylos doutor` (captura, barra fora do print, medidas e conserto). Testes: `percentil_por_posicao`, `estado_tem_medidas_e_captura`, `controle_completo_ok`, `controle_sem_o_app_desktop`, `controle_sem_permissao_de_captura_diz_o_conserto`. As "tarefas de tela de teste" do aceite viram a captura de teste; benchmark com telas sintéticas não foi feito.
 - ⬜ 67.10 (clique por descrição) fica para um PR próprio: precisa chamar o modelo de visão do bot de dentro da ferramenta (recibo de saída, provedor do bot).
 - Rascunhos: gpt-6-astra pela GhostCLI. Revisão: claude-sonnet-5-5 (janela do alvo fora da lista de janelas; medida fora do lock). A revisão do claude-opus-5-5 voltou em laço e foi descartada.
+
+### 2026-12-22 — F67.10: clicar pela descrição
+
+- 🟡 67.10 `computador.achar` (zylos-agente `achar_na_tela.rs` + `zylos_ferramentas::computador::achar`): print pelo desktop, recorte opcional, ponto pedido ao modelo do próprio bot e conferido dentro da imagem; "não encontrei" em vez de chute; devolve x, y e print para `computador.clicar`. Pede aprovação; custo entra na execução. Aceite com modelo falso: 5 telas acertam (`cinco_telas_com_modelo_falso_acertam`), ponto fora vira erro (`ponto_fora_da_tela_vira_erro`). Falta o aceite com modelo real no PC.
+- Revisão claude-sonnet-5-5: aplicados custo na conta da execução, só o primeiro JSON da resposta, IHDR conferido, descrição entre aspas. Descartados: estouro de u32 (ponto já limitado à imagem), print velho (o `clicar` recusa print velho e confere a tela, 67.4/67.8), aprovação do clique (o `clicar` tem a sua), PNG gigante (é o print do próprio desktop).
+- Com isto a F67 fica com todos os 12 itens codificados.
+
+### 2026-12-22 — F78 (plano): colheita dos 46 links
+
+- ✅ 46 links conferidos: código lido em pacotes de trechos pela GhostCLI, lacunas conferidas por busca no master; 14 links geram item, os demais reforçam o plano, nada trazem ou foram descartados. Nada foi executado: os números de ganho são dos autores.
+- ✅ Proposta escrita pela GPTAstra, revisada pelo Opus 5.6 e auditada pelo Fable 5.2; a 78.5 (AG-UI 1.0) caiu para P2 na revisão.
+- Aprovada pelo Victor em 2026-12-22 (15 itens). Plano em `docs/PLANO-100.md` (F78) e linhas ⬜ no TRACKRECORD.
