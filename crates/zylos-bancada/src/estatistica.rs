@@ -95,10 +95,13 @@ pub fn bootstrap_mediana(v: &[f64], reamostras: usize, semente: u64) -> Option<I
 
 /// Valor-p bilateral exato (binomial p=0,5) sobre os pares discordantes.
 pub fn mcnemar_exato(b: u64, c: u64) -> f64 {
-    if b + c == 0 {
+    let Some(total) = b.checked_add(c) else {
+        return 1.0;
+    };
+    if total == 0 {
         return 1.0;
     }
-    let n = (b + c) as usize;
+    let n = total as usize;
     let k = b.min(c) as usize;
     let mut log_p_k = -(n as f64) * 2.0_f64.ln();
     for i in 1..=k {
@@ -108,7 +111,8 @@ pub fn mcnemar_exato(b: u64, c: u64) -> f64 {
     let mut log_i = log_p_k;
     let mut i = k;
     while i > 0 {
-        log_i -= ((i as f64) / ((n - i + 1) as f64)).ln();
+        // P(i-1) / P(i) = i / (n-i+1)
+        log_i += ((i as f64) / ((n - i + 1) as f64)).ln();
         soma += (log_i - log_p_k).exp();
         i -= 1;
     }
@@ -125,6 +129,7 @@ pub enum Tendencia {
 
 /// Compara medianas de tokens/s; maior é melhor.
 pub fn comparar_velocidade(base: &[f64], novo: &[f64], limite: f64) -> Tendencia {
+    let limite = limite.clamp(0.0, 0.99);
     match (mediana(base), mediana(novo)) {
         (Some(a), Some(b)) if a > 0.0 => {
             if b < a * (1.0 - limite) {
@@ -191,5 +196,14 @@ mod testes {
     fn infinitos_ficam_fora_da_mediana() {
         assert_eq!(mediana(&[1.0, 2.0, f64::INFINITY]), Some(1.5));
         assert_eq!(mediana(&[f64::INFINITY, f64::NEG_INFINITY]), None);
+    }
+
+    #[test]
+    fn mcnemar_bate_com_valores_conhecidos() {
+        // binomial bilateral exata: 2 * P(X <= k), n = b + c, p = 0,5
+        assert!((mcnemar_exato(3, 1) - 0.625).abs() < 1e-9);
+        assert!((mcnemar_exato(8, 2) - 0.109_375).abs() < 1e-9);
+        assert!((mcnemar_exato(1, 9) - 0.021_484_375).abs() < 1e-9);
+        assert!((mcnemar_exato(10, 0) - 0.001_953_125).abs() < 1e-12);
     }
 }

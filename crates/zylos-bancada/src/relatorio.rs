@@ -183,6 +183,17 @@ pub fn comparar(a: &[Medida], b: &[Medida]) -> Comparacao {
         velocidade,
     }
 }
+/// Valor-p para a tabela: "—" sem pares, "< 0.001" quando muito pequeno.
+fn valor_p_texto(pares: u64, valor_p: f64) -> String {
+    if pares == 0 || !valor_p.is_finite() {
+        "—".to_string()
+    } else if valor_p < 0.001 {
+        "< 0.001".to_string()
+    } else {
+        format!("{valor_p:.3}")
+    }
+}
+
 /// Número com uma casa decimal; "—" quando faltar ou não for finito.
 fn uma_casa(valor: Option<f64>) -> String {
     match valor {
@@ -269,13 +280,18 @@ impl Comparacao {
         let mut saida = String::new();
         saida.push_str("## Comparação\n\n");
         saida.push_str(&format!(
-            "| pares medidos | só A acertou | só B acertou | valor-p |\n| --- | --- | --- | --- |\n| {} | {} | {} | {:.3} |\n\n",
-            self.pares, self.so_a_acertou, self.so_b_acertou, self.valor_p
+            "| pares medidos | só A acertou | só B acertou | valor-p |\n| --- | --- | --- | --- |\n| {} | {} | {} | {} |\n\n",
+            self.pares,
+            self.so_a_acertou,
+            self.so_b_acertou,
+            valor_p_texto(self.pares, self.valor_p)
         ));
         if self.pares == 0 {
             saida.push_str("sem dados: nenhum par medido sem erro dos dois lados\n\n");
         } else if self.valor_p < 0.05 {
             saida.push_str("diferença de qualidade significativa\n\n");
+        } else {
+            saida.push_str("sem diferença de qualidade significativa\n\n");
         }
         saida.push_str("| contexto | leitura (tokens/s) | geração (tokens/s) |\n");
         saida.push_str("| --- | --- | --- |\n");
@@ -350,14 +366,12 @@ mod testes {
         let c = comparar(&a, &b);
         assert_eq!(c.so_a_acertou, 1);
         assert_eq!(c.so_b_acertou, 3);
-        assert!(c.valor_p > 0.0 && c.valor_p <= 1.0);
+        assert!((c.valor_p - 0.625).abs() < 1e-9);
         assert_eq!(c.velocidade.len(), 1);
         assert_eq!(c.velocidade[0].0, 0);
         let md = c.em_markdown();
-        assert!(md.contains("contexto") && md.contains(&format!("{:.3}", c.valor_p)));
-        assert!(["piorou", "igual", "melhorou"]
-            .iter()
-            .any(|p| md.contains(p)));
+        assert!(md.contains("contexto") && md.contains("0.625"));
+        assert!(md.contains("igual") && md.contains("sem diferença de qualidade significativa"));
     }
 
     #[test]
@@ -367,7 +381,10 @@ mod testes {
         let c = comparar(&a, &b);
         assert_eq!(c.so_b_acertou, 6);
         assert!(c.valor_p < 0.05);
-        assert!(c.em_markdown().contains("significativa"));
+        let md = c.em_markdown();
+        assert!(
+            md.contains("diferença de qualidade significativa") && !md.contains("sem diferença")
+        );
     }
 
     #[test]
@@ -380,6 +397,7 @@ mod testes {
         assert!(c.velocidade.is_empty());
         assert_eq!(c.so_a_acertou, 0);
         assert_eq!(c.so_b_acertou, 0);
+        assert_eq!(c.pares, 0);
     }
 
     #[test]
