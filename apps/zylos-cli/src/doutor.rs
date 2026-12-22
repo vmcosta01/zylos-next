@@ -316,6 +316,73 @@ fn formatar_provas(v: &Value) -> String {
     s
 }
 
+/// F67.11: estado do controle do computador gravado pelo app desktop (`{"presente": false}`
+/// sem arquivo).
+fn controle_computador() -> Value {
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    let lido = std::fs::read_to_string(casa.join("computador.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    match lido {
+        Some(Value::Object(mut m)) => {
+            m.insert("presente".into(), true.into());
+            Value::Object(m)
+        }
+        _ => serde_json::json!({ "presente": false }),
+    }
+}
+
+fn formatar_controle(v: &Value) -> String {
+    let mut saida = String::from("Controle do computador\n");
+    if v["presente"].as_bool() != Some(true) {
+        saida.push_str(
+            "  [--] o app desktop ainda não abriu nesta conta: abra o Zylos desktop uma vez\n\n",
+        );
+        return saida;
+    }
+    match v["captura"]["ok"].as_bool() {
+        Some(true) => saida.push_str("  [ok] captura de tela\n"),
+        Some(false) => {
+            let erro = v["captura"]["erro"].as_str().unwrap_or("erro desconhecido");
+            saida.push_str(&format!("  [--] captura de tela: {erro}\n"));
+            saida.push_str(
+                "       conserto: no macOS, Ajustes do Sistema > Privacidade e Segurança > Gravação de \
+                 Tela, ligue o Zylos; no Windows e no Linux, confira se a sessão tem tela (não é \
+                 acesso remoto sem monitor)\n",
+            );
+        }
+        None => saida.push_str("  [??] captura de tela ainda não testada: abra o app desktop\n"),
+    }
+    match v["barra_fora_do_print"].as_bool() {
+        Some(true) => saida.push_str("  [ok] barra do zylos fora do print\n"),
+        Some(false) => {
+            saida.push_str("  [--] a barra do zylos aparece no print neste sistema\n");
+            saida.push_str(
+                "       conserto: o Linux não deixa esconder janelas do print; a barra mostra só o \
+                 aviso, sem dados\n",
+            );
+        }
+        None => {}
+    }
+    let partes: Vec<String> = ["captura", "clique", "parada"]
+        .into_iter()
+        .filter_map(|tipo| {
+            let m = &v["medidas"][tipo];
+            Some(format!(
+                "{tipo} p50 {} ms / p95 {} ms ({})",
+                m["p50_ms"].as_u64()?,
+                m["p95_ms"].as_u64()?,
+                m["n"].as_u64()?
+            ))
+        })
+        .collect();
+    if !partes.is_empty() {
+        saida.push_str(&format!("  medidas: {}\n", partes.join(", ")));
+    }
+    saida.push('\n');
+    saida
+}
+
 pub async fn doutor(
     json: bool,
     curar: bool,
@@ -341,6 +408,7 @@ pub async fn doutor(
         let ffprobe = verificar_programa("ffprobe");
         mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
         mapa.insert("saude_bancos".into(), bancos(curar));
+        mapa.insert("controle_computador".into(), controle_computador());
         mapa.insert("ganchos".into(), ganchos().await);
         mapa.insert("restos".into(), serde_json::to_value(restos())?);
         mapa.insert(
@@ -358,6 +426,7 @@ pub async fn doutor(
         print!("{}", formatar(&v));
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
         print!("{}", formatar_bancos(&bancos(curar)));
+        print!("{}", formatar_controle(&controle_computador()));
         print!("{}", formatar_ganchos(&ganchos().await));
         print!("{}", crate::desinstalar::formatar_restos(&restos()));
         print!(
@@ -478,6 +547,47 @@ pub async fn sandbox(acao: SandboxAcao) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn controle_completo_ok() {
+        let v = serde_json::json!({
+            "presente": true,
+            "captura": {"ok": true, "erro": null},
+            "barra_fora_do_print": true,
+            "medidas": {
+                "captura": {"n": 12, "p50_ms": 40, "p95_ms": 90},
+                "clique": {"n": 5, "p50_ms": 3, "p95_ms": 8},
+                "parada": {"n": 1, "p50_ms": 2, "p95_ms": 2}
+            }
+        });
+        let t = formatar_controle(&v);
+        assert!(t.contains("[ok] captura de tela"), "{t}");
+        assert!(t.contains("[ok] barra"), "{t}");
+        assert!(
+            t.contains("captura p50 40 ms / p95 90 ms (12), clique p50 3 ms"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn controle_sem_o_app_desktop() {
+        let t = formatar_controle(&serde_json::json!({"presente": false}));
+        assert!(t.contains("[--] o app desktop ainda não abriu"), "{t}");
+    }
+
+    #[test]
+    fn controle_sem_permissao_de_captura_diz_o_conserto() {
+        let v = serde_json::json!({
+            "presente": true,
+            "captura": {"ok": false, "erro": "sem permissão"},
+            "barra_fora_do_print": false
+        });
+        let t = formatar_controle(&v);
+        assert!(t.contains("captura de tela: sem permissão"), "{t}");
+        assert!(t.contains("Gravação de Tela"), "{t}");
+        assert!(t.contains("a barra do zylos aparece no print"), "{t}");
+        assert!(!t.contains("medidas"), "{t}");
+    }
 
     /// 63.3: só o bot cujo modelo repete a palavra-senha sai "ok"; recusa e eco ausente falham.
     #[tokio::test]

@@ -397,6 +397,11 @@ pub fn run() {
                 Err(e) => tracing::warn!("controle do computador indisponível: {e}"),
             }
             controle.vigiar_pessoa();
+            {
+                // F67.11: uma captura de teste (permissão de gravação de tela) para o doutor.
+                let c = controle.clone();
+                std::thread::spawn(move || c.conferir_captura());
+            }
             app.manage(controle);
             let vars = ambiente_do_gateway(&cfg);
             let controle = GatewayControle::iniciar_com_ambiente(
