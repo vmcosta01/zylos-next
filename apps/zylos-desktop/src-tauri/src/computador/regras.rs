@@ -291,6 +291,21 @@ pub fn efeito(mudanca: f64) -> Efeito {
 mod tests {
     use super::*;
 
+    /// F67.6: dois monitores (2560 px à esquerda e acima do principal, 1920 px) juntos numa
+    /// imagem só; os pontos das pontas da imagem caem nas pontas da área de trabalho.
+    #[test]
+    fn dois_monitores_com_origem_negativa_acertam_as_pontas() {
+        let (largura, origem) = (2560 + 1920, (-2560, -200));
+        assert_eq!(ponto_na_tela(0, 0, largura, origem), (-2560, -200));
+        let e = escala(largura);
+        let ultimo = ((largura - 1) as f64 * e).round() as u32;
+        let (x, _) = ponto_na_tela(ultimo, 0, largura, origem);
+        assert!((x - 1919).abs() <= 1, "x={x}");
+        // O começo do monitor principal (x = 0 na área de trabalho).
+        let (x0, _) = ponto_na_tela((2560.0 * e).round() as u32, 0, largura, origem);
+        assert!(x0.abs() <= 1, "x0={x0}");
+    }
+
     #[test]
     fn efeito_tem_tres_faixas() {
         assert_eq!(efeito(0.0), Efeito::NaoMudou);
