@@ -140,6 +140,7 @@ async fn falha_do_provedor() {
     let e = a
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "falha".into(),
                 sistema: "Teste de falha.".into(),
                 tarefa: "Execute algo.".into(),
@@ -177,6 +178,7 @@ async fn checkpoint_e_retomada() {
         let e = a
             .executar(
                 PedidoExecucao {
+                    espaco_modo: Default::default(),
                     bot: "duravel".into(),
                     sistema: "Faça contas.".into(),
                     tarefa: "Quanto é 2 elevado a 10?".into(),
@@ -211,6 +213,7 @@ async fn checkpoint_e_retomada() {
     a.retomar(
         &mut e,
         Decisao {
+            valor_usd: None,
             aprovar: true,
             motivo: None,
             quem: Some("ensaio".into()),
@@ -253,6 +256,7 @@ async fn edicao_de_plano() {
     let e = a
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "plano".into(),
                 sistema: "Use o plano.".into(),
                 tarefa: "Execute o plano.".into(),
