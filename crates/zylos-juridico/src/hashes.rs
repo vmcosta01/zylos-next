@@ -129,32 +129,27 @@ impl Fontes {
         quando: &str,
     ) -> Result<(), String> {
         let novo = sha256_hex(conteudo);
-        match self.fontes.iter().position(|f| f.id == id) {
-            Some(i) => {
-                let f = &mut self.fontes[i];
-                if f.sha256 != novo {
-                    let quando_antigo = f.quando.as_str();
-                    return Err(format!(
-                        "a fonte {id} mudou desde {quando_antigo}: use reabrir"
-                    ));
-                }
-                if !f.dependentes.iter().any(|d| d == dependente) {
-                    f.dependentes.push(dependente.to_owned());
-                }
-                Ok(())
-            }
-            None => {
-                let nova = FonteConsultada {
-                    id: id.to_owned(),
-                    onde: onde.to_owned(),
-                    sha256: novo,
-                    quando: quando.to_owned(),
-                    dependentes: vec![dependente.to_owned()],
-                };
-                self.fontes.push(nova);
-                Ok(())
-            }
+        let Some(i) = self.fontes.iter().position(|f| f.id == id) else {
+            self.fontes.push(FonteConsultada {
+                id: id.to_owned(),
+                onde: onde.to_owned(),
+                sha256: novo,
+                quando: quando.to_owned(),
+                dependentes: vec![dependente.to_owned()],
+            });
+            return Ok(());
+        };
+        let f = &mut self.fontes[i];
+        if f.sha256 != novo {
+            return Err(format!(
+                "a fonte {id} mudou desde {}: use reabrir",
+                f.quando
+            ));
         }
+        if !f.dependentes.iter().any(|d| d == dependente) {
+            f.dependentes.push(dependente.to_owned());
+        }
+        Ok(())
     }
     /// As fontes cujo conteúdo atual difere do registrado, com os dependentes a reabrir. Fonte ausente no mapa não é conferida.
     pub fn mudaram(
