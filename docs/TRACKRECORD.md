@@ -1,4 +1,4 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F80)
+# TRACKRECORD — Plano zylos 100% (F13 a F81)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
@@ -132,6 +132,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F79 Lições da construção e novidades do Claude | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 1 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
+| F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | **Total** | **1068** | **444** | **369** | **250** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
@@ -1767,6 +1768,20 @@ Aprovada pelo Victor em 2026-12-22 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 | 80.8 | Medir antes e depois. Os 11 cenários de teste do oppi refeitos em Rust com o mod… | ⬜ | — | — | — |
 | 80.9 | Comparar o zylos com os 25 agentes da tabela. Rodar de 10 a 20 tarefas públicas… | ⬜ | — | — | — |
 | 80.10 | Imagem com nome. arquivos.ler recusa imagens. Passar a entregá-las com o nome do… | ⬜ | — | — | — |
+
+### F81 — Motor que se confere sozinho
+Aprovada pelo Victor em 2026-12-23 (8 itens). Plano: `docs/PLANO-100.md`, seção F81. Análise: `docs/reverse-engineering/litert-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 81.1 | Gabarito do Qwen 4. Portar para Rust as contas de conferência do LiteRT (camadas… | ⬜ | — | — | — |
+| 81.2 | Alarme de piora palavra por palavra. Ampliar a zylos-bancada (68.1) para compara… | ⬜ | — | — | — |
+| 81.3 | Teste da conversa limpa. A mesma pergunta em duas conversas seguidas, no mesmo p… | ⬜ | — | — | — |
+| 81.4 | Planejador do que vai para a placa. Decidir antes de carregar quais grupos de es… | ⬜ | — | — | — |
+| 81.5 | Regra justa para o rascunho rápido. Medir a fração aproveitada do rascunho em vá… | ⬜ | — | — | — |
+| 81.6 | Busca automática de bits por parte do modelo. Começar com tudo em 4 bits e devol… | ⬜ | — | — | — |
+| 81.7 | Ler textos longos mais rápido. Em cada camada e bloco de leitura, agrupar as pal… | ⬜ | — | — | — |
+| 81.8 | Arquivo do modelo que não se estraga. Gravar em arquivo provisório e trocar pelo… | ⬜ | — | — | — |
 
 ## Log cronológico
 
