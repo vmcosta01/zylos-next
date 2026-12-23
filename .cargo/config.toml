@@ -1,3 +1,9 @@
 # Ferramentas de desenvolvimento em Rust (regra 7: tudo em Rust). `cargo xtask ajuda` lista.
 [alias]
 xtask = "run --package xtask --"
+
+# Tudo o que o cargo roda (testes, exemplos, `cargo run`) guarda os dados em `.dados-dev`, na
+# raiz do repositório, nunca em `~/.zylos`, que é a do zylos instalado. Uma `ZYLOS_DADOS` já
+# definida vale mais. Fora de `target/` para o `cargo clean` não apagar.
+[env]
+ZYLOS_DADOS = { value = ".dados-dev", relative = true }

@@ -18973,7 +18973,6 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "clap",
- "dirs 5.0.1",
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",

@@ -966,6 +966,28 @@ async fn jornadas(
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
+        // Clicar num agente da barra com o Chat já aberto não remonta o painel: remontado, ele
+        // perdia a conversa e a tela congelava.
+        s.script(
+            "document.querySelector('.chat2-coluna').dataset.teste = 'mesma';",
+            vec![],
+        )
+        .await?;
+        s.esperar(".rail-item", Duration::from_secs(10))
+            .await?
+            .clicar()
+            .await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let mesma = s
+            .script(
+                "return document.querySelector('.chat2-coluna')?.dataset.teste === 'mesma';",
+                vec![],
+            )
+            .await?;
+        if mesma != json!(true) {
+            bail!("clicar num agente da barra remontou o chat");
+        }
+        esperar_texto(s, &ultima, Duration::from_secs(15)).await?;
         anyhow::Ok(())
     };
     if let Err(e) = longa.await {

@@ -3691,6 +3691,42 @@ async fn insistir_em_encerrar_sem_testar_falha_sem_verificacao() {
     assert!(e.erro.unwrap().starts_with("encerrou sem verificação"));
 }
 
+/// Aceite de 23/12: escrever um texto numa pasta sem projeto terminava "falhou" porque
+/// `testes.rodar` não achava o que rodar. Com projeto na pasta, a regra continua valendo.
+#[tokio::test]
+async fn tarefa_sem_codigo_conclui_e_projeto_sem_teste_verde_falha() {
+    for (com_projeto, estado, avisos) in [
+        (false, EstadoExecucao::Concluida, 0),
+        (true, EstadoExecucao::Falhou, pre_parada::MAX_AVISOS),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        if com_projeto {
+            std::fs::create_dir(d.path().join("app")).unwrap();
+            std::fs::write(d.path().join("app/Cargo.toml"), "").unwrap();
+        }
+        let mut roteiro = vec![
+            chamadas(&[("w", "arquivos.escrever", json!({"caminho": "agua.md"}))]),
+            chamadas(&[("t", "testes.rodar", json!({}))]),
+        ];
+        roteiro.extend((0..=pre_parada::MAX_AVISOS).map(|_| texto("Pronto.")));
+        // O `testes.rodar` de verdade: na raiz não há projeto, então ele devolve erro.
+        let mut r = com_escrita_e_testes(None);
+        for f in zylos_ferramentas::programador::todas() {
+            if f.perfil().nome == pre_parada::TESTES {
+                r.registrar_arc(f).unwrap();
+            }
+        }
+        let mut p = pedido("escreva sobre a água em agua.md");
+        p.aprovacao.nunca = vec![pre_parada::TESTES.into()];
+        let e = Agente::novo(Roteiro::com(roteiro), r)
+            .com_pasta_fixa(d.path())
+            .executar(p, CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, estado, "projeto: {com_projeto}, {:?}", e.erro);
+        assert_eq!(e.pre_parada.avisos, avisos);
+    }
+}
+
 #[tokio::test]
 async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
     for (testes, cfg) in [

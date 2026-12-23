@@ -54,7 +54,7 @@ O workspace tem 56 membros (`[workspace].members` em `Cargo.toml`): crates em `c
 
 ```bash
 # Terminal 1 — gateway (default 127.0.0.1:3000; override: ZYLOS_LISTEN; config: ZYLOS_CONFIG=<arquivo.toml>)
-cargo run -p zylos-gateway
+cargo run -p zylos-gateway                    # dados em .dados-dev/ (docs/DEVELOPMENT.md)
 curl http://127.0.0.1:3000/api/v1/health      # {"status":"ok","service":"zylos-gateway",...}
 
 # Terminal 2 — cockpit (Trunk.toml define porta 3000; use outra para não colidir com o gateway)

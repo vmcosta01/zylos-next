@@ -40,7 +40,7 @@ zylos-cli mcp --autonomo ──▶ zylos-gateway --mcp-stdio (motor no processo,
 
 - **Núcleo** (`crates/zylos-mcp-servidor`): `initialize` (negociação), `ping`, `tools/*`, `resources/*`, `prompts/*`, `notifications/cancelled`, progresso e pedidos do servidor para o cliente (`elicitation/create`). Não sabe nada de HTTP nem do gateway: quem o usa implementa o trait `Backend`.
 - **Gateway** (`apps/zylos-gateway/src/mcp_servidor_api.rs`): implementa o `Backend` com o estado das execuções e expõe `POST/DELETE /api/v1/mcp`. Quando o cliente aceita `text/event-stream`, a resposta de `tools/call` vem em SSE com o progresso e as perguntas antes do resultado; senão, em JSON.
-- **CLI** (`zylos-cli mcp`): ponte stdio ↔ HTTP. Acha o gateway por `--gateway`, `ZYLOS_GATEWAY_URL`, `~/.zylos/gateway.json` (F20.1) ou `http://127.0.0.1:3000`. Se nenhum responde, sobe um gateway embutido (`zylos-gateway` ao lado do executável ou no `PATH`) numa porta livre, com token de processo, e o encerra ao sair. `--autonomo` roda o motor dentro de um processo só, sem porta HTTP (`zylos-gateway --mcp-stdio`).
+- **CLI** (`zylos-cli mcp`): ponte stdio ↔ HTTP. Acha o gateway por `--gateway`, `ZYLOS_GATEWAY_URL`, `gateway.json` em `ZYLOS_DADOS` ou `~/.zylos` (F20.1) ou `http://127.0.0.1:3000`. Se nenhum responde, sobe um gateway embutido (`zylos-gateway` ao lado do executável ou no `PATH`) numa porta livre, com token de processo, e o encerra ao sair. `--autonomo` roda o motor dentro de um processo só, sem porta HTTP (`zylos-gateway --mcp-stdio`).
 
 ### Ferramenta que pede aprovação
 

@@ -548,6 +548,10 @@ pub const NPM: &str = Sistema::ATUAL.npm();
 /// O Python desta máquina (ver [`Sistema::python`]).
 pub const PYTHON: &str = Sistema::ATUAL.python();
 
+/// O erro de quem pede testes numa pasta sem projeto.
+pub const SEM_CORREDOR: &str = "não achei como rodar os testes aqui (Cargo.toml, package.json, \
+     pyproject.toml, go.mod ou Makefile). Se a tarefa não tem código, siga sem testes.";
+
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let c = |nome, programa, args: &[&'static str]| Corredor {
@@ -648,9 +652,7 @@ impl Ferramenta for Testes {
         let (_, pasta) = pasta_arg(&a, ctx)?;
         let pedido = a.get("corredor").and_then(Value::as_str);
         let Some(cr) = corredor(&pasta, pedido) else {
-            return Err(ErroFerramenta::falhou(
-                "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
-            ));
+            return Err(ErroFerramenta::falhou(SEM_CORREDOR));
         };
         let mut cr = cr;
         // Sem pytest instalado, o `unittest` da biblioteca padrão roda os mesmos testes.

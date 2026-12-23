@@ -73,6 +73,9 @@ pub fn App() -> impl IntoView {
     let (state, set_state) = signal(DashboardState::Loading);
     // O Chat é a casa do app (DESIGN_SYSTEM v2.1 §5.1); a visão geral dos agentes é uma vista.
     let (active_tab, set_active_tab) = signal(Tab::Chat);
+    // Só muda quando a tela muda: escolher a tela que já está aberta não pode remontar o painel
+    // (o chat perdia os sinais no meio da troca de agente e a página travava).
+    let aba = Memo::new(move |_| active_tab.get());
     let palette_open = RwSignal::new(false);
     let atalhos_open = RwSignal::new(false);
     // Celular: a lateral abre por cima da tela pelo botão "Menu" da barra de baixo.
@@ -292,7 +295,7 @@ pub fn App() -> impl IntoView {
                             </div>
                         }.into_any(),
                         DashboardState::Success(health) => {
-                            let tab = active_tab.get();
+                            let tab = aba.get();
                             view! {
                                 <div class="dashboard-content">
                                     // Saúde do gateway só na visão geral; Chat, Inbox e Activity ficam limpos.

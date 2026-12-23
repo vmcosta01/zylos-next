@@ -128,6 +128,33 @@ pub mod gateway {
         pub const LISTEN: &str = "ZYLOS_LISTEN";
         /// Pasta de dados.
         pub const DADOS: &str = "ZYLOS_DADOS";
+
+        /// O arquivo em que o serviço anuncia o gateway: `gateway.json` na pasta de
+        /// [`DADOS`], senão em `<casa>/.zylos`. Quem escreve (serviço) e quem lê (linha de
+        /// comando) usam esta regra; o aplicativo tem uma cópia em `config.rs`.
+        ///
+        /// ```
+        /// use zylos_contrato::gateway::env::arquivo_anuncio;
+        /// let casa = std::path::Path::new("casa");
+        /// let da_casa = Some(casa.join(".zylos").join("gateway.json"));
+        /// assert_eq!(arquivo_anuncio(None, Some(casa.into())), da_casa);
+        /// assert_eq!(arquivo_anuncio(Some(" ".into()), Some(casa.into())), da_casa);
+        /// assert_eq!(
+        ///     arquivo_anuncio(Some("dados".into()), Some(casa.into())),
+        ///     Some(std::path::Path::new("dados").join("gateway.json"))
+        /// );
+        /// assert_eq!(arquivo_anuncio(None, None), None);
+        /// ```
+        pub fn arquivo_anuncio(
+            dados: Option<std::ffi::OsString>,
+            casa: Option<std::path::PathBuf>,
+        ) -> Option<std::path::PathBuf> {
+            dados
+                .filter(|d| !d.to_string_lossy().trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .or_else(|| casa.map(|c| c.join(".zylos")))
+                .map(|d| d.join("gateway.json"))
+        }
         /// Segundos que o encerramento espera as requisições em andamento.
         pub const SHUTDOWN_TIMEOUT_SECS: &str = "ZYLOS_SHUTDOWN_TIMEOUT_SECS";
     }

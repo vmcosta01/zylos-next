@@ -408,13 +408,43 @@ fn montar_supervisor(cfg: &DaemonConfig, dados: &Path) -> Result<ConfigSuperviso
     s.intervalo_saude = Duration::from_secs(cfg.intervalo_saude_s);
     s.limite_reinicios = cfg.limite_reinicios;
     s.janela_reinicios = Duration::from_secs(cfg.janela_reinicios_min * 60);
-    // arquivo de anúncio sempre na casa do usuário, independente de ZYLOS_DADOS
-    if let Some(home) = dirs::home_dir() {
-        s.arquivo_anuncio = home.join(".zylos").join("gateway.json");
-    } else {
-        s.arquivo_anuncio = dados.join("gateway.json");
-    }
+    // O anúncio fica em `dados` (o padrão do supervisor): na casa do usuário, um daemon com
+    // outra `ZYLOS_DADOS` apagava o anúncio do serviço instalado e encerrava o gateway dele.
     Ok(s)
+}
+
+/// Um daemon por pasta de dados: o segundo encerraria o gateway do primeiro como se fosse
+/// órfão e tomaria o anúncio dele. O sistema solta a trava quando o processo acaba; `prazo`
+/// cobre o reinício, em que o anterior ainda está saindo.
+async fn travar_pasta(dados: &Path, prazo: Duration) -> Result<std::fs::File> {
+    std::fs::create_dir_all(dados)?;
+    let caminho = dados.join("daemon.trava");
+    let arquivo = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&caminho)
+        .with_context(|| format!("não abri {}", caminho.display()))?;
+    let fim = std::time::Instant::now() + prazo;
+    loop {
+        match arquivo.try_lock() {
+            Ok(()) => return Ok(arquivo),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if std::time::Instant::now() >= fim {
+                    anyhow::bail!(
+                        "já há um zylos-daemon usando {}: pare o outro ou aponte ZYLOS_DADOS para outra pasta",
+                        dados.display()
+                    );
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            // Disco sem suporte a trava (algumas pastas de rede): segue sem ela.
+            Err(std::fs::TryLockError::Error(e)) => {
+                warn!("sem trava em {}: {e}", caminho.display());
+                return Ok(arquivo);
+            }
+        }
+    }
 }
 
 /// Bloco executado pelo modo de primeiro plano e pelo `servico-windows`
@@ -435,6 +465,7 @@ async fn rodar_bloqueante(
         )
     });
 
+    let _trava = travar_pasta(&cfg_supervisor.dados, Duration::from_secs(10)).await?;
     gravar_sentinela(&cfg_supervisor.dados);
 
     // F57.4: quem pede a parada (sinal, serviço do Windows ou o marcador em disco) aciona o
@@ -720,12 +751,7 @@ async fn cmd_estado(mostrar_json: bool) -> Result<()> {
             .flatten();
 
     let gateway_json: Option<serde_json::Value> = {
-        let caminho = if let Some(home) = dirs::home_dir() {
-            home.join(".zylos").join("gateway.json")
-        } else {
-            dados.join("gateway.json")
-        };
-        std::fs::read_to_string(&caminho)
+        std::fs::read_to_string(dados.join("gateway.json"))
             .ok()
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
     };
@@ -869,6 +895,37 @@ mod tests {
         std::fs::write(&s, "meu").unwrap();
         gravar_sentinela(&dados);
         assert_eq!(std::fs::read_to_string(&s).unwrap(), "meu");
+    }
+
+    /// Dois serviços com pastas de dados diferentes não dividem o anúncio.
+    #[test]
+    fn anuncio_fica_na_pasta_de_dados() {
+        let tmp = tempfile::tempdir().unwrap();
+        let binario = tmp.path().join("zylos-gateway");
+        std::fs::write(&binario, "").unwrap();
+        let cfg = DaemonConfig {
+            binario_gateway: Some(binario),
+            ..Default::default()
+        };
+        for pasta in ["instalado", "teste"] {
+            let dados = tmp.path().join(pasta);
+            let s = montar_supervisor(&cfg, &dados).unwrap();
+            assert_eq!(s.arquivo_anuncio, dados.join("gateway.json"));
+        }
+    }
+
+    #[tokio::test]
+    async fn uma_pasta_de_dados_tem_um_daemon_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let curto = Duration::from_millis(300);
+        let primeiro = travar_pasta(tmp.path(), curto).await.unwrap();
+        let e = travar_pasta(tmp.path(), curto).await.unwrap_err();
+        assert!(e.to_string().contains("já há um zylos-daemon"), "{e}");
+        travar_pasta(&tmp.path().join("outra"), curto)
+            .await
+            .unwrap();
+        drop(primeiro);
+        travar_pasta(tmp.path(), curto).await.unwrap();
     }
 
     fn estado_vazio() -> EstadoCompartilhado {

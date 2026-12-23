@@ -87,13 +87,13 @@ fn codificar(s: &str) -> String {
         .collect()
 }
 
-/// `~/.zylos/gateway.json` (F20.1): `{ "porta": 3000, "host": "127.0.0.1" }`.
+/// `gateway.json` em `ZYLOS_DADOS` ou `~/.zylos` (F20.1): `{ "porta": 3000, "host": "127.0.0.1" }`.
 fn gateway_anunciado() -> Option<String> {
-    let arq = std::env::var_os("HOME")
+    use zylos_contrato::gateway::env;
+    let casa = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)?
-        .join(".zylos")
-        .join("gateway.json");
+        .map(PathBuf::from);
+    let arq = env::arquivo_anuncio(std::env::var_os(env::DADOS), casa)?;
     let v: Value = serde_json::from_str(&std::fs::read_to_string(arq).ok()?).ok()?;
     let porta = v["porta"].as_u64()?;
     let host = v["host"].as_str().unwrap_or("127.0.0.1");

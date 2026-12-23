@@ -4,7 +4,7 @@
 //! A CLI não reimplementa nada: acha o binário `zylos-daemon` (ao lado da CLI, em
 //! `ZYLOS_DAEMON_BIN` ou no PATH) e repassa o comando, com a entrada e a saída do terminal.
 //!
-//! Também mora aqui a leitura de `~/.zylos/gateway.json` (escrito pelo daemon, F20.1), que a
+//! Também mora aqui a leitura do `gateway.json` (escrito pelo daemon, F20.1), que a
 //! CLI usa como endereço padrão do gateway quando nem `--gateway-url` nem
 //! `ZYLOS_GATEWAY_URL` foram dados.
 
@@ -98,11 +98,11 @@ pub fn url_anunciada(arquivo: &Path) -> Option<String> {
 }
 
 /// Endereço do gateway: o dado na linha de comando ou em `ZYLOS_GATEWAY_URL`; senão o
-/// anunciado pelo serviço em `~/.zylos/gateway.json`; senão `http://localhost:3000`.
+/// anunciado pelo serviço (`gateway.json` em `ZYLOS_DADOS` ou `~/.zylos`); senão `http://localhost:3000`.
 pub fn resolver_gateway(dado: Option<String>) -> String {
     dado.or_else(|| {
-        dirs_casa()
-            .map(|c| c.join(".zylos").join("gateway.json"))
+        use zylos_contrato::gateway::env;
+        env::arquivo_anuncio(std::env::var_os(env::DADOS), dirs_casa())
             .and_then(|a| url_anunciada(&a))
     })
     .unwrap_or_else(|| "http://localhost:3000".to_string())

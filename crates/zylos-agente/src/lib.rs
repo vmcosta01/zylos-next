@@ -3526,7 +3526,7 @@ impl Agente {
                         continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
-                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+                    let tem_testes = self.exige_testes(e);
                     // Só a execução principal com poder de delegar pede o simplificador
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
@@ -3973,6 +3973,7 @@ impl Agente {
         if !e.laco_testes.pendente
             || e.laco_testes.rodadas >= laco_max_rodadas(e)
             || self.ferramentas.perfil(&nome).is_none()
+            || (nome.starts_with("testes.") && !self.ha_o_que_testar(e))
         {
             return None;
         }
@@ -3981,6 +3982,19 @@ impl Agente {
             nome,
             argumentos: json!({}),
         })
+    }
+
+    /// A verificação antes de encerrar pede testes nesta execução? Só varre a pasta quando há
+    /// mudança sem teste verde.
+    fn exige_testes(&self, e: &Execucao) -> bool {
+        self.ferramentas.perfil(pre_parada::TESTES).is_some()
+            && (!e.pre_parada.sujo || self.ha_o_que_testar(e))
+    }
+
+    /// Sem pasta conhecida não dá para conferir: vale que há.
+    fn ha_o_que_testar(&self, e: &Execucao) -> bool {
+        self.pasta_da(e)
+            .is_none_or(|p| pre_parada::ha_o_que_testar(&p, &e.pre_parada))
     }
 
     /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l).
@@ -6164,7 +6178,7 @@ impl Agente {
         let cond = e.condicao_termino.clone()?;
         // F61.1: a condição inclui testes verdes depois da última mudança, mesmo com
         // `[encerrar] testar = false`; o avaliador só é chamado depois disso.
-        let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+        let tem_testes = self.exige_testes(e);
         if let Some(motivo) = pre_parada::falta_para_objetivo(&e.pre_parada, tem_testes) {
             if e.pre_parada.avisos >= pre_parada::MAX_AVISOS {
                 e.erro = Some(format!(

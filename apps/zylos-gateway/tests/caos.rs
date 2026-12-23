@@ -301,6 +301,7 @@ impl Gateway {
         Command::new(env!("CARGO_BIN_EXE_zylos-gateway"))
             .current_dir(p)
             .env("HOME", p)
+            .env("ZYLOS_DADOS", p.join(".zylos"))
             .env("USERPROFILE", p)
             .env("HERMES_HOME", p.join("hermes"))
             .env("ZYLOS_LISTEN", format!("127.0.0.1:{}", self.porta))
