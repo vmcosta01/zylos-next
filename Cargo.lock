@@ -19961,6 +19961,7 @@ dependencies = [
  "tracing",
  "tract-onnx",
  "zylos-egress",
+ "zylos-word",
 ]
 
 [[package]]
@@ -20260,4 +20261,12 @@ dependencies = [
  "wiremock",
  "zylos-agent-shield",
  "zylos-egress",
+]
+
+[[package]]
+name = "zylos-word"
+version = "1.0.0"
+dependencies = [
+ "quick-xml 0.41.0",
+ "zip",
 ]

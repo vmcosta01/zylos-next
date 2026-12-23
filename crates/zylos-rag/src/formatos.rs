@@ -8,7 +8,7 @@
 
 use std::io::Read;
 
-/// O maior arquivo descompactado que um DOCX pode ter.
+/// O maior arquivo descompactado de dentro de uma planilha ou apresentação.
 const MAX_XML: u64 = 50 * 1024 * 1024;
 
 /// O tipo pelo nome do arquivo.
@@ -147,7 +147,7 @@ fn u32_em(b: &[u8], i: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?) as usize)
 }
 
-/// Um arquivo de dentro de um ZIP (só "store" e "deflate", que é o que o DOCX usa).
+/// Um arquivo de dentro de um ZIP (só "store" e "deflate", que é o que os formatos do Office usam).
 pub fn arquivo_do_zip(zip: &[u8], caminho: &str) -> Result<Vec<u8>, String> {
     let ruim = || "o arquivo não é um ZIP válido".to_string();
     // Fim do diretório central: assinatura 0x06054b50, nos últimos 64 KiB.
@@ -231,58 +231,17 @@ pub fn nomes_do_zip(zip: &[u8]) -> Vec<String> {
     nomes
 }
 
-/// O texto de um DOCX: parágrafos separados por linha em branco e títulos com `#`.
+/// O texto de um DOCX como ele é: títulos com `#`, números das cláusulas, e cada alteração
+/// marcada, comentário e nota dita por extenso, com um aviso no começo se houver marcas (F83.1).
 pub fn docx(bytes: &[u8]) -> Result<String, String> {
-    let xml = arquivo_do_zip(bytes, "word/document.xml").map_err(|e| format!("DOCX: {e}"))?;
-    let xml = String::from_utf8_lossy(&xml);
-    let mut out = String::new();
-    for par in xml.split("</w:p>") {
-        let mut texto = String::new();
-        let mut resto = par;
-        while let Some(i) = resto.find("<w:t") {
-            let depois = &resto[i + 4..];
-            // <w:t> ou <w:t xml:space="preserve">, mas não <w:tab/> nem <w:tbl>.
-            let Some(f) = depois.find('>') else { break };
-            let cabeca = &depois[..f];
-            if !(cabeca.is_empty() || cabeca.starts_with(' ')) || cabeca.ends_with('/') {
-                resto = &depois[f..];
-                continue;
-            }
-            let corpo = &depois[f + 1..];
-            let Some(fim) = corpo.find("</w:t>") else {
-                break;
-            };
-            texto.push_str(&corpo[..fim]);
-            resto = &corpo[fim..];
-        }
-        if par.contains("<w:tab/>") && texto.is_empty() {
-            continue;
-        }
-        let texto = entidades(texto.trim());
-        if texto.is_empty() {
-            continue;
-        }
-        let nivel = par
-            .find("w:pStyle w:val=\"")
-            .and_then(|i| {
-                let v = &par[i + 16..];
-                let estilo = &v[..v.find('"')?];
-                let baixo = estilo.to_ascii_lowercase();
-                let n = baixo
-                    .strip_prefix("heading")
-                    .or_else(|| baixo.strip_prefix("ttulo"))
-                    .or_else(|| baixo.strip_prefix("titulo"))?;
-                n.trim().parse::<usize>().ok().or(Some(1))
-            })
-            .or_else(|| par.contains("w:val=\"Title\"").then_some(1));
-        if let Some(n) = nivel {
-            out.push_str(&"#".repeat(n.clamp(1, 6)));
-            out.push(' ');
-        }
-        out.push_str(&texto);
-        out.push_str("\n\n");
-    }
-    Ok(out.trim().to_string())
+    zylos_word::ler_texto(bytes).map_err(|e| format!("DOCX: {e}"))
+}
+
+/// O que quem importou o documento precisa saber antes de usar o texto: alterações marcadas,
+/// comentários e texto oculto de um arquivo do Word.
+pub fn avisos(texto: &str) -> Vec<String> {
+    let linhas = zylos_word::texto::avisos(texto);
+    linhas.into_iter().map(str::to_string).collect()
 }
 
 /// Fecha um registro do CSV: entra se tiver algum campo preenchido.
@@ -690,7 +649,9 @@ mod tests {
             let local = z.len() as u32;
             // Cabeçalho local.
             z.extend([0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
-            z.extend([0u8; 4]); // crc (não conferido)
+            let mut crc = flate2::Crc::new();
+            crc.update(conteudo);
+            z.extend(crc.sum().to_le_bytes());
             z.extend((dados.len() as u32).to_le_bytes());
             z.extend((conteudo.len() as u32).to_le_bytes());
             z.extend((nome.len() as u16).to_le_bytes());
@@ -698,7 +659,7 @@ mod tests {
             z.extend(nome);
             z.extend(&dados);
             central.extend([0x50, 0x4b, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
-            central.extend([0u8; 4]);
+            central.extend(crc.sum().to_le_bytes());
             central.extend((dados.len() as u32).to_le_bytes());
             central.extend((conteudo.len() as u32).to_le_bytes());
             central.extend((nome.len() as u16).to_le_bytes());
@@ -725,7 +686,16 @@ mod tests {
         let z = zip_com("word/document.xml", xml.as_bytes());
         let t = ler("x.docx", &z).unwrap();
         assert_eq!(t, "# Contrato\n\nPrazo de 12 meses & multa.");
+        assert!(avisos(&t).is_empty());
         assert!(ler("x.docx", b"nada").is_err());
+    }
+
+    #[test]
+    fn docx_com_alteracao_marcada_avisa() {
+        let marcado = include_bytes!("../../zylos-word/tests/dados/contrato-marcado.docx");
+        let t = ler("contrato.docx", marcado).unwrap();
+        assert!(t.contains(r#"[alterado por Outra Parte em 10/12/2026: "2%" → "20%"]"#));
+        assert!(avisos(&t)[0].contains("por Outra Parte"));
     }
 
     #[test]
