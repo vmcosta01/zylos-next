@@ -32,7 +32,6 @@ mod citacoes;
 mod contexto;
 mod decisor;
 mod desinstalar;
-mod djen;
 mod djen_parte;
 mod documentos;
 mod doutor;
@@ -47,7 +46,6 @@ mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
-mod jurisprudencia;
 mod login;
 mod lote;
 mod mcp;
@@ -61,7 +59,6 @@ mod politicas;
 mod portao;
 mod prescricao;
 mod problema;
-mod processo;
 mod provas_juridicas;
 mod prs;
 mod rastrear;
@@ -80,6 +77,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
 use tracing_subscriber::EnvFilter;
+use zylos_juridico_ferramentas::{djen, jurisprudencia, processo};
 
 /// Zylos-Next CLI — manage agents, tasks, and system health from the terminal.
 #[derive(Parser)]
@@ -616,6 +614,14 @@ fn precisa_gateway(c: &Commands) -> bool {
 /// Windows dá à linha principal (o ACP fechava na hora no CI). Roda numa linha com folga.
 const PILHA_PRINCIPAL: usize = 16 * 1024 * 1024;
 
+/// Mostra o resultado de uma rotina jurídica e sai com o código dela.
+fn sair_com(r: zylos_juridico_ferramentas::Resultado) -> ! {
+    use std::io::Write;
+    print!("{}", r.texto);
+    let _ = std::io::stdout().flush();
+    std::process::exit(r.codigo)
+}
+
 fn main() -> Result<()> {
     std::thread::Builder::new()
         .name("zylos-cli".into())
@@ -696,7 +702,7 @@ async fn principal() -> Result<()> {
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
-        Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::Processo(a) => sair_com(processo::acompanhar(a).await?),
         Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,
         Commands::Sustenta(a) => {
             std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
@@ -707,7 +713,7 @@ async fn principal() -> Result<()> {
         }
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
         Commands::Jurisprudencia(a) => {
-            std::process::exit(jurisprudencia::rodar(a, cli.format == "json").await?)
+            sair_com(jurisprudencia::buscar(a, cli.format == "json").await?)
         }
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
@@ -717,7 +723,7 @@ async fn principal() -> Result<()> {
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
         Commands::Autos(a) => std::process::exit(autos::rodar(a, cli.format == "json")?),
-        Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
+        Commands::Djen(a) => sair_com(djen::varrer(a).await?),
         Commands::Documentos(a) => documentos::rodar(a, cli.format == "json")?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
