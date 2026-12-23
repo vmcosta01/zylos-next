@@ -417,6 +417,12 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     )) {
         tracing::warn!(erro = %e, "web.rastrear recusada");
     }
+    // F82.7: citações, prazo, prescrição, fichas, autos, caso e consultas aos tribunais.
+    for f in zylos_juridico_ferramentas::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta jurídica recusada");
+        }
+    }
     for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta de integração recusada");

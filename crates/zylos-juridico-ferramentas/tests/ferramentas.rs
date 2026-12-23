@@ -1,0 +1,128 @@
+//! As ferramentas jurídicas como um bot chama: pelo registro, com o esquema conferido.
+
+use serde_json::{json, Value};
+use zylos_ferramentas::{Contexto, Registro};
+use zylos_pensar::conversa::Parte;
+
+/// Um registro só com elas e um acervo com 400 artigos do CPC.
+fn montar() -> (tempfile::TempDir, Registro, Contexto) {
+    let d = tempfile::tempdir().unwrap();
+    let jsonl = d.path().join("leis/jsonl");
+    std::fs::create_dir_all(&jsonl).unwrap();
+    let linhas: String = (1..=400)
+        .map(|n| {
+            format!(
+                "{}\n",
+                json!({"artigo": n, "texto": format!("Texto do art. {n}.")})
+            )
+        })
+        .collect();
+    std::fs::write(jsonl.join("codigo-processo-civil.jsonl"), linhas).unwrap();
+    let leis = d.path().join("leis").to_string_lossy().into_owned();
+    let ambiente = move |v: &str| (v == "ZYLOS_CORPUS_LEIS").then(|| leis.clone());
+    let mut registro = Registro::default();
+    for f in zylos_juridico_ferramentas::do_ambiente(&ambiente) {
+        registro.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "e".into(),
+        pasta_trabalho: Some(d.path().join("bot")),
+        ..Default::default()
+    };
+    std::fs::create_dir_all(d.path().join("bot")).unwrap();
+    (d, registro, ctx)
+}
+
+async fn chamar(r: &Registro, ctx: &Contexto, nome: &str, a: Value) -> Result<String, String> {
+    let s = r.chamar(nome, a, ctx).await.map_err(|e| e.to_string())?;
+    let textos = s.partes.iter().filter_map(|p| match p {
+        Parte::Texto { texto } => Some(texto.as_str()),
+        _ => None,
+    });
+    Ok(textos.collect())
+}
+
+#[tokio::test]
+async fn citacao_falsa_e_recusada_na_conversa() {
+    let (_d, r, ctx) = montar();
+    let conferir = |t: &str| json!({"texto": t});
+    let falsa = conferir("Conforme o art. 9.999 do CPC, o prazo dobra.");
+    let s = chamar(&r, &ctx, "juridico.citacoes", falsa).await.unwrap();
+    assert!(s.starts_with("REPROVADO") && s.contains('🔴'), "{s}");
+    let boa = conferir("Conforme o art. 335 do CPC, o prazo é de 15 dias.");
+    let s = chamar(&r, &ctx, "juridico.citacoes", boa).await.unwrap();
+    assert!(!s.contains("REPROVADO"), "{s}");
+}
+
+#[tokio::test]
+async fn sem_acervo_nao_diz_que_conferiu() {
+    let mut r = Registro::default();
+    for f in zylos_juridico_ferramentas::do_ambiente(&|_| None) {
+        r.registrar_arc(f).unwrap();
+    }
+    let a = json!({"texto": "art. 335 do CPC"});
+    let e = chamar(&r, &Contexto::default(), "juridico.citacoes", a).await;
+    assert!(e.unwrap_err().contains("NÃO foram conferidas"));
+}
+
+#[tokio::test]
+async fn prazo_segue_o_teor_e_recusa_data_errada() {
+    let (_d, r, ctx) = montar();
+    let a = |dia: &str| json!({"texto": "Intime-se a parte para se manifestar no prazo de 15 dias.", "tribunal": "TJES", "disponibilizacao": dia});
+    let s = chamar(&r, &ctx, "juridico.prazo", a("2026-03-02")).await;
+    // Publicada em 03/03, começa em 04/03; o 15º dia útil é 24/03.
+    assert!(s.unwrap().contains("24/03/2026"));
+    let e = chamar(&r, &ctx, "juridico.prazo", a("02/03/2026")).await;
+    assert!(e.unwrap_err().contains("AAAA-MM-DD"));
+}
+
+#[tokio::test]
+async fn caso_acha_contradicao_e_nao_sai_do_espaco() {
+    let (_d, r, ctx) = montar();
+    let caso = "juridico.caso";
+    let chave = json!({"acao": "chave", "chave": "valor_do_contrato", "descricao": "o valor"});
+    chamar(&r, &ctx, caso, chave).await.unwrap();
+    for (n, valor) in [("1", "R$ 1.000,00"), ("2", "R$ 2.000,00")] {
+        let lote = json!({
+            "fonte": {"id": format!("f{n}"), "data": "2026-01-10"},
+            "pessoas": [{"id": format!("p{n}"), "nome": format!("Parte {n}")}],
+            "declaracoes": [{"id": format!("d{n}"), "pessoa_id": format!("p{n}"), "chave": "valor_do_contrato",
+                "valor": valor, "trecho": format!("o contrato era de {valor}")}],
+        });
+        let s = chamar(&r, &ctx, caso, json!({"acao": "ingerir", "lote": lote})).await;
+        assert!(!s.unwrap().contains("ATENÇÃO"));
+    }
+    let s = chamar(
+        &r,
+        &ctx,
+        caso,
+        json!({"acao": "consultar", "chave": "valor_do_contrato"}),
+    )
+    .await
+    .unwrap();
+    assert!(s.contains("1.000,00") && s.contains("2.000,00"), "{s}");
+    let fora = json!({"acao": "consultar", "banco": "../fora.db"});
+    assert!(chamar(&r, &ctx, caso, fora).await.is_err());
+}
+
+#[tokio::test]
+async fn ficha_le_lista_e_confere_a_peca() {
+    let (_d, r, ctx) = montar();
+    let f = "juridico.ficha";
+    let s = chamar(&r, &ctx, f, json!({})).await.unwrap();
+    assert!(s.contains("Contestação"));
+    let s = chamar(&r, &ctx, f, json!({"nome": "contestação"}))
+        .await
+        .unwrap();
+    assert!(s.contains("art. 335 do CPC"));
+    let peca = "CONTESTAÇÃO\n\nImpugna os fatos e requer a improcedência.";
+    let s = chamar(&r, &ctx, f, json!({"peca": peca})).await.unwrap();
+    assert!(s.contains("a peça diz por que está no prazo"), "{s}");
+}
+
+#[tokio::test]
+async fn consulta_ao_diario_sem_oab_nao_sai_da_maquina() {
+    let (_d, r, ctx) = montar();
+    let e = chamar(&r, &ctx, "juridico.djen", json!({})).await;
+    assert!(e.unwrap_err().contains("oab"));
+}

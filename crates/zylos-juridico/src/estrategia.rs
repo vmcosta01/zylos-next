@@ -184,7 +184,7 @@ pub fn problemas(e: &Estrategia) -> Vec<String> {
 }
 
 fn celula(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ").replace('\r', " ")
+    s.replace('|', "\\|").replace(['\n', '\r'], " ")
 }
 
 fn lista(itens: &[String]) -> String {
