@@ -19435,6 +19435,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-gabarito"
+version = "1.0.0"
+
+[[package]]
 name = "zylos-ganchos"
 version = "1.0.0"
 dependencies = [

@@ -1,0 +1,13 @@
+[package]
+name = "zylos-gabarito"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Gabarito do Qwen4-35B-A3B (F81.1): contas lentas e simples em f32 para conferir o motor próprio camada por camada."
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

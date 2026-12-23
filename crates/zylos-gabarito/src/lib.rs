@@ -1,0 +1,5 @@
+//! Gabarito do Qwen4-35B-A3B (F81.1): contas lentas e simples, em f32, para conferir o
+//! motor próprio do zylos camada por camada. Clareza vale mais que velocidade.
+
+pub mod especialistas;
+pub mod operacoes;
