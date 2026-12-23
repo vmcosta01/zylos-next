@@ -21,9 +21,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use crate::executor::{
-    achar_no_path, caminho_simples, cortar, gravar_codigo, id_curto, Capacidades, Disponibilidade,
+    achar_no_path, caminho_simples, gravar_codigo, id_curto, Capacidades, Disponibilidade,
     ErroExecucao, Executor, Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
 };
+use crate::saida::{limitar, MAX_GUARDADA};
 
 pub const DISTRO: &str = "zylos-sandbox";
 /// Versão do Alpine usada pelo `preparar-wsl`.
@@ -326,8 +327,8 @@ impl Executor for ExecutorWsl {
         Ok(ResultadoExecucao {
             executor: "wsl".into(),
             codigo_saida: codigo,
-            saida: cortar(&String::from_utf8_lossy(&o.stdout)),
-            erros: cortar(&String::from_utf8_lossy(&o.stderr)),
+            saida: limitar(&o.stdout, MAX_GUARDADA),
+            erros: limitar(&o.stderr, MAX_GUARDADA),
             morto,
             motivo_morte: morto.then(|| format!("passou de {tempo} s ou do limite de memória")),
         })

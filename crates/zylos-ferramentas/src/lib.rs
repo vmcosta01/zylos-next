@@ -19,7 +19,7 @@ pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
-pub(crate) mod corte;
+pub mod corte;
 pub mod dados;
 pub mod design;
 pub mod diff;
@@ -456,6 +456,10 @@ pub struct Saida {
     /// Dados estruturados para o rastro e a interface (não vão ao modelo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dados: Option<Value>,
+    /// F80.1: a saída inteira, quando `partes` traz só o começo e o fim dela. Não é
+    /// serializada: o laço do agente a guarda no depósito e diz ao modelo como ver o resto.
+    #[serde(skip)]
+    pub completa: Option<String>,
 }
 
 impl Saida {
@@ -463,7 +467,13 @@ impl Saida {
         Saida {
             partes: vec![Parte::texto(t)],
             dados: None,
+            completa: None,
         }
+    }
+
+    pub fn com_completa(mut self, t: impl Into<String>) -> Self {
+        self.completa = Some(t.into());
+        self
     }
 
     pub fn com_dados(mut self, d: Value) -> Self {
@@ -945,6 +955,7 @@ pub async fn orcar_imagens(saida: Saida) -> Saida {
                 return Saida {
                     partes,
                     dados: saida.dados,
+                    completa: saida.completa,
                 };
             }
         };
@@ -976,6 +987,7 @@ pub async fn orcar_imagens(saida: Saida) -> Saida {
     Saida {
         partes,
         dados: saida.dados,
+        completa: saida.completa,
     }
 }
 
@@ -1262,6 +1274,7 @@ mod tests {
         let r = orcar_imagens(Saida {
             partes,
             dados: None,
+            completa: None,
         })
         .await;
         assert!(matches!(&r.partes[0], Parte::Texto { texto } if texto == "texto inicial"));
@@ -1288,6 +1301,7 @@ mod tests {
                 Parte::texto("depois"),
             ],
             dados: None,
+            completa: None,
         };
         let r = orcar_imagens(s.clone()).await;
         assert_eq!(r.partes, s.partes);

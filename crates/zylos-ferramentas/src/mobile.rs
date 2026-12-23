@@ -2641,6 +2641,7 @@ impl Ferramenta for Captura {
                 base64: base64::engine::general_purpose::STANDARD.encode(png),
             }],
             dados: None,
+            completa: None,
         })
     }
 }

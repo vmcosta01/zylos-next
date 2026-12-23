@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 
 use crate::executor::{
-    achar_no_path, cortar, gravar_codigo, id_curto, Capacidades, Disponibilidade, ErroExecucao,
-    Executor, Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
+    achar_no_path, gravar_codigo, id_curto, Capacidades, Disponibilidade, ErroExecucao, Executor,
+    Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
 };
 
 #[cfg(target_os = "linux")]
@@ -108,8 +108,8 @@ pub(crate) struct Lancamento {
 #[derive(Debug, Default)]
 pub(crate) struct SaidaBruta {
     pub codigo: i64,
-    pub saida: Vec<u8>,
-    pub erros: Vec<u8>,
+    pub saida: String,
+    pub erros: String,
     pub morto_tempo: bool,
     pub morto_memoria: bool,
 }
@@ -686,8 +686,8 @@ async fn rodar_com(
     Ok(ResultadoExecucao {
         executor: NOME.into(),
         codigo_saida: s.codigo,
-        saida: cortar(&String::from_utf8_lossy(&s.saida)),
-        erros: cortar(&String::from_utf8_lossy(&s.erros)),
+        saida: s.saida,
+        erros: s.erros,
         morto,
         motivo_morte: if s.morto_tempo {
             Some(format!("passou de {tempo} s"))

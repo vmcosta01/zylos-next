@@ -733,6 +733,7 @@ impl Ferramenta for FerramentaNavegador {
                         base64: png,
                     }],
                     dados: None,
+                    completa: None,
                 })
             }
             Acao::Fechar => {

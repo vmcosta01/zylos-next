@@ -1317,6 +1317,7 @@ impl ClienteMcp {
         Ok(Saida {
             partes,
             dados: r.get("structuredContent").cloned(),
+            completa: None,
         })
     }
 }

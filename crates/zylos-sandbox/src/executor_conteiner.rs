@@ -12,9 +12,10 @@ use async_trait::async_trait;
 
 use crate::docker_sandbox::{DockerConfig, DockerSandbox, NetworkMode, VolumeMount};
 use crate::executor::{
-    achar_no_path, caminho_simples, cortar, gravar_codigo, id_curto, Capacidades, Disponibilidade,
+    achar_no_path, caminho_simples, gravar_codigo, id_curto, Capacidades, Disponibilidade,
     ErroExecucao, Executor, Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
 };
+use crate::saida::{ler_ate_o_fim, limitar, MAX_GUARDADA};
 
 #[derive(Debug, Clone)]
 pub struct Imagens {
@@ -70,9 +71,11 @@ fn usuario_do(_: &Path) -> Option<String> {
 }
 
 fn ler_e_apagar(p: &Path) -> String {
-    let b = std::fs::read(p).unwrap_or_default();
+    let t = std::fs::File::open(p)
+        .map(|f| ler_ate_o_fim(f, MAX_GUARDADA))
+        .unwrap_or_default();
     let _ = std::fs::remove_file(p);
-    cortar(&String::from_utf8_lossy(&b))
+    t
 }
 
 fn morte(codigo: i64, tempo: u64) -> (bool, Option<String>) {
@@ -365,8 +368,8 @@ impl ExecutorPodman {
         Ok(ResultadoExecucao {
             executor: "podman".into(),
             codigo_saida: codigo,
-            saida: cortar(&String::from_utf8_lossy(&o.stdout)),
-            erros: cortar(&String::from_utf8_lossy(&o.stderr)),
+            saida: limitar(&o.stdout, MAX_GUARDADA),
+            erros: limitar(&o.stderr, MAX_GUARDADA),
             morto,
             motivo_morte,
         })

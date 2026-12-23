@@ -35,9 +35,10 @@ use wasmtime_wasi::preview1::WasiP1Ctx;
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder};
 
 use crate::executor::{
-    cortar, gravar_codigo, id_curto, Capacidades, Disponibilidade, ErroExecucao, Executor,
-    Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
+    gravar_codigo, id_curto, Capacidades, Disponibilidade, ErroExecucao, Executor, Isolamento,
+    Linguagem, PedidoExecucao, ResultadoExecucao,
 };
+use crate::saida::{limitar, MAX_GUARDADA};
 
 /// Capacidade do buffer de stdout/stderr dentro do WASM (a resposta ainda é cortada depois).
 const CAPACIDADE_PIPE: usize = 4 * 1024 * 1024;
@@ -527,8 +528,8 @@ pub(crate) fn rodar_modulo_com(
         }
     })();
     let duracao = inicio.elapsed();
-    let saida = cortar(&String::from_utf8_lossy(&out.contents()));
-    let mut erros = cortar(&String::from_utf8_lossy(&err.contents()));
+    let saida = limitar(&out.contents(), MAX_GUARDADA);
+    let mut erros = limitar(&err.contents(), MAX_GUARDADA);
     let (codigo_saida, morto, motivo_morte) = match r {
         Ok(()) => (0, false, None),
         Err(e) => {

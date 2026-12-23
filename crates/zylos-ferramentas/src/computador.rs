@@ -279,6 +279,7 @@ impl Ferramenta for Acao {
         Ok(Saida {
             partes,
             dados: r.dados,
+            completa: None,
         })
     }
 }

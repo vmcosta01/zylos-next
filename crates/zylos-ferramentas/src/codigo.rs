@@ -31,7 +31,7 @@ use zylos_sandbox::executor_nativo::ExecutorNativo;
 use zylos_sandbox::executor_wasm::{self, Entrada, ExecutorWasm, OpcoesWasm};
 use zylos_sandbox::executor_wsl::ExecutorWsl;
 
-use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use crate::{arquivos, corte, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Executores conhecidos, na ordem padrão. `wsl` só entra se pedido (pede aprovação).
 pub const EXECUTORES_PADRAO: &[&str] = &["docker", "podman", "nativo", "wasm"];
@@ -319,6 +319,39 @@ fn texto_resultado(r: &ResultadoExecucao, artefatos: &[Value]) -> String {
         }
     }
     texto
+}
+
+/// Caracteres de stdout e stderr, somados, que vão para o modelo.
+const MAX_MOSTRADO: usize = 20_000;
+/// O mesmo para `testes.rodar_isolado`.
+const MAX_TESTES: usize = 12_000;
+
+/// F80.1: o resultado com o começo e o fim de cada fluxo; `None` se já cabe inteiro. O fluxo
+/// que usa menos da metade do espaço cede a sobra ao outro, e o fim dos dois sempre aparece.
+fn encurtado(r: &ResultadoExecucao) -> Option<ResultadoExecucao> {
+    let (saida, erros) = (r.saida.chars().count(), r.erros.chars().count());
+    if saida + erros <= MAX_MOSTRADO {
+        return None;
+    }
+    let cortar = |t: &str, outro: usize| {
+        corte::meio(t, MAX_MOSTRADO - outro.min(MAX_MOSTRADO / 2)).unwrap_or_else(|| t.to_string())
+    };
+    Some(ResultadoExecucao {
+        saida: cortar(&r.saida, erros),
+        erros: cortar(&r.erros, saida),
+        ..r.clone()
+    })
+}
+
+/// A resposta ao modelo: o resultado (encurtado, se for grande) e o `extra` da ferramenta.
+fn saida_de(r: &ResultadoExecucao, artefatos: &[Value], extra: &str) -> Saida {
+    let inteira = texto_resultado(r, artefatos) + extra;
+    match encurtado(r) {
+        Some(curto) => {
+            Saida::texto(texto_resultado(&curto, artefatos) + extra).com_completa(inteira)
+        }
+        None => Saida::texto(inteira),
+    }
 }
 
 /// B8 (rodada 2): código que sai com erro (exceção, `exit(1)`, morto por tempo ou memória)
@@ -645,11 +678,8 @@ impl Ferramenta for Executar {
             },
         })?;
         let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
-        let mut texto = texto_resultado(&r, &arts);
-        if let Some(regs) = &registros {
-            texto.push_str(&rede::resumo(regs));
-        }
-        Ok(Saida::texto(texto).com_dados(json!({
+        let resumo_rede = registros.as_deref().map(rede::resumo).unwrap_or_default();
+        Ok(saida_de(&r, &arts, &resumo_rede).com_dados(json!({
             "rede": registros,
             "executor": r.executor,
             "codigo_saida": r.codigo_saida,
@@ -838,14 +868,12 @@ impl Ferramenta for ExecutarWasm {
             morto: s.morto,
             motivo_morte: s.motivo_morte,
         };
-        let mut texto = texto_resultado(&r, &arts);
-        if !s.retorno.is_empty() {
-            texto.push_str(&format!(
-                "\n--- retorno ---\n{}",
-                Value::from(s.retorno.clone())
-            ));
-        }
-        Ok(Saida::texto(texto).com_dados(json!({
+        let retorno = if s.retorno.is_empty() {
+            String::new()
+        } else {
+            format!("\n--- retorno ---\n{}", Value::from(s.retorno.clone()))
+        };
+        Ok(saida_de(&r, &arts, &retorno).com_dados(json!({
             "executor": "wasm",
             "codigo_saida": r.codigo_saida,
             "retorno": s.retorno,
@@ -890,7 +918,7 @@ impl TestesIsolados {
             "testes.rodar_isolado",
             "Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em \
              /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. \
-             Devolve se passaram e o fim da saída. Use depois de cada correção.",
+             Devolve se passaram e o começo e o fim da saída. Use depois de cada correção.",
             json!({
                 "type": "object",
                 "properties": {
@@ -965,10 +993,8 @@ impl Ferramenta for TestesIsolados {
             .map_err(erro_ferramenta)?;
         let passou = r.codigo_saida == 0 && !r.morto;
         let tudo = format!("{}{}", r.saida, r.erros);
-        let n = tudo.chars().count();
-        let fim: String = tudo.chars().skip(n.saturating_sub(12_000)).collect();
-        Ok(Saida::texto(format!(
-            "{} no {} ({}) em {:.1} s, código {}.{}\n{}",
+        let cabecalho = format!(
+            "{} no {} ({}) em {:.1} s, código {}.{}",
             if passou { "Passou" } else { "Falhou" },
             r.executor,
             cr.nome,
@@ -977,10 +1003,14 @@ impl Ferramenta for TestesIsolados {
             r.motivo_morte
                 .as_deref()
                 .map(|m| format!(" Cortado: {m}."))
-                .unwrap_or_default(),
-            fim.trim()
-        ))
-        .com_dados(json!({
+                .unwrap_or_default()
+        );
+        let com_cabecalho = |t: &str| format!("{cabecalho}\n{}", t.trim());
+        let saida = match corte::meio(&tudo, MAX_TESTES) {
+            Some(curta) => Saida::texto(com_cabecalho(&curta)).com_completa(com_cabecalho(&tudo)),
+            None => Saida::texto(com_cabecalho(&tudo)),
+        };
+        Ok(saida.com_dados(json!({
             "passou": passou,
             "codigo": r.codigo_saida,
             "corredor": cr.nome,
@@ -1133,6 +1163,118 @@ mod tests {
             crate::Parte::Texto { texto } => texto.clone(),
             _ => String::new(),
         }
+    }
+
+    // ------------------------------------------------------------ F80.1: saída longa
+
+    /// Executor que devolve sempre o mesmo resultado.
+    struct Fixo {
+        saida: String,
+        erros: String,
+    }
+
+    #[async_trait]
+    impl Executor for Fixo {
+        fn nome(&self) -> &'static str {
+            "fixo"
+        }
+        fn capacidades(&self) -> zylos_sandbox::executor::Capacidades {
+            zylos_sandbox::executor::Capacidades {
+                linguagens: vec![Linguagem::Python, Linguagem::Bash],
+                pacotes_nativos: true,
+                rede_possivel: false,
+                isolamento: zylos_sandbox::executor::Isolamento::Forte,
+                observacao: String::new(),
+            }
+        }
+        async fn verificar(&self) -> Disponibilidade {
+            Disponibilidade::sim("sempre")
+        }
+        async fn executar(&self, _: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+            Ok(ResultadoExecucao {
+                executor: "fixo".into(),
+                codigo_saida: 1,
+                saida: self.saida.clone(),
+                erros: self.erros.clone(),
+                morto: false,
+                motivo_morte: None,
+            })
+        }
+    }
+
+    /// Registro de 65 mil caracteres com `ultima` na última linha.
+    fn registro(ultima: &str) -> String {
+        let mut t: String = (1..=4_100).map(|i| format!("passo {i:05}: ok\n")).collect();
+        t.push_str(ultima);
+        assert!(t.len() > 65_000);
+        t
+    }
+
+    async fn rodar_fixo(ferramenta: &str, saida: &str, erros: &str) -> Saida {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().to_path_buf()),
+            ..Default::default()
+        };
+        let escada = Escada::nova(vec![Arc::new(Fixo {
+            saida: saida.into(),
+            erros: erros.into(),
+        })]);
+        if ferramenta == "testes.rodar_isolado" {
+            let mut f = TestesIsolados::novo(op_wasm(d.path()));
+            f.escada = escada;
+            f.executar(json!({}), &ctx).await.unwrap()
+        } else {
+            let mut f = Executar::novo(op_wasm(d.path()));
+            f.escada = escada;
+            f.executar(json!({"linguagem": "python", "codigo": "x"}), &ctx)
+                .await
+                .unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_falha_na_ultima_linha_de_uma_saida_longa_aparece() {
+        let r = registro("FALHA: esperado 5, veio 4");
+        for (f, max) in [
+            ("codigo.executar", 20_500),
+            ("testes.rodar_isolado", 12_500),
+        ] {
+            let s = rodar_fixo(f, &r, "").await;
+            let t = texto(&s);
+            assert!(t.ends_with("FALHA: esperado 5, veio 4"), "{f}: {t}");
+            assert!(t.contains("passo 00001: ok"), "{f}");
+            assert!(
+                t.contains(" linhas (") && t.contains("omitidas do meio"),
+                "{f}"
+            );
+            assert!(t.chars().count() < max, "{f}");
+            assert!(s.completa.unwrap().contains(&r), "{f}");
+        }
+    }
+
+    #[tokio::test]
+    async fn o_fim_da_saida_e_o_dos_erros_aparecem_juntos() {
+        let s = rodar_fixo("codigo.executar", &registro("FIM-A"), &registro("FIM-B")).await;
+        let t = texto(&s);
+        assert!(t.contains("FIM-A") && t.contains("FIM-B"));
+        assert!(t.chars().count() < 20_500);
+        // Um fluxo curto fica inteiro e cede a sobra ao outro.
+        let s = rodar_fixo("codigo.executar", "curta", &registro("FIM-B")).await;
+        let t = texto(&s);
+        assert!(t.contains("curta") && t.contains("FIM-B"));
+        assert!(t.chars().count() > 19_000);
+    }
+
+    #[tokio::test]
+    async fn saida_curta_vai_inteira() {
+        let s = rodar_fixo("codigo.executar", "oi", "ai").await;
+        assert_eq!(s.completa, None);
+        assert_eq!(
+            texto(&s),
+            "executor: fixo\ncódigo de saída: 1\n--- saída ---\noi\n--- erros ---\nai"
+        );
     }
 
     #[test]
