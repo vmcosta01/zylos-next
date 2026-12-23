@@ -13,6 +13,9 @@
 //! Sem `ZYLOS_BOT`, um roteiro faz o papel do modelo e o CI confere o caminho (os dois braços
 //! acertam e o rastro confere). Com `ZYLOS_BOT` (modelo real), `ZYLOS_MINIMO_REPETICOES`
 //! (padrão 5) rodadas das 4 tarefas por braço.
+//!
+//! Com `ZYLOS_MEDICAO_SAIDA`, grava também a entrada do `zylos-medicao sessao` (F39.45):
+//! completo = zylos, mínimo = vanilla, uma tarefa por repetição (`precos#2`).
 
 use std::fs;
 use std::io::Write;
@@ -279,6 +282,38 @@ async fn uma(b: Braco, t: &Tarefa, rastro: &Path) -> Value {
     })
 }
 
+/// F39.45: a entrada do `zylos-medicao sessao`. Cada repetição vira uma tarefa própria
+/// (`precos#2`), porque o medidor guarda só a última resposta de cada tarefa.
+fn gravar_medicao(caminho: &Path, linhas: &[Value]) {
+    if let Some(p) = caminho.parent() {
+        fs::create_dir_all(p).ok();
+    }
+    let mut out = fs::File::create(caminho).expect("criar a entrada da medição");
+    let mut vistas = std::collections::HashMap::<(String, String), usize>::new();
+    for l in linhas {
+        let braco = if l["braco"] == "completo" {
+            "zylos"
+        } else {
+            "vanilla"
+        };
+        let tarefa = l["tarefa"].as_str().unwrap_or_default().to_string();
+        let n = vistas.entry((braco.into(), tarefa.clone())).or_default();
+        *n += 1;
+        let mut obj = json!({
+            "braco": braco,
+            "tarefa": format!("{tarefa}#{n}"),
+            "tokens_entrada": l["tokens_entrada"],
+            "tokens_saida": l["tokens_saida"],
+            "resposta_final": if l["acerto"] == true { "acerto" } else { "erro" },
+            "esperados": ["acerto"],
+        });
+        if !l["custo_usd"].is_null() {
+            obj["custo_usd"] = l["custo_usd"].clone();
+        }
+        writeln!(out, "{obj}").expect("gravar a medição");
+    }
+}
+
 fn numero_env(nome: &str, padrao: usize) -> usize {
     std::env::var(nome)
         .ok()
@@ -323,6 +358,9 @@ async fn main() {
         .expect("registro");
     for l in &linhas {
         writeln!(f, "{l}").expect("gravar registro");
+    }
+    if let Ok(medicao) = std::env::var("ZYLOS_MEDICAO_SAIDA") {
+        gravar_medicao(Path::new(&medicao), &linhas);
     }
 
     println!("\nbraço     | acerto | tokens entrada (média) | voltas (média) | custo US$ (soma)");

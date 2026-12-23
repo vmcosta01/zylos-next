@@ -430,6 +430,12 @@ jobs:
           command -v cygpath >/dev/null && execs="$(cygpath -m "$execs")"
           rm -rf "$execs" && mkdir -p "$execs"
           export ZYLOS_NOTURNO_EXECUCOES="$execs"
+          # F39.45: o exemplo 23 grava aqui a entrada do `zylos-medicao sessao`.
+          medicao_entrada="$RUNNER_TEMP/zylos-noturno/medicao.jsonl"
+          command -v cygpath >/dev/null && medicao_entrada="$(cygpath -m "$medicao_entrada")"
+          rm -f "$medicao_entrada"
+          export ZYLOS_MEDICAO_SAIDA="$medicao_entrada"
+          export ZYLOS_MINIMO_REPETICOES=2
           falhas=0
           todos="$(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml)"
           # F57.16 (aprovado pelo Victor em 2026-12-16): nos dias de semana a agenda roda só os
@@ -462,6 +468,8 @@ jobs:
             [ "$e" = 11_codigo_modo ] && limite=1500
             # O 14 espera o coordenador e uma conversa inteira (até 120 + 120 + 300 s).
             [ "$e" = 14_coordenador_de_projeto ] && limite=600
+            # O 23 roda 4 tarefas nos dois braços, 2 vezes (16 execuções), e alimenta a F39.45.
+            [ "$e" = 23_harness_minimo ] && limite=1200
             # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
             # cair de novo no erro das rlib (aconteceu no run 46554690461).
             if timeout "$limite" "$CARGO_TARGET_DIR/debug/examples/$e" 2>&1 | tee -a noturno.log; then
@@ -481,6 +489,23 @@ jobs:
             cat portao.txt >> resumo.txt
             falhas=$((falhas + 1))
           fi
+          # F39.45: tokens e custo reais (zylos completo x harness mínimo). Só informa: não
+          # derruba a noite (o passo roda com bash -e, por isso o `|| rc=$?`).
+          rm -rf medicao
+          if [ -s "$medicao_entrada" ]; then
+            if cargo build -q -p zylos-medicao || cargo build -q -j 1 -p zylos-medicao; then
+              rc=0
+              "$CARGO_TARGET_DIR/debug/zylos-medicao" sessao --entrada "$medicao_entrada" --saida medicao > /dev/null || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                echo "ok medição de sessão (F39.45): tokens e custo reais em medicao/sessao.md" >> resumo.txt
+              else
+                echo "aviso medição de sessão (F39.45): o zylos errou alguma tarefa; ver medicao/sessao.md" >> resumo.txt
+              fi
+              [ -f medicao/sessao.md ] && cat medicao/sessao.md >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "aviso medição de sessão (F39.45): zylos-medicao não compilou" >> resumo.txt
+            fi
+          fi
           cat resumo.txt
           [ "$falhas" -eq 0 ]
       - name: Limpa a pasta do teste
@@ -493,6 +518,7 @@ jobs:
           path: |
             noturno.log
             resumo.txt
+            medicao/
       - name: Issue "Saúde noturna"
         if: always() && steps.pronto.outputs.rodar == 'sim'
         env:
