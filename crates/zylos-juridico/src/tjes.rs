@@ -3,9 +3,11 @@
 //! Ideia de hebervalverde/mcp-consulta-processual-tjes (MIT), escrita do zero;
 //! aqui certificado inválido nunca é aceito e erro nunca vira 'nada encontrado'.
 
+mod repetidas;
 mod resposta;
 mod texto;
 
+pub use repetidas::juntar_repetidas;
 pub use resposta::ler_resposta;
 
 use chrono::NaiveDate;
@@ -18,7 +20,7 @@ use crate::divisao::Janela;
 pub const URL: &str = "https://sistemas.tjes.jus.br/consulta-jurisprudencia/api/search";
 pub const POR_PAGINA: u32 = 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Base {
     Pje1g,
@@ -88,6 +90,15 @@ pub struct Decisao {
     pub data: Option<NaiveDate>,
     pub ementa: String,
     pub inteiro_teor: String,
+    /// Outras publicações do mesmo texto no mesmo processo, juntadas a esta.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repetidas: Vec<Repetida>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Repetida {
+    pub id: String,
+    pub data: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +210,14 @@ pub fn em_markdown(d: &Decisao, consultado_em: NaiveDate) -> String {
         d.id,
         consultado_em.format("%d/%m/%Y")
     ));
+    for r in &d.repetidas {
+        let data = r.data.map(|x| x.format(" de %d/%m/%Y").to_string());
+        saida.push_str(&format!(
+            "O tribunal repete este mesmo texto no id {}{}.\n",
+            r.id,
+            data.unwrap_or_default()
+        ));
+    }
     saida
 }
 

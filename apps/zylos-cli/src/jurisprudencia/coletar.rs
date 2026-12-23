@@ -25,7 +25,10 @@ pub(super) struct Achado {
     pub base: Base,
     /// Quantas decisões o tribunal diz ter.
     pub total: u64,
+    /// Quantas vieram, contando as repetidas.
     pub recebidas: usize,
+    /// Quantas das recebidas repetiam o texto de outra e foram juntadas a ela.
+    pub repetidas: usize,
     pub falhas: Vec<String>,
     /// Veio tudo o que foi pedido.
     pub completo: bool,
@@ -42,6 +45,7 @@ impl Achado {
             base,
             total: 0,
             recebidas: 0,
+            repetidas: 0,
             falhas: Vec::new(),
             completo: false,
             decisoes: Vec::new(),
@@ -50,13 +54,14 @@ impl Achado {
     }
 
     fn com_decisoes(mut self, decisoes: Vec<Decisao>) -> Self {
-        self.recebidas = decisoes.len();
-        self.decisoes = decisoes;
+        self.decisoes = tjes::juntar_repetidas(decisoes);
+        self.repetidas = self.decisoes.iter().map(|d| d.repetidas.len()).sum();
+        self.recebidas = self.decisoes.len() + self.repetidas;
         self
     }
 }
 
-/// As primeiras `quantos` decisões, na ordem do tribunal.
+/// As primeiras `quantos` decisões de texto distinto, na ordem do tribunal.
 pub(super) async fn primeiras(
     mut pedir: impl AsyncFnMut(&str, u32, Option<Janela>) -> Result<Pagina, Erro>,
     base: Base,
@@ -65,14 +70,16 @@ pub(super) async fn primeiras(
 ) -> Achado {
     let mut achado = Achado::novo(base);
     let mut decisoes: Vec<Decisao> = Vec::new();
+    let mut lidas = 0u64;
     for pagina in 1.. {
         match pedir(consulta, pagina, None).await {
             Ok(p) => {
                 achado.total = p.total;
                 let acabou = p.decisoes.is_empty();
+                lidas += p.decisoes.len() as u64;
                 decisoes.extend(p.decisoes);
-                let querido = quantos.min(usize::try_from(p.total).unwrap_or(usize::MAX));
-                if decisoes.len() >= querido {
+                decisoes = tjes::juntar_repetidas(decisoes);
+                if decisoes.len() >= quantos || lidas >= p.total {
                     achado.completo = true;
                     break;
                 }
@@ -230,6 +237,7 @@ mod tests {
                 data: Some(d),
                 ementa: String::new(),
                 inteiro_teor: String::new(),
+                repetidas: Vec::new(),
             })
             .collect();
         let n = tjes::POR_PAGINA as usize;
@@ -294,6 +302,22 @@ mod tests {
         let bom = async |_: &str, pagina: u32, _: Option<Janela>| Ok(tribunal(pagina, janela));
         let a = primeiras(bom, Base::Pje1g, "x", 30).await;
         assert_eq!((a.total, a.recebidas, a.completo), (400, 30, true));
+        // Cada decisão publicada duas vezes: vêm 30 distintas, e todas quando se pede demais.
+        let em_dobro = async |_: &str, pagina: u32, _: Option<Janela>| {
+            let mut p = tribunal(pagina, janela);
+            for (i, d) in p.decisoes.iter_mut().enumerate() {
+                d.numero = format!("{pagina}-{}", i / 2);
+                d.inteiro_teor = "nego provimento".into();
+            }
+            Ok(p)
+        };
+        let d = primeiras(em_dobro, Base::Pje1g, "x", 30).await;
+        assert_eq!((d.decisoes.len(), d.repetidas, d.recebidas), (30, 30, 60));
+        let t = primeiras(em_dobro, Base::Pje1g, "x", 1000).await;
+        assert_eq!(
+            (t.decisoes.len(), t.recebidas, t.completo),
+            (200, 400, true)
+        );
         let ruim = async |_: &str, _: u32, _: Option<Janela>| Err(Erro::Falhou("HTTP 500".into()));
         let b = primeiras(ruim, Base::Pje1g, "x", 30).await;
         assert!(!b.completo);
