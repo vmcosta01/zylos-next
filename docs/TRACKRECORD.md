@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 521 de 1093 tarefas auditadas; 300 com código no master esperando teste real; 267 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 66 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada e seis itens da F83 (contratos em Word))
+**Status geral:** 🟡 EM ANDAMENTO — 527 de 1093 tarefas auditadas; 301 com código no master esperando teste real; 260 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 66 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada seis itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots))
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -133,9 +133,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 1 | 0 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 3 | 10 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
-| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 2 | 0 | 8 | ⬜ | (plano) |
+| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 1 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 2 | 4 | 1 | ⬜ | (plano) |
-| **Total** | **1093** | **521** | **300** | **267** | | |
+| **Total** | **1093** | **527** | **301** | **260** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1792,14 +1792,14 @@ Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 |---|---|---|---|---|---|
 | 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ✅ | #507 | Em `crates/zylos-juridico/src/prazo_escrito.rs`, `prazo_teor.rs`, `djen.rs` e `calendario.rs`: prazo escrito pelo juiz vale mais que a regra geral; quando difere do da lei saem as duas contas, a mais cedo primeiro; `tests/intimacoes.rs` com 52 intimações inventadas, nenhum vencimento maior que o do gabarito | — |
 | 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ✅ | #507 | Em `crates/zylos-juridico/src/protocolo.rs`: `protocolo::portao` reconhece o tipo da peça (valor da causa só em inicial, embargos à execução e reconvenção; excesso de execução exige o valor correto); testes de `protocolo.rs` | — |
-| 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | ⬜ | — | — | — |
-| 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | ⬜ | — | — | — |
+| 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | ✅ | #515 | `zylos banca-juridica pedidos/juiz/relatorio`: 72 casos fictícios (sensdiego/codigo-aberto, Apache-2.0, 4d712eb; os casos não entram no repositório), gabarito nunca vai ao modelo, juiz de outro modelo; linha de base Sonnet 5.5 com juiz Fable 5.2: 133 de 214 respostas passaram | — |
+| 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | ✅ | #515 | 37 fichas em `fichas/*.md`, citações conferidas pelo `zylos citacoes` (nenhuma inexistente), `zylos peca ficha` e `zylos peca conferir` | — |
 | 82.5 | Alegado, provado ou contradito. Em caso.rs, cada fato ganha o estado (alegado,… | ⬜ | — | — | — |
-| 82.6 | Nenhuma norma do caso esquecida. Toda norma levantada na análise é usada na peç… | ⬜ | — | — | — |
-| 82.7 | Rotinas jurídicas como ferramentas dos bots. Citações, vigência, prazo, prescri… | ⬜ | — | — | — |
-| 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ⬜ | — | — | — |
-| 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ⬜ | — | — | — |
-| 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ⬜ | — | — | — |
+| 82.6 | Nenhuma norma do caso esquecida. Toda norma levantada na análise é usada na peç… | ✅ | #515 | Em `crates/zylos-juridico/src/normas_levantadas.rs`: norma levantada na análise é citada na peça ou recebe motivo; sem isso o ato não fica pronto | — |
+| 82.7 | Rotinas jurídicas como ferramentas dos bots. Citações, vigência, prazo, prescri… | 🟡 | #515 | Em `crates/zylos-juridico-ferramentas`: dez rotinas como ferramentas dos bots; citação falsa reprovada; processo sigiloso não chega ao modelo; testes chamam as ferramentas pelo registro | aceite: conversa com modelo real e consulta de verdade aos tribunais |
+| 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ✅ | #515 | `estrategia.rs`, `zylos peca estrategia` e `juridico.estrategia`: 2 a 4 caminhos; às cegas em 16 casos, a peça com estratégia foi melhor em 21 de 32 julgamentos, com 9 erros graves contra 19 | — |
+| 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ✅ | #515 | `impacto.rs`, `zylos caso pontos` e `zylos caso impacto`: efeito do documento novo em cada ponto, com trecho literal conferido; reabre só o que mudou e o que depende disso | — |
+| 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ✅ | #515 | `frentes.rs` e `zylos caso frentes`: cada processo do caso com parte, fase, último evento e prazo; vencido no topo; avisa regime fora do CPC | — |
 
 ### F83 — Contratos de ponta a ponta
 Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seção F83. Análise: `docs/reverse-engineering/skill-juridico-br-2026-12-23.md`.
@@ -6410,3 +6410,14 @@ Retestados e mantidos em ✅: 33.15 (passo que não rodou foi recusado como prov
 - **83.5** ✅ Lista de regras vencidas em `zylos citacoes`: 16 de 26 frases vencidas achadas e 1 alarme falso em 26 frases certas na primeira medição, com frases novas; 52/52 e 50/50 depois do ajuste, já com essas frases conhecidas.
 - **83.6** ⬜ Oito fichas prontas e revisadas; entram em outro PR, depois da 82.4.
 - **83.7** 🟡 Proposta vira contrato (`contrato.montar`): 15 respostas de modelo real, 14 vieram, 12 foram lidas; nessas 12, nada inventado e as lacunas ficaram visíveis. 2 respostas não eram JSON válido. aceite: conferir a minuta no Word do PC.
+
+### 2026-12-23 — F82.3 a F82.10: banca de casos, fichas, estratégia, frentes e rotinas nos bots
+
+- 82.3 ✅ `zylos banca-juridica pedidos|juiz|relatorio`: 72 casos fictícios de `sensdiego/codigo-aberto` (Diego Sens, Apache-2.0, commit 4d712eb; os casos não entram no repositório). O gabarito nunca vai ao modelo avaliado, o juiz é de outro modelo, e o código recalcula o prazo do art. 523. Linha de base (Sonnet 5.5, juiz Fable 5.2, 3 repetições): 133 de 214 respostas passaram; 22 casos em todas as repetições, 44 em algumas, 6 em nenhuma. Falha mais comum: vencimento errado.
+- 82.4 ✅ 37 fichas em `fichas/*.md` (crédito no cabeçalho de `fichas.rs`), todas as citações conferidas pelo `zylos citacoes` contra o acervo (nenhuma inexistente), `zylos peca ficha|conferir`. O certificado do exner mostra o que a ficha pede e não foi achado, sem reprovar.
+- 82.5 ❌ não entrou: a instrução de estado dos fatos não melhorou a banca (nos mesmos casos, 85 de 143 antes e 81 de 142 depois).
+- 82.6 ✅ norma levantada na análise é citada na peça ou recebe motivo; sem isso o ato não fica pronto. Apagar a norma não a faz sumir.
+- 82.7 🟡 crate `zylos-juridico-ferramentas`: dez rotinas como ferramentas dos bots. Citação falsa é reprovada; processo sigiloso não chega ao modelo. Falta: conversa com modelo real e consulta de verdade aos tribunais (os testes chamam as ferramentas pelo registro).
+- 82.8 ✅ `estrategia.rs`, `zylos peca estrategia` e a ferramenta `juridico.estrategia`: 2 a 4 caminhos diferentes, um deles negociar, esperar ou não agir; sem confirmação humana. Comparação às cegas em 16 casos (juiz de outro modelo, duas ordens): a peça com estratégia foi melhor em 21 de 32 julgamentos, com 9 apontamentos de erro grave contra 19. Ganha onde há escolha a fazer (13 de 16 no processo de conhecimento); empata no cumprimento já pago (8 de 16). Duas regras (não recorrer do que se ganhou; medida que cabe à parte) nasceram dos erros vistos; a segunda não foi medida de novo.
+- 82.9 ✅ `impacto.rs`: marca o efeito do documento novo em cada ponto, com trecho literal conferido. `zylos caso pontos` e `zylos caso impacto` guardam os pontos no banco do caso, reabrem só o que mudou e o que depende disso, e reconhecem pelo SHA-256 (66.12) o documento já analisado. As marcas ainda não foram pedidas a um modelo real.
+- 82.10 ✅ `frentes.rs` e `zylos caso frentes`: cada processo do caso, guardado no banco dele, com parte, fase, último evento e prazo; vencido no topo; avisa o regime que não é o do CPC.
