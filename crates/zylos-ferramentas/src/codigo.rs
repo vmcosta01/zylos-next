@@ -328,13 +328,13 @@ const MAX_TESTES: usize = 12_000;
 
 /// F80.1: o resultado com o começo e o fim de cada fluxo; `None` se já cabe inteiro. O fluxo
 /// que usa menos da metade do espaço cede a sobra ao outro, e o fim dos dois sempre aparece.
-fn encurtado(r: &ResultadoExecucao) -> Option<ResultadoExecucao> {
+fn encurtado(r: &ResultadoExecucao, max: usize) -> Option<ResultadoExecucao> {
     let (saida, erros) = (r.saida.chars().count(), r.erros.chars().count());
-    if saida + erros <= MAX_MOSTRADO {
+    if saida + erros <= max {
         return None;
     }
     let cortar = |t: &str, outro: usize| {
-        corte::meio(t, MAX_MOSTRADO - outro.min(MAX_MOSTRADO / 2)).unwrap_or_else(|| t.to_string())
+        corte::meio(t, max - outro.min(max / 2)).unwrap_or_else(|| t.to_string())
     };
     Some(ResultadoExecucao {
         saida: cortar(&r.saida, erros),
@@ -346,7 +346,7 @@ fn encurtado(r: &ResultadoExecucao) -> Option<ResultadoExecucao> {
 /// A resposta ao modelo: o resultado (encurtado, se for grande) e o `extra` da ferramenta.
 fn saida_de(r: &ResultadoExecucao, artefatos: &[Value], extra: &str) -> Saida {
     let inteira = texto_resultado(r, artefatos) + extra;
-    match encurtado(r) {
+    match encurtado(r, MAX_MOSTRADO) {
         Some(curto) => {
             Saida::texto(texto_resultado(&curto, artefatos) + extra).com_completa(inteira)
         }
@@ -992,7 +992,6 @@ impl Ferramenta for TestesIsolados {
             .await
             .map_err(erro_ferramenta)?;
         let passou = r.codigo_saida == 0 && !r.morto;
-        let tudo = format!("{}{}", r.saida, r.erros);
         let cabecalho = format!(
             "{} no {} ({}) em {:.1} s, código {}.{}",
             if passou { "Passou" } else { "Falhou" },
@@ -1005,10 +1004,19 @@ impl Ferramenta for TestesIsolados {
                 .map(|m| format!(" Cortado: {m}."))
                 .unwrap_or_default()
         );
-        let com_cabecalho = |t: &str| format!("{cabecalho}\n{}", t.trim());
-        let saida = match corte::meio(&tudo, MAX_TESTES) {
-            Some(curta) => Saida::texto(com_cabecalho(&curta)).com_completa(com_cabecalho(&tudo)),
-            None => Saida::texto(com_cabecalho(&tudo)),
+        // Cada fluxo guarda o seu fim: avisos longos em stderr não escondem o teste que falhou.
+        let com_cabecalho = |r: &ResultadoExecucao| {
+            let quebra = if r.saida.is_empty() || r.saida.ends_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            let tudo = format!("{}{quebra}{}", r.saida, r.erros);
+            format!("{cabecalho}\n{}", tudo.trim())
+        };
+        let saida = match encurtado(&r, MAX_TESTES) {
+            Some(curto) => Saida::texto(com_cabecalho(&curto)).com_completa(com_cabecalho(&r)),
+            None => Saida::texto(com_cabecalho(&r)),
         };
         Ok(saida.com_dados(json!({
             "passou": passou,
@@ -1256,10 +1264,15 @@ mod tests {
 
     #[tokio::test]
     async fn o_fim_da_saida_e_o_dos_erros_aparecem_juntos() {
-        let s = rodar_fixo("codigo.executar", &registro("FIM-A"), &registro("FIM-B")).await;
-        let t = texto(&s);
-        assert!(t.contains("FIM-A") && t.contains("FIM-B"));
-        assert!(t.chars().count() < 20_500);
+        for (f, max) in [
+            ("codigo.executar", 20_500),
+            ("testes.rodar_isolado", 12_500),
+        ] {
+            let s = rodar_fixo(f, &registro("FIM-A"), &registro("FIM-B")).await;
+            let t = texto(&s);
+            assert!(t.contains("FIM-A\n") && t.contains("FIM-B"), "{f}");
+            assert!(t.chars().count() < max, "{f}");
+        }
         // Um fluxo curto fica inteiro e cede a sobra ao outro.
         let s = rodar_fixo("codigo.executar", "curta", &registro("FIM-B")).await;
         let t = texto(&s);
