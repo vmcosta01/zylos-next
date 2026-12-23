@@ -202,6 +202,9 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
         if modelo.id.ends_with("_doc") {
             // "CNPJ 00..." repetiria o rótulo da minuta.
             valor = valor.trim_start_matches(|c: char| !c.is_ascii_digit());
+            if valor.is_empty() {
+                continue;
+            }
         }
         let valor = valor.to_string();
         match c.valores.get_mut(modelo.id) {
@@ -226,6 +229,7 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
     for id in em_conflito {
         c.valores.remove(id);
     }
+    um_dado_para_dois(&proposta, &mut c);
     c.contas = contas_erradas(&c);
     c.faltam = CAMPOS
         .iter()
@@ -241,6 +245,27 @@ pub fn valor(c: &Conferidos, id: &str) -> String {
     }
     let rotulo = CAMPOS.iter().find(|m| m.id == id).map_or(id, |m| m.rotulo);
     format!("[FALTA: {rotulo}]")
+}
+
+/// CNPJ ou endereço que a proposta diz uma vez só e o modelo deu às duas partes: não dá para saber
+/// de quem é, e errar troca as partes do contrato.
+fn um_dado_para_dois(proposta: &str, c: &mut Conferidos) {
+    for (a, b, nome) in [
+        ("contratante_doc", "contratada_doc", "CNPJ ou CPF"),
+        ("contratante_end", "contratada_end", "endereço"),
+    ] {
+        let (Some(um), Some(outro)) = (c.valores.get(a), c.valores.get(b)) else {
+            continue;
+        };
+        let igual = igualar(um) == igualar(outro);
+        if igual && proposta.matches(&igualar(um)).count() < 2 {
+            c.recusados.push(format!(
+                "{nome}: {um} aparece uma vez na proposta e veio para as duas partes"
+            ));
+            c.valores.remove(a);
+            c.valores.remove(b);
+        }
+    }
 }
 
 /// Porcentagens com valor ao lado ("60% (R$ 52.600,00)") que não batem com o preço.
@@ -261,8 +286,11 @@ fn contas_erradas(c: &Conferidos) -> Vec<String> {
         let certo = preco * cento / 100.0;
         if (certo - dito).abs() >= 0.01 {
             contas.push(format!(
-                "{} não fecha: {}% de R$ {preco:.2} dá R$ {certo:.2}",
-                &achado[0], &achado[1]
+                "{} não fecha: {}% de {} dá {}",
+                &achado[0],
+                &achado[1],
+                em_reais(*preco),
+                em_reais(certo)
             ));
         }
     }
@@ -273,6 +301,20 @@ static PARCELA: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(\d{1,3}(?:,\d+)?)% \((R\$ ?[\d.,]+)\)").ok());
 static REAIS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"R\$ ?(\d[\d.]*(?:,\d{2})?)").ok());
+
+/// 51600.0 vira "R$ 51.600,00".
+fn em_reais(valor: f64) -> String {
+    let texto = format!("{valor:.2}");
+    let (inteiro, centavos) = texto.split_once('.').unwrap_or((&texto, "00"));
+    let mut com_pontos = String::new();
+    for (i, c) in inteiro.chars().enumerate() {
+        if i > 0 && (inteiro.len() - i) % 3 == 0 {
+            com_pontos.push('.');
+        }
+        com_pontos.push(c);
+    }
+    format!("R$ {com_pontos},{centavos}")
+}
 
 fn reais(texto: &str) -> Vec<f64> {
     let Some(padrao) = REAIS.as_ref() else {
@@ -452,6 +494,21 @@ mod testes {
     }
 
     #[test]
+    fn um_endereco_so_nao_serve_para_as_duas_partes() {
+        let uma = "A Pixel Ltda., com sede na Rua Um, 10, propõe à Padaria Sol.";
+        let duas = "A Pixel Ltda., na Rua Um, 10, propõe à Padaria Sol, também na Rua Um, 10.";
+        let campos = [
+            campo("contratante_end", "Rua Um, 10", "na Rua Um, 10"),
+            campo("contratada_end", "Rua Um, 10", "na Rua Um, 10"),
+            campo("contratante_doc", "Padaria Sol", "Padaria Sol"),
+        ];
+        let c = conferir(uma, &campos);
+        assert!(c.valores.is_empty(), "{:?}", c.valores);
+        assert_eq!(c.recusados.len(), 1);
+        assert_eq!(conferir(duas, &campos).valores.len(), 2);
+    }
+
+    #[test]
     fn pedaco_de_numero_nao_prova_numero() {
         for trecho in ["R$ 12.000,00", "2.000,00", "2.000,00, em 3 parcelas"] {
             let c = conferir(PROPOSTA, &[campo("preco", "R$ 2.000,00", trecho)]);
@@ -480,7 +537,7 @@ mod testes {
         );
         assert_eq!(
             c.contas,
-            ["60% (R$ 52.600,00) não fecha: 60% de R$ 86000.00 dá R$ 51600.00"]
+            ["60% (R$ 52.600,00) não fecha: 60% de R$ 86.000,00 dá R$ 51.600,00"]
         );
     }
 }

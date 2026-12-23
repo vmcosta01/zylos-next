@@ -91,38 +91,45 @@ fn padrao_da_palavra(palavra: &str) -> String {
         .collect()
 }
 
+/// Só fica na base, e vai escrito no contrato em nome do advogado, o que o acervo confirma. O resto
+/// vira aviso.
 fn conferir_base(
     ponto: &mut Ponto,
     acervo: &Acervo,
     avisos: &mut Vec<String>,
     leis: &mut Vec<String>,
 ) {
-    let antes = leis.len();
-    let citado = format!("{}\n{}", ponto.base, ponto.problema);
-    for item in verificar(&citado, acervo).itens {
-        match item.veredito {
-            Veredito::Inexistente { motivo } => {
-                avisos.push(format!(
-                    "cláusula {}: a base citada não existe ({motivo}); a base foi retirada",
-                    ponto.clausula
-                ));
-                ponto.base.clear();
-                leis.truncate(antes);
-                return;
+    let mut confirmadas = Vec::new();
+    let mut caiu = false;
+    for item in verificar(&ponto.base, acervo).itens {
+        let citado = item.citacao.texto;
+        let motivo = match item.veredito {
+            Veredito::Confirmada { trecho } => {
+                let trecho = trecho.split_whitespace().collect::<Vec<_>>().join(" ");
+                leis.push(format!("cláusula {}, {citado}: {trecho}", ponto.clausula));
+                confirmadas.push(citado);
+                continue;
             }
-            Veredito::ForaDoCorpus { motivo } => avisos.push(format!(
-                "cláusula {}: conferir a base na fonte ({motivo})",
+            Veredito::Inexistente { motivo } => format!("a base {citado:?} não existe ({motivo})"),
+            Veredito::ForaDoCorpus { motivo } | Veredito::ForaDaVigencia { motivo } => {
+                format!("não confirmei a base {citado:?} ({motivo})")
+            }
+        };
+        caiu = true;
+        avisos.push(format!(
+            "cláusula {}: {motivo}; ficou fora do contrato",
+            ponto.clausula
+        ));
+    }
+    if caiu {
+        ponto.base = confirmadas.join("; ");
+    }
+    for item in verificar(&ponto.problema, acervo).itens {
+        if let Veredito::Inexistente { motivo } = item.veredito {
+            avisos.push(format!(
+                "cláusula {}: o problema cita lei que não existe ({motivo})",
                 ponto.clausula
-            )),
-            Veredito::Confirmada { trecho } => leis.push(format!(
-                "cláusula {}, {}: {}",
-                ponto.clausula,
-                item.citacao.texto.lines().next().unwrap_or_default(),
-                trecho.split_whitespace().collect::<Vec<_>>().join(" ")
-            )),
-            Veredito::ForaDaVigencia { motivo } => {
-                avisos.push(format!("cláusula {}: {motivo}", ponto.clausula));
-            }
+            ));
         }
     }
 }
