@@ -245,9 +245,11 @@ impl Livro for LivroArquivo {
     fn reservar(&mut self) -> Result<Option<File>, String> {
         let mut nome = self.caminho.clone().into_os_string();
         nome.push(".trava");
+        // `write`, não `append`: o Windows nega a trava em arquivo aberto só para acrescentar.
         let trava = OpenOptions::new()
             .create(true)
-            .append(true)
+            .truncate(false)
+            .write(true)
             .open(&nome)
             .and_then(|f| match f.lock() {
                 // Disco sem trava (algumas pastas de rede): segue como antes, sem dividir.
