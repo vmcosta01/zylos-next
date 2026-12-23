@@ -481,8 +481,9 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
         .chain(
             g.afirmacoes
                 .iter()
-                .filter_map(|a| a.evidencia.as_ref())
-                .map(|e| e.detalhe.as_str()),
+                .flat_map(|a| [Some(&a.texto), a.evidencia.as_ref().map(|e| &e.detalhe)])
+                .flatten()
+                .map(String::as_str),
         )
         .collect();
     let vazio = Acervo::de_memoria(Vec::new());
