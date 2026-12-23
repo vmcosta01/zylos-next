@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 519 de 1093 tarefas auditadas; 296 com código no master esperando teste real; 273 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 65 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados, e a rodada noturna só de madrugada)
+**Status geral:** 🟡 EM ANDAMENTO — 521 de 1093 tarefas auditadas; 300 com código no master esperando teste real; 267 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 66 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada e seis itens da F83 (contratos em Word))
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -134,8 +134,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Itens do CÓRTEX | 16 | 3 | 10 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 2 | 0 | 8 | ⬜ | (plano) |
-| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
-| **Total** | **1093** | **519** | **296** | **273** | | |
+| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 2 | 4 | 1 | ⬜ | (plano) |
+| **Total** | **1093** | **521** | **300** | **267** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1806,13 +1806,13 @@ Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 83.1 | Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído… | ⬜ | — | — | — |
-| 83.2 | Devolver o contrato com marcas de revisão. Altera, inclui, exclui e comenta no… | ⬜ | — | — | — |
-| 83.3 | Comparar duas versões sem marcas. Mostra o que mudou entre a versão enviada e a… | ⬜ | — | — | — |
-| 83.4 | Revisar cláusula a cláusula, de um lado declarado. Para cada cláusula: risco pa… | ⬜ | — | — | — |
-| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ⬜ | — | — | — |
+| 83.1 | Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído… | 🟡 | #514 | Em `crates/zylos-word`: leitura do Word com alterações marcadas, comentários, notas e números de cláusula, usada pelo RAG e por `documentos.ler`; testes verdes | aceite: abrir contratos reais no Word do PC |
+| 83.2 | Devolver o contrato com marcas de revisão. Altera, inclui, exclui e comenta no… | 🟡 | #514 | Em `crates/zylos-word` (`contrato.marcar`): cópia marcada e cópia limpa, com as mudanças no nome do advogado; aceitar e recusar tudo conferido no LibreOffice | aceite: conferir no Word do PC |
+| 83.3 | Comparar duas versões sem marcas. Mostra o que mudou entre a versão enviada e a… | ✅ | #514 | `contrato.comparar`: comparação de duas versões sem marcas, com destaque para número, prazo, negação e obrigação | — |
+| 83.4 | Revisar cláusula a cláusula, de um lado declarado. Para cada cláusula: risco pa… | 🟡 | #514 | Em `crates/zylos-minutas`: revisão por um lado declarado; 12 contratos fictícios, 3 rodadas, juiz de outro modelo: 129 de 144 defeitos achados e resolvidos, 19 de 36 cláusulas válidas tratadas como problema | aceite: reduzir o excesso de sugestões e medir com contratos novos |
+| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ✅ | #514 | `zylos citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste | — |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ⬜ | — | — | — |
-| 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | ⬜ | — | — | — |
+| 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | 🟡 | #514 | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis | aceite: conferir a minuta no Word do PC |
 
 ## Log cronológico
 
@@ -6400,3 +6400,13 @@ Retestados e mantidos em ✅: 33.15 (passo que não rodou foi recusado como prov
 - ✅ Compilação no PC limitada a duas tarefas por vez, e cancelar a rodada para todos os jobs.
 - ✅ Noite com job pulado não vira base de comparação.
 - 🟡 Falta ver a próxima noite rodar.
+
+### 2026-12-23 — F83: contratos de ponta a ponta em Word (6 de 7 itens)
+
+- **83.1** 🟡 Leitura do Word com alterações marcadas, comentários, notas e números de cláusula (`crates/zylos-word`), usada pelo RAG e por `documentos.ler`. Testes verdes; aceite: abrir contratos reais no Word do PC.
+- **83.2** 🟡 Cópia marcada e cópia limpa, com as mudanças no nome do advogado (`crates/zylos-word`, `contrato.marcar`). Aceitar e recusar tudo conferido no LibreOffice; aceite: conferir no Word do PC.
+- **83.3** ✅ Comparação de duas versões sem marcas, com destaque para número, prazo, negação e obrigação (`contrato.comparar`).
+- **83.4** 🟡 Revisão por um lado declarado (`crates/zylos-minutas`). 12 contratos fictícios, 3 rodadas, juiz de outro modelo: 129 de 144 defeitos achados e resolvidos (antes 115 de 140), 19 de 36 cláusulas válidas tratadas como problema (antes 15 de 35) e 6 das 41 bases legais mantidas contestadas pelo juiz. A instrução foi ajustada depois da primeira medição, nos mesmos contratos. aceite: reduzir o excesso de sugestões e medir com contratos novos.
+- **83.5** ✅ Lista de regras vencidas em `zylos citacoes`: 16 de 26 frases vencidas achadas e 1 alarme falso em 26 frases certas na primeira medição, com frases novas; 52/52 e 50/50 depois do ajuste, já com essas frases conhecidas.
+- **83.6** ⬜ Oito fichas prontas e revisadas; entram em outro PR, depois da 82.4.
+- **83.7** 🟡 Proposta vira contrato (`contrato.montar`): 15 respostas de modelo real, 14 vieram, 12 foram lidas; nessas 12, nada inventado e as lacunas ficaram visíveis. 2 respostas não eram JSON válido. aceite: conferir a minuta no Word do PC.
