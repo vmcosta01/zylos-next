@@ -52,6 +52,7 @@ pub fn pedido(caso: &str) -> String {
     s.push_str("- Escreva a melhor objeção contra a própria recomendação.\n");
     s.push_str("- Escreva o que faria reabrir a decisão.\n");
     s.push_str("- Toda suposição usada no lugar de dado que falta vai em suposicoes.\n");
+    s.push_str("- Recurso só do que foi decidido contra quem representamos, dizendo o que mudaria na prática. Quem ganhou tudo não recorre para guardar prazo.\n");
     s.push_str("- Não invente fato nem prazo.\n");
     s.push_str("- Responda SÓ um objeto JSON, sem texto fora dele, com exatamente estes campos:\n");
     s.push_str(
