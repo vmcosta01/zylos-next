@@ -2,4 +2,5 @@
 //! motor próprio do zylos camada por camada. Clareza vale mais que velocidade.
 
 pub mod especialistas;
+pub mod gdn;
 pub mod operacoes;

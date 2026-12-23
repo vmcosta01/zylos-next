@@ -59,12 +59,10 @@ pub fn rms_norm_um_mais(x: &[f32], w: &[f32], eps: f32) -> Vec<f32> {
 
 /// Normalização L2: x / max(‖x‖₂, eps).
 pub fn l2_norm(x: &[f32], eps: f32) -> Vec<f32> {
-    let mut soma_quadrados = 0.0f32;
-    for &v in x {
-        soma_quadrados += v * v;
-    }
-    let norma = soma_quadrados.sqrt().max(eps);
-    x.iter().map(|&v| v / norma).collect()
+    // Igual às referências do Qwen4 (loopy, fla): x / sqrt(soma(x²) + eps).
+    let soma_quadrados: f32 = x.iter().map(|v| v * v).sum();
+    let inverso = 1.0 / (soma_quadrados + eps).sqrt();
+    x.iter().map(|&v| v * inverso).collect()
 }
 
 /// Softmax estável: subtrai o máximo antes de exponenciar.
@@ -112,7 +110,14 @@ pub fn maior_diferenca(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
         .zip(b.iter())
         .map(|(&ai, &bi)| (ai - bi).abs())
-        .fold(0.0f32, f32::max)
+        // NaN em qualquer lado precisa aparecer: o comparador não pode escondê-lo.
+        .fold(0.0f32, |m, d| {
+            if d.is_nan() || m.is_nan() {
+                f32::NAN
+            } else {
+                m.max(d)
+            }
+        })
 }
 
 #[cfg(test)]
@@ -248,6 +253,11 @@ mod testes {
         let m = vec![1.0f32, 0.0, 0.0, 1.0];
         let y = matvec(&m, 2, 2, &[3.0, 4.0]);
         assert_eq!(y, vec![3.0f32, 4.0]);
+    }
+
+    #[test]
+    fn maior_diferenca_nao_esconde_nan() {
+        assert!(maior_diferenca(&[1.0, f32::NAN, 2.0], &[1.0, 0.0, 9.0]).is_nan());
     }
 
     #[test]

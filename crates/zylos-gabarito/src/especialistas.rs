@@ -15,6 +15,21 @@ impl Especialista {
     /// Aplica o especialista a `x` (dimensão `x.len()`).
     pub fn aplicar(&self, x: &[f32]) -> Vec<f32> {
         let dim = x.len();
+        assert_eq!(
+            self.porta.len(),
+            self.interno * dim,
+            "porta deve ser [interno x dim]"
+        );
+        assert_eq!(
+            self.cima.len(),
+            self.interno * dim,
+            "cima deve ser [interno x dim]"
+        );
+        assert_eq!(
+            self.baixo.len(),
+            dim * self.interno,
+            "baixo deve ser [dim x interno]"
+        );
         let porta = matvec(&self.porta, self.interno, dim, x);
         let cima = matvec(&self.cima, self.interno, dim, x);
         let mut ativado = Vec::with_capacity(self.interno);
@@ -51,9 +66,8 @@ pub fn escolher(logits: &[f32], k: usize) -> Vec<(usize, f32)> {
     let p = softmax(logits);
     let mut indices: Vec<usize> = (0..p.len()).collect();
     indices.sort_by(|&a, &b| {
-        p[b].partial_cmp(&p[a])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.cmp(&b))
+        // total_cmp: ordem determinística mesmo com NaN.
+        p[b].total_cmp(&p[a]).then_with(|| a.cmp(&b))
     });
     let k = k.min(indices.len());
     let escolhidos = &indices[..k];
@@ -70,6 +84,7 @@ impl CamadaMoe {
     /// Aplica a camada: soma ponderada dos especialistas do top-k mais o
     /// especialista compartilhado multiplicado pelo portão sigmoid.
     pub fn aplicar(&self, x: &[f32]) -> Vec<f32> {
+        assert_eq!(x.len(), self.dim, "x deve ter tamanho dim");
         let logits = matvec(&self.roteador, self.especialistas.len(), self.dim, x);
         let mut saida = vec![0.0f32; self.dim];
         for (indice, peso) in escolher(&logits, self.k) {
