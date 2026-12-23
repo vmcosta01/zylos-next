@@ -17,15 +17,16 @@ use serde_json::{json, Value};
 /// Altura de cada linha da grade, em pixels.
 pub const ALTURA_LINHA: f64 = 24.0;
 /// Quantas linhas cada pedido ao gateway traz.
-pub const LINHAS_JANELA: i32 = 80;
+pub const LINHAS_JANELA: i32 = 160;
 /// Quantas colunas a grade mostra (A..Z).
 pub const COLUNAS: i32 = 26;
 /// Largura de cada coluna da grade, em pixels (igual ao CSS `.planilha-cel`).
 pub const LARGURA_COLUNA: i32 = 96;
 /// Altura da área rolável, em pixels.
 const ALTURA_AREA: f64 = 480.0;
-/// Linhas a mais buscadas acima da primeira visível, para a rolagem não piscar.
-const MARGEM: i32 = 10;
+/// Linhas a mais buscadas acima da primeira visível, para a rolagem não piscar
+/// (o resto da janela fica abaixo, onde a rolagem costuma ir).
+const MARGEM: i32 = 40;
 /// Máximo de células gravadas de uma vez (o gateway recusa acima disso).
 pub const MAX_COLADAS: usize = 5000;
 
@@ -57,10 +58,11 @@ pub fn primeira_da_janela(topo: f64) -> i32 {
     (visivel - MARGEM).max(1)
 }
 
-/// Se as linhas visíveis a partir de `visivel` caem fora da janela carregada em `inicio`.
+/// Se é hora de buscar outra janela: a rolagem chegou a menos de uma tela da borda da
+/// janela carregada em `inicio`. Busca antes de faltar linha, para não aparecer vazio.
 pub fn precisa_buscar(inicio: i32, visivel: i32) -> bool {
     let cabem = (ALTURA_AREA / ALTURA_LINHA).ceil() as i32;
-    visivel < inicio || visivel + cabem > inicio + LINHAS_JANELA
+    (inicio > 1 && visivel < inicio + cabem) || visivel + 2 * cabem > inicio + LINHAS_JANELA
 }
 
 /// Lê o texto colado do Excel/Google Planilhas: linhas por quebra de linha, células por
@@ -310,64 +312,92 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     // Linhas achadas pelo filtro: (número real da linha, células). None = sem filtro.
     let filtradas = RwSignal::new(None::<(Vec<(i32, Vec<Cel>)>, bool)>);
     let pedido_filtro = StoredValue::new(0u64);
-    // Conta os pedidos: só a resposta do último pedido vale (rolagem rápida).
+    // Conta os pedidos: só a resposta do último pedido vale.
     let pedido = StoredValue::new(0u64);
+    // Rolagem: um pedido por vez. Enquanto um está a caminho, guarda só a última posição
+    // pedida e busca essa quando ele chegar. Assim a tela vai se enchendo durante a
+    // rolagem, em vez de cada novo pedido jogar fora o anterior.
+    let em_voo = StoredValue::new(false);
+    let pendente = StoredValue::new(None::<i32>);
     let pedido_graf = StoredValue::new(0u64);
 
-    let carregar = move |linha: i32| {
-        let n = pedido.get_value() + 1;
-        pedido.set_value(n);
-        let mut url = format!(
-            "{}/janela?linha={linha}&linhas={LINHAS_JANELA}&coluna=1&colunas={COLUNAS}",
-            base.get_value()
-        );
-        if let Some(a) = aba.get_untracked() {
-            url.push_str(&format!("&aba={}", enc(&a)));
+    // `rolagem`: pedido vindo da rolagem (espera o anterior); os outros (abrir, trocar de
+    // aba, depois de gravar) valem na hora e descartam o que estiver a caminho.
+    let buscar = move |linha: i32, rolagem: bool| {
+        if rolagem && em_voo.get_value() {
+            pendente.set_value(Some(linha));
+            return;
         }
+        pendente.set_value(None);
+        em_voo.set_value(true);
+        let mut n = pedido.get_value() + 1;
+        pedido.set_value(n);
+        let mut linha = linha;
         wasm_bindgen_futures::spawn_local(async move {
-            let r = crate::gateway_http::get_json::<Value>(&url).await;
-            if pedido.get_value() != n {
-                return;
-            }
-            match r {
-                Ok(v) => {
-                    abas.set(
-                        v["abas"]
-                            .as_array()
-                            .map(|a| a.iter().map(txt).collect())
-                            .unwrap_or_default(),
-                    );
-                    if aba.get_untracked().is_none() {
-                        aba.set(Some(txt(&v["aba"])));
-                    }
-                    let usado = v["usado"][0].as_i64().unwrap_or(0) as i32;
-                    total.set(linhas_totais(usado));
-                    inicio.set(linha);
-                    grade.set(ler_grade(&v["grade"]));
-                    let cong = &v["congeladas"];
-                    congeladas.set((
-                        cong[0].as_i64().unwrap_or(0) as i32,
-                        cong[1].as_i64().unwrap_or(0) as i32,
-                    ));
-                    fixas.set(ler_grade(&v["fixas"]));
-                    // Na primeira leitura, a barra mostra a célula já escolhida (A1), em vez
-                    // do texto de exemplo da caixa vazia.
-                    if n == 1 {
-                        let (r, c) = sel.get_untracked();
-                        let cel = grade.with_untracked(|g| {
-                            g.get((r - linha).max(0) as usize)
-                                .and_then(|l| l.get((c - 1) as usize))
-                                .cloned()
-                                .unwrap_or_default()
-                        });
-                        barra.set(cel.formula.unwrap_or(cel.valor));
-                    }
-                    falha.set(None);
+            loop {
+                let mut url = format!(
+                    "{}/janela?linha={linha}&linhas={LINHAS_JANELA}&coluna=1&colunas={COLUNAS}",
+                    base.get_value()
+                );
+                if let Some(a) = aba.get_untracked() {
+                    url.push_str(&format!("&aba={}", enc(&a)));
                 }
-                Err(e) => falha.set(Some(e)),
+                let r = crate::gateway_http::get_json::<Value>(&url).await;
+                if pedido.get_value() != n {
+                    return;
+                }
+                match r {
+                    Ok(v) => {
+                        abas.set(
+                            v["abas"]
+                                .as_array()
+                                .map(|a| a.iter().map(txt).collect())
+                                .unwrap_or_default(),
+                        );
+                        if aba.get_untracked().is_none() {
+                            aba.set(Some(txt(&v["aba"])));
+                        }
+                        let usado = v["usado"][0].as_i64().unwrap_or(0) as i32;
+                        total.set(linhas_totais(usado));
+                        inicio.set(linha);
+                        grade.set(ler_grade(&v["grade"]));
+                        let cong = &v["congeladas"];
+                        congeladas.set((
+                            cong[0].as_i64().unwrap_or(0) as i32,
+                            cong[1].as_i64().unwrap_or(0) as i32,
+                        ));
+                        fixas.set(ler_grade(&v["fixas"]));
+                        // Na primeira leitura, a barra mostra a célula já escolhida (A1), em vez
+                        // do texto de exemplo da caixa vazia.
+                        if n == 1 {
+                            let (r, c) = sel.get_untracked();
+                            let cel = grade.with_untracked(|g| {
+                                g.get((r - linha).max(0) as usize)
+                                    .and_then(|l| l.get((c - 1) as usize))
+                                    .cloned()
+                                    .unwrap_or_default()
+                            });
+                            barra.set(cel.formula.unwrap_or(cel.valor));
+                        }
+                        falha.set(None);
+                    }
+                    Err(e) => falha.set(Some(e)),
+                }
+                match pendente.try_update_value(Option::take).flatten() {
+                    Some(l) if l != linha => {
+                        linha = l;
+                        n = pedido.get_value() + 1;
+                        pedido.set_value(n);
+                    }
+                    _ => {
+                        em_voo.set_value(false);
+                        break;
+                    }
+                }
             }
         });
     };
+    let carregar = move |linha: i32| buscar(linha, false);
     carregar(1);
 
     let celula = move |r: i32, c: i32| -> Cel {
@@ -416,7 +446,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         let fixas_n = congeladas.get_untracked().0;
         let visivel = (topo / ALTURA_LINHA).floor() as i32 + 1 + fixas_n;
         if precisa_buscar(inicio.get_untracked(), visivel) {
-            carregar(primeira_da_janela(topo) + fixas_n);
+            buscar(primeira_da_janela(topo) + fixas_n, true);
         }
     };
 
@@ -759,12 +789,15 @@ mod testes {
         assert_eq!(linhas_totais(0), 100);
         assert_eq!(linhas_totais(100_000), 100_050);
         assert_eq!(primeira_da_janela(0.0), 1);
-        // Rolou até a linha 1001: busca a partir da 991.
-        assert_eq!(primeira_da_janela(1000.0 * ALTURA_LINHA), 991);
+        // Rolou até a linha 1001: busca a partir da 961.
+        assert_eq!(primeira_da_janela(1000.0 * ALTURA_LINHA), 961);
         assert!(!precisa_buscar(1, 1));
-        assert!(precisa_buscar(1, 70));
-        assert!(precisa_buscar(991, 980));
-        assert!(!precisa_buscar(991, 1001));
+        // Busca a próxima janela quando falta menos de uma tela (20 linhas) para a borda.
+        assert!(!precisa_buscar(1, 121));
+        assert!(precisa_buscar(1, 122));
+        assert!(precisa_buscar(961, 970));
+        // Logo depois de buscar a partir da posição 1001, não busca de novo.
+        assert!(!precisa_buscar(961, 1001));
     }
 
     #[test]
