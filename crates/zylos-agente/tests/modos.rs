@@ -474,6 +474,46 @@ async fn trocar_modo_antes_de_aprovar_o_plano_nao_libera_escrita() {
     assert!(feitas.lock().unwrap().is_empty());
 }
 
+/// 80.4: a regra vale para o arquivo, com qualquer nome de campo, e dois valores são recusados.
+#[tokio::test]
+async fn argumentos_traduzidos_antes_da_regra() {
+    let c = roteiro(vec![
+        chamadas(&[
+            (
+                "w1",
+                "arquivos.escrever",
+                json!({"file_path": "src/a.rs", "content": "x"}),
+            ),
+            (
+                "w2",
+                "arquivos.escrever",
+                json!({"file_path": "livre.txt", "content": "x"}),
+            ),
+            (
+                "w3",
+                "arquivos.escrever",
+                json!({"caminho": "livre2.txt", "path": "src/b.rs", "conteudo": "x"}),
+            ),
+        ]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = registro();
+    let mut p = pedido(ModoPermissao::AceitarEdicoes);
+    p.aprovacao.negar = vec!["arquivos.escrever(caminho: src/**)".into()];
+    let e = Agente::novo(c, r)
+        .executar(p, CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let (msg, erro) = resultado(&e, "w1");
+    assert!(erro && msg.contains("negar"), "{msg}");
+    assert_eq!(
+        *feitas.lock().unwrap(),
+        vec!["arquivos.escrever \"livre.txt\""]
+    );
+    let (msg, erro) = resultado(&e, "w3");
+    assert!(erro, "{msg}");
+}
+
 /// 56.7: no modo plano de um projeto com `especificacoes/`, o modelo é avisado de que o plano
 /// vira uma mudança revisável (`zylos spec`); fora do modo plano ou sem a pasta, não.
 #[tokio::test]

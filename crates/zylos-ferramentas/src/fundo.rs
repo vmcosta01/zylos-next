@@ -46,6 +46,10 @@ pub struct Processo {
     /// O que roda, para mostrar (`cargo test`).
     pub comando: String,
     pub inicio: DateTime<Utc>,
+    /// A porta em 127.0.0.1, se for um serviço (F80.5).
+    pub porta: Option<u16>,
+    /// Continua depois do fim da execução, porque a pessoa aprovou assim.
+    pub manter: bool,
     estado: Mutex<Estado>,
     mudou: Notify,
     parar: CancellationToken,
@@ -147,7 +151,18 @@ impl Processo {
         self.mudou.notify_waiters();
     }
 
-    fn terminar(self: &Arc<Self>, codigo: Option<i32>, como: &'static str) {
+    /// Guarda uma linha de saída (de uma barra de progresso, só o último quadro).
+    #[cfg(feature = "codigo")]
+    pub(crate) fn linha(self: &Arc<Self>, linha: &str) {
+        self.empurrar(ultimo_quadro(linha).to_string());
+    }
+
+    #[cfg(feature = "codigo")]
+    pub(crate) async fn pediram_para_parar(&self) {
+        self.parar.cancelled().await;
+    }
+
+    pub(crate) fn terminar(self: &Arc<Self>, codigo: Option<i32>, como: &'static str) {
         let mut s = self.estado();
         if s.fim.is_none() {
             let fim = Fim {
@@ -246,10 +261,18 @@ impl Processo {
     }
 }
 
+/// O que sobra na tela de uma linha redesenhada com `\r` (barra de progresso).
+fn ultimo_quadro(linha: &str) -> &str {
+    linha
+        .split('\r')
+        .rfind(|quadro| !quadro.trim().is_empty())
+        .unwrap_or("")
+}
+
 async fn ler_linhas(p: Arc<Processo>, r: impl AsyncRead + Unpin) {
     let mut l = BufReader::new(r).lines();
     while let Ok(Some(linha)) = l.next_line().await {
-        p.empurrar(linha);
+        p.empurrar(ultimo_quadro(&linha).to_string());
     }
 }
 
@@ -299,16 +322,12 @@ pub async fn vaga_pesada(rotulo: String, ctx: &Contexto) -> Result<Option<Guarda
     }
 }
 
-/// [`iniciar`] segurando `guarda` (uma vaga de processo pesado) até o processo terminar.
-pub fn iniciar_segurando(
-    mut c: Command,
-    comando: impl Into<String>,
+/// Recusa mais um processo quando a execução já tem [`MAX_RODANDO`].
+fn conferir_vaga(
+    r: &mut HashMap<String, Arc<Processo>>,
     ctx: &Contexto,
-    limite: Duration,
-    guarda: Option<Guarda>,
-) -> Result<Arc<Processo>, ErroFerramenta> {
-    let mut r = registro();
-    limpar_velhos(&mut r);
+) -> Result<(), ErroFerramenta> {
+    limpar_velhos(r);
     let rodando = r
         .values()
         .filter(|p| p.execucao == ctx.id_execucao && p.rodando())
@@ -318,6 +337,61 @@ pub fn iniciar_segurando(
             "já há {rodando} processos em segundo plano nesta execução; pare um (processo.parar) ou espere"
         )));
     }
+    Ok(())
+}
+
+fn guardar(
+    r: &mut HashMap<String, Arc<Processo>>,
+    comando: String,
+    porta: Option<u16>,
+    manter: bool,
+    ctx: &Contexto,
+) -> Arc<Processo> {
+    let n = r.values().filter(|p| p.execucao == ctx.id_execucao).count() + 1;
+    let mut id = format!("p{n}");
+    while r.contains_key(&chave(&ctx.id_execucao, &id)) {
+        id.push('b');
+    }
+    let p = Arc::new(Processo {
+        id: id.clone(),
+        execucao: ctx.id_execucao.clone(),
+        tenant: ctx.tenant.clone(),
+        bot: ctx.bot.clone(),
+        comando,
+        inicio: Utc::now(),
+        porta,
+        manter,
+        estado: Mutex::new(Estado::default()),
+        mudou: Notify::new(),
+        parar: ctx.cancelar.child_token(),
+    });
+    r.insert(chave(&ctx.id_execucao, &id), p.clone());
+    p
+}
+
+/// Registra um serviço (F80.5); quem chama roda o programa, guarda as linhas e conta o fim.
+#[cfg(feature = "codigo")]
+pub(crate) fn registrar_servico(
+    comando: String,
+    porta: u16,
+    manter: bool,
+    ctx: &Contexto,
+) -> Result<Arc<Processo>, ErroFerramenta> {
+    let mut r = registro();
+    conferir_vaga(&mut r, ctx)?;
+    Ok(guardar(&mut r, comando, Some(porta), manter, ctx))
+}
+
+/// [`iniciar`] segurando `guarda` (uma vaga de processo pesado) até o processo terminar.
+pub fn iniciar_segurando(
+    mut c: Command,
+    comando: impl Into<String>,
+    ctx: &Contexto,
+    limite: Duration,
+    guarda: Option<Guarda>,
+) -> Result<Arc<Processo>, ErroFerramenta> {
+    let mut r = registro();
+    conferir_vaga(&mut r, ctx)?;
     c.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -332,23 +406,7 @@ pub fn iniciar_segurando(
     let arvore = zylos_sandbox::arvore::Arvore::prender(&filho)
         .map_err(|e| tracing::warn!("processo em segundo plano sem árvore: {e}"))
         .ok();
-    let n = r.values().filter(|p| p.execucao == ctx.id_execucao).count() + 1;
-    let mut id = format!("p{n}");
-    while r.contains_key(&chave(&ctx.id_execucao, &id)) {
-        id.push('b');
-    }
-    let p = Arc::new(Processo {
-        id: id.clone(),
-        execucao: ctx.id_execucao.clone(),
-        tenant: ctx.tenant.clone(),
-        bot: ctx.bot.clone(),
-        comando: comando.into(),
-        inicio: Utc::now(),
-        estado: Mutex::new(Estado::default()),
-        mudou: Notify::new(),
-        parar: ctx.cancelar.child_token(),
-    });
-    r.insert(chave(&ctx.id_execucao, &id), p.clone());
+    let p = guardar(&mut r, comando.into(), None, false, ctx);
     drop(r);
 
     let out = filho.stdout.take();
@@ -433,10 +491,11 @@ pub fn rodando(execucao: &str) -> usize {
 }
 
 /// Para todos os processos da execução (ela terminou), menos o servidor de uma prévia do
-/// app (F37.22), que segue até `previa.fechar`, o cockpit ou o limite de tempo dele.
+/// app (F37.22), que segue até `previa.fechar`, o cockpit ou o limite de tempo dele, e o
+/// serviço que a pessoa aprovou manter (F80.5).
 pub fn parar_todos(execucao: &str) {
     for p in da_execucao(execucao) {
-        if !crate::previa::eh_processo_de_previa(execucao, &p.id) {
+        if !p.manter && !crate::previa::eh_processo_de_previa(execucao, &p.id) {
             p.parar();
         }
     }
@@ -494,7 +553,7 @@ fn texto_fim(f: &Fim) -> String {
 pub fn lembrete(execucao: &str) -> Option<String> {
     let v: Vec<String> = da_execucao(execucao)
         .iter()
-        .filter(|p| p.rodando())
+        .filter(|p| p.rodando() && !p.manter)
         .map(|p| format!("{} ({})", p.id, p.comando))
         .collect();
     (!v.is_empty()).then(|| {
@@ -701,6 +760,17 @@ impl Ferramenta for Listar {
 mod tests {
     use super::*;
 
+    #[test]
+    fn ultimo_quadro_sem_retorno() {
+        assert_eq!(ultimo_quadro("linha comum"), "linha comum");
+    }
+
+    #[test]
+    fn ultimo_quadro_pega_o_ultimo_nao_vazio() {
+        assert_eq!(ultimo_quadro("10%\r20%\r30%\r \r"), "30%");
+        assert_eq!(ultimo_quadro("\r \r"), "");
+    }
+
     fn ctx(id: &str) -> Contexto {
         Contexto {
             id_execucao: id.into(),
@@ -818,6 +888,8 @@ mod tests {
             bot: None,
             comando: "c".into(),
             inicio: Utc::now(),
+            porta: None,
+            manter: false,
             estado: Mutex::new(Estado::default()),
             mudou: Notify::new(),
             parar: CancellationToken::new(),

@@ -24,6 +24,7 @@ const CHAVE: &str = "sk-teste-segredo-1234567890";
 struct Estado {
     vez: Arc<AtomicUsize>,
     corpos: Arc<Mutex<Vec<Value>>>,
+    recusa: bool,
 }
 
 async fn openai(
@@ -106,6 +107,61 @@ async fn anthropic(
     }
 }
 
+async fn pensador(
+    State(s): State<Estado>,
+    cab: HeaderMap,
+    Json(corpo): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    assert_eq!(
+        cab.get("authorization").unwrap().to_str().unwrap(),
+        format!("Bearer {CHAVE}")
+    );
+    let tem_tool = corpo["messages"]
+        .as_array()
+        .map(|ms| ms.iter().any(|m| m["role"] == "tool"))
+        .unwrap_or(false);
+    let tem_raciocinio = corpo["messages"]
+        .as_array()
+        .map(|ms| ms.iter().any(|m| m.get("reasoning_content").is_some()))
+        .unwrap_or(false);
+    s.corpos.lock().unwrap().push(corpo);
+    if tem_raciocinio && s.recusa {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "unknown field"})),
+        );
+    }
+    if tem_tool {
+        return (
+            StatusCode::OK,
+            Json(json!({
+             "choices": [{
+              "message": { "role": "assistant", "content": "Dá 403." },
+            "finish_reason": "stop"
+            }]
+             })),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+        "choices": [{
+        "message": {
+        "role": "assistant",
+         "content": null,
+        "reasoning_content": "preciso calcular",
+        "tool_calls": [{
+          "id": "chamada-1",
+           "type": "function",
+          "function": { "name": "matematica__calcular", "arguments": "{\"expressao\": \"2+2\"}" }
+         }]
+        },
+         "finish_reason": "tool_calls"
+          }]
+         })),
+    )
+}
+
 async fn recusa_ecoando_chave(cab: HeaderMap) -> (StatusCode, String) {
     let k = cab
         .get("authorization")
@@ -143,6 +199,130 @@ fn bot(endereco: String, lingua: Lingua) -> BotPronto {
         chaves_extra: Vec::new(),
         tempo_limite: Duration::from_secs(5),
     }
+}
+
+#[tokio::test]
+async fn raciocinio_volta_ao_servico_que_aceita() {
+    let s = Estado::default();
+    let end = subir(
+        Router::new()
+            .route("/v1/chat/completions", post(pensador))
+            .with_state(s.clone()),
+    )
+    .await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let corpos = s.corpos.lock().unwrap();
+    assert_eq!(corpos.len(), 2, "duas voltas");
+    let mensagens = corpos[1]["messages"].as_array().unwrap();
+    let assistente = mensagens
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .expect("mensagem do assistente");
+    assert_eq!(assistente["reasoning_content"], "preciso calcular");
+}
+
+#[tokio::test]
+async fn raciocinio_recusado_e_refeito_sem_ele() {
+    let s = Estado {
+        recusa: true,
+        ..Default::default()
+    };
+    let end = subir(
+        Router::new()
+            .route("/v1/chat/completions", post(pensador))
+            .with_state(s.clone()),
+    )
+    .await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Dá 403."));
+    let corpos = s.corpos.lock().unwrap();
+    assert_eq!(corpos.len(), 3, "primeira, recusa e refazer");
+    let segundo = &corpos[1];
+    let terceiro = &corpos[2];
+    let mensagens = segundo["messages"].as_array().unwrap();
+    let assistente = mensagens
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .expect("mensagem do assistente");
+    assert_eq!(assistente["reasoning_content"], "preciso calcular");
+    let mensagens_terceiro = terceiro["messages"].as_array().unwrap();
+    let assistente_terceiro = mensagens_terceiro
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .expect("mensagem do assistente");
+    assert!(assistente_terceiro.get("reasoning_content").is_none());
+}
+
+/// Modelo que não enxerga: lê uma imagem do disco e o serviço recusa a imagem.
+async fn cego(State(s): State<Estado>, Json(corpo): Json<Value>) -> (StatusCode, Json<Value>) {
+    let mensagens = corpo["messages"].as_array().unwrap();
+    let leu = mensagens.iter().any(|m| m["role"] == "tool");
+    let viu = corpo.to_string().contains("image_url");
+    s.corpos.lock().unwrap().push(corpo);
+    if viu && s.recusa {
+        let e = json!({"error": "this model does not support image input"});
+        return (StatusCode::BAD_REQUEST, Json(e));
+    }
+    let mensagem = if leu {
+        json!({"role": "assistant", "content": "li"})
+    } else {
+        let funcao = json!({"name": "arquivos__ler", "arguments": "{\"caminho\":\"a.png\"}"});
+        let chamada = json!({"id": "c1", "type": "function", "function": funcao});
+        json!({"role": "assistant", "content": null, "tool_calls": [chamada]})
+    };
+    let motivo = if leu { "stop" } else { "tool_calls" };
+    let corpo = json!({"choices": [{"message": mensagem, "finish_reason": motivo}]});
+    (StatusCode::OK, Json(corpo))
+}
+
+async fn ler_imagem_com(recusa: bool) -> Vec<Value> {
+    let s = Estado {
+        recusa,
+        ..Default::default()
+    };
+    let rota = post(cego);
+    let end = subir(
+        Router::new()
+            .route("/v1/chat/completions", rota)
+            .with_state(s.clone()),
+    )
+    .await;
+    let pasta = tempfile::tempdir().unwrap();
+    std::fs::write(pasta.path().join("a.png"), b"\x89PNG\r\n\x1a\nresto").unwrap();
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let a = Agente::novo(Arc::new(c), Registro::com_nativas()).com_pasta_fixa(pasta.path());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let corpos = s.corpos.lock().unwrap().clone();
+    corpos
+}
+
+#[tokio::test]
+async fn imagem_lida_chega_ao_modelo_com_o_nome() {
+    let corpos = ler_imagem_com(false).await;
+    assert_eq!(corpos.len(), 2);
+    let m = corpos[1]["messages"].as_array().unwrap();
+    let [.., resultado, imagem] = m.as_slice() else {
+        panic!("{m:?}")
+    };
+    assert!(resultado["content"].as_str().unwrap().contains("a.png"));
+    assert_eq!(imagem["role"], "user");
+    assert_eq!(imagem["content"][1]["type"], "image_url");
+}
+
+#[tokio::test]
+async fn modelo_que_nao_enxerga_recebe_o_aviso() {
+    let corpos = ler_imagem_com(true).await;
+    assert_eq!(corpos.len(), 3, "a imagem recusada é refeita sem ela");
+    let texto = corpos[2].to_string();
+    assert!(!texto.contains("image_url"));
+    assert!(texto.contains("não enxerga imagens"), "{texto}");
 }
 
 fn pedido() -> PedidoExecucao {

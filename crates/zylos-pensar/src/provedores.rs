@@ -122,6 +122,10 @@ pub struct Provedor {
     /// em stream e remonta os pedaços (evita o corte de ~100 s de proxies como o Cloudflare).
     #[serde(default)]
     pub suporta_streaming: Option<bool>,
+    /// Devolve o raciocínio guardado ao provedor. `false` = nunca devolve; sem valor =
+    /// devolve se o modelo aceitar, descoberto na primeira vez.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devolve_raciocinio: Option<bool>,
     /// Tamanho da janela de contexto em tokens. Quando dito, o laço compacta antes de passar
     /// dele (em vez do padrão de 100 mil).
     #[serde(default)]
@@ -161,6 +165,7 @@ impl Provedor {
             suporta_ferramentas: SuporteFerramentas::Auto,
             suporta_visao: None,
             suporta_streaming: None,
+            devolve_raciocinio: None,
             janela_contexto: None,
             pedidos_por_minuto: None,
             tokens_por_minuto: None,

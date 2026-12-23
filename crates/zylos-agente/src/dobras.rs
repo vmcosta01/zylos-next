@@ -798,6 +798,7 @@ mod tests {
                         texto: "pensando sobre isso".into(),
                         assinatura: None,
                         cifrado: None,
+                        origem: None,
                     },
                     Parte::texto("resposta do assistente"),
                 ],

@@ -27,6 +27,7 @@ use crate::executor::{
     achar_no_path, gravar_codigo, id_curto, Capacidades, Disponibilidade, ErroExecucao, Executor,
     Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
 };
+use crate::servico::Servico;
 
 #[cfg(target_os = "linux")]
 #[path = "nativo_linux.rs"]
@@ -102,6 +103,8 @@ pub(crate) struct Lancamento {
         )
     )]
     pub porta_proxy: Option<u16>,
+    /// F80.5: serviço que escuta em 127.0.0.1, só na porta dele, e não conecta em lugar nenhum.
+    pub servico: Option<Servico>,
 }
 
 /// O que volta da plataforma.
@@ -112,6 +115,8 @@ pub(crate) struct SaidaBruta {
     pub erros: String,
     pub morto_tempo: bool,
     pub morto_memoria: bool,
+    /// Por que o zylos parou antes do fim, quando não foi tempo nem memória.
+    pub parado: Option<String>,
 }
 
 /// Um interpretador achado no computador e as pastas que ele precisa ler.
@@ -300,7 +305,7 @@ impl ExecutorNativo {
             memoria_bytes: 512 * 1024 * 1024,
             rede: None,
         };
-        let r = rodar_com(&i, &pedido).await.map_err(|e| {
+        let r = rodar_com(&i, &pedido, None).await.map_err(|e| {
             (
                 format!("o teste de fumaça não rodou: {e}"),
                 como_resolver_plataforma(),
@@ -604,6 +609,7 @@ fn argumentos(l: Linguagem, arquivo: &Path, memoria_bytes: u64) -> Vec<OsString>
 async fn rodar_com(
     i: &Interpretador,
     p: &PedidoExecucao,
+    servico: Option<Servico>,
 ) -> Result<ResultadoExecucao, ErroExecucao> {
     let pasta = canonico(&p.pasta_trabalho).ok_or_else(|| {
         ErroExecucao::Falha(format!(
@@ -632,7 +638,7 @@ async fn rodar_com(
     // No Windows o código fala com a ponte de dentro do sandbox, não com o proxy direto.
     #[cfg(windows)]
     let _ponte = match &p.rede {
-        Some(r) => {
+        Some(r) if !r.direta => {
             let (ponte, local) = ponte::abrir(&id, &pasta, &temporaria, p.linguagem, r.porta)
                 .map_err(ErroExecucao::Falha)?;
             let (de, para) = (
@@ -650,7 +656,7 @@ async fn rodar_com(
             args.extend(script);
             Some(ponte)
         }
-        None => None,
+        _ => None,
     };
     #[cfg(not(windows))]
     if let Some(r) = &p.rede {
@@ -661,6 +667,7 @@ async fn rodar_com(
         argumentos: args,
         ambiente: amb,
         porta_proxy: p.rede.as_ref().map(|r| r.porta),
+        servico,
         pasta: pasta.clone(),
         temporaria: temporaria.clone(),
         leitura: i.raizes.clone(),
@@ -682,7 +689,7 @@ async fn rodar_com(
     }
     let s = r?.map_err(ErroExecucao::Falha)?;
     let tempo = p.tempo_limite.as_secs().max(1);
-    let morto = s.morto_tempo || s.morto_memoria;
+    let morto = s.morto_tempo || s.morto_memoria || s.parado.is_some();
     Ok(ResultadoExecucao {
         executor: NOME.into(),
         codigo_saida: s.codigo,
@@ -697,7 +704,7 @@ async fn rodar_com(
                 p.memoria_bytes / (1024 * 1024)
             ))
         } else {
-            None
+            s.parado
         },
     })
 }
@@ -726,6 +733,46 @@ fn disponibilidade_de(i: &Interpretadores, linguagem: Linguagem, detalhe: &str) 
                 Linguagem::Bash => "use Docker, Podman ou WSL",
             },
         )
+    }
+}
+
+impl ExecutorNativo {
+    /// F80.5: roda um serviço até ele sair, o tempo acabar ou `servico.parar` ser ligado.
+    /// O isolamento é o de [`Executor::executar`]; a única rede é escutar em 127.0.0.1.
+    pub async fn servir(
+        &self,
+        p: &PedidoExecucao,
+        servico: Servico,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        if p.rede.is_some() {
+            return Err(ErroExecucao::Falha(
+                "um serviço não pode ter rede de saída".into(),
+            ));
+        }
+        self.lancar(p, Some(servico)).await
+    }
+
+    async fn lancar(
+        &self,
+        p: &PedidoExecucao,
+        servico: Option<Servico>,
+    ) -> Result<ResultadoExecucao, ErroExecucao> {
+        let preparo = self
+            .preparo()
+            .await
+            .map_err(|(d, _)| ErroExecucao::Indisponivel {
+                executor: NOME.into(),
+                detalhe: d,
+            })?;
+        let i = preparo.interpretadores.de(p.linguagem).ok_or_else(|| {
+            ErroExecucao::LinguagemNaoSuportada {
+                executor: NOME.into(),
+                linguagem: p.linguagem.nome().into(),
+                dica: dica_falta(p.linguagem),
+            }
+        })?;
+        provar_contencao(i, p).await?;
+        rodar_com(i, p, servico).await
     }
 }
 
@@ -777,22 +824,7 @@ impl Executor for ExecutorNativo {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
-        let preparo = self
-            .preparo()
-            .await
-            .map_err(|(d, _)| ErroExecucao::Indisponivel {
-                executor: NOME.into(),
-                detalhe: d,
-            })?;
-        let i = preparo.interpretadores.de(p.linguagem).ok_or_else(|| {
-            ErroExecucao::LinguagemNaoSuportada {
-                executor: NOME.into(),
-                linguagem: p.linguagem.nome().into(),
-                dica: dica_falta(p.linguagem),
-            }
-        })?;
-        provar_contencao(i, p).await?;
-        rodar_com(i, p).await
+        self.lancar(p, None).await
     }
 }
 
@@ -818,7 +850,7 @@ async fn provar_contencao(i: &Interpretador, p: &PedidoExecucao) -> Result<(), E
         rede: None,
         ..p.clone()
     };
-    let r = rodar_com(i, &pedido).await?;
+    let r = rodar_com(i, &pedido, None).await?;
     crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
 }
 

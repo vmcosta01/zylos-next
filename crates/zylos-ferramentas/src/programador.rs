@@ -730,7 +730,12 @@ impl Ferramenta for Testes {
         let codigo = fim.as_ref().and_then(|f| f.codigo);
         if fim.as_ref().is_some_and(|f| f.como == "tempo") {
             return Err(ErroFerramenta::falhou(format!(
-                "passou do tempo-limite de {limite} s"
+                "passou do tempo-limite de {limite} s. Repita com tempo_limite_s maior (máximo \
+                 1800) e fundo = true, para seguir trabalhando enquanto roda, ou use filtro para \
+                 rodar menos testes.
+Fim da saída:
+{}",
+                cortar_fim(p.saida().trim())
             )));
         }
         let tudo = p.saida();

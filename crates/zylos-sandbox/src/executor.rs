@@ -133,6 +133,9 @@ pub fn recusar_rede(p: &PedidoExecucao, executor: &str) -> Result<(), ErroExecuc
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RedeProxy {
     pub porta: u16,
+    /// A porta é a de um serviço da própria execução (F80.5), não a do proxy: no Windows o
+    /// código conecta sem a ponte, porque os dois estão no mesmo AppContainer.
+    pub direta: bool,
     /// Variáveis a somar no ambiente do processo (proxy, certificado, marcadores).
     pub ambiente: Vec<(String, String)>,
 }

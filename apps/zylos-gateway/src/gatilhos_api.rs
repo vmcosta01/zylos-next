@@ -397,7 +397,7 @@ fn rodar(st: &ExecucoesState, ds: Vec<(PathBuf, Disparo)>) -> Vec<Value> {
         let _ = pasta;
         tokio::spawn(async move {
             let quem = dono_local();
-            let carga = json!({"tarefa": d.prompt});
+            let carga = json!({"tarefa": d.prompt, "sozinho": true});
             if let Err((m, _)) =
                 crate::orchestrate_api::rodar_agente(&st, &quem, &d.bot, &carga, 0).await
             {
