@@ -51,6 +51,7 @@ zylos-pensar = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-minutas = { workspace = true }
+zylos-juridico-ferramentas = { workspace = true }
 zylos-browser-persistent = { workspace = true }
 zylos-rag = { workspace = true }
 zylos-grafo = { workspace = true }

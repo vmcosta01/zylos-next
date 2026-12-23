@@ -19002,6 +19002,7 @@ dependencies = [
  "zylos-ganchos",
  "zylos-grafo-codigo",
  "zylos-juridico",
+ "zylos-juridico-ferramentas",
  "zylos-migracoes",
  "zylos-minutas",
  "zylos-mods",
@@ -19532,6 +19533,7 @@ dependencies = [
  "zylos-grafo",
  "zylos-grafo-codigo",
  "zylos-integrations",
+ "zylos-juridico-ferramentas",
  "zylos-live-comm",
  "zylos-mcp-servidor",
  "zylos-memory-sync",
@@ -19671,6 +19673,25 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "zylos-juridico-ferramentas"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "clap",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-egress",
+ "zylos-ferramentas",
+ "zylos-juridico",
+ "zylos-pensar",
 ]
 
 [[package]]

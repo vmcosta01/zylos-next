@@ -224,6 +224,28 @@ fn campo(v: &Option<String>) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+/// As datas e o prazo estimados de uma intimação, em Markdown, e a peça que o teor pede.
+pub fn prazo_do_teor(
+    origem: &Origem<'_>,
+    disponibilizacao: NaiveDate,
+    cal: &Calendario,
+) -> (String, Option<&'static str>) {
+    let ds = datas(disponibilizacao, cal);
+    let prazo = calcular(origem, &ds, cal);
+    let md = format!(
+        "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
+- **Início do prazo (estimado):** {}\n{}\
+- **Atenção:** estimativa pelo calendário forense (feriados nacionais e recesso; \
+feriado local e suspensão só se informados; não conta prazo em dobro nem regra \
+de juizado). Confira no PJe.\n",
+        ds.disponibilizacao.format("%d/%m/%Y"),
+        ds.publicacao.format("%d/%m/%Y"),
+        ds.inicio_prazo.format("%d/%m/%Y"),
+        linhas_do_prazo(&prazo),
+    );
+    (md, prazo.peca)
+}
+
 /// O resumo de uma comunicação, em Markdown.
 pub fn resumo(c: &Comunicacao, cal: &Calendario) -> String {
     let processo = campo(&c.numeroprocessocommascara)
@@ -245,31 +267,15 @@ pub fn resumo(c: &Comunicacao, cal: &Calendario) -> String {
     let mut peca = None;
     match c.data_disponibilizacao.as_deref().and_then(data_iso) {
         Some(d) => {
-            let ds = datas(d, cal);
-            md.push_str(&format!(
-                "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
-                 - **Início do prazo (estimado):** {}\n",
-                ds.disponibilizacao.format("%d/%m/%Y"),
-                ds.publicacao.format("%d/%m/%Y"),
-                ds.inicio_prazo.format("%d/%m/%Y"),
-            ));
-            let prazo = calcular(
-                &Origem {
-                    texto: c.texto.as_deref().unwrap_or_default(),
-                    tribunal: c.sigla_tribunal.as_deref().unwrap_or_default(),
-                    orgao: c.nome_orgao.as_deref().unwrap_or_default(),
-                    classe: c.nome_classe.as_deref().unwrap_or_default(),
-                },
-                &ds,
-                cal,
-            );
-            md.push_str(&linhas_do_prazo(&prazo));
-            peca = prazo.peca;
-            md.push_str(
-                "- **Atenção:** estimativa pelo calendário forense (feriados nacionais e recesso; \
-                 feriado local e suspensão só se informados; não conta prazo em dobro nem regra \
-                 de juizado). Confira no PJe.\n",
-            );
+            let origem = Origem {
+                texto: c.texto.as_deref().unwrap_or_default(),
+                tribunal: c.sigla_tribunal.as_deref().unwrap_or_default(),
+                orgao: c.nome_orgao.as_deref().unwrap_or_default(),
+                classe: c.nome_classe.as_deref().unwrap_or_default(),
+            };
+            let (linhas, sugerida) = prazo_do_teor(&origem, d, cal);
+            md.push_str(&linhas);
+            peca = sugerida;
         }
         None => md.push_str("- **Datas:** [VERIFICAR] data de disponibilização não informada\n"),
     }

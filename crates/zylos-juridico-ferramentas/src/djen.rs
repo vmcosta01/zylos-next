@@ -16,6 +16,8 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use clap::Args;
+
+use crate::Resultado;
 use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::{self, Comunicacao, Estado, Resposta};
 
@@ -226,16 +228,19 @@ async fn consultar(
     Ok(todas)
 }
 
-/// Roda a consulta e devolve o código de saída (0 ok, 1 sem OAB ou consulta que falhou).
-pub async fn rodar(a: ArgsDjen) -> Result<i32> {
+/// Consulta, grava o relatório e devolve o que mostrar (código 0 ok, 1 sem OAB ou consulta que
+/// falhou).
+pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
     let pasta = match &a.estado {
         Some(p) => p.clone(),
         None => pasta_padrao()?,
     };
     fs::create_dir_all(&pasta).with_context(|| format!("criando {}", pasta.display()))?;
     let Some(_lock) = Lock::pegar(&pasta)? else {
-        println!("Outra consulta do DJEN está rodando; nada feito.");
-        return Ok(0);
+        return Ok(Resultado::novo(
+            "Outra consulta do DJEN está rodando; nada feito.\n".into(),
+            0,
+        ));
     };
     let hoje = Local::now().date_naive();
     // `lidas.json` corrompido: não consulta (marcaria tudo de novo por cima) e o relatório diz.
@@ -304,10 +309,10 @@ pub async fn rodar(a: ArgsDjen) -> Result<i32> {
         let ok = serde_json::json!({ "data": hoje.format("%Y-%m-%d").to_string() });
         gravar_atomico(&pasta.join("ultima-ok.json"), &serde_json::to_vec(&ok)?)?;
     }
-    print!("{texto}");
-    println!("(relatório em {})", arquivo.display());
-    std::io::stdout().flush()?;
-    Ok(estado.codigo_saida())
+    Ok(Resultado::novo(
+        format!("{texto}(relatório em {})\n", arquivo.display()),
+        estado.codigo_saida(),
+    ))
 }
 
 #[cfg(test)]
@@ -358,7 +363,7 @@ mod tests {
             estado: Some(dir.path().to_path_buf()),
             feriados: None,
         };
-        assert_eq!(rodar(a).await?, 1);
+        assert_eq!(varrer(a).await?.codigo, 1);
         let rel = fs::read_dir(dir.path())?.flatten().find(|e| {
             e.file_name()
                 .to_string_lossy()

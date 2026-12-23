@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
+
+use crate::Resultado;
 use zylos_juridico::cnj;
 use zylos_juridico::datajud::{self, Estado};
 
@@ -63,7 +65,8 @@ async fn consultar(indice: &str, chave: &str, numero_20: &str) -> Result<String>
     Ok(corpo)
 }
 
-pub async fn rodar(a: ArgsProcesso) -> Result<i32> {
+/// Consulta, grava o relatório e devolve o que mostrar.
+pub async fn acompanhar(a: ArgsProcesso) -> Result<Resultado> {
     let pasta = match &a.estado {
         Some(p) => p.clone(),
         None => PathBuf::from(
@@ -139,9 +142,11 @@ pub async fn rodar(a: ArgsProcesso) -> Result<i32> {
         std::fs::write(&tmp, serde_json::to_vec(&todas)?)?;
         std::fs::rename(&tmp, &arq_vistas)?;
     }
-    print!("{texto}");
-    std::io::stdout().flush()?;
-    Ok(estado.codigo_saida())
+    Ok(Resultado {
+        texto,
+        codigo: estado.codigo_saida(),
+        sigiloso: ps.iter().any(|p| p.nivel_sigilo.unwrap_or(0) > 0),
+    })
 }
 
 #[cfg(test)]
@@ -157,9 +162,9 @@ mod tests {
             alertas: vec![],
             estado: Some(dir.path().to_path_buf()),
         };
-        assert_eq!(rodar(a("123")).await?, 1);
+        assert_eq!(acompanhar(a("123")).await?.codigo, 1);
         // Número com dígito certo, sem chave: chave-ausente, sem tocar a rede.
-        assert_eq!(rodar(a("0000832-35.2018.4.01.3202")).await?, 1);
+        assert_eq!(acompanhar(a("0000832-35.2018.4.01.3202")).await?.codigo, 1);
         let rel = std::fs::read_to_string(dir.path().join("0000832-35.2018.4.01.3202.md"))?;
         assert!(rel.contains("chave-ausente") && rel.contains("datajud-wiki"));
         Ok(())
