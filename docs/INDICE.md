@@ -272,7 +272,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
 - [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md) · `runbooks/rb-zylos-ganchos-modos.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
-- [RB-zylos-juridico: rotinas jurídicas (F64 e F66)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66 e F82)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
 - [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
 - [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](../runbooks/rb-zylos-observabilidade.md) · `runbooks/rb-zylos-observabilidade.md`
 - [Runbook — Operação Diária do Zylos-Next](../runbooks/rb-zylos-operacao-diaria.md) · `runbooks/rb-zylos-operacao-diaria.md`
