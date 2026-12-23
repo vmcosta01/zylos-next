@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F82)
+# TRACKRECORD — Plano zylos 100% (F13 a F83)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 445 de 1086 tarefas auditadas; 368 com código no master esperando teste real; 268 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 62 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1) e a rolagem da planilha)
+**Status geral:** 🟡 EM ANDAMENTO — 445 de 1093 tarefas auditadas; 368 com código no master esperando teste real; 275 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 62 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1) e a rolagem da planilha)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -134,7 +134,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
-| **Total** | **1086** | **445** | **368** | **268** | | |
+| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
+| **Total** | **1093** | **445** | **368** | **275** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1799,6 +1800,19 @@ Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 | 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ⬜ | — | — | — |
 | 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ⬜ | — | — | — |
 | 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ⬜ | — | — | — |
+
+### F83 — Contratos de ponta a ponta
+Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seção F83. Análise: `docs/reverse-engineering/skill-juridico-br-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 83.1 | Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído… | ⬜ | — | — | — |
+| 83.2 | Devolver o contrato com marcas de revisão. Altera, inclui, exclui e comenta no… | ⬜ | — | — | — |
+| 83.3 | Comparar duas versões sem marcas. Mostra o que mudou entre a versão enviada e a… | ⬜ | — | — | — |
+| 83.4 | Revisar cláusula a cláusula, de um lado declarado. Para cada cláusula: risco pa… | ⬜ | — | — | — |
+| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ⬜ | — | — | — |
+| 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ⬜ | — | — | — |
+| 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | ⬜ | — | — | — |
 
 ## Log cronológico
 
