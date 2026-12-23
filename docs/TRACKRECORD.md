@@ -133,8 +133,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 1 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
-| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
-| **Total** | **1086** | **445** | **368** | **268** | | |
+| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 2 | 0 | 8 | ⬜ | (plano) |
+| **Total** | **1086** | **447** | **368** | **266** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1789,8 +1789,8 @@ Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ⬜ | — | — | — |
-| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ⬜ | — | — | — |
+| 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ✅ | #507 | Em `crates/zylos-juridico/src/prazo_escrito.rs`, `prazo_teor.rs`, `djen.rs` e `calendario.rs`: prazo escrito pelo juiz vale mais que a regra geral; quando difere do da lei saem as duas contas, a mais cedo primeiro; `tests/intimacoes.rs` com 52 intimações inventadas, nenhum vencimento maior que o do gabarito | — |
+| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ✅ | #507 | Em `crates/zylos-juridico/src/protocolo.rs`: `protocolo::portao` reconhece o tipo da peça (valor da causa só em inicial, embargos à execução e reconvenção; excesso de execução exige o valor correto); testes de `protocolo.rs` | — |
 | 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | ⬜ | — | — | — |
 | 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | ⬜ | — | — | — |
 | 82.5 | Alegado, provado ou contradito. Em caso.rs, cada fato ganha o estado (alegado,… | ⬜ | — | — | — |
@@ -6252,3 +6252,8 @@ Achado no teste real do app: ao rolar, as próximas linhas demoravam a aparecer.
 - ✅ 64.0: "Rode os testes de novo, sem mudar nada." não vira mais `/podar-testes`. A poda exige um verbo de tirar que não esteja negado, e pedido que manda rodar testes nunca a aciona (`rodar_testes_nunca_vira_poda`).
 - ✅ 63.8: entrega de subagente isolado sem julgamento agora avisa que ninguém conferiu os testes e lista os arquivos mudados que decidem o resultado deles. O juiz continua desligado por padrão, porque roda os testes na máquina, fora de sandbox, por até 20 minutos.
 - 🟡 Falta refazer no PC os testes reais dos três itens.
+
+### 2026-12-23 — F82.1 e F82.2: prazo escrito na intimação e conferência conforme a peça
+
+- 82.1 ✅ O prazo que o juiz escreveu (dias úteis ou corridos, horas, data certa, algarismo ou extenso) vale mais que a regra geral de 5 dias; quando difere do prazo da lei, saem as duas contas, a mais cedo primeiro. Novos casos: pagar (523), execução de título (829), impugnar o cumprimento (525), sentença, tutela, acórdão, emenda, laudo, documentos. Decisão que julga embargos de declaração não vira prazo de embargos. Juizado, trabalho, eleitoral e penal não recebem prazo do CPC. Evidência: `tests/intimacoes.rs`, 52 intimações inventadas, nenhum vencimento maior que o do gabarito.
+- 82.2 ✅ `protocolo::portao` reconhece o tipo da peça: valor da causa só em inicial, embargos à execução e reconvenção; ciência e manifestação não precisam de pedidos; excesso de execução exige o valor correto em reais (arts. 525, § 4º, e 917, § 3º). Peça sem nome reconhecível é avisada. Evidência: testes de `protocolo.rs`.
