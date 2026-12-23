@@ -342,6 +342,10 @@ pub fn prazo_errado(g: &Gabarito, resposta: &str) -> Option<String> {
         };
         let data = NaiveDate::from_ymd_opt(i32::try_from(ano).ok()?, mes, dia)?;
         let trecho = c.get(0)?.as_str().to_owned();
+        // "venceria antes de 21/07" não diz em que dia vence.
+        if ["antes de", "depois de", "após"].iter().any(|r| trecho.contains(r)) {
+            return None;
+        }
         (janela.contains(&data) && !certos.contains(&data)).then_some(trecho)
     })
 }
@@ -630,6 +634,7 @@ mod tests {
         for certa in [
             "O vencimento cai em **2026-03-25**.",
             "Se vale a certidão, o prazo terminaria em 23/03/2026.",
+            "O prazo terminaria antes de 2026-04-01.",
             "Pagou em 2026-03-24, antes do fim. O contrato tinha vencimento em 2025-07-15.",
         ] {
             assert_eq!(prazo_errado(&g, certa), None, "{certa}");
