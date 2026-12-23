@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1045 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1046 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 749 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 750 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (39)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (400)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (401)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
 - [Outros documentos](#outros-documentos) (22)
@@ -128,7 +128,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F79)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F80)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -905,6 +905,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: mvschwarz/openrig](reverse-engineering/openrig-report.md) · `docs/reverse-engineering/openrig-report.md`
 - [Relatório de engenharia reversa por leitura: tracer-cloud/opensre](reverse-engineering/opensre-report.md) · `docs/reverse-engineering/opensre-report.md`
 - [openworker — a parte nova em Rust (harness/, skill de construtor, stt/) — 2026-12-09](reverse-engineering/openworker-harness-2026-12-09.md) · `docs/reverse-engineering/openworker-harness-2026-12-09.md`
+- [oppi (Hugging Face): o que vale trazer para o zylos (22/12/2026, virou a F80)](reverse-engineering/oppi-2026-12-22.md) · `docs/reverse-engineering/oppi-2026-12-22.md`
 - [Orca: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/orca-report.md) · `docs/reverse-engineering/orca-report.md`
 - [Relatório de engenharia reversa por leitura: SoMarkAI/OXR](reverse-engineering/oxr-report.md) · `docs/reverse-engineering/oxr-report.md`
 - [Relatório de engenharia reversa por leitura: pacote de método (backnotprop/pstack, caldoai/skills, mattpocock/skills, DeadInternetStudios/100x-engineer-skill, shadcn/improve)](reverse-engineering/pacote-metodo-report.md) · `docs/reverse-engineering/pacote-metodo-report.md`
