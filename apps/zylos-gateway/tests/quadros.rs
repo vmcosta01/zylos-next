@@ -42,6 +42,7 @@ impl Ferramenta for Foto {
                 },
             ],
             dados: None,
+            completa: None,
         })
     }
 }

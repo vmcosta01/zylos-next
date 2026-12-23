@@ -157,12 +157,14 @@ impl Tab {
         self.info().css
     }
 
-    /// A aba cuja [`Tab::i18n_key`] é `chave` (pedidos de abrir tela vindos dos comandos).
+    /// A aba cuja [`Tab::chave`] é `chave` (pedidos de abrir tela vindos dos comandos).
     pub fn por_chave(chave: &str) -> Option<Tab> {
-        Tab::ALL.into_iter().find(|t| t.i18n_key() == chave)
+        Tab::ALL.into_iter().find(|t| t.chave() == chave)
     }
 
-    pub fn i18n_key(&self) -> &'static str {
+    /// Identificador da aba nos pedidos de abrir tela. Não é chave de tradução: o texto que
+    /// aparece é [`Tab::nome`].
+    pub fn chave(&self) -> &'static str {
         self.info().chave
     }
 }
@@ -496,7 +498,7 @@ mod tests {
 
     #[test]
     fn all_tem_todas_as_abas_sem_repeticao() {
-        let mut keys: Vec<_> = Tab::ALL.iter().map(|t| t.i18n_key()).collect();
+        let mut keys: Vec<_> = Tab::ALL.iter().map(|t| t.chave()).collect();
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), Tab::ALL.len());
@@ -509,7 +511,7 @@ mod tests {
     #[test]
     fn por_chave_volta_a_mesma_aba() {
         for t in Tab::ALL {
-            assert_eq!(Tab::por_chave(t.i18n_key()), Some(t));
+            assert_eq!(Tab::por_chave(t.chave()), Some(t));
         }
         assert_eq!(Tab::por_chave("tab.nao_existe"), None);
     }

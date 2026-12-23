@@ -29,6 +29,7 @@ pub mod niveis_docker;
 pub mod pesados;
 pub mod plugin_skill;
 pub mod programa;
+pub mod saida;
 pub mod sandboxes;
 pub mod segredos;
 pub mod testes;

@@ -288,7 +288,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `esperar_s`, `filtro`, `fundo`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. Se passar de esperar_s (padrão 120 s), continua em segundo plano: as linhas novas e o fim chegam sozinhos, e processo.ler / processo.parar acompanham. fundo=true volta na hora. |
-| `testes.rodar_isolado` | escrita local | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. Devolve se passaram e o fim da saída. Use depois de cada correção. |
+| `testes.rodar_isolado` | escrita local | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. Devolve se passaram e o começo e o fim da saída. Use depois de cada correção. |
 
 ## video
 

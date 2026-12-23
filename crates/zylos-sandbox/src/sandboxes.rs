@@ -34,11 +34,13 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 
-use crate::executor::cortar;
+use crate::saida::limitar;
 
 /// Rótulo que marca os contêineres desta API.
 pub const ROTULO: &str = "zylos.sandbox.api";
 const ROTULO_TENANT: &str = "zylos.sandbox.tenant";
+/// Bytes de stdout e de stderr na resposta de um comando, cada um.
+const MAX_SAIDA: usize = 20_000;
 /// Repositório das imagens de instantâneo.
 pub const REPO_INSTANTANEO: &str = "zylos-instantaneo";
 
@@ -595,8 +597,8 @@ impl Gerente {
         };
         Ok(SaidaComando {
             codigo,
-            stdout: cortar(&out),
-            stderr: cortar(&err),
+            stdout: limitar(out.as_bytes(), MAX_SAIDA),
+            stderr: limitar(err.as_bytes(), MAX_SAIDA),
             ms: ini.elapsed().as_millis() as u64,
             tempo_esgotado: esgotou,
             segundo_plano: false,

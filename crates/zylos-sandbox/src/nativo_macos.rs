@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::saida::{ler_ate_o_fim, MAX_GUARDADA};
+
 use super::{Lancamento, SaidaBruta, MAX_ARQUIVO_BYTES};
 
 pub const DESCRICAO: &str = "macOS: Seatbelt (sandbox-exec)";
@@ -154,7 +156,7 @@ fn processos_do_usuario() -> Option<u64> {
 
 /// Espera a thread de leitura por até `prazo`. Um processo que escapou e segura o tubo
 /// não pode travar o zylos para sempre: passado o prazo, a saída fica vazia.
-fn juntar(h: std::thread::JoinHandle<Vec<u8>>, prazo: Duration) -> Vec<u8> {
+fn juntar(h: std::thread::JoinHandle<String>, prazo: Duration) -> String {
     let fim = Instant::now() + prazo;
     while !h.is_finished() && Instant::now() < fim {
         std::thread::sleep(Duration::from_millis(10));
@@ -162,7 +164,7 @@ fn juntar(h: std::thread::JoinHandle<Vec<u8>>, prazo: Duration) -> Vec<u8> {
     if h.is_finished() {
         h.join().unwrap_or_default()
     } else {
-        Vec::new()
+        String::new()
     }
 }
 
@@ -187,22 +189,8 @@ fn memoria_de(pids: &[libc::pid_t]) -> u64 {
         .fold(0u64, |t, &p| t.saturating_add(memoria_do_processo(p)))
 }
 
-fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let mut buf = [0u8; 8192];
-        const MAX: usize = 256 * 1024;
-        while let Ok(n) = r.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            if v.len() < MAX {
-                let cabe = (MAX - v.len()).min(n);
-                v.extend_from_slice(&buf[..cabe]);
-            }
-        }
-        v
-    })
+fn ler_em_thread<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || ler_ate_o_fim(r, MAX_GUARDADA))
 }
 
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
