@@ -1536,6 +1536,7 @@ Com `isolar: true`, o subagente trabalha numa worktree própria do repositório:
 - A pasta do pai precisa ser a raiz de um repositório git com ao menos um commit.
 - A worktree fica em `.zylos/worktrees/<nome>`, numa branch `zylos/<nome>`, e o caminho entra no `.git/info/exclude` (não aparece no `git status`). Os ganchos do repositório não rodam nesses comandos.
 - Ao fim do subagente, o que ele mudou vira um commit na branch, e o pai recebe o texto com a branch e o comando para juntar (`git merge zylos/<nome>`, depois `git worktree remove` e `git branch -d`). Se nada mudou, a worktree e a branch são apagadas.
+- Juiz imutável (63.8): com `verificar: "cargo test"` na delegação e `ZYLOS_JUIZ_IMUTAVEL=1` no ambiente, a entrega só entra se os testes passarem também com os arquivos de teste da base. Vem desligado porque roda os testes nesta máquina, fora de sandbox, por até 20 minutos. Sem o juiz, o texto que o pai recebe avisa que ninguém conferiu e lista os arquivos mudados que decidem o resultado dos testes.
 - O gateway só usa a worktree se ela estiver dentro das pastas liberadas do tenant (as de `ZYLOS_PASTAS_APROVADAS`, só para o tenant da instalação, ou o espaço de trabalho do tenant). Numa worktree dentro do espaço descartável, ganchos e instruções da pasta não são lidos.
 
 ## Experimentos noturnos (F43.14/43.15)
