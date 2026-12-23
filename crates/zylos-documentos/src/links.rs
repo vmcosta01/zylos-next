@@ -189,6 +189,8 @@ pub(crate) fn referencias(rel: &str, md: &str) -> Vec<Referencia> {
         }
         match linha.trim_start().strip_prefix("- ") {
             Some(item) if no_bloco => brutas.push(item),
+            // Linha em branco não fecha a lista no YAML.
+            _ if linha.trim().is_empty() => {}
             _ => no_bloco = false,
         }
     }
@@ -324,6 +326,16 @@ mod testes {
     fn acha_links_inline_e_de_referencia() {
         let md = "Veja [a](PRD.md) e [b](docs/x.md#sec \"t\").\n\n[ref]: ../y.md\n";
         assert_eq!(destinos(md), vec!["PRD.md", "docs/x.md#sec", "../y.md"]);
+    }
+
+    #[test]
+    fn linha_em_branco_nao_fecha_a_lista_do_frontmatter() {
+        let md = "---\nconsumes:\n\n  - a.md\n\n  - b.md\ntitulo:\n  - fora.md\n---\n";
+        let achadas: Vec<String> = referencias("x.md", md)
+            .into_iter()
+            .map(|r| r.valor)
+            .collect();
+        assert_eq!(achadas, ["a.md", "b.md"]);
     }
 
     #[test]
