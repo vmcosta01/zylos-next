@@ -571,6 +571,10 @@ pub struct Execucao {
     /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub ids_inventados: u32,
+    /// Ids de chamada que o modelo já usou nesta execução (ver `crate::ids_chamada`). Vão para
+    /// o checkpoint porque a compactação pode tirar as mensagens antigas da conversa.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub ids_chamadas: std::collections::BTreeSet<String>,
     /// F61.2: respostas que prometiam agir sem agir (detector "promete e não faz").
     #[serde(default, skip_serializing_if = "crate::reforcos::Promessas::vazio")]
     pub promessas: crate::reforcos::Promessas,

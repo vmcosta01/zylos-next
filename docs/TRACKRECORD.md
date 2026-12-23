@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 445 de 1086 tarefas auditadas; 368 com código no master esperando teste real; 268 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 62 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1) e a rolagem da planilha)
+**Status geral:** 🟡 EM ANDAMENTO — 445 de 1086 tarefas auditadas; 368 com código no master esperando teste real; 268 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 63 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha e os itens 7 a 9 da rodada 5)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -6245,3 +6245,10 @@ Achado no teste real do app: ao rolar, as próximas linhas demoravam a aparecer.
 - Cada evento de rolagem mandava um pedido novo e jogava fora o anterior, então nada aparecia até a rolagem parar. Agora a rolagem manda um pedido por vez e, quando ele chega, busca a última posição pedida.
 - Janela de 80 para 160 linhas, com 40 acima da primeira visível.
 - Revisão: GPTAstra (GhostCLI). Os 4 apontamentos foram conferidos no código e recusados: o laço de busca não se repete logo após carregar (`precisa_buscar(82, 122)` é falso), e a tarefa antiga não deve zerar `em_voo` quando uma recarga mais nova já é a dona dele.
+
+### 2026-12-23 — Correção dos itens 7, 8 e 9 da rodada 5 dos testes no PC
+
+- ✅ Efeitos: quando o provedor repete o id da chamada em toda resposta (`call_0`), uma chamada nova com os mesmos dados devolvia o resultado gravado sem rodar (visto em `testes.rodar`). O id repetido agora é trocado assim que a resposta chega (`zylos-agente::ids_chamada`) e o conjunto de ids usados vai para o checkpoint, então vale depois da compactação. A retomada da mesma volta lê o id gravado e continua sem repetir o efeito. Três testes em `laco.rs`, que falham sem a troca.
+- ✅ 64.0: "Rode os testes de novo, sem mudar nada." não vira mais `/podar-testes`. A poda exige um verbo de tirar que não esteja negado, e pedido que manda rodar testes nunca a aciona (`rodar_testes_nunca_vira_poda`).
+- ✅ 63.8: entrega de subagente isolado sem julgamento agora avisa que ninguém conferiu os testes e lista os arquivos mudados que decidem o resultado deles. O juiz continua desligado por padrão, porque roda os testes na máquina, fora de sandbox, por até 20 minutos.
+- 🟡 Falta refazer no PC os testes reais dos três itens.

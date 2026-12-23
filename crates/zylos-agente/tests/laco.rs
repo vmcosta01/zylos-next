@@ -2212,6 +2212,98 @@ async fn efeito_recebe_chave_de_idempotencia_estavel() {
     assert_eq!(reg.estado, efeitos::EstadoEfeito::Concluido);
 }
 
+/// O provedor repete o id (`call_0`) em toda resposta: a chamada da volta seguinte é nova e
+/// precisa rodar, não devolver o resultado gravado da primeira.
+#[tokio::test]
+async fn id_repetido_em_outra_volta_executa_de_novo() {
+    let envio = || chamadas(&[("call_0", "email.enviar", json!({"para": "ana@exemplo.com"}))]);
+    let c = Roteiro::com(vec![envio(), envio(), texto("enviei duas vezes")]);
+    let (r, envios) = com_enviar(false);
+    let a = Agente::novo(c, r).com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let e = a.executar(pedido_envio(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let chaves = envios.lock().unwrap().clone();
+    assert_eq!(chaves.len(), 2, "a segunda chamada não rodou");
+    assert_ne!(chaves[0], chaves[1]);
+    assert_eq!(ids_da_conversa(&e), ["call_0", "call_0-2"]);
+}
+
+/// Duas chamadas com o mesmo id na mesma resposta: cada uma roda e tem o próprio resultado.
+#[tokio::test]
+async fn id_repetido_na_mesma_resposta_executa_as_duas() {
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            ("call_0", "email.enviar", json!({"para": "ana@exemplo.com"})),
+            ("call_0", "email.enviar", json!({"para": "bia@exemplo.com"})),
+        ]),
+        texto("enviei"),
+    ]);
+    let (r, envios) = com_enviar(false);
+    let a = Agente::novo(c, r).com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let e = a.executar(pedido_envio(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(envios.lock().unwrap().len(), 2);
+    let respondidos: Vec<&str> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta { id_chamada, .. } => Some(id_chamada.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(respondidos, ["call_0", "call_0-2"]);
+}
+
+/// A queda depois do segundo envio não o repete: a mesma volta retomada usa o id gravado. E o id
+/// que o modelo mandar depois da retomada continua sendo de uma chamada nova.
+#[tokio::test]
+async fn retomada_da_volta_com_id_trocado_nao_repete_o_efeito() {
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let segunda = ChamadaFerramenta {
+        id: "call_0-2".into(),
+        ..chamada_envio()
+    };
+    let mut e = caiu_no_envio();
+    e.mensagens.pop();
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![segunda.clone()],
+    });
+    // A primeira volta já saiu da conversa (compactação); só o registro dos ids a lembra.
+    e.ids_chamadas = ["call_0".to_string(), "call_0-2".to_string()].into();
+    let mut e: Execucao = serde_json::from_value(serde_json::to_value(&e).unwrap()).unwrap();
+    let k = efeitos::chave(&e.id, &segunda);
+    livro
+        .reivindicar(&k, &e.id, &segunda.id, "email.enviar")
+        .unwrap();
+    livro
+        .concluir(&k, &Ok(Saida::texto("enviado (id 7)")))
+        .unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[("call_0", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        texto("fim"),
+    ]);
+    let a = Agente::novo(c, r).com_efeitos(livro);
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(situacao_na_recuperacao(&e), "concluido");
+    assert_eq!(ids_da_conversa(&e), ["call_0-2", "call_0-3"]);
+    assert_eq!(envios.lock().unwrap().len(), 1, "só a chamada nova roda");
+}
+
+fn ids_da_conversa(e: &Execucao) -> Vec<String> {
+    e.mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => Some(chamadas),
+            _ => None,
+        })
+        .flatten()
+        .map(|c| c.id.clone())
+        .collect()
+}
+
 #[tokio::test]
 async fn recuperar_efeito_que_nao_comecou_roda_sem_perguntar() {
     let (r, envios) = com_enviar(false);

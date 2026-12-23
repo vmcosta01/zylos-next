@@ -15,6 +15,8 @@ use std::collections::HashSet;
 const MAX_PALAVRAS: usize = 60;
 /// Pontos mínimos para um comando ser reconhecido.
 const MIN_PONTOS: usize = 4;
+/// O comando que tira testes do projeto (ver [`pede_poda`]).
+const PODAR_TESTES: &str = "podar-testes";
 
 /// Um comando que a mensagem pode estar pedindo.
 #[derive(Debug, Clone)]
@@ -72,7 +74,7 @@ pub fn embutidos() -> Vec<Candidato> {
             ],
         ),
         candidato(
-            "podar-testes",
+            PODAR_TESTES,
             "tirar testes que não guardam comportamento",
             &[
                 "tira os testes inúteis",
@@ -175,6 +177,32 @@ fn pontos(msg: &HashSet<String>, c: &Candidato) -> Option<usize> {
     Some(do_nome * 3 + do_resto)
 }
 
+/// A mensagem pede mesmo para tirar testes? `/podar-testes` apaga código, então não basta falar
+/// de testes: precisa de um verbo de tirar que não esteja negado ("sem apagar nada"), e um pedido
+/// que também manda rodar os testes fica como conversa.
+fn pede_poda(texto: &str) -> bool {
+    const PODA: &[&str] = &["poda", "podar", "podando"];
+    const TIRAR: &[&str] = &[
+        "tir", "remov", "apag", "exclui", "elimin", "delet", "enxug", "descart", "prun",
+    ];
+    const RODAR: &[&str] = &["roda", "rode", "rodar", "rodem", "rodando", "run", "rerun"];
+    const NEGAR: &[&str] = &["nao", "sem", "nem", "nunca"];
+    /// Palavras antes do verbo em que a negação ainda vale ("não é para tirar").
+    const ALCANCE: usize = 4;
+    let ps = palavras(texto);
+    let manda_rodar = ps.iter().any(|p| {
+        RODAR.contains(&p.as_str()) || p.starts_with("execut") || p.starts_with("reexecut")
+    });
+    let manda_tirar = ps.iter().enumerate().any(|(i, p)| {
+        let verbo = PODA.contains(&p.as_str()) || TIRAR.iter().any(|t| p.starts_with(t));
+        verbo
+            && !ps[i.saturating_sub(ALCANCE)..i]
+                .iter()
+                .any(|a| NEGAR.contains(&a.as_str()))
+    });
+    manda_tirar && !manda_rodar
+}
+
 /// Qual comando a mensagem pede, se pede algum.
 pub fn reconhecer(texto: &str, cands: &[Candidato]) -> Reconhecido {
     let t = texto.trim_start();
@@ -184,6 +212,7 @@ pub fn reconhecer(texto: &str, cands: &[Candidato]) -> Reconhecido {
     let msg = radicais(t);
     let mut ranking: Vec<(usize, &str)> = cands
         .iter()
+        .filter(|c| c.nome != PODAR_TESTES || pede_poda(t))
         .filter_map(|c| pontos(&msg, c).map(|p| (p, c.nome.as_str())))
         .filter(|(p, _)| *p >= MIN_PONTOS)
         .collect();
@@ -280,6 +309,31 @@ mod tests {
             comando("preciso revisar meu contrato de aluguel"),
             Reconhecido::Nenhum
         );
+    }
+
+    #[test]
+    fn rodar_testes_nunca_vira_poda() {
+        for t in [
+            "Rode os testes de novo, sem mudar nada.",
+            "roda os testes que não rodaram ontem",
+            "executa os testes de código de novo",
+            "Rode os testes de novo, sem remover nenhum teste inútil.",
+            "os testes não testam nada?",
+            "não tire os testes redundantes",
+            "não é para tirar os testes inúteis",
+            "confere sem que se apague nenhum dos testes inúteis",
+            "confere os testes sem apagar os inúteis",
+        ] {
+            assert_eq!(comando(t), Reconhecido::Nenhum, "{t}");
+        }
+        for t in [
+            "poda os testes que não testam nada",
+            "remove testes redundantes",
+            "apaga os testes inúteis do projeto",
+            "tira os testes que não rodam e não testam nada",
+        ] {
+            assert_eq!(comando(t), Reconhecido::Comando(PODAR_TESTES.into()), "{t}");
+        }
     }
 
     #[test]
