@@ -61,19 +61,17 @@ Pontos:\n",
 
 /// As marcas da resposta do modelo, com ou sem texto em volta.
 pub fn ler_marcas(resposta: &str) -> Result<Vec<Marca>, String> {
-    let inicio = resposta
-        .find('[')
-        .ok_or_else(|| "resposta sem lista JSON".to_string())?;
-    let fim = resposta
-        .rfind(']')
-        .ok_or_else(|| "resposta sem fim da lista JSON".to_string())?;
-    if fim < inicio {
-        return Err("lista JSON inválida".to_string());
+    let mut erro = "resposta sem lista JSON".to_string();
+    // Um "[1]" no texto em volta não é a lista: vale o primeiro "[" que abre uma lista de marcas.
+    for (i, _) in resposta.match_indices('[') {
+        let mut lido = serde_json::Deserializer::from_str(&resposta[i..]).into_iter();
+        match lido.next() {
+            Some(Ok(marcas)) => return Ok(marcas),
+            Some(Err(e)) => erro = format!("JSON inválido: {e}"),
+            None => {}
+        }
     }
-    let trecho = resposta
-        .get(inicio..=fim)
-        .ok_or_else(|| "lista JSON inválida".to_string())?;
-    serde_json::from_str(trecho).map_err(|erro| format!("JSON inválido: {erro}"))
+    Err(erro)
 }
 
 /// O que está errado nas marcas; trecho que não está no documento é apontado.
@@ -211,7 +209,7 @@ mod tests {
 
     #[test]
     fn ler_marcas_aceita_texto_em_volta() {
-        let resposta = "claro, aqui está:\n[{\"ponto\":\"a\",\"efeito\":\"confirma\",\"trecho\":\"\",\"motivo\":\"ok\"}]\npronto";
+        let resposta = "claro, aqui está [1]:\n[{\"ponto\":\"a\",\"efeito\":\"confirma\",\"trecho\":\"\",\"motivo\":\"ok\"}]\npronto [fim]";
         let marcas = ler_marcas(resposta).unwrap_or_default();
         assert_eq!(marcas.len(), 1);
         assert_eq!(marcas.first().map(|marca| marca.ponto.as_str()), Some("a"));

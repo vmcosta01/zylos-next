@@ -82,21 +82,14 @@ pub fn pedido(caso: &str) -> String {
     s
 }
 
+/// A estratégia da resposta do modelo, com ou sem texto em volta. Recusa a que tem [`problemas`].
 pub fn ler(resposta: &str) -> Result<Estrategia, String> {
-    let inicio = resposta
-        .find('{')
-        .ok_or_else(|| "resposta sem objeto JSON".to_string())?;
-    let fim = resposta
-        .rfind('}')
-        .ok_or_else(|| "resposta sem fechamento do objeto JSON".to_string())?;
-    if fim < inicio {
-        return Err("resposta com JSON inválido".to_string());
-    }
-    let trecho = resposta
-        .get(inicio..=fim)
-        .ok_or_else(|| "resposta com JSON inválido".to_string())?;
-    let e: Estrategia =
-        serde_json::from_str(trecho).map_err(|erro| format!("JSON inválido: {erro}"))?;
+    let inicio = resposta.find('{').ok_or("resposta sem objeto JSON")?;
+    let e: Estrategia = serde_json::Deserializer::from_str(&resposta[inicio..])
+        .into_iter()
+        .next()
+        .ok_or("resposta sem objeto JSON")?
+        .map_err(|erro| format!("JSON inválido: {erro}"))?;
     let p = problemas(&e);
     if !p.is_empty() {
         return Err(p.join("; "));
