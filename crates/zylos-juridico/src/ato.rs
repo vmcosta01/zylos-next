@@ -14,6 +14,8 @@
 //! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
 //! 6. **Contraditório** (F66.10): juiz e adversário, em modelos diferentes, tentam derrubar o ato;
 //!    toda divergência precisa de resposta ([`crate::contraditorio`]).
+//! 7. **Normas** (F82.6): toda norma levantada na análise é citada no ato ou tem um motivo para
+//!    não se aplicar ([`crate::normas_levantadas`]).
 //!
 //! O estado é um JSON simples, para o agente e a pessoa lerem e versionarem.
 
@@ -100,6 +102,9 @@ pub struct Ato {
     pub conferencias: Vec<Conferencia>,
     #[serde(default)]
     pub contraditorio: crate::contraditorio::Contraditorio,
+    /// As normas levantadas na análise, com o motivo das que não se aplicam (F82.6).
+    #[serde(default)]
+    pub normas: Vec<crate::normas_levantadas::Norma>,
 }
 
 /// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
@@ -282,6 +287,8 @@ pub struct Manifesto {
     pub portao_aberto: bool,
     pub questoes_pendentes: Vec<String>,
     pub teses_orfas: Vec<String>,
+    /// Normas levantadas que o documento não cita e que não têm motivo para não se aplicar.
+    pub normas_esquecidas: Vec<String>,
     pub secoes_sem_ancora: Vec<String>,
     pub citacoes_inexistentes: Vec<String>,
     pub citacoes_a_conferir: Vec<String>,
@@ -312,6 +319,18 @@ pub fn manifesto_com_apoios(
 ) -> Manifesto {
     let questoes_pendentes = ato.pendencias();
     let teses_orfas = ato.teses_orfas();
+    let analise: Vec<&str> = ato
+        .questoes
+        .iter()
+        .map(|q| q.enunciado.as_str())
+        .chain(
+            ato.teses
+                .iter()
+                .flat_map(|t| [t.texto.as_str(), t.origem.as_str()]),
+        )
+        .collect();
+    let normas_esquecidas =
+        crate::normas_levantadas::esquecidas(&ato.normas, &analise, documento, acervo);
     let secoes_sem_ancora: Vec<String> = ato
         .secoes
         .iter()
@@ -348,6 +367,12 @@ pub fn manifesto_com_apoios(
     }
     if !teses_orfas.is_empty() {
         falta.push(format!("teses não enfrentadas: {}", teses_orfas.join(", ")));
+    }
+    if !normas_esquecidas.is_empty() {
+        falta.push(format!(
+            "normas levantadas que não estão no documento nem têm motivo para não se aplicar: {}",
+            normas_esquecidas.join(", ")
+        ));
     }
     if !secoes_sem_ancora.is_empty() {
         falta.push(format!(
@@ -406,6 +431,7 @@ pub fn manifesto_com_apoios(
         pronto: falta.is_empty(),
         questoes_pendentes,
         teses_orfas,
+        normas_esquecidas,
         secoes_sem_ancora,
         citacoes_inexistentes,
         citacoes_a_conferir,
@@ -557,6 +583,39 @@ mod tests {
         apoios.push("R$ 7.777,00".into());
         let m = manifesto_com_apoios(&a, &valor, &acervo(), Some(&apoios));
         assert!(m.numeros_sem_apoio.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn apagar_uma_norma_deixa_o_ato_nao_pronto() -> Result<(), ErroAto> {
+        let mut a = ato()?;
+        a.adicionar_tese(Tese {
+            id: "t2".into(),
+            questao: "q1".into(),
+            parte: "réu".into(),
+            texto: "Exercício regular de direito, art. 188 do Código Civil.".into(),
+            origem: "Contestação, fls. 20.".into(),
+        })?;
+        a.enfrentar("fund", "t2")?;
+        a.decidir("q1", "procedente", "zylos (modelo)")?;
+        use crate::contraditorio::Papel;
+        for (papel, modelo) in [(Papel::Juiz, "modelo-a"), (Papel::Adversario, "modelo-b")] {
+            assert!(a.contraditorio.registrar(papel, modelo, &[]).is_ok());
+        }
+        let com = format!("{DOC}\nNão incide o art. 188 do Código Civil.");
+        let m = manifesto(&a, &com, &acervo());
+        assert!(m.pronto, "{:?}", m.falta);
+        // Apagada do documento, a norma da tese faz falta.
+        let m = manifesto(&a, DOC, &acervo());
+        assert!(!m.pronto);
+        assert_eq!(m.normas_esquecidas, ["art. 188 do Código Civil"]);
+        // Com o motivo para não se aplicar, o ato volta a ficar pronto.
+        let motivo = "a inscrição foi de dívida já paga";
+        let citacao = "art. 188 do CC";
+        assert!(
+            crate::normas_levantadas::afastar(&mut a.normas, citacao, motivo, &acervo()).is_ok()
+        );
+        assert!(manifesto(&a, DOC, &acervo()).pronto);
         Ok(())
     }
 

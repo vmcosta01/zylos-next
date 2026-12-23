@@ -57,6 +57,7 @@ pub mod indice;
 pub mod indice_autos;
 pub mod nfse;
 pub mod normas;
+pub mod normas_levantadas;
 pub mod ordem_teor;
 pub mod prazo_escrito;
 pub mod prazo_teor;
