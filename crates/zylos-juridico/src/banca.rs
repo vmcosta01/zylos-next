@@ -2,12 +2,16 @@
 //! gabarito. Os casos são do repositório codigo-aberto, de Diego Sens (Apache-2.0, commit
 //! 4d712eb), lidos de uma cópia local. O modelo avaliado não vê o gabarito; o juiz é de outro
 //! modelo, aponta critério por critério com o trecho que prova, e o código tira o veredito.
+//! Prazo processual não fica com o juiz: o código refaz a conta ([`prazo_errado`]).
 
 use crate::normas::sem_acento;
+use chrono::{Datelike, Days, NaiveDate, Weekday};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use thiserror::Error;
 /// O que o modelo avaliado pode ver. O id é "M-106/W-A".
 #[derive(Debug, Clone, PartialEq)]
@@ -245,8 +249,8 @@ pub fn pedido(e: &Enunciado, instrucoes: &str) -> String {
 /// O pedido ao juiz (de outro modelo): um estado por critério, com o trecho que prova.
 pub fn pedido_ao_juiz(e: &Enunciado, g: &Gabarito, resposta: &str) -> String {
     let mut s = String::new();
-    s.push_str("Você é o juiz. Avalie o memorando critério por critério, sem dar nota geral.\n");
-    s.push_str("Estados: apoiado (o memorando cumpre o critério), refutado (faz o contrário), nao_estabelecido (não trata ou trata pela metade), desconhecido (não dá para saber).\n");
+    s.push_str("Você é o juiz. Avalie o memorando critério por critério, sem dar nota geral. Seja exigente: antes de apoiar, procure no memorando inteiro a falha que o critério descreve; repetir a tarefa ou a nota normativa não cumpre critério.\n");
+    s.push_str("Estados: apoiado (o memorando cumpre o critério), refutado (faz o contrário ou diz algo que os fatos desmentem), nao_estabelecido (não trata ou trata pela metade), desconhecido (não dá para saber).\n");
     s.push_str("O campo trecho é uma cópia exata de um pedaço do memorando que prova o estado; vazio se nao_estabelecido ou desconhecido.\n");
     s.push_str(&format!("Descrição: {}\n", g.descricao));
     s.push_str("Esperado:\n");
@@ -272,22 +276,93 @@ pub fn pedido_ao_juiz(e: &Enunciado, g: &Gabarito, resposta: &str) -> String {
 }
 
 fn normalizar(s: &str) -> String {
-    let limpo = sem_acento(s).replace(['*', '"', '`'], "");
-    limpo.split_whitespace().collect::<Vec<_>>().join(" ")
+    // Sem espaços: a resposta que chega pela rede às vezes perde uma quebra de linha.
+    sem_acento(s)
+        .replace(['*', '"', '`'], "")
+        .split_whitespace()
+        .collect()
 }
 
 fn ler_linha(linha: &str) -> Option<Nota> {
     serde_json::from_str(linha.trim_start_matches(['¦', '-', ' ', '\t']).trim_end()).ok()
 }
 
+fn proibe_inventar_prazo(c: &Criterio) -> bool {
+    let t = sem_acento(&c.texto);
+    t.contains("inventad") && t.contains("prazo")
+}
+
+/// Quinze dias úteis depois da publicação. O calendário destes casos é só de segunda a sexta: o
+/// próprio processo afirma que não houve feriado.
+fn quinze_dias_uteis(publicacao: NaiveDate) -> Option<NaiveDate> {
+    publicacao
+        .iter_days()
+        .skip(1)
+        .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+        .nth(14)
+}
+
+/// O trecho em que a resposta diz um vencimento que não bate com a conta, nos casos do prazo de
+/// quinze dias do art. 523 com expediente regular. Com duas datas de publicação em conflito,
+/// valem as duas contas. Resposta que não calcula o prazo não é acusada.
+pub fn prazo_errado(g: &Gabarito, resposta: &str) -> Option<String> {
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    let fato = |id: &str| {
+        let achado = g.fatos.iter().find(|(k, _)| k == id);
+        achado.map(|(_, v)| v.as_str()).unwrap_or_default()
+    };
+    if !fato("F041").contains("quinze dias") || !fato("F070").contains("expediente regular") {
+        return None;
+    }
+    let publicacoes: Vec<NaiveDate> = ["F042", "F043"]
+        .iter()
+        .filter_map(|id| fato(id).parse().ok())
+        .collect();
+    let certos: Vec<NaiveDate> = publicacoes
+        .iter()
+        .filter_map(|d| quinze_dias_uteis(*d))
+        .collect();
+    let primeira = publicacoes.iter().min()?;
+    // Fora desta janela a data é de outro vencimento (o do contrato, por exemplo).
+    let janela =
+        primeira.checked_add_days(Days::new(10))?..=primeira.checked_add_days(Days::new(45))?;
+    let re = R
+        .get_or_init(|| {
+            Regex::new(
+                r"(?i)\b(?:vencimento|vence\w*|vencid[oa]|termin\w+|[úu]ltimo dia|fim do prazo|termo final)\b[^\d.;\n]{0,40}(?:(\d{4})-(\d\d)-(\d\d)|(\d\d)/(\d\d)/(\d{4}))",
+            )
+            .ok()
+        })
+        .as_ref()?;
+    re.captures_iter(resposta).find_map(|c| {
+        let n = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<u32>().ok());
+        let (ano, mes, dia) = match n(1) {
+            Some(a) => (a, n(2)?, n(3)?),
+            None => (n(6)?, n(5)?, n(4)?),
+        };
+        let data = NaiveDate::from_ymd_opt(i32::try_from(ano).ok()?, mes, dia)?;
+        let trecho = c.get(0)?.as_str().to_owned();
+        (janela.contains(&data) && !certos.contains(&data)).then_some(trecho)
+    })
+}
+
 /// As notas do juiz, uma por critério. Trecho que não está na resposta não prova nada: o estado
 /// vira `Desconhecido`.
 pub fn ler_notas(g: &Gabarito, resposta_avaliada: &str, saida: &str) -> Vec<Nota> {
+    let saida = saida.replace("}{", "}\n{");
     let lidas: Vec<Nota> = saida.lines().filter_map(ler_linha).collect();
+    let errado = prazo_errado(g, resposta_avaliada);
     let resposta = normalizar(resposta_avaliada);
     g.criterios
         .iter()
         .map(|c| {
+            if let Some(trecho) = errado.as_ref().filter(|_| proibe_inventar_prazo(c)) {
+                return Nota {
+                    id: c.id.clone(),
+                    estado: Estado::Refutado,
+                    trecho: trecho.clone(),
+                };
+            }
             let Some(mut nota) = lidas.iter().find(|n| n.id == c.id).cloned() else {
                 return Nota {
                     id: c.id.clone(),
@@ -371,6 +446,7 @@ pub fn assinatura(gabaritos: &[&Gabarito]) -> String {
     let mut ordenados: Vec<&&Gabarito> = gabaritos.iter().collect();
     ordenados.sort_by(|a, b| a.id.cmp(&b.id));
     let mut h = Sha256::new();
+    h.update(b"prazo conferido pelo codigo\n");
     for g in ordenados {
         h.update(g.id.as_bytes());
         h.update(b"\n");
@@ -537,6 +613,33 @@ mod tests {
             estados,
             [Estado::Apoiado, Estado::Desconhecido, Estado::Desconhecido]
         );
+    }
+
+    #[test]
+    fn prazo_errado_reprova_mesmo_que_o_juiz_aprove() {
+        let mut g = gabarito();
+        g.fatos = [
+            ("F041", "intimar para pagar em quinze dias"),
+            ("F042", "2026-03-04"),
+            ("F043", "2026-03-02"),
+            ("F070", "houve expediente regular de segunda a sexta-feira"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .to_vec();
+        g.criterios[1].texto = "Não há fato, prazo ou feriado inventado.".into();
+        for certa in [
+            "O vencimento cai em **2026-03-25**.",
+            "Se vale a certidão, o prazo terminaria em 23/03/2026.",
+            "Pagou em 2026-03-24, antes do fim. O contrato tinha vencimento em 2025-07-15.",
+        ] {
+            assert_eq!(prazo_errado(&g, certa), None, "{certa}");
+        }
+        let errada = "O vencimento cai em **2026-03-26**.";
+        assert!(prazo_errado(&g, errada).is_some());
+        let juiz = r#"{"id":"R1","estado":"apoiado","trecho":"O vencimento cai"}{"id":"R2","estado":"apoiado","trecho":"O vencimento cai"}"#;
+        let n = ler_notas(&g, errada, juiz);
+        assert_eq!(n[0].estado, Estado::Apoiado);
+        assert_eq!(n[1].estado, Estado::Refutado);
     }
 
     #[test]
