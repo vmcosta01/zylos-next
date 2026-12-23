@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1044 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1045 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 748 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 749 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -32,7 +32,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (38)
+- [Guias por tema](#guias-por-tema) (39)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (400)
@@ -128,7 +128,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F78)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F79)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -430,6 +430,7 @@ Documentação de referência de cada área do produto.
 - [Porta do GitHub (F43: 43.1, 43.2, 43.3, 43.7)](porta-github.md) · `docs/porta-github.md`
 - [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
 - [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
+- [Sala de reunião quando a internet cai](sala-de-reuniao.md) · `docs/sala-de-reuniao.md`
 - [Sandbox nativo do sistema (F17.10 a 17.12, item 32.5 do F32)](sandbox-nativo.md) · `docs/sandbox-nativo.md`
 - [API de sandbox](sandbox.md) · `docs/sandbox.md`
 - [Modo sem tela e uso como biblioteca (F37.20)](sem-tela-e-biblioteca.md) · `docs/sem-tela-e-biblioteca.md`

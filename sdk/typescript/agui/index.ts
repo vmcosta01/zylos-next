@@ -58,7 +58,12 @@ async function postar(gateway: string, caminho: string, corpo: unknown, token?: 
   if (!r.ok) throw new Error(`zylos ${r.status}: ${await r.text()}`);
 }
 
-/** Aprova ou nega as chamadas pendentes; o fluxo AG-UI aberto continua sozinho. */
+/**
+ * Aprova ou nega as chamadas pendentes; o fluxo AG-UI aberto continua sozinho.
+ *
+ * Só para clientes anteriores ao AG-UI 1.0. No 1.0 a pausa acaba o pedido: responda com
+ * `agente.runAgent({ resume: [{ interruptId, status: "resolved", payload: { approved: true } }] })`.
+ */
 export function decidir(o: Pick<OpcoesZylos, "gateway" | "token">, a: AprovacaoPendente, aprovado: boolean, motivo?: string): Promise<void> {
   return postar(o.gateway, a.decidir, motivo === undefined ? { aprovar: aprovado } : { aprovar: aprovado, motivo }, o.token);
 }

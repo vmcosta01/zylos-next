@@ -201,10 +201,17 @@ pub fn casar(texto: &str) -> Option<Comando> {
     TECLAS.iter().find_map(|(frases, tecla, mods, descricao)| {
         frases.contains(&n.as_str()).then(|| Comando {
             ferramenta: "computador.tecla",
-            argumentos: if mods.is_empty() {
-                json!({ "tecla": tecla })
-            } else {
-                json!({ "tecla": tecla, "modificadores": mods })
+            argumentos: {
+                let intencao = if *tecla == "enter" {
+                    "enviar"
+                } else {
+                    "navegar"
+                };
+                let mut v = json!({ "tecla": tecla, "intencao": intencao });
+                if !mods.is_empty() {
+                    v["modificadores"] = json!(mods);
+                }
+                v
             },
             descricao: (*descricao).to_string(),
         })
@@ -355,11 +362,11 @@ mod testes {
         assert!(gasto.as_millis() < 10, "{gasto:?}");
         assert_eq!(
             casados[1].argumentos,
-            json!({"tecla": "esquerda", "modificadores": ["alt"]})
+            json!({"tecla": "esquerda", "intencao": "navegar", "modificadores": ["alt"]})
         );
         assert_eq!(
             casados[2].argumentos,
-            json!({"tecla": "tab", "modificadores": ["ctrl"]})
+            json!({"tecla": "tab", "intencao": "navegar", "modificadores": ["ctrl"]})
         );
         assert_eq!(casados[9].ferramenta, "computador.digitar");
         assert_eq!(casados[9].argumentos, json!({"texto": "Olá, Mundo"}));

@@ -8,6 +8,7 @@
 
 pub mod cdp;
 pub mod conector;
+pub mod conferir_digitado;
 pub mod error;
 pub mod gravador;
 pub mod rede;

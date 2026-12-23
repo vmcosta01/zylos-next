@@ -33,6 +33,18 @@
 //! bot = "testador"
 //! prompt = "O construtor terminou com: {resultado}"
 //! ligado = true   # opcional, padrão true
+//!
+//! [[gatilho]]
+//! id = "build-acabou"
+//! quando = { processo_terminou = "cargo build" }   # parte do comando
+//! bot = "testador"
+//! prompt = "O comando {comando} terminou: {resultado}"
+//!
+//! [[gatilho]]
+//! id = "servidor-no-ar"
+//! quando = { processo_escreveu = { comando = "npm run dev", texto = "ready in" } }
+//! bot = "testador"
+//! prompt = "O servidor avisou: {linha}"
 //! ```
 
 use std::collections::HashSet;
@@ -62,6 +74,11 @@ pub enum Quando {
     /// F56.16: rodada periódica a cada N minutos (5 a 1440), em lote por bot; não é hora
     /// exata como o cron.
     Batimento(u32),
+    /// F78.13: um comando em segundo plano que contém este texto terminou.
+    ProcessoTerminou(String),
+    /// F78.13: um comando em segundo plano escreveu uma linha com o texto combinado. Vale uma
+    /// vez por processo.
+    ProcessoEscreveu { comando: String, texto: String },
 }
 
 /// Definição de um gatilho individual.
@@ -166,6 +183,16 @@ pub fn ler(texto: &str) -> Result<ArquivoGatilhos, Vec<String>> {
                         "{prefixo}: bot_terminou não pode referenciar o próprio bot '{}' (laço infinito)",
                         g.bot
                     ));
+                }
+            }
+            Quando::ProcessoTerminou(comando) => {
+                if comando.trim().is_empty() {
+                    erros.push(format!("{prefixo}: comando não pode ser vazio"));
+                }
+            }
+            Quando::ProcessoEscreveu { comando, texto } => {
+                if comando.trim().is_empty() || texto.trim().is_empty() {
+                    erros.push(format!("{prefixo}: comando e texto não podem ser vazios"));
                 }
             }
             Quando::Batimento(n) => {
@@ -298,6 +325,18 @@ pub enum Evento<'a> {
     Webhook { id: &'a str, corpo: &'a str },
     /// Conclusão da execução de um bot.
     BotTerminou { bot: &'a str, resultado: &'a str },
+    /// Fim de um comando em segundo plano; `bot` é quem abriu.
+    ProcessoTerminou {
+        bot: Option<&'a str>,
+        comando: &'a str,
+        resultado: &'a str,
+    },
+    /// Uma linha escrita por um comando em segundo plano; `bot` é quem abriu.
+    ProcessoEscreveu {
+        bot: Option<&'a str>,
+        comando: &'a str,
+        linha: &'a str,
+    },
 }
 
 /// Disparo pronto para ser enviado a um bot.
@@ -327,6 +366,16 @@ fn casa_evento(quando: &Quando, ev: &Evento) -> bool {
         // O id do gatilho é conferido em `disparos`.
         (Quando::Webhook(_), Evento::Webhook { .. }) => true,
         (Quando::BotTerminou(bot_alvo), Evento::BotTerminou { bot, .. }) => bot_alvo == bot,
+        (Quando::ProcessoTerminou(parte), Evento::ProcessoTerminou { comando, .. }) => {
+            comando.contains(parte.as_str())
+        }
+        (
+            Quando::ProcessoEscreveu {
+                comando: parte,
+                texto,
+            },
+            Evento::ProcessoEscreveu { comando, linha, .. },
+        ) => comando.contains(parte.as_str()) && linha.contains(texto.as_str()),
         _ => false,
     }
 }
@@ -408,7 +457,28 @@ fn resolver_variavel(nome: &str, ev: &Evento) -> String {
             "resultado" => resultado.to_string(),
             _ => String::new(),
         },
+        Evento::ProcessoTerminou {
+            comando, resultado, ..
+        } => match nome {
+            "comando" => comando.to_string(),
+            "resultado" => resultado.to_string(),
+            _ => String::new(),
+        },
+        Evento::ProcessoEscreveu { comando, linha, .. } => match nome {
+            "comando" => comando.to_string(),
+            "linha" => linha.to_string(),
+            _ => String::new(),
+        },
         _ => String::new(),
+    }
+}
+
+/// O bot que abriu o processo do evento. Ele não acorda com o próprio processo: já recebe a
+/// saída na execução dele, e acordar de novo rodaria o mesmo comando sem fim.
+fn dono_do_processo<'a>(ev: &Evento<'a>) -> Option<&'a str> {
+    match ev {
+        Evento::ProcessoTerminou { bot, .. } | Evento::ProcessoEscreveu { bot, .. } => *bot,
+        _ => None,
     }
 }
 
@@ -524,7 +594,7 @@ pub fn disparos(arq: &ArquivoGatilhos, ev: &Evento) -> Vec<Disparo> {
             (Quando::Webhook(_), Evento::Webhook { id, .. }) => g.id == *id,
             _ => casa_evento(&g.quando, ev),
         };
-        if !casa {
+        if !casa || dono_do_processo(ev) == Some(g.bot.as_str()) {
             continue;
         }
         let prompt = montar_prompt(g, ev);
@@ -936,5 +1006,61 @@ prompt = "Bom dia."
         let ids: Vec<&str> = d.iter().map(|x| x.gatilho.as_str()).collect();
         assert_eq!(ids, ["bom-dia", "batimento:plantao"]);
         assert!(!d[1].prompt.contains("Bom dia"));
+    }
+
+    #[test]
+    fn processo_acorda_outro_bot_no_fim_e_no_texto_combinado() {
+        let arq = ler(r#"
+[[gatilho]]
+id = "acabou"
+quando = { processo_terminou = "cargo build" }
+bot = "testador"
+prompt = "{comando}: {resultado}"
+
+[[gatilho]]
+id = "no-ar"
+quando = { processo_escreveu = { comando = "npm run", texto = "ready" } }
+bot = "testador"
+prompt = "{linha}"
+"#)
+        .unwrap();
+        let fim = |bot, comando| {
+            disparos(
+                &arq,
+                &Evento::ProcessoTerminou {
+                    bot,
+                    comando,
+                    resultado: "código 0",
+                },
+            )
+        };
+        let d = fim(Some("construtor"), "cargo build --release");
+        assert_eq!(d.len(), 1);
+        assert!(d[0].prompt.contains("código 0"), "{}", d[0].prompt);
+        assert!(fim(Some("construtor"), "cargo test").is_empty());
+        // Quem abriu o processo não acorda com ele.
+        assert!(fim(Some("testador"), "cargo build").is_empty());
+
+        let linha = |linha| {
+            let ev = Evento::ProcessoEscreveu {
+                bot: None,
+                comando: "npm run dev",
+                linha,
+            };
+            disparos(&arq, &ev).len()
+        };
+        assert_eq!((linha("ready in 300 ms"), linha("compilando")), (1, 0));
+    }
+
+    #[test]
+    fn processo_com_texto_vazio_e_recusado() {
+        for quando in [
+            r#"{ processo_terminou = " " }"#,
+            r#"{ processo_escreveu = { comando = "x", texto = "" } }"#,
+        ] {
+            let t =
+                format!("[[gatilho]]\nid = \"a\"\nquando = {quando}\nbot = \"b\"\nprompt = \"c\"");
+            assert!(ler(&t).is_err(), "{quando}");
+        }
     }
 }

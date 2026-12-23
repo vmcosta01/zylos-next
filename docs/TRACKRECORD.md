@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F78)
+# TRACKRECORD — Plano zylos 100% (F13 a F79)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 441 de 1041 tarefas auditadas; 356 com código no master esperando teste real; 239 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 58 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11))
+**Status geral:** 🟡 EM ANDAMENTO — 444 de 1058 tarefas auditadas; 367 com código no master esperando teste real; 242 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 59 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 e a F78 (14 de 15 itens))
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -128,9 +128,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
-| F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 0 | 0 | 15 | ⬜ | (plano) |
+| F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 3 | 11 | 1 | ⬜ | (plano) |
+| F79 Lições da construção e novidades do Claude | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1041** | **441** | **356** | **239** | | |
+| **Total** | **1058** | **444** | **367** | **242** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1711,21 +1712,44 @@ Aprovada pelo Victor em 2026-12-22 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas c… | ⬜ | — | — | — |
-| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista… | ⬜ | — | — | — |
-| 78.3 | Calculadora de prescrição e decadência em crates/zylos-juridico: regras do Códig… | ⬜ | — | — | — |
-| 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde co… | ⬜ | — | — | — |
-| 78.5 | AG-UI 1.0 em crates/zylos-agente/src/agui.rs: término com resultado (sucesso, pa… | ⬜ | — | — | — |
-| 78.6 | Clique com resultado esperado: o agente declara antes o que deve acontecer; depo… | ⬜ | — | — | — |
-| 78.7 | Conferir o que foi digitado no navegador: digitar em crates/zylos-browser/src/cd… | ⬜ | — | — | — |
-| 78.8 | Revisor com menos alarme falso em crates/zylos-prs: exclusões fixas por tipo de… | ⬜ | — | — | — |
-| 78.9 | Prova de que a skill certa é escolhida, em crates/zylos-skills: aviso de descriç… | ⬜ | — | — | — |
-| 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simula… | ⬜ | — | — | — |
-| 78.11 | Busca nos documentos com mais de uma forma da pergunta em crates/zylos-rag: vari… | ⬜ | — | — | — |
+| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas c… | 🟡 | #489 | Em `crates/zylos-juridico/src/tjes.rs` e `apps/zylos-cli/src/jurisprudencia.rs`: `zylos jurisprudencia` nas 5 bases do TJES com inteiro teor, recibo de saída, retomada e fonte; consulta malformada recusada aqui | aceite: busca real com o comando (o tribunal já respondeu do PC em 22/12) |
+| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista… | 🟡 | #489 | Em `crates/zylos-juridico/src/divisao.rs`: pesquisa dividida por data; portal falso com teto devolve o total exato, com retomada e prazo | aceite: uso real pela 78.1 |
+| 78.3 | Calculadora de prescrição e decadência em crates/zylos-juridico: regras do Códig… | 🟡 | #489 | Em `crates/zylos-juridico/src/prescricao.rs` e `prescricao_regras.rs`: `zylos prescricao` com prazos do Código Civil e da Lei 15.040/2024 | aceite: o Victor confere os casos como advogado |
+| 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde co… | 🟡 | #489 | Em `crates/zylos-juridico/src/apoio.rs`: `zylos sustenta`, outro modelo diz se a decisão sustenta a tese, com trecho literal conferido | aceite: rodada com modelo real |
+| 78.5 | AG-UI 1.0 em crates/zylos-agente/src/agui.rs: término com resultado (sucesso, pa… | 🟡 | #489 | Em `crates/zylos-agente/src/agui_oficial.rs` e `apps/zylos-gateway/src/agui_api.rs`: AG-UI 1.0 com pausa, retomada, cancelamento, subagente e uso de tokens; `sdk/typescript/agui/teste/compat.mjs` com o cliente oficial | aceite: um app AG-UI real conversando com o zylos |
+| 78.6 | Clique com resultado esperado: o agente declara antes o que deve acontecer; depo… | 🟡 | #489 | Em `apps/zylos-desktop/src-tauri/src/computador/esperado.rs`: clique com resultado esperado (confirmado, contrariado, incerto); contrariado para a sequência | aceite: rodada no PC |
+| 78.7 | Conferir o que foi digitado no navegador: digitar em crates/zylos-browser/src/cd… | 🟡 | #489 | Em `crates/zylos-browser/src/conferir_digitado.rs`: campo relido depois de digitar, corrige letras embaralhadas, senha fora do rastro | aceite: rodada em sites reais |
+| 78.8 | Revisor com menos alarme falso em crates/zylos-prs: exclusões fixas por tipo de… | 🟡 | #489 | Em `crates/zylos-prs/src/exclusoes.rs` e `releitura.rs`: exclusões por tipo de arquivo ligadas; segunda leitura desligada (24 achados: tirou 4 de 16 falsos, perdeu 1 de 8 reais) | aceite: segunda leitura sem perder nenhum defeito real |
+| 78.9 | Prova de que a skill certa é escolhida, em crates/zylos-skills: aviso de descriç… | ✅ | #489 | Em `crates/zylos-skills/src/escolha.rs` e `skills/exemplos-escolha.jsonl`: portão no CI; skill nova que piora o acerto não entra | — |
+| 78.10 | Laboratório de internet ruim: sala de reunião e celular testados em redes simula… | 🟡 | #489 | Em `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs` e `tests/zylos-rede-ruim`: sala volta sozinha com passe de uso único; 20 s sem rede voltam em 1,6 s, Wi-Fi para 4G em 23 s | aceite: reunião real |
+| 78.11 | Busca nos documentos com mais de uma forma da pergunta em crates/zylos-rag: vari… | 🟡 | #489 | Em `crates/zylos-rag/src/indice.rs` e `evals/rag/variantes.jsonl`: variantes da pergunta medidas em 200 perguntas e deixadas desligadas (ganho dentro do acaso) | aceite: medida que mostre ganho acima do acaso antes de ligar |
 | 78.12 | Motor local: rascunho a partir do próprio texto repetido, sem modelo extra, que… | ⬜ | — | — | — |
-| 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em crates/zy… | ⬜ | — | — | — |
-| 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sob… | ⬜ | — | — | — |
-| 78.15 | Piloto: repositório vira conjunto de skills ligadas (método do arXiv 2609.02749)… | ⬜ | — | — | — |
+| 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em crates/zy… | 🟡 | #489 | Em `crates/zylos-fluxos/src/gatilhos.rs` e `crates/zylos-ferramentas/src/fundo.rs`: gatilhos de fim de processo e de texto na saída; o bot acorda uma vez só | aceite: rodada real |
+| 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sob… | ✅ | #489 | Em `crates/zylos-ferramentas/src/diagrama`: SVG conferido ao gravar; acha cada defeito plantado e devolve a nota ao bot | — |
+| 78.15 | Piloto: repositório vira conjunto de skills ligadas (método do arXiv 2609.02749)… | ✅ | #489 | Medido, não vira função: 48 perguntas (patchbay, str0m, qmd): 4 sem material, 39 com busca comum, 41 com skills; a regra pedia +10 pontos e nenhum repositório pior | — |
+
+### F79 — Lições da construção e novidades do Claude
+Aprovada pelo Victor em 2026-12-22 (17 itens). Plano: `docs/PLANO-100.md`, seção F79.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 79.1 | Revisão conjunta do lote em crates/zylos-prs: antes do CI, junta os arquivos to… | ⬜ | — | — | — |
+| 79.2 | Prazo para CI que não começa, em crates/zylos-prs: verificação na fila além do… | ⬜ | — | — | — |
+| 79.3 | Reação do laço do agente a falha do modelo (crates/zylos-agente, crates/zylos-p… | ⬜ | — | — | — |
+| 79.4 | Fechar fase só com prova: conferência em xtask que aponta fase dada como pronta… | ⬜ | — | — | — |
+| 79.5 | Trabalho duplicado, em crates/zylos-empresa e no coordenador: antes de abrir co… | ⬜ | — | — | — |
+| 79.6 | Vigia de disco e memória do PC: leitura do espaço livre por unidade e da memóri… | ⬜ | — | — | — |
+| 79.7 | Caixa do que só a pessoa pode fazer, por projeto: guarda o pedido, a origem e o… | ⬜ | — | — | — |
+| 79.8 | Atualizar sem derrubar trabalho (apps/zylos-desktop): "Reiniciar agora" e a ins… | ⬜ | — | — | — |
+| 79.9 | Busca em todas as conversas: índice FTS5 do texto das mensagens, com projeto, d… | ⬜ | — | — | — |
+| 79.10 | Ordens permanentes do coordenador: regras guardadas por projeto (quantas conver… | ⬜ | — | — | — |
+| 79.11 | Modelo por papel em cada projeto: escrever, revisar, auditar e tarefa simples,… | ⬜ | — | — | — |
+| 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não cons… | ⬜ | — | — | — |
+| 79.13 | Recado entre projetos: envio e recebimento com a aprovação da pessoa, texto tra… | ⬜ | — | — | — |
+| 79.14 | Código de verificação com aprovação: procura o código só no e-mail autorizado e… | ⬜ | — | — | — |
+| 79.15 | Eventos de servidores MCP como gatilho: assinatura do evento, limite por minuto… | ⬜ | — | — | — |
+| 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o qu… | ⬜ | — | — | — |
+| 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecid… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -6070,3 +6094,29 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 
 - 2026-12-22 teste real no PC (exemplo `13_achar_na_tela`, prints de Calculadora, Bloco de Notas e Paint, sem dado pessoal; nada no repo). Rodada 1: 0 de 12 certos, por dois defeitos: a GhostCLI descarta a imagem sem avisar (6 modelos responderam "sem imagem") e o Gemini responde na escala 0..1000, que o zylos lia como pixels. Corrigido (pedido e conversão em 0..1000; `{"sem_imagem": true}` vira erro). Rodada 2 com `gemini-2.5-flash`: 11 de 12 pontos certos, 1 duvidoso ("a paleta de cores" apontou o botão de editar cores), 0 errados; 3 de 3 "não encontrei" corretos; 2,6 s por busca. Com a GhostCLI (Sonnet 5.5): 15 de 15 buscas dão o erro "o modelo não recebeu o print" em vez de ponto inventado. Falta provar: outro modelo com visão, o clique em si.
 - Revisão dos commits da escala e do exemplo por gpt-6-astra (GhostCLI; a escrita foi do Claude): aplicados `sem_imagem` antes de `nao_encontrado`, print vazio vira erro e o juiz do exemplo compara a primeira palavra; descartados borda 1000 (já vira o último pixel) e aspas na descrição (o pedido é texto, não JSON).
+
+### 2026-12-22 — F79 (plano): lições da construção e novidades do Claude
+
+- ✅ Lições registradas na construção e novidades oficiais do Claude Code e do Claude Desktop comparadas com o código do master `8447a493` e com o plano F13 a F78; ficaram só os itens sem código e sem fase.
+- ✅ Repetição com o plano conferida pelo Fable 5.2 via GhostCLI: nenhum item igual; os parecidos entraram como delta (39.13, 39.15, 59.1, 65.2, 34.12, 78.13).
+- ✅ Texto da fase revisado pelo Fable 5.2: 6 apontamentos aplicados (79.1, 79.3, 79.6, 79.9, 79.10 e 79.14).
+- Aprovada pelo Victor em 2026-12-22 (17 itens, os 9 P1 primeiro). Plano em `docs/PLANO-100.md` (F79) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-22 — F78 (46 links): implementação
+
+- 🟡 78.1 Jurisprudência do TJES com inteiro teor (`zylos-juridico/tjes.rs`, `zylos jurisprudencia`): 5 bases, por palavra, processo ou período, com recibo de saída, retomada e a fonte em cada decisão. O tribunal respondeu do PC em 22/12 (12 consultas, sem bloqueio); consulta malformada lá não dá erro, por isso é conferida aqui. Falta a busca real com o comando.
+- 🟡 78.2 Pesquisa grande dividida por data (`zylos-juridico/divisao.rs`): portal falso com teto devolve o total exato, com retomada, prazo e motivo de cada falha. Usada pela 78.1; falta o uso real.
+- 🟡 78.3 Prescrição e decadência (`prescricao.rs`, `prescricao_regras.rs`, `zylos prescricao`): prazos do Código Civil e da Lei 15.040/2024 conferidos no Planalto. Falta o Victor conferir os casos como advogado.
+- 🟡 78.4 Apoio da citação (`apoio.rs`, `zylos sustenta`): outro modelo diz se a decisão sustenta a tese, com trecho literal conferido no texto. Falta rodada com modelo real.
+- 🟡 78.5 AG-UI 1.0 (`agui_oficial.rs`, `agui_api.rs`): pausa, retomada, cancelamento, subagente e uso de tokens; o cliente oficial `@ag-ui/client` pausa, aprova e continua (`sdk/typescript/agui/teste/compat.mjs`). Clientes antigos recebem o mesmo de antes.
+- 🟡 78.6 Clique com resultado esperado (`computador/esperado.rs`): confirmado, contrariado ou incerto; contrariado para a sequência; a intenção conta para pedir aprovação. Falta rodada no PC.
+- 🟡 78.7 Campo relido depois de digitar (`conferir_digitado.rs`): corrige só letras embaralhadas; valor de senha não vai para o rastro. Falta rodada em sites reais.
+- 🟡 78.8 Revisor com menos alarme falso (`exclusoes.rs`, `releitura.rs`): exclusões por tipo de arquivo, ligadas; segunda leitura com o arquivo inteiro, desligada de fábrica. Medida em 24 achados com resposta conhecida (Opus 5.5): tirou 4 dos 16 falsos, mas perdeu 1 dos 8 defeitos reais (a primeira instrução perdia 2 de 6). Só liga quando não perder nenhum.
+- ✅ 78.9 Escolha da skill certa (`escolha.rs`, `skills/exemplos-escolha.jsonl`): portão no CI; skill nova que piora o acerto não entra.
+- 🟡 78.10 Sala de reunião com internet ruim (`live-comm/salas.rs`, `cockpit/sala.rs`, `tests/zylos-rede-ruim`): volta sozinha com passe de uso único por 2 minutos; em rede simulada, 20 s sem rede voltam em 1,6 s e a troca de Wi-Fi para 4G em 23 s. Falta reunião real.
+- 🟡 78.11 Busca com variantes da pergunta (`zylos-rag/indice.rs`, `evals/rag/variantes.jsonl`): medida em 200 perguntas e deixada desligada. Acerto nos 5 primeiros: simples 88,0%, palavras 89,5%, sentido 87,5%, resposta imaginada 87,0%, todas 89,5%. O ganho de palavras é de 3 perguntas (5 ganhas e 2 perdidas), dentro do acaso, e cada busca custaria mais uma chamada de modelo.
+- 🟡 78.13 Gatilhos de fim de processo e de texto na saída (`fluxos/gatilhos.rs`, `ferramentas/fundo.rs`): o bot acorda uma vez só. Falta rodada real.
+- ✅ 78.14 Desenho SVG conferido ao gravar (`ferramentas/diagrama`): acha cada defeito plantado e devolve a nota ao bot.
+- ⬜ 78.12 Portão da especulação no motor local: espera a 68.8 (ainda não há crate do motor local) e a medição na placa do PC.
+- ✅ 78.15 Piloto de repositório em skills (medido, não vira função): 48 perguntas sobre patchbay, str0m e qmd, sempre com o mesmo tanto de material. Acertos: 4 sem material, 39 com a busca comum no código e 41 com as skills. A regra fixada antes pedia 10 pontos a mais e nenhum repositório pior; deu 4 pontos, e no str0m as skills perderam (13 contra 16).
+- Revisão por outro modelo (GhostCLI): Opus 5.5 e GPTAstra, conforme quem escreveu; achados conferidos no código antes de aplicar.

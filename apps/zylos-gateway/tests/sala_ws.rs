@@ -51,12 +51,24 @@ fn do_link(link: &Value) -> (String, String) {
 }
 
 async fn entrar(porta: u16, link: &Value, nome: &str) -> Ws {
-    let (caminho, convite) = do_link(link);
-    let url = format!("ws://127.0.0.1:{porta}{caminho}");
-    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let (_, convite) = do_link(link);
     let entrada = json!({ "tipo": "entrar", "convite": convite, "nome": nome });
+    abrir(porta, link, entrada).await
+}
+
+async fn abrir(porta: u16, link: &Value, entrada: Value) -> Ws {
+    let url = format!("ws://127.0.0.1:{porta}{}", do_link(link).0);
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
     ws.send(Message::Text(entrada.to_string())).await.unwrap();
     ws
+}
+
+/// F78.10: o passe que chega logo depois do `aprovado`.
+async fn passe(ws: &mut Ws) -> Value {
+    let msg = ws.next().await.unwrap().unwrap();
+    let v: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+    assert_eq!(v["tipo"], "passe", "{v}");
+    v["passe"].clone()
 }
 
 async fn receber(ws: &mut Ws) -> Value {
@@ -69,7 +81,7 @@ async fn receber(ws: &mut Ws) -> Value {
         if let Message::Text(t) = msg {
             let v: Value = serde_json::from_str(&t).unwrap();
             // F49.12: o dono recebe os preços ao entrar; estes testes não olham custo.
-            if v["tipo"] != "precos" {
+            if v["tipo"] != "precos" && v["tipo"] != "passe" {
                 return v;
             }
         }
@@ -127,6 +139,7 @@ async fn convidado_so_recebe_sinal_depois_de_aprovado() {
     let aprovado = receber(&mut cliente).await;
     assert_eq!(aprovado["tipo"], "aprovado");
     assert_eq!(aprovado["participantes"][0]["id"], id_dono.as_str());
+    let passe = passe(&mut cliente).await;
 
     mandar(
         &mut dono,
@@ -149,6 +162,18 @@ async fn convidado_so_recebe_sinal_depois_de_aprovado() {
     drop(cliente);
     let saiu = receber(&mut dono).await;
     assert_eq!(saiu, json!({ "tipo": "saiu", "id": id_cliente }));
+
+    // F78.10: com o passe ele volta direto, uma vez só.
+    let voltar = json!({ "tipo": "voltar", "passe": passe });
+    let mut cliente = abrir(porta, &convite["link"], voltar.clone()).await;
+    assert_eq!(receber(&mut cliente).await["tipo"], "aprovado");
+    let entrou = receber(&mut dono).await;
+    assert_eq!(
+        (&entrou["tipo"], &entrou["nome"]),
+        (&json!("entrou"), &json!("Cliente"))
+    );
+    let mut copia = abrir(porta, &convite["link"], voltar).await;
+    assert_eq!(receber(&mut copia).await["tipo"], "erro");
 }
 
 #[tokio::test]

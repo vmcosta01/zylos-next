@@ -1,0 +1,35 @@
+{"pedido": "preciso definir o DoD desta spec, o que fica fora do escopo", "certa": "acceptance-criteria-author"}
+{"pedido": "quem pode fazer o quê: papéis e permissões do servidor", "certa": "access-control-author"}
+{"pedido": "cria um AGENTS.md com as regras do repositório", "certa": "agents-rules-author"}
+{"pedido": "configure alerts and metrics for anomaly detection", "certa": "aiops-observability"}
+{"pedido": "valida esta entrega contra os princípios anti-slop", "certa": "anti-slop-filter"}
+{"pedido": "descreva a jornada do usuário e os estados de cada tela", "certa": "app-flow-author"}
+{"pedido": "documenta a arquitetura com UML e as decisões técnicas", "certa": "architecture-author"}
+{"pedido": "quero um agente sentinela fazendo monitoramento todo dia", "certa": "continuous-monitoring"}
+{"pedido": "como o agente pai delega e passa o bastão a cada subagente", "certa": "coordenar-subagentes"}
+{"pedido": "monta um dashboard com métricas em tempo real", "certa": "dashboard-author"}
+{"pedido": "define os tokens de cor e o design system", "certa": "design-system-author"}
+{"pedido": "escreve o handoff desta fase para quem continuar", "certa": "handoff-author"}
+{"pedido": "plano de implementação dividido em fases com gates", "certa": "implementation-plan-author"}
+{"pedido": "faz uma auditoria isolada, sem contexto, tentando refutar", "certa": "isolated-audit"}
+{"pedido": "prova por mutação que o teste morde", "certa": "mordida-protocol"}
+{"pedido": "playbook estratégico com matriz RACI", "certa": "playbook-author"}
+{"pedido": "POP do componente com rollback", "certa": "pop-author"}
+{"pedido": "procedimento de tuning e benchmark com alvo medido", "certa": "pot-author"}
+{"pedido": "escreve o PRD antes de codar", "certa": "prd-author"}
+{"pedido": "segue o ciclo de ler, fazer e atualizar os docs em toda tarefa", "certa": "professional-loop"}
+{"pedido": "cria o MEMORY.md e o DECISIONS.md do projeto", "certa": "project-memory-author"}
+{"pedido": "scaffold padrão da estrutura do projeto", "certa": "project-structure-author"}
+{"pedido": "aplica os templates de revisão do manifesto", "certa": "review-prompts"}
+{"pedido": "gera um runbook reutilizável com vários agentes", "certa": "runbook-builder"}
+{"pedido": "design a SOAR workflow with event schemas", "certa": "soar-orchestration"}
+{"pedido": "SOP com cross-linking e estrutura obrigatória", "certa": "sop-author"}
+{"pedido": "spec técnica granular antes de gerar o código", "certa": "spec-author"}
+{"pedido": "pipeline de deploy com preview, QA e prod", "certa": "staged-deploy-author"}
+{"pedido": "decompõe esta tarefa em subagentes com um só escritor", "certa": "subagent-driven-dev"}
+{"pedido": "checklist de testes por tipo no TESTING.md", "certa": "testing-checklist-author"}
+{"pedido": "construir a interface web com HTML e CSS atuais", "certa": "web-moderna"}
+{"pedido": "parse my bank OFX export and categorize the transactions", "certa": "finance-csv"}
+{"pedido": "exa semantic search about this topic", "certa": "web-research-exa"}
+{"pedido": "web scraping de uma página com firecrawl", "certa": "web-research-firecrawl"}
+{"pedido": "parallel AI search for sources", "certa": "web-research-parallel"}

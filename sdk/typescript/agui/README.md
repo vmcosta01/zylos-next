@@ -57,23 +57,26 @@ export default function Pagina() {
 ## Só com o `@ag-ui/client`
 
 ```ts
-import { agenteZylos, decidir } from "@zylos/agui";
+import { agenteZylos } from "@zylos/agui";
 
 const agente = agenteZylos({ gateway: "http://localhost:3000", bot: "assistente", estado: { tema: "claro" } });
 agente.addMessage({ id: "1", role: "user", content: "Mude o tema" });
-await agente.runAgent({}, {
-  onCustomEvent: ({ event }) => {
-    if (event.name === "zylos.aprovacao_pendente") decidir({ gateway: "http://localhost:3000" }, event.value, true);
-  },
-});
+await agente.runAgent();
+// O bot parou para pedir aprovação? A resposta vai num pedido novo.
+for (const pausa of agente.pendingInterrupts) {
+  await agente.runAgent({ resume: [{ interruptId: pausa.id, status: "resolved", payload: { approved: true } }] });
+}
 console.log(agente.state.tema);
 ```
+
+Isso é o AG-UI 1.0 (`@ag-ui/client` 1.0 ou mais novo). Com um cliente mais antigo o fluxo fica
+aberto durante a pausa: ouça `zylos.aprovacao_pendente` em `onCustomEvent` e chame `decidir`.
 
 ## Teste de compatibilidade
 
 `teste/compat.mjs` (cliente `@ag-ui/client`) e `teste/copilotkit.mjs` (`CopilotRuntime` +
-`CopilotKitCore`, o núcleo do `<CopilotKit>`) rodam contra o gateway de teste com o bot
-`copiloto` e o provedor falso:
+`CopilotKitCore`, o núcleo do `<CopilotKit>`) rodam contra o gateway de teste com os bots
+`copiloto` e `cauteloso` e o provedor falso:
 
 ```bash
 cargo run -p zylos-e2e --example modelo_falso -- 8790 &

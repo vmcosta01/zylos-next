@@ -11,6 +11,9 @@
 //! - F49.10: logo antes do `aprovado`, quem entra recebe `{"tipo":"ice",…}` com o STUN/TURN
 //!   embutido ([`crate::sala_turn`]) e credenciais de vida curta, para funcionar fora da
 //!   mesma rede. O TURN só sobe (na 1ª entrada) se `ZYLOS_TURN_IP_PUBLICO` estiver definida.
+//! - F78.10: logo depois do `aprovado` vem `{"tipo":"passe","passe":"…"}`. Se a conexão cair,
+//!   `{"tipo":"voltar","passe":"…"}` como 1ª mensagem devolve a pessoa à chamada por até 2
+//!   minutos, uma vez, sem gastar o convite nem pedir nova aprovação.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -678,8 +681,15 @@ impl SalasApi {
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
     /// quem foi aprovado recebe antes os servidores ICE, com credencial só dele.
     fn entregar(&self, sala: &str, envios: Envios, turn: Option<&Turn>) {
+        // Antes de travar as conexões: as duas travas nunca ficam presas juntas aqui.
+        let mut passes: HashMap<String, String> = envios
+            .iter()
+            .filter(|(_, aviso)| matches!(aviso, Aviso::Aprovado { .. }))
+            .filter_map(|(id, _)| Some((id.clone(), self.salas().passe_de_volta(sala, id)?)))
+            .collect();
         let conexoes = travar(&self.conexoes);
         for (destino, aviso) in envios {
+            let passe = passes.remove(&destino);
             let Some(tx) = conexoes.get(&(sala.to_string(), destino)) else {
                 continue;
             };
@@ -708,6 +718,9 @@ impl SalasApi {
                 let _ = tx.send(texto(&precos_json(precos())));
             }
             let _ = tx.send(texto(&aviso));
+            if let Some(passe) = passe {
+                let _ = tx.send(texto(&json!({ "tipo": "passe", "passe": passe })));
+            }
             if aviso == Aviso::Recusado {
                 let _ = tx.send(Message::Close(None));
             }
@@ -946,7 +959,14 @@ enum PedidoAta {
 #[derive(Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 enum Entrada {
-    Entrar { convite: String, nome: String },
+    Entrar {
+        convite: String,
+        nome: String,
+    },
+    /// F78.10: quem caiu volta com o passe que recebeu ao ser aprovado.
+    Voltar {
+        passe: String,
+    },
 }
 
 /// Próxima mensagem de texto do cliente; `None` quando a conexão acaba.
@@ -1140,6 +1160,19 @@ fn sinal_sfu(
     sfu.enviar(comando);
 }
 
+/// F78.10: fecha a conexão antiga de quem voltou, se o servidor ainda a tinha por viva.
+fn desligar(api: &SalasApi, sala: &str, id: &str) {
+    if let Some(tx) = travar(&api.conexoes).remove(&(sala.to_string(), id.to_string())) {
+        let _ = tx.send(Message::Close(None));
+    }
+    if let Some(sfu) = api.sfu() {
+        sfu.enviar(Comando::Sair {
+            sala: sala.to_string(),
+            pessoa: id.to_string(),
+        });
+    }
+}
+
 /// Trata a 1ª mensagem: registra a conexão e entrega os avisos da entrada.
 fn entrar(
     api: &SalasApi,
@@ -1149,13 +1182,22 @@ fn entrar(
     tx: &mpsc::UnboundedSender<Message>,
     turn: Option<&Turn>,
 ) -> Result<String, String> {
-    let Ok(Entrada::Entrar { convite, nome }) = serde_json::from_str::<Entrada>(t) else {
-        return Err(r#"envie primeiro {"tipo":"entrar","convite":"…","nome":"…"}"#.to_string());
+    let agora = Utc::now();
+    let (id, envios) = match serde_json::from_str::<Entrada>(t) {
+        Ok(Entrada::Entrar { convite, nome }) => {
+            let entrou = api.salas().entrar(sala, &convite, &nome, origem, agora);
+            entrou.map_err(|e| e.to_string())?
+        }
+        Ok(Entrada::Voltar { passe }) => {
+            let voltou = api.salas().voltar(sala, &passe, agora);
+            let (id, antigo, envios) = voltou.map_err(|e| e.to_string())?;
+            desligar(api, sala, &antigo);
+            (id, envios)
+        }
+        Err(_) => {
+            return Err(r#"envie primeiro {"tipo":"entrar","convite":"…","nome":"…"}"#.into());
+        }
     };
-    let entrou = api
-        .salas()
-        .entrar(sala, &convite, &nome, origem, Utc::now());
-    let (id, envios) = entrou.map_err(|e| e.to_string())?;
     travar(&api.conexoes).insert((sala.to_string(), id.clone()), tx.clone());
     api.entregar(sala, envios, turn);
     Ok(id)

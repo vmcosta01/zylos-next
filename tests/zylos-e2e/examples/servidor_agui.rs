@@ -1,4 +1,4 @@
-//! O gateway com o bot `copiloto`, para testar clientes AG-UI de verdade (F25.1j): o
+//! O gateway com os bots `copiloto` e `cauteloso`, para testar clientes AG-UI de verdade (F25.1j): o
 //! `@ag-ui/client` oficial e o runtime do CopilotKit em `sdk/typescript/agui/teste`.
 //!
 //! `cargo run -p zylos-e2e --example modelo_falso -- 8790 &`
@@ -33,6 +33,11 @@ async fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&b)?;
     std::fs::write(b.join("bot.toml"), "provedor = \"falso\"\nmodelo = \"m\"\n")?;
     std::fs::write(b.join("ALMA.md"), "[papel:copiloto] Você ajuda na tela.")?;
+    // F78.5: para a pausa oficial, um bot que pede aprovação antes da conta.
+    let c = p.join("bots").join("cauteloso");
+    std::fs::create_dir_all(&c)?;
+    std::fs::write(c.join("bot.toml"), "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\", \"humano.*\"]\n\n[aprovacao]\nsempre = [\"matematica.calcular\"]\n")?;
+    std::fs::write(c.join("ALMA.md"), "[papel:copiloto] Você confere antes.")?;
     let cfg = Config {
         pasta_bots: p.join("bots"),
         arquivo_chaves: p.join(".env"),

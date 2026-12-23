@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::achados::{self, Achado, Leitura};
 use crate::estado::{AchadoResolvido, Estado};
+use crate::exclusoes::Excluido;
 use crate::modelo::ArquivoMudado;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +58,9 @@ pub struct Parecer {
     /// Ids de achados abertos que este revisor diz que o commit corrigiu (F58.9).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resolvidos: Vec<String>,
+    /// F78.8: alarmes falsos tirados pelo filtro fixo ou pela releitura, para a pessoa ver.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub descartados: Vec<Excluido>,
 }
 
 impl Parecer {
@@ -94,6 +98,7 @@ impl Parecer {
             modelo,
             veredito,
             resolvidos,
+            descartados: Vec::new(),
         }
     }
 
@@ -146,14 +151,15 @@ fn juntar_copias(papel: Papel, modelo: String, mut copias: Vec<Parecer>) -> Pare
             resolvidos.push(id.clone());
         }
     }
-    Parecer::de_leitura(
-        papel,
-        modelo,
-        Leitura::Revisado {
-            achados,
-            resolvidos,
-        },
-    )
+    let descartados = copias.into_iter().flat_map(|p| p.descartados).collect();
+    let leitura = Leitura::Revisado {
+        achados,
+        resolvidos,
+    };
+    Parecer {
+        descartados,
+        ..Parecer::de_leitura(papel, modelo, leitura)
+    }
 }
 
 /// Teto de caracteres do diff mandado aos revisores.
@@ -183,7 +189,7 @@ pub struct PedidoRevisao {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instrucoes: Vec<String>,
     /// 54.7: conteúdo dos arquivos mudados no head (caminho, texto), para conferir âncoras e
-    /// citações dos achados. Não vai ao revisor.
+    /// citações dos achados. Só vai ao revisor na releitura (F78.8), mascarado.
     #[serde(skip)]
     pub conteudos: Vec<(String, String)>,
 }
@@ -528,6 +534,7 @@ fn pulado(papel: Papel, modelo: String, motivo: MotivoPulo) -> Parecer {
         modelo,
         veredito: Veredito::Pulado { motivo },
         resolvidos: Vec::new(),
+        descartados: Vec::new(),
     }
 }
 
@@ -762,6 +769,7 @@ mod testes {
                 modelo: self.modelo(papel),
                 veredito,
                 resolvidos: vec![],
+                descartados: vec![],
             };
             (parecer, custo)
         }
@@ -1448,6 +1456,7 @@ mod testes {
                 modelo: self.modelo(papel),
                 veredito,
                 resolvidos: vec![],
+                descartados: vec![],
             };
             (parecer, 0.0)
         }
@@ -1499,6 +1508,7 @@ mod testes {
             modelo: "modelo-b".into(),
             veredito: Veredito::Aprova,
             resolvidos: vec![],
+            descartados: vec![],
         };
         let p = juntar_copias(
             Papel::Auditor,

@@ -81,6 +81,7 @@ members = [
     "crates/zylos-vlm-ocr",
     "crates/zylos-terminais",
     "tests/zylos-e2e",
+    "tests/zylos-rede-ruim",
     "xtask",
 ]
 # F24: crates sem dono foram movidos para arquivo/crates/ (fora da compilação; ver arquivo/README.md).

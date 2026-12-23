@@ -1,7 +1,7 @@
 {
   "name": "web-research-exa",
   "version": "1.0.0",
-  "description": "Exa semantic search adapter with zylos-proof grounding pipeline",
+  "description": "Exa semantic search: finds pages by meaning, not by keyword, and proves the source",
   "provider": "exa",
   "api_base": "https://api.exa.ai/v1",
   "auth": "bearer_token",

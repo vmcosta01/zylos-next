@@ -1,0 +1,26 @@
+[package]
+name = "zylos-rede-ruim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "F78.10: a sala de reunião em redes simuladas (Wi-Fi fraco, 4G, roteador, queda)"
+
+# Tudo só no Linux: o patchbay monta as redes com namespaces do kernel.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+futures-util = "0.3"
+patchbay = "0.8.0"
+serde_json = { workspace = true }
+str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
+tokio = { workspace = true, features = ["full"] }
+tokio-tungstenite = "0.24"
+tower = { workspace = true }
+zylos-gateway = { path = "../../apps/zylos-gateway" }
+
+[[test]]
+name = "sala"
+harness = false
+
+[lints]
+workspace = true

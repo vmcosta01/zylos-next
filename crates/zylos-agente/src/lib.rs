@@ -16,6 +16,7 @@ pub mod ablacao;
 pub mod achar_na_tela;
 pub mod afiar;
 pub mod agui;
+pub mod agui_oficial;
 pub mod ajudantes;
 pub mod alvo_aprovado;
 pub mod analise_spec;

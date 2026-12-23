@@ -509,6 +509,7 @@ mod tests {
 /// Marcador a partir da revisão dupla da fila (autor + auditor, F39.9/39.10). Parecer pulado
 /// vira "precisa discutir" com o motivo, para o check não aceitar revisão que não houve.
 pub fn de_registro(reg: &crate::revisao::RegistroRevisao, arquivos: &[String]) -> Marcador {
+    use crate::exclusoes::Excluido;
     use crate::revisao::{MotivoPulo, Veredito};
     let revisores: Vec<RevisorMarcador> = [&reg.autor, &reg.auditor]
         .into_iter()
@@ -530,10 +531,12 @@ pub fn de_registro(reg: &crate::revisao::RegistroRevisao, arquivos: &[String]) -
                     }],
                 ),
             };
+            // F78.8: o alarme falso que saiu do caminho continua no relatório.
+            let descartados = p.descartados.iter().map(Excluido::resumo);
             RevisorMarcador {
                 modelo: p.modelo.clone(),
                 veredito,
-                pontos,
+                pontos: pontos.into_iter().chain(descartados).collect(),
             }
         })
         .collect();
@@ -570,6 +573,7 @@ mod testes_registro {
             modelo: modelo.into(),
             veredito: Veredito::Aprova,
             resolvidos: vec![],
+            descartados: vec![],
         };
         let reg = RegistroRevisao {
             filtrados_por_licao: 0,
