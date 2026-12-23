@@ -741,7 +741,7 @@ pub fn ChatPanel() -> impl IntoView {
     let coluna_ref = NodeRef::<leptos::html::Div>::new();
     let janela = RwSignal::new(None::<crate::lista_virtual::Janela>);
     let alturas = StoredValue::new(crate::lista_virtual::Alturas::nova(ALTURA_ESTIMADA));
-    let seguir = StoredValue::new(crate::lista_virtual::Seguir::Fim);
+    let rolagem_da_lista = StoredValue::new(crate::lista_virtual::Rolagem::nova());
     let ancora = StoredValue::new(None::<crate::lista_virtual::Ancora>);
     // Onde a pessoa está e quais mensagens desenhar; não mexe na rolagem.
     let olhar = move || {
@@ -784,7 +784,7 @@ pub fn ChatPanel() -> impl IntoView {
             }
         });
         let caixa = super::rolagem_chat::Caixa::de(&rol);
-        match (seguir.get_value(), ancora.get_value()) {
+        match (rolagem_da_lista.get_value().seguir, ancora.get_value()) {
             (crate::lista_virtual::Seguir::Fim, _) => caixa.ao_fim(),
             (crate::lista_virtual::Seguir::Livre, Some(a)) => {
                 let (agora, _) = caixa.geometria(&origem);
@@ -793,14 +793,13 @@ pub fn ChatPanel() -> impl IntoView {
             }
             _ => {}
         }
+        let (posicao, _) = caixa.geometria(&origem);
+        rolagem_da_lista.update_value(|r| r.rolamos(posicao));
         olhar();
     };
     let depois_de_desenhar = move || {
         request_animation_frame(ajustar);
     };
-    // Última posição vista no evento de rolagem: só sai de "seguir o fim" quem subiu. O evento
-    // de uma descida nossa pode chegar depois de a resposta crescer, e aí já não estaria no fim.
-    let ultima_rolagem = StoredValue::new(0.0f64);
     let ao_rolar = move || {
         let (Some(rol), Some(col)) = (scroll_ref.get_untracked(), coluna_ref.get_untracked())
         else {
@@ -811,9 +810,7 @@ pub fn ChatPanel() -> impl IntoView {
         };
         let caixa = super::rolagem_chat::Caixa::de(&rol);
         let (rolagem, _) = caixa.geometria(&origem);
-        let subiu = rolagem < ultima_rolagem.get_value() - 1.0;
-        ultima_rolagem.set_value(rolagem);
-        seguir.update_value(|s| *s = s.apos_rolar(subiu, caixa.no_fim()));
+        rolagem_da_lista.update_value(|r| r.evento(rolagem, caixa.no_fim()));
         olhar();
     };
     let _rolar_pagina = window_event_listener(leptos::ev::scroll, move |_| ao_rolar());
@@ -827,7 +824,7 @@ pub fn ChatPanel() -> impl IntoView {
             )
         });
         if n > mensagens_antes.get_value() && ultima_da_pessoa {
-            seguir.set_value(crate::lista_virtual::Seguir::Fim);
+            rolagem_da_lista.update_value(|r| r.seguir = crate::lista_virtual::Seguir::Fim);
         }
         mensagens_antes.set_value(n);
         // Um pedido de aprovação ou uma pergunta do bot também descem a tela: a caixa de
@@ -837,7 +834,7 @@ pub fn ChatPanel() -> impl IntoView {
                 .is_some_and(|l| l.aprovacao.is_some() || l.pergunta.is_some())
         });
         if pausa {
-            seguir.set_value(crate::lista_virtual::Seguir::Fim);
+            rolagem_da_lista.update_value(|r| r.seguir = crate::lista_virtual::Seguir::Fim);
         }
         // A resposta crescendo também mexe nas alturas.
         let _ = live.with(|l| l.as_ref().map(|l| (l.texto.len(), l.ferramentas.len())));

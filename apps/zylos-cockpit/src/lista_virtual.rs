@@ -145,6 +145,35 @@ impl Seguir {
     }
 }
 
+/// Se a lista segue o fim e a última posição conhecida dela, para saber quem subiu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rolagem {
+    pub seguir: Seguir,
+    ultima: f64,
+}
+
+impl Rolagem {
+    pub fn nova() -> Self {
+        Rolagem {
+            seguir: Seguir::Fim,
+            ultima: 0.0,
+        }
+    }
+
+    /// A lista foi rolada por nós. Anota na hora: o navegador junta num evento só a nossa
+    /// descida e a subida da pessoa no mesmo quadro, e sem isto a subida se perdia.
+    pub fn rolamos(&mut self, posicao: f64) {
+        self.ultima = posicao;
+    }
+
+    /// Chegou um evento de rolagem.
+    pub fn evento(&mut self, posicao: f64, no_fim: bool) {
+        let subiu = posicao < self.ultima - 1.0;
+        self.ultima = posicao;
+        self.seguir = self.seguir.apos_rolar(subiu, no_fim);
+    }
+}
+
 /// O item no topo da área visível e quanto dele já passou: é o que fica parado na tela.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ancora {
@@ -236,6 +265,20 @@ mod testes {
         assert_eq!(Seguir::Fim.apos_rolar(false, false), Seguir::Fim);
         // Quem já estava lendo acima continua parado.
         assert_eq!(Seguir::Livre.apos_rolar(false, false), Seguir::Livre);
+    }
+
+    #[test]
+    fn subida_no_mesmo_quadro_da_nossa_descida_conta() {
+        // Descemos até 900 e a pessoa subiu ao começo antes do primeiro evento.
+        let mut r = Rolagem::nova();
+        r.rolamos(900.0);
+        r.evento(0.0, false);
+        assert_eq!(r.seguir, Seguir::Livre);
+        // Só a nossa descida, com a resposta crescendo antes do evento: continua seguindo.
+        let mut r = Rolagem::nova();
+        r.rolamos(900.0);
+        r.evento(900.0, false);
+        assert_eq!(r.seguir, Seguir::Fim);
     }
 
     #[test]
