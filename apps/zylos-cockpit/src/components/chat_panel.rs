@@ -307,6 +307,7 @@ fn motivo_da_recusa(status: u16, corpo: &str) -> String {
     serde_json::from_str::<serde_json::Value>(corpo)
         .ok()
         .and_then(|v| v["detail"].as_str().map(str::to_string))
+        .filter(|motivo| !motivo.trim().is_empty())
         .unwrap_or_else(|| format!("HTTP {status}: {corpo}"))
 }
 

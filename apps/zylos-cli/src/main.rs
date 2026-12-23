@@ -506,8 +506,18 @@ const TEMPO_BOT: std::time::Duration = std::time::Duration::from_secs(130);
 
 #[derive(Subcommand)]
 enum ConfigAction {
-    /// Display current effective configuration
-    Show,
+    /// O modelo, o raciocínio e o modo rápido em uso por bot, e de onde veio cada valor
+    Show {
+        /// Só este bot
+        #[arg(long, conflicts_with_all = ["projeto", "conversa"])]
+        bot: Option<String>,
+        /// Uma conversa de projeto (com --conversa)
+        #[arg(long, requires = "conversa")]
+        projeto: Option<String>,
+        /// O número da conversa no projeto
+        #[arg(long, requires = "projeto")]
+        conversa: Option<u64>,
+    },
     /// Validate a config file without applying it
     Validate { path: String },
 }
@@ -638,6 +648,9 @@ async fn principal() -> Result<()> {
         .init();
 
     let mut cli = Cli::parse();
+    // F54.3: os recibos da linha de comando vão para o mesmo livro do gateway.
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    zylos_egress::recibo::instalar_no_primeiro_envio(casa.join(zylos_egress::recibo::ARQUIVO));
     let url_explicita = cli.gateway_url.is_some()
         || std::env::var("ZYLOS_GATEWAY_URL")
             .map(|v| !v.trim().is_empty())
@@ -735,7 +748,19 @@ async fn principal() -> Result<()> {
             TaskAction::Cancel { id } => cmd_task_cancel(&client, &gateway_url, &id).await?,
         },
         Commands::Config { action } => match action {
-            ConfigAction::Show => cmd_config_show(&client, &gateway_url).await?,
+            ConfigAction::Show {
+                bot,
+                projeto,
+                conversa,
+            } => {
+                let formatar = if cli.format == "json" {
+                    |v: &Value| v.to_string()
+                } else {
+                    texto_da_configuracao
+                };
+                let caminho = caminho_da_configuracao(bot, projeto, conversa);
+                cmd_provedores(&gateway_url, &caminho, formatar).await?
+            }
             ConfigAction::Validate { path } => cmd_config_validate(&path)?,
         },
         Commands::Soar { action } => match action {
@@ -1418,20 +1443,40 @@ async fn cmd_task_cancel(client: &reqwest::Client, base: &str, id: &str) -> Resu
     handle_response(resp, "execução cancelada").await
 }
 
-async fn cmd_config_show(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/gateway/health"))
-        .send()
-        .await
-        .context("Cannot reach gateway for config inspection")?;
+fn caminho_da_configuracao(
+    bot: Option<String>,
+    projeto: Option<String>,
+    conversa: Option<u64>,
+) -> String {
+    let filtros = [
+        ("bot", bot),
+        ("projeto", projeto),
+        ("conversa", conversa.map(|c| c.to_string())),
+    ];
+    let filtros = filtros.iter().filter_map(|(k, v)| Some((k, v.as_ref()?)));
+    // Só para codificar os valores: o endereço é trocado pelo do gateway.
+    let url = reqwest::Url::parse_with_params("http://zylos/", filtros);
+    let consulta = url.ok().and_then(|u| u.query().map(str::to_string));
+    format!("configuracao?{}", consulta.unwrap_or_default())
+}
 
-    if resp.status().is_success() {
-        let body: Value = resp.json().await?;
-        println!("{}", serde_json::to_string_pretty(&body)?);
-    } else {
-        println!("Gateway returned HTTP {}", resp.status());
+/// A resposta de `GET /api/v1/configuracao`: um bloco por bot.
+fn texto_da_configuracao(v: &Value) -> String {
+    let bots = v["bots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if bots.is_empty() {
+        return "Nenhum bot instalado.".into();
     }
-    Ok(())
+    bots.iter()
+        .map(|b| {
+            let nome = b["nome"].as_str().unwrap_or("?");
+            let corpo = match b["problema"].as_str() {
+                Some(p) => format!("problema: {p}"),
+                None => b["texto"].as_str().unwrap_or("?").to_string(),
+            };
+            format!("{nome}\n  {}", corpo.replace('\n', "\n  "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn cmd_config_validate(path: &str) -> Result<()> {
@@ -1589,6 +1634,24 @@ fn print_json_or_table(value: &Value, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Aceite de 23/12 (F39.39): o comando só mostrava nome, situação e versão do serviço.
+    #[test]
+    fn config_show_diz_de_onde_veio_cada_valor() {
+        assert_eq!(caminho_da_configuracao(None, None, None), "configuracao?");
+        assert_eq!(
+            caminho_da_configuracao(None, Some("a&b".into()), Some(3)),
+            "configuracao?projeto=a%26b&conversa=3"
+        );
+        let v = serde_json::json!({"bots": [
+            {"nome": "ana", "texto": "modelo: p/m — do bot (bot.toml) (por bot ana)\nrápido: (nenhum definido)"},
+            {"nome": "bia", "problema": "bot.toml ilegível"}
+        ]});
+        assert_eq!(
+            texto_da_configuracao(&v),
+            "ana\n  modelo: p/m — do bot (bot.toml) (por bot ana)\n  rápido: (nenhum definido)\n\nbia\n  problema: bot.toml ilegível"
+        );
+    }
 
     #[test]
     fn erro_mostra_codigo_fixo_e_se_da_para_repetir() {

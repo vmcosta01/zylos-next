@@ -1378,6 +1378,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::acordar_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
+        .route(
+            "/configuracao",
+            get(crate::configuracao_api::get_configuracao),
+        )
         .route("/execucoes", get(get_execucoes))
         .route("/resumo", get(crate::meu_mes::get_resumo))
         .route(
@@ -5027,6 +5031,14 @@ async fn post_modo(
     let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
         return nao_encontrada(&id);
     };
+    // A execução aparece parada um pouco antes de a tarefa que pausou gravar o estado dela, que
+    // apagaria a troca: espera essa tarefa. Rodando, a vez fica presa, e o 409 sai na hora.
+    let parada = entrada.execucao.lock().is_ok_and(|e| e.estado.aguardando());
+    let _vez = if parada {
+        Some(entrada.vez.lock().await)
+    } else {
+        None
+    };
     let copia = match entrada.execucao.lock() {
         Ok(mut e) if e.estado.aguardando() => {
             if modo.afrouxa(e.aprovacao.modo) && !quem.papel_amplo() {
@@ -5049,8 +5061,8 @@ async fn post_modo(
         Err(_) => return nao_encontrada(&id),
     };
     if let Some(b) = st.banco.clone() {
-        let c = copia.clone();
-        tokio::task::spawn_blocking(move || b.salvar(&c));
+        // Ainda com a vez: a decisão que vier logo depois não grava antes desta.
+        let _ = tokio::task::spawn_blocking(move || b.salvar(&copia)).await;
     }
     Json(json!({"modo": modo, "descricao": modo.descricao()})).into_response()
 }
@@ -5447,6 +5459,39 @@ mod tests {
         let s = r.status();
         let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
         (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    /// Aceite de 23/12 (37.4): trocar o modo logo que a tarefa aparece parada respondia 200, e a
+    /// tarefa que pausou gravava o estado antigo por cima.
+    #[tokio::test]
+    async fn trocar_modo_espera_a_tarefa_que_pausou_gravar() {
+        let d = tempfile::tempdir().unwrap();
+        let st = estado(d.path());
+        let pedido = json!({"bot": "b", "sistema": "", "tarefa": "escreva dois arquivos"});
+        let mut e = Execucao::nova(serde_json::from_value(pedido).unwrap());
+        e.estado = EstadoExecucao::AguardandoAprovacao;
+        let antiga = e.clone();
+        let entrada = Arc::new(Entrada::nova(e, None, None, vec![]));
+        st.guardar(antiga.id.clone(), entrada.clone());
+        let app = create_execucoes_router(st)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+
+        let vez = entrada.vez.lock().await;
+        let rota = format!("/execucoes/{}/modo", antiga.id);
+        let troca =
+            tokio::spawn(async move { pedir(&app, "POST", &rota, json!({"modo": "plano"})).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        *entrada.execucao.lock().unwrap() = antiga;
+        drop(vez);
+
+        let (s, v) = troca.await.unwrap();
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let e = entrada.execucao.lock().unwrap();
+        assert_eq!(e.aprovacao.modo, zylos_agente::ModoPermissao::Plano);
+        assert!(e
+            .passos
+            .iter()
+            .any(|p| p.tipo == zylos_agente::TipoPasso::Modo));
     }
 
     #[tokio::test]

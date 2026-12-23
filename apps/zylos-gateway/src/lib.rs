@@ -33,6 +33,7 @@ pub mod comandos_api;
 pub mod composio_api;
 pub mod computer_view_api;
 pub mod config;
+mod configuracao_api;
 pub mod contrato_api;
 pub mod coordenador;
 pub mod correcao_api;

@@ -169,8 +169,15 @@ impl Fila {
     fn tirar(&self) -> (Vec<String>, Vec<Resposta>) {
         // Respostas antes dos motivos: quem empurrou os dois nunca fica sem resposta.
         let r = std::mem::take(&mut *self.respostas.lock().unwrap_or_else(|e| e.into_inner()));
-        let m = std::mem::take(&mut *self.motivos.lock().unwrap_or_else(|e| e.into_inner()));
-        (m, r)
+        let mut motivos = self.motivos.lock().unwrap_or_else(|e| e.into_inner());
+        let (noturna, outros): (Vec<_>, Vec<_>) = std::mem::take(&mut *motivos)
+            .into_iter()
+            .partition(|m| m == VOLTA_NOTURNA);
+        if outros.is_empty() {
+            return (noturna, r);
+        }
+        *motivos = noturna;
+        (outros, r)
     }
 
     fn vazia(&self) -> bool {
@@ -1708,6 +1715,16 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
     n
 }
 
+/// O motivo da volta noturna. Tem um turno só dele ([`Fila::tirar`]): junto de outro aviso, o
+/// "(sem resposta)" calava também o resultado que a pessoa esperava.
+const VOLTA_NOTURNA: &str =
+    "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
+     volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
+     deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
+     ou descarta, e nada é apagado. Fatos fixos da pessoa (fuso, idioma, linguagem, \
+     editor, formato de resposta) vão em projeto.perfil. Sem nada a mudar, responda \
+     só \"(sem resposta)\".";
+
 /// A volta noturna do curador de memória (32.6): uma vez por dia, a partir de
 /// `ZYLOS_CURADOR_HORA` (padrão 3, no fuso de `agora`), cada projeto que teve novidade no
 /// chat acorda o coordenador para revisar a memória com `projeto.propor_memoria`. Devolve
@@ -1724,11 +1741,11 @@ pub async fn volta_noturna(
     let mut n = 0;
     for (tenant, loja) in st.areas.empresas.todos_os_tenants() {
         for e in loja.listar() {
-            let novidade = loja.chat(&e.nome, None).last().map(|m| m.em.clone());
+            let chat = loja.chat(&e.nome, None);
             let ultima = loja.ultima_volta_noturna(&e.nome);
             if !zylos_empresa::projeto::volta_noturna_devida(
                 ultima.as_deref(),
-                novidade.as_deref(),
+                chat.iter().map(|m| m.em.as_str()),
                 agora,
                 hora,
             ) {
@@ -1745,18 +1762,7 @@ pub async fn volta_noturna(
                 dono: crate::empresas_api::dono_da_empresa(&loja, &e.nome),
                 papeis: vec![crate::identidade::Papel::Operador],
             };
-            acordar(
-                st,
-                &quem,
-                &e.nome,
-                "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
-                 volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
-                 deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
-                 ou descarta, e nada é apagado. Fatos fixos da pessoa (fuso, idioma, linguagem, \
-                 editor, formato de resposta) vão em projeto.perfil. Sem nada a mudar, responda \
-                 só \"(sem resposta)\"."
-                    .into(),
-            );
+            acordar(st, &quem, &e.nome, VOLTA_NOTURNA.into());
             n += 1;
         }
     }
@@ -4201,6 +4207,21 @@ mod tests {
         assert!(f.depois_da_volta(vec!["pedido".into()], true).is_empty());
         assert!(f.vazia());
         assert!(f.falhas.lock().unwrap().is_empty());
+    }
+
+    /// Aceite de 23/12: o fim da conversa caiu no turno da volta noturna, que manda responder
+    /// "(sem resposta)", e a pessoa não soube do resultado.
+    #[test]
+    fn volta_noturna_tem_um_turno_so_dela() {
+        let f = Fila::default();
+        let fim = "A conversa #1 terminou";
+        f.motivos
+            .lock()
+            .unwrap()
+            .extend([VOLTA_NOTURNA.to_string(), fim.to_string()]);
+        assert_eq!(f.tirar().0, [fim]);
+        assert_eq!(f.tirar().0, [VOLTA_NOTURNA]);
+        assert!(f.vazia());
     }
 
     #[test]

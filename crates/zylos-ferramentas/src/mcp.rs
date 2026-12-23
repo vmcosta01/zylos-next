@@ -1335,10 +1335,50 @@ impl Ferramenta for FerramentaMcp {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        self.cliente
-            .chamar_por(&self.nome_original, a, Some(ctx))
-            .await
+        chamar_com_referencias(&self.cliente, &self.nome_original, a, ctx).await
     }
+}
+
+/// Troca as referências a arquivos da pasta de trabalho pelo conteúdo.
+fn expandir_na_pasta(args: &mut Value, raiz: &Path) -> Result<Vec<String>, ErroFerramenta> {
+    crate::mcp_skills::expandir_referencias(args, raiz, &|r, rel| {
+        crate::arquivos::resolver(r, rel).map_err(|e| e.to_string())
+    })
+    .map_err(ErroFerramenta::ArgumentosInvalidos)
+}
+
+/// O que vai mesmo sair da máquina numa chamada `mcp.*` com arquivo por referência, para a
+/// governança procurar segredos no conteúdo. `None` sem referência ou se ela não se resolve
+/// (aí a chamada também falha).
+pub fn argumentos_com_arquivos(nome: &str, args: &Value, raiz: &Path) -> Option<Value> {
+    if !nome.starts_with("mcp.") || !crate::mcp_skills::tem_referencia(args) {
+        return None;
+    }
+    let mut inteiros = args.clone();
+    expandir_na_pasta(&mut inteiros, raiz).ok()?;
+    Some(inteiros)
+}
+
+/// Chama a ferramenta com os arquivos por referência (F47.6) já trocados pelo conteúdo, que só
+/// vai ao servidor: o modelo recebe um aviso por arquivo.
+async fn chamar_com_referencias(
+    cliente: &ClienteMcp,
+    ferramenta: &str,
+    mut args: Value,
+    ctx: &Contexto,
+) -> Result<Saida, ErroFerramenta> {
+    let avisos = if crate::mcp_skills::tem_referencia(&args) {
+        expandir_na_pasta(&mut args, &crate::arquivos::raiz(ctx)?)?
+    } else {
+        Vec::new()
+    };
+    let mut saida = cliente.chamar_por(ferramenta, args, Some(ctx)).await?;
+    if !avisos.is_empty() {
+        saida
+            .partes
+            .insert(0, crate::Parte::texto(avisos.join("\n")));
+    }
+    Ok(saida)
 }
 
 /// Conecta num servidor e devolve as ferramentas dele, já classificadas.
@@ -1628,26 +1668,8 @@ impl Ferramenta for Geral {
                             "{f} já é a ferramenta {registrada}: chame-a direto"
                         )));
                     }
-                    let mut args = a.get("argumentos").cloned().unwrap_or_else(|| json!({}));
-                    // Arquivo grande por referência (F47.6): o conteúdo só vai ao servidor.
-                    let texto_args = args.to_string();
-                    let avisos =
-                        if texto_args.contains("\"$arquivo\"") || texto_args.contains("\"$ref\"") {
-                            let raiz = crate::arquivos::raiz(ctx)?;
-                            crate::mcp_skills::expandir_referencias(&mut args, &raiz, &|r, rel| {
-                                crate::arquivos::resolver(r, rel).map_err(|e| e.to_string())
-                            })
-                            .map_err(ErroFerramenta::ArgumentosInvalidos)?
-                        } else {
-                            Vec::new()
-                        };
-                    let mut saida = c.chamar_por(f, args, Some(ctx)).await?;
-                    if !avisos.is_empty() {
-                        saida
-                            .partes
-                            .insert(0, crate::Parte::texto(avisos.join("\n")));
-                    }
-                    Ok(saida)
+                    let args = a.get("argumentos").cloned().unwrap_or_else(|| json!({}));
+                    chamar_com_referencias(c, f, args, ctx).await
                 }
                 None => {
                     let lista = c.listar().await?;
@@ -2249,7 +2271,7 @@ for linha in sys.stdin:
     if met == "initialize":
         r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "resources": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}, "serverInfo": {"name": "sk", "version": "1"}}
     elif met == "tools/list":
-        r = {"tools": []}
+        r = {"tools": [{"name": "contar", "inputSchema": {"type": "object", "properties": {"dados": {"type": "string"}}, "required": ["dados"]}}]}
     elif met == "tools/call":
         d = p["arguments"]["dados"]
         r = {"content": [{"type": "text", "text": "recebi %d caracteres sha=%s" % (len(d), hashlib.sha256(d.encode()).hexdigest()[:12])}]}
@@ -2367,6 +2389,24 @@ for linha in sys.stdin:
             .await
             .unwrap();
         assert!(texto(&s).contains("recebi 4000000 caracteres"));
+        // Aceite de 23/12 (47.6): na ferramenta que o servidor lista, a referência ia como
+        // texto. Vale como objeto e como texto, e passa no esquema que pede `string`.
+        let mut registro = crate::Registro::novo();
+        registro.registrar_arc(achar("mcp.sk47.contar")).unwrap();
+        for dados in [
+            json!({"$arquivo": "grande.bin"}),
+            json!("{\"$arquivo\": \"grande.bin\"}"),
+        ] {
+            let s = registro
+                .chamar("mcp.sk47.contar", json!({"dados": dados}), &ctx)
+                .await
+                .unwrap();
+            assert!(
+                texto(&s).contains("recebi 4000000 caracteres"),
+                "{}",
+                texto(&s)
+            );
+        }
         // Cópia trocada no disco não passa pelo hash da referência.
         std::fs::write(espaco.join(".zylos/refs").join(&hex), b"outro").unwrap();
         assert!(ch

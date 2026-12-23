@@ -1680,7 +1680,9 @@ async fn volta_noturna_propoe_memoria_e_aplicar_guarda_a_anterior() {
     )
     .await;
     assert!(s.is_success());
-    let noite = chrono::DateTime::parse_from_rfc3339("2026-12-03T23:00:00-03:00").unwrap();
+    // A mensagem é de agora; a volta que a revisa é a da noite seguinte.
+    let noite = (chrono::Utc::now() + chrono::Duration::days(1)).fixed_offset();
+    let noite = chrono::Timelike::with_hour(&noite, 23).unwrap();
     // Sem novidade no chat: nada.
     assert_eq!(
         zylos_gateway::coordenador::volta_noturna(&st, noite).await,

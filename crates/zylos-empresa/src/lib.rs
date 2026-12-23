@@ -646,9 +646,13 @@ impl Loja {
         self.pasta(nome)
     }
 
+    /// O nome é sempre o da pasta: o de um `empresa.toml` escrito à mão ("Perfil de teste")
+    /// pode não ser válido, e tudo que se grava do projeto falharia.
     pub fn ler(&self, nome: &str) -> Option<Empresa> {
         let t = std::fs::read_to_string(self.pasta(nome)?.join("empresa.toml")).ok()?;
-        toml::from_str(&t).ok()
+        let mut e: Empresa = toml::from_str(&t).ok()?;
+        e.nome = nome.to_string();
+        Some(e)
     }
 
     pub fn existe(&self, nome: &str) -> bool {
@@ -753,6 +757,26 @@ chefe = "editor"
 "#,
         )
         .unwrap()
+    }
+
+    /// Aceite de 23/12 (35.5): com "Perfil de teste" no `empresa.toml`, gravar qualquer coisa
+    /// do projeto dava "nome inválido".
+    #[test]
+    fn projeto_com_nome_livre_no_arquivo_continua_gravando() {
+        let d = tempfile::tempdir().unwrap();
+        let loja = Loja::nova(d.path());
+        loja.gravar(&redacao()).unwrap();
+        let arquivo = d.path().join("redacao/empresa.toml");
+        let t = std::fs::read_to_string(&arquivo).unwrap();
+        std::fs::write(
+            &arquivo,
+            t.replace("nome = \"redacao\"", "nome = \"Perfil de teste\""),
+        )
+        .unwrap();
+        let e = loja.listar().remove(0);
+        assert_eq!(e.nome, "redacao");
+        loja.gravar_estado_checkins(&e.nome, &Default::default())
+            .unwrap();
     }
 
     #[test]

@@ -1012,7 +1012,7 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Sem novidade (resultado, bloqueio ou pergunta), não fale; progresso vai no checklist.\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
-     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu. Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
+     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e escreva na resposta qual foi, numa frase como \"Entendi que a data é a da entrega (era 10 de janeiro); se era outra, me diga\". Vale também quando você completou algo que faltava no pedido (qual item, qual data, qual lugar). Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -2380,27 +2380,32 @@ struct VoltaNoturna {
 }
 
 /// A volta noturna do curador cabe agora? Uma por dia (no fuso de `agora`), a partir da
-/// `hora`, e só se o projeto teve novidade no chat desde a última.
-pub fn volta_noturna_devida(
+/// `hora`, e só se o chat (`mensagens_em`) teve novidade entre a última volta e a `hora` de
+/// hoje. O que chegou depois fica para a próxima noite: senão, um projeto criado de manhã
+/// ganhava a volta na primeira mensagem.
+pub fn volta_noturna_devida<'a>(
     ultima: Option<&str>,
-    ultima_novidade: Option<&str>,
+    mensagens_em: impl IntoIterator<Item = &'a str>,
     agora: chrono::DateTime<chrono::FixedOffset>,
     hora: u32,
 ) -> bool {
-    use chrono::Timelike;
-    if agora.hour() < hora {
-        return false;
-    }
     let ler = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
-    let Some(novidade) = ultima_novidade.and_then(ler) else {
+    let Some(corte) = agora
+        .date_naive()
+        .and_hms_opt(hora, 0, 0)
+        .and_then(|t| t.and_local_timezone(*agora.offset()).single())
+    else {
         return false;
     };
-    match ultima.and_then(ler) {
-        None => true,
-        Some(u) => {
-            u.with_timezone(agora.offset()).date_naive() < agora.date_naive() && novidade > u
-        }
-    }
+    let ultima = ultima.and_then(ler);
+    let ja_rodou_hoje =
+        ultima.is_some_and(|u| u.with_timezone(agora.offset()).date_naive() >= agora.date_naive());
+    agora >= corte
+        && !ja_rodou_hoje
+        && mensagens_em
+            .into_iter()
+            .filter_map(ler)
+            .any(|em| em < corte && ultima.is_none_or(|u| em > u))
 }
 
 /// Diferença linha a linha (`-` saiu, `+` entrou, ` ` igual), para o cartão do curador.
@@ -2941,6 +2946,8 @@ mod tests {
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
+            // Aceite de 23/12 (42.2): sem a frase pronta, a leitura escolhida não aparecia.
+            assert!(p.contains("Entendi que"));
             assert!(p.contains("escopo ou de segurança e privacidade nunca se adivinha"));
             assert!(p.contains("palpite"));
             assert!(p.contains("nunca aprovação"));
@@ -3459,6 +3466,13 @@ mod tests {
             !volta_noturna_devida(None, novidade, agora, 4),
             "antes da hora"
         );
+        // Aceite de 23/12: projeto criado às 10h53 ganhava a volta na primeira mensagem.
+        let manha = t("2026-12-03T10:53:00-03:00");
+        let criado_hoje = "2026-12-03T10:52:00-03:00";
+        assert!(!volta_noturna_devida(None, Some(criado_hoje), manha, 3));
+        // A novidade da véspera não some atrás da mensagem de agora.
+        let desde_ontem = ["2026-12-02T20:00:00-03:00", criado_hoje];
+        assert!(volta_noturna_devida(None, desde_ontem, manha, 3));
         // Já rodou hoje (no fuso local, mesmo que em UTC seja outro dia).
         assert!(!volta_noturna_devida(
             Some("2026-12-03T06:00:00Z"),

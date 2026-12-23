@@ -883,7 +883,7 @@ impl Registro {
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
-        validar_com(&e.validador, argumentos)
+        validar_chamada(nome, &e.validador, argumentos)
     }
 
     /// Valida, executa com tempo-limite e respeita o cancelamento.
@@ -898,7 +898,7 @@ impl Registro {
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
         booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
-        validar_com(&e.validador, &argumentos)?;
+        validar_chamada(nome, &e.validador, &argumentos)?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
         }
@@ -1022,6 +1022,14 @@ fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
             _ => {}
         }
     }
+}
+
+/// Num servidor MCP, um arquivo por referência (F47.6) chega como texto: o esquema confere isso.
+fn validar_chamada(nome: &str, v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+    if nome.starts_with("mcp.") && mcp_skills::tem_referencia(argumentos) {
+        return validar_com(v, &mcp_skills::como_texto(argumentos));
+    }
+    validar_com(v, argumentos)
 }
 
 fn validar_com(v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
