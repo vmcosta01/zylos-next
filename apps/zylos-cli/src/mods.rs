@@ -875,7 +875,8 @@ mod testes {
     fn sem_pacote_nada_aparece_como_conferido() {
         let d = tempfile::tempdir().unwrap();
         let texto = texto_validacao(&zylos_mods::validar_pasta(&d.path().join("nada"), d.path()));
-        assert!(!texto.contains("ok"), "{texto}");
+        // Só no fim da linha: o nome sorteado da pasta temporária pode ter "ok" no meio.
+        assert!(!texto.lines().any(|l| l.ends_with(" ok")), "{texto}");
         assert!(texto.contains("não conferidos"), "{texto}");
     }
 

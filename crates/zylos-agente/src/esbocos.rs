@@ -72,7 +72,7 @@ fn extensao_de(caminho: &str) -> String {
 }
 
 /// O nome de um esboço no pedido da pessoa.
-const NOME_DE_ESBOCO: &str = r"esbo[çc]os?|esqueletos?|stubs?|assinaturas?|todo!|unimplemented!?|notimplementederror|not implemented";
+const NOME_DE_ESBOCO: &str = r"esbo[çc]os?|esqueletos?|stubs?|assinaturas?|todo!|unimplemented|notimplementederror|not implemented";
 
 /// A pessoa pediu só o esboço ("só com `throw new Error("not implemented")`. Não implemente")?
 /// Falar em esboço não basta: tem de pedir só ele, ou dizer para não implementar.
