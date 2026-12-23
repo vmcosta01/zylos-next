@@ -1,0 +1,7 @@
+### 2026-12-23 — F68/F81.1: plano do nosso Qwen4 aprovado, conta de memória e gabarito em Rust (tarefas 1 a 3)
+
+- ✅ Plano do conselho aprovado pelo Victor (português obrigatório como portão; critérios numéricos da conferência adotados): `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`, com a seção "Revisão sem NVIDIA" (16 pontos votados de novo só com modelos da GhostCLI; 8 mantidos, 8 ajustados, sem mudar fases nem critérios).
+- ✅ Fase 0, conta de memória a partir do `config.json` oficial: `docs/motor-local/fase0-conta-memoria.md` (corpo ≈19,5–21 GB em 4–4,85 bits, ≈2,95 B ativos por token, KV 20 KiB/token, estado recorrente 60 MiB).
+- ✅ F81.1 tarefas 1–3: crate `zylos-gabarito` (contas lentas em f32): operações básicas, camada MoE com roteador softmax → top-8 → renormalização por max(soma, 2^-14) e especialista compartilhado com porta sigmoid, Gated DeltaNet alinhado à referência do loopy (porta sigmoid, L2 com eps dentro da raiz, mapa V→K por layout GGUF/safetensors). Evidência: 28 testes; conferência por mutação (trocar a porta para SiLU ou o mapa de cabeças derruba os testes).
+- ✅ Revisão por outro modelo: rascunhos do GPTAstra, revisão do Opus 5.5 (aplicado: comparador não esconde NaN, `total_cmp` no roteador, checagem de tamanhos); testes do GDN refeitos pelo Sonnet 5.5.
+- 🟡 Tarefas 4 a 8 do gabarito (atenção com indexador, hiper-conexões, n-gramas, miniatura com comparador por camada, teste de aceite): a fazer, lista em `docs/motor-local/f81-1-tarefas.md`.
