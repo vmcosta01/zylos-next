@@ -90,7 +90,8 @@ fn perfil_marcar() -> Perfil {
         "contrato.marcar",
         "Devolve o contrato em Word com as mudanças da revisão marcadas (alterações controladas e \
          comentários), numa cópia marcada e numa limpa, com um relatório. Confere cada base legal e \
-         cada trecho antes. O original e as marcas dos outros não mudam. Use depois de \
+         cada trecho antes, e mostra o texto do artigo citado: se ele não trata do problema, a base está \
+         errada. O original e as marcas dos outros não mudam. Use depois de \
          contrato.ler, com os pontos que você achou.",
         json!({
             "type": "object",

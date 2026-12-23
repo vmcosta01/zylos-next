@@ -58,15 +58,15 @@ Leia todas as cláusulas, uma a uma, antes de responder. Compare as cláusulas e
 
 Para cada problema, monte um ponto:
 - clausula: o número da cláusula;
-- trecho: cópia LITERAL de um pedaço do contrato que aparece uma vez só, dentro de um único parágrafo, sem o número da cláusula;
+- trecho: cópia LITERAL do MENOR pedaço do contrato que precisa mudar (algumas palavras, não a cláusula inteira), que aparece uma vez só, dentro de um único parágrafo, sem o número da cláusula;
 - risco: alto (nulo, faz perder muito dinheiro ou direito, ou prende o lado sem saída), medio ou baixo;
-- problema: uma ou duas frases sobre o que acontece com o lado;
+- problema: uma frase sobre o que acontece com o lado;
 - base: só artigo de lei, súmula ou tema de que você tem certeza, com o nome da lei; sem certeza, vazia; problema só comercial não precisa de base; nunca invente;
 - acao: trocar, incluir, excluir ou comentar;
 - sugestao: em trocar, o texto que entra no lugar do trecho, e só dele; em incluir, a cláusula nova, sem número, que entra depois do parágrafo do trecho; em excluir (sai o parágrafo inteiro) e em comentar (não há redação a propor), vazia;
 - alternativa: segunda redação, mais fácil de a outra parte aceitar, que ainda protege o lado.
 
-Não aponte cláusula válida e normal de mercado, nem a que favorece o lado (no máximo, diga no resumo). Não invente fato, valor nem nome: o que falta vira \"[PREENCHER: o quê]\". Risco alto primeiro, no máximo 12 pontos.
+Não aponte cláusula válida e normal de mercado, nem a que favorece o lado (no máximo, diga no resumo). Não invente fato, valor nem nome: o que falta vira \"[PREENCHER: o quê]\". Junte num ponto só o que tem a mesma correção. Risco alto primeiro, no máximo 8 pontos, cada campo o mais curto que der.
 ";
 
 const SEM_LADO: &str = "Ninguém disse o lado. Escolha o mais provável de quem pediu (em geral quem recebeu o contrato pronto e, na dúvida, a parte com mais obrigações), escreva a escolha e o porquê em premissa e siga, sem perguntar.";
@@ -100,14 +100,7 @@ pub fn pedido(contrato: &str, lado: Option<&str>, achados: &[String]) -> String 
 
 /// A revisão da resposta do modelo, com ou sem texto em volta.
 pub fn ler(resposta: &str) -> Result<Revisao, String> {
-    let inicio = resposta
-        .find('{')
-        .ok_or("a resposta não tem um objeto JSON")?;
-    let revisao: Revisao = serde_json::Deserializer::from_str(&resposta[inicio..])
-        .into_iter()
-        .next()
-        .ok_or("a resposta não tem um objeto JSON")?
-        .map_err(|e| format!("a resposta não é o JSON pedido: {e}"))?;
+    let revisao: Revisao = crate::json_da_resposta(resposta, '{')?;
     if revisao.pontos.is_empty() && revisao.resumo.trim().is_empty() {
         return Err("a revisão veio sem pontos e sem resumo".into());
     }

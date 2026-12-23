@@ -30,3 +30,23 @@ pub fn linhas_de_texto(texto: &str) -> Vec<zylos_word::vista::Linha> {
 pub(crate) fn sem_cerca(texto: &str) -> String {
     texto.replace("===", "= = =")
 }
+
+/// O primeiro JSON da resposta de um modelo, a partir de `abre`. Aceita texto em volta e quebra de
+/// linha crua dentro de um valor, que os modelos escrevem e o JSON proíbe.
+pub(crate) fn json_da_resposta<T: serde::de::DeserializeOwned>(
+    resposta: &str,
+    abre: char,
+) -> Result<T, String> {
+    let inicio = resposta
+        .find(abre)
+        .ok_or_else(|| format!("a resposta não tem um JSON começado por {abre:?}"))?;
+    let limpo: String = resposta[inicio..]
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    serde_json::Deserializer::from_str(&limpo)
+        .into_iter()
+        .next()
+        .ok_or("a resposta não tem um JSON")?
+        .map_err(|e| format!("a resposta não é o JSON pedido: {e}"))
+}

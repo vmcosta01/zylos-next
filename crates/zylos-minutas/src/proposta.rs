@@ -4,7 +4,9 @@
 //! não tem prova vira lacuna visível, nunca um valor inventado.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 /// Um campo que o modelo tirou da proposta.
@@ -142,6 +144,8 @@ pub struct Conferidos {
     pub faltam: Vec<&'static Modelo>,
     /// Que campo caiu e por quê.
     pub recusados: Vec<String>,
+    /// Contas da proposta que não fecham.
+    pub contas: Vec<String>,
 }
 
 /// A instrução para o modelo tirar os campos da proposta.
@@ -168,14 +172,7 @@ pub fn pedido(proposta: &str) -> String {
 
 /// Os campos da resposta do modelo, com ou sem texto em volta.
 pub fn ler(resposta: &str) -> Result<Vec<Campo>, String> {
-    let inicio = resposta
-        .find('[')
-        .ok_or("a resposta não tem um array JSON")?;
-    serde_json::Deserializer::from_str(&resposta[inicio..])
-        .into_iter()
-        .next()
-        .ok_or("a resposta não tem um array JSON")?
-        .map_err(|e| format!("a resposta não é o JSON pedido: {e}"))
+    crate::json_da_resposta(resposta, '[')
 }
 
 /// Aceita só os campos que a proposta prova.
@@ -193,7 +190,12 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
             c.recusados.push(format!("{}: {motivo}", modelo.rotulo));
             continue;
         }
-        let valor = campo.valor.trim().to_string();
+        let mut valor = campo.valor.trim();
+        if modelo.id.ends_with("_doc") {
+            // "CNPJ 00..." repetiria o rótulo da minuta.
+            valor = valor.trim_start_matches(|c: char| !c.is_ascii_digit());
+        }
+        let valor = valor.to_string();
         match c.valores.get(modelo.id) {
             Some(outro) if igualar(outro) != igualar(&valor) => {
                 c.recusados.push(format!(
@@ -211,6 +213,7 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
     for id in em_conflito {
         c.valores.remove(id);
     }
+    c.contas = contas_erradas(&c);
     c.faltam = CAMPOS
         .iter()
         .filter(|m| m.obrigatorio && !c.valores.contains_key(m.id))
@@ -227,6 +230,47 @@ pub fn valor(c: &Conferidos, id: &str) -> String {
     format!("[FALTA: {rotulo}]")
 }
 
+/// Porcentagens com valor ao lado ("60% (R$ 52.600,00)") que não batem com o preço.
+fn contas_erradas(c: &Conferidos) -> Vec<String> {
+    let campo = |id: &str| c.valores.get(id).map_or("", String::as_str);
+    let precos: Vec<f64> = reais(campo("preco"));
+    let ([preco], Some(parcela)) = (precos.as_slice(), PARCELA.as_ref()) else {
+        return Vec::new();
+    };
+    let mut contas = Vec::new();
+    for achado in parcela.captures_iter(campo("pagamento")) {
+        let (Ok(cento), [dito]) = (
+            achado[1].replace(',', ".").parse::<f64>(),
+            &reais(&achado[2])[..],
+        ) else {
+            continue;
+        };
+        let certo = preco * cento / 100.0;
+        if (certo - dito).abs() >= 0.01 {
+            contas.push(format!(
+                "{} não fecha: {}% de R$ {preco:.2} dá R$ {certo:.2}",
+                &achado[0], &achado[1]
+            ));
+        }
+    }
+    contas
+}
+
+static PARCELA: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(\d{1,3}(?:,\d+)?)% \((R\$ ?[\d.,]+)\)").ok());
+static REAIS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"R\$ ?(\d[\d.]*(?:,\d{2})?)").ok());
+
+fn reais(texto: &str) -> Vec<f64> {
+    let Some(padrao) = REAIS.as_ref() else {
+        return Vec::new();
+    };
+    padrao
+        .captures_iter(texto)
+        .filter_map(|m| m[1].replace('.', "").replace(',', ".").parse().ok())
+        .collect()
+}
+
 /// `proposta` já vem de [`igualar`].
 fn provado(proposta: &str, campo: &Campo) -> Result<(), String> {
     let valor = igualar(&campo.valor);
@@ -234,7 +278,7 @@ fn provado(proposta: &str, campo: &Campo) -> Result<(), String> {
         return Err("veio sem valor".into());
     }
     let trecho = igualar(&campo.trecho);
-    if trecho.chars().count() < 3 || !proposta.contains(&trecho) {
+    if trecho.chars().count() < 3 || !contem(&sem_espacos(proposta), &sem_espacos(&trecho)) {
         return Err(format!(
             "o trecho que provaria {:?} não está na proposta",
             campo.valor
@@ -268,6 +312,26 @@ fn igualar(texto: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A cópia está na proposta sem cortar um número: "2.000,00" não está em "12.000,00".
+fn contem(proposta: &str, trecho: &str) -> bool {
+    let digito = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    proposta.match_indices(trecho).any(|(inicio, _)| {
+        let mut antes = proposta[..inicio].chars().rev();
+        let mut depois = proposta[inicio + trecho.len()..].chars();
+        let (a, d) = (antes.next(), depois.next());
+        let corta_antes = digito(trecho.chars().next())
+            && (digito(a) || (matches!(a, Some('.' | ',')) && digito(antes.next())));
+        let corta_depois = digito(trecho.chars().next_back())
+            && (digito(d) || (matches!(d, Some('.' | ',')) && digito(depois.next())));
+        !corta_antes && !corta_depois
+    })
+}
+
+/// Espaço a mais ou a menos na cópia não muda o que a proposta diz.
+fn sem_espacos(texto: &str) -> String {
+    texto.split_whitespace().collect()
 }
 
 /// Os números do texto, só com os algarismos e sem os centavos zerados.
@@ -356,7 +420,34 @@ mod testes {
 
     #[test]
     fn pedaco_de_numero_nao_prova_numero() {
-        let c = conferir(PROPOSTA, &[campo("preco", "R$ 2.000,00", "R$ 12.000,00")]);
-        assert!(c.valores.is_empty());
+        for trecho in ["R$ 12.000,00", "2.000,00", "2.000,00, em 3 parcelas"] {
+            let c = conferir(PROPOSTA, &[campo("preco", "R$ 2.000,00", trecho)]);
+            assert!(c.valores.is_empty(), "{trecho}");
+        }
+        let c = conferir(PROPOSTA, &[campo("preco", "R$ 12.000", "Preço: R$ 12.000")]);
+        assert!(
+            c.valores.is_empty(),
+            "o corte dos centavos também não prova"
+        );
+    }
+
+    #[test]
+    fn conta_que_nao_fecha_vira_aviso() {
+        let texto = "Preço de R$ 86.000,00: 40% (R$ 34.400,00) agora e 60% (R$ 52.600,00) no fim.";
+        let c = conferir(
+            texto,
+            &[
+                campo("preco", "R$ 86.000,00", "R$ 86.000,00"),
+                campo(
+                    "pagamento",
+                    "40% (R$ 34.400,00) agora e 60% (R$ 52.600,00) no fim",
+                    "40% (R$ 34.400,00) agora e 60% (R$ 52.600,00) no fim",
+                ),
+            ],
+        );
+        assert_eq!(
+            c.contas,
+            ["60% (R$ 52.600,00) não fecha: 60% de R$ 86000.00 dá R$ 51600.00"]
+        );
     }
 }

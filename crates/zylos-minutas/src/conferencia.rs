@@ -16,24 +16,31 @@ use crate::revisao::{Ponto, Revisao};
 pub struct Conferida {
     pub revisao: Revisao,
     pub avisos: Vec<String>,
+    /// O começo de cada artigo citado. O artigo existir não prova que ele trata do problema.
+    pub leis: Vec<String>,
 }
 
 /// Confere cada ponto e põe os de risco alto primeiro.
 pub fn conferir(mut revisao: Revisao, contrato: &str, acervo: Option<&Acervo>) -> Conferida {
     let mut avisos = Vec::new();
+    let mut leis = Vec::new();
     if acervo.is_none() && revisao.pontos.iter().any(|p| !p.base.trim().is_empty()) {
         avisos.push("sem acervo de leis: nenhuma base foi conferida".to_string());
     }
     for ponto in &mut revisao.pontos {
         if let Some(acervo) = acervo {
-            conferir_base(ponto, acervo, &mut avisos);
+            conferir_base(ponto, acervo, &mut avisos, &mut leis);
         }
         conferir_vencidas(ponto, &mut avisos);
         conferir_trecho(ponto, contrato, &mut avisos);
         ajustar_acao(ponto);
     }
     revisao.pontos.sort_by_key(|p| p.risco);
-    Conferida { revisao, avisos }
+    Conferida {
+        revisao,
+        avisos,
+        leis,
+    }
 }
 
 /// Sem lugar certo no contrato, a sugestão fica só no relatório.
@@ -82,7 +89,13 @@ fn padrao_da_palavra(palavra: &str) -> String {
         .collect()
 }
 
-fn conferir_base(ponto: &mut Ponto, acervo: &Acervo, avisos: &mut Vec<String>) {
+fn conferir_base(
+    ponto: &mut Ponto,
+    acervo: &Acervo,
+    avisos: &mut Vec<String>,
+    leis: &mut Vec<String>,
+) {
+    let antes = leis.len();
     let citado = format!("{} {}", ponto.base, ponto.problema);
     for item in verificar(&citado, acervo).itens {
         match item.veredito {
@@ -92,13 +105,20 @@ fn conferir_base(ponto: &mut Ponto, acervo: &Acervo, avisos: &mut Vec<String>) {
                     ponto.clausula
                 ));
                 ponto.base.clear();
+                leis.truncate(antes);
                 return;
             }
             Veredito::ForaDoCorpus { motivo } => avisos.push(format!(
                 "cláusula {}: conferir a base na fonte ({motivo})",
                 ponto.clausula
             )),
-            _ => {}
+            Veredito::Confirmada { trecho } => leis.push(format!(
+                "cláusula {}, {}: {trecho}",
+                ponto.clausula, item.citacao.texto
+            )),
+            Veredito::ForaDaVigencia { motivo } => {
+                avisos.push(format!("cláusula {}: {motivo}", ponto.clausula));
+            }
         }
     }
 }
@@ -121,6 +141,9 @@ fn ajustar_acao(ponto: &mut Ponto) {
         Acao::Incluir if sem_texto => ponto.acao = Acao::Comentar,
         Acao::Excluir => ponto.sugestao.clear(),
         _ => {}
+    }
+    if ponto.alternativa.trim() == ponto.sugestao.trim() {
+        ponto.alternativa.clear();
     }
 }
 
@@ -188,10 +211,15 @@ pub fn relatorio(c: &Conferida) -> String {
             }
         }
     }
-    if !c.avisos.is_empty() {
-        saida.push_str("\n**Conferir:**\n");
-        for aviso in c.avisos.iter() {
-            saida.push_str(&format!("- {}\n", aviso));
+    for (titulo, itens) in [
+        ("Conferir", &c.avisos),
+        (
+            "O que diz a lei citada (veja se trata do problema)",
+            &c.leis,
+        ),
+    ] {
+        if !itens.is_empty() {
+            saida.push_str(&format!("\n**{titulo}:**\n- {}\n", itens.join("\n- ")));
         }
     }
     saida

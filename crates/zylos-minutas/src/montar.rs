@@ -79,6 +79,10 @@ pub fn relatorio(c: &Conferidos) -> String {
     [
         ("Faltam na proposta", faltam),
         ("Não usei", recusados),
+        (
+            "Conta que não fecha",
+            c.contas.iter().map(String::as_str).collect(),
+        ),
         ("A proposta não trata de", a_combinar),
     ]
     .into_iter()
