@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 444 de 1068 tarefas auditadas; 369 com código no master esperando teste real; 250 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 60 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 e os nomes da barra lateral)
+**Status geral:** 🟡 EM ANDAMENTO — 444 de 1068 tarefas auditadas; 369 com código no master esperando teste real; 250 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 61 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral e as correções da rodada 5 de testes no PC)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -6169,3 +6169,13 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - Em `testes.rodar_isolado`, stdout e stderr guardam cada um o seu fim: avisos longos em stderr não escondem o teste que falhou.
 - Revisão: Opus 5.5 e GPTAstra leram todas as partes. Os achados foram conferidos no código; nenhum dos apontados era defeito real, e a conferência levou à correção do item acima.
 - Falta: rodada com modelo real (80.8).
+
+### 2026-12-23 — Correção dos defeitos da rodada 5 dos testes no PC
+
+- ✅ Cockpit: clicar num agente da barra lateral com o Chat aberto remontava o painel, perdia a conversa e congelava a tela. A tela agora só remonta quando a aba muda. O teste de navegador ganhou esse clique: 49 de 49 telas passam com a correção; com a tela antiga, a jornada reprova com o mesmo pânico.
+- ✅ 61.1: tarefa sem código não termina mais como "falhou" porque o bot tentou `testes.rodar`. A exigência continua quando há projeto com testes, código editado ou um resultado de teste na execução (`tarefa_sem_codigo_conclui_e_projeto_sem_teste_verde_falha`).
+- ✅ 45.11: `documentos reorganizar` atualiza também `consumes`/`produces` e as Entradas/Saídas do `CONTEXT.md`, e a conferência final passou a cobri-las.
+- ✅ 33.15: passo de runbook que não chegou a rodar não vira achado provado nem segue o `on_failure`.
+- ✅ 20.1: o anúncio `gateway.json` fica na pasta de dados do serviço (`ZYLOS_DADOS` ou `~/.zylos`); aplicativo e linha de comando leem pela mesma regra. Uma trava impede dois serviços na mesma pasta.
+- ✅ Testes, exemplos e `cargo run` usam `.dados-dev/`, nunca os dados do zylos instalado. Conferido com os testes de 16 pacotes numa casa vazia: nada foi escrito nela.
+- 🟡 Falta refazer no PC os testes reais dos quatro defeitos.
