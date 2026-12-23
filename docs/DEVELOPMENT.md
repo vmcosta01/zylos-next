@@ -69,6 +69,14 @@ cargo tarpaulin --workspace --out Html
 
 Ver `PROJECT_STRUCTURE.md` para mapeamento completo crates ↔ conceitos.
 
+## Pasta de dados no desenvolvimento
+
+Tudo o que o cargo roda (testes, exemplos, `cargo run`) usa `.dados-dev/`, na raiz do
+repositório, em vez de `~/.zylos`: `.cargo/config.toml` define `ZYLOS_DADOS`. Assim nenhum teste
+toca nos dados do zylos instalado. Para usar os seus dados de verdade, defina a variável antes:
+`ZYLOS_DADOS=~/.zylos cargo run -p zylos-gateway`. Teste que sobe um binário com `HOME` próprio
+define também `ZYLOS_DADOS`.
+
 ## Debugging
 
 ```bash

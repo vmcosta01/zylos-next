@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 use zylos_documentos::correcao::{Ciclo, Executor, Juiz, PassoExecutado, Situacao};
-use zylos_documentos::metodo::RegistroEmMemoria;
+use zylos_documentos::metodo::{interrogar, RegistroEmMemoria};
 use zylos_documentos::pecas::{
     json_da_resposta, Comando, EnsaioRunbook, ExecutorRunbook, JuizModelo, Modelo, RedatorModelo,
     SISTEMA_JUIZ,
@@ -390,4 +390,94 @@ fn caminho_fora_da_raiz_e_recusado() {
     assert!(!caminho_dentro("/etc/a.runbook.yaml"));
     assert!(!caminho_dentro("../segredo.runbook.yaml"));
     assert!(!caminho_dentro("docs/../../x.runbook.yaml"));
+}
+
+/// Máquina sem executor de bash: nada roda.
+struct ShellAusente;
+impl Comando for ShellAusente {
+    async fn rodar(&self, id: &str, comando: &str, _t: u64) -> PassoExecutado {
+        PassoExecutado {
+            id: id.into(),
+            comando: comando.into(),
+            saida: "nenhum executor de código disponível para bash".into(),
+            codigo: None,
+            ok: false,
+        }
+    }
+}
+
+/// O juiz diz que a falha é do ambiente, mas aponta o passo; conta os pedidos ao redator.
+#[derive(Default)]
+struct ModeloAmbiente {
+    pedidos_ao_redator: Mutex<usize>,
+}
+impl Modelo for ModeloAmbiente {
+    async fn completar(&self, sistema: &str, _texto: &str) -> Result<String, String> {
+        if sistema != SISTEMA_JUIZ {
+            *self.pedidos_ao_redator.lock().expect("lock") += 1;
+            return Err("o redator não devia ser chamado".into());
+        }
+        Ok(json!({
+            "resolvido": false,
+            "motivo": "a falha não vem do documento, vem do ambiente",
+            "achados": [{
+                "titulo": "o passo copiar falhou",
+                "comando": "cargo run -p zylos-cli --bin backup-velho"
+            }]
+        })
+        .to_string())
+    }
+}
+
+/// 33.15, rodada 4 do aceite: o passo sem bash virava achado provado com código -1.
+#[tokio::test]
+async fn passo_que_nao_rodou_nao_e_prova_nem_segue_o_on_failure() {
+    let yaml = YAML
+        .replace("on_failure: abort", "on_failure: avisar")
+        .replace(
+            "  - check: \"tem cargo\"\n    command: \"cargo --version\"\n    expected: \"exit_code:0\"\n",
+            "",
+        )
+        .replace("preconditions:\n", "preconditions: []\n");
+    let d = repo(&yaml);
+    let ex = ExecutorRunbook {
+        raiz: d.path(),
+        comando: &ShellAusente,
+    };
+    let e = ex.executar_texto(&yaml).await;
+    assert!(!e.ok);
+    assert_eq!(e.passos.len(), 1, "{}", e.resumo);
+    assert_eq!(e.passos[0].id, "copiar");
+    assert!(e.resumo.contains("não rodou"), "{}", e.resumo);
+    let (provados, recusados) = interrogar(e.achados());
+    assert!(provados.is_empty());
+    assert_eq!(recusados.len(), 1);
+
+    let modelo = ModeloAmbiente::default();
+    let indice = Indice::montar(d.path());
+    let reg = RegistroEmMemoria::default();
+    let rel = Ciclo {
+        raiz: d.path(),
+        indice: &indice,
+        executor: &ex,
+        juiz: &JuizModelo {
+            modelo: &modelo,
+            raiz: d.path(),
+        },
+        redator: &RedatorModelo { modelo: &modelo },
+        ensaio: &EnsaioRunbook {
+            raiz: d.path(),
+            comando: &ShellAusente,
+        },
+        registro: &reg,
+        gravar: true,
+    }
+    .rodar(&inc())
+    .await;
+    match &rel.situacao {
+        Situacao::NaoCorrigido { motivo } => assert!(motivo.contains("não rodou"), "{motivo}"),
+        s => panic!("{s:?}"),
+    }
+    assert!(rel.veredito.expect("veredito").achados.is_empty());
+    assert_eq!(*modelo.pedidos_ao_redator.lock().expect("lock"), 0);
 }

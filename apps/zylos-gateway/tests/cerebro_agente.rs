@@ -81,6 +81,7 @@ async fn bot_pensa_pelo_agente_da_assinatura_so_quando_ligado() {
     unsafe {
         std::env::set_var("ZYLOS_CLAUDE_BIN", &claude);
         std::env::set_var("HOME", d.path());
+        std::env::set_var("ZYLOS_DADOS", d.path().join(".zylos"));
         std::env::remove_var("USERPROFILE");
         std::env::remove_var("ZYLOS_ASSINATURA_COMO_CEREBRO");
     }

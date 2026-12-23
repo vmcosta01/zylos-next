@@ -35,7 +35,7 @@ O cockpit é um bundle WASM estático; ao abrir, chama `GET http://localhost:300
 
 ![Cockpit sem gateway](assets/screenshots/00-offline-gateway.png)
 
-Para operar de verdade, suba o gateway local (`cargo run -p zylos-gateway`, escuta em `127.0.0.1:3000` por padrão; override com `ZYLOS_LISTEN`) e abra o cockpit a partir de uma origem local (`trunk serve` em `apps/zylos-cockpit`, ou `scripts/zylos-start.sh`). O gateway aplica `local_guard::so_desta_maquina` e só aceita `Origin` desta máquina (`apps/zylos-gateway/src/local_guard.rs`).
+Para operar de verdade, suba o gateway local (`cargo run -p zylos-gateway`, escuta em `127.0.0.1:3000` por padrão; override com `ZYLOS_LISTEN`; pelo cargo os dados ficam em `.dados-dev/`, e `ZYLOS_DADOS=~/.zylos` usa os do zylos instalado) e abra o cockpit a partir de uma origem local (`trunk serve` em `apps/zylos-cockpit`, ou `scripts/zylos-start.sh`). O gateway aplica `local_guard::so_desta_maquina` e só aceita `Origin` desta máquina (`apps/zylos-gateway/src/local_guard.rs`).
 
 ---
 

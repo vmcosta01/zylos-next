@@ -89,6 +89,11 @@ fn codigo_esperado(expected: Option<&str>) -> i32 {
         .unwrap_or(0)
 }
 
+/// Por que o comando não chegou a rodar (passo sem código de saída).
+fn nao_rodou(p: &PassoExecutado) -> String {
+    format!("o comando não rodou: {}", corte(p.saida.trim(), 300))
+}
+
 /// Pode rodar sem uma pessoa?
 fn risco_ok(comando: &str) -> Result<(), String> {
     let a = zylos_risco_comando::avaliar(
@@ -134,9 +139,12 @@ impl<C: Comando> ExecutorRunbook<'_, C> {
             .await;
         let esperado = codigo_esperado(v.expected.as_deref());
         p.ok = p.codigo == Some(esperado);
-        let ok = p.ok;
+        let resultado = match p.codigo {
+            Some(_) => Ok(p.ok),
+            None => Err(nao_rodou(&p)),
+        };
         passos.push(p);
-        Ok(ok)
+        resultado
     }
 
     fn destino(
@@ -245,6 +253,12 @@ impl<C: Comando> ExecutorRunbook<'_, C> {
                         break;
                     }
                 }
+                if ex.codigo.is_none() {
+                    // Falha do ambiente, não do passo: `on_failure` não vale.
+                    parou = Some(format!("passo {}: {}", p.id, nao_rodou(&ex)));
+                    passos.push(ex);
+                    break;
+                }
                 let ok = ex.ok;
                 passos.push(ex);
                 let alvo = if ok { &p.on_success } else { &p.on_failure };
@@ -277,8 +291,11 @@ impl<C: Comando> ExecutorRunbook<'_, C> {
                 }
             }
         }
-        let rodados = passos.len();
-        let erros = passos.iter().filter(|p| !p.ok).count();
+        let rodados = passos.iter().filter(|p| p.codigo.is_some()).count();
+        let erros = passos
+            .iter()
+            .filter(|p| !p.ok && p.codigo.is_some())
+            .count();
         let ok = parou.is_none() && !falhou && erros == 0;
         let resumo = match &parou {
             None if ok => format!("{rodados} comandos, todos ok"),

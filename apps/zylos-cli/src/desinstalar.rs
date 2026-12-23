@@ -361,13 +361,11 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
         return Ok(());
     }
 
-    // O daemon anuncia sempre em ~/.zylos (mesmo com ZYLOS_DADOS).
-    let anuncio = dirs::home_dir().map(|c| c.join(".zylos").join("gateway.json"));
-    let rodando = anuncio.as_deref().is_some_and(Path::exists);
-    if plano.parar_daemon && rodando {
+    // O daemon anuncia na mesma pasta de dados.
+    let anuncio = dados.join("gateway.json");
+    if plano.parar_daemon && anuncio.exists() {
         std::fs::write(dados.join(MARCADOR_PARAR), "")?;
-        let anuncio = anuncio.as_deref().unwrap_or(&dados);
-        if !esperar_sumir(anuncio, Duration::from_secs(30)) {
+        if !esperar_sumir(&anuncio, Duration::from_secs(30)) {
             let _ = std::fs::remove_file(dados.join(MARCADOR_PARAR));
             anyhow::bail!(
                 "o zylos ainda está rodando depois de 30 s; nada foi tirado. Feche o zylos \

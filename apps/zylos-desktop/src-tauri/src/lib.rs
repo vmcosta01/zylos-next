@@ -2,7 +2,7 @@
 //!
 //! O cockpit (o mesmo do navegador) é a única interface. O desktop:
 //! - sobe o gateway embutido numa porta livre de `127.0.0.1` e cuida dele ([`gateway`]);
-//! - ou se conecta a um gateway que já roda (configuração ou `~/.zylos/gateway.json`);
+//! - ou se conecta a um gateway que já roda (configuração ou `gateway.json` do serviço);
 //! - injeta `window.__ZYLOS__ = { gateway, token, desktop: true }` antes do cockpit carregar,
 //!   para o cockpit saber onde está o gateway;
 //! - vive na bandeja ([`bandeja`]), abre uma instância só e lembra tamanho e posição da janela.
