@@ -217,10 +217,21 @@ fn conversa(conteudo: Value, ferramentas: Option<Value>, modelo: &Value) -> Valu
 /// Começo de `zylos_agente::duravel::NOTA_RETOMADA`.
 const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução";
 
+/// Começo da mensagem com as imagens dos resultados das ferramentas (80.10), que a língua da
+/// OpenAI só aceita em mensagem de usuário. Vem depois do resultado e não é a pessoa falando.
+const NOTA_IMAGENS: &str = "[imagens dos resultados das ferramentas";
+
 /// O que responder a um pedido de `/chat/completions`.
 pub fn responder(pedido: &Value) -> Resposta {
     let vazio = Vec::new();
-    let msgs = pedido["messages"].as_array().unwrap_or(&vazio);
+    let msgs: Vec<Value> = pedido["messages"]
+        .as_array()
+        .unwrap_or(&vazio)
+        .iter()
+        .filter(|m| m["role"] != "user" || !m["content"].to_string().contains(NOTA_IMAGENS))
+        .cloned()
+        .collect();
+    let msgs = msgs.as_slice();
     let modelo = pedido.get("model").cloned().unwrap_or_else(|| json!("m"));
     // O juiz de objetivo (F32.3) usa o mesmo modelo falso: responde o veredito em JSON. Sem isto,
     // o juiz sem veredito (CÓRTEX C3) recusaria toda conclusão.
@@ -438,6 +449,12 @@ mod tests {
             nome(responder(&passo("computador__focar_janela", "Foquei"))),
             "computador__digitar"
         );
+        let mut com_imagem = passo("computador__focar_janela", "Foquei");
+        com_imagem["messages"].as_array_mut().unwrap().push(json!({"role": "user", "content": [
+            {"type": "text", "text": "[imagens dos resultados das ferramentas acima, na ordem em que aparecem]"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,aa"}}
+        ]}));
+        assert_eq!(nome(responder(&com_imagem)), "computador__digitar");
         assert_eq!(
             nome(responder(&passo("computador__digitar", "Digitei"))),
             "computador__capturar_tela"
