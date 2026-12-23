@@ -55,7 +55,7 @@
 |---|---|---|---|---|
 | **(A) 8 GB de RAM, sem placa** | O Qwen4 completo **não cabe**. Roda um destilado nosso, pequeno (1,5–4 B), treinado na Fase 7. O gabarito em miniatura e a ferramenta de arquivo também rodam aqui. | 1–2,5 GB | Não medida | Aposta: decisão e tarefas curtas; não é o Qwen4 |
 | **(B) 16 GB, sem placa ou placa pequena** | **Experimental.** Qwen4 em 4 bits com a tabela Engram e boa parte dos especialistas lidos do SSD a cada uso. | ≤ 22 GB do corpo + ~11,52 GB da tabela, em disco | Escrita: estimativa das atas de 1–2 tok/s, não medida | A mesma do modelo da (C), se rodar de forma aceitável |
-| **(C) 24 GB + placa de 6 GB (PC do usuário)** | O alvo. Corpo parte em RAM e parte no SSD, Engram no SSD com cache, conversa em q8_0, um processo por vez, placa desligada até ser liberada. | ≤ 22 GB do corpo + ~11,52 GB da tabela, em disco | Escrita: as atas estimam de 1 a 12 tok/s; 15 e 25 tok/s são desejo sem medição. O piso será fixado após a primeira medição | KLD ≤ 0,035; GPQA ≥ 81,8%; português como portão |
+| **(C) 24 GB + placa de 6 GB (PC do usuário)** | O alvo. Corpo parte em RAM e parte no SSD, Engram no SSD com cache, conversa em q8_0, um processo por vez, placa desligada até ser liberada. | ≤ 22 GB do corpo + ~11,52 GB da tabela, em disco | Escrita medida em 19/12 (só CPU, Q4_K_M do QUASAR): 10,8 / 10,0 / 7,0 / 6,0 tok/s com 0 / 2k / 8k / 16k de contexto; 15 e 25 tok/s nunca foram atingidos. O piso parte desses números | KLD ≤ 0,035; GPQA ≥ 81,8%; português como portão |
 | **(D) 32–64 GB, placa de 12–24 GB** | Tudo da (C), com mais partes em RAM e na placa. Roda a bancada completa e ajustes leves; **o treino pesado continua na nuvem**. | Igual em disco; inteiro na memória a partir de ~40 GB somados | Maior que a (C), não medida | A mesma do modelo da (C) |
 
 **Conta de memória da faixa (C) — hipótese a validar na Fase 0:**
@@ -65,7 +65,7 @@
 - **No SSD:** a tabela e os especialistas pouco usados (~5,3 GB do corpo), trazidos quando pedidos. Com a placa liberada, até 5,5 GB dos mais usados podem ir para ela.
 - Se a medição mostrar que isso fica lento demais, as saídas são menos bits nos especialistas ou poda, sempre com o alarme 81.2 como juiz.
 
-**Fato vs. aposta:** medido — 40 camadas, 256 especialistas, ~3 B ativos, tabela ~20,5 B na camada 2, 16 leituras por token, estado recorrente ~60 MB, KV ~10,7 KiB/token em q8_0. Aposta — qualquer tok/s no PC do usuário, o custo da tabela no NVMe, e se o rascunho MTP ajuda (na CPU, 86% de aproveitamento ainda deixou o modelo mais lento).
+**Fato vs. aposta:** medido — 40 camadas, 256 especialistas, ~3 B ativos, tabela ~20,5 B na camada 2, 16 leituras por token, estado recorrente ~60 MB, KV ~10,7 KiB/token em q8_0. Medido também — a escrita só na CPU do PC do usuário (10,8 tok/s sem contexto, 6,0 com 16k; ver `medicoes-68-2.md`). Aposta — o ganho com a placa de vídeo, o custo da tabela no NVMe, e se o rascunho MTP ajuda (na CPU, 86% de aproveitamento ainda deixou o modelo mais lento).
 
 ## (4) As 5 melhores variantes publicadas contra as quais mediremos
 | Variante | Número dela | O que medimos contra ela |
@@ -101,7 +101,7 @@
 3. **Nenhum método publicado em MoE de 35 B:** o QUASAR só cobre atenção e MLP densos; especialistas e roteador são extensão nossa, sem garantia. Mitigação: rodada pequena de nuvem antes de gastar o orçamento.
 4. **Português:** destilação só em inglês pode piorar o português sem quebrar o resto. O corpus dourado em português (68.1) entra como portão, não como bônus.
 5. **Rascunho que atrasa:** na CPU, 86% de aceitação ainda deixou o modelo mais lento. A velocidade decide ligar ou não, não a aceitação.
-6. **Números de outros computadores:** todos vêm de RTX 3090/4090/5090, H100, B200, A100. Nenhum foi medido no i5-13420H + RTX 3050. Ganho de velocidade só conta se a medição no PC confirmar.
+6. **Números de outros computadores:** todos vêm de RTX 3090/4090/5090, H100, B200, A100. Nenhum desses números foi medido no i5-13420H + RTX 3050; deste PC só há a medição própria só na CPU (19/12), e a medição com a placa está sendo refeita. Ganho de velocidade só conta se a medição no PC confirmar.
 
 ## (7) Decisões que o usuário precisa tomar
 
