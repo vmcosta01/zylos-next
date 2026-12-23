@@ -1780,7 +1780,7 @@ Aprovada pelo Victor em 2026-12-23 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 | 81.4 | Planejador do que vai para a placa. Decidir antes de carregar quais grupos de es… | ⬜ | — | — | — |
 | 81.5 | Regra justa para o rascunho rápido. Medir a fração aproveitada do rascunho em vá… | ⬜ | — | — | — |
 | 81.6 | Busca automática de bits por parte do modelo. Começar com tudo em 4 bits e devol… | ⬜ | — | — | — |
-| 81.7 | Ler textos longos mais rápido. Em cada bloco de leitura, agrupar as palavras pel… | ⬜ | — | — | — |
+| 81.7 | Ler textos longos mais rápido. Em cada camada e bloco de leitura, agrupar as pal… | ⬜ | — | — | — |
 | 81.8 | Arquivo do modelo que não se estraga. Gravar em arquivo provisório e trocar pelo… | ⬜ | — | — | — |
 
 ## Log cronológico
