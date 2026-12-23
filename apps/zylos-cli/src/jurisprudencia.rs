@@ -239,10 +239,14 @@ fn relatorio(achados: &[Achado], arquivo: Option<&Path>) -> String {
     let mut t = String::new();
     for a in achados {
         t.push_str(&format!(
-            "{}: o tribunal tem {}, vieram {}{}\n",
+            "{}: o tribunal tem {}, vieram {}{}{}\n",
             a.base.descricao(),
             a.total,
             a.recebidas,
+            match a.repetidas {
+                0 => String::new(),
+                n => format!(" ({n} com texto repetido, juntadas)"),
+            },
             if a.completo { "" } else { " (INCOMPLETO)" }
         ));
         for f in &a.falhas {

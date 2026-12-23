@@ -85,6 +85,7 @@ fn decisao(doc: &Value, base: Base) -> Result<Decisao, String> {
                 "decisao_html",
             ],
         ),
+        repetidas: Vec::new(),
     })
 }
 

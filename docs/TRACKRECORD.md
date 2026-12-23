@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F80)
+# TRACKRECORD — Plano zylos 100% (F13 a F82)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 444 de 1068 tarefas auditadas; 369 com código no master esperando teste real; 250 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 61 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral e as correções da rodada 5 de testes no PC)
+**Status geral:** 🟡 EM ANDAMENTO — 445 de 1086 tarefas auditadas; 368 com código no master esperando teste real; 268 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 62 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1) e a rolagem da planilha)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -128,11 +128,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 1 | 16 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
-| F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 3 | 11 | 1 | ⬜ | (plano) |
+| F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 4 | 10 | 1 | ⬜ | (plano) |
 | F79 Lições da construção e novidades do Claude | 17 | 0 | 0 | 17 | ⬜ | (plano) |
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 1 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1068** | **444** | **369** | **250** | | |
+| F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
+| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
+| **Total** | **1086** | **445** | **368** | **268** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1074,7 +1076,7 @@ Aprovada pelo Victor em 2026-12-10 (4 itens; 47.5 a 47.11 acrescentados no mesmo
 | 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | 🟡 | #342, #398 | `crates/zylos-ferramentas/src/dados.rs` (`dados.perguntar` em SQLite/CSV/TSV e Postgres só leitura pelo argumento `banco`, endereço em variável de ambiente, sessão só leitura, funções que escapam barradas, um comando SELECT/WITH, `readonly()`, banco só leitura + `query_only`, 20 s de limite, painel HTML sem script com gráfico SVG); testes `cargo test -p zylos-ferramentas --lib dados`. aceite: pergunta real com modelo real sobre uma planilha exportada e painel publicado como artefato; Postgres real do Victor com usuário só leitura | — |
 | 47.9 | Artefato instalável como app: janela própria pelo Tauri, ícone, notificações, p… | 🟡 | #347 | `apps/zylos-desktop/src-tauri/src/apps_artefato.rs` (lista de apps, janela `app-<id>`, permissão de notificação por app) + moldura isolada `apps/zylos-cockpit/src/components/app_artefato.rs` + botão Instalar como app; testes `cargo test -p zylos-desktop-app --lib apps_artefato`, `cargo test -p zylos-cockpit --lib app_artefato`. aceite: instalar, abrir e permitir notificação no desktop Windows | — |
 | 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | 🟡 | #336 | `apps/zylos-gateway/src/atalhos_pr.rs` (`/enviar [dias]`, `/vigiar N [dias]` viram roteiros que chamam `zylos prs enviar\|vigiar --dias`; `/conselheiro <modelo>` troca o conselheiro só na execução, outro tenant só com modelo liberado), vigia com prazo em `crates/zylos-prs/src/estado.rs` (`podar_vigias` tira o vigia e o sim do /enviar no fim do prazo), paleta em `apps/zylos-cockpit/src/components/comandos_contexto.rs`; testes `cargo test -p zylos-gateway --lib atalhos_pr`, `cargo test -p zylos-prs --lib estado`. aceite: /enviar de verdade num PR de teste até o merge pela fila | — |
-| 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ✅ | #351, #378, #398, #488 | parte 1: `crates/zylos-planilha` (IronCalc: abas, fórmulas, xlsx, CSV, versões e desfazer) + ferramentas `crates/zylos-ferramentas/src/planilha.rs`; parte 2: gráficos `crates/zylos-planilha/src/grafico.rs` + planilha.grafico, rotas `apps/zylos-gateway/src/planilhas_api.rs`, tela `apps/zylos-cockpit/src/components/planilha_grade.rs` (rolagem virtual, barra de fórmula, colar do Excel, gráfico); #398: congelar painéis (vai no .xlsx) e filtro "contém" na grade; testes `cargo test -p zylos-planilha`, `cargo test -p zylos-ferramentas --lib planilha`, `cargo test -p zylos-gateway --test projetos_api planilha`, `cargo test -p zylos-cockpit --lib planilha_grade`. aceite: cockpit real com .xlsx do Excel e 100 mil linhas, conferindo congelar e filtro na tela · aceite no PC 2026-12-19 (#455): zylos-planilha (6 + doc) e ferramentas planilha (2) verdes: formulas entre abas, xlsx/csv ida e volta, desfazer, limites. | aceite no PC 2026-12-19 (#455) |
+| 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ✅ | #351, #378, #398, #488, #498 | parte 1: `crates/zylos-planilha` (IronCalc: abas, fórmulas, xlsx, CSV, versões e desfazer) + ferramentas `crates/zylos-ferramentas/src/planilha.rs`; parte 2: gráficos `crates/zylos-planilha/src/grafico.rs` + planilha.grafico, rotas `apps/zylos-gateway/src/planilhas_api.rs`, tela `apps/zylos-cockpit/src/components/planilha_grade.rs` (rolagem virtual, barra de fórmula, colar do Excel, gráfico); #398: congelar painéis (vai no .xlsx) e filtro "contém" na grade; testes `cargo test -p zylos-planilha`, `cargo test -p zylos-ferramentas --lib planilha`, `cargo test -p zylos-gateway --test projetos_api planilha`, `cargo test -p zylos-cockpit --lib planilha_grade`. aceite: cockpit real com .xlsx do Excel e 100 mil linhas, conferindo congelar e filtro na tela · aceite no PC 2026-12-19 (#455): zylos-planilha (6 + doc) e ferramentas planilha (2) verdes: formulas entre abas, xlsx/csv ida e volta, desfazer, limites. | aceite no PC 2026-12-19 (#455) |
 
 ### F48 — Ideias do CodeRabbit para a revisão de PRs do zylos
 
@@ -1713,8 +1715,8 @@ Aprovada pelo Victor em 2026-12-22 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas c… | 🟡 | #489 | Em `crates/zylos-juridico/src/tjes.rs` e `apps/zylos-cli/src/jurisprudencia.rs`: `zylos jurisprudencia` nas 5 bases do TJES com inteiro teor, recibo de saída, retomada e fonte; consulta malformada recusada aqui | aceite: busca real com o comando (o tribunal já respondeu do PC em 22/12) |
-| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista… | 🟡 | #489 | Em `crates/zylos-juridico/src/divisao.rs`: pesquisa dividida por data; portal falso com teto devolve o total exato, com retomada e prazo | aceite: uso real pela 78.1 |
+| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas c… | ✅ | #489, #501 | Em `crates/zylos-juridico/src/tjes.rs` e `apps/zylos-cli/src/jurisprudencia.rs`: `zylos jurisprudencia` nas 5 bases do TJES com inteiro teor, recibo de saída, retomada e fonte; consulta malformada recusada aqui; busca real do PC em 23/12 (#501): 5 de 5 casos, 42 de 42 decisões no período, decisões repetidas juntadas | — |
+| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista… | 🟡 | #489, #501 | Em `crates/zylos-juridico/src/divisao.rs`: pesquisa dividida por data; portal falso com teto devolve o total exato, com retomada e prazo | aceite: período real acima de 1.000 decisões (o de 23/12 coube sem dividir) |
 | 78.3 | Calculadora de prescrição e decadência em crates/zylos-juridico: regras do Códig… | 🟡 | #489 | Em `crates/zylos-juridico/src/prescricao.rs` e `prescricao_regras.rs`: `zylos prescricao` com prazos do Código Civil e da Lei 15.040/2024 | aceite: o Victor confere os casos como advogado |
 | 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde co… | 🟡 | #489 | Em `crates/zylos-juridico/src/apoio.rs`: `zylos sustenta`, outro modelo diz se a decisão sustenta a tese, com trecho literal conferido | aceite: rodada com modelo real |
 | 78.5 | AG-UI 1.0 em crates/zylos-agente/src/agui.rs: término com resultado (sucesso, pa… | 🟡 | #489 | Em `crates/zylos-agente/src/agui_oficial.rs` e `apps/zylos-gateway/src/agui_api.rs`: AG-UI 1.0 com pausa, retomada, cancelamento, subagente e uso de tokens; `sdk/typescript/agui/teste/compat.mjs` com o cliente oficial | aceite: um app AG-UI real conversando com o zylos |
@@ -1767,6 +1769,36 @@ Aprovada pelo Victor em 2026-12-22 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 | 80.8 | Medir antes e depois. Os 11 cenários de teste do oppi refeitos em Rust com o mod… | ⬜ | — | — | — |
 | 80.9 | Comparar o zylos com os 25 agentes da tabela. Rodar de 10 a 20 tarefas públicas… | ⬜ | — | — | — |
 | 80.10 | Imagem com nome. arquivos.ler recusa imagens. Passar a entregá-las com o nome do… | ⬜ | — | — | — |
+
+### F81 — Motor que se confere sozinho
+Aprovada pelo Victor em 2026-12-23 (8 itens). Plano: `docs/PLANO-100.md`, seção F81. Análise: `docs/reverse-engineering/litert-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 81.1 | Gabarito do Qwen 4. Portar para Rust as contas de conferência do LiteRT (camadas… | ⬜ | — | — | — |
+| 81.2 | Alarme de piora palavra por palavra. Ampliar a zylos-bancada (68.1) para compara… | ⬜ | — | — | — |
+| 81.3 | Teste da conversa limpa. A mesma pergunta em duas conversas seguidas, no mesmo p… | ⬜ | — | — | — |
+| 81.4 | Planejador do que vai para a placa. Decidir antes de carregar quais grupos de es… | ⬜ | — | — | — |
+| 81.5 | Regra justa para o rascunho rápido. Medir a fração aproveitada do rascunho em vá… | ⬜ | — | — | — |
+| 81.6 | Busca automática de bits por parte do modelo. Começar com tudo em 4 bits e devol… | ⬜ | — | — | — |
+| 81.7 | Ler textos longos mais rápido. Em cada camada e bloco de leitura, agrupar as pal… | ⬜ | — | — | — |
+| 81.8 | Arquivo do modelo que não se estraga. Gravar em arquivo provisório e trocar pelo… | ⬜ | — | — | — |
+
+### F82 — Peça certa, prazo certo, caso testado
+Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seção F82. Análise: `docs/reverse-engineering/codigo-aberto-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ⬜ | — | — | — |
+| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ⬜ | — | — | — |
+| 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | ⬜ | — | — | — |
+| 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | ⬜ | — | — | — |
+| 82.5 | Alegado, provado ou contradito. Em caso.rs, cada fato ganha o estado (alegado,… | ⬜ | — | — | — |
+| 82.6 | Nenhuma norma do caso esquecida. Toda norma levantada na análise é usada na peç… | ⬜ | — | — | — |
+| 82.7 | Rotinas jurídicas como ferramentas dos bots. Citações, vigência, prazo, prescri… | ⬜ | — | — | — |
+| 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ⬜ | — | — | — |
+| 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ⬜ | — | — | — |
+| 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -6179,3 +6211,37 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - ✅ 20.1: o anúncio `gateway.json` fica na pasta de dados do serviço (`ZYLOS_DADOS` ou `~/.zylos`); aplicativo e linha de comando leem pela mesma regra. Uma trava impede dois serviços na mesma pasta.
 - ✅ Testes, exemplos e `cargo run` usam `.dados-dev/`, nunca os dados do zylos instalado. Conferido com os testes de 16 pacotes numa casa vazia: nada foi escrito nela.
 - 🟡 Falta refazer no PC os testes reais dos quatro defeitos.
+
+### 2026-12-23 — F81 (plano): motor que se confere sozinho
+
+- ✅ Partes do google-ai-edge/litert (@bb5f52c3, Apache-2.0) ligadas a motor, compressão, medição e Rust lidas em 90 pedaços (Sonnet 5.5 via GhostCLI), juntadas pela GPTAstra e comparadas com a F68. Não é o repositório inteiro, e nada foi medido no PC.
+- ✅ Decisão: não ligar o LiteRT ao zylos (C++; o pacote em Rust só chama o binário pronto). Ele serve de referência para o motor próprio.
+- ✅ Relatório revisado por Opus 5.5 e Fable 5.2 via GhostCLI; os achados foram conferidos no código. Correção principal: a miniatura do Qwen 4 deles tem o rascunho MTP, mas não os especialistas.
+- ✅ Texto do plano revisado pela GPTAstra (gpt-6-astra) via GhostCLI: os critérios de aceite de sete itens ficaram mais exatos.
+- Aprovada pelo Victor em 2026-12-23 (8 itens). Plano em `docs/PLANO-100.md` (F81) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-23 — F82 (plano): peça certa, prazo certo, caso testado
+
+- ✅ sensdiego/codigo-aberto (@4d712eb, Apache-2.0) lido em 6 blocos por quatro modelos via GhostCLI e comparado com `crates/zylos-juridico`. Dos processos fictícios, um conjunto completo e amostras dos demais.
+- ✅ Dois defeitos reproduzidos no master cd427445: o prazo escrito na intimação é ignorado (`djen.rs`, `calendario.rs`) e a conferência antes de protocolar exige valor da causa de toda peça (`protocolo.rs`). Correção prevista em 82.1 e 82.2; nada foi corrigido aqui.
+- ✅ Calendário forense conferido com 13 prazos de contestação dos processos fictícios: 13 iguais.
+- ✅ Lista revisada por Fable 5.2 e GPT-6.3 Astra via GhostCLI: 82.3 e 82.7 passaram de 4 para 6 dias cada.
+- Aprovada pelo Victor em 2026-12-23 (10 itens). Plano em `docs/PLANO-100.md` (F82) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-23 — F78.1: busca real no TJES e decisões repetidas
+
+- ✅ 78.1: `zylos jurisprudencia` rodou do PC contra o tribunal, 5 de 5 casos: expressão exata com AND, 4 bases de uma vez, período de 15 dias (42 de 42 decisões), número do CNJ nas 5 bases e consulta malformada recusada aqui. Nenhum bloqueio.
+- 🟡 78.2: usada nesse período, que coube sem dividir. Falta um período real acima de 1.000 decisões.
+- As turmas recursais só publicam a ementa; o arquivo avisa.
+- O tribunal repete a mesma decisão com ids diferentes (de 12, só 9 textos distintos). Agora as de texto idêntico no mesmo processo e base viram uma só, com o id e a data das outras, e `--quantos` conta textos distintos.
+- Teste `acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador` falhou no CI por uma corrida antiga: olhava o chat uma vez só, e o aviso sai logo depois de a agenda ser gravada. Agora ele espera. Provado com um atraso de 0,7 s nesse ponto: o antigo falha, o novo passa.
+- F62.6: o teste do navegador falhou uma vez em "rolar ao começo". Defeito antigo do chat: a subida da pessoa no mesmo quadro da nossa descida ao fim não contava, e a lista voltava ao fim. Agora a posição é anotada logo depois de rolarmos (`lista_virtual::Rolagem`). A causa foi achada pela leitura do código e coberta por teste de unidade; a falha não foi reproduzida num navegador. Revisão: gpt-6-astra.
+
+### 2026-12-23 — F47.11: rolagem da planilha mais fluida (#498)
+
+Achado no teste real do app: ao rolar, as próximas linhas demoravam a aparecer.
+
+- A tela só pedia a próxima janela quando as linhas já faltavam na tela; agora pede quando falta menos de uma tela para a borda.
+- Cada evento de rolagem mandava um pedido novo e jogava fora o anterior, então nada aparecia até a rolagem parar. Agora a rolagem manda um pedido por vez e, quando ele chega, busca a última posição pedida.
+- Janela de 80 para 160 linhas, com 40 acima da primeira visível.
+- Revisão: GPTAstra (GhostCLI). Os 4 apontamentos foram conferidos no código e recusados: o laço de busca não se repete logo após carregar (`precisa_buscar(82, 122)` é falso), e a tarefa antiga não deve zerar `em_voo` quando uma recarga mais nova já é a dona dele.

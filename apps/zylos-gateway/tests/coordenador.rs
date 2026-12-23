@@ -470,12 +470,21 @@ fn textos(v: &Value) -> Vec<String> {
 
 /// Espera o chat (`conversa`) ter uma mensagem com `trecho`.
 async fn esperar_no_chat(app: &Router, conversa: &str, trecho: &str) -> Vec<String> {
+    esperar_no_chat_de(app, "site", conversa, trecho).await
+}
+
+async fn esperar_no_chat_de(
+    app: &Router,
+    projeto: &str,
+    conversa: &str,
+    trecho: &str,
+) -> Vec<String> {
     let ate = Instant::now() + Duration::from_secs(30);
     loop {
         let (_, v) = pedir(
             app,
             Method::GET,
-            &format!("/api/v1/projetos/site/chat?conversa={conversa}"),
+            &format!("/api/v1/projetos/{projeto}/chat?conversa={conversa}"),
             None,
         )
         .await;
@@ -997,20 +1006,14 @@ async fn acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador() {
     );
     let quando = chrono::DateTime::parse_from_rfc3339(d1["quando"].as_str().unwrap()).unwrap();
     assert!(quando.with_timezone(&chrono::Utc) > antes, "{d1}");
-    let (_, v) = pedir(
+    // O aviso sai logo depois de a agenda ser gravada: espera, em vez de olhar uma vez só.
+    esperar_no_chat_de(
         &app,
-        Method::GET,
-        "/api/v1/projetos/sem-bot/chat?conversa=principal",
-        None,
+        "sem-bot",
+        "principal",
+        "não acordou para \"conferir\"",
     )
     .await;
-    assert!(
-        textos(&v)
-            .iter()
-            .any(|m| m.contains("não acordou para \"conferir\"")),
-        "{:#?}",
-        textos(&v)
-    );
     // Antes do recuo vencer, a batida seguinte não tenta de novo.
     assert_eq!(
         zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
