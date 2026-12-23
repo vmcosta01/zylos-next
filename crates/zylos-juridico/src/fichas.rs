@@ -223,7 +223,10 @@ fn ler(arquivo: &str, texto: &str) -> Option<Ficha> {
     ]
     .iter()
     .any(|s| s.is_empty());
-    (!f.titulo.is_empty() && !vazia && !f.conferencia.is_empty()).then_some(f)
+    if f.titulo.is_empty() || vazia || f.conferencia.is_empty() {
+        return None;
+    }
+    Some(f)
 }
 
 /// Todas as fichas.

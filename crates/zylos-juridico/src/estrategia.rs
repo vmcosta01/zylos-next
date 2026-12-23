@@ -120,7 +120,7 @@ pub fn problemas(e: &Estrategia) -> Vec<String> {
         p.push("mais de 4 caminhos".to_string());
     }
     let mut ids: Vec<&str> = Vec::new();
-    for c in e.caminhos.iter() {
+    for c in &e.caminhos {
         if c.id.trim().is_empty() {
             p.push("caminho com id vazio".to_string());
         }
@@ -130,7 +130,7 @@ pub fn problemas(e: &Estrategia) -> Vec<String> {
         ids.push(c.id.as_str());
     }
     let mut vistos: Vec<(Natureza, String)> = Vec::new();
-    for c in e.caminhos.iter() {
+    for c in &e.caminhos {
         let n = normalizar(&c.descricao);
         if vistos.iter().any(|(nat, d)| *nat == c.natureza && *d == n) {
             p.push(format!(
@@ -142,7 +142,7 @@ pub fn problemas(e: &Estrategia) -> Vec<String> {
     }
     if e.caminhos
         .first()
-        .is_some_and(|p| e.caminhos.iter().all(|c| c.natureza == p.natureza))
+        .is_some_and(|primeiro| e.caminhos.iter().all(|c| c.natureza == primeiro.natureza))
     {
         p.push("os caminhos são variações da mesma coisa".to_string());
     }

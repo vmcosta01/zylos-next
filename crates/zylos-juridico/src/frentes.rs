@@ -76,10 +76,9 @@ fn regime_de(f: &Frente) -> Regime {
 
 /// O que dizer antes de usar ficha ou prazo do CPC nesta frente; `None` no regime civil comum.
 pub fn aviso_de_regime(f: &Frente) -> Option<String> {
+    let fiscal = sem_acento(&f.classe).contains("execucao fiscal");
     let (nome, conferir) = match regime_de(f) {
-        _ if sem_acento(&f.classe).contains("execucao fiscal") => {
-            ("Execução fiscal", "a Lei 6.830/1980")
-        }
+        _ if fiscal => ("Execução fiscal", "a Lei 6.830/1980"),
         Regime::Comum => return None,
         Regime::Trabalhista => ("Regime trabalhista", "a CLT"),
         Regime::Eleitoral => (

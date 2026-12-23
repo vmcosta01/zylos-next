@@ -124,13 +124,13 @@ fn conferir(arquivo: &Path, json: bool) -> Result<i32> {
         return Ok(1);
     };
     let faltam = ficha.faltam(&peca);
-    if !json && faltam.is_empty() {
-        println!(
-            "{}: nada falta entre os itens conferidos por palavra",
-            ficha.titulo
-        );
-    } else if !json {
-        println!("{}: não achei no texto", ficha.titulo);
+    if !json {
+        let resultado = if faltam.is_empty() {
+            "nada falta entre os itens conferidos por palavra"
+        } else {
+            "não achei no texto"
+        };
+        println!("{}: {resultado}", ficha.titulo);
     }
     mostrar_problemas(&faltam, json)
 }
