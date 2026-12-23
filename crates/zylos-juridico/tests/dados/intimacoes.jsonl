@@ -38,3 +38,15 @@
 {"caso":"penal conta corrido","teor":"Apresente a defesa resposta à acusação no prazo de 10 dias.","classe":"Ação Penal - Procedimento Ordinário","vence":"2026-03-19"}
 {"caso":"marcação de página","teor":"<p>Intime-se o autor para,&nbsp;no prazo de<br>15 (quinze) dias, juntar o contrato.</p>","vence":"2026-03-30"}
 {"caso":"maiúsculas","teor":"INTIME-SE A PARTE AUTORA PARA MANIFESTAÇÃO NO PRAZO DE 15 (QUINZE) DIAS ÚTEIS.","vence":"2026-03-30"}
+{"caso":"concedo sem a palavra prazo","teor":"Concedo 15 (quinze) dias para manifestação do autor.","vence":"2026-03-30"}
+{"caso":"aguardar não é prazo","teor":"Aguarde-se em cartório por 30 (trinta) dias.","vence":null}
+{"caso":"data passada é de outro assunto","teor":"Reconheço os valores pagos até 10/01/2025. Junte o autor a planilha em 5 dias.","vence":"2026-03-16"}
+{"caso":"totalmente improcedente","teor":"Ante o exposto, JULGO TOTALMENTE IMPROCEDENTE o pedido.","vence":"2026-03-30"}
+{"caso":"extinção sem mérito","teor":"Extingo o processo sem resolução do mérito, nos termos do art. 485, VI, do CPC.","vence":"2026-03-30"}
+{"caso":"acórdão só citado","teor":"Com o retorno dos autos e do v. acórdão, manifestem-se as partes em 5 (cinco) dias.","vence":"2026-03-16"}
+{"caso":"gratuidade deferida não abre recurso","teor":"Defiro a gratuidade da justiça. Cite-se o réu para contestar.","vence":"2026-03-30"}
+{"caso":"embargos com ciência","teor":"Opostos embargos de declaração, dê-se conhecimento à parte contrária para resposta.","vence":"2026-03-16"}
+{"caso":"zero à esquerda","teor":"INTIME-SE para, no prazo de 05 (cinco) dias, recolher as custas.","vence":"2026-03-16"}
+{"caso":"negócio não é negar","teor":"O negócio e a tutela serão examinados depois. Emende o autor a inicial no prazo de 15 dias.","vence":"2026-03-30"}
+{"caso":"pagar em execução com prazo próprio","teor":"Cite-se para pagar em 3 (três) dias, contados da citação.","classe":"Execução de Título Extrajudicial","vence":"2026-03-12"}
+{"caso":"data por extenso","teor":"Apresente o rol até o dia 18 de março de 2026.","vence":"2026-03-18"}

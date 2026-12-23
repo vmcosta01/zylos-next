@@ -161,7 +161,7 @@ pub(crate) fn fim_de(s: &str, n: usize) -> &str {
 /// O que vem antes mostra que não é prazo para a parte (suspensão, edital, multa, pena).
 fn outro_assunto(antes: &str) -> bool {
     let perto = fim_de(antes, 60);
-    ["suspen", "sobrest", "arquiv", "validade"]
+    ["suspen", "sobrest", "arquiv", "aguard", "validade"]
         .iter()
         .any(|p| perto.contains(p))
         || fim_de(antes, 30).contains("edital")
@@ -253,7 +253,7 @@ fn regex_prazo() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
     R.get_or_init(|| {
 Regex::new(&format!(
-r"(?:\bprazo\b[^0-9.;]{{0,25}}?|\bem ate |\bem |\bdentro de |\bdentro em |\bno maximo |\bpor )(?:(?P<n1>\d{{1,3}})(?: ?\((?P<x1>{EXTENSO})\))?|\b(?P<x2>{EXTENSO})(?: ?\((?P<n2>\d{{1,3}})\))?) ?(?P<u>dias?|horas?|h)\b(?P<mod> uteis| corridos| continuos|-multa)?"
+r"(?:\bprazo\b[^0-9.;]{{0,25}}?|\bem ate |\bem |\bdentro de |\bdentro em |\bno maximo |\bpor |\b(?:concedo|defiro|assino|assinalo|fixo|faculto|mais) )(?:(?P<n1>\d{{1,3}})(?: ?\((?P<x1>{EXTENSO})\))?|\b(?P<x2>{EXTENSO})(?: ?\((?P<n2>\d{{1,3}})\))?) ?(?P<u>dias?|horas?|h)\b(?P<mod> uteis| corridos| continuos|-multa)?"
 ))
 .ok()
 })

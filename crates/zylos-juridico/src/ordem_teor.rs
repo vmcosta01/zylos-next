@@ -255,48 +255,34 @@ fn pagar_e_emendar(fr: &[String], classe: &str) -> Option<Ordem> {
             ],
         ) && !tem(f, &["custas", "preparo", "taxa"])
     }) {
-        if classe.contains("execucao fiscal") {
-            return Some(Ordem {
-                peca: Some("pagamento"),
-                legais: Vec::new(),
-                frase: Some(i),
-                nota: None,
-            });
-        }
-        if classe.contains("titulo extrajudicial") {
-            return Some(Ordem {
-                peca: Some("pagamento"),
-                legais: vec![
-                    legal("pagamento", 3, "art. 829 do CPC"),
-                    legal("embargos à execução", 15, "art. 915 do CPC"),
-                ],
-                frase: Some(i),
-                nota: None,
-            });
-        }
-        if classe.contains("monitoria") {
-            return Some(Ordem {
-                peca: Some("pagamento ou embargos à monitória"),
-                legais: vec![legal(
-                    "pagamento ou embargos à monitória",
-                    15,
-                    "arts. 701 e 702 do CPC",
-                )],
-                frase: Some(i),
-                nota: None,
-            });
-        }
-        if acha(fr, |f| tem(f, &["523", "cumprimento de sentenca"])).is_some()
-            || classe.contains("cumprimento de sentenca")
-        {
-            return Some(Ordem { peca: Some("pagamento voluntário"), legais: vec![legal("pagamento voluntário", 15, "art. 523 do CPC")], frase: Some(i), nota: Some("a impugnação tem mais 15 dias úteis depois que acaba o prazo de pagar (art. 525 do CPC)") });
-        }
-        return Some(Ordem {
+        let mut o = Ordem {
             peca: Some("pagamento"),
-            legais: Vec::new(),
             frase: Some(i),
-            nota: None,
-        });
+            ..Ordem::default()
+        };
+        if classe.contains("titulo extrajudicial") {
+            o.legais = vec![
+                legal("pagamento", 3, "art. 829 do CPC"),
+                legal("embargos à execução", 15, "art. 915 do CPC"),
+            ];
+        } else if classe.contains("monitoria") {
+            o.peca = Some("pagamento ou embargos à monitória");
+            o.legais = vec![legal(
+                "pagamento ou embargos à monitória",
+                15,
+                "arts. 701 e 702 do CPC",
+            )];
+        } else if !classe.contains("execucao fiscal")
+            && (classe.contains("cumprimento de sentenca")
+                || fr
+                    .iter()
+                    .any(|f| tem(f, &["523", "cumprimento de sentenca"])))
+        {
+            o.peca = Some("pagamento voluntário");
+            o.legais = vec![legal("pagamento voluntário", 15, "art. 523 do CPC")];
+            o.nota = Some("a impugnação tem mais 15 dias úteis depois que acaba o prazo de pagar (art. 525 do CPC)");
+        }
+        return Some(o);
     }
     // Impugnar o cumprimento
     if let Some(i) = acha(fr, |f| {
@@ -369,13 +355,8 @@ fn manifestacoes(fr: &[String]) -> Option<Ordem> {
         return Some(uma(l, i));
     }
     if let Some(i) = acha(fr, |f| {
-        if f.contains("manifestar") || f.contains("manifeste") || f.contains("manifestem") {
-            true
-        } else if f.contains("manifestacao") {
-            f.contains("para") || f.contains("apresente") || f.contains("intime")
-        } else {
-            false
-        }
+        tem(f, &["manifestar", "manifeste", "manifestem"])
+            || (f.contains("manifestacao") && tem(f, &["para", "apresente", "intime"]))
     }) {
         let l = residual("manifestação");
         return Some(uma(l, i));
@@ -412,15 +393,7 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
         nota: None,
     };
     let base = if let Some(i) = acha(fr, |f| {
-        tem(
-            f,
-            &[
-                "acordao",
-                "acordam os",
-                "turma, por unanimidade",
-                "camara, por unanimidade",
-            ],
-        )
+        f.starts_with("acordao") || tem(f, &["acordam", "por unanimidade", "por maioria"])
     }) {
         Some((
             recursos(
@@ -435,16 +408,16 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
             true,
         ))
     } else if let Some(i) = acha(fr, |f| {
-        tem(
-            f,
-            &[
-                "julgo procedente",
-                "julgo improcedente",
-                "julgo parcialmente procedente",
-                "julgo extint",
-                "resolvo o merito",
-            ],
-        )
+        (f.contains("julgo") && tem(f, &["procedente", "extint"]))
+            || tem(
+                f,
+                &[
+                    "extingo o",
+                    "declaro extint",
+                    "resolvo o merito",
+                    "homologo por sentenca",
+                ],
+            )
     }) {
         Some((
             recursos(

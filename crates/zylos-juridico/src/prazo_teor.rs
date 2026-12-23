@@ -76,6 +76,8 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, reg: Regime) -> O
         Unidade::DiasCorridos => mais(datas.inicio_prazo, e.quantidade - 1)?,
         // Da publicação, sem a hora: 48 horas são dois dias corridos.
         Unidade::Horas => mais(datas.publicacao, e.quantidade / 24)?,
+        // Data que já passou é de outro assunto ("valores pagos até...").
+        Unidade::Ate(d) if d < datas.publicacao => return None,
         Unidade::Ate(d) => d,
     };
     let como = match unidade {

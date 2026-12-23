@@ -141,7 +141,7 @@ fn re(i: usize) -> Option<&'static Regex> {
 [
 r"(?im)^[\s#*]*(?:[IVX]+\s*[-–.]\s*)?(?:dos?\s+)?pedidos?\b",
 r"(?i)o que (?:mais )?de direito|demais comina[çc][õo]es|tudo o mais que",
-r"(?i)valor da causa.{0,40}?R\$\s?\d",
+r"(?i)(?:valor da causa|[àa] causa,? o valor).{0,40}?R\$\s?\d",
 r"(?i)nega (?:todos os|integralmente os) fatos|impugna(?:-se)? genericamente|contesta(?:-se)? por negação geral",
 r"(?i)fls?\.\s*(\d+)(?:\s*[–-]\s*(\d+))?",
 // Daqui para baixo, sobre o texto sem acento.
@@ -211,14 +211,10 @@ pub fn portao(peca: &str, paginas_dos_autos: Option<u32>) -> Vec<String> {
     if let Some(n) = paginas_dos_autos {
         if let Some(r) = re(4) {
             for c in r.captures_iter(peca) {
-                let fim = c
-                    .get(2)
-                    .or_else(|| c.get(1))
-                    .and_then(|m| m.as_str().parse::<u32>().ok());
-                if let Some(x) = fim {
-                    if x == 0 || x > n {
-                        out.push(format!("fls. {x} fora dos autos ({n} páginas)"));
-                    }
+                let folhas = [c.get(1), c.get(2)].into_iter().flatten();
+                let numeros = folhas.filter_map(|m| m.as_str().parse::<u32>().ok());
+                if let Some(x) = numeros.filter(|x| *x == 0 || *x > n).max() {
+                    out.push(format!("fls. {x} fora dos autos ({n} páginas)"));
                 }
             }
         }
@@ -359,5 +355,13 @@ mod testes {
         let erros = portao(peca, None);
         assert_eq!(erros.len(), 1, "{erros:?}");
         assert!(erros.iter().any(|e| e.starts_with("alega excesso")));
+    }
+
+    #[test]
+    fn valor_dado_a_causa_e_folhas_do_intervalo() {
+        let peca = "PETIÇÃO INICIAL\n\nDOS PEDIDOS\nCondenação. Ver fls. 12-9.\n\n\
+                    Dá-se à causa o valor de R$ 1.000,00.";
+        let erros = portao(peca, Some(10));
+        assert_eq!(erros, ["fls. 12 fora dos autos (10 páginas)"]);
     }
 }
