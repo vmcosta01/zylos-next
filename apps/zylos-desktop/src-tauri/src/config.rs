@@ -29,7 +29,7 @@ pub struct ConfigDesktop {
     pub porta: Option<u16>,
     /// Conectar a este gateway em vez de subir o embutido.
     pub gateway_remoto: Option<GatewayRemoto>,
-    /// Se um gateway do zylos já está rodando nesta máquina (`~/.zylos/gateway.json`),
+    /// Se um gateway do zylos já está rodando nesta máquina (`gateway.json` da pasta de dados),
     /// usar esse em vez de subir outro.
     pub usar_gateway_existente: bool,
     /// Fechar a janela só esconde (o app continua na bandeja). Sair é pelo menu da bandeja ou `Ctrl+Q`.
@@ -156,7 +156,7 @@ impl Caminhos {
     }
 }
 
-/// `~/.zylos/gateway.json`, escrito por um gateway que roda como serviço (F20).
+/// `gateway.json` (em `ZYLOS_DADOS` ou `~/.zylos`), escrito por um gateway que roda como serviço (F20).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GatewayAnunciado {
     pub porta: u16,
@@ -168,7 +168,12 @@ pub struct GatewayAnunciado {
 
 impl GatewayAnunciado {
     pub fn arquivo_padrao() -> Option<PathBuf> {
-        dirs::home_dir().map(|h| h.join(".zylos").join("gateway.json"))
+        // Mesma regra de `zylos_contrato::gateway::env::arquivo_anuncio`.
+        std::env::var_os("ZYLOS_DADOS")
+            .filter(|d| !d.to_string_lossy().trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|h| h.join(".zylos")))
+            .map(|d| d.join("gateway.json"))
     }
 
     pub fn ler(arquivo: &Path) -> Option<Self> {

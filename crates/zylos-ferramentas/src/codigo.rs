@@ -920,9 +920,7 @@ impl Ferramenta for TestesIsolados {
         let rel = a["caminho"].as_str().unwrap_or("").trim_matches('/');
         let pasta = arquivos::resolver(&raiz, rel)?;
         let Some(cr) = crate::programador::corredor(&pasta, a["corredor"].as_str()) else {
-            return Err(ErroFerramenta::falhou(
-                "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
-            ));
+            return Err(ErroFerramenta::falhou(crate::programador::SEM_CORREDOR));
         };
         let filtro = a["filtro"].as_str();
         if let Some(f) = filtro.filter(|f| !crate::programador::filtro_ok(f)) {

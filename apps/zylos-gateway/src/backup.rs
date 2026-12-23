@@ -31,6 +31,8 @@ const PASTAS_FORA: &[&str] = &[
     "tmp",
     // F20.6: binários novos que o zylos-daemon vai instalar (centenas de MB, se baixam de novo).
     "atualizacao",
+    // Arquivo que o zylos-daemon segura travado: no Windows nem dá para ler.
+    "daemon.trava",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

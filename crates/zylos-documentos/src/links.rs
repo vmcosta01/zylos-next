@@ -148,6 +148,85 @@ pub fn e_stub(md: &str) -> bool {
     false
 }
 
+/// Um caminho citado fora de link markdown, com a posição em bytes dentro do texto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Referencia {
+    pub inicio: usize,
+    pub fim: usize,
+    pub valor: String,
+}
+
+/// As linhas do frontmatter; vazio se o `---` do começo não fecha.
+fn linhas_do_frontmatter(md: &str) -> Vec<&str> {
+    let mut linhas = md.lines();
+    if linhas.next().map(str::trim_end) != Some("---") {
+        return Vec::new();
+    }
+    let mut dentro = Vec::new();
+    for linha in linhas {
+        if linha.trim_end() == "---" {
+            return dentro;
+        }
+        dentro.push(linha);
+    }
+    Vec::new()
+}
+
+/// As referências que não são link: `consumes`/`produces` do frontmatter e, num `CONTEXT.md`,
+/// os itens de `## Entradas` e `## Saídas`.
+pub(crate) fn referencias(rel: &str, md: &str) -> Vec<Referencia> {
+    let mut brutas: Vec<&str> = Vec::new();
+    let mut no_bloco = false;
+    for linha in linhas_do_frontmatter(md) {
+        let valor = ["consumes:", "produces:"]
+            .iter()
+            .find_map(|chave| linha.strip_prefix(chave));
+        if let Some(valor) = valor {
+            let valor = valor.trim();
+            no_bloco = valor.is_empty();
+            brutas.extend(valor.trim_matches(['[', ']']).split(','));
+            continue;
+        }
+        match linha.trim_start().strip_prefix("- ") {
+            Some(item) if no_bloco => brutas.push(item),
+            _ => no_bloco = false,
+        }
+    }
+    if rel.rsplit('/').next() == Some("CONTEXT.md") {
+        let mut na_secao = false;
+        for linha in md.lines() {
+            if linha.starts_with('#') {
+                na_secao = linha.strip_prefix("## ").is_some_and(|t| {
+                    matches!(
+                        t.trim().to_lowercase().as_str(),
+                        "entradas" | "saídas" | "saidas"
+                    )
+                });
+                continue;
+            }
+            let linha = linha.trim();
+            let item = linha
+                .strip_prefix("- ")
+                .or_else(|| linha.strip_prefix("* "));
+            brutas.extend(item.filter(|_| na_secao));
+        }
+    }
+    brutas
+        .into_iter()
+        .map(|b| b.trim().trim_matches(['`', '"', '\'']))
+        .filter(|v| !v.is_empty())
+        .map(|v| {
+            // `v` é sempre um pedaço de `md`: a diferença dos endereços é a posição.
+            let inicio = v.as_ptr() as usize - md.as_ptr() as usize;
+            Referencia {
+                inicio,
+                fim: inicio + v.len(),
+                valor: v.to_string(),
+            }
+        })
+        .collect()
+}
+
 /// Os itens `- caminho` da seção `## Entradas` de um contrato de etapa (`CONTEXT.md`).
 fn entradas_do_contrato(md: &str) -> Vec<String> {
     let mut na_secao = false;

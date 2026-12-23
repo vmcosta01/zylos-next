@@ -46,7 +46,8 @@ pub struct Execucao {
 }
 
 impl Execucao {
-    /// Os passos que falharam viram achados provados: a execução é a prova.
+    /// Os passos que falharam viram achados: a execução é a prova. Passo que não rodou fica
+    /// sem código, e o interrogate o recusa.
     pub fn achados(&self) -> Vec<Achado> {
         self.passos
             .iter()
@@ -55,7 +56,7 @@ impl Execucao {
                 titulo: format!("o passo {} falhou", p.id),
                 comando: p.comando.clone(),
                 saida: p.saida.clone(),
-                codigo: p.codigo.or(Some(-1)),
+                codigo: p.codigo,
             })
             .collect()
     }

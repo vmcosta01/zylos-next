@@ -42,6 +42,8 @@ fn cli(home: &Path, args: &[&str]) -> Child {
         .env("USERPROFILE", home)
         .env("HERMES_HOME", home.join("hermes"))
         .env("ZYLOS_GATEWAY_BIN", binario_gateway())
+        // A pasta de dados é a da casa de teste, não a que o cargo define.
+        .env_remove("ZYLOS_DADOS")
         .env_remove("ZYLOS_GATEWAY_URL")
         .env_remove("ZYLOS_AUTH_SECRET")
         .env_remove("ZYLOS_TOKEN")

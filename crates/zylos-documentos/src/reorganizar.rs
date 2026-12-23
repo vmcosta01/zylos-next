@@ -3,11 +3,13 @@
 //! copia (nunca move direto), confere sha256 de cada cópia, reescreve os links relativos, roda
 //! a checagem de links e só então apaga as origens. Qualquer falha antes disso desfaz tudo.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::links::Referencia;
 
 const PASTAS_IGNORADAS: [&str; 3] = [".git", "target", "node_modules"];
 
@@ -41,7 +43,7 @@ pub struct Item {
 pub struct Proposta {
     /// (de, para) arquivo a arquivo, relativos à raiz.
     pub movimentos: Vec<(String, String)>,
-    /// (arquivo como fica depois, link de antes, link novo).
+    /// (arquivo como fica depois, link ou referência de antes, texto novo).
     pub links_a_atualizar: Vec<(String, String, String)>,
     pub hash: String,
 }
@@ -147,39 +149,138 @@ fn movimentos(plano: &Plano, itens: &[Item]) -> Result<BTreeMap<String, String>,
     Ok(pares)
 }
 
+/// O que muda de lugar e o que fica, para achar o destino novo de cada caminho citado.
+struct Mapa {
+    pares: BTreeMap<String, String>,
+    /// Os arquivos que o plano não move.
+    ficam: BTreeSet<String>,
+}
+
+impl Mapa {
+    fn novo(pares: BTreeMap<String, String>, itens: &[Item]) -> Mapa {
+        let ficam = itens
+            .iter()
+            .map(|i| i.caminho.clone())
+            .filter(|c| !pares.contains_key(c))
+            .collect();
+        Mapa { pares, ficam }
+    }
+
+    /// Para onde foi o arquivo ou a pasta `alvo`; `None` se não mudou de lugar.
+    fn destino(&self, alvo: &str) -> Option<String> {
+        self.pares
+            .get(alvo)
+            .cloned()
+            .or_else(|| self.pasta_nova(alvo))
+    }
+
+    /// A pasta nova de `pasta`, quando tudo o que havia nela foi junto para um lugar só.
+    fn pasta_nova(&self, pasta: &str) -> Option<String> {
+        let prefixo = format!("{pasta}/");
+        if pasta.is_empty() || self.ficam.iter().any(|f| f.starts_with(&prefixo)) {
+            return None;
+        }
+        let mut nova: Option<&str> = None;
+        for (de, para) in &self.pares {
+            let Some(resto) = de.strip_prefix(&prefixo) else {
+                continue;
+            };
+            let base = para.strip_suffix(resto)?.strip_suffix('/')?;
+            if nova.is_some_and(|n| n != base) {
+                return None;
+            }
+            nova = Some(base);
+        }
+        nova.map(str::to_string)
+    }
+
+    /// `alvo` deixa de existir quando as origens forem apagadas?
+    fn vai_sair(&self, alvo: &str) -> bool {
+        self.destino(alvo).is_some_and(|novo| novo != alvo)
+            && !self.pares.values().any(|p| p == alvo)
+    }
+
+    /// `alvo` é um arquivo ou uma pasta que existia antes de reorganizar?
+    fn existia(&self, alvo: &str) -> bool {
+        let prefixo = format!("{alvo}/");
+        self.ficam
+            .iter()
+            .chain(self.pares.keys())
+            .any(|c| c == alvo || c.starts_with(&prefixo))
+    }
+
+    /// O texto novo de um caminho citado em `rel_antes`, ou `None` se ele continua certo.
+    fn citacao_nova(&self, rel_antes: &str, citado: &str, alvo_antes: &str) -> Option<String> {
+        let rel_depois = self.pares.get(rel_antes).map_or(rel_antes, String::as_str);
+        let movido = self.destino(alvo_antes);
+        if movido.is_none() && rel_depois == rel_antes {
+            return None;
+        }
+        let alvo_depois = movido.as_deref().unwrap_or(alvo_antes);
+        let (caminho, sufixo) = separar_sufixo(citado);
+        let mut novo = if caminho.starts_with('/') {
+            format!("/{alvo_depois}")
+        } else {
+            link_relativo(pasta_de(rel_depois), alvo_depois)
+        };
+        if caminho.ends_with('/') {
+            novo.push('/');
+        }
+        novo.push_str(sufixo);
+        (novo != citado).then_some(novo)
+    }
+}
+
+/// `x.md#topo` vira (`x.md`, `#topo`).
+fn separar_sufixo(link: &str) -> (&str, &str) {
+    match link.find(['#', '?']) {
+        Some(i) => link.split_at(i),
+        None => (link, ""),
+    }
+}
+
+/// O caminho citado em `rel`, relativo à raiz (`/x` já parte da raiz).
+fn alvo_de(rel: &str, caminho: &str) -> String {
+    if caminho.starts_with('/') {
+        normalizar(caminho)
+    } else {
+        normalizar(&format!("{}/{caminho}", pasta_de(rel)))
+    }
+}
+
+/// O alvo de um link markdown, relativo à raiz.
+fn alvo_do_link(rel: &str, link: &str) -> String {
+    alvo_de(rel, &crate::links::decodificar(separar_sufixo(link).0))
+}
+
 /// Os links relativos de um markdown que precisam mudar depois dos movimentos.
-fn links_que_mudam(
-    rel_antes: &str,
-    md: &str,
-    pares: &BTreeMap<String, String>,
-) -> Vec<(String, String)> {
-    let novo = |r: &str| pares.get(r).cloned().unwrap_or_else(|| r.to_string());
-    let rel_depois = novo(rel_antes);
-    let mut mudam = Vec::new();
+fn links_que_mudam(rel_antes: &str, md: &str, mapa: &Mapa) -> Vec<(String, String)> {
+    let mut mudam: Vec<(String, String)> = Vec::new();
     for link in crate::links::destinos(md) {
-        if crate::links::externo(&link) || link.starts_with('/') {
+        if crate::links::externo(&link) || mudam.iter().any(|(de, _)| *de == link) {
             continue;
         }
-        let (caminho, sufixo) = match link.find(['#', '?']) {
-            Some(i) => link.split_at(i),
-            None => (link.as_str(), ""),
-        };
-        let alvo_antes = normalizar(&format!(
-            "{}/{}",
-            pasta_de(rel_antes),
-            crate::links::decodificar(caminho)
-        ));
-        let alvo_depois = novo(&alvo_antes);
-        let link_novo = format!(
-            "{}{sufixo}",
-            link_relativo(pasta_de(&rel_depois), &alvo_depois)
-        );
-        let mudou_algo = alvo_depois != alvo_antes || rel_depois != rel_antes;
-        if mudou_algo && link_novo != link && !mudam.iter().any(|(de, _)| de == &link) {
-            mudam.push((link, link_novo));
+        if let Some(novo) = mapa.citacao_nova(rel_antes, &link, &alvo_do_link(rel_antes, &link)) {
+            mudam.push((link, novo));
         }
     }
     mudam
+}
+
+/// As referências fora de link (contrato de etapa e frontmatter) que precisam mudar. Só as que
+/// apontam para algo que existia: um item em prosa não é caminho.
+fn referencias_que_mudam(rel_antes: &str, md: &str, mapa: &Mapa) -> Vec<(Referencia, String)> {
+    crate::links::referencias(rel_antes, md)
+        .into_iter()
+        .filter_map(|r| {
+            let alvo = alvo_de(rel_antes, separar_sufixo(&r.valor).0);
+            if crate::links::externo(&r.valor) || !mapa.existia(&alvo) {
+                return None;
+            }
+            let novo = mapa.citacao_nova(rel_antes, &r.valor, &alvo)?;
+            Some((r, novo))
+        })
+        .collect()
 }
 
 /// Troca o destino `de` por `para` nos links inline (`](de`) e de referência (`]: de`), só
@@ -220,21 +321,29 @@ fn hash_da_proposta(pares: &BTreeMap<String, String>, itens: &[Item]) -> String 
 
 /// O que o plano faria, sem tocar no disco.
 pub fn propor(raiz: &Path, plano: &Plano) -> Result<Proposta, String> {
+    montar(raiz, plano).map(|(proposta, _)| proposta)
+}
+
+fn montar(raiz: &Path, plano: &Plano) -> Result<(Proposta, Mapa), String> {
     let itens = inventario(raiz).map_err(|e| e.to_string())?;
-    let pares = movimentos(plano, &itens)?;
+    let mapa = Mapa::novo(movimentos(plano, &itens)?, &itens);
     let mut links_a_atualizar = Vec::new();
     for item in itens.iter().filter(|i| i.caminho.ends_with(".md")) {
         let md = std::fs::read_to_string(raiz.join(&item.caminho)).unwrap_or_default();
-        let depois = pares.get(&item.caminho).unwrap_or(&item.caminho);
-        for (de, para) in links_que_mudam(&item.caminho, &md, &pares) {
+        let depois = mapa.pares.get(&item.caminho).unwrap_or(&item.caminho);
+        for (r, para) in referencias_que_mudam(&item.caminho, &md, &mapa) {
+            links_a_atualizar.push((depois.clone(), r.valor, para));
+        }
+        for (de, para) in links_que_mudam(&item.caminho, &md, &mapa) {
             links_a_atualizar.push((depois.clone(), de, para));
         }
     }
-    Ok(Proposta {
-        movimentos: pares.iter().map(|(d, p)| (d.clone(), p.clone())).collect(),
+    let proposta = Proposta {
+        movimentos: mapa.pares.clone().into_iter().collect(),
         links_a_atualizar,
-        hash: hash_da_proposta(&pares, &itens),
-    })
+        hash: hash_da_proposta(&mapa.pares, &itens),
+    };
+    Ok((proposta, mapa))
 }
 
 /// Só a caixa das letras muda: no Windows e no macOS é o mesmo arquivo.
@@ -278,14 +387,14 @@ pub fn aplicar_com(
     hash_aprovado: &str,
     copiar: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), String> {
-    let proposta = propor(raiz, plano)?;
+    let (proposta, mapa) = montar(raiz, plano)?;
     if proposta.hash != hash_aprovado {
         return Err(
             "o hash aprovado não bate: o plano ou os arquivos mudaram desde a proposta".into(),
         );
     }
     let mut desfazer = Desfazer::default();
-    match executar(raiz, &proposta, copiar, &mut desfazer) {
+    match executar(raiz, &mapa, copiar, &mut desfazer) {
         Ok(()) => {}
         Err(e) => {
             desfazer.tudo();
@@ -302,13 +411,13 @@ pub fn aplicar_com(
 
 fn executar(
     raiz: &Path,
-    proposta: &Proposta,
+    mapa: &Mapa,
     copiar: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
     desfazer: &mut Desfazer,
 ) -> Result<(), String> {
-    let pares: BTreeMap<String, String> = proposta.movimentos.iter().cloned().collect();
+    let pares = &mapa.pares;
     // 1. Copia e confere cada cópia (troca só de maiúsculas é renomeada em dois passos).
-    for (de, para) in &proposta.movimentos {
+    for (de, para) in pares {
         let (origem, destino) = (raiz.join(de), raiz.join(para));
         if so_maiusculas(de, para) {
             let temporario = raiz.join(format!("{de}.reorganizar-tmp"));
@@ -347,11 +456,16 @@ fn executar(
         let caminho = raiz.join(&item.caminho);
         let md = std::fs::read_to_string(&caminho).map_err(|e| e.to_string())?;
         let rel_antes = movido_de.unwrap_or_else(|| item.caminho.clone());
-        let mudam = links_que_mudam(&rel_antes, &md, &pares);
-        if mudam.is_empty() {
+        let referencias = referencias_que_mudam(&rel_antes, &md, mapa);
+        let mudam = links_que_mudam(&rel_antes, &md, mapa);
+        if referencias.is_empty() && mudam.is_empty() {
             continue;
         }
         let mut novo = md.clone();
+        // De trás para a frente: trocar uma não desloca a posição das anteriores.
+        for (r, para) in referencias.iter().rev() {
+            novo.replace_range(r.inicio..r.fim, para);
+        }
         for (de, para) in mudam {
             novo = trocar_link(&novo, &de, &para);
         }
@@ -367,20 +481,19 @@ fn executar(
             continue;
         }
         let md = std::fs::read_to_string(raiz.join(&item.caminho)).map_err(|e| e.to_string())?;
-        for link in crate::links::destinos(&md) {
-            let caminho = link.split(['#', '?']).next().unwrap_or("");
-            let alvo = normalizar(&format!(
-                "{}/{}",
-                pasta_de(&item.caminho),
-                crate::links::decodificar(caminho)
+        let links = crate::links::destinos(&md)
+            .into_iter()
+            .filter(|l| !crate::links::externo(l))
+            .map(|l| alvo_do_link(&item.caminho, &l));
+        let referencias = crate::links::referencias(&item.caminho, &md)
+            .into_iter()
+            .filter(|r| !crate::links::externo(&r.valor))
+            .map(|r| alvo_de(&item.caminho, separar_sufixo(&r.valor).0));
+        if let Some(alvo) = links.chain(referencias).find(|a| mapa.vai_sair(a)) {
+            return Err(format!(
+                "{} ainda aponta para {alvo}, que vai sair",
+                item.caminho
             ));
-            let vai_sair = pares.contains_key(&alvo) && !pares.values().any(|p| *p == alvo);
-            if !crate::links::externo(&link) && vai_sair {
-                return Err(format!(
-                    "{} ainda aponta para {alvo}, que vai sair",
-                    item.caminho
-                ));
-            }
         }
     }
     let quebrados = crate::links::conferir(raiz).quebrados;
@@ -508,6 +621,69 @@ mod testes {
         assert!(std::fs::read_to_string(r.join("c.md"))
             .map_err(|e| e.to_string())?
             .contains("](a/X.md#topo)"));
+        Ok(())
+    }
+
+    /// O caso do aceite de 23/12: o contrato e o frontmatter ficavam com o caminho antigo.
+    #[test]
+    fn reorganiza_entradas_do_contrato_e_frontmatter() -> Result<(), String> {
+        let d = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let r = d.path();
+        let grava = |rel: &str, t: &str| escrever(r, rel, t).map_err(|e| e.to_string());
+        grava("docs/clientes/horario.md", "# Horário\n")?;
+        grava(
+            "01-pesquisa/CONTEXT.md",
+            "## Entradas\n- ../docs/clientes/horario.md\n",
+        )?;
+        grava(
+            "docs/clientes/entrega.md",
+            "---\nconsumes: [horario.md]\n---\n[h](horario.md)\n",
+        )?;
+        let plano = Plano::ler(
+            "[[mover]]\nde = \"docs/clientes/horario.md\"\npara = \"docs/loja/horario.md\"\n",
+        )?;
+        let proposta = propor(r, &plano)?;
+        assert_eq!(proposta.links_a_atualizar.len(), 3);
+        aplicar(r, &plano, &proposta.hash)?;
+        let ler = |rel: &str| std::fs::read_to_string(r.join(rel)).map_err(|e| e.to_string());
+        assert_eq!(
+            ler("01-pesquisa/CONTEXT.md")?,
+            "## Entradas\n- ../docs/loja/horario.md\n"
+        );
+        assert_eq!(
+            ler("docs/clientes/entrega.md")?,
+            "---\nconsumes: [../loja/horario.md]\n---\n[h](../loja/horario.md)\n"
+        );
+        assert_eq!(crate::links::conferir(r).quebrados, vec![]);
+        Ok(())
+    }
+
+    #[test]
+    fn referencias_em_bloco_com_aspas_pasta_e_prosa() -> Result<(), String> {
+        let d = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let r = d.path();
+        let grava = |rel: &str, t: &str| escrever(r, rel, t).map_err(|e| e.to_string());
+        grava("dados/a.md", "# A\n")?;
+        grava("dados/b.md", "# B\n")?;
+        grava("fica.md", "[pasta](dados/) e [raiz](/dados/a.md#x)\n")?;
+        grava(
+            "etapa/CONTEXT.md",
+            "---\r\nproduces:\r\n  - \"../dados/b.md\"\r\n  - ../fica.md\r\n---\r\n## Entradas\r\n- `../dados`\r\n\r\n## Saídas\r\n- relatório em prosa\r\n* ../dados/a.md\r\n",
+        )?;
+        let plano = Plano::ler(
+            "[[mover]]\nde = \"dados\"\npara = \"base/dados\"\n[[mover]]\nde = \"etapa\"\npara = \"etapas/01\"\n",
+        )?;
+        let hash = propor(r, &plano)?.hash;
+        aplicar(r, &plano, &hash)?;
+        let ler = |rel: &str| std::fs::read_to_string(r.join(rel)).map_err(|e| e.to_string());
+        assert_eq!(
+            ler("fica.md")?,
+            "[pasta](base/dados/) e [raiz](/base/dados/a.md#x)\n"
+        );
+        assert_eq!(
+            ler("etapas/01/CONTEXT.md")?,
+            "---\r\nproduces:\r\n  - \"../../base/dados/b.md\"\r\n  - ../../fica.md\r\n---\r\n## Entradas\r\n- `../../base/dados`\r\n\r\n## Saídas\r\n- relatório em prosa\r\n* ../../base/dados/a.md\r\n"
+        );
         Ok(())
     }
 }

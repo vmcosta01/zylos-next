@@ -1,7 +1,7 @@
 //! Supervisor do zylos-gateway (F20.1 e F20.6).
 //!
 //! Sobe o `zylos-gateway` como processo filho, espera `GET /api/v1/health` responder e grava
-//! `~/.zylos/gateway.json` (porta, pid, versão), que o app desktop (19.A4) e a CLI leem para
+//! `<pasta de dados>/gateway.json` (porta, pid, versão), que o app desktop (19.A4) e a CLI leem para
 //! usar este gateway em vez de subir outro. Depois vigia: o processo saiu ou o health falhou
 //! 3 vezes seguidas = queda. Cada queda espera 1, 2, 4, 8, 16, 30 s antes de subir de novo; mais
 //! de 5 quedas em 10 minutos e o supervisor desiste (fica `Falhou`, com a frase no log).

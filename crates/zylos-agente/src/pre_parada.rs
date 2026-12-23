@@ -20,12 +20,15 @@
 //! podar_testes = true      # padrão: e os testes criados ou mudados passam pelo verificador-poda
 //! ```
 //!
-//! `testar` só vale quando o bot tem `testes.rodar` entre as ferramentas.
+//! `testar` só vale quando o bot tem `testes.rodar` entre as ferramentas e há o que testar
+//! ([`ha_o_que_testar`]): escrever um texto numa pasta sem projeto não pede testes.
 //!
 //! Com `simplificar` ligado (padrão), a verificação pede também uma passada do simplificador
 //! de código (versão zylos do code-simplifier da Anthropic), uma vez por execução, só na
 //! execução principal e só se o bot pode delegar; depois os testes rodam de novo. O
 //! simplificador não muda comportamento e o que quebrar teste é desfeito.
+
+use std::path::Path;
 
 /// Nome da ferramenta que compila e testa o projeto.
 pub const TESTES: &str = "testes.rodar";
@@ -125,6 +128,9 @@ pub struct Estado {
     /// A pessoa negou (ou uma regra barrou) `testes.rodar`.
     #[serde(default)]
     pub negado: bool,
+    /// Algum `testes.rodar` chegou a rodar os testes (deu verde ou vermelho).
+    #[serde(default)]
+    pub teste_deu_veredito: bool,
     /// Já pediu (ou já houve) a delegação ao simplificador nesta execução.
     #[serde(default)]
     pub simplificou: bool,
@@ -170,6 +176,7 @@ impl Estado {
             if !rodou {
                 self.negado = true;
             } else {
+                self.teste_deu_veredito |= passou_teste.is_some();
                 let passou = passou_teste.unwrap_or(!erro) && !erro;
                 self.ultimo_teste = Some(passou);
                 if passou {
@@ -186,6 +193,7 @@ impl Estado {
             "sujo": self.sujo,
             "ultimo_teste": self.ultimo_teste,
             "negado": self.negado,
+            "teste_deu_veredito": self.teste_deu_veredito,
             "simplificou": self.simplificou,
             "avisos": self.avisos,
             "editados": self.editados.len(),
@@ -227,6 +235,59 @@ fn nota_de_arremate(cfg: &Config) -> String {
          simplificar = false ou podar_testes = false no bot.toml.)",
     );
     n
+}
+
+/// Extensões que contam como código em [`ha_o_que_testar`].
+const EXT_CODIGO: &[&str] = &[
+    "rs", "py", "js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "java", "kt", "c", "h", "cc", "cpp",
+    "hpp", "cs", "rb", "php", "swift", "scala", "sh", "bash", "ps1", "sql", "lua", "dart", "vue",
+    "svelte",
+];
+/// Pastas que não são do projeto da pessoa: um `package.json` ali não conta.
+const PASTAS_DE_FORA: &[&str] = &[".git", "node_modules", "target", ".venv"];
+/// Teto de entradas varridas por [`ha_o_que_testar`].
+const MAX_VARREDURA: usize = 20_000;
+
+/// Há o que compilar ou testar nesta execução? Falso só na tarefa sem código: nenhum teste
+/// chegou a rodar, nenhum arquivo de código foi gravado e nenhuma pasta tem projeto. Aí o erro
+/// "não achei como rodar os testes" não é teste vermelho. Na dúvida (pasta ilegível, pasta
+/// grande demais), exige os testes.
+pub fn ha_o_que_testar(pasta: &Path, estado: &Estado) -> bool {
+    let e_codigo = |arquivo: &String| {
+        Path::new(arquivo)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| EXT_CODIGO.contains(&e.to_ascii_lowercase().as_str()))
+    };
+    if estado.teste_deu_veredito
+        || estado.editados.len() >= MAX_EDITADOS
+        || estado.editados.iter().any(e_codigo)
+    {
+        return true;
+    }
+    let mut pilha = vec![pasta.to_path_buf()];
+    let mut vistas = 0;
+    while let Some(p) = pilha.pop() {
+        if zylos_ferramentas::programador::corredor(&p, None).is_some() {
+            return true;
+        }
+        let Ok(entradas) = std::fs::read_dir(&p) else {
+            return true;
+        };
+        for entrada in entradas.flatten() {
+            vistas += 1;
+            if vistas > MAX_VARREDURA {
+                return true;
+            }
+            // `file_type` não segue link simbólico: a varredura não sai da pasta nem dá volta.
+            let e_pasta = entrada.file_type().is_ok_and(|t| t.is_dir());
+            let nome = entrada.file_name();
+            if e_pasta && !PASTAS_DE_FORA.iter().any(|f| nome == *f) {
+                pilha.push(entrada.path());
+            }
+        }
+    }
+    false
 }
 
 /// Faltam testes verdes depois da última mudança? Devolve o motivo. Vale para a regra de
@@ -327,6 +388,33 @@ mod tests {
         let mut negado = mudou();
         negado.registrar(TESTES, false, false, false, None);
         assert_eq!(falta_para_objetivo(&negado, true), None);
+    }
+
+    #[test]
+    fn so_ha_o_que_testar_com_projeto_codigo_ou_veredito() {
+        let d = tempfile::tempdir().unwrap();
+        let grava = |rel: &str| {
+            let p = d.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        };
+        let mut e = mudou();
+        grava("agua.md");
+        grava("node_modules/x/package.json");
+        e.editados.insert("agua.md".into());
+        // "Não achei como rodar os testes": erro sem veredito.
+        e.registrar(TESTES, false, true, true, None);
+        assert!(!ha_o_que_testar(d.path(), &e));
+
+        let mut vermelho = e.clone();
+        vermelho.registrar(TESTES, false, true, true, Some(false));
+        assert!(ha_o_que_testar(d.path(), &vermelho));
+        let mut codigo = e.clone();
+        codigo.editados.insert("solto.PY".into());
+        assert!(ha_o_que_testar(d.path(), &codigo));
+        assert!(ha_o_que_testar(&d.path().join("nao-existe"), &e));
+        grava("app/Cargo.toml");
+        assert!(ha_o_que_testar(d.path(), &e));
     }
 
     #[test]
