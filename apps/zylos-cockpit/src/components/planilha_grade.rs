@@ -16,8 +16,8 @@ use serde_json::{json, Value};
 
 /// Altura de cada linha da grade, em pixels.
 pub const ALTURA_LINHA: f64 = 24.0;
-/// Quantas linhas cada pedido ao gateway traz.
-pub const LINHAS_JANELA: i32 = 80;
+/// Quantas linhas cada pedido ao gateway traz (o máximo que o gateway aceita).
+pub const LINHAS_JANELA: i32 = 200;
 /// Quantas colunas a grade mostra (A..Z).
 pub const COLUNAS: i32 = 26;
 /// Largura de cada coluna da grade, em pixels (igual ao CSS `.planilha-cel`).
@@ -25,7 +25,10 @@ pub const LARGURA_COLUNA: i32 = 96;
 /// Altura da área rolável, em pixels.
 const ALTURA_AREA: f64 = 480.0;
 /// Linhas a mais buscadas acima da primeira visível, para a rolagem não piscar.
-const MARGEM: i32 = 10;
+const MARGEM: i32 = 60;
+/// A próxima janela é pedida quando faltam estas linhas carregadas para a borda, antes de a
+/// rolagem chegar a linhas vazias.
+const FOLGA: i32 = 40;
 /// Máximo de células gravadas de uma vez (o gateway recusa acima disso).
 pub const MAX_COLADAS: usize = 5000;
 
@@ -57,10 +60,11 @@ pub fn primeira_da_janela(topo: f64) -> i32 {
     (visivel - MARGEM).max(1)
 }
 
-/// Se as linhas visíveis a partir de `visivel` caem fora da janela carregada em `inicio`.
+/// Se as linhas visíveis a partir de `visivel` chegam a menos de [`FOLGA`] linhas da borda da
+/// janela carregada em `inicio` (em cima só conta se a janela não começa na linha 1).
 pub fn precisa_buscar(inicio: i32, visivel: i32) -> bool {
     let cabem = (ALTURA_AREA / ALTURA_LINHA).ceil() as i32;
-    visivel < inicio || visivel + cabem > inicio + LINHAS_JANELA
+    (inicio > 1 && visivel < inicio + FOLGA) || visivel + cabem > inicio + LINHAS_JANELA - FOLGA
 }
 
 /// Lê o texto colado do Excel/Google Planilhas: linhas por quebra de linha, células por
@@ -312,11 +316,16 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     let pedido_filtro = StoredValue::new(0u64);
     // Conta os pedidos: só a resposta do último pedido vale (rolagem rápida).
     let pedido = StoredValue::new(0u64);
+    // Início da janela já pedida e ainda sem resposta: enquanto ela cobre o que está à vista,
+    // a rolagem não pede outra (senão cada evento de rolagem cancelaria o pedido anterior e
+    // nada chegaria à tela até a rolagem parar).
+    let pendente = StoredValue::new(None::<i32>);
     let pedido_graf = StoredValue::new(0u64);
 
     let carregar = move |linha: i32| {
         let n = pedido.get_value() + 1;
         pedido.set_value(n);
+        pendente.set_value(Some(linha));
         let mut url = format!(
             "{}/janela?linha={linha}&linhas={LINHAS_JANELA}&coluna=1&colunas={COLUNAS}",
             base.get_value()
@@ -329,6 +338,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
             if pedido.get_value() != n {
                 return;
             }
+            pendente.set_value(None);
             match r {
                 Ok(v) => {
                     abas.set(
@@ -415,7 +425,8 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         let topo = f64::from(el.scroll_top());
         let fixas_n = congeladas.get_untracked().0;
         let visivel = (topo / ALTURA_LINHA).floor() as i32 + 1 + fixas_n;
-        if precisa_buscar(inicio.get_untracked(), visivel) {
+        let base_janela = pendente.get_value().unwrap_or_else(|| inicio.get_untracked());
+        if precisa_buscar(base_janela, visivel) {
             carregar(primeira_da_janela(topo) + fixas_n);
         }
     };
@@ -759,12 +770,20 @@ mod testes {
         assert_eq!(linhas_totais(0), 100);
         assert_eq!(linhas_totais(100_000), 100_050);
         assert_eq!(primeira_da_janela(0.0), 1);
-        // Rolou até a linha 1001: busca a partir da 991.
-        assert_eq!(primeira_da_janela(1000.0 * ALTURA_LINHA), 991);
+        // Rolou até a linha 1001: busca a partir da 941 (60 acima).
+        assert_eq!(primeira_da_janela(1000.0 * ALTURA_LINHA), 941);
         assert!(!precisa_buscar(1, 1));
-        assert!(precisa_buscar(1, 70));
-        assert!(precisa_buscar(991, 980));
-        assert!(!precisa_buscar(991, 1001));
+        // Janela 1..200, 20 linhas à vista: pede a próxima quando a última visível passa da 161,
+        // bem antes de chegar à 200 (sem linhas vazias na tela).
+        assert!(!precisa_buscar(1, 141));
+        assert!(precisa_buscar(1, 142));
+        // Logo depois de buscar, a janela nova não pede outra (sem pedido a cada evento).
+        let v = 1001;
+        assert!(!precisa_buscar(primeira_da_janela(f64::from(v - 1) * ALTURA_LINHA), v));
+        // Subindo: pede quando faltam 40 linhas para o topo da janela.
+        assert!(precisa_buscar(941, 980));
+        assert!(!precisa_buscar(941, 981));
+        assert!(precisa_buscar(941, 900));
     }
 
     #[test]
