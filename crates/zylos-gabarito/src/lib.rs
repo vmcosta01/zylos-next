@@ -4,4 +4,5 @@
 pub mod atencao;
 pub mod especialistas;
 pub mod gdn;
+pub mod hiperconexoes;
 pub mod operacoes;
