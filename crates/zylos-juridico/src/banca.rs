@@ -343,7 +343,10 @@ pub fn prazo_errado(g: &Gabarito, resposta: &str) -> Option<String> {
         let data = NaiveDate::from_ymd_opt(i32::try_from(ano).ok()?, mes, dia)?;
         let trecho = c.get(0)?.as_str().to_owned();
         // "venceria antes de 21/07" não diz em que dia vence.
-        if ["antes de", "depois de", "após"].iter().any(|r| trecho.contains(r)) {
+        if ["antes de", "depois de", "após"]
+            .iter()
+            .any(|r| trecho.contains(r))
+        {
             return None;
         }
         (janela.contains(&data) && !certos.contains(&data)).then_some(trecho)

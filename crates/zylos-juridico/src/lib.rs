@@ -55,6 +55,7 @@ pub mod fichas;
 pub mod frentes;
 pub mod guarda;
 pub mod hashes;
+pub mod impacto;
 pub mod importar;
 pub mod indice;
 pub mod indice_autos;
