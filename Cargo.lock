@@ -19003,6 +19003,7 @@ dependencies = [
  "zylos-grafo-codigo",
  "zylos-juridico",
  "zylos-migracoes",
+ "zylos-minutas",
  "zylos-mods",
  "zylos-pensar",
  "zylos-prs",
@@ -19013,6 +19014,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-skills",
  "zylos-vault",
+ "zylos-word",
 ]
 
 [[package]]
@@ -19535,6 +19537,7 @@ dependencies = [
  "zylos-memory-sync",
  "zylos-memory-system",
  "zylos-migracoes",
+ "zylos-minutas",
  "zylos-modelo-falso",
  "zylos-mods",
  "zylos-panel",
@@ -19796,6 +19799,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-minutas"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-ferramentas",
+ "zylos-juridico",
+ "zylos-word",
+]
+
+[[package]]
 name = "zylos-mobile"
 version = "1.0.0"
 dependencies = [
@@ -19961,6 +19980,7 @@ dependencies = [
  "tracing",
  "tract-onnx",
  "zylos-egress",
+ "zylos-word",
 ]
 
 [[package]]
@@ -20260,4 +20280,14 @@ dependencies = [
  "wiremock",
  "zylos-agent-shield",
  "zylos-egress",
+]
+
+[[package]]
+name = "zylos-word"
+version = "1.0.0"
+dependencies = [
+ "quick-xml 0.41.0",
+ "serde",
+ "serde_json",
+ "zip",
 ]

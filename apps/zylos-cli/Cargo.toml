@@ -25,6 +25,8 @@ reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
 zylos-vault = { workspace = true }
 toml = "0.8"
 zylos-rastreador = { workspace = true }
+zylos-minutas = { workspace = true }
+zylos-word = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo"] }
 zylos-rag = { workspace = true }
 zylos-sandbox = { workspace = true }
