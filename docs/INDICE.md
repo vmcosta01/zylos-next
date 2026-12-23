@@ -1172,5 +1172,5 @@ Arquivos que ainda não têm seção própria.
 - [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [495.md](trackrecord.d/495.md) · `docs/trackrecord.d/495.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
-- [claude-project-thread-y46u2k.md](trackrecord.d/claude-project-thread-y46u2k.md) · `docs/trackrecord.d/claude-project-thread-y46u2k.md`
