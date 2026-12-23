@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F82)
+# TRACKRECORD — Plano zylos 100% (F13 a F83)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 445 de 1086 tarefas auditadas; 368 com código no master esperando teste real; 268 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 63 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha e os itens 7 a 9 da rodada 5)
+**Status geral:** 🟡 EM ANDAMENTO — 447 de 1093 tarefas auditadas; 368 com código no master esperando teste real; 273 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 64 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2 e o plano da F83)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -133,8 +133,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 1 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
-| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
-| **Total** | **1086** | **445** | **368** | **268** | | |
+| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 2 | 0 | 8 | ⬜ | (plano) |
+| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
+| **Total** | **1093** | **447** | **368** | **273** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1789,8 +1790,8 @@ Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ⬜ | — | — | — |
-| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ⬜ | — | — | — |
+| 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ✅ | #507 | Em `crates/zylos-juridico/src/prazo_escrito.rs`, `prazo_teor.rs`, `djen.rs` e `calendario.rs`: prazo escrito pelo juiz vale mais que a regra geral; quando difere do da lei saem as duas contas, a mais cedo primeiro; `tests/intimacoes.rs` com 52 intimações inventadas, nenhum vencimento maior que o do gabarito | — |
+| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ✅ | #507 | Em `crates/zylos-juridico/src/protocolo.rs`: `protocolo::portao` reconhece o tipo da peça (valor da causa só em inicial, embargos à execução e reconvenção; excesso de execução exige o valor correto); testes de `protocolo.rs` | — |
 | 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | ⬜ | — | — | — |
 | 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | ⬜ | — | — | — |
 | 82.5 | Alegado, provado ou contradito. Em caso.rs, cada fato ganha o estado (alegado,… | ⬜ | — | — | — |
@@ -1799,6 +1800,19 @@ Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 | 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ⬜ | — | — | — |
 | 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ⬜ | — | — | — |
 | 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ⬜ | — | — | — |
+
+### F83 — Contratos de ponta a ponta
+Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seção F83. Análise: `docs/reverse-engineering/skill-juridico-br-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 83.1 | Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído… | ⬜ | — | — | — |
+| 83.2 | Devolver o contrato com marcas de revisão. Altera, inclui, exclui e comenta no… | ⬜ | — | — | — |
+| 83.3 | Comparar duas versões sem marcas. Mostra o que mudou entre a versão enviada e a… | ⬜ | — | — | — |
+| 83.4 | Revisar cláusula a cláusula, de um lado declarado. Para cada cláusula: risco pa… | ⬜ | — | — | — |
+| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ⬜ | — | — | — |
+| 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ⬜ | — | — | — |
+| 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -6252,3 +6266,15 @@ Achado no teste real do app: ao rolar, as próximas linhas demoravam a aparecer.
 - ✅ 64.0: "Rode os testes de novo, sem mudar nada." não vira mais `/podar-testes`. A poda exige um verbo de tirar que não esteja negado, e pedido que manda rodar testes nunca a aciona (`rodar_testes_nunca_vira_poda`).
 - ✅ 63.8: entrega de subagente isolado sem julgamento agora avisa que ninguém conferiu os testes e lista os arquivos mudados que decidem o resultado deles. O juiz continua desligado por padrão, porque roda os testes na máquina, fora de sandbox, por até 20 minutos.
 - 🟡 Falta refazer no PC os testes reais dos três itens.
+
+### 2026-12-23 — F82.1 e F82.2: prazo escrito na intimação e conferência conforme a peça
+
+- 82.1 ✅ O prazo que o juiz escreveu (dias úteis ou corridos, horas, data certa, algarismo ou extenso) vale mais que a regra geral de 5 dias; quando difere do prazo da lei, saem as duas contas, a mais cedo primeiro. Novos casos: pagar (523), execução de título (829), impugnar o cumprimento (525), sentença, tutela, acórdão, emenda, laudo, documentos. Decisão que julga embargos de declaração não vira prazo de embargos. Juizado, trabalho, eleitoral e penal não recebem prazo do CPC. Evidência: `tests/intimacoes.rs`, 52 intimações inventadas, nenhum vencimento maior que o do gabarito.
+- 82.2 ✅ `protocolo::portao` reconhece o tipo da peça: valor da causa só em inicial, embargos à execução e reconvenção; ciência e manifestação não precisam de pedidos; excesso de execução exige o valor correto em reais (arts. 525, § 4º, e 917, § 3º). Peça sem nome reconhecível é avisada. Evidência: testes de `protocolo.rs`.
+
+### 2026-12-23 — F83 (plano): contratos de ponta a ponta
+
+- ✅ cgamboa-fisher/Skill-Juridico-BR (@ebbf458, sem licença aberta) lido em 3 blocos por dois modelos via GhostCLI e comparado com o código e o plano jurídico do zylos. A biblioteca Python deles foi lida, não executada.
+- ✅ Defeito reproduzido no master 1538979b: `crates/zylos-rag/src/formatos.rs::docx` lê um Word com marcas de revisão sem avisar das alterações e repete a cláusula movida. Correção prevista na 83.1; nada foi corrigido aqui.
+- ✅ Proposta revisada por Opus 5.6 via GhostCLI: critérios de aceite da 83.1 e da 83.2 ajustados.
+- Aprovada pelo Victor em 2026-12-23 (7 itens). Plano em `docs/PLANO-100.md` (F83) e linhas ⬜ no TRACKRECORD.

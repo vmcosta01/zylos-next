@@ -141,18 +141,6 @@ impl Calendario {
     }
 }
 
-/// O prazo típico, em dias úteis, para a peça que o teor pede (CPC; regra geral de 5 dias do
-/// art. 218, § 3º, quando a lei não fixa outro). Juizados, prazos em dobro e prazos fixados pelo
-/// juiz mudam isso: é só o ponto de partida.
-pub fn prazo_tipico(peca: &str) -> Option<u32> {
-    match peca {
-        "contestação" | "réplica" | "contrarrazões" => Some(15),
-        "embargos de declaração" => Some(5),
-        "manifestação" | "especificação de provas" => Some(5),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,7 +210,5 @@ mod tests {
         let d = Calendario::ler_datas("# feriados locais\n2026-03-19\n\n2026-06-24 # São João\n");
         assert_eq!(d, Ok(vec![dia(2026, 3, 19), dia(2026, 6, 24)]));
         assert!(Calendario::ler_datas("19/03/2026").is_err());
-        assert_eq!(prazo_tipico("contestação"), Some(15));
-        assert_eq!(prazo_tipico("outra"), None);
     }
 }

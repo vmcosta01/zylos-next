@@ -7,17 +7,17 @@
 //! - a intimação só vira "lida" depois que o relatório foi gravado (quem chama garante);
 //! - a janela de busca cresce sozinha depois de dias sem consulta, para não perder nada;
 //! - o teor é texto de terceiros: entra no relatório cercado, como citação, nunca como instrução;
-//! - publicação, início do prazo e vencimento típico são ESTIMATIVAS pelo calendário forense
-//!   (F66.1), sempre marcadas assim.
+//! - publicação, início do prazo e vencimento são ESTIMATIVAS pelo calendário forense (F66.1),
+//!   sempre marcadas assim; o prazo escrito no teor vale mais que a regra geral (F82.1).
 
 use std::collections::HashSet;
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 
-use crate::calendario::{prazo_tipico, Calendario};
+use crate::calendario::Calendario;
 use crate::extrair::primeiros;
-use crate::normas::sem_acento;
+use crate::prazo_teor::{calcular, Origem, Prazo};
 
 /// Endereço da consulta pública de comunicações do DJEN.
 pub const URL_API: &str = "https://comunicaapi.pje.jus.br/api/v1/comunicacao";
@@ -145,36 +145,30 @@ fn data_iso(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s.trim().get(..10)?, "%Y-%m-%d").ok()
 }
 
-/// A peça que o teor pede, só quando ele a nomeia. Na dúvida, `None` (o relatório marca
-/// `[VERIFICAR]`).
-pub fn peca_sugerida(texto: &str) -> Option<&'static str> {
-    let t = sem_acento(texto);
-    // As mais específicas primeiro: "manifestar-se sobre a contestação" é réplica.
-    const REGRAS: &[(&[&str], &str)] = &[
-        (&["embargos de declaracao"], "embargos de declaração"),
-        (&["contrarrazoes", "contra-razoes"], "contrarrazões"),
-        (
-            &["replica", "impugnar a contestacao", "sobre a contestacao"],
-            "réplica",
-        ),
-        (
-            &[
-                "para contestar",
-                "apresentar contestacao",
-                "oferecer contestacao",
-            ],
-            "contestação",
-        ),
-        (
-            &["especificar provas", "especificacao de provas"],
-            "especificação de provas",
-        ),
-        (&["manifestar", "manifeste", "manifestacao"], "manifestação"),
-    ];
-    REGRAS
-        .iter()
-        .find(|(termos, _)| termos.iter().any(|t2| t.contains(t2)))
-        .map(|(_, peca)| *peca)
+/// As linhas do relatório com os vencimentos e o que confirmar.
+fn linhas_do_prazo(p: &Prazo) -> String {
+    let mut s = String::new();
+    if p.contas.is_empty() {
+        s.push_str("- **Vencimento estimado:** [VERIFICAR] não sei o prazo: o teor não o escreve e a peça não tem prazo certo na lei\n");
+    } else {
+        for (i, c) in p.contas.iter().enumerate() {
+            let rotulo = if i == 0 {
+                "- **Vencimento estimado:**"
+            } else {
+                "- **Outra conta possível:**"
+            };
+            s.push_str(&format!(
+                "{} {} ({})\n",
+                rotulo,
+                c.vencimento.format("%d/%m/%Y"),
+                c.como
+            ));
+        }
+    }
+    for a in &p.avisos {
+        s.push_str(&format!("- **Atenção ao prazo:** {}\n", a));
+    }
+    s
 }
 
 /// As comunicações ainda não avisadas, sem repetir a mesma dentro do lote.
@@ -248,7 +242,7 @@ pub fn resumo(c: &Comunicacao, cal: &Calendario) -> String {
             campo(valor).unwrap_or_else(|| "[VERIFICAR] não informado".into())
         ));
     }
-    let peca = c.texto.as_deref().and_then(peca_sugerida);
+    let mut peca = None;
     match c.data_disponibilizacao.as_deref().and_then(data_iso) {
         Some(d) => {
             let ds = datas(d, cal);
@@ -259,12 +253,18 @@ pub fn resumo(c: &Comunicacao, cal: &Calendario) -> String {
                 ds.publicacao.format("%d/%m/%Y"),
                 ds.inicio_prazo.format("%d/%m/%Y"),
             ));
-            if let Some(dias) = peca.and_then(prazo_tipico) {
-                md.push_str(&format!(
-                    "- **Vencimento estimado:** {} ({dias} dias úteis, prazo típico da peça)\n",
-                    cal.vencimento(ds.inicio_prazo, dias).format("%d/%m/%Y"),
-                ));
-            }
+            let prazo = calcular(
+                &Origem {
+                    texto: c.texto.as_deref().unwrap_or_default(),
+                    tribunal: c.sigla_tribunal.as_deref().unwrap_or_default(),
+                    orgao: c.nome_orgao.as_deref().unwrap_or_default(),
+                    classe: c.nome_classe.as_deref().unwrap_or_default(),
+                },
+                &ds,
+                cal,
+            );
+            md.push_str(&linhas_do_prazo(&prazo));
+            peca = prazo.peca;
             md.push_str(
                 "- **Atenção:** estimativa pelo calendário forense (feriados nacionais e recesso; \
                  feriado local e suspensão só se informados; não conta prazo em dobro nem regra \
@@ -404,24 +404,22 @@ mod tests {
     }
 
     #[test]
-    fn peca_so_quando_o_teor_nomeia() {
-        assert_eq!(
-            peca_sugerida("intimada para contestar"),
-            Some("contestação")
+    fn prazo_do_juiz_aparece_no_relatorio() {
+        let mut c = exemplo();
+        c.texto = Some("Manifeste-se o autor no prazo de 15 (quinze) dias.".into());
+        let r = resumo(&c, &Calendario::default());
+        assert!(
+            r.contains("Vencimento estimado:** 30/03/2026 (15 dias úteis, prazo escrito"),
+            "{r}"
         );
-        assert_eq!(
-            peca_sugerida("Manifeste-se sobre a contestação."),
-            Some("réplica")
+        assert!(!r.contains("Outra conta possível"), "{r}");
+        c.texto = Some("Rejeito os embargos de declaração. Intimem-se.".into());
+        let r = resumo(&c, &Calendario::default());
+        assert!(
+            r.contains("Vencimento estimado:** [VERIFICAR] não sei o prazo"),
+            "{r}"
         );
-        assert_eq!(
-            peca_sugerida("Manifeste-se sobre o laudo."),
-            Some("manifestação")
-        );
-        assert_eq!(
-            peca_sugerida("Opostos EMBARGOS DE DECLARAÇÃO..."),
-            Some("embargos de declaração")
-        );
-        assert_eq!(peca_sugerida("Cumpra-se."), None);
+        assert!(r.contains("art. 1.026"), "{r}");
     }
 
     #[test]

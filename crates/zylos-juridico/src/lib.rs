@@ -1,7 +1,9 @@
 //! Rotinas jurídicas do zylos (F64).
 //!
 //! - [`djen`]: o monitor do Diário de Justiça Eletrônico (lógica pura; a consulta fica no
-//!   `zylos djen`).
+//!   `zylos djen`); [`prazo_teor`], [`prazo_escrito`] e [`ordem_teor`]: o prazo escrito na
+//!   intimação, o prazo da lei para o que ela pede e as contas possíveis.
+//! - [`protocolo`]: a conferência antes de protocolar, conforme o tipo da peça.
 //! - [`ato`]: o arco do ato judicial (portão do magistrado, cobertura das teses, ancoragem,
 //!   citações e voz) e o manifesto do que falta; [`voz`]: marcas de texto de máquina.
 //! - [`exner`]: do grafo de argumentos ao .docx, com o certificado do que foi provado.
@@ -53,6 +55,9 @@ pub mod indice;
 pub mod indice_autos;
 pub mod nfse;
 pub mod normas;
+pub mod ordem_teor;
+pub mod prazo_escrito;
+pub mod prazo_teor;
 pub mod prescricao;
 pub mod prescricao_regras;
 pub mod prosa;
