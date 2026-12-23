@@ -60,8 +60,9 @@ cada volta qual dos modelos (o principal e as reservas) responde:
   barato; o resto segue a ordem.
 - `recompensa` (F32.16): a tarefa vira um vetor de palavras e o roteador olha as 8 tarefas mais
   parecidas já feitas nesta instalação. Põe na frente o modelo mais barato cuja nota esperada
-  fica a até 0,05 da melhor. Sem histórico parecido (confiança abaixo de 0,6) segue a ordem
-  (exploração). No fim de cada execução a nota é anotada em `<dados>/roteador-recompensa.jsonl`
+  fica a até 0,05 da melhor. Sem histórico parecido (confiança abaixo de 0,6) segue a ordem,
+  e de vez em quando experimenta uma reserva comprovadamente mais barata que ainda foi pouco
+  vista nesse tipo de tarefa: só com nota própria ela pode passar à frente. No fim de cada execução a nota é anotada em `<dados>/roteador-recompensa.jsonl`
   (até 2.000 casos): 1 concluída, 0 falhou por culpa do modelo; cancelada, orçamento ou
   provedor fora não contam.
 
@@ -751,7 +752,7 @@ verificar_coordenador = true  # F40.5, abaixo
 
 ### Verificador separado no coordenador de projeto (F40.5)
 
-O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler`) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
+O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler` e `conversas.consultar`, que olha a pasta de cada conversa) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
 
 ### Placar de falsas conclusões (F40.13)
 
@@ -1295,7 +1296,8 @@ Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/
 
 Um `testes.rodar` que passa de `esperar_s` (padrão 120 s) não prende o agente: o processo
 continua em segundo plano, ligado à execução, e a ferramenta devolve "continua como processo
-p1". Com `fundo: true` ele volta na hora.
+p1". Com `fundo: true` ele volta na hora. Ir para segundo plano não conta como teste verde: vale
+o código de saída quando o processo acaba.
 
 - **Monitor**: antes de cada volta, o laço entrega ao modelo as linhas novas de cada processo
   (até 40 por volta; as puladas são contadas) e o fim (código, tempo-limite ou parado),

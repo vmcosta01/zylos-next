@@ -267,9 +267,11 @@ static ADMITE_FALHA: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// Destinos explícitos: e-mail e canal (`#incidentes`).
-static DESTINO: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)([\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:^|\s)#[\w-]+)"));
+/// Destinos explícitos: e-mail e canal (`#incidentes`). Só número (`#4`) é a conversa, o PR ou a
+/// issue de que se fala, não um destino.
+static DESTINO: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)([\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?:^|\s)#[\d-]*[a-z_\u{c0}-\u{ff}][\w-]*)")
+});
 
 /// Ferramenta que só prepara (rascunho) não envia.
 static SO_RASCUNHO: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(rascunho|draft)"));
@@ -2016,6 +2018,23 @@ mod testes {
         let r = "Avisei no #incidentes que o serviço voltou.";
         assert!(!JuizHeuristico::avaliar(t, r, &[postar("#geral")]).comprovado());
         assert!(JuizHeuristico::avaliar(t, r, &[postar("#incidentes")]).comprovado());
+    }
+
+    /// Aceite de 23/12: "a conversa #4" virava um destino e a resposta certa era recusada.
+    #[test]
+    fn numero_de_conversa_nao_e_destino() {
+        let v = JuizHeuristico::avaliar(
+            "A conversa #4 está concluída. Avise a pessoa e crie o resumo.",
+            "Criei o resumo do que a conversa #4 fez.",
+            &[ev(
+                "projeto.registrar",
+                Efeito::EscritaLocal,
+                false,
+                "ok",
+                json!({"texto": "resumo"}),
+            )],
+        );
+        assert!(v.comprovado(), "{v:?}");
     }
 }
 

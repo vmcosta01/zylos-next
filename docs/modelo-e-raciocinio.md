@@ -106,7 +106,8 @@ pequenas e baratas.
 ## Editar, refazer e conversa temporária (F37.26)
 
 - **O chat lembra da conversa**: cada mensagem vai ao bot com as anteriores (`historico`), até 100
-  turnos e 400 000 caracteres.
+  turnos e 400 000 caracteres. Conversa maior que isso continua: vão as mensagens mais recentes
+  que cabem.
 - **Editar**: passe o mouse numa mensagem sua e clique em "Editar". Ao salvar, a mensagem e tudo
   depois dela saem da tela e da conversa guardada, e o bot responde de novo.
 - **Refazer**: a última resposta tem o botão "Refazer". A resposta nova usa o modelo e o raciocínio

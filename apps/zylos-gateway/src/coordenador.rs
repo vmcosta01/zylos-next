@@ -71,6 +71,9 @@ pub struct Coordenacao {
     filas: DashMap<String, Arc<Fila>>,
     /// Execução de conversa -> (projeto, conversa), para os cartões que ela abre (31.5).
     conversas: DashMap<String, (Arc<Projeto>, u64)>,
+    /// Execução do coordenador -> projeto, para quem confere a volta achar as pastas das
+    /// conversas (F40.5).
+    voltas: DashMap<String, Arc<Projeto>>,
     /// Conversas travadas já avisadas ao coordenador (`tenant␟projeto␟id` -> marca), para
     /// avisar uma vez por travamento.
     travadas: DashMap<String, String>,
@@ -166,8 +169,15 @@ impl Fila {
     fn tirar(&self) -> (Vec<String>, Vec<Resposta>) {
         // Respostas antes dos motivos: quem empurrou os dois nunca fica sem resposta.
         let r = std::mem::take(&mut *self.respostas.lock().unwrap_or_else(|e| e.into_inner()));
-        let m = std::mem::take(&mut *self.motivos.lock().unwrap_or_else(|e| e.into_inner()));
-        (m, r)
+        let mut motivos = self.motivos.lock().unwrap_or_else(|e| e.into_inner());
+        let (noturna, outros): (Vec<_>, Vec<_>) = std::mem::take(&mut *motivos)
+            .into_iter()
+            .partition(|m| m == VOLTA_NOTURNA);
+        if outros.is_empty() {
+            return (noturna, r);
+        }
+        *motivos = noturna;
+        (outros, r)
     }
 
     fn vazia(&self) -> bool {
@@ -573,6 +583,9 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         max_custo_usd: resta,
         ..Default::default()
     };
+    let id_execucao = uuid::Uuid::new_v4().to_string();
+    let voltas = &st.areas.empresas.coordenacao.voltas;
+    voltas.insert(id_execucao.clone(), p.clone());
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
@@ -580,7 +593,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         historico: Vec::new(),
         conversa_id: None,
         limites,
-        id: None,
+        id: Some(id_execucao.clone()),
         pai: None,
         anexos: Vec::new(),
         quem: p.quem.clone(),
@@ -593,6 +606,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas(p)).await {
         Ok((_, entrada)) => entrada,
         Err(r) => {
+            voltas.remove(&id_execucao);
             let m = format!(
                 "O coordenador não começou (HTTP {}). Confira o bot {}.",
                 r.status().as_u16(),
@@ -603,6 +617,9 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         }
     };
     let fim = esperar_fim(&entrada, VOLTA_MAXIMA, true).await;
+    if fim.estado.terminou() {
+        voltas.remove(&id_execucao);
+    }
     lancar_gasto(p, &chefe.id, fim.gasto.custo_usd.unwrap_or(0.0), None).await;
     if fim.estado.aguardando() {
         let _ = p.postar(
@@ -885,6 +902,7 @@ impl Religada {
             extras: self.extras.clone(),
             pasta: self.pasta.clone(),
             modelo: self.modelo.clone(),
+            ..Default::default()
         }
     }
 }
@@ -919,6 +937,121 @@ pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
             conversa: t.id,
         })
     })
+}
+
+/// Como roda quem confere o trabalho da execução `pai` (F40.5): só lê, na pasta em que ela
+/// trabalhou. Se o pai é o coordenador, quem trabalhou foram as conversas, cada uma na sua
+/// pasta: a ferramenta `conversas.consultar` lê todas.
+pub(crate) fn ajustes_de_quem_confere(st: &ExecucoesState, pai: &str) -> Ajustes {
+    let volta = st.areas.empresas.coordenacao.voltas.get(pai);
+    let consultar = volta.and_then(|p| ConsultarConversa::nova(p.value()));
+    Ajustes {
+        pasta: pasta_da_execucao(st, pai),
+        extras: consultar
+            .into_iter()
+            .map(|c| Arc::new(c) as Arc<dyn Ferramenta>)
+            .collect(),
+        so_leitura: true,
+        ..Default::default()
+    }
+}
+
+/// A pasta em que uma execução ainda na memória trabalha, se já existe.
+fn pasta_da_execucao(st: &ExecucoesState, id: &str) -> Option<PathBuf> {
+    let entrada = st.execucoes.get(id)?.value().clone();
+    let agente = entrada.agente.clone()?;
+    let pasta = agente.pasta_da(&*entrada.execucao.lock().ok()?)?;
+    pasta.is_dir().then_some(pasta)
+}
+
+/// As leituras que [`ConsultarConversa`] faz na pasta de uma conversa.
+const LEITURAS: [&str; 5] = [
+    "arquivos.listar",
+    "arquivos.ler",
+    "arquivos.procurar",
+    "git.status",
+    "git.diff",
+];
+
+/// `conversas.consultar`: lê a pasta de uma conversa do projeto, para conferir o que ela fez.
+struct ConsultarConversa {
+    perfil: Perfil,
+    pastas: std::collections::BTreeMap<u64, PathBuf>,
+    leituras: zylos_ferramentas::Registro,
+}
+
+impl ConsultarConversa {
+    /// `None` se nenhuma conversa do projeto tem pasta.
+    fn nova(p: &Arc<Projeto>) -> Option<Self> {
+        let loja = p.loja();
+        let copias = loja.pasta_de(&p.nome)?.join("worktrees");
+        let pastas: std::collections::BTreeMap<u64, PathBuf> = loja
+            .quadro(&p.nome)
+            .tarefas
+            .iter()
+            .filter_map(|t| {
+                // Só a cópia que o zylos criou, nunca outro caminho que o quadro aponte.
+                let copia = copias.join(t.id.to_string());
+                let pasta = match &t.worktree {
+                    Some(w) if w.existe() && w.pasta == copia => copia,
+                    _ => pasta_da_execucao(&p.st, t.execucao_id.as_deref()?)?,
+                };
+                Some((t.id, pasta))
+            })
+            .collect();
+        if pastas.is_empty() {
+            return None;
+        }
+        let leituras =
+            p.st.ferramentas
+                .read()
+                .ok()?
+                .filtrar(|n| LEITURAS.contains(&n));
+        let ids: Vec<u64> = pastas.keys().copied().collect();
+        Some(ConsultarConversa {
+            perfil: Perfil::novo(
+                zylos_agente::verificador::CONSULTAR_CONVERSA,
+                "Lê a pasta em que uma conversa do projeto trabalhou, sem mudar nada. `argumentos` \
+                 são os da ferramenta pedida (ex.: {\"caminho\": \"nota.txt\"} para arquivos.ler).",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "conversa": {"enum": ids},
+                        "ferramenta": {"enum": leituras.nomes().collect::<Vec<_>>()},
+                        "argumentos": {"type": "object"}
+                    },
+                    "required": ["conversa", "ferramenta"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+            pastas,
+            leituras,
+        })
+    }
+}
+
+#[async_trait]
+impl Ferramenta for ConsultarConversa {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let pasta = a["conversa"]
+            .as_u64()
+            .and_then(|id| self.pastas.get(&id))
+            .ok_or_else(|| ErroFerramenta::falhou("essa conversa não tem pasta"))?;
+        let ctx = Contexto {
+            pasta_trabalho: Some(pasta.clone()),
+            armazem: None,
+            ..ctx.clone()
+        };
+        let argumentos = a.get("argumentos").cloned().unwrap_or(json!({}));
+        self.leituras
+            .chamar(texto_arg(&a, "ferramenta"), argumentos, &ctx)
+            .await
+    }
 }
 
 /// Volta a vigiar a conversa religada (o coordenador acorda quando ela termina).
@@ -1064,6 +1197,7 @@ pub(crate) async fn voltar_conversa(
             extras: ferramentas_da_conversa(p, id),
             pasta,
             modelo: t.modelo.clone(),
+            ..Default::default()
         },
         Some(novo.clone()),
     )
@@ -1185,6 +1319,7 @@ async fn lancar_execucao(
         extras: ferramentas_da_conversa(p, id),
         pasta,
         modelo,
+        ..Default::default()
     };
     let r = iniciar_ajustado(&p.st, bot, inicio, ajustes).await;
     let loja = p.loja();
@@ -1580,6 +1715,16 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
     n
 }
 
+/// O motivo da volta noturna. Tem um turno só dele ([`Fila::tirar`]): junto de outro aviso, o
+/// "(sem resposta)" calava também o resultado que a pessoa esperava.
+const VOLTA_NOTURNA: &str =
+    "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
+     volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
+     deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
+     ou descarta, e nada é apagado. Fatos fixos da pessoa (fuso, idioma, linguagem, \
+     editor, formato de resposta) vão em projeto.perfil. Sem nada a mudar, responda \
+     só \"(sem resposta)\".";
+
 /// A volta noturna do curador de memória (32.6): uma vez por dia, a partir de
 /// `ZYLOS_CURADOR_HORA` (padrão 3, no fuso de `agora`), cada projeto que teve novidade no
 /// chat acorda o coordenador para revisar a memória com `projeto.propor_memoria`. Devolve
@@ -1596,11 +1741,11 @@ pub async fn volta_noturna(
     let mut n = 0;
     for (tenant, loja) in st.areas.empresas.todos_os_tenants() {
         for e in loja.listar() {
-            let novidade = loja.chat(&e.nome, None).last().map(|m| m.em.clone());
+            let chat = loja.chat(&e.nome, None);
             let ultima = loja.ultima_volta_noturna(&e.nome);
             if !zylos_empresa::projeto::volta_noturna_devida(
                 ultima.as_deref(),
-                novidade.as_deref(),
+                chat.iter().map(|m| m.em.as_str()),
                 agora,
                 hora,
             ) {
@@ -1617,18 +1762,7 @@ pub async fn volta_noturna(
                 dono: crate::empresas_api::dono_da_empresa(&loja, &e.nome),
                 papeis: vec![crate::identidade::Papel::Operador],
             };
-            acordar(
-                st,
-                &quem,
-                &e.nome,
-                "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
-                 volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
-                 deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
-                 ou descarta, e nada é apagado. Fatos fixos da pessoa (fuso, idioma, linguagem, \
-                 editor, formato de resposta) vão em projeto.perfil. Sem nada a mudar, responda \
-                 só \"(sem resposta)\"."
-                    .into(),
-            );
+            acordar(st, &quem, &e.nome, VOLTA_NOTURNA.into());
             n += 1;
         }
     }
@@ -4073,6 +4207,21 @@ mod tests {
         assert!(f.depois_da_volta(vec!["pedido".into()], true).is_empty());
         assert!(f.vazia());
         assert!(f.falhas.lock().unwrap().is_empty());
+    }
+
+    /// Aceite de 23/12: o fim da conversa caiu no turno da volta noturna, que manda responder
+    /// "(sem resposta)", e a pessoa não soube do resultado.
+    #[test]
+    fn volta_noturna_tem_um_turno_so_dela() {
+        let f = Fila::default();
+        let fim = "A conversa #1 terminou";
+        f.motivos
+            .lock()
+            .unwrap()
+            .extend([VOLTA_NOTURNA.to_string(), fim.to_string()]);
+        assert_eq!(f.tirar().0, [fim]);
+        assert_eq!(f.tirar().0, [VOLTA_NOTURNA]);
+        assert!(f.vazia());
     }
 
     #[test]

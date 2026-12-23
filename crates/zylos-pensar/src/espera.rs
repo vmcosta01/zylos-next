@@ -324,6 +324,14 @@ fn soma_duracoes(palavras: &[&str]) -> Option<Duration> {
             i += 1;
             continue;
         }
+        // relógio de contagem: "0:59:30" (com só dois campos não dá para saber a unidade)
+        if let [h, m, s] = p.split(':').collect::<Vec<_>>()[..] {
+            if let (Ok(h), Ok(m), Ok(s)) = (h.parse::<u32>(), m.parse::<u32>(), s.parse::<u32>()) {
+                total += f64::from(h) * 3600.0 + f64::from(m) * 60.0 + f64::from(s);
+                achou = true;
+            }
+            break;
+        }
         // número sozinho seguido da unidade na próxima palavra
         if let Ok(n) = p.parse::<f64>() {
             match palavras.get(i + 1).and_then(|u| unidade(u)) {
@@ -384,11 +392,52 @@ fn hora_do_relogio(p: &str, prox: Option<&str>) -> Option<(u32, u32)> {
     (h < 24 && m < 60).then_some((h, m))
 }
 
+/// Mês por extenso ou abreviado, em inglês ou português ("dec", "december", "dez") → 1..=12.
+fn mes(p: &str) -> Option<u32> {
+    const MESES: [&[&str]; 12] = [
+        &["jan", "january", "janeiro"],
+        &["feb", "february", "fev", "fevereiro"],
+        &["mar", "march", "março"],
+        &["apr", "april", "abr", "abril"],
+        &["may", "mai", "maio"],
+        &["jun", "june", "junho"],
+        &["jul", "july", "julho"],
+        &["aug", "august", "ago", "agosto"],
+        &["sep", "sept", "september", "set", "setembro"],
+        &["oct", "october", "out", "outubro"],
+        &["nov", "november", "novembro"],
+        &["dec", "december", "dez", "dezembro"],
+    ];
+    let p = p.trim_end_matches(['.', ',']);
+    (1..)
+        .zip(MESES)
+        .find_map(|(n, nomes)| nomes.contains(&p).then_some(n))
+}
+
+/// A espera até `dia/mes h:m` no fuso de `agora`: a data deste ano ou, se já passou há mais de
+/// um dia, a do ano que vem.
+fn ate_a_data<Tz: TimeZone>(
+    agora: DateTime<Tz>,
+    (mes, dia): (u32, u32),
+    (h, m): (u32, u32),
+) -> Option<Duration> {
+    [agora.year(), agora.year() + 1]
+        .into_iter()
+        .find_map(|ano| {
+            let alvo = chrono::NaiveDate::from_ymd_opt(ano, mes, dia)?.and_hms_opt(h, m, 0)?;
+            let alvo = agora.timezone().from_local_datetime(&alvo).earliest()?;
+            let falta = alvo.signed_duration_since(&agora);
+            (falta > -chrono::Duration::days(1)).then(|| falta.to_std().unwrap_or(Duration::ZERO))
+        })
+}
+
 /// Lê, no texto de erro de um provedor ou de uma CLI, quando a cota volta.
 ///
 /// Entende: data ISO com fuso ("2026-12-16T15:00:00Z", "+03:00"), "try again in 2 hours",
 /// "retry after 30 seconds", "tente novamente em 5 minutos", "in 5m30s" e "resets 3am" /
-/// "resets at 15:30 (UTC)". Hora sem data cai no próximo horário igual; sem fuso, ou com um
+/// "resets at 15:30 (UTC)", "resets Dec 26 at 10am", "Please wait 4182 seconds", "in 0:59:30",
+/// o `"retryDelay": "36s"` do Gemini e o "usage limit reached|1798041600" (segundos desde 1970)
+/// do Claude Code. Hora sem data cai no próximo horário igual; sem fuso, ou com um
 /// fuso por nome (ex. `America/Sao_Paulo`), vale o horário local da máquina, que é onde a CLI
 /// escreveu. Acima de 7 dias devolve `None` (é mais provável ter lido errado).
 pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
@@ -408,14 +457,38 @@ pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
         }
     }
 
-    // 2. Duração relativa depois de "in", "after", "em", "daqui a".
+    // "limit reached|<segundos desde 1970>".
+    for p in &palavras {
+        let Some((_, n)) = p.split_once("reached|") else {
+            continue;
+        };
+        let digitos = n.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+        if digitos.len() != 10 {
+            continue;
+        }
+        let Ok(segundos) = digitos.parse() else {
+            continue;
+        };
+        let Some(dt) = Utc.timestamp_opt(segundos, 0).single() else {
+            continue;
+        };
+        let diff = dt.signed_duration_since(agora);
+        return limite(diff.to_std().unwrap_or(Duration::ZERO));
+    }
+
+    // 2. Duração relativa depois de "in", "after", "em", "daqui a", "wait".
     for (i, p) in palavras.iter().enumerate() {
-        let gatilho = matches!(*p, "in" | "after" | "em" | "após" | "apos" | "within")
-            || (*p == "a" && i > 0 && palavras[i - 1] == "daqui")
+        let gatilho = matches!(
+            *p,
+            "in" | "after" | "em" | "após" | "apos" | "within" | "wait" | "aguarde"
+        ) || (*p == "a" && i > 0 && palavras[i - 1] == "daqui")
             || p.ends_with("retry_after")
-            || *p == "retry-after:";
+            || *p == "retry-after:"
+            || p.trim_end_matches(':').ends_with("retrydelay");
         if gatilho {
-            if let Some(d) = soma_duracoes(&palavras[i + 1..]) {
+            // Em JSON o ":" pode vir sozinho entre a chave e o valor.
+            let valor = i + 1 + usize::from(palavras.get(i + 1) == Some(&":"));
+            if let Some(d) = palavras.get(valor..).and_then(soma_duracoes) {
                 return limite(d);
             }
             // "retry after 30" sem unidade = segundos.
@@ -449,16 +522,33 @@ pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
         let Some(&alvo) = palavras.get(j) else {
             continue;
         };
-        let Some((h, m)) = hora_do_relogio(alvo, palavras.get(j + 1).copied()) else {
+        // "resets Dec 26 at 10am": a data antes da hora.
+        let data = mes(alvo).and_then(|mes| {
+            let dia = palavras.get(j + 1)?.trim_end_matches([',', '.']);
+            let dia = dia.trim_end_matches(char::is_alphabetic).parse().ok()?;
+            Some((mes, dia))
+        });
+        if data.is_some() {
+            j += 2;
+            if matches!(palavras.get(j), Some(&"at") | Some(&"às")) {
+                j += 1;
+            }
+        }
+        let hora = palavras
+            .get(j)
+            .and_then(|p| hora_do_relogio(p, palavras.get(j + 1).copied()));
+        let Some((h, m)) = hora else {
             continue;
         };
         let utc = palavras[j..palavras.len().min(j + 4)]
             .iter()
             .any(|x| matches!(x.trim_end_matches([')', ',', '.']), "utc" | "gmt" | "z"));
-        let espera = if utc {
-            proxima(agora, h, m)
-        } else {
-            proxima(agora.with_timezone(&Local), h, m)
+        let local = agora.with_timezone(&Local);
+        let espera = match (data, utc) {
+            (Some(d), true) => ate_a_data(agora, d, (h, m)),
+            (Some(d), false) => ate_a_data(local, d, (h, m)),
+            (None, true) => proxima(agora, h, m),
+            (None, false) => proxima(local, h, m),
         };
         if let Some(d) = espera {
             return limite(d);
@@ -777,6 +867,37 @@ mod tests {
         assert_eq!(t("Usage limit reached, resets 3pm (UTC)"), Some(3 * 3600));
         assert_eq!(t("limit resets at 11:30 UTC"), Some(23 * 3600 + 1800));
         assert_eq!(t("resets 12am utc"), Some(12 * 3600));
+    }
+
+    /// Aceite de 23/12. Formatos vistos nos provedores: `retryDelay` (Gemini, `RetryInfo`),
+    /// `reached|<epoch>` e data com hora (Claude Code), "Please wait N seconds" (GitHub Models).
+    /// O relógio `0:59:30` não foi visto em nenhum, mas só pode querer dizer uma coisa.
+    #[test]
+    fn texto_nos_formatos_dos_provedores() {
+        let a = Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap();
+        let t = |s: &str| espera_do_texto(s, a).map(|d| d.as_secs());
+        assert_eq!(
+            t(r#"{"@type": "RetryInfo", "retryDelay": "36s"}"#),
+            Some(36)
+        );
+        assert_eq!(t(r#"{"retryDelay":"36s"}"#), Some(36));
+        assert_eq!(
+            t("Claude AI usage limit reached|1798041600"),
+            Some(4 * 3600)
+        );
+        assert_eq!(
+            t("Rate limit exceeded. Please wait 4182 seconds before retrying."),
+            Some(4182)
+        );
+        assert_eq!(t("Try again in 0:59:30"), Some(3570));
+        assert_eq!(t("resets Dec 26 at 10am (UTC)"), Some(70 * 3600));
+        assert_eq!(t("resets Dec 26, 10am (UTC)"), Some(70 * 3600));
+        // A data já passou hoje: a cota voltou. Longe demais: leitura duvidosa.
+        assert_eq!(t("resets Dec 23 at 9am (UTC)"), Some(0));
+        assert_eq!(t("resets Jan 20 at 10am (UTC)"), None);
+        let virada = Utc.with_ymd_and_hms(2026, 12, 30, 12, 0, 0).unwrap();
+        let d = espera_do_texto("resets Jan 2 at 12pm UTC", virada);
+        assert_eq!(d.map(|d| d.as_secs()), Some(3 * 24 * 3600));
     }
 
     #[test]

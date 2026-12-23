@@ -690,8 +690,10 @@ pub fn PainelProjetos() -> impl IntoView {
 
     // 42.14: as páginas publicadas pelas conversas, com campo de comentário.
     let lista_de_artefatos = move || {
-        let b = base()?;
+        // O sinal vem antes do `?`: sem projeto aberto a lista sairia sem ler nada, e não se
+        // desenharia mais quando as páginas chegassem.
         let v = artefatos.get();
+        let b = base()?;
         if v.is_empty() {
             return None;
         }

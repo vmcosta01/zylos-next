@@ -128,6 +128,54 @@ impl Cache {
     }
 }
 
+/// O objeto de uma referência: `{"$arquivo": "..."}` ou `{"$ref": "sha256:..."}`, também
+/// quando o modelo o manda como texto (o esquema da ferramenta pede `string` naquele campo).
+/// Um `$ref` de esquema JSON (`#/...`) não é referência.
+fn referencia(v: &Value) -> Option<(&'static str, String)> {
+    let de_texto: Value;
+    let m = match v {
+        Value::Object(m) => m,
+        Value::String(t) if t.len() < 4_096 && t.trim_start().starts_with('{') => {
+            de_texto = serde_json::from_str(t).ok()?;
+            de_texto.as_object()?
+        }
+        _ => return None,
+    };
+    if m.len() != 1 {
+        return None;
+    }
+    if let Some(rel) = m.get("$arquivo").and_then(Value::as_str) {
+        return Some(("$arquivo", rel.to_string()));
+    }
+    m.get("$ref")
+        .and_then(Value::as_str)
+        .filter(|r| r.starts_with("sha256:"))
+        .map(|r| ("$ref", r.to_string()))
+}
+
+/// Há alguma referência a arquivo nos argumentos?
+pub fn tem_referencia(args: &Value) -> bool {
+    referencia(args).is_some()
+        || match args {
+            Value::Object(m) => m.values().any(tem_referencia),
+            Value::Array(a) => a.iter().any(tem_referencia),
+            _ => false,
+        }
+}
+
+/// Os argumentos com um texto no lugar de cada referência: o conteúdo chega ao servidor como
+/// texto, e é isso que o esquema da ferramenta tem de aceitar.
+pub fn como_texto(args: &Value) -> Value {
+    if referencia(args).is_some() {
+        return Value::String("arquivo por referência".into());
+    }
+    match args {
+        Value::Object(m) => m.iter().map(|(k, v)| (k.clone(), como_texto(v))).collect(),
+        Value::Array(a) => a.iter().map(como_texto).collect(),
+        outro => outro.clone(),
+    }
+}
+
 /// Troca `{"$arquivo": ...}` e `{"$ref": "sha256:..."}` pelo conteúdo (texto, ou base64 se
 /// não for UTF-8) e devolve um aviso por arquivo, sem o conteúdo.
 pub fn expandir_referencias(
@@ -140,29 +188,21 @@ pub fn expandir_referencias(
     Ok(avisos)
 }
 
-/// O arquivo que um objeto `{"$arquivo": ...}` ou `{"$ref": ...}` aponta (rótulo e caminho).
+/// O rótulo e o caminho do arquivo de uma referência.
 fn alvo(
-    m: &serde_json::Map<String, Value>,
+    (tipo, valor): (&str, String),
     raiz: &Path,
     resolver: &dyn Fn(&Path, &str) -> Result<PathBuf, String>,
-) -> Result<Option<(String, PathBuf)>, String> {
-    if m.len() != 1 {
-        return Ok(None);
+) -> Result<(String, PathBuf), String> {
+    if tipo == "$arquivo" {
+        let caminho = resolver(raiz, &valor)?;
+        return Ok((valor, caminho));
     }
-    if let Some(rel) = m.get("$arquivo").and_then(Value::as_str) {
-        return Ok(Some((rel.to_string(), resolver(raiz, rel)?)));
-    }
-    let Some(r) = m.get("$ref").and_then(Value::as_str) else {
-        return Ok(None);
-    };
-    let hex = r
+    let hex = valor
         .strip_prefix("sha256:")
         .filter(|h| hex_valido(h))
         .ok_or("referência malformada (use sha256:<64 hex>)")?;
-    Ok(Some((
-        format!("sha256:{hex}"),
-        raiz.join(".zylos/refs").join(hex),
-    )))
+    Ok((format!("sha256:{hex}"), raiz.join(".zylos/refs").join(hex)))
 }
 
 fn expandir(
@@ -171,22 +211,18 @@ fn expandir(
     resolver: &dyn Fn(&Path, &str) -> Result<PathBuf, String>,
     avisos: &mut Vec<String>,
 ) -> Result<(), String> {
-    let (rotulo, caminho) = match v {
-        Value::Object(m) => match alvo(m, raiz, resolver)? {
-            Some(a) => a,
-            None => {
-                return m
-                    .values_mut()
-                    .try_for_each(|x| expandir(x, raiz, resolver, avisos))
-            }
-        },
-        Value::Array(a) => {
-            return a
+    let Some(r) = referencia(v) else {
+        return match v {
+            Value::Object(m) => m
+                .values_mut()
+                .try_for_each(|x| expandir(x, raiz, resolver, avisos)),
+            Value::Array(a) => a
                 .iter_mut()
-                .try_for_each(|x| expandir(x, raiz, resolver, avisos))
-        }
-        _ => return Ok(()),
+                .try_for_each(|x| expandir(x, raiz, resolver, avisos)),
+            _ => Ok(()),
+        };
     };
+    let (rotulo, caminho) = alvo(r, raiz, resolver)?;
     let meta = std::fs::metadata(&caminho)
         .map_err(|_| format!("{rotulo}: arquivo ou referência desconhecida"))?;
     if !meta.is_file() || meta.len() > MAX_REF {

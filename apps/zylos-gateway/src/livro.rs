@@ -25,7 +25,7 @@ use zylos_evidence_ledger::{
 
 /// Nome da chave de assinatura dentro do cofre.
 /// F54.3: arquivo (na pasta de dados) com os recibos de saída gravados antes de cada envio.
-pub const RECIBOS_SAIDA: &str = "recibos-saida.jsonl";
+pub const RECIBOS_SAIDA: &str = zylos_egress::recibo::ARQUIVO;
 
 /// Onde o espelhamento dos recibos de saída parou (ver `espelhar_recibos_saida_desde`).
 #[derive(Debug, Default, Clone)]

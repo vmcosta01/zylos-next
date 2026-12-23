@@ -625,6 +625,7 @@ impl Aba {
     /// Clica no elemento e digita o texto (como teclado). `limpar` apaga o que havia.
     pub async fn digitar(&self, el: &Elemento, texto: &str, limpar: bool) -> Resultado<()> {
         self.clicar(el).await?;
+        self.exigir_campo_em_foco().await?;
         if limpar {
             self.avaliar(
                 "(() => { const e = document.activeElement; if (e && 'value' in e) { e.value = ''; e.dispatchEvent(new Event('input', {bubbles: true})); } })()",
@@ -633,6 +634,35 @@ impl Aba {
         }
         self.cmd("Input.insertText", json!({"text": texto})).await?;
         Ok(())
+    }
+
+    /// Erro quando o foco não aceita texto: num link, as teclas sumiriam sem ninguém saber.
+    /// Confere o foco, não o alvo, porque há página que leva o foco do clique para outro campo.
+    async fn exigir_campo_em_foco(&self) -> Resultado<()> {
+        // Quadro (`iframe`) e shadow root fechado não deixam ver o campo de dentro: aceita.
+        let aceita = self
+            .avaliar(
+                "(() => {
+                    let e = document.activeElement;
+                    while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+                    if (document.designMode === 'on') return true;
+                    if (!e || (e === document.body && !e.isContentEditable)) return false;
+                    if (e.tagName === 'INPUT') {
+                        const semTexto = ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'];
+                        return !e.readOnly && !semTexto.includes(e.type);
+                    }
+                    if (e.tagName === 'TEXTAREA') return !e.readOnly;
+                    return e.isContentEditable || e.tagName === 'IFRAME' || e.tagName.includes('-');
+                })()",
+            )
+            .await?;
+        if aceita == Value::Bool(true) {
+            return Ok(());
+        }
+        Err(ErroCdp::Protocolo(
+            "o alvo não é um campo de texto, e nada foi digitado; escolha um campo da página"
+                .into(),
+        ))
     }
 
     /// Limpa o campo, digita e relê (F78.7): se as letras saíram embaralhadas, digita mais uma
