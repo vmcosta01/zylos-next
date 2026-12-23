@@ -3,6 +3,8 @@
 //! Lê o `.docx` como ele é (o que foi incluído, excluído e movido, por quem, os comentários, as
 //! notas e os números automáticos das cláusulas) e devolve o arquivo com marcas de revisão.
 
+pub mod alertas;
+pub mod comparar;
 pub mod diferenca;
 pub mod edicao;
 pub mod leitura;
