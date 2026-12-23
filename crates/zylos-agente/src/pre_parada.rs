@@ -44,9 +44,12 @@ pub const RODAM_CODIGO: &[&str] = &[
     "codigo.executar_wsl",
     zylos_ferramentas::programa::PROGRAMA,
 ];
-/// Grupos que escrevem só no controle de versão ou no GitHub, não no conteúdo testado, e os
+/// Grupos que não escrevem no conteúdo testado: controle de versão, GitHub, coordenador de
+/// projeto (chat, reações, registro), memória, recados entre agentes e celular, além dos
 /// próprios testes (que rodam código mas não contam como mudança).
-const NAO_MUDAM_CONTEUDO: &[&str] = &["git", "prs", "testes"];
+const NAO_MUDAM_CONTEUDO: &[&str] = &[
+    "git", "prs", "testes", "projeto", "memoria", "agentes", "mobile",
+];
 
 /// A chamada pode ter mudado arquivos do espaço de trabalho? Vale o que a ferramenta declara
 /// (grava arquivo ou roda código aqui, como `codigo.*` e os programas do code mode, que
@@ -470,6 +473,17 @@ mod tests {
         assert!(conta(p("plugin.gravar", Efeito::EscritaLocal)));
         assert!(!conta(p("git.commit", Efeito::EscritaLocal)));
         assert!(!conta(p("prs.abrir", Efeito::EscritaLocal)));
+        for nome in [
+            "projeto.registrar",
+            "memoria.lembrar",
+            "agentes.mensagem",
+            "mobile.tocar",
+        ] {
+            assert!(!conta(p(nome, Efeito::EscritaLocal)), "{nome}");
+        }
+        for nome in ["mcp.servidor.gravar", "skills.copiar", "sessao.iniciar"] {
+            assert!(conta(p(nome, Efeito::EscritaLocal)), "{nome}");
+        }
         assert!(!conta(p("busca.web", Efeito::Rede)));
         assert!(!escreve_ferramenta(None));
     }

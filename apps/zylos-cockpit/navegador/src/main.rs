@@ -72,7 +72,7 @@ async fn main() -> Result<()> {
     let chrome = std::env::var("CHROME_BIN").ok().filter(|c| !c.is_empty());
     let s = Sessao::abrir(driver.porta, chrome.as_deref()).await?;
 
-    let resultado = rodar(&s, &site, &gw.url, &saida).await;
+    let resultado = rodar(&s, &site, &gw.url, gw.dados.path(), &saida).await;
     s.fechar().await;
     let abas = resultado?;
 
@@ -115,7 +115,13 @@ fn raiz_do_repo() -> PathBuf {
         .unwrap_or(aqui)
 }
 
-async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -> Result<Vec<Aba>> {
+async fn rodar(
+    s: &Sessao,
+    site: &str,
+    gateway: &str,
+    dados: &std::path::Path,
+    saida: &std::path::Path,
+) -> Result<Vec<Aba>> {
     // Primeira visita: o assistente inicial abre sozinho. Marca como feito e recarrega,
     // como quem já passou por ele.
     // F23.7: tempo até interativo, medido na própria página (`performance.now()` desde a
@@ -314,7 +320,7 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
     }
     if filtro.is_none() {
         abas.push(parado(s, gateway).await?);
-        abas.push(jornadas(s, gateway, axe.as_deref(), saida).await?);
+        abas.push(jornadas(s, gateway, dados, axe.as_deref(), saida).await?);
     }
     Ok(abas)
 }
@@ -460,6 +466,7 @@ async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
 async fn jornadas(
     s: &Sessao,
     gateway: &str,
+    dados: &std::path::Path,
     axe: Option<&str>,
     saida: &std::path::Path,
 ) -> Result<Aba> {
@@ -499,6 +506,47 @@ async fn jornadas(
     };
     if let Err(e) = pers.await {
         erros.push(format!("personalidades: {e}"));
+    }
+
+    // Página publicada (42.14): abrir o projeto mostra a lista, com o link.
+    let publicada = async {
+        let r = reqwest::Client::new()
+            .post(format!("{gateway}/api/v1/empresas"))
+            .json(&json!({
+                "nome": "projeto-navegador", "missao": "Teste",
+                "cargos": [{"id": "coord", "titulo": "Coordenador", "bot": servidores::BOT_DO_TESTE}],
+            }))
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            bail!("criar o projeto: {}", r.text().await?);
+        }
+        // Só um bot publica: aqui a página vai direto para a pasta do projeto.
+        let pasta = dados.join("empresas/projeto-navegador/artefatos");
+        std::fs::create_dir_all(&pasta)?;
+        std::fs::write(pasta.join("pagina.html"), "<p>oi</p>")?;
+        let ficha = json!({
+            "slug": "pagina", "titulo": "Página do teste", "versao": 1,
+            "publicado_em": "2026-01-01T00:00:00Z",
+        });
+        std::fs::write(pasta.join("pagina.json"), ficha.to_string())?;
+        abrir_aba(s, "tab-empresas").await?;
+        esperar_texto(s, "projeto-navegador", Duration::from_secs(10)).await?;
+        s.script(
+            "[...document.querySelectorAll('.projetos-panel .run-item')]
+                .find(b => b.innerText.includes('projeto-navegador')).click();",
+            vec![],
+        )
+        .await?;
+        s.esperar(
+            ".projeto-artefatos a[href*='/artefatos/pagina']",
+            Duration::from_secs(10),
+        )
+        .await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = publicada.await {
+        erros.push(format!("página publicada: {e}"));
     }
 
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.

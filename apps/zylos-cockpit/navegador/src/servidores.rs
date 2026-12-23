@@ -72,7 +72,7 @@ async fn subir_modelo_falso() -> Result<String> {
 pub struct Gateway {
     pub url: String,
     _filho: Child,
-    _dados: tempfile::TempDir,
+    pub dados: tempfile::TempDir,
 }
 
 impl Gateway {
@@ -156,7 +156,7 @@ impl Gateway {
         Ok(Self {
             url,
             _filho: filho,
-            _dados: dados,
+            dados,
         })
     }
 }
