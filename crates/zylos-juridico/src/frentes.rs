@@ -78,6 +78,10 @@ fn regime_de(f: &Frente) -> Regime {
 pub fn aviso_de_regime(f: &Frente) -> Option<String> {
     let fiscal = sem_acento(&f.classe).contains("execucao fiscal");
     let (nome, conferir) = match regime_de(f) {
+        Regime::Trabalhista if fiscal => (
+            "Execução fiscal na Justiça do Trabalho",
+            "a Lei 6.830/1980 e a CLT",
+        ),
         _ if fiscal => ("Execução fiscal", "a Lei 6.830/1980"),
         Regime::Comum => return None,
         Regime::Trabalhista => ("Regime trabalhista", "a CLT"),
@@ -229,6 +233,9 @@ mod tests {
     fn aviso_trabalhista_e_execucao_fiscal() {
         let f = frente(num("0000001", "2024", 5, "17", "0001"), Tipo::Principal);
         assert!(aviso_de_regime(&f).is_some());
+        let mut t = f;
+        t.classe = "Execução Fiscal".into();
+        assert!(aviso_de_regime(&t).is_some_and(|a| a.contains("6.830") && a.contains("CLT")));
         let mut g = frente(num("0000002", "2024", 8, "08", "0024"), Tipo::Execucao);
         g.classe = "Execucao Fiscal".into();
         assert!(aviso_de_regime(&g).is_some());
@@ -280,4 +287,3 @@ mod tests {
         assert!(quadro(&[f], hoje).contains("VENCIDO"));
     }
 }
-// FIM

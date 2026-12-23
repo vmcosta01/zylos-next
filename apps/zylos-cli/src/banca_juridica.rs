@@ -52,6 +52,9 @@ fn gravar(p: &Path, conteudo: &str) -> Result<()> {
     }
     fs::write(p, conteudo).with_context(|| format!("gravar {}", p.display()))
 }
+/// Quantas rodadas de cada caso o juiz e o relatório leem.
+const REPETICOES_MAX: u32 = 20;
+
 fn ler_arquivo(p: &Path) -> Result<String> {
     fs::read_to_string(p).with_context(|| format!("ler {}", p.display()))
 }
@@ -61,8 +64,9 @@ fn pedidos(
     repeticoes: u32,
     instrucoes: Option<&Path>,
 ) -> Result<usize> {
-    if repeticoes < 1 {
-        anyhow::bail!("repeticoes deve ser pelo menos 1");
+    // Acima do teto, o juiz e o relatório não veriam as rodadas a mais.
+    if !(1..=REPETICOES_MAX).contains(&repeticoes) {
+        anyhow::bail!("repeticoes deve ficar entre 1 e {REPETICOES_MAX}");
     }
     let extra = match instrucoes {
         Some(p) => ler_arquivo(p)?,
@@ -85,7 +89,7 @@ fn pedidos(
 fn juiz(a: &ArgsBancaJuridica, casos: &[(Enunciado, Gabarito)]) -> Result<usize> {
     let mut n = 0;
     for (e, g) in casos {
-        for r in 1..=20 {
+        for r in 1..=REPETICOES_MAX {
             let nome = base(&e.id, r);
             let resp = a
                 .trabalho
@@ -115,7 +119,7 @@ fn relatorio_cmd(
     let mut rodadas: Vec<Rodada> = Vec::new();
     let gabaritos: Vec<&Gabarito> = casos.iter().map(|(_, g)| g).collect();
     for (e, g) in casos {
-        for r in 1..=20 {
+        for r in 1..=REPETICOES_MAX {
             let nome = base(&e.id, r);
             let veredito = a
                 .trabalho
