@@ -400,6 +400,22 @@ pub struct Produto {
     pub estado: &'static str,
 }
 
+/// O que a ficha do tipo da peça pede e o texto não mostra. É aviso, não falha: a busca é por
+/// termos, e a peça pode dizer a mesma coisa com outras palavras.
+fn prova_da_ficha(peca: &str) -> Option<Prova> {
+    let ficha = crate::fichas::da_peca(peca)?;
+    let faltam = ficha.faltam(peca);
+    Some(Prova {
+        item: format!("ficha da peça ({})", ficha.titulo),
+        estado: if faltam.is_empty() {
+            "observado"
+        } else {
+            "pendente"
+        },
+        detalhe: faltam.join("; "),
+    })
+}
+
 fn prova(item: &str, ok: bool, detalhe: String) -> Prova {
     Prova {
         item: item.into(),
@@ -528,6 +544,7 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             p.join("; "),
         ));
     }
+    provas.extend(prova_da_ficha(&texto(&blocos)));
     let voz = crate::voz::avaliar(&texto(&blocos));
     provas.push(prova(
         "voz sem marca de máquina",
