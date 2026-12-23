@@ -286,7 +286,7 @@ async fn uma(b: Braco, t: &Tarefa, rastro: &Path) -> Value {
 /// (`precos#2`), porque o medidor guarda só a última resposta de cada tarefa.
 fn gravar_medicao(caminho: &Path, linhas: &[Value]) {
     if let Some(p) = caminho.parent() {
-        fs::create_dir_all(p).ok();
+        fs::create_dir_all(p).expect("criar a pasta da medição");
     }
     let mut out = fs::File::create(caminho).expect("criar a entrada da medição");
     let mut vistas = std::collections::HashMap::<(String, String), usize>::new();

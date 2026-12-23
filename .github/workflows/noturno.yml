@@ -294,7 +294,8 @@ jobs:
         # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
         # espaço e não entende caminho entre aspas.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    timeout-minutes: 100
+    # 120: o exemplo 23 (F39.45) soma até 20 min aos outros.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -498,8 +499,10 @@ jobs:
               "$CARGO_TARGET_DIR/debug/zylos-medicao" sessao --entrada "$medicao_entrada" --saida medicao > /dev/null || rc=$?
               if [ "$rc" -eq 0 ]; then
                 echo "ok medição de sessão (F39.45): tokens e custo reais em medicao/sessao.md" >> resumo.txt
-              else
+              elif [ "$rc" -eq 1 ]; then
                 echo "aviso medição de sessão (F39.45): o zylos errou alguma tarefa; ver medicao/sessao.md" >> resumo.txt
+              else
+                echo "aviso medição de sessão (F39.45): o medidor falhou (saída $rc)" >> resumo.txt
               fi
               [ -f medicao/sessao.md ] && cat medicao/sessao.md >> "$GITHUB_STEP_SUMMARY"
             else
