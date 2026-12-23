@@ -1,4 +1,4 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F82)
+# TRACKRECORD — Plano zylos 100% (F13 a F83)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
@@ -134,6 +134,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 2 | 0 | 8 | ⬜ | (plano) |
+| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
 | **Total** | **1086** | **447** | **368** | **266** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
@@ -1799,6 +1800,19 @@ Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 | 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ⬜ | — | — | — |
 | 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ⬜ | — | — | — |
 | 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ⬜ | — | — | — |
+
+### F83 — Contratos de ponta a ponta
+Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seção F83. Análise: `docs/reverse-engineering/skill-juridico-br-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 83.1 | Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído… | ⬜ | — | — | — |
+| 83.2 | Devolver o contrato com marcas de revisão. Altera, inclui, exclui e comenta no… | ⬜ | — | — | — |
+| 83.3 | Comparar duas versões sem marcas. Mostra o que mudou entre a versão enviada e a… | ⬜ | — | — | — |
+| 83.4 | Revisar cláusula a cláusula, de um lado declarado. Para cada cláusula: risco pa… | ⬜ | — | — | — |
+| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ⬜ | — | — | — |
+| 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ⬜ | — | — | — |
+| 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | ⬜ | — | — | — |
 
 ## Log cronológico
 
