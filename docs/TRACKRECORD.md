@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 444 de 1068 tarefas auditadas; 367 com código no master esperando teste real; 252 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 60 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) e o plano da F80)
+**Status geral:** 🟡 EM ANDAMENTO — 444 de 1068 tarefas auditadas; 369 com código no master esperando teste real; 250 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 60 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 e os nomes da barra lateral)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -125,14 +125,14 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 0 | 17 | ⬜ | (plano) |
+| F75 Ideias dos projetos Rust do Rustyard | 17 | 0 | 1 | 16 | ⬜ | (plano) |
 | F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 0 | 4 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 3 | 11 | 1 | ⬜ | (plano) |
 | F79 Lições da construção e novidades do Claude | 17 | 0 | 0 | 17 | ⬜ | (plano) |
-| F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
+| F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 1 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
-| **Total** | **1068** | **444** | **367** | **252** | | |
+| **Total** | **1068** | **444** | **369** | **250** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -387,7 +387,7 @@ A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.2
 | 23.5 | Remover simulação | ✅ | #88 | Metas com escrita real (`POST /goals`, `/goals/:id/status`, `/goals/:id/krs`, `/goals/krs/:kr`, `GET /goals/:id/detalhe`; em disco `data/goals.db`) e painel de OKRs; Tarefas = quadro de todas as empresas; DAG do Swarm = árvore real de execuções e subagentes (`pai_id` no resumo da execução); laços de consulta param ao fechar a aba (`components/vivo.rs`); o teste de navegador ganhou "parado no Chat" (pega consulta de aba fechada: falhou no código antigo com `/sentinel/*`, passa no novo) e "jornadas" (cria meta e personalidade pela interface). Os componentes mortos `PresenceIndicator`/`ConflictResolver` do `auth_login.rs` (CRDT de mentira, nunca usados; a tela real de conflito é o `collab_panel.rs`) saíram junto com a linha em `scripts/simulados_permitidos.txt`. Fica para o F21: dados de exemplo do SOAR | `goals_api` 4 testes; navegador local: 46 de 46 itens sem erro; Rust: ok; auditorias isoladas `evals/audits/f23-audit.md` e `f23-audit-v2.md`: APROVADO |
 | 23.6 | Acessibilidade | ✅ | #88 | axe-core (baixado no teste, conferido por sha256) roda em cada aba do teste de navegador e cada violação WCAG 2.1 A/AA vira erro; corrigidos: `aria-*` proibido no contêiner de avisos, contraste do texto apagado, `select` sem nome, região rolável sem foco, lista com `div`; jornada "aprovação pelo teclado" cria um pedido, vai com Tab até "Permitir uma vez" e aperta Enter, e confere no gateway que não sobrou pendente. Sem `ZYLOS_NAV_AXE` o teste para (pular só com `ZYLOS_NAV_SEM_AXE=1`, de propósito) | navegador local com axe: 46 de 46 sem erro; auditorias isoladas `evals/audits/f23-audit.md` e `f23-audit-v2.md`: APROVADO |
 | 23.7 | Desempenho | ✅ | #88 | O teste de navegador mede o tempo até interativo com CPU 4x mais lenta e rede de 20 Mbit/s/40 ms: frio (primeira visita, sem cache) até a casca montar, quente até barra lateral e painel sem esqueleto; acima de 3 s (`ZYLOS_NAV_INTERATIVO_MS`) a linha `abertura` vira erro. Abas pesadas já vão no módulo `extras` carregado sob demanda; o CI segue barrando módulo principal acima de 1 MB gzip | release local: frio 1,3 a 1,5 s, quente 0,3 a 0,4 s; principal 2,1 MB (816 KB gzip), extras 1,8 MB (692 KB gzip); mordida: com limite de 1 s a linha `abertura` falha (1264 ms); auditorias isoladas `evals/audits/f23-audit.md` e `f23-audit-v2.md`: APROVADO |
-| 23.8 | i18n completa | ✅ | #88 | Texto de tela com as duas línguas lado a lado: `t!("Salvar", "Save")` e `tf!("{n} casos", "{n} cases")` (esquecer o inglês não compila); cerca de 1.100 textos das telas, avisos, erros e rótulos traduzidos, e os painéis que estavam em inglês (Segurança, Consciência dos agentes, Evolução de skills, Governança, Auditor da frota) ganharam o português. O idioma fica no navegador (`zylos-idioma`) e trocar recarrega a página, assim o módulo `extras` também troca. Testes: `textos_da_tela_passam_pela_traducao` falha se um texto de `view!` (nó de texto ou `placeholder`/`title`/`aria-label`/`alt`) ficar sem `t!`; `chaves_do_codigo_existem_nos_dois` agora lê todos os arquivos (antes, uma lista fixa de 6). Jornada "idioma" no navegador troca para inglês em Preferências, confere "Language" e "Create goal" (Metas) e volta. Fora: os dados de exemplo do SOAR (F21) | cockpit 267 testes; navegador 47 de 47; mordida: tirar o `t!` do título de Metas faz o teste falhar apontando o arquivo; auditorias isoladas `evals/audits/f23-audit.md` e `f23-audit-v2.md`: APROVADO |
+| 23.8 | i18n completa | ✅ | #88, #493 | Texto de tela com as duas línguas lado a lado: `t!("Salvar", "Save")` e `tf!("{n} casos", "{n} cases")` (esquecer o inglês não compila); cerca de 1.100 textos das telas, avisos, erros e rótulos traduzidos, e os painéis que estavam em inglês (Segurança, Consciência dos agentes, Evolução de skills, Governança, Auditor da frota) ganharam o português. O idioma fica no navegador (`zylos-idioma`) e trocar recarrega a página, assim o módulo `extras` também troca. Testes: `textos_da_tela_passam_pela_traducao` falha se um texto de `view!` (nó de texto ou `placeholder`/`title`/`aria-label`/`alt`) ficar sem `t!`; `chaves_do_codigo_existem_nos_dois` agora lê todos os arquivos (antes, uma lista fixa de 6). Jornada "idioma" no navegador troca para inglês em Preferências, confere "Language" e "Create goal" (Metas) e volta. Fora: os dados de exemplo do SOAR (F21) | cockpit 267 testes; navegador 47 de 47; mordida: tirar o `t!` do título de Metas faz o teste falhar apontando o arquivo; auditorias isoladas `evals/audits/f23-audit.md` e `f23-audit-v2.md`: APROVADO |
 | 23.9 | Rastro visual estilo LangSmith | ✅ | #88 | Aba Execuções: cascata de spans (`GET /execucoes/:id/rastro`) com início e duração em escala, tokens e custo por passo; subagentes aninhados depois do passo que os criou; abrir um span mostra os atributos e "Bifurcar daqui (passo N)"; "Comparar com..." põe duas execuções lado a lado (tabela B − A e as duas cascatas). Código em `components/rastro_visual.rs` + `linha_do_tempo.rs` (o `rastreios_panel.rs` do plano é o rastreamento de sites, não de execuções). O teste de navegador ganhou um bot com modelo falso OpenAI-compatível e a jornada "rastro" (executa, abre a cascata, bifurca do passo 2, compara, roda o axe nessa tela); o gateway do teste agora usa uma casa própria (`HOME`), antes gravava execuções no `~/.zylos` de quem rodava | `rastro_visual` 5 testes; navegador local 47 de 47; mordida: com o botão renomeado a jornada falha ("botão Bifurcar daqui (passo 2) não achado"); auditorias isoladas `evals/audits/f23-audit.md` e `f23-audit-v2.md`: APROVADO |
 
 **Aceite da fase F23** (auditoria com build, testes e execução real):
@@ -820,7 +820,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.42 | No Windows, o histórico sobrevive a queda abrupta do processo | ⬜ | — | — | — |
 | F39.43 | Sessões muito longas abrem rápido e sem estourar RAM | ⬜ | — | — | — |
 | F39.44 | Portão da busca no CI (fixtures, MRR doc, linha de base, limiares) | ✅ | #155 | `cargo test -p zylos-rag --test avaliacao` com `evals/rag/limiares.json` | Opus 5.5 (GhostCLI) |
-| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2 | 🟡 | #475 | Em `crates/zylos-medicao`: `zylos-medicao sessao` (tokens e custo a partir do `usage`) e `zylos-medicao portao julgar` (baseline da mesma máquina, MAD/IQR, regressão acima de 5% reprova); testes do crate | aceite: rodada real de sessão completa no noturno (39.45; a 39.46 já tem o portão testado) |
+| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2 | 🟡 | #475, #495 | Em `crates/zylos-medicao`: `zylos-medicao sessao` (tokens e custo a partir do `usage`) e `zylos-medicao portao julgar` (baseline da mesma máquina, MAD/IQR, regressão acima de 5% reprova); testes do crate; o exemplo 23 grava a entrada do medidor e o noturno roda `zylos-medicao sessao` depois dos exemplos (`.github/workflows/noturno.yml`, `examples/23_harness_minimo.rs`) | aceite: rodada real de sessão completa no noturno (39.45; a 39.46 já tem o portão testado) |
 | F39.47 | "Onde isso é definido e o que quebra se eu mudar" em uma chamada, sem depender de LSP ativo | ⬜ | — | — | — |
 | F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | 🟡 | #172 | — | — |
 | F39.49 | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar  | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `zylos_approval` (filtro `relogio`): relogio recuado nao ressuscita aprovacao vencida | — |
@@ -1655,7 +1655,7 @@ Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 75.1 | Nunca comprimir saída de comando que falhou: saída com código diferente de zero… | ⬜ | — | — | — |
+| 75.1 | Nunca comprimir saída de comando que falhou: saída com código diferente de zero… | 🟡 | #496 | Em `crates/zylos-agente/src/saida_comando.rs`: comando que falhou não passa pela visão resumida (absorvido pela 80.1) | aceite: rodada com modelo real (80.8) |
 | 75.2 | Corte certo e reversível: resultado de busca no formato `arquivo:linha:` é cort… | ⬜ | — | — | — |
 | 75.3 | Juntar erros de build repetidos com chave normalizada e contagem, sem mexer em … | ⬜ | — | — | — |
 | 75.4 | Governo por provedor num módulo só: teto de pedidos simultâneos que encolhe qua… | ⬜ | — | — | — |
@@ -1757,7 +1757,7 @@ Aprovada pelo Victor em 2026-12-22 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 80.1 | Corrigir o corte da saída. Guardar um terço do começo e dois terços do fim, sem… | ⬜ | — | — | — |
+| 80.1 | Corrigir o corte da saída. Guardar um terço do começo e dois terços do fim, sem… | 🟡 | #496 | Em `crates/zylos-sandbox/src/saida.rs` e `crates/zylos-ferramentas/src/corte.rs`: 1/3 do começo e 2/3 do fim sem partir linha, com a contagem de linhas; até 512 KB de cada fluxo, saída inteira no depósito; teste de 65 mil caracteres com a falha na última linha (`crates/zylos-agente/tests/saida_longa.rs`) | aceite: rodada com modelo real (80.8) |
 | 80.2 | Devolver o raciocínio ao modelo. Hoje o zylos descarta o raciocínio anterior de… | ⬜ | — | — | — |
 | 80.3 | Mostrar o que mudou depois de editar. Hoje o modelo recebe só "Editei X: 1 troca… | ⬜ | — | — | — |
 | 80.4 | Aceitar nomes de argumento comuns e explicar o erro. O zylos usa nomes em portug… | ⬜ | — | — | — |
@@ -6144,3 +6144,28 @@ Evidência: `cargo test -p zylos-juridico --lib` 156 passaram, 0 falharam; clipp
 - ✅ Defeito encontrado: `cortar` (`crates/zylos-sandbox/src/executor.rs`) guarda só o começo da saída, e `testes.rodar_isolado` mostra o fim do texto já cortado. A conta foi repetida fora do zylos com 64.947 caracteres: a falha na última linha some. Vira a 80.1.
 - ✅ Proposta criticada por Fable 5.2, Opus 5.5 e Sonnet 5.5 via GhostCLI; o texto final foi revisado pela GPTAstra (gpt-6-astra).
 - Aprovada pelo Victor em 2026-12-22 (10 itens). Plano em `docs/PLANO-100.md` (F80) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-22 — F23.8: nomes na barra lateral em vez de chaves cruas (#493)
+
+- 🟡 A barra lateral mostrava `tab.chat`, `tab.threads`... desde o lote 4c (a3e04e5d): os nomes foram
+  para `tabs::INFO`, mas a barra ainda pedia a chave ao dicionário. Agora usa `Tab::nome()`.
+  Evidência: 443 testes do cockpit; `chave_calculada_so_a_das_areas` falha com o defeito de volta;
+  teste de navegador 49/49 abas (com o defeito, Chat e Metas falham). Falta ver no app instalado.
+- As fotos de `docs/capturas-base` tinham o defeito gravado e foram trocadas pelas do CI deste PR.
+
+### 2026-12-23 — F39.45: medição real de tokens e custo na rodada noturna
+
+- 🟡 F39.45: o exemplo 23 (harness completo x mínimo) grava, com `ZYLOS_MEDICAO_SAIDA`, a
+  entrada do `zylos-medicao sessao` (completo = zylos, mínimo = vanilla, uma tarefa por
+  repetição); o noturno roda o medidor depois dos exemplos, põe `sessao.md` no resumo do job e
+  no artefato `noturno-*` e só avisa quando o zylos erra. Conferido sem modelo real (roteiro):
+  8 linhas por repetição, relatório gerado, saída 0. Falta: a primeira noite real com números.
+
+### 2026-12-23 — F80.1: o erro no fim de uma saída longa chega ao modelo
+
+- 80.1 🟡 `codigo.executar`, `codigo.executar_wasm` e `testes.rodar_isolado` mostram 1/3 do começo e 2/3 do fim, sem partir linha, e dizem quantas linhas saíram. Antes só o começo chegava ao modelo. Absorve o 75.1 (comando que falhou não passa pela visão resumida) e a recuperação do 75.2 para comandos (a nota traz a chamada de `contexto.recuperar`).
+- Os executores guardam até 512 KB de cada fluxo, começo e fim (`zylos-sandbox::saida`); a saída inteira vai para o depósito do agente. O que um gancho do dono reescreveu descarta a saída inteira.
+- Evidência: registro de 65 mil caracteres com a falha na última linha, nas duas ferramentas (`codigo::tests`) e no laço do agente (`tests/saida_longa.rs`, `tests/ganchos.rs`). Compilação para Windows conferida.
+- Em `testes.rodar_isolado`, stdout e stderr guardam cada um o seu fim: avisos longos em stderr não escondem o teste que falhou.
+- Revisão: Opus 5.5 e GPTAstra leram todas as partes. Os achados foram conferidos no código; nenhum dos apontados era defeito real, e a conferência levou à correção do item acima.
+- Falta: rodada com modelo real (80.8).
