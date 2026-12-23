@@ -320,6 +320,42 @@ mod tests {
         assert!(n > 0, "nenhuma chave encontrada — o extrator quebrou?");
     }
 
+    #[test]
+    fn areas_existem_nos_dois() {
+        let (pt, en) = (pt_br_bundle(), en_us_bundle());
+        for area in crate::tabs::Area::ALL {
+            let chave = area.i18n_key();
+            assert!(pt.contains_key(chave), "pt-BR sem tradução para {chave}");
+            assert!(en.contains_key(chave), "en-US sem tradução para {chave}");
+        }
+    }
+
+    /// O teste de cima só enxerga chaves literais. Uma chave calculada que saísse do
+    /// dicionário apareceria crua na tela (a barra lateral mostrou `tab.chat`), então só
+    /// passa a das áreas, conferida em `areas_existem_nos_dois`.
+    #[test]
+    fn chave_calculada_so_a_das_areas() {
+        let mut n = 0;
+        for (arquivo, src) in fontes() {
+            for (pos, inicio) in src.match_indices("i18n.t(") {
+                let arg = src[pos + inicio.len()..].trim_start();
+                if arg.starts_with('"') {
+                    continue;
+                }
+                n += 1;
+                assert!(
+                    arg.starts_with("group.i18n_key())"),
+                    "{arquivo}: chave calculada em i18n.t({}…: use t!(\"pt\", \"en\") ou Tab::nome()",
+                    arg.chars().take(30).collect::<String>()
+                );
+            }
+        }
+        assert!(
+            n > 0,
+            "nenhuma chave calculada encontrada — o extrator quebrou?"
+        );
+    }
+
     /// Fim de um literal comum que começa em `b[i] == '"'`.
     fn fim_literal(b: &[u8], i: usize) -> usize {
         let mut j = i + 1;

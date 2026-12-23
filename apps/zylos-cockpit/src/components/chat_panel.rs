@@ -857,7 +857,7 @@ pub fn ChatPanel() -> impl IntoView {
         input_text.set(String::new());
         sugestao.set(0);
         match cmd.acao {
-            Acao::Tela(tab) => crate::nativo::pedir_abertura("tela", tab.i18n_key()),
+            Acao::Tela(tab) => crate::nativo::pedir_abertura("tela", tab.chave()),
             Acao::NovaConversa => crate::nativo::pedir_abertura("nova-conversa", ""),
             Acao::Buscar => crate::nativo::pedir_abertura("paleta", ""),
             Acao::Atalhos => crate::nativo::pedir_abertura("atalhos", ""),
