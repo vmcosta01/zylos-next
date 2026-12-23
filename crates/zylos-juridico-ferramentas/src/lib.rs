@@ -41,6 +41,7 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Fer
         Arc::new(contas::Prazo),
         Arc::new(contas::Prescricao),
         Arc::new(contas::Ficha),
+        Arc::new(contas::Estrategia),
         Arc::new(caso::Autos),
         Arc::new(caso::Caso),
         Arc::new(rede::Processo::novo(ambiente("ZYLOS_DATAJUD_CHAVE"))),

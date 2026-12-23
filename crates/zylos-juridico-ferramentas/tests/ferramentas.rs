@@ -126,3 +126,29 @@ async fn consulta_ao_diario_sem_oab_nao_sai_da_maquina() {
     let e = chamar(&r, &ctx, "juridico.djen", json!({})).await;
     assert!(e.unwrap_err().contains("oab"));
 }
+
+#[tokio::test]
+async fn estrategia_de_um_caminho_so_e_recusada() {
+    let (_d, r, ctx) = montar();
+    let f = "juridico.estrategia";
+    let s = chamar(&r, &ctx, f, json!({"caso": "Representamos a ré."})).await;
+    assert!(s.unwrap().contains("Representamos a ré."));
+    let caminho = |id: &str, natureza: &str, descricao: &str| {
+        json!({"id": id, "natureza": natureza, "descricao": descricao, "ganho": "g", "risco": "r",
+            "urgencia": "u", "reversivel": true, "contra": "c"})
+    };
+    let mut e = json!({"objetivo": "reduzir a condenação", "suposicoes": ["o laudo está nos autos"],
+        "caminhos": [caminho("a", "recorrer", "apelar")], "escolhido": "a", "motivo": "m",
+        "melhor_objecao": "o laudo é claro", "o_que_reabre": ["acordo"]});
+    let recusada = chamar(&r, &ctx, f, json!({"estrategia": e})).await;
+    assert!(recusada.unwrap_err().contains("menos de 2 caminhos"));
+    e["caminhos"] = json!([
+        caminho("a", "recorrer", "apelar"),
+        caminho("b", "negociar", "propor acordo")
+    ]);
+    let s = chamar(&r, &ctx, f, json!({"estrategia": e})).await.unwrap();
+    assert!(
+        s.contains("Caminho escolhido: apelar") && s.contains("o laudo é claro"),
+        "{s}"
+    );
+}

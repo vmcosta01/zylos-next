@@ -273,3 +273,39 @@ Efeito::Leitura,
         }))
     }
 }
+
+/// `juridico.estrategia`.
+pub struct Estrategia;
+#[async_trait]
+impl Ferramenta for Estrategia {
+    fn perfil(&self) -> &Perfil {
+        static PERFIL: OnceLock<Perfil> = OnceLock::new();
+        PERFIL.get_or_init(|| {
+            Perfil::novo(
+                "juridico.estrategia",
+                "A estratégia antes da peça. Chame com o caso para receber as regras e o formato; pense e chame de novo com a estratégia preenchida. Ela é conferida, e volta o que a peça deve seguir. Use antes de redigir quando há mais de um caminho possível.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "caso": {"type": "string", "minLength": 1, "maxLength": 200000, "description": "o resumo do caso, com quem representamos"},
+                        "estrategia": {"type": "object", "description": "o objeto pedido na primeira chamada"}
+                    },
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            )
+        })
+    }
+    async fn executar(&self, a: Value, _ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        use zylos_juridico::estrategia;
+        if a["estrategia"].is_object() {
+            let e = estrategia::ler(&a["estrategia"].to_string())
+                .map_err(|p| invalido(format!("estratégia recusada: {p}")))?;
+            return Ok(Saida::texto(estrategia::para_a_peca(&e)));
+        }
+        let caso = a["caso"]
+            .as_str()
+            .ok_or_else(|| invalido("diga o caso ou a estrategia"))?;
+        Ok(Saida::texto(estrategia::pedido(caso)))
+    }
+}
