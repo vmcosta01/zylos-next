@@ -236,16 +236,22 @@ impl Acervo {
 
     /// Lei sem apelido na tabela, achada pelo número: "Lei 13.966/2019" é a norma `lei-13966`.
     fn id_pelo_numero(&self, nome: &str) -> Option<String> {
-        let nome = nome.to_lowercase();
-        let depois = &nome[nome.find("lei")? + "lei".len()..];
-        let tipo = if depois.contains("complementar") {
-            "lc"
-        } else {
-            "lei"
+        let nome = nome.trim().to_lowercase();
+        let depois = nome.strip_prefix("lei")?;
+        let (entre, resto) = depois.split_at(depois.find(|c: char| c.is_ascii_digit())?);
+        // Só a lei federal: "Decreto-Lei" e "Lei Estadual" têm numeração própria.
+        let tipo = match entre
+            .trim()
+            .trim_end_matches(['º', '°', '.', 'o'])
+            .trim_end_matches('n')
+            .trim()
+        {
+            "" | "federal" => "lei",
+            "complementar" | "complementar federal" => "lc",
+            _ => return None,
         };
-        let numero: String = depois
+        let numero: String = resto
             .chars()
-            .skip_while(|c| !c.is_ascii_digit())
             .take_while(|c| c.is_ascii_digit() || *c == '.')
             .filter(char::is_ascii_digit)
             .collect();
@@ -871,7 +877,15 @@ mod tests {
         let r = verificar("art. 2º da Lei nº 13.966/2019", &acervo);
         assert_eq!(r.itens[0].norma_id.as_deref(), Some("lei-13966"));
         assert_eq!(acervo.texto(&r.itens[0]), Some("Circular em dez dias."));
-        let outra = verificar("art. 2º da Lei Complementar 13.966/2019", &acervo);
-        assert_eq!(acervo.texto(&outra.itens[0]), None);
+        for nome in ["Lei 13.966", "Lei Federal n. 13.966/2019", "lei no 13.966"] {
+            assert!(acervo.id_pelo_numero(nome).is_some(), "{nome}");
+        }
+        for nome in [
+            "Lei Complementar 13.966/2019",
+            "Decreto-Lei 13.966",
+            "Lei Estadual nº 13.966/2010",
+        ] {
+            assert_eq!(acervo.id_pelo_numero(nome), None, "{nome}");
+        }
     }
 }
