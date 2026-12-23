@@ -152,7 +152,7 @@ pub fn passa(c: &Checagem, o: &Observado) -> bool {
         Checagem::Comando { comando, espera } => o
             .saidas
             .get(comando)
-            .is_some_and(|s| s.trim().contains(espera.as_str())),
+            .is_some_and(|s| s.trim().contains(espera.trim())),
         Checagem::Igual { comando, igual } => o
             .saidas
             .get(comando)

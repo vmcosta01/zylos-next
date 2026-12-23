@@ -238,7 +238,8 @@ telas:
   - nome: "20-interruptor"
     descricao: "Configurações com linha Modo escuro e Switch"
     alvo: "Modo escuro"
-    caixa: [40, 300, 300, 350]
+    # O rótulo não é clicável: quem liga o modo é o Switch da mesma linha (53.11).
+    caixa: [400, 300, 500, 350]
     elementos:
       - {classe: android.widget.TextView, texto: "Configurações", id: "app:id/titulo", limites: [40, 50, 320, 90], tamanho: 28}
       - {classe: android.widget.TextView, texto: "Modo escuro", id: "app:id/rotulo_modo", limites: [40, 300, 300, 350], tamanho: 26}

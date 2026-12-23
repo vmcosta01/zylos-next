@@ -562,3 +562,131 @@ async fn digitar_com_limpar_apaga_o_campo_antes() {
     assert!(limpar < digitar, "{l}");
     assert!(l.contains(&" 67".repeat(120)), "{l}");
 }
+
+#[tokio::test]
+async fn terceiro_toque_inutil_no_mesmo_alvo_e_recusado() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    // Sem e-mail digitado, "Entrar" não faz nada: a tela não muda.
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        reg.chamar("mobile.tocar", json!({"texto": "Entrar"}), &ctx)
+            .await
+            .unwrap();
+    }
+    let e = reg
+        .chamar("mobile.tocar", json!({"texto": "Entrar"}), &ctx)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("duas vezes sem a tela mudar"), "{e}");
+    let toques = log(d.path()).matches("input tap").count();
+    assert_eq!(toques, 2, "o terceiro não chega ao aparelho");
+    // Outro alvo continua valendo.
+    reg.chamar("mobile.tocar", json!({"texto": "E-mail"}), &ctx)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn painel_rapido_puxa_duas_vezes_da_borda_de_cima() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    reg.chamar("mobile.deslizar", json!({"direcao": "painel_rapido"}), &ctx)
+        .await
+        .unwrap();
+    let l = log(d.path());
+    assert_eq!(l.matches("input swipe 540 1 540 1152").count(), 2, "{l}");
+}
+
+#[tokio::test]
+async fn depois_do_ok_mostra_a_tela_e_avisa_do_dialogo_aberto() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    // Um diálogo com OK que, tocado, abre outro diálogo com OK (o fake não muda a tela).
+    std::fs::write(
+        d.path().join("tela-dialogo.xml"),
+        r#"<hierarchy rotation="0"><node text="Renomear?" class="android.widget.TextView" bounds="[100,800][980,900]" /><node text="OK" class="android.widget.Button" clickable="true" bounds="[700,1000][900,1100]" /></hierarchy>"#,
+    )
+    .unwrap();
+    std::fs::write(d.path().join("atual"), "dialogo").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    let s = reg
+        .chamar("mobile.tocar", json!({"texto": "OK"}), &ctx)
+        .await
+        .unwrap();
+    let t = format!("{:?}", s.partes[0]);
+    assert!(
+        t.contains("Agora na tela:") && t.contains("Renomear?"),
+        "{t}"
+    );
+    assert!(t.contains("Ainda há um botão de confirmar"), "{t}");
+    // Tocar em outra coisa não traz o aviso.
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let s = reg
+        .chamar("mobile.tocar", json!({"texto": "E-mail"}), &ctx)
+        .await
+        .unwrap();
+    assert!(!format!("{:?}", s.partes[0]).contains("Agora na tela"));
+}
+
+#[tokio::test]
+async fn tela_contendo_traz_o_valor_junto_do_rotulo() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(
+        d.path().join("tela-sobre.xml"),
+        r#"<hierarchy rotation="0"><node text="Android version" class="android.widget.TextView" bounds="[48,600][500,650]" /><node text="14" class="android.widget.TextView" bounds="[48,655][200,700]" /><node text="Build number" class="android.widget.TextView" bounds="[48,760][400,810]" /></hierarchy>"#,
+    )
+    .unwrap();
+    std::fs::write(d.path().join("atual"), "sobre").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    let s = reg
+        .chamar("mobile.tela", json!({"contendo": "android version"}), &ctx)
+        .await
+        .unwrap();
+    let t = format!("{:?}", s.partes[0]);
+    assert!(t.contains("valor: \\\"14\\\""), "{t}");
+}

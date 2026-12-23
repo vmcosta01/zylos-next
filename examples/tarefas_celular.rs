@@ -459,11 +459,17 @@ async fn main() {
 
     // Repetição por fora: um modo não pega sempre o aparelho no mesmo estado.
     // Retoma uma rodada que caiu: o que já está no parcial não roda de novo.
-    let mut execucoes: Vec<Execucao> = std::fs::read_to_string(PARCIAL)
-        .unwrap_or_default()
+    // O provedor fora do ar não mediu o agente: essas execuções rodam de novo.
+    let parcial = match std::fs::read_to_string(PARCIAL) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => panic!("não leu {PARCIAL}: {e}"),
+    };
+    let mut execucoes: Vec<Execucao> = parcial
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{PARCIAL}: {e}")))
+        .filter(|e: &Execucao| e.estado != "provedor_falhou")
         .collect();
     if !execucoes.is_empty() {
         println!(

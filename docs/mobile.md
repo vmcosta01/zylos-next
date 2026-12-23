@@ -36,10 +36,10 @@ Ative a família `mobile.*` no `[ferramentas]` do bot. Há um exemplo pronto em
 | --- | --- |
 | `mobile.dispositivos` | Lista os aparelhos ligados, com `conexao` (`emulador`, `usb`, `wifi`) e `real`. |
 | `mobile.parear_wifi` | Pareia (`endereco_pareamento` + `codigo`) e conecta (`endereco`) um celular por Wi-Fi. |
-| `mobile.tela` | A tela como texto: `[3] Button "Entrar" id=entrar (540,1050) clicável`. `{contendo}` filtra. |
-| `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer; sem ele na árvore, procura pelo OCR. `esperar_ver` confere o que devia aparecer. |
+| `mobile.tela` | A tela como texto: `[3] Button "Entrar" id=entrar (540,1050) clicável`. `{contendo}` filtra e traz o valor junto do rótulo (`"Android version" ... → valor: "14"`), pela árvore e pelo OCR. |
+| `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer; sem ele na árvore, procura pelo OCR. `esperar_ver` confere o que devia aparecer. Antes de tocar, espera a tela parar de mudar (3 leituras iguais, até 6 s). Num rótulo com interruptor na mesma linha, toca no interruptor. Depois de OK/Salvar/Confirmar, mostra a tela nova e avisa se ainda há diálogo aberto. O terceiro toque no mesmo alvo sem a tela mudar é recusado. |
 | `mobile.digitar` | `{valor}` no campo em foco, ou toca antes no campo indicado. `enter: true` confirma. `limpar: true` apaga o que já estava escrito antes. Só ASCII. |
-| `mobile.deslizar` | `cima` (o dedo sobe e a lista desce), `baixo`, `esquerda`, `direita`. |
+| `mobile.deslizar` | `cima` (o dedo sobe e a lista desce), `baixo`, `esquerda`, `direita`; `painel_rapido` abre o painel de cima (Wi-Fi, rotação, Não perturbe). |
 | `mobile.tecla` | `voltar`, `inicio`, `enter`, `apagar`, `tab`, `menu`, `recentes` ou `KEYCODE_*`. |
 | `mobile.abrir` | `{app}` pelo pacote (com `reiniciar` ou `limpar`) ou `{url}` para um deep link. Se o pacote não existe, o erro lista os parecidos. |
 | `mobile.captura` | Foto da tela, que o modelo vê. |
@@ -121,6 +121,11 @@ novo), e responde **OK**, **REPETIR** (não teve efeito e repetir é seguro) ou 
 o agente lê na hora, e fica no detalhe do passo (`verificador_acao`). Custa uma chamada a
 mais por ação; o modo rápido não chama o verificador. Se o verificador falhar ou responder
 algo ilegível, a ação segue sem veredito.
+
+Na hora de concluir, se houve ação no celular, o Zylos lê a tela de agora e pergunta ao
+verificador se ela mostra o pedido feito (sem comando de shell e sem saber a resposta da
+tarefa). Se não mostra, o agente recebe o motivo e pode continuar; na segunda recusa a
+execução falha com "sem evidência" em vez de dizer que fez o que não fez.
 
 ## Explorar um app sem o modelo
 

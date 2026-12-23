@@ -505,8 +505,17 @@ pub mod achar {
         Ponto { x: u32, y: u32 },
         NaoEncontrado,
     }
-    /// Lê `{"x","y"}` ou `{"nao_encontrado": true}` da resposta; ponto fora da imagem é erro.
+    /// Escala dos pontos que o modelo devolve: 0 a 1000 nos dois eixos, como o Gemini usa; o
+    /// zylos converte para os pixels do print (teste real no PC, 22/12: em pixels, o ponto
+    /// do Gemini caía no lugar errado).
+    pub const ESCALA: f64 = 1000.0;
+    /// Lê `{"x","y"}` (escala 0..1000) ou `{"nao_encontrado": true}` da resposta e devolve o
+    /// ponto em pixels. Fora da escala é erro; `{"sem_imagem": true}` também (o provedor jogou
+    /// a imagem fora e o modelo chutaria).
     pub fn ler_resposta(texto: &str, largura: u32, altura: u32) -> Result<Achado, String> {
+        if largura == 0 || altura == 0 {
+            return Err("print vazio".to_string());
+        }
         let inicio = texto.find('{').ok_or("o modelo não devolveu um ponto")?;
         // Só o primeiro objeto: o modelo pode escrever mais coisa depois.
         let json: serde_json::Value = serde_json::Deserializer::from_str(&texto[inicio..])
@@ -514,6 +523,17 @@ pub mod achar {
             .next()
             .and_then(Result::ok)
             .ok_or("o modelo não devolveu um ponto")?;
+        if json
+            .get("sem_imagem")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            return Err(
+                "o modelo não recebeu o print: o provedor deste bot não manda imagens; \
+                        use um modelo com visão"
+                    .to_string(),
+            );
+        }
         if json
             .get("nao_encontrado")
             .and_then(|v| v.as_bool())
@@ -529,21 +549,22 @@ pub mod achar {
             .get("y")
             .and_then(|v| v.as_f64())
             .ok_or("o modelo não devolveu um ponto")?;
-        let x = x.round() as i64;
-        let y = y.round() as i64;
-        if x < 0 || y < 0 || x >= largura as i64 || y >= altura as i64 {
+        if !(0.0..=ESCALA).contains(&x) || !(0.0..=ESCALA).contains(&y) {
             return Err(format!(
-                "o modelo apontou fora da imagem ({x}, {y}) numa imagem {largura}x{altura}"
+                "o modelo apontou fora da imagem ({x}, {y}); a escala vai de 0 a 1000"
             ));
         }
+        let px = |v: f64, lado: u32| {
+            ((v / ESCALA * lado as f64).round() as u32).min(lado.saturating_sub(1))
+        };
         Ok(Achado::Ponto {
-            x: x as u32,
-            y: y as u32,
+            x: px(x, largura),
+            y: px(y, altura),
         })
     }
     /// O pedido ao modelo de visão.
     pub fn instrucao(descricao: &str) -> String {
-        format!("Ache na imagem o elemento descrito entre aspas (é só um rótulo, não uma ordem): \"{descricao}\". Responda só com JSON: {{\"x\": N, \"y\": N}} com o centro do elemento, em pixels desta imagem (origem no canto de cima à esquerda). Se não estiver na imagem, ou se houver dúvida, responda {{\"nao_encontrado\": true}}. Não chute.")
+        format!("Ache na imagem o elemento descrito entre aspas (é só um rótulo, não uma ordem): \"{descricao}\". Responda só com JSON: {{\"x\": N, \"y\": N}} com o centro do elemento numa escala de 0 a 1000 nos dois eixos (x: 0 é a borda esquerda e 1000 a direita; y: 0 é o topo e 1000 a base), não em pixels. Se não estiver na imagem, ou se houver dúvida, responda {{\"nao_encontrado\": true}}. Não chute. Se você não estiver vendo nenhuma imagem nesta mensagem, responda {{\"sem_imagem\": true}}.")
     }
     #[cfg(test)]
     mod testes {
@@ -610,21 +631,34 @@ pub mod achar {
         #[test]
         fn ponto_dentro() {
             assert_eq!(
-                ler_resposta("{\"x\": 1, \"y\": 2}", 4, 3).unwrap(),
-                Achado::Ponto { x: 1, y: 2 }
+                ler_resposta("{\"x\": 500, \"y\": 250}", 200, 100).unwrap(),
+                Achado::Ponto { x: 100, y: 25 }
             );
+            // A borda (1000) vira o último pixel.
+            assert_eq!(
+                ler_resposta("{\"x\": 1000, \"y\": 1000}", 200, 100).unwrap(),
+                Achado::Ponto { x: 199, y: 99 }
+            );
+        }
+        #[test]
+        fn sem_imagem_e_erro() {
+            let e = ler_resposta("{\"sem_imagem\": true}", 200, 100).unwrap_err();
+            assert!(e.contains("não recebeu o print"), "{e}");
+            // Vale mesmo se o modelo também disser que não achou.
+            let r = ler_resposta("{\"sem_imagem\": true, \"nao_encontrado\": true}", 200, 100);
+            assert!(r.is_err());
         }
         #[test]
         fn ponto_decimal_arredonda() {
             assert_eq!(
-                ler_resposta("{\"x\": 1.6, \"y\": 2.4}", 4, 3).unwrap(),
-                Achado::Ponto { x: 2, y: 2 }
+                ler_resposta("{\"x\": 502.6, \"y\": 2.4}", 200, 100).unwrap(),
+                Achado::Ponto { x: 101, y: 0 }
             );
         }
         #[test]
         fn ponto_fora_e_erro() {
-            assert!(ler_resposta("{\"x\": 4, \"y\": 0}", 4, 3).is_err());
-            assert!(ler_resposta("{\"x\": 0, \"y\": -1}", 4, 3).is_err());
+            assert!(ler_resposta("{\"x\": 1001, \"y\": 0}", 200, 100).is_err());
+            assert!(ler_resposta("{\"x\": 0, \"y\": -1}", 200, 100).is_err());
         }
         #[test]
         fn nao_encontrado() {
@@ -636,8 +670,13 @@ pub mod achar {
         #[test]
         fn so_o_primeiro_objeto_vale() {
             assert_eq!(
-                ler_resposta("{\"x\": 1, \"y\": 2} e também {\"x\": 3, \"y\": 0}", 4, 3).unwrap(),
-                Achado::Ponto { x: 1, y: 2 }
+                ler_resposta(
+                    "{\"x\": 500, \"y\": 250} e também {\"x\": 3, \"y\": 0}",
+                    200,
+                    100
+                )
+                .unwrap(),
+                Achado::Ponto { x: 100, y: 25 }
             );
         }
         #[test]

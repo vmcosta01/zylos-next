@@ -350,6 +350,18 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                         cong[1].as_i64().unwrap_or(0) as i32,
                     ));
                     fixas.set(ler_grade(&v["fixas"]));
+                    // Na primeira leitura, a barra mostra a célula já escolhida (A1), em vez
+                    // do texto de exemplo da caixa vazia.
+                    if n == 1 {
+                        let (r, c) = sel.get_untracked();
+                        let cel = grade.with_untracked(|g| {
+                            g.get((r - linha).max(0) as usize)
+                                .and_then(|l| l.get((c - 1) as usize))
+                                .cloned()
+                                .unwrap_or_default()
+                        });
+                        barra.set(cel.formula.unwrap_or(cel.valor));
+                    }
                     falha.set(None);
                 }
                 Err(e) => falha.set(Some(e)),

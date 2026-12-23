@@ -25,6 +25,7 @@ serde_json = { workspace = true }
 serde_yaml = "0.9"
 tempfile = { workspace = true }
 axum = { workspace = true }
+base64 = "0.22"
 reqwest = { version = "0.12", features = ["json"] }
 tracing-subscriber = { workspace = true }
 zylos-egress = { workspace = true }
@@ -93,6 +94,10 @@ path = "delegar.rs"
 [[example]]
 name = "10_pagina_que_forja_a_cerca"
 path = "10_pagina_que_forja_a_cerca.rs"
+
+[[example]]
+name = "13_achar_na_tela"
+path = "13_achar_na_tela.rs"
 
 [[example]]
 name = "12_juiz_de_objetivo"

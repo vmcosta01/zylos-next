@@ -72,15 +72,118 @@ fn pasta(st: &ExecucoesState, quem: &Identidade, projeto: &str) -> Result<PathBu
         .ok_or_else(|| nao_achou(projeto))
 }
 
-fn abrir(loja: &Loja, p: &str) -> Result<Planilha, Erro> {
-    if !loja.existe(p) {
-        return Err(erro(
+fn existe(loja: &Loja, p: &str) -> Result<(), Erro> {
+    if loja.existe(p) {
+        Ok(())
+    } else {
+        Err(erro(
             StatusCode::NOT_FOUND,
             "planilha-inexistente",
             format!("planilha {p} não existe"),
-        ));
+        ))
     }
-    loja.abrir(p).map_err(falha)
+}
+
+/// Data de mudança e tamanho do arquivo: se não mudaram, a cópia aberta na memória vale.
+type Carimbo = (std::time::SystemTime, u64);
+
+fn carimbo(c: &std::path::Path) -> Option<Carimbo> {
+    let m = std::fs::metadata(c).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Quantas planilhas ficam abertas na memória (as usadas por último).
+const MAX_ABERTAS: usize = 3;
+
+/// Planilhas já lidas, com o carimbo do arquivo de quando foram lidas. Uma planilha de 100 mil
+/// linhas leva segundos para ser lida do `.xlsx`, e cada rolagem da tela pede uma janela nova:
+/// reler o arquivo a cada pedido deixaria a grade travando. Só se mexe nela com a [`TRAVA`].
+static ABERTAS: std::sync::Mutex<Vec<(PathBuf, Carimbo, Planilha)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Uma planilha aberta. Ao sair de uso, volta para [`ABERTAS`] se a cópia na memória ainda é
+/// igual ao arquivo: sem mudança, ou mudada e já gravada com [`Aberta::guardar`]. Uma mudança
+/// que falhou no meio não volta, e a próxima leitura relê o arquivo.
+struct Aberta {
+    caminho: PathBuf,
+    carimbo: Option<Carimbo>,
+    pl: Option<Planilha>,
+    igual_ao_arquivo: bool,
+}
+
+impl std::ops::Deref for Aberta {
+    type Target = Planilha;
+    fn deref(&self) -> &Planilha {
+        self.pl.as_ref().expect("planilha aberta")
+    }
+}
+
+impl std::ops::DerefMut for Aberta {
+    fn deref_mut(&mut self) -> &mut Planilha {
+        self.igual_ao_arquivo = false;
+        self.pl.as_mut().expect("planilha aberta")
+    }
+}
+
+impl Aberta {
+    fn guardar(&mut self, loja: &Loja, p: &str) -> Result<(), Erro> {
+        loja.guardar(p, self).map_err(falha)?;
+        self.carimbo = carimbo(&self.caminho);
+        self.igual_ao_arquivo = true;
+        Ok(())
+    }
+}
+
+impl Drop for Aberta {
+    fn drop(&mut self) {
+        let (Some(pl), Some(c)) = (self.pl.take(), self.carimbo) else {
+            return;
+        };
+        // Se o arquivo mudou por fora enquanto estava aberta, a cópia não vale mais.
+        if !self.igual_ao_arquivo || carimbo(&self.caminho) != Some(c) {
+            return;
+        }
+        let mut abertas = ABERTAS.lock().unwrap_or_else(|e| e.into_inner());
+        abertas.retain(|(caminho, _, _)| *caminho != self.caminho);
+        abertas.push((std::mem::take(&mut self.caminho), c, pl));
+        while abertas.len() > MAX_ABERTAS {
+            abertas.remove(0);
+        }
+    }
+}
+
+/// Tira a planilha da memória: quem troca o arquivo sem passar por [`Aberta`] (desfazer) chama
+/// isto, para não depender só da data do arquivo, que em alguns discos anda de 2 em 2 s.
+fn esquecer(loja: &Loja, p: &str) {
+    if let Ok(caminho) = loja.caminho(p) {
+        ABERTAS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(c, _, _)| *c != caminho);
+    }
+}
+
+fn abrir(loja: &Loja, p: &str) -> Result<Aberta, Erro> {
+    existe(loja, p)?;
+    let caminho = loja.caminho(p).map_err(ruim)?;
+    let agora = carimbo(&caminho);
+    let guardada = {
+        let mut abertas = ABERTAS.lock().unwrap_or_else(|e| e.into_inner());
+        abertas
+            .iter()
+            .position(|(c, k, _)| *c == caminho && Some(*k) == agora)
+            .map(|i| abertas.remove(i).2)
+    };
+    let pl = match guardada {
+        Some(pl) => pl,
+        None => loja.abrir(p).map_err(falha)?,
+    };
+    Ok(Aberta {
+        caminho,
+        carimbo: agora,
+        pl: Some(pl),
+        igual_ao_arquivo: true,
+    })
 }
 
 /// Roda o trabalho de disco fora do executor, com a trava.
@@ -283,7 +386,7 @@ async fn post_celulas(
                 let pares: Vec<(String, String)> =
                     c.celulas.into_iter().map(|x| (x.celula, x.valor)).collect();
                 let n = pl.escrever(&pares).map_err(ruim)?;
-                loja.guardar(&p, &pl).map_err(falha)?;
+                pl.guardar(&loja, &p)?;
                 Ok(json!({"escritas": n}))
             })
             .await
@@ -321,7 +424,7 @@ async fn post_congelar(
                     None => pl.abas().first().cloned().unwrap_or_default(),
                 };
                 pl.congelar(&aba, c.linhas, c.colunas).map_err(ruim)?;
-                loja.guardar(&p, &pl).map_err(falha)?;
+                pl.guardar(&loja, &p)?;
                 Ok(json!({"congeladas": [c.linhas, c.colunas]}))
             })
             .await
@@ -400,7 +503,7 @@ async fn post_formatar(
                 let loja = Loja::nova(dir);
                 let mut pl = abrir(&loja, &p)?;
                 pl.formatar(&f.intervalo, &f.formato).map_err(ruim)?;
-                loja.guardar(&p, &pl).map_err(falha)?;
+                pl.guardar(&loja, &p)?;
                 Ok(json!({"ok": true}))
             })
             .await
@@ -422,7 +525,8 @@ async fn post_desfazer(
         Ok(dir) => {
             com_trava(move || {
                 let loja = Loja::nova(dir);
-                abrir(&loja, &p)?;
+                existe(&loja, &p)?;
+                esquecer(&loja, &p);
                 let feito = loja.desfazer(&p).map_err(falha)?;
                 Ok(json!({"desfeito": feito}))
             })
@@ -442,7 +546,7 @@ async fn get_xlsx(
         Ok(dir) => {
             com_trava(move || {
                 let loja = Loja::nova(dir);
-                abrir(&loja, &p)?;
+                existe(&loja, &p)?;
                 let c = loja.caminho(&p).map_err(ruim)?;
                 let bytes = std::fs::read(c).map_err(falha)?;
                 Ok((nome_seguro(&p).map_err(ruim)?, bytes))
@@ -515,6 +619,50 @@ async fn get_grafico(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn a1(loja: &Loja) -> String {
+        abrir(loja, "c").unwrap().ler("A1", 1).unwrap().celulas[0][0]
+            .valor
+            .clone()
+    }
+
+    #[test]
+    fn planilha_aberta_fica_na_memoria_e_segue_o_arquivo() {
+        let dir = tempfile::tempdir().unwrap();
+        let loja = Loja::nova(dir.path());
+        let mut pl = Planilha::nova("c").unwrap();
+        pl.escrever(&[("A1".into(), "1".into())]).unwrap();
+        loja.guardar("c", &pl).unwrap();
+        let caminho = loja.caminho("c").unwrap();
+        let na_memoria = || {
+            ABERTAS
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(c, _, _)| *c == caminho)
+        };
+
+        assert_eq!(a1(&loja), "1");
+        assert!(na_memoria(), "a leitura deixa a planilha aberta");
+        // Gravada pela tela: a cópia na memória já é a nova.
+        {
+            let mut ab = abrir(&loja, "c").unwrap();
+            ab.escrever(&[("A1".into(), "2".into())]).unwrap();
+            ab.guardar(&loja, "c").unwrap();
+        }
+        assert_eq!(a1(&loja), "2");
+        // Mudada e não gravada (erro no meio): não volta para a memória.
+        {
+            let mut ab = abrir(&loja, "c").unwrap();
+            ab.escrever(&[("A1".into(), "99".into())]).unwrap();
+        }
+        assert!(!na_memoria());
+        assert_eq!(a1(&loja), "2");
+        // Mudada por fora (desfazer, agente, outro programa): relê o arquivo.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(loja.desfazer("c").unwrap());
+        assert_eq!(a1(&loja), "1");
+    }
 
     #[test]
     fn janela_respeita_limites_e_escapa_aba() {
