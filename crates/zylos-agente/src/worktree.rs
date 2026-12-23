@@ -44,6 +44,8 @@ pub enum Fechamento {
         resumo: String,
         /// 63.8: o que o juiz imutável achou (`None`: não houve juiz).
         juizo: Option<crate::juiz_imutavel::Juizo>,
+        /// 63.8: arquivos que decidem o resultado dos testes e que a entrega mudou.
+        decisores: Vec<String>,
     },
 }
 
@@ -368,18 +370,68 @@ pub fn fechar_com_juiz(
                 w.pasta
             )
         })
-        .and_then(|()| julgar(raiz, w, &refq, juiz))
+        .and_then(|()| {
+            Ok((
+                julgar(raiz, w, &refq, juiz)?,
+                decisores_mudados(raiz, w, &refq)?,
+            ))
+        })
         // O "" final: só cria a branch se ela ainda não existe.
         .and_then(|j| git(raiz, &["update-ref", &ramo, &refq, ""]).map(|_| j));
     let _ = git(raiz, &["update-ref", "-d", &refq]);
-    let juizo = entrou?;
+    let (juizo, decisores) = entrou?;
     remover_pasta(pasta);
     let resumo = git(raiz, &["diff", "--shortstat", &w.base, &w.branch])?;
     Ok(Fechamento::Mudou {
         commits: 1,
         resumo,
         juizo,
+        decisores,
     })
+}
+
+/// Os arquivos mudados pela entrega que decidem o resultado dos testes: pelo comando pedido em
+/// `verificar` ou, sem ele, por qualquer um dos corredores conhecidos.
+fn decisores_mudados(raiz: &Path, w: &Worktree, refq: &str) -> Result<Vec<String>, String> {
+    const TODOS: &str = "cargo test pytest npm test go test make test";
+    let comando = w.verificar.as_deref().unwrap_or(TODOS);
+    let lista = git(
+        raiz,
+        &["diff", "--name-only", "--no-renames", "-z", &w.base, refq],
+    )?;
+    Ok(lista
+        .split('\0')
+        .filter(|p| !p.is_empty() && crate::juiz_imutavel::decide(p, comando))
+        .map(str::to_string)
+        .collect())
+}
+
+/// O aviso de entrega que ninguém julgou: sem ele, um teste adulterado passaria por trabalho bom.
+fn aviso_sem_juiz(w: &Worktree, decisores: &[String]) -> String {
+    const MAX: usize = 10;
+    let mut s = if w.verificar.is_some() {
+        " ATENÇÃO: o juiz imutável está desligado nesta instalação (liga com \
+         ZYLOS_JUIZ_IMUTAVEL=1), então a verificação pedida NÃO rodou e ninguém conferiu se os \
+         testes foram adulterados."
+            .to_string()
+    } else {
+        " Ninguém conferiu os testes desta entrega (o juiz imutável só julga com `verificar`)."
+            .to_string()
+    };
+    if !decisores.is_empty() {
+        let resto = decisores.len().saturating_sub(MAX);
+        s.push_str(&format!(
+            " A entrega mudou arquivos que decidem o resultado dos testes: {}{}. Confira essas \
+             mudanças e avise a pessoa antes de juntar.",
+            decisores[..decisores.len().min(MAX)].join(", "),
+            if resto > 0 {
+                format!(" e mais {resto}")
+            } else {
+                String::new()
+            }
+        ));
+    }
+    s
 }
 
 /// O juiz imutável sobre `refq`, quando pedido e possível. `Err` recusa a entrega.
@@ -463,10 +515,11 @@ pub fn texto_para_o_pai(w: &Worktree, f: &Result<Fechamento, String>) -> String 
             commits,
             resumo,
             juizo,
+            decisores,
         }) => {
             use crate::juiz_imutavel::Juizo;
             let juiz = match juizo {
-                None => String::new(),
+                None => aviso_sem_juiz(w, decisores),
                 Some(Juizo::Vermelho) => " O juiz imutável rodou a verificação e ela FALHA nesta \
                      entrega: confira antes de juntar."
                     .to_string(),
@@ -776,7 +829,29 @@ mod testes {
         let mut w = criar(d.path(), "pai-juiz-sem").unwrap();
         w.verificar = Some("cargo test".into());
         escrever(&w, "tests/t.txt", "um\n");
-        let f = fechar_com_juiz(d.path(), &w, "subagente", None).unwrap();
-        assert!(matches!(f, Fechamento::Mudou { juizo: None, .. }), "{f:?}");
+        let f = fechar_com_juiz(d.path(), &w, "subagente", None);
+        assert!(
+            matches!(f, Ok(Fechamento::Mudou { juizo: None, .. })),
+            "{f:?}"
+        );
+        // Desligado, a entrega com teste adulterado não pode sair como boa.
+        let t = texto_para_o_pai(&w, &f);
+        assert!(
+            t.contains("juiz imutável está desligado") && t.contains("tests/t.txt"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn entrega_sem_verificar_avisa_que_mexeu_nos_testes() {
+        let d = repo_com_teste();
+        let w = criar(d.path(), "pai-sem-verificar").unwrap();
+        escrever(&w, "tests/t.txt", "um\n");
+        let f = fechar(d.path(), &w, "subagente");
+        let t = texto_para_o_pai(&w, &f);
+        assert!(
+            t.contains("Ninguém conferiu") && t.contains("tests/t.txt"),
+            "{t}"
+        );
     }
 }

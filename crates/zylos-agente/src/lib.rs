@@ -84,6 +84,7 @@ pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
 pub mod humano;
+mod ids_chamada;
 pub mod imagens_pedido;
 pub mod instantaneos;
 pub mod instrucoes;
@@ -505,6 +506,7 @@ impl Execucao {
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             ids_inventados: 0,
+            ids_chamadas: Default::default(),
             promessas: Default::default(),
             progresso: Default::default(),
             catalogo_memoria: 0,
@@ -3112,6 +3114,7 @@ impl Agente {
                 }
             };
             let mut resposta = resposta;
+            ids_chamada::tornar_unicos(e, &mut resposta.chamadas);
             if self.ferramentas.perfil(subagentes::DELEGAR_ACP).is_some() {
                 for c in resposta.chamadas.iter_mut() {
                     if let Some(n) = subagentes::destino_acp(c) {
