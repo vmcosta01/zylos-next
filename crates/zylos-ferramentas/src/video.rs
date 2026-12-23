@@ -303,6 +303,7 @@ impl Ferramenta for VideoInfo {
         Ok(Saida {
             partes: vec![Parte::texto(texto)],
             dados: Some(serde_json::to_value(&info).unwrap()),
+            completa: None,
         })
     }
 }
@@ -417,6 +418,7 @@ impl Ferramenta for VideoQuadros {
         Ok(Saida {
             partes,
             dados: Some(dados),
+            completa: None,
         })
     }
 }

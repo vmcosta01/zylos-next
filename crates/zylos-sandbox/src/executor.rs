@@ -15,9 +15,6 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Saída máxima guardada de stdout e de stderr (o resto é cortado com aviso).
-pub const MAX_SAIDA: usize = 20_000;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Linguagem {
@@ -262,18 +259,6 @@ impl Escada {
     }
 }
 
-/// Corta um texto em [`MAX_SAIDA`] caracteres, avisando quanto tinha.
-pub fn cortar(t: &str) -> String {
-    let n = t.chars().count();
-    if n > MAX_SAIDA {
-        let mut s: String = t.chars().take(MAX_SAIDA).collect();
-        s.push_str(&format!("\n[cortado: {n} caracteres]"));
-        s
-    } else {
-        t.to_string()
-    }
-}
-
 /// Identificador curto para nomes de arquivos e contêineres.
 pub fn id_curto() -> String {
     format!("{:012x}", rand::random::<u64>() & 0xffff_ffff_ffff)
@@ -471,12 +456,5 @@ mod tests {
         assert_eq!(caminho_simples(Path::new(r"\\?\C:\Users\x")), r"C:\Users\x");
         assert_eq!(caminho_simples(Path::new(r"\\?\UNC\srv\a")), r"\\srv\a");
         assert_eq!(caminho_simples(Path::new("/tmp/a")), "/tmp/a");
-    }
-
-    #[test]
-    fn corta_saida_longa() {
-        let t = "a".repeat(MAX_SAIDA + 5);
-        assert!(cortar(&t).ends_with(&format!("[cortado: {} caracteres]", MAX_SAIDA + 5)));
-        assert_eq!(cortar("oi"), "oi");
     }
 }

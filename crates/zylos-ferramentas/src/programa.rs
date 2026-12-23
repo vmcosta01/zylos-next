@@ -223,8 +223,12 @@ impl Ferramenta for ProgramaExecutar {
 }
 
 /// O valor que o programa recebe de uma ferramenta: o texto da resposta, como JSON quando
-/// o texto é JSON.
+/// o texto é JSON. O programa roda no sandbox e não gasta contexto: a saída encurtada para o
+/// modelo chega inteira a ele, menos quando é o texto de um erro.
 pub fn valor_para_programa(s: &Saida) -> Value {
+    if let Some(t) = s.completa.as_ref().filter(|_| !s.comuns().deu_errado()) {
+        return Value::String(t.clone());
+    }
     let texto: Vec<&str> = s
         .partes
         .iter()
@@ -442,6 +446,10 @@ mod tests {
             json!({"a": 1})
         );
         assert_eq!(valor_para_programa(&Saida::texto("42")), json!("42"));
+        let encurtada = Saida::texto("a…c").com_completa("abc");
+        assert_eq!(valor_para_programa(&encurtada), json!("abc"));
+        let falhou = encurtada.com_dados(json!({"codigo_saida": 1}));
+        assert_eq!(valor_para_programa(&falhou), json!("a…c"));
         assert_eq!(valor_para_programa(&Saida::texto("oi")), json!("oi"));
     }
 

@@ -59,6 +59,8 @@ use windows_sys::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
+use crate::saida::{Coletor, MAX_GUARDADA};
+
 use super::{Lancamento, SaidaBruta, MAX_PROCESSOS};
 
 pub const DESCRICAO: &str = "Windows: AppContainer sem rede + Job Object";
@@ -76,9 +78,6 @@ pub const ACESSO_LEITURA: u32 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
 /// Modificar (pasta de trabalho): ler, gravar, executar e apagar.
 pub const ACESSO_MODIFICAR: u32 =
     FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
-
-/// Bytes guardados de cada saída antes de cortar (o resto é lido e descartado).
-const MAX_BYTES_SAIDA: usize = 256 * 1024;
 
 fn largo(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
@@ -436,13 +435,13 @@ pub fn bloco_ambiente(v: &[(OsString, OsString)]) -> Vec<u16> {
     b
 }
 
-/// Lê um pipe até o fim numa thread, guardando até [`MAX_BYTES_SAIDA`].
-fn ler_em_thread(h: Handle) -> std::thread::JoinHandle<Vec<u8>> {
+/// Lê um pipe até o fim numa thread, guardando até [`MAX_GUARDADA`].
+fn ler_em_thread(h: Handle) -> std::thread::JoinHandle<String> {
     let bruto = h.0 as usize;
     std::mem::forget(h);
     std::thread::spawn(move || {
         let h = Handle(bruto as HANDLE);
-        let mut v = Vec::new();
+        let mut coletor = Coletor::novo(MAX_GUARDADA);
         let mut buf = [0u8; 8192];
         loop {
             let mut n: u32 = 0;
@@ -452,12 +451,9 @@ fn ler_em_thread(h: Handle) -> std::thread::JoinHandle<Vec<u8>> {
             if ok == 0 || n == 0 {
                 break;
             }
-            if v.len() < MAX_BYTES_SAIDA {
-                let cabe = (MAX_BYTES_SAIDA - v.len()).min(n as usize);
-                v.extend_from_slice(&buf[..cabe]);
-            }
+            coletor.empurrar(&buf[..n as usize]);
         }
-        v
+        coletor.texto()
     })
 }
 

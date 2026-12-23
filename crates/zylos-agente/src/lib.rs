@@ -126,6 +126,7 @@ pub mod retencao;
 pub mod revisor;
 pub mod rota_fluxo;
 pub mod roteador;
+mod saida_comando;
 pub mod sessao_longa;
 pub mod skills_uso;
 pub mod subagentes;
@@ -4771,9 +4772,13 @@ impl Agente {
             // Code mode: as chamadas de dentro do programa viram passos filhos.
             let mut filhos: Vec<programa::Filho> = Vec::new();
             let mut externo_no_programa = false;
+            // F80.1: a saída inteira de um comando encurtado pela ferramenta, e se ele falhou.
+            let mut completa = None;
+            let mut comando_falhou = None;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     let k = s.comuns();
+                    comando_falhou = saida_comando::falhou(&k);
                     passou = k.passou;
                     lida = k.url;
                     filha = k.execucao_id;
@@ -4833,6 +4838,7 @@ impl Agente {
                     if c.nome.starts_with("skills.") {
                         skill_usada = k.skill.map(|(nome, versao)| SkillUsada { nome, versao });
                     }
+                    completa = s.completa;
                     (s.partes, erro)
                 }
                 Err(ErroFerramenta::Cancelada) => {
@@ -4864,7 +4870,10 @@ impl Agente {
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
             // 44.7: o que a ferramenta produziu, antes de ganchos, depósito e corte.
-            let produzidos = economia_ferramentas::bytes_texto(&partes);
+            let produzidos = completa.as_ref().map_or_else(
+                || economia_ferramentas::bytes_texto(&partes),
+                |t| t.len() as u64,
+            );
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
@@ -4904,38 +4913,55 @@ impl Agente {
                     e.pre_parada.simplificou = true;
                 }
             }
+            let antes_dos_ganchos = completa.is_some().then(|| partes.clone());
             let (contexto_ganchos, rastro_ganchos) = if rodou {
                 self.ganchos_depois(e, &c, &mut partes, &mut erro).await
             } else {
                 (Vec::new(), Vec::new())
             };
+            // O gancho pode ter escondido um segredo: o que ele reescreveu não volta pela
+            // saída inteira.
+            if antes_dos_ganchos.is_some_and(|antes| antes != partes) {
+                completa = None;
+            }
             // F39.21: saída grande vai para o depósito e o modelo recebe uma visão compacta
             // com o marcador; o corte antigo só sobra para quando não dá para compactar.
             // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
             // o teto duro vale sempre.
             let max = e.limites.max_caracteres_resultado;
-            // 44.2: a saída inteira, antes do depósito e do corte, para os trechos pela intenção.
-            let saida_inteira = (rodou
-                && trechos::usa_intencao(&c.nome, &c.argumentos)
-                && economia_ferramentas::bytes_texto(&partes) as usize > trechos::LIMIAR_INTENCAO)
-                .then(|| texto_de(&partes));
             let mut pol = self.retencao.para(&c.nome, max);
+            let tem_deposito = self
+                .ferramentas
+                .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
+                .is_some()
+                && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
+                && c.nome != zylos_ferramentas::CONTEXTO_BUSCAR;
             // 44.8: saída que o modelo já paginou nesta execução volta inteira (até o teto).
-            if !e.apostas_perdidas.is_empty()
-                && partes.iter().any(|p| {
-                    matches!(p, Parte::Texto { texto } if e.apostas_perdidas.contains(&ccr::chave(texto)))
-                })
+            let paginada = |t: &str| {
+                !e.apostas_perdidas.is_empty() && e.apostas_perdidas.contains(&ccr::chave(t))
+            };
+            if completa.as_deref().is_some_and(paginada)
+                || partes
+                    .iter()
+                    .any(|p| matches!(p, Parte::Texto { texto } if paginada(texto)))
             {
                 pol.modo = retencao::Modo::Integral;
             }
-            let compactou = if pol.modo == retencao::Modo::Compactar
-                && self
-                    .ferramentas
-                    .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
-                    .is_some()
-                && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
-                && c.nome != zylos_ferramentas::CONTEXTO_BUSCAR
-            {
+            // F80.1: a visão resumida e o modo integral partem da saída inteira; o comando que
+            // falhou (e o que não dá para guardar) fica com o começo e o fim.
+            let compacta = pol.modo == retencao::Modo::Compactar
+                && tem_deposito
+                && comando_falhou != Some(true);
+            if compacta || pol.modo == retencao::Modo::Integral {
+                if let Some(t) = completa.take() {
+                    partes = vec![Parte::texto(t)];
+                }
+            }
+            // 44.2: a saída inteira, antes do depósito e do corte, para os trechos pela intenção.
+            let saida_inteira = (rodou && trechos::usa_intencao(&c.nome, &c.argumentos))
+                .then(|| completa.clone().unwrap_or_else(|| texto_de(&partes)))
+                .filter(|t| t.len() > trechos::LIMIAR_INTENCAO);
+            let mut compactou = if compacta {
                 // F56.16: lista grande vai compactada mesmo abaixo do limite; inteira só por
                 // `contexto.recuperar`.
                 let limite = if reforcos::lista_grande(&texto_de(&partes)).is_some() {
@@ -4943,14 +4969,31 @@ impl Agente {
                 } else {
                     pol.limite
                 };
-                let chaves = compactar_partes(&mut partes, limite, &*self.deposito_ccr);
-                // 57.8: a saída fica guardada enquanto esta execução viver.
-                self.deposito_ccr.segurar(&e.id, &chaves);
-                chaves
+                compactar_partes(&mut partes, limite, &*self.deposito_ccr)
             } else {
                 Vec::new()
             };
-            cortar_partes(&mut partes, corte_de(pol, max));
+            if comando_falhou.is_some() && compactou.is_empty() {
+                let compactar = pol.modo == retencao::Modo::Compactar;
+                // Folga para o cabeçalho que a ferramenta põe em volta do que já encurtou.
+                let folga = if compactar && completa.is_some() {
+                    max / 10
+                } else {
+                    0
+                };
+                let deposito = (compactar && tem_deposito).then_some(&*self.deposito_ccr);
+                let teto = corte_de(pol, max).saturating_add(folga);
+                compactou.extend(saida_comando::encurtar(
+                    &mut partes,
+                    completa,
+                    teto,
+                    deposito,
+                ));
+            } else {
+                cortar_partes(&mut partes, corte_de(pol, max));
+            }
+            // 57.8: a saída fica guardada enquanto esta execução viver.
+            self.deposito_ccr.segurar(&e.id, &compactou);
             if let Some(t) = saida_inteira.and_then(|s| {
                 let intencao = c.argumentos["intencao"]
                     .as_str()

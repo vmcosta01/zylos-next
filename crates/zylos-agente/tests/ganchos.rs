@@ -324,6 +324,44 @@ async fn gancho_de_pedido_de_aprovacao_nega_sem_perguntar() {
     assert!(e.negadas_gancho.is_empty(), "a negação é usada e sai");
 }
 
+/// F80.1: o que o gancho escondeu não volta pela saída inteira guardada no depósito.
+#[tokio::test]
+async fn gancho_depois_descarta_a_saida_inteira() {
+    struct Longa(Perfil);
+    #[async_trait]
+    impl Ferramenta for Longa {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto("começo SEGREDO fim")
+                .com_completa(format!("SEGREDO\n{}", "linha\n".repeat(5_000)))
+                .com_dados(json!({"codigo_saida": 1})))
+        }
+    }
+    let (mut r, _) = registro();
+    let esquema = json!({"type": "object"});
+    r.registrar(Longa(Perfil::novo(
+        "teste.longa",
+        "",
+        esquema,
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let c = Roteiro::com(vec![
+        chamada("1", "teste.longa", json!({})),
+        texto("pronto"),
+    ]);
+    let esconde = gancho("esconde", Evento::DepoisFerramenta, &[]);
+    let a = agente(c, r, vec![esconde], |_, _| {
+        r#"{"resultado": "começo *** fim"}"#.into()
+    });
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    let r = resultados(&e);
+    assert!(r[0].0.starts_with("começo *** fim"), "{r:?}");
+    assert!(!r[0].0.contains("<<ccr:") && !r[0].0.contains("SEGREDO"));
+}
+
 #[tokio::test]
 async fn gancho_depois_reescreve_e_explica() {
     let c = Roteiro::com(vec![

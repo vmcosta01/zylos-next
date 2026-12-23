@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::saida::{ler_ate_o_fim, MAX_GUARDADA};
+
 use super::{Lancamento, SaidaBruta, MAX_ARQUIVO_BYTES, MAX_PROCESSOS};
 
 pub const DESCRICAO: &str = "Linux: Landlock + seccomp + rlimits";
@@ -536,22 +538,8 @@ pub fn disponivel() -> Result<(), (String, String)> {
     }
 }
 
-fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let mut buf = [0u8; 8192];
-        const MAX: usize = 256 * 1024;
-        while let Ok(n) = r.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            if v.len() < MAX {
-                let cabe = (MAX - v.len()).min(n);
-                v.extend_from_slice(&buf[..cabe]);
-            }
-        }
-        v
-    })
+fn ler_em_thread<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || ler_ate_o_fim(r, MAX_GUARDADA))
 }
 
 /// O processo `pid` já saiu? (sem colher: o pid e o grupo continuam reservados até o

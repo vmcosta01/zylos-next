@@ -460,6 +460,7 @@ impl Ferramenta for FerramentaPlugin {
         Ok(Saida {
             partes: para_partes(&resultado),
             dados: Some(dados),
+            completa: None,
         })
     }
 }
@@ -751,6 +752,7 @@ impl Ferramenta for MidiaInfo {
         Ok(Saida {
             partes: para_partes(&r),
             dados: Some(r),
+            completa: None,
         })
     }
 }
@@ -898,6 +900,7 @@ impl Ferramenta for EduRender {
         Ok(Saida {
             partes: para_partes(&resultado),
             dados: Some(resultado),
+            completa: None,
         })
     }
 }
@@ -988,5 +991,6 @@ async fn curvas_renderizadas(
     Ok(Saida {
         partes: para_partes(&resultado),
         dados: Some(resultado),
+        completa: None,
     })
 }
