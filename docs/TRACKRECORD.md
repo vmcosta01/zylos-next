@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 445 de 1086 tarefas auditadas; 368 com código no master esperando teste real; 268 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 63 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha e os itens 7 a 9 da rodada 5)
+**Status geral:** 🟡 EM ANDAMENTO — 447 de 1093 tarefas auditadas; 368 com código no master esperando teste real; 273 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 64 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2 e o plano da F83)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -135,7 +135,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 2 | 0 | 8 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
-| **Total** | **1086** | **447** | **368** | **266** | | |
+| **Total** | **1093** | **447** | **368** | **273** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -6271,3 +6271,10 @@ Achado no teste real do app: ao rolar, as próximas linhas demoravam a aparecer.
 
 - 82.1 ✅ O prazo que o juiz escreveu (dias úteis ou corridos, horas, data certa, algarismo ou extenso) vale mais que a regra geral de 5 dias; quando difere do prazo da lei, saem as duas contas, a mais cedo primeiro. Novos casos: pagar (523), execução de título (829), impugnar o cumprimento (525), sentença, tutela, acórdão, emenda, laudo, documentos. Decisão que julga embargos de declaração não vira prazo de embargos. Juizado, trabalho, eleitoral e penal não recebem prazo do CPC. Evidência: `tests/intimacoes.rs`, 52 intimações inventadas, nenhum vencimento maior que o do gabarito.
 - 82.2 ✅ `protocolo::portao` reconhece o tipo da peça: valor da causa só em inicial, embargos à execução e reconvenção; ciência e manifestação não precisam de pedidos; excesso de execução exige o valor correto em reais (arts. 525, § 4º, e 917, § 3º). Peça sem nome reconhecível é avisada. Evidência: testes de `protocolo.rs`.
+
+### 2026-12-23 — F83 (plano): contratos de ponta a ponta
+
+- ✅ cgamboa-fisher/Skill-Juridico-BR (@ebbf458, sem licença aberta) lido em 3 blocos por dois modelos via GhostCLI e comparado com o código e o plano jurídico do zylos. A biblioteca Python deles foi lida, não executada.
+- ✅ Defeito reproduzido no master 1538979b: `crates/zylos-rag/src/formatos.rs::docx` lê um Word com marcas de revisão sem avisar das alterações e repete a cláusula movida. Correção prevista na 83.1; nada foi corrigido aqui.
+- ✅ Proposta revisada por Opus 5.6 via GhostCLI: critérios de aceite da 83.1 e da 83.2 ajustados.
+- Aprovada pelo Victor em 2026-12-23 (7 itens). Plano em `docs/PLANO-100.md` (F83) e linhas ⬜ no TRACKRECORD.
