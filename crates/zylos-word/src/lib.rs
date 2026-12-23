@@ -4,9 +4,12 @@
 //! notas e os números automáticos das cláusulas) e devolve o arquivo com marcas de revisão.
 
 pub mod diferenca;
+pub mod edicao;
 pub mod leitura;
+mod marcar;
 pub mod numeracao;
 pub mod pacote;
+pub mod resolver;
 pub mod texto;
 pub mod vista;
 pub mod xml;
