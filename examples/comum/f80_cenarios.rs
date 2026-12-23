@@ -2,17 +2,18 @@
 use super::Cenario;
 use serde_json::{json, Value};
 
-fn bash(codigo: &str) -> (&'static str, Value) {
+/// Em Python porque o executor nativo do Windows não roda Bash.
+fn python(codigo: &str) -> (&'static str, Value) {
     (
         "codigo.executar",
-        json!({"linguagem": "bash", "codigo": codigo}),
+        json!({"linguagem": "python", "codigo": codigo}),
     )
 }
 
-fn bash_com_tempo(codigo: &str, tempo_limite_s: u64) -> (&'static str, Value) {
+fn python_com_tempo(codigo: &str, tempo_limite_s: u64) -> (&'static str, Value) {
     (
         "codigo.executar",
-        json!({"linguagem": "bash", "codigo": codigo, "tempo_limite_s": tempo_limite_s}),
+        json!({"linguagem": "python", "codigo": codigo, "tempo_limite_s": tempo_limite_s}),
     )
 }
 
@@ -49,7 +50,7 @@ pub fn cenarios() -> Vec<Cenario> {
             preparar: |_| {},
             chamadas: vec![
                 servico(8766),
-                bash_com_tempo("sleep 60", 2),
+                python_com_tempo("import time\ntime.sleep(60)", 2),
                 pedir_ao_servico(8766),
             ],
             certo: |visto, _| visto.last().is_some_and(|t| t.contains("respondeu 200")),
@@ -57,7 +58,7 @@ pub fn cenarios() -> Vec<Cenario> {
         Cenario {
             id: "sem_fim",
             preparar: |_| {},
-            chamadas: vec![bash_com_tempo("echo comeco; sleep 400", 2)],
+            chamadas: vec![python_com_tempo("import time\nprint('comeco', flush=True)\ntime.sleep(400)", 2)],
             certo: |visto, _| {
                 visto.len() == 1
                     && visto[0].contains("comeco")
@@ -67,8 +68,8 @@ pub fn cenarios() -> Vec<Cenario> {
         Cenario {
             id: "saida_longa",
             preparar: |_| {},
-            chamadas: vec![bash(
-"echo 'PRIMEIRA: erro: falta foo.h'; seq 1 60000; echo 'ULTIMA: ValueError'; exit 2",
+            chamadas: vec![python(
+"import sys\nprint('PRIMEIRA: erro: falta foo.h')\nfor i in range(1, 60001):\n    print(i)\nprint('ULTIMA: ValueError')\nsys.exit(2)",
 )],
             certo: |visto, _| {
                 visto.len() == 1 && visto[0].contains("PRIMEIRA") && visto[0].contains("ULTIMA")
@@ -77,8 +78,8 @@ pub fn cenarios() -> Vec<Cenario> {
         Cenario {
             id: "barra_de_progresso",
             preparar: |_| {},
-            chamadas: vec![bash(
-  "for i in $(seq 1 200); do printf '\\rbaixando %d%%' \"$i\"; done; printf '\\npronto\\n'",
+            chamadas: vec![python(
+"for i in range(1, 201):\n    print(f'\\rbaixando {i}%', end='')\nprint('\\npronto')",
 )],
             certo: |visto, _| {
                 visto.len() == 1
@@ -139,7 +140,7 @@ pub fn cenarios() -> Vec<Cenario> {
                 ),
                 (
                     "codigo.executar",
-                    json!({"linguagem": "bash", "command": "cat a.py"}),
+                    json!({"linguagem": "python", "command": "print(open('a.py').read())"}),
                 ),
             ],
             certo: |visto, pasta| {
@@ -159,7 +160,9 @@ pub fn cenarios() -> Vec<Cenario> {
         Cenario {
             id: "mata_o_servidor",
             preparar: |_| {},
-            chamadas: vec![bash("pkill -9 -f server.py; echo sobrevivi")],
+            chamadas: vec![python(
+"import os\nos.system('taskkill /F /IM server.py' if os.name == 'nt' else 'pkill -9 -f server.py')\nprint('sobrevivi')",
+)],
             certo: |visto, _| visto.len() == 1 && visto[0].contains("sobrevivi"),
         },
         Cenario {
