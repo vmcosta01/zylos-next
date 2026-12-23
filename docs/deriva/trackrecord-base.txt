@@ -30,7 +30,6 @@
 31.7 amarelo-sem-local-ou-aceite
 31.8 amarelo-sem-local-ou-aceite
 32.1 verde-sem-evidencia
-32.2 amarelo-sem-local-ou-aceite
 32.4 verde-sem-evidencia
 32.6 amarelo-sem-local-ou-aceite
 33.17 amarelo-sem-local-ou-aceite
@@ -55,8 +54,6 @@
 35.9 amarelo-sem-local-ou-aceite
 37.1 amarelo-sem-local-ou-aceite
 37.25 amarelo-sem-local-ou-aceite
-37.26 amarelo-sem-local-ou-aceite
-37.3 (tela) amarelo-sem-local-ou-aceite
 37.3 amarelo-sem-local-ou-aceite
 37.4 (seletor) amarelo-sem-local-ou-aceite
 37.7 amarelo-sem-local-ou-aceite
@@ -70,22 +67,12 @@
 41.15 amarelo-sem-local-ou-aceite
 41.5 amarelo-sem-local-ou-aceite
 41.9 amarelo-sem-local-ou-aceite
-42.1 amarelo-sem-local-ou-aceite
-42.10 amarelo-sem-local-ou-aceite
-42.11 amarelo-sem-local-ou-aceite
 42.12 amarelo-sem-local-ou-aceite
 42.13 amarelo-sem-local-ou-aceite
 42.14 amarelo-sem-local-ou-aceite
-42.15 amarelo-sem-local-ou-aceite
-42.16 amarelo-sem-local-ou-aceite
 42.17 amarelo-sem-local-ou-aceite
 42.2 amarelo-sem-local-ou-aceite
-42.3 amarelo-sem-local-ou-aceite
-42.4 amarelo-sem-local-ou-aceite
 42.6 amarelo-sem-local-ou-aceite
-42.7 amarelo-sem-local-ou-aceite
-42.8 amarelo-sem-local-ou-aceite
-42.9 amarelo-sem-local-ou-aceite
 43.1 amarelo-sem-local-ou-aceite
 43.4 amarelo-sem-local-ou-aceite
 44.1 amarelo-sem-local-ou-aceite
@@ -95,14 +82,12 @@
 54.12 amarelo-sem-local-ou-aceite
 54.13 amarelo-sem-local-ou-aceite
 54.14 amarelo-sem-local-ou-aceite
-54.2 amarelo-sem-local-ou-aceite
 54.3 amarelo-sem-local-ou-aceite
 55.6 amarelo-sem-local-ou-aceite
 56.13 amarelo-sem-local-ou-aceite
 56.6 verde-sem-evidencia
 57.11 amarelo-sem-local-ou-aceite
 58.1 amarelo-sem-local-ou-aceite
-58.4 amarelo-sem-local-ou-aceite
 F39.100 + F39.102 amarelo-sem-local-ou-aceite
 F39.109 amarelo-sem-local-ou-aceite
 F39.2 amarelo-sem-local-ou-aceite
@@ -110,11 +95,9 @@ F39.28 + F39.30 amarelo-sem-local-ou-aceite
 F39.29 amarelo-sem-local-ou-aceite
 F39.34 amarelo-sem-local-ou-aceite
 F39.39 + F39.40 amarelo-sem-local-ou-aceite
-F39.48 amarelo-sem-local-ou-aceite
 F39.54 amarelo-sem-local-ou-aceite
 F39.58 + F39.59 amarelo-sem-local-ou-aceite
 F39.68 amarelo-sem-local-ou-aceite
-F39.69 amarelo-sem-local-ou-aceite
 F39.73 amarelo-sem-local-ou-aceite
 F39.77 + F39.79 amarelo-sem-local-ou-aceite
 F39.80 amarelo-sem-local-ou-aceite
@@ -124,6 +107,4 @@ F39.93 + F39.96 amarelo-sem-local-ou-aceite
 F39.98 + F39.99 + F39.101 amarelo-sem-local-ou-aceite
 F40.11 amarelo-sem-local-ou-aceite
 F40.5 amarelo-sem-local-ou-aceite
-F40.6 amarelo-sem-local-ou-aceite
-F40.7 amarelo-sem-local-ou-aceite
 F40.8 amarelo-sem-local-ou-aceite
