@@ -115,9 +115,10 @@ fn conferir_base(
                 ponto.clausula
             )),
             Veredito::Confirmada { trecho } => leis.push(format!(
-                "cláusula {}, {}: {trecho}",
+                "cláusula {}, {}: {}",
                 ponto.clausula,
-                item.citacao.texto.lines().next().unwrap_or_default()
+                item.citacao.texto.lines().next().unwrap_or_default(),
+                trecho.split_whitespace().collect::<Vec<_>>().join(" ")
             )),
             Veredito::ForaDaVigencia { motivo } => {
                 avisos.push(format!("cláusula {}: {motivo}", ponto.clausula));
