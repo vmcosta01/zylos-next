@@ -1,0 +1,40 @@
+{"caso":"prazo do juiz maior que a regra geral","teor":"Manifeste-se o autor no prazo de 15 (quinze) dias.","vence":"2026-03-30"}
+{"caso":"regra geral de 5 dias","teor":"Manifeste-se o autor sobre a certidão retro.","vence":"2026-03-16"}
+{"caso":"prazo do juiz menor que o da lei","teor":"Apresente a parte autora réplica, em 10 (dez) dias.","vence":"2026-03-23"}
+{"caso":"réplica sem prazo escrito","teor":"Manifeste-se a parte autora sobre a contestação.","vence":"2026-03-30"}
+{"caso":"por extenso","teor":"Intime-se a ré para, em cinco dias, comprovar o depósito.","vence":"2026-03-16"}
+{"caso":"extenso antes do algarismo","teor":"Diga o exequente, no prazo de dez (10) dias.","vence":"2026-03-23"}
+{"caso":"algarismo e extenso divergem","teor":"Manifestem-se as partes no prazo de 15 (dez) dias.","vence":"2026-03-23"}
+{"caso":"frase própria para o prazo","teor":"Manifeste-se o autor. Prazo: 15 dias.","vence":"2026-03-30"}
+{"caso":"horas","teor":"Intime-se a ré para cumprir a tutela em 48 (quarenta e oito) horas, sob pena de multa.","vence":"2026-03-11"}
+{"caso":"24 horas","teor":"Esclareça o autor, no prazo de 24 horas.","vence":"2026-03-10"}
+{"caso":"dias corridos","teor":"Desocupe o imóvel no prazo de 10 (dez) dias corridos.","vence":"2026-03-19"}
+{"caso":"data certa","teor":"Junte o autor os comprovantes até o dia 20/03/2026.","vence":"2026-03-20"}
+{"caso":"contestar","teor":"Fica a parte ré intimada para contestar.","vence":"2026-03-30"}
+{"caso":"rejeita embargos","teor":"Rejeito os embargos de declaração. Intimem-se.","vence":null}
+{"caso":"conhece e nega embargos","teor":"Conheço dos embargos de declaração e, no mérito, nego-lhes provimento. Publique-se.","vence":null}
+{"caso":"responder embargos","teor":"Opostos embargos de declaração, manifeste-se a parte embargada.","vence":"2026-03-16"}
+{"caso":"pagar, art. 523","teor":"Intime-se o executado para pagar o débito, nos termos do art. 523 do CPC, sob pena de multa de 10% e honorários.","classe":"Cumprimento de Sentença","vence":"2026-03-30"}
+{"caso":"pagar, art. 523, com prazo","teor":"Intime-se o devedor para, no prazo de 15 (quinze) dias, efetuar o pagamento voluntário da dívida (art. 523 do CPC).","classe":"Cumprimento de Sentença","vence":"2026-03-30"}
+{"caso":"execução de título extrajudicial","teor":"Cite-se o executado para pagar a dívida.","classe":"Execução de Título Extrajudicial","vence":"2026-03-12"}
+{"caso":"impugnar o cumprimento","teor":"Querendo, apresente o executado impugnação ao cumprimento de sentença (art. 525 do CPC).","classe":"Cumprimento de Sentença","vence":"2026-03-30"}
+{"caso":"sentença","teor":"Ante o exposto, julgo improcedente o pedido. Custas pelo autor. Publique-se. Intimem-se.","vence":"2026-03-30"}
+{"caso":"tutela negada","teor":"Ausente a probabilidade do direito, indefiro a tutela de urgência. Intime-se.","vence":"2026-03-30"}
+{"caso":"acórdão","teor":"Acordam os desembargadores, por unanimidade, em negar provimento à apelação.","vence":"2026-03-30"}
+{"caso":"contrarrazões","teor":"Interposta apelação, intime-se o apelado para contrarrazões.","vence":"2026-03-30"}
+{"caso":"emenda","teor":"Emende o autor a petição inicial, sob pena de indeferimento.","vence":"2026-03-30"}
+{"caso":"laudo sem prazo","teor":"Manifestem-se as partes sobre o laudo pericial.","vence":"2026-03-30"}
+{"caso":"provas","teor":"Especifiquem as partes as provas que pretendem produzir.","vence":"2026-03-16"}
+{"caso":"provas com prazo","teor":"Especifiquem as partes, no prazo comum de 10 dias, as provas que pretendem produzir.","vence":"2026-03-23"}
+{"caso":"dois prazos, o seu é o menor","teor":"O perito entregará o laudo em 30 (trinta) dias. Após, manifestem-se as partes em 15 (quinze) dias.","vence":"2026-03-30"}
+{"caso":"suspensão não é prazo","teor":"Suspendo o processo pelo prazo de 60 dias. Decorrido, manifeste-se o exequente.","vence":"2026-03-16"}
+{"caso":"edital não é prazo","teor":"Cite-se por edital, com prazo de 20 dias, para contestar.","vence":"2026-03-30"}
+{"caso":"passado não é prazo","teor":"O réu informou há 15 dias que pagou. Diga o autor em 5 dias.","vence":"2026-03-16"}
+{"caso":"só cumpra-se","teor":"Cumpra-se.","vence":null}
+{"caso":"custas sem prazo","teor":"Recolha o autor as custas, sob pena de cancelamento da distribuição.","vence":null}
+{"caso":"juizado sem prazo escrito","teor":"Julgo procedente o pedido. Intimem-se.","orgao":"2º Juizado Especial Cível","vence":null}
+{"caso":"juizado com prazo escrito","teor":"Manifeste-se a autora em 10 dias.","orgao":"2º Juizado Especial Cível","vence":"2026-03-23"}
+{"caso":"trabalhista","teor":"Intime-se para contrarrazões, no prazo de 8 dias.","tribunal":"TRT17","vence":"2026-03-19"}
+{"caso":"penal conta corrido","teor":"Apresente a defesa resposta à acusação no prazo de 10 dias.","classe":"Ação Penal - Procedimento Ordinário","vence":"2026-03-19"}
+{"caso":"marcação de página","teor":"<p>Intime-se o autor para,&nbsp;no prazo de<br>15 (quinze) dias, juntar o contrato.</p>","vence":"2026-03-30"}
+{"caso":"maiúsculas","teor":"INTIME-SE A PARTE AUTORA PARA MANIFESTAÇÃO NO PRAZO DE 15 (QUINZE) DIAS ÚTEIS.","vence":"2026-03-30"}
