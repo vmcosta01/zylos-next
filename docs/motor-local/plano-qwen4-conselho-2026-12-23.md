@@ -170,3 +170,28 @@ Plano aprovado, com o **português obrigatório**: o modelo só é aprovado se p
    - a Fase 6 só congela o roteador se a 81.6 indicar 8 bits e baixa sensibilidade;
    - a Fase 8 testa que, depois de um rascunho rejeitado, o estado das 30 camadas recorrentes volta ao ponto certo;
    - antes da Fase 7, conferir a licença dos artigos SDS e AES.
+
+## Revisão sem NVIDIA (23/12)
+
+O Victor decidiu parar de usar os modelos vindos da API da NVIDIA, porque erravam muito. O Fable 5.2 releu as 17 atas e o plano final, procurando decisões apoiadas só num membro NVIDIA. O plano final não tinha nenhuma. Nas atas, 16 pontos dependiam só da opinião do Qwen4-35B-A3B servido pela NVIDIA. Eles foram votados de novo por Opus 5.5, GPTAstra e Sonnet 5.5, e o Fable decidiu cada um.
+
+| # | Ponto | Decisão |
+|---|---|---|
+| 1 | Ablação da tabela Engram antes de fixar o padrão; bits da tabela saem da busca de bits | Mantido |
+| 2 | Roteadores congelados na 1ª rodada | Mudado: congelar só na 1ª rodada e destravar depois, medindo deriva e especialistas mortos |
+| 3 | Ordem: gabarito → alarmes → planejador → leitura longa e busca de bits → MTP | Mantido |
+| 4 | Três reprovações que encerram uma linha (professor, 4 bits, português) | Mantido |
+| 5 | Concordância de roteamento como métrica principal | Mudado: vira diagnóstico; manda a qualidade em português e a perplexidade |
+| 6 | Engram opcional; tabela 4× menor só se passar no portão | Mantido |
+| 7 | Poda medida no corpus em português | Mudado: poda por frequência e importância no corpus em português, com baixo posto nos fracos |
+| 8 | SDS antes de AES, ordem fixa | Mudado: a ordem não é fixa; AES pode vir antes se o rascunho já estiver pronto |
+| 9 | Sem a tabela são ~36 B parâmetros; sem poda pode não caber na menor faixa | Mantido |
+| 10 | Poda só no fim e só se a memória exigir | Mantido |
+| 11 | Cabeça MTP ocupa ~0,37 GiB de VRAM e entra no planejador | Mantido |
+| 12 | Portão do MTP no PC é tokens/s medido | Mantido |
+| 13 | MTP medido só depois do AES | Mudado: pode ser medido antes, com o rascunho treinado e o estado controlado |
+| 14 | O difícil do MTP é desfazer o estado das 30 camadas GDN | Mantido |
+| 15 | Tabela Engram como rascunhador grátis | Mudado: tem custo de acesso e integração; medir antes |
+| 16 | Treinar a cabeça MTP já em 4 bits | Mudado: treinar em BF16 e quantizar depois |
+
+Votos: Opus mudaria 1, 2, 5, 8, 13, 15 e 16; Sonnet mudaria 1, 2, 5, 7, 8, 13, 15 e 16; GPTAstra manteve todos. Nenhum desses pontos muda a ordem das fases já aprovada nem os critérios numéricos.
