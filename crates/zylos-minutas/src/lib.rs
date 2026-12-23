@@ -44,9 +44,11 @@ pub(crate) fn json_da_resposta<T: serde::de::DeserializeOwned>(
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    serde_json::Deserializer::from_str(&limpo)
+    // Pelo `Value` porque o modelo às vezes repete um campo: aí vale o último.
+    let valor: serde_json::Value = serde_json::Deserializer::from_str(&limpo)
         .into_iter()
         .next()
         .ok_or("a resposta não tem um JSON")?
-        .map_err(|e| format!("a resposta não é o JSON pedido: {e}"))
+        .map_err(|e| format!("a resposta não é o JSON pedido: {e}"))?;
+    serde_json::from_value(valor).map_err(|e| format!("a resposta não é o JSON pedido: {e}"))
 }

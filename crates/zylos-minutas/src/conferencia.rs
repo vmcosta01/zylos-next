@@ -102,7 +102,13 @@ fn conferir_base(
 ) {
     let mut confirmadas = Vec::new();
     let mut caiu = false;
-    for item in verificar(&ponto.base, acervo).itens {
+    let itens = verificar(&ponto.base, acervo).itens;
+    let tem_artigo = itens.iter().any(|i| i.citacao.artigo.is_some());
+    for item in itens {
+        // "Código Civil, art. 412" traz também a menção solta ao Código, que não diz nada a mais.
+        if tem_artigo && item.citacao.artigo.is_none() {
+            continue;
+        }
         let sustenta = acervo
             .texto(&item)
             .is_some_and(|lei| diz(lei, &ponto.base_diz));
@@ -349,7 +355,7 @@ mod testes {
             .collect();
         let acervo = Acervo::de_memoria(vec![("codigo-civil", artigos)]);
         let mut certo = ponto("dez anos", Risco::Alto, Acao::Trocar, "quatro anos");
-        certo.base = "art. 598 do Código Civil".into();
+        certo.base = "Código Civil, art. 598".into();
         certo.base_diz = "não se pode convencionar serviços por mais de quatro anos".into();
         let mut outro_assunto = ponto("vinte por cento", Risco::Medio, Acao::Trocar, "2%");
         outro_assunto.base = "art. 412 do Código Civil".into();
@@ -358,15 +364,10 @@ mod testes {
         errado.base = "art. 9.999 do Código Civil".into();
         let c = conferida(vec![certo, outro_assunto, errado], Some(&acervo));
         let bases: Vec<_> = c.revisao.pontos.iter().map(|p| p.base.as_str()).collect();
-        assert_eq!(
-            bases,
-            ["art. 598 do Código Civil", "", ""],
-            "{:?}",
-            c.avisos
-        );
+        assert_eq!(bases, ["Código Civil, art. 598", "", ""], "{:?}", c.avisos);
         assert_eq!(c.leis.len(), 1, "{:?}", c.leis);
         assert!(
-            c.leis[0].starts_with("cláusula 1, art. 598 do Código Civil: "),
+            c.leis[0].starts_with("cláusula 1, Código Civil, art. 598: "),
             "{:?}",
             c.leis
         );

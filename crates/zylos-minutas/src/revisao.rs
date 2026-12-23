@@ -128,3 +128,14 @@ pub fn ler(resposta: &str) -> Result<Revisao, String> {
     }
     Ok(revisao)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn campo_repetido_nao_derruba_a_revisao() {
+        let r = ler(r#"{"lado":"A","lado_presumido":false,"resumo":"a","resumo":"b","pontos":[]}"#);
+        assert!(r.is_ok(), "{r:?}");
+    }
+}
