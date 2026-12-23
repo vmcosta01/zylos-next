@@ -318,6 +318,8 @@ pub struct Relatorio {
     pub fora_da_vigencia: usize,
     /// Menções com cara de citação que o extrator não leu: não foram conferidas.
     pub nao_classificadas: Vec<String>,
+    /// Frases que afirmam uma regra de contratos, sociedades ou família que já não vale.
+    pub vencidas: Vec<crate::vencidas::Vencida>,
     pub acervo_degradado: bool,
     pub verbetes: usize,
     pub normas: usize,
@@ -521,6 +523,7 @@ pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -
         fora_da_vigencia: conta(|v| matches!(v, Veredito::ForaDaVigencia { .. })),
         itens,
         nao_classificadas,
+        vencidas: crate::vencidas::procurar(texto, ano_fatos),
         acervo_degradado: acervo.degradado(),
         verbetes: acervo.total_verbetes(),
         normas: acervo.total_normas(),
@@ -587,6 +590,12 @@ pub fn relatorio_texto(r: &Relatorio) -> String {
         for m in r.nao_classificadas.iter().take(8) {
             out.push_str(&format!("      · \"{m}\"\n"));
         }
+    }
+    for v in &r.vencidas {
+        out.push_str(&format!(
+            "🟠 REGRA VENCIDA: \"{}\"\n   └─ hoje: {} Fonte: {}, conferida em {}.\n",
+            v.trecho, v.hoje, v.fonte, v.conferida_em
+        ));
     }
     if r.confirmadas > 0 {
         out.push_str(

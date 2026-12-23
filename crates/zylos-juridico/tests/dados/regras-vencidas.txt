@@ -1,0 +1,102 @@
+V|quorum-limitada|Mudar o contrato social da limitada exige três quartos do capital social, salvo se o contrato exigir mais.
+V|administrador-nao-socio|Para nomear administrador não sócio, a deliberação exige unanimidade dos sócios.
+V|eireli|Ainda existe a EIRELI, com capital mínimo de um salário mínimo.
+V|eireli|A EIRELI continua sendo uma forma societária distinta da limitada unipessoal.
+V|limitada-dois-socios|A limitada exige pelo menos dois sócios para existir.
+V|limitada-dois-socios|Uma sociedade limitada só pode ser constituída por duas ou mais pessoas.
+V|divorcio-cartorio-filhos|O divórcio em cartório não cabe quando há filhos menores.
+V|divorcio-cartorio-filhos|Com filhos menores, o divórcio só pode ser feito na Justiça.
+V|inventario-cartorio|O inventário em cartório só pode ser feito quando todos os herdeiros são maiores.
+V|inventario-cartorio|O inventário em cartório não admite testamento.
+V|separacao-previa|O divórcio exige separação prévia de bens antes de ser decretado.
+V|setenta-anos|Quem tem mais de setenta anos não pode afastar a separação de bens por escritura pública.
+V|setenta-anos|Para maiores de setenta anos, a separação de bens é obrigatória por lei.
+V|companheiro-sucessao|O companheiro não herda como o cônjuge na sucessão.
+V|companheiro-sucessao|Na sucessão, o companheiro tem menos direitos que o cônjuge.
+V|juros-legais|Sem taxa combinada, os juros legais são de um por cento ao mês.
+V|juros-legais|Se o contrato não fixou taxa, os juros moratórios valem um por cento ao mês.
+V|foro-livre|O foro eleito pode ser qualquer lugar, sem nenhuma ligação com as partes.
+V|foro-livre|Pode-se eleger foro em qualquer cidade, mesmo sem relação com o domicílio ou a obrigação.
+V|testemunhas-eletronico|O contrato eletrônico, mesmo com integridade conferida, precisa de duas testemunhas para ser título executivo.
+V|testemunhas-eletronico|Mesmo com provedor de integridade, o contrato eletrônico exige testemunhas.
+V|testemunhas-eletronico|O contrato eletrônico, com integridade conferida, precisa de duas testemunhas para ser título executivo.
+V|publicacao-diario-oficial|A companhia deve publicar seus atos no Diário Oficial.
+V|publicacao-diario-oficial|As atas e editais da companhia vão para o Diário Oficial.
+V|guarda-acordo|A guarda compartilhada só cabe se os pais concordarem.
+V|guarda-acordo|Sem acordo dos pais, a guarda compartilhada não é possível.
+C|quorum-limitada|Mudar o contrato social da limitada pede mais da metade do capital, se o contrato não exigir mais.
+C|quorum-limitada|O contrato social pode prever quórum maior para alterar a sociedade.
+C|administrador-nao-socio|Depois da integralização, nomear administrador não sócio pede mais da metade do capital.
+C|eireli|Não existe mais a EIRELI, que virou limitada unipessoal.
+C|eireli|A limitada unipessoal não exige capital mínimo.
+C|limitada-dois-socios|A limitada pode ser constituída por um sócio só.
+C|limitada-dois-socios|Um sócio pode constituir uma sociedade limitada unipessoal.
+C|divorcio-cartorio-filhos|O divórcio em cartório cabe com filhos menores se guarda, convivência e alimentos já foram resolvidos na Justiça.
+C|divorcio-cartorio-filhos|O divórcio em cartório é possível mesmo com filhos menores, desde que resolvidos os pontos na Justiça.
+C|inventario-cartorio|O inventário em cartório cabe com herdeiro menor, com parte ideal de cada bem e aval do Ministério Público.
+C|inventario-cartorio|O inventário em cartório admite testamento, com autorização do juízo.
+C|separacao-previa|O divórcio pode ser direto, sem separação prévia de bens.
+C|setenta-anos|Maior de setenta anos pode afastar a separação de bens por escritura pública.
+C|setenta-anos|O maior de setenta anos pode optar por outro regime de bens por escritura.
+C|companheiro-sucessao|O companheiro herda como o cônjuge na sucessão.
+C|companheiro-sucessao|O companheiro tem os mesmos direitos sucessórios que o cônjuge.
+C|juros-legais|Sem taxa combinada, os juros legais são a Selic menos o IPCA.
+C|juros-legais|Combinar um por cento ao mês no contrato é válido.
+C|foro-livre|O foro eleito precisa ter ligação com o domicílio de uma parte ou o local da obrigação.
+C|foro-livre|O foro eleito deve guardar relação com o domicílio de uma das partes ou com o local da obrigação.
+C|testemunhas-eletronico|O contrato assinado eletronicamente, com integridade conferida por provedor, é título executivo sem testemunhas.
+C|testemunhas-eletronico|O contrato eletrônico com integridade conferida dispensa testemunhas para ser título executivo.
+C|publicacao-diario-oficial|A companhia publica em jornal de grande circulação e na internet, não no Diário Oficial.
+C|publicacao-diario-oficial|As publicações da companhia vão para jornal de grande circulação e para a internet.
+C|guarda-acordo|A guarda compartilhada é a regra mesmo sem acordo dos pais.
+C|guarda-acordo|Mesmo sem acordo dos pais, a guarda compartilhada é a regra.
+V|quorum-limitada|Para alterar o contrato social da limitada, é preciso o voto de 3/4 dos sócios, como ensina a apostila.
+V|quorum-limitada|Meu advogado disse que para mudar o contrato da empresa preciso de 3/4 dos sócios.
+C|quorum-limitada|Para alterar o contrato social da limitada, basta mais da metade do capitalsocial, se o contrato não exigir mais.
+C|quorum-limitada|O contrato social pode exigir quórum maior que a metade do capital para alterações.
+V|administrador-nao-socio|Para nomear administrador não sócio, é preciso unanimidade antes da integralização e 2/3 depois.
+V|administrador-nao-socio|Meu sócio disse que para nomear um gerente de fora, todos os sócios precisam concordar.
+C|administrador-nao-socio|Para nomear administrador não sócio, bastam 2/3 dos sócios antes da integralização e mais da metade do capital depois.
+C|administrador-nao-socio|O contrato social pode exigir quórum maior para nomear administrador não sócio.
+V|eireli|Para abrir uma EIRELI, é preciso capital mínimo de 100 salários mínimos.
+V|eireli|Minha vizinha abriu uma EIRELI com 100 salários mínimos de capital.
+C|eireli|A EIRELI acabou e virou limitada unipessoal, sem capital mínimo.
+C|eireli|Uma pessoa pode abrir uma limitada unipessoal, sem capital mínimo.
+V|limitada-dois-socios|A limitada só pode ter dois ou mais sócios, nunca um só.
+V|limitada-dois-socios|Minha mãe disse que a limitada precisa de pelo menos dois sócios.
+C|limitada-dois-socios|A limitada pode ter um sócio só, como pessoa jurídica unipessoal.
+C|limitada-dois-socios|Uma pessoa pode abrir uma empresa limitada sozinha, sem precisar de sócio.
+V|divorcio-cartorio-filhos|Para divorciar em cartório, não pode haver filhos menores, é proibido.
+V|divorcio-cartorio-filhos|Minha prima disse que com filho menor não dá para fazer divórcio em cartório.
+C|divorcio-cartorio-filhos|Divórcio em cartório cabe com filhos menores se guarda, convivência e alimentos já foram resolvidos na Justiça.
+C|divorcio-cartorio-filhos|Se a guarda e os alimentos já foram definidos judicialmente, o divórcio pode ser feito em cartório.
+V|inventario-cartorio|Inventário em cartório não pode ter herdeiro menor, é só na Justiça.
+V|inventario-cartorio|Meu tio disse que com herdeiro menor o inventário só pode ser na Justiça.
+C|inventario-cartorio|Inventário em cartório cabe com herdeiro menor, com parte ideal de cada bem e aval do Ministério Público.
+C|inventario-cartorio|Com testamento, o inventário em cartório precisa de autorização do juízo.
+V|separacao-previa|Para se divorciar, é preciso fazer separação judicial antes ou esperar 2 anos de separação de fato.
+V|separacao-previa|Minha avó disse que para se divorciar é preciso separar judicialmente antes.
+C|separacao-previa|O divórcio é direto, sem separação prévia e sem prazo de separação de fato.
+C|separacao-previa|O casal pode se divorciar direto, sem precisar de separação prévia.
+V|setenta-anos|Maior de 70 anos não pode afastar a separação de bens por escritura pública.
+V|setenta-anos|Meu pai disse que quem tem mais de 70 não pode escolher o regime de bens por escritura.
+C|setenta-anos|Maior de 70 anos pode afastar a separação de bens por escritura pública.
+C|setenta-anos|Uma pessoa maior de 70 pode firmar escritura pública afastando a separação de bens.
+V|companheiro-sucessao|O companheiro herda pelo artigo 1.790, como um estranho, sem direito igual ao cônjuge.
+V|companheiro-sucessao|Meu tio disse que o companheiro herda menos que o cônjuge, por lei antiga.
+C|companheiro-sucessao|O companheiro herda como o cônjuge, pelo artigo 1.829.
+C|companheiro-sucessao|O companheiro tem os mesmos direitos de herança que o cônjuge.
+V|juros-legais|Sem taxa combinada, os juros legais são de 1% ao mês, como diz a apostila.
+V|juros-legais|Meu contador disse que sem combinar taxa, os juros são de 1% ao mês.
+C|juros-legais|Combinar 1% ao mês no contrato é válido, mesmo sem taxa legal fixa.
+V|foro-livre|O foro pode ser eleito livremente, sem nenhuma ligação com as partes ou a obrigação.
+V|foro-livre|Meu advogado disse que o foro pode ser escolhido sem nenhuma restrição.
+C|foro-livre|As partes podem eleger foro ligado ao domicílio de uma delas ou ao local da obrigação.
+V|testemunhas-eletronico|Contrato assinado eletronicamente precisa de duas testemunhas para ser título executivo.
+V|testemunhas-eletronico|Minha irmã disse que contrato eletrônico precisa de testemunhas para valer.
+C|testemunhas-eletronico|Contrato assinado eletronicamente, com integridade conferida por provedor, é título executivo sem testemunhas.
+C|testemunhas-eletronico|Com integridade conferida por provedor, o contrato eletrônico é título executivo sem testemunhas.
+V|publicacao-diario-oficial|As companhias publicizam seus atos no Diário Oficial.
+V|publicacao-diario-oficial|Meu professor disse que a companhia publica no Diário Oficial.
+C|publicacao-diario-oficial|As companhias publicizam seus atos em jornal de grande circulação e na internet.
+C|publicacao-diario-oficial|A companhia pode publicar seus atos em jornal de grande circulação e na internet.
