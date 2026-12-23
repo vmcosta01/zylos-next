@@ -73,11 +73,11 @@ pub fn rodar(a: ArgsPeca, json: bool) -> Result<i32> {
     }
 }
 
-fn ler(arquivo: &Path) -> Result<String> {
+pub(crate) fn ler(arquivo: &Path) -> Result<String> {
     std::fs::read_to_string(arquivo).with_context(|| format!("lendo {}", arquivo.display()))
 }
 
-fn ler_json<T: serde::de::DeserializeOwned>(arquivo: &Path) -> Result<T> {
+pub(crate) fn ler_json<T: serde::de::DeserializeOwned>(arquivo: &Path) -> Result<T> {
     serde_json::from_str(&ler(arquivo)?)
         .with_context(|| format!("{} não é o JSON esperado", arquivo.display()))
 }
@@ -164,16 +164,42 @@ fn estrategia(
 }
 
 fn frentes(arquivo: &Path, hoje: Option<chrono::NaiveDate>, json: bool) -> Result<i32> {
-    let f: Vec<frentes::Frente> = ler_json(arquivo)?;
-    let problemas = frentes::problemas(&f);
-    if !json {
-        let hoje = hoje.unwrap_or_else(|| chrono::Local::now().date_naive());
-        print!("{}", frentes::quadro(&f, hoje));
-        if !problemas.is_empty() {
-            println!("## A corrigir\n");
-        }
+    mostrar_frentes(&ler_json::<Vec<frentes::Frente>>(arquivo)?, hoje, json)
+}
+
+/// Mostra o quadro das frentes e os problemas, se houver.
+pub fn mostrar_frentes(
+    f: &[frentes::Frente],
+    hoje: Option<chrono::NaiveDate>,
+    json: bool,
+) -> Result<i32> {
+    let problemas = frentes::problemas(f);
+    if json {
+        return mostrar_problemas(&problemas, json);
+    }
+    let hoje = hoje.unwrap_or_else(|| chrono::Local::now().date_naive());
+    print!("{}", frentes::quadro(f, hoje));
+    if !problemas.is_empty() {
+        println!("## A corrigir\n");
     }
     mostrar_problemas(&problemas, json)
+}
+
+/// Mostra o que volta para análise e quantos ficam como estão.
+pub fn mostrar_refazer(refazer: &[String], total: usize, json: bool) -> Result<i32> {
+    if json {
+        println!("{}", serde_json::to_string(refazer)?);
+        return Ok(0);
+    }
+    for id in refazer {
+        println!("- {id}");
+    }
+    println!(
+        "{} voltam para análise, {} ficam como estão",
+        refazer.len(),
+        total.saturating_sub(refazer.len())
+    );
+    Ok(0)
 }
 
 fn impacto(pontos: &Path, documento: &Path, resposta: Option<PathBuf>, json: bool) -> Result<i32> {
@@ -194,18 +220,5 @@ fn impacto(pontos: &Path, documento: &Path, resposta: Option<PathBuf>, json: boo
     if !problemas.is_empty() {
         return mostrar_problemas(&problemas, json);
     }
-    let refazer = impacto::a_refazer(&pontos, &marcas);
-    if json {
-        println!("{}", serde_json::to_string(&refazer)?);
-        return Ok(0);
-    }
-    for id in &refazer {
-        println!("- {id}");
-    }
-    println!(
-        "{} voltam para análise, {} ficam como estão",
-        refazer.len(),
-        pontos.len() - refazer.len()
-    );
-    Ok(0)
+    mostrar_refazer(&impacto::a_refazer(&pontos, &marcas), pontos.len(), json)
 }
