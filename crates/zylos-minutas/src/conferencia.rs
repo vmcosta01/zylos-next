@@ -59,14 +59,15 @@ fn conferir_trecho(ponto: &mut Ponto, contrato: &str, avisos: &mut Vec<String>) 
         ponto.clausula
     ));
     if !ponto.sugestao.trim().is_empty() {
-        ponto.problema = format!("{} Redação sugerida: {}", ponto.problema, ponto.sugestao);
+        let sugestao = std::mem::take(&mut ponto.sugestao);
+        ponto.problema = format!("{} Redação sugerida: {sugestao}", ponto.problema);
     }
     ponto.acao = Acao::Comentar;
     ponto.trecho.clear();
 }
 
-/// Onde o trecho aparece, sem ligar para espaços repetidos nem para o tipo das aspas. Não passa de
-/// um parágrafo para outro.
+/// Onde o trecho aparece, sem ligar para espaços repetidos nem para o tipo das aspas e do
+/// travessão. Não passa de um parágrafo para outro.
 fn achar<'c>(contrato: &'c str, trecho: &str) -> Vec<&'c str> {
     let palavras: Vec<String> = trecho.split_whitespace().map(padrao_da_palavra).collect();
     if palavras.is_empty() {
@@ -84,6 +85,7 @@ fn padrao_da_palavra(palavra: &str) -> String {
         .map(|c| match c {
             '"' | '\u{201c}' | '\u{201d}' => "[\"\u{201c}\u{201d}]".to_string(),
             '\'' | '\u{2018}' | '\u{2019}' => "['\u{2018}\u{2019}]".to_string(),
+            '-' | '\u{2010}'..='\u{2015}' => "[-\u{2010}-\u{2015}]".to_string(),
             c => regex::escape(&c.to_string()),
         })
         .collect()
@@ -96,7 +98,7 @@ fn conferir_base(
     leis: &mut Vec<String>,
 ) {
     let antes = leis.len();
-    let citado = format!("{} {}", ponto.base, ponto.problema);
+    let citado = format!("{}\n{}", ponto.base, ponto.problema);
     for item in verificar(&citado, acervo).itens {
         match item.veredito {
             Veredito::Inexistente { motivo } => {
@@ -114,7 +116,8 @@ fn conferir_base(
             )),
             Veredito::Confirmada { trecho } => leis.push(format!(
                 "cláusula {}, {}: {trecho}",
-                ponto.clausula, item.citacao.texto
+                ponto.clausula,
+                item.citacao.texto.lines().next().unwrap_or_default()
             )),
             Veredito::ForaDaVigencia { motivo } => {
                 avisos.push(format!("cláusula {}: {motivo}", ponto.clausula));
@@ -137,7 +140,9 @@ fn conferir_vencidas(ponto: &Ponto, avisos: &mut Vec<String>) {
 fn ajustar_acao(ponto: &mut Ponto) {
     let sem_texto = ponto.sugestao.trim().is_empty();
     match ponto.acao {
-        Acao::Trocar if sem_texto || ponto.sugestao == ponto.trecho => ponto.acao = Acao::Comentar,
+        Acao::Trocar if sem_texto || ponto.sugestao.trim() == ponto.trecho.trim() => {
+            ponto.acao = Acao::Comentar
+        }
         Acao::Incluir if sem_texto => ponto.acao = Acao::Comentar,
         Acao::Excluir => ponto.sugestao.clear(),
         _ => {}
@@ -230,7 +235,7 @@ mod testes {
     use super::*;
     use crate::revisao::Risco;
 
-    const CONTRATO: &str = "A multa é de \u{201c}vinte  por cento\u{201d} do preço.\nO prazo é de dez anos.\nO foro é Vitória. O foro muda.";
+    const CONTRATO: &str = "A multa é de \u{201c}vinte  por cento\u{201d} do preço \u{2013} e só.\nO prazo é de dez anos.\nO foro é Vitória. O foro muda.";
 
     fn ponto(trecho: &str, risco: Risco, acao: Acao, sugestao: &str) -> Ponto {
         Ponto {
@@ -260,7 +265,7 @@ mod testes {
             vec![
                 ponto("dez anos", Risco::Baixo, Acao::Trocar, "um ano"),
                 ponto(
-                    "de \"vinte por cento\" do",
+                    "de \"vinte por cento\" do preço - e só",
                     Risco::Alto,
                     Acao::Trocar,
                     "de 2% do",
@@ -271,7 +276,10 @@ mod testes {
         let trechos: Vec<_> = c.revisao.pontos.iter().map(|p| p.trecho.as_str()).collect();
         assert_eq!(
             trechos,
-            ["de \u{201c}vinte  por cento\u{201d} do", "dez anos"]
+            [
+                "de \u{201c}vinte  por cento\u{201d} do preço \u{2013} e só",
+                "dez anos"
+            ]
         );
         assert_eq!(c.avisos, [] as [&str; 0]);
     }
@@ -309,6 +317,12 @@ mod testes {
         let c = conferida(vec![certo, errado], Some(&acervo));
         let bases: Vec<_> = c.revisao.pontos.iter().map(|p| p.base.as_str()).collect();
         assert_eq!(bases, ["art. 598 do Código Civil", ""], "{:?}", c.avisos);
+        assert_eq!(c.leis.len(), 1, "{:?}", c.leis);
+        assert!(
+            c.leis[0].starts_with("cláusula 1, art. 598 do Código Civil: "),
+            "{:?}",
+            c.leis
+        );
         assert!(
             c.avisos.iter().any(|a| a.contains("não existe")),
             "{:?}",

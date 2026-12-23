@@ -13,7 +13,7 @@ pub fn minuta(c: &Conferidos) -> String {
     for (parte, prefixo) in [("Contratante", "contratante"), ("Contratada", "contratada")] {
         m.item(&format!(
             "{parte}: {}, CNPJ ou CPF {}, com endereço em {}.",
-            campo(c, prefixo),
+            valor(c, prefixo),
             campo(c, &format!("{prefixo}_doc")),
             campo(c, &format!("{prefixo}_end"))
         ));
@@ -134,7 +134,7 @@ impl Minuta {
         self.linhas.push("[FALTA: local e data]".into());
         for id in ["contratante", "contratada"] {
             self.linhas.push("_".repeat(33));
-            self.linhas.push(campo(c, id));
+            self.linhas.push(valor(c, id));
         }
     }
 }
