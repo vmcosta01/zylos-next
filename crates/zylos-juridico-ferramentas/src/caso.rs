@@ -55,7 +55,14 @@ impl Ferramenta for Autos {
             .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler o PDF: {e}")))?;
         let paginas = paginas.map_err(erro)?;
         let (sistema, pecas) = pecas(&paginas);
+        let em_branco = paginas.iter().filter(|p| p.trim().is_empty()).count();
         let mut saida = String::new();
+        if paginas.is_empty() || em_branco > 0 {
+            saida.push_str(&format!(
+                "ATENÇÃO: {em_branco} de {} página(s) sem texto (imagem ou digitalização); o que está nelas não foi lido.\n",
+                paginas.len()
+            ));
+        }
         match argumentos.get("achar") {
             Some(Value::String(termo)) if !termo.trim().is_empty() => {
                 let achados = achar(&pecas, &paginas, termo);

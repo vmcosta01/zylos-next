@@ -54,6 +54,7 @@ mod mcp_login;
 mod mobile;
 mod mods;
 mod nfse;
+mod peca;
 mod pergunta;
 mod politicas;
 mod portao;
@@ -373,6 +374,8 @@ enum Commands {
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
     Exner(exner::ArgsExner),
+    /// A peça antes e depois: ficha de cada tipo, estratégia, frentes do caso e documento novo (F82)
+    Peca(peca::ArgsPeca),
     /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
     Ato(ato::ArgsAto),
     /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
@@ -577,6 +580,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Nfse(_)
             | Commands::Audiencia(_)
             | Commands::Exner(_)
+            | Commands::Peca(_)
             | Commands::Ato(_)
             | Commands::Caso(_)
             | Commands::Autos(_)
@@ -720,6 +724,7 @@ async fn principal() -> Result<()> {
         }
         Commands::Audiencia(a) => audiencia::rodar(a)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
+        Commands::Peca(a) => std::process::exit(peca::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
         Commands::Autos(a) => std::process::exit(autos::rodar(a, cli.format == "json")?),

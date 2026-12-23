@@ -50,6 +50,7 @@ Commands:
   nfse              NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
   audiencia         Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
   exner             Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
+  peca              A peça antes e depois: ficha de cada tipo, estratégia, frentes do caso e documento novo (F82)
   ato               O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
   caso              O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
   autos             Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF

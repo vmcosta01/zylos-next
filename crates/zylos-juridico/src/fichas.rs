@@ -240,6 +240,13 @@ fn corrido(s: &str) -> String {
         .join(" ")
 }
 
+/// O termo no começo de uma palavra: "valor" acha "valores", e não "desvalorizar".
+fn comeca_palavra(texto: &str, termo: &str) -> bool {
+    texto.match_indices(termo).any(|(i, _)| {
+        !texto[..i].ends_with(char::is_alphanumeric) || !termo.starts_with(char::is_alphanumeric)
+    })
+}
+
 fn normalizar(s: &str) -> String {
     corrido(&s.replace(['-', '_'], " "))
 }
@@ -284,7 +291,7 @@ impl Ficha {
         let peca = corrido(peca);
         let mecanicos = self.conferencia.iter().filter(|i| !i.termos.is_empty());
         mecanicos
-            .filter(|i| !i.termos.iter().any(|t| peca.contains(&corrido(t))))
+            .filter(|i| !i.termos.iter().any(|t| comeca_palavra(&peca, &corrido(t))))
             .map(|i| i.texto.as_str())
             .collect()
     }

@@ -148,7 +148,7 @@ fn texto_prazo(p: &Prazo, hoje: NaiveDate) -> String {
     }
 }
 
-/// As frentes em Markdown, a principal primeiro, com o prazo mais próximo no topo.
+/// As frentes em Markdown, a principal primeiro, com os prazos vencidos e o mais próximo no topo.
 pub fn quadro(frentes: &[Frente], hoje: NaiveDate) -> String {
     let mut ordenadas: Vec<&Frente> = frentes.iter().collect();
     ordenadas.sort_by_key(|f| f.tipo != Tipo::Principal);
@@ -159,6 +159,16 @@ pub fn quadro(frentes: &[Frente], hoje: NaiveDate) -> String {
         .min_by_key(|(_, p)| p.vence);
     let mut s = String::new();
     s.push_str("# Quadro de frentes\n\n");
+    for f in &ordenadas {
+        if let Some(p) = f.prazo.as_ref().filter(|p| p.vence < hoje) {
+            s.push_str(&format!(
+                "**Prazo {}:** {} — {}\n\n",
+                texto_prazo(p, hoje),
+                f.numero,
+                p.para
+            ));
+        }
+    }
     if let Some((f, p)) = prox {
         s.push_str(&format!(
             "**Prazo mais próximo:** {} — {} ({})\n\n",

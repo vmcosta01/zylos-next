@@ -245,8 +245,13 @@ Efeito::Leitura,
         };
         let Some(ficha) = achada else {
             let nomes: Vec<&str> = fichas::todas().iter().map(|f| f.titulo.as_str()).collect();
+            let aviso = match (a["nome"].as_str(), a["peca"].as_str()) {
+                (Some(nome), _) => format!("Não há ficha com o nome \"{nome}\". "),
+                (None, Some(_)) => "Não reconheci o tipo da peça; NADA foi conferido. ".to_string(),
+                (None, None) => String::new(),
+            };
             return Ok(Saida::texto(format!(
-                "Fichas que existem:\n- {}",
+                "{aviso}Fichas que existem:\n- {}",
                 nomes.join("\n- ")
             )));
         };

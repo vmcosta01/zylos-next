@@ -23,10 +23,11 @@ const PRAZO: Duration = Duration::from_secs(300);
 const LIMITE: usize = 12_000;
 fn entregar(r: anyhow::Result<Resultado>) -> Result<Saida, ErroFerramenta> {
     let r = r.map_err(|e| ErroFerramenta::falhou(format!("{e:#}")))?;
-    if r.sigiloso {
-        return Ok(Saida::texto("O processo tem nível de sigilo. O relatório ficou guardado no espaço de trabalho e não é mostrado ao modelo."));
-    }
-    let mut texto = r.texto;
+    let mut texto = if r.sigiloso {
+        "O processo tem nível de sigilo. O relatório ficou guardado no espaço de trabalho e não é mostrado ao modelo.".to_string()
+    } else {
+        r.texto
+    };
     if r.codigo == 1 {
         texto = format!("ATENÇÃO: a consulta falhou ou ficou incompleta. Não conclua que não há nada.\n\n{texto}");
     }
@@ -199,6 +200,11 @@ Efeito::Rede,
         if de.is_some() != ate.is_some() {
             return Err(ErroFerramenta::ArgumentosInvalidos(
                 "diga de e ate juntos, ou nenhum dos dois".into(),
+            ));
+        }
+        if de > ate {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "a data de vem depois da data ate".into(),
             ));
         }
         let saida = pasta(ctx, ".zylos/juridico/jurisprudencia")?;
