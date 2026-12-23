@@ -1,4 +1,4 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F81)
+# TRACKRECORD — Plano zylos 100% (F13 a F82)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
@@ -133,6 +133,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 0 | 1 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 1 | 12 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
+| F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
 | **Total** | **1068** | **444** | **369** | **250** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
@@ -1782,6 +1783,22 @@ Aprovada pelo Victor em 2026-12-23 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 | 81.6 | Busca automática de bits por parte do modelo. Começar com tudo em 4 bits e devol… | ⬜ | — | — | — |
 | 81.7 | Ler textos longos mais rápido. Em cada camada e bloco de leitura, agrupar as pal… | ⬜ | — | — | — |
 | 81.8 | Arquivo do modelo que não se estraga. Gravar em arquivo provisório e trocar pelo… | ⬜ | — | — | — |
+
+### F82 — Peça certa, prazo certo, caso testado
+Aprovada pelo Victor em 2026-12-23 (10 itens). Plano: `docs/PLANO-100.md`, seção F82. Análise: `docs/reverse-engineering/codigo-aberto-2026-12-23.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 82.1 | Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por… | ⬜ | — | — | — |
+| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | ⬜ | — | — | — |
+| 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | ⬜ | — | — | — |
+| 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | ⬜ | — | — | — |
+| 82.5 | Alegado, provado ou contradito. Em caso.rs, cada fato ganha o estado (alegado,… | ⬜ | — | — | — |
+| 82.6 | Nenhuma norma do caso esquecida. Toda norma levantada na análise é usada na peç… | ⬜ | — | — | — |
+| 82.7 | Rotinas jurídicas como ferramentas dos bots. Citações, vigência, prazo, prescri… | ⬜ | — | — | — |
+| 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | ⬜ | — | — | — |
+| 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | ⬜ | — | — | — |
+| 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | ⬜ | — | — | — |
 
 ## Log cronológico
 
