@@ -43,6 +43,7 @@ Commands:
   processo          Acompanha um processo pelo DataJud: movimentações novas e alertas
   jurisprudencia    Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
   provas-juridicas  Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
+  banca-juridica    Mede respostas de um modelo em processos fictícios com gabarito
   prescricao        Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
   sustenta          Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
   djen-parte        Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
