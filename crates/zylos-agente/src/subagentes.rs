@@ -57,6 +57,10 @@ pub struct PedidoDelegacao {
     /// Worktree própria (F37.15, `isolar`): a filha trabalha nela, não na pasta do pai.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::Worktree>,
+    /// A filha confere o trabalho do pai (F40.5): lê a pasta em que ele trabalhou, sem ferramenta
+    /// que escreva.
+    #[serde(default)]
+    pub confere_o_pai: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -258,6 +262,7 @@ impl Delegacao {
             profundidade: self.profundidade + 1,
             skill: texto_de("skill"),
             worktree: None,
+            confere_o_pai: false,
         };
         let g = self.ganchos.as_ref();
         if let Some(g) = g.filter(|g| g.tem(zylos_ganchos::Evento::SubagenteInicio)) {

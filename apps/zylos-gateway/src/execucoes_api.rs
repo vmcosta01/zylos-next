@@ -1063,6 +1063,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         let modo = pai.as_ref().map(|(_, m, _)| *m);
         let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
         let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
+        let pai_id = p.pai_id.clone();
         let inicio = Inicio {
             vaga: crate::cotas::Vaga::Pessoa,
             profundidade_evento: 0,
@@ -1085,7 +1086,12 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 ..Default::default()
             },
         };
-        match iniciar(&self.0, &bot, inicio).await {
+        let ajustes = if p.confere_o_pai {
+            crate::coordenador::ajustes_de_quem_confere(&self.0, &pai_id)
+        } else {
+            Ajustes::default()
+        };
+        match iniciar_ajustado(&self.0, &bot, inicio, ajustes).await {
             Ok((id, _)) => Ok(id),
             Err(r) => Err(format!(
                 "o subagente {bot} não começou (HTTP {}); confira se o bot existe",
@@ -1840,6 +1846,8 @@ pub(crate) struct Ajustes {
     pub(crate) pasta: Option<std::path::PathBuf>,
     /// Outro modelo do mesmo provedor.
     pub(crate) modelo: Option<String>,
+    /// Só as ferramentas que não escrevem nem rodam nada.
+    pub(crate) so_leitura: bool,
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
@@ -1860,6 +1868,7 @@ async fn montar(
         extras,
         pasta,
         modelo,
+        so_leitura,
     } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -2064,6 +2073,9 @@ async fn montar(
         if let Err(e) = ferramentas.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
+    }
+    if so_leitura {
+        ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, true);
     }
     // F40.12: o agente pode relatar uma brecha do ambiente em vez de usá-la.
     if pronto.bot.agente.contexto.limites_ambiente {
@@ -5785,13 +5797,13 @@ mod tests {
 }
 
 /// Converte o histórico do pedido do chat em mensagens do pensar (F37.26).
-/// Limites: 100 turnos, 40 000 caracteres por texto, 400 000 no total.
+/// Os limites são os de [`zylos_contrato::historico`], que o cockpit respeita ao montar o pedido.
 fn historico_do_pedido(
     t: &[TurnoHistorico],
 ) -> Result<Vec<zylos_pensar::conversa::Mensagem>, String> {
-    const MAX_TURNOS: usize = 100;
-    const MAX_TEXTO: usize = 40_000;
-    const MAX_TOTAL: usize = 400_000;
+    use zylos_contrato::historico::{
+        MAX_TEXTO, MAX_TOTAL, MAX_TURNOS, PAPEL_ASSISTENTE, PAPEL_USUARIO,
+    };
 
     if t.len() > MAX_TURNOS {
         return Err(format!(
@@ -5818,7 +5830,6 @@ fn historico_do_pedido(
             ));
         }
         let parte = zylos_pensar::conversa::Parte::texto(turno.texto.clone());
-        use zylos_contrato::historico::{PAPEL_ASSISTENTE, PAPEL_USUARIO};
         let msg = match turno.papel.as_str() {
             PAPEL_USUARIO | "user" => zylos_pensar::conversa::Mensagem::Usuario {
                 partes: vec![parte],

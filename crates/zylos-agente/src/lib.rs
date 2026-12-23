@@ -973,6 +973,23 @@ impl Agente {
         }
     }
 
+    /// O `testes.rodar` que foi para segundo plano já acabou? Registra o veredito dele.
+    fn conferir_testes_do_fundo(&self, e: &mut Execucao) {
+        use zylos_ferramentas::{fundo, programador};
+        let Some(id) = e.pre_parada.teste_em_fundo.clone() else {
+            return;
+        };
+        let processo = fundo::achar(&e.id, &id);
+        if processo.as_ref().is_some_and(|p| p.rodando()) {
+            return;
+        }
+        let passou = processo.and_then(|p| {
+            let fim = p.fim().filter(|f| f.como == "terminou")?;
+            Some(programador::testes_passaram(fim.codigo, &p.saida()))
+        });
+        e.pre_parada.testes_do_fundo_acabaram(passou);
+    }
+
     /// Esboços (C6) nos arquivos que a execução gravou, como `arquivo:linha: texto`.
     fn esbocos_editados(&self, e: &Execucao) -> Vec<String> {
         if e.pre_parada.editados.is_empty() {
@@ -3472,6 +3489,7 @@ impl Agente {
                         }
                     }
                 }
+                self.conferir_testes_do_fundo(e);
                 // F37.3: uma regra do dono pode mandar continuar antes do juiz.
                 if !recusa {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
@@ -3482,8 +3500,14 @@ impl Agente {
                     // CÓRTEX C6: esboço nos arquivos editados barra o "terminei" (libera
                     // na 4ª insistência, com aviso na resposta).
                     let achados = self.esbocos_editados(e);
-                    match esbocos::conferir_esbocos(&mut e.pre_parada.insistencias_esboco, &achados)
-                    {
+                    let decisao = if !achados.is_empty() && esbocos::pediu_so_esboco(&e.tarefa) {
+                        Some(esbocos::Esbocos::Libera(esbocos::aviso_esboco_pedido(
+                            &achados,
+                        )))
+                    } else {
+                        esbocos::conferir_esbocos(&mut e.pre_parada.insistencias_esboco, &achados)
+                    };
+                    match decisao {
                         Some(esbocos::Esbocos::Barra(nota)) => {
                             let i =
                                 e.novo_passo(TipoPasso::Verificacao, json!({"esbocos": &achados}));
@@ -4774,6 +4798,9 @@ impl Agente {
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut passou_teste = None;
+            let mut testes_no_fundo = None;
+            // Quem roda código e compara a pasta diz se algum arquivo mudou.
+            let mut mudou_arquivos = None;
             let mut skill_usada: Option<SkillUsada> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
@@ -4850,6 +4877,15 @@ impl Agente {
                     let erro = k.falhou;
                     if c.nome == pre_parada::TESTES {
                         passou_teste = k.passou;
+                        testes_no_fundo = s
+                            .dados
+                            .as_ref()
+                            .filter(|d| d["fundo"] == true)
+                            .and_then(|d| d["processo"].as_str().map(str::to_string));
+                    }
+                    if pre_parada::RODAM_CODIGO.contains(&c.nome.as_str()) {
+                        mudou_arquivos =
+                            s.dados.as_ref().and_then(|d| d["mudou_arquivos"].as_bool());
                     }
                     // F40.9: qual versão da skill a execução usou.
                     if c.nome.starts_with("skills.") {
@@ -4906,10 +4942,13 @@ impl Agente {
             let rodou = !cancelada && !nao_rodam.contains(&c.id);
             // F40.3: o que mudou e o que foi testado, para a verificação antes de encerrar.
             // Cancelada não é negada: a execução para de qualquer jeito.
-            if !cancelada {
+            if let Some(processo) = testes_no_fundo.filter(|_| rodou && !erro) {
+                e.pre_parada.testes_foram_para_o_fundo(&processo);
+            } else if !cancelada {
                 e.pre_parada.registrar(
                     &c.nome,
-                    pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome)),
+                    pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome))
+                        && mudou_arquivos.unwrap_or(true),
                     rodou,
                     erro,
                     passou_teste,
@@ -5611,20 +5650,30 @@ impl Agente {
             codigo
         };
         let (linguagem, codigo) = (linguagem.as_str(), codigo.as_str());
+        let antes = zylos_ferramentas::arquivos::retrato_do_conteudo(&pasta);
         let r = tokio::select! {
             biased;
             _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
-            r = p.executar(linguagem, codigo, pasta, ponte.clone()) => r,
+            r = p.executar(linguagem, codigo, pasta.clone(), ponte.clone()) => r,
         };
         let filhos = ponte.tirar_filhos();
         let r = r.map_err(ErroFerramenta::falhou)?;
         let externo = filhos
             .iter()
             .any(|f| f.efeito == Some(Efeito::Rede) && !f.erro);
+        let gravou = |f: &programa::Filho| {
+            let nome = f.chamada.nome.as_str();
+            !f.erro
+                && !pre_parada::RODAM_CODIGO.contains(&nome)
+                && pre_parada::escreve_ferramenta(self.ferramentas.perfil(nome))
+        };
+        let mudou = filhos.iter().any(gravou)
+            || zylos_ferramentas::arquivos::retrato_do_conteudo(&pasta) != antes;
         Ok(
             Saida::texto(r.para_modelo(e.limites.max_caracteres_resultado)).com_dados(json!({
                 "falhou": !r.ok(),
                 "externo": externo,
+                "mudou_arquivos": mudou,
                 "filhos": filhos,
                 "programa": {
                     "linguagem": linguagem,

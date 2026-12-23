@@ -1264,6 +1264,9 @@ const COMANDOS_DE_TESTE: [&str; 18] = [
 
 /// Diz se a chamada é de uma ferramenta que roda comandos e está executando testes (42.12).
 pub fn comando_de_teste(ferramenta: &str, argumentos: &serde_json::Value) -> bool {
+    if matches!(ferramenta, "testes.rodar" | "testes.rodar_isolado") {
+        return true;
+    }
     let roda_comandos = ferramenta == "codigo.executar"
         || ferramenta == "codigo.executar_wsl"
         || ferramenta == "programa.executar"
@@ -3257,6 +3260,11 @@ mod tests {
         assert!(!comando_de_teste("arquivos.ler", &ler));
         let digest = serde_json::json!({"codigo": "sha256 digest > jester.txt"});
         assert!(!comando_de_teste("codigo.executar", &digest));
+        // As ferramentas próprias de teste contam sem precisar do comando nos argumentos.
+        let vazio = serde_json::json!({});
+        assert!(comando_de_teste("testes.rodar", &vazio));
+        assert!(comando_de_teste("testes.rodar_isolado", &vazio));
+        assert!(!comando_de_teste("testes.listar", &vazio));
         let py = serde_json::json!({"comando": "python -m pytest -q"});
         assert!(comando_de_teste("programa.executar", &py));
         let cargo = serde_json::json!({"codigo": "cd x && cargo test -p y"});

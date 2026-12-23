@@ -16,6 +16,58 @@ pub const MAX_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ITENS_LISTA: usize = 500;
 const MAX_ACHADOS: usize = 200;
 
+/// Tamanho e data de cada arquivo de uma pasta, para saber o que um código mudou nela.
+pub type Retrato = std::collections::BTreeMap<String, (u64, std::time::SystemTime)>;
+
+/// Pastas que mudam sozinhas (compilação, dependências, git) e não são conteúdo do projeto.
+const PASTAS_DE_FORA: &[&str] = &[".git", "node_modules", "target", ".venv", "__pycache__"];
+
+/// O [`Retrato`] de `raiz`, sem a pasta interna `.zylos` e sem seguir links.
+pub fn retrato(raiz: &Path) -> Retrato {
+    retrato_filtrado(raiz, |_| true)
+}
+
+/// Como [`retrato`], só do conteúdo do projeto (sem `PASTAS_DE_FORA`).
+pub fn retrato_do_conteudo(raiz: &Path) -> Retrato {
+    retrato_filtrado(raiz, |nome| !PASTAS_DE_FORA.contains(&nome))
+}
+
+fn retrato_filtrado(raiz: &Path, entra: impl Fn(&str) -> bool) -> Retrato {
+    walkdir::WalkDir::new(raiz)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0 || !e.file_type().is_dir() || e.file_name().to_str().is_none_or(&entra)
+        })
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| {
+            let rel = e
+                .path()
+                .strip_prefix(raiz)
+                .ok()?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel.starts_with(".zylos/") {
+                return None;
+            }
+            let md = e.metadata().ok()?;
+            Some((rel, (md.len(), md.modified().ok()?)))
+        })
+        .collect()
+}
+
+/// O conteúdo do projeto mudou entre dois retratos (arquivo novo, mudado ou apagado)?
+pub fn conteudo_mudou(antes: &Retrato, depois: &Retrato) -> bool {
+    let do_projeto = |r: &Retrato| -> Retrato {
+        r.iter()
+            .filter(|(c, _)| !c.split('/').any(|p| PASTAS_DE_FORA.contains(&p)))
+            .map(|(c, v)| (c.clone(), *v))
+            .collect()
+    };
+    do_projeto(antes) != do_projeto(depois)
+}
+
 /// Todas as ferramentas de arquivo.
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
     vec![

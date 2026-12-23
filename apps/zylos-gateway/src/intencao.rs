@@ -323,6 +323,8 @@ mod tests {
             "não é para tirar os testes inúteis",
             "confere sem que se apague nenhum dos testes inúteis",
             "confere os testes sem apagar os inúteis",
+            "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
+             e escreva só o número da resposta",
         ] {
             assert_eq!(comando(t), Reconhecido::Nenhum, "{t}");
         }

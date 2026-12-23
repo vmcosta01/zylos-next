@@ -3819,6 +3819,59 @@ async fn tarefa_sem_codigo_conclui_e_projeto_sem_teste_verde_falha() {
     }
 }
 
+/// `testes.rodar` que passa para segundo plano: o processo (com este código de saída) já acabou
+/// quando o agente quer terminar.
+struct TestesNoFundo {
+    perfil: Perfil,
+    argumento: &'static str,
+}
+
+#[async_trait]
+impl Ferramenta for TestesNoFundo {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let mut c = tokio::process::Command::new("cargo");
+        c.arg(self.argumento);
+        let limite = std::time::Duration::from_secs(60);
+        let p = zylos_ferramentas::fundo::iniciar(c, "testes", ctx, limite)?;
+        assert!(p.esperar(limite).await);
+        Ok(Saida::texto("em segundo plano").com_dados(json!({"fundo": true, "processo": p.id})))
+    }
+}
+
+/// Aceite de 23/12: ir para segundo plano contava como teste verde. Vale o resultado do processo.
+#[tokio::test]
+async fn testes_em_segundo_plano_valem_pelo_resultado_do_processo() {
+    for (argumento, estado, avisos) in [
+        ("--version", EstadoExecucao::Concluida, 0),
+        (
+            "--opcao-que-nao-existe",
+            EstadoExecucao::Falhou,
+            pre_parada::MAX_AVISOS,
+        ),
+    ] {
+        let mut roteiro = vec![
+            chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+            chamadas(&[("t", "testes.rodar", json!({}))]),
+        ];
+        roteiro.extend((0..=pre_parada::MAX_AVISOS).map(|_| texto("Pronto.")));
+        let mut r = com_escrita_e_testes(None);
+        let esquema = json!({"type": "object"});
+        r.registrar(TestesNoFundo {
+            perfil: Perfil::novo("testes.rodar", "testa", esquema, Efeito::Leitura),
+            argumento,
+        })
+        .unwrap();
+        let e = Agente::novo(Roteiro::com(roteiro), r)
+            .executar(pedido("mude a.rs"), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, estado, "{argumento}: {:?}", e.erro);
+        assert_eq!(e.pre_parada.avisos, avisos, "{argumento}");
+    }
+}
+
 #[tokio::test]
 async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
     for (testes, cfg) in [
@@ -5450,6 +5503,34 @@ async fn esboco_no_arquivo_editado_barra_ate_a_quarta_insistencia() {
         })
         .count();
     assert_eq!(notas, 3);
+}
+
+/// Aceite de 23/12 (C6): a pessoa pediu só o esboço; o agente termina e diz isso.
+#[tokio::test]
+async fn esboco_pedido_pela_pessoa_nao_e_barrado() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("triplo.js"),
+        "throw new Error(\"not implemented\");\n",
+    )
+    .unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"caminho": "triplo.js"}))]),
+        texto("Pronto."),
+    ]);
+    let e = Agente::novo(c, com_escrita_e_testes(None))
+        .com_pasta_fixa(d.path())
+        .executar(
+            pedido("Crie triplo.js só com throw new Error(\"not implemented\"). Não implemente."),
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let resposta = e.resposta.unwrap();
+    assert!(
+        resposta.contains("como você pediu: triplo.js:1"),
+        "{resposta}"
+    );
 }
 
 /// CÓRTEX C4: reler o mesmo arquivo sem mudança devolve "já lido"; depois de mudar, volta o

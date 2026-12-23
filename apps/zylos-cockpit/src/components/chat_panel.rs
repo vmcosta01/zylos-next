@@ -293,7 +293,7 @@ pub(crate) async fn start_run_com(
     if !resp.ok() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
-        return Err(format!("HTTP {status}: {text}"));
+        return Err(motivo_da_recusa(status, &text));
     }
     let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
     json["execucao_id"]
@@ -302,9 +302,30 @@ pub(crate) async fn start_run_com(
         .ok_or_else(|| "resposta sem execucao_id".into())
 }
 
+/// O que mostrar quando o gateway recusa o envio: o `detail` do problem+json, ou a resposta crua.
+fn motivo_da_recusa(status: u16, corpo: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(corpo)
+        .ok()
+        .and_then(|v| v["detail"].as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("HTTP {status}: {corpo}"))
+}
+
 /// O começo da tarefa de uma pergunta lateral (F37.22).
 pub const PREFIXO_LATERAL: &str = "[Pergunta lateral: responda curto e direto, sem usar \
     ferramentas que mudam coisas; isto não faz parte da conversa principal] ";
+
+#[cfg(test)]
+mod testes_recusa {
+    use super::motivo_da_recusa;
+
+    #[test]
+    fn mostra_o_motivo_do_gateway_e_nao_o_json() {
+        let corpo =
+            r#"{"title":"Histórico inválido","status":422,"detail":"histórico tem 148 turnos"}"#;
+        assert_eq!(motivo_da_recusa(422, corpo), "histórico tem 148 turnos");
+        assert_eq!(motivo_da_recusa(502, "fora do ar"), "HTTP 502: fora do ar");
+    }
+}
 
 #[cfg(test)]
 mod testes_chave_envio {
@@ -591,6 +612,15 @@ pub fn ChatPanel() -> impl IntoView {
         }
     });
 
+    // O erro é da conversa em que aconteceu: trocar de bot ou de Space o tira da tela.
+    Effect::new(move |antes: Option<(Option<String>, Option<String>)>| {
+        let agora = (selected_bot.get(), spaces.map(|s| s.active_id.get()));
+        if antes.is_some_and(|a| a != agora) {
+            error_msg.set(None);
+        }
+        agora
+    });
+
     // Trocar de bot ou de Space carrega a conversa daquele par.
     Effect::new(move |_| {
         let bot = selected_bot.get();
@@ -684,6 +714,7 @@ pub fn ChatPanel() -> impl IntoView {
     let ligar_temp = move || {
         geracao.update(|g| *g += 1);
         live.set(None);
+        error_msg.set(None);
         temporaria.set(true);
         messages.set(Vec::new());
         thread_id.set(None);
@@ -693,6 +724,7 @@ pub fn ChatPanel() -> impl IntoView {
     let desligar_temp = move || {
         geracao.update(|g| *g += 1);
         live.set(None);
+        error_msg.set(None);
         temporaria.set(false);
         let bot = selected_bot.get_untracked();
         let space = active_space();
@@ -1318,151 +1350,139 @@ pub fn ChatPanel() -> impl IntoView {
                             )}</span>
                         </div>
                     })}
-                    {move || match state.get() {
-                        ChatState::Error(err) => view! {
-                            <div class="chat2-aviso" role="alert">
-                                <i class="ph ph-warning-circle" aria-hidden="true"></i>
-                                <span>{err}</span>
-                                <button class="chat2-link" on:click=move |_| {
-                                    state.set(ChatState::Active);
-                                    error_msg.set(None);
-                                }>{crate::t!("Tentar novamente", "Try again")}</button>
-                            </div>
-                        }.into_any(),
-                        _ => {
-                            let msgs = messages.get();
-                            let bot_display = selected_bot
-                                .get()
-                                .and_then(|n| bots.get().iter().find(|b| b.name == n).map(|b| b.display_name.clone()))
-                                .unwrap_or_else(|| MessageRole::Bot.label().to_string());
-                            let loading = matches!(state.get(), ChatState::Loading);
-                            let editando_agora = editando.get();
-                            let total = msgs.len();
-                            let (ini, fim, antes, depois) = faixa(janela.get(), total);
-                            let itens = msgs.iter().enumerate().skip(ini).take(fim - ini).map(|(i, msg)| {
-                                let content = msg.content.clone();
-                                let item = match msg.role {
-                                    MessageRole::User => {
-                                        let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
-                                        // F37.26: editar a mensagem refaz a conversa a partir dela.
-                                        let salvar = move || {
-                                            let Some((j, novo)) = editando.get_untracked() else { return };
-                                            if novo.trim().is_empty() || matches!(state.get_untracked(), ChatState::Loading) { return; }
-                                            geracao.update(|g| *g += 1);
-                                            let (manter, hist) = messages.with_untracked(|m| {
-                                                (super::versoes::guardadas_antes(m, j), super::versoes::historico_ate(m, j))
+                    {move || {
+                        let msgs = messages.get();
+                        let bot_display = selected_bot
+                            .get()
+                            .and_then(|n| bots.get().iter().find(|b| b.name == n).map(|b| b.display_name.clone()))
+                            .unwrap_or_else(|| MessageRole::Bot.label().to_string());
+                        let loading = matches!(state.get(), ChatState::Loading);
+                        let editando_agora = editando.get();
+                        let total = msgs.len();
+                        let (ini, fim, antes, depois) = faixa(janela.get(), total);
+                        let itens = msgs.iter().enumerate().skip(ini).take(fim - ini).map(|(i, msg)| {
+                            let content = msg.content.clone();
+                            let item = match msg.role {
+                                MessageRole::User => {
+                                    let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
+                                    // F37.26: editar a mensagem refaz a conversa a partir dela.
+                                    let salvar = move || {
+                                        let Some((j, novo)) = editando.get_untracked() else { return };
+                                        if novo.trim().is_empty() || matches!(state.get_untracked(), ChatState::Loading) { return; }
+                                        geracao.update(|g| *g += 1);
+                                        let (manter, hist) = messages.with_untracked(|m| {
+                                            (super::versoes::guardadas_antes(m, j), super::versoes::historico_ate(m, j))
+                                        });
+                                        editando.set(None);
+                                        messages.update(|m| {
+                                            m.truncate(j);
+                                            m.push(ChatMessage {
+                                                role: MessageRole::User,
+                                                content: novo.clone(),
+                                                timestamp_ms: now_ms(),
+                                                model: None,
+                                                raciocinio: None,
+                                                versoes: Vec::new(),
+                                                versao: 0,
                                             });
-                                            editando.set(None);
-                                            messages.update(|m| {
-                                                m.truncate(j);
-                                                m.push(ChatMessage {
-                                                    role: MessageRole::User,
-                                                    content: novo.clone(),
-                                                    timestamp_ms: now_ms(),
-                                                    model: None,
-                                                    raciocinio: None,
-                                                    versoes: Vec::new(),
-                                                    versao: 0,
-                                                });
-                                            });
-                                            responder(novo.clone(), novo, Vec::new(), hist, Alvo::Nova, Some(manter), true);
-                                        };
-                                        if em_edicao {
-                                            view! {
-                                                <div class="chat2-msg chat2-usuario">
-                                                    <div class="message-edit chat2-edicao">
-                                                        // Sem a classe do campo principal: os testes acham o campo pela classe.
-                                                        <textarea
-                                                            class="chat2-edicao-texto"
-                                                            aria-label={crate::t!("Editar mensagem", "Edit message")}
-                                                            prop:value={move || editando.get().map(|(_, t)| t).unwrap_or_default()}
-                                                            on:input=move |ev| {
-                                                                let t = event_target_value(&ev);
-                                                                editando.update(|e| if let Some((j, txt)) = e { if *j == i { *txt = t } });
-                                                            }
-                                                        />
-                                                        <div class="message-actions">
-                                                            <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
-                                                            <button class="btn btn-primary btn-xs" on:click=move |_| salvar()>{crate::t!("Salvar e refazer", "Save and redo")}</button>
-                                                        </div>
+                                        });
+                                        responder(novo.clone(), novo, Vec::new(), hist, Alvo::Nova, Some(manter), true);
+                                    };
+                                    if em_edicao {
+                                        view! {
+                                            <div class="chat2-msg chat2-usuario">
+                                                <div class="message-edit chat2-edicao">
+                                                    // Sem a classe do campo principal: os testes acham o campo pela classe.
+                                                    <textarea
+                                                        class="chat2-edicao-texto"
+                                                        aria-label={crate::t!("Editar mensagem", "Edit message")}
+                                                        prop:value={move || editando.get().map(|(_, t)| t).unwrap_or_default()}
+                                                        on:input=move |ev| {
+                                                            let t = event_target_value(&ev);
+                                                            editando.update(|e| if let Some((j, txt)) = e { if *j == i { *txt = t } });
+                                                        }
+                                                    />
+                                                    <div class="message-actions">
+                                                        <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
+                                                        <button class="btn btn-primary btn-xs" on:click=move |_| salvar()>{crate::t!("Salvar e refazer", "Save and redo")}</button>
                                                     </div>
                                                 </div>
-                                            }.into_any()
-                                        } else {
-                                            let texto = content.clone();
-                                            view! {
-                                                <div class="chat2-msg chat2-usuario">
-                                                    <div class="chat2-balao">{content}</div>
-                                                    {(!loading).then(|| view! {
-                                                        <div class="message-actions">
-                                                            <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(Some((i, texto.clone())))>
-                                                                {crate::t!("Editar", "Edit")}
-                                                            </button>
-                                                        </div>
-                                                    })}
-                                                </div>
-                                            }.into_any()
-                                        }
-                                    }
-                                    MessageRole::System => view! {
-                                        <div class="chat2-msg chat2-sistema">{content}</div>
-                                    }.into_any(),
-                                    MessageRole::Bot => {
-                                        let html = markdown_seguro(&content);
-                                        let ini = initials(&bot_display);
-                                        let pensado = msg.raciocinio.clone();
-                                        let modelo = msg.model.clone();
-                                        let rotulo = super::versoes::rotulo_versao(msg);
-                                        let msg_user = msgs[..i].iter().rposition(|m| m.role == MessageRole::User);
-                                        let refazer = msg_user.map(|j| (msgs[j].content.clone(), super::versoes::historico_ate(&msgs, j)));
-                                        let manter_i = super::versoes::guardadas_antes(&msgs, i);
-                                        let ultima = !loading && i + 1 == total;
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        let texto = content.clone();
                                         view! {
-                                            <div class="chat2-msg chat2-agente">
-                                                <div class="chat2-autor">
-                                                    <span class="chat2-avatar">{ini}</span>{bot_display.clone()}
-                                                    {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
-                                                    {rotulo.map(|rotulo| view! {
-                                                        <span class="versao-nav">
-                                                            <button
-                                                                class="btn btn-ghost btn-xs"
-                                                                aria-label=crate::t!("Versão anterior", "Previous version")
-                                                                on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, -1) })
-                                                            >{"‹"}</button>
-                                                            <span>{rotulo}</span>
-                                                            <button
-                                                                class="btn btn-ghost btn-xs"
-                                                                aria-label=crate::t!("Próxima versão", "Next version")
-                                                                on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, 1) })
-                                                            >{"›"}</button>
-                                                        </span>
-                                                    })}
-                                                </div>
-                                                {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
-                                                <div class="chat2-md" inner_html=html></div>
-                                                {(ultima && refazer.is_some()).then(|| view! {
+                                            <div class="chat2-msg chat2-usuario">
+                                                <div class="chat2-balao">{content}</div>
+                                                {(!loading).then(|| view! {
                                                     <div class="message-actions">
-                                                        <button
-                                                            class="btn btn-ghost btn-xs"
-                                                            on:click=move |_| {
-                                                                if let Some((texto, hist)) = &refazer {
-                                                                    responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
-                                                                }
-                                                            }
-                                                        >{crate::t!("Refazer", "Redo")}</button>
+                                                        <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(Some((i, texto.clone())))>
+                                                            {crate::t!("Editar", "Edit")}
+                                                        </button>
                                                     </div>
                                                 })}
                                             </div>
                                         }.into_any()
                                     }
-                                };
-                                view! { <div class="chat2-item" data-i=i.to_string()>{item}</div> }
-                            }).collect_view();
-                            view! {
-                                <div class="chat2-lista-topo" style:height=format!("{antes}px")></div>
-                                {itens}
-                                <div class="chat2-lista-fundo" style:height=format!("{depois}px")></div>
-                            }.into_any()
+                                }
+                                MessageRole::System => view! {
+                                    <div class="chat2-msg chat2-sistema">{content}</div>
+                                }.into_any(),
+                                MessageRole::Bot => {
+                                    let html = markdown_seguro(&content);
+                                    let ini = initials(&bot_display);
+                                    let pensado = msg.raciocinio.clone();
+                                    let modelo = msg.model.clone();
+                                    let rotulo = super::versoes::rotulo_versao(msg);
+                                    let msg_user = msgs[..i].iter().rposition(|m| m.role == MessageRole::User);
+                                    let refazer = msg_user.map(|j| (msgs[j].content.clone(), super::versoes::historico_ate(&msgs, j)));
+                                    let manter_i = super::versoes::guardadas_antes(&msgs, i);
+                                    let ultima = !loading && i + 1 == total;
+                                    view! {
+                                        <div class="chat2-msg chat2-agente">
+                                            <div class="chat2-autor">
+                                                <span class="chat2-avatar">{ini}</span>{bot_display.clone()}
+                                                {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
+                                                {rotulo.map(|rotulo| view! {
+                                                    <span class="versao-nav">
+                                                        <button
+                                                            class="btn btn-ghost btn-xs"
+                                                            aria-label=crate::t!("Versão anterior", "Previous version")
+                                                            on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, -1) })
+                                                        >{"‹"}</button>
+                                                        <span>{rotulo}</span>
+                                                        <button
+                                                            class="btn btn-ghost btn-xs"
+                                                            aria-label=crate::t!("Próxima versão", "Next version")
+                                                            on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, 1) })
+                                                        >{"›"}</button>
+                                                    </span>
+                                                })}
+                                            </div>
+                                            {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
+                                            <div class="chat2-md" inner_html=html></div>
+                                            {(ultima && refazer.is_some()).then(|| view! {
+                                                <div class="message-actions">
+                                                    <button
+                                                        class="btn btn-ghost btn-xs"
+                                                        on:click=move |_| {
+                                                            if let Some((texto, hist)) = &refazer {
+                                                                responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
+                                                            }
+                                                        }
+                                                    >{crate::t!("Refazer", "Redo")}</button>
+                                                </div>
+                                            })}
+                                        </div>
+                                    }.into_any()
+                                }
+                            };
+                            view! { <div class="chat2-item" data-i=i.to_string()>{item}</div> }
+                        }).collect_view();
+                        view! {
+                            <div class="chat2-lista-topo" style:height=format!("{antes}px")></div>
+                            {itens}
+                            <div class="chat2-lista-fundo" style:height=format!("{depois}px")></div>
                         }
                     }}
 
@@ -1494,6 +1514,17 @@ pub fn ChatPanel() -> impl IntoView {
             <div class="chat2-base">
                 <div class="chat2-coluna">
                     <h1 class="chat2-saudacao">{move || saudacao()}</h1>
+                    // O erro fica junto da caixa de mensagem, sempre visível: numa conversa longa o
+                    // topo da lista está fora da tela, e a lista não pode sumir por causa dele.
+                    {move || error_msg.get().map(|erro| view! {
+                        <div class="chat2-aviso" role="alert">
+                            <i class="ph ph-warning-circle" aria-hidden="true"></i>
+                            <span>{erro}</span>
+                            <button class="chat2-link" on:click=move |_| {
+                                error_msg.set(None);
+                            }>{crate::t!("Fechar", "Close")}</button>
+                        </div>
+                    })}
                     {move || save_warning.get().then(|| view! {
                         <div class="chat2-aviso" role="status">
                             <span>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</span>

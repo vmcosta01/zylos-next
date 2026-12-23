@@ -33,6 +33,40 @@ fn chamada(nome: &str, args: Value) -> Json<Value> {
     }))
 }
 
+/// Quem confere (F40.5) só aprova se acha a nota: na própria pasta, quando confere a conversa,
+/// ou por `conversas.consultar`, quando confere o coordenador (a conversa ainda pode estar
+/// escrevendo, então olha de novo). O que leu vai no motivo.
+async fn verificador(pedido: &str, c: &Value, msgs: &[Value]) -> Json<Value> {
+    let ferramentas = c["tools"].to_string();
+    assert!(
+        !ferramentas.contains("arquivos__escrever"),
+        "quem confere não escreve: {ferramentas}"
+    );
+    if !pedido.contains("Escreva a nota") && !pedido.contains("Escreva nota.txt") {
+        return resposta(r#"{"comprovado": true, "motivo": "nada a conferir"}"#);
+    }
+    let lidos: Vec<String> = msgs
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].to_string())
+        .collect();
+    let achou = lidos.last().is_some_and(|l| l.contains("oi"));
+    if achou || lidos.len() >= 10 {
+        let v = json!({"comprovado": achou, "motivo": lidos.last()});
+        return resposta(&v.to_string());
+    }
+    if !lidos.is_empty() {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let ler = json!({"caminho": "nota.txt"});
+    if ferramentas.contains("conversas__consultar") {
+        let a = json!({"conversa": 1, "ferramenta": "arquivos.ler", "argumentos": ler});
+        chamada("conversas__consultar", a)
+    } else {
+        chamada("arquivos__ler", ler)
+    }
+}
+
 /// O coordenador abre uma conversa quando a pessoa pede trabalho e responde aos eventos;
 /// o dev responde à tarefa e, numa segunda volta, à mensagem nova.
 async fn subir_falso() -> String {
@@ -51,6 +85,9 @@ async fn subir_falso() -> String {
                 .unwrap_or_default()
                 .to_string();
             let ultima = msgs.last().cloned().unwrap_or(Value::Null);
+            if primeiro.starts_with("Você é um verificador independente") {
+                return verificador(&primeiro, &c, &msgs).await;
+            }
             if primeiro.contains("Você coordena o projeto") {
                 // O coordenador vê as ferramentas do projeto (e só ele).
                 let tem = c["tools"]
@@ -1331,6 +1368,22 @@ async fn conversa_de_codigo_ganha_revisao_por_outro_modelo() {
     }
 }
 
+/// O resultado de cada conferência do verificador (F40.5), em todas as execuções.
+async fn vereditos_do_verificador(app: &Router) -> Vec<Value> {
+    let (_, lista) = pedir(app, Method::GET, "/api/v1/execucoes", None).await;
+    let mut vereditos = Vec::new();
+    for e in lista["execucoes"].as_array().expect("lista de execuções") {
+        let id = e["id"].as_str().expect("id");
+        let (_, e) = pedir(app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+        for p in e["passos"].as_array().into_iter().flatten() {
+            if p["detalhe"]["juiz"] == "verificador:subagente" {
+                vereditos.push(p["detalhe"]["resultado"].clone());
+            }
+        }
+    }
+    vereditos
+}
+
 #[tokio::test]
 async fn conversa_trabalha_na_copia_git_volta_a_um_passo_e_limpa_ao_concluir() {
     let (d, app, _) = montar_tudo_com(false, true).await;
@@ -1372,6 +1425,21 @@ async fn conversa_trabalha_na_copia_git_volta_a_um_passo_e_limpa_ao_concluir() {
         "oi"
     );
     assert!(!repo.join("nota.txt").exists(), "o repositório não muda");
+    // Aceite de 23/12: quem confere a conversa e a volta do coordenador olhava outra pasta e
+    // reprovava o trabalho certo.
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let vereditos = vereditos_do_verificador(&app).await;
+        if vereditos.len() >= 2 {
+            assert!(
+                vereditos.iter().all(|v| v["veredito"] == "comprovado"),
+                "{vereditos:#?}"
+            );
+            break;
+        }
+        assert!(Instant::now() < ate, "faltou conferir: {vereditos:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let c = conversa(&app, 1).await;
     assert_eq!(c["worktree"]["ramo"], "zylos/site/conversa-1", "{c}");
     let primeira = c["execucao_id"].clone();
