@@ -50,7 +50,7 @@ Status: ✅ coberto por teste ou job citado · 🟡 parcial · ❌ **lacuna**.
 | `coverage` | `cargo llvm-cov` → Codecov (`fail_ci_if_error: false`) | Informativo: **não há limite mínimo de cobertura** |
 | `docs` · `msrv` · `build-release` · `docker` | `cargo doc`, check com Rust 1.82, build release, imagem Docker | |
 
-Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 e 19.E8), `noturno.yml` (03:00 BRT,
+Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 e 19.E8), `noturno.yml` (madrugada, BRT,
 `cron "0 6 * * *"`, runner próprio `zylos-noturno` no Windows, exemplos com modelos reais, F13.7 ✅), `release.yml`,
 `deploy-preview.yml`, `deploy-prod.yml`, `integrations-sandbox.yml`.
 

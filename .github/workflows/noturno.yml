@@ -1,7 +1,7 @@
 name: Noturno (modelo real)
 
-# Roda os exemplos de examples/ contra modelos de verdade da GhostCLI, todo dia às 03:00 de
-# Brasília, num runner no PC do Victor (rótulo `zylos-noturno`): a chave da GhostCLI só aceita
+# Roda os exemplos de examples/ contra modelos de verdade da GhostCLI, toda madrugada
+# (Brasília), num runner no PC do Victor (rótulo `zylos-noturno`): a chave da GhostCLI só aceita
 # IPs autorizados, e os runners do GitHub mudam de IP. Decisão do Victor (2026-11-30): os
 # modelos Claude e GPT vêm pela GhostCLI; as contas diretas da OpenAI e da Anthropic saíram.
 # Segredo: ZYLOS_TESTE_GHOSTCLI_KEY. A entrada "texto" desliga as ferramentas nativas
@@ -15,7 +15,10 @@ name: Noturno (modelo real)
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    # 19h23 de Brasília. O GitHub atrasa a agenda: de 17 a 23/12/2026 ela saiu de 5 a 8 horas
+    # depois da hora marcada. Marcada para as 3h, começava de manhã, com o Victor no PC.
+    # Os jobs do PC só trabalham se começarem entre 23h e 7h (passo "É de madrugada?").
+    - cron: "23 22 * * *"
   workflow_dispatch:
     inputs:
       alvo:
@@ -201,7 +204,22 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
     steps:
+      # A agenda pode sair atrasada e os jobs esperam na fila do runner: a hora vale no começo
+      # de cada job. À mão (workflow_dispatch) roda a qualquer hora.
+      - name: É de madrugada?
+        id: noite
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          $hora = [DateTime]::UtcNow.AddHours(-3).Hour
+          if ($env:EVENTO -eq 'schedule' -and $hora -ge 7 -and $hora -lt 23) {
+            Write-Output "::warning::Fora da madrugada (${hora}h em Brasilia): pulado para poupar o PC."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=nao'
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=sim'
+          }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.noite.outputs.rodar == 'sim'
         with:
           persist-credentials: false
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
@@ -209,8 +227,10 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
       - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        if: steps.noite.outputs.rodar == 'sim'
         run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-noturno"
       - name: Python, Node e Windows do PC
+        if: steps.noite.outputs.rodar == 'sim'
         run: |
           python -c "import sys; print(sys.version, sys.executable)"
           node --version
@@ -218,14 +238,16 @@ jobs:
           [System.Environment]::OSVersion.VersionString
       # Primeiro os de unidade: não dependem do Python e mostram o AppContainer sozinho.
       - name: Testes de unidade do nativo
+        if: steps.noite.outputs.rodar == 'sim'
         run: cargo test -j 1 -p zylos-sandbox --lib nativo -- --nocapture
       - name: 12 casos do F17 (nativo e WASM)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.noite.outputs.rodar == 'sim' }}
         run: cargo test -j 1 -p zylos-sandbox --test executores -- --nocapture
       - name: Fugas do sandbox nativo
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.noite.outputs.rodar == 'sim' }}
         run: cargo test -j 1 -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
       - name: codigo.executar pelo nativo
+        if: steps.noite.outputs.rodar == 'sim'
         run: cargo test -j 1 -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
 
   orcamento:
@@ -236,7 +258,8 @@ jobs:
     # Sem segredos. O TSV fica no artefato e no resumo.
     name: Orçamento de desempenho (PC do Victor)
     needs: [sandbox-nativo, ao-vivo]
-    if: always() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && (github.event_name == 'schedule' || inputs.alvo == 'tudo')
+    # `!cancelled()`, e não `always()`: cancelar a rodada precisa parar este job também.
+    if: ${{ !cancelled() && github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && (github.event_name == 'schedule' || inputs.alvo == 'tudo') }}
     runs-on: [self-hosted, Windows, zylos-noturno]
     timeout-minutes: 90
     defaults:
@@ -245,7 +268,22 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
+      # A agenda pode sair atrasada e os jobs esperam na fila do runner: a hora vale no começo
+      # de cada job. À mão (workflow_dispatch) roda a qualquer hora.
+      - name: É de madrugada?
+        id: noite
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          $hora = [DateTime]::UtcNow.AddHours(-3).Hour
+          if ($env:EVENTO -eq 'schedule' -and $hora -ge 7 -and $hora -lt 23) {
+            Write-Output "::warning::Fora da madrugada (${hora}h em Brasilia): pulado para poupar o PC."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=nao'
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'rodar=sim'
+          }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.noite.outputs.rodar == 'sim'
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC.
         with:
@@ -253,17 +291,20 @@ jobs:
         env:
           HOME: ${{ runner.temp }}
       - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        if: steps.noite.outputs.rodar == 'sim'
         run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-orcamento"
       - name: Gateway e daemon de release
+        if: steps.noite.outputs.rodar == 'sim'
         run: cargo build -j 1 --release -p zylos-gateway -p zylos-daemon
       - name: Medir e comparar com o orçamento
+        if: steps.noite.outputs.rodar == 'sim'
         run: >-
           cargo run -q -j 1 -p xtask -- orcamento
           --gateway "$env:CARGO_TARGET_DIR\release\zylos-gateway.exe"
           --daemon "$env:CARGO_TARGET_DIR\release\zylos-daemon.exe"
           --tsv "$env:RUNNER_TEMP\orcamento.tsv"
       - name: Resumo
-        if: always()
+        if: ${{ always() && steps.noite.outputs.rodar == 'sim' }}
         run: |
           if (Test-Path "$env:RUNNER_TEMP\orcamento.tsv") {
             "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
@@ -271,7 +312,7 @@ jobs:
             "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: ${{ always() && steps.noite.outputs.rodar == 'sim' }}
         with:
           name: orcamento-${{ github.run_id }}
           path: ${{ runner.temp }}/orcamento.tsv
@@ -337,12 +378,22 @@ jobs:
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       MODELO: ${{ matrix.modelo }}
+      # Cada ligação passa de 2 GB de RAM; sem limite, a memória do PC acaba (23/12/2026).
+      CARGO_BUILD_JOBS: "2"
     steps:
-      - name: Tem chave e modelo?
+      # A hora vale no começo de cada job: a agenda pode sair atrasada e a fila do runner demora.
+      # À mão (workflow_dispatch) roda a qualquer hora.
+      - name: Tem chave e modelo, e é de madrugada?
         id: pronto
+        env:
+          EVENTO: ${{ github.event_name }}
         run: |
+          hora=$(( ($(date -u +%-H) + 21) % 24 ))
           if [ -z "$CHAVE" ] || [ -z "$MODELO" ]; then
             echo "::warning::${{ matrix.provedor }}: sem segredo ou sem variável de modelo; teste ao vivo pulado."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENTO" = schedule ] && [ "$hora" -ge 7 ] && [ "$hora" -lt 23 ]; then
+            echo "::warning::começou às ${hora}h de Brasília, fora da madrugada: pulado para não pesar no PC."
             echo "rodar=nao" >> "$GITHUB_OUTPUT"
           else
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
@@ -419,8 +470,8 @@ jobs:
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
-          # As dependências compilam em paralelo; a ligação dos exemplos com até
-          # 12 rustc ao mesmo tempo falha no PC com "crate X required to be
+          # Duas tarefas por vez (CARGO_BUILD_JOBS). A ligação dos exemplos em
+          # paralelo às vezes falha no PC com "crate X required to be
           # available in rlib format" (o crate muda a cada vez; com -j 1 passa,
           # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
           cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
@@ -447,7 +498,13 @@ jobs:
           motivo="rodada completa (${{ github.event_name }})"
           if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 7 ]; then
             motivo="rodada completa (sem base)"
-            base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)"
+            # Noite com job pulado pela hora também termina verde: só vale como base a que
+            # guardou o resultado de todos os modelos.
+            base=""
+            while read -r noite sha; do
+              guardados="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$noite/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("noturno-"))] | length' 2>/dev/null || true)"
+              if [ "$guardados" = "${{ strategy.job-total }}" ]; then base="$sha"; break; fi
+            done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=20" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2>/dev/null || true)
             if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
               motivo="rodada completa (cargo xtask casos falhou)"
               if casos="$(cargo xtask casos --desde "$base" 2>casos.err)"; then
@@ -553,6 +610,7 @@ jobs:
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
