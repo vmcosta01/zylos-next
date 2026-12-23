@@ -239,7 +239,8 @@ fn explicar_erro(erro: &ValidationError) -> String {
                 .flatten()
                 .map(|o| o.as_str().map_or_else(|| o.to_string(), str::to_string))
                 .collect();
-            format!("deve ser um de: {}", lista.join(", "))
+            let veio: String = erro.instance.to_string().chars().take(60).collect();
+            format!("{veio} não serve; deve ser um de: {}", lista.join(", "))
         }
         ValidationErrorKind::MinLength { limit } => {
             format!("é curto demais: mínimo de {limit} caracteres")

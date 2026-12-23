@@ -209,3 +209,15 @@ fn nome_desconhecido_nao_e_tocado() {
         })
     );
 }
+
+#[test]
+fn valor_fora_da_lista_mostra_o_que_veio_e_o_que_serve() {
+    let esquema = json!({
+        "type": "object",
+        "properties": {"modo": {"type": "string", "enum": ["claro", "escuro"]}}
+    });
+    assert_eq!(
+        mensagem(&esquema, json!({"modo": "azul"})),
+        "/modo: \"azul\" não serve; deve ser um de: claro, escuro"
+    );
+}
