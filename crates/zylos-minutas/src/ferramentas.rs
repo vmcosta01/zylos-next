@@ -113,6 +113,7 @@ fn perfil_marcar() -> Perfil {
                             "risco": {"type": "string", "enum": ["alto", "medio", "baixo"]},
                             "problema": {"type": "string"},
                             "base": {"type": "string", "description": "Artigo, súmula ou tema com o nome da lei; vazio sem certeza."},
+                            "base_diz": {"type": "string", "description": "O que o artigo diz, com umas dez palavras da própria lei. Sem isso, ou se o artigo não disser isso, a base não entra no contrato."},
                             "acao": {"type": "string", "enum": ["trocar", "incluir", "excluir", "comentar"]},
                             "sugestao": {"type": "string"},
                             "alternativa": {"type": "string"}

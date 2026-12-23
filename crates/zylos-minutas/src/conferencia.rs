@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use regex::Regex;
 use serde::Serialize;
+use zylos_juridico::normas::sem_acento;
 use zylos_juridico::vencidas::procurar;
 use zylos_juridico::verificar::{verificar, Acervo, Veredito};
 use zylos_word::edicao::{Acao, Pedido};
@@ -91,8 +92,8 @@ fn padrao_da_palavra(palavra: &str) -> String {
         .collect()
 }
 
-/// Só fica na base, e vai escrito no contrato em nome do advogado, o que o acervo confirma. O resto
-/// vira aviso.
+/// Só fica na base, e vai escrito no contrato em nome do advogado, o artigo que existe no acervo e
+/// diz o que o modelo falou que ele diz. O resto vira aviso, com o texto da lei.
 fn conferir_base(
     ponto: &mut Ponto,
     acervo: &Acervo,
@@ -102,13 +103,19 @@ fn conferir_base(
     let mut confirmadas = Vec::new();
     let mut caiu = false;
     for item in verificar(&ponto.base, acervo).itens {
+        let sustenta = acervo
+            .texto(&item)
+            .is_some_and(|lei| diz(lei, &ponto.base_diz));
         let citado = item.citacao.texto;
         let motivo = match item.veredito {
             Veredito::Confirmada { trecho } => {
                 let trecho = trecho.split_whitespace().collect::<Vec<_>>().join(" ");
-                leis.push(format!("cláusula {}, {citado}: {trecho}", ponto.clausula));
-                confirmadas.push(citado);
-                continue;
+                if sustenta {
+                    leis.push(format!("cláusula {}, {citado}: {trecho}", ponto.clausula));
+                    confirmadas.push(citado);
+                    continue;
+                }
+                format!("a base {citado:?} parece tratar de outra coisa (a lei diz: {trecho})")
             }
             Veredito::Inexistente { motivo } => format!("a base {citado:?} não existe ({motivo})"),
             Veredito::ForaDoCorpus { motivo } | Veredito::ForaDaVigencia { motivo } => {
@@ -132,6 +139,23 @@ fn conferir_base(
             ));
         }
     }
+}
+
+/// Pelo menos três palavras de peso, e metade das ditas, estão no artigo.
+fn diz(lei: &str, dito: &str) -> bool {
+    let (lei, dito) = (radicais(lei), radicais(dito));
+    let achadas = dito.intersection(&lei).count();
+    achadas >= 3 && achadas * 2 >= dito.len()
+}
+
+/// O começo das palavras de quatro letras ou mais, sem acento: "devolução" e "devolver" contam
+/// como a mesma.
+fn radicais(texto: &str) -> HashSet<String> {
+    sem_acento(texto)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| p.chars().count() >= 4)
+        .map(|p| p.chars().take(5).collect())
+        .collect()
 }
 
 fn conferir_vencidas(ponto: &Ponto, avisos: &mut Vec<String>) {
@@ -252,6 +276,7 @@ mod testes {
             risco,
             problema: "pesa.".into(),
             base: String::new(),
+            base_diz: String::new(),
             acao,
             sugestao: sugestao.into(),
             alternativa: String::new(),
@@ -309,9 +334,14 @@ mod testes {
     }
 
     #[test]
-    fn base_que_nao_existe_sai() {
+    fn so_fica_a_base_que_existe_e_diz_isso() {
         let artigos: Vec<(String, String)> = (1..=2_046)
-            .map(|n| (n.to_string(), format!("texto do artigo {n}")))
+            .map(|n| {
+                (
+                    n.to_string(),
+                    format!("Artigo {n}: a prestação de serviço não passa de quatro anos."),
+                )
+            })
             .collect();
         let artigos = artigos
             .iter()
@@ -320,22 +350,33 @@ mod testes {
         let acervo = Acervo::de_memoria(vec![("codigo-civil", artigos)]);
         let mut certo = ponto("dez anos", Risco::Alto, Acao::Trocar, "quatro anos");
         certo.base = "art. 598 do Código Civil".into();
+        certo.base_diz = "não se pode convencionar serviços por mais de quatro anos".into();
+        let mut outro_assunto = ponto("vinte por cento", Risco::Medio, Acao::Trocar, "2%");
+        outro_assunto.base = "art. 412 do Código Civil".into();
+        outro_assunto.base_diz = "a multa não pode exceder a obrigação principal".into();
         let mut errado = ponto("foro é", Risco::Baixo, Acao::Trocar, "tribunal é");
         errado.base = "art. 9.999 do Código Civil".into();
-        let c = conferida(vec![certo, errado], Some(&acervo));
+        let c = conferida(vec![certo, outro_assunto, errado], Some(&acervo));
         let bases: Vec<_> = c.revisao.pontos.iter().map(|p| p.base.as_str()).collect();
-        assert_eq!(bases, ["art. 598 do Código Civil", ""], "{:?}", c.avisos);
+        assert_eq!(
+            bases,
+            ["art. 598 do Código Civil", "", ""],
+            "{:?}",
+            c.avisos
+        );
         assert_eq!(c.leis.len(), 1, "{:?}", c.leis);
         assert!(
             c.leis[0].starts_with("cláusula 1, art. 598 do Código Civil: "),
             "{:?}",
             c.leis
         );
-        assert!(
-            c.avisos.iter().any(|a| a.contains("não existe")),
-            "{:?}",
-            c.avisos
-        );
+        for motivo in ["tratar de outra coisa", "não existe"] {
+            assert!(
+                c.avisos.iter().any(|a| a.contains(motivo)),
+                "{motivo}: {:?}",
+                c.avisos
+            );
+        }
     }
 
     #[test]

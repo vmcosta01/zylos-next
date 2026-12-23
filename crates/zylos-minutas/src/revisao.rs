@@ -24,6 +24,9 @@ pub struct Ponto {
     pub problema: String,
     #[serde(default)]
     pub base: String,
+    /// O que o artigo da base diz, com as palavras dele: é como se confere que ele trata disto.
+    #[serde(default)]
+    pub base_diz: String,
     /// Sem ação dita, vale trocar; sem redação, a conferência baixa para comentar.
     #[serde(default = "trocar")]
     pub acao: Acao,
@@ -80,6 +83,7 @@ Para cada problema, monte um ponto:
 - risco: alto (nulo, faz perder muito dinheiro ou direito, ou prende o lado sem saída), medio ou baixo;
 - problema: uma frase sobre o que acontece com o lado;
 - base: só artigo de lei, súmula ou tema de que você tem certeza, com o nome da lei; sem certeza, vazia; problema só comercial não precisa de base; nunca invente;
+- base_diz: o que esse artigo diz, com as palavras da própria lei (umas dez palavras); se você não lembra delas, deixe base e base_diz vazias;
 - acao: trocar, incluir, excluir ou comentar;
 - sugestao: em trocar, o texto que entra no lugar do trecho, e só dele; em incluir, a cláusula nova, sem número, que entra depois do parágrafo do trecho; em excluir (sai o parágrafo inteiro) e em comentar (não há redação a propor), vazia;
 - alternativa: segunda redação, mais fácil de a outra parte aceitar, que ainda protege o lado.
@@ -90,7 +94,7 @@ Não aponte cláusula válida e normal de mercado, nem a que favorece o lado (no
 const SEM_LADO: &str = "Ninguém disse o lado. Escolha o mais provável de quem pediu (em geral quem recebeu o contrato pronto e, na dúvida, a parte com mais obrigações), escreva a escolha e o porquê em premissa e siga, sem perguntar.";
 
 const FORMA: &str = r#"Responda SÓ um objeto JSON com esta forma:
-{"lado":"...","premissa":"...","resumo":"...","pontos":[{"clausula":"3.1","trecho":"...","risco":"alto","problema":"...","base":"...","acao":"trocar","sugestao":"...","alternativa":"..."}]}"#;
+{"lado":"...","premissa":"...","resumo":"...","pontos":[{"clausula":"3.1","trecho":"...","risco":"alto","problema":"...","base":"...","base_diz":"...","acao":"trocar","sugestao":"...","alternativa":"..."}]}"#;
 
 /// O lado defendido, como vai na instrução.
 pub fn lado_do_pedido(lado: Option<&str>) -> String {

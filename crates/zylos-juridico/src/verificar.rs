@@ -226,6 +226,33 @@ impl Acervo {
         self.refs.get(&(id.to_string(), chave.to_string()))
     }
 
+    /// O texto inteiro do artigo que a conferência confirmou.
+    pub fn texto(&self, item: &Item) -> Option<&str> {
+        let norma = self.normas.get(item.norma_id.as_deref()?)?;
+        let chave = normalizar_artigo(item.citacao.artigo.as_deref()?);
+        let texto = variantes_milhar(&chave).iter().find_map(|v| norma.get(v))?;
+        Some(texto)
+    }
+
+    /// Lei sem apelido na tabela, achada pelo número: "Lei 13.966/2019" é a norma `lei-13966`.
+    fn id_pelo_numero(&self, nome: &str) -> Option<String> {
+        let nome = nome.to_lowercase();
+        let depois = &nome[nome.find("lei")? + "lei".len()..];
+        let tipo = if depois.contains("complementar") {
+            "lc"
+        } else {
+            "lei"
+        };
+        let numero: String = depois
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .filter(char::is_ascii_digit)
+            .collect();
+        let id = format!("{tipo}-{numero}");
+        self.normas.contains_key(&id).then_some(id)
+    }
+
     /// Acervo montado na memória (testes, ou um acervo vindo de outro lugar).
     pub fn de_memoria(normas: Vec<(&str, Vec<(&str, &str)>)>) -> Self {
         let normas = normas
@@ -390,7 +417,7 @@ fn veredito_do_artigo(
     ano_fatos: Option<i32>,
 ) -> (Option<String>, Veredito) {
     let bruto = c.norma.as_deref().unwrap_or_default();
-    let Some(id) = resolver_alias(bruto) else {
+    let Some(id) = resolver_alias(bruto).or_else(|| acervo.id_pelo_numero(bruto)) else {
         return (None, fora(format!("norma não reconhecida: \"{bruto}\"")));
     };
     let Some(mapa) = acervo.normas.get(&id) else {
@@ -836,5 +863,15 @@ mod tests {
         assert_eq!(a.linhas_invalidas(), [("cdc.jsonl".to_string(), 2)]);
         assert_eq!(verificar("", &a).linhas_invalidas, 1);
         Ok(())
+    }
+
+    #[test]
+    fn lei_sem_apelido_e_achada_pelo_numero_e_da_o_texto() {
+        let acervo = Acervo::de_memoria(vec![("lei-13966", vec![("2", "Circular em dez dias.")])]);
+        let r = verificar("art. 2º da Lei nº 13.966/2019", &acervo);
+        assert_eq!(r.itens[0].norma_id.as_deref(), Some("lei-13966"));
+        assert_eq!(acervo.texto(&r.itens[0]), Some("Circular em dez dias."));
+        let outra = verificar("art. 2º da Lei Complementar 13.966/2019", &acervo);
+        assert_eq!(acervo.texto(&outra.itens[0]), None);
     }
 }
