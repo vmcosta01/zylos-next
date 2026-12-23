@@ -25,6 +25,7 @@ mod autoinicio;
 mod automatizar;
 mod autos;
 mod avaliar;
+mod banca_juridica;
 mod canais;
 mod caso;
 mod citacoes;
@@ -360,6 +361,8 @@ enum Commands {
     Jurisprudencia(jurisprudencia::ArgsJurisprudencia),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
+    /// Mede respostas de um modelo em processos fictícios com gabarito
+    BancaJuridica(banca_juridica::ArgsBancaJuridica),
     /// Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
     Prescricao(prescricao::ArgsPrescricao),
     /// Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
@@ -569,6 +572,7 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Processo(_)
             | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
+            | Commands::BancaJuridica(_)
             | Commands::Prescricao(_)
             | Commands::Sustenta(_)
   | Commands::DjenParte(_)
@@ -697,6 +701,7 @@ async fn principal() -> Result<()> {
         Commands::Sustenta(a) => {
             std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
         }
+        Commands::BancaJuridica(a) => banca_juridica::rodar(a)?,
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
