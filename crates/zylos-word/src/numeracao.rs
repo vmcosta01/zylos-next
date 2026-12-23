@@ -98,9 +98,8 @@ impl Numeracao {
             if elemento.attr("w:type").as_deref() != Some("paragraph") {
                 continue;
             }
-            let id = match elemento.attr("w:styleId") {
-                Some(id) => id,
-                None => continue,
+            let Some(id) = elemento.attr("w:styleId") else {
+                continue;
             };
             let nome = elemento
                 .filho("w:name")
@@ -139,16 +138,14 @@ impl Numeracao {
             if elemento.nome != "w:num" {
                 continue;
             }
-            let numid = match elemento.attr("w:numId") {
-                Some(id) => id,
-                None => continue,
+            let Some(numid) = elemento.attr("w:numId") else {
+                continue;
             };
-            let abstrata = match elemento
+            let Some(abstrata) = elemento
                 .filho("w:abstractNumId")
                 .and_then(|a| a.attr("w:val"))
-            {
-                Some(a) => a,
-                None => continue,
+            else {
+                continue;
             };
             let mut niveis = niveis_de(numbering, &abstrata);
             let mut inicios = BTreeMap::new();
@@ -156,12 +153,11 @@ impl Numeracao {
                 if sobreposicao.nome != "w:lvlOverride" {
                     continue;
                 }
-                let ilvl = match sobreposicao
+                let Some(ilvl) = sobreposicao
                     .attr("w:ilvl")
                     .and_then(|v| v.parse::<usize>().ok())
-                {
-                    Some(i) => i,
-                    None => continue,
+                else {
+                    continue;
                 };
                 if let Some(inicio) = sobreposicao
                     .filho("w:startOverride")
@@ -189,10 +185,9 @@ impl Numeracao {
 
     fn cadeia_estilo(&self, ppr: Option<&Elemento>) -> Vec<String> {
         let mut cadeia = Vec::new();
-        let mut atual = ppr.and_then(|p| valor(p, "w:pStyle"));
-        if atual.is_none() {
-            atual = self.padrao.clone();
-        }
+        let mut atual = ppr
+            .and_then(|p| valor(p, "w:pStyle"))
+            .or_else(|| self.padrao.clone());
         let mut passos = 0;
         while let Some(id) = atual {
             if passos >= 20 || cadeia.contains(&id) {
@@ -206,16 +201,15 @@ impl Numeracao {
     }
 
     fn nivel_por_estilo(&self, numid: &str, cadeia: &[String]) -> usize {
-        if let Some(lista) = self.listas.get(numid) {
-            for (ilvl, nivel) in &lista.niveis {
-                if let Some(estilo) = &nivel.estilo {
-                    if cadeia.contains(estilo) {
-                        return *ilvl;
-                    }
-                }
-            }
-        }
-        0
+        let Some(lista) = self.listas.get(numid) else {
+            return 0;
+        };
+        let do_estilo = |nivel: &Nivel| nivel.estilo.as_ref().is_some_and(|e| cadeia.contains(e));
+        lista
+            .niveis
+            .iter()
+            .find(|(_, nivel)| do_estilo(nivel))
+            .map_or(0, |(ilvl, _)| *ilvl)
     }
 }
 

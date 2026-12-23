@@ -3,7 +3,7 @@
 **Versão:** 1.0
 **Data:** 2026-12-18
 **Fase:** F64 (porte das rotinas jurídicas do CÓRTEX) e F66 (melhorias)
-**Componentes:** `crates/zylos-juridico`, `apps/zylos-cli` (`citacoes.rs` e os subcomandos jurídicos), `apps/zylos-gateway` (`intencao.rs`)
+**Componentes:** `crates/zylos-juridico`, `crates/zylos-word`, `crates/zylos-minutas`, `apps/zylos-cli` (`citacoes.rs` e os subcomandos jurídicos), `apps/zylos-gateway` (`intencao.rs`)
 **Status:** [TRACKRECORD](../docs/TRACKRECORD.md)
 
 ---
@@ -17,6 +17,9 @@
 - **Conferência de citações (F64.1).** `zylos citacoes <arquivo|->` confere artigo e súmula contra
   o acervo de normas local, sem rede e sem modelo. Sai com 1 quando alguma citação aponta artigo
   que não existe (🔴), para servir de portão antes de mandar uma peça.
+- **Contratos em Word (F83).** `zylos contrato` e as ferramentas `contrato.*` dos bots leem,
+  comparam, marcam e montam contratos em .docx. As marcas saem no nome de `--autor` ou
+  `ZYLOS_AUTOR_MARCAS`. Sem `ZYLOS_CORPUS_LEIS`, o relatório avisa que nenhuma base foi conferida.
 
 ## 2. O acervo de normas
 

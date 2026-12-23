@@ -36,3 +36,13 @@ começam com "." ficam de fora. Linha que não é JSON válido fica de fora e é
 A negativa só vale com a norma completa. Vira ⚠️: acervo abaixo de 100 verbetes, norma abaixo da
 linha de base, constituição estadual ou lei orgânica (edições datadas), artigo na faixa da norma
 que esta substituiu (CPC/1973, CC/1916, Lei 8.666) e súmula ausente da compilação.
+
+## Regras vencidas (F83.5)
+
+`src/vencidas.rs` guarda as regras de contratos, sociedades e família que mudaram há pouco tempo,
+cada uma com a regra de hoje, a fonte oficial e a data em que foi conferida. `verificar` acusa a
+frase que ainda ensina a regra antiga (🟠 REGRA VENCIDA). É busca por palavras, sem modelo: frase
+escrita de um jeito incomum pode passar. O aviso não muda o código de saída de `zylos citacoes`.
+
+Para acrescentar uma regra: um item em `REGRAS`, com o que acusa e o que salva, e frases dos dois
+tipos em `tests/dados/regras-vencidas.txt`.

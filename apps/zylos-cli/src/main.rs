@@ -28,6 +28,7 @@ mod avaliar;
 mod canais;
 mod caso;
 mod citacoes;
+mod contrato;
 mod contexto;
 mod decisor;
 mod desinstalar;
@@ -354,6 +355,8 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Lê, compara, revisa e monta contratos em Word (.docx), sem rede e sem modelo
+    Contrato(contrato::ArgsContrato),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
     Processo(processo::ArgsProcesso),
     /// Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
@@ -566,6 +569,7 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Portao(_)
  | Commands::Decisor(_)
             | Commands::Citacoes(_)
+            | Commands::Contrato(_)
  | Commands::Processo(_)
             | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
@@ -691,6 +695,7 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
+        Commands::Contrato(a) => contrato::rodar(a)?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
         Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,

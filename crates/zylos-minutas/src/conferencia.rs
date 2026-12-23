@@ -1,0 +1,322 @@
+//! Confere a revisão que o modelo fez antes de alguém usar (F83.4): o trecho existe no contrato, a
+//! base existe na lei e a redação sugerida não usa regra vencida. O que não passa vira aviso.
+
+use std::collections::HashSet;
+
+use regex::Regex;
+use serde::Serialize;
+use zylos_juridico::vencidas::procurar;
+use zylos_juridico::verificar::{verificar, Acervo, Veredito};
+use zylos_word::edicao::{Acao, Pedido};
+
+use crate::revisao::{Ponto, Revisao};
+
+/// A revisão depois da conferência, com o que uma pessoa ainda precisa olhar.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Conferida {
+    pub revisao: Revisao,
+    pub avisos: Vec<String>,
+}
+
+/// Confere cada ponto e põe os de risco alto primeiro.
+pub fn conferir(mut revisao: Revisao, contrato: &str, acervo: Option<&Acervo>) -> Conferida {
+    let mut avisos = Vec::new();
+    if acervo.is_none() && revisao.pontos.iter().any(|p| !p.base.trim().is_empty()) {
+        avisos.push("sem acervo de leis: nenhuma base foi conferida".to_string());
+    }
+    for ponto in &mut revisao.pontos {
+        if let Some(acervo) = acervo {
+            conferir_base(ponto, acervo, &mut avisos);
+        }
+        conferir_vencidas(ponto, &mut avisos);
+        conferir_trecho(ponto, contrato, &mut avisos);
+        ajustar_acao(ponto);
+    }
+    revisao.pontos.sort_by_key(|p| p.risco);
+    Conferida { revisao, avisos }
+}
+
+/// Sem lugar certo no contrato, a sugestão fica só no relatório.
+fn conferir_trecho(ponto: &mut Ponto, contrato: &str, avisos: &mut Vec<String>) {
+    let achados = achar(contrato, &ponto.trecho);
+    if let [unico] = achados.as_slice() {
+        ponto.trecho = unico.to_string();
+        return;
+    }
+    let motivo = match achados.len() {
+        0 => "não achei o trecho no contrato".to_string(),
+        n => format!("o trecho aparece {n} vezes no contrato"),
+    };
+    avisos.push(format!(
+        "cláusula {}: {motivo}; a sugestão ficou só no relatório",
+        ponto.clausula
+    ));
+    if !ponto.sugestao.trim().is_empty() {
+        ponto.problema = format!("{} Redação sugerida: {}", ponto.problema, ponto.sugestao);
+    }
+    ponto.acao = Acao::Comentar;
+    ponto.trecho.clear();
+}
+
+/// Onde o trecho aparece, sem ligar para espaços repetidos nem para o tipo das aspas. Não passa de
+/// um parágrafo para outro.
+fn achar<'c>(contrato: &'c str, trecho: &str) -> Vec<&'c str> {
+    let palavras: Vec<String> = trecho.split_whitespace().map(padrao_da_palavra).collect();
+    if palavras.is_empty() {
+        return Vec::new();
+    }
+    let Ok(padrao) = Regex::new(&palavras.join(r"[^\S\n]+")) else {
+        return Vec::new();
+    };
+    padrao.find_iter(contrato).map(|m| m.as_str()).collect()
+}
+
+fn padrao_da_palavra(palavra: &str) -> String {
+    palavra
+        .chars()
+        .map(|c| match c {
+            '"' | '\u{201c}' | '\u{201d}' => "[\"\u{201c}\u{201d}]".to_string(),
+            '\'' | '\u{2018}' | '\u{2019}' => "['\u{2018}\u{2019}]".to_string(),
+            c => regex::escape(&c.to_string()),
+        })
+        .collect()
+}
+
+fn conferir_base(ponto: &mut Ponto, acervo: &Acervo, avisos: &mut Vec<String>) {
+    let citado = format!("{} {}", ponto.base, ponto.problema);
+    for item in verificar(&citado, acervo).itens {
+        match item.veredito {
+            Veredito::Inexistente { motivo } => {
+                avisos.push(format!(
+                    "cláusula {}: a base citada não existe ({motivo}); a base foi retirada",
+                    ponto.clausula
+                ));
+                ponto.base.clear();
+                return;
+            }
+            Veredito::ForaDoCorpus { motivo } => avisos.push(format!(
+                "cláusula {}: conferir a base na fonte ({motivo})",
+                ponto.clausula
+            )),
+            _ => {}
+        }
+    }
+}
+
+fn conferir_vencidas(ponto: &Ponto, avisos: &mut Vec<String>) {
+    let texto = format!("{}\n{}\n{}", ponto.base, ponto.sugestao, ponto.alternativa);
+    for vencida in procurar(&texto, None) {
+        avisos.push(format!(
+            "cláusula {}: a sugestão usa regra vencida: {}. Hoje: {} ({})",
+            ponto.clausula, vencida.trecho, vencida.hoje, vencida.fonte
+        ));
+    }
+}
+
+/// A ação que cabe com o que o modelo escreveu.
+fn ajustar_acao(ponto: &mut Ponto) {
+    let sem_texto = ponto.sugestao.trim().is_empty();
+    match ponto.acao {
+        Acao::Trocar if sem_texto || ponto.sugestao == ponto.trecho => ponto.acao = Acao::Comentar,
+        Acao::Incluir if sem_texto => ponto.acao = Acao::Comentar,
+        Acao::Excluir => ponto.sugestao.clear(),
+        _ => {}
+    }
+}
+
+/// As mudanças para marcar no Word. Dois pontos no mesmo trecho: só o primeiro muda o texto, o
+/// segundo comenta.
+pub fn pedidos(revisao: &Revisao) -> Vec<Pedido> {
+    let mut vistos = HashSet::new();
+    revisao
+        .pontos
+        .iter()
+        .filter(|p| !p.trecho.is_empty())
+        .map(|p| {
+            let acao = if vistos.insert(p.trecho.as_str()) {
+                p.acao
+            } else {
+                Acao::Comentar
+            };
+            Pedido {
+                acao,
+                trecho: p.trecho.clone(),
+                texto: p.sugestao.clone(),
+                comentario: comentario(p),
+                numerar: acao == Acao::Incluir,
+            }
+        })
+        .collect()
+}
+
+fn comentario(ponto: &Ponto) -> String {
+    let mut texto = format!("Risco {}: {}", ponto.risco.nome(), ponto.problema);
+    for (rotulo, parte) in [("Base", &ponto.base), ("Segunda opção", &ponto.alternativa)] {
+        if !parte.trim().is_empty() {
+            texto.push_str(&format!(" {rotulo}: {parte}"));
+        }
+    }
+    texto
+}
+
+/// O relatório para uma pessoa ler, em Markdown.
+pub fn relatorio(c: &Conferida) -> String {
+    let mut saida = String::new();
+    saida.push_str(&format!("**Lado:** {}\n", c.revisao.lado));
+    if !c.revisao.premissa.is_empty() {
+        saida.push_str(&format!("**Premissa:** {}\n", c.revisao.premissa));
+    }
+    if !c.revisao.resumo.is_empty() {
+        saida.push_str(&format!("{}\n", c.revisao.resumo));
+    }
+    for (indice, ponto) in c.revisao.pontos.iter().enumerate() {
+        saida.push_str(&format!(
+            "\n### {}. Cláusula {}: risco {}\n",
+            indice + 1,
+            ponto.clausula,
+            ponto.risco.nome()
+        ));
+        saida.push_str(&format!("{}\n", ponto.problema));
+        for (rotulo, texto) in [
+            ("Hoje diz", &ponto.trecho),
+            ("Sugestão", &ponto.sugestao),
+            ("Segunda opção", &ponto.alternativa),
+            ("Base", &ponto.base),
+        ] {
+            if !texto.trim().is_empty() {
+                saida.push_str(&format!("- {rotulo}: {texto}\n"));
+            }
+        }
+    }
+    if !c.avisos.is_empty() {
+        saida.push_str("\n**Conferir:**\n");
+        for aviso in c.avisos.iter() {
+            saida.push_str(&format!("- {}\n", aviso));
+        }
+    }
+    saida
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::revisao::Risco;
+
+    const CONTRATO: &str = "A multa é de \u{201c}vinte  por cento\u{201d} do preço.\nO prazo é de dez anos.\nO foro é Vitória. O foro muda.";
+
+    fn ponto(trecho: &str, risco: Risco, acao: Acao, sugestao: &str) -> Ponto {
+        Ponto {
+            clausula: "1".into(),
+            trecho: trecho.into(),
+            risco,
+            problema: "pesa.".into(),
+            base: String::new(),
+            acao,
+            sugestao: sugestao.into(),
+            alternativa: String::new(),
+        }
+    }
+
+    fn conferida(pontos: Vec<Ponto>, acervo: Option<&Acervo>) -> Conferida {
+        let revisao = Revisao {
+            lado: "a contratada".into(),
+            pontos,
+            ..Revisao::default()
+        };
+        conferir(revisao, CONTRATO, acervo)
+    }
+
+    #[test]
+    fn o_trecho_volta_como_esta_no_contrato() {
+        let c = conferida(
+            vec![
+                ponto("dez anos", Risco::Baixo, Acao::Trocar, "um ano"),
+                ponto(
+                    "de \"vinte por cento\" do",
+                    Risco::Alto,
+                    Acao::Trocar,
+                    "de 2% do",
+                ),
+            ],
+            None,
+        );
+        let trechos: Vec<_> = c.revisao.pontos.iter().map(|p| p.trecho.as_str()).collect();
+        assert_eq!(
+            trechos,
+            ["de \u{201c}vinte  por cento\u{201d} do", "dez anos"]
+        );
+        assert_eq!(c.avisos, [] as [&str; 0]);
+    }
+
+    #[test]
+    fn sem_lugar_certo_a_sugestao_nao_vai_para_o_word() {
+        let c = conferida(
+            vec![
+                ponto("cláusula inventada", Risco::Alto, Acao::Trocar, "outra"),
+                ponto("O foro", Risco::Alto, Acao::Trocar, "O tribunal"),
+                ponto("preço. O prazo", Risco::Alto, Acao::Trocar, "x"),
+            ],
+            None,
+        );
+        assert!(pedidos(&c.revisao).is_empty());
+        assert_eq!(c.avisos.len(), 3);
+        assert!(c.avisos[1].contains("aparece 2 vezes"), "{}", c.avisos[1]);
+        assert!(relatorio(&c).contains("Redação sugerida: outra"));
+    }
+
+    #[test]
+    fn base_que_nao_existe_sai() {
+        let artigos: Vec<(String, String)> = (1..=2_046)
+            .map(|n| (n.to_string(), format!("texto do artigo {n}")))
+            .collect();
+        let artigos = artigos
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .collect();
+        let acervo = Acervo::de_memoria(vec![("codigo-civil", artigos)]);
+        let mut certo = ponto("dez anos", Risco::Alto, Acao::Trocar, "quatro anos");
+        certo.base = "art. 598 do Código Civil".into();
+        let mut errado = ponto("foro é", Risco::Baixo, Acao::Trocar, "tribunal é");
+        errado.base = "art. 9.999 do Código Civil".into();
+        let c = conferida(vec![certo, errado], Some(&acervo));
+        let bases: Vec<_> = c.revisao.pontos.iter().map(|p| p.base.as_str()).collect();
+        assert_eq!(bases, ["art. 598 do Código Civil", ""], "{:?}", c.avisos);
+        assert!(
+            c.avisos.iter().any(|a| a.contains("não existe")),
+            "{:?}",
+            c.avisos
+        );
+    }
+
+    #[test]
+    fn regra_vencida_na_sugestao_vira_aviso() {
+        let c = conferida(
+            vec![ponto(
+                "dez anos",
+                Risco::Alto,
+                Acao::Trocar,
+                "Mudar o contrato social da limitada exige três quartos do capital social",
+            )],
+            None,
+        );
+        assert!(
+            c.avisos.iter().any(|a| a.contains("regra vencida")),
+            "{:?}",
+            c.avisos
+        );
+    }
+
+    #[test]
+    fn dois_pontos_no_mesmo_trecho_mudam_o_texto_uma_vez() {
+        let c = conferida(
+            vec![
+                ponto("dez anos", Risco::Alto, Acao::Trocar, "um ano"),
+                ponto("dez anos", Risco::Medio, Acao::Trocar, "dois anos"),
+                ponto("O foro muda", Risco::Baixo, Acao::Trocar, ""),
+            ],
+            None,
+        );
+        let acoes: Vec<_> = pedidos(&c.revisao).iter().map(|p| p.acao).collect();
+        assert_eq!(acoes, [Acao::Trocar, Acao::Comentar, Acao::Comentar]);
+    }
+}

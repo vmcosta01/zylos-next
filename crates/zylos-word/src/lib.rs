@@ -9,6 +9,7 @@ pub mod diferenca;
 pub mod edicao;
 pub mod leitura;
 mod marcar;
+pub mod novo;
 pub mod numeracao;
 pub mod pacote;
 pub mod resolver;
