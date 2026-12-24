@@ -19883,6 +19883,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-motor"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "zylos-panel"
 version = "1.0.0"
 dependencies = [

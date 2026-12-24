@@ -1,0 +1,15 @@
+[package]
+name = "zylos-motor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Motor de inferência próprio do nosso Qwen4 (F68.4/F81, Fase 3): leitor de GGUF, armário de especialistas com gravação segura, cache, planejador da placa."
+
+[dependencies]
+sha2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

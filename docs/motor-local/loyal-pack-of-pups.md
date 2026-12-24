@@ -43,20 +43,41 @@ respostas. Isso bate com a queda de 23% no IFBench. O outro modelo do mesmo auto
 1. **Rotação antes de comprimir**: entra na busca de bits (Fase 5) como opção para qualquer número de bits, não só
    ternário. Na comunidade há o mesmo truque em 3 bits (ITQ3_S, arXiv 2603.27914), com qualidade perto de 16 bits.
 2. **Conta direto nos pesos comprimidos, com a entrada girada**: entra no motor (Fase 3, tarefa 3) ao lado do Q4_K.
-3. **Engram ternária**: é o ganho mais claro. A tabela é só consulta (sem conta de matriz), sai de 10 GB em 4 bits
-   para 4,4 GB, e cabe na RAM em vez de depender do SSD. Vale medir a perda dela isolada.
+3. **Engram ternária**: cai de 11,5 GB em 4 bits para 4,4 GB e caberia na RAM, mas o erro por linha sobe de 7,6%
+   para 43,2% (medição no PC, abaixo). Só as respostas dizem se compensa: fica como teste, não como decisão.
 4. **Ternário só nos especialistas pouco usados**: a "reserva em 2 bits" da 68.5 pode usar esse formato, mantendo os
    especialistas mais usados em 4 bits.
 5. **Não adotar o Pack of Pups como base**: a perda medida (KLD 0,55) está muito longe do nosso critério, e o plano diz
    que "melhor" só vale se ganhar na mesma régua.
 
-## Teste proposto no PC (quando liberado)
+## Medição no PC (24/12): os mesmos pesos em vários formatos
 
-1. Baixar o Pack of Pups inteiro (16 GB, Apache-2.0) e, do Qwen4 original, só os arquivos de uma camada.
-2. Conta de peso, sem rodar o modelo: para a mesma camada, comparar o erro do ternário girado contra o nosso Q4_K_M e
-   contra um 3 bits girado, por especialista. Diz quanto cada formato perde antes de existir o motor.
-3. Engram: comparar a tabela ternária com a original em 4 bits, linha por linha.
-4. Quando o motor ler esse formato (Fase 3), rodar o alarme de 32 palavras e a KLD em 512 perguntas, em português e
+Conta sobre os pesos, sem gerar texto: 16 dos 256 especialistas da camada 0 do Qwen4 original em 16 bits, comparados
+com cada formato. Detalhes e CSVs em [`medicoes/2026-12-24-formatos/`](medicoes/2026-12-24-formatos/README.md).
+
+| Formato | Bits por peso | Erro relativo nos pesos |
+| --- | --- | --- |
+| QUASAR Q4_K_M (o nosso 4 bits; é treinado com quantização, então mistura formato e treino) | 4,33 | 8,3% |
+| 3 bits com rotação (simulado) | 3,13 | 18,7% |
+| 3 bits sem rotação (simulado) | 3,13 | 20,8% |
+| QUASAR Q2_K_XL | 2,56 | 27,7% |
+| Pack of Pups | 2,16 | 38,6% |
+| Ternário puro com rotação (simulado) | 1,66 | 43,4% |
+
+**A receita deles, lida nos pesos:** não há sinal de novo treino dos pesos ternários. Depois da rotação, em cada
+bloco de 256 eles zeram os 84 menores e guardam só o sinal dos outros; nenhum sinal foi trocado em relação ao
+ternário de menor erro nas 8 matrizes da camada 0 (a tabela Engram é 99,6% igual a ele). As escalas e o passo de 2
+bits compensam depois. Com o mesmo tamanho, um ajuste nosso errou menos (33,9%), então a receita pode ser melhorada.
+
+**Conclusão até aqui:** não trocar tudo por ternário. A rotação vale a pena (reduz o erro quase sem custo, mais nos
+especialistas difíceis) e o candidato mais promissor é 3 bits com rotação. Erro nos pesos ainda não é qualidade de
+resposta: falta gerar texto.
+
+## Próximos testes
+
+1. Quando o motor ler esse formato (Fase 3), rodar o alarme de 32 palavras e a KLD em 512 perguntas, em português e
    inglês, contra o Q4_K_M e o 16 bits.
-5. O Loyal 6GB fica como referência de motor (o patch), não como modelo para nós: é denso, 27B de pesos ativos, lento
+2. Rodar o Qwen4 com a tabela Engram ternária e, separado, com 3 bits e rotação nos especialistas, comparando as
+   respostas com o nosso 4 bits pelo alarme.
+3. O Loyal 6GB fica como referência de motor (o patch), não como modelo para nós: é denso, 27B de pesos ativos, lento
    na CPU do PC e não cabe na folga da placa.

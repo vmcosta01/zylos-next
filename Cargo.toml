@@ -70,6 +70,7 @@ members = [
     "crates/zylos-risco-comando",
     "crates/zylos-decisor",
     "crates/zylos-gabarito",
+    "crates/zylos-motor",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
     "crates/zylos-sandbox",

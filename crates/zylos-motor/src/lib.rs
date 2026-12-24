@@ -1,0 +1,10 @@
+//! Motor de inferência próprio do nosso Qwen4-35B-A3B (Fase 3 do plano
+//! `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`; tarefas em
+//! `docs/motor-local/f81-fase3-tarefas.md`).
+//! - [`gguf`]: leitor de GGUF v3 por posição no arquivo, sem carregar os tensores.
+//! - [`armario`]: arquivo de especialistas com manifesto, SHA-256 e gravação segura (68.4 + 81.8).
+
+#![forbid(unsafe_code)]
+
+pub mod armario;
+pub mod gguf;
