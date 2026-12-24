@@ -237,7 +237,7 @@ fn hex_valor(b: u8) -> Option<u8> {
 }
 
 /// Aceita `ip` (porta 3918) ou `ip:porta`, com as mesmas regras de rede privada.
-pub fn convite_digitado(endereco: &str, codigo: &str) -> Result<(SocketAddr, String), ErroNucleo> {
+pub fn endereco_digitado(endereco: &str) -> Result<SocketAddr, ErroNucleo> {
     let texto = endereco.trim();
     if texto.is_empty() {
         return Err(erro_convite("endereço vazio"));
@@ -258,6 +258,12 @@ pub fn convite_digitado(endereco: &str, codigo: &str) -> Result<(SocketAddr, Str
     if !endereco_privado(addr.ip()) {
         return Err(erro_convite("endereço fora da rede privada"));
     }
+    Ok(addr)
+}
+
+/// [`endereco_digitado`] mais o código de 8 caracteres mostrado no PC.
+pub fn convite_digitado(endereco: &str, codigo: &str) -> Result<(SocketAddr, String), ErroNucleo> {
+    let addr = endereco_digitado(endereco)?;
     let codigo = normalizar_codigo(codigo);
     if codigo.len() != 8 {
         return Err(erro_convite("código precisa ter 8 caracteres"));

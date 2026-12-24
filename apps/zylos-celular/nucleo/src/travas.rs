@@ -65,7 +65,7 @@ impl Default for Ajustes {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Proibido {
     pub pacote: String,
     pub fixo: bool,

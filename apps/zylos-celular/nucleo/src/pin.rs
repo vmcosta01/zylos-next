@@ -159,6 +159,20 @@ impl<'a> Pin<'a> {
         self.guardar(&reg)
     }
 
+    /// Travado por erros demais; sem PIN criado, não.
+    pub fn travado(&self) -> Result<bool, ErroNucleo> {
+        match self.ler_registro() {
+            Ok(reg) => Ok(reg.travado || reg.erros >= MAX_ERROS),
+            Err(ErroNucleo::SemPin) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Travado e o PC ainda não sabe.
+    pub fn falta_avisar(&self) -> Result<bool, ErroNucleo> {
+        Ok(self.travado()? && !self.ler_registro()?.avisado)
+    }
+
     fn ler_registro(&self) -> Result<Registro, ErroNucleo> {
         let Some(bruto) = self.cofre.ler(PIN)? else {
             return Err(ErroNucleo::SemPin);

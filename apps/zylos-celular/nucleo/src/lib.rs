@@ -5,6 +5,7 @@ pub mod notificar;
 pub mod pareamento;
 pub mod pin;
 pub mod proxy;
+pub mod sessao;
 #[cfg(test)]
 mod teste;
 pub mod tls;
