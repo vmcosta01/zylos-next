@@ -510,6 +510,26 @@ pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>)
     (ficam, termos)
 }
 
+/// F50.10: nada do que o revisor escreveu sai com um termo da lista geral (F45.7). O texto é
+/// trocado, e não o achado tirado: um bloqueador continua bloqueando.
+pub fn tirar_proibidos(
+    mut achados: Vec<Achado>,
+    lista: &zylos_documentos::proibidos::Lista,
+) -> Vec<Achado> {
+    if lista.vazia() {
+        return achados;
+    }
+    for texto in achados
+        .iter_mut()
+        .flat_map(|a| [&mut a.texto, &mut a.evidencia])
+    {
+        if !lista.conferir(texto).is_empty() {
+            *texto = "(texto tirado: tinha um termo da lista de proibidos do repositório)".into();
+        }
+    }
+    achados
+}
+
 /// 54.8: a resposta é deste pedido e deste estado do código? A primeira linha não vazia tem de
 /// ser `arvore: <hash>` (ou `árvore:`, sem diferenciar maiúsculas) com o hash pedido. Devolve o
 /// resto do texto, para [`ler_resposta`]. `esperada` vazia = nada a exigir.
@@ -1044,6 +1064,32 @@ mod testes {
         assert_eq!(bajulacao("Desculpe a demora"), vec!["desculpe"]);
         assert!(bajulacao("desculpabilidade do teste").is_empty());
         assert!(bajulacao("o código ficou otimo").is_empty());
+    }
+
+    #[test]
+    fn termo_da_lista_geral_nao_sai_no_achado() {
+        let lista = zylos_documentos::proibidos::Lista::ler("Fulana de Tal\n");
+        let entrada = vec![
+            ach(
+                Gravidade::Bloqueador,
+                "src/a.rs",
+                1,
+                "let x = 1;",
+                "chave da FULANA de tal",
+            ),
+            ach(
+                Gravidade::Maior,
+                "src/a.rs",
+                2,
+                "let y = 2;",
+                "falta conferir",
+            ),
+        ];
+        let ficam = tirar_proibidos(entrada, &lista);
+        assert_eq!(ficam.len(), 2);
+        assert!(!ficam[0].texto.to_lowercase().contains("fulana"));
+        assert_eq!(ficam[0].evidencia, "let x = 1;");
+        assert_eq!(ficam[1].texto, "falta conferir");
     }
 
     #[test]

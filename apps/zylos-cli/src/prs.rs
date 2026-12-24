@@ -664,6 +664,7 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         abertos: Vec::new(),
         instrucoes,
         conteudos,
+        proibidos: ler_disco(zylos_prs::revisao::PROIBIDOS).unwrap_or_default(),
     };
     let (autor, _) = revisor.parecer(Papel::Autor, &pedido).await;
     let (auditor, _) = revisor.parecer(Papel::Auditor, &pedido).await;

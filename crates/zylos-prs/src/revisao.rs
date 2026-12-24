@@ -192,7 +192,14 @@ pub struct PedidoRevisao {
     /// citações dos achados. Só vai ao revisor na releitura (F78.8), mascarado.
     #[serde(skip)]
     pub conteudos: Vec<(String, String)>,
+    /// F50.10: a lista geral de termos proibidos (F45.7, [`PROIBIDOS`]), lida da base. O que o
+    /// revisor escreve vai para um comentário público.
+    #[serde(skip)]
+    pub proibidos: String,
 }
+
+/// Onde fica a lista geral de termos proibidos do repositório.
+pub const PROIBIDOS: &str = ".github/proibidos.sha256";
 
 impl PedidoRevisao {
     /// Chave do veredito (F58.9): o mesmo head sobre outra base é outra revisão.
@@ -812,6 +819,7 @@ mod testes {
             abertos: vec![],
             instrucoes: vec![],
             conteudos: Vec::new(),
+            proibidos: String::new(),
             arquivos: vec![ArquivoMudado {
                 caminho: "src/lib.rs".to_string(),
                 adicionadas: 10,

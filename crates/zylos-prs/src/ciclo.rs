@@ -926,7 +926,11 @@ async fn rodar_dentro(
                         }
                         None => Vec::new(),
                     };
+                    let proibidos = repo
+                        .ler_no_commit(&base, revisao::PROIBIDOS)
+                        .unwrap_or_default();
                     let pedido = PedidoRevisao {
+                        proibidos,
                         numero: pr.numero,
                         titulo: pr.titulo.clone(),
                         sha: pr.sha.clone(),

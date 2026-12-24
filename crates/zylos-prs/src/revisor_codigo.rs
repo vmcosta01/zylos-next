@@ -252,6 +252,8 @@ fn ancorar(pedido: &PedidoRevisao, leitura: Leitura) -> Leitura {
             achados::resumo(&a)
         );
     }
+    let proibidos = zylos_documentos::proibidos::Lista::ler(&pedido.proibidos);
+    let achados = achados::tirar_proibidos(achados, &proibidos);
     Leitura::Revisado {
         achados,
         resolvidos,
@@ -548,6 +550,7 @@ mod testes {
             diff: "+let x = 1;\n-let y = 2;\n".into(),
             instrucoes: vec![],
             conteudos: Vec::new(),
+            proibidos: String::new(),
             abertos: vec![(
                 "id-1".into(),
                 Achado {
