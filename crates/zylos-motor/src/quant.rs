@@ -99,17 +99,13 @@ pub fn f16_para_f32(h: u16) -> f32 {
             // Zero (com sinal).
             f32::from_bits(sinal << 31)
         } else {
-            // Subnormal: normaliza a mantissa até o primeiro bit 1.
-            let mut m = fracao;
-            let mut desloc = 0u32;
-            while m & 1 == 0 {
-                m >>= 1;
-                desloc += 1;
+            // Subnormal: valor = fração × 2^-24 (exato em f32).
+            let valor = fracao as f32 * f32::from_bits(0x3380_0000); // 2^-24
+            if sinal == 1 {
+                -valor
+            } else {
+                valor
             }
-            // O valor é m * 2^(-24 - desloc) * 2^1 (expoente implícito 1).
-            // Representa como 1.m * 2^(-14 - desloc) com m normalizado.
-            let bits = (sinal << 31) | ((0x3C - 14 - desloc) << 23) | ((m << 13) & 0x7F_FF_FF);
-            f32::from_bits(bits)
         }
     } else {
         // Normal: expoente deslocado de 127 para 15, mantissa deslocada.
@@ -120,61 +116,38 @@ pub fn f16_para_f32(h: u16) -> f32 {
 
 /// Converte um `f32` para `f16` (bits), arredondando para o par mais próximo.
 pub fn f32_para_f16(x: f32) -> u16 {
-    if x.is_nan() {
-        return 0x7E00;
-    }
     let bits = x.to_bits();
     let sinal = ((bits >> 16) & 0x8000) as u16;
-    let expoente = ((bits >> 23) & 0xFF) as i32;
-    let fracao = bits & 0x7F_FF_FF;
-
-    if expoente == 0xFF {
-        // Infinito.
+    if x.is_nan() {
+        return sinal | 0x7E00;
+    }
+    let abs = x.abs();
+    if abs >= 65520.0 {
+        // 65520 já arredonda para infinito em f16.
         return sinal | 0x7C00;
     }
-
-    let expoente_f16 = expoente - 127 + 15;
-    if expoente_f16 >= 31 {
-        // Estouro: vira infinito.
-        return sinal | 0x7C00;
+    if abs < f32::from_bits(0x3880_0000) {
+        // Abaixo de 2^-14: subnormal (ou zero). abs × 2^24 é exato e < 1024;
+        // 1024 vira o menor normal (0x0400), que é o resultado certo.
+        let q = (abs * f32::from_bits(0x4B80_0000)).round_ties_even(); // 2^24
+        return sinal | q as u16;
     }
-    if expoente_f16 <= 0 {
-        // Subnormal ou zero.
-        if expoente_f16 < -10 {
-            return sinal;
-        }
-        // Desloca a mantissa (com bit implícito) para a posição subnormal.
-        let mut m = fracao | 0x80_00_00;
-        let desloc = (1 - expoente_f16) as u32;
-        m >>= desloc;
-        // Arredonda para o par mais próximo, desempatando para o par.
-        let resto = (fracao << (24 - desloc)) & ((1u32 << (desloc - 1)) - 1);
-        let meio = 1u32 << (desloc - 1);
-        if resto > meio || (resto == meio && (m & 1) == 1) {
-            m += 1;
-        }
-        if m >= 0x400 {
-            // Transbordou para o menor normal.
-            return sinal | 0x0400;
-        }
-        return sinal | (m as u16);
-    }
-
-    // Normal: mantém expoente e arredonda a mantissa para 10 bits.
-    let mut m = fracao >> 13;
-    let resto = fracao & 0x1FFF;
+    let expoente = ((bits >> 23) & 0xFF) as i32 - 127 + 15;
+    let mantissa = bits & 0x7F_FFFF;
+    let mut m = mantissa >> 13;
+    let resto = mantissa & 0x1FFF;
     if resto > 0x1000 || (resto == 0x1000 && (m & 1) == 1) {
         m += 1;
     }
-    if m >= 0x400 {
-        // Transbordou para o próximo expoente (mantissa volta a zero).
-        let novo_expoente = expoente_f16 + 1;
-        if novo_expoente >= 31 {
-            return sinal | 0x7C00;
-        }
-        return sinal | ((novo_expoente as u16) << 10);
+    let mut e = expoente as u32;
+    if m == 0x400 {
+        m = 0;
+        e += 1;
     }
-    sinal | ((expoente_f16 as u16) << 10) | (m as u16)
+    if e >= 31 {
+        return sinal | 0x7C00;
+    }
+    sinal | ((e as u16) << 10) | m as u16
 }
 
 /// Lê um `f16` little-endian de uma fatia de 2 bytes.
@@ -357,4 +330,314 @@ pub fn quantizar_q8k(x: &[f32]) -> Result<Vec<BlocoQ8K>, ErroQuant> {
         blocos.push(bloco);
     }
     Ok(blocos)
+}
+
+#[cfg(test)]
+mod testes {
+    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "teste")]
+
+    use super::*;
+
+    // Converte um `f32` para os bits de um `f16` little-endian.
+    fn f16_bytes(x: f32) -> [u8; 2] {
+        f32_para_f16(x).to_le_bytes()
+    }
+
+    #[test]
+    fn f16_para_f32_valores_conhecidos() {
+        // 1.0 = 0x3C00
+        assert_eq!(f16_para_f32(0x3C00), 1.0);
+        // -2.0 = 0xC000
+        assert_eq!(f16_para_f32(0xC000), -2.0);
+        // 65504 = 0x7BFF (maior valor normal)
+        assert_eq!(f16_para_f32(0x7BFF), 65504.0);
+        // Infinito positivo = 0x7C00
+        assert!(f16_para_f32(0x7C00).is_infinite());
+        assert!(f16_para_f32(0x7C00) > 0.0);
+        // Infinito negativo = 0xFC00
+        assert!(f16_para_f32(0xFC00).is_infinite());
+        assert!(f16_para_f32(0xFC00) < 0.0);
+        // NaN = 0x7E00
+        assert!(f16_para_f32(0x7E00).is_nan());
+        // Zero positivo e negativo
+        assert_eq!(f16_para_f32(0x0000), 0.0);
+        assert_eq!(f16_para_f32(0x8000).to_bits(), 0x8000_0000);
+    }
+
+    #[test]
+    fn f16_para_f32_subnormal() {
+        // 0x0001 ≈ 2^-14 = 5.9604645e-8
+        let v = f16_para_f32(0x0001);
+        assert!((v - 5.9604645e-8).abs() < 1e-15, "v = {v}");
+        // 0x0002 ≈ 2 * 2^-14
+        let v2 = f16_para_f32(0x0002);
+        assert!((v2 - 2.0 * 5.9604645e-8).abs() < 1e-15, "v2 = {v2}");
+        // Subnormal negativo
+        let vn = f16_para_f32(0x8001);
+        assert!(vn < 0.0);
+        assert!((vn.abs() - 5.9604645e-8).abs() < 1e-15, "vn = {vn}");
+    }
+
+    #[test]
+    fn f32_para_f16_valores_conhecidos() {
+        assert_eq!(f32_para_f16(1.0), 0x3C00);
+        assert_eq!(f32_para_f16(-2.0), 0xC000);
+        assert_eq!(f32_para_f16(65504.0), 0x7BFF);
+        assert_eq!(f32_para_f16(f32::INFINITY), 0x7C00);
+        assert_eq!(f32_para_f16(f32::NEG_INFINITY), 0xFC00);
+        assert_eq!(f32_para_f16(f32::NAN), 0x7E00);
+        assert_eq!(f32_para_f16(0.0), 0x0000);
+        assert_eq!(f32_para_f16(-0.0), 0x8000);
+    }
+
+    #[test]
+    fn f16_ida_e_volta_0_1() {
+        // 0.1 em f16 é 0x2E66 (arredondado para o par mais próximo).
+        let bits = f32_para_f16(0.1);
+        assert_eq!(bits, 0x2E66);
+        let de_volta = f16_para_f32(bits);
+        // O valor de volta é o f16 mais próximo de 0.1, não 0.1 exato.
+        assert!((de_volta - 0.1).abs() < 1e-4, "de_volta = {de_volta}");
+        // Ida e volta a partir do f16: deve ser estável.
+        assert_eq!(f32_para_f16(de_volta), bits);
+    }
+
+    #[test]
+    fn f16_ida_e_volta_varios() {
+        for &x in &[0.5f32, -1.5, 3.25, 100.0, -0.001, 65504.0, 1.0] {
+            let bits = f32_para_f16(x);
+            assert_eq!(f32_para_f16(f16_para_f32(bits)), bits, "x = {x}");
+        }
+    }
+
+    #[test]
+    fn q8_0_bloco_montado_a_mao() {
+        // d = 0.5 (0x3800), qs = 0..31 com sinais: 1, -1, 2, -2, ...
+        let mut bytes = Vec::with_capacity(34);
+        bytes.extend_from_slice(&f16_bytes(0.5));
+        for i in 0..32i8 {
+            // Sinal alternado: par positivo, ímpar negativo.
+            let q = if i % 2 == 0 { i } else { -i };
+            bytes.push(q as u8);
+        }
+        let mut saida = [0.0f32; 32];
+        desquantizar(TipoQuant::Q8_0, &bytes, &mut saida).unwrap();
+        for (i, &v) in saida.iter().enumerate() {
+            let esperado = 0.5 * (if i % 2 == 0 { i as f32 } else { -(i as f32) });
+            assert_eq!(v, esperado, "posição {i}");
+        }
+    }
+
+    #[test]
+    fn q8_0_dois_blocos() {
+        // Dois blocos: primeiro d=1.0, segundo d=2.0.
+        let mut bytes = Vec::with_capacity(68);
+        bytes.extend_from_slice(&f16_bytes(1.0));
+        bytes.extend_from_slice(&[1u8; 32]);
+        bytes.extend_from_slice(&f16_bytes(2.0));
+        bytes.extend_from_slice(&[2u8; 32]);
+        let mut saida = [0.0f32; 64];
+        desquantizar(TipoQuant::Q8_0, &bytes, &mut saida).unwrap();
+        assert!(saida[..32].iter().all(|&v| v == 1.0));
+        assert!(saida[32..].iter().all(|&v| v == 4.0));
+    }
+
+    #[test]
+    fn q4k_scales_j_maior_ou_igual_4() {
+        // Sub-bloco s = 4 (j = 2, nibbles baixos → y[128..160]):
+        // sc = (q[8] & 0xF) | ((q[0] >> 6) << 4). Com q[0] = 0xC0 e q[8] = 0x21: 1 | 48 = 49.
+        // Sub-bloco s = 5 (nibbles altos → y[160..192]): sc = (q[9] & 0xF) | ((q[1] >> 6) << 4) = 0.
+        let mut bytes = Vec::with_capacity(144);
+        bytes.extend_from_slice(&f16_bytes(1.0)); // d
+        bytes.extend_from_slice(&f16_bytes(0.0)); // dmin
+        let mut scales = [0u8; 12];
+        scales[0] = 0xC0;
+        scales[8] = 0x21;
+        bytes.extend_from_slice(&scales);
+        bytes.extend_from_slice(&[0x11u8; 128]); // qs: nibbles 1 e 1
+        let mut saida = [0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        assert_eq!(saida[0], 0.0); // sc0 = q[0] & 63 = 0
+        assert_eq!(saida[128], 49.0);
+        assert_eq!(saida[160], 0.0);
+    }
+
+    #[test]
+    fn q4k_com_dmin() {
+        // d = 1.0, dmin = 0.5, scales[0] = 2, scales[4] = 3 (m1).
+        // qs = 0x11: nibble baixo = 1, nibble alto = 1.
+        // y[0] = 1 * 2 * 1 - 0.5 * 3 = 2 - 1.5 = 0.5
+        let mut bytes = Vec::with_capacity(144);
+        bytes.extend_from_slice(&f16_bytes(1.0)); // d
+        bytes.extend_from_slice(&f16_bytes(0.5)); // dmin
+        let mut scales = [0u8; 12];
+        scales[0] = 2;
+        scales[4] = 3;
+        bytes.extend_from_slice(&scales);
+        bytes.extend_from_slice(&[0x11u8; 128]);
+        let mut saida = [0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        assert_eq!(saida[0], 0.5);
+    }
+
+    #[test]
+    fn quantizar_q8k_zeros() {
+        let x = vec![0.0f32; 256];
+        let blocos = quantizar_q8k(&x).unwrap();
+        assert_eq!(blocos.len(), 1);
+        assert_eq!(blocos[0].d, 0.0);
+        assert!(blocos[0].qs.iter().all(|&q| q == 0));
+        assert!(blocos[0].bsums.iter().all(|&s| s == 0));
+    }
+
+    #[test]
+    fn quantizar_q8k_erro_tamanho() {
+        let x = vec![0.0f32; 100];
+        assert_eq!(
+            quantizar_q8k(&x),
+            Err(ErroQuant::NaoMultiplo {
+                tamanho: 100,
+                bloco: 256,
+            })
+        );
+    }
+
+    #[test]
+    fn desquantizar_erro_nao_multiplo() {
+        let mut saida = [0.0f32; 32];
+        assert_eq!(
+            desquantizar(TipoQuant::Q8_0, &[0u8; 33], &mut saida),
+            Err(ErroQuant::NaoMultiplo {
+                tamanho: 33,
+                bloco: 34,
+            })
+        );
+    }
+
+    #[test]
+    fn desquantizar_erro_tamanho_saida() {
+        let mut saida = [0.0f32; 31];
+        assert_eq!(
+            desquantizar(TipoQuant::Q8_0, &[0u8; 34], &mut saida),
+            Err(ErroQuant::Tamanho {
+                esperado: 32,
+                recebido: 31,
+            })
+        );
+    }
+
+    #[test]
+    fn desquantizar_erro_tamanho_q4k() {
+        let mut saida = [0.0f32; 255];
+        assert_eq!(
+            desquantizar(TipoQuant::Q4K, &[0u8; 144], &mut saida),
+            Err(ErroQuant::Tamanho {
+                esperado: 256,
+                recebido: 255,
+            })
+        );
+    }
+
+    #[test]
+    fn tipo_quant_de_ggml() {
+        assert_eq!(TipoQuant::de_ggml(8), Some(TipoQuant::Q8_0));
+        assert_eq!(TipoQuant::de_ggml(12), Some(TipoQuant::Q4K));
+        assert_eq!(TipoQuant::de_ggml(14), Some(TipoQuant::Q6K));
+        assert_eq!(TipoQuant::de_ggml(0), None);
+        assert_eq!(TipoQuant::de_ggml(99), None);
+    }
+
+    #[test]
+    fn tipo_quant_tamanhos() {
+        assert_eq!(TipoQuant::Q8_0.pesos_por_bloco(), 32);
+        assert_eq!(TipoQuant::Q8_0.bytes_por_bloco(), 34);
+        assert_eq!(TipoQuant::Q4K.pesos_por_bloco(), 256);
+        assert_eq!(TipoQuant::Q4K.bytes_por_bloco(), 144);
+        assert_eq!(TipoQuant::Q6K.pesos_por_bloco(), 256);
+        assert_eq!(TipoQuant::Q6K.bytes_por_bloco(), 210);
+    }
+    #[test]
+    fn q4k_escalas_dos_quatro_primeiros_sub_blocos() {
+        // Sub-blocos 0..4 usam q[s] & 63: y[0..32] → 1, y[32..64] → 2, y[64..96] → 3, y[96..128] → 4.
+        let mut bytes = Vec::with_capacity(144);
+        bytes.extend_from_slice(&f16_bytes(1.0));
+        bytes.extend_from_slice(&f16_bytes(0.0));
+        let mut scales = [0u8; 12];
+        scales[..4].copy_from_slice(&[1, 2, 3, 4]);
+        bytes.extend_from_slice(&scales);
+        bytes.extend_from_slice(&[0x11u8; 128]);
+        let mut saida = [0.0f32; 256];
+        desquantizar(TipoQuant::Q4K, &bytes, &mut saida).unwrap();
+        assert_eq!(
+            [saida[0], saida[32], saida[64], saida[96]],
+            [1.0, 2.0, 3.0, 4.0]
+        );
+    }
+
+    /// Monta um bloco Q6_K: ql e qh repetidos, escalas dadas, d dado.
+    fn bloco_q6k(ql: u8, qh: u8, escalas: [i8; 16], d: f32) -> Vec<u8> {
+        let mut b = vec![ql; 128];
+        b.extend_from_slice(&[qh; 64]);
+        b.extend(escalas.iter().map(|&e| e.to_le_bytes()[0]));
+        b.extend_from_slice(&f16_bytes(d));
+        b
+    }
+
+    #[test]
+    fn q6k_valores_constantes() {
+        let mut saida = [0.0f32; 256];
+        // ql = 0x55 e qh = 0: todo q = 5 − 32 = −27.
+        desquantizar(
+            TipoQuant::Q6K,
+            &bloco_q6k(0x55, 0, [1; 16], 1.0),
+            &mut saida,
+        )
+        .unwrap();
+        assert!(saida.iter().all(|&v| v == -27.0));
+        // qh = 0xFF: os 2 bits altos valem 3, q = 5 | 48 = 53 − 32 = 21; com d = 2 → 42.
+        desquantizar(
+            TipoQuant::Q6K,
+            &bloco_q6k(0x55, 0xFF, [1; 16], 2.0),
+            &mut saida,
+        )
+        .unwrap();
+        assert!(saida.iter().all(|&v| v == 42.0));
+    }
+
+    #[test]
+    fn q6k_escala_de_cada_grupo_de_16() {
+        let mut escalas = [0i8; 16];
+        for (i, e) in escalas.iter_mut().enumerate() {
+            *e = i as i8 + 1;
+        }
+        let mut saida = [0.0f32; 256];
+        desquantizar(
+            TipoQuant::Q6K,
+            &bloco_q6k(0x55, 0, escalas, 1.0),
+            &mut saida,
+        )
+        .unwrap();
+        // Cada grupo de 16 pesos usa a escala seguinte, em ordem.
+        for g in 0..16 {
+            assert_eq!(saida[16 * g], -27.0 * (g as f32 + 1.0), "grupo {g}");
+            assert_eq!(saida[16 * g + 15], -27.0 * (g as f32 + 1.0), "grupo {g}");
+        }
+    }
+
+    #[test]
+    fn quantizar_q8k_segue_o_ggml() {
+        // Como no ggml: iscale = −127 / max (max com sinal), d = 1 / iscale.
+        let x: Vec<f32> = (0..256).map(|i| (i as f32 - 100.0) / 10.0).collect();
+        let b = &quantizar_q8k(&x).unwrap()[0];
+        let max = 15.5f32; // maior |x| é o último (155/10), positivo
+        assert!((b.d - (-max / 127.0)).abs() < 1e-6);
+        for (i, &v) in x.iter().enumerate() {
+            let volta = b.d * f32::from(b.qs[i]);
+            assert!(
+                (volta - v).abs() <= max / 127.0,
+                "posição {i}: {volta} vs {v}"
+            );
+        }
+        assert_eq!(b.qs[255], -127);
+    }
 }

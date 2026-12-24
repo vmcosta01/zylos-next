@@ -92,6 +92,8 @@ pub enum Cenario {
     DSalvar,
     /// Restaura o estado do slot salvo e envia a segunda pergunta.
     DRestaurar,
+    /// Vários agentes pedindo ao mesmo tempo (servidor com `-np n`).
+    E,
 }
 
 impl Cenario {
@@ -103,6 +105,7 @@ impl Cenario {
             "C" => Some(Self::C),
             "D-salvar" => Some(Self::DSalvar),
             "D-restaurar" => Some(Self::DRestaurar),
+            "E" => Some(Self::E),
             _ => None,
         }
     }
@@ -213,15 +216,24 @@ async fn post_simples(
     corpo: &serde_json::Value,
 ) -> Option<String> {
     let mut requisicao = cliente.post(url).json(corpo);
-    if let Some(chave) = &alvo.chave {
+    if let Some(chave) = alvo.chave.as_deref().filter(|c| !c.is_empty()) {
         requisicao = requisicao.bearer_auth(chave);
     }
     match requisicao.send().await {
         Ok(resposta) => {
-            if resposta.status().is_success() {
+            let estado = resposta.status();
+            if estado.is_success() {
                 None
             } else {
-                Some(format!("HTTP {}", resposta.status()))
+                // O corpo traz a causa (ex.: slot inexistente, pasta de slots não configurada).
+                let texto: String = resposta
+                    .text()
+                    .await
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect();
+                Some(format!("HTTP {estado}: {texto}"))
             }
         }
         Err(erro) => Some(erro.to_string()),
@@ -243,6 +255,8 @@ pub async fn rodar(
         Cenario::DRestaurar => {
             rodar_d_restaurar(cliente, alvo, contexto_tokens, arquivo_slot).await
         }
+        // Dois agentes por padrão; para outro número use `rodar_simultaneas`.
+        Cenario::E => rodar_simultaneas(cliente, alvo, 2, contexto_tokens).await.0,
     }
 }
 
@@ -254,7 +268,9 @@ async fn rodar_a_b(
     contexto_tokens: usize,
 ) -> Vec<Passo> {
     let mut passos = Vec::new();
-    let historico = primeira(contexto_tokens, "A");
+    // Semente própria por cenário: A e B não aproveitam o cache um do outro.
+    let semente = if cenario == Cenario::A { "A" } else { "B" };
+    let historico = primeira(contexto_tokens, semente);
     let (passo1, primeira_resposta) = enviar_e_registrar(
         cliente,
         alvo,
@@ -522,6 +538,7 @@ pub fn resumo_markdown(passos: &[Passo]) -> String {
             Cenario::C => "C",
             Cenario::DSalvar => "D-salvar",
             Cenario::DRestaurar => "D-restaurar",
+            Cenario::E => "E",
         };
         saida.push_str(&format!(
             "| {} | {} | {} | {} | {} | {} | {} | {} |\n",
@@ -561,4 +578,292 @@ pub fn resumo_markdown(passos: &[Passo]) -> String {
         saida.push_str(&format!("- Cenário {}: {}\n", nome, conclusao));
     }
     saida
+}
+
+/// Roda duas rodadas de perguntas simultâneas para `n` agentes distintos
+/// usando o mesmo motor, medindo a vazão da segunda rodada.
+///
+/// A variante `E` da enum `Cenario` (pedidos ao mesmo tempo) deve ser
+/// acrescentada ao módulo antes de usar esta função.
+pub async fn rodar_simultaneas(
+    cliente: &zylos_pensar::reqwest::Client,
+    alvo: &Alvo,
+    n: usize,
+    contexto_tokens: usize,
+) -> (Vec<Passo>, f64) {
+    let mut passos: Vec<Passo> = Vec::new();
+
+    // Rodada 1: `n` conversas diferentes, enviadas ao mesmo tempo.
+    let mut futures = Vec::with_capacity(n);
+    for i in 1..=n {
+        let semente = format!("agente-{i}");
+        let mensagens = primeira(contexto_tokens, &semente);
+        let corpo = corpo_conversa(alvo, &mensagens, 256, Some((i - 1) as u32));
+        let cliente = cliente.clone();
+        let alvo = alvo.clone();
+        futures.push(async move {
+            let resultado = enviar_corpo(&cliente, &alvo, &corpo).await;
+            (i, resultado)
+        });
+    }
+
+    let mut respostas: Vec<(usize, Tempos)> = Vec::new();
+    for (i, resultado) in futures::future::join_all(futures).await {
+        match resultado {
+            Ok((tempos, erro_fluxo)) => {
+                passos.push(Passo {
+                    cenario: Cenario::E,
+                    conversa: format!("agente-{i}"),
+                    pergunta: 1,
+                    contexto_tokens,
+                    tokens_relidos: tempos.tokens_entrada,
+                    tokens_cache: tempos.tokens_cache,
+                    ttft_ms: tempos.ttft_ms,
+                    total_ms: tempos.total_ms,
+                    erro: erro_fluxo,
+                });
+                respostas.push((i, tempos));
+            }
+            Err(erro) => {
+                passos.push(Passo {
+                    cenario: Cenario::E,
+                    conversa: format!("agente-{i}"),
+                    pergunta: 1,
+                    contexto_tokens,
+                    tokens_relidos: None,
+                    tokens_cache: None,
+                    ttft_ms: None,
+                    total_ms: 0.0,
+                    erro: Some(erro),
+                });
+            }
+        }
+    }
+
+    // Rodada 2: segunda pergunta, ao mesmo tempo, só para as que responderam.
+    let inicio = std::time::Instant::now();
+    let mut futures = Vec::with_capacity(respostas.len());
+    for (i, tempos) in &respostas {
+        let semente = format!("agente-{i}");
+        let mut mensagens = primeira(contexto_tokens, &semente);
+        mensagens.push(Mensagem::assistente(
+            &tempos.texto,
+            if tempos.raciocinio.is_empty() {
+                None
+            } else {
+                Some(tempos.raciocinio.clone())
+            },
+        ));
+        mensagens.push(Mensagem::usuario(
+            "Agora diga em uma frase qual ferramenta vem depois da ferramenta_002.",
+        ));
+        let corpo = corpo_conversa(alvo, &mensagens, 256, Some((i - 1) as u32));
+        let cliente = cliente.clone();
+        let alvo = alvo.clone();
+        futures.push(async move {
+            let resultado = enviar_corpo(&cliente, &alvo, &corpo).await;
+            (i, resultado)
+        });
+    }
+
+    let mut tokens_saida_total: u64 = 0;
+    for (i, resultado) in futures::future::join_all(futures).await {
+        match resultado {
+            Ok((tempos, erro_fluxo)) => {
+                tokens_saida_total += tempos.tokens_saida.unwrap_or(0);
+                passos.push(Passo {
+                    cenario: Cenario::E,
+                    conversa: format!("agente-{i}"),
+                    pergunta: 2,
+                    contexto_tokens,
+                    tokens_relidos: tempos.tokens_entrada,
+                    tokens_cache: tempos.tokens_cache,
+                    ttft_ms: tempos.ttft_ms,
+                    total_ms: tempos.total_ms,
+                    erro: erro_fluxo,
+                });
+            }
+            Err(erro) => {
+                passos.push(Passo {
+                    cenario: Cenario::E,
+                    conversa: format!("agente-{i}"),
+                    pergunta: 2,
+                    contexto_tokens,
+                    tokens_relidos: None,
+                    tokens_cache: None,
+                    ttft_ms: None,
+                    total_ms: 0.0,
+                    erro: Some(erro),
+                });
+            }
+        }
+    }
+
+    // As que falharam na rodada 1 geram um Passo de pergunta 2 sem resposta.
+    let respondidas: std::collections::HashSet<usize> = respostas.iter().map(|(i, _)| *i).collect();
+    for i in 1..=n {
+        if !respondidas.contains(&i) {
+            passos.push(Passo {
+                cenario: Cenario::E,
+                conversa: format!("agente-{i}"),
+                pergunta: 2,
+                contexto_tokens,
+                tokens_relidos: None,
+                tokens_cache: None,
+                ttft_ms: None,
+                total_ms: 0.0,
+                erro: Some("sem primeira resposta".to_string()),
+            });
+        }
+    }
+
+    let segundos = inicio.elapsed().as_secs_f64();
+    let vazao = if segundos > 0.0 && tokens_saida_total > 0 {
+        tokens_saida_total as f64 / segundos
+    } else {
+        0.0
+    };
+
+    (passos, vazao)
+}
+
+#[cfg(test)]
+mod testes {
+    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "teste")]
+
+    use super::*;
+
+    /// Alvo de teste com modelo fixo.
+    fn alvo_teste() -> Alvo {
+        Alvo {
+            endereco: "http://h:8080/v1".to_string(),
+            modelo: "modelo-teste".to_string(),
+            chave: None,
+        }
+    }
+
+    /// Passo de teste com valores padrão.
+    fn passo_teste(cenario: Cenario, pergunta: u32, contexto: usize) -> Passo {
+        Passo {
+            cenario,
+            conversa: "X".to_string(),
+            pergunta,
+            contexto_tokens: contexto,
+            tokens_relidos: None,
+            tokens_cache: None,
+            ttft_ms: None,
+            total_ms: 0.0,
+            erro: None,
+        }
+    }
+
+    #[test]
+    fn corpo_conversa_cache_prompt_true() {
+        let alvo = alvo_teste();
+        let mensagens = vec![Mensagem::usuario("olá")];
+        let corpo = corpo_conversa(&alvo, &mensagens, 256, None);
+        assert_eq!(corpo["cache_prompt"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn corpo_conversa_id_slot_so_com_some() {
+        let alvo = alvo_teste();
+        let mensagens = vec![Mensagem::usuario("olá")];
+        let sem_slot = corpo_conversa(&alvo, &mensagens, 256, None);
+        assert!(sem_slot.get("id_slot").is_none());
+        let com_slot = corpo_conversa(&alvo, &mensagens, 256, Some(3));
+        assert_eq!(com_slot["id_slot"], serde_json::json!(3));
+    }
+
+    #[test]
+    fn corpo_conversa_reasoning_content_so_com_raciocinio() {
+        let alvo = alvo_teste();
+        let mensagens = vec![
+            Mensagem::assistente("resposta", Some("raciocínio".to_string())),
+            Mensagem::assistente("sem raciocínio", None),
+            Mensagem::assistente("vazio", Some(String::new())),
+        ];
+        let corpo = corpo_conversa(&alvo, &mensagens, 256, None);
+        let mensagens_json = corpo["messages"].as_array().unwrap();
+        assert_eq!(
+            mensagens_json[0]["reasoning_content"],
+            serde_json::json!("raciocínio")
+        );
+        assert!(mensagens_json[1].get("reasoning_content").is_none());
+        assert!(mensagens_json[2].get("reasoning_content").is_none());
+    }
+
+    #[test]
+    fn corpo_conversa_stream_e_max_tokens() {
+        let alvo = alvo_teste();
+        let mensagens = vec![Mensagem::usuario("olá")];
+        let corpo = corpo_conversa(&alvo, &mensagens, 42, None);
+        assert_eq!(corpo["stream"], serde_json::json!(true));
+        assert_eq!(corpo["max_tokens"], serde_json::json!(42));
+        assert_eq!(corpo["model"], serde_json::json!("modelo-teste"));
+    }
+
+    #[test]
+    fn cenario_de_texto_todos() {
+        assert_eq!(Cenario::de_texto("A"), Some(Cenario::A));
+        assert_eq!(Cenario::de_texto("B"), Some(Cenario::B));
+        assert_eq!(Cenario::de_texto("C"), Some(Cenario::C));
+        assert_eq!(Cenario::de_texto("D-salvar"), Some(Cenario::DSalvar));
+        assert_eq!(Cenario::de_texto("D-restaurar"), Some(Cenario::DRestaurar));
+    }
+
+    #[test]
+    fn cenario_de_texto_invalido() {
+        assert_eq!(Cenario::de_texto("D"), None);
+        assert_eq!(Cenario::de_texto("a"), None);
+        assert_eq!(Cenario::de_texto(""), None);
+        assert_eq!(Cenario::de_texto("D-SALVAR"), None);
+    }
+
+    #[test]
+    fn raiz_do_servidor_com_v1_e_barra() {
+        assert_eq!(raiz_do_servidor("http://h:8080/v1/"), "http://h:8080");
+    }
+
+    #[test]
+    fn raiz_do_servidor_sem_v1() {
+        assert_eq!(raiz_do_servidor("http://h:8080"), "http://h:8080");
+    }
+
+    #[test]
+    fn raiz_do_servidor_com_barra() {
+        assert_eq!(raiz_do_servidor("http://h:8080/"), "http://h:8080");
+    }
+
+    #[test]
+    fn resumo_markdown_rele_so_o_fim() {
+        let mut passo2 = passo_teste(Cenario::A, 2, 10_000);
+        passo2.tokens_relidos = Some(500);
+        let resumo = resumo_markdown(&[passo2]);
+        assert!(resumo.contains("- Cenário A: relê só o fim"));
+    }
+
+    #[test]
+    fn resumo_markdown_rele_tudo() {
+        let mut passo2 = passo_teste(Cenario::B, 2, 10_000);
+        passo2.tokens_relidos = Some(9_000);
+        let resumo = resumo_markdown(&[passo2]);
+        assert!(resumo.contains("- Cenário B: relê tudo"));
+    }
+
+    #[test]
+    fn resumo_markdown_rele_parte() {
+        let mut passo2 = passo_teste(Cenario::C, 2, 10_000);
+        passo2.tokens_relidos = Some(3_000);
+        let resumo = resumo_markdown(&[passo2]);
+        assert!(resumo.contains("- Cenário C: relê parte"));
+    }
+
+    #[test]
+    fn resumo_markdown_passo_com_erro_aparece() {
+        let mut passo = passo_teste(Cenario::A, 1, 1_000);
+        passo.erro = Some("falhou".to_string());
+        let resumo = resumo_markdown(&[passo]);
+        assert!(resumo.contains("| A | X | 1 | 1000 | - | - | - | falhou |"));
+    }
 }

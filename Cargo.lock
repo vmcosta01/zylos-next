@@ -18914,6 +18914,7 @@ name = "zylos-bancada"
 version = "1.0.0"
 dependencies = [
  "clap",
+ "futures",
  "regex",
  "serde",
  "serde_json",
