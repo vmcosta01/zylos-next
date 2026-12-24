@@ -376,4 +376,79 @@ mod testes {
             assert!(s.logits.iter().all(|v| v.is_finite()));
         }
     }
+
+    #[test]
+    fn mesma_semente_reproduz_e_semente_diferente_diverge() {
+        let c = ConfigMini::pequena();
+        let ple = vec![0.1f32; c.dim_ple];
+        let rodar = |semente: u64| {
+            let m = Modelo::aleatorio(&c, semente);
+            let mut e = Estado::novo(&m);
+            let mut saida = None;
+            for (pos, tok) in [3usize, 7, 1].into_iter().enumerate() {
+                saida = Some(passo(&m, &mut e, tok, pos, Some(&ple)));
+            }
+            saida.expect("sem saída")
+        };
+        let a = rodar(42);
+        let b = rodar(42);
+        let d = rodar(43);
+        assert_eq!(a.logits, b.logits);
+        assert_eq!(a.marcas, b.marcas);
+        assert_ne!(a.logits, d.logits);
+    }
+
+    #[test]
+    fn erro_plantado_no_moe_da_camada_2() {
+        let c = ConfigMini::pequena();
+        let m = Modelo::aleatorio(&c, 42);
+        let mut e = Estado::novo(&m);
+        let ple = vec![0.1f32; c.dim_ple];
+        let mut e2 = Estado::novo(&m);
+        let mut m2 = Modelo::aleatorio(&c, 42);
+        m2.camadas[2].moe.compartilhado.porta[0] += 1.0;
+        let a = passo(&m, &mut e, 3, 0, Some(&ple));
+        let b = passo(&m2, &mut e2, 3, 0, Some(&ple));
+        let (i, _) = primeira_divergencia(&a.marcas, &b.marcas, 1e-6).expect("sem divergência");
+        assert_eq!(i, 5);
+        let desc = camada_da_marca(i, c.camadas);
+        assert!(desc.contains("camada 2"), "{desc}");
+        assert!(desc.contains("MoE"), "{desc}");
+    }
+
+    #[test]
+    fn erro_plantado_na_mistura_da_camada_0() {
+        let c = ConfigMini::pequena();
+        let m = Modelo::aleatorio(&c, 42);
+        let mut e = Estado::novo(&m);
+        let ple = vec![0.1f32; c.dim_ple];
+        let mut e2 = Estado::novo(&m);
+        let mut m2 = Modelo::aleatorio(&c, 42);
+        if let Mistura::Gdn(p) = &mut m2.camadas[0].mistura {
+            p.w_qkv[0] += 1.0;
+        } else {
+            panic!("camada 0 deveria ser GDN");
+        }
+        let a = passo(&m, &mut e, 3, 0, Some(&ple));
+        let b = passo(&m2, &mut e2, 3, 0, Some(&ple));
+        let (i, _) = primeira_divergencia(&a.marcas, &b.marcas, 1e-6).expect("sem divergência");
+        assert_eq!(i, 0);
+    }
+
+    #[test]
+    fn primeira_divergencia_iguais_e_nan() {
+        let a = vec![vec![1.0, 2.0], vec![3.0]];
+        assert_eq!(primeira_divergencia(&a, &a, 1e-6), None);
+        let b = vec![vec![1.0, 2.0], vec![f32::NAN]];
+        assert_eq!(primeira_divergencia(&a, &b, 1e-6).map(|(i, _)| i), Some(1));
+    }
+
+    #[test]
+    #[should_panic]
+    fn camada_com_ple_sem_emb_panica() {
+        let c = ConfigMini::pequena();
+        let m = Modelo::aleatorio(&c, 42);
+        let mut e = Estado::novo(&m);
+        let _ = passo(&m, &mut e, 3, 0, None);
+    }
 }
