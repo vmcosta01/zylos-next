@@ -69,7 +69,7 @@ impl Placar {
     /// Porcentagem das terminadas com falsa conclusão; `None` sem nenhuma terminada.
     pub fn taxa_pct(&self) -> Option<f64> {
         (self.terminadas > 0)
-            .then(|| self.com_falsa_conclusao as f64 * 100.0 / self.terminadas as f64)
+            .then_some(self.com_falsa_conclusao as f64 * 100.0 / self.terminadas as f64)
     }
 
     /// O placar com a taxa, como sai na API.
