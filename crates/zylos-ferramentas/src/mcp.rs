@@ -176,6 +176,11 @@ pub struct ConfigServidor {
     /// servidor de e-mail (F79.14).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub codigos: bool,
+    /// Exige o marcador `_meta["zylos/lancamento"]` na resposta do `initialize` (F76.7):
+    /// sem ele, o servidor não é aceito. Só vale para stdio; servidores de terceiros não
+    /// conhecem o protocolo e não mandam o marcador.
+    #[serde(default)]
+    pub exigir_identidade: bool,
     /// SHA-256 fixado do programa em `comando` (F65.20): se o arquivo achado não confere, o
     /// servidor não sobe. Use com programas baixados (ex.: o preset `zword`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -213,6 +218,36 @@ impl ConfigServidor {
             || !self.oauth_escopos.is_empty()
             || !self.oauth_extras.is_empty()
             || self.oauth_grupo.is_some()
+    }
+
+    /// Impressão (sha256 hex) do que define quem recebe a chamada e com que poder (F76.4):
+    /// comando, args, url, hash fixado, efeito, efeitos, custos, sempre_aprovar, confiança
+    /// na idempotência e OAuth. Só os NOMES de `env` e `cabecalhos`: os valores podem ser
+    /// segredo e não entram nem no hash. JSON canônico: `BTreeMap` já ordena as chaves.
+    pub fn impressao(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let canon = json!({
+            "comando": self.comando,
+            "args": self.args,
+            "url": self.url,
+            "sha256_comando": self.sha256_comando,
+            "efeito": self.efeito,
+            "efeitos": self.efeitos,
+            "sempre_aprovar": self.sempre_aprovar,
+            "confiar_idempotencia": self.confiar_idempotencia,
+            "oauth_client_id": self.oauth_client_id,
+            "oauth_escopos": self.oauth_escopos,
+            "oauth_grupo": self.oauth_grupo,
+            "oauth_extras": self.oauth_extras.keys().collect::<Vec<_>>(),
+            "custo_por_chamada_usd": self.custo_por_chamada_usd,
+            "custos": self.custos,
+            "env": self.env.keys().collect::<Vec<_>>(),
+            "cabecalhos": self.cabecalhos.keys().collect::<Vec<_>>(),
+        });
+        format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_string(&canon).unwrap_or_default())
+        )
     }
 
     /// Devolve o custo da ferramenta pelo nome original anunciado pelo servidor.
@@ -792,6 +827,8 @@ impl ClienteMcp {
         let progresso: Progresso = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let criado = std::time::Instant::now();
         let chamadores: Chamadores = Arc::default();
+        // F76.7: id do lançamento deste processo filho; só stdio usa.
+        let lancamento_id = crate::mcp_lancamento::novo_id();
         let transporte = if let Some(cmd) = &cfg.comando {
             let programa = match cfg.sha256_comando.clone() {
                 Some(h) => {
@@ -803,15 +840,29 @@ impl ClienteMcp {
                 }
                 None => std::path::PathBuf::from(cmd),
             };
-            let mut filho = tokio::process::Command::new(programa)
+            let mut filho = tokio::process::Command::new(&programa)
                 .args(&cfg.args)
                 .envs(&cfg.env)
+                .env(crate::mcp_lancamento::VAR_LANCAMENTO, &lancamento_id)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .kill_on_drop(true)
                 .spawn()
                 .map_err(|e| erro(format!("não iniciei o servidor MCP {}: {e}", cfg.nome)))?;
+            // F76.7: com o hash fixado, o processo tem de ser o arquivo conferido; sem ele, um
+            // lançador (npx, uvx) troca de programa por conta própria.
+            if let (Some(_), Some(pid)) = (&cfg.sha256_comando, filho.id()) {
+                if let crate::mcp_lancamento::Identidade::Diferente(achado) =
+                    crate::mcp_lancamento::conferir_processo(pid, &programa)
+                {
+                    return Err(erro(format!(
+                        "servidor MCP {} recusado: o processo no ar é {achado}, não o programa \
+                         conferido",
+                        cfg.nome
+                    )));
+                }
+            }
             let entrada = Arc::new(Mutex::new(
                 filho.stdin.take().ok_or_else(|| erro("sem stdin"))?,
             ));
@@ -907,15 +958,27 @@ impl ClienteMcp {
         } else {
             json!({})
         };
-        c.pedir(
-            "initialize",
-            json!({
-                "protocolVersion": VERSAO_PROTOCOLO,
-                "capabilities": capacidades,
-                "clientInfo": {"name": "zylos", "version": env!("CARGO_PKG_VERSION")}
-            }),
-        )
-        .await?;
+        let resposta = c
+            .pedir(
+                "initialize",
+                json!({
+                    "protocolVersion": VERSAO_PROTOCOLO,
+                    "capabilities": capacidades,
+                    "clientInfo": {"name": "zylos", "version": env!("CARGO_PKG_VERSION")}
+                }),
+            )
+            .await?;
+        // F76.7: o marcador `_meta["zylos/lancamento"]` só existe em stdio; HTTP não tem
+        // processo lançado, então a conferência é só do transporte stdio.
+        if let Transporte::Stdio { .. } = &c.transporte {
+            let marcador = resposta["_meta"]["zylos/lancamento"].as_str();
+            crate::mcp_lancamento::conferir_marcador(
+                marcador,
+                &lancamento_id,
+                cfg.exigir_identidade,
+            )
+            .map_err(|motivo| erro(format!("servidor MCP {} recusado: {motivo}", cfg.nome)))?;
+        }
         c.notificar("notifications/initialized").await?;
         if !cfg.assinar.is_empty() {
             for uri in &cfg.assinar {
@@ -1575,6 +1638,7 @@ pub async fn ferramentas_do_servidor(
         .com_conteudo_externo()
         .com_idempotencia(idempotente)
         .com_aprovacao_obrigatoria(obrigatoria)
+        .com_impressao_config(cfg.impressao())
         .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5));
         if let Some(c) = custo {
             perfil = perfil.com_custo(c);
@@ -2683,6 +2747,40 @@ for linha in sys.stdin:
             .executar(json!({"servidor": "outro"}), &ctx)
             .await
             .is_err());
+    }
+
+    /// 76.7: o servidor que devolve o id do lançamento passa; o que não devolve só passa sem
+    /// `exigir_identidade`; o que devolve outro nunca passa.
+    #[tokio::test]
+    async fn so_aceita_o_processo_que_lancou() {
+        let Some(py) = python() else { return };
+        let d = tempfile::tempdir().unwrap();
+        let versao = "\"version\": \"1\"}";
+        for (meta, exigir, aceita) in [
+            (
+                r#", "_meta": {"zylos/lancamento": os.environ["ZYLOS_LANCAMENTO"]}"#,
+                true,
+                true,
+            ),
+            ("", false, true),
+            ("", true, false),
+            (r#", "_meta": {"zylos/lancamento": "outro"}"#, false, false),
+        ] {
+            let fonte = SERVIDOR_PY
+                .replace("import json, sys", "import json, os, sys")
+                .replace(versao, &format!("{versao}{meta}"));
+            let arq = d.path().join("s.py");
+            std::fs::write(&arq, fonte).unwrap();
+            let cfg = ConfigServidor {
+                nome: "t".into(),
+                comando: Some(py.clone()),
+                args: vec![arq.display().to_string()],
+                exigir_identidade: exigir,
+                ..Default::default()
+            };
+            let r = ClienteMcp::conectar(&cfg).await;
+            assert_eq!(r.is_ok(), aceita, "{meta} {exigir}: {:?}", r.err());
+        }
     }
 
     #[tokio::test]

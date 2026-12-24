@@ -1,0 +1,12 @@
+### 2026-12-24 — F76: agir na tela sem susto (76.1 a 76.10)
+
+- 76.1 ✅ Retomada depois de uma queda (`crates/zylos-agente/src/retomada_fixa.rs`): descarta aprovações dadas antes da queda, recusa se o modelo ou as ferramentas mudaram, e os limites só apertam. O livro das ações é lido antes do checkpoint.
+- 76.2 🟡 Tecla e clique com três estados (`apps/zylos-desktop/src-tauri/src/computador/entrada.rs`): cada entrada é anotada no disco antes e depois do envio, sem o texto digitado. Resultado incerto solta teclas e botões e trava a próxima ação até olhar a tela; a ferramenta não trata mais queda da conexão como "tente de novo". aceite: provocar uma queda no meio de um clique no PC.
+- 76.3 🟡 Conferências coladas no clique (`apps/zylos-desktop/src-tauri/src/computador/conferencia.rs`): hash do pedido aceito, janela viva e no mesmo lugar, foco, e um prazo só para fila, envio e print. aceite: rodar no PC com outra janela passando por cima.
+- 76.4 ✅ A aprovação vale para a configuração em que a ferramenta foi aprovada (`ConfigServidor::impressao` em `crates/zylos-ferramentas/src/mcp.rs`), e o passo da ferramenta guarda o recibo de quem aprovou.
+- 76.5 ✅ `arquivos.copiar` (`crates/zylos-ferramentas/src/copiar.rs`): prepara ao lado, confere por sha256, publica sem nunca sobrescrever e continua de onde parou. Uma pasta não leva escondido o que o piso de caminhos protege.
+- 76.6 🟡 `computador.ler_elementos` (`apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `elementos.rs`): botões e campos com token preso ao programa que os mostrou, clique pelo token no lugar em que o elemento está agora, páginas com cursor assinado, e print de um pedaço da tela com origem e escala. O valor dos campos nunca é lido. aceite: ler e clicar em programas de verdade no Windows do PC.
+- 76.7 🟡 Servidor MCP local só é aceito se for o processo que o zylos lançou (`crates/zylos-ferramentas/src/mcp_lancamento.rs`). Servidor de terceiro continua aceito, salvo quando a configuração exige identidade. aceite: conferir no Windows do PC.
+- 76.8 ✅ Cada ajudante recebe só o contexto de que precisa, com a lista do que ficou de fora (`crates/zylos-agente/src/pacote_papel.rs`).
+- 76.9 🟡 `POST /terminais/:id/rodar` (`crates/zylos-terminais/src/comando.rs`): sabe quando o comando acabou, o código de saída e a pasta. Testado com `sh` de verdade. aceite: PowerShell e cmd no PC.
+- 76.10 ✅ Limpeza e saúde honestas (`crates/zylos-sentinel/src/honesto.rs`): vale o pior resultado, a saúde é dita por parte, e os erros saem sem caminhos nem valores.

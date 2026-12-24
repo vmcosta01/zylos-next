@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
+use zylos_sentinel::honesto::{self, sem_dados, Componente, EstadoComponente};
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde_json::{json, Value};
@@ -47,10 +48,18 @@ pub fn marcar_inicio() {
 }
 
 /// Cada `.db` direto na pasta de dados: abre só para leitura e lê o esquema.
-pub fn bancos_da_pasta(pasta: &Path) -> BTreeMap<String, String> {
+/// Erro de leitura da pasta vira um componente `bancos` falhou (não lista vazia silenciosa).
+pub fn bancos_da_pasta(pasta: &Path) -> (BTreeMap<String, String>, Option<Componente>) {
     let mut v = BTreeMap::new();
     let Ok(ls) = std::fs::read_dir(pasta) else {
-        return v;
+        return (
+            v,
+            Some(Componente::com_detalhe(
+                "bancos",
+                EstadoComponente::Falhou,
+                "não foi possível ler a pasta de dados",
+            )),
+        );
     };
     for e in ls.flatten() {
         let p = e.path();
@@ -68,10 +77,10 @@ pub fn bancos_da_pasta(pasta: &Path) -> BTreeMap<String, String> {
             })
         })
         .map(|_| "ok".to_string())
-        .unwrap_or_else(|e| format!("erro: {e}"));
+        .unwrap_or_else(|e| format!("erro: {}", sem_dados(&e.to_string())));
         v.insert(nome, estado);
     }
-    v
+    (v, None)
 }
 
 #[derive(Clone)]
@@ -94,13 +103,33 @@ pub fn verificacoes(pasta: &Path, agora: chrono::DateTime<chrono::Utc>) -> Value
 }
 
 /// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
+/// Ok com ao menos um executor disponível; todos fora é degradado; sem dado, desconhecido.
+fn estado_executores(diagnostico: &Value) -> EstadoComponente {
+    let disponiveis: Vec<bool> = diagnostico["executores"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["disponivel"].as_bool())
+        .collect();
+    if disponiveis.is_empty() {
+        EstadoComponente::Desconhecido
+    } else if disponiveis.contains(&true) {
+        EstadoComponente::Ok
+    } else {
+        EstadoComponente::Degradado
+    }
+}
+
 async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado>) -> Json<Value> {
     let amb = |n: &str| std::env::var(n).ok();
     let pasta = zylos_pensar::casa_zylos(&amb);
     let p = pasta.clone();
-    let bancos = tokio::task::spawn_blocking(move || bancos_da_pasta(&p))
+    let (bancos, bancos_erro) = tokio::task::spawn_blocking(move || bancos_da_pasta(&p))
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|_| {
+            let sem_dado = Componente::novo("bancos", EstadoComponente::Desconhecido);
+            (BTreeMap::new(), Some(sem_dado))
+        });
     let op = zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&amb);
     let executores = zylos_ferramentas::codigo::diagnostico(&op).await;
     let cfg = zylos_pensar::Config::de(&amb);
@@ -115,6 +144,60 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
     let verificacoes = tokio::task::spawn_blocking(move || verificacoes(&p, chrono::Utc::now()))
         .await
         .unwrap_or_default();
+    let mut componentes: Vec<Componente> = Vec::new();
+    if let Some(c) = bancos_erro {
+        componentes.push(c);
+    }
+    for (nome, estado) in &bancos {
+        let est = if estado == "ok" {
+            EstadoComponente::Ok
+        } else {
+            EstadoComponente::Falhou
+        };
+        componentes.push(Componente::com_detalhe(
+            format!("banco:{nome}"),
+            est,
+            estado.clone(),
+        ));
+    }
+    // aprovacoes: falhou se a lista não pôde ser lida.
+    componentes.push(match pendentes {
+        Some(_) => Componente::novo("aprovacoes", EstadoComponente::Ok),
+        None => Componente::com_detalhe(
+            "aprovacoes",
+            EstadoComponente::Falhou,
+            "não foi possível ler as aprovações pendentes",
+        ),
+    });
+    // vigia: degradado se houve travamento; sem vigia no ar, desconhecido.
+    let vigia = vigia_json();
+    componentes.push(Componente::novo(
+        "vigia",
+        match vigia.get("travamentos").and_then(Value::as_u64) {
+            Some(0) => EstadoComponente::Ok,
+            Some(_) => EstadoComponente::Degradado,
+            None => EstadoComponente::Desconhecido,
+        },
+    ));
+    // backup: conforme verificacoes (marcador recente e verificado = ok).
+    let backup = verificacoes
+        .get(crate::backup::VERIFICACAO_BACKUP)
+        .and_then(|v| v.get("severity"))
+        .and_then(Value::as_str);
+    componentes.push(Componente::novo(
+        "backup",
+        match backup {
+            Some("healthy") => EstadoComponente::Ok,
+            Some("warning") => EstadoComponente::Degradado,
+            Some("critical") => EstadoComponente::Falhou,
+            _ => EstadoComponente::Desconhecido,
+        },
+    ));
+    componentes.push(Componente::novo(
+        "executores",
+        estado_executores(&executores),
+    ));
+    let geral = honesto::geral(&componentes);
     Json(json!({
         "versao": env!("CARGO_PKG_VERSION"),
         "uptime_s": INICIO.get().map(|i| i.elapsed().as_secs()),
@@ -123,8 +206,10 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         "executores": executores,
         "provedores_configurados": provedores,
         "pendentes_aprovacao": pendentes,
-        "vigia": vigia_json(),
+        "vigia": vigia,
         "verificacoes": verificacoes,
+        "geral": geral,
+        "componentes": componentes,
     }))
 }
 
@@ -156,9 +241,33 @@ mod testes {
         )
         .unwrap();
         std::fs::write(d.path().join("notas.txt"), b"x").unwrap();
-        let b = bancos_da_pasta(d.path());
+        let (b, erro) = bancos_da_pasta(d.path());
         assert_eq!(b.len(), 2, "{b:?}");
         assert_eq!(b["bom.db"], "ok");
         assert!(b["quebrado.db"].starts_with("erro"), "{b:?}");
+        assert!(erro.is_none());
+    }
+
+    #[test]
+    fn pasta_inexistente_vira_componente_bancos_falhou() {
+        let d = tempfile::tempdir().unwrap();
+        let (b, erro) = bancos_da_pasta(&d.path().join("nao-existe"));
+        assert!(b.is_empty());
+        let c = erro.expect("pasta ilegível deve virar componente");
+        assert_eq!(c.nome, "bancos");
+        assert_eq!(c.estado, EstadoComponente::Falhou);
+    }
+
+    #[test]
+    fn executores_so_ficam_ok_com_um_disponivel() {
+        let com = |v: Value| estado_executores(&json!({ "executores": v }));
+        let item = |d: bool| json!({"nome": "x", "disponivel": d});
+        assert_eq!(com(json!([item(false), item(true)])), EstadoComponente::Ok);
+        assert_eq!(com(json!([item(false)])), EstadoComponente::Degradado);
+        assert_eq!(com(json!([])), EstadoComponente::Desconhecido);
+        assert_eq!(
+            estado_executores(&Value::Null),
+            EstadoComponente::Desconhecido
+        );
     }
 }

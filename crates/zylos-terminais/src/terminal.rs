@@ -5,9 +5,9 @@ use crate::firme::Firme;
 use crate::saida::Saida;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Bytes guardados da saída de cada terminal.
 const LIMITE: usize = 1024 * 1024;
@@ -22,6 +22,18 @@ pub struct Pedido {
     pub env: Vec<(String, String)>,
     pub linhas: u16,
     pub colunas: u16,
+}
+
+/// O que um comando de [`Terminal::rodar`] deixou.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Resultado {
+    /// `false`: passou do prazo e segue rodando no terminal.
+    pub terminou: bool,
+    pub codigo: Option<i32>,
+    pub pasta: Option<String>,
+    pub saida: String,
+    /// O começo da saída já tinha saído da memória do terminal.
+    pub perdeu: bool,
 }
 
 /// Resumo de um terminal para o painel.
@@ -55,6 +67,10 @@ pub struct Terminal {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     codigo: Arc<Mutex<Option<i32>>>,
     terminou: Arc<AtomicBool>,
+    /// Um `rodar` por vez.
+    rodando: AtomicBool,
+    /// Marca de um comando que passou do prazo e ainda ocupa o shell.
+    marca_pendente: Mutex<Option<String>>,
 }
 
 impl Terminal {
@@ -154,6 +170,8 @@ impl Terminal {
             killer: Mutex::new(killer),
             codigo,
             terminou,
+            rodando: AtomicBool::new(false),
+            marca_pendente: Mutex::new(None),
         })
     }
 
@@ -232,6 +250,81 @@ impl Terminal {
         Ok(())
     }
 
+    fn pendente(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.marca_pendente
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Roda um comando e espera o marcador de fim; não mata o shell ao vencer o prazo.
+    pub fn rodar(&self, comando: &str, prazo: Duration) -> Result<Resultado, String> {
+        let casca = crate::comando::Casca::do_programa(&self.programa)
+            .ok_or_else(|| format!("casca desconhecida: {}", self.programa))?;
+        if self.terminou.load(Ordering::SeqCst) {
+            return Err("programa já terminou".to_string());
+        }
+        // Um comando por vez; a guarda solta ao sair, até em pânico.
+        if self.rodando.swap(true, Ordering::SeqCst) {
+            return Err("já há um comando rodando neste terminal".to_string());
+        }
+        let _guarda = GuardaRodando(&self.rodando);
+        // Se o comando anterior passou do prazo, o shell ainda está ocupado:
+        // recusa até o marcador pendente aparecer na saída.
+        // `rodando` garante um só por aqui, então soltar a tranca entre ler e limpar é seguro.
+        let pendente = self.pendente().clone();
+        if let Some(marca) = pendente {
+            let (bytes, _, _) = self.ler(0, LIMITE);
+            let texto = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
+            if crate::comando::achar_fim(&texto, &marca).is_none() {
+                return Err("shell ocupado: o comando anterior ainda roda; espere, interrompa ou abra outro terminal".to_string());
+            }
+            *self.pendente() = None;
+        }
+        let marca = nova_marca();
+        let texto = crate::comando::montar(casca, comando, &marca)
+            .map_err(|e| format!("montar comando: {e}"))?;
+        let inicio = {
+            let s = self.saida.lock().unwrap_or_else(|e| e.into_inner());
+            s.fim()
+        };
+        self.escrever(texto.as_bytes())?;
+        let limite = Instant::now() + prazo;
+        let mut fim_visto: u64 = 0;
+        loop {
+            if self.terminou.load(Ordering::SeqCst) {
+                return Err("shell morreu no meio do comando".to_string());
+            }
+            let (bytes, pos, perdeu) = self.ler(inicio, LIMITE);
+            let fim = pos + bytes.len() as u64;
+            if fim != fim_visto {
+                fim_visto = fim;
+                let texto = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
+                if let Some((pos, fim_cmd)) = crate::comando::achar_fim(&texto, &marca) {
+                    let saida = texto[..pos].to_string();
+                    return Ok(Resultado {
+                        terminou: true,
+                        codigo: Some(fim_cmd.codigo),
+                        pasta: Some(fim_cmd.pasta),
+                        saida,
+                        perdeu,
+                    });
+                }
+            }
+            if Instant::now() >= limite {
+                *self.pendente() = Some(marca);
+                let saida = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
+                return Ok(Resultado {
+                    terminou: false,
+                    codigo: None,
+                    pasta: None,
+                    saida,
+                    perdeu,
+                });
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Mata o programa do terminal sem fechar o PTY nesta thread.
     pub fn matar(&self) -> Result<(), String> {
         self.killer
@@ -240,6 +333,27 @@ impl Terminal {
             .kill()
             .map_err(|e| format!("matar: {e}"))
     }
+}
+
+/// Solta `rodando` ao sair de `rodar`, inclusive em pânico.
+struct GuardaRodando<'a>(&'a AtomicBool);
+
+impl Drop for GuardaRodando<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+static CONTADOR_MARCA: AtomicU64 = AtomicU64::new(0);
+
+/// Marca de 32 hex: relógio em nanos, pid e contador; só precisa não repetir.
+fn nova_marca() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let n = CONTADOR_MARCA.fetch_add(1, Ordering::SeqCst) as u32;
+    format!("{nanos:016x}{:08x}{n:08x}", std::process::id())
 }
 
 use portable_pty::ChildKiller;
@@ -254,6 +368,62 @@ impl Drop for Terminal {
 
 #[cfg(test)]
 mod testes {
+    #[cfg(unix)]
+    fn abrir(programa: &str) -> Terminal {
+        let pedido = Pedido {
+            programa: programa.to_string(),
+            args: Vec::new(),
+            pasta: std::env::temp_dir(),
+            env: Vec::new(),
+            linhas: 24,
+            colunas: 80,
+        };
+        let manifesto = crate::estado::escolher(programa, &[]);
+        Terminal::abrir("t-rodar".to_string(), pedido, manifesto).expect("abre")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rodar_devolve_codigo_pasta_e_saida() {
+        let t = abrir("/bin/sh");
+        let r = t.rodar("cd /tmp", Duration::from_secs(10)).unwrap();
+        assert_eq!(
+            (r.codigo, r.pasta.as_deref()),
+            (Some(0), Some("/tmp")),
+            "{r:?}"
+        );
+        assert_eq!(
+            t.rodar("false", Duration::from_secs(10)).unwrap().codigo,
+            Some(1)
+        );
+        let r = t
+            .rodar("echo oi-$((40+2))", Duration::from_secs(10))
+            .unwrap();
+        assert!(r.terminou && r.saida.contains("oi-42"), "{r:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rodar_com_prazo_vencido_recusa_o_proximo_ate_acabar() {
+        let t = abrir("/bin/sh");
+        let r = t.rodar("sleep 2", Duration::from_millis(300)).unwrap();
+        assert!(!r.terminou && r.codigo.is_none(), "{r:?}");
+        let e = t.rodar("echo a", Duration::from_secs(5)).unwrap_err();
+        assert!(e.contains("ocupado"), "{e}");
+        assert!(esperar(Duration::from_secs(10), || t
+            .rodar("echo b", Duration::from_secs(5))
+            .is_ok()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rodar_em_programa_que_nao_e_shell_da_erro() {
+        let e = abrir("/bin/cat")
+            .rodar("echo oi", Duration::from_secs(5))
+            .unwrap_err();
+        assert!(e.contains("casca desconhecida"), "{e}");
+    }
+
     use crate::estado::{embutidos, Estado, Manifesto};
     use crate::terminal::{Pedido, Terminal};
     use std::time::{Duration, Instant};

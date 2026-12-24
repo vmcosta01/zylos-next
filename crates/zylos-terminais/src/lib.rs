@@ -5,6 +5,7 @@
 //! quando o agente para numa pergunta. O `Gerente` é o dono dos terminais
 //! vivos; o estado de cada um sai de um `Manifesto` de padrões.
 
+pub mod comando;
 pub mod estado;
 mod firme;
 mod saida;
@@ -12,7 +13,7 @@ pub mod terminal;
 
 pub use estado::{embutidos, escolher, ler_pasta, sem_ansi, Detector, Estado, Manifesto};
 pub use saida::Saida;
-pub use terminal::{Info, Pedido, Terminal};
+pub use terminal::{Info, Pedido, Resultado, Terminal};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};

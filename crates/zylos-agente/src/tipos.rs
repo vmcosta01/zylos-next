@@ -695,6 +695,10 @@ pub struct Execucao {
     /// por id da chamada.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub alvos_aprovacao: std::collections::BTreeMap<String, String>,
+    /// Provedor, modelo e poder das ferramentas na primeira volta (76.1). Depois de uma
+    /// queda, a retomada só continua se a configuração atual for a mesma.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_fixada: Option<crate::retomada_fixa::ConfigFixada>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
