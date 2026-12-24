@@ -135,6 +135,9 @@ ZYLOS_RAG_CORTE="tokens:270/40;tabelas;codigo"
 | `tardio` | O vetor de cada pedaço sai da leitura da seção inteira (*late chunking*). Só com o modelo local. |
 | `modelo` | Um modelo de linguagem diz onde o assunto muda. **O texto vai para o provedor do bot** de `ZYLOS_RAG_CORTE_BOT`, com teto de US$ 0,05 por documento. |
 
+Nas 200 perguntas de avaliação nenhum destes cortes venceu o padrão com o reordenador ligado;
+os números estão em [`evals/rag/CORTES.md`](../evals/rag/CORTES.md).
+
 Frase maior que o tamanho é cortada em pausas e palavras; nada passa do limite.
 `ZYLOS_RAG_REGRAS` aponta um TOML com outras abreviações e delimitadores (o padrão, em
 português, é `crates/zylos-rag/src/regras_pt_br.toml`).
