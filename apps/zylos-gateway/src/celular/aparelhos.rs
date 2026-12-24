@@ -1,80 +1,95 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+//! Os celulares ligados agora, em memória, e a ponte deles para as ferramentas `mobile.*`.
+//!
+//! Tudo o que pertence a uma conexão mora em [`Conexao`]: tirá-la do mapa fecha o canal de
+//! saída e solta quem esperava resposta. A trava do mapa nunca atravessa um `await`.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
+use async_trait::async_trait;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
-use zylos_celular_canal::{Acao, Desfecho, DoPc, Motivo};
+use zylos_agente::TENANT_LOCAL;
+use zylos_celular_canal::{Acao, Desfecho, DoPc};
+use zylos_ferramentas::mobile::remoto::{CelularLigado, Celulares};
 
-use crate::celular::canal::Ligado;
-use crate::identidade::TENANT_LOCAL;
-use crate::relay_api::{RelayError, RelayStore};
+use crate::relay_api::RelayStore;
 
-/// Quantas ações por segundo um aparelho aceita (espera, não erro).
-const POR_SEGUNDO: usize = 10;
-/// Capacidade da fila de saída de cada conexão.
-const FILA: usize = 32;
+/// Máximo de ações por segundo em um aparelho; a seguinte espera, não falha.
+const RITMO: usize = 10;
+/// Ações enfileiradas para uma conexão que não está lendo.
+const FILA: usize = 8;
 
-#[derive(Debug)]
-struct Pendente {
-    /// Só a conexão que enviou a ação pode responder.
-    conexao: u64,
-    /// Recebedor da resposta; `None` depois de entregue.
-    resposta: Option<oneshot::Sender<Desfecho>>,
+/// Um celular ligado, como o gateway o anuncia.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ligado {
+    pub id: String,
+    pub nome: String,
+    pub controle: bool,
+    pub capacidades: Vec<String>,
 }
 
-#[derive(Debug)]
 struct Conexao {
-    nome: String,
-    capacidades: Vec<String>,
-    controle: bool,
-    /// Fila de saída para o WebSocket.
-    saida: mpsc::Sender<DoPc>,
-    /// Uma ação por vez: quem espera segura o semáforo.
-    vez: Arc<Semaphore>,
-    /// Limite de 10 ações/s: um permit por ação, reposto a cada segundo.
-    ritmo: Arc<Semaphore>,
-    /// Ação em andamento, se houver.
-    pendente: Option<Pendente>,
+    numero: u64,
+    ligado: Ligado,
+    envio: mpsc::Sender<DoPc>,
+    /// Quem segura é o único a falar com o aparelho; guarda os instantes das últimas ações.
+    vez: Arc<tokio::sync::Mutex<VecDeque<Instant>>>,
+    /// Id da ação em curso e quem espera por ela.
+    pendente: Option<(String, oneshot::Sender<Desfecho>)>,
 }
 
-impl Conexao {
-    fn nova(
-        nome: String,
-        capacidades: Vec<String>,
-        controle: bool,
-    ) -> (Self, mpsc::Receiver<DoPc>) {
-        let (saida, receptor) = mpsc::channel(FILA);
-        let conexao = Self {
-            nome,
-            capacidades,
-            controle,
-            saida,
-            vez: Arc::new(Semaphore::new(1)),
-            ritmo: Arc::new(Semaphore::new(POR_SEGUNDO)),
-            pendente: None,
-        };
-        (conexao, receptor)
+/// `(tenant, id)`: outro tenant não alcança o aparelho nem sabe que ele existe.
+type Chave = (String, String);
+
+#[derive(Default)]
+struct Mapa {
+    ultimo: u64,
+    conexoes: HashMap<Chave, Conexao>,
+}
+
+impl Mapa {
+    fn da_conexao(&mut self, id: &str, numero: u64) -> Option<&mut Conexao> {
+        self.conexoes
+            .values_mut()
+            .find(|c| c.numero == numero && c.ligado.id == id)
     }
 }
 
-/// Canais ligados, em memória. Um aparelho tem no máximo uma conexão.
+/// Canais dos celulares ligados.
 #[derive(Default)]
-pub struct CanaisCelular {
-    /// Chave: `(tenant, id)`.
-    mapa: Mutex<HashMap<(String, String), Conexao>>,
-    /// Próximo número de conexão; nunca repete.
-    proximo: Mutex<u64>,
+pub struct CanaisCelular(Mutex<Mapa>);
+
+/// Tira o pendente em qualquer saída de `pedir`, inclusive com o future largado.
+struct GuardaPendente<'a> {
+    canais: &'a CanaisCelular,
+    id: &'a str,
+    conexao: u64,
+    acao: String,
 }
+
+impl Drop for GuardaPendente<'_> {
+    fn drop(&mut self) {
+        if let Some(c) = self.canais.mapa().da_conexao(self.id, self.conexao) {
+            c.pendente.take_if(|(acao, _)| *acao == self.acao);
+        }
+    }
+}
+
+fn desligado(id: &str) -> String {
+    format!("o celular {id} está desligado ou sem o app aberto")
+}
+
+const DESCONECTOU: &str = "o celular se desconectou";
 
 impl CanaisCelular {
-    pub fn new() -> Self {
-        Self::default()
+    fn mapa(&self) -> MutexGuard<'_, Mapa> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Liga o aparelho; se já havia conexão dele, a antiga cai (o receptor dela fecha) e quem
-    /// esperava recebe erro.
+    /// Liga o aparelho e devolve o número da conexão. Se já havia uma, ela cai.
     pub fn ligar(
         &self,
         tenant: &str,
@@ -83,129 +98,74 @@ impl CanaisCelular {
         capacidades: Vec<String>,
         controle: bool,
     ) -> (u64, mpsc::Receiver<DoPc>) {
-        let (conexao, receptor) = Conexao::nova(nome.to_owned(), capacidades, controle);
-        let numero = {
-            let mut proximo = self.proximo.lock().unwrap_or_else(|p| p.into_inner());
-            *proximo += 1;
-            *proximo
-        };
-        let antiga = {
-            let mut mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-            mapa.insert((tenant.to_owned(), id.to_owned()), conexao)
-        };
-        if let Some(mut antiga) = antiga {
-            // Fecha a fila: o receptor da antiga fecha e o `pedir` em andamento acorda.
-            drop(antiga.saida);
-            if let Some(pendente) = antiga.pendente.take() {
-                let _ = pendente.resposta.send(Desfecho::Falhou {
-                    erro: "conexão substituída".to_owned(),
-                });
-            }
-        }
+        let (envio, receptor) = mpsc::channel(FILA);
+        let mut mapa = self.mapa();
+        mapa.ultimo += 1;
+        let numero = mapa.ultimo;
+        mapa.conexoes.insert(
+            (tenant.to_string(), id.to_string()),
+            Conexao {
+                numero,
+                ligado: Ligado {
+                    id: id.to_string(),
+                    nome: nome.to_string(),
+                    controle,
+                    capacidades,
+                },
+                envio,
+                vez: Arc::default(),
+                pendente: None,
+            },
+        );
         (numero, receptor)
     }
 
-    /// Desliga só se ainda for a mesma conexão.
+    /// Só se ainda for a mesma conexão: a tarefa antiga não derruba a nova.
     pub fn desligar(&self, id: &str, conexao: u64) {
-        let mut mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-        let chave = mapa.keys().find(|(_, aparelho)| aparelho == id).cloned();
-        let Some(chave) = chave else { return };
-        let Some(entrada) = mapa.get_mut(&chave) else {
-            return;
-        };
-        if entrada
-            .pendente
-            .as_ref()
-            .is_some_and(|p| p.conexao == conexao)
-        {
-            // A conexão que caiu era a dona do pendente: entrega o erro e sai.
-            if let Some(pendente) = entrada.pendente.take() {
-                let _ = pendente.resposta.send(Desfecho::Falhou {
-                    erro: "conexão fechada".to_owned(),
-                });
-            }
-        }
-        // Só remove se a conexão atual for a mesma que caiu.
-        if entrada.pendente.is_none() && entrada.saida.is_closed() {
-            mapa.remove(&chave);
-        }
+        self.mapa()
+            .conexoes
+            .retain(|(_, cid), c| cid != id || c.numero != conexao);
     }
 
-    /// Revogado: qualquer conexão.
+    /// Revogado: cai qualquer conexão do aparelho.
     pub fn derrubar(&self, id: &str) {
-        let mut mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-        let chaves: Vec<(String, String)> = mapa
-            .keys()
-            .filter(|(_, aparelho)| aparelho == id)
-            .cloned()
-            .collect();
-        for chave in chaves {
-            if let Some(mut entrada) = mapa.remove(&chave) {
-                drop(entrada.saida);
-                if let Some(pendente) = entrada.pendente.take() {
-                    let _ = pendente.resposta.send(Desfecho::Falhou {
-                        erro: "aparelho revogado".to_owned(),
-                    });
-                }
-            }
-        }
+        self.mapa().conexoes.retain(|(_, cid), _| cid != id);
     }
 
-    /// Atualiza o controle de uma conexão; só vale se for a mesma.
+    pub fn derrubar_todos(&self) {
+        self.mapa().conexoes.clear();
+    }
+
+    /// O controle foi ligado ou desligado no próprio celular.
     pub fn situacao(&self, id: &str, conexao: u64, controle: bool) {
-        let mut mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-        let chave = mapa.keys().find(|(_, aparelho)| aparelho == id).cloned();
-        let Some(chave) = chave else { return };
-        let Some(entrada) = mapa.get_mut(&chave) else {
-            return;
-        };
-        if entrada
-            .pendente
-            .as_ref()
-            .is_some_and(|p| p.conexao == conexao)
-        {
-            entrada.controle = controle;
+        if let Some(c) = self.mapa().da_conexao(id, conexao) {
+            c.ligado.controle = controle;
         }
     }
 
-    /// Entrega o desfecho de uma ação. `false` = duplicado, atrasado ou desconhecido.
+    /// Entrega a resposta de uma ação. `false` = repetida, atrasada ou desconhecida.
     pub fn resultado(&self, id: &str, conexao: u64, acao: &str, d: Desfecho) -> bool {
-        let mut mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-        let chave = mapa.keys().find(|(_, aparelho)| aparelho == id).cloned();
-        let Some(chave) = chave else {
-            tracing::warn!(target: "auditoria", id, acao, conexao, "resultado de aparelho desconhecido");
+        let espera = self
+            .mapa()
+            .da_conexao(id, conexao)
+            .and_then(|c| c.pendente.take_if(|(esperada, _)| esperada == acao));
+        let Some((_, espera)) = espera else {
+            tracing::warn!(target: "auditoria", aparelho = %id, "celular: resposta sem pedido");
             return false;
         };
-        let Some(entrada) = mapa.get_mut(&chave) else {
-            return false;
-        };
-        let Some(pendente) = entrada.pendente.take() else {
-            tracing::warn!(target: "auditoria", id, acao, conexao, "resultado duplicado ou atrasado");
-            return false;
-        };
-        if pendente.conexao != conexao {
-            tracing::warn!(target: "auditoria", id, acao, conexao, "resultado de outra conexão");
-            return false;
-        }
-        let _ = pendente.resposta.send(d);
-        true
+        espera.send(d).is_ok()
     }
 
-    /// Aparelhos ligados de um tenant.
     pub fn online(&self, tenant: &str) -> Vec<Ligado> {
-        let mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-        mapa.iter()
+        self.mapa()
+            .conexoes
+            .iter()
             .filter(|((t, _), _)| t == tenant)
-            .map(|((_, id), c)| Ligado {
-                id: id.clone(),
-                nome: c.nome.clone(),
-                controle: c.controle,
-                capacidades: c.capacidades.clone(),
-            })
+            .map(|(_, c)| c.ligado.clone())
             .collect()
     }
 
-    /// Pede uma ação ao aparelho. Uma por vez; espera conta no prazo.
+    /// Pede uma ação e espera a resposta. O prazo cobre tudo: vez, ritmo, envio e resposta.
     pub async fn pedir(
         &self,
         tenant: &str,
@@ -214,126 +174,97 @@ impl CanaisCelular {
         prazo: Duration,
         c: &CancellationToken,
     ) -> Result<Desfecho, String> {
-        acao.validar().map_err(|e| format!("ação inválida: {e}"))?;
-        let (vez, ritmo) = {
-            let mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-            let Some(entrada) = mapa.get(&(tenant.to_owned(), id.to_owned())) else {
-                return Err("aparelho desligado".to_owned());
-            };
-            (entrada.vez.clone(), entrada.ritmo.clone())
-        };
-        // Espera a vez e o ritmo, dentro do prazo; cancelamento também conta.
-        let (vez, ritmo) = tokio::select! {
-        biased;
-         _ = c.cancelled() => return Err("cancelado".to_owned()),
-        r = vez.clone().acquire_owned() => match r {
-           Ok(v) => (v, ritmo),
-         Err(_) => return Err("conexão fechada".to_owned()),
-        },
-        r = ritmo.clone().acquire_owned() => match r {
-          Ok(p) => (vez, p),
-         Err(_) => return Err("conexão fechada".to_owned()),
-         },
-        };
-        // A trava do mapa nunca atravessa um `await`.
-        let (saida, resposta) = {
-            let mut mapa = self.mapa.lock().unwrap_or_else(|p| p.into_inner());
-            let Some(entrada) = mapa.get_mut(&(tenant.to_owned(), id.to_owned())) else {
-                return Err("aparelho desligado".to_owned());
-            };
-            if entrada.pendente.is_some() {
-                return Err("ação já em andamento".to_owned());
-            }
-            let (tx, rx) = oneshot::channel();
-            entrada.pendente = Some(Pendente {
-                conexao: 0,
-                resposta: Some(tx),
-            });
-            (entrada.saida.clone(), rx)
-        };
-        let _ = vez;
-        let _ = ritmo;
-        let id_acao = Uuid::new_v4().to_string();
-        let prazo_ms = prazo.as_millis().min(u64::MAX as u128) as u64;
-        let envio = saida.send(DoPc::Acao {
-            id: id_acao.clone(),
-            prazo_ms,
-            acao,
-        });
-        let mut guarda = GuardaPendente {
-            canais: self,
-            tenant: tenant.to_owned(),
-            id: id.to_owned(),
-            conexao: 0,
-        };
+        acao.validar()?;
         tokio::select! {
-         biased;
-        _ = c.cancelled() => Err("cancelado".to_owned()),
-         _ = tokio::time::sleep(prazo) => Err("prazo vencido".to_owned()),
-         r = envio => match r {
-         Ok(()) => match resposta.await {
-          Ok(d) => Ok(d),
-         Err(_) => Err("conexão fechada".to_owned()),
-        },
-         Err(_) => Err("conexão fechada".to_owned()),
-         },
+            _ = c.cancelled() => Err("cancelado".into()),
+            _ = tokio::time::sleep(prazo) => {
+                Err(format!("o celular não respondeu em {} s", prazo.as_secs()))
+            }
+            r = self.pedir_na_vez(tenant, id, acao, Instant::now() + prazo) => r,
         }
     }
-}
 
-/// Limpa o pendente em qualquer saída: resposta, prazo, cancelamento ou future largado.
-struct GuardaPendente {
-    canais: &'static CanaisCelular,
-    tenant: String,
-    id: String,
-    conexao: u64,
-}
-
-impl Drop for GuardaPendente {
-    fn drop(&mut self) {
-        let mut mapa = self.canais.mapa.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(entrada) = mapa.get_mut(&(self.tenant.clone(), self.id.clone())) {
-            if entrada
-                .pendente
-                .as_ref()
-                .is_some_and(|p| p.conexao == self.conexao)
-            {
-                entrada.pendente = None;
+    async fn pedir_na_vez(
+        &self,
+        tenant: &str,
+        id: &str,
+        acao: Acao,
+        fim: Instant,
+    ) -> Result<Desfecho, String> {
+        let chave = (tenant.to_string(), id.to_string());
+        let (conexao, vez) = self
+            .mapa()
+            .conexoes
+            .get(&chave)
+            .map(|c| (c.numero, c.vez.clone()))
+            .ok_or_else(|| desligado(id))?;
+        let mut ultimas = vez.lock().await;
+        if ultimas.len() == RITMO {
+            if let Some(antiga) = ultimas.pop_front() {
+                tokio::time::sleep_until(antiga + Duration::from_secs(1)).await;
             }
         }
+        ultimas.push_back(Instant::now());
+
+        let guarda = GuardaPendente {
+            canais: self,
+            id,
+            conexao,
+            acao: uuid::Uuid::new_v4().to_string(),
+        };
+        let (responder, resposta) = oneshot::channel();
+        {
+            // A conexão pode ter caído ou trocado enquanto a vez não chegava.
+            let mut mapa = self.mapa();
+            let c = mapa
+                .conexoes
+                .get_mut(&chave)
+                .filter(|c| c.numero == conexao)
+                .ok_or(DESCONECTOU)?;
+            c.envio
+                .try_send(DoPc::Acao {
+                    id: guarda.acao.clone(),
+                    prazo_ms: fim.duration_since(Instant::now()).as_millis() as u64,
+                    acao,
+                })
+                .map_err(|_| "o celular não está recebendo ações")?;
+            c.pendente = Some((guarda.acao.clone(), responder));
+        }
+        resposta.await.map_err(|_| DESCONECTOU.into())
     }
 }
 
-/// Ponte para as `mobile.*`: tenant `None` é o local; permissão vem do store.
+/// Os celulares do gateway vistos pelas ferramentas `mobile.*`.
 pub struct PonteCelular {
     pub canais: Arc<CanaisCelular>,
     pub store: Arc<RelayStore>,
 }
 
-impl PonteCelular {
-    pub fn new(canais: Arc<CanaisCelular>, store: Arc<RelayStore>) -> Self {
-        Self { canais, store }
-    }
+/// Erro do banco = não permitido.
+fn permitido(store: &RelayStore, tenant: &str, id: &str) -> bool {
+    store.controle_permitido(tenant, id).unwrap_or_else(|e| {
+        tracing::error!(erro = ?e, "celular: permissão de controle ilegível");
+        false
+    })
 }
 
-impl zylos_ferramentas::mobile::remoto::Celulares for PonteCelular {
-    fn ligados(
-        &self,
-        tenant: Option<&str>,
-    ) -> Vec<zylos_ferramentas::mobile::remoto::CelularLigado> {
+#[async_trait]
+impl Celulares for PonteCelular {
+    fn ligados(&self, tenant: Option<&str>) -> Vec<CelularLigado> {
         let tenant = tenant.unwrap_or(TENANT_LOCAL);
         self.canais
             .online(tenant)
             .into_iter()
-            .map(|l| zylos_ferramentas::mobile::remoto::CelularLigado {
+            .map(|l| CelularLigado {
+                permitido: permitido(&self.store, tenant, &l.id),
                 id: l.id,
                 nome: l.nome,
                 controle: l.controle,
-                permitido: self.permitido(tenant, &l.id),
             })
             .collect()
     }
 
+    /// A permissão é conferida a cada ação: desligar no PC vale na seguinte.
     async fn pedir(
         &self,
         tenant: Option<&str>,
@@ -343,293 +274,176 @@ impl zylos_ferramentas::mobile::remoto::Celulares for PonteCelular {
         c: &CancellationToken,
     ) -> Result<Desfecho, String> {
         let tenant = tenant.unwrap_or(TENANT_LOCAL);
-        if !self.permitido(tenant, id) {
-            return Err("controle não permitido".to_owned());
+        let conferir = {
+            let (store, tenant, id) = (self.store.clone(), tenant.to_string(), id.to_string());
+            move || permitido(&store, &tenant, &id)
+        };
+        if !tokio::task::spawn_blocking(conferir).await.unwrap_or(false) {
+            return Err(format!("o controle do celular {id} está desligado no PC"));
         }
         self.canais.pedir(tenant, id, acao, prazo, c).await
-    }
-}
-
-impl PonteCelular {
-    /// Erro do banco = não permitido.
-    fn permitido(&self, tenant: &str, id: &str) -> bool {
-        let store = Arc::clone(&self.store);
-        let tenant = tenant.to_owned();
-        let id = id.to_owned();
-        // SQLite é síncrono: roda fora da thread do runtime.
-        let resultado = tokio::task::spawn_blocking(move || store.controle_permitido(&tenant, &id))
-            .map(|r| r.unwrap_or(false))
-            .unwrap_or(false);
-        resultado
     }
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
-    use std::sync::Arc;
-    use tokio::sync::mpsc;
-    use zylos_celular_canal::{Acao, Desfecho, DoPc, Motivo};
+    use serde_json::json;
+    use tokio::task::JoinHandle;
 
-    fn canais() -> Arc<CanaisCelular> {
-        Arc::new(CanaisCelular::new())
+    const T: &str = TENANT_LOCAL;
+
+    fn ligar(c: &CanaisCelular) -> (u64, mpsc::Receiver<DoPc>) {
+        c.ligar(T, "a1", "Pixel", vec!["tela".into()], true)
     }
 
-    fn tela() -> Acao {
-        Acao::Tela
+    fn pedir(c: &Arc<CanaisCelular>, acao: Acao) -> JoinHandle<Result<Desfecho, String>> {
+        let c = c.clone();
+        tokio::spawn(async move {
+            let nunca = CancellationToken::new();
+            c.pedir(T, "a1", acao, Duration::from_secs(5), &nunca).await
+        })
+    }
+
+    async fn chegou(rx: &mut mpsc::Receiver<DoPc>) -> (String, Acao) {
+        match rx.recv().await {
+            Some(DoPc::Acao { id, acao, .. }) => (id, acao),
+            outra => panic!("esperava uma ação, veio {outra:?}"),
+        }
+    }
+
+    fn feito(n: i32) -> Desfecho {
+        Desfecho::Feito { dados: json!(n) }
     }
 
     #[tokio::test]
-    async fn ida_e_volta() {
-        let canais = canais();
-        let (conexao, mut receptor) =
-            canais.ligar("t1", "cel-1", "Celular", vec!["tela".into()], true);
-        let tarefa = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            async move {
-                canais
-                    .pedir(
-                        "t1",
-                        "cel-1",
-                        tela(),
-                        Duration::from_secs(5),
-                        &CancellationToken::new(),
-                    )
-                    .await
-            }
-        });
-        let mensagem = receptor.recv().await.expect("ação chegou");
-        let DoPc::Acao { id, prazo_ms, acao } = mensagem else {
-            panic!("esperava ação");
+    async fn so_a_resposta_certa_entra_e_uma_vez() {
+        let c = Arc::new(CanaisCelular::default());
+        let (n, mut rx) = ligar(&c);
+        let p = pedir(&c, Acao::Tela);
+        let (id, acao) = chegou(&mut rx).await;
+        assert_eq!(acao, Acao::Tela);
+        assert!(!c.resultado("a1", n, "outra", feito(0)));
+        assert!(!c.resultado("a1", n + 1, &id, feito(0)));
+        assert!(!c.resultado("a2", n, &id, feito(0)));
+        assert!(c.resultado("a1", n, &id, feito(1)));
+        assert!(!c.resultado("a1", n, &id, feito(2)));
+        assert_eq!(p.await.unwrap(), Ok(feito(1)));
+    }
+
+    #[tokio::test]
+    async fn conexao_nova_derruba_a_antiga_e_solta_quem_esperava() {
+        let c = Arc::new(CanaisCelular::default());
+        let (antiga, mut rx) = ligar(&c);
+        let p = pedir(&c, Acao::Tela);
+        chegou(&mut rx).await;
+        let (nova, _rx) = ligar(&c);
+        assert_eq!(p.await.unwrap(), Err(DESCONECTOU.into()));
+        assert!(rx.recv().await.is_none());
+        // A tarefa antiga, ao sair, não mexe na nova.
+        c.desligar("a1", antiga);
+        c.situacao("a1", antiga, false);
+        assert!(c.online(T)[0].controle);
+        c.situacao("a1", nova, false);
+        assert!(!c.online(T)[0].controle);
+        c.desligar("a1", nova);
+        assert!(c.online(T).is_empty());
+    }
+
+    #[tokio::test]
+    async fn revogar_solta_quem_espera_e_quem_esta_na_fila() {
+        for derrubar in [
+            (|c| c.derrubar("a1")) as fn(&CanaisCelular),
+            CanaisCelular::derrubar_todos,
+        ] {
+            let c = Arc::new(CanaisCelular::default());
+            let (_, mut rx) = ligar(&c);
+            let primeira = pedir(&c, Acao::Tela);
+            chegou(&mut rx).await;
+            let segunda = pedir(&c, Acao::Tamanho);
+            tokio::task::yield_now().await;
+            derrubar(&c);
+            assert!(primeira.await.unwrap().is_err());
+            assert!(segunda.await.unwrap().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelar_ou_largar_limpa_o_pendente() {
+        let c = Arc::new(CanaisCelular::default());
+        let (n, mut rx) = ligar(&c);
+        let p = pedir(&c, Acao::Tela);
+        let (id, _) = chegou(&mut rx).await;
+        p.abort();
+        assert!(p.await.unwrap_err().is_cancelled());
+        assert!(!c.resultado("a1", n, &id, feito(1)));
+
+        let fim = CancellationToken::new();
+        let pedido = c.pedir(T, "a1", Acao::Tela, Duration::from_secs(5), &fim);
+        let cancelar = async {
+            let (id, _) = chegou(&mut rx).await;
+            fim.cancel();
+            id
         };
-        assert_eq!(acao, tela());
-        assert!(prazo_ms > 0);
-        assert!(canais.resultado(
-            "cel-1",
-            conexao,
-            &id,
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert_eq!(
-            tarefa.await.expect("tarefa"),
-            Ok(Desfecho::Feito {
-                dados: serde_json::json!({})
-            })
-        );
+        let (r, id) = tokio::join!(pedido, cancelar);
+        assert_eq!(r, Err("cancelado".into()));
+        assert!(!c.resultado("a1", n, &id, feito(1)));
+        // E a vez ficou livre.
+        let p = pedir(&c, Acao::Tamanho);
+        let (id, _) = chegou(&mut rx).await;
+        assert!(c.resultado("a1", n, &id, feito(3)));
+        assert_eq!(p.await.unwrap(), Ok(feito(3)));
     }
 
     #[tokio::test]
-    async fn duplicado_atrasado_e_outra_conexao_devolvem_false() {
-        let canais = canais();
-        let (conexao, mut receptor) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        let tarefa = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            async move {
-                canais
-                    .pedir(
-                        "t1",
-                        "cel-1",
-                        tela(),
-                        Duration::from_secs(5),
-                        &CancellationToken::new(),
-                    )
-                    .await
-            }
-        });
-        let _ = receptor.recv().await.expect("ação chegou");
-        assert!(canais.resultado(
-            "cel-1",
-            conexao,
-            "a1",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert!(!canais.resultado(
-            "cel-1",
-            conexao,
-            "a1",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert!(!canais.resultado(
-            "cel-1",
-            conexao + 1,
-            "a1",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert!(!canais.resultado(
-            "cel-1",
-            conexao,
-            "a2",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert_eq!(
-            tarefa.await.expect("tarefa"),
-            Ok(Desfecho::Feito {
-                dados: serde_json::json!({})
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn nova_conexao_solta_quem_esperava_na_antiga() {
-        let canais = canais();
-        let (_antiga, _receptor_antigo) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        let tarefa = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            async move {
-                canais
-                    .pedir(
-                        "t1",
-                        "cel-1",
-                        tela(),
-                        Duration::from_secs(5),
-                        &CancellationToken::new(),
-                    )
-                    .await
-            }
-        });
+    async fn uma_acao_por_vez() {
+        let c = Arc::new(CanaisCelular::default());
+        let (n, mut rx) = ligar(&c);
+        let primeira = pedir(&c, Acao::Tela);
+        let (id1, _) = chegou(&mut rx).await;
+        let segunda = pedir(&c, Acao::Tamanho);
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let (_nova, _receptor_novo) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        let resultado = tarefa.await.expect("tarefa");
-        assert!(matches!(resultado, Err(_)));
+        assert!(rx.try_recv().is_err());
+        assert!(c.resultado("a1", n, &id1, feito(1)));
+        let (id2, acao) = chegou(&mut rx).await;
+        assert_eq!(acao, Acao::Tamanho);
+        assert!(c.resultado("a1", n, &id2, feito(2)));
+        assert_eq!(primeira.await.unwrap(), Ok(feito(1)));
+        assert_eq!(segunda.await.unwrap(), Ok(feito(2)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_decima_primeira_no_mesmo_segundo_espera_e_o_prazo_vale() {
+        let c = Arc::new(CanaisCelular::default());
+        let (n, mut rx) = ligar(&c);
+        let inicio = Instant::now();
+        for i in 0..=RITMO {
+            let p = pedir(&c, Acao::Tela);
+            let (id, _) = chegou(&mut rx).await;
+            assert_eq!(inicio.elapsed() >= Duration::from_secs(1), i == RITMO);
+            assert!(c.resultado("a1", n, &id, feito(0)));
+            p.await.unwrap().unwrap();
+        }
+        let calado = pedir(&c, Acao::Tela).await.unwrap();
+        assert!(calado.unwrap_err().contains("5 s"));
     }
 
     #[tokio::test]
-    async fn future_cancelado_limpa_o_pendente() {
-        let canais = canais();
-        let (_conexao, mut receptor) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        let token = CancellationToken::new();
-        let tarefa = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            let token = token.clone();
-            async move {
-                canais
-                    .pedir("t1", "cel-1", tela(), Duration::from_secs(5), &token)
-                    .await
-            }
-        });
-        let _ = receptor.recv().await.expect("ação chegou");
-        token.cancel();
-        assert!(matches!(tarefa.await.expect("tarefa"), Err(_)));
-        // O pendente saiu: uma nova ação pode entrar.
-        let tarefa2 = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            async move {
-                canais
-                    .pedir(
-                        "t1",
-                        "cel-1",
-                        tela(),
-                        Duration::from_secs(5),
-                        &CancellationToken::new(),
-                    )
-                    .await
-            }
-        });
-        let _ = receptor.recv().await.expect("segunda ação chegou");
-        assert!(canais.resultado(
-            "cel-1",
-            1,
-            "x",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert!(tarefa2.await.expect("tarefa2").is_ok());
-    }
-
-    #[tokio::test]
-    async fn outro_tenant_nao_alcanca() {
-        let canais = canais();
-        let (_conexao, _receptor) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        let resultado = canais
-            .pedir(
-                "t2",
-                "cel-1",
-                tela(),
-                Duration::from_secs(1),
-                &CancellationToken::new(),
-            )
-            .await;
-        assert!(matches!(resultado, Err(_)));
-        assert!(canais.online("t2").is_empty());
-        assert_eq!(canais.online("t1").len(), 1);
-    }
-
-    #[tokio::test]
-    async fn duas_acoes_nao_se_misturam() {
-        let canais = canais();
-        let (conexao, mut receptor) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        let primeira = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            async move {
-                canais
-                    .pedir(
-                        "t1",
-                        "cel-1",
-                        tela(),
-                        Duration::from_secs(5),
-                        &CancellationToken::new(),
-                    )
-                    .await
-            }
-        });
-        let _ = receptor.recv().await.expect("primeira ação");
-        let segunda = tokio::spawn({
-            let canais = Arc::clone(&canais);
-            async move {
-                canais
-                    .pedir(
-                        "t1",
-                        "cel-1",
-                        Acao::Tamanho,
-                        Duration::from_secs(5),
-                        &CancellationToken::new(),
-                    )
-                    .await
-            }
-        });
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        // A segunda ainda espera a vez: não chegou ao receptor.
-        assert!(receptor.try_recv().is_err());
-        assert!(canais.resultado(
-            "cel-1",
-            conexao,
-            "a1",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert!(primeira.await.expect("primeira").is_ok());
-        let _ = receptor.recv().await.expect("segunda ação");
-        assert!(canais.resultado(
-            "cel-1",
-            conexao,
-            "a2",
-            Desfecho::Feito {
-                dados: serde_json::json!({})
-            }
-        ));
-        assert!(segunda.await.expect("segunda").is_ok());
-    }
-
-    #[tokio::test]
-    async fn desligar_e_derrubar() {
-        let canais = canais();
-        let (conexao, _receptor) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        canais.desligar("cel-1", conexao);
-        assert!(canais.online("t1").is_empty());
-        let (_conexao2, _receptor2) = canais.ligar("t1", "cel-1", "Celular", vec![], true);
-        canais.derrubar("cel-1");
-        assert!(canais.online("t1").is_empty());
+    async fn outro_tenant_e_permissao_desligada_nao_alcancam() {
+        let c = Arc::new(CanaisCelular::default());
+        let (_, mut rx) = ligar(&c);
+        let (prazo, nunca) = (Duration::from_secs(1), CancellationToken::new());
+        assert!(c.online("outro").is_empty());
+        let r = c.pedir("outro", "a1", Acao::Tela, prazo, &nunca).await;
+        assert_eq!(r, Err(desligado("a1")));
+        // Aparelho que o banco não conhece: ligado, mas sem permissão.
+        let ponte = PonteCelular {
+            canais: c,
+            store: Arc::new(RelayStore::open(":memory:").unwrap()),
+        };
+        assert!(!ponte.ligados(None)[0].permitido);
+        let r = ponte.pedir(None, "a1", Acao::Tela, prazo, &nunca).await;
+        assert!(r.unwrap_err().contains("desligado no PC"));
+        assert!(rx.try_recv().is_err());
     }
 }
