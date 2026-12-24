@@ -1,0 +1,5 @@
+quant,modo,leitura_512_tps,leitura_512_dp,leitura_2048_tps,leitura_2048_dp,geracao_128_tps,geracao_128_dp,vram_max_mb,temp_max_c,ram_livre_min_mb
+Q4_K_M,cpu,30.21,2.82,30.91,0.32,9.69,0.56,0,66,18
+Q4_K_M,ncpumoe36,112.05,28.97,220.48,3.20,22.09,0.36,4731,75,224
+Q2_K_XL,cpu,42.90,2.28,34.79,0.31,9.99,0.12,0,64,826
+Q2_K_XL,ncpumoe32,213.22,31.40,353.27,0.82,22.46,0.51,5027,76,679
