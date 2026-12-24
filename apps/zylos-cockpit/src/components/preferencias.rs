@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::configuracao::{self, ConfigBusca, ConfigExecutores, Escolha, ListaProvedores};
+use super::configuracao::{self, Escolha, ListaProvedores};
 use crate::i18n::{use_i18n, Locale};
 use crate::nativo::invocar;
 
@@ -75,8 +75,8 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
             <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
             <Secao titulo="Modelo padrão"><super::extra_host::ExtraPorChave chave="modelo-padrao" /></Secao>
-            <Secao titulo="Busca na web"><ConfigBusca /></Secao>
-            <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
+            <Secao titulo="Busca na web"><super::extra_host::ExtraPorChave chave="config-busca" /></Secao>
+            <Secao titulo="Execução de código"><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
             <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
             <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
