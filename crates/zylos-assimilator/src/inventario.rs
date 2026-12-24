@@ -15,7 +15,7 @@ const MAX_ARQUIVOS: usize = 20_000;
 const MAX_LINHAS_BYTES: u64 = 1_048_576;
 /// Semelhança mínima de linhas para considerar o mesmo arquivo alterado.
 const SEMELHANCA_MINIMA: f64 = 0.6;
-/// Acima deste número de sobras de cada lado, a comparação de semelhança é pulada.
+/// Acima deste número de pares (antes x depois), a etapa de semelhança é pulada.
 const MAX_PARES_SEMELHANCA: usize = 250_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
