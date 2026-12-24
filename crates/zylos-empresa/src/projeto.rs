@@ -1382,6 +1382,13 @@ impl Loja {
         gravar(&p, &b).map_err(|x| x.to_string())
     }
 
+    /// Muda quando o chat do projeto muda (tamanho e data do arquivo); `None` sem chat.
+    pub fn marca_do_chat(&self, nome: &str) -> Option<String> {
+        let m = std::fs::metadata(self.arquivo(nome, "chat.jsonl").ok()?).ok()?;
+        let em = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+        Some(format!("{}:{}", m.len(), em.ok()?.as_nanos()))
+    }
+
     /// Mensagens do chat, mais velhas primeiro. `tarefa`: `None` = todas.
     /// O arquivo é só de acréscimo: a versão que vale é a última linha de cada
     /// id, e a ordem é a da primeira aparição do id.

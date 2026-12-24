@@ -19,6 +19,7 @@ pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod backup;
 pub mod bots_api;
+pub mod busca_conversas;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
@@ -555,6 +556,21 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         canais_api::ligar(&estado_execucoes);
         // F25.1f: sandboxes vencidos e sobras de antes são apagados.
         sandboxes_api::ligar(&estado_execucoes);
+        // F79.6: disco e memória do PC.
+        zylos_sandbox::recursos::vigiar(|m| {
+            use zylos_sandbox::recursos::Mudanca;
+            let texto = match m {
+                Mudanca::Baixou(faltas) => format!(
+                    "O computador está com pouco espaço: {}. Trabalho pesado novo vai esperar \
+                     até liberar. Não apaguei nada.",
+                    faltas.join("; ")
+                ),
+                Mudanca::Voltou => {
+                    "O computador voltou a ter espaço; o trabalho pesado segue.".to_string()
+                }
+            };
+            tokio::spawn(async move { canais_api::avisar(&texto).await });
+        });
         // F77.2: decisor em sombra (só com ZYLOS_DECISOR=sombra).
         decisor_sombra::ligar(&estado_execucoes);
     }
@@ -569,6 +585,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         estado_execucoes.cfg.clone(),
         estado_execucoes.cliente.clone(),
         estado_execucoes.clone(),
+    );
+    let threads = threads_api::ThreadsStore::from_env().expect("threads store");
+    // F79.9: a busca da pessoa em todas as conversas dela.
+    let conversas = busca_conversas::router(
+        estado_execucoes.clone(),
+        threads.clone(),
+        busca_conversas::BuscaConversas::from_env().expect("índice das conversas"),
     );
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
@@ -827,9 +850,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(files)
                 .merge(agents_api::create_agents_router(state.swarm.clone()))
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
-                .merge(threads_api::create_threads_router(
-                    threads_api::ThreadsStore::from_env().expect("threads store"),
-                ))
+                .merge(conversas)
+                .merge(threads_api::create_threads_router(threads))
                 .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),

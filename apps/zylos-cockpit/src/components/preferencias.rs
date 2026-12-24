@@ -837,6 +837,13 @@ pub fn texto_atualizacao(estado: &Value) -> String {
             "A versão {versao} está pronta. Ela entra quando você fechar o Zylos, ou agora:",
             "Version {versao} is ready. It takes effect when you close Zylos, or now:"
         ),
+        "esperando" => {
+            let n = estado["trabalhos"].as_u64().unwrap_or(0);
+            crate::tf!(
+                "A versão {versao} entra quando os trabalhos terminarem (agora: {n}).",
+                "Version {versao} takes effect when the running work finishes (now: {n})."
+            )
+        }
         "erro" => estado["mensagem"].as_str().unwrap_or("erro").to_string(),
         _ => String::new(),
     }
@@ -847,6 +854,7 @@ pub fn texto_atualizacao(estado: &Value) -> String {
 fn Atualizacoes() -> impl IntoView {
     let info = RwSignal::new(None::<Value>);
     let erro = RwSignal::new(None::<String>);
+    let pergunta = RwSignal::new(None::<String>);
     let ler = move || {
         leptos::task::spawn_local(async move {
             if let Ok(v) = invocar::<Value>("estado_atualizacao", json!({})).await {
@@ -868,9 +876,23 @@ fn Atualizacoes() -> impl IntoView {
             ler();
         });
     };
-    let aplicar = move |_| {
+    let aplicar = move |escolha: &'static str| {
         leptos::task::spawn_local(async move {
-            if let Err(e) = invocar::<()>("aplicar_atualizacao", json!({})).await {
+            match invocar::<Option<String>>("aplicar_atualizacao", json!({ "escolha": escolha }))
+                .await
+            {
+                Ok(frase) => {
+                    let _ = pergunta.try_set(frase);
+                }
+                Err(e) => {
+                    let _ = erro.try_set(Some(e));
+                }
+            }
+        });
+    };
+    let cancelar_espera = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Err(e) = invocar::<()>("cancelar_espera_atualizacao", json!({})).await {
                 let _ = erro.try_set(Some(e));
             }
         });
@@ -896,13 +918,26 @@ fn Atualizacoes() -> impl IntoView {
             .map(|n| view! { <pre data-teste="notas-versao" style="white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--bg-2);padding:8px;border-radius:8px">{n}</pre> })}
         <div style="display:flex;gap:8px">
             <button class="btn btn-sm" data-teste="procurar-agora" on:click=procurar
-                prop:disabled=move || matches!(fase().as_str(), "desligado" | "procurando" | "baixando" | "pronta")>
+                prop:disabled=move || matches!(fase().as_str(), "desligado" | "procurando" | "baixando" | "pronta" | "esperando")>
                 {crate::t!("Procurar agora", "Check now")}
             </button>
             {move || (fase() == "pronta").then(|| view! {
-                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=aplicar>{crate::t!("Reiniciar agora", "Restart now")}</button>
+                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=move |_| aplicar("perguntar")>{crate::t!("Reiniciar agora", "Restart now")}</button>
+            })}
+            {move || (fase() == "esperando").then(|| view! {
+                <button class="btn btn-sm" data-teste="cancelar-espera" on:click=cancelar_espera>{crate::t!("Cancelar a espera", "Cancel the wait")}</button>
             })}
         </div>
+        {move || pergunta.get().map(|frase| view! {
+            <div role="alertdialog" data-teste="atualizar-com-trabalho" style="margin-top:8px">
+                <p>{frase}</p>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-sm btn-primary" on:click=move |_| aplicar("esperar")>{crate::t!("Esperar terminar", "Wait for it to finish")}</button>
+                    <button class="btn btn-sm" on:click=move |_| aplicar("mesmo_assim")>{crate::t!("Reiniciar assim mesmo", "Restart anyway")}</button>
+                    <button class="btn btn-sm" on:click=move |_| pergunta.set(None)>{crate::t!("Agora não", "Not now")}</button>
+                </div>
+            </div>
+        })}
         {move || erro.get().map(|e| view! { <p role="alert" style="color:var(--err)">{e}</p> })}
     }
 }
@@ -924,6 +959,10 @@ mod tests {
         );
         assert!(t(json!({"fase": "pronta", "versao": "1.1.0"})).contains("1.1.0 está pronta"));
         assert!(t(json!({"fase": "desligado", "motivo": "pacote .deb"})).ends_with("pacote .deb"));
+        assert_eq!(
+            t(json!({"fase": "esperando", "versao": "1.1.0", "trabalhos": 2})),
+            "A versão 1.1.0 entra quando os trabalhos terminarem (agora: 2)."
+        );
     }
 
     #[test]

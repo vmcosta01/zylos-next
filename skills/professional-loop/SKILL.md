@@ -15,7 +15,7 @@ metadata:
 ## When to Use
 - Enforcement do Loop Profissional Obrigatório em toda feature/tarefa
 - Validar que nenhuma etapa foi pulada (READ→UNDERSTAND→PLAN→IMPLEMENT→TEST→REVIEW→FIX→COMMIT→UPDATE DOCS)
-- Auditar conformidade com Camada 3 do Manifesto v3.1
+- Auditar conformidade com Camada 3 do Manifesto v4.0
 - Treinar agentes no ciclo profissional completo
 
 ## O Loop Profissional (9 Etapas Obrigatórias)

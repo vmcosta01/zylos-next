@@ -2848,10 +2848,17 @@ fn cerebro_com(
     use zylos_pensar::provedores::Lingua;
     let lingua = p.provedor.lingua;
     if !lingua.e_agente() {
+        let cfg = st.cfg.clone();
+        let guardar = move |provedor: &str, modelo: &str, limite: u32| {
+            if let Err(e) = zylos_pensar::guardar_janela(&cfg, provedor, modelo, limite) {
+                tracing::warn!(%e, "não guardou a janela aprendida");
+            }
+        };
         return CerebroProvedor::novo(st.cliente.clone(), p)
             .com_raciocinio(raciocinio)
             .com_rapido(rapido)
             .com_legendas(legendas)
+            .com_ao_aprender_janela(Arc::new(guardar))
             .em_arc();
     }
     let amb = &crate::bots_api::ambiente;

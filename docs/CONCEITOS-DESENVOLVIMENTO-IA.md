@@ -125,7 +125,7 @@ Os 22 conceitos mantêm a numeração #1..#22. Cada um traz **Regra**, **Arquivo
 **Regra:** Tarefas complexas são decompostas em tarefas pequenas, uma conversa NOVA por tarefa (camada 11). Cada fase fechada gera handoff gravado em disco, com cinco seções: (1) Contexto Aprovado, (2) Artefatos Gerados (com caminhos), (3) Blockers Conhecidos, (4) Próximo Passo Esperado, (5) Perguntas Abertas. Cada PR gera seu registro de andamento. O receptor confirma entendimento antes de executar.
 **Arquivo:** `docs/handoffs/HANDOFF_Fxx.md` (por fase) · `docs/trackrecord.d/<PR>.md` (por PR)
 **Fontes:** F2 · F6 · F7
-**Como se verifica:** conferência no fechamento de fase (auditoria `isolated-audit` com Fable). **LACUNA:** nada no CI confere se a fase fechada tem handoff.
+**Como se verifica:** `cargo xtask trackrecord` (CI) reprova fase fechada sem handoff ou sem auditoria (79.4; as antigas estão em `docs/deriva/trackrecord-base.txt`).
 **Contra-exemplo:** Handoff só na conversa = contexto perdido para a próxima thread. Fase fechada sem `HANDOFF_Fxx.md` = a próxima recomeça do zero.
 
 ### 9. Code Review com Juiz ≠ Gerador e Gate de Merge
@@ -336,7 +336,7 @@ Colunas F1–F7 como na v3.1. A última coluna deixou de ser "Diferencial CÓRTE
 | #5 Spec Antes de Código | ✓ | ✓ | | ✓ | ✓ | | | Revisão por outro modelo |
 | #6 TDD + Mordida | | ✓ | | ✓ | ✓ | | | CI: `travas`, `guardas`; linha `mordida:` |
 | #7 Documentos Vivos | | ✓ | | ✓ | ✓ | | | CI: `trackrecord`. À mão: `deriva`, `cobertura` |
-| #8 Orquestração + Handoff | | ✓ | | | | ✓ | ✓ | Fechamento de fase. LACUNA: checagem de handoff |
+| #8 Orquestração + Handoff | | ✓ | | | | ✓ | ✓ | `cargo xtask trackrecord` (CI) |
 | #9 Review juiz ≠ gerador | | ✓ | | | | | | `revisao.yml` (LACUNA: só relatório) |
 | #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit` |
 | #11 Monitoramento | | ✓ | | | | | ✓ | `noturno.yml`. LACUNA: relatório diário no cockpit |
