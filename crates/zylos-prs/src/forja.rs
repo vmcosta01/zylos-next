@@ -34,6 +34,10 @@ pub trait Forja: Send + Sync {
     async fn log_check(&self, check: &Check) -> Result<Option<String>, ErroForja>;
     /// Roda de novo os jobs que falharam de uma execução.
     async fn rodar_de_novo(&self, execucao: u64) -> Result<(), ErroForja>;
+    /// Cancela uma execução (79.2). Padrão: nada a fazer.
+    async fn cancelar(&self, _execucao: u64) -> Result<(), ErroForja> {
+        Ok(())
+    }
     /// Tira o PR do rascunho.
     async fn marcar_pronto(&self, numero: u64) -> Result<(), ErroForja>;
     async fn comentar(&self, numero: u64, texto: &str) -> Result<(), ErroForja>;
@@ -123,6 +127,9 @@ fn conflito_de(pr: &Value) -> Option<bool> {
 
 /// Converte o estado de um check run do GitHub.
 pub fn estado_check(status: &str, conclusao: Option<&str>) -> EstadoCheck {
+    if matches!(status, "queued" | "waiting" | "requested" | "pending") {
+        return EstadoCheck::NaFila;
+    }
     if status != "completed" {
         return EstadoCheck::Rodando;
     }
@@ -410,6 +417,20 @@ impl Forja for Github {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn cancelar(&self, execucao: u64) -> Result<(), ErroForja> {
+        let url = |sufixo: &str| self.url(&format!("actions/runs/{execucao}/{sufixo}"));
+        if self
+            .pedir(reqwest::Method::POST, &url("cancel"), None)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+        self.pedir(reqwest::Method::POST, &url("force-cancel"), None)
+            .await
+            .map(|_| ())
     }
 
     async fn marcar_pronto(&self, numero: u64) -> Result<(), ErroForja> {
@@ -711,6 +732,10 @@ mod tests {
     #[test]
     fn estados_e_execucao() {
         assert_eq!(estado_check("in_progress", None), EstadoCheck::Rodando);
+        assert_eq!(estado_check("queued", None), EstadoCheck::NaFila);
+        assert_eq!(estado_check("waiting", None), EstadoCheck::NaFila);
+        assert_eq!(estado_check("requested", None), EstadoCheck::NaFila);
+        assert_eq!(estado_check("pending", None), EstadoCheck::NaFila);
         assert_eq!(
             estado_check("completed", Some("success")),
             EstadoCheck::Verde

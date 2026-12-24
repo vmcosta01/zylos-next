@@ -1,0 +1,20 @@
+[package]
+name = "zylos-gabarito"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Gabarito do Qwen4-35B-A3B (F81.1): contas lentas e simples em f32 para conferir o motor próprio camada por camada."
+publish = false
+
+[dependencies]
+
+# Só nos testes (decisão do Victor em 24/12): a referência em CPU do loopy
+# (MIT OR Apache-2.0) roda o mesmo mini-Qwen4 sintético para o aceite da tarefa 8.
+# Versão fixa por commit; não entra no produto.
+[dev-dependencies]
+loopy-gguf = { git = "https://github.com/itsthecsguy/loopy", rev = "802982a9b99450dd3a832d6a5e9119ed61f16fbb", features = ["test-utils"] }
+loopy-core = { git = "https://github.com/itsthecsguy/loopy", rev = "802982a9b99450dd3a832d6a5e9119ed61f16fbb" }
+
+[lints]
+workspace = true

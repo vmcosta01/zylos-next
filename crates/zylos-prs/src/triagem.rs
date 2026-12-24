@@ -58,7 +58,7 @@ pub fn classificar(s: &Situacao) -> Precisa {
         Precisa::CiVermelho
     } else if s.conflito {
         Precisa::Conflito
-    } else if algum(&[EstadoCheck::Rodando]) {
+    } else if algum(&[EstadoCheck::Rodando, EstadoCheck::NaFila]) {
         Precisa::CiRodando
     } else if s.revisao_pendente {
         Precisa::RevisaoPendente

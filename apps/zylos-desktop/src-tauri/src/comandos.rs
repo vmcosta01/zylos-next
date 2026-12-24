@@ -757,8 +757,30 @@ pub async fn procurar_atualizacao(
 /// (`std::process::exit`), sem passar pelo `RunEvent::Exit`. Se o gateway embutido ainda
 /// estivesse rodando, o instalador não conseguiria trocar o `zylos-gateway.exe` e ficaria
 /// parado; por isso o gateway é encerrado antes.
+async fn aplicar_agora(
+    app: AppHandle,
+    atualizador: std::sync::Arc<crate::atualizacao::Atualizador>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(st) = app.try_state::<AppState>() {
+        let g = st.gateway.clone();
+        g.encerrar().await;
+    }
+    if !atualizador.instalar()? {
+        return Err("nenhuma versão nova baixada".into());
+    }
+    crate::andamento::SAIDA_DECIDIDA.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.restart();
+}
+
+/// "Reiniciar agora" com a escolha da pessoa sobre os trabalhos em andamento. Devolve a frase
+/// da pergunta quando falta ela escolher.
 #[tauri::command]
-pub async fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
+pub async fn aplicar_atualizacao(
+    app: AppHandle,
+    escolha: Option<crate::andamento::Escolha>,
+) -> Result<Option<String>, String> {
+    use crate::andamento::{decidir, Decisao};
     use tauri::Manager;
     let a = app
         .try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>()
@@ -768,14 +790,39 @@ pub async fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
     if !a.tem_pronta() {
         return Err("nenhuma versão nova baixada".into());
     }
-    if let Some(st) = app.try_state::<AppState>() {
-        let g = st.gateway.clone();
-        g.encerrar().await;
+    let leitura = {
+        let st = app.try_state::<AppState>().ok_or("app ainda abrindo")?;
+        crate::andamento::do_app(&st).await
+    };
+    match decidir(&leitura, escolha.unwrap_or_default()) {
+        Decisao::Seguir => {
+            aplicar_agora(app, a).await?;
+            Ok(None)
+        }
+        Decisao::Perguntar(trabalhos) => Ok(Some(crate::andamento::frase(&trabalhos))),
+        Decisao::Esperar => {
+            if a.comecar_espera() {
+                tauri::async_runtime::spawn(async move {
+                    let pode = a.esperar(&app, &app.state::<AppState>()).await;
+                    if pode {
+                        if let Err(mensagem) = aplicar_agora(app.clone(), a.clone()).await {
+                            a.mudar(&app, crate::atualizacao::Estado::Erro { mensagem });
+                        }
+                    }
+                });
+            }
+            Ok(None)
+        }
     }
-    if !a.instalar()? {
-        return Err("nenhuma versão nova baixada".into());
+}
+
+/// Cancela a espera: volta a `Pronta` e a versão entra só com a escolha da pessoa.
+#[tauri::command]
+pub fn cancelar_espera_atualizacao(app: AppHandle) {
+    use tauri::Manager;
+    if let Some(a) = app.try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>() {
+        a.cancelar_espera(&app);
     }
-    app.restart();
 }
 
 /// Diálogo nativo para escolher onde os dados devem morar (19.C2).
@@ -833,6 +880,7 @@ pub async fn mover_dados(app: AppHandle, destino: String) -> Result<(), String> 
     match feito {
         Ok((n, bytes)) => {
             tracing::info!("dados movidos: {n} arquivos, {bytes} bytes; reabrindo");
+            crate::andamento::SAIDA_DECIDIDA.store(true, std::sync::atomic::Ordering::SeqCst);
             app.restart();
         }
         Err(e) => {

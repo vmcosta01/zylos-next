@@ -17,19 +17,62 @@
 //! Uma linha `@incluir caminho/do/arquivo.rs` (ou `@incluir caminho.rs:10-80`, só aquelas
 //! linhas) é trocada pelo conteúdo do arquivo do checkout, numerado. Assim o pedido cabe no
 //! limite do disparo e o modelo lê o código do próprio branch. Só caminhos relativos, sem `..`.
+//!
+//! Não peça resposta que comece com `<<<`: a GhostCLI some com o texto e devolve vazio (medido em
+//! 2026-12-24; os mesmos 12 pedidos com `=== ARQUIVO` deram 11 respostas boas). Quando a
+//! resposta vem vazia ou cortada, `<nome>.voltas.json` traz cada volta como chegou.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
+use zylos_agente::cerebro::Cerebro;
 use zylos_agente::{EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{agente, modelo_real, CerebroRoteiro, Volta};
+use zylos_exemplos::{agente_com, cerebro_com_saida, modelo_real, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
+use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, RespostaConversa};
+use zylos_pensar::linguas::ErroProvedor;
 
 const SISTEMA: &str = "Você trabalha no zylos-next, um sistema todo em Rust. Responda em \
                        português do Brasil, direto e completo. Quando pedirem código, entregue \
                        o código inteiro, pronto para colar, sem omitir trechos. Quando pedirem \
                        revisão, liste só problemas reais, cada um com arquivo, linha e motivo.";
+
+/// Teto de saída por volta. Sem ele a GhostCLI corta em 4096 tokens, com o raciocínio escondido
+/// do modelo contando ali dentro, e um arquivo de código de 200 linhas não cabe.
+const MAX_TOKENS: u32 = 16_000;
+
+/// Guarda cada volta do modelo como veio. Quando a resposta falha, o arquivo
+/// `<nome>.voltas.json` mostra o porquê (motivo da parada, texto que caiu no raciocínio).
+struct Espiao {
+    dentro: Arc<dyn Cerebro>,
+    voltas: Arc<Mutex<Vec<RespostaConversa>>>,
+}
+
+#[async_trait::async_trait]
+impl Cerebro for Espiao {
+    fn provedor(&self) -> &str {
+        self.dentro.provedor()
+    }
+    fn modelo(&self) -> &str {
+        self.dentro.modelo()
+    }
+    fn local(&self) -> bool {
+        self.dentro.local()
+    }
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        let r = self.dentro.pensar(sistema, mensagens, ferramentas).await?;
+        if let Ok(mut v) = self.voltas.lock() {
+            v.push(r.clone());
+        }
+        Ok(r)
+    }
+}
 
 fn pasta(nome: &str) -> PathBuf {
     PathBuf::from(
@@ -129,7 +172,12 @@ async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
         ..Default::default()
     };
     let inicio = std::time::Instant::now();
-    let e = agente(roteiro, Registro::novo())
+    let voltas = Arc::new(Mutex::new(Vec::new()));
+    let cerebro = Arc::new(Espiao {
+        dentro: cerebro_com_saida(roteiro, Some(MAX_TOKENS)),
+        voltas: voltas.clone(),
+    });
+    let e = agente_com(cerebro, Registro::novo())
         .executar(
             PedidoExecucao {
                 espaco_modo: Default::default(),
@@ -152,6 +200,11 @@ async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
         e.gasto.tokens_entrada,
         e.gasto.tokens_saida
     );
+    // Mais de uma volta = a primeira veio vazia ou cortada, mesmo que a execução conclua.
+    if let Some(v) = voltas.lock().ok().filter(|v| !ok || v.len() > 1) {
+        let bruto = serde_json::to_string_pretty(&*v).unwrap_or_default();
+        let _ = std::fs::write(saida.join(format!("{nome}.voltas.json")), bruto);
+    }
     let r = if ok {
         std::fs::write(
             saida.join(format!("{nome}.resposta.md")),

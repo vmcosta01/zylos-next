@@ -33,6 +33,7 @@ const COMANDOS: &[&str] = &[
     "estado_atualizacao",
     "procurar_atualizacao",
     "aplicar_atualizacao",
+    "cancelar_espera_atualizacao",
     "escolher_pasta_dados",
     "mover_dados",
     "definir_controle_computador",

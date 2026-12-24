@@ -34,7 +34,19 @@ pub trait Cerebro: Send + Sync {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor>;
+    /// Sobe o teto de saída das próximas chamadas até o máximo da ficha. `false` = já está no
+    /// máximo ou a ficha não diz.
+    fn aumentar_saida(&self) -> bool {
+        false
+    }
+    /// Passa ao próximo modelo da reserva. `false` = não há outro.
+    fn trocar_modelo(&self) -> bool {
+        false
+    }
 }
+
+/// Recebe provedor, modelo e o limite de contexto que uma recusa revelou.
+pub type AoAprenderJanela = Arc<dyn Fn(&str, &str, u32) + Send + Sync>;
 
 /// Política de repetição para erros passageiros (429, 5xx, rede).
 ///
@@ -308,6 +320,8 @@ pub struct CerebroProvedor {
     impressoes: Vec<u64>,
     tempo_limite: Duration,
     max_tokens: Option<u32>,
+    teto_maior: std::sync::atomic::AtomicBool,
+    ao_aprender_janela: Option<AoAprenderJanela>,
     temperatura: Option<f32>,
     repeticao: Repeticao,
     /// Do `bot.toml` (vence) ou da ficha do provedor.
@@ -424,6 +438,8 @@ impl CerebroProvedor {
             impressoes: chaves.iter().map(rodizio::impressao).collect(),
             tempo_limite: bot.tempo_limite,
             max_tokens: None,
+            teto_maior: Default::default(),
+            ao_aprender_janela: None,
             temperatura: None,
             repeticao: Repeticao::default(),
             suporte: bot
@@ -635,7 +651,15 @@ impl CerebroProvedor {
                     let Some((agora, motivo)) =
                         proxima_espera(&self.repeticao, &e, tentativa, espera)
                     else {
-                        return Err(e);
+                        use zylos_pensar::falhas::{classificar, ClasseFalha};
+                        return Err(match classificar(&e) {
+                            ClasseFalha::ModeloDesconhecido => self.com_sugestao(e).await,
+                            ClasseFalha::ContextoCheio => {
+                                self.aprender_janela(&e);
+                                e
+                            }
+                            _ => e,
+                        });
                     };
                     tentativa += 1;
                     tracing::warn!(
@@ -722,7 +746,7 @@ impl CerebroProvedor {
         ferramentas_texto::lembrar_formato(mensagens, &mut msgs, ferramentas);
         let ja = ferramentas_texto::chamadas_no_historico(mensagens);
         let primeira = self
-            .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.max_tokens)
+            .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.teto_saida())
             .await?;
         let uso1 = primeira.uso;
         let bruto = primeira.texto();
@@ -738,7 +762,7 @@ impl CerebroProvedor {
                     &erro,
                 )));
                 let segunda = self
-                    .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.max_tokens)
+                    .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.teto_saida())
                     .await?;
                 let uso2 = segunda.uso;
                 let mut r = ferramentas_texto::extrair(segunda, ferramentas, ja).map_err(|e| {
@@ -764,6 +788,53 @@ impl CerebroProvedor {
         self
     }
 
+    pub fn com_ao_aprender_janela(mut self, f: AoAprenderJanela) -> Self {
+        self.ao_aprender_janela = Some(f);
+        self
+    }
+
+    /// O teto de saída das próximas chamadas: o máximo da ficha quando já subiu, senão o
+    /// valor inicial.
+    fn teto_saida(&self) -> Option<u32> {
+        if self.teto_maior.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.provedor.max_saida;
+        }
+        self.max_tokens
+    }
+
+    /// Avisa o limite de contexto que a recusa disse, para ele ir para a ficha.
+    fn aprender_janela(&self, e: &ErroProvedor) {
+        let (Some(avisar), ErroProvedor::Recusou { trecho, .. }) = (&self.ao_aprender_janela, e)
+        else {
+            return;
+        };
+        if let Some(limite) = zylos_pensar::falhas::limite_de_contexto(trecho) {
+            avisar(&self.provedor.nome, &self.modelo, limite);
+        }
+    }
+
+    /// Junta à recusa os nomes parecidos da lista do provedor, se ele a der em 10 s.
+    async fn com_sugestao(&self, mut e: ErroProvedor) -> ErroProvedor {
+        let lista = zylos_pensar::linguas::listar_modelos(
+            &self.cliente,
+            &self.provedor,
+            &self.chaves[0],
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap_or_default();
+        let parecidos = zylos_pensar::falhas::nomes_parecidos(&self.modelo, &lista);
+        if let ErroProvedor::Recusou { trecho, .. } = &mut e {
+            if !parecidos.is_empty() {
+                trecho.push_str(&format!(
+                    " Nomes parecidos neste provedor: {}.",
+                    parecidos.join(", ")
+                ));
+            }
+        }
+        e
+    }
+
     pub fn em_arc(self) -> Arc<dyn Cerebro> {
         Arc::new(self)
     }
@@ -781,6 +852,25 @@ impl Cerebro for CerebroProvedor {
 
     fn modelo(&self) -> &str {
         &self.modelo
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        let Some(maximo) = self.provedor.max_saida else {
+            return false;
+        };
+        // Sem teto pedido, só a Anthropic tem um padrão nosso; nos outros, dizer o máximo ajuda.
+        let padrao = match self.provedor.lingua {
+            zylos_pensar::provedores::Lingua::AnthropicMessages => {
+                zylos_pensar::linguas::MAX_TOKENS_ANTHROPIC
+            }
+            _ => 0,
+        };
+        if maximo <= self.teto_saida().unwrap_or(padrao) {
+            return false;
+        }
+        self.teto_maior
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        true
     }
 
     async fn pensar(
@@ -838,7 +928,7 @@ impl CerebroProvedor {
                     mensagens,
                     &[],
                     EscolhaFerramenta::Auto,
-                    self.max_tokens,
+                    self.teto_saida(),
                 )
                 .await;
         }
@@ -856,7 +946,7 @@ impl CerebroProvedor {
                 mensagens,
                 ferramentas,
                 EscolhaFerramenta::Auto,
-                self.max_tokens,
+                self.teto_saida(),
             )
             .await
         {
@@ -932,6 +1022,21 @@ impl Cerebro for CerebroComReserva {
 
     fn modelo(&self) -> &str {
         self.agora().modelo()
+    }
+
+    fn aumentar_saida(&self) -> bool {
+        self.agora().aumentar_saida()
+    }
+
+    fn trocar_modelo(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        let i = self.atual.load(Ordering::Relaxed);
+        if i + 1 >= self.cerebros.len() {
+            return false;
+        }
+        self.atual.store(i + 1, Ordering::Relaxed);
+        self.trocas.fetch_add(1, Ordering::Relaxed);
+        true
     }
 
     async fn pensar(

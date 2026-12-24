@@ -280,16 +280,28 @@ pub type Guarda = Box<dyn Send>;
 pub async fn vaga_pesada(rotulo: String, ctx: &Contexto) -> Result<Option<Guarda>, ErroFerramenta> {
     #[cfg(feature = "codigo")]
     {
+        use zylos_sandbox::pesados::ErroVaga;
+        use zylos_sandbox::recursos::{falta, ler, Limites};
+        let faltas = falta(&ler(), &Limites::do_ambiente());
+        if !faltas.is_empty() {
+            ctx.avisar(format!(
+                "trabalho pesado vai esperar: {}",
+                faltas.join("; ")
+            ));
+        }
         tokio::select! {
-            v = zylos_sandbox::pesados::vaga(rotulo) => match v {
-                Ok(v) => Ok(Some(Box::new(v) as Guarda)),
-                // Pasta das vagas inacessível: não trava o trabalho por isso.
-                Err(e) => {
-                    tracing::warn!("sem vaga de processo pesado: {e}");
-                    Ok(None)
-                }
-            },
-            _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::falhou("execução cancelada")),
+        v = zylos_sandbox::pesados::vaga(rotulo) => match v {
+        Ok(v) => Ok(Some(Box::new(v) as Guarda)),
+        Err(ErroVaga::Pasta(e)) => {
+        // Pasta das vagas inacessível: não trava o trabalho por isso.
+         tracing::warn!("sem vaga de processo pesado: {e}");
+        Ok(None)
+        }
+        Err(ErroVaga::SemRecurso(m)) => {
+          Err(ErroFerramenta::falhou(m))
+         }
+         },
+        _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::falhou("execução cancelada")),
         }
     }
     #[cfg(not(feature = "codigo"))]

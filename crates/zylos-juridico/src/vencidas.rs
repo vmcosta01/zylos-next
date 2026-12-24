@@ -159,7 +159,7 @@ r"(um ano|1 ano|dois anos|2 anos|2 \(dois\) anos).{0,100}separa.{0,100}divorc",
 r"(separacao (judicial|previa)).{0,100}(requisito|condicao|etapa|necessari|obrigatori|antes d).{0,100}divorcio",
 ],
 salva: &[
-r"direto|independe|sem necessidade|dispens|separacao (total |parcial |obrigatoria )?de (bens|corpos)",
+r"nao (pede|exige|precisa|depende|requer|pressupoe)|direto|independe|sem necessidade|dispens|separacao (total |parcial |obrigatoria )?de (bens|corpos)",
 ],
 },
 Regra {

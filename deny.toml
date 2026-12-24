@@ -73,3 +73,6 @@ deny = ["teste"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# Única fonte git aceita: o loopy, só como dependência de teste do zylos-gabarito
+# (aceite da F81.1), com versão fixa por commit. Decisão do Victor em 2026-12-24.
+allow-git = ["https://github.com/itsthecsguy/loopy"]
