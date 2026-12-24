@@ -62,10 +62,19 @@ async fn roteiro(apk: &str, saida: &Path) -> Result<()> {
         passo("parear digitando o código", pc.parear(porta, &impressao)).await?;
         passo("criar o PIN", criar_pin()).await?;
         passo("ligar o controle", pc.ligar_controle()).await?;
-        passo("rodar um fluxo pelo app", pc.fluxo(saida)).await?;
-        passo("escrever com acento", pc.renomear()).await?;
-        passo("Parar na notificação", pc.parar()).await?;
-        passo("revogar no PC", pc.revogar()).await
+        // Um não depende do outro: a rodada é longa, então mostra todas as falhas de uma vez.
+        let soltos = [
+            passo("rodar um fluxo pelo app", pc.fluxo(saida)).await,
+            passo("escrever com acento", pc.renomear()).await,
+            passo("Parar na notificação", pc.parar()).await,
+            passo("revogar no PC", pc.revogar()).await,
+        ];
+        let falhas: Vec<_> = soltos.into_iter().filter_map(Result::err).collect();
+        for f in &falhas {
+            eprintln!("FALHOU {f:#}");
+        }
+        ensure!(falhas.is_empty(), "{} passo(s) falharam", falhas.len());
+        Ok(())
     }
     .await;
     if r.is_err() {
@@ -89,7 +98,7 @@ async fn guardar(saida: &Path) {
     let arvore = adb::shell("uiautomator dump /sdcard/e2e.xml && cat /sdcard/e2e.xml").await;
     // Não filtra por processo: se o app caiu, ele já não tem número.
     let registro = adb::shell(&format!(
-        "logcat -d -b main,system,events,crash -v time | grep -E '{DO_APP}|{PACOTE}' | grep -vE 's_gl|uiautomator|D.AndroidRuntime|I.AndroidRuntime|nativeloader'"
+        "logcat -d -b main,system,events,crash -v time | grep -E '{DO_APP}|{PACOTE}' | grep -vE 's_gl|uiautomator|D.AndroidRuntime|I.AndroidRuntime|nativeloader|AppsFilter|command: estado|FrameTracker'"
     ))
     .await;
     if let Ok(r) = &registro {
@@ -231,7 +240,8 @@ impl Pc {
         let aba = adb::esperar("a aba Celular", LENTO, aba_celular).await?;
         adb::tocar_em(aba).await?;
         adb::tocar("Ligar o controle").await?;
-        adb::esperar_texto("Os bots permitidos podem usar", LENTO).await?;
+        // O serviço de acessibilidade e o teclado entram logo abaixo, sem reler a tela.
+        adb::esperar_texto("Ligado, mas ainda falta", LENTO).await?;
         for linha in [
             format!("settings put secure enabled_accessibility_services {PACOTE}/{PACOTE}.ServicoAcessibilidade"),
             "settings put secure accessibility_enabled 1".into(),
