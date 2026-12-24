@@ -1,0 +1,30 @@
+[package]
+name = "zylos-terminal-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Amostra do Terminal-Bench 2.1: zylos e Claude Code com o mesmo modelo (F80.9)"
+
+[lints]
+workspace = true
+
+[dependencies]
+zylos-agente = { workspace = true }
+zylos-ferramentas = { workspace = true, features = ["codigo"] }
+zylos-pensar = { workspace = true }
+zylos-sandbox = { workspace = true }
+async-trait = "0.1"
+axum = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tokio-util = "0.7"
+toml = "0.8"
+
+# O binário também roda dentro do contêiner da tarefa, que não tem as bibliotecas deste
+# computador: no musl, o OpenSSL vai junto.
+[target.'cfg(target_env = "musl")'.dependencies]
+openssl-sys = { version = "0.9", features = ["vendored"] }
