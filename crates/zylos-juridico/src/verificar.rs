@@ -9,6 +9,9 @@
 //! completa, então perde o direito de acusar: acervo abaixo do piso, norma abaixo da linha de
 //! base, edição datada (constituição estadual, lei orgânica), artigo na faixa da norma que esta
 //! substituiu, e súmula (as compilações são parciais). Nesses casos o veredito é ⚠️.
+//!
+//! O parágrafo, o inciso e a alínea da citação também são conferidos: ✅ só sai quando a parte
+//! citada foi achada no texto do artigo.
 
 use std::collections::HashMap;
 use std::fs;
@@ -16,6 +19,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dispositivo::{maior_paragrafo, parte_citada, Parte};
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
     antecessora, eh_edicao_datada, normalizar_artigo, numero_do_artigo, resolver_alias,
@@ -317,9 +321,9 @@ impl Acervo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "veredito", rename_all = "snake_case")]
 pub enum Veredito {
-    /// O dispositivo está no acervo. Não atesta que a frase ao redor diz o que ele diz.
+    /// O dispositivo está no acervo, até a parte citada. Não atesta que a frase ao redor diz o que ele diz.
     Confirmada { trecho: String },
-    /// A norma está completa no acervo e o artigo não existe nela.
+    /// A norma está completa no acervo e o artigo, ou a parte citada dele, não existe nela.
     Inexistente { motivo: String },
     /// Não dá para afirmar nem negar: conferir na fonte.
     ForaDoCorpus { motivo: String },
@@ -421,6 +425,7 @@ fn veredito_do_artigo(
     acervo: &Acervo,
     abaixo: &[(String, usize, usize)],
     ano_fatos: Option<i32>,
+    com_partes: bool,
 ) -> (Option<String>, Veredito) {
     let bruto = c.norma.as_deref().unwrap_or_default();
     let Some(id) = resolver_alias(bruto).or_else(|| acervo.id_pelo_numero(bruto)) else {
@@ -437,12 +442,11 @@ fn veredito_do_artigo(
         if let Some(motivo) = ano_fatos.and_then(|a| crate::vigencia::fora_da_vigencia(t, a)) {
             return (Some(id), Veredito::ForaDaVigencia { motivo });
         }
-        return (
-            Some(id),
-            Veredito::Confirmada {
-                trecho: primeiros(t, 220),
-            },
-        );
+        let parte = com_partes.then(|| veredito_da_parte(c, &id, t, acervo));
+        let veredito = parte.flatten().unwrap_or_else(|| Veredito::Confirmada {
+            trecho: primeiros(t, 220),
+        });
+        return (Some(id), veredito);
     }
     let motivo = if eh_edicao_datada(&id) {
         Some(format!(
@@ -484,12 +488,7 @@ fn veredito_do_artigo(
             Some(m) if m.revogada => fora(format!(
                 "a norma {id} está marcada como revogada no acervo; conferir na fonte"
             )),
-            Some(m)
-                if m.versao_texto.as_deref().is_some_and(|v| {
-                    let l = v.to_lowercase();
-                    !l.contains("vigente") && !l.contains("compilad")
-                }) =>
-            {
+            Some(m) if !texto_compilado(m) => {
                 let v = m.versao_texto.as_deref().unwrap_or_default();
                 fora(format!(
                     "o acervo guarda a redação \"{v}\" de {id}, não o texto compilado vigente; \
@@ -504,13 +503,89 @@ fn veredito_do_artigo(
     (Some(id), veredito)
 }
 
+/// O veredito do parágrafo, do inciso e da alínea citados, quando o artigo existe.
+fn veredito_da_parte(c: &Citacao, id: &str, artigo: &str, acervo: &Acervo) -> Option<Veredito> {
+    let citado = c.dispositivo.as_deref()?;
+    let numero = c.artigo.as_deref().unwrap_or_default();
+    let parte = match parte_citada(citado, "", artigo) {
+        Parte::Artigo => return None,
+        Parte::Texto { citado, .. } => {
+            return Some(Veredito::Confirmada {
+                trecho: primeiros(&citado, 220),
+            });
+        }
+        Parte::NaoLida => {
+            return Some(fora(format!(
+                "o art. {numero} existe em {id}, mas não deu para ter certeza da parte citada \
+                 (\"{citado}\"); conferir na fonte"
+            )));
+        }
+        Parte::SemVigor(parte) if parte == "texto" => {
+            return Some(fora(format!(
+                "o art. {numero} de {id} está revogado ou vetado; conferir na fonte"
+            )));
+        }
+        Parte::SemVigor(parte) => {
+            return Some(fora(format!(
+                "no art. {numero} de {id}, {parte} está revogado ou vetado; conferir na fonte"
+            )));
+        }
+        Parte::NaoExiste(parte) => parte,
+    };
+    let falta = format!("o art. {numero} existe em {id}, mas não tem {parte}");
+    let mapa = acervo.normas.get(id)?;
+    let meta = acervo.meta(id);
+    let duvida = if ambigua(citado) {
+        Some("a letra solta pode não ser uma alínea".to_string())
+    } else if eh_edicao_datada(id) {
+        Some("a edição coletada pode não ter emenda recente".to_string())
+    } else if meta.is_some_and(|m| m.revogada || !texto_compilado(m)) {
+        Some("o acervo não guarda o texto vigente desta norma".to_string())
+    } else {
+        // Citação antiga: o § 4º do art. 20 era do CPC de 1973. Um § 99 nenhum dos dois tem.
+        antecessora(id)
+            .filter(|_| {
+                let maior = mapa.values().filter_map(|t| maior_paragrafo(t)).max();
+                maior_paragrafo(citado).is_none_or(|p| Some(p) <= maior)
+            })
+            .map(|antiga| format!("pode ser de {antiga}, que esta norma substituiu"))
+    };
+    Some(match duvida {
+        Some(motivo) => fora(format!("{falta}; {motivo}; conferir na fonte")),
+        None => Veredito::Inexistente { motivo: falta },
+    })
+}
+
+/// "art. 5º, e, ainda, da CF": a vogal solta entre vírgulas pode ser só uma palavra da frase.
+fn ambigua(citado: &str) -> bool {
+    citado
+        .split(',')
+        .any(|p| matches!(p.trim(), "a" | "e" | "o"))
+}
+
+fn texto_compilado(meta: &MetaNorma) -> bool {
+    meta.versao_texto.as_deref().is_none_or(|v| {
+        let v = v.to_lowercase();
+        v.contains("vigente") || v.contains("compilad")
+    })
+}
+
 /// Confere todas as citações do texto contra o acervo.
 pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
     verificar_na_data(texto, acervo, None)
 }
 
+/// Como [`verificar`], mas para no artigo: para quem confere a parte citada por conta própria.
+pub fn verificar_so_artigos(texto: &str, acervo: &Acervo) -> Relatorio {
+    conferir(texto, acervo, None, false)
+}
+
 /// Como [`verificar`], e com o ano dos fatos marca ⏳ a redação posterior a ele.
 pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -> Relatorio {
+    conferir(texto, acervo, ano_fatos, true)
+}
+
+fn conferir(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>, com_partes: bool) -> Relatorio {
     let abaixo = acervo.abaixo_da_base();
     let citacoes = extrair_citacoes(texto);
     let nao_classificadas = mencoes_nao_classificadas(texto, &citacoes);
@@ -530,7 +605,8 @@ pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -
                     (None, referencia, veredito)
                 }
                 Tipo::Artigo => {
-                    let (norma_id, veredito) = veredito_do_artigo(&c, acervo, &abaixo, ano_fatos);
+                    let (norma_id, veredito) =
+                        veredito_do_artigo(&c, acervo, &abaixo, ano_fatos, com_partes);
                     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
                     let referencia = norma_id.as_deref().and_then(|id| {
                         variantes_milhar(&chave)
@@ -755,6 +831,50 @@ mod tests {
         // Ponto de milhar não engana a faixa: 1.999 está muito acima de 120 × 1,2.
         assert!(verificar("art. 1.999 do Código Civil", &acervo()).tem_inexistente());
         assert!(matches!(r.itens[0].veredito, Veredito::Inexistente { .. }));
+    }
+
+    #[test]
+    fn a_parte_citada_precisa_existir_no_artigo() {
+        let a = Acervo::de_memoria(vec![
+            ("cdc", vec![
+                ("6", "Art. 6º São direitos básicos: I - a vida; II - a educação; X - (Vetado);"),
+                ("12", "Art. 12. O fabricante responde. § 1º O produto é defeituoso. § 2º (Revogado)."),
+                ("49", "Art. 49. O consumidor pode desistir. Parágrafo único. Os valores serão devolvidos."),
+            ]),
+            ("codigo-processo-civil", vec![("20", "Art. 20. É admissível a ação declaratória."),
+                ("85", "Art. 85. A sentença condenará. § 1º São devidos honorários. § 20. Aplica-se o disposto."),
+            ]),
+        ]);
+        let classe_de = |t: &str| classe(&verificar(t, &a).itens[0]);
+        for (texto, esperado) in [
+            ("art. 49, parágrafo único, do CDC", "confirmada"),
+            ("parágrafo único do art. 49 do CDC", "confirmada"),
+            ("CDC, art. 6º, II", "confirmada"),
+            ("art. 6º do CDC", "confirmada"),
+            ("art. 12, § 9º, do CDC", "inexistente"),
+            ("§ 9º do art. 12 do CDC", "inexistente"),
+            ("CDC, art. 12, § 9º", "inexistente"),
+            ("art. 6º, XC, do CDC", "inexistente"),
+            ("art. 6º, X, do CDC", "fora"),
+            ("art. 12, § 2º, do CDC", "fora"),
+            ("art. 12, e, ainda, do CDC", "fora"),
+            ("art. 85, § 99, do CPC", "inexistente"),
+            ("art. 20, § 4º, do CPC", "fora"),
+        ] {
+            assert_eq!(classe_de(texto), esperado, "{texto}");
+        }
+        let r = verificar("CDC, art. 49, parágrafo único", &a);
+        let Veredito::Confirmada { trecho } = &r.itens[0].veredito else {
+            panic!("{:?}", r.itens);
+        };
+        assert!(
+            trecho.contains("devolvidos") && !trecho.contains("desistir"),
+            "{trecho}"
+        );
+        assert_eq!(
+            verificar_so_artigos("CDC, art. 12, § 9º", &a).confirmadas,
+            1
+        );
     }
 
     #[test]

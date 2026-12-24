@@ -13,8 +13,10 @@ pub enum Parte {
     Artigo,
     /// O texto da parte citada, com o começo do artigo ou do parágrafo de que ela depende.
     Texto { citado: String, inteiro: String },
-    /// O artigo não tem essa parte, ou ela foi revogada ou vetada.
+    /// O artigo não tem essa parte.
     NaoExiste(String),
+    /// A parte, ou o artigo inteiro ("texto"), foi revogada ou vetada.
+    SemVigor(String),
     /// A citação tem algo que não sabemos ler, ou o artigo fala dessa parte num lugar em que não a
     /// reconhecemos: não dá para afirmar nem negar.
     NaoLida,
@@ -50,8 +52,8 @@ static NIVEIS: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?P<caput>\b[Cc]aput\b)",
         r"|(?P<unico>(?i:par[áa]grafo\s+[úu]nico|§\s*[úu]nico))",
         r"|(?:§|(?i:\bpar[áa]grafo))\s*(?P<par>\d+)\s*[ºo°]?(?P<letra>-[A-Z]\b)?",
-        r"|(?i:\binciso\s+(?P<minusculo>[ivxl]+))\b",
-        r"|(?:(?i:\bincisos?)\s+)?\b(?P<inciso>[IVXL]+(?:-[A-Z])?)\b",
+        r"|(?i:\binciso\s+(?P<minusculo>[ivxlc]+))\b",
+        r"|(?:(?i:\bincisos?)\s+)?\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\b",
         r#"|(?i:\bal[íi]neas?)\s+["“'‘]?(?P<alinea>[a-z])\b["”'’]?\)?"#,
         r#"|["“'‘](?P<aspas>[a-z])["”'’]|\b(?P<fecha>[a-z])\)|,\s*(?P<solta>[a-z])\s*(?:,|$)"#,
     ))
@@ -94,13 +96,29 @@ fn sem_marcacao(texto: &str) -> String {
     sem_links.replace("&gt;", " ").replace(['*', '\\'], "")
 }
 
+/// "§§ 1º e 2º" vira "§ 1º e § 2º".
+fn abrir_paragrafos(citacao: &str) -> String {
+    static LISTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"§§\s*\d+\s*[ºo°]?(?:-[A-Z]\b)?(?:(?:\s*,\s*|\s+e\s+)\d+\s*[ºo°]?(?:-[A-Z]\b)?)*")
+    });
+    static NUMERO: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"\d+"));
+    let (Some(lista), Some(numero)) = (LISTA.as_ref(), NUMERO.as_ref()) else {
+        return citacao.to_string();
+    };
+    let abrir = |c: &regex::Captures| {
+        let numeros = c[0].trim_start_matches('§');
+        numero.replace_all(numeros, "§ $0").into_owned()
+    };
+    lista.replace_all(citacao, abrir).into_owned()
+}
+
 /// Acha no texto do artigo a parte que a citação aponta. A `citacao` vai inteira ("§ 1º do art. 22
 /// da Lei 8.245/1991"), e `norma` é o nome da lei como está nela.
 pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
     let (Some(artigos), Some(sobra)) = (ARTIGOS.as_ref(), SOBRA.as_ref()) else {
         return Parte::NaoLida;
     };
-    let sem_norma = citacao.replacen(norma, " ", 1);
+    let sem_norma = abrir_paragrafos(&citacao.replacen(norma, " ", 1));
     let varios = artigos
         .captures(&sem_norma)
         .is_some_and(|c| c[1].contains(" e ") || c[1].contains(','));
@@ -118,7 +136,7 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
     // "[REVOGADO]" no começo vale para o artigo inteiro; "(Vetado)", só se ele não tem mais nada.
     let so_o_caput = linhas.len() == 1 && sem_vigor(sem_numero(proprio));
     if so_o_caput || artigo.trim_start().starts_with("[REVOGADO]") {
-        return Parte::NaoExiste("texto".to_string());
+        return Parte::SemVigor("texto".to_string());
     }
     if niveis.is_empty() {
         return Parte::Artigo;
@@ -130,7 +148,7 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
     for alvo in enderecos(&niveis) {
         let texto = match texto_de(&linhas, &alvo) {
             Achado::Vale(texto) => texto,
-            Achado::SemVigor => return Parte::NaoExiste(alvo.nome()),
+            Achado::SemVigor => return Parte::SemVigor(alvo.nome()),
             Achado::Duvida => return Parte::NaoLida,
             Achado::Falta if alvo.aparece_solta(artigo, &linhas) => return Parte::NaoLida,
             Achado::Falta => return Parte::NaoExiste(alvo.nome()),
@@ -155,6 +173,14 @@ pub fn texto_vigente(artigo: &str) -> String {
         Some((inicio, false)) => juntar(enderecar(&artigo[..inicio]).iter().map(|(_, t)| t)),
         None => juntar(enderecar(&artigo).iter().map(|(_, t)| t)),
     }
+}
+
+/// O maior número de parágrafo que aparece no texto.
+pub(crate) fn maior_paragrafo(texto: &str) -> Option<u32> {
+    static NUMERO: LazyLock<Option<Regex>> =
+        LazyLock::new(|| regex(r"(?i)(?:§|\bpar[áa]grafo)\s*(\d+)"));
+    let numeros = NUMERO.as_ref()?.captures_iter(texto);
+    numeros.filter_map(|c| c[1].parse().ok()).max()
 }
 
 /// Onde começa outro artigo no mesmo texto, e se ele está entre aspas (a lei que altera outra).
@@ -578,6 +604,10 @@ mod testes {
                 "IV - sejam iníquas;\nI - ofende os princípios;",
             ),
             ("CDC, art. 51, caput", "São nulas as cláusulas que:\nI - isentem o fornecedor;\nIV - sejam iníquas;\nV - (Vetado);"),
+            (
+                "CDC, art. 51, §§ 1º e 4º-A",
+                "§ 1º Presume-se exagerada a vantagem que:\nI - ofende os princípios;\nIII - se mostra onerosa.\n§ 4º-A É facultado ao consumidor.",
+            ),
             ("CDC, art. 51, § 4º-A", "§ 4º-A É facultado ao consumidor."),
         ] {
             assert_eq!(citado(citacao, "CDC", ART_51), esperado, "{citacao}");
@@ -631,7 +661,8 @@ mod testes {
             ("art. 7º, § 1º", "lgpd", "7"),
         ] {
             let parte = parte_citada(citacao, "", &numa_linha(id, artigo));
-            assert!(matches!(parte, Parte::NaoExiste(_)), "{citacao}: {parte:?}");
+            let falta = matches!(parte, Parte::NaoExiste(_) | Parte::SemVigor(_));
+            assert!(falta, "{citacao}: {parte:?}");
         }
     }
 
@@ -647,7 +678,7 @@ mod testes {
 
     #[test]
     fn artigo_vetado_inteiro_nao_vale_como_base() {
-        let inteiro = Parte::NaoExiste("texto".into());
+        let inteiro = Parte::SemVigor("texto".into());
         assert_eq!(parte_citada("art. 9º", "", "Art. 9º (Vetado)."), inteiro);
         let so_o_caput = "Art. 9º (Vetado). § 1º O juiz decide.";
         assert_eq!(parte_citada("art. 9º", "", so_o_caput), Parte::Artigo);
@@ -681,7 +712,7 @@ mod testes {
             assert!(!texto_vigente(&racismo).contains(antigo), "{citacao}");
         }
         let lc_214 = "Art. 11. O local é o da entrega. § 8º Na hipótese do inciso X, vale o destino.  § 8º [(Revogado).](Lcp227.htm#art181) [(Redação dada pela Lei Complementar nº 227, de 2026)](Lcp227.htm#art174) § 9º Nas aquisições de energia, vale a entrega.";
-        let revogado = Parte::NaoExiste("§ 8º".into());
+        let revogado = Parte::SemVigor("§ 8º".into());
         assert_eq!(parte_citada("art. 11, § 8º", "", lc_214), revogado);
         assert!(citado("art. 11, § 9º", "", lc_214).starts_with("§ 9º Nas aquisições"));
     }
@@ -736,7 +767,7 @@ mod testes {
             let texto = citado(&format!("art. 100, {parte}"), "", transito);
             assert!(texto.starts_with(comeca), "{parte}: {texto}");
         }
-        let vetado = Parte::NaoExiste("§ 6-B".into());
+        let vetado = Parte::SemVigor("§ 6-B".into());
         assert_eq!(parte_citada("art. 135, § 6º-B", "", eleitoral), vetado);
         let altera = "Art. 1º O art. 10 da Lei nº 1 passa a vigorar com esta redação: § 3º A empresa responde.";
         assert_eq!(parte_citada("art. 1º, § 3º", "", altera), Parte::NaoLida);
@@ -744,18 +775,20 @@ mod testes {
 
     #[test]
     fn revogado_vetado_ou_ilegivel_nao_passa() {
-        for (citacao, parte) in [
-            ("CDC, art. 51, V", "inciso V"),
-            ("CDC, art. 51, § 3º", "§ 3º"),
-            ("CDC, art. 51, § 1º, IV", "§ 1º, inciso IV"),
+        for (citacao, esperado) in [
+            ("CDC, art. 51, V", Parte::SemVigor("inciso V".into())),
+            ("CDC, art. 51, § 3º", Parte::SemVigor("§ 3º".into())),
+            (
+                "CDC, art. 51, § 1º, IV",
+                Parte::NaoExiste("§ 1º, inciso IV".into()),
+            ),
         ] {
-            let esperado = Parte::NaoExiste(parte.into());
             assert_eq!(parte_citada(citacao, "CDC", ART_51), esperado, "{citacao}");
         }
         for citacao in [
             "CDC, arts. 39 e 51, IV",
             "CDC, art. 51, parágrafo primeiro",
-            "CDC, art. 51, §§ 1º e 2º",
+            "CDC, art. 51, §§ 1º a 3º",
             "CDC, art. 51, IV, e 39, V",
         ] {
             assert_eq!(
