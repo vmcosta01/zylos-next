@@ -858,11 +858,11 @@ async fn revisor_nao_ve_a_conversa_do_autor() {
     .await;
 
     let corpos = espiao.corpos.lock().unwrap().clone();
-    // Dois PRs, dois papéis: o revisor foi mesmo chamado com o diff de cada um.
-    assert_eq!(corpos.len(), 4, "{corpos:?}");
+    // Dois PRs, dois papéis, duas rodadas (F50.4): o revisor foi mesmo chamado com cada diff.
+    assert_eq!(corpos.len(), 8, "{corpos:?}");
     for n in [1, 2] {
         let diff_do_pr = format!("+# PR {n}");
-        assert_eq!(corpos.iter().filter(|c| c.contains(&diff_do_pr)).count(), 2);
+        assert_eq!(corpos.iter().filter(|c| c.contains(&diff_do_pr)).count(), 4);
     }
     for c in &corpos {
         assert!(

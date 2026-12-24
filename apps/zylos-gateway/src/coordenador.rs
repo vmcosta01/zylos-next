@@ -1478,9 +1478,10 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 "Recados que chegaram enquanto você trabalhava:\n- {}",
                 recados.join("\n- ")
             );
-            let retomou = match quem_pediu_ainda_pode(&t) {
-                Ok(()) => retomar_com_mensagem(&p, t.id, &texto).await.map(|_| ()),
-                Err(m) => Err(m),
+            let recusa = quem_pediu_ainda_pode(&t).err();
+            let retomou = match recusa.clone() {
+                None => retomar_com_mensagem(&p, t.id, &texto).await.map(|_| ()),
+                Some(m) => Err(m),
             };
             if let Err(m) = retomou {
                 // Não perde os recados: voltam para a conversa até a próxima entrega.
@@ -1488,7 +1489,12 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                     let mut r = recados.clone();
                     r.append(&mut x.recados);
                     x.recados = r;
-                    Ok(x.situacao)
+                    // Sem quem pediu, ela não volta sozinha: no quadro não pode ficar "feita".
+                    let Some(m) = recusa else {
+                        return Ok(x.situacao);
+                    };
+                    x.erro = Some(format!("não continuou com os recados guardados: {m}"));
+                    Ok(Situacao::Falhou)
                 })
                 .await;
                 let _ = p.postar(
