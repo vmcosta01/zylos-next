@@ -24,7 +24,8 @@ fn arquivos(dir: &Path, saida: &mut Vec<PathBuf>) {
         if p.is_dir() {
             if matches!(
                 nome.as_str(),
-                "target" | ".git" | "node_modules" | "dist" | "arquivo"
+                // `.tauri` e `gen` o Tauri gera na compilação; o git os ignora.
+                "target" | ".git" | "node_modules" | "dist" | "arquivo" | ".tauri" | "gen"
             ) {
                 continue;
             }

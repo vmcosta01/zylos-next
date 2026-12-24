@@ -163,7 +163,7 @@ mod tests {
         let fundo = el("", "com.app", true, [0, 0, 1080, 1920]);
         let barra = el("12:30", PACOTE_SISTEMA, true, [0, 0, 200, 60]);
         assert!(cega(&[]), "vazia");
-        assert!(cega(&[fundo.clone()]), "WebView opaca");
+        assert!(cega(std::slice::from_ref(&fundo)), "WebView opaca");
         assert!(cega(&[fundo.clone(), barra]), "só a barra tem texto");
         let icone = el("", "com.app", true, [0, 0, 200, 200]);
         assert!(!cega(&[fundo.clone(), icone]), "ícone sem rótulo se toca");

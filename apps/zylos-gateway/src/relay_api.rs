@@ -1318,24 +1318,24 @@ mod tests {
         Identidade::local()
     }
 
-    /// Banco antigo (sem 004) migra com os dois campos falsos.
+    /// Aparelho pareado antes da 004 fica sem controle e sem trava.
     #[test]
     fn migracao_004_deixa_controle_e_travado_falsos() {
         let conn = Connection::open_in_memory().unwrap();
         zylos_migracoes::aplicar_nomeado(&conn, "relay", &MIGRACOES[..3]).unwrap();
-        zylos_migracoes::aplicar_nomeado(&conn, "relay", &MIGRACOES[3..]).unwrap();
         let s = RelayStore {
             conn: Mutex::new(conn),
             max_aparelhos: MAX_APARELHOS,
         };
         let (id, _) = ativo(&s, 100);
+        zylos_migracoes::aplicar_nomeado(&s.conn(), "relay", MIGRACOES).unwrap();
         let d = s.list(TENANT_LOCAL, 100).unwrap();
         assert_eq!(d.len(), 1);
         assert!(!d[0].controle_permitido);
         assert!(!d[0].travado);
         assert!(!d[0].online);
         assert!(!d[0].controle_ligado);
-        assert_eq!(s.controle_permitido(TENANT_LOCAL, &id).unwrap(), false);
+        assert!(!s.controle_permitido(TENANT_LOCAL, &id).unwrap());
     }
 
     /// Travado não decide; destravado volta a decidir.
@@ -1362,15 +1362,13 @@ mod tests {
     fn outro_tenant_nao_muda_controle_nem_trava() {
         let s = RelayStore::open(":memory:").unwrap();
         let (id, _) = ativo(&s, 100);
-        assert_eq!(
+        for r in [
             s.definir_controle("outro", &id, true),
-            Err(RelayError::NotFound)
-        );
-        assert_eq!(s.travar_aprovacao("outro", &id), Err(RelayError::NotFound));
-        assert_eq!(
+            s.travar_aprovacao("outro", &id),
             s.destravar_aprovacao("outro", &id),
-            Err(RelayError::NotFound)
-        );
+        ] {
+            assert!(matches!(r, Err(RelayError::NotFound)), "{r:?}");
+        }
         assert!(!s.controle_permitido(TENANT_LOCAL, &id).unwrap());
         assert!(!s.controle_permitido("outro", &id).unwrap());
     }
