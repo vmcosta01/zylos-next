@@ -225,7 +225,7 @@ fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Resu
         }
         Parte::NaoLida => {
             return Err(format!(
-                "não confirmei a base {citado:?} (não entendi qual parte do artigo ela cita)"
+                "não confirmei a base {citado:?} (não deu para ter certeza dessa parte do artigo; confira na lei)"
             ));
         }
     };

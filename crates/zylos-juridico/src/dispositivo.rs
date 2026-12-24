@@ -64,7 +64,7 @@ static SOBRA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static ROTULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?P<unico>(?:\bPar[áa]grafo|\bPAR[ÁA]GRAFO|§)\s*(?i:[úu]nico)\b)",
-        r"|§\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|\s*[-–—]?\s*(?P<ponto>[A-Z])\.|\s*[-–—]\s*(?P<talvez>[A-Z])\b)?",
+        r"|§\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|\s*[-–—]?\s*(?P<ponto>[A-Z])\.|(?P<traco>\s*[-–—]\s*)?(?P<talvez>[A-Z])\b)?",
         r"|\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\s*[-–—]\s",
         r"|\b(?P<alinea>[a-z])\)\s",
     ))
@@ -347,7 +347,10 @@ fn enderecar(artigo: &str) -> Vec<(Endereco, String)> {
         paragrafo: Some("1".to_string()),
         ..Default::default()
     };
-    if matches!(texto_de(&linhas, &primeiro), Achado::Vale(_)) {
+    if matches!(
+        texto_de(&linhas, &primeiro),
+        Achado::Vale(_) | Achado::Duvida
+    ) {
         linhas.retain(|(e, _)| e.paragrafo.as_deref() != Some("único"));
     }
     linhas
@@ -399,8 +402,10 @@ fn proximo(atual: &Endereco, c: &regex::Captures, antes: &str, depois: &str) -> 
     let mut paragrafo = numero_do_paragrafo(c)?;
     let ultimo = atual.paragrafo.as_deref().unwrap_or_default();
     if let Some(talvez) = c.name("talvez") {
-        // "§ 1º - A União decide" abre o § 1º; depois dele, "§ 1º - A O prazo" é o § 1º-A.
-        if frase && ultimo.split('-').next() == Some(paragrafo.as_str()) {
+        // "§ 1º - A União decide" abre o § 1º; depois dele, "§ 1º - A O prazo" é o § 1º-A. Colada,
+        // como em "§ 6ºB (Vetado)", a letra é do número.
+        let colada = c.name("traco").is_none();
+        if frase && (colada || ultimo.split('-').next() == Some(paragrafo.as_str())) {
             paragrafo = format!("{paragrafo}-{}", talvez.as_str());
         }
         frase = true;
@@ -714,6 +719,10 @@ mod testes {
             let texto = citado(citacao, "", artigo);
             assert!(texto.starts_with(comeca), "{citacao}: {texto}");
         }
+        let eleitoral = "Art. 135. Funcionarão as mesas. § 6º Os tribunais farão ampla divulgação. § 6ºB (VETADO) § 7º A mesa decide.";
+        assert!(citado("art. 135, § 6º", "", eleitoral).starts_with("§ 6º Os tribunais"));
+        let vetado = Parte::NaoExiste("§ 6-B".into());
+        assert_eq!(parte_citada("art. 135, § 6º-B", "", eleitoral), vetado);
         let altera = "Art. 1º O art. 10 da Lei nº 1 passa a vigorar com esta redação: § 3º A empresa responde.";
         assert_eq!(parte_citada("art. 1º, § 3º", "", altera), Parte::NaoLida);
     }
