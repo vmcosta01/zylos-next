@@ -727,18 +727,19 @@ impl RelayStore {
         let linha: Option<(String, i64, AparelhoAtivo)> = c
             .query_row(
                 "SELECT estado, last_seen, id, name, tenant, dono, papeis, aprovacao_travada,
-                        controle_permitido
+                        controle_permitido, papel
                  FROM relay_devices WHERE id = ?1",
                 params![id],
                 |r| {
                     let papeis: String = r.get(6)?;
+                    let papel: String = r.get(9)?;
                     let aparelho = AparelhoAtivo {
                         id: r.get(2)?,
                         nome: r.get(3)?,
                         identidade: Identidade {
                             tenant: r.get(4)?,
                             dono: r.get(5)?,
-                            papeis: papeis_efetivos("leitor", &papeis_do_texto(&papeis)),
+                            papeis: papeis_efetivos(&papel, &papeis_do_texto(&papeis)),
                         },
                         travado: r.get::<_, i64>(7)? != 0,
                         controle_permitido: r.get::<_, i64>(8)? != 0,
@@ -1383,6 +1384,19 @@ mod tests {
             .ativo_por_id(&id, 100 + TOKEN_OCIOSO_SECS - 1)
             .unwrap()
             .is_some());
+    }
+
+    /// As duas leituras do aparelho respondem com o mesmo papel.
+    #[test]
+    fn ativo_por_id_vale_o_mesmo_papel_do_token() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (id, token) = ativo(&s, 100);
+        s.definir_papel(TENANT_LOCAL, &id, Papel::Operador).unwrap();
+        let Autenticacao::Ativo(pelo_token) = s.authenticate(&token, 100).unwrap() else {
+            panic!("o token devia valer");
+        };
+        assert_eq!(pelo_token.identidade.papeis, vec![Papel::Operador]);
+        assert_eq!(s.ativo_por_id(&id, 100).unwrap(), Some(pelo_token));
     }
 
     /// Pareia e confirma; devolve (id, token).
