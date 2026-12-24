@@ -80,3 +80,24 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
 - Especulação: liga/desliga automático (loopy); a verificação nunca mexe no estado vivo, grava só o aceito (qvac).
 - Quantização: bits por expert com teto de tamanho para caber mais vagas na VRAM (só a técnica); fusão de adaptadores TSV-M sem tocar roteador nem experts.
 
+
+## Ajustes aprovados em 24/12 (estudo de um motor fechado de terceiros; ideias de fonte aberta)
+
+O Victor aprovou em 24/12 medir a segunda pergunta da mesma conversa e levar estes ajustes aos itens
+já aprovados (o programa estudado foi deixado de lado; nada dele entra no código):
+
+| Item | Ajuste |
+| --- | --- |
+| 68.9 memória da conversa | Foto do estado por resposta, guardar as 3 últimas; restaurar só se conversa, modelo, contexto, formato e modelo de conversa forem os mesmos, senão reler. Não gravar com menos de 4 GB livres. A foto contém a conversa: fica na pasta de dados, some junto com a conversa e nunca é criada para conversa que não pode ser guardada. |
+| 68.9 | Aquecer enquanto a pessoa digita: pedido de 1 token fora da conversa, cancelado quando ela envia. |
+| 68.10 proteção da placa | Dizer por que parou: sem sinal do motor por 15 s e menos de 300 MB livres, mostrar "parado por falta de memória" e como sair; o aviso só some com 64 MB de folga. |
+| 68.13 pensar menos | Teto de raciocínio pelo espaço que resta: no máximo 75% do contexto, reservando até 512 tokens para a resposta. |
+| Fase 3 (motor próprio) | Texto de fora nunca vira comando: marcas como `<\|im_end\|>` dentro de páginas são lidas como texto comum, com a mesma separação texto/comando que o llama.cpp faz ao montar a entrada; com teste. |
+
+Medição: subcomando `segunda-pergunta` da bancada (cenários A a D: 2ª pergunta com e sem o raciocínio
+anterior, duas conversas alternando, salvar/reiniciar/restaurar), 8 mil e 16 mil tokens, `--cache-ram 0`
+primeiro, RAM acompanhada. Se a 2ª pergunta reler tudo, isso passa à frente do 81.7.
+Cenário E (pedido do Victor em 24/12: o zylos tem vários agentes usando o mesmo motor): 2 e 4 agentes
+pedindo ao mesmo tempo (`-np 2` e `-np 4`), primeira e segunda pergunta de cada um; mede espera de
+cada um, vazão somada e RAM. O desenho do motor próprio (Fase 3) precisa atender vários pedidos ao
+mesmo tempo, com o estado de cada conversa separado.

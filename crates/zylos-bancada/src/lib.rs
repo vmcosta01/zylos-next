@@ -24,3 +24,4 @@ pub mod leitura;
 pub mod medicao;
 pub mod planejador;
 pub mod relatorio;
+pub mod segunda_pergunta;

@@ -48,3 +48,10 @@ Relatório na pasta do projeto (betelgeuse/relatorio-betelgeuse-2026-12-24.md). 
 - 81.3/81.5: teste de que cortar e restaurar o estado dá resultado idêntico (eles tiveram defeito aí).
 - Próxima janela de placa (b13494): leitura de 16 mil tokens com `-b/-ub` 2048 e 4096; cache de
   especialistas `--n-cpu-moe 40 --moe-cache-mib 1000/2000/3000` com `--load-mode mmap` e Q2_K_XL primeiro.
+
+## Nota sobre a segunda pergunta (24/12)
+
+A bancada envia `cache_prompt: false` (crates/zylos-bancada/src/medicao.rs), então os 75,6 s até a
+primeira palavra com 16 mil tokens são só da primeira leitura. Falta medir a segunda pergunta da mesma
+conversa (prefixo em cache). Quatro cenários (ver f68-tarefas.md, "Ajustes aprovados em 24/12")
+entram na próxima janela de placa, junto com os testes do Betelgeuse.

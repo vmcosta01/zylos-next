@@ -107,44 +107,32 @@ fn sem_sucesso(
     }
 }
 
-/// Manda o pedido ao alvo e cronometra a chegada de cada pedaço da resposta.
-pub async fn medir(
+/// Envia um corpo JSON já montado ao alvo e cronometra a resposta em fluxo.
+/// `Err` quando a rodada nem chegou a bom termo (rede ou HTTP ruim); no `Ok`,
+/// o segundo campo traz o erro que apareceu no meio do fluxo, se houve.
+pub async fn enviar_corpo(
     cliente: &zylos_pensar::reqwest::Client,
     alvo: &Alvo,
-    tarefa: &Tarefa,
-    enchimento_tokens: usize,
-    rodada: u32,
-    aquecimento: bool,
-) -> Medida {
-    let url = format!(
-        "{}{}",
-        alvo.endereco.trim_end_matches('/'),
-        "/chat/completions"
-    );
-    let corpo = corpo_do_pedido(alvo, tarefa, &contexto_de_agente(enchimento_tokens));
+    corpo: &serde_json::Value,
+) -> Result<(Tempos, Option<String>), String> {
+    let url = format!("{}/chat/completions", alvo.endereco.trim_end_matches('/'));
     let pedido = cliente.post(&url);
     let pedido = match alvo.chave.as_deref() {
         Some(chave) if !chave.is_empty() => pedido.bearer_auth(chave),
         _ => pedido,
     };
     let desde = std::time::Instant::now();
-    let mut resposta = match pedido.json(&corpo).send().await {
+    let mut resposta = match pedido.json(corpo).send().await {
         Ok(enviada) => enviada,
         Err(reves) => {
-            return sem_sucesso(
-                tarefa,
-                enchimento_tokens,
-                rodada,
-                aquecimento,
-                &reves.to_string(),
-            );
+            return Err(reves.to_string());
         }
     };
     if !resposta.status().is_success() {
         let estado = resposta.status().as_u16();
         let texto = resposta.text().await.unwrap_or_default();
         let motivo = format!("{estado}: {texto}");
-        return sem_sucesso(tarefa, enchimento_tokens, rodada, aquecimento, &motivo);
+        return Err(motivo);
     }
     let mut leitor = Leitor::novo();
     let mut erro: Option<String> = None;
@@ -182,6 +170,25 @@ pub async fn medir(
     if erro.is_none() && tempos.texto.trim().is_empty() && tempos.raciocinio.trim().is_empty() {
         erro = Some("resposta vazia: o servidor fechou sem mandar texto".to_string());
     }
+    Ok((tempos, erro))
+}
+
+/// Manda o pedido ao alvo e cronometra a chegada de cada pedaço da resposta.
+pub async fn medir(
+    cliente: &zylos_pensar::reqwest::Client,
+    alvo: &Alvo,
+    tarefa: &Tarefa,
+    enchimento_tokens: usize,
+    rodada: u32,
+    aquecimento: bool,
+) -> Medida {
+    let corpo = corpo_do_pedido(alvo, tarefa, &contexto_de_agente(enchimento_tokens));
+    let (tempos, erro) = match enviar_corpo(cliente, alvo, &corpo).await {
+        Ok(par) => par,
+        Err(motivo) => {
+            return sem_sucesso(tarefa, enchimento_tokens, rodada, aquecimento, &motivo);
+        }
+    };
     let acertou = erro.is_none() && tarefa.verificador.confere(&tempos.texto);
     Medida {
         tarefa: tarefa.id.clone(),
