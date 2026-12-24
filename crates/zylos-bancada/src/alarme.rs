@@ -323,3 +323,134 @@ pub fn comparar(antes: &Execucao, depois: &Execucao, lim: &Limites) -> Relatorio
         veredito,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "teste")]
+
+    use super::*;
+
+    fn execucao(escolhidos: &[u32], wps: f64, memoria: u64) -> Execucao {
+        let passos = escolhidos
+            .iter()
+            .enumerate()
+            .map(|(i, &escolhido)| {
+                let top: Vec<(u32, f32)> = (0..32u32)
+                    .map(|t| (t, 10.0 - (t as f32 * 0.1) + (i as f32 * 0.001)))
+                    .collect();
+                Passo { escolhido, top }
+            })
+            .collect();
+        Execucao {
+            passos,
+            palavras_por_segundo: wps,
+            memoria_pico_bytes: memoria,
+        }
+    }
+
+    fn execucao_com_deslocamento(
+        escolhidos: &[u32],
+        wps: f64,
+        memoria: u64,
+        desloc: f32,
+    ) -> Execucao {
+        let mut e = execucao(escolhidos, wps, memoria);
+        for p in &mut e.passos {
+            for (_, l) in &mut p.top {
+                *l += desloc;
+            }
+        }
+        e
+    }
+
+    #[test]
+    fn identicas_passam() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert_eq!(r.veredito, Veredito::Passou);
+    }
+
+    #[test]
+    fn deslocamento_constante_passou() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao_com_deslocamento(&escolhidos, 100.0, 1024 * 1024, 0.5);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert_eq!(r.veredito, Veredito::Passou);
+        assert!(r.logit_max < 4.0);
+        assert!(r.kl_media.abs() < 1e-9);
+    }
+
+    #[test]
+    fn escolhido_diferente_no_passo_3_reprovado() {
+        let mut escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        escolhidos[3] = 99;
+        let depois = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+        assert_eq!(r.separou_em, Some(3));
+    }
+
+    #[test]
+    fn escolhido_diferente_no_passo_10_aviso() {
+        let mut escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        escolhidos[10] = 99;
+        let depois = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Aviso(_)));
+        assert_eq!(r.separou_em, Some(10));
+    }
+
+    #[test]
+    fn repeticao_plantada_reprovado() {
+        let antes_escolhidos: Vec<u32> = (0..20).map(|i| i % 32).collect();
+        let mut depois_escolhidos: Vec<u32> = (0..8).map(|i| i % 32).collect();
+        for _ in 0..3 {
+            depois_escolhidos.extend_from_slice(&[1, 2, 3, 4]);
+        }
+        let antes = execucao(&antes_escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&depois_escolhidos, 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+        assert!(r.repeticao);
+    }
+
+    #[test]
+    fn velocidade_10_por_cento_menor_reprovado() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&escolhidos, 90.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+    }
+
+    #[test]
+    fn velocidade_4_por_cento_menor_aviso() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&escolhidos, 96.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Aviso(_)));
+    }
+
+    #[test]
+    fn memoria_300_mib_maior_reprovado() {
+        let escolhidos: Vec<u32> = (0..12).map(|i| i % 32).collect();
+        let antes = execucao(&escolhidos, 100.0, 1024 * 1024);
+        let depois = execucao(&escolhidos, 100.0, 1024 * 1024 + 300 * 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+    }
+
+    #[test]
+    fn execucao_vazia_reprovado() {
+        let antes = execucao(&[], 100.0, 1024 * 1024);
+        let depois = execucao(&[1, 2, 3], 100.0, 1024 * 1024);
+        let r = comparar(&antes, &depois, &Limites::default());
+        assert!(matches!(r.veredito, Veredito::Reprovado(_)));
+    }
+}
