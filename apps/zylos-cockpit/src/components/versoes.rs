@@ -20,18 +20,39 @@ pub struct Versao {
 /// Monta o histórico (User/Bot anteriores, sem System) até o índice `ate`
 /// (exclusivo), na versão ativa de cada resposta. Formato esperado pelo gateway:
 /// `{"papel": "usuario"|"assistente", "texto": "..."}`.
+///
+/// O gateway recusa o pedido inteiro acima dos limites de `zylos_contrato::historico`; numa
+/// conversa longa vão só as mensagens mais recentes que cabem, começando por uma da pessoa.
 pub fn historico_ate(msgs: &[ChatMessage], ate: usize) -> Vec<serde_json::Value> {
-    msgs.iter()
-        .take(ate.min(msgs.len()))
-        .filter(|m| matches!(m.role, MessageRole::User | MessageRole::Bot))
-        .map(|m| {
-            use zylos_contrato::historico::{PAPEL_ASSISTENTE, PAPEL_USUARIO};
-            let papel = match m.role {
-                MessageRole::User => PAPEL_USUARIO,
-                _ => PAPEL_ASSISTENTE,
-            };
-            serde_json::json!({ "papel": papel, "texto": m.content })
+    use zylos_contrato::historico::{
+        MAX_TEXTO, MAX_TOTAL, MAX_TURNOS, PAPEL_ASSISTENTE, PAPEL_USUARIO,
+    };
+    let mut total = 0;
+    let mut recentes: Vec<(&str, String)> = msgs
+        .iter()
+        .take(ate)
+        .rev()
+        .filter_map(|m| match m.role {
+            MessageRole::User => Some((PAPEL_USUARIO, m)),
+            MessageRole::Bot => Some((PAPEL_ASSISTENTE, m)),
+            MessageRole::System => None,
         })
+        .filter(|(_, m)| !m.content.trim().is_empty())
+        .take(MAX_TURNOS)
+        .map(|(papel, m)| (papel, m.content.chars().take(MAX_TEXTO).collect::<String>()))
+        .take_while(|(_, texto)| {
+            total += texto.chars().count();
+            total <= MAX_TOTAL
+        })
+        .collect();
+    let cortou = recentes.len() < guardadas_antes(msgs, ate);
+    while cortou && recentes.last().is_some_and(|(p, _)| *p == PAPEL_ASSISTENTE) {
+        recentes.pop();
+    }
+    recentes
+        .into_iter()
+        .rev()
+        .map(|(papel, texto)| serde_json::json!({ "papel": papel, "texto": texto }))
         .collect()
 }
 
@@ -140,6 +161,37 @@ mod tests {
         let msgs = vec![msg(MessageRole::User, "a"), bot("b", None)];
         assert_eq!(historico_ate(&msgs, 1).len(), 1);
         assert_eq!(historico_ate(&msgs, 99).len(), 2);
+    }
+
+    /// Aceite de 23/12: com 148 mensagens antes da nova, o gateway recusava o pedido (422) e o
+    /// chat parava.
+    #[test]
+    fn conversa_longa_manda_so_as_mensagens_recentes_que_cabem() {
+        let par = |i: usize, texto: String| match i % 2 {
+            0 => msg(MessageRole::User, &texto),
+            _ => bot(&texto, None),
+        };
+        let msgs: Vec<_> = (0..149).map(|i| par(i, format!("m{i}"))).collect();
+        let h = historico_ate(&msgs, 148);
+        assert_eq!(h.len(), 100);
+        assert_eq!(h[0]["texto"], "m48");
+        assert_eq!(h[99]["texto"], "m147");
+
+        // O corte cairia numa resposta do bot: começa na mensagem da pessoa seguinte.
+        let h = historico_ate(&msgs, 149);
+        assert_eq!(h.len(), 99);
+        assert_eq!(
+            (h[0]["papel"].as_str(), h[0]["texto"].as_str()),
+            (Some("usuario"), Some("m50"))
+        );
+
+        // Textos enormes: 40 000 caracteres por mensagem e 400 000 no total.
+        let msgs: Vec<_> = (0..20).map(|i| par(i, "é".repeat(50_000))).collect();
+        let h = historico_ate(&msgs, 20);
+        assert_eq!(h.len(), 10);
+        assert!(h
+            .iter()
+            .all(|t| t["texto"].as_str().unwrap().chars().count() == 40_000));
     }
 
     #[test]

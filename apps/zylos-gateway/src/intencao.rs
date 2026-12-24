@@ -177,30 +177,92 @@ fn pontos(msg: &HashSet<String>, c: &Candidato) -> Option<usize> {
     Some(do_nome * 3 + do_resto)
 }
 
-/// A mensagem pede mesmo para tirar testes? `/podar-testes` apaga código, então não basta falar
-/// de testes: precisa de um verbo de tirar que não esteja negado ("sem apagar nada"), e um pedido
-/// que também manda rodar os testes fica como conversa.
-fn pede_poda(texto: &str) -> bool {
-    const PODA: &[&str] = &["poda", "podar", "podando"];
+/// A mensagem pede mesmo para tirar testes? `/podar-testes` apaga código, então só vale quando
+/// isso é o próprio pedido: a primeira frase com conteúdo, tirada a cortesia, começa com um verbo
+/// de tirar seguido de "testes", e diz que eles sobram ("inúteis", "que não testam nada"), o que
+/// "podar" já diz sozinho. Na dúvida, fica como conversa.
+pub(crate) fn pede_poda(texto: &str) -> bool {
+    const CORTESIA: &[&str] = &[
+        "oi", "ola", "bom", "boa", "dia", "tarde", "noite", "ok", "por", "favor", "pode",
+        "poderia", "voce", "quero", "queria", "gostaria", "preciso", "que", "de", "agora", "entao",
+        "please", "can", "could", "you",
+    ];
+    const PODAR: &[&str] = &["poda", "podar", "prune"];
     const TIRAR: &[&str] = &[
-        "tir", "remov", "apag", "exclui", "elimin", "delet", "enxug", "descart", "prun",
+        "tira",
+        "tirar",
+        "tire",
+        "remove",
+        "remover",
+        "remova",
+        "apaga",
+        "apagar",
+        "apague",
+        "exclui",
+        "excluir",
+        "exclua",
+        "elimina",
+        "eliminar",
+        "elimine",
+        "deleta",
+        "deletar",
+        "delete",
+        "enxuga",
+        "enxugar",
+        "enxugue",
+        "descarta",
+        "descartar",
+        "descarte",
+    ];
+    const ARTIGOS: &[&str] = &[
+        "os", "uns", "esses", "estes", "aqueles", "todos", "meus", "nossos", "the", "all",
+    ];
+    const SOBRAM: &[&str] = &[
+        "inut",
+        "redund",
+        "duplic",
+        "repet",
+        "desnecess",
+        "obsolet",
+        "trivia",
+        "useless",
+    ];
+    /// "que não ...": o que um teste que sobra não faz.
+    const NAO_FAZEM: &[&str] = &[
+        "test", "serv", "prov", "guard", "verific", "confer", "cobr", "val",
     ];
     const RODAR: &[&str] = &["roda", "rode", "rodar", "rodem", "rodando", "run", "rerun"];
-    const NEGAR: &[&str] = &["nao", "sem", "nem", "nunca"];
-    /// Palavras antes do verbo em que a negação ainda vale ("não é para tirar").
-    const ALCANCE: usize = 4;
-    let ps = palavras(texto);
-    let manda_rodar = ps.iter().any(|p| {
+    let manda_rodar = palavras(texto).iter().any(|p| {
         RODAR.contains(&p.as_str()) || p.starts_with("execut") || p.starts_with("reexecut")
     });
-    let manda_tirar = ps.iter().enumerate().any(|(i, p)| {
-        let verbo = PODA.contains(&p.as_str()) || TIRAR.iter().any(|t| p.starts_with(t));
-        verbo
-            && !ps[i.saturating_sub(ALCANCE)..i]
+    if manda_rodar {
+        return false;
+    }
+    for frase in texto.split_inclusive(['.', '!', '?', ';', ':', '\n']) {
+        let ps = palavras(frase);
+        let ps: Vec<&str> = ps.iter().map(String::as_str).collect();
+        let Some(i) = ps.iter().position(|p| !CORTESIA.contains(p)) else {
+            continue;
+        };
+        // Pergunta só é pedido com cortesia: "pode tirar os testes inúteis?".
+        let pedido = !frase.ends_with('?')
+            || ps[..i]
                 .iter()
-                .any(|a| NEGAR.contains(&a.as_str()))
-    });
-    manda_tirar && !manda_rodar
+                .any(|p| ["pode", "poderia", "can", "could"].contains(p));
+        let (verbo, resto) = (ps[i], &ps[i + 1..]);
+        let alvo = resto.iter().position(|p| !ARTIGOS.contains(p));
+        let Some(alvo) = alvo.filter(|a| ["testes", "tests"].contains(&resto[*a])) else {
+            return false;
+        };
+        let depois = &resto[alvo + 1..];
+        let comeca = |p: &str, com: &[&str]| com.iter().any(|c| p.starts_with(c));
+        let sobram = depois.iter().any(|p| comeca(p, SOBRAM))
+            || depois
+                .windows(3)
+                .any(|j| ["que", "e"].contains(&j[0]) && j[1] == "nao" && comeca(j[2], NAO_FAZEM));
+        return pedido && (PODAR.contains(&verbo) || (TIRAR.contains(&verbo) && sobram));
+    }
+    false
 }
 
 /// Qual comando a mensagem pede, se pede algum.
@@ -323,6 +385,21 @@ mod tests {
             "não é para tirar os testes inúteis",
             "confere sem que se apague nenhum dos testes inúteis",
             "confere os testes sem apagar os inúteis",
+            // Reteste de 23/12: tirar testes não é o pedido.
+            "Tira uma dúvida: os testes cobrem o desconto?",
+            "Escreva um teste que remova um item do carrinho",
+            "a função que remove testes duplicados está quebrada",
+            "o script apaga os testes repetidos toda noite",
+            "tira o código repetido dos testes de comportamento",
+            "remove os testes inúteis?",
+            "devo remover os testes redundantes do projeto?",
+            "remove os testes do login",
+            "explica a poda de testes que não guardam comportamento",
+            "como funciona podar testes?",
+            "alguém tirou os testes inúteis do projeto",
+            "remova os testes do login. O código repetido fica",
+            "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
+             e escreva só o número da resposta",
         ] {
             assert_eq!(comando(t), Reconhecido::Nenhum, "{t}");
         }
@@ -331,6 +408,9 @@ mod tests {
             "remove testes redundantes",
             "apaga os testes inúteis do projeto",
             "tira os testes que não rodam e não testam nada",
+            "Oi! Pode tirar os testes inúteis, por favor?",
+            "quero que você elimine todos os testes inúteis",
+            "por favor, podar os testes",
         ] {
             assert_eq!(comando(t), Reconhecido::Comando(PODAR_TESTES.into()), "{t}");
         }

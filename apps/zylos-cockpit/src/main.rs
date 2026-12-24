@@ -24,6 +24,7 @@ use zylos_cockpit::{t, tf};
 
 fn main() {
     console_error_panic_hook::set_once();
+    components::skin_themes::reaplicar_salvo();
 
     #[cfg(feature = "hydrate")]
     {

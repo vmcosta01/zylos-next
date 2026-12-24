@@ -36,9 +36,20 @@ pub const TESTES: &str = "testes.rodar";
 pub const SIMPLIFICADOR: &str = "simplificador-codigo";
 /// Perfil embutido que confere se um teste guarda comportamento (skill prune-tests).
 pub const PODA: &str = "verificador-poda";
-/// Grupos que escrevem só no controle de versão ou no GitHub, não no conteúdo testado, e os
+/// Ferramentas que rodam código e dizem em `dados.mudou_arquivos` se algum arquivo do projeto
+/// mudou: sem mudança, a chamada não pede testes nem arremate.
+pub const RODAM_CODIGO: &[&str] = &[
+    "codigo.executar",
+    "codigo.executar_wasm",
+    "codigo.executar_wsl",
+    zylos_ferramentas::programa::PROGRAMA,
+];
+/// Grupos que não escrevem no conteúdo testado: controle de versão, GitHub, coordenador de
+/// projeto (chat, reações, registro), memória, recados entre agentes e celular, além dos
 /// próprios testes (que rodam código mas não contam como mudança).
-const NAO_MUDAM_CONTEUDO: &[&str] = &["git", "prs", "testes"];
+const NAO_MUDAM_CONTEUDO: &[&str] = &[
+    "git", "prs", "testes", "projeto", "memoria", "agentes", "mobile",
+];
 
 /// A chamada pode ter mudado arquivos do espaço de trabalho? Vale o que a ferramenta declara
 /// (grava arquivo ou roda código aqui, como `codigo.*` e os programas do code mode, que
@@ -134,6 +145,10 @@ pub struct Estado {
     /// Já pediu (ou já houve) a delegação ao simplificador nesta execução.
     #[serde(default)]
     pub simplificou: bool,
+    /// `testes.rodar` que passou para segundo plano (id do processo) e ainda não deu veredito.
+    /// Mudança de arquivo depois dele o invalida.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teste_em_fundo: Option<String>,
     /// Avisos já dados nesta execução (não zeram quando o modelo volta a trabalhar).
     #[serde(default)]
     pub avisos: u32,
@@ -171,8 +186,10 @@ impl Estado {
         if escreve_arquivo && rodou && !erro {
             self.mudou = true;
             self.sujo = true;
+            self.teste_em_fundo = None;
         }
         if ferramenta == TESTES {
+            self.teste_em_fundo = None;
             if !rodou {
                 self.negado = true;
             } else {
@@ -186,12 +203,28 @@ impl Estado {
         }
     }
 
+    /// `testes.rodar` foi para segundo plano: ainda não é verde nem vermelho.
+    pub fn testes_foram_para_o_fundo(&mut self, processo: &str) {
+        self.teste_em_fundo = Some(processo.to_string());
+        self.ultimo_teste = None;
+    }
+
+    /// Os testes em segundo plano pararam: `passou` é o veredito, ou `None` se não houve
+    /// (processo parado ou esquecido).
+    pub fn testes_do_fundo_acabaram(&mut self, passou: Option<bool>) {
+        self.teste_em_fundo = None;
+        if passou.is_some() {
+            self.registrar(TESTES, false, true, false, passou);
+        }
+    }
+
     /// O estado para o rastro (passo de verificação).
     pub fn detalhe(&self) -> serde_json::Value {
         serde_json::json!({
             "mudou": self.mudou,
             "sujo": self.sujo,
             "ultimo_teste": self.ultimo_teste,
+            "teste_em_fundo": self.teste_em_fundo,
             "negado": self.negado,
             "teste_deu_veredito": self.teste_deu_veredito,
             "simplificou": self.simplificou,
@@ -297,7 +330,9 @@ pub fn falta_para_objetivo(estado: &Estado, tem_testes: bool) -> Option<&'static
     if !tem_testes || !estado.sujo || estado.negado {
         return None;
     }
-    if estado.ultimo_teste == Some(false) {
+    if estado.teste_em_fundo.is_some() {
+        Some("os testes ainda rodam em segundo plano (espere com processo.ler e esperar_s)")
+    } else if estado.ultimo_teste == Some(false) {
         Some("os testes falharam depois da última mudança")
     } else {
         Some("os arquivos mudaram e ainda não foram compilados e testados")
@@ -438,6 +473,17 @@ mod tests {
         assert!(conta(p("plugin.gravar", Efeito::EscritaLocal)));
         assert!(!conta(p("git.commit", Efeito::EscritaLocal)));
         assert!(!conta(p("prs.abrir", Efeito::EscritaLocal)));
+        for nome in [
+            "projeto.registrar",
+            "memoria.lembrar",
+            "agentes.mensagem",
+            "mobile.tocar",
+        ] {
+            assert!(!conta(p(nome, Efeito::EscritaLocal)), "{nome}");
+        }
+        for nome in ["mcp.servidor.gravar", "skills.copiar", "sessao.iniciar"] {
+            assert!(conta(p(nome, Efeito::EscritaLocal)), "{nome}");
+        }
         assert!(!conta(p("busca.web", Efeito::Rede)));
         assert!(!escreve_ferramenta(None));
     }
@@ -494,6 +540,28 @@ mod tests {
         let mut e = mudou();
         e.registrar(TESTES, false, true, true, None);
         assert!(e.sujo);
+    }
+
+    /// Aceite de 23/12: ir para segundo plano valia como teste verde.
+    #[test]
+    fn testes_em_segundo_plano_so_valem_quando_acabam() {
+        let mut e = mudou();
+        e.testes_foram_para_o_fundo("p1");
+        assert!(falta_para_objetivo(&e, true)
+            .is_some_and(|m| m.contains("ainda rodam em segundo plano")));
+        let mut vermelho = e.clone();
+        vermelho.testes_do_fundo_acabaram(Some(false));
+        assert_eq!(vermelho.ultimo_teste, Some(false));
+        let mut parado = e.clone();
+        parado.testes_do_fundo_acabaram(None);
+        assert!(parado.sujo && parado.ultimo_teste.is_none());
+        // Editar enquanto eles rodam: o resultado já não vale para o código novo.
+        let mut editou = e.clone();
+        editou.registrar(ESCREVE, true, true, false, None);
+        assert_eq!(editou.teste_em_fundo, None);
+        e.testes_do_fundo_acabaram(Some(true));
+        assert!(!e.sujo);
+        assert_eq!(falta_para_objetivo(&e, true), None);
     }
 
     #[test]

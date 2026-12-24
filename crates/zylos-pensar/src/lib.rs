@@ -247,6 +247,18 @@ fn resolver<'a>(
     Ok((provedor, modelo))
 }
 
+/// O `provedor/modelo` que o bot usa com este modelo do provedor dele (`None` = o padrão), sem
+/// precisar da chave.
+pub fn alvo_do_bot(
+    cfg: &Config,
+    bot: &bots::Bot,
+    modelo: Option<&str>,
+) -> Result<String, ErroPensar> {
+    let catalogo = carregar_catalogo(cfg)?;
+    let (provedor, modelo) = resolver(&catalogo, &bot.provedor, modelo)?;
+    Ok(format!("{}/{modelo}", provedor.nome))
+}
+
 /// Fichas `agente_cli`/`agente_acp` só valem com `ZYLOS_ASSINATURA_COMO_CEREBRO=1` (F27 27.13).
 fn conferir_agente_ligado(
     bot: &str,

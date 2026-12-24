@@ -1063,6 +1063,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         let modo = pai.as_ref().map(|(_, m, _)| *m);
         let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
         let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
+        let pai_id = p.pai_id.clone();
         let inicio = Inicio {
             vaga: crate::cotas::Vaga::Pessoa,
             profundidade_evento: 0,
@@ -1085,7 +1086,12 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 ..Default::default()
             },
         };
-        match iniciar(&self.0, &bot, inicio).await {
+        let ajustes = if p.confere_o_pai {
+            crate::coordenador::ajustes_de_quem_confere(&self.0, &pai_id)
+        } else {
+            Ajustes::default()
+        };
+        match iniciar_ajustado(&self.0, &bot, inicio, ajustes).await {
             Ok((id, _)) => Ok(id),
             Err(r) => Err(format!(
                 "o subagente {bot} não começou (HTTP {}); confira se o bot existe",
@@ -1372,6 +1378,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::acordar_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
+        .route(
+            "/configuracao",
+            get(crate::configuracao_api::get_configuracao),
+        )
         .route("/execucoes", get(get_execucoes))
         .route("/resumo", get(crate::meu_mes::get_resumo))
         .route(
@@ -1752,7 +1762,8 @@ pub fn ajustar_para_pasta_real(
         .collect();
     for n in locais {
         if !aprovacao.sempre.contains(&n) {
-            aprovacao.sempre.push(n);
+            aprovacao.sempre.push(n.clone());
+            aprovacao.sempre_pasta_real.push(n);
         }
     }
     ferramentas
@@ -1840,6 +1851,8 @@ pub(crate) struct Ajustes {
     pub(crate) pasta: Option<std::path::PathBuf>,
     /// Outro modelo do mesmo provedor.
     pub(crate) modelo: Option<String>,
+    /// Só as ferramentas que não escrevem nem rodam nada.
+    pub(crate) so_leitura: bool,
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
@@ -1860,6 +1873,7 @@ async fn montar(
         extras,
         pasta,
         modelo,
+        so_leitura,
     } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -2064,6 +2078,9 @@ async fn montar(
         if let Err(e) = ferramentas.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
+    }
+    if so_leitura {
+        ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, true);
     }
     // F40.12: o agente pode relatar uma brecha do ambiente em vez de usá-la.
     if pronto.bot.agente.contexto.limites_ambiente {
@@ -5015,6 +5032,14 @@ async fn post_modo(
     let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
         return nao_encontrada(&id);
     };
+    // A execução aparece parada um pouco antes de a tarefa que pausou gravar o estado dela, que
+    // apagaria a troca: espera essa tarefa. Rodando, a vez fica presa, e o 409 sai na hora.
+    let parada = entrada.execucao.lock().is_ok_and(|e| e.estado.aguardando());
+    let _vez = if parada {
+        Some(entrada.vez.lock().await)
+    } else {
+        None
+    };
     let copia = match entrada.execucao.lock() {
         Ok(mut e) if e.estado.aguardando() => {
             if modo.afrouxa(e.aprovacao.modo) && !quem.papel_amplo() {
@@ -5037,8 +5062,8 @@ async fn post_modo(
         Err(_) => return nao_encontrada(&id),
     };
     if let Some(b) = st.banco.clone() {
-        let c = copia.clone();
-        tokio::task::spawn_blocking(move || b.salvar(&c));
+        // Ainda com a vez: a decisão que vier logo depois não grava antes desta.
+        let _ = tokio::task::spawn_blocking(move || b.salvar(&copia)).await;
     }
     Json(json!({"modo": modo, "descricao": modo.descricao()})).into_response()
 }
@@ -5437,6 +5462,39 @@ mod tests {
         (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
     }
 
+    /// Aceite de 23/12 (37.4): trocar o modo logo que a tarefa aparece parada respondia 200, e a
+    /// tarefa que pausou gravava o estado antigo por cima.
+    #[tokio::test]
+    async fn trocar_modo_espera_a_tarefa_que_pausou_gravar() {
+        let d = tempfile::tempdir().unwrap();
+        let st = estado(d.path());
+        let pedido = json!({"bot": "b", "sistema": "", "tarefa": "escreva dois arquivos"});
+        let mut e = Execucao::nova(serde_json::from_value(pedido).unwrap());
+        e.estado = EstadoExecucao::AguardandoAprovacao;
+        let antiga = e.clone();
+        let entrada = Arc::new(Entrada::nova(e, None, None, vec![]));
+        st.guardar(antiga.id.clone(), entrada.clone());
+        let app = create_execucoes_router(st)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+
+        let vez = entrada.vez.lock().await;
+        let rota = format!("/execucoes/{}/modo", antiga.id);
+        let troca =
+            tokio::spawn(async move { pedir(&app, "POST", &rota, json!({"modo": "plano"})).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        *entrada.execucao.lock().unwrap() = antiga;
+        drop(vez);
+
+        let (s, v) = troca.await.unwrap();
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let e = entrada.execucao.lock().unwrap();
+        assert_eq!(e.aprovacao.modo, zylos_agente::ModoPermissao::Plano);
+        assert!(e
+            .passos
+            .iter()
+            .any(|p| p.tipo == zylos_agente::TipoPasso::Modo));
+    }
+
     #[tokio::test]
     async fn bot_inexistente_da_404() {
         let d = tempfile::tempdir().unwrap();
@@ -5785,13 +5843,13 @@ mod tests {
 }
 
 /// Converte o histórico do pedido do chat em mensagens do pensar (F37.26).
-/// Limites: 100 turnos, 40 000 caracteres por texto, 400 000 no total.
+/// Os limites são os de [`zylos_contrato::historico`], que o cockpit respeita ao montar o pedido.
 fn historico_do_pedido(
     t: &[TurnoHistorico],
 ) -> Result<Vec<zylos_pensar::conversa::Mensagem>, String> {
-    const MAX_TURNOS: usize = 100;
-    const MAX_TEXTO: usize = 40_000;
-    const MAX_TOTAL: usize = 400_000;
+    use zylos_contrato::historico::{
+        MAX_TEXTO, MAX_TOTAL, MAX_TURNOS, PAPEL_ASSISTENTE, PAPEL_USUARIO,
+    };
 
     if t.len() > MAX_TURNOS {
         return Err(format!(
@@ -5818,7 +5876,6 @@ fn historico_do_pedido(
             ));
         }
         let parte = zylos_pensar::conversa::Parte::texto(turno.texto.clone());
-        use zylos_contrato::historico::{PAPEL_ASSISTENTE, PAPEL_USUARIO};
         let msg = match turno.papel.as_str() {
             PAPEL_USUARIO | "user" => zylos_pensar::conversa::Mensagem::Usuario {
                 partes: vec![parte],

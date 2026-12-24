@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::components::skin_themes::{cor_valida, voltar_ao_padrao, SkinTheme};
 use crate::gateway_http::{get_json_detalhado_http, post_json_detalhado_http};
 
 // ---------- Tipos das rotas do gateway ----------
@@ -140,31 +141,19 @@ fn converter_bloco(v: &Value) -> Option<Bloco> {
 
 // ---------- Funções puras testáveis ----------
 
-/// Converte a chave de cor de um tema no nome da variável CSS do cockpit.
+/// Converte a chave de cor de um tema de mod no nome que o [`SkinTheme`] usa.
 fn var_css(chave: &str) -> Option<&'static str> {
     match chave {
-        "fundo" => Some("--background"),
-        "superficie" => Some("--card"),
-        "texto" => Some("--foreground"),
-        "texto_suave" => Some("--muted-foreground"),
-        "destaque" => Some("--accent"),
-        "perigo" => Some("--destructive"),
-        "sucesso" => Some("--success"),
-        "borda" => Some("--border"),
+        "fundo" => Some("background"),
+        "superficie" => Some("card"),
+        "texto" => Some("foreground"),
+        "texto_suave" => Some("muted-foreground"),
+        "destaque" => Some("accent"),
+        "perigo" => Some("destructive"),
+        "sucesso" => Some("success"),
+        "borda" => Some("border"),
         _ => None,
     }
-}
-
-/// Aceita apenas cores hex do tipo #rgb ou #rrggbb.
-fn cor_valida(s: &str) -> bool {
-    let corpo = match s.strip_prefix('#') {
-        Some(c) => c,
-        None => return false,
-    };
-    if corpo.len() != 3 && corpo.len() != 6 {
-        return false;
-    }
-    corpo.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Monta o atributo `points` de uma polyline SVG 240x60 a partir dos pontos.
@@ -521,13 +510,13 @@ pub fn TemasMods() -> impl IntoView {
             ));
             return;
         }
-        let tema = crate::components::skin_themes::SkinTheme {
+        let tema = SkinTheme {
             id: format!("mod:{}:{}", mod_nome, arquivo),
             name: nome_tema,
             description: String::new(),
             preview_color: vars
                 .iter()
-                .find(|(v, _)| v == "--accent")
+                .find(|(v, _)| v == "accent")
                 .map(|(_, c)| c.clone())
                 .unwrap_or_else(|| "#888888".to_string()),
             css_variables: vars,
@@ -544,6 +533,18 @@ pub fn TemasMods() -> impl IntoView {
                 <h3 style="margin:0">{crate::t!("Temas", "Themes")}</h3>
                 <button class="secondary" on:click=move |_| carregar()>
                     {crate::t!("Recarregar", "Reload")}
+                </button>
+                <button
+                    class="secondary"
+                    data-teste="mods-temas-padrao"
+                    on:click=move |_| {
+                        voltar_ao_padrao();
+                        sucesso.set(Some(
+                            crate::t!("Cores padrão de volta.", "Default colors restored.").to_string(),
+                        ));
+                    }
+                >
+                    {crate::t!("Voltar às cores padrão", "Back to default colors")}
                 </button>
             </div>
             {move || match mensagem.get() {
@@ -768,14 +769,14 @@ mod testes {
 
     #[test]
     fn mapa_variaveis_css() {
-        assert_eq!(var_css("fundo"), Some("--background"));
-        assert_eq!(var_css("superficie"), Some("--card"));
-        assert_eq!(var_css("texto"), Some("--foreground"));
-        assert_eq!(var_css("texto_suave"), Some("--muted-foreground"));
-        assert_eq!(var_css("destaque"), Some("--accent"));
-        assert_eq!(var_css("perigo"), Some("--destructive"));
-        assert_eq!(var_css("sucesso"), Some("--success"));
-        assert_eq!(var_css("borda"), Some("--border"));
+        assert_eq!(var_css("fundo"), Some("background"));
+        assert_eq!(var_css("superficie"), Some("card"));
+        assert_eq!(var_css("texto"), Some("foreground"));
+        assert_eq!(var_css("texto_suave"), Some("muted-foreground"));
+        assert_eq!(var_css("destaque"), Some("accent"));
+        assert_eq!(var_css("perigo"), Some("destructive"));
+        assert_eq!(var_css("sucesso"), Some("success"));
+        assert_eq!(var_css("borda"), Some("border"));
         assert_eq!(var_css("desconhecida"), None);
     }
 }

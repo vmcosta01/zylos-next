@@ -21,6 +21,8 @@ use crate::objetivo::{ler_veredito, Evidencia, Veredito};
 use crate::subagentes::{Delegador, PedidoDelegacao, MAX_PROFUNDIDADE};
 use crate::{EstadoExecucao, Execucao, LimitesPedidos};
 
+/// Ferramenta com que o verificador lê a pasta de cada conversa do projeto (quem delega a dá).
+pub const CONSULTAR_CONVERSA: &str = "conversas.consultar";
 /// Reprovações do verificador antes de a execução falhar.
 pub const MAX_REPROVACOES: u32 = 2;
 /// Evidências que vão para o verificador (as últimas).
@@ -67,6 +69,10 @@ pub fn pedido(tarefa: &str, resposta: &str, evidencias: &[Evidencia]) -> String 
          as mudanças com as ferramentas de leitura (git.status, git.diff, arquivos.ler, \
          arquivos.procurar) e compare com a TAREFA e com as EVIDÊNCIAS. Não mude nada: não \
          escreva arquivos, não rode comandos que alterem o projeto, não crie subagentes.\n\n\
+         Cada conversa do projeto trabalha na própria pasta, que pode não ser a sua. Se você tem \
+         a ferramenta {CONSULTAR_CONVERSA}, use-a para olhar os arquivos da conversa que fez o \
+         trabalho. Arquivo que não está na sua pasta não é motivo para reprovar: só reprove por \
+         falta dele depois de procurar na pasta da conversa.\n\n\
          Reprove se a resposta afirma algo que não foi feito, se o que mudou não cumpre a \
          tarefa, ou se há erro evidente no que mudou. Responda SOMENTE com JSON: \
          {{\"comprovado\": true|false, \"motivo\": \"uma frase\"}}.\n\n\
@@ -126,13 +132,16 @@ impl VerificadorFinal for VerificadorSubagente {
                 max_passos: Some(20),
                 max_segundos: Some(self.tempo_s),
                 max_custo_usd: None,
-                sem_juiz_objetivo: false,
+                // O juiz confere quem age; o verificador só dá o veredito, e falar das ações do
+                // outro ("a conversa criou o arquivo") o reprovava.
+                sem_juiz_objetivo: true,
                 nao_carregar: Vec::new(),
             },
             // O verificador não cria outros subagentes.
             profundidade: MAX_PROFUNDIDADE,
             skill: None,
             worktree: None,
+            confere_o_pai: true,
         };
         let id = match self.delegador.iniciar(p).await {
             Ok(id) => id,
@@ -192,6 +201,7 @@ mod tests {
         assert!(p.contains("Arrumei o login."));
         assert!(p.contains("\"comprovado\""));
         assert!(p.contains("Não mude nada"));
+        assert!(p.contains(CONSULTAR_CONVERSA));
     }
 
     #[test]

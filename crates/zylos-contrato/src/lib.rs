@@ -59,6 +59,12 @@ pub mod historico {
     pub const PAPEL_USUARIO: &str = "usuario";
     /// `papel` de uma resposta do bot.
     pub const PAPEL_ASSISTENTE: &str = "assistente";
+    /// Quantas mensagens o gateway aceita num pedido.
+    pub const MAX_TURNOS: usize = 100;
+    /// Caracteres por mensagem.
+    pub const MAX_TEXTO: usize = 40_000;
+    /// Caracteres somando todas as mensagens.
+    pub const MAX_TOTAL: usize = 400_000;
 }
 
 /// Arquivos que a instalação, o daemon e a CLI combinam (F57.4).

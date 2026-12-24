@@ -452,6 +452,12 @@ pub fn recuperar(
     recuperar_limitado(pedido, deposito, agora, usize::MAX)
 }
 
+/// O que dizer a quem procura no depósito um trecho que nunca esteve nele: o pacote de contexto
+/// de código deixa o trecho no arquivo e um marcador com o caminho e as linhas.
+pub const DICA_OMITIDO: &str =
+    "Para um trecho marcado com \"[omitido: arquivo linhas a-b; ...]\", \
+use arquivos.ler com o caminho e as linhas que o próprio marcador traz (ele não tem chave)";
+
 /// Saída que ultrapassa `max_chars` volta cortada com a nota de continuação.
 pub fn recuperar_limitado(
     pedido: &serde_json::Value,
@@ -468,7 +474,7 @@ pub fn recuperar_limitado(
         .ler_em(chave_pedida, agora)
         .ok_or_else(|| {
             format!(
-                "a saída <<ccr:{}>> não está mais guardada (expirou depois de {} min sem uso); rode a ferramenta de novo",
+                "a saída <<ccr:{}>> não está mais guardada (expirou depois de {} min sem uso) ou nunca esteve; rode a ferramenta de novo. {DICA_OMITIDO}",
                 chave_pedida,
                 deposito.ttl().as_secs().div_ceil(60)
             )
@@ -928,6 +934,11 @@ mod tests {
         );
         let erro = r.expect_err("chave errada não devolve nada");
         assert!(!erro.contains("ultimo texto guardado"));
+        // Aceite de 23/12: procurou no depósito o trecho que o pacote de código deixou no arquivo.
+        assert!(
+            erro.contains("[omitido:") && erro.contains("arquivos.ler"),
+            "{erro}"
+        );
     }
 
     fn juntar_paginas(texto: &str, max: usize) -> (String, usize) {

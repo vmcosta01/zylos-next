@@ -125,19 +125,56 @@ pub fn assinar(
     partes: &[Parte],
     erro: bool,
 ) -> Recibo {
-    let mut r = Recibo {
-        id_chamada: id_chamada.into(),
-        nome: nome.into(),
-        argumentos_sha256: hash_argumentos(argumentos),
-        resultado_sha256: hash_resultado(partes),
-        erro,
-        em: Utc::now(),
-        mac: String::new(),
-    };
+    com_mac(
+        chave,
+        execucao_id,
+        Recibo {
+            id_chamada: id_chamada.into(),
+            nome: nome.into(),
+            argumentos_sha256: hash_argumentos(argumentos),
+            resultado_sha256: hash_resultado(partes),
+            erro,
+            em: Utc::now(),
+            mac: String::new(),
+        },
+    )
+}
+
+fn com_mac(chave: &ChaveRecibos, execucao_id: &str, mut r: Recibo) -> Recibo {
     let mut m = chave.da_execucao(execucao_id);
     m.update(mensagem(execucao_id, &r).as_bytes());
     r.mac = hex::encode(m.finalize().into_bytes());
     r
+}
+
+/// Junta um aviso do zylos a um resultado já assinado, antes do recibo, e assina de novo. Só
+/// quando o recibo ainda confere (`None` se não): um resultado alterado não ganha recibo novo.
+pub fn com_aviso(
+    chave: &ChaveRecibos,
+    execucao_id: &str,
+    r: &Recibo,
+    partes: &mut Vec<Parte>,
+    aviso: &str,
+) -> Option<Recibo> {
+    let (recibo, corpo) = partes.split_last()?;
+    if *recibo != parte(r)
+        || !mac_valido(chave, execucao_id, r)
+        || r.resultado_sha256 != hash_resultado(corpo)
+    {
+        return None;
+    }
+    partes.pop();
+    partes.push(Parte::texto(aviso));
+    let novo = com_mac(
+        chave,
+        execucao_id,
+        Recibo {
+            resultado_sha256: hash_resultado(partes),
+            ..r.clone()
+        },
+    );
+    partes.push(parte(&novo));
+    Some(novo)
 }
 
 /// O HMAC do recibo confere (comparação em tempo constante)?
@@ -332,8 +369,15 @@ fn citacoes(texto: &str) -> BTreeSet<String> {
     v
 }
 
+/// Resultado que o próprio zylos tirou ou cortou sem guardar o original (compactação ou
+/// encurtamento sem dobra): não há com o que conferir o texto, só o recibo da chamada.
 fn compactado(partes: &[Parte]) -> bool {
-    matches!(partes, [Parte::Texto { texto }] if texto.starts_with("[resultado antigo removido") || texto.starts_with("[resumo dos resultados antigos]"))
+    matches!(partes, [Parte::Texto { texto }]
+        if texto.starts_with("[resultado antigo removido")
+            || texto.starts_with("[resumo dos resultados antigos]"))
+        || partes
+            .iter()
+            .any(|p| matches!(p, Parte::Texto { texto } if crate::economia::foi_encurtado(texto)))
 }
 
 /// Confere a execução. `ferramentas` são os nomes das ferramentas registradas (para achar
@@ -368,18 +412,25 @@ pub fn verificar<'a>(
             continue;
         };
         rel.resultados += 1;
+        // Dobrado ou encurtado pelo próprio zylos: confere o original que a dobra guardou.
+        let partes = e
+            .dobras
+            .original_do_resultado(id_chamada, partes)
+            .unwrap_or(partes);
         if compactado(partes) {
             // A compactação apaga o resultado mas o recibo fica: sem recibo válido desta
             // chamada, a "compactação" é texto forjado com a marca (red-team, F58.15).
-            let tem_recibo = e.recibos.get(id_chamada).is_some_and(|r| {
+            let recibo = e.recibos.get(id_chamada).filter(|r| {
                 mac_valido(chave, &e.id, r)
                     && r.id_chamada == *id_chamada
                     && args
                         .get(id_chamada.as_str())
                         .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256)
             });
-            if tem_recibo {
+            if let Some(r) = recibo {
                 rel.compactados += 1;
+                // Citar um resultado que depois saiu da conversa não é citação inventada.
+                validos.push(r);
             } else {
                 rel.marcas.push(Marca::SemRecibo {
                     id_chamada: id_chamada.clone(),
@@ -391,7 +442,7 @@ pub fn verificar<'a>(
             Some((Parte::Texto { texto }, resto)) if texto.starts_with(MARCA) => {
                 (resto, Some(texto[MARCA.len()..].trim().to_string()))
             }
-            _ => (partes.as_slice(), None),
+            _ => (partes, None),
         };
         let Some(r) = e.recibos.get(id_chamada) else {
             rel.marcas.push(Marca::SemRecibo {

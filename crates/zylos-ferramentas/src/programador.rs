@@ -19,6 +19,12 @@ use zylos_egress::sistema::Sistema;
 use crate::arquivos::{raiz, resolver};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
+/// Os testes que terminaram com este código e esta saída valem como verdes? Código 0 sem nenhum
+/// teste rodado não é verificação (F61.1).
+pub fn testes_passaram(codigo: Option<i32>, saida: &str) -> bool {
+    codigo == Some(0) && zylos_prs::ci::testes_rodados(saida) != Some(0)
+}
+
 const MAX_SAIDA: usize = 20_000;
 
 /// 43.4: o git do agente nunca herda o token nem as credenciais de quem roda o zylos. O único
@@ -734,10 +740,9 @@ impl Ferramenta for Testes {
             )));
         }
         let tudo = p.saida();
-        // F61.1: código 0 sem nenhum teste rodado não é verificação.
         let testes = zylos_prs::ci::testes_rodados(&tudo);
         let zero_testes = testes == Some(0);
-        let passou = codigo == Some(0) && !zero_testes;
+        let passou = testes_passaram(codigo, &tudo);
         let resumo = if zero_testes {
             "nenhum teste rodou (zero casos): isso não conta como verificação; confira o filtro \
              ou se os testes existem"
