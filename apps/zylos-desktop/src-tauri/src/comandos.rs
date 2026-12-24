@@ -313,7 +313,7 @@ pub fn importar_bots_antigos(
         .ok_or("nenhuma pasta de bots do desktop antigo encontrada")?;
     crate::importar::copiar_bots(
         std::path::Path::new(&origem),
-        &casa.join(".zylos").join("bots"),
+        &crate::pastas::pasta_bots().ok_or("pasta de bots não encontrada")?,
         &nomes,
     )
     .map_err(|e| format!("não deu para copiar os bots: {e}"))

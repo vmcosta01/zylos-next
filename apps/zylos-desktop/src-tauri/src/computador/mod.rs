@@ -120,6 +120,8 @@ struct Sessao {
     repeticao: Option<(String, u32)>,
     /// Hash de diferença do último print desta execução, para notar tela mudada.
     visto: Option<u64>,
+    /// As janelas de quando esse print saiu, para notar que outra ficou no lugar (156).
+    janelas_vistas: Vec<Janela>,
     /// Número do último print desta execução (1, 2, ...); 0 = nenhum.
     print: u32,
     /// A última ação não deu no que o agente esperava (F78.6): nada mais mexe na máquina até
@@ -232,7 +234,7 @@ impl Controle {
             pasta_prints,
             medidas: Mutex::new(HashMap::new()),
             captura: Mutex::new(None),
-            arquivo_estado: dirs::home_dir().map(|h| h.join(".zylos").join("computador.json")),
+            arquivo_estado: crate::pastas::casa().map(|c| c.join("computador.json")),
         }
     }
 
@@ -432,6 +434,7 @@ impl Controle {
             alvo: None,
             repeticao: None,
             visto: None,
+            janelas_vistas: Vec::new(),
             print: 0,
             contrariada: false,
         });
@@ -536,11 +539,12 @@ impl Controle {
     }
 
     /// Guarda o hash do print que o modelo vai ver e devolve o número dele (0 sem sessão).
-    fn marcar_visto(&self, execucao: &str, h: u64) -> u32 {
+    fn marcar_visto(&self, execucao: &str, h: u64, js: &[Janela]) -> u32 {
         let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
         match s.get_mut(execucao) {
             Some(x) => {
                 x.visto = Some(h);
+                x.janelas_vistas = js.to_vec();
                 x.print += 1;
                 x.print
             }
@@ -625,6 +629,35 @@ impl Controle {
             }
         }
         Ok(())
+    }
+
+    /// 156: a ação só vale na janela que o modelo viu no último print. Entre o print e a
+    /// aprovação outra pode ter aberto por cima, e em telas lisas o hash quase não muda.
+    /// Com `ponto` (clique), compara a janela que estava ali, no mesmo lugar; sem ele
+    /// (teclado), a que estava em foco. Sem print nesta execução não há o que comparar.
+    fn conferir_janela_vista(
+        &self,
+        execucao: &str,
+        alvo: &Janela,
+        ponto: Option<(i32, i32)>,
+    ) -> Result<(), Recusa> {
+        let s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(x) = s.get(execucao).filter(|x| x.visto.is_some()) else {
+            return Ok(());
+        };
+        let lugar = |j: &Janela| (j.x, j.y, j.largura, j.altura);
+        let igual = match ponto {
+            Some((tx, ty)) => regras::janela_no_ponto(&x.janelas_vistas, tx, ty)
+                .is_some_and(|v| v.id == alvo.id && lugar(v) == lugar(alvo)),
+            None => x.janelas_vistas.iter().any(|v| v.foco && v.id == alvo.id),
+        };
+        if igual {
+            return Ok(());
+        }
+        Err(Recusa::negada(format!(
+            "a tela mudou desde o último print: \"{}\" não é a janela que estava ali; use computador.capturar_tela e confira antes de agir",
+            alvo.titulo
+        )))
     }
 
     /// A janela que vai receber o teclado. Se o foco saiu da janela que o agente focou nesta
@@ -805,7 +838,7 @@ impl Controle {
                 let (png, w, h) = png_da_tela(&imagem)?;
                 // Só marca o print quando ele vai mesmo ao modelo: uma recusa acima não pode
                 // invalidar o número do print anterior.
-                let n = self.marcar_visto(&p.execucao, hash);
+                let n = self.marcar_visto(&p.execucao, hash, &js);
                 self.marcar_contrariada(&p.execucao, false);
                 let caminho = self.guardar(p, passo, &png);
                 Ok(json!({
@@ -833,6 +866,7 @@ impl Controle {
                 regras
                     .alvo(&p.bot, alvo, self.meu_pid)
                     .map_err(Recusa::negada)?;
+                self.conferir_janela_vista(&p.execucao, alvo, Some((tx, ty)))?;
                 // F61.11: a tela de antes, só para conferir se o clique fez efeito.
                 let antes = m.tela().ok();
                 let botao = match a["botao"].as_str().unwrap_or("esquerdo") {
@@ -886,6 +920,7 @@ impl Controle {
                 regras
                     .pode_digitar(&p.bot, &foco, self.meu_pid, m.campo_senha_em_foco())
                     .map_err(Recusa::negada)?;
+                self.conferir_janela_vista(&p.execucao, &foco, None)?;
                 let antes = m.tela().ok();
                 m.digitar(texto).map_err(Recusa::falhou)?;
                 std::thread::sleep(Duration::from_millis(300));
@@ -924,6 +959,7 @@ impl Controle {
                 regras
                     .alvo(&p.bot, &foco, self.meu_pid)
                     .map_err(Recusa::negada)?;
+                self.conferir_janela_vista(&p.execucao, &foco, None)?;
                 // O Esc que o agente aperta não é a pessoa parando.
                 *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(Instant::now() + Duration::from_millis(800));
@@ -1010,7 +1046,7 @@ impl Controle {
                 let recortada = parado
                     && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
-                    let n = self.marcar_visto(&p.execucao, h);
+                    let n = self.marcar_visto(&p.execucao, h, &js);
                     texto.push_str(&format!(" Print {n}: use \"print\": {n} na próxima ação."));
                     print = Some(n);
                     rastro["print"] = json!(self.guardar(p, passo, &png));
@@ -1387,6 +1423,8 @@ mod tests {
     #[derive(Default)]
     struct Falsa {
         foco_titulo: Mutex<String>,
+        /// Outra janela do Bloco de Notas aberta por cima da primeira.
+        por_cima: std::sync::atomic::AtomicBool,
         /// Janela com o foco (0 = a do Bloco de Notas).
         foco_em: Mutex<u32>,
         imagem: Mutex<image::RgbaImage>,
@@ -1403,7 +1441,8 @@ mod tests {
                 0 => 1,
                 x => x,
             };
-            Ok(vec![
+            let por_cima = self.por_cima.load(Ordering::SeqCst);
+            let mut js = vec![
                 Janela {
                     id: 1,
                     pid: 50,
@@ -1413,7 +1452,7 @@ mod tests {
                     y: 0,
                     largura: 800,
                     altura: 600,
-                    foco: f == 1,
+                    foco: f == 1 && !por_cima,
                     minimizada: false,
                     z: 2,
                 },
@@ -1426,11 +1465,21 @@ mod tests {
                     y: 0,
                     largura: 800,
                     altura: 600,
-                    foco: f == 2,
+                    foco: f == 2 && !por_cima,
                     minimizada: false,
                     z: 1,
                 },
-            ])
+            ];
+            if por_cima {
+                js.push(Janela {
+                    id: 3,
+                    titulo: "outra nota".into(),
+                    foco: true,
+                    z: 3,
+                    ..js[0].clone()
+                });
+            }
+            Ok(js)
         }
         fn tela(&self) -> Result<Tela, String> {
             // Depois do primeiro clique aparece um quadrado branco: a tela muda uma vez só.
@@ -1695,6 +1744,39 @@ mod tests {
             .await
             .unwrap_err();
         assert!(e.erro.contains("o último é o 2"), "{e:?}");
+    }
+
+    /// 156: as duas janelas são lisas e do mesmo programa, já liberado.
+    #[tokio::test]
+    async fn janela_que_abriu_por_cima_depois_do_print_nao_recebe_a_acao() {
+        let (c, m, _av, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        m.por_cima.store(true, Ordering::SeqCst);
+        for (acao, args) in [
+            ("clicar", json!({"x": 100, "y": 100})),
+            ("digitar", json!({"texto": "olá"})),
+            ("tecla", json!({"tecla": "enter"})),
+        ] {
+            let e = c
+                .atender(Some(&aut(&c)), pedido(acao, args))
+                .await
+                .unwrap_err();
+            assert!(e.negada && e.erro.contains("a tela mudou"), "{acao}: {e:?}");
+        }
+        assert!(m.feitos.lock().unwrap().is_empty());
+        // Com um print novo, o modelo já viu a janela de cima e pode agir nela.
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        c.atender(
+            Some(&aut(&c)),
+            pedido("clicar", json!({"x": 100, "y": 100})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m.feitos.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
