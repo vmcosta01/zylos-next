@@ -149,13 +149,10 @@ fn config_com(v: Arc<dyn ServerCertVerifier>) -> Result<ClientConfig, ErroNucleo
 }
 
 fn decodificar_impressao(impressao: &str) -> Result<[u8; 32], ErroNucleo> {
-    let bytes = hex::decode(impressao).map_err(|_| {
-        ErroNucleo::Interno("impressão deve ser hex minúsculo de 64 caracteres".into())
-    })?;
+    let mensagem = "impressão deve ser hex minúsculo de 64 caracteres";
+    let bytes = hex::decode(impressao).map_err(|_| ErroNucleo::Interno(mensagem.into()))?;
     if bytes.len() != 32 || impressao.chars().any(|c| c.is_ascii_uppercase()) {
-        return Err(ErroNucleo::Interno(
-            "impressão deve ser hex minúsculo de 64 caracteres".into(),
-        ));
+        return Err(ErroNucleo::Interno(mensagem.into()));
     }
     let mut saida = [0u8; 32];
     saida.copy_from_slice(&bytes);
@@ -230,9 +227,8 @@ pub async fn sondar_impressao(endereco: std::net::SocketAddr) -> Result<String, 
         Ok::<(), std::io::Error>(())
     })
     .await;
-    match resultado {
-        Ok(Ok(())) | Ok(Err(_)) => {}
-        Err(_) => return Err(ErroNucleo::ForaDoAlcance("prazo de 5 s vencido".into())),
+    if resultado.is_err() {
+        return Err(ErroNucleo::ForaDoAlcance("prazo de 5 s vencido".into()));
     }
     let guarda = impressao
         .lock()

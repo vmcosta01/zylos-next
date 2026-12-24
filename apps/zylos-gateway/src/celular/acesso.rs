@@ -226,8 +226,8 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
 /// Rota `decidir` (execução ou aprovação): a única que o travado não pode usar.
 fn eh_decidir(metodo: &Method, caminho: &str) -> bool {
     metodo == Method::POST
-        && (caminho.ends_with("/decidir")
-            && (caminho.contains("/execucoes/") || caminho.contains("/aprovacoes/")))
+        && caminho.ends_with("/decidir")
+        && (caminho.contains("/execucoes/") || caminho.contains("/aprovacoes/"))
 }
 
 /// Confere o token no banco fora do executor (o SQLite bloqueia).

@@ -39,12 +39,11 @@ pub fn nomes_de(v: &Value) -> Result<Vec<String>, String> {
     if let Some(lista) = v.as_array() {
         return lista.iter().map(nome_de_item).collect();
     }
-    if let Some(objeto) = v.as_object() {
-        for valor in objeto.values() {
-            if let Some(lista) = valor.as_array() {
-                return lista.iter().map(nome_de_item).collect();
-            }
-        }
+    if let Some(lista) = v
+        .as_object()
+        .and_then(|o| o.values().find_map(Value::as_array))
+    {
+        return lista.iter().map(nome_de_item).collect();
     }
     Err(format!("forma de lista de tarefas não reconhecida: {v}"))
 }
