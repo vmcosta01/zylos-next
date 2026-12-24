@@ -1,3 +1,4 @@
+pub mod canal;
 pub mod cofre;
 pub mod espera;
 pub mod notificar;
