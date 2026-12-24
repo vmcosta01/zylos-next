@@ -67,12 +67,12 @@ pub fn montar_pedido(
     conteudos: Vec<(String, String)>,
 ) -> PedidoRevisao {
     let titulo = format!(
-  "Lote: {}. Procure só o que quebra quando estes PRs entram JUNTOS; defeito de um PR sozinho já foi revisado.",
- lote.iter()
-   .map(|i| format!("#{} «{}»", i.pr.numero, i.pr.titulo))
- .collect::<Vec<_>>()
-   .join(", ")
- );
+        "Lote: {}. Procure só o que quebra quando estes PRs entram JUNTOS; defeito de um PR sozinho já foi revisado.",
+        lote.iter()
+            .map(|i| format!("#{} «{}»", i.pr.numero, i.pr.titulo))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let sha = lote
         .iter()
         .map(|i| format!("{}:{}", i.pr.numero, i.pr.sha))
@@ -86,8 +86,8 @@ pub fn montar_pedido(
             diff.push_str(diff_de(&item.diff, caminho));
             diff.push('\n');
         }
-        let mudado = lote.iter().flat_map(|i| &i.arquivos);
-        arquivos.extend(mudado.cloned().find(|a| &a.caminho == caminho));
+        let mut mudado = lote.iter().flat_map(|i| &i.arquivos);
+        arquivos.extend(mudado.find(|a| &a.caminho == caminho).cloned());
     }
     diff.truncate(diff.floor_char_boundary(revisao::TETO_DIFF));
     PedidoRevisao {
@@ -265,9 +265,9 @@ mod testes {
     fn diff_de_corta_no_proximo_arquivo() {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/src/b.rs b/src/b.rs\n--- a/src/b.rs\n+++ b/src/b.rs\n@@ -1 +1 @@\n-x\n+y\n";
         assert_eq!(
-   diff_de(diff, "src/a.rs"),
- "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n"
- );
+            diff_de(diff, "src/a.rs"),
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n"
+        );
         assert_eq!(diff_de(diff, "src/inexistente.rs"), "");
     }
 
@@ -275,9 +275,9 @@ mod testes {
     fn diff_de_ignora_diff_no_meio_da_linha() {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n+let s = \"diff --git a/src/b.rs b/src/b.rs\";\n+ok\n";
         assert_eq!(
-  diff_de(diff, "src/a.rs"),
- "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n+let s = \"diff --git a/src/b.rs b/src/b.rs\";\n+ok\n"
- );
+            diff_de(diff, "src/a.rs"),
+            "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n+let s = \"diff --git a/src/b.rs b/src/b.rs\";\n+ok\n"
+        );
     }
 
     #[test]
@@ -298,9 +298,9 @@ mod testes {
         let pedido = montar_pedido(&lote, &mapa, "master", vec![]);
         assert_eq!(pedido.numero, 0);
         assert_eq!(
-  pedido.titulo,
-  "Lote: #1 «t1», #2 «t2». Procure só o que quebra quando estes PRs entram JUNTOS; defeito de um PR sozinho já foi revisado."
-  );
+            pedido.titulo,
+            "Lote: #1 «t1», #2 «t2». Procure só o que quebra quando estes PRs entram JUNTOS; defeito de um PR sozinho já foi revisado."
+        );
         assert_eq!(pedido.sha, "1:s1,2:s2");
         assert!(pedido.diff.contains("# PR #1"));
         assert!(pedido.diff.contains("# PR #2"));

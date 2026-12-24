@@ -284,7 +284,7 @@ pub async fn vaga_pesada(rotulo: String, ctx: &Contexto) -> Result<Option<Guarda
         use zylos_sandbox::recursos::{falta, ler, Limites};
         let faltas = falta(&ler(), &Limites::do_ambiente());
         if !faltas.is_empty() {
-            ctx.avisar(&format!(
+            ctx.avisar(format!(
                 "trabalho pesado vai esperar: {}",
                 faltas.join("; ")
             ));

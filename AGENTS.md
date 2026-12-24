@@ -22,7 +22,7 @@ Todo agente DEVE cumprir integralmente o [Manifesto Conceitos-Desenvolvimento-IA
 
 **Regra de Leitura:** Agentes DEVEM ler o manifesto na ordem das 11 camadas. Parar na camada 1 e ignorar as camadas 2-11 = violação do manifesto. A camada 11 é a operacional: diz como trabalhar no dia a dia, e as camadas 1-10 sustentam as regras dela.
 
-**Fechar fase só com prova:** uma fase com todas as tarefas ✅ ou ➖ no TRACKRECORD precisa da auditoria `evals/audits/fNN-audit.md` e do resumo de entrega `docs/handoffs/HANDOFF_FNN.md`; `cargo xtask trackrecord` (no CI) reprova sem os dois.
+**Fechar fase só com prova:** uma fase com todas as tarefas ✅ ou ➖ no TRACKRECORD precisa da auditoria `evals/audits/fNN-audit.md` e do resumo de entrega `HANDOFF_FNN.md` em `docs/handoffs/`; `cargo xtask trackrecord` (no CI) reprova sem os dois.
 
 Violação de qualquer parte do manifesto = trabalho inválido, independente de resultado funcional. A cópia canônica vive em `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` dentro deste repositório.
 

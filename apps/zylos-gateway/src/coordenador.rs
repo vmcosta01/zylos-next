@@ -2567,12 +2567,12 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
         ),
         def_conectores(),
         def_sugerir_conector(),
- def_registrar(),
- def_buscar_registro(),
- def_pedir_a_pessoa(),
-  def_pendencias(),
- def_concluir_pendencia(),
- ];
+        def_registrar(),
+        def_buscar_registro(),
+        def_pedir_a_pessoa(),
+        def_pendencias(),
+        def_concluir_pendencia(),
+    ];
     let mut v = montar_ferramentas(p, Some(id), defs);
     // Conversa presa a um aparelho: as ferramentas mobile.* agem nele (só valem se o bot da
     // conversa já tem mobile.*; ver `montar`).
@@ -2631,55 +2631,55 @@ fn def_buscar_registro() -> DefFerramenta {
 /// F79.7: o que só a pessoa pode fazer, sem notificar ninguém.
 fn def_pedir_a_pessoa() -> DefFerramenta {
     (
-   Acao::PedirAPessoa,
-  "projeto.pedir_a_pessoa",
- "Registra o que só a pessoa pode fazer com as próprias mãos ou contas (ex.: aprovar um deploy, confirmar um pagamento). Não é para dúvida nem decisão: use projeto.registrar ou um cartão para isso. Não avisa ninguém: fica na caixa do projeto e aparece quando a pessoa pedir. Siga com o que não depende disso.",
-  json!({
- "type": "object",
-  "properties": {
- "pedido": {"type": "string", "minLength": 1, "maxLength": zylos_empresa::pendencias::MAX_PEDIDO},
- "destrava": {"type": "string", "minLength": 1, "maxLength": zylos_empresa::pendencias::MAX_DESTRAVA}
- },
- "required": ["pedido", "destrava"],
- "additionalProperties": false
-  }),
-  Efeito::EscritaLocal,
- )
+        Acao::PedirAPessoa,
+        "projeto.pedir_a_pessoa",
+        "Registra o que só a pessoa pode fazer com as próprias mãos ou contas (ex.: aprovar um deploy, confirmar um pagamento). Não é para dúvida nem decisão: use projeto.registrar ou um cartão para isso. Não avisa ninguém: fica na caixa do projeto e aparece quando a pessoa pedir. Siga com o que não depende disso.",
+        json!({
+            "type": "object",
+            "properties": {
+                "pedido": {"type": "string", "minLength": 1, "maxLength": zylos_empresa::pendencias::MAX_PEDIDO},
+                "destrava": {"type": "string", "minLength": 1, "maxLength": zylos_empresa::pendencias::MAX_DESTRAVA}
+            },
+            "required": ["pedido", "destrava"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
 }
 
 /// F79.7: a caixa do que espera a pessoa.
 fn def_pendencias() -> DefFerramenta {
     (
-  Acao::Pendencias,
- "projeto.pendencias",
- "Lista o que só a pessoa pode fazer neste projeto. Por padrão só as abertas; passe todas=true para incluir as já feitas. Use quando a pessoa perguntar o que falta ela fazer.",
- json!({
- "type": "object",
-   "properties": {
- "todas": {"type": "boolean"}
- },
- "additionalProperties": false
- }),
-   Efeito::Leitura,
- )
+        Acao::Pendencias,
+        "projeto.pendencias",
+        "Lista o que só a pessoa pode fazer neste projeto. Por padrão só as abertas; passe todas=true para incluir as já feitas. Use quando a pessoa perguntar o que falta ela fazer.",
+        json!({
+            "type": "object",
+            "properties": {
+                "todas": {"type": "boolean"}
+            },
+            "additionalProperties": false
+        }),
+        Efeito::Leitura,
+    )
 }
 
 /// F79.7: marca uma pendência como feita.
 fn def_concluir_pendencia() -> DefFerramenta {
     (
-  Acao::ConcluirPendencia,
- "projeto.concluir_pendencia",
- "Marca uma pendência como feita, quando a pessoa disser que fez. Use o id devolvido por projeto.pendencias.",
- json!({
- "type": "object",
- "properties": {
-  "pendencia": {"type": "integer", "minimum": 1}
- },
- "required": ["pendencia"],
- "additionalProperties": false
- }),
- Efeito::EscritaLocal,
- )
+        Acao::ConcluirPendencia,
+        "projeto.concluir_pendencia",
+        "Marca uma pendência como feita, quando a pessoa disser que fez. Use o id devolvido por projeto.pendencias.",
+        json!({
+            "type": "object",
+            "properties": {
+                "pendencia": {"type": "integer", "minimum": 1}
+            },
+            "required": ["pendencia"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
 }
 
 fn def_conectores() -> DefFerramenta {
@@ -2798,12 +2798,12 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                 "properties": {
                     "titulo": {"type": "string", "minLength": 1, "maxLength": 80},
                     "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
- "cargo": {"type": "string", "maxLength": 64},
- "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
- "modelo": modelo_arg(),
- "esforco": esforco_arg(),
-     "mesmo_assim": {"type": "integer", "minimum": 1, "description": "número do cartão em que a pessoa escolheu abrir outra conversa para um trabalho que já existe"},
- "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
+                    "cargo": {"type": "string", "maxLength": 64},
+                    "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
+                    "modelo": modelo_arg(),
+                    "esforco": esforco_arg(),
+                    "mesmo_assim": {"type": "integer", "minimum": 1, "description": "número do cartão em que a pessoa escolheu abrir outra conversa para um trabalho que já existe"},
+                    "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
                 },
                 "required": ["titulo", "tarefa"],
                 "additionalProperties": false
@@ -3010,13 +3010,13 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_editar_mensagem(),
         def_anexar(),
         def_publicar_artefato(),
- def_registrar(),
- def_buscar_registro(),
- def_pedir_a_pessoa(),
- def_pendencias(),
- def_concluir_pendencia(),
- (
-  Acao::DividirLote,
+        def_registrar(),
+        def_buscar_registro(),
+        def_pedir_a_pessoa(),
+        def_pendencias(),
+        def_concluir_pendencia(),
+        (
+            Acao::DividirLote,
             "projeto.dividir_lote",
             "Antes de abrir várias conversas que mexem no código do repositório do projeto, prevê os arquivos que cada tarefa toca e monta ondas: as tarefas de uma onda não se cruzam e podem rodar em paralelo; as outras esperam a onda anterior terminar. Passe cada tarefa com um id curto e o texto (e, se souber, arquivos e símbolos).",
             json!({
@@ -3248,11 +3248,11 @@ impl FerramentaProjeto {
             Acao::AbrirConversa => {
                 let titulo = texto_arg(&a, "titulo");
                 let tarefa = texto_arg(&a, "tarefa");
-                if let Some(dup) = ja_existe(p, &titulo, &tarefa).await {
+                if let Some(dup) = ja_existe(p, titulo, tarefa).await {
                     let Some(n) = a["mesmo_assim"].as_u64() else {
-                        return recusar_duplicado(p, &dup, &titulo).await;
+                        return recusar_duplicado(p, &dup, titulo).await;
                     };
-                    conferir_mesmo_assim(p, n, &pergunta_duplicado(&dup, &titulo))?;
+                    conferir_mesmo_assim(p, n, &pergunta_duplicado(&dup, titulo))?;
                 }
                 let t = abrir_conversa(
                     p,

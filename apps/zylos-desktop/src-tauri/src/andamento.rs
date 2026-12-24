@@ -196,11 +196,7 @@ fn sair<R: Runtime>(app: AppHandle<R>, code: i32) {
 }
 
 async fn perguntar_e_sair_dentro<R: Runtime>(app: AppHandle<R>, code: i32) -> Result<(), String> {
-    let st = app
-        .try_state::<AppState>()
-        .ok_or("app ainda abrindo")?
-        .inner()
-        .clone();
+    let st = app.try_state::<AppState>().ok_or("app ainda abrindo")?;
     let leitura = do_app(&st).await;
     match decidir(&leitura, Escolha::Perguntar) {
         Decisao::Seguir => {
@@ -242,7 +238,7 @@ fn esperar_e_sair<R: Runtime>(app: AppHandle<R>, code: i32) {
     crate::bandeja::dica(&app, "Zylos sai quando os trabalhos terminarem");
     tauri::async_runtime::spawn(async move {
         while ESPERANDO_SAIDA.load(Ordering::SeqCst) {
-            let Some(st) = app.try_state::<AppState>().map(|s| s.inner().clone()) else {
+            let Some(st) = app.try_state::<AppState>() else {
                 return;
             };
             if do_app(&st).await == Leitura::Livre {

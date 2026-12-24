@@ -256,15 +256,15 @@ fn chave_da_fase(titulo: &str) -> String {
     titulo.split_whitespace().next().unwrap_or("").to_string()
 }
 
-/// Lê as tabelas de tarefas (entre `## Tarefas por fase` e `## Log`): achados por linha,
-/// contagem por fase e fases fechadas (chave e linha do título `### `).
-fn ler_tarefas(
-    linhas: &[&str],
-) -> (
+/// Achados por linha, contagem por fase e fases fechadas (chave e linha do título `### `).
+type Tarefas = (
     Vec<Achado>,
     BTreeMap<String, Contagem>,
     Vec<(String, usize)>,
-) {
+);
+
+/// Lê as tabelas de tarefas (entre `## Tarefas por fase` e `## Log`).
+fn ler_tarefas(linhas: &[&str]) -> Tarefas {
     let mut achados = Vec::new();
     let mut contagens: BTreeMap<String, Contagem> = BTreeMap::new();
     let mut fechadas: Vec<(String, usize)> = Vec::new();

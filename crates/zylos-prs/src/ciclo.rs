@@ -1344,7 +1344,10 @@ fn marca_do_lote(pr: &Pr) -> String {
 
 /// Revisão conjunta do lote (79.1), só quando dois PRs mexem no mesmo arquivo. Devolve quem
 /// segue para o teste: com defeito confirmado, o último PR envolvido fica para depois.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "portas e estado do ciclo, usados num só lugar"
+)]
 async fn revisar_lote(
     forja: &dyn Forja,
     repo: &mut dyn Repositorio,
@@ -1475,6 +1478,10 @@ async fn so_carimbo(forja: &dyn Forja, estado: &Estado, cfg: &Config, pr: &Pr) -
 }
 
 /// 79.2: vigia os checks na fila sem começar; cancela e repete uma vez, depois avisa.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "portas e estado do ciclo, usados num só lugar"
+)]
 async fn vigiar_fila_do_ci(
     forja: &dyn Forja,
     avisos: &dyn Avisos,
@@ -1516,9 +1523,9 @@ async fn vigiar_fila_do_ci(
                 r.ci_parado.push((
                     numero,
                     format!(
- "«{nome}» passou {} min na fila sem começar; cancelei e vou rodar de novo uma vez",
- cfg.prazo_ci_fila_min
- ),
+                        "«{nome}» passou {} min na fila sem começar; cancelei e vou rodar de novo uma vez",
+                        cfg.prazo_ci_fila_min
+                    ),
                 ));
             }
             crate::ci_parado::Passo::Avisar { nome } => {
@@ -1530,9 +1537,9 @@ async fn vigiar_fila_do_ci(
                         format!("#{numero}")
                     };
                     let texto = format!(
-    "O CI do {alvo} não começou (check «{nome}» na fila há mais de {} min). Não é teste reprovado, é falta de máquina no GitHub/runner; nada entra sem ele.",
-  cfg.prazo_ci_fila_min
- );
+                        "O CI do {alvo} não começou (check «{nome}» na fila há mais de {} min). Não é teste reprovado, é falta de máquina no GitHub/runner; nada entra sem ele.",
+                        cfg.prazo_ci_fila_min
+                    );
                     avisos.avisar(&Aviso::texto(texto)).await;
                 }
                 r.ci_parado
