@@ -15,7 +15,6 @@ ambiente apps/zylos-cli/src/doutor.rs
 ambiente apps/zylos-cli/src/evolucao.rs
 pasta apps/zylos-cli/src/evolucao.rs
 ambiente apps/zylos-cli/src/execucao.rs
-pasta apps/zylos-cli/src/execucao.rs
 ambiente apps/zylos-cli/src/experimento.rs
 ambiente apps/zylos-cli/src/ganchos.rs
 ambiente apps/zylos-cli/src/instrucoes.rs
@@ -34,6 +33,7 @@ ambiente apps/zylos-cli/src/pergunta.rs
 ambiente apps/zylos-cli/src/politicas.rs
 ambiente apps/zylos-cli/src/portao.rs
 ambiente apps/zylos-cli/src/prs.rs
+ambiente apps/zylos-cli/src/rag.rs
 ambiente apps/zylos-cli/src/rastrear.rs
 ambiente apps/zylos-cli/src/rotina.rs
 ambiente apps/zylos-cli/src/sem_tela.rs
@@ -147,6 +147,7 @@ ambiente crates/zylos-agente/src/lib.rs
 ambiente crates/zylos-agente/src/mascara_provedor.rs
 ambiente crates/zylos-agente/src/piso_caminhos.rs
 pasta crates/zylos-agente/src/piso_caminhos.rs
+ambiente crates/zylos-agente/src/subagentes.rs
 pasta crates/zylos-approval/src/assinatura_local.rs
 ambiente crates/zylos-assimilator/src/original.rs
 pasta crates/zylos-assimilator/src/original.rs
@@ -162,11 +163,13 @@ pasta crates/zylos-egress/src/sistema.rs
 ambiente crates/zylos-evolucao/src/anti_sorte.rs
 ambiente crates/zylos-evolucao/src/experimento/bots.rs
 pasta crates/zylos-evolucao/src/isolamento.rs
+ambiente crates/zylos-evolucao/src/portao.rs
 ambiente crates/zylos-ferramentas/src/acordar.rs
 ambiente crates/zylos-ferramentas/src/agentes_externos/claude.rs
 ambiente crates/zylos-ferramentas/src/agentes_externos/codex.rs
 pasta crates/zylos-ferramentas/src/agentes_externos/mod.rs
 ambiente crates/zylos-ferramentas/src/bin/zylos-agente-falso.rs
+ambiente crates/zylos-ferramentas/src/corte_por_bot.rs
 ambiente crates/zylos-ferramentas/src/dados.rs
 ambiente crates/zylos-ferramentas/src/gh.rs
 pasta crates/zylos-ferramentas/src/gh.rs
@@ -179,6 +182,7 @@ ambiente crates/zylos-ferramentas/src/mcp_oauth.rs
 pasta crates/zylos-ferramentas/src/mcp_oauth.rs
 ambiente crates/zylos-ferramentas/src/mcp_projeto.rs
 ambiente crates/zylos-ferramentas/src/mobile/ocr.rs
+ambiente crates/zylos-ferramentas/src/navegador/codigo.rs
 ambiente crates/zylos-ferramentas/src/politica_mcp.rs
 ambiente crates/zylos-ferramentas/src/previa.rs
 ambiente crates/zylos-ferramentas/src/programador.rs
@@ -197,6 +201,7 @@ pasta crates/zylos-juridico-ferramentas/src/jurisprudencia.rs
 ambiente crates/zylos-juridico-ferramentas/src/processo.rs
 pasta crates/zylos-juridico-ferramentas/src/processo.rs
 ambiente crates/zylos-live-comm/src/auth.rs
+ambiente crates/zylos-mcp-servidor/src/lib.rs
 ambiente crates/zylos-medicao/src/portao.rs
 ambiente crates/zylos-mobile/src/mcp_server.rs
 ambiente crates/zylos-modelo-falso/src/main.rs
@@ -221,4 +226,5 @@ pasta crates/zylos-sandbox/src/executor_wasm.rs
 ambiente crates/zylos-sandbox/src/nativo_windows.rs
 ambiente crates/zylos-sandbox/src/pesados.rs
 pasta crates/zylos-sandbox/src/programa/mod.rs
+ambiente crates/zylos-sandbox/src/recursos.rs
 ambiente crates/zylos-sandbox/src/testes.rs

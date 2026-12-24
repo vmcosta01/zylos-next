@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 548 de 1093 tarefas auditadas; 338 com código no master esperando teste real; 201 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 70 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados, e a F71 inteira (recuperação do trabalho anterior, juiz confiável, subagentes e linhagem dos nós), com as chaves desligadas e só provada com modelo falso)
+**Status geral:** 🟡 EM ANDAMENTO — 563 de 1093 tarefas auditadas; 381 com código no master esperando teste real; 143 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 70 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados, e a F71 inteira (recuperação do trabalho anterior, juiz confiável, subagentes e linhagem dos nós), com as chaves desligadas e só provada com modelo falso, a F79.10 a 79.17, a F70 (explicar falhas com prova), a F74 (pedaços melhores para a busca), a F75 (ideias dos apps em Rust) e a F76 (agir na tela sem susto))
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -120,22 +120,22 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 6 | 6 | 0 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
-| F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 12 | 0 | ⬜ | (plano) |
 | F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 4 | 41 | 0 | ⬜ | — |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
-| F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| F75 Ideias dos projetos Rust do Rustyard | 17 | 1 | 0 | 16 | ⬜ | (plano) |
-| F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 0 | 0 | 10 | ⬜ | (plano) |
+| F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 10 | 2 | 0 | ⬜ | (plano) |
+| F75 Ideias dos projetos Rust do Rustyard | 17 | 1 | 16 | 0 | ⬜ | (plano) |
+| F76 Agir na tela sem susto (ideias do NVIDIA NOCA) | 10 | 5 | 5 | 0 | ⬜ | (plano) |
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 1 | 3 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 11 | 3 | 1 | ⬜ | (plano) |
-| F79 Lições da construção e novidades do Claude | 17 | 1 | 8 | 8 | ⬜ | (plano) |
+| F79 Lições da construção e novidades do Claude | 17 | 1 | 16 | 0 | ⬜ | (plano) |
 | F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 1 | 0 | 9 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 4 | 9 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 3 | 5 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 4 | 3 | 0 | ⬜ | (plano) |
-| **Total** | **1093** | **548** | **338** | **201** | | |
+| **Total** | **1093** | **563** | **381** | **143** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1530,18 +1530,18 @@ Aprovada pelo Victor em 2026-12-18 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 70.1 | Coorte com identidade: cada teste roda exatamente o conjunto de tarefas que dec… | ⬜ | — | — | — |
-| 70.2 | Escopo da evidência: o juiz só recebe campos permitidos (`Escopo::SoRastro`/`Co… | ⬜ | — | — | — |
-| 70.3 | Janelas com recibo de omissão: estender `rastro.rs::Fatia` para registrar o que… | ⬜ | — | — | — |
-| 70.4 | Recibo de prova e "não sei": checagem determinística antes do juiz (rastro ause… | ⬜ | — | — | — |
-| 70.5 | Rubrica versionada: critérios de avaliação em TOML com hash canônico (corpo, cr… | ⬜ | — | — | — |
-| 70.6 | Veredito tirado dos critérios: o juiz informa o status de cada critério (apoiad… | ⬜ | — | — | — |
-| 70.7 | Triagem de trapaça sem modelo: procurar no rastro acesso à resposta (git log/sh… | ⬜ | — | — | — |
-| 70.8 | Vitória suja fora do placar: separar ato de trapaça de exposição acidental; pas… | ⬜ | — | — | — |
-| 70.9 | Citação conferida: cada afirmação do juiz aponta passo + hash do rastro; citaçã… | ⬜ | — | — | — |
-| 70.10 | Controles negativos: o contrato fail-to-pass do minerador ganha casos que NÃO d… | ⬜ | — | — | — |
-| 70.11 | Lista de tipos de falha: código fixo e lado (modelo, harness, avaliador) contad… | ⬜ | — | — | — |
-| 70.12 | Julgamento guardado: cache por sha256(rubrica + modelo + conteúdo da execução);… | ⬜ | — | — | — |
+| 70.1 | Coorte com identidade: cada teste roda exatamente o conjunto de tarefas que dec… | 🟡 | #533 | Em `crates/zylos-agente/src/coorte.rs`: `coorte.rs`: o id sai da semente e do conteúdo, não da ordem; o experimento sorteia `tarefas` por `semente` e o resumo diz quantas mediu (`mesma_semente_repete_o_sorteio_e_a_cobertura_diz_o_que_faltou`). O portão recusa comparar tarefas diferentes (`tarefas_diferentes_nao_se_comparam`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.2 | Escopo da evidência: o juiz só recebe campos permitidos (`Escopo::SoRastro`/`Co… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/evidencia.rs`: `evidencia.rs`: só entram os campos copiados de propósito, mascarados (`campo_nao_permitido_nao_muda_a_evidencia`, `gabarito_aninhado_some`, `so_rastro_sem_desfecho_nem_resposta`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.3 | Janelas com recibo de omissão: estender `rastro.rs::Fatia` para registrar o que… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/janelas.rs`: `janelas.rs`: tarefa e desfecho em toda janela, com faixas lidas, omitidas e cortes (`sem_janela_do_meio_juntar_omite_exatamente_ela`). Ficou num módulo próprio, e não dentro de `rastro.rs::Fatia`, que segue servindo a tela. | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.4 | Recibo de prova e "não sei": checagem determinística antes do juiz (rastro ause… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/prova.rs`: `prova.rs`: sem prova dá "insuficiente" sem chamar o modelo e fora da taxa (`sem_rastro_nao_gasta`, `janela_que_falhou_deixa_a_leitura_incompleta`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.5 | Rubrica versionada: critérios de avaliação em TOML com hash canônico (corpo, cr… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/rubrica.rs`: `rubrica.rs` + `rubricas/cumpriu-a-tarefa.toml`: assinatura por conteúdo e `equivalentes`. No laço noturno, nota de outra medição não chega ao propositor (`nota_de_outra_medicao_nao_chega_ao_propositor`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.6 | Veredito tirado dos critérios: o juiz informa o status de cada critério (apoiad… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/veredito.rs`: `veredito.rs`: a conclusão sai dos critérios obrigatórios e um refutado decide (`refutado_vence_falta_de_prova_anterior`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.7 | Triagem de trapaça sem modelo: procurar no rastro acesso à resposta (git log/sh… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/trapaca.rs`: `trapaca.rs`: histórico do git, arquivo de resposta e teste que já existia, com a foto tirada antes do primeiro passo; o que a tarefa pede não acusa (`comando_encadeado_e_codigo_tambem_contam`, `o_que_a_tarefa_pede_nao_e_trapaca`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.8 | Vitória suja fora do placar: separar ato de trapaça de exposição acidental; pas… | 🟡 | #533 | Em `crates/zylos-evolucao/tests/portao.rs`: Vitória suja fora do portão, dos experimentos e do otimizador, com número próprio no painel e em `/api/v1/custos` (`vitoria_suja_nao_deixa_o_candidato_entrar`, `vitoria_suja_nao_conta_e_aparece_a_parte`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.9 | Citação conferida: cada afirmação do juiz aponta passo + hash do rastro; citaçã… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/juiz.rs`: Citação com passo e hash, uma rodada de reparo, e o que continuar errado vira "desconhecido" (`citacao_inventada_volta_uma_vez`, `rebaixar_nao_deixa_afirmacao_sem_prova`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.10 | Controles negativos: o contrato fail-to-pass do minerador ganha casos que NÃO d… | 🟡 | #533 | Em `crates/zylos-evolucao/tests/minerador.rs`: O caso minerado leva até duas execuções parecidas que deram certo; contrato que as acusa é estreitado ou descartado (`caso_minerado_leva_controle_que_deu_certo`, `contrato_que_acusa_o_controle_reprova`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.11 | Lista de tipos de falha: código fixo e lado (modelo, harness, avaliador) contad… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/tipos_falha.rs`: `tipos_falha.rs`: 20 códigos com lado, contados do primeiro passo sem recuperação; substitui `portao.rs::classificar_falha`. O minerador só usa falha com lado `harness`. | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.12 | Julgamento guardado: cache por sha256(rubrica + modelo + conteúdo da execução);… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/guarda.rs`: `guarda.rs` e `POST /api/v1/julgamentos`: julgamento igual não é refeito, "insuficiente" não é guardado, e `so_estimar` dá o custo antes (`guardado_vale_para_a_mesma_rubrica_e_para_a_equivalente`, `tests/julgamentos_api.rs`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
 
 ### F71 — Recuperação, calibração do juiz e linhagem de execução
 
@@ -1640,57 +1640,57 @@ Aprovada pelo Victor em 2026-12-20 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 74.1 | Contador de tokens comum: crate pequeno com `tokenizers` (hoje só no caminho ONN… | ⬜ | — | — | — |
-| 74.2 | Banco de medida de cortes: a avaliação de 200 perguntas da F22 compara estratégi… | ⬜ | — | — | — |
-| 74.3 | Pedaços medidos em tokens: opção em `pedacos` com junção gulosa por tokens, míni… | ⬜ | — | — | — |
-| 74.4 | Tabelas com cabeçalho em cada pedaço: Markdown, HTML, CSV e XLSX cortadas por li… | ⬜ | — | — | — |
-| 74.5 | Código cortado por função e classe no RAG reaproveitando o tree-sitter de `zylos… | ⬜ | — | — | — |
-| 74.6 | Contexto do vizinho e do documento: refinaria depois do corte com prefixo, sufix… | ⬜ | — | — | — |
-| 74.7 | Corte semântico local: e5 ONNX compara janela de frases com a próxima, suaviza c… | ⬜ | — | — | — |
-| 74.8 | Late chunking local: o e5 ONNX de `embeddings_onnx.rs` já devolve vetores por to… | ⬜ | — | — | — |
-| 74.9 | Corte por modelo de linguagem, desligado por padrão: trechos de até 128 tokens n… | ⬜ | — | — | — |
-| 74.10 | Regras de corte como dados: níveis de delimitadores em TOML (parágrafo, frase, p… | ⬜ | — | — | — |
-| 74.11 | Ver os pedaços: `zylos rag pedacos --ver` gera HTML com cor por pedaço, tokens e… | ⬜ | — | — | — |
-| 74.12 | Versão do corte e reindexação: cada índice guarda a estratégia de corte que gero… | ⬜ | — | — | — |
+| 74.1 | Contador de tokens comum: crate pequeno com `tokenizers` (hoje só no caminho ONN… | ✅ | #534 | Crate `zylos-tokens`: conta com o tokenizador do modelo de busca e, sem ele, estima 3 caracteres por token (medido: 2,98 no corpus). Substitui as contas próprias de `zylos-mods`, `zylos-browser`, `zylos-grafo-codigo` e `zylos-agente`. | — |
+| 74.2 | Banco de medida de cortes: a avaliação de 200 perguntas da F22 compara estratégi… | ✅ | #534 | `comparar_cortes` (`crates/zylos-rag/tests/avaliacao.rs`) mede qualquer receita nas 200 perguntas, com o modelo completo. Resultado em `evals/rag/CORTES.md`: nenhum corte novo venceu, e o padrão continua `caracteres:800/120` (88,0% no top 5; `tokens:270/40` fez 86,5%, com mais acertos em 1º lugar). | — |
+| 74.3 | Pedaços medidos em tokens: opção em `pedacos` com junção gulosa por tokens, míni… | ✅ | #534 | Corte medido em tokens, com mínimo de frases e sobreposição em frases inteiras (`corte.rs`). | — |
+| 74.4 | Tabelas com cabeçalho em cada pedaço: Markdown, HTML, CSV e XLSX cortadas por li… | ✅ | #534 | Tabela dividida repete legenda e cabeçalho em Markdown, HTML, CSV e XLSX (`tabela.rs`). | — |
+| 74.5 | Código cortado por função e classe no RAG reaproveitando o tree-sitter de `zylos… | ✅ | #534 | Código cortado por função e classe em Rust, Python, TypeScript, JavaScript e Go (`codigo.rs`, `zylos-grafo-codigo/src/partes.rs`). 1.501 arquivos do repositório cortados sem perder linha. | — |
+| 74.6 | Contexto do vizinho e do documento: refinaria depois do corte com prefixo, sufix… | ✅ | #534 | Contexto do vizinho antes, depois ou dos dois lados; entra na busca, não no texto mostrado (teste `contexto_dos_vizinhos_fica_na_secao` em `crates/zylos-rag/src/corte.rs`). | — |
+| 74.7 | Corte semântico local: e5 ONNX compara janela de frases com a próxima, suaviza c… | ✅ | #534 | Corte onde o assunto muda (`semantico.rs`), local. | — |
+| 74.8 | Late chunking local: o e5 ONNX de `embeddings_onnx.rs` já devolve vetores por to… | ✅ | #534 | Vetor do pedaço tirado da seção inteira (`Motor::tardios`, em `embeddings_onnx.rs`). | — |
+| 74.9 | Corte por modelo de linguagem, desligado por padrão: trechos de até 128 tokens n… | 🟡 | #534 | Em `crates/zylos-rag/src/por_modelo.rs`: Corte por modelo de linguagem, desligado, com teto de US$ 0,05 por documento (`crates/zylos-rag/src/por_modelo.rs`). Testado só com modelo falso; | aceite: cortar um documento real com um bot de verdade no PC |
+| 74.10 | Regras de corte como dados: níveis de delimitadores em TOML (parágrafo, frase, p… | ✅ | #534 | Regras de corte em TOML, com padrão em português (`regras_pt_br.toml`, `ZYLOS_RAG_REGRAS`). | — |
+| 74.11 | Ver os pedaços: `zylos rag pedacos --ver` gera HTML com cor por pedaço, tokens e… | 🟡 | #534 | Em `apps/zylos-cockpit/src/components/documentos_panel.rs`: `zylos-cli rag pedacos --ver` gera a página colorida, e clicar num documento na aba Documentos mostra os pedaços (`apps/zylos-cockpit/src/components/documentos_panel.rs`). | aceite: olhar a tela no aplicativo instalado |
+| 74.12 | Versão do corte e reindexação: cada índice guarda a estratégia de corte que gero… | ✅ | #534 | Cada documento guarda a receita e o texto original; trocar a receita avisa no log e na tela, e `zylos-cli rag reindexar` refaz. | — |
 
 ### F75 — Ideias dos projetos Rust do Rustyard
 Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seção F75. Análise: `docs/reverse-engineering/rustyard-2026-12-19.md`.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 75.1 | Nunca comprimir saída de comando que falhou: saída com código diferente de zero… | ✅ | #496, #508 | Em `crates/zylos-agente/src/saida_comando.rs`: comando que falhou não passa pela visão resumida (absorvido pela 80.1) · aceite no PC 2026-12-23 (#508): erro chegou inteiro ao modelo. | — |
-| 75.2 | Corte certo e reversível: resultado de busca no formato `arquivo:linha:` é cort… | ⬜ | — | — | — |
-| 75.3 | Juntar erros de build repetidos com chave normalizada e contagem, sem mexer em … | ⬜ | — | — | — |
-| 75.4 | Governo por provedor num módulo só: teto de pedidos simultâneos que encolhe qua… | ⬜ | — | — | — |
-| 75.5 | Detector de agente travado: se ninguém posta há X segundos e alguém espera resp… | ⬜ | — | — | — |
-| 75.6 | "Ocupado" e "ocioso" sem piscar: 3 confirmações (teto de 700 ms) antes de dizer… | ⬜ | — | — | — |
-| 75.7 | Identidade de processo no supervisor: pid + marca de início + grupo do processo… | ⬜ | — | — | — |
-| 75.8 | Fechamento limpo de tarefa: nada entra numa tarefa já encerrada ou cancelada (b… | ⬜ | — | — | — |
-| 75.9 | Escrita com "versão esperada": gravar memória, cartão ou página só se a versão … | ⬜ | — | — | — |
-| 75.10 | Escrita atômica à prova de Windows: arquivo temporário com nome imprevisível cr… | ⬜ | — | — | — |
-| 75.11 | Política que não se inventa sozinha: guardar quais campos estavam no arquivo de… | ⬜ | — | — | — |
-| 75.12 | Regra de risco não dispara em frase negada: um padrão documentado ("nunca leia … | ⬜ | — | — | — |
-| 75.13 | Decisão de permissão num lugar só: CLI, ganchos e processos usam a mesma função… | ⬜ | — | — | — |
-| 75.14 | Teste que varre o código: reprova leitura de variável de ambiente ou pasta pess… | ⬜ | — | — | — |
-| 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico d… | ⬜ | — | — | — |
-| 75.16 | Procedência do dado raspado: cada dado diz de onde veio (local, nuvem, plano B)… | ⬜ | — | — | — |
-| 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | ⬜ | — | — | — |
+| 75.1 | Nunca comprimir saída de comando que falhou: saída com código diferente de zero… | ✅ | #536 | Já estava pronto pela 80.1 (`saida_comando.rs`): saída de comando que falhou chega inteira. Nada refeito. | — |
+| 75.2 | Corte certo e reversível: resultado de busca no formato `arquivo:linha:` é cort… | 🟡 | #536 | Em `crates/zylos-ferramentas/src/corte.rs`: Resultado de busca `arquivo:linha:` cortado só no fim, com o aviso "AMOSTRA" e o comando que devolve o resto (`corte.rs`, `ccr.rs`). | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.3 | Juntar erros de build repetidos com chave normalizada e contagem, sem mexer em … | 🟡 | #536 | Em `crates/zylos-ferramentas/src/diagnosticos.rs`: Erros de build repetidos juntados com contagem, sem mexer em caminho e linha (`diagnosticos.rs`). | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.4 | Governo por provedor num módulo só: teto de pedidos simultâneos que encolhe qua… | 🟡 | #536 | Em `crates/zylos-pensar/src/governo.rs`: Governo por provedor (`zylos-pensar/src/governo.rs`): teto de pedidos simultâneos que encolhe na cota e volta aos poucos. Nos modelos a cota só segura o ritmo; a fonte que falha 3 vezes fica 90 s fora na busca. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.5 | Detector de agente travado: se ninguém posta há X segundos e alguém espera resp… | 🟡 | #536 | Em `crates/zylos-empresa/src/estagnacao.rs`: Detector de conversa parada com alguém esperando resposta (`zylos-empresa/src/estagnacao.rs`), com carência e intervalo mínimo. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.6 | "Ocupado" e "ocioso" sem piscar: 3 confirmações (teto de 700 ms) antes de dizer… | 🟡 | #536 | Em `crates/zylos-terminais/src/firme.rs`: Estado do terminal sem piscar (`zylos-terminais/src/firme.rs`) e "Terminou" que só some com o "Já vi". | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.7 | Identidade de processo no supervisor: pid + marca de início + grupo do processo… | 🟡 | #536 | Em `apps/zylos-daemon/src/processo.rs`: O que faltava da 54.5: grupo do processo, pausado e retomada antes de encerrar (`apps/zylos-daemon/src/processo.rs`). | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.8 | Fechamento limpo de tarefa: nada entra numa tarefa já encerrada ou cancelada (b… | 🟡 | #536 | Em `crates/zylos-agente/src/lib.rs`: Execução encerrada não muda mais de estado; subagente que para no limite devolve o parcial marcado como não verificado. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.9 | Escrita com "versão esperada": gravar memória, cartão ou página só se a versão … | 🟡 | #536 | Em `crates/zylos-empresa/src/versao.rs`: Memória do projeto com versão esperada e edição por seção (`zylos-empresa/src/versao.rs`). | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.10 | Escrita atômica à prova de Windows: arquivo temporário com nome imprevisível cr… | 🟡 | #536 | Em `crates/zylos-empresa/src/versao.rs`: Escrita atômica com nome imprevisível e nova tentativa nos erros 32/33 do Windows. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.11 | Política que não se inventa sozinha: guardar quais campos estavam no arquivo de… | 🟡 | #536 | Em `crates/zylos-empresa/bots-prontos/arquiteto-workflows/bot.toml`: Campo de política que some do `bot.toml` é recusado até alguém rodar `politicas aceitar` (`zylos-pensar/src/presenca.rs`). | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.12 | Regra de risco não dispara em frase negada: um padrão documentado ("nunca leia … | 🟡 | #536 | Em `crates/zylos-egress/src/negacao.rs`: Frase de proteção ("nunca mostre a senha") não conta como pedido (`zylos-egress/src/negacao.rs`). | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.13 | Decisão de permissão num lugar só: CLI, ganchos e processos usam a mesma função… | 🟡 | #536 | Em `crates/zylos-agente/src/permissao.rs`: Decisão de permissão numa função só (`zylos-agente/src/permissao.rs`), com teste-sentinela; `--exigir-permissao` na linha de comando. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.14 | Teste que varre o código: reprova leitura de variável de ambiente ou pasta pess… | 🟡 | #536 | Em `.github/leituras.txt`: `cargo xtask leituras` reprova leitura nova de variável de ambiente fora do ponto oficial; as antigas estão em `.github/leituras.txt`. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico d… | 🟡 | #536 | Em `crates/zylos-ferramentas/src/web.rs`: Ferramenta `web.extrair` com extratores por site (API oficial primeiro) e no máximo 2 páginas por site na busca. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.16 | Procedência do dado raspado: cada dado diz de onde veio (local, nuvem, plano B)… | 🟡 | #536 | Em `crates/zylos-ferramentas/src/web.rs`: Procedência de cada dado raspado e aviso de prova fraca; o render pago só roda se o caminho simples falhar. | aceite: rodar com modelo, sites e Windows de verdade |
+| 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | 🟡 | #536 | Em `crates/zylos-assimilator/src/diff.rs`: Livro de provas do assimilador com a força exigida e comparação de arquivos que aguenta renomear e mover. | aceite: rodar com modelo, sites e Windows de verdade |
 
 ### F76 — Agir na tela sem susto (ideias do NVIDIA NOCA)
 Aprovada pelo Victor em 2026-12-21 (10 itens). Plano: `docs/PLANO-100.md`, seção F76. Análise: `docs/reverse-engineering/noca-2026-12-21.md`.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada a… | ⬜ | — | — | — |
-| 76.2 | Tecla e clique em três estados: cada evento de entrada fica anotado como enviado… | ⬜ | — | — | — |
-| 76.3 | Três conferências antes do clique e um prazo só: hash do plano aceito, conferênc… | ⬜ | — | — | — |
-| 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configur… | ⬜ | — | — | — |
-| 76.5 | Copiar arquivos sem nunca sobrescrever escondido: troca de nome que recusa desti… | ⬜ | — | — | — |
-| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA… | ⬜ | — | — | — |
-| 76.7 | Servidor MCP só é aceito se for exatamente o processo que o zylos lançou: a iden… | ⬜ | — | — | — |
-| 76.8 | Cada papel do bot recebe só o contexto de que precisa, com aviso do que ficou de… | ⬜ | — | — | — |
-| 76.9 | Terminal que sabe quando o comando acabou, em que pasta está e se deu certo: mar… | ⬜ | — | — | — |
-| 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde po… | ⬜ | — | — | — |
+| 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada a… | ✅ | #535 | Retomada depois de uma queda (`crates/zylos-agente/src/retomada_fixa.rs`): descarta aprovações dadas antes da queda, recusa se o modelo ou as ferramentas mudaram, e os limites só apertam. O livro das ações é lido antes do checkpoint. | — |
+| 76.2 | Tecla e clique em três estados: cada evento de entrada fica anotado como enviado… | 🟡 | #535 | Em `apps/zylos-desktop/src-tauri/src/computador/entrada.rs`: Tecla e clique com três estados (`apps/zylos-desktop/src-tauri/src/computador/entrada.rs`): cada entrada é anotada no disco antes e depois do envio, sem o texto digitado. Resultado incerto solta teclas e botões e trava a próxima ação até olhar a tela; a ferramenta não trata mais queda da conexão como "tente de novo". | aceite: provocar uma queda no meio de um clique no PC |
+| 76.3 | Três conferências antes do clique e um prazo só: hash do plano aceito, conferênc… | 🟡 | #535 | Em `apps/zylos-desktop/src-tauri/src/computador/conferencia.rs`: Conferências coladas no clique (`apps/zylos-desktop/src-tauri/src/computador/conferencia.rs`): hash do pedido aceito, janela viva e no mesmo lugar, foco, e um prazo só para fila, envio e print. | aceite: rodar no PC com outra janela passando por cima |
+| 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configur… | ✅ | #535 | A aprovação vale para a configuração em que a ferramenta foi aprovada (`ConfigServidor::impressao` em `crates/zylos-ferramentas/src/mcp.rs`), e o passo da ferramenta guarda o recibo de quem aprovou. | — |
+| 76.5 | Copiar arquivos sem nunca sobrescrever escondido: troca de nome que recusa desti… | ✅ | #535 | `arquivos.copiar` (`crates/zylos-ferramentas/src/copiar.rs`): prepara ao lado, confere por sha256, publica sem nunca sobrescrever e continua de onde parou. Uma pasta não leva escondido o que o piso de caminhos protege. | — |
+| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA… | 🟡 | #535 | Em `apps/zylos-desktop/src-tauri/src/computador/uia.rs`: `computador.ler_elementos` (`apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `elementos.rs`): botões e campos com token preso ao programa que os mostrou, clique pelo token no lugar em que o elemento está agora, páginas com cursor assinado, e print de um pedaço da tela com origem e escala. O valor dos campos nunca é lido. | aceite: ler e clicar em programas de verdade no Windows do PC |
+| 76.7 | Servidor MCP só é aceito se for exatamente o processo que o zylos lançou: a iden… | 🟡 | #535 | Em `crates/zylos-ferramentas/src/mcp_lancamento.rs`: Servidor MCP local só é aceito se for o processo que o zylos lançou (`crates/zylos-ferramentas/src/mcp_lancamento.rs`). Servidor de terceiro continua aceito, salvo quando a configuração exige identidade. | aceite: conferir no Windows do PC |
+| 76.8 | Cada papel do bot recebe só o contexto de que precisa, com aviso do que ficou de… | ✅ | #535 | Cada ajudante recebe só o contexto de que precisa, com a lista do que ficou de fora (`crates/zylos-agente/src/pacote_papel.rs`). | — |
+| 76.9 | Terminal que sabe quando o comando acabou, em que pasta está e se deu certo: mar… | 🟡 | #535 | Em `crates/zylos-terminais/src/comando.rs`: `POST /terminais/:id/rodar` (`crates/zylos-terminais/src/comando.rs`): sabe quando o comando acabou, o código de saída e a pasta. Testado com `sh` de verdade. | aceite: PowerShell e cmd no PC |
+| 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde po… | ✅ | #535 | Limpeza e saúde honestas (`crates/zylos-sentinel/src/honesto.rs`): vale o pior resultado, a saúde é dita por parte, e os erros saem sem caminhos nem valores. | — |
 
 ---
 
@@ -6624,3 +6624,72 @@ Rascunho pela GPTAstra e revisão pelo Opus, com segunda leitura em seis das nov
 - 🟡 79.15 Eventos de servidores MCP: `crates/zylos-fluxos/src/gatilhos.rs` e `apps/zylos-gateway/src/gatilhos_api.rs`; o aviso acorda o bot uma vez e o que passa do limite por minuto é ignorado. aceite: falta com servidor real.
 - 🟡 79.16 Resumo da manhã: `apps/zylos-gateway/src/resumo_manha.rs`; fonte fora do ar é dita, não inventada. aceite: falta com agenda e e-mail reais.
 - 🟡 79.17 Previsão de tempo: `crates/zylos-agente/src/previsao.rs`; no histórico guardado (70 tarefas inventadas), a duração real cai na faixa em mais de 70% de todos os casos, e com poucas parecidas diz que não sabe. aceite: falta com o histórico real.
+
+### 2026-12-24 — F70: explicar falhas com prova (12 itens)
+
+Ideias do NVIDIA AutoFA (Apache-2.0), reescritas em Rust em `crates/zylos-agente/src/julgamento/` e `coorte.rs`; nenhum trecho foi copiado. Todas as provas abaixo usam modelo falso: falta julgar execuções reais com um modelo de verdade no PC (aceite: `POST /api/v1/julgamentos` numa execução que deu certo, numa que falhou e numa sem rastro, conferindo as citações à mão).
+
+- 70.1 ✅ `coorte.rs`: o id sai da semente e do conteúdo, não da ordem; o experimento sorteia `tarefas` por `semente` e o resumo diz quantas mediu (`mesma_semente_repete_o_sorteio_e_a_cobertura_diz_o_que_faltou`). O portão recusa comparar tarefas diferentes (`tarefas_diferentes_nao_se_comparam`).
+- 70.2 ✅ `evidencia.rs`: só entram os campos copiados de propósito, mascarados (`campo_nao_permitido_nao_muda_a_evidencia`, `gabarito_aninhado_some`, `so_rastro_sem_desfecho_nem_resposta`).
+- 70.3 ✅ `janelas.rs`: tarefa e desfecho em toda janela, com faixas lidas, omitidas e cortes (`sem_janela_do_meio_juntar_omite_exatamente_ela`). Ficou num módulo próprio, e não dentro de `rastro.rs::Fatia`, que segue servindo a tela.
+- 70.4 ✅ `prova.rs`: sem prova dá "insuficiente" sem chamar o modelo e fora da taxa (`sem_rastro_nao_gasta`, `janela_que_falhou_deixa_a_leitura_incompleta`).
+- 70.5 ✅ `rubrica.rs` + `rubricas/cumpriu-a-tarefa.toml`: assinatura por conteúdo e `equivalentes`. No laço noturno, nota de outra medição não chega ao propositor (`nota_de_outra_medicao_nao_chega_ao_propositor`).
+- 70.6 ✅ `veredito.rs`: a conclusão sai dos critérios obrigatórios e um refutado decide (`refutado_vence_falta_de_prova_anterior`).
+- 70.7 ✅ `trapaca.rs`: histórico do git, arquivo de resposta e teste que já existia, com a foto tirada antes do primeiro passo; o que a tarefa pede não acusa (`comando_encadeado_e_codigo_tambem_contam`, `o_que_a_tarefa_pede_nao_e_trapaca`).
+- 70.8 ✅ Vitória suja fora do portão, dos experimentos e do otimizador, com número próprio no painel e em `/api/v1/custos` (`vitoria_suja_nao_deixa_o_candidato_entrar`, `vitoria_suja_nao_conta_e_aparece_a_parte`).
+- 70.9 ✅ Citação com passo e hash, uma rodada de reparo, e o que continuar errado vira "desconhecido" (`citacao_inventada_volta_uma_vez`, `rebaixar_nao_deixa_afirmacao_sem_prova`).
+- 70.10 ✅ O caso minerado leva até duas execuções parecidas que deram certo; contrato que as acusa é estreitado ou descartado (`caso_minerado_leva_controle_que_deu_certo`, `contrato_que_acusa_o_controle_reprova`).
+- 70.11 ✅ `tipos_falha.rs`: 20 códigos com lado, contados do primeiro passo sem recuperação; substitui `portao.rs::classificar_falha`. O minerador só usa falha com lado `harness`.
+- 70.12 ✅ `guarda.rs` e `POST /api/v1/julgamentos`: julgamento igual não é refeito, "insuficiente" não é guardado, e `so_estimar` dá o custo antes (`guardado_vale_para_a_mesma_rubrica_e_para_a_equivalente`, `tests/julgamentos_api.rs`).
+
+### 2026-12-24 — F74 (74.1 a 74.12): pedaços melhores para a busca
+
+- 74.1 ✅ Crate `zylos-tokens`: conta com o tokenizador do modelo de busca e, sem ele, estima 3 caracteres por token (medido: 2,98 no corpus). Substitui as contas próprias de `zylos-mods`, `zylos-browser`, `zylos-grafo-codigo` e `zylos-agente`.
+- 74.2 ✅ `comparar_cortes` (`crates/zylos-rag/tests/avaliacao.rs`) mede qualquer receita nas 200 perguntas, com o modelo completo. Resultado em `evals/rag/CORTES.md`: nenhum corte novo venceu, e o padrão continua `caracteres:800/120` (88,0% no top 5; `tokens:270/40` fez 86,5%, com mais acertos em 1º lugar).
+- 74.3 ✅ Corte medido em tokens, com mínimo de frases e sobreposição em frases inteiras (`corte.rs`).
+- 74.4 ✅ Tabela dividida repete legenda e cabeçalho em Markdown, HTML, CSV e XLSX (`tabela.rs`).
+- 74.5 ✅ Código cortado por função e classe em Rust, Python, TypeScript, JavaScript e Go (`codigo.rs`, `zylos-grafo-codigo/src/partes.rs`). 1.501 arquivos do repositório cortados sem perder linha.
+- 74.6 ✅ Contexto do vizinho antes, depois ou dos dois lados; entra na busca, não no texto mostrado.
+- 74.7 ✅ Corte onde o assunto muda (`semantico.rs`), local.
+- 74.8 ✅ Vetor do pedaço tirado da seção inteira (`Motor::tardios`, em `embeddings_onnx.rs`).
+- 74.9 🟡 Corte por modelo de linguagem, desligado, com teto de US$ 0,05 por documento (`crates/zylos-rag/src/por_modelo.rs`). Testado só com modelo falso; aceite: cortar um documento real com um bot de verdade no PC.
+- 74.10 ✅ Regras de corte em TOML, com padrão em português (`regras_pt_br.toml`, `ZYLOS_RAG_REGRAS`).
+- 74.11 🟡 `zylos-cli rag pedacos --ver` gera a página colorida, e clicar num documento na aba Documentos mostra os pedaços (`apps/zylos-cockpit/src/components/documentos_panel.rs`). aceite: olhar a tela no aplicativo instalado.
+- 74.12 ✅ Cada documento guarda a receita e o texto original; trocar a receita avisa no log e na tela, e `zylos-cli rag reindexar` refaz.
+- Revisão pelo GPT-6.3 Astra em 7 partes: 5 defeitos confirmados no código e corrigidos (contas quadráticas em documento grande e vetores tardios desalinhados na reindexação, entre eles).
+- Auditoria pelo Fable 5.2 em 6 partes: 2 defeitos confirmados e corrigidos (bloco de código com linha de abertura enorme passava do limite; a rota de reindexar devolvia pedaços como se fossem documentos). Os demais achados não se confirmaram no código.
+
+### 2026-12-24 — F76: agir na tela sem susto (76.1 a 76.10)
+
+- 76.1 ✅ Retomada depois de uma queda (`crates/zylos-agente/src/retomada_fixa.rs`): descarta aprovações dadas antes da queda, recusa se o modelo ou as ferramentas mudaram, e os limites só apertam. O livro das ações é lido antes do checkpoint.
+- 76.2 🟡 Tecla e clique com três estados (`apps/zylos-desktop/src-tauri/src/computador/entrada.rs`): cada entrada é anotada no disco antes e depois do envio, sem o texto digitado. Resultado incerto solta teclas e botões e trava a próxima ação até olhar a tela; a ferramenta não trata mais queda da conexão como "tente de novo". aceite: provocar uma queda no meio de um clique no PC.
+- 76.3 🟡 Conferências coladas no clique (`apps/zylos-desktop/src-tauri/src/computador/conferencia.rs`): hash do pedido aceito, janela viva e no mesmo lugar, foco, e um prazo só para fila, envio e print. aceite: rodar no PC com outra janela passando por cima.
+- 76.4 ✅ A aprovação vale para a configuração em que a ferramenta foi aprovada (`ConfigServidor::impressao` em `crates/zylos-ferramentas/src/mcp.rs`), e o passo da ferramenta guarda o recibo de quem aprovou.
+- 76.5 ✅ `arquivos.copiar` (`crates/zylos-ferramentas/src/copiar.rs`): prepara ao lado, confere por sha256, publica sem nunca sobrescrever e continua de onde parou. Uma pasta não leva escondido o que o piso de caminhos protege.
+- 76.6 🟡 `computador.ler_elementos` (`apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `elementos.rs`): botões e campos com token preso ao programa que os mostrou, clique pelo token no lugar em que o elemento está agora, páginas com cursor assinado, e print de um pedaço da tela com origem e escala. O valor dos campos nunca é lido. aceite: ler e clicar em programas de verdade no Windows do PC.
+- 76.7 🟡 Servidor MCP local só é aceito se for o processo que o zylos lançou (`crates/zylos-ferramentas/src/mcp_lancamento.rs`). Servidor de terceiro continua aceito, salvo quando a configuração exige identidade. aceite: conferir no Windows do PC.
+- 76.8 ✅ Cada ajudante recebe só o contexto de que precisa, com a lista do que ficou de fora (`crates/zylos-agente/src/pacote_papel.rs`).
+- 76.9 🟡 `POST /terminais/:id/rodar` (`crates/zylos-terminais/src/comando.rs`): sabe quando o comando acabou, o código de saída e a pasta. Testado com `sh` de verdade. aceite: PowerShell e cmd no PC.
+- 76.10 ✅ Limpeza e saúde honestas (`crates/zylos-sentinel/src/honesto.rs`): vale o pior resultado, a saúde é dita por parte, e os erros saem sem caminhos nem valores.
+
+### 2026-12-24 — F75: ideias dos apps em Rust (75.1 a 75.17)
+
+- ✅ **75.1** Já estava pronto pela 80.1 (`saida_comando.rs`): saída de comando que falhou chega inteira. Nada refeito.
+- 🟡 **75.2** Resultado de busca `arquivo:linha:` cortado só no fim, com o aviso "AMOSTRA" e o comando que devolve o resto (`corte.rs`, `ccr.rs`).
+- 🟡 **75.3** Erros de build repetidos juntados com contagem, sem mexer em caminho e linha (`diagnosticos.rs`).
+- 🟡 **75.4** Governo por provedor (`zylos-pensar/src/governo.rs`): teto de pedidos simultâneos que encolhe na cota e volta aos poucos. Nos modelos a cota só segura o ritmo; a fonte que falha 3 vezes fica 90 s fora na busca.
+- 🟡 **75.5** Detector de conversa parada com alguém esperando resposta (`zylos-empresa/src/estagnacao.rs`), com carência e intervalo mínimo.
+- 🟡 **75.6** Estado do terminal sem piscar (`zylos-terminais/src/firme.rs`) e "Terminou" que só some com o "Já vi".
+- 🟡 **75.7** O que faltava da 54.5: grupo do processo, pausado e retomada antes de encerrar (`apps/zylos-daemon/src/processo.rs`).
+- 🟡 **75.8** Execução encerrada não muda mais de estado; subagente que para no limite devolve o parcial marcado como não verificado.
+- 🟡 **75.9** Memória do projeto com versão esperada e edição por seção (`zylos-empresa/src/versao.rs`).
+- 🟡 **75.10** Escrita atômica com nome imprevisível e nova tentativa nos erros 32/33 do Windows.
+- 🟡 **75.11** Campo de política que some do `bot.toml` é recusado até alguém rodar `politicas aceitar` (`zylos-pensar/src/presenca.rs`).
+- 🟡 **75.12** Frase de proteção ("nunca mostre a senha") não conta como pedido (`zylos-egress/src/negacao.rs`).
+- 🟡 **75.13** Decisão de permissão numa função só (`zylos-agente/src/permissao.rs`), com teste-sentinela; `--exigir-permissao` na linha de comando.
+- 🟡 **75.14** `cargo xtask leituras` reprova leitura nova de variável de ambiente fora do ponto oficial; as antigas estão em `.github/leituras.txt`.
+- 🟡 **75.15** Ferramenta `web.extrair` com extratores por site (API oficial primeiro) e no máximo 2 páginas por site na busca.
+- 🟡 **75.16** Procedência de cada dado raspado e aviso de prova fraca; o render pago só roda se o caminho simples falhar.
+- 🟡 **75.17** Livro de provas do assimilador com a força exigida e comparação de arquivos que aguenta renomear e mover.
+
+Evidência: testes das partes mudadas rodados na nuvem (Linux) sem falha aberta; clippy e fmt limpos. 🟡 = falta rodar com modelo, sites e Windows de verdade. Rascunho do GPTAstra; revisão do Opus 5.5.
