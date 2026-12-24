@@ -1606,6 +1606,17 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
             if let Some(r) = e.resposta.as_deref().filter(|r| !r.trim().is_empty()) {
                 let _ = p.postar(Autor::Conversa { tarefa: id }, r, Some(id), None);
             }
+            if let Some(origem) = &t.pedido_por {
+                // Resultado que ainda espera a aprovação da pessoa não vai para a issue.
+                let texto = match t.situacao {
+                    Situacao::Feita => t.resultado.as_deref(),
+                    Situacao::Falhou => Some("Não consegui concluir este pedido."),
+                    _ => None,
+                };
+                if let Some(texto) = texto.filter(|x| !x.trim().is_empty()) {
+                    crate::porta_github::guardar_resultado(origem, &e.id, texto);
+                }
+            }
         }
         let estado = estado_conversa(
             &t,

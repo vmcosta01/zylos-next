@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -35,6 +35,8 @@ use crate::identidade::{Identidade, Papel};
 
 /// Ids vistos guardados por repositório (sai o mais antigo).
 const MAX_VISTOS: usize = 2000;
+/// Tamanho máximo, em caracteres, do resultado que vai para a issue.
+const MAX_RESULTADO: usize = 4000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +127,110 @@ async fn responder_pendentes(forja: &dyn Forja, estado: &mut EstadoRepo) {
         }
     }
     estado.a_responder = restantes;
+}
+
+/// O resultado de um pedido, à espera de ir para a issue (defeito 104).
+#[derive(Serialize, Deserialize)]
+struct Resultado {
+    origem: String,
+    execucao: String,
+    texto: String,
+}
+
+/// `github:dono/repo#7 @ana` em (`dono/repo`, 7, `ana`).
+fn partes_da_origem(origem: &str) -> Option<(&str, u64, &str)> {
+    let (lugar, login) = origem.strip_prefix("github:")?.rsplit_once(" @")?;
+    let (repo, numero) = lugar.rsplit_once('#')?;
+    (!login.is_empty()).then_some((repo, numero.parse().ok()?, login))
+}
+
+/// Defeito 104: guarda o resultado de um pedido do GitHub para a próxima rodada levar à issue.
+/// Origem de outro lugar não faz nada.
+pub(crate) fn guardar_resultado(origem: &str, execucao: &str, texto: &str) {
+    let pasta = crate::dados::caminho("porta-github").join("resultados");
+    if let Err(e) = guardar_resultado_em(&pasta, origem, execucao, texto) {
+        tracing::warn!(erro = %e, "porta do GitHub: resultado não guardado");
+    }
+}
+
+fn guardar_resultado_em(
+    pasta: &Path,
+    origem: &str,
+    execucao: &str,
+    texto: &str,
+) -> std::io::Result<()> {
+    if partes_da_origem(origem).is_none() {
+        return Ok(());
+    }
+    let nome: String = execucao
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    let r = Resultado {
+        origem: origem.to_string(),
+        execucao: nome.clone(),
+        texto: texto.to_string(),
+    };
+    std::fs::create_dir_all(pasta)?;
+    let novo = pasta.join(format!("{nome}.novo"));
+    std::fs::write(&novo, serde_json::to_vec(&r)?)?;
+    std::fs::rename(&novo, pasta.join(format!("{nome}.json")))
+}
+
+/// O comentário é público: segredos saem, o tamanho é limitado e só quem pediu é avisado.
+fn texto_do_resultado(autor: &str, id: &str, texto: &str) -> String {
+    let limpo = zylos_egress::publicar::limpo(texto).replace('@', "@\u{200B}");
+    let mut curto: String = limpo.trim().chars().take(MAX_RESULTADO).collect();
+    if curto.len() < limpo.trim().len() {
+        curto.push_str("\n\n[cortado: o texto inteiro está no projeto]");
+    }
+    format!(
+        "Resultado do pedido de @{autor}:\n\n{curto}\n\n{}",
+        pedido::marcador(id)
+    )
+}
+
+/// Põe na fila de respostas os resultados guardados de `repo`. Devolve os arquivos que podem
+/// sair do disco depois que o estado for gravado.
+fn recolher_resultados(
+    pasta: &Path,
+    repo: &str,
+    estado: &mut EstadoRepo,
+    pode: &dyn Fn(&str) -> Result<(), String>,
+) -> Vec<PathBuf> {
+    let mut usados = Vec::new();
+    for arquivo in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
+        let caminho = arquivo.path();
+        if caminho.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let lido = std::fs::read(&caminho)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Resultado>(&b).ok());
+        let Some(r) = lido else {
+            tracing::warn!(arquivo = %caminho.display(), "porta do GitHub: resultado ilegível");
+            continue;
+        };
+        let Some((_, numero, autor)) =
+            partes_da_origem(&r.origem).filter(|(de, ..)| de.eq_ignore_ascii_case(repo))
+        else {
+            continue;
+        };
+        usados.push(caminho);
+        if let Err(motivo) = pode(&r.origem) {
+            tracing::info!(motivo, "porta do GitHub: resultado não vai para a issue");
+            continue;
+        }
+        let id = format!("resultado:{}", r.execucao);
+        if estado.a_responder.iter().all(|x| x.id != id) {
+            estado.a_responder.push(Resposta {
+                numero,
+                texto: texto_do_resultado(autor, &id, &r.texto),
+                id,
+            });
+        }
+    }
+    usados
 }
 
 /// Uma consulta a um repositório. Devolve as decisões a registrar.
@@ -290,8 +396,9 @@ fn registrar(pasta: &Path, linhas: &[String]) -> std::io::Result<()> {
 }
 
 /// Grava as decisões e depois o estado. Decisão que não entrou no registro fica no estado e
-/// é gravada na rodada seguinte (refazer os eventos criaria a tarefa duas vezes).
-fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
+/// é gravada na rodada seguinte (refazer os eventos criaria a tarefa duas vezes). Devolve se o
+/// estado foi gravado.
+fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) -> bool {
     let mut linhas = std::mem::take(&mut estado.registros_pendentes);
     linhas.extend(
         registros
@@ -309,9 +416,9 @@ fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
         tracing::warn!(erro = %e, "porta do GitHub: decisões ficam para a próxima rodada");
         estado.registros_pendentes = linhas;
     }
-    if let Err(e) = gravar_estado(pasta, estado) {
-        tracing::warn!(erro = %e, "porta do GitHub: estado não gravado");
-    }
+    gravar_estado(pasta, estado)
+        .inspect_err(|e| tracing::warn!(erro = %e, "porta do GitHub: estado não gravado"))
+        .is_ok()
 }
 
 fn hora_de_consultar(intervalo: Duration) -> bool {
@@ -399,8 +506,9 @@ fn criar_no_projeto(
     };
     let motivo = format!(
         "Chegou um pedido do GitHub de @{} na issue/PR #{} de {repo}: abra uma conversa para \
-         ele com origem \"{}\" e, quando houver resultado, responda na própria issue/PR #{}.",
-        ev.autor, ev.numero, origem, ev.numero
+         ele com origem \"{origem}\". O resultado dela volta sozinho para a issue/PR, que é \
+         pública; não comente lá por conta própria.",
+        ev.autor, ev.numero
     );
     crate::coordenador::acordar(st, &quem, projeto, motivo);
     Ok(())
@@ -426,6 +534,8 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
     let mut estado = carregar_estado();
     let agora = agora.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut registros = Vec::new();
+    let pasta = crate::dados::caminho("porta-github");
+    let mut enviados = Vec::new();
     for r in &config.repos {
         let Some((dono, nome)) = r
             .nome
@@ -441,14 +551,21 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             criar_no_projeto(st, tenant, &r.nome, &r.projeto, ev, sep)
         };
         let estado_repo = estado.repos.entry(r.nome.clone()).or_default();
+        enviados.extend(recolher_resultados(
+            &pasta.join("resultados"),
+            &r.nome,
+            estado_repo,
+            &|origem| autorizacao(&quem_pode, origem),
+        ));
         registros
             .extend(uma_rodada(&r.nome, &forja, &quem_pode, estado_repo, &agora, &mut criar).await);
     }
-    fechar_rodada(
-        &crate::dados::caminho("porta-github"),
-        &mut estado,
-        &registros,
-    );
+    // Sem o estado gravado os arquivos ficam; o marcador no fio impede o comentário repetido.
+    if fechar_rodada(&pasta, &mut estado, &registros) {
+        for caminho in enviados {
+            let _ = std::fs::remove_file(caminho);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -698,6 +815,36 @@ mod testes {
         f.falhar_comentar.store(false, Ordering::SeqCst);
         assert_eq!(rodada(&f, &mut e).await.1, 0);
         assert_eq!(f.fio.lock().unwrap().len(), 1);
+    }
+
+    /// Defeito 104: só a confirmação chegava à issue.
+    #[tokio::test]
+    async fn resultado_do_pedido_vai_uma_vez_para_a_issue() {
+        let d = tempfile::tempdir().unwrap();
+        let chave = format!("ghp_{}", "a1B2".repeat(9));
+        let texto = format!("Pronto, @outra. {chave} {}", "é".repeat(MAX_RESULTADO));
+        guardar_resultado_em(d.path(), "chat:ana", "e0", "x").unwrap();
+        guardar_resultado_em(d.path(), "github:d/outro#7 @victor", "e2", "x").unwrap();
+        guardar_resultado_em(d.path(), "github:d/r#7 @victor", "e1", &texto).unwrap();
+        let f = forja(vec![]);
+        let mut e = estado();
+        // A segunda volta é a de quando o estado não gravou e o arquivo ficou.
+        for _ in 0..2 {
+            let usados = recolher_resultados(d.path(), "d/r", &mut e, &|_| Ok(()));
+            assert_eq!(usados, [d.path().join("e1.json")]);
+            responder_pendentes(&f, &mut e).await;
+        }
+        let fio = f.fio.lock().unwrap().clone();
+        assert_eq!(fio.len(), 1);
+        assert!(fio[0].starts_with("Resultado do pedido de @victor:\n\nPronto, @\u{200B}outra."));
+        assert!(!fio[0].contains(&chave), "{}", fio[0]);
+        assert!(fio[0].contains("[cortado"));
+        assert!(!d.path().join("e0.json").exists());
+
+        // Quem saiu da lista não recebe mais, e o arquivo também sai.
+        let usados = recolher_resultados(d.path(), "d/outro", &mut e, &|_| Err("saiu".into()));
+        assert_eq!(usados.len(), 1);
+        assert!(e.a_responder.is_empty());
     }
 
     #[test]

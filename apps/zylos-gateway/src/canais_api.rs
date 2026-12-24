@@ -78,6 +78,10 @@ pub struct Canais {
     rodando: DashMap<String, (String, String)>,
     /// Execuções canceladas por preempção: terminam sem responder.
     preemptadas: DashMap<String, ()>,
+    /// Última chegada que preempta por conversa: (quem, número). Cobre a janela em que a
+    /// execução ainda prepara (vínculo, `iniciar`) e não está em `rodando` (defeito 117).
+    chegadas: DashMap<String, (String, u64)>,
+    proximo_numero: std::sync::atomic::AtomicU64,
 }
 
 impl Canais {
@@ -98,11 +102,34 @@ fn preempcao_ligada() -> bool {
     )
 }
 
+/// A última mensagem da conversa é da mesma pessoa e chegou depois da `numero`?
+fn chegou_outra_depois(quem: &str, numero: u64, ultima: Option<&(String, u64)>) -> bool {
+    matches!(ultima, Some((dono, n)) if dono == quem && *n > numero)
+}
+
+/// Marca a execução como preemptada e a cancela pelo mesmo caminho de `preemptar`.
+fn cancelar_por_preempcao(st: &ExecucoesState, id: &str) {
+    tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
+    st.areas.canais.preemptadas.insert(id.to_string(), ());
+    let _ = crate::execucoes_api::cancelar(st, id);
+}
+
 /// Mensagem nova da mesma pessoa cancela a execução que ainda roda nesta conversa.
-fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
+/// Registra a chegada e devolve o número dela (0 se não preempta).
+fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) -> u64 {
     if msg.starts_with('/') || !preempcao_ligada() {
-        return;
+        return 0;
     }
+    let numero = st
+        .areas
+        .canais
+        .proximo_numero
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
+    st.areas
+        .canais
+        .chegadas
+        .insert(chave.to_string(), (quem.to_string(), numero));
     let Some((id, dono)) = st
         .areas
         .canais
@@ -110,10 +137,10 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
         .get(chave)
         .map(|v| v.value().clone())
     else {
-        return;
+        return numero;
     };
     if dono != quem {
-        return;
+        return numero;
     }
     let rodando = st
         .execucoes
@@ -121,10 +148,9 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
         .and_then(|e| e.value().execucao.lock().ok().map(|x| x.estado))
         .is_some_and(|s| matches!(s, EstadoExecucao::Rodando | EstadoExecucao::Pendente));
     if rodando {
-        tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
-        st.areas.canais.preemptadas.insert(id.clone(), ());
-        let _ = crate::execucoes_api::cancelar(st, &id);
+        cancelar_por_preempcao(st, &id);
     }
+    numero
 }
 
 /// Uma resposta para mandar de volta.
@@ -200,7 +226,7 @@ pub async fn receber(
             orientar_pelo_canal(st, &chave, canal, quem, t.trim()).await,
         )];
     }
-    preemptar(st, &chave, quem, msg);
+    let numero = preemptar(st, &chave, quem, msg);
     let trava = st
         .areas
         .canais
@@ -360,7 +386,18 @@ pub async fn receber(
         st.areas
             .canais
             .rodando
-            .insert(chave.clone(), (id, quem.to_string()));
+            .insert(chave.clone(), (id.clone(), quem.to_string()));
+        // A execução ainda preparava quando a segunda mensagem chegou: se ela é da
+        // mesma pessoa e tem número maior, esta se cancela pelo mesmo caminho.
+        let ultima = st
+            .areas
+            .canais
+            .chegadas
+            .get(&chave)
+            .map(|v| v.value().clone());
+        if chegou_outra_depois(quem, numero, ultima.as_ref()) {
+            cancelar_por_preempcao(st, &id);
+        }
     }
     // Dá tempo de a retomada sair de "aguardando" antes de esperar de novo.
     tokio::time::sleep(Duration::from_millis(20)).await;

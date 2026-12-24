@@ -23,6 +23,15 @@ pub trait Repositorio: Bancada {
     fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit>;
     /// Trechos em conflito entre o master e o PR (vazio se não conflitam).
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit>;
+    /// Defeito 111: publica os PRs aprovados num envio só e devolve o merge de cada um.
+    /// `Ok(None)` = não deu; quem chama faz o merge um a um.
+    fn publicar_trem(
+        &self,
+        _antes: &str,
+        _prs: &[Pr],
+    ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+        Ok(None)
+    }
     /// 54.11: publica o ramo de carimbo dos PRs que entraram (número, título). `Ok(None)`
     /// quando não há nada a carimbar.
     fn carimbar(
@@ -66,6 +75,13 @@ impl Repositorio for GitLocal {
     }
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         GitLocal::trechos_conflito(self, pr)
+    }
+    fn publicar_trem(
+        &self,
+        antes: &str,
+        prs: &[Pr],
+    ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+        GitLocal::publicar_trem(self, antes, prs)
     }
     fn carimbar(
         &self,
@@ -1167,10 +1183,23 @@ async fn rodar_dentro(
         return r;
     }
 
+    let trem = if saida.aprovados.len() > 1 {
+        repo.publicar_trem(&antes, &saida.aprovados)
+            .unwrap_or_else(|e| {
+                tracing::warn!(erro = %e, "trem não publicado, vai um a um");
+                None
+            })
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
     for pr in &saida.aprovados {
         let titulo = pr.titulo.clone();
         let mut sha = pr.sha.clone();
-        let mut resultado = forja.merge(pr.numero, &sha, &titulo).await;
+        let mut resultado = match trem.iter().find(|(n, _)| *n == pr.numero) {
+            Some((_, sha_merge)) => Ok(sha_merge.clone()),
+            None => forja.merge(pr.numero, &sha, &titulo).await,
+        };
         if matches!(
             resultado,
             Err(ErroForja::Recusou {
@@ -2157,6 +2186,87 @@ mod testes_trem {
     impl Avisos for AvisosFalsos {
         async fn avisar(&self, a: &Aviso) {
             self.0.lock().unwrap().push(a.texto.clone());
+        }
+    }
+
+    /// Bancada verde que publica o trem de uma vez só.
+    struct RepoTrem {
+        publica: bool,
+    }
+    impl Bancada for RepoTrem {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoTrem {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn publicar_trem(
+            &self,
+            _antes: &str,
+            prs: &[Pr],
+        ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+            let merges = prs.iter().map(|p| (p.numero, format!("t{}", p.numero)));
+            Ok(self.publica.then(|| merges.collect()))
+        }
+    }
+
+    /// Defeito 111: cada PR do trem entrava num envio próprio e abria um CI no master.
+    #[tokio::test]
+    async fn trem_entra_num_envio_so_e_sem_ele_vai_um_a_um() {
+        for (publica, um_a_um) in [(true, vec![]), (false, vec![1, 2, 3, 4])] {
+            let prs: Vec<Pr> = (1..=4)
+                .map(|n| Pr {
+                    numero: n,
+                    ramo: format!("ramo-{n}"),
+                    ..pr1(&format!("s{n}"))
+                })
+                .collect();
+            let mut estado = Estado::default();
+            let mut forja = ForjaFalsa {
+                master: "m0".into(),
+                prs: prs.clone(),
+                ..Default::default()
+            };
+            for p in &prs {
+                forja.checks.insert(
+                    p.sha.clone(),
+                    vec![check(p.numero, "Clippy", EstadoCheck::Verde)],
+                );
+                let sim = Sim {
+                    numero: p.numero,
+                    sha: p.sha.clone(),
+                    canal: "cli".into(),
+                    quando: String::new(),
+                };
+                estado.sims.insert(p.numero, sim);
+            }
+            let mut repo = RepoTrem { publica };
+            let amb = Ambiente {
+                forja: &forja,
+                repo: &mut repo,
+                avisos: &SemAvisos,
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: None,
+            };
+            let cfg = Config {
+                max_prs_por_autor: 9,
+                ..config()
+            };
+            let r = rodar(amb, &mut estado, &cfg, "2026-12-12T03:00:00Z").await;
+            assert_eq!(r.mesclados, [1, 2, 3, 4], "{:?}", r.erros);
+            assert_eq!(*forja.merges.lock().unwrap(), um_a_um);
+            let sha = if publica { "t4" } else { "m4" };
+            assert_eq!(estado.merges.last().unwrap().sha, sha);
+            assert!(estado.sims.is_empty());
         }
     }
 

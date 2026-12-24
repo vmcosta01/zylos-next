@@ -410,6 +410,52 @@ impl GitLocal {
         Ok(())
     }
 
+    /// Defeito 111: junta os PRs aprovados sobre `antes`, na ordem testada, e publica tudo num
+    /// envio só, para o master rodar o CI uma vez. Devolve o merge de cada PR. `Ok(None)` = não
+    /// deu (conflito, ramo que andou depois do teste, envio recusado): vale o merge um a um.
+    pub fn publicar_trem(
+        &self,
+        antes: &str,
+        prs: &[Pr],
+    ) -> Result<Option<Vec<(u64, String)>>, ErroGit> {
+        if let Some(c) = &self.concessoes {
+            if c.permite(&self.principal, crate::concessao::agora_unix())
+                .is_err()
+            {
+                return Ok(None);
+            }
+        }
+        self.buscar()?;
+        self.preparar(antes)?;
+        let mut merges = Vec::with_capacity(prs.len());
+        for pr in prs {
+            let no_remoto = self.git(&["rev-parse", &self.ref_remota(&pr.ramo)]);
+            if no_remoto.ok().as_deref().map(str::trim) != Some(pr.sha.as_str()) {
+                tracing::warn!(numero = pr.numero, "trem: o ramo mudou depois do teste");
+                return Ok(None);
+            }
+            let mensagem = format!("Merge pull request #{}: {}", pr.numero, pr.titulo);
+            if self.juntar(&pr.sha, &mensagem)?.is_err() {
+                tracing::warn!(numero = pr.numero, "trem: conflito ao juntar");
+                return Ok(None);
+            }
+            let sha = self.wt(&["rev-parse", "HEAD"])?.trim().to_string();
+            merges.push((pr.numero, sha));
+        }
+        let destino = format!("HEAD:refs/heads/{}", self.principal);
+        let espera = format!("--force-with-lease=refs/heads/{}:{antes}", self.principal);
+        if let Err(e) = self.wt(&["push", "--quiet", &espera, &self.remoto, &destino]) {
+            // A resposta pode ter se perdido com o envio já feito: quem diz é o remoto.
+            self.buscar()?;
+            let la = self.git(&["rev-parse", &self.ref_remota(&self.principal)])?;
+            if merges.last().map(|(_, s)| s.as_str()) != Some(la.trim()) {
+                tracing::warn!(erro = %e, "trem: envio recusado, vai um a um");
+                return Ok(None);
+            }
+        }
+        Ok(Some(merges))
+    }
+
     /// Junta `origem` no HEAD da worktree. Conflito simples é resolvido; de lógica aborta.
     /// Devolve os arquivos resolvidos, ou `Err(arquivos)` com os de lógica.
     fn juntar(
@@ -1460,6 +1506,53 @@ mod testes_publicar {
         a.extend(args.iter().map(|s| s.to_string()));
         let refs: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
         git_t(Path::new("."), &refs)
+    }
+
+    /// Defeito 111: os PRs do trem entram num envio só; ramo que andou depois do teste, não.
+    #[test]
+    fn trem_publica_os_prs_num_envio_so() {
+        let (_dir, bare, trabalho, clone) = montar();
+        let antes = git_t(&trabalho, &["rev-parse", "HEAD"])
+            .1
+            .trim()
+            .to_string();
+        let prs: Vec<Pr> = (1..=2)
+            .map(|n| {
+                let ramo = format!("pr-{n}");
+                git_t(&trabalho, &["checkout", "-qB", &ramo, &antes]);
+                std::fs::write(trabalho.join(format!("{n}.txt")), "x\n").expect("escrever");
+                git_t(&trabalho, &["add", "-A"]);
+                git_t(&trabalho, &["commit", "-q", "-m", "pr"]);
+                git_t(&trabalho, &["push", "-q", "origin", &ramo]);
+                Pr {
+                    numero: n,
+                    titulo: "t".into(),
+                    ramo,
+                    base: "master".into(),
+                    sha: git_t(&trabalho, &["rev-parse", "HEAD"]).1.trim().into(),
+                    autor: "ana".into(),
+                    rascunho: false,
+                    de_fork: false,
+                    criado_em: String::new(),
+                }
+            })
+            .collect();
+        let gl = GitLocal::novo(clone, vec![]);
+        let mut velho = prs.clone();
+        velho[1].sha = antes.clone();
+        assert_eq!(gl.publicar_trem(&antes, &velho).unwrap(), None);
+        assert_eq!(g(&bare, &["rev-parse", "master"]).1.trim(), antes);
+
+        let merges = gl.publicar_trem(&antes, &prs).unwrap().unwrap();
+        assert_eq!(merges.len(), 2);
+        assert_eq!(g(&bare, &["rev-parse", "master"]).1.trim(), merges[1].1);
+        for p in &prs {
+            let (dentro, _) = g(&bare, &["merge-base", "--is-ancestor", &p.sha, "master"]);
+            assert_eq!(dentro, 0);
+        }
+        // O master já não é o `antes` do teste: nada é enviado por cima.
+        assert_eq!(gl.publicar_trem(&antes, &prs[..1]).unwrap(), None);
+        assert_eq!(g(&bare, &["rev-parse", "master"]).1.trim(), merges[1].1);
     }
 
     #[test]

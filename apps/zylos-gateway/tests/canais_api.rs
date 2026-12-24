@@ -579,7 +579,8 @@ async fn resumo_de_quem_esta_fora_vai_para_o_telegram() {
 }
 
 /// F35.10: a segunda mensagem chega 0,3 s depois da primeira, enquanto o modelo ainda pensa
-/// nela. A primeira é cancelada sem responder; a segunda responde já vendo as duas.
+/// nela. A primeira é cancelada sem responder; a segunda responde já vendo as duas. Com 5 ms, a
+/// primeira ainda está sendo preparada (defeito 117).
 #[tokio::test]
 async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
     std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
@@ -608,53 +609,55 @@ async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
     tokio::spawn(async move { axum::serve(l, modelo).await.unwrap() });
     let d = tempfile::tempdir().unwrap();
     let st = estado(d.path(), &end);
-    let c = codigo(&st);
     let app = Router::new()
-        .nest("/api/v1", create_execucoes_router(st))
+        .nest("/api/v1", create_execucoes_router(st.clone()))
         .layer(axum::middleware::from_fn(
             zylos_gateway::identidade::modo_local,
         ));
     let uri = "/api/v1/canais/webhook/calc";
     let seg = "segredo-de-teste-123";
-    pedir(
-        &app,
-        uri,
-        seg,
-        json!({"conversa": "p1", "texto": format!("/vincular {c}")}),
-    )
-    .await;
-    let inicio = std::time::Instant::now();
-    let app1 = app.clone();
-    let primeira = tokio::spawn(async move {
+    for (conversa, intervalo) in [("p1", 300), ("p2", 5)] {
+        let c = codigo(&st);
         pedir(
-            &app1,
+            &app,
             uri,
             seg,
-            json!({"conversa": "p1", "texto": "primeira: me ajude"}),
+            json!({"conversa": conversa, "texto": format!("/vincular {c}")}),
         )
-        .await
-    });
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let (_, v2) = pedir(
-        &app,
-        uri,
-        seg,
-        json!({"conversa": "p1", "texto": "segunda: na verdade, outra coisa"}),
-    )
-    .await;
-    let (_, v1) = primeira.await.unwrap();
-    assert_eq!(
-        v1["respostas"],
-        json!([]),
-        "a primeira não deve responder: {v1}"
-    );
-    assert_eq!(v2["respostas"].as_array().unwrap().len(), 1, "{v2}");
-    assert_eq!(v2["respostas"][0]["texto"], "vi 2 mensagens", "{v2}");
-    assert!(
-        inicio.elapsed() < Duration::from_secs(5),
-        "a segunda esperou a primeira terminar: {:?}",
-        inicio.elapsed()
-    );
+        .await;
+        let inicio = std::time::Instant::now();
+        let app1 = app.clone();
+        let primeira = tokio::spawn(async move {
+            pedir(
+                &app1,
+                uri,
+                seg,
+                json!({"conversa": conversa, "texto": "primeira: me ajude"}),
+            )
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(intervalo)).await;
+        let (_, v2) = pedir(
+            &app,
+            uri,
+            seg,
+            json!({"conversa": conversa, "texto": "segunda: na verdade, outra coisa"}),
+        )
+        .await;
+        let (_, v1) = primeira.await.unwrap();
+        assert_eq!(
+            v1["respostas"],
+            json!([]),
+            "a primeira não deve responder: {v1}"
+        );
+        assert_eq!(v2["respostas"].as_array().unwrap().len(), 1, "{v2}");
+        assert_eq!(v2["respostas"][0]["texto"], "vi 2 mensagens", "{v2}");
+        assert!(
+            inicio.elapsed() < Duration::from_secs(5),
+            "a segunda esperou a primeira terminar: {:?}",
+            inicio.elapsed()
+        );
+    }
 }
 
 /// F61.15: `/acordar pc` no canal e `POST /api/v1/acordar` mandam o pacote mágico ao
