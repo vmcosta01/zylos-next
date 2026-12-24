@@ -458,8 +458,8 @@ fn CriarPin(reler: Callback<()>) -> impl IntoView {
         <main class="cel-tela">
             <h1>{crate::t!("Crie um PIN", "Create a PIN")}</h1>
             <p>{crate::t!(
-                "São 6 números. Ele é pedido antes de aprovar uma ação pelo celular.",
-                "It has 6 digits. You enter it before approving an action from the phone."
+                "São 6 números, sem sequência como 123456. Ele é pedido antes de aprovar uma ação pelo celular.",
+                "It has 6 digits, not a sequence like 123456. You enter it before approving an action from the phone."
             )}</p>
             <form class="cel-form" on:submit=criar>
                 <CampoPin rotulo=crate::t!("PIN", "PIN") valor=um />
