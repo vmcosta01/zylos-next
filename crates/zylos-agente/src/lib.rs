@@ -5040,10 +5040,12 @@ impl Agente {
             // F80.1: a saída inteira de um comando encurtado pela ferramenta, e se ele falhou.
             let mut completa = None;
             let mut comando_falhou = None;
+            let mut falha_comando = None;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     let k = s.comuns();
                     comando_falhou = saida_comando::falhou(&k);
+                    falha_comando = saida_comando::prova(&s);
                     passou = k.passou;
                     lida = k.url;
                     filha = k.execucao_id;
@@ -5461,6 +5463,9 @@ impl Agente {
             .json();
             if let Some(t) = erro_texto {
                 detalhe["erro_texto"] = t;
+            }
+            if let Some(p) = falha_comando {
+                detalhe["falha_comando"] = p;
             }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
