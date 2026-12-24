@@ -37,6 +37,7 @@ pub fn pascoa(ano: i32) -> Option<NaiveDate> {
 }
 
 /// Feriados nacionais fixos (dia, mês). 20/11 é nacional desde a Lei 14.759/2023.
+/// 08/12 é feriado forense em todo o país (Decreto-Lei 8.292/1945, art. 1º).
 const FIXOS: &[(u32, u32)] = &[
     (1, 1),
     (21, 4),
@@ -46,6 +47,7 @@ const FIXOS: &[(u32, u32)] = &[
     (2, 11),
     (15, 11),
     (20, 11),
+    (8, 12),
     (25, 12),
 ];
 

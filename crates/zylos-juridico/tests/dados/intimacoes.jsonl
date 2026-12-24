@@ -50,3 +50,9 @@
 {"caso":"negócio não é negar","teor":"O negócio e a tutela serão examinados depois. Emende o autor a inicial no prazo de 15 dias.","vence":"2026-03-30"}
 {"caso":"pagar em execução com prazo próprio","teor":"Cite-se para pagar em 3 (três) dias, contados da citação.","classe":"Execução de Título Extrajudicial","vence":"2026-03-12"}
 {"caso":"data por extenso","teor":"Apresente o rol até o dia 18 de março de 2026.","vence":"2026-03-18"}
+{"caso":"juizado criminal e fazenda pública, classe da fazenda","teor":"Intime-se a parte autora para se manifestar no prazo de 10 (dez) dias úteis.","classe":"Procedimento do Juizado Especial da Fazenda Pública","orgao":"Juizado Especial Criminal e Fazenda Pública","vence":"2026-03-23"}
+{"caso":"mesmo órgão, sem dizer úteis","teor":"Intime-se a parte autora para se manifestar no prazo de 10 (dez) dias.","classe":"Cumprimento de Sentença contra a Fazenda Pública","orgao":"Juizado Especial Criminal e Fazenda Pública","vence":"2026-03-23"}
+{"caso":"dias úteis escritos valem mesmo em vara criminal","teor":"Manifeste-se a defesa no prazo de 10 (dez) dias úteis.","classe":"Ação Penal","orgao":"Vara Criminal","vence":"2026-03-23"}
+{"caso":"órgão misto sem classe","teor":"Manifeste-se a parte autora em 10 (dez) dias.","orgao":"Vara Criminal e Fazenda Pública","vence":"2026-03-23"}
+{"caso":"48 horas do município e 15 dias do autor","teor":"Intime-se o Município para comprovar o cumprimento em 48 (quarenta e oito) horas. Após, intime-se a parte autora para se manifestar em 15 (quinze) dias.","classe":"Procedimento do Juizado Especial da Fazenda Pública","orgao":"Juizado Especial Criminal e Fazenda Pública","vence":"2026-03-30"}
+{"caso":"flagrante com audiência e sem prazo","teor":"Manifeste-se a defesa. Designo audiência de custódia para o dia 12/03/2026, às 14h30.","classe":"Auto de Prisão em Flagrante","orgao":"Plantão Judiciário","vence":null}
