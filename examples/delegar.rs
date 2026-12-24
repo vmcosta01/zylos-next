@@ -23,13 +23,17 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use zylos_agente::{EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{agente, modelo_real, CerebroRoteiro, Volta};
+use zylos_exemplos::{agente_com, cerebro_com_saida, modelo_real, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 
 const SISTEMA: &str = "Você trabalha no zylos-next, um sistema todo em Rust. Responda em \
                        português do Brasil, direto e completo. Quando pedirem código, entregue \
                        o código inteiro, pronto para colar, sem omitir trechos. Quando pedirem \
                        revisão, liste só problemas reais, cada um com arquivo, linha e motivo.";
+
+/// Teto de saída por pedido. Sem ele a GhostCLI corta em 4096 tokens, e o raciocínio escondido
+/// do modelo conta ali dentro: em 2026-12-24, 16 de 18 rascunhos de código voltaram vazios.
+const MAX_TOKENS: u32 = 16_000;
 
 fn pasta(nome: &str) -> PathBuf {
     PathBuf::from(
@@ -129,7 +133,8 @@ async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
         ..Default::default()
     };
     let inicio = std::time::Instant::now();
-    let e = agente(roteiro, Registro::novo())
+    let cerebro = cerebro_com_saida(roteiro, Some(MAX_TOKENS));
+    let e = agente_com(cerebro, Registro::novo())
         .executar(
             PedidoExecucao {
                 espaco_modo: Default::default(),
