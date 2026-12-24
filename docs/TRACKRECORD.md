@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 527 de 1093 tarefas auditadas; 301 com código no master esperando teste real; 260 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 67 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada seis itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots) e as correções das partes 2 a 4 da rodada 5)
+**Status geral:** 🟡 EM ANDAMENTO — 528 de 1093 tarefas auditadas; 301 com código no master esperando teste real; 259 não começaram; 3 em andamento; 2 fora do escopo (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 68 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada a F83 inteira (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots) e as correções das partes 2 a 4 da rodada 5)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -134,8 +134,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Itens do CÓRTEX | 16 | 3 | 10 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 1 | ⬜ | (plano) |
-| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 2 | 4 | 1 | ⬜ | (plano) |
-| **Total** | **1093** | **527** | **301** | **260** | | |
+| F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 3 | 4 | 0 | ⬜ | (plano) |
+| **Total** | **1093** | **528** | **301** | **259** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1810,8 +1810,8 @@ Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | 83.2 | Devolver o contrato com marcas de revisão. Altera, inclui, exclui e comenta no… | 🟡 | #514 | Em `crates/zylos-word` (`contrato.marcar`): cópia marcada e cópia limpa, com as mudanças no nome do advogado; aceitar e recusar tudo conferido no LibreOffice | aceite: conferir no Word do PC |
 | 83.3 | Comparar duas versões sem marcas. Mostra o que mudou entre a versão enviada e a… | ✅ | #514 | `contrato.comparar`: comparação de duas versões sem marcas, com destaque para número, prazo, negação e obrigação | — |
 | 83.4 | Revisar cláusula a cláusula, de um lado declarado. Para cada cláusula: risco pa… | 🟡 | #514 | Em `crates/zylos-minutas`: revisão por um lado declarado; 12 contratos fictícios, 3 rodadas, juiz de outro modelo: 129 de 144 defeitos achados e resolvidos, 19 de 36 cláusulas válidas tratadas como problema | aceite: reduzir o excesso de sugestões e medir com contratos novos |
-| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ✅ | #514 | `zylos citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste | — |
-| 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ⬜ | — | — | — |
+| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ✅ | #514, #522 | `zylos citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste | — |
+| 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ✅ | #522 | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos peca ficha` e `zylos peca conferir` | — |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | 🟡 | #514 | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis | aceite: conferir a minuta no Word do PC |
 
 ## Log cronológico
@@ -6433,3 +6433,9 @@ Retestados e mantidos em ✅: 33.15 (passo que não rodou foi recusado como prov
 - ✅ Cockpit: conversa com mais de 100 mensagens, tema que muda as cores e continua ao recarregar (41.12), troca de modo com a tarefa parada (37.4). Navegador: digitar fora de um campo dá erro (78.7).
 - ✅ Poda de testes só quando a frase é esse pedido (64.0, segunda rodada); comando só de leitura na pasta real roda sem aprovação (F39.2, trazido do #251); página publicada aparece na lista do projeto (42.14).
 - 🟡 Falta refazer no PC os testes reais destes itens; o 42.2 só um modelo de verdade prova.
+
+### 2026-12-24 — F83.6: fichas de contratos, sociedades e família
+
+- **83.6** ✅ Oito fichas no formato da 82.4 (`crates/zylos-juridico/src/fichas/`): prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão. Nenhuma citação inexistente no acervo de 33 normas; ficaram sem conferência automática, por não estarem no acervo, a LC 214/2025, o art. 226 da Constituição e a Súmula 358 do STJ, conferidos à parte na fonte. `zylos peca ficha` e `zylos peca conferir` já as usam, e a ficha de contrato não toma o lugar da ação (teste).
+- **83.5** Corrigido um alarme falso da lista de regras vencidas: "não pede separação prévia" era lido como a regra antiga.
+- Teste de tempo do `zylos-verification` (`test_duration_is_sub_millisecond`) reprovava em máquina ocupada (1 medida de 100 em 1.223 µs). Agora exige o mesmo limite de 1 ms da mediana das 100.
