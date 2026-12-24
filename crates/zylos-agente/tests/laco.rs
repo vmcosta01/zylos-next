@@ -3357,6 +3357,56 @@ async fn resposta_cortada_avisa_e_continua() {
     );
 }
 
+/// 164: a linha que ficou pela metade não aparece duas vezes nem partida ao meio.
+#[tokio::test]
+async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
+    let c = Roteiro::com(vec![
+        cortada("# Café\n\nO país exporta cerca de **3"),
+        cortada("O país exporta cerca de **30 mil** sacas.\n- item"),
+        texto("- item um\n- item dois"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(
+        e.resposta.as_deref(),
+        Some("# Café\n\nO país exporta cerca de **30 mil** sacas.\n- item um\n- item dois")
+    );
+}
+
+/// 164: relatório que sai em dois pedaços é conferido inteiro, e o que volta para corrigir não
+/// deixa o pedaço velho grudado na resposta nova.
+#[tokio::test]
+async fn relatorio_cortado_e_conferido_inteiro() {
+    let rodar = |falas: Vec<RespostaConversa>| async {
+        let a = Agente::novo(Roteiro::com(falas), Registro::com_embutidas());
+        let mut e = Execucao::nova(pedido("pesquise"));
+        e.pesquisa = Some(zylos_pensar::bots::SecaoPesquisa {
+            min_fontes: Some(2),
+            max_rodadas: Some(1),
+        });
+        e.fontes_lidas = ["a.com/x".into(), "b.com/y".into()].into();
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+        e
+    };
+    let fim = "Mais um fato [2].\n\n## Fontes\n[1] A — https://a.com/x\n[2] B — https://b.com/y";
+    let e = rodar(vec![cortada("Um fato [1]."), texto(fim)]).await;
+    let c = e.citacoes.unwrap();
+    assert!(c.ok && c.nao_citadas.is_empty(), "{c:?}");
+    assert_eq!((c.fontes_validas, c.rodadas), (2, 0));
+    assert_eq!(e.resposta, Some(format!("Um fato [1].\n\n{fim}")));
+
+    let inteiro = format!("Um fato [1]. {fim}");
+    let e = rodar(vec![
+        cortada("Um fato sem fonte."),
+        texto(fim),
+        texto(&inteiro),
+    ])
+    .await;
+    assert_eq!(e.citacoes.unwrap().rodadas, 1);
+    assert_eq!(e.resposta, Some(inteiro));
+}
+
 #[tokio::test]
 async fn resposta_cortada_tres_vezes_falha_como_truncada() {
     let c = Roteiro::com(vec![cortada("a"), cortada("b"), cortada("c")]);

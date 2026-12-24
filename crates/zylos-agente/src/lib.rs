@@ -209,8 +209,25 @@ const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Esc
 
 /// O aviso quando a resposta vem cortada no limite de tokens de saída (F39.3).
 const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada no limite de \
-     tamanho de saída. Não repita o que já escreveu: continue de onde parou de forma mais \
-     curta, ou use uma ferramenta para fazer o trabalho em partes.";
+     tamanho de saída. Não repita o que já escreveu, menos a última linha, que ficou pela metade: \
+     recomece por ela, inteira, e siga de onde parou de forma mais curta, sem título de \
+     continuação. Ou use uma ferramenta para fazer o trabalho em partes.";
+
+/// Emenda a continuação de uma resposta cortada. A linha que ficou pela metade sai quando a
+/// continuação recomeça por ela (164).
+fn emendar(antes: &str, depois: &str) -> String {
+    let antes = antes.trim_end();
+    let (inicio, metade) = antes.rsplit_once('\n').unwrap_or(("", antes));
+    let marca: String = metade.trim().chars().take(20).collect();
+    if !marca.is_empty() && depois.trim_start().starts_with(&marca) {
+        return format!(
+            "{inicio}{}{}",
+            if inicio.is_empty() { "" } else { "\n" },
+            depois.trim_start()
+        );
+    }
+    format!("{antes}\n\n{depois}")
+}
 
 /// A ferramenta precisa de aprovação humana? `aprovacao_obrigatoria` ignora `[aprovacao] nunca`;
 /// depois, `sempre` vence `nunca`; sem regra, vale o efeito.
@@ -3400,10 +3417,11 @@ impl Agente {
                     }
                 }
                 if !texto.trim().is_empty() {
-                    if !cortado.is_empty() {
-                        cortado.push_str("\n\n");
-                    }
-                    cortado.push_str(&texto);
+                    cortado = if cortado.is_empty() {
+                        texto
+                    } else {
+                        emendar(&cortado, &texto)
+                    };
                 }
                 if truncadas < LIMITE_TRUNCADAS {
                     truncadas += 1;
@@ -3441,6 +3459,12 @@ impl Agente {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::RespostaVazia)
                     .await;
+            }
+            // F39.3: o que veio antes de um corte faz parte da resposta. Junta aqui para as
+            // conferências abaixo lerem a resposta inteira, não só o último pedaço (164).
+            if resposta.chamadas.is_empty() && !cortado.is_empty() {
+                texto = emendar(&std::mem::take(&mut cortado), &texto);
+                truncadas = 0;
             }
             if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
                 // F25.1l: antes de aceitar "terminei", roda os testes se houve edição.
@@ -3963,12 +3987,7 @@ impl Agente {
                         }
                     }
                 }
-                // F39.3: o que veio antes de um corte faz parte da resposta.
-                e.resposta = Some(if cortado.is_empty() {
-                    texto
-                } else {
-                    format!("{}\n\n{texto}", std::mem::take(&mut cortado))
-                });
+                e.resposta = Some(texto);
                 let motivo = if recusa {
                     MotivoFim::Recusa
                 } else {
