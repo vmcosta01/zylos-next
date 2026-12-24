@@ -197,7 +197,7 @@ fn build_static_index(avancado: bool) -> Vec<PaletteItem> {
     for tab in Tab::ALL
         .iter()
         .copied()
-        .filter(|t| avancado || !t.experimental())
+        .filter(|t| (avancado || !t.experimental()) && t.cabe_aqui())
     {
         let label = tab.descricao();
         items.push(PaletteItem {

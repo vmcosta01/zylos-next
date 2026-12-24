@@ -257,6 +257,12 @@ fn panel_for(key: &str) -> AnyView {
         </div>
         }
         .into_any(),
+        "celular-controle" => view! {
+        <div class="tab-panel tab-panel-celular">
+        <zylos_cockpit::components::celular_controle::CelularControle />
+        </div>
+        }
+        .into_any(),
         "tab-phone-relay" => view! {
         <div class="tab-panel tab-panel-phone-relay">
         <PhoneRelayPanel />

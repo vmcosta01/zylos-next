@@ -1469,6 +1469,9 @@ body {
     grid-template-columns: repeat(3, 1fr);
     grid-column: span 3;
   }
+  /* App do celular: a aba Celular entra na barra (29.E3). */
+  .bottom-tabs.com-celular { grid-template-columns: repeat(5, 1fr); }
+  .com-celular .bottom-tabs-list { grid-template-columns: repeat(4, 1fr); grid-column: span 4; }
   .bottom-tabs .primary-tab {
     flex-direction: column;
     justify-content: center;

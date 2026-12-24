@@ -320,12 +320,32 @@ impl Tab {
             .collect()
     }
 
+    /// O que a porta do celular atende (29.E3, `rota_do_celular` no gateway): no app do
+    /// celular, as outras telas só mostrariam erro.
+    pub fn no_celular(self) -> bool {
+        matches!(
+            self,
+            Tab::Chat
+                | Tab::Threads
+                | Tab::Inbox
+                | Tab::Activity
+                | Tab::Execucoes
+                | Tab::HitlApproval
+                | Tab::PhoneRelay
+        )
+    }
+
+    /// Dá para abrir esta tela onde o cockpit está rodando?
+    pub fn cabe_aqui(self) -> bool {
+        !crate::nativo::no_celular() || self.no_celular()
+    }
+
     /// Abas visíveis de uma área, conforme o modo avançado.
     pub fn visiveis(area: Area, avancado: bool) -> Vec<Tab> {
         area.tabs()
             .iter()
             .copied()
-            .filter(|t| avancado || !t.experimental())
+            .filter(|t| (avancado || !t.experimental()) && t.cabe_aqui())
             .collect()
     }
 }
