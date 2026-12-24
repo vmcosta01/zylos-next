@@ -24,3 +24,17 @@ Cada tarefa: rascunho na GhostCLI (GPTAstra), revisão por outro modelo (Opus 5.
 
 Ponto em aberto: o formato ternário do Pack of Pups (Loyal) pode virar uma opção do armário; ver o relatório
 sobre o Loyal quando sair.
+
+## Notas de outras frentes (Soup, Apache-2.0, medições deles em outras máquinas, 24/12)
+
+- Rotação em 4 bits: Hadamard na largura toda com grupo de 128 foi melhor que em blocos de 128; a última camada é a
+  mais sensível (eles subiram as ativações dela de 4 para 16 bits; os pesos ficaram em 4). Testar no nosso 3 bits:
+  rotação na largura toda; proteger os pesos da última camada é hipótese nossa.
+- Cache de especialistas (tarefa 4): "encher uma vez e nunca trocar" ganhou do LRU no treino do Moonlight. Medir as
+  duas políticas. Os especialistas mais usados mudam muito em prosa e pouco em código (afeta o adivinhador 68.6).
+- SSD no Windows: leitura direta sem cache 3,5 a 5,65 GB/s contra 1,25 a 2,9 da comum; melhor com 2 a 4 leituras de
+  100 MiB em paralelo (8 piorou). Houve quedas intermitentes para uns 2,5 GB/s, em trechos de segundos, sem
+  conclusão; não é limite do SSD.
+- Memória no Windows: mapear arquivo em modo privado reserva memória do tamanho do arquivo inteiro. Para especialistas
+  e tabela de n-gramas, só leitura direta ou mapeamento só leitura, conferindo a memória reservada.
+- Rascunho (68.8): 81% de aceitação e mesmo assim 0,48x da velocidade. Medir antes de ligar.
