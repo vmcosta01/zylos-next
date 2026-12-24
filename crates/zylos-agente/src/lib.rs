@@ -3295,7 +3295,11 @@ impl Agente {
                                 alvo = alvo.min(limite as usize * 4 / 5);
                             }
                         }
-                        if self.compactar_ate(e, alvo, None, "contexto_cheio", cancelar).await > 0 {
+                        if self
+                            .compactar_ate(e, alvo, None, "contexto_cheio", cancelar)
+                            .await
+                            > 0
+                        {
                             continue;
                         }
                     }
