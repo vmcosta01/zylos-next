@@ -42,6 +42,7 @@ use zylos_pensar::conversa::Parte;
 
 pub mod gravar;
 pub mod relatorio;
+pub mod remoto;
 pub mod roteiro;
 pub mod visual;
 
@@ -431,6 +432,18 @@ pub struct Dispositivo {
     pub ocr: Option<zylos_vlm_ocr::VlmOcrClient>,
     /// Quem lê o texto da captura quando o alvo não está na árvore (29.D2).
     pub leitor: Option<Leitor>,
+    /// Celulares pelo app Zylos (`cel:<id>`), quando roda dentro do gateway (29.F1).
+    pub celulares: Option<Ponte>,
+}
+
+/// Quem alcança os celulares ligados pelo app.
+#[derive(Clone)]
+pub struct Ponte(pub Arc<dyn remoto::Celulares>);
+
+impl std::fmt::Debug for Ponte {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ponte")
+    }
 }
 
 /// Um leitor de texto (OCR) compartilhado pelo [`Dispositivo`].
@@ -455,6 +468,7 @@ impl Default for Dispositivo {
             intervalo: Duration::from_millis(400),
             ocr: None,
             leitor: None,
+            celulares: None,
         }
     }
 }
@@ -473,7 +487,10 @@ fn pacote_valido(p: &str) -> bool {
 
 impl Dispositivo {
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
-        let mut d = Dispositivo::default();
+        let mut d = Dispositivo {
+            celulares: remoto::instalados().map(Ponte),
+            ..Default::default()
+        };
         if let Some(a) = ambiente("ZYLOS_ADB").filter(|v| !v.trim().is_empty()) {
             d.adb = PathBuf::from(a.trim());
         }
@@ -2105,29 +2122,62 @@ impl Ferramenta for Dispositivos {
         &self.perfil
     }
     async fn executar(&self, _a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let v = self.d.dispositivos(&ctx.cancelar).await?;
-        if v.is_empty() {
+        let apps = match &self.d.celulares {
+            Some(Ponte(c)) => c.ligados(ctx.tenant.as_deref()),
+            None => Vec::new(),
+        };
+        let (v, aviso) = match self.d.dispositivos(&ctx.cancelar).await {
+            Ok(v) => (v, None),
+            Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+            // Sem adb ainda dá para usar o celular pelo app.
+            Err(e) if !apps.is_empty() => (Vec::new(), Some(e.to_string())),
+            Err(e) => return Err(e),
+        };
+        if v.is_empty() && apps.is_empty() {
             return Ok(Saida::texto(
                 "Nenhum aparelho ligado. Abra um emulador ou ligue o celular com depuração USB.",
             ));
         }
-        let mut t = v
+        let mut linhas: Vec<String> = v
             .iter()
             .map(|(s, e)| format!("{s} ({e}, {})", conexao_de(s)))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if v.iter().any(|(s, _)| conexao_de(s) == "wifi") {
-            t.push_str("\nAtenção: aparelho por Wi-Fi é um celular de verdade; cada ação nele pede aprovação.");
+            .collect();
+        linhas.extend(apps.iter().map(|l| {
+            let falta = match (l.permitido, l.controle) {
+                (false, _) => ", os bots não foram liberados no PC",
+                (true, false) => ", controle desligado no celular",
+                (true, true) => "",
+            };
+            format!("cel:{} (app, {}{falta})", l.id, l.nome)
+        }));
+        if !apps.is_empty() || v.iter().any(|(s, _)| conexao_de(s) == "wifi") {
+            linhas.push("Atenção: aparelho por Wi-Fi ou pelo app é um celular de verdade; cada ação nele pede aprovação.".into());
         }
-        Ok(Saida::texto(t).com_dados(json!(v
+        if let Some(a) = aviso {
+            linhas.push(format!("Pelo adb não deu para listar: {a}"));
+        }
+        let mut dados: Vec<Value> = v
             .iter()
-            .map(|(s, e)| json!({
-                "serial": s,
-                "estado": e,
-                "conexao": conexao_de(s),
-                "real": aparelho_real(s),
-            }))
-            .collect::<Vec<_>>())))
+            .map(|(s, e)| {
+                json!({
+                    "serial": s,
+                    "estado": e,
+                    "conexao": conexao_de(s),
+                    "real": aparelho_real(s),
+                })
+            })
+            .collect();
+        dados.extend(apps.iter().map(|l| {
+            json!({
+                "serial": format!("cel:{}", l.id),
+                "estado": "device",
+                "conexao": "app",
+                "real": true,
+                "controle": l.controle,
+                "permitido": l.permitido,
+            })
+        }));
+        Ok(Saida::texto(linhas.join("\n")).com_dados(json!(dados)))
     }
 }
 
@@ -2137,7 +2187,7 @@ impl Ferramenta for Tela {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, false, ctx).await?;
         let filtro = a
             .get("contendo")
             .and_then(Value::as_str)
@@ -2273,13 +2323,13 @@ async fn escolher(
     d: &Arc<Dispositivo>,
     a: &Value,
     acao: bool,
-    c: &Cancelamento,
+    ctx: &Contexto,
 ) -> Result<Arc<dyn Aparelho>, ErroFerramenta> {
     match a.get("aparelho").and_then(Value::as_str).map(str::trim) {
         None | Some("") if d.serial.is_some() => Ok(d.clone()),
         None | Some("") => {
             let ligados: Vec<String> = d
-                .dispositivos(c)
+                .dispositivos(&ctx.cancelar)
                 .await?
                 .into_iter()
                 .filter(|(_, e)| e == "device")
@@ -2303,9 +2353,7 @@ async fn escolher(
                 ))),
             }
         }
-        Some(s) if s.starts_with("cel:") => Err(ErroFerramenta::falhou(
-            "controle pelo app Zylos no celular ainda não chegou (29.F); use o serial do adb",
-        )),
+        Some(s) if s.starts_with("cel:") => Ok(Arc::new(pelo_app(d, &s[4..], ctx)?)),
         Some(s) if serial_valido(s) => Ok(Arc::new(Dispositivo {
             serial: Some(s.to_string()),
             ..(**d).clone()
@@ -2314,6 +2362,50 @@ async fn escolher(
             "{s:?} não é um serial do adb (veja mobile.dispositivos)"
         ))),
     }
+}
+
+/// O celular ligado pelo app, se for do tenant e a pessoa deixou os bots usarem (29.F1).
+fn pelo_app(
+    d: &Dispositivo,
+    id: &str,
+    ctx: &Contexto,
+) -> Result<remoto::AparelhoRemoto, ErroFerramenta> {
+    let id_valido =
+        (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !id_valido {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "cel:{id:?} não é um celular (veja mobile.dispositivos)"
+        )));
+    }
+    let Some(Ponte(celulares)) = &d.celulares else {
+        return Err(falha("o app Zylos no celular só funciona pelo gateway"));
+    };
+    let ligados = celulares.ligados(ctx.tenant.as_deref());
+    let Some(cel) = ligados.iter().find(|l| l.id == id) else {
+        let nomes: Vec<String> = ligados
+            .iter()
+            .map(|l| format!("cel:{} ({})", l.id, l.nome))
+            .collect();
+        return Err(falha(if nomes.is_empty() {
+            format!(
+                "cel:{id} não está ligado, nem outro celular pelo app. Abra o app Zylos no celular"
+            )
+        } else {
+            format!("cel:{id} não está ligado. Ligados: {}", nomes.join(", "))
+        }));
+    };
+    if !cel.permitido {
+        return Err(falha(format!(
+            "cel:{id} ({}) não liberou os bots: no PC, em Celular, ligue \"Bots podem usar este celular\"",
+            cel.nome
+        )));
+    }
+    Ok(remoto::AparelhoRemoto::novo(
+        celulares.clone(),
+        ctx.tenant.clone(),
+        id.to_string(),
+        d.leitor.as_ref().map(|l| l.0.clone()),
+    ))
 }
 
 /// Serial do adb: `emulator-5554`, `R58M123ABC`, `192.168.0.7:5555`, `adb-XYZ._adb-tls-connect._tcp`.
@@ -2380,7 +2472,7 @@ impl Ferramenta for Explorar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let c = &ctx.cancelar;
         if let Some(p) = a
             .get("pacote")
@@ -2452,7 +2544,7 @@ impl Ferramenta for Tocar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let alvo = alvo_obrigatorio(&a)?;
         let espera = duracao(
             a.get("esperar").and_then(Value::as_f64),
@@ -2518,7 +2610,7 @@ impl Ferramenta for Digitar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let texto = a["valor"].as_str().unwrap_or_default();
         let c = &ctx.cancelar;
         let mut dados = json!({});
@@ -2571,7 +2663,7 @@ impl Ferramenta for Deslizar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let d = a["direcao"].as_str().unwrap_or("cima");
         ap.deslizar_para(d, &ctx.cancelar).await?;
         Ok(Saida::texto(format!("Deslizei para {d}.")))
@@ -2587,7 +2679,7 @@ impl Ferramenta for Tecla {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let t = a["tecla"].as_str().unwrap_or_default();
         let cod = codigo_tecla(t).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos(format!(
@@ -2608,7 +2700,7 @@ impl Ferramenta for Abrir {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let c = &ctx.cancelar;
         if let Some(u) = a.get("url").and_then(Value::as_str) {
             ap.abrir_url(u, c).await?;
@@ -2633,7 +2725,7 @@ impl Ferramenta for Captura {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, false, ctx).await?;
         let png = ap.captura(&ctx.cancelar).await?;
         Ok(Saida {
             partes: vec![Parte::Imagem {
@@ -2655,7 +2747,7 @@ impl Ferramenta for RodarFluxo {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a, true, ctx).await?;
         let (texto, base) = match (
             a.get("fluxo").and_then(Value::as_str),
             a.get("caminho").and_then(Value::as_str),

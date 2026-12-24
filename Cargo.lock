@@ -15043,6 +15043,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-util",
  "libc",
@@ -18952,6 +18953,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-celular-canal"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "zylos-celular-nucleo"
+version = "1.0.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "hex",
+ "rand 0.8.8",
+ "rcgen 0.13.2",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "url",
+ "zylos-celular-canal",
+]
+
+[[package]]
 name = "zylos-channels"
 version = "1.0.0"
 dependencies = [
@@ -19409,6 +19449,7 @@ dependencies = [
  "zylos-acp",
  "zylos-assinatura",
  "zylos-browser",
+ "zylos-celular-canal",
  "zylos-egress",
  "zylos-grafo-codigo",
  "zylos-memory-system",

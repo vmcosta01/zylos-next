@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "examples",
     "apps/zylos-cli",
+    "apps/zylos-celular/nucleo",
     "apps/zylos-cockpit",
     "apps/zylos-cockpit/navegador",
     "apps/zylos-daemon",
@@ -27,6 +28,7 @@ members = [
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
     "crates/zylos-channels",
+    "crates/zylos-celular-canal",
     "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
     "crates/zylos-egress",
