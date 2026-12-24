@@ -223,12 +223,11 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
             }
         }
         if ["contratante", "contratada"].contains(&modelo.id) {
-            // O documento tem campo próprio na minuta.
-            let nome = DOCUMENTO.as_ref().and_then(|r| r.find(valor));
-            // Com o documento na frente do nome, não há o que cortar.
-            valor = nome
-                .filter(|m| m.start() > 0)
-                .map_or(valor, |m| &valor[..m.start()]);
+            // O documento tem campo próprio na minuta; na frente do nome, não há o que cortar.
+            let documento = DOCUMENTO.as_ref().and_then(|r| r.find(valor));
+            if let Some(m) = documento.filter(|m| m.start() > 0) {
+                valor = &valor[..m.start()];
+            }
         }
         let valor = valor.to_string();
         match c.valores.get_mut(modelo.id) {
@@ -299,7 +298,7 @@ fn preco_do_total(campo: &Campo) -> Option<String> {
     }
     // "Mensalidade" e "por ano" mudam o preço: a quantia sozinha não prova isso.
     let valor = campo.valor.to_lowercase();
-    if ["mês", "mens", "ano", "anua"]
+    if ["mês", "mensa", "anua", "por ano", "ao ano", "/ano"]
         .iter()
         .any(|p| valor.contains(p))
     {

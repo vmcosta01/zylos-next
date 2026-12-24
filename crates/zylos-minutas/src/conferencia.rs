@@ -267,10 +267,10 @@ pub fn relatorio(c: &Conferida) -> String {
     }
     if !negociaveis.is_empty() {
         saida.push_str(&format!("\n## {NEGOCIAVEIS}\n"));
-    }
-    for ponto in negociaveis {
-        saida.push_str(&format!("\n### Cláusula {}\n", ponto.clausula));
-        escrever_ponto(&mut saida, ponto);
+        for ponto in negociaveis {
+            saida.push_str(&format!("\n### Cláusula {}\n", ponto.clausula));
+            escrever_ponto(&mut saida, ponto);
+        }
     }
     for (titulo, itens) in [
         ("Conferir", &c.avisos),
