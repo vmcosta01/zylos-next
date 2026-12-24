@@ -25,7 +25,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use zylos_rag::corte::Corte;
 use zylos_rag::{Embeddings, Hash, Indice, OpcoesBusca, Reordenar, Variante};
+use zylos_tokens::{Aproximado, Contador};
 
 fn raiz() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -83,9 +85,22 @@ struct Resultado {
     mrr_doc: f64,
     /// O mesmo para a linha de base por palavras inteiras (como `rg -nw`).
     mrr_base: f64,
+    /// Posição do trecho certo em cada pergunta, para comparar dois cortes par a par (F74.2).
+    posicoes: Vec<Option<usize>>,
+    /// Tokens dos 5 primeiros pedaços, em média: pedaço grande acerta mais, mas custa contexto.
+    tokens_top5: f64,
 }
 
 async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) -> Resultado {
+    avaliar_corte(emb, reord, Corte::padrao(), Arc::new(Aproximado)).await
+}
+
+async fn avaliar_corte(
+    emb: Arc<dyn Embeddings>,
+    reord: Option<Arc<dyn Reordenar>>,
+    corte: Corte,
+    contador: Arc<dyn Contador>,
+) -> Resultado {
     let qs = perguntas();
     assert_eq!(qs.len(), 200, "o conjunto tem 200 perguntas");
     let docs = corpus();
@@ -101,7 +116,9 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
         Some(r) => format!("{} + {}", emb.nome(), r.nome()),
         None => emb.nome(),
     };
-    let mut ind = Indice::em_memoria(emb).unwrap();
+    let mut ind = Indice::em_memoria(emb)
+        .unwrap()
+        .com_corte(corte, contador.clone());
     if let Some(r) = reord {
         ind = ind.com_reordenador(r);
     }
@@ -126,6 +143,7 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
     let (mut pos_doc, mut pos_base) = (Vec::new(), Vec::new());
     let mut tempos = Vec::new();
     let mut erros = Vec::new();
+    let (mut posicoes, mut tokens) = (Vec::new(), 0);
     for (n, q) in qs.iter().enumerate() {
         let t = Instant::now();
         let r = ind.buscar("eval", &q.pergunta, 10).await.unwrap();
@@ -149,6 +167,12 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
         let pos = r
             .iter()
             .position(|a| a.documento == q.documento && normal(&a.texto).contains(&trecho));
+        posicoes.push(pos);
+        tokens += r
+            .iter()
+            .take(5)
+            .map(|a| contador.contar(&a.texto))
+            .sum::<usize>();
         match pos {
             Some(0) => {
                 a1 += 1;
@@ -184,6 +208,8 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
         erros,
         mrr_doc: portao::mrr_documento(&pos_doc),
         mrr_base: portao::mrr_documento(&pos_base),
+        posicoes,
+        tokens_top5: tokens as f64 / n,
     }
 }
 
@@ -266,6 +292,75 @@ async fn hashing_local_serve_de_base() {
         "acerto@5 do hashing caiu: {:.3}",
         r.acerto5
     );
+}
+
+/// F74.2: o banco de medida dos cortes. Compara as receitas de `ZYLOS_CORTES` (separadas por
+/// `|`) com o corte padrão, no mesmo modelo, e grava `target/avaliacao-cortes.md`. É medição, não
+/// portão: roda à mão (`-- --ignored`). `ZYLOS_REORDENADOR=nenhum` mede só o índice, bem mais
+/// rápido. Um corte só vira padrão se `vence` disser que sim.
+#[tokio::test]
+#[ignore = "medição à mão: compara estratégias de corte"]
+async fn comparar_cortes() {
+    let amb = |k: &str| std::env::var(k).ok();
+    let emb = zylos_rag::do_ambiente(&amb);
+    let contador = zylos_rag::contador_do_ambiente(&amb);
+    let reord = zylos_rag::reordenador_do_ambiente(&amb).map(|de| {
+        Arc::new(ComMemoria {
+            de,
+            notas: Mutex::default(),
+        }) as Arc<dyn Reordenar>
+    });
+    let pedidos = amb("ZYLOS_CORTES").unwrap_or_else(|| "tokens:220/40".into());
+    let receitas =
+        std::iter::once(Corte::padrao()).chain(pedidos.split('|').map(|r| Corte::ler(r).unwrap()));
+    let mut md = format!(
+        "Modelo: `{}`; contador: `{}`; 200 perguntas.\n\n| Corte | acerto@1 | acerto@5 | MRR@10 | ganhou / perdeu | pedaços | tokens no top 5 | indexar (s) | vence? |\n|---|---|---|---|---|---|---|---|---|\n",
+        emb.nome(),
+        contador.nome()
+    );
+    let mut padrao: Option<Resultado> = None;
+    for c in receitas {
+        let receita = c.versao();
+        let r = avaliar_corte(emb.clone(), reord.clone(), c, contador.clone()).await;
+        let (g, p) = padrao.as_ref().map_or((0, 0), |a| ganhos(&r, a));
+        let vence = padrao.as_ref().is_some_and(|a| vence(&r, a));
+        let linha = format!(
+            "| `{receita}` | {:.1}% | {:.1}% | {:.3} | {g} / {p} | {} | {:.0} | {:.0} | {} |\n",
+            r.acerto1 * 100.0,
+            r.acerto5 * 100.0,
+            r.mrr10,
+            r.pedacos,
+            r.tokens_top5,
+            r.indexar_s,
+            if padrao.is_none() {
+                "(padrão)"
+            } else if vence {
+                "sim"
+            } else {
+                "não"
+            }
+        );
+        eprint!("[cortes] {linha}");
+        md.push_str(&linha);
+        std::fs::write(raiz().join("target/avaliacao-cortes.md"), &md).unwrap();
+        padrao.get_or_insert(r);
+    }
+}
+
+/// Perguntas que só `a` acertou no top 5, e que só `b` acertou.
+fn ganhos(a: &Resultado, b: &Resultado) -> (usize, usize) {
+    let certo = |p: &Option<usize>| p.is_some_and(|p| p < 5);
+    let pares = || a.posicoes.iter().zip(&b.posicoes);
+    (
+        pares().filter(|(x, y)| certo(x) && !certo(y)).count(),
+        pares().filter(|(x, y)| !certo(x) && certo(y)).count(),
+    )
+}
+
+/// Um corte vence o atual se acerta mais no top 5 (pelo menos 1 ponto, 2 perguntas) sem piorar
+/// a ordem (MRR@10).
+fn vence(novo: &Resultado, atual: &Resultado) -> bool {
+    novo.acerto5 >= atual.acerto5 + 0.01 - 1e-9 && novo.mrr10 >= atual.mrr10
 }
 
 /// As variantes de cada pergunta (F78.11), escritas por um modelo que não viu o corpus.

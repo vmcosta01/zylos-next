@@ -10,6 +10,7 @@
 //! - O e5 pede prefixos: `query: ` na pergunta e `passage: ` no trecho indexado.
 //! - Lotes de 32 textos; os lotes rodam em paralelo, um por núcleo.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -18,7 +19,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tract_onnx::prelude::*;
 
-use crate::{normalizar, Embeddings};
+use crate::{normalizar, Embeddings, SecaoTardia, VetoresTardios};
 
 /// Um arquivo do modelo: onde fica no repositório de origem e o hash esperado.
 #[derive(Debug, Clone, Copy)]
@@ -486,52 +487,163 @@ impl Motor {
         Ok(out)
     }
 
-    /// Ordena por tamanho (menos enchimento), corta em lotes e roda os lotes em paralelo.
     fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
-        let mut ordem: Vec<usize> = (0..textos.len()).collect();
-        ordem.sort_by_key(|&i| textos[i].len());
-        let nucleos = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1)
-            .clamp(1, 8);
-        // Poucos textos (um documento curto) ainda se dividem entre os núcleos.
-        let lote = textos.len().div_ceil(nucleos).clamp(1, LOTE);
-        let lotes: Vec<Vec<usize>> = ordem.chunks(lote).map(<[usize]>::to_vec).collect();
-        let fios = nucleos.min(lotes.len().max(1));
-        let resultados: Mutex<Vec<Option<Vec<f32>>>> = Mutex::new(vec![None; textos.len()]);
-        let proximo = std::sync::atomic::AtomicUsize::new(0);
-        let erro: Mutex<Option<String>> = Mutex::new(None);
-        std::thread::scope(|s| {
-            for _ in 0..fios {
-                s.spawn(|| loop {
-                    let i = proximo.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(l) = lotes.get(i) else { break };
-                    let ts: Vec<String> = l.iter().map(|&k| textos[k].clone()).collect();
-                    match self.lote(&ts) {
-                        Ok(vs) => {
-                            let mut r = resultados.lock().unwrap_or_else(|e| e.into_inner());
-                            for (&k, v) in l.iter().zip(vs) {
-                                r[k] = Some(v);
-                            }
-                        }
-                        Err(e) => {
-                            *erro.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
-                            break;
+        let tamanhos: Vec<usize> = textos.iter().map(String::len).collect();
+        em_lotes(&tamanhos, |l| {
+            let ts: Vec<String> = l.iter().map(|&k| textos[k].clone()).collect();
+            self.lote(&ts)
+        })
+    }
+
+    /// Um vetor por parte, tirado da leitura da seção inteira (F74.8): a média só dos tokens da
+    /// parte, que já viram os vizinhos. Seção maior que o modelo vira janelas que repetem a
+    /// última parte da anterior.
+    fn tardios(&self, prefixo: &str, secoes: &[SecaoTardia]) -> Result<Vec<Vec<Vec<f32>>>, String> {
+        let contar = |ts: Vec<String>| -> Result<Vec<usize>, String> {
+            let cods = self.tok.encode_batch(ts, false);
+            let cods = cods.map_err(|x| format!("tokenizador: {x}"))?;
+            Ok(cods.iter().map(|c| c.get_ids().len()).collect())
+        };
+        // (seção, partes na janela, primeira parte que ainda não tem vetor)
+        let mut janelas: Vec<(usize, Range<usize>, usize)> = Vec::new();
+        for (i, s) in secoes.iter().enumerate() {
+            let topo = contar(vec![format!("{prefixo}{}\n", s.prefixo)])?;
+            // Os 2 especiais e a emenda das partes.
+            let max = self
+                .max_tokens
+                .saturating_sub(topo.iter().sum::<usize>() + 8);
+            for (partes, nova) in dividir(&contar(s.partes.clone())?, max) {
+                janelas.push((i, partes, nova));
+            }
+        }
+        let tamanhos: Vec<usize> = janelas
+            .iter()
+            .map(|(i, r, _)| secoes[*i].partes[r.clone()].iter().map(String::len).sum())
+            .collect();
+        let prontas = em_lotes(&tamanhos, |l| {
+            l.iter()
+                .map(|&k| {
+                    let (i, r, nova) = &janelas[k];
+                    let s = &secoes[*i];
+                    self.janela(
+                        &format!("{prefixo}{}\n", s.prefixo),
+                        &s.partes[r.clone()],
+                        nova - r.start,
+                    )
+                })
+                .collect()
+        })?;
+        let mut out: Vec<Vec<Vec<f32>>> = vec![vec![]; secoes.len()];
+        for ((i, ..), vs) in janelas.iter().zip(prontas) {
+            out[*i].extend(vs);
+        }
+        Ok(out)
+    }
+
+    /// Os vetores de `partes[nova..]`, lidas juntas.
+    fn janela(&self, topo: &str, partes: &[String], nova: usize) -> Result<Vec<Vec<f32>>, String> {
+        let mut texto = topo.to_string();
+        let mut faixas = Vec::with_capacity(partes.len());
+        for p in partes {
+            let ini = texto.len();
+            texto.push_str(p);
+            faixas.push(ini..texto.len());
+            texto.push_str("\n\n");
+        }
+        let cod = self
+            .tok
+            .encode(texto, true)
+            .map_err(|x| format!("tokenizador: {x}"))?;
+        let cods = [cod];
+        let (saida, _, _, n) = rodar(&self.plano, &self.entradas, &cods, self.max_tokens)?;
+        let h = saida[0]
+            .to_plain_array_view::<f32>()
+            .map_err(|x| format!("modelo ONNX: {x}"))?;
+        let offsets = &cods[0].get_offsets()[..n];
+        let media = |f: &Range<usize>| {
+            let mut v = vec![0f32; h.shape()[2]];
+            for (j, (a, b)) in offsets.iter().enumerate() {
+                if a < b && *b > f.start && *a < f.end {
+                    v.iter_mut()
+                        .enumerate()
+                        .for_each(|(k, x)| *x += h[[0, j, k]]);
+                }
+            }
+            normalizar(&mut v);
+            v
+        };
+        Ok(faixas[nova..].iter().map(media).collect())
+    }
+}
+
+/// Janelas de partes seguidas que somam até `max` tokens. Cada uma começa repetindo a última
+/// parte da anterior, se couber; o segundo valor é a primeira parte nova.
+fn dividir(tokens: &[usize], max: usize) -> Vec<(Range<usize>, usize)> {
+    let mut out = Vec::new();
+    let mut nova = 0;
+    while nova < tokens.len() {
+        // A parte que não cabe nem sozinha vai cortada, como no vetor comum.
+        let volta = nova > 0 && tokens[nova - 1] + tokens[nova] <= max;
+        let ini = nova - usize::from(volta);
+        let mut fim = nova + 1;
+        let mut soma: usize = tokens[ini..fim].iter().sum();
+        while fim < tokens.len() && soma + tokens[fim] <= max {
+            soma += tokens[fim];
+            fim += 1;
+        }
+        out.push((ini..fim, nova));
+        nova = fim;
+    }
+    out
+}
+
+/// Ordena por tamanho (menos enchimento), corta em lotes e roda os lotes em paralelo.
+fn em_lotes<T: Send>(
+    tamanhos: &[usize],
+    rodar: impl Fn(&[usize]) -> Result<Vec<T>, String> + Sync,
+) -> Result<Vec<T>, String> {
+    let mut ordem: Vec<usize> = (0..tamanhos.len()).collect();
+    ordem.sort_by_key(|&i| tamanhos[i]);
+    let nucleos = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 8);
+    // Poucos textos (um documento curto) ainda se dividem entre os núcleos.
+    let lote = tamanhos.len().div_ceil(nucleos).clamp(1, LOTE);
+    let lotes: Vec<&[usize]> = ordem.chunks(lote).collect();
+    let fios = nucleos.min(lotes.len().max(1));
+    let resultados: Mutex<Vec<Option<T>>> = Mutex::new(tamanhos.iter().map(|_| None).collect());
+    let proximo = std::sync::atomic::AtomicUsize::new(0);
+    let erro: Mutex<Option<String>> = Mutex::new(None);
+    std::thread::scope(|s| {
+        for _ in 0..fios {
+            s.spawn(|| loop {
+                let i = proximo.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let Some(l) = lotes.get(i) else { break };
+                match rodar(l) {
+                    Ok(vs) => {
+                        let mut r = resultados.lock().unwrap_or_else(|e| e.into_inner());
+                        for (&k, v) in l.iter().zip(vs) {
+                            r[k] = Some(v);
                         }
                     }
-                });
-            }
-        });
-        if let Some(e) = erro.into_inner().unwrap_or_else(|e| e.into_inner()) {
-            return Err(e);
+                    Err(e) => {
+                        *erro.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+                        break;
+                    }
+                }
+            });
         }
-        resultados
-            .into_inner()
-            .unwrap_or_else(|e| e.into_inner())
-            .into_iter()
-            .map(|v| v.ok_or_else(|| "modelo ONNX: vetor faltando".to_string()))
-            .collect()
+    });
+    if let Some(e) = erro.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(e);
     }
+    resultados
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner())
+        .into_iter()
+        .map(|v| v.ok_or_else(|| "modelo ONNX: vetor faltando".to_string()))
+        .collect()
 }
 
 /// Embeddings pelo modelo local. Carrega (e baixa, se permitido) no primeiro uso.
@@ -657,6 +769,15 @@ impl Embeddings for Local {
 
     async fn vetores_consulta(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
         self.com_prefixo(self.espec.prefixo_consulta, textos).await
+    }
+
+    async fn vetores_tardios(&self, secoes: &[SecaoTardia]) -> VetoresTardios {
+        let motor = self.motor().await?;
+        let (prefixo, secoes) = (self.espec.prefixo_trecho, secoes.to_vec());
+        tokio::task::spawn_blocking(move || motor.tardios(prefixo, &secoes))
+            .await
+            .map_err(|e| e.to_string())?
+            .map(Some)
     }
 
     fn limiar(&self) -> f32 {
@@ -905,6 +1026,21 @@ pub fn sha256_de(caminho: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
     use axum::routing::get;
+
+    #[test]
+    fn janelas_da_secao() {
+        assert_eq!(dividir(&[10, 10, 10], 50), [(0..3, 0)]);
+        assert_eq!(
+            dividir(&[20, 20, 20, 20], 50),
+            [(0..2, 0), (1..3, 2), (2..4, 3)]
+        );
+        // A parte gigante fica sozinha, e a seguinte não a repete.
+        assert_eq!(
+            dividir(&[10, 90, 10], 50),
+            [(0..1, 0), (1..2, 1), (2..3, 2)]
+        );
+        assert_eq!(dividir(&[], 50), []);
+    }
 
     /// Um `MatMulInteger` u8 x u8 com pontos zero (gerado com o pacote `onnx`): depois da
     /// troca para i8 o resultado é o mesmo, inteiro por inteiro.

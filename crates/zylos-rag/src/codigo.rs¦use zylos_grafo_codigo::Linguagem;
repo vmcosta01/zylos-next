@@ -1,0 +1,99 @@
+use zylos_grafo_codigo::partes::Arvore;
+
+/// Corta fonte por função e classe, descendo quando a fatia não cabe.
+pub fn partir_fonte(
+ l: Linguagem,
+ texto: &str,
+ max: usize,
+ medir: &dyn Fn(&str) -> usize,
+) -> Option<Vec<String>> {
+ let arvore = Arvore::ler(l, texto)?;
+  let topo = arvore.topo()?;
+ let mut saida: Vec<String> = Vec::new();
+ for faixa in topo {
+  cortar_fatia(&arvore, l, texto, faixa, max, medir, 0, &mut saida);
+  }
+ Some(saida)
+}
+
+fn cortar_fatia(
+ arvore: &Arvore,
+ l: Linguagem,
+ texto: &str,
+ faixa: std::ops::Range<usize>,
+ max: usize,
+ medir: &dyn Fn(&str) -> usize,
+ nivel: usize,
+ saida: &mut Vec<String>,
+) {
+ let pedaco = &texto[faixa.clone()];
+ if medir(pedaco) <= max {
+   saida.push(pedaco.to_owned());
+   return;
+ }
+ if nivel >= 8 {
+  por_linhas(texto, faixa, max, medir, saida);
+  return;
+ }
+  match arvore.dentro(&faixa) {
+ Some(filhos) if filhos.len() > 1 => {
+  let mut grupo: Vec<std::ops::Range<usize>> = Vec::new();
+  let mut inicio: Option<usize> = None;
+ for filho in filhos {
+  let fim = filho.end;
+  let candidato = inicio.unwrap_or(filho.start)..fim;
+  let tamanho = medir(&texto[candidato.clone()]);
+  if tamanho <= max {
+  if inicio.is_none() {
+  inicio = Some(filho.start);
+ }
+   grupo.push(filho);
+ } else {
+  if let Some(i) = inicio {
+  let fim_grupo = grupo.last().map(|g| g.end).unwrap_or(i);
+   saida.push(texto[i..fim_grupo].to_owned());
+ }
+  grupo.clear();
+  inicio = None;
+  cortar_fatia(arvore, l, texto, filho, max, medir, nivel + 1, saida);
+ }
+ }
+ if let Some(i) = inicio {
+ let fim_grupo = grupo.last().map(|g| g.end).unwrap_or(i);
+  saida.push(texto[i..fim_grupo].to_owned());
+   }
+ }
+ _ => por_linhas(texto, faixa, max, medir, saida),
+ }
+}
+
+fn por_linhas(
+ texto: &str,
+ faixa: std::ops::Range<usize>,
+ max: usize,
+ medir: &dyn Fn(&str) -> usize,
+ saida: &mut Vec<String>,
+) {
+ let pedaco = &texto[faixa.clone()];
+ let mut atual = String::new();
+ for linha in pedaco.lines() {
+  let linha = if linha.ends_with('\r') {
+  &linha[..linha.len() - 1]
+ } else {
+  linha
+ };
+ if medir(linha) > max {
+  if!atual.is_empty() {
+    saida.push(std::mem::take(&mut atual));
+  }
+  for parte in crate::regras::Regras::padrao().partir(linha, max, medir) {
+    saida.push(parte.to_owned());
+  }
+  continue;
+ }
+ let candidato = if atual.is_empty() {
+  linha.to_owned()
+ } else {
+   format!("{atual}\n{linha}")
+ };
+ if medir(&candidato)

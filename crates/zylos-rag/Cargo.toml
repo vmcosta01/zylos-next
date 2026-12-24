@@ -7,10 +7,13 @@ license.workspace = true
 description = "Busca por significado do zylos: embeddings (locais ou por API compatível com OpenAI), pedaços com sobreposição, índice SQLite com busca híbrida (BM25 + vetor, fusão RRF) e leitura de Markdown, texto, HTML, DOCX e PDF."
 
 [dependencies]
+zylos-tokens = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-word = { workspace = true }
+zylos-grafo-codigo = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml = "0.8"
 rusqlite = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 async-trait = "0.1"
@@ -29,7 +32,7 @@ tokenizers = { version = "0.23", default-features = false, features = ["onig"], 
 [features]
 default = ["local"]
 # Embeddings locais (multilingual-e5-large ou -small) e o reordenador (ONNX).
-local = ["dep:tract-onnx", "dep:tokenizers"]
+local = ["dep:tract-onnx", "dep:tokenizers", "zylos-tokens/tokenizador"]
 
 [dev-dependencies]
 tempfile = { workspace = true }

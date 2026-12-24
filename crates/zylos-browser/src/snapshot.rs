@@ -334,11 +334,6 @@ pub fn montar(arvore: &Value, refs: &mut Refs, op: &Opcoes) -> String {
     saida
 }
 
-/// Estimativa simples de tokens: ~4 bytes por token.
-pub fn contar_tokens_aprox(texto: &str) -> usize {
-    texto.len().div_ceil(4)
-}
-
 fn extrair_papel(no: &Value) -> Option<String> {
     no.get("role")
         .and_then(|r| r.get("value"))
@@ -747,7 +742,7 @@ mod tests {
         let mut refs = Refs::default();
         let op = Opcoes::default();
         let retrato = montar(&arvore, &mut refs, &op);
-        let tokens_retrato = contar_tokens_aprox(&retrato);
+        let tokens_retrato = zylos_tokens::estimar(&retrato);
 
         let html = r#"<!DOCTYPE html>
 <html lang="pt-BR">
@@ -766,7 +761,7 @@ mod tests {
   <p>Texto solto</p>
 </body>
 </html>"#;
-        let tokens_html = contar_tokens_aprox(html);
+        let tokens_html = zylos_tokens::estimar(html);
 
         assert!(
             tokens_retrato < tokens_html,

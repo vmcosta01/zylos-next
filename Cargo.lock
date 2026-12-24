@@ -18755,6 +18755,7 @@ dependencies = [
  "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
+ "zylos-tokens",
  "zylos-verification",
 ]
 
@@ -18915,6 +18916,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-egress",
+ "zylos-tokens",
 ]
 
 [[package]]
@@ -19609,6 +19611,7 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "zylos-tokens",
 ]
 
 [[package]]
@@ -19887,6 +19890,7 @@ dependencies = [
  "wit-component",
  "zylos-assinatura",
  "zylos-ganchos",
+ "zylos-tokens",
 ]
 
 [[package]]
@@ -19998,9 +20002,12 @@ dependencies = [
  "tempfile",
  "tokenizers",
  "tokio",
+ "toml 0.8.23",
  "tracing",
  "tract-onnx",
  "zylos-egress",
+ "zylos-grafo-codigo",
+ "zylos-tokens",
  "zylos-word",
 ]
 
@@ -20238,6 +20245,13 @@ dependencies = [
  "regex",
  "serde",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "zylos-tokens"
+version = "1.0.0"
+dependencies = [
+ "tokenizers",
 ]
 
 [[package]]

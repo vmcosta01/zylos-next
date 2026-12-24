@@ -385,7 +385,7 @@ impl Contrato {
             .collect::<Result<Vec<_>, _>>()?;
 
         let texto = self.bloco(&lidas);
-        let tokens_estimados = (texto.chars().count() as u32).div_ceil(4);
+        let tokens_estimados = zylos_tokens::estimar(&texto) as u32;
         let estourou = tokens_estimados > self.teto_tokens;
         if estourou && self.ao_estourar == AoEstourar::Bloquear {
             return Err(ErroContrato::Teto {

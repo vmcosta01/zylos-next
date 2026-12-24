@@ -75,6 +75,15 @@ fn entidades(s: &str) -> String {
 
 /// HTML para texto com títulos em Markdown, sem scripts e estilos.
 pub fn html_para_texto(html: &str) -> String {
+    converter_html(html, false)
+}
+
+/// Igual, com as tabelas de dados em Markdown, para o corte repetir o cabeçalho (F74.4).
+pub fn html_com_tabelas(html: &str) -> String {
+    converter_html(html, true)
+}
+
+fn converter_html(html: &str, tabelas: bool) -> String {
     let mut s = html.to_string();
     for tag in ["script", "style", "noscript", "svg", "head"] {
         loop {
@@ -88,6 +97,9 @@ pub fn html_para_texto(html: &str) -> String {
                 .unwrap_or(s.len());
             s.replace_range(i..fim, " ");
         }
+    }
+    if tabelas {
+        s = tabelas_em_markdown(&s);
     }
     let mut out = String::new();
     let mut resto = s.as_str();
@@ -137,6 +149,25 @@ pub fn html_para_texto(html: &str) -> String {
         }
     }
     limpo.trim().to_string()
+}
+
+fn tabelas_em_markdown(html: &str) -> String {
+    let baixo = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut feito = 0;
+    for (i, _) in baixo.match_indices("<table") {
+        // Tabela dentro de tabela: a de dentro ainda pode virar Markdown.
+        let Some(f) = baixo[i..].find("</table>").map(|f| i + f + 8) else {
+            break;
+        };
+        if let Some(t) = crate::tabela::html_para_markdown(&html[i..f]) {
+            out.push_str(&html[feito..i]);
+            out.push_str(&format!("\n\n{t}\n\n"));
+            feito = f;
+        }
+    }
+    out.push_str(&html[feito..]);
+    out
 }
 
 fn u16_em(b: &[u8], i: usize) -> Option<usize> {
