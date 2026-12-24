@@ -127,6 +127,18 @@ pub fn bytes_do_tipo(tipo: u32, elementos: u64) -> Option<u64> {
         13 => bloco(elementos, 256, 176),
         14 => bloco(elementos, 256, 210),
         15 => bloco(elementos, 256, 292),
+        // Tipos IQ e ternários (tamanhos de bloco do ggml).
+        16 => bloco(elementos, 256, 66),
+        17 => bloco(elementos, 256, 74),
+        18 => bloco(elementos, 256, 98),
+        19 => bloco(elementos, 256, 50),
+        20 => bloco(elementos, 32, 18),
+        21 => bloco(elementos, 256, 110),
+        22 => bloco(elementos, 256, 82),
+        23 => bloco(elementos, 256, 136),
+        29 => bloco(elementos, 256, 56),
+        34 => bloco(elementos, 256, 54),
+        35 => bloco(elementos, 256, 66),
         _ => None,
     }
 }
@@ -153,6 +165,8 @@ const MAX_ITENS_LISTA: u64 = 1 << 24;
 const MAX_TENSORES: u64 = 1 << 20;
 const MAX_METADADOS: u64 = 1 << 20;
 const MAX_DIMS: u32 = 4;
+/// Profundidade máxima de listas dentro de listas.
+const MAX_PROFUNDIDADE: u32 = 4;
 
 impl Gguf {
     /// Lê o cabeçalho, os metadados e as infos dos tensores.
@@ -182,7 +196,7 @@ impl Gguf {
         for _ in 0..n_metadados {
             let chave = ler_string(r)?;
             let tipo = ler_u32(r)?;
-            let valor = ler_valor(r, tipo)?;
+            let valor = ler_valor(r, tipo, 0)?;
             metadados.push((chave, valor));
         }
 
@@ -190,10 +204,8 @@ impl Gguf {
         for _ in 0..n_tensores {
             let nome = ler_string(r)?;
             let n_dims = ler_u32(r)?;
-            if n_dims > MAX_DIMS {
-                return Err(ErroGguf::Formato(format!(
-                    "n_dims {n_dims} acima do limite"
-                )));
+            if n_dims == 0 || n_dims > MAX_DIMS {
+                return Err(ErroGguf::Formato(format!("n_dims {n_dims} fora de 1 a 4")));
             }
             let mut dims = Vec::with_capacity(n_dims as usize);
             for _ in 0..n_dims {
@@ -219,9 +231,14 @@ impl Gguf {
             .iter()
             .find(|(c, _)| c == "general.alignment")
             .and_then(|(_, v)| v.como_u64())
-            .filter(|&a| a > 0)
             .unwrap_or(32);
-        let inicio_dados = alinhar(fim_infos, alinhamento);
+        if alinhamento == 0 || !alinhamento.is_power_of_two() {
+            return Err(ErroGguf::Formato(format!(
+                "general.alignment {alinhamento} não é potência de 2"
+            )));
+        }
+        let inicio_dados = alinhar(fim_infos, alinhamento)
+            .ok_or_else(|| ErroGguf::Formato("alinhamento estoura u64".into()))?;
         let tamanho_arquivo = r.seek(SeekFrom::End(0))?;
         let mut tensores = Vec::with_capacity(brutos.len());
         for (nome, dims, tipo, offset, bytes) in brutos {
@@ -270,20 +287,38 @@ impl Gguf {
         let info = self
             .tensor(nome)
             .ok_or_else(|| ErroGguf::Formato(format!("tensor {nome} não encontrado")))?;
+        let tamanho_arquivo = r.seek(SeekFrom::End(0))?;
+        if info
+            .posicao
+            .checked_add(info.bytes)
+            .is_none_or(|fim| fim > tamanho_arquivo)
+        {
+            return Err(ErroGguf::Formato(format!(
+                "tensor {nome} passa do fim do arquivo"
+            )));
+        }
+        let tamanho = usize::try_from(info.bytes)
+            .map_err(|_| ErroGguf::Formato(format!("tensor {nome} grande demais")))?;
         r.seek(SeekFrom::Start(info.posicao))?;
-        let mut buf = vec![0u8; info.bytes as usize];
+        let mut buf = vec![0u8; tamanho];
         r.read_exact(&mut buf)?;
         Ok(buf)
     }
 }
 
-fn alinhar(pos: u64, alinhamento: u64) -> u64 {
+fn alinhar(pos: u64, alinhamento: u64) -> Option<u64> {
     let resto = pos % alinhamento;
     if resto == 0 {
-        pos
+        Some(pos)
     } else {
-        pos + (alinhamento - resto)
+        pos.checked_add(alinhamento - resto)
     }
+}
+
+fn ler_bytes<const N: usize, R: Read + Seek>(r: &mut R) -> Result<[u8; N], ErroGguf> {
+    let mut b = [0u8; N];
+    r.read_exact(&mut b)?;
+    Ok(b)
 }
 
 fn ler_u32<R: Read + Seek>(r: &mut R) -> Result<u32, ErroGguf> {
@@ -310,20 +345,33 @@ fn ler_string<R: Read + Seek>(r: &mut R) -> Result<String, ErroGguf> {
     String::from_utf8(buf).map_err(|e| ErroGguf::Formato(format!("string não é UTF-8: {e}")))
 }
 
-fn ler_valor<R: Read + Seek>(r: &mut R, tipo: u32) -> Result<Valor, ErroGguf> {
+fn ler_valor<R: Read + Seek>(r: &mut R, tipo: u32, profundidade: u32) -> Result<Valor, ErroGguf> {
+    if profundidade > MAX_PROFUNDIDADE {
+        return Err(ErroGguf::Formato("listas aninhadas demais".into()));
+    }
     match tipo {
-        0 => Ok(Valor::U8(ler_u32(r)? as u8)),
-        1 => Ok(Valor::I8(ler_u32(r)? as i8)),
-        2 => Ok(Valor::U16(ler_u32(r)? as u16)),
-        3 => Ok(Valor::I16(ler_u32(r)? as i16)),
+        // Tamanhos do GGUF: u8/i8/bool ocupam 1 byte, u16/i16 ocupam 2.
+        0 => Ok(Valor::U8(ler_bytes::<1, _>(r)?[0])),
+        1 => Ok(Valor::I8(i8::from_le_bytes(ler_bytes::<1, _>(r)?))),
+        2 => Ok(Valor::U16(u16::from_le_bytes(ler_bytes::<2, _>(r)?))),
+        3 => Ok(Valor::I16(i16::from_le_bytes(ler_bytes::<2, _>(r)?))),
         4 => Ok(Valor::U32(ler_u32(r)?)),
         5 => Ok(Valor::I32(ler_u32(r)? as i32)),
         6 => Ok(Valor::F32(f32::from_bits(ler_u32(r)?))),
-        7 => Ok(Valor::Bool(ler_u32(r)? != 0)),
+        7 => match ler_bytes::<1, _>(r)?[0] {
+            0 => Ok(Valor::Bool(false)),
+            1 => Ok(Valor::Bool(true)),
+            b => Err(ErroGguf::Formato(format!("bool com valor {b}"))),
+        },
         8 => Ok(Valor::Texto(ler_string(r)?)),
         9 => {
             let tipo_item = ler_u32(r)?;
             let n = ler_u64(r)?;
+            if tipo_item > 12 {
+                return Err(ErroGguf::Formato(format!(
+                    "tipo de item {tipo_item} desconhecido"
+                )));
+            }
             if n > MAX_ITENS_LISTA {
                 return Err(ErroGguf::Formato(format!(
                     "lista de {n} itens acima do limite"
@@ -331,7 +379,7 @@ fn ler_valor<R: Read + Seek>(r: &mut R, tipo: u32) -> Result<Valor, ErroGguf> {
             }
             let mut itens = Vec::with_capacity(n as usize);
             for _ in 0..n {
-                itens.push(ler_valor(r, tipo_item)?);
+                itens.push(ler_valor(r, tipo_item, profundidade + 1)?);
             }
             Ok(Valor::Lista(itens))
         }
@@ -498,6 +546,26 @@ mod testes {
         ));
 
         std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn tipos_pequenos_ocupam_1_e_2_bytes() {
+        let mut buf = Vec::new();
+        w_u32(&mut buf, MAGIC);
+        w_u32(&mut buf, 3);
+        w_u64(&mut buf, 0);
+        w_u64(&mut buf, 4);
+        w_metadado(&mut buf, "a.bool", 7, |b| b.push(1));
+        w_metadado(&mut buf, "a.u8", 0, |b| b.push(200));
+        w_metadado(&mut buf, "a.i16", 3, |b| {
+            b.extend_from_slice(&(-5i16).to_le_bytes())
+        });
+        w_metadado(&mut buf, "a.fim", 8, |b| w_string(b, "ok"));
+        let gguf = Gguf::ler(&mut std::io::Cursor::new(&buf)).unwrap();
+        assert_eq!(gguf.metadado("a.bool"), Some(&Valor::Bool(true)));
+        assert_eq!(gguf.metadado("a.u8"), Some(&Valor::U8(200)));
+        assert_eq!(gguf.metadado("a.i16"), Some(&Valor::I16(-5)));
+        assert_eq!(gguf.metadado("a.fim"), Some(&Valor::Texto("ok".into())));
     }
 
     #[test]

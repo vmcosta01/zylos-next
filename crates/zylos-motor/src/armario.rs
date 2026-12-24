@@ -102,7 +102,10 @@ pub struct Armario {
 
 fn caminho_tmp(caminho: &Path) -> PathBuf {
     let mut nome = caminho.as_os_str().to_owned();
-    nome.push(format!(".tmp-{}", std::process::id()));
+    // Processo + contador: duas gravações no mesmo processo não dividem o provisório.
+    static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    nome.push(format!(".tmp-{}-{n}", std::process::id()));
     PathBuf::from(nome)
 }
 
