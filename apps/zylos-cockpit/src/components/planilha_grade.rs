@@ -430,15 +430,33 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     let carregar = move |linha: i32| buscar(linha, false);
     carregar(1);
 
+    // O conteúdo da célula (r, c) que a tela já tem: nas linhas congeladas ele está em
+    // `fixas`, no corpo em `grade` e, fora da janela, pode estar na lista do filtro.
+    // Sem isso, escolher uma célula congelada com a grade rolada deixava a barra vazia.
     let celula = move |r: i32, c: i32| -> Cel {
-        let i = inicio.get();
-        grade.with(|g| {
-            g.get((r - i).max(0) as usize)
-                .filter(|_| r >= i)
-                .and_then(|l| l.get((c - 1) as usize))
-                .cloned()
-                .unwrap_or_default()
-        })
+        let col = (c - 1) as usize;
+        let pegar = |cs: &Vec<Cel>| cs.get(col).cloned();
+        if r <= congeladas.get_untracked().0 {
+            return fixas
+                .with_untracked(|f| f.get((r - 1) as usize).and_then(pegar))
+                .unwrap_or_default();
+        }
+        let i = inicio.get_untracked();
+        grade
+            .with_untracked(|g| {
+                usize::try_from(r - i)
+                    .ok()
+                    .and_then(|k| g.get(k))
+                    .and_then(pegar)
+            })
+            .or_else(|| {
+                filtradas.with_untracked(|f| {
+                    f.as_ref()
+                        .and_then(|(ls, _)| ls.iter().find(|(n, _)| *n == r))
+                        .and_then(|(_, cs)| pegar(cs))
+                })
+            })
+            .unwrap_or_default()
     };
 
     let gravar = move |cels: Vec<(String, String)>| {
@@ -625,7 +643,11 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         wasm_bindgen_futures::spawn_local(async move {
             match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
                 Ok(_) => {
-                    carregar(inicio.get_untracked());
+                    // A janela começa em (primeira visível + linhas congeladas antigas).
+                    // Tira as antigas: a resposta já põe as novas no lugar. Sem isso,
+                    // descongelar no topo deixava a linha 1 de fora até rolar.
+                    let antigas = congeladas.get_untracked().0;
+                    carregar((inicio.get_untracked() - antigas).max(1));
                     // O filtro aberto pula o novo cabeçalho: refaz a busca.
                     if filtradas.get_untracked().is_some() {
                         filtrar(());
@@ -766,7 +788,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                 style=format!("height:{ALTURA_AREA}px;overflow:auto;position:relative")
                 on:scroll=rolou on:paste=colou
                 aria-label={crate::t!("Grade da planilha (cole aqui um bloco copiado)", "Spreadsheet grid (paste a copied block here)")}>
-                <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:1">
+                <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:3">
                     <span class="planilha-num"></span>
                     {(1..=COLUNAS).map(|c| view! {
                         <span class="planilha-cel" style=move || estilo_fixa(c, congeladas.get().1).unwrap_or_default()>{letras(c)}</span>
@@ -776,7 +798,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                     let r = i as i32 + 1;
                     view! {
                         <div class="planilha-cabecalho planilha-fixa"
-                            style=format!("position:sticky;top:{}px;z-index:1", f64::from(r) * ALTURA_LINHA)>
+                            style=format!("position:sticky;top:{}px;z-index:2", f64::from(r) * ALTURA_LINHA)>
                             <span class="planilha-num">{r}</span>
                             {cels.into_iter().enumerate().map(|(j, cel)| span_celula(r, j as i32 + 1, cel, congeladas.get_untracked().1, true)).collect_view()}
                         </div>
