@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use regex::Regex;
 use serde::Serialize;
-use zylos_juridico::dispositivo::{parte_citada, Parte};
+use zylos_juridico::dispositivo::{parte_citada, texto_vigente, Parte};
 use zylos_juridico::normas::{resolver_alias, sem_acento};
 use zylos_juridico::vencidas::procurar;
 use zylos_juridico::verificar::{verificar, Acervo, Item, Veredito};
@@ -214,7 +214,7 @@ fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Resu
     let parte = artigo.map_or(Parte::Artigo, |a| parte_citada(citado, norma, a));
     let (trecho, inteiro) = match parte {
         Parte::Artigo => {
-            let texto = artigo.unwrap_or(confirmada).to_string();
+            let texto = artigo.map_or_else(|| confirmada.clone(), texto_vigente);
             (texto.clone(), texto)
         }
         Parte::Texto { citado, inteiro } => (citado, inteiro),
@@ -225,7 +225,7 @@ fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Resu
         }
         Parte::NaoLida => {
             return Err(format!(
-                "não confirmei a base {citado:?} (não entendi qual parte do artigo ela cita)"
+                "não confirmei a base {citado:?} (não deu para ter certeza dessa parte do artigo; confira na lei)"
             ));
         }
     };
