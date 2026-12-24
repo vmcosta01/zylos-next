@@ -57,10 +57,8 @@ pub fn citacao(a: &Value) -> String {
 
 /// O aviso da coleção com documentos cortados pela receita antiga (F74.12).
 pub fn aviso_corte(c: &Value) -> Option<String> {
-    let (velhos, sem) = (
-        c["desatualizados"].as_u64().unwrap_or(0),
-        c["sem_texto"].as_u64().unwrap_or(0),
-    );
+    let velhos = c["desatualizados"].as_u64().unwrap_or(0);
+    let sem = c["sem_texto"].as_u64().unwrap_or(0);
     if velhos == 0 {
         return None;
     }

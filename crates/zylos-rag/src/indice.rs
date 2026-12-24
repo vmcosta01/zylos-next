@@ -755,16 +755,11 @@ impl Indice {
         let entradas: Vec<String> = ps.iter().map(|p| entrada_de(nome, p, com_titulo)).collect();
         let tardios = self.tardios(nome, &ps, com_titulo).await?;
         // O vetor tardio depende dos vizinhos: o hash do pedaço sozinho não serve para reusar.
-        let hashes: Vec<String> = entradas
-            .iter()
-            .map(|e| {
-                if tardios.is_some() {
-                    String::new()
-                } else {
-                    sha(e)
-                }
-            })
-            .collect();
+        let hashes: Vec<String> = if tardios.is_some() {
+            vec![String::new(); entradas.len()]
+        } else {
+            entradas.iter().map(|e| sha(e)).collect()
+        };
         let faltam: Vec<usize> = (0..ps.len())
             .filter(|&i| !antigos.contains_key(&hashes[i]))
             .collect();

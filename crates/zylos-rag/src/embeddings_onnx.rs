@@ -567,9 +567,9 @@ impl Motor {
             let nenhum = !offsets.iter().any(dela);
             for (j, o) in offsets.iter().enumerate() {
                 if nenhum || dela(o) {
-                    v.iter_mut()
-                        .enumerate()
-                        .for_each(|(k, x)| *x += h[[0, j, k]]);
+                    for (k, x) in v.iter_mut().enumerate() {
+                        *x += h[[0, j, k]];
+                    }
                 }
             }
             normalizar(&mut v);

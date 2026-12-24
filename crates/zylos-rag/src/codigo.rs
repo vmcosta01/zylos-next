@@ -106,8 +106,7 @@ impl Partidor<'_> {
     fn abrir(&mut self, f: Range<usize>, topo: &str, nivel: usize) {
         let miolo = (nivel < NIVEIS).then(|| self.arvore.dentro(&f)).flatten();
         let Some(m) = miolo else {
-            let t = &self.texto[f];
-            return self.por_linhas(t, topo);
+            return self.por_linhas(&self.texto[f], topo);
         };
         let max = self.max / 4;
         let linhas = partir_linhas(m.assinatura, max, self.medir);
