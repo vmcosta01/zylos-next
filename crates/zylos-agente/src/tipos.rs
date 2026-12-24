@@ -609,6 +609,10 @@ pub struct Execucao {
     /// `aprovadas`, não vai para o checkpoint e some quando a pessoa decide.
     #[serde(skip)]
     pub liberadas_revisor: std::collections::HashMap<String, u32>,
+    /// O que foi digitado em campo de senha, cartão ou código (F78.7). Só na memória: serve
+    /// para esconder o valor em tudo o que se grava (ver `crate::valores_secretos`).
+    #[serde(skip)]
+    pub valores_secretos: Vec<String>,
     /// Preenchido quando a execução foi bifurcada de outra.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origem: Option<Origem>,

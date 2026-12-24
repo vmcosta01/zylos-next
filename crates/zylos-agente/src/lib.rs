@@ -136,6 +136,7 @@ pub mod tipos;
 pub mod trajetorias;
 pub mod trava_teste;
 pub mod trechos;
+pub mod valores_secretos;
 pub mod verificador;
 pub mod worktree;
 
@@ -454,6 +455,7 @@ impl Execucao {
             aviso_circulo: None,
             aprovadas: Vec::new(),
             liberadas_revisor: Default::default(),
+            valores_secretos: Vec::new(),
             origem: None,
             pai_id: None,
             worktree: None,
@@ -2415,7 +2417,7 @@ impl Agente {
                     p.detalhe = "O zylos parou no meio desta ação. Confirme para ela rodar de novo (pode repetir um envio).".into();
                     e.pedido = Some(p);
                 }
-                let chamadas = e.pendentes.clone();
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
             }
@@ -2474,7 +2476,8 @@ impl Agente {
                 );
                 e.fechar_passo(i);
                 e.pedido = Some(novo);
-                let chamadas = e.pendentes.clone();
+                valores_secretos::no_pedido(e);
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
                 return Ok(());
@@ -2842,6 +2845,8 @@ impl Agente {
         {
             e.resposta = Some(resumo::parcial(e));
         }
+        // F78.7: depois dos recibos, que conferem a chamada como o modelo a fez.
+        valores_secretos::na_execucao(e);
         self.guardar_experiencia(e).await;
         self.aprender_fatos_projeto(e).await;
         self.emitir(
@@ -3367,7 +3372,8 @@ impl Agente {
                         e.pendentes = vec![chamada];
                         e.estado = EstadoExecucao::AguardandoAprovacao;
                         self.guardar_alvos(e);
-                        let chamadas = e.pendentes.clone();
+                        let chamadas =
+                            valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                         return self
                             .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                             .await;
@@ -3938,6 +3944,14 @@ impl Agente {
                 if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
                     motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
+                // Também quando a pessoa negar: a chamada fica no histórico do mesmo jeito.
+                if let Some(v) = self
+                    .ferramentas
+                    .valor_secreto(&c.nome, &e.id, &c.argumentos)
+                    .await
+                {
+                    valores_secretos::juntar(&mut e.valores_secretos, v);
+                }
             }
             self.julgar_arriscadas(
                 e,
@@ -3992,7 +4006,7 @@ impl Agente {
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
                 self.guardar_alvos(e);
-                let chamadas = e.pendentes.clone();
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
@@ -4010,11 +4024,12 @@ impl Agente {
             if !pedem.is_empty() {
                 e.previas = self.previas(e, &resposta.chamadas);
                 e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
+                valores_secretos::no_pedido(e);
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
                 self.guardar_alvos(e);
-                let chamadas = e.pendentes.clone();
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
@@ -4748,6 +4763,9 @@ impl Agente {
         let ctx_ref = &ctx;
         let reaproveitadas = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
         let reaproveitadas_ref = &reaproveitadas;
+        // A página pode ter sido aberta nesta mesma volta: só agora dá para ver o campo.
+        let digitados = std::sync::Mutex::new(Vec::<String>::new());
+        let digitados_ref = &digitados;
         let resultados: Vec<(ChamadaFerramenta, Result<_, ErroFerramenta>, f64)> =
             stream::iter(chamadas.into_iter().map(|c| async move {
                 let t = Instant::now();
@@ -4777,6 +4795,14 @@ impl Agente {
                             argumentos: barreira_memoria::antes(&c.nome, &c.argumentos, escopo),
                             ..c.clone()
                         };
+                        if let Some(v) = registro
+                            .valor_secreto(&copia.nome, &ctx_ref.id_execucao, &copia.argumentos)
+                            .await
+                        {
+                            if let Ok(mut l) = digitados_ref.lock() {
+                                l.push(v);
+                            }
+                        }
                         // Progresso ao vivo: cada aviso da ferramenta vira evento enquanto
                         // ela roda; o canal fecha quando o contexto da chamada some.
                         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -4812,6 +4838,10 @@ impl Agente {
             .buffered(paralelas)
             .collect()
             .await;
+
+        for v in digitados.into_inner().unwrap_or_default() {
+            valores_secretos::juntar(&mut e.valores_secretos, v);
+        }
 
         let mut cancelada = false;
         // F56.16: volta só de leitura que não traz nada novo conta para parar a busca.

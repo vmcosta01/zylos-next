@@ -542,7 +542,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         fluxos_api::agendar(estado_execucoes.clone());
         // F34.12: gatilhos do projeto (.zylos/gatilhos.toml nas pastas aprovadas).
         gatilhos_api::ligar(estado_execucoes.clone());
-        desempenho_api::ligar();
+        let execucoes = Arc::downgrade(&estado_execucoes.execucoes);
+        desempenho_api::ligar(move |id| {
+            execucoes
+                .upgrade()
+                .and_then(|m| m.get(id).map(|x| x.value().clone()))
+                .is_some_and(|x| x.execucao.lock().is_ok_and(|e| !e.estado.terminou()))
+        });
         // Gatilhos por eventos internos do barramento (ZylosEvent).
         gatilhos_evento::iniciar(
             estado_execucoes.clone(),
