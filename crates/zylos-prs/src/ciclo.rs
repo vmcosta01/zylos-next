@@ -215,6 +215,10 @@ pub struct Config {
     /// de novo uma vez; vencendo outra vez, vira aviso. 0 desliga.
     #[serde(default = "padrao_prazo_ci_fila")]
     pub prazo_ci_fila_min: u32,
+    /// F57.15: comenta nas issues repetidas ou corrigidas e fecha a corrigida quando a versão
+    /// sai. Desligado por padrão, porque fala e fecha em público.
+    #[serde(default)]
+    pub cuidar_issues: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -590,6 +594,28 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
     rodar_dentro(amb, estado, cfg, agora).await
 }
 
+/// F57.15: uma volta pelas issues por commit do principal e por dia.
+async fn cuidar_das_issues(
+    forja: &dyn Forja,
+    estado: &mut Estado,
+    cfg: &Config,
+    master_sha: &str,
+    agora: &str,
+    r: &mut Relatorio,
+) {
+    let marca = format!("issues:{master_sha}:{}", dia(agora));
+    if !cfg.cuidar_issues || cfg.simular || estado.avisados.contains(&marca) {
+        return;
+    }
+    match crate::issues::cuidar(forja, &cfg.logins_victor).await {
+        Ok(feitos) => {
+            r.avisos.extend(feitos);
+            estado.avisados.insert(marca);
+        }
+        Err(e) => r.erros.push(format!("não cuidei das issues: {e}")),
+    }
+}
+
 async fn rodar_dentro(
     amb: Ambiente<'_>,
     estado: &mut Estado,
@@ -637,6 +663,9 @@ async fn rodar_dentro(
         .vigias
         .retain(|n, _| prs.iter().any(|p| p.numero == *n));
     triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
+    if let Some(sha) = &master_sha {
+        cuidar_das_issues(forja, estado, cfg, sha, agora, &mut r).await;
+    }
 
     let autores = cfg.autores();
     let mut candidatos: Vec<Pr> = vec![];
@@ -1858,6 +1887,7 @@ mod tests {
             triagem_diaria: false,
             exigir_reproducao: true,
             prazo_ci_fila_min: 120,
+            cuidar_issues: false,
         }
     }
 
@@ -2330,6 +2360,7 @@ mod testes_trem {
             triagem_diaria: false,
             exigir_reproducao: true,
             prazo_ci_fila_min: 120,
+            cuidar_issues: false,
         }
     }
 

@@ -2921,6 +2921,7 @@ impl Agente {
         // F78.7: depois dos recibos, que conferem a chamada como o modelo a fez.
         valores_secretos::na_execucao(e);
         self.guardar_experiencia(e).await;
+        self.guardar_decisoes(e).await;
         self.aprender_fatos_projeto(e).await;
         self.emitir(
             &EventoAgente::Terminou {
@@ -6315,6 +6316,34 @@ impl Agente {
             json!({ "f52": linhas, "economia_liquida": p.balanco.liquida() }),
         );
         e.fechar_passo(i);
+    }
+
+    /// F57.10: ao terminar, grava na memória o que a pessoa decidiu neste turno.
+    async fn guardar_decisoes(&self, e: &Execucao) {
+        const LEMBRAR: &str = barreira_memoria::LEMBRAR;
+        if self.ferramentas.perfil(LEMBRAR).is_none() {
+            return;
+        }
+        let Some(turno) = estado_compacto::inicio_do_turno(&e.mensagens) else {
+            return;
+        };
+        let ctx = Self::contexto_memoria(e);
+        for (_, escolha) in estado_compacto::decisoes(&e.mensagens)
+            .into_iter()
+            .filter(|(i, _)| *i >= turno)
+        {
+            let args = barreira_memoria::antes(
+                LEMBRAR,
+                &json!({
+                    "texto": estado_compacto::texto_decisao(&escolha),
+                    "etiquetas": ["decisao"],
+                }),
+                e.conversa_id.as_deref(),
+            );
+            if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+                tracing::warn!(erro = %err, "não gravou a decisão");
+            }
+        }
     }
 
     /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.

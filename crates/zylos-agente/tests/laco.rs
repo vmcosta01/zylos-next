@@ -4304,6 +4304,40 @@ async fn memoria_experiencial_grava_ao_fim_e_lembra_no_inicio() {
     assert!(!tem_bloco(&rodar(true, Some("telegram:1")).await));
 }
 
+/// F57.10 (defeito 116): a escolha da pessoa numa lista vai para a memória, uma vez, com a pergunta.
+#[tokio::test]
+async fn decisao_da_pessoa_vai_para_a_memoria() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut r = Registro::novo();
+    for f in zylos_ferramentas::memoria::do_arquivo_com(pasta.path(), None, None).unwrap() {
+        r.registrar_arc(f).unwrap();
+    }
+    let mut p = pedido("2");
+    p.historico = vec![
+        Mensagem::usuario("qual banco usar?"),
+        Mensagem::Assistente {
+            partes: vec![Parte::Texto {
+                texto: "Qual banco?\n1. Postgres\n2. SQLite".into(),
+            }],
+            chamadas: vec![],
+        },
+    ];
+    let e = Agente::novo(Roteiro::com(vec![texto("Feito.")]), r)
+        .executar(p, CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let guardado: String = std::fs::read_dir(pasta.path())
+        .unwrap()
+        .filter_map(|a| std::fs::read(a.unwrap().path()).ok())
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .collect();
+    assert_eq!(
+        guardado.matches("decidido: SQLite").count(),
+        1,
+        "{guardado}"
+    );
+}
+
 /// F40.9: `skills.ler` grava no passo a versão (hash do conteúdo) da skill usada.
 #[tokio::test]
 async fn passo_de_skill_guarda_a_versao() {

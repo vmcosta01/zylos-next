@@ -227,6 +227,10 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
   pegá-lo é cancelado e rodado de novo uma vez; se a fila vencer outra vez, vira aviso
   ("não é teste reprovado, é falta de máquina") e nada entra. Muda com
   `"prazo_ci_fila_min"`; 0 desliga.
+- **Issues (57.15):** com `"cuidar_issues": true`, a cada commit novo do master a fila aponta a
+  issue repetida, avisa a que foi corrigida (`fix: #N`) e a fecha quando a correção sai numa
+  versão. Um comentário só, editado no lugar; se o dono falou depois, ela não mexe. Desligado por
+  padrão, porque fala e fecha em público.
 - **Trem vermelho (54.12):** com os nomes dos testes que falharam, uma nova tentativa só com
   eles; passou = instável (vai para `instaveis` no estado); falhou de novo = prefixos do lote
   apontam o culpado. Uma vez por dia o pior instável é avisado e, com 2 falhas ou mais, entra
