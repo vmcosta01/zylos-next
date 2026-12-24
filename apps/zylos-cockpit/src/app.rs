@@ -183,6 +183,14 @@ pub fn App() -> impl IntoView {
                 pedido.set(None);
                 set_active_tab.set(Tab::Chat);
                 let chat = crate::components::chat_panel::use_chat();
+                // 79.9: `<sessão>/<milissegundos>` abre a sessão já naquela mensagem.
+                let (id, mensagem) = match id.split_once('/') {
+                    Some((sessao, ms)) => (sessao.to_string(), ms.parse().ok()),
+                    None => (id, None),
+                };
+                if let Some(c) = chat {
+                    c.ir_para.set(mensagem);
+                }
                 spawn_local(async move {
                     match crate::chat_store::abrir_sessao(&id).await {
                         Ok(Some(t)) if !t.bot_id.is_empty() => {

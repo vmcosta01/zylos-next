@@ -333,6 +333,16 @@ pub fn listas_do_precisa(listas: &Value) -> Vec<ListaPrecisa> {
     r
 }
 
+/// O que abrir em `projeto`: `<nome>` ou `<nome>/<conversa>/<mensagem>` (79.9), com a conversa
+/// vazia no chat principal.
+fn ler_destino(id: &str) -> (String, Option<(Option<u64>, u64)>) {
+    let mut partes = id.split('/');
+    let nome = partes.next().unwrap_or_default().to_string();
+    let conversa = partes.next().and_then(|c| c.parse().ok());
+    let mensagem = partes.next().and_then(|m| m.parse().ok());
+    (nome, mensagem.map(|m| (conversa, m)))
+}
+
 fn filtro_do_chat(f: Option<u64>) -> String {
     f.map(|n| n.to_string())
         .unwrap_or_else(|| "principal".into())
@@ -349,6 +359,8 @@ pub fn PainelProjetos() -> impl IntoView {
     let artefatos = RwSignal::new(Vec::<Value>::new());
     let precisa = RwSignal::new(Vec::<ListaPrecisa>::new());
     let comentario = RwSignal::new(String::new());
+    // F79.7: `None` enquanto a pessoa não pede para ver.
+    let pendencias = RwSignal::new(None::<Vec<Value>>);
     let mostrar_concluidas = RwSignal::new(false);
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
@@ -431,6 +443,7 @@ pub fn PainelProjetos() -> impl IntoView {
         detalhe.set(None);
         mensagens.set(Vec::new());
         artefatos.set(Vec::new());
+        pendencias.set(None);
         falha.set(None);
         let b = format!("/api/v1/projetos/{}", crate::auth::url_encode(&nome));
         wasm_bindgen_futures::spawn_local(async move {
@@ -454,7 +467,13 @@ pub fn PainelProjetos() -> impl IntoView {
         if let Some((destino, id)) = pedido.get() {
             if destino == "projeto" && !id.is_empty() {
                 pedido.set(None);
-                abrir(id);
+                let (nome, mensagem) = ler_destino(&id);
+                abrir(nome);
+                if let Some((c, m)) = mensagem {
+                    conversa.set(c);
+                    carregar_projeto();
+                    crate::rolar_ate::rolar_ate(format!("projeto-msg-{m}"));
+                }
             }
         }
     });
@@ -509,6 +528,59 @@ pub fn PainelProjetos() -> impl IntoView {
         conversa.set(c);
         mensagens.set(Vec::new());
         carregar_projeto();
+    };
+
+    // F79.7: o que só a pessoa pode fazer; só aparece quando ela pede.
+    let carregar_pendencias = move || {
+        let Some(b) = base() else { return };
+        wasm_bindgen_futures::spawn_local(async move {
+            let r = crate::gateway_http::get_json::<Value>(&format!("{b}/pendencias")).await;
+            if base().as_deref() != Some(b.as_str()) {
+                return;
+            }
+            match r {
+                Ok(v) => pendencias.set(v["pendencias"].as_array().cloned()),
+                Err(e) => falha.set(Some(msg(e))),
+            }
+        });
+    };
+    let concluir_pendencia = move |id: u64| {
+        let Some(b) = base() else { return };
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("{b}/pendencias/{id}/concluir");
+            match crate::gateway_http::post_json::<Value, Value>(&caminho, &json!({})).await {
+                Ok(_) => carregar_pendencias(),
+                Err(e) => falha.set(Some(msg(e))),
+            }
+        });
+    };
+    let painel_pendencias = move || {
+        let abertas: Vec<Value> = pendencias
+            .get()?
+            .into_iter()
+            .filter(|p| p["feito_em"].is_null())
+            .collect();
+        let vazio = abertas.is_empty();
+        let itens = abertas
+            .into_iter()
+            .map(|p| {
+                let id = p["id"].as_u64().unwrap_or(0);
+                view! {
+                    <li>
+                        <strong>{txt(&p["pedido"])}</strong>
+                        <p class="muted">{crate::tf!("Destrava: {}", "Unblocks: {}", txt(&p["destrava"]))}</p>
+                        <p class="muted">{nome_do_autor(&p["autor"])}</p>
+                        <button class="btn btn-sm" on:click=move |_| concluir_pendencia(id)>{crate::t!("Feito", "Done")}</button>
+                    </li>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <section class="projeto-precisa" aria-label={crate::t!("Só eu posso fazer", "Only I can do")}>
+                {vazio.then(|| view! { <p class="muted">{crate::t!("Nada esperando você.", "Nothing waiting for you.")}</p> })}
+                <ul>{itens}</ul>
+            </section>
+        })
     };
 
     // 43.11: o que espera a pessoa neste projeto, em três listas, cada item com a fonte.
@@ -818,7 +890,7 @@ pub fn PainelProjetos() -> impl IntoView {
                     "projeto-msg"
                 };
                 view! {
-                    <div class=classe>
+                    <div class=classe id=format!("projeto-msg-{}", m["id"])>
                         <span class="projeto-msg-autor">{nome_do_autor(&m["autor"])}</span>
                         <span class="muted">{hora_no_fuso(
                             &txt(&m["em"]),
@@ -919,7 +991,16 @@ pub fn PainelProjetos() -> impl IntoView {
                         <button class="btn btn-sm" on:click=move |_| resumo.set(None)>{crate::t!("Ok", "Ok")}</button>
                     </div>
                 })}
-                {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
+                {move || aberto.get().map(|n| view! {
+                    <h2>{n}</h2>
+                    <button class="btn btn-sm" aria-expanded=move || pendencias.get().is_some().to_string()
+                        on:click=move |_| if pendencias.get_untracked().is_some() {
+                            pendencias.set(None);
+                        } else {
+                            carregar_pendencias();
+                        }>{crate::t!("Só eu posso fazer", "Only I can do")}</button>
+                })}
+                {painel_pendencias}
                 {painel_precisa}
                 {cartoes}
                 {lista_de_artefatos}

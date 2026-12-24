@@ -43,6 +43,12 @@
 
 .chat2-msg { margin: 0 0 var(--space-8); }
 
+.msg-achada {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-md);
+}
+
 .chat2-usuario { display: flex; justify-content: flex-end; }
 .chat2-balao {
   max-width: 85%;

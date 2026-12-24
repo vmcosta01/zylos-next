@@ -19,6 +19,7 @@ pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod backup;
 pub mod bots_api;
+pub mod busca_conversas;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
@@ -585,6 +586,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         estado_execucoes.cliente.clone(),
         estado_execucoes.clone(),
     );
+    let threads = threads_api::ThreadsStore::from_env().expect("threads store");
+    // F79.9: a busca da pessoa em todas as conversas dela.
+    let conversas = busca_conversas::router(
+        estado_execucoes.clone(),
+        threads.clone(),
+        busca_conversas::BuscaConversas::from_env().expect("índice das conversas"),
+    );
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -842,9 +850,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(files)
                 .merge(agents_api::create_agents_router(state.swarm.clone()))
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
-                .merge(threads_api::create_threads_router(
-                    threads_api::ThreadsStore::from_env().expect("threads store"),
-                ))
+                .merge(conversas)
+                .merge(threads_api::create_threads_router(threads))
                 .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
