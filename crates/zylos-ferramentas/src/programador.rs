@@ -500,12 +500,24 @@ impl Ferramenta for Commit {
             add.extend(arquivos.iter().map(String::as_str));
         }
         git_ok(&pasta, &raiz, &add, ctx).await?;
-        let preparado = rodar(
-            git(&pasta, &raiz, &["diff", "--cached", "--quiet"]),
+        // Com `arquivos`, só eles entram: o que outra conversa já preparou na mesma pasta
+        // continua no índice. Durante um merge o git recusa commit parcial.
+        let em_merge = git_ok(
+            &pasta,
+            &raiz,
+            &["rev-parse", "-q", "--verify", "MERGE_HEAD"],
             ctx,
-            Duration::from_secs(60),
         )
-        .await?;
+        .await
+        .is_ok();
+        let mut so_estes: Vec<&str> = Vec::new();
+        if !arquivos.is_empty() && !em_merge {
+            so_estes.push("--");
+            so_estes.extend(arquivos.iter().map(String::as_str));
+        }
+        let mut diff = vec!["diff", "--cached", "--quiet"];
+        diff.extend(&so_estes);
+        let preparado = rodar(git(&pasta, &raiz, &diff), ctx, Duration::from_secs(60)).await?;
         if preparado.codigo == Some(0) {
             return Ok(Saida::texto("Nada para commitar.").com_dados(json!({"commit": null})));
         }
@@ -524,6 +536,7 @@ impl Ferramenta for Commit {
             ]);
         }
         args.extend(["commit", "-q", "--no-verify", "-m", mensagem.as_str()]);
+        args.extend(&so_estes);
         git_ok(&pasta, &raiz, &args, ctx).await?;
         let hash = git_ok(&pasta, &raiz, &["rev-parse", "--short", "HEAD"], ctx).await?;
         let hash = hash.trim().to_string();
@@ -558,6 +571,20 @@ pub const PYTHON: &str = Sistema::ATUAL.python();
 pub const SEM_CORREDOR: &str = "não achei como rodar os testes aqui (Cargo.toml, package.json, \
      pyproject.toml, go.mod ou Makefile). Se a tarefa não tem código, siga sem testes.";
 
+/// O `package.json` tem `scripts.test` de verdade? Sem ele o `npm test` dá "Missing script", e
+/// o padrão do `npm init` só imprime erro. Arquivo ilegível conta como sim: na dúvida, tenta.
+fn npm_tem_teste(pasta: &Path) -> bool {
+    let Some(v) = std::fs::read_to_string(pasta.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return true;
+    };
+    v.pointer("/scripts/test")
+        .and_then(Value::as_str)
+        .is_some_and(|t| !t.trim().is_empty() && !t.contains("no test specified"))
+}
+
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let c = |nome, programa, args: &[&'static str]| Corredor {
@@ -569,7 +596,7 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let escolhido = match pedido.filter(|p| *p != "auto") {
         Some(p) => p,
         None if tem("Cargo.toml") => "cargo",
-        None if tem("package.json") => "npm",
+        None if tem("package.json") && npm_tem_teste(pasta) => "npm",
         None if tem("pyproject.toml") || tem("pytest.ini") || tem("setup.py") => "pytest",
         None if tem("go.mod") => "go",
         None if tem("Makefile") => "make",
@@ -914,6 +941,63 @@ mod tests {
         std::fs::write(d.path().join("m.py"), "def dobro(x):\n    return x + x\n").unwrap();
         let s = Testes::default().executar(json!({}), &c).await.unwrap();
         assert_eq!(s.comuns().passou, Some(true), "{}", texto(&s));
+    }
+
+    #[tokio::test]
+    async fn commit_com_arquivos_nao_leva_o_que_outra_conversa_preparou() {
+        if !tem_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let espaco = d.path().join("exec");
+        std::fs::create_dir_all(&espaco).unwrap();
+        let c = ctx(&espaco);
+        let git = |args: &[&str]| {
+            let s = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&espaco)
+                .output()
+                .unwrap();
+            assert!(s.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&s.stdout).trim().to_string()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(espaco.join("animais.txt"), "gato\n").unwrap();
+        std::fs::write(espaco.join("cores.txt"), "azul\n").unwrap();
+        git(&["add", "animais.txt"]);
+        Commit::default()
+            .executar(json!({"mensagem": "cores", "arquivos": ["cores.txt"]}), &c)
+            .await
+            .unwrap();
+        assert_eq!(
+            git(&["show", "--name-only", "--format=", "HEAD"]),
+            "cores.txt"
+        );
+        assert_eq!(git(&["diff", "--cached", "--name-only"]), "animais.txt");
+        // Pedir só um arquivo sem mudança não commita o que está preparado.
+        let s = Commit::default()
+            .executar(json!({"mensagem": "nada", "arquivos": ["cores.txt"]}), &c)
+            .await
+            .unwrap();
+        assert!(s.dados.unwrap()["commit"].is_null());
+    }
+
+    #[test]
+    fn package_json_sem_script_de_teste_nao_e_npm() {
+        let d = tempfile::tempdir().unwrap();
+        let nome = |pacote: &str| {
+            std::fs::write(d.path().join("package.json"), pacote).unwrap();
+            corredor(d.path(), None).map(|c| c.nome)
+        };
+        assert_eq!(nome("{}"), None);
+        assert_eq!(
+            nome(r#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}"#),
+            None
+        );
+        assert_eq!(nome(r#"{"scripts":{"test":"node --test"}}"#), Some("npm"));
+        assert_eq!(nome("{ quebrado"), Some("npm"));
+        std::fs::write(d.path().join("go.mod"), "module x").unwrap();
+        assert_eq!(nome("{}"), Some("go"));
     }
 
     #[test]

@@ -666,6 +666,30 @@ async fn lancar_gasto(p: &Projeto, cargo: &str, usd: f64, tarefa: Option<u64>) {
 // Conversas (31.4)
 // ---------------------------------------------------------------------------
 
+/// `a_partir_de` só aceita conversa que já parou e deixou tudo em commit: a cópia nova sai do
+/// ramo dela, e o que estivesse fora do ramo ficaria para trás sem ninguém ver.
+fn origens_prontas(q: &zylos_empresa::Quadro, ids: &[u64]) -> Result<(), String> {
+    for id in ids {
+        let t = q
+            .tarefa(*id)
+            .ok_or_else(|| format!("não há a conversa {id}"))?;
+        if t.situacao == Situacao::Fazendo {
+            return Err(format!(
+                "a conversa #{id} ainda está trabalhando; abra esta quando ela terminar"
+            ));
+        }
+        if let Some(w) = t.worktree.as_ref().filter(|w| w.existe()) {
+            if w.tem_sem_commit()? {
+                return Err(format!(
+                    "a conversa #{id} tem mudanças sem commit; peça o commit a ela antes de \
+                     continuar o trabalho"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Abre uma conversa: tarefa nova no quadro e a execução dela rodando, sem esperar.
 pub(crate) async fn abrir_conversa(
     p: &Arc<Projeto>,
@@ -712,6 +736,7 @@ pub(crate) async fn abrir_conversa(
         let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         let resta = e.pode_gastar(&loja.gastos(&p.nome), &cargo, &mes())?;
+        origens_prontas(&q, &ajuste.a_partir_de)?;
         let id = q.adicionar(
             &e,
             TarefaNova {
@@ -719,7 +744,7 @@ pub(crate) async fn abrir_conversa(
                 descricao: tarefa.to_string(),
                 cargo: cargo.clone(),
                 precisa_aprovacao: false,
-                depende_de: Vec::new(),
+                depende_de: ajuste.a_partir_de.clone(),
             },
             None,
         )?;
@@ -828,6 +853,8 @@ pub(crate) struct AjusteConversa {
     pub(crate) revisa: Option<u64>,
     /// A origem de um pedido de fora que está no chat do projeto (43.6).
     pub(crate) pedido_por: Option<String>,
+    /// As conversas cujo trabalho a nova continua: a cópia git dela nasce do ramo delas.
+    pub(crate) a_partir_de: Vec<u64>,
 }
 
 impl AjusteConversa {
@@ -841,6 +868,10 @@ impl AjusteConversa {
                 .map(str::trim)
                 .filter(|o| !o.is_empty())
                 .map(str::to_string),
+            a_partir_de: a["a_partir_de"]
+                .as_array()
+                .map(|v| v.iter().filter_map(Value::as_u64).collect())
+                .unwrap_or_default(),
         }
     }
 
@@ -1075,10 +1106,14 @@ async fn copia_da_conversa(
         return (None, None);
     };
     let destino = raiz.join(id.to_string());
-    let atual = loja
-        .quadro(&p.nome)
-        .tarefa(id)
-        .and_then(|t| t.worktree.clone());
+    let quadro = loja.quadro(&p.nome);
+    let tarefa = quadro.tarefa(id);
+    let atual = tarefa.and_then(|t| t.worktree.clone());
+    let origens: Vec<WorktreeConversa> = tarefa
+        .iter()
+        .flat_map(|t| &t.depende_de)
+        .filter_map(|d| quadro.tarefa(*d)?.worktree.clone())
+        .collect();
     // A cópia escreve sem pedir aprovação: só vale a pasta que o próprio zylos cria para esta
     // conversa, nunca um caminho que o quadro no disco passe a apontar.
     if let Some(w) = atual.filter(|w| w.existe() && w.pasta == destino) {
@@ -1091,7 +1126,9 @@ async fn copia_da_conversa(
     let ramo = zylos_empresa::worktree::ramo_da(&p.nome, id);
     let feito = tokio::task::spawn_blocking(move || {
         let repo = zylos_empresa::worktree::repositorio(&pastas)?;
-        Some(zylos_empresa::worktree::criar(&repo, &destino, &ramo))
+        Some(zylos_empresa::worktree::criar_de(
+            &repo, &destino, &ramo, &origens,
+        ))
     })
     .await
     .ok()
@@ -1519,7 +1556,7 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 modelo: Some(rev.modelo.clone()),
                 esforco: None,
                 revisa: Some(t.id),
-                pedido_por: None,
+                ..AjusteConversa::default()
             },
         )
         .await
@@ -2803,6 +2840,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "modelo": modelo_arg(),
                     "esforco": esforco_arg(),
                     "mesmo_assim": {"type": "integer", "minimum": 1, "description": "número do cartão em que a pessoa escolheu abrir outra conversa para um trabalho que já existe"},
+                    "a_partir_de": {"type": "array", "maxItems": 20, "items": {"type": "integer", "minimum": 1}, "description": "números das conversas já terminadas cujo trabalho esta continua: a cópia git dela nasce do resultado delas. Use em toda tarefa de uma onda seguinte de projeto.dividir_lote que depende de uma anterior"},
                     "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
                 },
                 "required": ["titulo", "tarefa"],
@@ -3077,7 +3115,7 @@ fn dividir_lote(
     };
     let d = lote::dividir(&previsoes, g);
     let texto = format!(
-        "{}\nAbra só as conversas da primeira onda; as das ondas seguintes, depois que as anteriores terminarem.",
+        "{}\nAbra só as conversas da primeira onda; as das ondas seguintes, depois que as anteriores terminarem, com a_partir_de = os números das conversas anteriores que mexem no mesmo lugar.",
         lote::relatorio(&d, &previsoes)
     );
     Ok((
