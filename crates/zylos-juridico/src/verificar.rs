@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 use crate::dispositivo::{maior_paragrafo, parte_citada, Parte};
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
-    antecessora, eh_edicao_datada, normalizar_artigo, numero_do_artigo, resolver_alias,
-    variantes_milhar,
+    antecessora, eh_edicao_datada, mesmo_ano, nomes_por_extenso, normalizar_artigo,
+    numero_da_norma, numero_do_artigo, resolver_alias, sem_a_cauda, separar_ano, variantes_milhar,
 };
 
 /// Abaixo disto o acervo está ausente ou vazio: nada vira 🔴.
@@ -70,6 +70,10 @@ pub struct Acervo {
     meta: HashMap<String, MetaNorma>,
     /// Referências de trecho: (id, chave) → referência.
     refs: HashMap<(String, String), Referencia>,
+    /// (tipo, número) → (id, ano), do nome que o acervo dá à norma.
+    numeros: HashMap<(&'static str, String), (String, Option<u32>)>,
+    /// Nome por extenso → id, ou `None` quando duas normas têm o mesmo nome.
+    nomes: HashMap<String, Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +81,8 @@ struct LinhaJsonl {
     artigo: serde_json::Value,
     // Dispositivo sem texto (`null`) conta como ausente.
     texto: Option<String>,
+    #[serde(default)]
+    nome: Option<String>,
     #[serde(default)]
     revogada: bool,
     #[serde(default)]
@@ -157,6 +163,7 @@ impl Acervo {
     fn absorver(&mut self, arquivo: &Path, id: &str, nome: &str) -> Result<(), ErroAcervo> {
         let texto = fs::read_to_string(arquivo)?;
         let mut invalidas = Vec::new();
+        let mut nome_da_norma = None;
         let mapa = self.normas.entry(id.to_string()).or_default();
         let id = id.to_string();
         for (i, ln) in texto.lines().enumerate() {
@@ -168,6 +175,7 @@ impl Acervo {
                     let LinhaJsonl {
                         artigo,
                         texto: t,
+                        nome,
                         revogada,
                         versao_texto,
                         fonte,
@@ -175,6 +183,7 @@ impl Acervo {
                         linhas,
                         sha256,
                     } = linha;
+                    nome_da_norma = nome_da_norma.or(nome);
                     let chave = chave_do_acervo(&artigo);
                     if let Some(t) = t {
                         mapa.insert(chave.clone(), t);
@@ -212,6 +221,9 @@ impl Acervo {
             }
         }
         self.linhas_invalidas.extend(invalidas);
+        if let Some(nome) = nome_da_norma {
+            self.registrar_nome(&id, &nome);
+        }
         Ok(())
     }
 
@@ -238,29 +250,53 @@ impl Acervo {
         Some(texto)
     }
 
-    /// Lei sem apelido na tabela, achada pelo número: "Lei 13.966/2019" é a norma `lei-13966`.
-    fn id_pelo_numero(&self, nome: &str) -> Option<String> {
-        let nome = nome.trim().to_lowercase();
-        let depois = nome.strip_prefix("lei")?;
-        let (entre, resto) = depois.split_at(depois.find(|c: char| c.is_ascii_digit())?);
-        // Só a lei federal: "Decreto-Lei" e "Lei Estadual" têm numeração própria.
-        let tipo = match entre
-            .trim()
-            .trim_end_matches(['º', '°', '.', 'o'])
-            .trim_end_matches('n')
-            .trim()
-        {
-            "" | "federal" => "lei",
-            "complementar" | "complementar federal" => "lc",
-            _ => return None,
-        };
-        let numero: String = resto
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .filter(char::is_ascii_digit)
-            .collect();
-        let id = format!("{tipo}-{numero}");
+    /// A norma citada, pelo apelido da tabela, pelo número ou pelo nome que o acervo dá a ela.
+    fn id_da_norma(&self, citada: &str) -> Option<String> {
+        let (nome, _) = separar_ano(citada);
+        resolver_alias(nome)
+            .or_else(|| self.id_pelo_numero(citada))
+            .or_else(|| self.id_pelo_nome(nome))
+    }
+
+    /// "Lei 13.966/2019" é a norma `lei-13966`, ou a que tem "(13.966/2019)" no nome.
+    fn id_pelo_numero(&self, citada: &str) -> Option<String> {
+        let citada = numero_da_norma(citada)?;
+        let com_nome = self.numeros.get(&(citada.tipo, citada.numero.clone()));
+        if let Some((id, ano)) = com_nome {
+            // O número de decreto se repete, e o estado também tem os seus: sem o ano, não serve.
+            return match (citada.ano, ano) {
+                (Some(citado), Some(ano)) => mesmo_ano(citado, *ano),
+                _ => citada.tipo != "dec",
+            }
+            .then(|| id.clone());
+        }
+        let id = format!("{}-{}", citada.tipo, citada.numero);
         self.normas.contains_key(&id).then_some(id)
+    }
+
+    fn id_pelo_nome(&self, nome: &str) -> Option<String> {
+        let candidatos = sem_a_cauda(nome);
+        candidatos.iter().find_map(|n| self.nomes.get(n)?.clone())
+    }
+
+    /// Guarda o número e o nome da norma: "Lei do Cheque (7.357/1985)".
+    fn registrar_nome(&mut self, id: &str, nome: &str) {
+        let numero = nome.split_once('(').and_then(|(_, n)| numero_da_norma(n));
+        if let Some(n) = numero.filter(|n| n.ano.is_some()) {
+            let chave = (n.tipo, n.numero);
+            self.numeros.entry(chave).or_insert((id.to_string(), n.ano));
+        }
+        for nome in nomes_por_extenso(nome) {
+            // Nome de duas normas não diz qual delas é.
+            self.nomes
+                .entry(nome)
+                .and_modify(|dono| {
+                    if dono.as_deref() != Some(id) {
+                        *dono = None;
+                    }
+                })
+                .or_insert(Some(id.to_string()));
+        }
     }
 
     /// Acervo montado na memória (testes, ou um acervo vindo de outro lugar).
@@ -428,9 +464,23 @@ fn veredito_do_artigo(
     com_partes: bool,
 ) -> (Option<String>, Veredito) {
     let bruto = c.norma.as_deref().unwrap_or_default();
-    let Some(id) = resolver_alias(bruto).or_else(|| acervo.id_pelo_numero(bruto)) else {
+    let Some(id) = acervo.id_da_norma(bruto) else {
         return (None, fora(format!("norma não reconhecida: \"{bruto}\"")));
     };
+    // "Código Civil de 1916" e "CPC/73": o acervo só tem a norma que veio depois.
+    let ano = separar_ano(bruto).1;
+    if let Some(antiga) = antecessora(&id).filter(|a| {
+        let da_antiga = a.trim_end_matches(')').rsplit('/').next();
+        let da_antiga = da_antiga.and_then(|a| a.parse().ok());
+        ano.zip(da_antiga).is_some_and(|(a, b)| mesmo_ano(a, b))
+    }) {
+        return (
+            Some(id),
+            fora(format!(
+                "a citação é de {antiga}, que o acervo não guarda; conferir na fonte"
+            )),
+        );
+    }
     let Some(mapa) = acervo.normas.get(&id) else {
         return (
             Some(id.clone()),
@@ -997,6 +1047,90 @@ mod tests {
         assert_eq!(a.linhas_invalidas(), [("cdc.jsonl".to_string(), 2)]);
         assert_eq!(verificar("", &a).linhas_invalidas, 1);
         Ok(())
+    }
+
+    #[test]
+    fn norma_e_achada_pelo_numero_e_pelo_nome_que_o_acervo_guarda() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("jsonl")).unwrap();
+        for (id, nome) in [
+            ("cheque", "Lei do Cheque (7.357/1985)"),
+            (
+                "contravencoes",
+                "Lei de Contravenções Penais (DL 3.688/1941)",
+            ),
+            (
+                "dec-3048",
+                "Regulamento da Previdência (Decreto 3.048/1999)",
+            ),
+            ("mp-2200", "ICP-Brasil (MP 2.200-2/2001)"),
+            (
+                "lc-64",
+                "Inelegibilidades / Ficha Limpa (LC 64/1990, c/ LC 135)",
+            ),
+            ("ec-103", "Reforma da Previdência (EC 103/2019)"),
+            (
+                "codigo-comercial",
+                "Código Comercial (Lei 556/1850, parte viva)",
+            ),
+            ("codigo-civil", "Código Civil (10.406/2002)"),
+        ] {
+            let linha = serde_json::json!({"norma": id, "nome": nome, "artigo": "1", "texto": "x"});
+            fs::write(
+                dir.path().join(format!("jsonl/{id}.jsonl")),
+                linha.to_string(),
+            )
+            .unwrap();
+        }
+        let a = Acervo::carregar(dir.path()).unwrap();
+        for (texto, id) in [
+            ("art. 1º da Lei nº 7.357/1985", Some("cheque")),
+            (
+                "art. 1º da Lei 7.357, de 2 de setembro de 1985",
+                Some("cheque"),
+            ),
+            (
+                "art. 1º da Lei do Cheque e a jurisprudência",
+                Some("cheque"),
+            ),
+            ("Lei 7.357/85, art. 1º", Some("cheque")),
+            ("Decreto-Lei nº 3.688/1941, art. 1º", Some("contravencoes")),
+            ("art. 1º do DL 3.688/41", Some("contravencoes")),
+            (
+                "art. 1º da Lei de Contravenções Penais",
+                Some("contravencoes"),
+            ),
+            (
+                "Decreto nº 3.048, de 6 de maio de 1999, art. 1º",
+                Some("dec-3048"),
+            ),
+            (
+                "art. 1º do Regulamento da Previdência Social",
+                Some("dec-3048"),
+            ),
+            (
+                "art. 1º da Medida Provisória nº 2.200-2/2001",
+                Some("mp-2200"),
+            ),
+            ("art. 1º da LC 64/1990", Some("lc-64")),
+            (
+                "art. 1º da Emenda Constitucional nº 103/2019",
+                Some("ec-103"),
+            ),
+            ("art. 1º do Código Comercial", Some("codigo-comercial")),
+            ("art. 1º do Código Civil de 2002", Some("codigo-civil")),
+            // Outra norma com o mesmo número.
+            ("art. 1º do Decreto 3.048", None),
+            ("art. 1º do Decreto 3.048/2010", None),
+            ("art. 1º da Lei 3.688/1941", None),
+            ("art. 1º da LC 135/2010", None),
+        ] {
+            let r = verificar(texto, &a);
+            assert_eq!(r.itens[0].norma_id.as_deref(), id, "{texto}");
+        }
+        for texto in ["art. 1º do Código Civil de 1916", "CC/16, art. 1º"] {
+            assert_eq!(classe(&verificar(texto, &a).itens[0]), "fora", "{texto}");
+        }
     }
 
     #[test]
