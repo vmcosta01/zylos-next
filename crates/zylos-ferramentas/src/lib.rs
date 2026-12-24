@@ -19,6 +19,7 @@ pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub mod copiar;
 pub mod corte;
 pub mod dados;
 pub mod design;
@@ -47,6 +48,7 @@ pub use embutidas::{
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
+pub mod mcp_lancamento;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
 pub mod mcp_skills;
@@ -227,6 +229,10 @@ pub struct Perfil {
     /// O que a ferramenta faz de fato (ver [`Capacidades`]).
     #[serde(default, skip_serializing_if = "capacidades_vazias")]
     pub capacidades: Capacidades,
+    /// Impressão da configuração do servidor MCP de origem (F76.4): muda quando o que
+    /// recebe a chamada ou o poder dela muda. `None` fora de servidor MCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impressao_config: Option<String>,
 }
 
 fn capacidades_vazias(c: &Capacidades) -> bool {
@@ -263,6 +269,7 @@ impl Perfil {
             idempotente: false,
             aprovacao_obrigatoria: false,
             capacidades: Capacidades::default(),
+            impressao_config: None,
         }
     }
 
@@ -354,7 +361,7 @@ impl Perfil {
     pub fn assinatura(&self, argumentos: &Value) -> String {
         // Enviar, pagar ou apagar pela tela não fica lembrado: cada um pede o seu sim (F78.6).
         let grave = computador::intencao_grave(&self.nome, argumentos).is_some();
-        if self.campos_equivalencia.is_empty() || grave {
+        let base = if self.campos_equivalencia.is_empty() || grave {
             format!("{}|{}", self.nome, argumentos)
         } else {
             let vals: Vec<String> = self
@@ -363,7 +370,18 @@ impl Perfil {
                 .map(|c| argumentos.get(c).map(|v| v.to_string()).unwrap_or_default())
                 .collect();
             format!("{}|{}", self.nome, vals.join("|"))
+        };
+        // A aprovação vale para a configuração que a deu: se o servidor mudou, não vale (F76.4).
+        match &self.impressao_config {
+            Some(cfg) => format!("{base}|cfg:{cfg}"),
+            None => base,
         }
+    }
+
+    /// Liga a impressão da configuração do servidor MCP de origem (F76.4).
+    pub fn com_impressao_config(mut self, h: impl Into<String>) -> Self {
+        self.impressao_config = Some(h.into());
+        self
     }
 
     pub fn com_tempo_limite(mut self, t: Duration) -> Self {

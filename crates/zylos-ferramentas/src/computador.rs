@@ -15,11 +15,12 @@
 //! texto lido da tela.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_pensar::conversa::Parte;
@@ -52,7 +53,6 @@ impl Canal {
             // Sem proxy: o canal é sempre local.
             http: reqwest::Client::builder()
                 .no_proxy()
-                .timeout(Duration::from_secs(60))
                 .build()
                 .unwrap_or_default(),
         }
@@ -84,28 +84,54 @@ impl Canal {
         argumentos: Value,
         ctx: &Contexto,
     ) -> Result<Resposta, ErroFerramenta> {
+        let bot = ctx.bot.as_deref().unwrap_or("");
+        let limite = tempo_limite(acao);
         let corpo = Pedido {
             acao,
-            bot: ctx.bot.as_deref().unwrap_or(""),
+            bot,
             execucao: &ctx.id_execucao,
+            plano: hash_plano(acao, bot, &ctx.id_execucao, &argumentos),
+            // O desktop responde antes de o gateway desistir; senão a ação fica incerta.
+            prazo_unix_ms: (SystemTime::now() + limite.saturating_sub(Duration::from_secs(2)))
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
             argumentos,
         };
         let envio = self
             .http
             .post(format!("{}/acao", self.url))
             .bearer_auth(&self.token)
+            .timeout(limite)
             .json(&corpo)
             .send();
+        // Ação que mexe na máquina: depois de abrir a conexão, o erro pode ser
+        // "já aconteceu" — repetir duplicaria o clique, a tecla ou o texto.
+        let mexe = matches!(acao, "clicar" | "digitar" | "tecla" | "focar_janela");
         let r = tokio::select! {
             r = envio => r,
             _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
         }
-        .map_err(|e| ErroFerramenta::passageiro(format!("o app desktop não respondeu: {e}")))?;
+        .map_err(|e| {
+            if mexe && !e.is_connect() {
+                ErroFerramenta::falhou(format!(
+                    "INCERTO: a ação pode ter acontecido e o desktop não confirmou ({e}); \
+                     use computador.capturar_tela antes de repetir"
+                ))
+            } else {
+                ErroFerramenta::passageiro(format!("o app desktop não respondeu: {e}"))
+            }
+        })?;
         let status = r.status();
-        let v: Value = r
-            .json()
-            .await
-            .map_err(|e| ErroFerramenta::falhou(format!("resposta inválida do desktop: {e}")))?;
+        let v: Value = r.json().await.map_err(|e| {
+            if mexe {
+                ErroFerramenta::falhou(format!(
+                    "INCERTO: a ação pode ter acontecido e a resposta ficou ilegível ({e}); \
+                     use computador.capturar_tela antes de repetir"
+                ))
+            } else {
+                ErroFerramenta::falhou(format!("resposta inválida do desktop: {e}"))
+            }
+        })?;
         if status.is_success() {
             serde_json::from_value(v)
                 .map_err(|e| ErroFerramenta::falhou(format!("resposta inválida do desktop: {e}")))
@@ -136,6 +162,39 @@ struct Pedido<'a> {
     bot: &'a str,
     execucao: &'a str,
     argumentos: Value,
+    /// Hash do que foi aceito aqui (76.3): o desktop confere logo antes de agir.
+    plano: String,
+    /// Prazo único da ação: fila, envio e print.
+    prazo_unix_ms: u64,
+}
+
+fn tempo_limite(acao: &str) -> Duration {
+    Duration::from_secs(if acao == "digitar" { 60 } else { 30 })
+}
+
+/// Hash do plano: sha256 hex do pedido com as chaves em ordem alfabética em todos os níveis.
+/// O desktop faz a mesma conta (`computador::conferencia::hash_plano`).
+fn hash_plano(acao: &str, bot: &str, execucao: &str, argumentos: &Value) -> String {
+    let plano = json!({
+        "acao": acao, "argumentos": argumentos, "bot": bot, "execucao": execucao,
+    });
+    hex::encode(Sha256::digest(ordenar(&plano).to_string()))
+}
+
+/// Cópia com os objetos em ordem alfabética, com ou sem a feature `preserve_order`.
+fn ordenar(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let ordenado: std::collections::BTreeMap<_, _> = m.iter().collect();
+            ordenado
+                .into_iter()
+                .map(|(k, v)| (k.clone(), ordenar(v)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        }
+        Value::Array(a) => a.iter().map(ordenar).collect(),
+        outro => outro.clone(),
+    }
 }
 
 /// O que o desktop devolve.
@@ -154,12 +213,14 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     (
         "capturar_tela",
         "Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. \
-         As coordenadas de computador.clicar são as desta imagem.",
+         As coordenadas de computador.clicar são as desta imagem. Com \"regiao\", devolve só \
+         aquele pedaço, na resolução real, para ler letras pequenas.",
         Efeito::Leitura,
     ),
     (
         "clicar",
-        "Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print \
+        "Clica na tela: num \"elemento\" de computador.ler_elementos (de preferência) ou nas \
+         coordenadas x e y da imagem de computador.capturar_tela. Devolve um print \
          depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga \
          em \"espera\" o que deve acontecer (\"texto\" é parte do título, em abre_janela e \
          titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. \
@@ -188,6 +249,13 @@ const ACOES: &[(&str, &str, Efeito)] = &[
         "focar_janela",
         "Traz para a frente uma janela de computador.listar_janelas, pelo id.",
         Efeito::EscritaLocal,
+    ),
+    (
+        "ler_elementos",
+        "Lê os botões, links e campos de uma janela (a em foco, ou \"janela\" com o id) pela \
+         acessibilidade do Windows. Cada um vem com um token que computador.clicar aceita em \
+         \"elemento\", sem depender de coordenadas. O valor dos campos não é lido.",
+        Efeito::Leitura,
     ),
 ];
 
@@ -226,13 +294,39 @@ fn esquema(acao: &str) -> Value {
             "properties": {
                 "x": {"type": "integer", "minimum": 0},
                 "y": {"type": "integer", "minimum": 0},
+                "elemento": {"type": "string", "maxLength": 40},
                 "botao": {"type": "string", "enum": ["esquerdo", "direito", "meio"]},
                 "duplo": {"type": "boolean"},
                 "print": {"type": "integer", "minimum": 1},
                 "espera": espera,
                 "intencao": intencao
             },
-            "required": ["x", "y", "espera", "intencao"],
+            "required": ["espera", "intencao"],
+            "additionalProperties": false
+        }),
+        "ler_elementos" => json!({
+            "type": "object",
+            "properties": {
+                "janela": {"type": "integer", "minimum": 0},
+                "cursor": {"type": "string", "maxLength": 200}
+            },
+            "additionalProperties": false
+        }),
+        "capturar_tela" => json!({
+            "type": "object",
+            "properties": {
+                "regiao": {
+                    "type": "object",
+                    "properties": {
+                        "x": {"type": "integer", "minimum": 0},
+                        "y": {"type": "integer", "minimum": 0},
+                        "largura": {"type": "integer", "minimum": 8},
+                        "altura": {"type": "integer", "minimum": 8}
+                    },
+                    "required": ["x", "y", "largura", "altura"],
+                    "additionalProperties": false
+                }
+            },
             "additionalProperties": false
         }),
         "digitar" => json!({
@@ -328,7 +422,6 @@ pub fn ferramentas(canal: Option<Canal>) -> Vec<Arc<dyn Ferramenta>> {
     ACOES
         .iter()
         .map(|(acao, descricao, efeito)| {
-            let tempo = if *acao == "digitar" { 60 } else { 30 };
             Arc::new(Acao {
                 perfil: Perfil::novo(
                     format!("computador.{acao}"),
@@ -343,7 +436,7 @@ pub fn ferramentas(canal: Option<Canal>) -> Vec<Arc<dyn Ferramenta>> {
                 // Aprovada uma vez na execução, vale para as próximas chamadas da mesma
                 // ferramenta (nenhum argumento entra na assinatura, fora a intenção grave).
                 .com_equivalencia(&["__execucao"])
-                .com_tempo_limite(Duration::from_secs(tempo)),
+                .com_tempo_limite(tempo_limite(acao)),
                 acao,
                 canal: canal.clone(),
             }) as Arc<dyn Ferramenta>
@@ -358,6 +451,22 @@ mod tests {
     use std::sync::Mutex;
 
     type Visto = Arc<Mutex<Vec<Value>>>;
+
+    /// O mesmo vetor está no teste do outro lado do canal: as duas contas têm de bater.
+    #[test]
+    fn hash_do_plano_e_o_mesmo_dos_dois_lados() {
+        let a = json!({"y": 2, "x": {"b": [1, {"d": 1, "c": "é"}], "a": null}});
+        let b: Value =
+            serde_json::from_str(r#"{"x": {"a": null, "b": [1, {"c": "é", "d": 1}]}, "y": 2}"#)
+                .unwrap();
+        let h = hash_plano("clicar", "bot", "e-1", &a);
+        assert_eq!(
+            h,
+            "48a2c70f617192ed564b8f98e3a402845f7ce3297283ea134e177cc9996f3aa4"
+        );
+        assert_eq!(h, hash_plano("clicar", "bot", "e-1", &b));
+        assert_ne!(h, hash_plano("clicar", "bot", "e-2", &a));
+    }
 
     async fn desktop_falso(
         State(visto): State<Visto>,
@@ -425,7 +534,7 @@ mod tests {
         assert!(!format!("{c:?}").contains("token-de-teste"));
         let fs = ferramentas(Some(c));
         let nomes: Vec<_> = fs.iter().map(|f| f.perfil().nome.clone()).collect();
-        assert_eq!(nomes.len(), 6);
+        assert_eq!(nomes.len(), 7);
         for f in &fs {
             let p = f.perfil();
             assert!(p.pede_aprovacao_por_padrao(), "{}", p.nome);

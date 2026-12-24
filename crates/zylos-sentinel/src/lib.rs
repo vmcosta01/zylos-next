@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alert_rules;
+pub mod honesto;
 pub mod marcador;
 pub mod metrics;
 pub mod remediation;

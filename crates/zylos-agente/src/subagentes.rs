@@ -245,6 +245,22 @@ impl Delegacao {
                 resumo_para_fork(pai, MAX_RESUMO_FORK),
                 tarefa
             )
+        } else if let Some(dep) = argumentos["depende_de"]
+            .as_array()
+            .filter(|l| !l.is_empty())
+        {
+            // 76.8: o pedido original e o pacote do que a subtarefa depende.
+            let dep: Vec<String> = dep
+                .iter()
+                .filter_map(|v| v.as_str().map(Into::into))
+                .collect();
+            let pacote = crate::pacote_papel::montar(&pecas_do_pai(pai), &dep, MAX_RESUMO_FORK);
+            format!(
+                "Contexto herdado da execução que delegou (resumo):\n\nPedido original:\n{}\n\n{}\n\n---\n\nSua tarefa:\n{}",
+                pedido_curto(&pai.tarefa),
+                pacote.texto,
+                tarefa
+            )
         } else {
             tarefa
         };
@@ -530,6 +546,49 @@ mod testes {
 /// 42.11: limite de caracteres do resumo herdado por um subagente em modo fork.
 pub const MAX_RESUMO_FORK: usize = 12_000;
 
+/// 76.8: as peças do pai para o pacote de um papel: um resultado de ferramenta por recibo
+/// curto (`r-xxxxxxxx`) ou, sem recibo, `#n` (a ordem dos resultados).
+fn pecas_do_pai(pai: &crate::Execucao) -> Vec<crate::pacote_papel::Peca> {
+    use zylos_pensar::conversa::{Mensagem, Parte};
+    let mut nomes = std::collections::HashMap::new();
+    let mut pecas = Vec::new();
+    for m in &pai.mensagens {
+        match m {
+            Mensagem::Assistente { chamadas, .. } => {
+                nomes.extend(chamadas.iter().map(|c| (c.id.as_str(), c.nome.as_str())));
+            }
+            Mensagem::ResultadoFerramenta {
+                id_chamada,
+                partes,
+                erro,
+            } => {
+                let mut id = format!("#{}", pecas.len() + 1);
+                let mut textos = Vec::new();
+                for p in partes {
+                    let Parte::Texto { texto } = p else { continue };
+                    match texto.strip_prefix(crate::recibos::MARCA) {
+                        Some(recibo) => id = recibo.trim().to_string(),
+                        None => textos.push(texto.as_str()),
+                    }
+                }
+                let texto = textos.join("\n");
+                pecas.push(crate::pacote_papel::Peca {
+                    id,
+                    titulo: nomes
+                        .get(id_chamada.as_str())
+                        .unwrap_or(&"ferramenta")
+                        .to_string(),
+                    parcial: crate::pacote_papel::eh_parcial(&texto),
+                    texto,
+                    erro: *erro,
+                });
+            }
+            _ => {}
+        }
+    }
+    pecas
+}
+
 /// 42.11: monta um resumo do contexto da execução que delega, para um subagente
 /// em modo fork começar com o histórico (cortado) em vez da conversa limpa.
 pub fn resumo_para_fork(pai: &crate::Execucao, max: usize) -> String {
@@ -538,6 +597,13 @@ pub fn resumo_para_fork(pai: &crate::Execucao, max: usize) -> String {
 
 /// O pedido original entra até este tamanho (o resto do resumo precisa caber em `max`).
 const MAX_PEDIDO_FORK: usize = 4_000;
+
+fn pedido_curto(tarefa: &str) -> std::borrow::Cow<'_, str> {
+    match tarefa.char_indices().nth(MAX_PEDIDO_FORK) {
+        Some((i, _)) => format!("{}…", &tarefa[..i]).into(),
+        None => tarefa.into(),
+    }
+}
 
 /// 42.11: monta o resumo puro a partir do pedido original e das mensagens.
 pub fn resumo_de(
@@ -572,13 +638,8 @@ pub fn resumo_de(
         s
     }
 
-    let tarefa_curta: String;
-    let tarefa = if tarefa.chars().count() > MAX_PEDIDO_FORK {
-        tarefa_curta = tarefa.chars().take(MAX_PEDIDO_FORK).collect::<String>() + "…";
-        tarefa_curta.as_str()
-    } else {
-        tarefa
-    };
+    let tarefa = pedido_curto(tarefa);
+    let tarefa = tarefa.as_ref();
     let mut linhas = Vec::new();
     for m in mensagens {
         match m {

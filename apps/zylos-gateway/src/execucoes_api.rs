@@ -2184,6 +2184,7 @@ async fn montar(
         .com_governanca(Arc::new(governanca))
         .com_segredos(segredos_da_execucao(tenant, &cofre))
         .com_politica_http(pronto.bot.agente.http.clone())
+        .com_limites_do_bot(Limites::default().com_bot(&pronto.bot.agente.limites))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.seguranca.recibos.clone())
         .com_deposito_ccr(st.deposito_ccr.clone())
@@ -3569,6 +3570,8 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             }
             Ok(m) => {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
+                // A queda anula as aprovações antigas (76.1).
+                zylos_agente::retomada_fixa::descartar_aprovacoes(&mut e);
                 if let (Some(p), EstadoExecucao::AguardandoAprovacao) =
                     (st.seguranca.caixa.clone(), e.estado)
                 {

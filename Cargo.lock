@@ -19146,6 +19146,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -19162,6 +19163,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "tracing-subscriber",
+ "windows 0.61.3",
  "windows-sys 0.59.0",
  "xcap",
  "zip",
@@ -19395,6 +19397,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "sqlx",
+ "sysinfo",
  "tempfile",
  "texting_robots",
  "thiserror 2.0.21",
@@ -20234,6 +20237,7 @@ dependencies = [
 name = "zylos-terminais"
 version = "1.0.0"
 dependencies = [
+ "hex",
  "portable-pty",
  "regex",
  "serde",

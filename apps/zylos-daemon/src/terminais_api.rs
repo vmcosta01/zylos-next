@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::task;
-use zylos_terminais::{Gerente, Info, Pedido};
+use zylos_terminais::{Gerente, Info, Pedido, Resultado};
 
 /// Teto de bytes por leitura da saída.
 const MAX_LEITURA: usize = 1024 * 1024;
@@ -96,6 +96,13 @@ struct CorpoEntrada {
 }
 
 #[derive(Deserialize)]
+struct CorpoRodar {
+    comando: String,
+    #[serde(default)]
+    prazo_s: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct CorpoTamanho {
     linhas: u16,
     colunas: u16,
@@ -109,6 +116,7 @@ pub fn rotas(e: EstadoTerminais) -> Router {
         .route("/terminais/:id/saida", get(saida))
         .route("/terminais/:id/entrada", post(entrada))
         .route("/terminais/:id/tamanho", post(tamanho))
+        .route("/terminais/:id/rodar", post(rodar))
         .with_state(e)
 }
 
@@ -205,6 +213,27 @@ async fn tamanho(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn rodar(
+    State(e): State<EstadoTerminais>,
+    Path(id): Path<String>,
+    Json(c): Json<CorpoRodar>,
+) -> Result<Json<Resultado>, Falha> {
+    if c.comando.len() > MAX_ENTRADA {
+        return Err(erro(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "comando passa de 64 KiB",
+        ));
+    }
+    let prazo_s = c.prazo_s.unwrap_or(60).clamp(1, 600);
+    let t = e.gerente.pegar(&id).ok_or_else(|| sem_terminal(&id))?;
+    let prazo = std::time::Duration::from_secs(prazo_s);
+    match task::spawn_blocking(move || t.rodar(&c.comando, prazo)).await {
+        Ok(Ok(r)) => Ok(Json(r)),
+        Ok(Err(msg)) => Err(erro(StatusCode::CONFLICT, msg)),
+        Err(e) => Err(interno(e)),
+    }
+}
+
 async fn fechar(
     State(e): State<EstadoTerminais>,
     Path(id): Path<String>,
@@ -253,6 +282,19 @@ mod testes {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn rodar_em_id_desconhecido_e_404() {
+        let app = rotas(estado());
+        let (s, _) = chamar(
+            &app,
+            "POST",
+            "/terminais/t-9/rodar",
+            Some(json!({"comando": "echo oi"})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
 
     #[test]

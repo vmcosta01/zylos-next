@@ -77,6 +77,7 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Editar::default()),
         Arc::new(Procurar::default()),
         Arc::new(Aplicar::default()),
+        Arc::new(crate::copiar::Copiar::default()),
     ]
 }
 
@@ -85,7 +86,7 @@ const RESERVADOS: [&str; 22] = [
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-fn nome_ok(nome: &str) -> Result<(), String> {
+pub(crate) fn nome_ok(nome: &str) -> Result<(), String> {
     let base = nome.split('.').next().unwrap_or("").to_ascii_lowercase();
     if RESERVADOS.contains(&base.as_str()) {
         return Err(format!("{nome:?} é um nome reservado do Windows"));

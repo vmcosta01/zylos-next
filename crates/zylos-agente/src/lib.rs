@@ -106,6 +106,7 @@ pub mod observacoes;
 pub mod origem_escolha;
 pub mod otimizador;
 pub mod pacote_git;
+pub mod pacote_papel;
 pub mod pedidos;
 pub mod pesquisa;
 pub mod piso_caminhos;
@@ -124,6 +125,7 @@ pub mod regras_versao;
 mod resumo;
 pub mod resumo_extrativo;
 pub mod retencao;
+pub mod retomada_fixa;
 pub mod revisor;
 pub mod rota_fluxo;
 pub mod roteador;
@@ -471,6 +473,7 @@ impl Execucao {
             fontes_lidas: Default::default(),
             leituras: Default::default(),
             alvos_aprovacao: Default::default(),
+            config_fixada: None,
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -653,6 +656,8 @@ pub struct Agente {
     modo_fila: fila::ModoFila,
     /// Compactações pedidas por `/compactar` (F37.6), por id de execução, com o foco.
     compactacoes: std::sync::Mutex<std::collections::HashMap<String, Option<String>>>,
+    /// Limites atuais do bot (76.1): só para apertar os da execução na retomada.
+    limites_do_bot: Option<Limites>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
@@ -791,6 +796,7 @@ impl Agente {
             coordenacao: None,
             orientacoes: Default::default(),
             modo_fila: Default::default(),
+            limites_do_bot: None,
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
@@ -1366,6 +1372,13 @@ impl Agente {
     /// com os ids e títulos das até 20 notas mais recentes do bot (pela barreira do F35.6).
     pub fn com_catalogo_memoria(mut self, ligado: bool) -> Self {
         self.catalogo_memoria = ligado;
+        self
+    }
+
+    /// Limites atuais do bot, para apertar os da execução na retomada (76.1). Só usado
+    /// em `seguir_do_checkpoint`.
+    pub fn com_limites_do_bot(mut self, l: Limites) -> Self {
+        self.limites_do_bot = Some(l);
         self
     }
 
@@ -2386,6 +2399,32 @@ impl Agente {
         cancelar: CancellationToken,
         caiu: bool,
     ) {
+        if caiu {
+            // Aprovação antiga não vale: a queda anula a liberação.
+            let caidas = retomada_fixa::descartar_aprovacoes(e);
+            if caidas > 0 {
+                let i = e.novo_passo(
+                    TipoPasso::Coordenacao,
+                    json!({"texto": format!("{caidas} aprovação(ões) descartada(s) pela queda")}),
+                );
+                e.fechar_passo(i);
+            }
+            if let Some(fixada) = e.config_fixada.clone() {
+                let agora = retomada_fixa::ConfigFixada::de(&*self.cerebro, &self.ferramentas);
+                if let Err(motivo) = fixada.conferir(&agora) {
+                    e.erro = Some(format!(
+                        "retomada recusada: {motivo}. Para continuar do ponto em que parou, \
+                         volte à configuração anterior ou bifurque a execução."
+                    ));
+                    self.terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
+                        .await;
+                    return;
+                }
+            }
+            if let Some(do_bot) = &self.limites_do_bot {
+                retomada_fixa::apertar(&mut e.limites, do_bot);
+            }
+        }
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
@@ -2874,6 +2913,13 @@ impl Agente {
     }
 
     async fn continuar(&self, e: &mut Execucao, cancelar: &CancellationToken) {
+        // Primeira volta: fixa provedor, modelo e o poder das ferramentas (76.1).
+        if e.config_fixada.is_none() {
+            e.config_fixada = Some(retomada_fixa::ConfigFixada::de(
+                &*self.cerebro,
+                &self.ferramentas,
+            ));
+        }
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
         let base = e.gasto.base_relogio();
@@ -5349,6 +5395,15 @@ impl Agente {
             let aprovacao = (!matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }))
                 .then(|| self.aprovacao_de(e, &c))
                 .flatten();
+            // F76.4: o recibo da aprovação volta junto com o resultado (quem, em que passo e o
+            // que exatamente foi aprovado; o hash esconde os argumentos).
+            if let (Some((passo, quem)), Some(p)) = (&aprovacao, self.ferramentas.perfil(&c.nome)) {
+                detalhe["aprovacao"] = json!({
+                    "passo": passo,
+                    "quem": quem,
+                    "assinatura_sha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(p.assinatura(&c.argumentos))),
+                });
+            }
             let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             let numero = e.passos[i].numero;
             // F25.1m: as imagens viram quadros do visor.
