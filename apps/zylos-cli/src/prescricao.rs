@@ -28,7 +28,10 @@ pub fn rodar(a: ArgsPrescricao, json: bool) -> anyhow::Result<()> {
                 Prazo::Anos(n) => format!("{n} ano(s)"),
                 Prazo::Dias(n) => format!("{n} dias"),
             };
-            println!("{}: {} — {prazo}, {}", r.id, r.nome, r.artigo);
+            println!(
+                "{}: {} — {prazo}, {}; conta {}",
+                r.id, r.nome, r.artigo, r.conta_de
+            );
         }
         return Ok(());
     };

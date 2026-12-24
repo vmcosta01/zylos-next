@@ -171,7 +171,7 @@ json!({
 "type": "object",
 "properties": {
 "listar_regras": {"type": "boolean"},
-"fatos": {"type": "object", "description": "regra (id), inicio, ciencia, ajuizamento (AAAA-MM-DD ou null), suspensoes [{causa, inicio, fim}], interrupcoes [{causa, data, ultimo_ato}]"}
+"fatos": {"type": "object", "description": "regra (id), inicio, ciencia, ajuizamento (AAAA-MM-DD ou null), suspensoes [{causa, inicio, fim}], interrupcoes [{causa, data, propositura, ultimo_ato}]; propositura é o dia em que a ação foi proposta"}
 },
 "additionalProperties": false
 }),
@@ -192,8 +192,8 @@ Efeito::Leitura,
                     PrazoRegra::Dias(n) => format!("{n} dia(s)"),
                 };
                 linhas.push_str(&format!(
-                    "{} — {} — {} — {}\n",
-                    r.id, r.nome, prazo, r.artigo
+                    "{} — {} — {} — {} — conta {}\n",
+                    r.id, r.nome, prazo, r.artigo, r.conta_de
                 ));
             }
             return Ok(Saida::texto(linhas));
