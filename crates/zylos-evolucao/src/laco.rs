@@ -408,6 +408,7 @@ mod testes {
                 passou: passa.contains(&caso.id),
                 tokens: 10,
                 pronto_sem_prova: false,
+                contaminada: false,
             })
         }
         async fn rodar_vazio(&self, _: &CasoAval) -> Result<Rodagem, AvaliadorIndisponivel> {
@@ -416,6 +417,7 @@ mod testes {
                 passou: true,
                 tokens: 10,
                 pronto_sem_prova: false,
+                contaminada: false,
             })
         }
     }

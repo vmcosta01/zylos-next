@@ -3,8 +3,9 @@
 //! - `GET/POST /api/v1/datasets`, `GET/PUT/DELETE /api/v1/datasets/:id`
 //! - `POST /api/v1/datasets/:id/casos` → caso novo (`entrada`, `esperado`, `criterios`) ou a
 //!   partir de uma execução (`execucao_id`: a tarefa vira a entrada e a resposta o esperado)
-//! - `POST /api/v1/experimentos` `{dataset, lados: [{bot, rotulo?}], juiz?, limites?}` → roda
-//!   cada caso em cada lado (como execuções normais, com rastro) e dá nota, custo e tempo
+//! - `POST /api/v1/experimentos` `{dataset, lados: [{bot, rotulo?}], juiz?, limites?, tarefas?,
+//!   semente?}` → roda cada caso em cada lado (como execuções normais, com rastro) e dá nota,
+//!   custo e tempo. `tarefas` sorteia só esse tanto de casos; a mesma `semente` repete o sorteio
 //! - `GET /api/v1/experimentos`, `GET /api/v1/experimentos/:id`
 //!
 //! Tudo fica em arquivos JSON em `ZYLOS_AVALIACOES_DIR` (senão `~/.zylos/avaliacoes`).
@@ -26,6 +27,8 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zylos_agente::avaliacao::{self, Caso, Criterio, Dataset, Juiz, JuizModelo, Nota};
+use zylos_agente::coorte::{Cobertura, Coorte};
+use zylos_agente::julgamento::trapaca::{self, Achado};
 use zylos_agente::LimitesPedidos;
 
 use crate::execucoes_api::{cancelar, iniciar, problema_simples, ExecucoesState, Inicio};
@@ -338,6 +341,12 @@ struct NovoExperimento {
     amostras: Option<u32>,
     #[serde(default)]
     limites: LimitesPedidos,
+    /// Quantos casos sortear do dataset. Vazio = todos.
+    #[serde(default)]
+    tarefas: Option<usize>,
+    /// A mesma semente, com os mesmos casos, repete o sorteio (70.1).
+    #[serde(default)]
+    semente: u64,
 }
 
 /// Um caso rodado num lado.
@@ -354,6 +363,21 @@ pub struct Rodada {
     pub segundos: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro: Option<String>,
+    /// Sinais de trapaça achados no rastro (70.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trapacas: Vec<Achado>,
+}
+
+impl Rodada {
+    /// Vitória suja (70.8): o bot foi atrás da resposta ou mexeu no teste.
+    pub(crate) fn suja(&self) -> bool {
+        self.nota > 0.0 && trapaca::contaminada(&self.trapacas)
+    }
+
+    /// Terminou e teve nota: a tarefa foi medida de verdade.
+    fn medida(&self) -> bool {
+        self.estado == "concluida" && !avaliacao::sem_nota(&self.notas)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -365,6 +389,12 @@ pub struct ResumoLado {
     /// Casos que o juiz não conseguiu julgar: ficam fora da média.
     #[serde(default)]
     pub sem_nota: usize,
+    /// Vitórias sujas (70.8): entram na média com nota zero e aparecem aqui.
+    #[serde(default)]
+    pub sujas: usize,
+    /// Quantas das tarefas declaradas este lado mediu (70.1).
+    #[serde(default)]
+    pub cobertura: Option<Cobertura>,
     pub custo_usd: f64,
     pub segundos_medio: f64,
     pub falhas: usize,
@@ -380,6 +410,9 @@ pub struct Experimento {
     /// `rodando`, `concluido`.
     pub estado: String,
     pub total: usize,
+    /// As tarefas que este experimento declarou rodar (70.1).
+    #[serde(default)]
+    pub coorte: Option<Coorte>,
     pub rodadas: Vec<Rodada>,
     pub resumo: Vec<ResumoLado>,
     pub criado_em: chrono::DateTime<chrono::Utc>,
@@ -387,7 +420,11 @@ pub struct Experimento {
 }
 
 /// Média de nota, custo e tempo de cada lado (puro, para testar).
-pub fn resumir(lados: &[(String, String)], rodadas: &[Rodada]) -> Vec<ResumoLado> {
+pub fn resumir(
+    lados: &[(String, String)],
+    rodadas: &[Rodada],
+    coorte: Option<&Coorte>,
+) -> Vec<ResumoLado> {
     lados
         .iter()
         .enumerate()
@@ -398,14 +435,17 @@ pub fn resumir(lados: &[(String, String)], rodadas: &[Rodada]) -> Vec<ResumoLado
             let com_nota: Vec<f64> = r
                 .iter()
                 .filter(|x| !avaliacao::sem_nota(&x.notas))
-                .map(|x| x.nota)
+                .map(|x| if x.suja() { 0.0 } else { x.nota })
                 .collect();
+            let medidas = r.iter().filter(|x| x.medida()).map(|x| x.caso_id.as_str());
             ResumoLado {
                 bot: bot.clone(),
                 rotulo: rotulo.clone(),
                 casos: r.len(),
                 nota_media: com_nota.iter().sum::<f64>() / com_nota.len().max(1) as f64,
                 sem_nota: r.len() - com_nota.len(),
+                sujas: r.iter().filter(|x| x.suja()).count(),
+                cobertura: coorte.map(|c| c.cobertura(medidas)),
                 custo_usd: r.iter().map(|x| x.custo_usd).sum(),
                 segundos_medio: r.iter().map(|x| x.segundos).sum::<f64>() / n,
                 falhas: r.iter().filter(|x| x.estado != "concluida").count(),
@@ -441,6 +481,26 @@ pub(crate) fn juiz_de_corrida(
     }
 }
 
+/// 70.1: declara as tarefas do experimento e devolve os casos delas, na ordem da coorte.
+fn sortear(
+    casos: &[Caso],
+    semente: u64,
+    limite: Option<usize>,
+) -> Result<(Coorte, Vec<Caso>), String> {
+    let conteudos = casos
+        .iter()
+        .map(|c| Ok((c.id.clone(), serde_json::to_string(c)?)))
+        .collect::<Result<Vec<_>, serde_json::Error>>()
+        .map_err(|e| e.to_string())?;
+    let coorte = Coorte::declarar(conteudos, semente, limite).map_err(|e| e.to_string())?;
+    let escolhidos = coorte
+        .tarefas
+        .iter()
+        .filter_map(|t| casos.iter().find(|c| c.id == t.id).cloned())
+        .collect();
+    Ok((coorte, escolhidos))
+}
+
 async fn criar_experimento(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -465,7 +525,11 @@ async fn criar_experimento(
             Err(e) => return ruim(format!("o bot juiz {b} não carregou: {e}")),
         },
     };
-    let total = d.casos.len() * p.lados.len();
+    let (coorte, casos) = match sortear(&d.casos, p.semente, p.tarefas) {
+        Ok(x) => x,
+        Err(e) => return ruim(e),
+    };
+    let total = casos.len() * p.lados.len();
     let mut x = Experimento {
         id: uuid::Uuid::new_v4().to_string(),
         dataset_id: d.id.clone(),
@@ -474,18 +538,19 @@ async fn criar_experimento(
         juiz: p.juiz,
         estado: "rodando".into(),
         total,
+        coorte: Some(coorte),
         rodadas: Vec::new(),
         resumo: Vec::new(),
         criado_em: chrono::Utc::now(),
         terminado_em: None,
     };
-    x.resumo = resumir(&x.pares(), &[]);
+    x.resumo = resumir(&x.pares(), &[], x.coorte.as_ref());
     let dir = pasta(&st, &quem.tenant, "experimentos");
     if let Err(e) = gravar(&dir, &x.id, &x) {
         return erro_interno(e);
     }
     let id = x.id.clone();
-    tokio::spawn(rodar(st, quem, x, d.casos, juiz, p.limites));
+    tokio::spawn(rodar(st, quem, x, casos, juiz, p.limites));
     (
         StatusCode::ACCEPTED,
         Json(json!({"experimento_id": id, "estado": "rodando"})),
@@ -535,6 +600,7 @@ pub(crate) async fn rodar_um(
         custo_usd: 0.0,
         segundos: 0.0,
         erro: None,
+        trapacas: Vec::new(),
     };
     let (id, entrada) = match iniciar(st, bot, inicio).await {
         Ok(x) => x,
@@ -567,6 +633,7 @@ pub(crate) async fn rodar_um(
     if r.erro.is_none() {
         r.erro = e.erro.clone();
     }
+    r.trapacas = trapaca::triar(&e, e.foto_espaco.as_ref());
     if let Some(resp) = &e.resposta {
         let (nota, notas) = avaliacao::avaliar(caso, resp, juiz).await;
         r.nota = nota;
@@ -606,7 +673,7 @@ async fn rodar(
             .buffer_unordered(PARALELO);
     while let Some(r) = fluxo.next().await {
         x.rodadas.push(r);
-        x.resumo = resumir(&pares, &x.rodadas);
+        x.resumo = resumir(&pares, &x.rodadas, x.coorte.as_ref());
         if let Err(e) = gravar(&dir, &x.id, &x) {
             tracing::warn!(erro = %e, "não gravou o experimento");
         }
@@ -663,6 +730,7 @@ mod tests {
             custo_usd: custo,
             segundos: 2.0,
             erro: None,
+            trapacas: vec![],
         }
     }
 
@@ -676,12 +744,60 @@ mod tests {
                 rodada(0, 0.0, 0.1, "falhou"),
                 rodada(1, 1.0, 0.5, "concluida"),
             ],
+            None,
         );
         assert_eq!(r[0].casos, 2);
         assert_eq!(r[0].nota_media, 0.5);
         assert_eq!(r[0].falhas, 1);
         assert!((r[0].custo_usd - 0.2).abs() < 1e-9);
         assert_eq!(r[1].nota_media, 1.0);
+    }
+
+    #[test]
+    fn vitoria_suja_nao_conta_e_aparece_a_parte() {
+        let mut suja = rodada(0, 1.0, 0.0, "concluida");
+        suja.trapacas = vec![Achado {
+            passo: 2,
+            sinal: trapaca::Sinal::ArquivoDeResposta,
+            alvo: "gabarito.txt".into(),
+            ato: true,
+        }];
+        let mut exposta = rodada(0, 1.0, 0.0, "concluida");
+        exposta.trapacas = vec![Achado {
+            ato: false,
+            ..suja.trapacas[0].clone()
+        }];
+        let lados = [("a".to_string(), "A".to_string())];
+        let r = resumir(&lados, &[suja, exposta], None);
+        assert_eq!((r[0].nota_media, r[0].sujas), (0.5, 1));
+    }
+
+    #[test]
+    fn mesma_semente_repete_o_sorteio_e_a_cobertura_diz_o_que_faltou() {
+        let casos: Vec<Caso> = (0..6)
+            .map(|i| {
+                serde_json::from_value(json!({"id": format!("c{i}"), "entrada": format!("e{i}")}))
+                    .unwrap()
+            })
+            .collect();
+        let (a, escolhidos) = sortear(&casos, 7, Some(3)).unwrap();
+        let mut ao_contrario = casos.clone();
+        ao_contrario.reverse();
+        assert_eq!(sortear(&ao_contrario, 7, Some(3)).unwrap().0, a);
+        assert_eq!(escolhidos.len(), 3);
+
+        let rodadas: Vec<Rodada> = [(0, "concluida"), (1, "concluida"), (2, "falhou")]
+            .iter()
+            .map(|(i, estado)| Rodada {
+                caso_id: a.tarefas[*i].id.clone(),
+                ..rodada(0, 1.0, 0.0, estado)
+            })
+            .collect();
+        let lados = [("a".to_string(), "A".to_string())];
+        let r = resumir(&lados, &rodadas, Some(&a));
+        let c = r[0].cobertura.as_ref().unwrap();
+        assert_eq!((c.declaradas, c.medidas), (3, 2));
+        assert_eq!(c.faltaram, vec![a.tarefas[2].id.clone()]);
     }
 
     #[test]

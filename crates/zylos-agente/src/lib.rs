@@ -51,6 +51,7 @@ pub mod contaminacoes;
 pub mod contexto;
 pub mod contrato;
 pub mod coordenacao;
+pub mod coorte;
 pub mod cuidadoso;
 pub mod decisao_forma;
 pub mod decisor_ponte;
@@ -92,6 +93,7 @@ pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
 pub mod juiz_imutavel;
+pub mod julgamento;
 pub mod legendas;
 pub mod leitor_offline;
 pub mod leituras;
@@ -467,6 +469,7 @@ impl Execucao {
             pai_id: None,
             worktree: None,
             contaminacoes: Vec::new(),
+            foto_espaco: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             categorias_abertas: Vec::new(),
@@ -2340,6 +2343,23 @@ impl Agente {
         e
     }
 
+    /// F70.7: guarda quais testes e respostas já existiam, antes do primeiro passo. Fora do
+    /// fio do runtime, porque percorre a pasta.
+    async fn fotografar_espaco(&self, e: &mut Execucao) {
+        if !e.passos.is_empty() {
+            return;
+        }
+        let Some(raiz) = self.pasta_da(e).filter(|p| p.is_dir()) else {
+            return;
+        };
+        let foto =
+            tokio::task::spawn_blocking(move || julgamento::trapaca::Foto::tirar(&raiz)).await;
+        match foto {
+            Ok(f) => e.foto_espaco = Some(f),
+            Err(erro) => tracing::warn!(%erro, "não fotografou o espaço de trabalho"),
+        }
+    }
+
     /// F25.1i: com `[programador] regras`, o `AGENTS.md`/`CLAUDE.md` da raiz do espaço entra
     /// no prompt de sistema (uma vez, no começo).
     fn ler_regras(&self, e: &mut Execucao) {
@@ -2368,6 +2388,7 @@ impl Agente {
         contaminacoes::juntar(&mut e.contaminacoes, &ligadas);
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
+        self.fotografar_espaco(e).await;
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
             self.recuperar_trabalho(e).await;
@@ -2839,6 +2860,10 @@ impl Agente {
 
         e.estado = estado;
         e.motivo_fim = Some(motivo);
+        if let Some(mut foto) = e.foto_espaco.take() {
+            foto.ficar_com_os_citados(e);
+            e.foto_espaco = Some(foto);
+        }
         if let Some(k) = &self.recibos {
             e.verificacao_recibos = Some(recibos::verificar(k, e, self.ferramentas.nomes()));
         }

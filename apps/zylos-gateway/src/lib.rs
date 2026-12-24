@@ -78,6 +78,7 @@ pub mod instantaneos_api;
 pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
+pub mod julgamento_api;
 pub mod linhagem_nos;
 pub mod link_assinado;
 pub mod livro;

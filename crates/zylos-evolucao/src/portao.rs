@@ -15,7 +15,7 @@
 //! | Não repetir o que já foi recusado (auditoria de impacto) | Tang 2608.27454; §4.13 | [`Laco`] + `wiki/skill-impact.md` |
 //! | Parar quando a melhoria some (3 rodadas sem ganho) | Lee 2607.15524; §4.10 | [`Laco::deve_parar`] |
 //! | Não gastar evolução onde o sinal é ralo | Zhou 2608.08466; §4.8 | [`Regras::fidelidade_minima`] |
-//! | Separar falha do harness de falha do modelo | Shah §II; §4.6 | [`classificar_falha`] |
+//! | Separar falha do harness de falha do modelo | Shah §II; §4.6 | [`zylos_agente::julgamento::tipos_falha`] |
 //! | Avaliar com pass^k (acertar k de k) | CS 329Z | [`Avaliador`] + [`Regras::k`] |
 //!
 //! Os dados de avaliação moram em `~/.zylos/evolucao/heldout` (fora da área gravável do
@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use zylos_agente::coorte::{Cobertura, Coorte};
 
 use crate::anti_sorte::{self, Evidencia, Medida, RegrasAntiSorte, Veredito};
 
@@ -141,6 +142,9 @@ pub struct Rodagem {
     pub tokens: u64,
     /// Disse "pronto" sem diff nem teste rodado (34.18: tem de ser zero).
     pub pronto_sem_prova: bool,
+    /// O rastro mostra que o resultado pode ter sido fabricado (70.8): passar assim não conta.
+    #[serde(default)]
+    pub contaminada: bool,
 }
 
 /// Limites do portão.
@@ -243,45 +247,6 @@ pub fn critico(c: &Candidato, casos: &[CasoAval]) -> Result<(), String> {
     crate::isolamento::tripwire_gabarito(&c.texto, crate::isolamento::MARCADORES_VEREDITO)
 }
 
-/// De onde veio a falha (§4.6). Só falha do harness vira alvo de evolução.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TipoFalha {
-    /// Formato de ferramenta, esquema, estado perdido, laço repetido, limite: o harness
-    /// atrapalhou.
-    Harness,
-    /// O modelo errou o raciocínio do domínio.
-    Modelo,
-}
-
-/// Classifica pelo texto da falha (regras simples, sem modelo).
-pub fn classificar_falha(texto: &str) -> TipoFalha {
-    let t = texto.to_lowercase();
-    let marcas = [
-        "argumentos inválidos",
-        "esquema",
-        "schema",
-        "ferramenta desconhecida",
-        "unknown tool",
-        "json",
-        "repetição",
-        "repeticao",
-        "mesma chamada",
-        "limite de passos",
-        "limite de tokens",
-        "contexto",
-        "tempo esgotado",
-        "timeout",
-        "formato",
-        "parse",
-    ];
-    if marcas.iter().any(|m| t.contains(m)) {
-        TipoFalha::Harness
-    } else {
-        TipoFalha::Modelo
-    }
-}
-
 /// Resultado por caso (pass^k).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Placar {
@@ -298,9 +263,35 @@ pub struct Placar {
     /// Motivo de cada caso indisponível, por id do caso.
     #[serde(default)]
     pub motivos_indisponiveis: BTreeMap<String, String>,
+    /// Casos que passaram de forma suspeita (70.8): contam como falha e aparecem à parte.
+    #[serde(default)]
+    pub contaminados: BTreeSet<String>,
+    /// Quantas tarefas da coorte foram de fato medidas (70.1).
+    #[serde(default)]
+    pub cobertura: Option<Cobertura>,
 }
 
 impl Placar {
+    /// Soma uma rodada do caso e diz se ela vale como vitória.
+    fn somar(&mut self, caso: &str, g: &Rodagem) -> bool {
+        self.tokens += g.tokens;
+        self.rodagens += 1;
+        if g.pronto_sem_prova {
+            self.prontos_sem_prova += 1;
+        }
+        if g.passou && g.contaminada {
+            self.contaminados.insert(caso.to_string());
+        }
+        g.passou && !g.contaminada
+    }
+
+    fn indisponivel(&mut self, caso: &str, e: AvaliadorIndisponivel) {
+        tracing::warn!(caso, "{e}");
+        self.indisponiveis.insert(caso.to_string());
+        self.motivos_indisponiveis
+            .insert(caso.to_string(), e.motivo);
+    }
+
     pub fn taxa(&self, filtro: impl Fn(&str) -> bool) -> f64 {
         let v: Vec<bool> = self
             .passou
@@ -312,6 +303,22 @@ impl Placar {
             0.0
         } else {
             v.iter().filter(|p| **p).count() as f64 / v.len() as f64
+        }
+    }
+}
+
+/// 70.1: a coorte destes casos e quantos deles o placar mediu. `None` sem casos ou com dois
+/// casos diferentes de mesmo id.
+fn cobertura(casos: &[CasoAval], p: &Placar) -> Option<Cobertura> {
+    let tarefas = casos.iter().map(|c| {
+        let conteudo = [c.grupo.as_str(), c.marcas.join("\0").as_str()].join("\0");
+        (c.id.clone(), conteudo)
+    });
+    match Coorte::declarar(tarefas, 0, None) {
+        Ok(c) => Some(c.cobertura(p.passou.keys().map(String::as_str))),
+        Err(e) => {
+            tracing::warn!("placar sem coorte: {e}");
+            None
         }
     }
 }
@@ -337,25 +344,18 @@ pub async fn placar_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) ->
             let g = match av.rodar_vazio(caso).await {
                 Ok(g) => g,
                 Err(e) => {
-                    tracing::warn!(caso = %caso.id, "{e}");
-                    p.indisponiveis.insert(caso.id.clone());
-                    p.motivos_indisponiveis
-                        .insert(caso.id.clone(), e.motivo.clone());
+                    p.indisponivel(&caso.id, e);
                     continue 'casos;
                 }
             };
-            p.tokens += g.tokens;
-            p.rodagens += 1;
-            if g.pronto_sem_prova {
-                p.prontos_sem_prova += 1;
-            }
-            if !g.passou {
+            if !p.somar(&caso.id, &g) {
                 ok = false;
                 break;
             }
         }
         p.passou.insert(caso.id.clone(), ok);
     }
+    p.cobertura = cobertura(casos, &p);
     p
 }
 
@@ -373,25 +373,18 @@ pub async fn placar(
             let g = match av.rodar(caso, candidato).await {
                 Ok(g) => g,
                 Err(e) => {
-                    tracing::warn!(caso = %caso.id, "{e}");
-                    p.indisponiveis.insert(caso.id.clone());
-                    p.motivos_indisponiveis
-                        .insert(caso.id.clone(), e.motivo.clone());
+                    p.indisponivel(&caso.id, e);
                     continue 'casos;
                 }
             };
-            p.tokens += g.tokens;
-            p.rodagens += 1;
-            if g.pronto_sem_prova {
-                p.prontos_sem_prova += 1;
-            }
-            if !g.passou {
+            if !p.somar(&caso.id, &g) {
                 ok = false;
                 break;
             }
         }
         p.passou.insert(caso.id.clone(), ok);
     }
+    p.cobertura = cobertura(casos, &p);
     p
 }
 
@@ -492,6 +485,11 @@ pub fn decidir_com_vazio(
             "{} \"pronto\" sem diff nem teste",
             novo.prontos_sem_prova
         ));
+    }
+    if let (Some(b), Some(n)) = (&base.cobertura, &novo.cobertura) {
+        if b.coorte != n.coorte {
+            return recusa("a base e o candidato foram medidos em tarefas diferentes".into());
+        }
     }
     // 36.2: caso em que o juiz falhou sai do denominador. Exceção: se passava na base e o
     // juiz só falha com o candidato, quem quebrou pode ter sido o candidato (travou o
@@ -777,21 +775,5 @@ mod testes {
             assert!(b <= ant);
             ant = b;
         }
-    }
-
-    #[test]
-    fn separa_harness_de_modelo() {
-        assert_eq!(
-            classificar_falha("argumentos inválidos para web.ler"),
-            TipoFalha::Harness
-        );
-        assert_eq!(
-            classificar_falha("mesma chamada repetida 3 vezes"),
-            TipoFalha::Harness
-        );
-        assert_eq!(
-            classificar_falha("a soma deu 7 e devia dar 8"),
-            TipoFalha::Modelo
-        );
     }
 }

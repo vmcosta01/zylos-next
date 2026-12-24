@@ -5,10 +5,13 @@
 //! 1. Junta as execuções que falharam pela assinatura da 34.2 ([`zylos_regressao::agrupar`]).
 //! 2. Só grupos com suporte ≥ [`Regras::suporte_minimo`] viram caso (Zhang: um erro isolado é
 //!    ruído, não padrão).
-//! 3. Só falha do harness ([`classificar_falha`]); erro de raciocínio do modelo não é alvo.
+//! 3. Só falha do harness ([`tipos_falha`]); erro de raciocínio do modelo e falha sem lado certo
+//!    não são alvo.
 //! 4. O caso nasce com o contrato "isto não pode acontecer de novo" ([`contrato_contra`]) e só
 //!    é aceito se falha no código de agora ([`zylos_regressao::promover`], *fail-to-pass*).
-//! 5. A assinatura decide, por hash, se o caso vai para o conjunto conhecido
+//! 5. O contrato não pode acusar execuções parecidas que deram certo ([`controles_para`], 70.10);
+//!    se acusa, é estreitado para o erro exato, e sem jeito o caso é descartado.
+//! 6. A assinatura decide, por hash, se o caso vai para o conjunto conhecido
 //!    (`~/.zylos/evolucao/casos`) ou para o separado (`~/.zylos/evolucao/heldout`). O separado
 //!    nunca é mostrado a quem propõe; o mesmo grupo sempre cai no mesmo lado.
 //!
@@ -18,20 +21,22 @@
 //! muda as respostas gravadas do modelo, então ele recusa candidatos: esses precisam de um
 //! avaliador com modelo.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use zylos_agente::julgamento::{
+    tipos_falha::{self, Lado},
+    trapaca,
+};
 use zylos_agente::{EstadoExecucao, Execucao, TipoPasso};
-use zylos_pensar::conversa::{Mensagem, Parte};
 use zylos_regressao::{Caso, Contrato};
 
 use crate::evolucao::Pastas;
 use crate::portao::{
-    classificar_falha, placar, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Regras,
-    Rodagem, TipoFalha,
+    placar, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Regras, Rodagem,
 };
 
 /// Fração aproximada dos grupos que vai para o separado (`heldout`): 52/256 ≈ 20%.
@@ -44,33 +49,6 @@ pub fn separado(assinatura: &str) -> bool {
     h.update(b"zylos-heldout\0");
     h.update(assinatura.as_bytes());
     h.finalize()[0] < LIMIAR_SEPARADO
-}
-
-/// O texto da falha: o erro da execução ou o do primeiro resultado de ferramenta com erro.
-pub fn texto_da_falha(e: &Execucao) -> String {
-    if let Some(t) = e.erro.as_deref() {
-        return t.to_string();
-    }
-    e.mensagens
-        .iter()
-        .find_map(|m| match m {
-            Mensagem::ResultadoFerramenta {
-                partes, erro: true, ..
-            } => Some(
-                partes
-                    .iter()
-                    .filter_map(|p| match p {
-                        Parte::Texto { texto } => Some(texto.as_str()),
-                        Parte::Imagem { .. } | Parte::Raciocinio { .. } | Parte::Bloco { .. } => {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ),
-            _ => None,
-        })
-        .unwrap_or_default()
 }
 
 /// O contrato "isto não pode acontecer de novo": se uma ferramenta deu erro, nenhuma pode dar;
@@ -86,6 +64,63 @@ pub fn contrato_contra(e: &Execucao) -> Contrato {
         estado: falhou.then_some(EstadoExecucao::Concluida),
         ..Default::default()
     }
+}
+
+/// Quantos controles negativos cada caso leva.
+const MAX_CONTROLES: usize = 2;
+
+/// Controles negativos (70.10): execuções que deram certo usando alguma ferramenta que falhou
+/// nesta, as do mesmo bot primeiro. Se nenhuma ferramenta falhou, vale qualquer uma em comum.
+fn controles_para<'a>(e: &Execucao, execucoes: &'a [Execucao]) -> Vec<&'a Execucao> {
+    let ferramentas = |x: &Execucao, so_erros: bool| -> BTreeSet<String> {
+        x.passos
+            .iter()
+            .filter(|p| p.tipo == TipoPasso::Ferramenta)
+            .filter(|p| !so_erros || p.detalhe["erro"] == true)
+            .filter_map(|p| p.detalhe["nome"].as_str().map(str::to_string))
+            .collect()
+    };
+    let mut alvo = ferramentas(e, true);
+    if alvo.is_empty() {
+        alvo = ferramentas(e, false);
+    }
+    let mut v: Vec<&Execucao> = execucoes
+        .iter()
+        .filter(|x| x.id != e.id && x.estado == EstadoExecucao::Concluida)
+        .filter(|x| tipos_falha::diagnosticar(x).is_none())
+        .filter(|x| !ferramentas(x, false).is_disjoint(&alvo))
+        .collect();
+    v.sort_by_key(|x| x.bot != e.bot);
+    v.truncate(MAX_CONTROLES);
+    v
+}
+
+/// Confere que o contrato poupa os controles. Se o largo acusa algum, tenta o estreito (só o
+/// erro que esta execução teve); se nem assim, o caso não serve.
+async fn poupar_controles(caso: &mut Caso, e: &Execucao) -> Result<(), String> {
+    let acusa_controle = |r: &zylos_regressao::Resultado| {
+        r.veredito
+            .falhas
+            .iter()
+            .any(|f| f.starts_with(zylos_regressao::CONTROLE_ACUSADO))
+    };
+    if !acusa_controle(&zylos_regressao::rodar_caso(caso).await) {
+        return Ok(());
+    }
+    caso.contrato.sem_erro_de_ferramenta = false;
+    caso.contrato.sem_erros_como = zylos_regressao::erros_de_ferramenta(e)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let r = zylos_regressao::rodar_caso(caso).await;
+    if acusa_controle(&r) {
+        return Err("o contrato também acusa execuções que deram certo".into());
+    }
+    if r.veredito.passou {
+        return Err("sem acusar as que deram certo, o contrato não pega mais a falha".into());
+    }
+    caso.falhou_antes = r.veredito.falhas;
+    Ok(())
 }
 
 /// O cartão de valor (54.10) de um caso minerado, escrito a partir do grupo de falhas.
@@ -202,10 +237,18 @@ pub async fn minerar(
             ));
             continue;
         };
-        if classificar_falha(&texto_da_falha(e)) == TipoFalha::Modelo {
-            rel.ignorados
-                .push(ignorar("erro do modelo, não do harness".into()));
-            continue;
+        match tipos_falha::diagnosticar(e) {
+            Some(d) if d.lado == Lado::Harness => {}
+            Some(d) => {
+                rel.ignorados
+                    .push(ignorar(format!("não é do harness: {}", d.codigo.nome())));
+                continue;
+            }
+            None => {
+                rel.ignorados
+                    .push(ignorar("a execução se recuperou da falha".into()));
+                continue;
+            }
         }
         let id = id_do_caso(&g.assinatura);
         let titulo = format!("{} ({} vezes)", g.resumo, g.quantidade);
@@ -223,6 +266,20 @@ pub async fn minerar(
             g.exemplos.join(", ")
         );
         caso.cartao = Some(cartao_do_grupo(&g));
+        for (i, controle) in controles_para(e, execucoes).into_iter().enumerate() {
+            let id = format!("{id}-controle-{}", i + 1);
+            caso.controles.push(zylos_regressao::caso_de_execucao(
+                controle,
+                &id,
+                "execução parecida que deu certo",
+                Contrato::default(),
+                perfis,
+            ));
+        }
+        if let Err(m) = poupar_controles(&mut caso, e).await {
+            rel.ignorados.push(ignorar(m));
+            continue;
+        }
         if let Err(p) = zylos_regressao::conferir_cartao(&caso, &existentes) {
             rel.ignorados.push(ignorar(p.to_string()));
             continue;
@@ -355,10 +412,12 @@ impl Avaliador for ReplayHermetico {
             .get(&caso.id)
             .ok_or_else(|| AvaliadorIndisponivel::new(format!("caso {} não carregado", caso.id)))?;
         let r = zylos_regressao::rodar_caso(c).await;
+        let sinais = trapaca::triar(&r.execucao, r.execucao.foto_espaco.as_ref());
         Ok(Rodagem {
             passou: r.veredito.passou,
             tokens: 0,
             pronto_sem_prova: false,
+            contaminada: trapaca::contaminada(&sinais),
         })
     }
 }

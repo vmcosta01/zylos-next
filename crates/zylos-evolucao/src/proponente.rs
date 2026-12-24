@@ -427,6 +427,7 @@ impl AvaliadorModelo {
             passou: passou_marcas && passou_juiz,
             tokens,
             pronto_sem_prova: false,
+            contaminada: false,
         })
     }
 }

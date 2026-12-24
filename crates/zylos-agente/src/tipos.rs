@@ -654,6 +654,10 @@ pub struct Execucao {
     /// F58.2: afrouxamentos que estiveram ligados nesta execução (só cresce). Vazio = selo verde.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
+    /// F70.7: os testes e os arquivos de resposta que já estavam na pasta antes do primeiro
+    /// passo. Sem isto não dá para saber se o bot mexeu num teste alheio ou num que ele criou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foto_espaco: Option<crate::julgamento::trapaca::Foto>,
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,

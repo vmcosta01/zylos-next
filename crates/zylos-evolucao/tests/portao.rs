@@ -37,6 +37,7 @@ impl Avaliador for Tabela {
             passou: passa,
             tokens: 100,
             pronto_sem_prova: false,
+            contaminada: c.is_some_and(|c| c.id == "cola"),
         })
     }
 }
@@ -82,6 +83,8 @@ fn tabela() -> Tabela {
     com.insert("ruim", ["a", "b"].into_iter().collect());
     // igual: não muda nada.
     com.insert("igual", ["a", "h1"].into_iter().collect());
+    // cola: passa em tudo, mas com o resultado fabricado.
+    com.insert("cola", ["a", "b", "h1", "h2"].into_iter().collect());
     Tabela {
         base: ["a", "h1"].into_iter().collect(),
         com,
@@ -108,6 +111,37 @@ async fn melhora_sem_regressao_entra_e_piora_no_heldout_sai() {
         .await
         .unwrap();
     assert!(matches!(d, Decisao::Recusado { motivo } if motivo.contains("ruído")));
+}
+
+/// 70.8: vitória suja não conta para o candidato e aparece à parte no placar.
+#[tokio::test]
+async fn vitoria_suja_nao_deixa_o_candidato_entrar() {
+    let r = Regras::default();
+    let t = tabela();
+    let cola = candidato("cola");
+    let (d, _, _) = avaliar(&t, &cola, &casos(), 3, &Laco::default(), &r)
+        .await
+        .unwrap();
+    assert!(matches!(d, Decisao::Recusado { .. }), "{d:?}");
+    let p = zylos_evolucao::portao::placar(&t, &casos(), Some(&cola), &r).await;
+    assert_eq!(p.contaminados.len(), 4);
+    assert!(p.passou.values().all(|ok| !ok));
+}
+
+/// 70.1: placares de tarefas diferentes não se comparam.
+#[tokio::test]
+async fn tarefas_diferentes_nao_se_comparam() {
+    let r = Regras::default();
+    let t = tabela();
+    let base = zylos_evolucao::portao::placar(&t, &casos(), None, &r).await;
+    let menos = &casos()[1..];
+    let bom = candidato("bom");
+    let novo = zylos_evolucao::portao::placar(&t, menos, Some(&bom), &r).await;
+    let d = decidir(&bom, menos, &base, &novo, "juiz", 3, &BTreeSet::new(), &r);
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.contains("tarefas diferentes")),
+        "{d:?}"
+    );
 }
 
 #[tokio::test]
@@ -257,6 +291,7 @@ impl Avaliador for JuizInstavel {
             passou,
             tokens: 10,
             pronto_sem_prova: false,
+            contaminada: false,
         })
     }
     fn execucao(&self) -> zylos_evolucao::portao::Execucao {
