@@ -240,13 +240,13 @@ impl Pc {
         let aba = adb::esperar("a aba Celular", LENTO, aba_celular).await?;
         adb::tocar_em(aba).await?;
         adb::tocar("Ligar o controle").await?;
-        // O serviço de acessibilidade e o teclado entram logo abaixo, sem reler a tela.
+        // O serviço de acessibilidade e o teclado entram logo abaixo, sem reler a tela; o `ime` só aceita o nome curto.
         adb::esperar_texto("Ligado, mas ainda falta", LENTO).await?;
         for linha in [
             format!("settings put secure enabled_accessibility_services {PACOTE}/{PACOTE}.ServicoAcessibilidade"),
             "settings put secure accessibility_enabled 1".into(),
-            format!("ime enable {PACOTE}/{PACOTE}.Teclado"),
-            format!("ime set {PACOTE}/{PACOTE}.Teclado"),
+            format!("ime enable {PACOTE}/.Teclado"),
+            format!("ime set {PACOTE}/.Teclado"),
             // O próprio app é sempre proibido aos bots.
             "input keyevent HOME".into(),
         ] {
