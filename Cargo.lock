@@ -18499,9 +18499,9 @@ dependencies = [
 
 [[package]]
 name = "zlib-rs"
-version = "0.6.8"
+version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"
@@ -18703,6 +18703,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing",
+ "zylos-processos",
 ]
 
 [[package]]
@@ -19449,6 +19450,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-planilha",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-repo-armadilha",
@@ -19949,6 +19951,7 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "chrono",
+ "jiff",
  "regex",
  "reqwest 0.12.28",
  "serde",
@@ -19997,6 +20000,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-processos"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "tracing",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "zylos-provado"
 version = "1.0.0"
 
@@ -20020,6 +20033,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-decisor",
+ "zylos-documentos",
  "zylos-egress",
  "zylos-panel",
  "zylos-provado",
@@ -20203,6 +20217,7 @@ dependencies = [
  "wasmtime-wasi",
  "windows-sys 0.59.0",
  "zylos-egress",
+ "zylos-processos",
 ]
 
 [[package]]

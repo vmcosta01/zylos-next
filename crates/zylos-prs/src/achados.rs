@@ -510,6 +510,26 @@ pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>)
     (ficam, termos)
 }
 
+/// F50.10: nada do que o revisor escreveu sai com um termo da lista geral (F45.7). O texto é
+/// trocado, e não o achado tirado: um bloqueador continua bloqueando.
+pub fn tirar_proibidos(
+    mut achados: Vec<Achado>,
+    lista: &zylos_documentos::proibidos::Lista,
+) -> Vec<Achado> {
+    if lista.vazia() {
+        return achados;
+    }
+    for texto in achados
+        .iter_mut()
+        .flat_map(|a| [&mut a.texto, &mut a.evidencia])
+    {
+        if !lista.conferir(texto).is_empty() {
+            *texto = "(texto tirado: tinha um termo da lista de proibidos do repositório)".into();
+        }
+    }
+    achados
+}
+
 /// 54.8: a resposta é deste pedido e deste estado do código? A primeira linha não vazia tem de
 /// ser `arvore: <hash>` (ou `árvore:`, sem diferenciar maiúsculas) com o hash pedido. Devolve o
 /// resto do texto, para [`ler_resposta`]. `esperada` vazia = nada a exigir.
@@ -546,8 +566,32 @@ fn linha_limpa(l: &str) -> &str {
     l.strip_prefix(['+', '-', ' ']).unwrap_or(l).trim()
 }
 
+/// Menos letras que isto (sem espaço) só vale como linha inteira: `}` está em todo lugar.
+const MINIMO_DO_TRECHO: usize = 8;
+
+/// A citação está em `palheiro`, em linhas seguidas. O revisor costuma citar só um pedaço da
+/// linha (defeito 83): a primeira linha citada pode ser o fim da de verdade, a última o começo, e
+/// uma citação de uma linha só pode ser um trecho do meio.
 fn em_sequencia(agulha: &[&str], palheiro: &[&str]) -> bool {
-    !agulha.is_empty() && palheiro.windows(agulha.len()).any(|j| j == agulha)
+    if agulha.is_empty() {
+        return false;
+    }
+    if palheiro.windows(agulha.len()).any(|j| j == agulha) {
+        return true;
+    }
+    let letras = |l: &&str| l.chars().filter(|c| !c.is_whitespace()).count();
+    if agulha.iter().map(letras).sum::<usize>() < MINIMO_DO_TRECHO {
+        return false;
+    }
+    match agulha {
+        [so] => palheiro.iter().any(|l| l.contains(so)),
+        [primeira, meio @ .., ultima] => palheiro.windows(agulha.len()).any(|j| {
+            j[0].ends_with(primeira)
+                && j[1..j.len() - 1] == *meio
+                && j[j.len() - 1].starts_with(ultima)
+        }),
+        [] => false,
+    }
 }
 
 /// 54.7: confere a âncora (arquivo e linha) e a citação (evidência literal) de cada achado que
@@ -1023,6 +1067,32 @@ mod testes {
     }
 
     #[test]
+    fn termo_da_lista_geral_nao_sai_no_achado() {
+        let lista = zylos_documentos::proibidos::Lista::ler("Fulana de Tal\n");
+        let entrada = vec![
+            ach(
+                Gravidade::Bloqueador,
+                "src/a.rs",
+                1,
+                "let x = 1;",
+                "chave da FULANA de tal",
+            ),
+            ach(
+                Gravidade::Maior,
+                "src/a.rs",
+                2,
+                "let y = 2;",
+                "falta conferir",
+            ),
+        ];
+        let ficam = tirar_proibidos(entrada, &lista);
+        assert_eq!(ficam.len(), 2);
+        assert!(!ficam[0].texto.to_lowercase().contains("fulana"));
+        assert_eq!(ficam[0].evidencia, "let x = 1;");
+        assert_eq!(ficam[1].texto, "falta conferir");
+    }
+
+    #[test]
     fn tirar_bajulacao_tira_so_o_detalhe_elogioso() {
         let (ficam, termos) = tirar_bajulacao(vec![
             achado_texto(Gravidade::Detalhe, "Ótimo trabalho, parabéns!"),
@@ -1083,7 +1153,7 @@ mod testes {
 
     #[test]
     fn ancorar_confere_a_citacao_no_arquivo_ou_no_diff() {
-        let diff = "+    let x = 1;\n-let y = 2;\n contexto\n";
+        let diff = "+    let x = 1;\n-let y = 2;\n let velho = 1;\n contexto\n";
         let arqs = ["src/a.rs".to_string()];
         let nada = |_: &str| None;
         for ev in [
@@ -1091,6 +1161,9 @@ mod testes {
             "+    let x = 1;",
             "let y = 2;",
             "```\nlet x = 1;\n```",
+            // Só um pedaço da linha, e duas linhas começando no meio da primeira (defeito 83).
+            "t velho = 1",
+            "velho = 1;\n contexto",
         ] {
             let (m, _) = ancorar(
                 vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, ev, "x")],
@@ -1106,6 +1179,10 @@ mod testes {
             diff,
             &nada,
         );
+        assert_eq!(d[0].1, Recusa::CitacaoInexistente);
+        // Um pedaço curto demais está em todo lugar: não prova nada.
+        let curto = vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, "= 1;", "x")];
+        let (_, d) = ancorar(curto, &arqs, diff, &nada);
         assert_eq!(d[0].1, Recusa::CitacaoInexistente);
         // Fora de ordem não vale.
         let (_, d) = ancorar(

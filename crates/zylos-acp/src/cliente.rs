@@ -19,6 +19,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, watch};
 
+use zylos_processos::arvore::{self, Arvore};
+
 use crate::fichas::FichaAgente;
 use crate::rpc::{Conexao, ErroRpc, Tratador};
 use crate::{MotivoFim, VERSAO_PROTOCOLO};
@@ -81,7 +83,32 @@ pub struct ClienteAcp {
     conexao: Conexao,
     /// O resultado do `initialize` (capacidades, `authMethods`, `agentInfo`).
     pub info: Value,
-    filho: Option<Child>,
+    filho: Option<Processo>,
+}
+
+/// Um processo e tudo o que ele abriu: soltar ou matar leva os netos junto (defeito 97: o `npx`
+/// morria e o agente que ele abriu continuava vivo).
+struct Processo {
+    filho: Child,
+    arvore: Option<Arvore>,
+}
+
+impl Processo {
+    fn abrir(c: &mut Command) -> std::io::Result<Processo> {
+        arvore::preparar(c);
+        let filho = c.kill_on_drop(true).spawn()?;
+        let arvore = Arvore::prender(&filho)
+            .inspect_err(|e| tracing::warn!("não deu para prender os filhos do processo: {e}"))
+            .ok();
+        Ok(Processo { filho, arvore })
+    }
+
+    async fn matar(&mut self) {
+        if let Some(a) = &self.arvore {
+            a.matar();
+        }
+        let _ = self.filho.kill().await;
+    }
 }
 
 impl ClienteAcp {
@@ -134,11 +161,11 @@ impl ClienteAcp {
             .current_dir(ficha.pasta.as_deref().unwrap_or(pasta))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        let mut filho = c.spawn().map_err(|e| {
+            .stderr(Stdio::piped());
+        let mut processo = Processo::abrir(&mut c).map_err(|e| {
             ErroRpc::interno(format!("não deu para abrir o agente {}: {e}", ficha.nome))
         })?;
+        let filho = &mut processo.filho;
         let entrada = filho
             .stdin
             .take()
@@ -160,7 +187,7 @@ impl ClienteAcp {
             });
         }
         let mut c = Self::conectar(saida, entrada, anfitriao).await?;
-        c.filho = Some(filho);
+        c.filho = Some(processo);
         Ok(c)
     }
 
@@ -245,10 +272,10 @@ impl ClienteAcp {
             .map(|_| ())
     }
 
-    /// Fecha o agente (mata o processo, se for filho).
+    /// Fecha o agente (mata o processo e o que ele abriu, se for filho).
     pub async fn fechar(mut self) {
-        if let Some(mut f) = self.filho.take() {
-            let _ = f.kill().await;
+        if let Some(mut p) = self.filho.take() {
+            p.matar().await;
         }
     }
 }
@@ -490,19 +517,18 @@ impl Anfitriao for AnfitriaoPasta {
                 };
                 let limite = p["outputByteLimit"].as_u64().unwrap_or(1 << 20) as usize;
                 let mut c = Command::new(comando);
+                crate::limpar_ambiente(&mut c, &[]);
                 c.args(&args)
                     .current_dir(&cwd)
                     .stdin(Stdio::null())
                     .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .kill_on_drop(true);
+                    .stderr(Stdio::piped());
                 for e in p["env"].as_array().into_iter().flatten() {
                     if let (Some(n), Some(v)) = (e["name"].as_str(), e["value"].as_str()) {
                         c.env(n, v);
                     }
                 }
-                let mut filho = c
-                    .spawn()
+                let mut processo = Processo::abrir(&mut c)
                     .map_err(|e| ErroRpc::interno(format!("{comando}: {e}")))?;
                 let _ = self.eventos.send(Recebido::Comando {
                     comando: std::iter::once(comando.to_string())
@@ -515,11 +541,13 @@ impl Anfitriao for AnfitriaoPasta {
                 let (tx_matar, rx_matar) = tokio::sync::oneshot::channel::<()>();
                 let mut leitores = Vec::new();
                 for fluxo in [
-                    filho
+                    processo
+                        .filho
                         .stdout
                         .take()
                         .map(|s| Box::new(s) as Box<dyn AsyncRead + Unpin + Send>),
-                    filho
+                    processo
+                        .filho
                         .stderr
                         .take()
                         .map(|s| Box::new(s) as Box<dyn AsyncRead + Unpin + Send>),
@@ -552,9 +580,15 @@ impl Anfitriao for AnfitriaoPasta {
                 }
                 tokio::spawn(async move {
                     let status = tokio::select! {
-                        s = filho.wait() => s.ok(),
-                        _ = rx_matar => { let _ = filho.kill().await; filho.wait().await.ok() }
+                        s = processo.filho.wait() => s.ok(),
+                        _ = rx_matar => {
+                            processo.matar().await;
+                            processo.filho.wait().await.ok()
+                        }
                     };
+                    // Um neto que ficou segura a saída aberta e o fim nunca chegaria.
+                    tokio::time::sleep(arvore::FECHO_ORFAOS).await;
+                    drop(processo);
                     for l in leitores {
                         let _ = l.await;
                     }
@@ -642,6 +676,40 @@ impl Anfitriao for AnfitriaoPasta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Defeito 97: fechar mata também o que o agente abriu.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn matar_leva_os_netos() {
+        let d = tempfile::tempdir().unwrap();
+        let arq = d.path().join("pid");
+        let mut c = Command::new("sh");
+        c.args(["-c", "sleep 300 & echo $! > \"$0\"; wait"])
+            .arg(&arq);
+        let mut p = Processo::abrir(&mut c).unwrap();
+        let ler = || {
+            std::fs::read_to_string(&arq)
+                .ok()
+                .filter(|t| t.ends_with('\n'))
+        };
+        let mut neto = ler();
+        while neto.is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            neto = ler();
+        }
+        let status = format!("/proc/{}/stat", neto.unwrap().trim());
+        // Morto e ainda não recolhido fica como zumbi ("Z").
+        let vivo = || std::fs::read_to_string(&status).is_ok_and(|t| !t.contains(") Z "));
+        assert!(vivo());
+        p.matar().await;
+        for _ in 0..100 {
+            if !vivo() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("o neto continuou vivo");
+    }
 
     #[test]
     fn opcoes_por_tipo() {

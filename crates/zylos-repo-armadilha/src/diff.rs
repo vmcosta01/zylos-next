@@ -185,6 +185,12 @@ fn eh_configuracao(c: &str) -> bool {
     let baixo = c.to_lowercase();
     let partes: Vec<&str> = baixo.split('/').collect();
     let ultimo = partes.last().copied().unwrap_or_default();
+    // O registro da reprodução de um defeito é exigido no próprio PR do conserto (54.16).
+    if let [".zylos", "reproducao", arquivo] = partes[..] {
+        if arquivo.ends_with(".json") {
+            return false;
+        }
+    }
     partes[..partes.len().saturating_sub(1)]
         .iter()
         .any(|p| matches!(*p, ".cargo" | ".git" | ".zylos"))
@@ -495,6 +501,10 @@ mod testes {
     fn git_dentro_de_pasta_e_configuracao_mas_gitignore_nao() {
         assert!(eh_configuracao("sub/.git"));
         assert!(eh_configuracao(".zylos/ganchos.toml"));
+        assert!(!eh_configuracao(".zylos/reproducao/conserto-1.json"));
+        assert!(eh_configuracao(".zylos/reproducao/x.toml"));
+        assert!(eh_configuracao(".zylos/reproducao/sub/x.json"));
+        assert!(eh_configuracao("a/.zylos/reproducao/x.json"));
         assert!(eh_configuracao("a/.gitattributes"));
         assert!(!eh_configuracao(".gitignore"));
         assert!(!eh_configuracao("docs/cargo.md"));

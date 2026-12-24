@@ -152,8 +152,24 @@ pub fn do_texto(texto: &str) -> Codigo {
     if t.contains("tempo esgotado") || t.contains("timeout") || t.contains("timed out") {
         return Codigo::TempoEsgotado;
     }
-    if t.contains("limite de passos") {
+    // O erro de verdade diz a conta: "chegou ao limite de 2 passos" (do #545, que corrigia o
+    // mesmo caso no classificador antigo do portão, trocado por este na F70).
+    let limite_de = |unidade: &str| {
+        let palavras: Vec<&str> = t.split_whitespace().collect();
+        palavras.windows(4).any(|j| {
+            j[..2] == ["limite", "de"]
+                && j[2].starts_with(|c: char| c.is_ascii_digit())
+                && j[3].starts_with(unidade)
+        })
+    };
+    if limite_de("segundos") {
+        return Codigo::TempoEsgotado;
+    }
+    if t.contains("limite de passos") || limite_de("passos") {
         return Codigo::LimiteDePassos;
+    }
+    if limite_de("tokens") {
+        return Codigo::ContextoPerdido;
     }
     if t.contains("mesma chamada") || t.contains("repetição") || t.contains("repeticao") {
         return Codigo::RepeticaoSemSaida;
@@ -331,6 +347,20 @@ mod testes {
     fn passo_ferramenta(e: &mut Execucao, detalhe: serde_json::Value) {
         let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
         e.fechar_passo(i);
+    }
+
+    /// A mensagem real do limite traz o número no meio ("limite de 2 passos").
+    #[test]
+    fn limite_com_numero_no_meio() {
+        assert_eq!(
+            do_texto("chegou ao limite de 2 passos sem terminar"),
+            Codigo::LimiteDePassos
+        );
+        assert_eq!(do_texto("limite de 30 segundos"), Codigo::TempoEsgotado);
+        assert_eq!(
+            do_texto("passou do limite de crédito do cliente"),
+            Codigo::Desconhecida
+        );
     }
 
     /// Erro recuperado não é apontado.

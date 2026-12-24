@@ -21,7 +21,7 @@ exceto = ["zylos-decisor"]
 [[regra]]
 nome = "guarda-nao-depende-do-cerebro"
 motivo = "sandbox, aprovação, ganchos, escudo e registros de auditoria precisam valer mesmo que o laço do agente mude; o agente usa as guardas, nunca o contrário"
-de = ["zylos-sandbox", "zylos-egress", "zylos-approval", "zylos-ganchos", "zylos-risco-comando", "zylos-agent-shield", "zylos-vault", "zylos-audit-log", "zylos-evidence-ledger"]
+de = ["zylos-sandbox", "zylos-processos", "zylos-egress", "zylos-approval", "zylos-ganchos", "zylos-risco-comando", "zylos-agent-shield", "zylos-vault", "zylos-audit-log", "zylos-evidence-ledger"]
 nao_pode = ["zylos-agente", "zylos-pensar", "zylos-ferramentas", "zylos-evolucao", "zylos-gateway"]
 
 [[regra]]

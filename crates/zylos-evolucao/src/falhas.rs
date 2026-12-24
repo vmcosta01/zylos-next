@@ -197,6 +197,7 @@ mod testes {
             falas,
             chamadas_ok: 1,
             concluida: true,
+            skills: vec![],
         }
     }
 

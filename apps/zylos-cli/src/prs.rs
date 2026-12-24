@@ -279,7 +279,7 @@ fn pasta() -> PathBuf {
 
 fn token() -> Result<String> {
     arquivo::token(&|k| std::env::var(k).ok())
-        .context("defina ZYLOS_GITHUB_TOKEN com um token do GitHub")
+        .context("defina ZYLOS_PRS_GITHUB_TOKEN com um token do GitHub")
 }
 
 fn ler_config() -> Result<ConfigArquivo> {
@@ -664,6 +664,7 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         abertos: Vec::new(),
         instrucoes,
         conteudos,
+        proibidos: ler_disco(zylos_prs::revisao::PROIBIDOS).unwrap_or_default(),
     };
     let (autor, _) = revisor.parecer(Papel::Autor, &pedido).await;
     let (auditor, _) = revisor.parecer(Papel::Auditor, &pedido).await;

@@ -418,8 +418,9 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
         return;
     };
     let op = zylos_ferramentas::repositorio::OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok());
-    let Some(token) = op.token.as_deref() else {
-        tracing::warn!("porta do GitHub sem token (ZYLOS_GITHUB_TOKEN)");
+    let token = crate::prs_api::token_github();
+    let Some(token) = token.as_deref() else {
+        tracing::warn!("porta do GitHub sem token (ZYLOS_PRS_GITHUB_TOKEN)");
         return;
     };
     let mut estado = carregar_estado();

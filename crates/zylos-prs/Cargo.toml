@@ -10,6 +10,7 @@ description = "37.1: o zylos cuida dos próprios PRs (fila de merge em lotes com
 zylos-decisor = { workspace = true }
 chrono = { workspace = true }
 zylos-panel = { workspace = true }
+zylos-documentos = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-provado = { workspace = true }
 zylos-repo-armadilha = { workspace = true }

@@ -366,9 +366,15 @@ pub(crate) async fn rodar_jsonl(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    zylos_processos::arvore::preparar(&mut cmd);
     let mut filho = cmd
         .spawn()
         .map_err(|e| format!("não deu para iniciar o agente: {e}"))?;
+    // Solta em qualquer saída daqui (até com a tarefa abortada) e leva os netos: a CLI abre
+    // outros programas, que continuavam vivos (defeito 97).
+    let arvore = zylos_processos::arvore::Arvore::prender(&filho)
+        .inspect_err(|e| tracing::warn!("não deu para prender os filhos do agente: {e}"))
+        .ok();
     let stdout = filho.stdout.take().ok_or("sem stdout do agente")?;
     let mut stderr = filho.stderr.take().ok_or("sem stderr do agente")?;
     let erro_tarefa = tokio::spawn(async move {
@@ -412,6 +418,8 @@ pub(crate) async fn rodar_jsonl(
         return Err(e);
     }
     let status = tokio::time::timeout(Duration::from_secs(10), filho.wait()).await;
+    // Um neto vivo segura a saída de erro aberta, e a linha de baixo esperaria por ele.
+    drop(arvore);
     let erro_saida = erro_tarefa.await.unwrap_or_default();
     match status {
         Ok(Ok(s)) if s.success() => Ok(res),
@@ -434,24 +442,24 @@ pub(crate) async fn rodar_jsonl(
     }
 }
 
-/// `<programa> --version` (até 10 s). `None` = não achou ou não respondeu.
-pub(crate) async fn versao(programa: &str) -> Result<String, String> {
+/// A primeira linha de um comando de versão (até 10 s). Erro = não achou ou não respondeu.
+pub(crate) async fn versao(programa: &str, args: &[&str]) -> Result<String, String> {
     let mut c = Command::new(programa);
-    c.arg("--version")
+    c.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     let saida = tokio::time::timeout(Duration::from_secs(10), c.output())
         .await
-        .map_err(|_| "não respondeu ao --version em 10 s".to_string())?
+        .map_err(|_| "não respondeu em 10 s".to_string())?
         .map_err(|e| e.to_string())?;
     let t = String::from_utf8_lossy(&saida.stdout);
     let t = t.lines().next().unwrap_or("").trim().to_string();
     if saida.status.success() && !t.is_empty() {
         Ok(t)
     } else {
-        Err(format!("--version saiu com {}", saida.status))
+        Err(format!("saiu com {}", saida.status))
     }
 }
 

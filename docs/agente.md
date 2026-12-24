@@ -319,6 +319,8 @@ cabecalhos = { Authorization = "Bearer ..." }
 efeitos = { apagar_tudo = "irreversivel" }   # efeito por ferramenta
 ```
 
+O programa de um servidor local não herda as chaves do zylos: recebe só o básico do sistema (`PATH`, pasta do usuário, idioma, proxy). A chave de que ele precisa vai declarada, como em `env = { NOME_DA_CHAVE = "..." }`.
+
 Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem aprovação. O servidor que não conecta aparece com a falha em `GET /api/v1/mcp/servidores` e não derruba os outros.
 
 | Rota | O que faz |

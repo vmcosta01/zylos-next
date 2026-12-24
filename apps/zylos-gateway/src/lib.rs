@@ -521,6 +521,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     if apis > 0 {
         tracing::info!(apis, "APIs importadas ligadas");
     }
+    for aviso in execucoes_api::avisos_dos_ganchos(&estado_execucoes.cfg.pasta_bots) {
+        tracing::warn!("{aviso}");
+    }
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {

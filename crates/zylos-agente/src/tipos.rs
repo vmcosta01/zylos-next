@@ -743,6 +743,9 @@ pub struct Execucao {
     /// rodam nem com aprovação; ficam no checkpoint.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// Chamadas cujos argumentos um gancho trocou; o modelo é avisado junto do resultado.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub trocadas_gancho: std::collections::BTreeSet<String>,
     /// F40.7: chamadas sensíveis negadas pela declaração de risco (faltou ou veio inválida) ou
     /// pelo juiz limpo (id → texto para o modelo). Não rodam nem com aprovação.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

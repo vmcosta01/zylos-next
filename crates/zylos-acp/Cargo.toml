@@ -15,6 +15,7 @@ tokio = { workspace = true }
 tokio-util = "0.7"
 async-trait = "0.1"
 toml = "0.8"
+zylos-processos = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

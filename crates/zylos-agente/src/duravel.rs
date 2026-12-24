@@ -38,6 +38,18 @@ pub enum ErroBanco {
     OutroTenant(String),
 }
 
+/// O que o resumo do mês precisa de uma execução gravada.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contadores {
+    pub id: String,
+    pub bot: String,
+    pub conversa: Option<String>,
+    /// RFC 3339.
+    pub criada_em: String,
+    pub tarefa: String,
+    pub custo_usd: f64,
+}
+
 pub struct Banco {
     conn: Mutex<Connection>,
 }
@@ -222,6 +234,33 @@ impl Banco {
             v.push((id, custo));
         }
         Ok(v)
+    }
+
+    /// Os contadores de cada execução do tenant criada desde `desde`, inclusive das que já
+    /// saíram da memória ("Meu mês", F47.7).
+    pub fn contadores_desde(
+        &self,
+        tenant: &str,
+        desde: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<Contadores>, ErroBanco> {
+        let c = self.conn();
+        let mut q = c.prepare(
+            "SELECT id, bot, conversa_id, criada_em, json_extract(corpo_json, '$.tarefa'),
+                    json_extract(corpo_json, '$.gasto.custo_usd')
+             FROM execucoes
+             WHERE tenant = ?1 AND criada_em >= ?2 AND json_valid(corpo_json)",
+        )?;
+        let linhas = q.query_map(params![tenant, desde.to_rfc3339()], |r| {
+            Ok(Contadores {
+                id: r.get(0)?,
+                bot: r.get(1)?,
+                conversa: r.get(2)?,
+                criada_em: r.get(3)?,
+                tarefa: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                custo_usd: r.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+            })
+        })?;
+        Ok(linhas.collect::<Result<_, _>>()?)
     }
 
     /// Já há uma execução gravada com este id (de qualquer tenant)?
@@ -875,6 +914,25 @@ mod tests {
             .concluir(&k, &Ok(zylos_ferramentas::Saida::texto("ok")))
             .unwrap();
         assert_eq!(ver(), ("concluido", false));
+    }
+
+    #[test]
+    fn contadores_leem_o_corpo_do_tenant_no_periodo() {
+        let b = Banco::em_memoria().unwrap();
+        for (tenant, custo) in [("t1", Some(1.5)), ("t1", None), ("t2", Some(9.0))] {
+            let mut e = execucao();
+            e.tenant = tenant.into();
+            e.gasto.custo_usd = custo;
+            b.salvar(&e).unwrap();
+        }
+        let agora = chrono::Utc::now();
+        let ontem = agora - chrono::Duration::days(1);
+        let v = b.contadores_desde("t1", ontem).unwrap();
+        assert_eq!(v.len(), 2);
+        assert!(v.iter().all(|c| c.bot == "b" && c.tarefa == "t"));
+        assert_eq!(v.iter().map(|c| c.custo_usd).sum::<f64>(), 1.5);
+        let amanha = agora + chrono::Duration::days(1);
+        assert!(b.contadores_desde("t1", amanha).unwrap().is_empty());
     }
 
     #[test]

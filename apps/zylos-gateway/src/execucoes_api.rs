@@ -1575,6 +1575,10 @@ struct PedidoExecutar {
     /// Entrega declarada (F38.9): arquivos que precisam existir para a execução concluir.
     #[serde(default)]
     entrega: Option<Vec<String>>,
+    /// O texto foi montado por um programa (a CLI resumindo uma pasta), não por uma pessoa: não
+    /// tenta adivinhar o comando ou o fluxo que ele pede.
+    #[serde(default)]
+    texto_pronto: bool,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1846,6 +1850,24 @@ pub fn ajustar_para_pasta_real(
         }
     }
     ferramentas
+}
+
+/// O que há de errado nos `ganchos.toml` geral e dos bots, para o dono saber já na subida (um
+/// arquivo inválido só aparecia na primeira execução).
+pub(crate) fn avisos_dos_ganchos(pasta_bots: &std::path::Path) -> Vec<String> {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let ap = match zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa)) {
+        Ok(ap) => ap,
+        Err(e) => return vec![e],
+    };
+    let bots = std::fs::read_dir(pasta_bots)
+        .into_iter()
+        .flatten()
+        .flatten();
+    let fontes: Vec<_> = std::iter::once(casa.join("ganchos.toml"))
+        .chain(bots.map(|b| b.path().join("ganchos.toml")))
+        .collect();
+    zylos_ganchos::Ganchos::carregar(&fontes, &ap).1
 }
 
 /// Os ganchos aprovados que valem para o bot: `<dados>/ganchos.toml`,
@@ -3736,6 +3758,19 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         }
         Err(_) => return 0,
     };
+    let pais: std::collections::HashMap<String, String> = gravadas
+        .iter()
+        .filter_map(|g| Some((g.execucao.id.clone(), g.execucao.pai_id.clone()?)))
+        .collect();
+    // A conversa a que a execução pertence: um subagente para junto com ela.
+    let raiz = |id: &str| {
+        let subir = |id: &&str| pais.get(*id).map(String::as_str);
+        std::iter::successors(Some(id), subir)
+            .take(9)
+            .last()
+            .unwrap_or(id)
+            .to_string()
+    };
     let mut retomadas = 0;
     for g in gravadas {
         let mut e = g.execucao;
@@ -3752,6 +3787,22 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         let prof = profundidade(st, &e);
         // Conversa de projeto: volta com as ferramentas de projeto, a cópia git e o vigia.
         let religada = crate::coordenador::religar(st, &e);
+        let recusa = interrompida
+            .then(|| crate::coordenador::recusa_de_quem_pediu(st, &e.tenant, &raiz(&e.id)))
+            .flatten();
+        if let Some(motivo) = recusa {
+            e.estado = EstadoExecucao::Falhou;
+            e.erro = Some(format!("não continuou depois do reinício: {motivo}"));
+            if let Some(b) = &st.banco {
+                let _ = b.salvar(&e);
+            }
+            let entrada = Arc::new(Entrada::nova(e, None, st.banco.clone(), g.eventos));
+            st.guardar(entrada.id.clone(), entrada.clone());
+            if let Some(r) = religada {
+                crate::coordenador::seguir(r, entrada);
+            }
+            continue;
+        }
         let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
         match montar(
             st,
@@ -4380,7 +4431,11 @@ async fn post_executar(
     // um prompt de servidor ou um comando salvo traz.
     // Sem barra, o pedido em linguagem natural também é reconhecido: o texto da pessoa fica
     // como está e a nota (o que foi entendido + roteiro) vai para o fim do prompt de sistema.
-    let (tarefa, entendido) = crate::fluxos::reconhecer(pedido.tarefa);
+    let (tarefa, entendido) = if pedido.texto_pronto {
+        (pedido.tarefa, None)
+    } else {
+        crate::fluxos::reconhecer(pedido.tarefa)
+    };
     let nota_entendido = entendido
         .as_ref()
         .map(|e| crate::fluxos::nota_de_sistema(e, &tarefa));
@@ -4413,7 +4468,10 @@ async fn post_executar(
     }
     // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
     // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
-    let tarefa = if tarefa.trim_start().starts_with('/') || crate::intencao::desligado() {
+    let tarefa = if pedido.texto_pronto
+        || tarefa.trim_start().starts_with('/')
+        || crate::intencao::desligado()
+    {
         tarefa
     } else {
         let (pasta_bots, bot, tenant) =
@@ -4483,7 +4541,8 @@ async fn post_executar(
         }
     };
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
-    let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
+    let estilo = pedido.estilo.as_deref();
+    let mut tarefa = match crate::interruptores::com_estilo_ou_mod(tarefa, estilo).await {
         Ok(t) => t,
         Err(motivo) => {
             return problema_simples(
@@ -4746,25 +4805,52 @@ async fn get_previsao(
 }
 
 impl ExecucoesState {
-    /// Os contadores das execuções que `quem` pode ver, no fuso dado ("Meu mês", F47.7).
+    /// Os contadores das execuções que `quem` pode ver desde `desde`, no fuso dado ("Meu mês",
+    /// F47.7): as da memória, que estão mais em dia, e as do banco que já saíram dela.
     pub(crate) fn registros_para_resumo(
         &self,
         quem: &Identidade,
         fuso: &chrono::FixedOffset,
+        desde: chrono::DateTime<chrono::Utc>,
     ) -> Vec<crate::meu_mes::Registro> {
-        self.execucoes
-            .iter()
-            .filter_map(|kv| {
-                let e = kv.value().execucao.lock().ok()?;
-                quem.pode_ver(&e.tenant).then(|| crate::meu_mes::Registro {
+        let mut por_id = std::collections::HashMap::new();
+        if let Some(b) = &self.banco {
+            let guardadas = b
+                .contadores_desde(&quem.tenant, desde)
+                .unwrap_or_else(|erro| {
+                    tracing::warn!(%erro, "resumo só com as execuções da memória");
+                    Vec::new()
+                });
+            for c in guardadas {
+                let Ok(quando) = chrono::DateTime::parse_from_rfc3339(&c.criada_em) else {
+                    continue;
+                };
+                let r = crate::meu_mes::Registro {
+                    quando: quando.with_timezone(fuso),
+                    bot: c.bot,
+                    conversa: c.conversa,
+                    tarefa: c.tarefa,
+                    custo_usd: c.custo_usd,
+                };
+                por_id.insert(c.id, r);
+            }
+        }
+        for kv in self.execucoes.iter() {
+            let Ok(e) = kv.value().execucao.lock() else {
+                continue;
+            };
+            if quem.pode_ver(&e.tenant) {
+                let r = crate::meu_mes::Registro {
                     quando: e.criada_em.with_timezone(fuso),
                     bot: e.bot.clone(),
                     conversa: e.conversa_id.clone(),
                     tarefa: e.tarefa.clone(),
                     custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
-                })
-            })
-            .collect()
+                };
+                por_id.insert(e.id.clone(), r);
+            }
+        }
+        por_id.into_values().collect()
     }
 }
 
