@@ -267,6 +267,38 @@ pub(crate) async fn git_ok(
     }
 }
 
+/// O git do Windows entra numa junção como se fosse pasta comum: o commit levaria arquivos de
+/// fora do projeto (defeito 102). Confere no disco o que o `git add` pegaria.
+async fn recusar_juncoes(
+    pasta: &Path,
+    raiz: &Path,
+    alvos: &[&str],
+    ctx: &Contexto,
+) -> Result<(), ErroFerramenta> {
+    use zylos_repo_armadilha::diff::{conferir_no_disco, Truque};
+    let mut args = vec!["ls-files", "-z", "-o", "-m", "--exclude-standard", "--"];
+    args.extend(alvos);
+    let nomes: Vec<String> = git_ok(pasta, raiz, &args, ctx)
+        .await?
+        .split('\0')
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .collect();
+    let juncoes: Vec<String> = conferir_no_disco(pasta, &nomes)
+        .into_iter()
+        .filter(|a| a.truque == Truque::Juncao)
+        .map(|a| a.caminho)
+        .collect();
+    if juncoes.is_empty() {
+        return Ok(());
+    }
+    Err(ErroFerramenta::falhou(format!(
+        "commit recusado: {} é um atalho de pasta (junção) e o git levaria arquivos de fora do \
+         projeto. Tire o atalho, ponha-o no .gitignore ou diga em `arquivos` só o que é do projeto.",
+        juncoes.join(", ")
+    )))
+}
+
 /// Raiz do repositório que contém `pasta`, se houver (sem sair do espaço).
 pub(crate) async fn repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> Option<PathBuf> {
     let r = rodar(
@@ -493,12 +525,14 @@ impl Ferramenta for Commit {
         } else {
             false
         };
-        let mut add = vec!["add", "-A", "--"];
-        if arquivos.is_empty() {
-            add.push(".");
+        let alvos: Vec<&str> = if arquivos.is_empty() {
+            vec!["."]
         } else {
-            add.extend(arquivos.iter().map(String::as_str));
-        }
+            arquivos.iter().map(String::as_str).collect()
+        };
+        recusar_juncoes(&pasta, &raiz, &alvos, ctx).await?;
+        let mut add = vec!["add", "-A", "--"];
+        add.extend(alvos);
         git_ok(&pasta, &raiz, &add, ctx).await?;
         // Com `arquivos`, só eles entram: o que outra conversa já preparou na mesma pasta
         // continua no índice. Durante um merge o git recusa commit parcial.
@@ -1154,6 +1188,37 @@ mod testes_armadilha {
 
         let achado = raiz_git_ate(&fora, raiz);
         assert_eq!(achado, None);
+    }
+
+    /// Defeito 102: a junção do Windows é seguida pelo `git add`.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn commit_nao_leva_arquivo_de_fora_por_uma_juncao() {
+        let d = tempfile::tempdir().unwrap();
+        let (projeto, fora) = (d.path().join("projeto"), d.path().join("fora"));
+        fs::create_dir_all(&projeto).unwrap();
+        fs::create_dir_all(&fora).unwrap();
+        fs::write(fora.join("alheio.txt"), "x").unwrap();
+        fs::write(projeto.join("meu.txt"), "x").unwrap();
+        let feito = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([projeto.join("atalho"), fora.clone()])
+            .output()
+            .unwrap();
+        assert!(feito.status.success(), "{feito:?}");
+        let ctx = Contexto {
+            id_execucao: "t".into(),
+            pasta_trabalho: Some(projeto.clone()),
+            ..Default::default()
+        };
+        let commit = Commit::default();
+        let e = commit
+            .executar(json!({"mensagem": "tudo"}), &ctx)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("junção"), "{e}");
+        let so_meu = json!({"mensagem": "só o meu", "arquivos": ["meu.txt"]});
+        assert!(commit.executar(so_meu, &ctx).await.is_ok());
     }
 
     #[test]
