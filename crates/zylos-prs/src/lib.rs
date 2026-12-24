@@ -25,6 +25,7 @@
 //! - [`triagem_autor`] e [`laco`]: o autor tria cada achado (consertar, contestar, escalar,
 //!   recusar; nunca rebaixa) e o laço para em 2 rodadas limpas ou pergunta ao Victor (F50.3/50.4).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
+//! - [`ci_parado`]: CI que fica na fila sem começar (79.2): prazo, cancelamento e aviso.
 
 #![forbid(unsafe_code)]
 
@@ -34,6 +35,7 @@ pub mod auditavel;
 pub mod aviso;
 pub mod carimbo;
 pub mod ci;
+pub mod ci_parado;
 pub mod ciclo;
 pub mod concessao;
 pub mod conflitos;

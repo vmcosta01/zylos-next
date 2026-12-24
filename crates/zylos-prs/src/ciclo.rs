@@ -188,6 +188,10 @@ pub struct Config {
     /// 54.16: PR de conserto do próprio zylos precisa de `.zylos/reproducao/<ramo>.json`.
     #[serde(default = "padrao_sim")]
     pub exigir_reproducao: bool,
+    /// 79.2: minutos que um CI pode ficar na fila sem começar antes de ser cancelado e rodado
+    /// de novo uma vez; vencendo outra vez, vira aviso. 0 desliga.
+    #[serde(default = "padrao_prazo_ci_fila")]
+    pub prazo_ci_fila_min: u32,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -219,6 +223,9 @@ fn padrao_por_autor() -> usize {
 }
 fn padrao_teto() -> f64 {
     2.0
+}
+fn padrao_prazo_ci_fila() -> u32 {
+    120
 }
 
 impl Config {
@@ -287,6 +294,9 @@ pub struct Relatorio {
     /// Falhas da máquina do CI (não do código), com o check e o motivo.
     #[serde(default)]
     pub ambiente: Vec<(u64, String)>,
+    /// 79.2: CI parado na fila sem começar, com o número do PR (0 = master) e o texto.
+    #[serde(default)]
+    pub ci_parado: Vec<(u64, String)>,
     /// PRs cujo commit novo só mudou carimbo e herdaram o verde do anterior (54.11).
     #[serde(default)]
     pub verde_reusado: Vec<u64>,
@@ -343,6 +353,13 @@ impl Relatorio {
             l.push(format!(
                 "#{pr}: falha do ambiente de CI, não do código ({m})."
             ));
+        }
+        for (pr, m) in &self.ci_parado {
+            l.push(if *pr == 0 {
+                format!("master: {m}.")
+            } else {
+                format!("#{pr}: {m}.")
+            });
         }
         for (pr, m) in &self.rodados_de_novo {
             l.push(format!("#{pr}: rodei de novo o CI ({m})."));
@@ -551,7 +568,7 @@ async fn rodar_dentro(
     } = amb;
 
     conferir_master(forja, &mut *repo, estado, cfg, &mut r).await;
-    congelar_se_master_vermelho(forja, avisos, estado, cfg, &mut r).await;
+    congelar_se_master_vermelho(forja, avisos, estado, cfg, agora, &mut r).await;
 
     let mut prs = match forja.prs_abertos().await {
         Ok(p) => p,
@@ -560,6 +577,23 @@ async fn rodar_dentro(
             return r;
         }
     };
+    let master_sha = forja.sha_principal().await.ok();
+    let mut shas_vivos: BTreeSet<String> = prs.iter().map(|p| p.sha.clone()).collect();
+    if let Some(m) = &master_sha {
+        shas_vivos.insert(m.clone());
+    }
+    if master_sha.is_some() {
+        estado.ci_parado.retain(|k, _| {
+            k.split(':')
+                .next()
+                .is_some_and(|sha| shas_vivos.contains(sha))
+        });
+        estado.canceladas.retain(|k| {
+            k.split(':')
+                .next()
+                .is_some_and(|sha| shas_vivos.contains(sha))
+        });
+    }
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
     medir(forja, estado, &prs, agora).await;
     triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
@@ -595,6 +629,10 @@ async fn rodar_dentro(
         };
         match situacao(&checks) {
             SituacaoCi::SemChecks | SituacaoCi::Rodando => {
+                vigiar_fila_do_ci(
+                    forja, avisos, estado, cfg, pr.numero, &pr.sha, &checks, agora, &mut r,
+                )
+                .await;
                 if !so_carimbo(forja, estado, cfg, pr).await {
                     r.esperando_ci.push(pr.numero);
                     continue;
@@ -608,12 +646,18 @@ async fn rodar_dentro(
                         EstadoCheck::Vermelho | EstadoCheck::Cancelado | EstadoCheck::TempoEsgotado
                     )
                 });
+                let mut repetidas: BTreeSet<u64> = BTreeSet::new();
                 for c in vermelhos {
                     let log = forja.log_check(c).await.ok().flatten();
                     let falha = ci::classificar(c, log.as_deref());
                     let chave = ci::chave_rerun(&pr.sha, c);
                     match ci::acao(c, &falha, estado.reruns.contains(&chave)) {
                         Acao::RodarDeNovo { execucao, motivo } => {
+                            // Um pedido repete todos os checks que falharam na execução.
+                            if repetidas.contains(&execucao) {
+                                estado.reruns.insert(chave);
+                                continue;
+                            }
                             if !cfg.simular {
                                 if let Err(e) = forja.rodar_de_novo(execucao).await {
                                     r.erros
@@ -621,6 +665,7 @@ async fn rodar_dentro(
                                     continue;
                                 }
                             }
+                            repetidas.insert(execucao);
                             estado.reruns.insert(chave);
                             r.rodados_de_novo.push((pr.numero, motivo));
                         }
@@ -1289,6 +1334,76 @@ async fn so_carimbo(forja: &dyn Forja, estado: &Estado, cfg: &Config, pr: &Pr) -
     }
 }
 
+/// 79.2: vigia os checks na fila sem começar; cancela e repete uma vez, depois avisa.
+async fn vigiar_fila_do_ci(
+    forja: &dyn Forja,
+    avisos: &dyn Avisos,
+    estado: &mut Estado,
+    cfg: &Config,
+    numero: u64,
+    sha: &str,
+    checks: &[crate::modelo::Check],
+    agora: &str,
+    r: &mut Relatorio,
+) {
+    for grupo in crate::ci_parado::grupos(checks) {
+        let ja_repetida = match grupo.0 {
+            Some(e) => estado
+                .canceladas
+                .contains(&crate::ci_parado::chave(sha, Some(e))),
+            None => false,
+        };
+        match crate::ci_parado::passo(
+            &mut estado.ci_parado,
+            sha,
+            &grupo,
+            agora,
+            cfg.prazo_ci_fila_min,
+            ja_repetida,
+        ) {
+            crate::ci_parado::Passo::Esperar => {}
+            crate::ci_parado::Passo::Cancelar { execucao, nome } => {
+                if !cfg.simular {
+                    if let Err(e) = forja.cancelar(execucao).await {
+                        r.erros
+                            .push(format!("#{}: não cancelei o CI na fila: {e}", numero));
+                        continue;
+                    }
+                }
+                estado
+                    .canceladas
+                    .insert(crate::ci_parado::chave(sha, Some(execucao)));
+                r.ci_parado.push((
+                    numero,
+                    format!(
+     "«{nome}» passou {} min na fila sem começar; cancelei e vou rodar de novo uma vez",
+  cfg.prazo_ci_fila_min
+ ),
+                ));
+            }
+            crate::ci_parado::Passo::Avisar { nome } => {
+                let chave = format!("{numero}:{sha}:ci-parado:{nome}");
+                if estado.avisar_uma_vez(chave) && !cfg.simular {
+                    let texto = if numero == 0 {
+                        format!(
+    "O CI do master não começou (check «{nome}» na fila há mais de {} min). Não é teste reprovado, é falta de máquina no GitHub/runner; nada entra sem ele.",
+   cfg.prazo_ci_fila_min
+  )
+                    } else {
+                        format!(
+   "O CI do #{numero} não começou (check «{nome}» na fila há mais de {} min). Não é teste reprovado, é falta de máquina no GitHub/runner; nada entra sem ele.",
+ cfg.prazo_ci_fila_min
+ )
+                    };
+                    avisos.avisar(&Aviso::texto(texto)).await;
+                }
+                r.ci_parado
+                    .push((numero, format!("{nome} não começou na fila")));
+            }
+        }
+    }
+}
+
 /// 54.14: se o master está vermelho por uma falha real (não passageira nem da máquina do CI),
 /// a fila congela e avisa uma vez por commit; quando ele volta ao verde, avisa que destravou.
 /// Sem conseguir ler o master, não congela: o teste do lote já confere o master de novo.
@@ -1297,6 +1412,7 @@ async fn congelar_se_master_vermelho(
     avisos: &dyn Avisos,
     estado: &mut Estado,
     cfg: &Config,
+    agora: &str,
     r: &mut Relatorio,
 ) {
     let Ok(sha) = forja.sha_principal().await else {
@@ -1308,6 +1424,7 @@ async fn congelar_se_master_vermelho(
     let mut motivo = None;
     match situacao(&checks) {
         SituacaoCi::Vermelho => {
+            let mut repetidas: BTreeSet<u64> = BTreeSet::new();
             for c in checks.iter().filter(|c| {
                 matches!(
                     c.estado,
@@ -1325,8 +1442,12 @@ async fn congelar_se_master_vermelho(
                         motivo = Some(format!("{}: {m}", c.nome));
                         break;
                     }
+                    // Um pedido repete todos os checks que falharam na execução.
                     Acao::RodarDeNovo { execucao, .. } => {
-                        if !cfg.simular && forja.rodar_de_novo(execucao).await.is_ok() {
+                        let repetida = repetidas.contains(&execucao)
+                            || (!cfg.simular && forja.rodar_de_novo(execucao).await.is_ok());
+                        if repetida {
+                            repetidas.insert(execucao);
                             estado.reruns.insert(chave);
                         }
                     }
@@ -1336,6 +1457,7 @@ async fn congelar_se_master_vermelho(
         }
         // Rodando: mantém como está até o CI do master terminar.
         SituacaoCi::Rodando | SituacaoCi::SemChecks => {
+            vigiar_fila_do_ci(forja, avisos, estado, cfg, 0, &sha, &checks, agora, r).await;
             if let Some(antigo) = &estado.congelada {
                 r.congelada = Some(format!("esperando o CI do master depois de {antigo}"));
             }
@@ -1520,6 +1642,7 @@ mod tests {
             carimbar_no_merge: false,
             triagem_diaria: false,
             exigir_reproducao: true,
+            prazo_ci_fila_min: 120,
         }
     }
 
@@ -1725,6 +1848,8 @@ mod testes_trem {
         arquivos: Vec<ArquivoMudado>,
         merges: Mutex<Vec<u64>>,
         comentarios: Mutex<Vec<(u64, String)>>,
+        cancelados: Mutex<Vec<u64>>,
+        repetidos: Mutex<Vec<u64>>,
     }
 
     #[async_trait]
@@ -1744,7 +1869,12 @@ mod testes_trem {
         async fn log_check(&self, c: &Check) -> Result<Option<String>, ErroForja> {
             Ok(self.logs.get(&c.id).cloned())
         }
-        async fn rodar_de_novo(&self, _e: u64) -> Result<(), ErroForja> {
+        async fn rodar_de_novo(&self, e: u64) -> Result<(), ErroForja> {
+            self.repetidos.lock().unwrap().push(e);
+            Ok(())
+        }
+        async fn cancelar(&self, e: u64) -> Result<(), ErroForja> {
+            self.cancelados.lock().unwrap().push(e);
             Ok(())
         }
         async fn marcar_pronto(&self, _n: u64) -> Result<(), ErroForja> {
@@ -1889,6 +2019,7 @@ mod testes_trem {
             carimbar_no_merge: false,
             triagem_diaria: false,
             exigir_reproducao: true,
+            prazo_ci_fila_min: 120,
         }
     }
 
@@ -1907,6 +2038,15 @@ mod testes_trem {
     }
 
     async fn rodada(f: &ForjaFalsa, estado: &mut Estado, av: &AvisosFalsos) -> Relatorio {
+        rodada_em(f, estado, av, "2026-12-12T03:00:00Z").await
+    }
+
+    async fn rodada_em(
+        f: &ForjaFalsa,
+        estado: &mut Estado,
+        av: &AvisosFalsos,
+        agora: &str,
+    ) -> Relatorio {
         let mut repo = RepoVerde;
         let amb = Ambiente {
             forja: f,
@@ -1916,7 +2056,7 @@ mod testes_trem {
             revisor: &SemRevisor,
             revisao: None,
         };
-        rodar(amb, estado, &config(), "2026-12-12T03:00:00Z").await
+        rodar(amb, estado, &config(), agora).await
     }
 
     fn base() -> ForjaFalsa {
@@ -2181,6 +2321,52 @@ mod testes_trem {
         let r = rodada(&f, &mut e, &av).await;
         assert_eq!(r.verde_reusado, vec![1]);
         assert_eq!(r.mesclados, vec![1]);
+    }
+
+    #[tokio::test]
+    async fn ci_na_fila_cancela_repete_e_avisa() {
+        let mut f = base();
+        f.checks
+            .insert("p1".into(), vec![check(2, "Testes", EstadoCheck::NaFila)]);
+        let mut e = com_sim("p1");
+        let av = AvisosFalsos::default();
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T03:00:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert!(r.mesclados.is_empty());
+        assert!(f.cancelados.lock().unwrap().is_empty());
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T05:01:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(*f.cancelados.lock().unwrap(), vec![102]);
+        assert_eq!(r.ci_parado.len(), 1);
+        // Check cancelado: repete uma vez.
+        f.checks.insert(
+            "p1".into(),
+            vec![check(2, "Testes", EstadoCheck::Cancelado)],
+        );
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T05:06:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(*f.repetidos.lock().unwrap(), vec![102]);
+        // Check novo (id maior, mesma execução) na fila: não cancela de novo.
+        let novo = Check {
+            execucao: Some(102),
+            ..check(3, "Testes", EstadoCheck::NaFila)
+        };
+        f.checks.insert("p1".into(), vec![novo]);
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T05:10:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(*f.cancelados.lock().unwrap(), vec![102]);
+        // Vencido de novo: avisa.
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T07:11:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert_eq!(av.0.lock().unwrap().len(), 1);
+        assert!(av.0.lock().unwrap()[0].contains("não começou"));
+        // Nada novo depois.
+        let r = rodada_em(&f, &mut e, &av, "2026-12-12T09:30:00Z").await;
+        assert!(r.ci_vermelho.is_empty());
+        assert!(r.mesclados.is_empty());
+        assert_eq!(*f.cancelados.lock().unwrap(), vec![102]);
+        assert_eq!(*f.repetidos.lock().unwrap(), vec![102]);
+        assert_eq!(av.0.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
