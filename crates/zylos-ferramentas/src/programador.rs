@@ -93,6 +93,7 @@ pub(crate) async fn rodar(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let _ = zylos_egress::ambiente_filho::proteger(c.as_std_mut(), ctx.pasta_trabalho.as_deref());
     let filho = c
         .spawn()
         .map_err(|e| ErroFerramenta::falhou(format!("não deu para rodar o comando: {e}")))?;
@@ -115,7 +116,7 @@ pub(crate) async fn rodar(
 }
 
 pub(crate) fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new("git");
+    let mut c = Command::new(zylos_egress::programa_fixo::comando("git"));
     let sem_hooks = raiz.join(".zylos").join("sem-hooks");
     c.current_dir(pasta)
         .env("GIT_TERMINAL_PROMPT", "0")

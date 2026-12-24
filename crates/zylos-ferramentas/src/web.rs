@@ -5,7 +5,7 @@
 //! metadados de nuvem (proteção contra SSRF), inclusive depois de cada redirecionamento, e
 //! fixa o IP resolvido na conexão (sem troca de DNS no meio). Respeita `robots.txt`.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -58,36 +58,9 @@ impl OpcoesWeb {
 }
 
 /// Endereço que não deve ser alcançado a partir de conteúdo vindo do modelo.
+/// A lista é uma só: a do proxy de saída.
 pub fn endereco_proibido(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4_proibido(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return v4_proibido(v4);
-            }
-            let s = v6.segments();
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // fc00::/7 local único
-                || (s[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
-                || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254) // metadados AWS IPv6
-        }
-    }
-}
-
-fn v4_proibido(v4: Ipv4Addr) -> bool {
-    let o = v4.octets();
-    v4.is_private()
-        || v4.is_loopback()
-        || v4.is_link_local() // inclui 169.254.169.254
-        || v4.is_unspecified()
-        || v4.is_broadcast()
-        || v4.is_documentation()
-        || v4.is_multicast()
-        || o[0] == 0
-        || (o[0] == 100 && (64..128).contains(&o[1])) // 100.64/10 (CGNAT)
-        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // 198.18/15
+    zylos_egress::proxy_saida::ip_interno(ip)
 }
 
 /// Uma resposta HTTP já baixada.

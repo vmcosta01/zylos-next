@@ -56,7 +56,7 @@ pub fn codigo_saida(e: &Value) -> Option<i32> {
     Some(match e["estado"].as_str()? {
         "concluida" => OK,
         "cancelada" => CANCELADA,
-        "aguardando_aprovacao" | "aguardando_resposta" => PRECISA_PESSOA,
+        "aguardando_aprovacao" | "aguardando_resposta" | "travada" => PRECISA_PESSOA,
         "falhou" => match e["motivo_fim"].as_str() {
             Some("limite_passos" | "limite_tempo" | "orcamento") => LIMITE,
             _ => FALHOU,

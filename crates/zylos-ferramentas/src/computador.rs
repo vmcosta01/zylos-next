@@ -284,6 +284,12 @@ impl Ferramenta for Acao {
     }
 
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        // F72.8: só as ações que mexem no computador podem alterar as pastas protegidas.
+        let protegidas = match self.acao {
+            "clicar" | "digitar" | "tecla" => crate::pastas_protegidas::configuradas(),
+            _ => Vec::new(),
+        };
+        let antes = fotografar(protegidas.clone()).await;
         let r = self.canal.pedir(self.acao, argumentos, ctx).await?;
         let mut partes = vec![Parte::texto(r.texto.clone())];
         if let Some(png) = &r.imagem_png {
@@ -311,11 +317,47 @@ impl Ferramenta for Acao {
                 base64: png.clone(),
             });
         }
+        let mut dados = r.dados;
+        let ha_protegidas = !protegidas.is_empty();
+        let depois = fotografar(protegidas).await;
+        match antes.zip(depois) {
+            Some((antes, depois)) => {
+                let (texto, valor) = crate::pastas_protegidas::resumo(&antes, &depois);
+                partes.push(Parte::texto(texto));
+                match &mut dados {
+                    Some(Value::Object(o)) => {
+                        o.insert("pastas_protegidas".into(), valor);
+                    }
+                    Some(_) => {}
+                    None => dados = Some(json!({ "pastas_protegidas": valor })),
+                }
+            }
+            None if ha_protegidas => partes.push(Parte::texto(
+                "Não deu para conferir se as pastas protegidas mudaram.",
+            )),
+            None => {}
+        }
         Ok(Saida {
             partes,
-            dados: r.dados,
+            dados,
             completa: None,
         })
+    }
+}
+
+/// A impressão das pastas protegidas, ou `None` se não há nenhuma.
+async fn fotografar(
+    pastas: Vec<std::path::PathBuf>,
+) -> Option<crate::pastas_protegidas::Impressao> {
+    if pastas.is_empty() {
+        return None;
+    }
+    match tokio::task::spawn_blocking(move || crate::pastas_protegidas::tirar(&pastas)).await {
+        Ok(i) => Some(i),
+        Err(e) => {
+            tracing::warn!("a conferência das pastas protegidas falhou: {e}");
+            None
+        }
     }
 }
 

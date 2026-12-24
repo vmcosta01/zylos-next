@@ -94,10 +94,13 @@ pub struct Achado {
 }
 
 /// Valores que nunca podem sair, guardados como (tamanho, SHA-256).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Segredos {
     hashes: HashSet<(usize, [u8; 32])>,
     tamanhos: BTreeSet<usize>,
+    /// Os 3 primeiros bytes de cada segredo, por tamanho: permite descartar posições sem
+    /// calcular o hash e saber se o fim do texto pode ser o começo de um segredo.
+    inicios: HashSet<(usize, [u8; 3])>,
     /// O nome de quem tem nome (a chave no cofre, a variável de ambiente), para o SOAR saber
     /// qual segredo revogar quando o egress barra um vazamento (F21.7). Nunca o valor.
     nomes: std::collections::HashMap<(usize, [u8; 32]), String>,
@@ -119,6 +122,9 @@ impl Segredos {
         }
         self.hashes.insert((v.len(), hash(v.as_bytes())));
         self.tamanhos.insert(v.len());
+        let mut ini = [0u8; 3];
+        ini.copy_from_slice(&v.as_bytes()[..3]);
+        self.inicios.insert((v.len(), ini));
         true
     }
 
@@ -137,6 +143,7 @@ impl Segredos {
     pub fn juntar(&mut self, outro: &Segredos) {
         self.hashes.extend(outro.hashes.iter().copied());
         self.tamanhos.extend(outro.tamanhos.iter().copied());
+        self.inicios.extend(outro.inicios.iter().copied());
         for (k, v) in &outro.nomes {
             self.nomes.insert(*k, v.clone());
         }
@@ -198,7 +205,37 @@ impl Segredos {
     }
 }
 
+impl std::fmt::Debug for Segredos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Só a quantidade: os 3 primeiros bytes ficam na memória, mas não saem no Debug.
+        f.debug_struct("Segredos")
+            .field("quantidade", &self.hashes.len())
+            .finish()
+    }
+}
+
 impl Segredos {
+    /// Primeira posição de `texto` em que pode começar um segredo que ainda não acabou
+    /// (o resto viria no próximo pedaço). Só em limite de caractere.
+    pub fn comeco_possivel(&self, texto: &str) -> Option<usize> {
+        let b = texto.as_bytes();
+        let pode_comecar = |n: usize, i: usize| {
+            let resto = &b[i..];
+            let k = resto.len().min(3);
+            self.inicios
+                .iter()
+                .any(|(t, ini)| *t == n && ini[..k] == resto[..k])
+        };
+        self.tamanhos
+            .iter()
+            .filter_map(|&n| {
+                // Antes disso o segredo caberia inteiro: quem acha é `trechos`.
+                (b.len().saturating_sub(n.saturating_sub(1))..b.len())
+                    .find(|&i| texto.is_char_boundary(i) && pode_comecar(n, i))
+            })
+            .min()
+    }
+
     /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere.
     pub fn trechos(&self, texto: &str) -> Vec<(usize, usize)> {
         let b = texto.as_bytes();
@@ -212,13 +249,13 @@ impl Segredos {
             while i + n <= b.len() {
                 if texto.is_char_boundary(i)
                     && texto.is_char_boundary(i + n)
+                    && self.inicios.contains(&(n, [b[i], b[i + 1], b[i + 2]]))
                     && self.hashes.contains(&(n, hash(&b[i..i + n])))
                 {
                     r.push((i, i + n));
-                    i += n;
-                } else {
-                    i += 1;
                 }
+                // Um passo por vez: dois segredos podem se sobrepor.
+                i += 1;
             }
         }
         r

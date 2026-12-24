@@ -34,6 +34,7 @@ pub mod idempotencia;
 pub mod lsp;
 pub mod orcamento_imagem;
 pub mod orquestradores;
+pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod retomada;

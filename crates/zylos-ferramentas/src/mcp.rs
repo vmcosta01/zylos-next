@@ -750,13 +750,15 @@ impl ClienteMcp {
                 }
                 None => std::path::PathBuf::from(cmd),
             };
-            let mut filho = tokio::process::Command::new(programa)
-                .args(&cfg.args)
+            let mut c = tokio::process::Command::new(programa);
+            c.args(&cfg.args)
                 .envs(&cfg.env)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
-                .kill_on_drop(true)
+                .kill_on_drop(true);
+            let _ = zylos_egress::ambiente_filho::proteger(c.as_std_mut(), None);
+            let mut filho = c
                 .spawn()
                 .map_err(|e| erro(format!("não iniciei o servidor MCP {}: {e}", cfg.nome)))?;
             let entrada = Arc::new(Mutex::new(
