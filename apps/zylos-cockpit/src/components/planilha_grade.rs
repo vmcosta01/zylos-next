@@ -791,7 +791,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                 <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:3">
                     <span class="planilha-num"></span>
                     {(1..=COLUNAS).map(|c| view! {
-                        <span class="planilha-cel" style=move || estilo_fixa(c, congeladas.get().1).unwrap_or_default()>{letras(c)}</span>
+                        <span class="planilha-cel" class:planilha-presa=move || c <= congeladas.get().1 style=move || estilo_fixa(c, congeladas.get().1).unwrap_or_default()>{letras(c)}</span>
                     }).collect_view()}
                 </div>
                 {move || fixas.get().into_iter().enumerate().map(|(i, cels)| {
