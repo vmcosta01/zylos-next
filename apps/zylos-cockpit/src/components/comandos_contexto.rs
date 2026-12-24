@@ -55,14 +55,14 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/compactar [o que manter]",
         "compacta a execução em andamento agora",
     ),
- (
-"/desfazer",
-"desfaz as mudanças de arquivo da última execução",
-),
-(
- "/estado",
-"mostra o texto de recuperação que a execução recebeu no arranque",
-),
+    (
+        "/desfazer",
+        "desfaz as mudanças de arquivo da última execução",
+    ),
+    (
+        "/estado",
+        "mostra o texto de recuperação que a execução recebeu no arranque",
+    ),
     (
         "/rapido [sim|nao|padrao]",
         "modo rápido do provedor (Anthropic e OpenAI); custa mais por token",
@@ -369,35 +369,35 @@ mod tests {
         assert_eq!(comando("/estado extra"), None);
         assert_eq!(
             texto_estado(&serde_json::json!({
-              "recuperacao": {
-              "situacao": "recuperado",
-            "texto": "Trabalho anterior: 3 arquivos abertos.",
-             "itens": 3,
-              "elididos": 0
-            }
+                "recuperacao": {
+                    "situacao": "recuperado",
+                    "texto": "Trabalho anterior: 3 arquivos abertos.",
+                    "itens": 3,
+                    "elididos": 0
+                }
             })),
             "Trabalho anterior: 3 arquivos abertos."
         );
         assert_eq!(
             texto_estado(&serde_json::json!({
-            "recuperacao": {
-              "situacao": "sem_dados",
-            "texto": "",
-             "itens": 0,
-            "elididos": 0,
-               "aviso": "Nada guardado do trabalho anterior."
-             }
+                "recuperacao": {
+                    "situacao": "sem_dados",
+                    "texto": "",
+                    "itens": 0,
+                    "elididos": 0,
+                    "aviso": "Nada guardado do trabalho anterior."
+                }
             })),
             "Nada guardado do trabalho anterior."
         );
         assert_eq!(
-texto_estado(&serde_json::json!({ "recuperacao": null })),
-"Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot."
-);
+            texto_estado(&serde_json::json!({ "recuperacao": null })),
+            "Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot."
+        );
         assert_eq!(
- texto_estado(&serde_json::json!({})),
-"Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot."
- );
+            texto_estado(&serde_json::json!({})),
+            "Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot."
+        );
         let t = texto_desfazer(&serde_json::json!({
             "restaurados": ["/p/a"], "apagados": [], "nao_restauraveis": [["/p/g", "grande"]]
         }));

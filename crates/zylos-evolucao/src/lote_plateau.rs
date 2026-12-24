@@ -41,7 +41,7 @@ impl Ajuste {
             .windows(2)
             .find(|w| self.latencia(w[0]) - self.latencia(w[1]) < piso)
             .map(|w| w[0])
-            .or(grade.last().copied())
+            .or_else(|| grade.last().copied())
     }
 }
 
@@ -97,10 +97,7 @@ pub fn ajustar(medidas: &BTreeMap<u32, f64>, tau: f64) -> Option<Ajuste> {
 impl EstadoLote {
     /// Carrega o estado de um arquivo JSON; arquivo ausente vira estado vazio.
     pub fn carregar(caminho: &Path) -> Resultado<Self> {
-        match ler_json::<Self>(caminho)? {
-            Some(estado) => Ok(estado),
-            None => Ok(Self::default()),
-        }
+        Ok(ler_json::<Self>(caminho)?.unwrap_or_default())
     }
 
     /// Registra uma medida, guardando a menor latência por lote, e refaz o ajuste.
@@ -109,9 +106,7 @@ impl EstadoLote {
             return;
         }
         let entrada = self.medidas.entry(b).or_insert(segundos);
-        if segundos < *entrada {
-            *entrada = segundos;
-        }
+        *entrada = (*entrada).min(segundos);
         self.ajuste = ajustar(&self.medidas, tau);
     }
 

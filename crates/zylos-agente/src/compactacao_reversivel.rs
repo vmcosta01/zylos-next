@@ -77,8 +77,10 @@ pub fn commit_atual(raiz: &Path) -> Option<String> {
         None => cabeca,
     };
     let commit = commit.trim();
-    (commit.len() >= 40 && commit.chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| commit[..12].to_string())
+    if commit.len() < 40 || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(commit[..12].to_string())
 }
 
 #[cfg(test)]

@@ -244,6 +244,7 @@ async fn lacos_pausados_listados_e_descartados() {
             sem_ganho: 1,
             recusados: ["x".to_string()].into(),
             auditoria: vec![],
+            vazio: None,
         },
         heldout_hash: "h".into(),
         semente_hex: None,

@@ -1856,6 +1856,10 @@ pub(crate) struct Ajustes {
     pub(crate) modelo: Option<String>,
     /// Só as ferramentas que não escrevem nem rodam nada.
     pub(crate) so_leitura: bool,
+    /// F71.1: fonte de recuperação da execução anterior da conversa, quando o bot tem
+    /// `[contexto] recuperacao = true`. Preenchida por `iniciar_ajustado` antes de
+    /// `montar`; `None` = sem recuperação.
+    pub(crate) recuperacao: Option<Arc<dyn zylos_agente::recuperacao::Fonte>>,
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
@@ -1877,6 +1881,7 @@ async fn montar(
         pasta,
         modelo,
         so_leitura,
+        recuperacao,
     } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -2279,6 +2284,10 @@ async fn montar(
         .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
         .com_memoria_experiencial(pronto.bot.agente.contexto.experiencia)
         .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
+    // F71.1: a fonte de recuperação só entra quando o interruptor do bot está ligado.
+    if pronto.bot.agente.contexto.recuperacao {
+        agente = agente.com_recuperacao(recuperacao);
+    }
     if pronto.bot.agente.contexto.limites_ambiente {
         // A pasta da cópia git da conversa é descartável: não é a pasta do dono.
         let do_dono = pronto.bot.agente.espaco.pasta.is_some() && !da_copia;
@@ -3120,6 +3129,44 @@ fn conselheiro_do_bot(
     }
 }
 
+/// F71.1 e F71.2: a fonte de recuperação do próximo início, ou `None` quando não há
+/// execução terminada para recuperar. Só a mesma conversa, o mesmo tenant, o mesmo
+/// dono e o mesmo bot; a mais nova vence.
+fn fonte_recuperacao(
+    st: &ExecucoesState,
+    bot: &str,
+    pedido: &Inicio,
+) -> Option<Arc<dyn zylos_agente::recuperacao::Fonte>> {
+    let conversa = pedido.conversa_id.as_deref()?;
+    let mut melhor: Option<(
+        chrono::DateTime<chrono::Utc>,
+        crate::recuperacao_fonte::UltimaExecucao,
+    )> = None;
+    for entrada in st.execucoes.iter() {
+        let Ok(e) = entrada.execucao.lock() else {
+            continue;
+        };
+        if !e.estado.terminou()
+            || e.conversa_id.as_deref() != Some(conversa)
+            || e.tenant != pedido.quem.tenant
+            || e.dono != pedido.quem.dono
+            || e.bot != bot
+        {
+            continue;
+        }
+        if melhor
+            .as_ref()
+            .is_none_or(|(data, _)| e.atualizada_em > *data)
+        {
+            melhor = Some((
+                e.atualizada_em,
+                crate::recuperacao_fonte::UltimaExecucao::de(&e),
+            ));
+        }
+    }
+    melhor.map(|(_, fonte)| Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>)
+}
+
 pub(crate) async fn iniciar(
     st: &ExecucoesState,
     nome: &str,
@@ -3153,7 +3200,7 @@ pub(crate) async fn iniciar_ajustado(
     st: &ExecucoesState,
     nome: &str,
     pedido: Inicio,
-    ajustes: Ajustes,
+    mut ajustes: Ajustes,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
@@ -3192,6 +3239,12 @@ pub(crate) async fn iniciar_ajustado(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
+    // F71.1 e F71.2: com `[contexto] recuperacao = true` e conversa, a fonte é a
+    // execução mais nova já terminada da mesma conversa, do mesmo tenant, dono e bot.
+    // Subagente (`pai`) não recebe recuperação.
+    if pedido.pai.is_none() {
+        ajustes.recuperacao = fonte_recuperacao(st, nome, &pedido);
+    }
     let mut m = montar(
         st,
         &pedido.quem.tenant,

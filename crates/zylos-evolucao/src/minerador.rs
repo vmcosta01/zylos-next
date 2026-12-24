@@ -294,6 +294,42 @@ impl ReplayHermetico {
     pub fn quantos(&self) -> usize {
         self.casos.len()
     }
+
+    /// Mede um caso de edição pelo replay hermético: roda o caso gravado e
+    /// aplica, em ordem, as chamadas bem-sucedidas de `arquivos.escrever`
+    /// por cima de `base.antes`, devolvendo as medidas de `estado_mantido`.
+    /// Mede o harness (o que a execução gravada deixou no disco), não o
+    /// acerto de um modelo.
+    pub async fn medir_edicao(
+        &self,
+        id: &str,
+        base: &crate::estado_mantido::CasoEdicao,
+    ) -> Result<crate::estado_mantido::Medidas, AvaliadorIndisponivel> {
+        let caso = self
+            .casos
+            .get(id)
+            .ok_or_else(|| AvaliadorIndisponivel::new(format!("caso {id} não carregado")))?;
+        let execucao = zylos_regressao::repetir(caso).await;
+        let mut depois = base.antes.clone();
+        for passo in &execucao.passos {
+            let Some(detalhe) = passo.ferramenta() else {
+                continue;
+            };
+            if detalhe.nome != "arquivos.escrever" || detalhe.erro {
+                continue;
+            }
+            let Some(caminho) = detalhe.argumentos.get("caminho").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(conteudo) = detalhe.argumentos.get("conteudo").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            depois.insert(caminho.to_owned(), conteudo.to_owned());
+        }
+        let mut caso_edicao = base.clone();
+        caso_edicao.depois = depois;
+        Ok(crate::estado_mantido::medir(&caso_edicao))
+    }
 }
 
 #[async_trait]
@@ -375,5 +411,79 @@ mod testes {
         assert_eq!(separado("abc"), separado("abc"));
         let n = (0..2000).filter(|i| separado(&format!("{i:016x}"))).count();
         assert!((300..=520).contains(&n), "{n}");
+    }
+
+    /// Execução gravada que escreve estes arquivos, um por chamada.
+    fn replay_que_escreve(escritas: &[(&str, &str)]) -> ReplayHermetico {
+        let chamadas: Vec<serde_json::Value> = escritas
+            .iter()
+            .enumerate()
+            .map(|(i, (caminho, conteudo))| {
+                serde_json::json!({
+                    "id": format!("c{i}"),
+                    "nome": "arquivos.escrever",
+                    "argumentos": {"caminho": caminho, "conteudo": conteudo}
+                })
+            })
+            .collect();
+        let saidas: Vec<serde_json::Value> = chamadas
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "nome": c["nome"], "argumentos": c["argumentos"], "saida": "escrito"
+                })
+            })
+            .collect();
+        let caso: Caso = serde_json::from_value(serde_json::json!({
+            "id": "edicao",
+            "titulo": "edita o plano",
+            "pedido": {"tarefa": "mude o plano"},
+            "respostas_modelo": [{"chamadas": chamadas}, {"texto": "pronto"}],
+            "saidas_ferramenta": saidas,
+            "contrato": {}
+        }))
+        .unwrap();
+        ReplayHermetico {
+            casos: BTreeMap::from([("edicao".to_string(), caso)]),
+        }
+    }
+
+    #[tokio::test]
+    async fn edicao_medida_no_replay_mostra_quando_o_isolamento_quebra() {
+        let texto = |t: &str| t.to_string();
+        let base = crate::estado_mantido::CasoEdicao {
+            id: "edicao".into(),
+            antes: BTreeMap::from([
+                (texto("plano.md"), texto("plano\nprazo de 10 dias\n")),
+                (texto("resumo.md"), texto("resumo\nprazo de 10 dias\n")),
+                (texto("custos.md"), texto("custos\nR$ 5\n")),
+            ]),
+            depois: BTreeMap::new(),
+            editado: "plano.md".into(),
+            depende_de: BTreeMap::from([(texto("resumo.md"), vec![texto("plano.md")])]),
+            marcas: vec!["prazo de 15 dias".into()],
+            citacoes: vec![],
+        };
+        let ramo = [
+            ("plano.md", "plano\nprazo de 15 dias\n"),
+            ("resumo.md", "resumo\nprazo de 15 dias\n"),
+        ];
+        let m = replay_que_escreve(&ramo)
+            .medir_edicao("edicao", &base)
+            .await
+            .unwrap();
+        assert_eq!((m.preserva, m.churn, m.contaminacao), (1.0, 0.0, 0.0));
+
+        let mut vaza = ramo.to_vec();
+        vaza.push(("custos.md", "custos\nR$ 5\nprazo de 15 dias\n"));
+        let m = replay_que_escreve(&vaza)
+            .medir_edicao("edicao", &base)
+            .await
+            .unwrap();
+        assert!(m.preserva < 1.0 && m.contaminacao > 0.0, "{m:?}");
+        assert!(replay_que_escreve(&[])
+            .medir_edicao("outro", &base)
+            .await
+            .is_err());
     }
 }

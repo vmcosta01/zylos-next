@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -79,6 +78,9 @@ pub enum Sonda {
 /// O que o detector lembra entre uma sonda e outra.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EstadoDetector {
+    /// De quem é o estado (o pid do gateway): o de outro processo não vale para este.
+    #[serde(default)]
+    pub alvo: String,
     /// Impressão da última prova.
     #[serde(default)]
     pub impressao: Option<String>,
@@ -135,10 +137,22 @@ impl EstadoDetector {
 
     /// O estado guardado; ausente ou estragado, começa do zero.
     pub fn ler(caminho: &Path) -> Self {
-        let Ok(texto) = std::fs::read_to_string(caminho) else {
-            return Self::default();
-        };
-        serde_json::from_str(&texto).unwrap_or_default()
+        std::fs::read_to_string(caminho)
+            .ok()
+            .and_then(|texto| serde_json::from_str(&texto).ok())
+            .unwrap_or_default()
+    }
+
+    /// O estado guardado deste alvo; o de outro alvo começa do zero.
+    pub fn ler_de(caminho: &Path, alvo: &str) -> Self {
+        let lido = Self::ler(caminho);
+        if lido.alvo == alvo {
+            return lido;
+        }
+        Self {
+            alvo: alvo.to_string(),
+            ..Self::default()
+        }
     }
 
     /// Grava por troca de arquivo, para nunca ficar pela metade.
@@ -150,17 +164,6 @@ impl EstadoDetector {
         std::fs::rename(&temporario, caminho)?;
         Ok(())
     }
-}
-
-/// O estado tem de ficar fora da prova: gravá-lo dentro mudaria a impressão.
-pub fn conferir_local(estado: &Path, evidencia: &Path) -> Result<(), String> {
-    if estado == evidencia {
-        return Err("estado e evidência são o mesmo caminho".to_string());
-    }
-    if estado.starts_with(evidencia) {
-        return Err("estado fica dentro da evidência".to_string());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -319,16 +322,22 @@ mod testes {
     }
 
     #[test]
-    fn ler_ausente_e_padrao() {
-        let caminho = std::env::temp_dir().join("zylos-detector-inexistente.json");
-        assert_eq!(EstadoDetector::ler(&caminho), EstadoDetector::default());
+    fn estado_de_outro_processo_nao_vale() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("detector.json");
+        let mut velho = EstadoDetector::ler_de(&caminho, "10");
+        let erro = Sonda::Violacao {
+            evidencia: "HTTP 500".to_string(),
+        };
+        let _ = velho.observar(&erro, REPETICOES_PADRAO);
+        velho.gravar(&caminho).unwrap();
+        assert_eq!(EstadoDetector::ler_de(&caminho, "10").seguidas, 1);
+        assert_eq!(EstadoDetector::ler_de(&caminho, "11").seguidas, 0);
     }
 
     #[test]
-    fn conferir_local_recusa_mesmo_e_dentro() {
-        let evidencia = Path::new("/dados/evidencia");
-        assert!(conferir_local(Path::new("/dados/evidencia"), evidencia).is_err());
-        assert!(conferir_local(Path::new("/dados/evidencia/estado.json"), evidencia).is_err());
-        assert!(conferir_local(Path::new("/dados/outro/estado.json"), evidencia).is_ok());
+    fn ler_ausente_e_padrao() {
+        let caminho = std::env::temp_dir().join("zylos-detector-inexistente.json");
+        assert_eq!(EstadoDetector::ler(&caminho), EstadoDetector::default());
     }
 }

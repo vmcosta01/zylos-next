@@ -26,6 +26,7 @@ use crate::skills_varredura as varredura_skill;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_egress::varredura::{self, Segredos};
 use zylos_skills::escolha;
+use zylos_skills::evolution::{SkillEvolutionGraph, SkillNode, SkillStatus};
 
 const MAX_COPIA: u64 = 5 * 1024 * 1024;
 const MAX_LEITURA: usize = 60_000;
@@ -87,6 +88,8 @@ pub struct Extra {
     pub subagente: bool,
     /// Skill aprendida que ainda não provou valor (54.6): aparece marcada e não é copiada.
     pub quarentena: bool,
+    /// Padrões da wiki que motivaram a skill (F71.30), lidos de `padroes:`.
+    pub padroes: Vec<String>,
 }
 
 /// `[a, b]`, `a, b` ou `a b` → lista.
@@ -130,7 +133,88 @@ pub fn cabecalho_completo(md: &str) -> (Option<String>, Option<String>, Extra) {
             }
         }
     }
+    extra.padroes = padroes_da_skill(md);
     (nome, desc, extra)
+}
+
+/// Lê os padrões de `padroes:` do cabeçalho YAML do `SKILL.md`, aceitando
+/// lista inline (`[a, b]` ou `a, b`) e lista YAML com itens `- nome`.
+pub fn padroes_da_skill(texto: &str) -> Vec<String> {
+    let mut linhas = texto.lines();
+    if linhas.next().map(str::trim) != Some("---") {
+        return Vec::new();
+    }
+    let mut padroes = Vec::new();
+    let mut em_lista = false;
+    for l in linhas {
+        if l.trim() == "---" {
+            break;
+        }
+        if let Some(item) = l.trim().strip_prefix('-') {
+            if em_lista {
+                let item = item.trim().trim_matches('"').trim_matches('\'');
+                if !item.is_empty() && padroes.len() < 10 {
+                    padroes.push(item.to_string());
+                }
+            }
+            continue;
+        }
+        em_lista = false;
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        if k.trim() == "padroes" || k.trim() == "padrões" {
+            let v = v.trim();
+            if v.is_empty() {
+                em_lista = true;
+            } else {
+                padroes = lista(v).into_iter().take(10).collect();
+            }
+        }
+    }
+    padroes
+}
+
+/// Monta o grafo de proveniência das skills de uma pasta: uma skill ativa por
+/// `SKILL.md` legível, com as arestas `MotivatedBy` dos `padroes:` do cabeçalho.
+pub fn grafo_de_proveniencia(pasta: &Path) -> SkillEvolutionGraph {
+    let mut grafo = SkillEvolutionGraph::new();
+    let Ok(entradas) = std::fs::read_dir(pasta) else {
+        return grafo;
+    };
+    let mut pastas: Vec<PathBuf> = entradas
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    pastas.sort();
+    for sub in pastas {
+        let md = sub.join("SKILL.md");
+        let Ok(texto) = std::fs::read_to_string(&md) else {
+            continue;
+        };
+        let (nome, _, _) = cabecalho_completo(&texto);
+        let id = nome.unwrap_or_else(|| {
+            sub.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        });
+        if id.is_empty() || id.starts_with("padrao:") {
+            continue;
+        }
+        grafo.add_skill(SkillNode {
+            skill_id: id.clone(),
+            name: id.clone(),
+            contract: None,
+            status: SkillStatus::Active,
+            version: "1.0".into(),
+        });
+        let padroes = padroes_da_skill(&texto);
+        if !padroes.is_empty() {
+            let _ = grafo.add_motivation(&id, &padroes);
+        }
+    }
+    grafo
 }
 
 /// O texto do `SKILL.md` sem o cabeçalho `---`.
@@ -876,6 +960,10 @@ fn conferir_escolha(
         .collect())
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "o rascunho recebe cada campo da skill, já validado por quem chama"
+)]
 fn escrever_rascunho(
     raizes: &[PathBuf],
     ctx: &Contexto,
@@ -884,6 +972,7 @@ fn escrever_rascunho(
     markdown: &str,
     arquivos: &[(String, String)],
     melhorando: Option<&str>,
+    padroes: &[String],
 ) -> Result<(PathBuf, String), ErroFerramenta> {
     validar_nome(nome)?;
     if markdown.is_empty() {
@@ -973,7 +1062,15 @@ fn escrever_rascunho(
 
     // SKILL.md com frontmatter obrigatório.
     let desc_limpa = descricao.replace('\n', " ");
-    let md = format!("---\nname: {nome}\ndescription: {desc_limpa}\n---\n\n{markdown}");
+    let mut md = format!("---\nname: {nome}\ndescription: {desc_limpa}");
+    if !padroes.is_empty() {
+        md.push_str("\npadroes:");
+        for padrao in padroes.iter().take(10) {
+            md.push_str(&format!("\n - {}", padrao.replace('\n', " ")));
+        }
+    }
+    md.push_str("\n---\n\n");
+    md.push_str(markdown);
     std::fs::write(pasta.join("SKILL.md"), md.as_bytes())
         .map_err(|e| ErroFerramenta::falhou(format!("não escrevi SKILL.md: {e}")))?;
 
@@ -1042,6 +1139,17 @@ impl Ferramenta for FerramentaRascunho {
     }
 }
 
+/// Os padrões da wiki que o pedido diz terem motivado a skill.
+fn padroes_pedidos(a: &Value) -> Vec<String> {
+    a["padroes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .take(10)
+        .collect()
+}
+
 fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Saida, ErroFerramenta> {
     let nome = a["nome"].as_str().unwrap_or_default();
     let descricao = a["descricao"].as_str().unwrap_or_default();
@@ -1059,8 +1167,10 @@ fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Said
                 .collect()
         })
         .unwrap_or_default();
-    let (pasta, avisos) =
-        escrever_rascunho(raizes, ctx, nome, descricao, markdown, &arquivos, None)?;
+    let padroes = padroes_pedidos(a);
+    let (pasta, avisos) = escrever_rascunho(
+        raizes, ctx, nome, descricao, markdown, &arquivos, None, &padroes,
+    )?;
     Ok(Saida::texto(format!(
         "Rascunho '{}' criado em {}. Chame skills.publicar para enviar à aprovação humana.{avisos}",
         nome,
@@ -1087,7 +1197,8 @@ fn executar_da_entrevista(
         .unwrap_or_default();
     let markdown = zylos_skills::entrevista::montar(&respostas)
         .map_err(ErroFerramenta::ArgumentosInvalidos)?;
-    let (pasta, avisos) = escrever_rascunho(raizes, ctx, nome, descricao, &markdown, &[], None)?;
+    let (pasta, avisos) =
+        escrever_rascunho(raizes, ctx, nome, descricao, &markdown, &[], None, &[])?;
     Ok(Saida::texto(format!(
         "Rascunho '{nome}' (entrevista) criado em {}. Mostre o texto à pessoa; só vira skill \
          com skills.publicar e a aprovação dela.{avisos}",
@@ -1121,7 +1232,7 @@ fn executar_despedida(
             recusadas.push(format!("- {}: é o nome do índice", k.nome));
             continue;
         }
-        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None) {
+        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None, &[]) {
             Ok(_) => feitas.push(k.clone()),
             Err(e) => recusadas.push(format!("- {}: {e}", k.nome)),
         }
@@ -1134,6 +1245,7 @@ fn executar_despedida(
         &despedida::indice(modelo, &feitas),
         &[],
         None,
+        &[],
     );
     let mut msg = match indice {
         Ok(_) => format!(
@@ -1194,6 +1306,13 @@ fn executar_melhorar(
     let mut arquivos_com_backup = arquivos;
     let md_anterior = std::fs::read_to_string(&_original.arquivo)
         .map_err(|e| ErroFerramenta::falhou(format!("não li a skill atual: {e}")))?;
+    // A melhoria não apaga de onde a skill veio: os padrões novos se juntam aos antigos.
+    let mut padroes = padroes_da_skill(&md_anterior);
+    for p in padroes_pedidos(a) {
+        if !padroes.contains(&p) {
+            padroes.push(p);
+        }
+    }
     arquivos_com_backup.push(("versao-anterior/SKILL.md".into(), md_anterior));
 
     let (pasta, avisos) = escrever_rascunho(
@@ -1204,6 +1323,7 @@ fn executar_melhorar(
         markdown,
         &arquivos_com_backup,
         Some(nome),
+        &padroes,
     )?;
     Ok(Saida::texto(format!(
         "Rascunho de melhoria para '{}' criado em {}. A versão anterior está em versao-anterior/. Chame skills.publicar para enviar à aprovação.{avisos}",
@@ -1369,6 +1489,11 @@ fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
                     "required": ["caminho", "conteudo"],
                     "additionalProperties": false
                 }
+            },
+            "padroes": {
+                "type": "array", "maxItems": 10,
+                "items": {"type": "string", "minLength": 1, "maxLength": 200},
+                "description": "Padrões da wiki que motivaram a skill (F71.30); gravados no cabeçalho como padroes:."
             }
         },
         "required": ["nome", "descricao", "instrucoes"],
@@ -1471,6 +1596,43 @@ mod tests {
     /// Instruções que passam na conferência de escrita (F44.9).
     fn ok_md(corpo: &str) -> String {
         format!("{corpo}\n\n## Autoconferência\n- Conferi o passo.")
+    }
+
+    #[test]
+    fn padroes_da_skill_le_inline_e_lista_yaml() {
+        let inline = "---\nname: x\ndescription: d\npadroes: [a, b]\n---\ncorpo";
+        assert_eq!(
+            padroes_da_skill(inline),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        let lista =
+            "---\nname: x\ndescription: d\npadroes:\n - padrao-um\n - padrao-dois\n---\ncorpo";
+        assert_eq!(
+            padroes_da_skill(lista),
+            vec!["padrao-um".to_string(), "padrao-dois".to_string()]
+        );
+        assert!(padroes_da_skill("---\nname: x\n---\ncorpo").is_empty());
+    }
+
+    #[test]
+    fn grafo_de_proveniencia_liga_skill_a_dois_padroes() {
+        let d = tempfile::tempdir().unwrap();
+        let pasta = d.path().join("skills");
+        let skill = pasta.join("resumo");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: resumo\ndescription: resume textos\npadroes:\n - padrao-um\n - padrao-dois\n---\ncorpo",
+        )
+        .unwrap();
+        let grafo = grafo_de_proveniencia(&pasta);
+        assert_eq!(grafo.skill_count(), 1);
+        assert_eq!(grafo.active_skills().len(), 1);
+        assert_eq!(
+            grafo.motivations("resumo").unwrap(),
+            vec!["padrao-um".to_string(), "padrao-dois".to_string()]
+        );
+        assert!(grafo.orphans().is_empty());
     }
 
     #[test]
@@ -2202,6 +2364,7 @@ mod tests {
             "# n",
             &[("C:/fora.txt".to_string(), "x".to_string())],
             None,
+            &[],
         )
         .unwrap_err();
         assert!(format!("{e:?}").contains("inválido"));

@@ -73,6 +73,7 @@ pub mod isolamento;
 pub mod laco;
 pub mod linha_base;
 pub mod lote_plateau;
+pub mod manutencao_wiki;
 pub mod melhorias;
 pub mod memoria;
 pub mod minerador;

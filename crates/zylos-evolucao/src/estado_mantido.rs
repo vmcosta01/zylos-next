@@ -7,6 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use crate::erro::{ErroEvolucao, Resultado};
 
 /// Artefatos de um caso: nome -> conteúdo.
 pub type Artefatos = BTreeMap<String, String>;
@@ -66,9 +69,9 @@ pub fn afetados(c: &CasoEdicao) -> BTreeSet<String> {
 /// Mede um caso: preservação, churn, contaminação e consistência.
 pub fn medir(c: &CasoEdicao) -> Medidas {
     let ramo = afetados(c);
-    let fora: Vec<&String> = c
-        .antes
-        .keys()
+    let chaves: BTreeSet<&String> = c.antes.keys().chain(c.depois.keys()).collect();
+    let fora: Vec<&String> = chaves
+        .into_iter()
         .filter(|nome| !ramo.contains(*nome))
         .collect();
     Medidas {
@@ -85,11 +88,7 @@ fn medir_preserva(c: &CasoEdicao, fora: &[&String]) -> f64 {
     }
     let iguais = fora
         .iter()
-        .filter(|nome| {
-            c.depois
-                .get(nome.as_str())
-                .is_some_and(|depois| depois.as_str() == c.antes[nome.as_str()].as_str())
-        })
+        .filter(|nome| c.antes.get(nome.as_str()) == c.depois.get(nome.as_str()))
         .count();
     iguais as f64 / fora.len() as f64
 }
@@ -167,7 +166,7 @@ fn medir_consistencia(c: &CasoEdicao) -> f64 {
 }
 
 /// Resumo de vários casos: quantos e a média simples das medidas.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Resumo {
     /// Quantidade de casos resumidos.
     pub casos: usize,
@@ -208,9 +207,37 @@ pub fn resumir(casos: &[CasoEdicao]) -> Resumo {
     }
 }
 
+fn caminho_resumo(pasta: &Path) -> PathBuf {
+    pasta.join("estado-mantido.json")
+}
+
+/// Guarda o último resumo, que o painel do cockpit mostra.
+pub fn guardar_resumo(pasta: &Path, r: &Resumo) -> Resultado<()> {
+    let texto = serde_json::to_string_pretty(r).map_err(|e| ErroEvolucao::json(pasta, e))?;
+    std::fs::create_dir_all(pasta).map_err(|e| ErroEvolucao::io(pasta, e))?;
+    std::fs::write(caminho_resumo(pasta), texto).map_err(|e| ErroEvolucao::io(pasta, e))
+}
+
+/// O último resumo guardado; sem arquivo, ou com ele estragado, `None`.
+pub fn ultimo_resumo(pasta: &Path) -> Option<Resumo> {
+    let texto = std::fs::read_to_string(caminho_resumo(pasta)).ok()?;
+    serde_json::from_str(&texto).ok()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn resumo_guardado_volta_igual() {
+        let pasta = std::env::temp_dir().join(format!("zylos-mantido-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        assert_eq!(ultimo_resumo(&pasta), None);
+        let r = resumir(&[caso_isolado()]);
+        guardar_resumo(&pasta, &r).unwrap();
+        assert_eq!(ultimo_resumo(&pasta), Some(r));
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
 
     fn artefatos(pares: &[(&str, &str)]) -> Artefatos {
         pares
@@ -237,6 +264,18 @@ mod testes {
             marcas: vec!["NOVA".to_string()],
             citacoes: vec![("a".to_string(), "b".to_string(), "linha um".to_string())],
         }
+    }
+
+    #[test]
+    fn criado_fora_do_ramo_conta_na_preservacao() {
+        let mut caso = caso_isolado();
+        caso.depois
+            .insert("novo".to_string(), "linha um\n".to_string());
+        caso.depois
+            .insert("a".to_string(), "linha um\nlinha nova\n".to_string());
+        let m = medir(&caso);
+        assert_eq!(m.preserva, 0.5);
+        assert!(m.churn > 0.0);
     }
 
     #[test]

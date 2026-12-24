@@ -161,8 +161,13 @@ impl Ferramenta for ModeloPerguntar {
             (None, Some(l)) => {
                 let pedidos: Vec<String> = l
                     .iter()
-                    .filter_map(|p| p.as_str().map(str::to_string))
-                    .collect();
+                    .map(|p| p.as_str().map(str::to_string))
+                    .collect::<Option<Vec<String>>>()
+                    .ok_or_else(|| {
+                        ErroFerramenta::ArgumentosInvalidos(
+                            "todo item de `prompts` precisa ser texto".into(),
+                        )
+                    })?;
                 return self
                     .em_lote(ajudante, sistema, &pedidos, a["paralelo"].as_u64(), ctx)
                     .await;

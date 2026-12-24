@@ -134,9 +134,11 @@ pub fn contraditorias(reflexoes: &[String]) -> Vec<(String, String)> {
 /// Raras e contraditórias que o texto agregado perdeu: menos da metade das palavras aparece.
 fn perdidas(reflexoes: &[String], texto: &str) -> Vec<String> {
     let mut casos = raras(reflexoes);
-    for (a, b) in contraditorias(reflexoes) {
-        casos.extend([a, b]);
-    }
+    casos.extend(
+        contraditorias(reflexoes)
+            .into_iter()
+            .flat_map(|(a, b)| [a, b]),
+    );
     let no_texto = palavras(texto);
     let mut vistos = BTreeSet::new();
     casos.retain(|r| {
@@ -173,17 +175,19 @@ pub async fn agregar(
         })
         .collect();
     let k = lotes.len();
-    let respostas: Vec<Result<String, String>> = stream::iter(&lotes)
-        .map(|itens| curador.agregar(Fase::Lote, itens))
+    let por_lote = &lotes;
+    let respostas: Vec<Result<String, String>> = stream::iter(0..k)
+        .map(move |i| curador.agregar(Fase::Lote, &por_lote[i]))
         .buffered(CONCORRENCIA)
         .collect()
         .await;
     let mut chamadas = k as u32;
-    if let Some(Err(e)) = respostas
-        .iter()
-        .find(|_| respostas.iter().all(Result::is_err))
-    {
-        return Err(format!("nenhuma fatia foi agregada: {e}"));
+    if respostas.iter().all(Result::is_err) {
+        let erro = respostas
+            .into_iter()
+            .find_map(Result::err)
+            .unwrap_or_default();
+        return Err(format!("nenhuma fatia foi agregada: {erro}"));
     }
     // Fatia que falhou segue crua para a junção: nada se perde.
     let parciais: Vec<String> = respostas

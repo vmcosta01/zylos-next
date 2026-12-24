@@ -26,14 +26,7 @@ impl Escala {
             return 0.0;
         }
         let faixa = self.max as f64 - self.min as f64;
-        let valor = (nota - self.min as f64) / faixa;
-        if valor < 0.0 {
-            0.0
-        } else if valor > 1.0 {
-            1.0
-        } else {
-            valor
-        }
+        ((nota - self.min as f64) / faixa).clamp(0.0, 1.0)
     }
 
     /// Diz se a nota está dentro da escala, inclusive nas pontas.
@@ -84,9 +77,9 @@ impl<'a> PedidoJuiz<'a> {
             }
         }
         texto.push_str(&format!(
-"\n## Formulário (só notas)\nEscala de {} a {}, igual para todas as dimensões. Uma linha por dimensão, sem mais nada:\n",
-  self.escala.min, self.escala.max
-));
+            "\n## Formulário (só notas)\nEscala de {} a {}, igual para todas as dimensões. Uma linha por dimensão, sem mais nada:\n",
+            self.escala.min, self.escala.max
+        ));
         for dimensao in self.dimensoes {
             texto.push_str(&format!("{}: <nota>\n", dimensao));
         }
@@ -103,10 +96,7 @@ pub fn ler_notas(texto: &str, dimensoes: &[&str], escala: Escala) -> Result<Vec<
             linha = linha[2..].trim();
         }
         let mut partes = linha.splitn(2, ':');
-        let Some(nome) = partes.next() else {
-            continue;
-        };
-        let Some(bruto) = partes.next() else {
+        let (Some(nome), Some(bruto)) = (partes.next(), partes.next()) else {
             continue;
         };
         let nome = nome.trim().trim_matches('*').trim();
@@ -291,9 +281,9 @@ mod testes {
             escala: Escala { min: 0, max: 10 },
         };
         assert_eq!(
-   pedido.montar(),
-"## Tarefa\nT\n\n## Critérios\nC\n\n## Formulário (só notas)\nEscala de 0 a 10, igual para todas as dimensões. Uma linha por dimensão, sem mais nada:\nclareza: <nota>\n"
-);
+            pedido.montar(),
+            "## Tarefa\nT\n\n## Critérios\nC\n\n## Formulário (só notas)\nEscala de 0 a 10, igual para todas as dimensões. Uma linha por dimensão, sem mais nada:\nclareza: <nota>\n"
+        );
     }
 
     #[test]

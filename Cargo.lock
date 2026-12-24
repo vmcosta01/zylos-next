@@ -18874,11 +18874,13 @@ dependencies = [
 name = "zylos-avaliacao"
 version = "1.0.0"
 dependencies = [
+ "async-trait",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+ "tokio",
  "zylos-agente",
  "zylos-egress",
  "zylos-pensar",
@@ -19105,6 +19107,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "toml 0.8.23",
  "tower",

@@ -1613,7 +1613,7 @@ impl Loja {
         self.artefatos(nome)
             .into_iter()
             .filter(|a| a.papel == PapelArtefato::Autoritativo && a.no.as_deref() == Some(no))
-            .max_by_key(|a| a.publicado_em)
+            .max_by_key(|a| a.publicado_em.clone())
     }
 
     /// Guarda um comentário num artefato e devolve o artefato com ele. Lê e grava o `.json`

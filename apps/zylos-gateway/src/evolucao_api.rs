@@ -56,8 +56,10 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
+use zylos_evolucao::agregacao::{self, Curador, Fase};
 use zylos_evolucao::cacador;
 use zylos_evolucao::curador::Regras;
+use zylos_evolucao::lote_plateau::{EstadoLote, TAU_PADRAO};
 use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pesquisador, ResultadoBusca, Rodada};
@@ -247,6 +249,7 @@ pub async fn volta_ociosa(
             "laço de melhoria rodou"
         );
     }
+    manter_wiki(evo, st, agora).await;
     let rodada = evo
         .pesquisar_proximo(agora, |item| async move {
             let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
@@ -498,6 +501,106 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
     })
 }
 
+/// Interruptor da agregação de exemplos: `ZYLOS_EVOLUCAO_AGREGAR=1`.
+fn agregar_ligado() -> bool {
+    std::env::var("ZYLOS_EVOLUCAO_AGREGAR").is_ok_and(|v| v.trim() == "1")
+}
+
+/// Semente da agregação: hash do id da skill mais o dia, para o embaralhamento ser
+/// o mesmo dentro do dia e mudar de um dia para o outro.
+fn semente_agregacao(skill: &str, agora: DateTime<Utc>) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in skill.bytes().chain(agora.date_naive().to_string().bytes()) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x1000_0000_01b3);
+    }
+    h
+}
+
+/// O curador da agregação: o cérebro do proponente, com o prompt de cada fase.
+struct CuradorCerebro {
+    cerebro: Arc<dyn zylos_agente::Cerebro>,
+}
+
+#[async_trait]
+impl Curador for CuradorCerebro {
+    async fn agregar(&self, fase: Fase, itens: &[String]) -> Result<String, String> {
+        let instrucao = match fase {
+            Fase::Lote => "Junte as reflexões abaixo num texto só, sem perder nenhuma informação.",
+            Fase::Juncao => "Junte os resumos abaixo num texto só, sem perder nenhuma informação.",
+            Fase::Resgate => {
+                "O primeiro texto perdeu as reflexões que vêm depois dele. Reescreva-o com elas."
+            }
+        };
+        let r = self
+            .cerebro
+            .pensar(
+                instrucao,
+                &[zylos_pensar::conversa::Mensagem::usuario(format!(
+                    "- {}",
+                    itens.join("\n- ")
+                ))],
+                &[],
+            )
+            .await
+            .map_err(|e| zylos_pensar::erro_do_provedor(e).to_string())?;
+        Ok(r.texto())
+    }
+}
+
+/// Com o interruptor ligado e mais de 3 exemplos, troca `alvo.exemplos` pelo resultado
+/// da agregação em scan, com o cérebro do proponente. Falha na agregação: segue com
+/// os exemplos originais e um aviso no log.
+async fn agregar_exemplos(
+    evo: &Arc<EvolucaoGateway>,
+    alvo: &zylos_evolucao::proponente::Alvo,
+    cerebro: &Arc<dyn zylos_agente::Cerebro>,
+) -> zylos_evolucao::proponente::Alvo {
+    if !agregar_ligado() || alvo.exemplos.len() <= 3 {
+        return alvo.clone();
+    }
+    let pastas = evo.evolucao().pastas();
+    let caminho = pastas.estado.join("lote_plateau.json");
+    let mut estado = match EstadoLote::carregar(&caminho) {
+        Ok(e) => e,
+        Err(e) => {
+            tracing::warn!(erro = %e, "estado do lote não carregou; usa raiz de n");
+            EstadoLote::default()
+        }
+    };
+    let fatias = estado.escolher(&[2, 4, 8, 16, 32]).map(|b| b as usize);
+    let inicio = std::time::Instant::now();
+    let curador = CuradorCerebro {
+        cerebro: cerebro.clone(),
+    };
+    let resultado = agregacao::agregar(
+        &curador,
+        &alvo.exemplos,
+        fatias,
+        semente_agregacao(&alvo.skill, Utc::now()),
+    )
+    .await;
+    let segundos = inicio.elapsed().as_secs_f64();
+    let fatias_usadas = resultado.as_ref().map(|r| r.fatias).unwrap_or(0);
+    if fatias_usadas > 0 {
+        estado.medir(fatias_usadas as u32, segundos, TAU_PADRAO);
+        if let Err(e) = estado.salvar(&caminho) {
+            tracing::warn!(erro = %e, "estado do lote não gravou");
+        }
+    }
+    match resultado {
+        Ok(r) => {
+            let mut novo = alvo.clone();
+            novo.exemplos = vec![r.texto];
+            novo
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, skill = %alvo.skill, "agregação falhou; segue com os exemplos originais");
+            alvo.clone()
+        }
+    }
+}
+
 /// O modelo de um bot local, ou `None` (com o motivo no log).
 async fn cerebro_local(
     st: &crate::execucoes_api::ExecucoesState,
@@ -562,6 +665,7 @@ pub async fn laco_ocioso(
         Some(b) => Some(cerebro_local(st, &b, "juiz").await?),
         None => None,
     };
+    let juiz_da_nota = juiz_rubrica.clone();
     // Manual: marca só com os modelos prontos (bot sem modelo tenta de novo na próxima volta)
     // e antes de rodar (um laço que cai não tenta de novo a cada 10 minutos).
     if let Some(m) = marca {
@@ -597,9 +701,11 @@ pub async fn laco_ocioso(
         regras: zylos_evolucao::portao::Regras {
             rodadas_total: 6,
             anti_sorte: zylos_evolucao::anti_sorte::RegrasAntiSorte::do_ambiente(),
+            exigir_ganho_sobre_vazio: zylos_evolucao::portao::Regras::vazio_do_ambiente(),
             ..Default::default()
         },
     };
+    let alvo = agregar_exemplos(evo, &alvo, &proponente).await;
     let prop = ProponenteModelo {
         cerebro: proponente,
         alvo: alvo.clone(),
@@ -637,6 +743,9 @@ pub async fn laco_ocioso(
             if let Err(e) = guardar_pendente(&evo.evolucao().pastas().estado, &alvo.skill, &novo) {
                 tracing::error!(erro = %e, "nem a melhoria pendente pôde ser guardada");
             }
+        }
+        if let Some(cerebro) = juiz_da_nota {
+            notar_mudanca(evo, cerebro, &alvo.skill, &casos, &novo, agora).await;
         }
     }
     Some(rel)
@@ -694,6 +803,154 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
 
 /// Quantas execuções terminadas o minerador olha de cada vez.
 pub const MINERAR_ULTIMAS: usize = 500;
+
+/// F71.25: dá nota ao texto novo da skill e guarda para o resumo do dia. Sem nota, só avisa.
+async fn notar_mudanca(
+    evo: &Arc<EvolucaoGateway>,
+    cerebro: Arc<dyn zylos_agente::Cerebro>,
+    skill: &str,
+    casos: &[zylos_evolucao::proponente::CasoHeldout],
+    texto: &str,
+    agora: DateTime<Utc>,
+) {
+    use zylos_evolucao::nota_mudanca;
+    let falhas: Vec<String> = casos
+        .iter()
+        .take(10)
+        .map(|c| c.rubrica.clone().unwrap_or_else(|| c.pergunta.clone()))
+        .collect();
+    let nota = nota_mudanca::JuizMudanca { cerebro }
+        .julgar(skill, &falhas, texto, agora)
+        .await;
+    let guardada = nota.and_then(|n| {
+        nota_mudanca::guardar(&evo.evolucao().pastas().estado, &n).map_err(|e| e.to_string())
+    });
+    if let Err(e) = guardada {
+        tracing::warn!(erro = %e, skill, "a mudança ficou sem nota de qualidade");
+    }
+}
+
+/// Mantém a wiki com os rastros recentes: no máximo uma vez a cada 24 h, só com
+/// `ZYLOS_EVOLUCAO_PROPOSITOR=1` e bot em `ZYLOS_EVOLUCAO_BOT`.
+async fn manter_wiki(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    agora: DateTime<Utc>,
+) {
+    if !std::env::var("ZYLOS_EVOLUCAO_PROPOSITOR").is_ok_and(|v| v.trim() == "1") {
+        return;
+    }
+    let Some(bot) = env_bot("ZYLOS_EVOLUCAO_BOT") else {
+        return;
+    };
+    let Some(cerebro) = cerebro_local(st, &bot, "propositor-wiki").await else {
+        return;
+    };
+    let marca = evo.evolucao().pastas().estado.join("propositor-wiki.txt");
+    let ultima = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| DateTime::parse_from_rfc3339(t.trim()).ok())
+        .map(|d| d.with_timezone(&Utc));
+    if ultima.is_some_and(|u| agora - u < chrono::Duration::hours(24)) {
+        return;
+    }
+    if let Err(e) = std::fs::write(&marca, agora.to_rfc3339()) {
+        tracing::warn!(erro = %e, "marca do propositor-wiki não gravou");
+        return;
+    }
+    let mut rastros: Vec<zylos_evolucao::amostra_rastros::Rastro> =
+        crate::execucoes_api::terminadas_recentes(st, 200)
+            .iter()
+            // A wiki é da instalação: conversa de outro tenant não entra nela.
+            .filter(|e| e.tenant == zylos_agente::TENANT_LOCAL)
+            .map(rastro_de)
+            .collect();
+    rastros.reverse();
+    if rastros.len() < 3 {
+        return;
+    }
+    let hoje = zylos_evolucao::orcamento::hoje_local();
+    let reserva = match evo.evolucao().orcamento().reservar_com_freio(
+        0.05,
+        hoje,
+        &evo.evolucao().freio_cota(),
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(erro = %e, "sem orçamento para manter a wiki");
+            return;
+        }
+    };
+    match zylos_evolucao::manutencao_wiki::volta_do_propositor(evo.evolucao(), &*cerebro, &rastros)
+        .await
+    {
+        Ok((desfecho, tokens)) => {
+            let (provedor, modelo) = (cerebro.provedor().to_string(), cerebro.modelo().to_string());
+            let custo = st
+                .precos
+                .custo_usd(&provedor, &modelo, tokens, 0)
+                .unwrap_or(0.05);
+            if let Err(e) = evo.evolucao().orcamento().confirmar(reserva, custo, hoje) {
+                tracing::warn!(erro = %e, "confirmação do custo da wiki falhou");
+            }
+            tracing::info!(
+                desfecho = ?desfecho,
+                tokens,
+                custo_usd = custo,
+                "propositor-wiki rodou"
+            );
+        }
+        Err(e) => {
+            if let Err(e2) = evo.evolucao().orcamento().confirmar(reserva, 0.05, hoje) {
+                tracing::warn!(erro = %e2, "confirmação do custo da wiki falhou");
+            }
+            tracing::warn!(erro = %e, "propositor-wiki falhou");
+        }
+    }
+}
+
+/// Resposta 500 com o texto do erro.
+fn erro_interno(e: impl std::fmt::Display) -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({"error": e.to_string()})),
+    )
+        .into_response()
+}
+
+/// O estrato de um erro: a primeira linha, com os números iguais, para a mesma falha cair junta.
+fn grupo_do_erro(erro: &str) -> String {
+    let linha = erro.lines().next().unwrap_or_default();
+    linha
+        .chars()
+        .take(80)
+        .map(|c| if c.is_ascii_digit() { '#' } else { c })
+        .collect()
+}
+
+/// Converte uma execução terminada no rastro que o propositor lê, com os segredos mascarados.
+fn rastro_de(e: &zylos_agente::Execucao) -> zylos_evolucao::amostra_rastros::Rastro {
+    use zylos_egress::varredura;
+    let passou = e.estado == zylos_agente::EstadoExecucao::Concluida;
+    let grupo = e
+        .erro
+        .as_deref()
+        .map(grupo_do_erro)
+        .unwrap_or_else(|| "ok".to_string());
+    let mut log = format!("Tarefa: {}\n", e.tarefa);
+    if let Some(erro) = &e.erro {
+        log.push_str(&format!("Erro: {erro}\n"));
+    }
+    if let Some(r) = &e.resposta {
+        log.push_str(&format!("Resposta: {r}\n"));
+    }
+    zylos_evolucao::amostra_rastros::Rastro {
+        id: e.id.clone(),
+        grupo,
+        passou,
+        log: varredura::mascarar(&log, &varredura::Segredos::novo()).0,
+    }
+}
 
 /// Minerador de erros (33.5): falhas do harness que se repetem viram casos herméticos em
 /// `estado/casos` (conhecidos) ou `estado/heldout` (separados). Não gasta nada (replay sem
@@ -940,12 +1197,23 @@ async fn resumo(
     };
     let dia = q.dia.unwrap_or_else(zylos_evolucao::orcamento::hoje_local);
     let r = tokio::task::spawn_blocking(move || {
-        ResumoDiario::montar(evo.evolucao(), dia, &chrono::Local)
+        let ev = evo.evolucao();
+        // 71.39: a última medida de edição que o mantenedor da wiki guardou.
+        let estado_mantido = zylos_evolucao::estado_mantido::ultimo_resumo(&ev.pastas().estado);
+        (
+            ResumoDiario::montar(ev, dia, &chrono::Local),
+            estado_mantido,
+        )
     })
     .await;
     match r {
-        Ok(Ok(r)) => Json(json!({"resumo": r, "markdown": r.para_markdown()})).into_response(),
-        Ok(Err(e)) => erro(e),
+        Ok((Ok(r), estado_mantido)) => Json(json!({
+            "resumo": r,
+            "markdown": r.para_markdown(),
+            "estado_mantido": estado_mantido,
+        }))
+        .into_response(),
+        Ok((Err(e), _)) => erro(e),
         Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
     }
 }
@@ -1123,7 +1391,7 @@ async fn minerar(
     };
     match minerar_agora(&evo, &ex).await {
         Ok(m) => Json(json!({"mineracao": m})).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+        Err(e) => erro_interno(e),
     }
 }
 
@@ -1173,7 +1441,7 @@ async fn saude(
     };
     match minerador::saude(evo.evolucao().pastas(), q.k.unwrap_or(1).clamp(1, 5)).await {
         Ok(s) => Json(json!({"saude": s})).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+        Err(e) => erro_interno(e),
     }
 }
 
@@ -1263,7 +1531,7 @@ async fn melhorias_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Res
     };
     match melhorias::Backlog::ler(evo.evolucao().pastas()) {
         Ok(b) => Json(json!({"itens": b.itens})).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+        Err(e) => erro_interno(e),
     }
 }
 
@@ -1274,7 +1542,7 @@ async fn abrir_melhoria_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -
     };
     match abrir_melhoria(&evo).await {
         Ok(n) => Json(json!({"pr": n})).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+        Err(e) => erro_interno(e),
     }
 }
 
@@ -1317,7 +1585,11 @@ async fn faltou_rota(
             }))
             .into_response()
         }
-        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": e.to_string()})),
+        )
+            .into_response(),
     }
 }
 
@@ -1338,8 +1610,23 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/melhorias/abrir", post(abrir_melhoria_rota))
         .route("/evolucao/faltou", post(faltou_rota))
         .route("/evolucao/lacos", get(lacos))
+        .route("/evolucao/lote", get(lote))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
+}
+
+/// Devolve o estado do controle por platô do tamanho de fatia da agregação.
+async fn lote(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let caminho = evo.evolucao().pastas().estado.join("lote_plateau.json");
+    match EstadoLote::carregar(&caminho) {
+        Ok(estado) => {
+            Json(serde_json::to_value(estado).unwrap_or_else(|_| json!({}))).into_response()
+        }
+        Err(e) => erro_interno(e),
+    }
 }
 
 /// As skills que o agente chamou na execução: `(true, nome)` para `skills.ler`, `(false, nome)`
@@ -1422,6 +1709,27 @@ pub fn conversa_da(e: &zylos_agente::tipos::Execucao) -> Conversa {
 #[cfg(test)]
 mod testes_pendente {
     use super::*;
+
+    #[test]
+    fn rastro_agrupa_a_mesma_falha_e_mascara_segredo() {
+        let mut e = exec_com_skill("local", "c");
+        e.estado = zylos_agente::EstadoExecucao::Falhou;
+        e.erro = Some("prazo de 30 s estourou\ndetalhe".into());
+        e.resposta = Some("token ghp_0123456789abcdefghijABCDEFGHIJ012345".into());
+        let r = rastro_de(&e);
+        assert!(!r.passou);
+        assert_eq!(r.grupo, "prazo de ## s estourou");
+        assert!(
+            r.log.contains("detalhe") && !r.log.contains("ghp_0123456789"),
+            "{}",
+            r.log
+        );
+        e.erro = None;
+        e.estado = zylos_agente::EstadoExecucao::Concluida;
+        let r = rastro_de(&e);
+        assert!(r.passou);
+        assert_eq!(r.grupo, "ok");
+    }
 
     fn exec_com_skill(tenant: &str, correcao: &str) -> zylos_agente::tipos::Execucao {
         use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, Parte};

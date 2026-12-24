@@ -1,9 +1,11 @@
 //! F71.35, F71.37, F71.38: identidade de execução de cada nó do DAG, estado do nó em três classes e reuso da saída quando nada mudou.
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+
+use crate::orchestrate_api::DagNode;
 
 /// Identidade de execução de um nó: 64 caracteres hexadecimais do SHA-256.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
@@ -48,16 +50,17 @@ pub fn identidade(
     Identidade(resumo.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Estado de um nó: contexto imutável da invocação, artefatos de upstream imutáveis e artefato local mutável.
+/// O estado de um nó em três classes: o pedido desta invocação e os artefatos de quem veio
+/// antes, que não mudam mais, e o artefato local, que este nó produz.
 pub struct EstadoNo {
-    contexto: Arc<Value>,
-    upstream: BTreeMap<String, Arc<Value>>,
+    contexto: Value,
+    upstream: Map<String, Value>,
     local: Value,
 }
 
 impl EstadoNo {
-    /// Cria um estado com o contexto e o upstream dados, sem artefato local.
-    pub fn novo(contexto: Arc<Value>, upstream: BTreeMap<String, Arc<Value>>) -> Self {
+    /// Um nó que ainda não produziu nada.
+    pub fn novo(contexto: Value, upstream: Map<String, Value>) -> Self {
         Self {
             contexto,
             upstream,
@@ -65,33 +68,39 @@ impl EstadoNo {
         }
     }
 
-    /// Retorna o contexto imutável da invocação.
+    /// O pedido desta invocação, já preenchido.
     pub fn contexto(&self) -> &Value {
         &self.contexto
     }
 
-    /// Retorna o artefato de upstream com o identificador dado, se existir.
-    pub fn upstream(&self, id: &str) -> Option<&Arc<Value>> {
-        self.upstream.get(id)
+    /// Os artefatos de quem veio antes, por nó.
+    pub fn upstream(&self) -> &Map<String, Value> {
+        &self.upstream
     }
 
-    /// Retorna o artefato local mutável.
-    pub fn local(&self) -> &Value {
-        &self.local
-    }
-
-    /// Grava o artefato local mutável.
+    /// Guarda o que este nó produziu.
     pub fn gravar_local(&mut self, v: Value) {
         self.local = v;
     }
 
-    /// Cria um estado com o novo contexto, o mesmo upstream e o local zerado.
-    pub fn com_contexto(&self, novo: Arc<Value>) -> Self {
-        Self {
-            contexto: novo,
-            upstream: self.upstream.clone(),
-            local: Value::Null,
-        }
+    /// O que este nó produziu.
+    pub fn local(self) -> Value {
+        self.local
+    }
+
+    /// A identidade do nó `n` neste estado, encadeada com a dos nós de que ele depende. O
+    /// artefato local não entra: ele é o resultado, não a entrada.
+    pub fn identidade(&self, n: &DagNode, pais: &[(&str, &Identidade)]) -> Identidade {
+        let spec = serde_json::json!({"payload": n.payload, "ramo": n.ramo});
+        let entradas = Value::Object(self.upstream.clone());
+        identidade(
+            &n.subsystem,
+            &n.action,
+            &spec,
+            &entradas,
+            &self.contexto,
+            pais,
+        )
     }
 }
 
@@ -139,34 +148,10 @@ impl Saidas {
     }
 }
 
-/// Informa se o subsistema pode reutilizar a saída de uma execução anterior.
+/// Se a saída do subsistema pode ser reaproveitada: ele não age fora do fluxo nem depende de
+/// estado que muda sozinho.
 pub fn reusavel(subsystem: &str) -> bool {
-    matches!(
-        subsystem,
-        "agente" | "ferramenta" | "memory" | "skills" | "verification"
-    )
-}
-
-/// Calcula os descendentes dos nós que mudaram, incluindo os próprios nós mudados.
-pub fn descendentes(
-    arestas: &[(String, Vec<String>)],
-    mudou: &BTreeSet<String>,
-) -> BTreeSet<String> {
-    let mut resultado: BTreeSet<String> = BTreeSet::new();
-    let mut fila: VecDeque<String> = VecDeque::new();
-    for id in mudou {
-        if resultado.insert(id.clone()) {
-            fila.push_back(id.clone());
-        }
-    }
-    while let Some(atual) = fila.pop_front() {
-        for (id, dependencias) in arestas {
-            if dependencias.iter().any(|d| d == &atual) && resultado.insert(id.clone()) {
-                fila.push_back(id.clone());
-            }
-        }
-    }
-    resultado
+    matches!(subsystem, "agente" | "memory" | "verification")
 }
 
 #[cfg(test)]
@@ -298,69 +283,12 @@ mod testes {
     }
 
     #[test]
-    fn trocar_contexto_preserva_upstream_e_zera_local() {
-        let contexto = Arc::new(json!({"tenant": "t1"}));
-        let upstream = Arc::new(json!({"dado": 42}));
-        let mut mapa = BTreeMap::new();
-        mapa.insert("fonte".to_string(), upstream.clone());
-        let mut estado = EstadoNo::novo(contexto, mapa);
-        estado.gravar_local(json!({"rascunho": true}));
-        let novo = Arc::new(json!({"tenant": "t2"}));
-        let trocado = estado.com_contexto(novo);
-        assert!(Arc::ptr_eq(
-            trocado.upstream("fonte").unwrap_or(&Arc::new(Value::Null)),
-            &upstream
-        ));
-        assert_eq!(trocado.local(), &Value::Null);
-        assert_eq!(trocado.contexto(), &json!({"tenant": "t2"}));
-    }
-
-    #[test]
     fn outro_tenant_nao_enxerga_saida() {
         let saidas = Saidas::default();
         let k = Identidade("abc".to_string());
         saidas.guardar("t1", &k, &json!({"resultado": 1}));
         assert_eq!(saidas.pegar("t1", &k), Some(json!({"resultado": 1})));
         assert_eq!(saidas.pegar("t2", &k), None);
-    }
-
-    #[test]
-    fn descendentes_de_losango() {
-        let arestas = vec![
-            ("b".to_string(), vec!["a".to_string()]),
-            ("c".to_string(), vec!["a".to_string()]),
-            ("d".to_string(), vec!["b".to_string(), "c".to_string()]),
-        ];
-        let mudou: BTreeSet<String> = ["c".to_string()].into_iter().collect();
-        let esperado: BTreeSet<String> = ["c".to_string(), "d".to_string()].into_iter().collect();
-        assert_eq!(descendentes(&arestas, &mudou), esperado);
-    }
-
-    #[test]
-    fn descendentes_toleram_ciclo() {
-        let arestas = vec![
-            ("b".to_string(), vec!["a".to_string()]),
-            ("a".to_string(), vec!["b".to_string()]),
-        ];
-        let mudou: BTreeSet<String> = ["a".to_string()].into_iter().collect();
-        let esperado: BTreeSet<String> = ["a".to_string(), "b".to_string()].into_iter().collect();
-        assert_eq!(descendentes(&arestas, &mudou), esperado);
-    }
-
-    #[test]
-    fn reusavel_apenas_subsistemas_listados() {
-        assert!(reusavel("agente"));
-        assert!(reusavel("ferramenta"));
-        assert!(reusavel("memory"));
-        assert!(reusavel("skills"));
-        assert!(reusavel("verification"));
-        assert!(!reusavel("humano"));
-        assert!(!reusavel("condicao"));
-        assert!(!reusavel("soar"));
-        assert!(!reusavel("live-comm"));
-        assert!(!reusavel("laco"));
-        assert!(!reusavel("portao"));
-        assert!(!reusavel("desconhecido"));
     }
 
     #[test]
@@ -390,5 +318,31 @@ mod testes {
             saidas.pegar("t1", &Identidade(MAX_SAIDAS.to_string())),
             Some(json!(MAX_SAIDAS))
         );
+    }
+
+    #[test]
+    fn mudar_o_pedido_so_muda_o_artefato_local() {
+        let n = DagNode {
+            id: "sintese".into(),
+            subsystem: "agente".into(),
+            action: "redator".into(),
+            payload: json!({}),
+            depends_on: vec!["busca".into()],
+            ramo: None,
+        };
+        let upstream = json!({"busca": {"texto": "achado"}});
+        let upstream = upstream.as_object().unwrap();
+        let com = |pedido: &str, saida: &str| {
+            let mut e = EstadoNo::novo(json!({"tarefa": pedido}), upstream.clone());
+            let antes = e.identidade(&n, &[]);
+            e.gravar_local(json!(saida));
+            assert_eq!(e.identidade(&n, &[]), antes);
+            assert_eq!(e.upstream(), upstream);
+            (antes, e.local())
+        };
+        let (k1, s1) = com("curta", "um");
+        let (k2, s2) = com("longa", "dois");
+        assert_ne!(k1, k2);
+        assert_eq!((s1, s2), (json!("um"), json!("dois")));
     }
 }

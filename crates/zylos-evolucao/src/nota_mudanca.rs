@@ -97,9 +97,14 @@ fn caminho(pasta_estado: &Path) -> PathBuf {
     pasta_estado.join("notas-mudancas.jsonl")
 }
 
+/// Trava de `guardar`: duas chamadas juntas não podem ler a mesma base e
+/// perder uma nota ao regravar.
+static TRAVA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Guarda uma nota em JSONL, mantendo só as últimas 200.
 pub fn guardar(pasta_estado: &Path, n: &NotaMudanca) -> Resultado<()> {
-    let mut notas = ultimas(pasta_estado, usize::MAX);
+    let _trava = TRAVA.lock().unwrap_or_else(|p| p.into_inner());
+    let mut notas = ultimas(pasta_estado, 200);
     notas.insert(0, n.clone());
     let mantidas: Vec<NotaMudanca> = notas.into_iter().take(200).collect();
     let mut conteudo = String::new();

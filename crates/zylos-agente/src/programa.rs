@@ -79,7 +79,8 @@ impl Conta {
     /// dividido por ela e pelas `vagas` ainda livres. Zero ou menos: não sobrou.
     fn fatia(&self, total: f64, vagas: usize) -> f64 {
         let sobra = total - self.gasto;
-        ((sobra - self.reservado) / (vagas + 1) as f64).min(sobra / PARALELAS_NO_PROGRAMA as f64)
+        let livre = (sobra - self.reservado) / (vagas + 1) as f64;
+        livre.min(sobra / PARALELAS_NO_PROGRAMA as f64)
     }
 
     fn devolver(&mut self, fatia: f64, gasto: f64) {

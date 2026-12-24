@@ -31,7 +31,7 @@ use crate::erro::Resultado;
 use crate::evolucao::Evolucao;
 use crate::modos::{self, ModoLaco};
 use crate::orcamento::OrcamentoLaco;
-use crate::portao::{Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras};
+use crate::portao::{self, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras};
 use crate::refletor;
 use crate::retomada::{self, Checkpoint};
 
@@ -102,6 +102,10 @@ pub async fn rodar_laco(
         Some(cp) => (cp.laco, cp.placar_base, true),
         None => (Laco::default(), None, false),
     };
+    // 71.33: o conjunto sem a skill é medido uma vez; a retomada traz a medida pronta.
+    if cfg.regras.exigir_ganho_sobre_vazio && laco.vazio.is_none() {
+        laco.vazio = portao::medir_vazio(av, casos, &cfg.regras).await;
+    }
 
     let mut prejudiciais = BTreeSet::new();
     if let Some(md) = ev.conhecimento().ler(&refletor::caminho(&cfg.dominio))? {
@@ -178,6 +182,15 @@ async fn rodadas(
     adotar: &mut (dyn FnMut(&Candidato) + Send),
 ) -> Resultado<FimLaco> {
     while !e.laco.deve_parar(&cfg.regras) {
+        // 71.33: com todos os casos passando não há o que ganhar.
+        if cfg.regras.exigir_ganho_sobre_vazio
+            && e.base
+                .as_ref()
+                .is_some_and(|b| !b.passou.is_empty() && b.taxa(|_| true) >= 1.0)
+        {
+            retomada::encerrar(pasta, &cfg.id)?;
+            return Ok(FimLaco::Parou);
+        }
         let rodada = e.laco.rodada;
         let cands = prop.propor(rodada, &e.prejudiciais).await;
         if cands.is_empty() {
@@ -352,6 +365,7 @@ mod testes {
     struct Aval {
         adotados: Arc<Mutex<BTreeSet<String>>>,
         sem_candidato: AtomicUsize,
+        sem_skill: AtomicUsize,
     }
 
     impl Aval {
@@ -359,6 +373,7 @@ mod testes {
             Self {
                 adotados: Arc::new(Mutex::new(BTreeSet::new())),
                 sem_candidato: AtomicUsize::new(0),
+                sem_skill: AtomicUsize::new(0),
             }
         }
         fn conserta(id: &str) -> Option<String> {
@@ -395,6 +410,29 @@ mod testes {
                 pronto_sem_prova: false,
             })
         }
+        async fn rodar_vazio(&self, _: &CasoAval) -> Result<Rodagem, AvaliadorIndisponivel> {
+            self.sem_skill.fetch_add(1, Ordering::SeqCst);
+            Ok(Rodagem {
+                passou: true,
+                tokens: 10,
+                pronto_sem_prova: false,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn quem_nao_supera_o_vazio_e_recusado_e_nada_e_adotado() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ev = abrir(dir.path());
+        let av = Aval::novo();
+        let mut c = cfg("vazio", 4, 0.25);
+        c.regras.exigir_ganho_sobre_vazio = true;
+        let r = rodar(&ev, &c, &av).await;
+        assert!(r.aceitos.is_empty(), "{:?}", r.aceitos);
+        assert!(av.adotados.lock().expect("trava").is_empty());
+        // O vazio é medido uma vez por laço, não uma por rodada.
+        assert!(r.rodadas > 1);
+        assert_eq!(av.sem_skill.load(Ordering::SeqCst), casos().len());
     }
 
     fn cfg(id: &str, rodadas: u32, sub_teto: f64) -> ConfigLaco {

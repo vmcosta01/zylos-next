@@ -237,9 +237,10 @@ mod testes {
     }
 
     fn dados_com_pendencias(quantidade: usize) -> Dados {
-        let mut dados = Dados::default();
-        dados.pendencias = (0..quantidade).map(|n| format!("pendência {n}")).collect();
-        dados
+        Dados {
+            pendencias: (0..quantidade).map(|n| format!("pendência {n}")).collect(),
+            ..Dados::default()
+        }
     }
 
     #[test]

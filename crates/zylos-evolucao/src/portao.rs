@@ -122,6 +122,12 @@ pub trait Avaliador: Send + Sync {
         caso: &CasoAval,
         candidato: Option<&Candidato>,
     ) -> Result<Rodagem, AvaliadorIndisponivel>;
+    /// Roda o caso sem a skill (conjunto vazio). Padrão: indisponível.
+    async fn rodar_vazio(&self, _caso: &CasoAval) -> Result<Rodagem, AvaliadorIndisponivel> {
+        Err(AvaliadorIndisponivel::new(
+            "este avaliador não mede sem a skill",
+        ))
+    }
     /// Como o código do candidato é executado. Quem executa código tem de dizer `Sandbox`.
     fn execucao(&self) -> Execucao {
         Execucao::SemCodigo
@@ -163,6 +169,12 @@ pub struct Regras {
     /// no laço do gateway ([`RegrasAntiSorte::do_ambiente`]).
     #[serde(default)]
     pub anti_sorte: Option<RegrasAntiSorte>,
+    /// 71.33: mede o conjunto vazio (sem a skill) uma vez e recusa o candidato que não o
+    /// supera, inclusive o que empata: skill que só acrescenta texto não entra. Desligado por
+    /// padrão, porque recusa propostas neutras; `ZYLOS_PORTAO_VAZIO=1` liga no laço do gateway
+    /// ([`Regras::vazio_do_ambiente`]).
+    #[serde(default)]
+    pub exigir_ganho_sobre_vazio: bool,
 }
 
 impl Default for Regras {
@@ -178,7 +190,15 @@ impl Default for Regras {
             paciencia: 3,
             fidelidade_minima: 0.0,
             anti_sorte: None,
+            exigir_ganho_sobre_vazio: false,
         }
+    }
+}
+
+impl Regras {
+    /// `ZYLOS_PORTAO_VAZIO=1` liga a medição contra o conjunto vazio (F71.33).
+    pub fn vazio_do_ambiente() -> bool {
+        std::env::var("ZYLOS_PORTAO_VAZIO").is_ok_and(|v| v == "1")
     }
 }
 
@@ -275,6 +295,9 @@ pub struct Placar {
     /// Casos em que o juiz falhou (36.2): fora do denominador.
     #[serde(default)]
     pub indisponiveis: BTreeSet<String>,
+    /// Motivo de cada caso indisponível, por id do caso.
+    #[serde(default)]
+    pub motivos_indisponiveis: BTreeMap<String, String>,
 }
 
 impl Placar {
@@ -293,6 +316,49 @@ impl Placar {
     }
 }
 
+/// O placar do conjunto vazio, ou `None` quando o avaliador não sabe medir sem a skill: aí o
+/// portão decide como antes, e o log diz.
+pub async fn medir_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) -> Option<Placar> {
+    let v = placar_vazio(av, casos, r).await;
+    if v.passou.is_empty() {
+        tracing::warn!("conjunto vazio sem medida: o portão segue sem ele");
+        return None;
+    }
+    Some(v)
+}
+
+/// Roda todos os casos k vezes sem a skill (F71.33). Caso em que o juiz falha vai
+/// para `indisponiveis`.
+pub async fn placar_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) -> Placar {
+    let mut p = Placar::default();
+    'casos: for caso in casos {
+        let mut ok = true;
+        for _ in 0..r.k.max(1) {
+            let g = match av.rodar_vazio(caso).await {
+                Ok(g) => g,
+                Err(e) => {
+                    tracing::warn!(caso = %caso.id, "{e}");
+                    p.indisponiveis.insert(caso.id.clone());
+                    p.motivos_indisponiveis
+                        .insert(caso.id.clone(), e.motivo.clone());
+                    continue 'casos;
+                }
+            };
+            p.tokens += g.tokens;
+            p.rodagens += 1;
+            if g.pronto_sem_prova {
+                p.prontos_sem_prova += 1;
+            }
+            if !g.passou {
+                ok = false;
+                break;
+            }
+        }
+        p.passou.insert(caso.id.clone(), ok);
+    }
+    p
+}
+
 /// Roda todos os casos k vezes. Caso em que o juiz falha vai para `indisponiveis`.
 pub async fn placar(
     av: &dyn Avaliador,
@@ -309,6 +375,8 @@ pub async fn placar(
                 Err(e) => {
                     tracing::warn!(caso = %caso.id, "{e}");
                     p.indisponiveis.insert(caso.id.clone());
+                    p.motivos_indisponiveis
+                        .insert(caso.id.clone(), e.motivo.clone());
                     continue 'casos;
                 }
             };
@@ -354,6 +422,36 @@ pub fn decidir(
     casos: &[CasoAval],
     base: &Placar,
     novo: &Placar,
+    juiz: &str,
+    suporte_do_alvo: usize,
+    recusados: &BTreeSet<String>,
+    r: &Regras,
+) -> Decisao {
+    decidir_com_vazio(
+        c,
+        casos,
+        base,
+        novo,
+        None,
+        juiz,
+        suporte_do_alvo,
+        recusados,
+        r,
+    )
+}
+
+/// Decide um candidato com o placar do conjunto vazio (F71.33), quando medido.
+/// Sem vazio, é o comportamento de hoje.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "decidir_com_vazio é função pura sobre o contexto completo do laço"
+)]
+pub fn decidir_com_vazio(
+    c: &Candidato,
+    casos: &[CasoAval],
+    base: &Placar,
+    novo: &Placar,
+    vazio: Option<&Placar>,
     juiz: &str,
     suporte_do_alvo: usize,
     recusados: &BTreeSet<String>,
@@ -453,6 +551,16 @@ pub fn decidir(
             r.ruido
         ));
     }
+    // F71.33: a taxa a bater é o maior entre o vazio e o atual; empate não basta.
+    if let Some(v) = vazio {
+        let taxa_vazio = v.taxa(so_comuns);
+        if novo.taxa(so_comuns) <= taxa_vazio {
+            return recusa(format!(
+                "não supera o conjunto vazio: {taxa_vazio:.3} contra {:.3}",
+                novo.taxa(so_comuns)
+            ));
+        }
+    }
     Decisao::Aceito { ganho }
 }
 
@@ -475,6 +583,9 @@ pub struct Laco {
     pub recusados: BTreeSet<String>,
     /// Linhas para `wiki/skill-impact.md`.
     pub auditoria: Vec<String>,
+    /// O placar sem a skill (71.33), medido uma vez por laço.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vazio: Option<Placar>,
 }
 
 impl Laco {
@@ -556,6 +667,10 @@ pub async fn avaliar(
         ));
     }
     let base = placar(av, casos, None, r).await;
+    let vazio = match &laco.vazio {
+        None if r.exigir_ganho_sobre_vazio => medir_vazio(av, casos, r).await,
+        medido => medido.clone(),
+    };
     let do_alvo: BTreeSet<&str> = casos
         .iter()
         .filter(|k| k.grupo == c.falha_alvo)
@@ -583,11 +698,12 @@ pub async fn avaliar(
         }
     }
     let novo = placar(av, casos, Some(c), r).await;
-    let d = decidir(
+    let d = decidir_com_vazio(
         c,
         casos,
         &base,
         &novo,
+        vazio.as_ref(),
         av.nome(),
         suporte_do_alvo,
         &laco.recusados,

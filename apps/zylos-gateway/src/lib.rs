@@ -113,6 +113,7 @@ pub mod quadros_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
+mod recuperacao_fonte;
 pub mod relay_api;
 pub mod remote_input;
 pub mod revisao;

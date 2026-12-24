@@ -112,29 +112,23 @@ pub fn aplicar(pagina: &str, patches: &[Patch]) -> Result<String, ErroPatch> {
 
 /// Resume os patches, uma linha por patch, para a pessoa revisar.
 pub fn resumo(patches: &[Patch]) -> String {
-    let mut linhas = Vec::with_capacity(patches.len());
-    for patch in patches {
-        match patch {
-            Patch::Append { texto } => {
-                linhas.push(format!("append: \"{}\"", cortar(texto, 80)));
-            }
-            Patch::Replace { alvo, texto } => {
-                linhas.push(format!(
-                    "replace: \"{}\" -> \"{}\"",
-                    cortar(alvo, 80),
-                    cortar(texto, 80)
-                ));
-            }
-            Patch::InsertAfter { alvo, texto } => {
-                linhas.push(format!(
-                    "insert_after: \"{}\" -> \"{}\"",
-                    cortar(alvo, 80),
-                    cortar(texto, 80)
-                ));
-            }
-        }
-    }
-    linhas.join("\n")
+    patches
+        .iter()
+        .map(|patch| match patch {
+            Patch::Append { texto } => format!("append: \"{}\"", cortar(texto, 80)),
+            Patch::Replace { alvo, texto } => format!(
+                "replace: \"{}\" -> \"{}\"",
+                cortar(alvo, 80),
+                cortar(texto, 80)
+            ),
+            Patch::InsertAfter { alvo, texto } => format!(
+                "insert_after: \"{}\" -> \"{}\"",
+                cortar(alvo, 80),
+                cortar(texto, 80)
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]

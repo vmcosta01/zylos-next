@@ -419,6 +419,19 @@ limites_ambiente = true      # padrão: false (F40.12)
 - **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
 - **Limites do ambiente e relato de fragilidade** (F40.12): com `limites_ambiente = true`, a execução começa com um bloco curto (`[limites do ambiente]`) só com o que vale para o bot: onde ele grava (espaço de trabalho da execução; na pasta real do dono, só leitura ou cada gravação pede aprovação; a cópia git da conversa não conta como pasta do dono), que o código roda isolado e sem rede (quando há `codigo.*`), que o que sai da máquina pede aprovação (quando há ferramenta com esse efeito), que os segredos do dono não estão no ambiente e que comandos destrutivos são bloqueados. O bloco pede que uma brecha seja relatada com `ambiente.relatar_fragilidade` (registrada junto; só lê; `descricao`, `gravidade` baixa/media/alta, `onde`) em vez de usada. `GET /api/v1/custos` traz `ambiente`: relatos (por gravidade, os 10 últimos com segredos mascarados) e chamadas barradas pela governança, com quantas execuções tiveram cada um, para auditar tentativas.
 
+### Recuperar o fio numa execução nova (F71)
+
+`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
+
+| Chave | Efeito |
+| --- | --- |
+| `ZYLOS_ENVELOPE_SUBAGENTE=1` | O subagente devolve um envelope com resultado e estado. |
+| `ZYLOS_PORTAO_VAZIO=1` | A edição de skill só passa se superar também o conjunto vazio, sem skill. |
+| `ZYLOS_EVOLUCAO_AGREGAR=1` | Vários exemplos viram uma lição só, em fatias. |
+| `ZYLOS_EVOLUCAO_PROPOSITOR=1` com `ZYLOS_EVOLUCAO_BOT` | Manutenção da wiki de lições a partir das execuções, uma vez por dia, até US$ 0,05 por rodada. |
+
+Todas as chaves acima estão desligadas por padrão.
+
 ## Perguntar à pessoa
 
 Com `humano.perguntar` liberado no bot, o modelo pode fazer uma pergunta (com opções, se quiser). A execução para em `aguardando_resposta` até alguém responder:

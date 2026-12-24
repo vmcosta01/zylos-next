@@ -69,8 +69,9 @@ pub fn registrar(indice: &str, novo: &Padrao) -> Registro {
         }
     }
     if let Some(posicao) = encontrado {
-        let antiga = analisar_linha(&linhas[posicao]).unwrap_or_else(|| novo.clone());
-        let pagina = antiga.pagina.clone();
+        let pagina = analisar_linha(&linhas[posicao])
+            .map(|antiga| antiga.pagina)
+            .unwrap_or_else(|| novo.pagina.clone());
         let mut atualizado = novo.clone();
         atualizado.pagina = pagina.clone();
         linhas[posicao] = atualizado.linha();
@@ -214,9 +215,7 @@ fn sanear(texto: &str) -> String {
     let mut resultado = String::new();
     let mut espaco_pendente = false;
     for caractere in texto.chars() {
-        if caractere == '\n' || caractere == '\r' || caractere == '|' {
-            espaco_pendente = true;
-        } else if caractere.is_whitespace() {
+        if caractere.is_whitespace() || caractere == '|' {
             espaco_pendente = true;
         } else {
             if espaco_pendente && !resultado.is_empty() {
@@ -255,9 +254,9 @@ mod testes {
             "wiki/p.md",
         );
         assert_eq!(
- p.linha(),
-"- PROBLEMA: falha na rede | CAUSA: timeout | CORREÇÃO: aumentar tempo | PÁGINA: wiki/p.md"
-);
+            p.linha(),
+            "- PROBLEMA: falha na rede | CAUSA: timeout | CORREÇÃO: aumentar tempo | PÁGINA: wiki/p.md"
+        );
     }
 
     #[test]

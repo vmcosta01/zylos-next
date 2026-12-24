@@ -100,9 +100,9 @@ fn pearson(x: &[f64], y: &[f64]) -> Option<f64> {
     let mut num = 0.0;
     let mut den_x = 0.0;
     let mut den_y = 0.0;
-    for i in 0..x.len() {
-        let dx = x[i] - media_x;
-        let dy = y[i] - media_y;
+    for (x, y) in x.iter().zip(y.iter()) {
+        let dx = x - media_x;
+        let dy = y - media_y;
         num += dx * dy;
         den_x += dx * dx;
         den_y += dy * dy;
@@ -180,13 +180,12 @@ fn constante(valores: &[f64]) -> bool {
 
 /// Mede a correlação do juiz com o rótulo humano, agrupada por documento.
 pub fn medir(amostras: &[Amostra]) -> RelatorioJuiz {
-    let mut nomes: Vec<String> = Vec::new();
-    for amostra in amostras {
-        if !nomes.iter().any(|n| n == &amostra.documento) {
-            nomes.push(amostra.documento.clone());
-        }
-    }
+    let mut nomes: Vec<String> = amostras
+        .iter()
+        .map(|amostra| amostra.documento.clone())
+        .collect();
     nomes.sort();
+    nomes.dedup();
     let mut por_documento = Vec::new();
     let mut pulados = Vec::new();
     for nome in &nomes {
@@ -313,10 +312,16 @@ impl RelatorioJuiz {
 impl ViesAutoria {
     /// Formata o viés de autoria como texto Markdown.
     pub fn para_markdown(&self) -> String {
-        format!(
- "# Viés de autoria\n\n- Pares: {}\n- Média humano: {:.6}\n- Média modelo: {:.6}\n- Viés (modelo - humano): {:.6}\n- Prefere modelo: {:.6}\n- Contra as pessoas: {}\n",
-self.pares, self.media_humano, self.media_modelo, self.vies, self.prefere_modelo, self.contra_pessoas
-)
+        [
+            "# Viés de autoria\n".to_string(),
+            format!("- Pares: {}", self.pares),
+            format!("- Média humano: {:.6}", self.media_humano),
+            format!("- Média modelo: {:.6}", self.media_modelo),
+            format!("- Viés (modelo - humano): {:.6}", self.vies),
+            format!("- Prefere modelo: {:.6}", self.prefere_modelo),
+            format!("- Contra as pessoas: {}\n", self.contra_pessoas),
+        ]
+        .join("\n")
     }
 }
 
