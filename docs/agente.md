@@ -321,6 +321,8 @@ efeitos = { apagar_tudo = "irreversivel" }   # efeito por ferramenta
 
 O programa de um servidor local não herda as chaves do zylos: recebe só o básico do sistema (`PATH`, pasta do usuário, idioma, proxy). A chave de que ele precisa vai declarada, como em `env = { NOME_DA_CHAVE = "..." }`.
 
+O mesmo vale para os outros programas que o zylos abre fora do sandbox: a pergunta de versão aos agentes externos, os orquestradores, os testes do projeto (`testes.rodar`), a prévia e o servidor de linguagem. Os três últimos recebem também as variáveis de compilação do Rust e do Python. Um projeto que precisa de outra variável deve lê-la de um arquivo próprio, como `.env`.
+
 Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem aprovação. O servidor que não conecta aparece com a falha em `GET /api/v1/mcp/servidores` e não derruba os outros.
 
 | Rota | O que faz |

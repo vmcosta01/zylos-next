@@ -240,6 +240,24 @@ fn verdadeiro() -> bool {
     true
 }
 
+/// O que o código de um projeto recebe do ambiente quando roda fora do sandbox (testes, prévia,
+/// servidor de linguagem): o básico do sistema e o que o Rust e o Python usam para
+/// compilar e testar. As chaves do zylos ficam de fora (defeito 121).
+pub(crate) fn ambiente_de_projeto(c: &mut tokio::process::Command) {
+    let manter = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_",
+        "CARGO_PROFILE_",
+        "CARGO_INCREMENTAL",
+        "RUSTFLAGS",
+        "RUSTC",
+        "RUSTUP_TOOLCHAIN",
+        "VIRTUAL_ENV",
+        "PYTHON",
+    ];
+    zylos_acp::limpar_ambiente(c, &manter.map(String::from));
+}
+
 /// O grupo de um nome de ferramenta: até o primeiro ponto (`git` em `git.status`).
 pub fn grupo(nome: &str) -> &str {
     nome.split('.').next().unwrap_or(nome)
@@ -1171,6 +1189,20 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn o_codigo_do_projeto_nao_recebe_o_resto_do_ambiente() {
+        // O próprio cargo põe `CARGO_PKG_NAME` no ambiente do teste.
+        let mut c = tokio::process::Command::new("true");
+        ambiente_de_projeto(&mut c);
+        let nomes: Vec<_> = c
+            .as_std()
+            .get_envs()
+            .map(|(n, _)| n.to_string_lossy().to_ascii_uppercase())
+            .collect();
+        assert!(nomes.iter().any(|n| n == "PATH"));
+        assert!(!nomes.iter().any(|n| n == "CARGO_PKG_NAME"), "{nomes:?}");
+    }
 
     #[test]
     fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
