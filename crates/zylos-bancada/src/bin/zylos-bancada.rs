@@ -30,6 +30,8 @@ enum Comando {
         #[arg(long)]
         b: PathBuf,
     },
+    /// Mede quanto o servidor relê na 2ª pergunta da conversa (cenários A a E)
+    SegundaPergunta(ArgsSegunda),
     /// Planeja camadas e cabeças de KV a partir de JSON
     Planejar {
         #[arg(long)]
@@ -100,6 +102,90 @@ struct ArgsMedir {
     limite: Option<usize>,
     #[arg(long)]
     saida: PathBuf,
+}
+
+#[derive(clap::Args)]
+struct ArgsSegunda {
+    #[arg(long)]
+    endereco: String,
+    #[arg(long)]
+    modelo: String,
+    /// Nome da variável de ambiente com a chave (nunca a chave em si)
+    #[arg(long)]
+    chave_env: Option<String>,
+    /// Tamanhos de contexto em tokens, separados por vírgula
+    #[arg(long, default_value = "8000,16000")]
+    contextos: String,
+    /// Cenários: A, B, C, D-salvar, D-restaurar, E
+    #[arg(long, default_value = "A,B,C")]
+    cenarios: String,
+    /// Número de agentes ao mesmo tempo no cenário E (o servidor precisa de `-np` igual)
+    #[arg(long, default_value_t = 2)]
+    agentes: usize,
+    /// Nome do arquivo do slot salvo no cenário D (dentro de --slot-save-path do servidor)
+    #[arg(long, default_value = "zylos-d.bin")]
+    arquivo_slot: String,
+    #[arg(long)]
+    saida: PathBuf,
+}
+
+/// Roda o subcomando `segunda-pergunta`: grava cada passo em JSONL e imprime o resumo.
+async fn cmd_segunda(args: &ArgsSegunda) -> Result<(), String> {
+    use std::io::Write;
+    use zylos_bancada::segunda_pergunta::{resumo_markdown, rodar, rodar_simultaneas, Cenario};
+    let contextos = lista_usize(&args.contextos)?;
+    let mut cenarios = Vec::new();
+    for parte in args
+        .cenarios
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        cenarios.push(
+            Cenario::de_texto(parte).ok_or_else(|| format!("cenário desconhecido: {parte}"))?,
+        );
+    }
+    let chave = match args.chave_env.as_deref() {
+        Some(nome) => {
+            Some(std::env::var(nome).map_err(|_| format!("variável {nome} não definida"))?)
+        }
+        None => None,
+    };
+    let alvo = Alvo {
+        endereco: args.endereco.clone(),
+        modelo: args.modelo.clone(),
+        chave,
+    };
+    let cliente = zylos_pensar::reqwest::Client::new();
+    let mut arquivo = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&args.saida)
+        .map_err(|e| format!("não abri {}: {e}", args.saida.display()))?;
+    let mut todos = Vec::new();
+    for &contexto in &contextos {
+        for &cenario in &cenarios {
+            eprintln!("cenário {cenario:?}, contexto {contexto}");
+            let passos = if cenario == Cenario::E {
+                let (passos, vazao) =
+                    rodar_simultaneas(&cliente, &alvo, args.agentes, contexto).await;
+                eprintln!(
+                    "  vazão somada na 2ª rodada: {vazao:.1} tokens/s com {} agentes",
+                    args.agentes
+                );
+                passos
+            } else {
+                rodar(&cliente, &alvo, cenario, contexto, &args.arquivo_slot).await
+            };
+            for passo in &passos {
+                let linha = serde_json::to_string(passo).map_err(|e| e.to_string())?;
+                writeln!(arquivo, "{linha}").map_err(|e| e.to_string())?;
+            }
+            todos.extend(passos);
+        }
+    }
+    println!("{}", resumo_markdown(&todos));
+    Ok(())
 }
 
 /// Roda o subcomando `medir`: grava cada `Medida` em JSONL assim que ela termina.
@@ -204,6 +290,7 @@ async fn main() {
     let cli = Cli::parse();
     let resultado = match cli.comando {
         Comando::Medir(m) => cmd_medir(&m).await,
+        Comando::SegundaPergunta(a) => cmd_segunda(&a).await,
         Comando::Resumir { entrada } => cmd_resumir(&entrada),
         Comando::Comparar { a, b } => cmd_comparar(&a, &b),
         Comando::Planejar {
