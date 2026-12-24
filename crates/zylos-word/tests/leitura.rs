@@ -94,3 +94,31 @@ fn arquivo_estragado_ou_hostil_vira_erro() {
     let fundo = "<a>".repeat(5_000) + &"</a>".repeat(5_000);
     assert!(xml::ler(fundo.as_bytes()).is_err());
 }
+
+#[test]
+fn simbolo_sai_como_o_sinal_da_fonte_ou_como_nao_reconhecido() {
+    let casos = [
+        ("Symbol", "F0B0", "°"),
+        ("Symbol", "F0A3", "≤"),
+        ("Symbol", "F0B3", "≥"),
+        ("Symbol", "F0B1", "±"),
+        ("Symbol", "F0B4", "×"),
+        ("Wingdings", "F0FE", "☑"),
+        ("Wingdings", "F0A8", "☐"),
+        ("Wingdings", "F04A", "\u{fffd}"),
+        ("Outra Fonte", "F0B3", "\u{fffd}"),
+    ];
+    for (fonte, codigo, sinal) in casos {
+        let mut pacote = Pacote::abrir(NUMERACAO).unwrap();
+        let documento = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>n</w:t><w:sym w:font="{fonte}" w:char="{codigo}"/></w:r></w:p></w:body></w:document>"#
+        );
+        pacote.por("word/document.xml", documento.into_bytes());
+        let lido = leitura::ler(&pacote).unwrap();
+        assert_eq!(
+            linhas(&lido, Versao::Aceita)[0].texto,
+            format!("n{sinal}"),
+            "{fonte} {codigo}"
+        );
+    }
+}

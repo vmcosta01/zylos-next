@@ -46,6 +46,7 @@ pub mod cnj;
 pub mod comportamento;
 pub mod contraditorio;
 pub mod datajud;
+pub mod dispositivo;
 pub mod divisao;
 pub mod djen;
 pub mod djen_parte;
