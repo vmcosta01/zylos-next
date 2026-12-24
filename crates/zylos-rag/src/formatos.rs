@@ -777,6 +777,10 @@ mod tests {
 
     /// OCR com programas de mentira (scripts): o texto sai marcado e na ordem das páginas.
     #[cfg(unix)]
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
     #[test]
     fn pdf_escaneado_passa_pelo_ocr() {
         use std::os::unix::fs::PermissionsExt;
