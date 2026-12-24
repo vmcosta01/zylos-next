@@ -64,7 +64,7 @@ static SOBRA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static ROTULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?P<unico>(?:\bPar[áa]grafo|\bPAR[ÁA]GRAFO|§)\s*(?i:[úu]nico)\b)",
-        r"|§\s*(?P<par>\d+)\s*[ºo°]?(?:(?P<letra>-[A-Z])\b|(?P<colada>[A-Z])\.)?",
+        r"|§\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|\s*[-–—]?\s*(?P<ponto>[A-Z])\.|\s*[-–—]\s*(?P<talvez>[A-Z])\b)?",
         r"|\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\s*[-–—]\s",
         r"|\b(?P<alinea>[a-z])\)\s",
     ))
@@ -78,16 +78,19 @@ static OUTRO_ARTIGO: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r#"(?P<aspas>["“”'‘]\s*)?\bArt\.\s?(?P<numero>\d[\d.]*(?:[ºo°]?-[A-Z]\b)?)[ºo°]?\.?\s+["“(\[.]*(?:\p{Lu}|\.|§)"#,
     )
 });
-/// A nota no fim do texto que o revoga: "§ 1º O prazo é de dez dias. (Revogado pela Lei nº 1)".
+static ALTERA: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)\bpassam?\s+a\s+(?:vigorar|viger|ter\s+a\s+seguinte)\b"));
+/// A nota no fim do texto: "§ 1º O prazo é de dez dias. (Revogado pela Lei nº 1)". O acervo às vezes
+/// perde o rótulo da parte seguinte, e a nota dela gruda nesta: por isso ela só põe em dúvida.
 static REVOGADO_NO_FIM: LazyLock<Option<Regex>> =
-    LazyLock::new(|| regex(r"\(\s*Revogad[oa]s?\b[^()]*\)[\s.;)]*(?:\(+Vig[êe]ncia\)[\s.;)]*)*$"));
+    LazyLock::new(|| regex(r"\(\s*Revogad[oa]\b[^()]*\)[\s.;)]*(?:\(+Vig[êe]ncia\)[\s.;)]*)*$"));
 
 /// O texto da lei sem a marcação do Markdown: o acervo traz links, negrito e "a\)".
 fn sem_marcacao(texto: &str) -> String {
     let sem_links = LINK
         .as_ref()
         .map_or(texto.into(), |r| r.replace_all(texto, "($1)"));
-    sem_links.replace(['*', '\\'], "")
+    sem_links.replace("&gt;", " ").replace(['*', '\\'], "")
 }
 
 /// Acha no texto do artigo a parte que a citação aponta. A `citacao` vai inteira ("§ 1º do art. 22
@@ -119,11 +122,15 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
     if niveis.is_empty() {
         return Parte::Artigo;
     }
+    if altera_outra_lei(proprio) {
+        return Parte::NaoLida;
+    }
     let (mut citado, mut inteiro) = (Vec::new(), Vec::new());
     for alvo in enderecos(&niveis) {
         let texto = match texto_de(&linhas, &alvo) {
             Achado::Vale(texto) => texto,
             Achado::SemVigor => return Parte::NaoExiste(alvo.nome()),
+            Achado::Duvida => return Parte::NaoLida,
             Achado::Falta if alvo.aparece_solta(artigo, &linhas) => return Parte::NaoLida,
             Achado::Falta => return Parte::NaoExiste(alvo.nome()),
         };
@@ -142,6 +149,7 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
 pub fn texto_vigente(artigo: &str) -> String {
     let artigo = sem_marcacao(artigo);
     match outro_artigo(&artigo) {
+        _ if altera_outra_lei(&artigo) => artigo,
         Some((_, true)) => artigo,
         Some((inicio, false)) => juntar(enderecar(&artigo[..inicio]).iter().map(|(_, t)| t)),
         None => juntar(enderecar(&artigo).iter().map(|(_, t)| t)),
@@ -150,13 +158,29 @@ pub fn texto_vigente(artigo: &str) -> String {
 
 /// Onde começa outro artigo no mesmo texto, e se ele está entre aspas (a lei que altera outra).
 fn outro_artigo(artigo: &str) -> Option<(usize, bool)> {
-    let mut achados = OUTRO_ARTIGO.as_ref()?.captures_iter(artigo).peekable();
-    let comeco = artigo.len() - artigo.trim_start().len();
-    let primeiro = achados.next_if(|c| c.get(0).is_some_and(|m| m.start() == comeco));
-    let proprio = primeiro.map(|c| c["numero"].to_string());
-    achados
-        .find(|c| c.name("aspas").is_some() || Some(&c["numero"]) != proprio.as_deref())
-        .and_then(|c| Some((c.get(0)?.start(), c.name("aspas").is_some())))
+    let mut proprio = None;
+    for c in OUTRO_ARTIGO.as_ref()?.captures_iter(artigo) {
+        let antes = &artigo[..c.get(0)?.start()];
+        let numero = c.name("numero")?.as_str();
+        let entre_aspas = c.name("aspas").is_some();
+        if !antes.contains(char::is_alphanumeric) {
+            proprio = Some(numero);
+        } else if entre_aspas || (Some(numero) != proprio && !remete(antes)) {
+            return Some((antes.len(), entre_aspas));
+        }
+    }
+    None
+}
+
+fn altera_outra_lei(artigo: &str) -> bool {
+    ALTERA.as_ref().is_some_and(|r| r.is_match(artigo))
+}
+
+/// Se o texto antes do rótulo o torna menção, como em "na forma do Art. 94".
+fn remete(antes: &str) -> bool {
+    let antes = antes.trim_end();
+    let palavra = antes.rsplit(char::is_whitespace).next().unwrap_or_default();
+    antes.ends_with(',') || REMETEM.contains(&palavra.to_lowercase().as_str())
 }
 
 /// Os níveis na ordem do maior para o menor, e o que não foi lido.
@@ -201,12 +225,11 @@ fn numero_do_paragrafo(c: &regex::Captures) -> Option<String> {
         return Some("único".to_string());
     }
     let numero = c.name("par")?.as_str();
-    let letra = c.name("letra").map_or("", |m| m.as_str());
-    // "§ 1ºA." é o § 1º-A.
-    Some(match c.name("colada") {
-        Some(colada) => format!("{numero}-{}", colada.as_str()),
-        None => format!("{numero}{letra}"),
-    })
+    let letra = c.name("letra").or(c.name("ponto"));
+    let letra = letra.map_or(String::new(), |m| {
+        format!("-{}", m.as_str().trim_start_matches('-'))
+    });
+    Some(format!("{numero}{letra}"))
 }
 
 /// "IV, e § 1º, III" são dois endereços: o inciso IV do caput e o inciso III do § 1º.
@@ -267,7 +290,12 @@ impl Endereco {
             (Some(alinea), ..) => format!(r"\b{alinea}\)"),
             (_, Some(inciso), _) => format!(r"\b{inciso}\s*[-–—.)]"),
             (_, _, Some(p)) if p == "único" => r"(?i)par[áa]grafo\s+[úu]nico".to_string(),
-            (_, _, Some(p)) => format!(r"§\s*{p}(?:\D|$)"),
+            (_, _, Some(p)) => match p.split_once('-') {
+                Some((numero, letra)) => {
+                    format!(r"§\s*{numero}\s*[ºo°]?\s*[-–—]?\s*{letra}\b")
+                }
+                None => format!(r"§\s*{p}(?:\D|$)"),
+            },
             _ => return false,
         };
         let separadas = linhas
@@ -309,15 +337,19 @@ fn enderecar(artigo: &str) -> Vec<(Endereco, String)> {
         };
         guardar(&mut linhas, &atual, &artigo[inicio..rotulo.start()]);
         // O acervo traz a redação antiga antes da nova: vale a última.
-        // O parágrafo único que virou § 1º também saiu.
-        let numerado = novo.paragrafo.as_deref().is_some_and(|p| p != "único");
-        linhas.retain(|(e, _)| {
-            !novo.contem(e) && !(numerado && e.paragrafo.as_deref() == Some("único"))
-        });
+        linhas.retain(|(e, _)| !novo.contem(e));
         inicio = rotulo.start();
         atual = novo;
     }
     guardar(&mut linhas, &atual, &artigo[inicio..]);
+    // O parágrafo único que virou § 1º saiu.
+    let primeiro = Endereco {
+        paragrafo: Some("1".to_string()),
+        ..Default::default()
+    };
+    if matches!(texto_de(&linhas, &primeiro), Achado::Vale(_)) {
+        linhas.retain(|(e, _)| e.paragrafo.as_deref() != Some("único"));
+    }
     linhas
 }
 
@@ -362,8 +394,17 @@ fn proximo(atual: &Endereco, c: &regex::Captures, antes: &str, depois: &str) -> 
     }
     // "§ 2º do art. 5º" continua em minúscula; o parágrafo começa por maiúscula ou parêntese.
     let comeco = depois.trim_start_matches([' ', '.', '-', '–', '—', ':', '"', '“', '\n']);
-    let frase = comeco.starts_with(|c: char| c == '(' || c.is_uppercase() || c.is_ascii_digit());
-    let paragrafo = numero_do_paragrafo(c)?;
+    let mut frase =
+        comeco.starts_with(|c: char| c == '(' || c.is_uppercase() || c.is_ascii_digit());
+    let mut paragrafo = numero_do_paragrafo(c)?;
+    let ultimo = atual.paragrafo.as_deref().unwrap_or_default();
+    if let Some(talvez) = c.name("talvez") {
+        // "§ 1º - A União decide" abre o § 1º; depois dele, "§ 1º - A O prazo" é o § 1º-A.
+        if frase && ultimo.split('-').next() == Some(paragrafo.as_str()) {
+            paragrafo = format!("{paragrafo}-{}", talvez.as_str());
+        }
+        frase = true;
+    }
     let ordem = ordem_do_paragrafo(&paragrafo);
     let ultima = atual
         .paragrafo
@@ -410,6 +451,8 @@ enum Achado {
     Vale(String),
     /// Revogada ou vetada.
     SemVigor,
+    /// Só a nota no fim diz que foi revogada, e ela pode ser da parte seguinte.
+    Duvida,
     Falta,
 }
 
@@ -439,8 +482,11 @@ fn texto_de(linhas: &[(Endereco, String)], alvo: &Endereco) -> Achado {
         .and_then(|r| r.find(primeira))
         .filter(|m| m.start() == 0);
     let miolo = &primeira[rotulo.map_or(0, |m| m.end())..];
-    if sem_vigor(miolo) || REVOGADO_NO_FIM.as_ref().is_some_and(|r| r.is_match(miolo)) {
+    if sem_vigor(miolo) {
         return Achado::SemVigor;
+    }
+    if REVOGADO_NO_FIM.as_ref().is_some_and(|r| r.is_match(miolo)) {
+        return Achado::Duvida;
     }
     let dentro = linhas.iter().filter(|(e, _)| alvo.contem(e));
     Achado::Vale(juntar(dentro.map(|(_, texto)| texto)))
@@ -633,8 +679,8 @@ mod testes {
     #[test]
     fn nota_de_revogacao_no_fim_do_texto() {
         let artigo = "Art. 9º O prazo é de dez dias. § 1º Conta-se em dobro. (Revogado pela Lei nº 1, de 2020) § 2º O juiz decide. (Redação dada pela Lei nº 1, de 2020)";
-        let revogado = Parte::NaoExiste("§ 1º".into());
-        assert_eq!(parte_citada("art. 9º, § 1º", "", artigo), revogado);
+        // A nota pode ser do parágrafo seguinte, que perdeu o rótulo: não dá para afirmar.
+        assert_eq!(parte_citada("art. 9º, § 1º", "", artigo), Parte::NaoLida);
         assert!(citado("art. 9º, § 2º", "", artigo).starts_with("§ 2º O juiz decide."));
     }
 
@@ -648,6 +694,28 @@ mod testes {
         let altera = "Art. 1º A Lei nº 1 passa a vigorar assim: “Art. 2º A empresa responde. § 2º O grupo também responde.” (NR) “Art. 4º Conta-se o tempo. § 2º Não se conta a pausa.” (NR)";
         assert_eq!(parte_citada("art. 1º, § 2º", "", altera), Parte::NaoLida);
         assert_eq!(texto_vigente(altera), altera);
+    }
+
+    #[test]
+    fn o_que_vigora_nao_e_negado() {
+        for (citacao, artigo, comeca) in [
+            // O § 1º que veio depois do parágrafo único não vale.
+            ("art. 170, parágrafo único", "Art. 170. A ordem econômica observa: Parágrafo único. É livre a atividade. § 1º (Vetado).", "Parágrafo único. É livre"),
+            // O próprio número do artigo depois de sobra da página.
+            ("art. 853-A, § 1º", "&gt; > Art. 853-A. Qualquer garantia pode ser gerida. § 1º O agente responde.", "§ 1º O agente"),
+            ("art. 99, § 2º", "Art. 99. A substituição se dá na forma do Art. 94. Parágrafo único. § 2º O partido decide.", "§ 2º O partido"),
+            ("art. 46, § 2º", "Art. 46. O estágio é este. § 2 o A guarda não dispensa o estágio. § 2 o -A. O prazo pode ser prorrogado.", "§ 2 o A guarda"),
+            ("art. 46, § 1º", "Art. 46. O estágio é este. § 1º O prazo é um. § 1º - A O prazo é outro. § 1º B. O prazo é o último.", "§ 1º O prazo é um."),
+            ("art. 46, § 1º-A", "Art. 46. O estágio é este. § 1º O prazo é um. § 1º - A O prazo é outro. § 1º B. O prazo é o último.", "§ 1º - A O prazo é outro."),
+            ("art. 46, § 1º-B", "Art. 46. O estágio é este. § 1º O prazo é um. § 1º - A O prazo é outro. § 1º B. O prazo é o último.", "§ 1º B. O prazo"),
+            ("art. 46, § 1º", "Art. 46. O estágio é este. § 1º - A autoridade decide. § 2º - A União paga.", "§ 1º - A autoridade"),
+            ("art. 46, § 2º", "Art. 46. O estágio é este. § 1º - A autoridade decide. § 2º - A União paga.", "§ 2º - A União"),
+        ] {
+            let texto = citado(citacao, "", artigo);
+            assert!(texto.starts_with(comeca), "{citacao}: {texto}");
+        }
+        let altera = "Art. 1º O art. 10 da Lei nº 1 passa a vigorar com esta redação: § 3º A empresa responde.";
+        assert_eq!(parte_citada("art. 1º, § 3º", "", altera), Parte::NaoLida);
     }
 
     #[test]
