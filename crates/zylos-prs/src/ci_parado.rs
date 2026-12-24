@@ -44,18 +44,12 @@ pub fn grupos(checks: &[Check]) -> Vec<(Option<u64>, String, Vec<u64>)> {
         let Some(execucao) = c.execucao else {
             continue;
         };
-        let pos = v.iter().position(|(e, _, _)| *e == Some(execucao));
-        match pos {
-            Some(i) => {
-                if c.estado == EstadoCheck::NaFila {
-                    v[i].2.push(c.id);
-                }
-            }
-            None => {
-                if c.estado == EstadoCheck::NaFila {
-                    v.push((Some(execucao), c.nome.clone(), vec![c.id]));
-                }
-            }
+        if c.estado != EstadoCheck::NaFila {
+            continue;
+        }
+        match v.iter_mut().find(|(e, _, _)| *e == Some(execucao)) {
+            Some(grupo) => grupo.2.push(c.id),
+            None => v.push((Some(execucao), c.nome.clone(), vec![c.id])),
         }
     }
     v.retain(|(_, _, ids)| !ids.is_empty());
@@ -86,14 +80,12 @@ pub fn passo(
     let guardado = p.get(&chave).cloned();
     let mut parado = match guardado {
         Some(g) if g.esperando == *ids => g,
-        _ => {
+        _ => Parado {
             // Primeira vez ou lista diferente: houve progresso, o prazo recomeça.
-            Parado {
-                desde: agora.to_string(),
-                esperando: ids.clone(),
-                cancelada: false,
-            }
-        }
+            desde: agora.to_string(),
+            esperando: ids.clone(),
+            cancelada: false,
+        },
     };
     let Ok(agora_dt) = DateTime::parse_from_rfc3339(agora) else {
         p.insert(chave, parado);
@@ -109,10 +101,9 @@ pub fn passo(
         p.insert(chave, parado);
         return Passo::Esperar;
     }
-    match execucao {
+    let passo = match execucao {
         Some(e) if !parado.cancelada && !ja_repetida => {
             parado.cancelada = true;
-            p.insert(chave, parado);
             Passo::Cancelar {
                 execucao: *e,
                 nome: nome.clone(),
@@ -121,18 +112,15 @@ pub fn passo(
         Some(_) if parado.cancelada => {
             // Já cancelada, mas ainda na fila: o GitHub demora. Espera outro prazo inteiro.
             if agora_dt < desde_dt + prazo * 2 {
-                p.insert(chave, parado);
                 Passo::Esperar
             } else {
-                p.insert(chave, parado);
                 Passo::Avisar { nome: nome.clone() }
             }
         }
-        _ => {
-            p.insert(chave, parado);
-            Passo::Avisar { nome: nome.clone() }
-        }
-    }
+        _ => Passo::Avisar { nome: nome.clone() },
+    };
+    p.insert(chave, parado);
+    passo
 }
 
 #[cfg(test)]

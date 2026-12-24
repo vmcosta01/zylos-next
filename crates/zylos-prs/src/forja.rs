@@ -420,24 +420,17 @@ impl Forja for Github {
     }
 
     async fn cancelar(&self, execucao: u64) -> Result<(), ErroForja> {
-        match self
-            .pedir(
-                reqwest::Method::POST,
-                &self.url(&format!("actions/runs/{execucao}/cancel")),
-                None,
-            )
+        let url = |sufixo: &str| self.url(&format!("actions/runs/{execucao}/{sufixo}"));
+        if self
+            .pedir(reqwest::Method::POST, &url("cancel"), None)
             .await
+            .is_ok()
         {
-            Ok(_) => Ok(()),
-            Err(_) => self
-                .pedir(
-                    reqwest::Method::POST,
-                    &self.url(&format!("actions/runs/{execucao}/force-cancel")),
-                    None,
-                )
-                .await
-                .map(|_| ()),
+            return Ok(());
         }
+        self.pedir(reqwest::Method::POST, &url("force-cancel"), None)
+            .await
+            .map(|_| ())
     }
 
     async fn marcar_pronto(&self, numero: u64) -> Result<(), ErroForja> {

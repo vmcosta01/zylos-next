@@ -61,6 +61,7 @@ pub mod regras;
 pub mod releitura;
 pub mod reproducao;
 pub mod revisao;
+pub mod revisao_lote;
 pub mod revisor;
 pub mod revisor_codigo;
 pub mod seguranca;
