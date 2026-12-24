@@ -196,7 +196,11 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
 ```
 
 - **Gravidade (50.1):** cada achado é bloqueador, maior ou detalhe; só detalhe aprova. Elogio ou
-  desculpa sem achado é descartado (50.10).
+  desculpa sem achado é descartado, e o elogio dentro de um achado sai do texto (50.10).
+- **Duas rodadas limpas (50.4):** o PR só entra depois de duas rodadas seguidas sem nada que
+  bloqueie. Se o teto do dia não cobrir a segunda, ela fica para quando houver saldo.
+- **Revisão cega (58.9):** o revisor recebe o título e o diff, nunca a defesa do autor. Uma escolha
+  que parece erro deve ser explicada num comentário do próprio código, que ele lê.
 - **Rascunho do próprio zylos (D.10):** o PR de uma melhoria que o zylos abriu (linha
   `Melhoria: <id>` no corpo) só sai de rascunho com três revisões limpas do commit atual, de duas
   famílias de modelo, ou com o seu sim. A terceira usa `"modelo_terceiro"`; sem ele, o rascunho
