@@ -8,7 +8,8 @@ name: Noturno (modelo real)
 # (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
 # Sem segredo, o job avisa e termina verde.
 # Modelos: os 4 de GET /v1/models da GhostCLI em 2026-12-24 (Hy4, DeepSeek, GLM e MiMo dão 404);
-# o Sonnet roda também no modo por texto.
+# o Sonnet roda também no modo por texto. O GPT vai pelo apelido gpt-6-astra (a GhostCLI
+# atende com o gpt-6.3-astra): o id novo começa com "claude" e o zylos o contaria como Anthropic.
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
 # Segurança (repositório público com runner próprio): o workflow só roda por agenda ou à mão, e
 # PRs de fora precisam de aprovação para rodar qualquer workflow (configuração do repositório).
@@ -355,7 +356,7 @@ jobs:
             modelo: claude-sonnet-5-5
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-gpt-6.3-astra
+            modelo: gpt-6-astra
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: claude-opus-5-6
@@ -587,9 +588,9 @@ jobs:
   evolucao-skills:
     # 36.8: o laço de melhoria de skills (F36) nos modos paralelo e sequencial, com modelos
     # reais, nas N menores skills de skills/ (públicas). Só à mão, com alvo=evolucao-skills.
-    # Papéis em modelos diferentes: o bot que responde os casos (GLM-5.3-Flash, barato e
-    # imperfeito, para haver o que melhorar), quem escreve as variações (GPTAstra) e quem gera
-    # os casos e julga (Sonnet 5.5: o Opus levava ~35 min por laço). 4 skills por vez, k = 1.
+    # Papéis em modelos diferentes: o bot que responde os casos (Sonnet 5.5; o GLM-5.3-Flash,
+    # mais barato, dá 404 desde 22/12/2026), quem escreve as variações (GPTAstra) e quem gera
+    # os casos e julga (Fable 5.2; o Opus levava ~35 min por laço). 4 skills por vez, k = 1.
     # Nada do PC entra: bots e casos ficam na pasta temporária.
     name: Melhoria de skills (36.8, modelos reais)
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'workflow_dispatch' && inputs.alvo == 'evolucao-skills'
@@ -622,7 +623,7 @@ jobs:
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
           echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
           rm -rf "$base/zylos-bench" && mkdir -p "$base/zylos-bench/hermes"
-          for par in "bench-bot claude-sonnet-5-5" "bench-proponente claude-gpt-6.3-astra" "bench-juiz claude-sonnet-5-5"; do
+          for par in "bench-bot claude-sonnet-5-5" "bench-proponente gpt-6-astra" "bench-juiz claude-fable-5.2"; do
             set -- $par
             mkdir -p "$ZYLOS_BOTS_DIR/$1"
             printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$2" > "$ZYLOS_BOTS_DIR/$1/bot.toml"
