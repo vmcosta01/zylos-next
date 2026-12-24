@@ -47,6 +47,10 @@ mod tests {
     /// Roda de novo este teste como a CLI: com a saída num cano, abre um programa que dura 40 s e
     /// acaba. Quem lê o cano não pode esperar o programa.
     #[test]
+    #[allow(
+        clippy::zombie_processes,
+        reason = "o teste é sobre um filho que vive mais"
+    )]
     fn quem_le_a_saida_nao_espera_o_servico() {
         if std::env::var_os(MARCA).is_some() {
             super::nao_passar_adiante();
