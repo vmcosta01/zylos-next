@@ -38,6 +38,9 @@ perde: 78,5% a 81,5%.
 A perda não vem de trecho partido ao meio: nas cinco primeiras linhas, pelo menos 199 dos 200 trechos
 anotados estão inteiros em algum pedaço.
 
+Ainda sem medida com o reordenador: `tokens:320/40` e `tokens:270/40;frases=2` (a rodada passou do
+limite de 170 minutos) e as duas receitas com `tardio`.
+
 ## Só o índice (`ZYLOS_REORDENADOR=nenhum`)
 
 | Corte | acerto@1 | acerto@5 | MRR@10 | ganhou / perdeu | pedaços | tokens no top 5 | vence? |
