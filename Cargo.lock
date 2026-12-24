@@ -20045,7 +20045,9 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "dom_query 0.22.0",
+ "encoding_rs",
  "futures",
+ "image",
  "jsonschema",
  "regex",
  "serde",
@@ -20058,8 +20060,10 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "zylos-browser",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-visual-qa",
 ]
 
 [[package]]

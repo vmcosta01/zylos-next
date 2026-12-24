@@ -7,7 +7,8 @@ license.workspace = true
 description = "Rastreador de sites do zylos: BFS, DFS e por relevância, Markdown limpo, extração estruturada, cache condicional e retomada."
 
 [dependencies]
-zylos-ferramentas = { workspace = true }
+zylos-ferramentas = { workspace = true, features = ["navegador"] }
+zylos-visual-qa = { workspace = true }
 zylos-pensar = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -17,6 +18,8 @@ async-trait = "0.1"
 url = "2"
 regex = "1"
 dom_query = "0.22"
+axum = { workspace = true }
+encoding_rs = "0.8"
 skyscraper = "0.7"
 texting_robots = "0.2"
 jsonschema = { workspace = true }
@@ -27,7 +30,8 @@ futures = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-axum = { workspace = true }
+zylos-browser = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

@@ -48,6 +48,38 @@ Crate `zylos-rastreador`, usado de três jeitos:
 - **Retomada**: o estado (fila e URLs vistas) e cada página vão para o disco antes da próxima. Se o gateway cair no meio, o rastreamento continua sozinho quando ele sobe, sem buscar de novo o que já leu. Na CLI, use `--retomar <id>`.
 - **Segurança**: os mesmos bloqueios de SSRF do `web.ler` valem aqui (endereços internos e metadados de nuvem), verificados a cada redirecionamento.
 
+## Copiar um site seu (F39.98 a F39.102)
+
+Copia **uma página** de um site da própria pessoa para uma pasta, abre a cópia no próprio
+computador e compara com o original.
+
+- **Na conversa**: a ferramenta `web.clonar`. O bot pergunta se o site é seu ou se você tem
+  permissão do dono, e a cópia só começa depois da sua aprovação.
+- **No terminal**: `zylos-cli clonar <url> --sou-dono` (ou `--tenho-permissao`). Sem a
+  declaração, o comando pergunta. `--saida pasta/` escolhe a pasta, que tem de ser nova, vazia
+  ou de um clone anterior; `--sem-comparar` e `--sem-previa` pulam essas partes; Ctrl+C fecha a
+  prévia.
+
+O que acontece:
+
+1. A página, os estilos, as imagens e as fontes do próprio site vão para a pasta (até 200
+   arquivos). Os programas da página e os quadros de outros sites saem, e os formulários deixam
+   de enviar dados.
+2. Logo, ícone e fontes de serviços externos viram marcadores. `--manter-marcas` os mantém, só
+   para quem declara ser o dono.
+3. A prévia abre em `http://127.0.0.1:<porta>/`, visível só neste computador, sem rodar script.
+4. O navegador fotografa o original e a cópia numa tela de 1280 pixels e dá uma nota de 0 a 100.
+   Há até três ajustes: refazer com a página já desenhada, quando o site é montado por
+   JavaScript; copiar os estilos diferentes; copiar também os tamanhos. O que não melhora a nota
+   é desfeito. Sem Chrome no computador, a cópia fica pronta e a resposta diz que não comparou.
+
+Na pasta ficam `index.html`, `recursos/` (com `ajustes.css`), `marcas/`, `clone.json` (o que foi
+copiado, trocado e o que faltou) e `igualdade.json` (notas, ajustes e diferenças que sobraram).
+
+Limites: uma página por vez; compara só a largura de computador e os primeiros 8000 pixels de
+altura; menus e outras partes que dependem de script ficam parados; vídeo continua apontando para
+o site original.
+
 ## API
 
 | Rota | O que faz |

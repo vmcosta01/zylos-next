@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use base64::Engine;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use url::Url;
@@ -67,6 +68,35 @@ pub struct Sessoes {
     /// Refs `@eN` do último retrato de cada execução (F34.24): duráveis entre retratos.
     refs: Mutex<HashMap<String, zylos_browser::snapshot::Refs>>,
 }
+
+/// O que [`Sessoes::foto_da_pagina`] traz.
+pub struct FotoPagina {
+    /// A página inteira, em PNG, até [`ALTURA_MAXIMA_FOTO`].
+    pub png: Vec<u8>,
+    /// A página era mais alta que a foto?
+    pub cortada: bool,
+    /// O que o script pedido devolveu.
+    pub dados: Value,
+    /// O HTML já desenhado pelo JavaScript da página.
+    pub html: String,
+    /// Endereço final.
+    pub url: String,
+}
+
+/// Altura máxima, em pixels, da foto da página inteira.
+pub const ALTURA_MAXIMA_FOTO: u32 = 8000;
+
+/// Desce a página aos poucos, para acordar imagem que só carrega ao aparecer, e volta ao topo.
+const ROLAR_TUDO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
+    for (let i = 0; i < 40 && scrollY + innerHeight < document.documentElement.scrollHeight - 1; i++) { \
+    scrollBy({top: innerHeight, behavior: 'instant'}); await dorme(80); } \
+    scrollTo({top: 0, behavior: 'instant'}); })()";
+/// Espera imagens e fontes (até 5 s) e o próximo desenho da tela.
+const ESPERAR_DESENHO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
+    const fim = Date.now() + 5000; \
+    while (Date.now() < fim && (document.fonts.status !== 'loaded' || \
+    [...document.images].some((i) => !i.complete))) await dorme(100); \
+    await Promise.race([dorme(500), new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))]); })()";
 
 /// Navegadores de perfil abertos ao mesmo tempo; o mais antigo fecha quando passa disto.
 const MAX_PERFIS: usize = 3;
@@ -301,6 +331,75 @@ impl Sessoes {
             }
         }
         Ok(final_)
+    }
+
+    /// Foto da página inteira na largura pedida e o valor de `script`, avaliado na mesma
+    /// página depois de `preparar`. `local` é a única origem do próprio computador aceita (a
+    /// prévia do clone, `http://127.0.0.1:PORTA`), e com ela a página não pode ir para outro
+    /// lugar; sem ela vale a proteção contra endereços internos.
+    pub async fn foto_da_pagina(
+        &self,
+        url: &str,
+        local: Option<&str>,
+        largura: u32,
+        preparar: &str,
+        script: &str,
+    ) -> Result<FotoPagina, ErroFerramenta> {
+        let origem = |t: &str| Url::parse(t).ok().map(|u| u.origin());
+        let conferir = |u: String| async move {
+            match local {
+                Some(l) if origem(l).is_some() && origem(l) == origem(&u) => Ok(()),
+                Some(_) => Err(ErroFerramenta::falhou("a página saiu da prévia local")),
+                None => self.checar_url(&u).await.map(|_| ()),
+            }
+        };
+        conferir(url.to_string()).await?;
+        let aba = self.aba_isolada().await?;
+        let resultado = async {
+            aba.comando(
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width": largura, "height": 900, "deviceScaleFactor": 1, "mobile": false}),
+            )
+            .await
+            .map_err(falha)?;
+            conferir(aba.navegar(url).await.map_err(falha)?).await?;
+            aba.avaliar(ROLAR_TUDO).await.map_err(falha)?;
+            aba.avaliar(preparar).await.map_err(falha)?;
+            aba.avaliar(ESPERAR_DESENHO).await.map_err(falha)?;
+            // De novo: a página pode ter ido a outro endereço enquanto rolava.
+            let final_ = aba.url().await.map_err(falha)?;
+            conferir(final_.clone()).await?;
+            let html = aba.html().await.map_err(falha)?;
+            let dados = aba.avaliar(script).await.map_err(falha)?;
+            let inteira = aba.altura().await.map_err(falha)?.max(1.0);
+            let altura = inteira.min(f64::from(ALTURA_MAXIMA_FOTO));
+            let r = aba
+                .comando(
+                    "Page.captureScreenshot",
+                    json!({
+                        "format": "png",
+                        "captureBeyondViewport": true,
+                        "clip": {"x": 0, "y": 0, "width": largura, "height": altura, "scale": 1}
+                    }),
+                )
+                .await
+                .map_err(falha)?;
+            let png = base64::engine::general_purpose::STANDARD
+                .decode(r["data"].as_str().unwrap_or_default())
+                .ok()
+                .filter(|b| !b.is_empty())
+                .ok_or_else(|| ErroFerramenta::falhou("o navegador não devolveu a foto"))?;
+            Ok(FotoPagina {
+                png,
+                cortada: inteira > altura,
+                dados,
+                html,
+                url: final_,
+            })
+        }
+        .await;
+        let _ = aba.fechar().await;
+        resultado
     }
 
     /// Título e Markdown da página atual, conferindo a URL final.
