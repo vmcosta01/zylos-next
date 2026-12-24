@@ -136,7 +136,7 @@ fn com_o_nome_do_codigo(base: &str) -> String {
         return base.to_string();
     };
     match resto.split_once(')') {
-        Some((nome, depois)) if depois.trim_start().starts_with(", art") => {
+        Some((nome, depois)) if depois.trim_start().to_lowercase().starts_with(", art") => {
             let lei = if resolver_alias(nome).is_some() {
                 nome
             } else {
@@ -204,8 +204,13 @@ fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Resu
         }
     };
     let norma = item.citacao.norma.as_deref().unwrap_or_default();
-    // Súmula não tem artigo: vale o que a conferência já trouxe.
     let artigo = acervo.texto(item);
+    // Súmula não tem artigo: vale o que a conferência já trouxe.
+    if artigo.is_none() && item.citacao.tipo == zylos_juridico::Tipo::Artigo {
+        return Err(format!(
+            "não confirmei a base {citado:?} (não achei o texto do artigo)"
+        ));
+    }
     let parte = artigo.map_or(Parte::Artigo, |a| parte_citada(citado, norma, a));
     let (trecho, inteiro) = match parte {
         Parte::Artigo => {
