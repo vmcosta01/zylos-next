@@ -85,6 +85,7 @@
   background: none;
 }
 .tab-panel-empresas .runs-list > .pagina-cabeca,
+.tab-panel-empresas .runs-list > .runs-head,
 .tab-panel-empresas .runs-list > details,
 .tab-panel-empresas .runs-list > .secao-titulo,
 .tab-panel-empresas .runs-list > .timeline-row { grid-column: 1 / -1; }

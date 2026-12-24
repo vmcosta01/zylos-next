@@ -5181,9 +5181,15 @@ pub(crate) fn cancelar(st: &ExecucoesState, id: &str) -> Response {
                     .map(|mut t| t.traduzir(&fim, &e))
                     .unwrap_or_default();
                 entrada.registrar(novos);
-                if let Some(b) = st.banco.clone() {
-                    tokio::task::spawn_blocking(move || b.salvar(&e));
-                }
+                let (agente, banco) = (entrada.agente.clone(), st.banco.clone());
+                tokio::task::spawn_blocking(move || {
+                    if let Some(a) = agente {
+                        a.soltar_sessao(&e);
+                    }
+                    if let Some(b) = banco {
+                        b.salvar(&e);
+                    }
+                });
             }
             if let Some(p) = st.seguranca.caixa.clone() {
                 let i = id.clone();

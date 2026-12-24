@@ -2827,7 +2827,15 @@ impl Agente {
         }
     }
 
+    /// Solta a trava de sessão longa que esta execução pegou na pasta dela, se pegou.
+    pub fn soltar_sessao(&self, e: &Execucao) {
+        if let Some(raiz) = self.pasta_da(e) {
+            sessao_longa::soltar_trava(&raiz, &e.id);
+        }
+    }
+
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
+        self.soltar_sessao(e);
         if let Some(q) = &self.coordenacao {
             q.sair(&e.id);
         }
