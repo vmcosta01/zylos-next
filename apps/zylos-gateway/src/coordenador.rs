@@ -3174,7 +3174,9 @@ async fn aplicar_perfil(
     if !rel.recusadas.is_empty() {
         texto.push_str(&format!("\nRecusadas: {}", rel.recusadas.join("; ")));
     }
-    if let Some(fuso) = fuso_das_operacoes(&argumentos["operacoes"]).filter(|_| rel.aplicadas > 0) {
+    // Com alguma recusada não dá para saber se foi a do fuso: aí o projeto fica como está.
+    let valeram = rel.aplicadas > 0 && rel.recusadas.is_empty();
+    if let Some(fuso) = fuso_das_operacoes(&argumentos["operacoes"]).filter(|_| valeram) {
         match gravar_fuso(p, &fuso).await {
             Ok(true) => texto.push_str(&format!("\nO fuso do projeto agora é {fuso}.")),
             Ok(false) => {}

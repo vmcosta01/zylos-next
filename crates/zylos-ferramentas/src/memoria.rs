@@ -353,10 +353,10 @@ fn contem_o_fato(maior: &str, menor: &str) -> bool {
     let Some(inicio) = maior.windows(menor.len()).position(|j| j == menor) else {
         return false;
     };
-    // "Não é verdade que ..." e "... nunca mais" mudam o fato em vez de completá-lo.
+    // "Não é verdade que ..." e "..., mas nunca mais" mudam o fato em vez de completá-lo.
     let (antes, depois) = (&maior[..inicio], &maior[inicio + menor.len()..]);
     let muda = |p: &String| VIRA_SENTIDO.contains(&p.as_str());
-    !antes.iter().any(muda) && !depois.first().is_some_and(muda)
+    !antes.iter().any(muda) && !depois.iter().take(3).any(muda)
 }
 
 struct Buscar {
