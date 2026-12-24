@@ -301,16 +301,37 @@ pub fn conferir(e: &Escrita, diffs: &BTreeMap<String, Diff>) -> Result<(), ErroG
     if visto != dito || dito.len() != e.efeito.len() {
         return Err(ErroGravacao::EfeitoDivergente(e.fato.clone()));
     }
+    // Campo pedido e nunca gravado daria um recibo de algo que não aconteceu.
+    let sem_uso = |usado: &dyn Fn(&String) -> bool| match e.campos.keys().find(|c| !usado(c)) {
+        Some(c) => Err(ErroGravacao::Campos(format!(
+            "a escrita não usa o campo {c}"
+        ))),
+        None => Ok(()),
+    };
     match (&e.caminho, e.salvaguarda) {
         (Caminho::SqlIgual { instrucoes }, Salvaguarda::CopiaAntes) => {
             if e.efeito.is_empty() || instrucoes.is_empty() {
                 return Err(ErroGravacao::SemEfeito);
             }
-            instrucoes
-                .iter()
-                .try_for_each(|i| conferir_sql(&i.sql, &e.campos))
+            let mut usados = BTreeSet::new();
+            for i in instrucoes {
+                usados.extend(conferir_sql(&i.sql, &e.campos)?);
+            }
+            sem_uso(&|c| usados.contains(c))
         }
-        (Caminho::ArquivoDeTroca { pasta, .. }, Salvaguarda::PastaDeImportacao) => {
+        (
+            Caminho::ArquivoDeTroca {
+                pasta,
+                nome,
+                conteudo,
+                ..
+            },
+            Salvaguarda::PastaDeImportacao,
+        ) => {
+            sem_uso(&|c| {
+                let marca = format!("{{{c}}}");
+                nome.contains(&marca) || conteudo.contains(&marca)
+            })?;
             let pasta = pasta.replace('\\', "/");
             let pasta = pasta.trim_matches('/');
             let criou = diff.arquivos.iter().any(|a| {
@@ -329,7 +350,11 @@ pub fn conferir(e: &Escrita, diffs: &BTreeMap<String, Diff>) -> Result<(), ErroG
 
 /// Um INSERT, UPDATE ou DELETE só, com WHERE quando muda ou apaga e valores por `:campo`.
 /// É a primeira barreira; a simulação ainda exige o mesmo número de linhas da observação.
-fn conferir_sql(sql: &str, campos: &BTreeMap<String, TipoCampo>) -> Result<(), ErroGravacao> {
+/// Os campos que a instrução usa, se ela for uma que a ponte aceita repetir.
+fn conferir_sql(
+    sql: &str,
+    campos: &BTreeMap<String, TipoCampo>,
+) -> Result<BTreeSet<String>, ErroGravacao> {
     let recusar = |m: &str| Err(ErroGravacao::SqlInvalido(m.to_string()));
     // O que está entre aspas é texto ou nome: não conta como palavra do comando.
     let mut fora = String::new();
@@ -369,6 +394,7 @@ fn conferir_sql(sql: &str, campos: &BTreeMap<String, TipoCampo>) -> Result<(), E
         Some("UPDATE" | "DELETE") => return recusar("falta o WHERE"),
         _ => return recusar("só INSERT, UPDATE ou DELETE"),
     }
+    let mut usados = BTreeSet::new();
     for parte in fora.split(':').skip(1) {
         let nome: String = parte
             .chars()
@@ -377,8 +403,9 @@ fn conferir_sql(sql: &str, campos: &BTreeMap<String, TipoCampo>) -> Result<(), E
         if !campos.contains_key(&nome) {
             return recusar(&format!(":{nome} não está nos campos da escrita"));
         }
+        usados.insert(nome);
     }
-    Ok(())
+    Ok(usados)
 }
 
 /// Troca `{campo}`; `{{`/`}}` escapam. Em `para_nome`, o valor só pode ter
@@ -909,6 +936,20 @@ mod testes {
             copias: dir.path().join("copias"),
         };
         (alvo, banco)
+    }
+
+    #[test]
+    fn campo_que_a_escrita_nao_usa_e_recusado() {
+        let mut e = escrita_sql();
+        e.caminho = Caminho::SqlIgual {
+            instrucoes: vec![Instrucao {
+                sql: "INSERT INTO pedidos (id, nome) VALUES (:id, 'fixo :nome')".into(),
+                linhas: 1,
+            }],
+        };
+        let diffs = BTreeMap::from([("fato-1".to_string(), diff_sql())]);
+        assert!(matches!(conferir(&e, &diffs), Err(ErroGravacao::Campos(_))));
+        assert!(conferir(&escrita_sql(), &diffs).is_ok());
     }
 
     #[test]
