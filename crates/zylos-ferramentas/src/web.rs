@@ -62,7 +62,7 @@ pub fn endereco_proibido(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4_proibido(v4),
         IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
+            if let Some(v4) = zylos_a2a::enderecos::ipv4_embutido(v6) {
                 return v4_proibido(v4);
             }
             let s = v6.segments();
@@ -71,6 +71,8 @@ pub fn endereco_proibido(ip: IpAddr) -> bool {
                 || v6.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00 // fc00::/7 local único
                 || (s[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
+                || (s[0] & 0xffc0) == 0xfec0 // fec0::/10 site-local
+                || (s[0] == 0x2001 && s[1] == 0x0db8) // 2001:db8::/32 documentação
                 || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254) // metadados AWS IPv6
         }
     }
@@ -86,6 +88,8 @@ fn v4_proibido(v4: Ipv4Addr) -> bool {
         || v4.is_documentation()
         || v4.is_multicast()
         || o[0] == 0
+        || o[0] >= 240 // 240.0.0.0/4 reservado
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24
         || (o[0] == 100 && (64..128).contains(&o[1])) // 100.64/10 (CGNAT)
         || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // 198.18/15
 }
@@ -633,6 +637,26 @@ mod tests {
         assert!(endereco_proibido("fd00::1".parse().unwrap()));
         assert!(endereco_proibido("100.64.0.1".parse().unwrap()));
         assert!(!endereco_proibido("93.184.216.34".parse().unwrap()));
+    }
+
+    /// F34.15: faixas que faltavam, inclusive o IPv4 escondido em IPv6.
+    #[test]
+    fn faixas_reservadas_e_ipv4_embutido() {
+        for (ip, esperado) in [
+            ("::127.0.0.1", true),
+            ("64:ff9b::169.254.169.254", true),
+            ("64:ff9b:1::10.0.0.1", true),
+            ("2002:7f00:1::", true),
+            ("fec0::1", true),
+            ("2001:db8::1", true),
+            ("192.0.0.1", true),
+            ("240.0.0.1", true),
+            ("64:ff9b::93.184.216.34", false),
+            ("192.0.1.1", false),
+            ("2606:4700::1", false),
+        ] {
+            assert_eq!(endereco_proibido(ip.parse().unwrap()), esperado, "{ip}");
+        }
     }
 
     #[tokio::test]

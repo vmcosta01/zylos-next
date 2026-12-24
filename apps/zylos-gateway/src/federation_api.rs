@@ -99,6 +99,7 @@ impl FederationState {
             cliente: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(TIMEOUT)
+                .dns_resolver(Arc::new(zylos_a2a::enderecos::ResolvedorSeguro))
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
             cache: Arc::new(Mutex::new(None)),
@@ -123,7 +124,15 @@ impl FederationState {
             version: None,
             error: None,
         };
-        let resp = match self.cliente.get(&url).send().await {
+        let proibido =
+            reqwest::Url::parse(&url).is_ok_and(|u| zylos_a2a::enderecos::ip_literal_proibido(&u));
+        if proibido {
+            return PeerStatus {
+                error: Some("endereço link-local ou de metadados".into()),
+                ..base
+            };
+        }
+        let mut resp = match self.cliente.get(&url).send().await {
             Ok(r) => r,
             Err(e) => {
                 let erro = if e.is_timeout() {
@@ -147,12 +156,15 @@ impl FederationState {
             };
         }
         // Corpo limitado: um nó malicioso não faz o gateway ler sem fim.
-        let corpo = resp.bytes().await.unwrap_or_default();
-        let json: serde_json::Value = if corpo.len() <= MAX_BODY {
-            serde_json::from_slice(&corpo).unwrap_or_default()
-        } else {
-            serde_json::Value::Null
-        };
+        let mut corpo = Vec::new();
+        while let Ok(Some(pedaco)) = resp.chunk().await {
+            corpo.extend_from_slice(&pedaco);
+            if corpo.len() > MAX_BODY {
+                corpo.clear();
+                break;
+            }
+        }
+        let json: serde_json::Value = serde_json::from_slice(&corpo).unwrap_or_default();
         let saudavel = matches!(
             json.get("status").and_then(|s| s.as_str()),
             Some("healthy" | "ok" | "ready")
@@ -207,6 +219,40 @@ pub fn create_federation_router(state: FederationState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn sondar_url(url: String) -> PeerStatus {
+        let st = FederationState::new(vec![Peer {
+            id: "no".into(),
+            url,
+        }]);
+        st.sondar(&st.peers[0]).await
+    }
+
+    #[tokio::test]
+    async fn sonda_nao_alcanca_metadados_de_nuvem() {
+        let r = sondar_url("http://169.254.169.254".into()).await;
+        assert_eq!(r.status, "offline");
+        assert!(r.error.unwrap().contains("link-local"));
+    }
+
+    #[tokio::test]
+    async fn sonda_para_num_corpo_sem_fim() {
+        use axum::{body::Body, routing::get, Router};
+        let app = Router::new().route(
+            "/api/v1/health",
+            get(|| async {
+                Body::from_stream(futures_util::stream::repeat_with(|| {
+                    Ok::<_, std::io::Error>(vec![b'x'; 1024])
+                }))
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        // Bem antes do prazo do cliente: quem para é o limite, não o tempo.
+        let r = tokio::time::timeout(TIMEOUT / 2, sondar_url(url)).await;
+        assert_eq!(r.unwrap().status, "degraded");
+    }
 
     #[test]
     fn le_lista_de_nos_e_ignora_o_que_nao_serve() {

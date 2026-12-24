@@ -10,6 +10,7 @@ use base64::Engine as _;
 use idp_falso::{assinar_com, chave_outra, claims_validas, conferir, desafio_s256, IdpFalso};
 use serde_json::{json, Value};
 use sha2::Sha256;
+use zylos_ferramentas::mcp_oauth::{self, OpcoesLogin, Tokens};
 
 const RECURSO: &str = "http://recurso/mcp";
 
@@ -27,12 +28,16 @@ async fn pedir(idp: &IdpFalso, caminho: &str, campos: &[(&str, &str)]) -> Result
     Ok(r.json().await.unwrap())
 }
 
-/// O `code` que o navegador traria de volta do `/authorize`.
-async fn codigo(idp: &IdpFalso, verificador: &str) -> String {
-    let r = reqwest::Client::builder()
+fn sem_redirecionar() -> reqwest::Client {
+    reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap()
+}
+
+/// O `code` que o navegador traria de volta do `/authorize`.
+async fn codigo(idp: &IdpFalso, verificador: &str) -> String {
+    let r = sem_redirecionar()
         .get(idp.url("/authorize"))
         .query(&[
             ("redirect_uri", "http://127.0.0.1/callback"),
@@ -182,4 +187,99 @@ async fn descoberta_aponta_os_enderecos() {
     assert_eq!(d["issuer"], idp.base());
     assert_eq!(d["jwks_uri"], idp.url("/jwks"));
     assert_eq!(d["code_challenge_methods_supported"], json!(["S256"]));
+}
+
+/// Faz o login de verdade do zylos contra o provedor falso. `navegar` faz o papel da pessoa:
+/// recebe a volta do provedor (já com `code` e `state`) e o código mostrado no terminal.
+async fn login<F, R>(idp: &IdpFalso, navegar: F) -> Result<Tokens, String>
+where
+    F: Fn(url::Url, String) -> R + Send + Clone + 'static,
+    R: std::future::Future<Output = ()> + Send,
+{
+    let mostrado = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let abrir = |autorizar: &str| {
+        let (autorizar, navegar) = (autorizar.to_string(), navegar.clone());
+        let codigo = mostrado.lock().unwrap().clone();
+        tokio::spawn(async move {
+            let r = sem_redirecionar().get(autorizar).send().await.unwrap();
+            let volta = url::Url::parse(r.headers()["location"].to_str().unwrap()).unwrap();
+            navegar(volta, codigo).await;
+        });
+    };
+    let mostrar = |c: &str| *mostrado.lock().unwrap() = c.to_string();
+    let (url, opcoes) = (idp.url("/mcp"), OpcoesLogin::default());
+    let espera = mcp_oauth::entrar("falso", &url, &opcoes, abrir, mostrar);
+    tokio::time::timeout(std::time::Duration::from_secs(20), espera)
+        .await
+        .expect("o login não terminou")
+}
+
+/// Envia o formulário de confirmação como o navegador: sem nada na URL.
+async fn confirmar(volta: &url::Url, state: &str, codigo: &str) -> u16 {
+    let r = reqwest::Client::new()
+        .post(volta.join("/callback").unwrap())
+        .form(&[("state", state), ("confirmacao", codigo)])
+        .send()
+        .await
+        .unwrap();
+    r.status().as_u16()
+}
+
+fn state_de(volta: &url::Url) -> String {
+    let (_, v) = volta.query_pairs().find(|(k, _)| k == "state").unwrap();
+    v.into_owned()
+}
+
+/// F39.60: a volta com o `state` certo não basta; falta o código que só o terminal mostrou.
+#[tokio::test]
+async fn login_do_zylos_pede_o_codigo_do_terminal() {
+    let pasta = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_MCP_OAUTH_DIR", pasta.path());
+    let idp = IdpFalso::subir().await;
+
+    let t = login(&idp, |volta, codigo| async move {
+        let state = state_de(&volta);
+        // Antes da volta do provedor não há o que confirmar.
+        assert_eq!(confirmar(&volta, &state, &codigo).await, 400);
+        let pagina = reqwest::get(volta.clone()).await.unwrap();
+        assert_eq!(pagina.headers()["cache-control"], "no-store");
+        assert_eq!(pagina.headers()["x-frame-options"], "DENY");
+        assert!(!pagina.text().await.unwrap().contains("codigo-"));
+        // Outro `code` com o mesmo `state` não toma o lugar do primeiro.
+        let mut outra = volta.clone();
+        outra.set_query(Some(&format!("code=intruso&state={state}")));
+        reqwest::get(outra).await.unwrap();
+        // `state` errado não gasta tentativa, nem com o código certo.
+        for _ in 0..6 {
+            assert_eq!(confirmar(&volta, "outro", &codigo).await, 400);
+        }
+        assert_eq!(confirmar(&volta, &state, "").await, 200);
+        confirmar(&volta, &state, &codigo.to_lowercase()).await;
+    })
+    .await
+    .unwrap();
+    let jwks = idp.jwks_json().await;
+    assert!(conferir(&t.access_token, &jwks, idp.base(), &idp.url("/mcp")).is_ok());
+
+    let e = login(&idp, |volta, _| async move {
+        reqwest::get(volta.clone()).await.unwrap();
+        for _ in 0..5 {
+            confirmar(&volta, &state_de(&volta), "errado").await;
+        }
+    })
+    .await
+    .unwrap_err();
+    assert!(e.contains("5 tentativas"), "{e}");
+
+    // RFC 9207: a volta diz que veio de outro emissor.
+    let e = login(&idp, |mut volta, _| async move {
+        volta
+            .query_pairs_mut()
+            .append_pair("iss", "https://outro.exemplo");
+        reqwest::get(volta).await.unwrap();
+    })
+    .await
+    .unwrap_err();
+    assert!(e.contains("outro emissor"), "{e}");
+    std::env::remove_var("ZYLOS_MCP_OAUTH_DIR");
 }

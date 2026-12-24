@@ -158,7 +158,11 @@ impl Mascara {
             let depois = &resto[i..];
             match depois.find("]]") {
                 Some(f) => {
-                    let marca = &depois[..f + 2];
+                    // A marca começa no último `[[`: em `[valor]` o colchete do texto encosta
+                    // nela (`[[[SEGREDO_1]]]`).
+                    let j = depois[..f].rfind("[[").unwrap_or(0);
+                    saida.push_str(&depois[..j]);
+                    let marca = &depois[j..f + 2];
                     match self.de_marca.get(marca) {
                         Some(v) => saida.push_str(v),
                         None => saida.push_str(marca),
@@ -207,6 +211,22 @@ impl Mascara {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn colchete_encostado_na_marca_nao_atrapalha_a_volta() {
+        let mut segredos = Segredos::novo();
+        segredos.acrescentar("chave-bem-comprida");
+        let mut m = Mascara::nova(segredos);
+        for t in [
+            "[chave-bem-comprida]",
+            "[[chave-bem-comprida]]",
+            "[[ x [chave-bem-comprida",
+        ] {
+            let mascarado = m.mascarar(t);
+            assert!(!mascarado.contains("chave"), "{mascarado}");
+            assert_eq!(m.desmascarar(&mascarado), t);
+        }
+    }
 
     #[test]
     fn mesma_marca_para_o_mesmo_valor_e_volta_igual() {

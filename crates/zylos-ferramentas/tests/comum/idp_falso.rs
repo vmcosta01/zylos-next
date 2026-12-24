@@ -1,4 +1,4 @@
-// Provedor de identidade falso, só para testes: discovery, JWKS, registro,
+// Provedor de identidade falso, só para testes, com um servidor MCP que pede login: discovery, JWKS, registro,
 // authorize, token (PKCE S256, code de uso único, refresh com rotação) e
 // token-exchange (RFC 8693). Tokens são JWT EdDSA assinados com chave
 // gerada no teste; `girar_chave` mantém a antiga no JWKS até
@@ -124,6 +124,8 @@ impl IdpFalso {
             .route("/.well-known/oauth-authorization-server", get(discovery))
             .route("/.well-known/openid-configuration", get(discovery))
             .route("/jwks", get(jwks))
+            .route("/mcp", post(mcp_sem_login))
+            .route("/.well-known/oauth-protected-resource/mcp", get(recurso))
             .route("/register", post(registro))
             .route("/authorize", get(autorizar))
             .route("/token", post(token))
@@ -190,6 +192,19 @@ async fn discovery(State(e): State<Estado>) -> axum::Json<Value> {
         "token_exchange_endpoint": format!("{b}/token-exchange"),
         "code_challenge_methods_supported": ["S256"],
     }))
+}
+
+// Servidor MCP que só responde "faça login" e aponta para este provedor.
+async fn mcp_sem_login(State(e): State<Estado>) -> Response {
+    let b = e.base.lock().unwrap().clone();
+    let onde =
+        format!(r#"Bearer resource_metadata="{b}/.well-known/oauth-protected-resource/mcp""#);
+    (StatusCode::UNAUTHORIZED, [("WWW-Authenticate", onde)]).into_response()
+}
+
+async fn recurso(State(e): State<Estado>) -> axum::Json<Value> {
+    let b = e.base.lock().unwrap().clone();
+    axum::Json(json!({"resource": format!("{b}/mcp"), "authorization_servers": [b]}))
 }
 
 async fn jwks(State(e): State<Estado>) -> axum::Json<Value> {

@@ -161,9 +161,12 @@ pub async fn login(nome: &str) -> Result<()> {
     let url = primeiro.url.as_deref().unwrap_or_default();
     let opcoes = opcoes_do_grupo(&grupo)?;
     let login = primeiro.nome_login();
-    mcp_oauth::entrar(login, url, &opcoes, abrir_navegador)
-        .await
-        .map_err(|e| anyhow!(e))?;
+    mcp_oauth::entrar(login, url, &opcoes, abrir_navegador, |codigo| {
+        eprintln!("Código de confirmação: {codigo}");
+        eprintln!("Ele será pedido na página depois do login.");
+    })
+    .await
+    .map_err(|e| anyhow!(e))?;
     eprintln!(
         "Login feito em {login} ({} servidor(es) usam este login). Recarregue os servidores MCP do gateway para usar.",
         grupo.len()
