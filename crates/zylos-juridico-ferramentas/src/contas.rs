@@ -189,6 +189,7 @@ Efeito::Leitura,
             for r in regras() {
                 let prazo = match r.prazo {
                     PrazoRegra::Anos(n) => format!("{n} ano(s)"),
+                    PrazoRegra::Meses(n) => format!("{n} meses"),
                     PrazoRegra::Dias(n) => format!("{n} dia(s)"),
                 };
                 linhas.push_str(&format!(

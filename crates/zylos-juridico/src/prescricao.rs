@@ -185,15 +185,18 @@ fn somar_dias(d: NaiveDate, dias: i64) -> Result<NaiveDate, ErroPrescricao> {
         .ok_or(ErroPrescricao::DataForaDoAlcance)
 }
 
-/// Art. 132: o dia do começo não conta; o prazo em anos vence no dia de igual número, ou no
+/// Art. 132: o dia do começo não conta; o prazo em meses e anos vence no dia de igual número, ou no
 /// seguinte quando ele não existe (29/02 vira 01/03).
 fn somar_prazo(inicio: NaiveDate, prazo: Prazo) -> Result<NaiveDate, ErroPrescricao> {
     match prazo {
         Prazo::Dias(n) => somar_dias(inicio, i64::from(n)),
         Prazo::Anos(n) => {
-            let fim = n
-                .checked_mul(12)
-                .and_then(|m| inicio.checked_add_months(Months::new(m)))
+            let meses = n.checked_mul(12).ok_or(ErroPrescricao::DataForaDoAlcance)?;
+            somar_prazo(inicio, Prazo::Meses(meses))
+        }
+        Prazo::Meses(n) => {
+            let fim = inicio
+                .checked_add_months(Months::new(n))
                 .ok_or(ErroPrescricao::DataForaDoAlcance)?;
             // O chrono recua para 28/02; a lei manda ir para o dia imediato.
             if fim.day() == inicio.day() {
@@ -373,6 +376,7 @@ fn contar(regra: &Regra, inicio: NaiveDate, f: &Fatos) -> Result<Conta, ErroPres
     let prazo = match regra.prazo {
         Prazo::Anos(1) => "1 ano".to_string(),
         Prazo::Anos(n) => format!("{n} anos"),
+        Prazo::Meses(n) => format!("{n} meses"),
         Prazo::Dias(n) => format!("{n} dias"),
     };
     let mut passos = vec![format!(
@@ -894,6 +898,11 @@ mod testes {
             (
                 r#"{"regra":"anulacao-erro-dolo-fraude-lesao","inicio":"2021-03-10","ciencia":"2023-03-10"}"#,
                 "2025-03-10",
+            ),
+            // Imóvel, comprador já na posse: metade de um ano são seis meses (445, parte final).
+            (
+                r#"{"regra":"vicio-redibitorio-imovel-ja-na-posse","inicio":"2025-08-31"}"#,
+                "2026-03-01",
             ),
             // Vício oculto: 30 dias da descoberta (445, § 1º).
             (

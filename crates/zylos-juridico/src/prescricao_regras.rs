@@ -17,6 +17,7 @@ pub enum Especie {
 #[serde(rename_all = "snake_case")]
 pub enum Prazo {
     Anos(u32),
+    Meses(u32),
     Dias(u32),
 }
 
@@ -59,6 +60,10 @@ const fn montar(
 
 const fn anos(n: u32) -> Prazo {
     Prazo::Anos(n)
+}
+
+const fn meses(n: u32) -> Prazo {
+    Prazo::Meses(n)
 }
 
 const fn dias(n: u32) -> Prazo {
@@ -498,7 +503,7 @@ None,
 decadencia(
 "vicio-redibitorio-imovel-ja-na-posse",
 "Vício redibitório de imóvel, comprador já na posse",
-dias(182),
+meses(6),
 "CC, art. 445, parte final",
 "da alienação",
 None,
