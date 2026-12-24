@@ -115,6 +115,7 @@ pub fn escrever(dias: &[Dia]) -> String {
 /// O calendário que vem no programa; vazio quando não há um do tribunal.
 pub fn embutido(tribunal: &str) -> Vec<Dia> {
     let t = crate::normas::sem_acento(tribunal);
+    let t = t.trim();
     if t == "tjes" || t == "tribunal de justica do estado do espirito santo" {
         ler(TJES).unwrap_or_default()
     } else {

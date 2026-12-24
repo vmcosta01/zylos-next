@@ -302,7 +302,8 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
     // O calendário do TJES só importa quando há intimação dele para contar.
     let do_tjes = novas
         .iter()
-        .any(|c| c.sigla_tribunal.as_deref().map(str::trim) == Some("TJES"));
+        .filter_map(|c| c.sigla_tribunal.as_deref())
+        .any(|s| s.trim().eq_ignore_ascii_case("TJES"));
     let aviso = if do_tjes {
         calendario_tjes::renovar(&pasta, hoje).await
     } else {

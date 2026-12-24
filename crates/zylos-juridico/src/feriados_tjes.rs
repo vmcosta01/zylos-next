@@ -73,13 +73,12 @@ fn data(ano: i32, mes: u32, dia: &str, semana: &str) -> Result<NaiveDate, String
 
 /// Os dias de um item da lista; o recesso fica de fora, porque o calendário já o trata.
 fn dias_do_item(ano: i32, mes: u32, item: &str, fonte: &str) -> Result<Vec<Dia>, String> {
-    let partes =
-        re(r#"(?s)class="dia"[^>]*>(.*?)<small[^>]*>(.*?)</small>.*?class="desc"[^>]*>(.*)"#)?;
+    let partes = re(r#"(?s)class="dia"[^>]*>(.*?)</span>.*?class="desc"[^>]*>(.*)"#)?;
     let etiqueta = re(r#"(?s)<span[^>]*class="et[ "][^>]*>(.*?)</span>"#)?;
     let periodo = re(r"^(\d{1,2})[ºo°]?(?: a (\d{1,2})[ºo°]?)?$")?;
     let ilegivel = || format!("item ilegível em {mes}/{ano}: {}", limpa(item));
     let c = partes.captures(item).ok_or_else(ilegivel)?;
-    let (dia, semana, desc) = (limpa(&c[1]), limpa(&c[2]), &c[3]);
+    let (dia, desc) = (&c[1], &c[2]);
     let sem_etiqueta = limpa(&etiqueta.replace_all(desc, " "));
     let motivo = if sem_etiqueta.is_empty() {
         limpa(desc)
@@ -92,6 +91,9 @@ fn dias_do_item(ano: i32, mes: u32, item: &str, fonte: &str) -> Result<Vec<Dia>,
     if motivo.starts_with("Recesso") {
         return Ok(Vec::new());
     }
+    // O dia da semana vem num <small>; só o recesso, já descartado, aparece sem ele.
+    let (dia, semana) = dia.split_once("<small>").ok_or_else(ilegivel)?;
+    let (dia, semana) = (limpa(dia), limpa(semana));
     let p = periodo.captures(&dia).ok_or_else(ilegivel)?;
     let (de, ate) = semana.split_once(" a ").unwrap_or((&semana, &semana));
     let ini = data(ano, mes, &p[1], de)?;
@@ -220,6 +222,8 @@ mod tests {
                     ),
                 ],
             ),
+            // Assim mesmo na página de 2026: sem o dia da semana.
+            ("Dezembro", vec!["<li><span class=\"dia\">20 a 31</span><span class=\"desc\">Recesso forense (sem expediente nos dias 24 e 31)</span></li>".to_string()]),
         ];
         let corpo: String = meses
             .iter()
@@ -230,7 +234,7 @@ mod tests {
                 )
             })
             .collect();
-        format!("<section class=\"vigente\" data-ano=\"2026\"><p class=\"fonte\">Ato Normativo nº 176/2026, publicado no e-Diário em 30/09/2026</p>{corpo}</section>")
+        format!("<section class=\"vigente\" data-ano=\"2026\"><p class=\"fonte\">Ato Normativo nº 176/2026, publicado no e-Diário em 30/09/2026</p><p class=\"legenda\"><span><span class=\"et pf\">Ponto facultativo</span>dia não trabalhado</span></p>{corpo}</section>")
     }
 
     #[test]
@@ -261,10 +265,11 @@ mod tests {
     #[test]
     fn atos_que_mexem_em_prazo() {
         let html = r#"<p style="text-align: justify;"><a href="https://www.tjes.jus.br/ato-normativo-no-210-2026-disp-16-11-2026/">210 &#8211; Suspende a contagem dos prazos processuais em 12 e 13/11/2026 &#8211; Disp. 16/11/2026</a></p>
+<p><a href="https://www.tjes.jus.br/ato-normativo-no-124-2026-disp-16-07-2026/">124 -Ficam prorrogados os prazos processuais que venceram no dia 08 de julho de 2026</a></p>
 <p><a href="https://www.tjes.jus.br/ato-normativo-no-231-2026/">231 – Dispõe sobre a relação de feriados</a></p>"#;
         let atos = atos_de_prazo(html);
-        assert_eq!(atos.len(), 1);
-        assert_eq!(atos[0].numero, 210);
+        let numeros: Vec<u32> = atos.iter().map(|a| a.numero).collect();
+        assert_eq!(numeros, [210, 124]);
         assert!(atos[0].titulo.ends_with("– Disp. 16/11/2026"));
     }
 }
