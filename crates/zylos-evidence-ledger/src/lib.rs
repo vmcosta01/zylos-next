@@ -11,6 +11,9 @@
 
 pub mod cabeca;
 pub mod canonico;
+pub mod certeza;
+pub mod desconhecidos;
+
 pub mod fatos;
 pub use canonico::{hash_jcs, jcs};
 

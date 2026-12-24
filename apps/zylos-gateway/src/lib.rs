@@ -102,6 +102,7 @@ pub mod phase2_integration;
 pub mod planilhas_api;
 pub mod planos_api;
 pub mod podar_testes;
+pub mod pontes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
@@ -428,6 +429,16 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     for f in zylos_juridico_ferramentas::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta jurídica recusada");
+        }
+    }
+    // F73: pontes para programas sem API.
+    for f in pontes::ferramentas(
+        &zylos_pensar::casa_zylos(&bots_api::ambiente),
+        bots_api::ambiente("ZYLOS_COFRE_SENHA"),
+        handles.evidence.clone(),
+    ) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de ponte recusada");
         }
     }
     for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {

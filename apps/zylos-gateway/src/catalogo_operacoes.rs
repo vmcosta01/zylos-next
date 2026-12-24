@@ -278,12 +278,25 @@ pub async fn chamar(
             Err(motivo) => return Fim::Recusada(motivo),
         }
     }
+    // Só a ponte recebe os segredos aqui: o banco do programa pode pedir senha, e ela lê só o
+    // segredo que a pessoa indicou. As outras ferramentas não têm um `[http]` de bot que diga
+    // para onde cada segredo pode ir.
+    let segredos = if perfil.grupo() == "ponte" {
+        match segredos_da_ponte(st, &quem.tenant).await {
+            Ok(s) => s,
+            Err(e) => return Fim::Recusada(e),
+        }
+    } else {
+        Default::default()
+    };
     let contexto = Contexto {
         id_execucao: amb.execucao_id.clone(),
         cancelar: amb.cancelar.clone(),
         pasta_trabalho: Some(amb.pasta),
         bot: Some(amb.dono_memoria),
         tenant: Some(quem.tenant.clone()),
+        dono: Some(quem.dono.clone()),
+        segredos,
         ..Default::default()
     };
     let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
@@ -307,6 +320,17 @@ pub async fn chamar(
         erro,
         versao: atual,
     }
+}
+
+async fn segredos_da_ponte(
+    st: &ExecucoesState,
+    tenant: &str,
+) -> Result<zylos_ferramentas::http::Segredos, String> {
+    let (cofres, t) = (st.seguranca.cofres.clone(), tenant.to_string());
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
+        .await
+        .map_err(|e| format!("cofre: {e}"))??;
+    Ok(crate::execucoes_api::segredos_da_execucao(tenant, &cofre))
 }
 
 /// O pedido de aprovação de uma operação na caixa única.
@@ -536,7 +560,11 @@ async fn post_operacao(
             let conteudo: Vec<Value> = partes
                 .into_iter()
                 .filter_map(|p| match p {
-                    Parte::Texto { texto } => Some(json!({"tipo": "texto", "texto": texto})),
+                    Parte::Texto { texto } => {
+                        // Fica na máquina: a pessoa vê o dado, não a etiqueta (F73.6).
+                        let texto = zylos_egress::pessoal::revelar(&texto);
+                        Some(json!({"tipo": "texto", "texto": texto}))
+                    }
                     Parte::Imagem { mime, base64 } => {
                         Some(json!({"tipo": "imagem", "mime": mime, "base64": base64}))
                     }

@@ -65,6 +65,8 @@ members = [
     "crates/zylos-word",
     "crates/zylos-minutas",
     "crates/zylos-juridico-ferramentas",
+    "crates/zylos-bancos-locais",
+    "crates/zylos-ponte",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
     "crates/zylos-repo-armadilha",
@@ -194,6 +196,8 @@ zylos-rag = { path = "crates/zylos-rag" }
 zylos-juridico = { path = "crates/zylos-juridico" }
 zylos-word = { path = "crates/zylos-word" }
 zylos-minutas = { path = "crates/zylos-minutas" }
+zylos-bancos-locais = { path = "crates/zylos-bancos-locais" }
+zylos-ponte = { path = "crates/zylos-ponte" }
 zylos-juridico-ferramentas = { path = "crates/zylos-juridico-ferramentas" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }

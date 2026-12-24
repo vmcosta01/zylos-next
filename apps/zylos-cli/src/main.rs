@@ -58,6 +58,7 @@ mod nfse;
 mod peca;
 mod pergunta;
 mod politicas;
+mod ponte;
 mod portao;
 mod prescricao;
 mod problema;
@@ -355,6 +356,8 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Pontes para programas sem API: autorizar, achar os dados, provar, ler e gravar
+    Ponte(ponte::ArgsPonte),
     /// Lê, compara, revisa e monta contratos em Word (.docx), sem rede e sem modelo
     Contrato(contrato::ArgsContrato),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
@@ -720,6 +723,7 @@ async fn principal() -> Result<()> {
     match command {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
+        Commands::Ponte(a) => ponte::rodar(a, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
         Commands::Contrato(a) => contrato::rodar(a)?,
