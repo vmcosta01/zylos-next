@@ -385,6 +385,7 @@ mod testes {
                 passou: ok,
                 tokens: self.tokens_por_caso,
                 pronto_sem_prova: false,
+                contaminada: false,
             })
         }
     }

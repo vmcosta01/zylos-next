@@ -267,6 +267,7 @@ mod testes {
                 passou: favorece,
                 tokens: 1,
                 pronto_sem_prova: false,
+                contaminada: false,
             })
         }
     }

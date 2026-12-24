@@ -1356,6 +1356,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
+        .merge(crate::julgamento_api::rotas())
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
         .merge(crate::gatilhos_api::router())

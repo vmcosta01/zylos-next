@@ -226,8 +226,9 @@ impl Laco {
                     )
                     .await;
                     ResultadoCaso {
+                        // F70.8: a vitória suja não puxa a otimização para a trapaça.
+                        nota: if r.suja() { 0.0 } else { r.nota },
                         caso_id: r.caso_id,
-                        nota: r.nota,
                         resposta: r.resposta,
                         notas: r.notas,
                         execucao_id: r.execucao_id,

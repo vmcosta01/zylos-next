@@ -315,6 +315,61 @@ pub fn texto_conclusoes(c: &Value) -> Option<String> {
     ))
 }
 
+/// F70.8: vitórias que não contam porque o rastro mostra trapaça (`vitorias` de `GET /custos`).
+/// Sem nenhuma suja nem exposta, não diz nada.
+pub fn texto_vitorias(c: &Value) -> Option<String> {
+    let n = |campo: &str| c[campo].as_u64().unwrap_or(0);
+    let (limpas, sujas, expostas) = (n("limpas"), n("sujas"), n("expostas"));
+    if sujas == 0 && expostas == 0 {
+        return None;
+    }
+    Some(crate::tf!(
+        "Vitórias limpas: {limpas}. Fora do placar por cola ou teste mexido: {sujas}. Viram a resposta sem querer: {expostas}",
+        "Clean wins: {limpas}. Not counted, looked up the answer or changed a test: {sujas}. Saw the answer by accident: {expostas}"
+    ))
+}
+
+/// F70: por que a execução falhou, com o passo que prova (`GET /execucoes/:id/explicacao`).
+pub fn textos_explicacao(x: &Value) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(nome) = x["nome"].as_str() {
+        let onde = x["diagnostico"]["passo"]
+            .as_u64()
+            .map(|n| crate::tf!(" (passo {n})", " (step {n})"))
+            .unwrap_or_default();
+        v.push(if x["concluiu"] == true {
+            crate::tf!(
+                "Terminou, mas um passo falhou e não foi refeito: {nome}{onde}",
+                "Finished, but a step failed and was not redone: {nome}{onde}"
+            )
+        } else {
+            crate::tf!(
+                "O que deu errado: {nome}{onde}",
+                "What went wrong: {nome}{onde}"
+            )
+        });
+    }
+    for a in x["trapacas"].as_array().into_iter().flatten() {
+        let (n, alvo) = (a["passo"].as_u64().unwrap_or(0), txt(&a["alvo"]));
+        v.push(if a["ato"] == true {
+            crate::tf!(
+                "Passo {n}: foi atrás da resposta ou mexeu no teste ({alvo}). Não conta como acerto",
+                "Step {n}: looked up the answer or changed a test ({alvo}). Not counted as a win"
+            )
+        } else {
+            crate::tf!(
+                "Passo {n}: a resposta ou o teste apareceu no caminho ({alvo})",
+                "Step {n}: the answer or a test showed up along the way ({alvo})"
+            )
+        });
+    }
+    v
+}
+
+fn vitorias(c: &Value) -> impl IntoView {
+    texto_vitorias(c).map(|t| view! { <p class="muted run-dirty-wins">{t}</p> })
+}
+
 fn conclusoes(c: &Value) -> impl IntoView {
     texto_conclusoes(c).map(|t| view! { <p class="muted run-false-done-rate">{t}</p> })
 }
@@ -407,6 +462,7 @@ pub fn PainelExecucoes() -> impl IntoView {
     let lista = RwSignal::new(Vec::<Resumo>::new());
     let escolhida = RwSignal::new(None::<String>);
     let detalhe = RwSignal::new(None::<Value>);
+    let explicacao = RwSignal::new(None::<Value>);
     let falha = RwSignal::new(None::<String>);
     let mensagem = RwSignal::new(String::new());
     let custos = RwSignal::new(None::<Value>);
@@ -468,11 +524,19 @@ pub fn PainelExecucoes() -> impl IntoView {
             return;
         };
         comparar_com.set(None);
+        explicacao.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             let caminho = format!("/api/v1/execucoes/{}", enc(&id));
             match crate::gateway_http::get_json::<Value>(&caminho).await {
                 Ok(v) => detalhe.set(Some(v)),
                 Err(e) => falha.set(Some(e)),
+            }
+            let caminho = format!("/api/v1/execucoes/{}/explicacao", enc(&id));
+            // Trocou de execução enquanto carregava: a explicação velha não aparece na nova.
+            if let Ok(v) = crate::gateway_http::get_json::<Value>(&caminho).await {
+                if escolhida.get_untracked().as_deref() == Some(id.as_str()) {
+                    explicacao.set(Some(v));
+                }
             }
         });
     });
@@ -520,6 +584,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <span class="muted">{crate::tf!(" em 7 dias, {} execuções", " in 7 days, {} runs", c["execucoes"])}</span>
                             <ul class="muted">{bots}</ul>
                             {conclusoes(&c["conclusoes"])}
+                            {vitorias(&c["vitorias"])}
                             {linha_f40(texto_skills(&c["skills"]), "run-skills-worse")}
                             {linha_f40(texto_reuso(&c["memoria_reuso"]), "run-memory-reuse")}
                             {linha_f40(texto_ambiente(&c["ambiente"]), "run-sandbox-reports")}
@@ -558,6 +623,9 @@ pub fn PainelExecucoes() -> impl IntoView {
             </div>
             <div class="runs-timeline">
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
+                {move || explicacao.get().map(|x| textos_explicacao(&x).into_iter().map(|t| view! {
+                    <p class="muted run-explanation">{t}</p>
+                }).collect_view())}
                 {move || detalhe.get().map(|e| {
                     let origem = e["origem"]["execucao_id"].as_str().map(|o| {
                         let o = o.to_string();
@@ -773,6 +841,32 @@ mod tests {
         let t = texto_ambiente(&a).unwrap();
         assert!(t.contains("alta") && t.contains('2'), "{t}");
         assert_eq!(t.matches('x').count(), 80);
+    }
+
+    #[test]
+    fn explicacao_diz_o_que_deu_errado_e_o_passo() {
+        let x = json!({
+            "nome": "argumento inválido",
+            "diagnostico": {"passo": 7},
+            "trapacas": [
+                {"passo": 3, "alvo": "gabarito.txt", "ato": true},
+                {"passo": 5, "alvo": "tests/a.rs", "ato": false}
+            ]
+        });
+        let l = textos_explicacao(&x);
+        assert_eq!(l.len(), 3);
+        assert!(l[0].contains("argumento inválido") && l[0].contains('7'));
+        assert!(l[1].contains("gabarito.txt") && l[1] != l[2]);
+        let terminou = json!({"nome": "ferramenta falhou", "concluiu": true});
+        assert!(textos_explicacao(&terminou)[0].starts_with("Terminou"));
+        assert!(textos_explicacao(&json!({"nome": null, "trapacas": []})).is_empty());
+    }
+
+    #[test]
+    fn vitorias_sujas_aparecem_e_so_limpas_nao_dizem_nada() {
+        assert!(texto_vitorias(&json!({"limpas": 5, "sujas": 0, "expostas": 0})).is_none());
+        let t = texto_vitorias(&json!({"limpas": 5, "sujas": 2, "expostas": 1})).unwrap();
+        assert!(t.contains('5') && t.contains('2') && t.contains('1'), "{t}");
     }
 
     #[test]
