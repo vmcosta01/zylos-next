@@ -3,23 +3,26 @@
 ## Contexto do Projeto
 Zylos-Next é um runtime soberano de sistemas multi-agente escrito em Rust. Este documento define regras **enforceáveis** que todo agente (humano ou IA) DEVE seguir ao contribuir para este projeto. Violação = trabalho inválido.
 
-## Manifesto Inviolável (v3.1 — 10 Camadas Obrigatórias)
-Todo agente DEVE cumprir integralmente o [Manifesto Conceitos-Desenvolvimento-IA v3.1](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md). Este manifesto NÃO é apenas "22 conceitos" — é um sistema operacional completo composto por **10 camadas interdependentes**, todas obrigatórias e enforceáveis:
+## Manifesto Inviolável (v4.0 — 11 Camadas Obrigatórias)
+Todo agente DEVE cumprir integralmente o [Manifesto Conceitos-Desenvolvimento-IA v4.0](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md). Este manifesto NÃO é apenas "22 conceitos" — é um sistema operacional completo composto por **11 camadas interdependentes**, todas obrigatórias e enforceáveis:
 
 | # | Camada | Conteúdo |
 |---|--------|----------|
-| 1 | Conceitos Canônicos | 22 regras fundamentais (#1 PRD → #22 Evaluation) |
-| 2 | Princípios Anti-Slop | 7 filtros de qualidade contra entregas medíocres |
-| 3 | Loop Profissional | READ→UNDERSTAND→PLAN→IMPLEMENT→TEST→REVIEW→FIX→COMMIT→UPDATE DOCS |
-| 4 | Penalidade | Violação = artefato descartado e refeito; sem exceções |
-| 5 | Arquivos Obrigatórios | 15 documentos que todo projeto DEVE ter |
-| 6 | Templates de Prompts | 6 prompts estruturados para revisão de artefatos |
-| 7 | Matriz de Rastreabilidade | Fonte F1-F7 → Conceito → Diferencial CÓRTEX |
-| 8 | Integração com Harness | Scripts, hooks, skills que enforce conceitos automaticamente |
-| 9 | Skills Hermes Documentais | 14 skills (8 canônicas + 6 operacionais) |
-| 10 | Protocolo de Evolução + Lições | Versionamento semântico, lições aprendidas |
+| 1 | Conceitos Canônicos | 22 regras fundamentais (#1 PRD → #22 Avaliação) |
+| 2 | Princípios Anti-Slop | 7 filtros de qualidade; ✅ só com aceite real |
+| 3 | Loop Profissional | Ler → entender → lista → escrever → testar → simplificar → revisar → conferir → corrigir → commit → docs → PR → lote → aceite |
+| 4 | Penalidade Proporcional | Volta ao passo violado, com registro em `docs/trackrecord.d/<PR>.md` |
+| 5 | Arquivos Obrigatórios | Nomes reais do repositório e quando atualizar cada um |
+| 6 | Templates de Prompts | Prompts de revisão de PRD, fluxo, fase, spec, handoff, benchmark e lote |
+| 7 | Matriz de Rastreabilidade | Fonte → conceito → como se verifica no zylos |
+| 8 | Integração com o Zylos | `cargo xtask`, workflows, `zylos-revisao`, `zylos prs`, `/simplificar` |
+| 9 | Skills | Skills em `skills/` e quando carregar cada uma |
+| 10 | Protocolo de Evolução | Gatilhos, processo de atualização e versionamento |
+| 11 | Regras de Trabalho com IA neste Projeto | Quem escreve, quem revisa, subagentes, mordida, fila em lotes, repositório público |
 
-**Regra de Leitura:** Agentes DEVEM ler o manifesto na ordem das 10 camadas. Parar na camada 1 e ignorar as camadas 2-10 = violação do manifesto. Cada camada adiciona constraints, automações e verificações que tornam as anteriores enforceáveis na prática.
+**Regra de Leitura:** Agentes DEVEM ler o manifesto na ordem das 11 camadas. Parar na camada 1 e ignorar as camadas 2-11 = violação do manifesto. A camada 11 é a operacional: diz como trabalhar no dia a dia, e as camadas 1-10 sustentam as regras dela.
+
+**Fechar fase só com prova:** uma fase com todas as tarefas ✅ ou ➖ no TRACKRECORD precisa da auditoria `evals/audits/fNN-audit.md` e do resumo de entrega `docs/handoffs/HANDOFF_FNN.md`; `cargo xtask trackrecord` (no CI) reprova sem os dois.
 
 Violação de qualquer parte do manifesto = trabalho inválido, independente de resultado funcional. A cópia canônica vive em `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` dentro deste repositório.
 
