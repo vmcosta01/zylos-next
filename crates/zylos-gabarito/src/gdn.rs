@@ -60,6 +60,8 @@ pub fn passo(p: &PesosGdn, estado: &mut EstadoGdn, x: &[f32]) -> Vec<f32> {
         "hv precisa ser múltiplo de hk"
     );
     let canais = 2 * hk * dk + hv * dv;
+    assert_eq!(estado.conv.len(), 3 * canais, "estado da convolução com tamanho errado");
+    assert_eq!(estado.s.len(), hv * dk * dv, "estado S com tamanho errado");
     let qkv = matvec(&p.w_qkv, canais, p.dim, x);
     let z = matvec(&p.w_z, hv * dv, p.dim, x);
     let a = matvec(&p.w_a, hv, p.dim, x);

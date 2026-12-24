@@ -6,5 +6,6 @@ pub mod especialistas;
 pub mod fusao_ple;
 pub mod gdn;
 pub mod hiperconexoes;
+pub mod miniatura;
 pub mod ngramas;
 pub mod operacoes;
