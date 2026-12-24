@@ -126,14 +126,17 @@ pub async fn carregar(pasta: &Path, bot: &str) -> Aprendizado {
     })
 }
 
-/// Grava o aprendizado do bot com troca atômica.
+/// Grava o aprendizado do bot com troca atômica, tentando de novo: no Windows o antivírus segura
+/// o arquivo por um instante, a troca falhava e o que a execução ensinou se perdia.
 pub async fn guardar(pasta: &Path, bot: &str, a: &Aprendizado) -> io::Result<()> {
     tokio::fs::create_dir_all(pasta).await?;
     let arq = caminho(pasta, bot);
-    let tmp = arq.with_extension("json.tmp");
     let bytes = serde_json::to_vec(a).map_err(io::Error::other)?;
-    tokio::fs::write(&tmp, bytes).await?;
-    tokio::fs::rename(&tmp, &arq).await
+    tokio::task::spawn_blocking(move || {
+        zylos_pensar::escrita_segura::gravar_atomico(&arq, &bytes, 5).map_err(io::Error::other)
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 
 /// Aprende uma execução para o bot dela e guarda, uma por vez no processo.
