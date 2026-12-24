@@ -124,9 +124,7 @@ impl FederationState {
             version: None,
             error: None,
         };
-        let proibido =
-            reqwest::Url::parse(&url).is_ok_and(|u| zylos_a2a::enderecos::ip_literal_proibido(&u));
-        if proibido {
+        if reqwest::Url::parse(&url).is_ok_and(|u| zylos_a2a::enderecos::ip_literal_proibido(&u)) {
             return PeerStatus {
                 error: Some("endereço link-local ou de metadados".into()),
                 ..base
@@ -158,11 +156,11 @@ impl FederationState {
         // Corpo limitado: um nó malicioso não faz o gateway ler sem fim.
         let mut corpo = Vec::new();
         while let Ok(Some(pedaco)) = resp.chunk().await {
-            corpo.extend_from_slice(&pedaco);
-            if corpo.len() > MAX_BODY {
+            if corpo.len() + pedaco.len() > MAX_BODY {
                 corpo.clear();
                 break;
             }
+            corpo.extend_from_slice(&pedaco);
         }
         let json: serde_json::Value = serde_json::from_slice(&corpo).unwrap_or_default();
         let saudavel = matches!(

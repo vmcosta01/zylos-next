@@ -249,12 +249,13 @@ fn confirmacao_confere(esperado: &str, dado: &str) -> bool {
         .filter(|c| !c.is_whitespace())
         .flat_map(char::to_uppercase)
         .collect();
-    dado.len() == esperado.len()
-        && dado
-            .bytes()
-            .zip(esperado.bytes())
-            .fold(0u8, |dif, (a, b)| dif | (a ^ b))
-            == 0
+    if dado.len() != esperado.len() {
+        return false;
+    }
+    dado.bytes()
+        .zip(esperado.bytes())
+        .fold(0u8, |dif, (a, b)| dif | (a ^ b))
+        == 0
 }
 
 /// Escapa o mínimo para texto dentro de HTML.

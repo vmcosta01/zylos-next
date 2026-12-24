@@ -571,9 +571,7 @@ impl Ponte {
         // F34.15a: AllowSession cria a liberação; recusar apaga a da mesma chave.
         if let Some((_, chave)) = self.liberacoes_por_pedido.remove(pedido) {
             match decisao {
-                ApprovalDecision::AllowSession => {
-                    self.criar_liberacao(chave, Instant::now());
-                }
+                ApprovalDecision::AllowSession => self.criar_liberacao(chave, Instant::now()),
                 ApprovalDecision::Refuse => {
                     if let Ok(mut g) = self.liberacoes_sessao.lock() {
                         g.remove(&chave);
@@ -683,13 +681,11 @@ impl Ponte {
         let Ok(mut g) = self.liberacoes_sessao.lock() else {
             return false;
         };
-        match g.get(chave) {
-            Some(&expira) if expira > agora => true,
-            _ => {
-                g.remove(chave);
-                false
-            }
+        if g.get(chave).is_some_and(|&expira| expira > agora) {
+            return true;
         }
+        g.remove(chave);
+        false
     }
 
     /// Guarda a liberação. Ao encher, tira as vencidas e depois a mais antiga.

@@ -562,7 +562,7 @@ fn url_para_mensagem(url: &str) -> &str {
 
 /// Extrai (host, porta) de uma URL http(s). Rejeita userinfo e outros esquemas.
 pub fn parse_url_target(url: &str) -> Result<(String, u16), String> {
-    let mostrada = url_para_mensagem(url);
+    let mostrada = url_para_mensagem(url.trim());
     let u = url.trim();
     let (scheme, rest) = u
         .split_once("://")
