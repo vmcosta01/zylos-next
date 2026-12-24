@@ -571,7 +571,9 @@ impl Executar {
              dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão \
              WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
              Node, sem Bash). Devolve o executor usado, a saída, \
-             o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para \
+             o código de saída e os arquivos criados. Tudo que o código abrir em segundo \
+             plano (nohup, &, Popen) morre quando a chamada termina: para um programa demorado, \
+             espere por ele na mesma chamada com tempo_limite_s maior. Com sessao, as variáveis (que dão para \
              salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
              os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
              segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
@@ -741,7 +743,8 @@ fn dica_de_tempo(tempo: u64, maximo: u64) -> String {
     } else {
         format!(
             "\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo \
-             {maximo}); o que não couber, divida em partes que gravam o andamento num arquivo."
+             {maximo}), sem segundo plano, que morre junto com a chamada; o que não couber, \
+             divida em partes que gravam o andamento num arquivo."
         )
     }
 }
@@ -1104,7 +1107,7 @@ mod tests {
     fn dica_de_tempo_abaixo_do_maximo() {
         assert_eq!(
  dica_de_tempo(30, 1800),
-"\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo 1800); o que não couber, divida em partes que gravam o andamento num arquivo."
+"\nO tempo acabou. Se precisar de mais, repita com tempo_limite_s maior (máximo 1800), sem segundo plano, que morre junto com a chamada; o que não couber, divida em partes que gravam o andamento num arquivo."
 );
     }
 

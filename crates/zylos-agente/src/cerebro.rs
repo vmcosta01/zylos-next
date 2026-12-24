@@ -602,7 +602,7 @@ impl CerebroProvedor {
             .raciocinio
             .filter(|_| cap.aceita_raciocinio(endereco, modelo));
         let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
-        let mut devolver = self.provedor.devolve_raciocinio != Some(false)
+        let mut devolver = self.provedor.devolve_raciocinio == Some(true)
             && cap.devolucao(endereco, modelo) != Some(false)
             && zylos_pensar::conversa::tem_raciocinio_a_devolver(
                 mensagens,

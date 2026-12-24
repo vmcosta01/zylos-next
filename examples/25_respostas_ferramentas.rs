@@ -7,7 +7,8 @@
 //! tarefas de `comum/f80_reais.rs`, 3 vezes cada, e anota acerto, erros de argumento,
 //! releituras depois de editar e gasto. Cada linha vai para `ZYLOS_F80_SAIDA` (padrão
 //! `target/f80.jsonl`) com o `ZYLOS_F80_ROTULO` (`antes`, `depois`). Com `ZYLOS_F80_EXIGIR=1`,
-//! qualquer erro faz o programa sair com código 1.
+//! qualquer erro faz o programa sair com código 1. `ZYLOS_F80_SO` roda uma tarefa real só (pelo
+//! id) e `ZYLOS_F80_VEZES` muda as repetições, para procurar o item culpado de uma piora.
 
 use std::path::Path;
 
@@ -127,6 +128,22 @@ async fn rodar_cenario(c: Cenario, rotulo: &str) -> Value {
     })
 }
 
+/// O caminho que o modelo fez: ferramenta e argumentos de cada chamada, encurtados.
+fn passos(mensagens: &[Mensagem]) -> Vec<String> {
+    mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => Some(chamadas),
+            _ => None,
+        })
+        .flatten()
+        .map(|c| {
+            let argumentos: String = c.argumentos.to_string().chars().take(300).collect();
+            format!("{} {argumentos}", c.nome)
+        })
+        .collect()
+}
+
 /// Quantas vezes o modelo leu de novo um arquivo que ele tinha acabado de editar.
 fn releituras(mensagens: &[Mensagem]) -> usize {
     let mut editados = std::collections::HashSet::new();
@@ -192,6 +209,7 @@ async fn rodar_tarefa(t: &TarefaReal, rotulo: &str) -> Value {
     "custo_usd": g.custo_usd,
     "voltas": g.chamadas_modelo,
     "segundos": g.segundos_ativos,
+    "passos": passos(&e.mensagens),
     "resposta": truncar(&resposta),
     })
 }
@@ -202,8 +220,16 @@ async fn main() {
     let saida = std::env::var("ZYLOS_F80_SAIDA").unwrap_or_else(|_| "target/f80.jsonl".into());
     let mut linhas = Vec::new();
     if modelo_real() {
-        for _ in 0..REPETICOES {
-            for t in tarefas() {
+        let so = std::env::var("ZYLOS_F80_SO").ok();
+        let vezes = std::env::var("ZYLOS_F80_VEZES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(REPETICOES);
+        for _ in 0..vezes {
+            for t in tarefas()
+                .into_iter()
+                .filter(|t| so.as_deref().is_none_or(|id| id == t.id))
+            {
                 linhas.push(rodar_tarefa(&t, &rotulo).await);
             }
         }

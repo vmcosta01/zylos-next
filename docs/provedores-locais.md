@@ -71,7 +71,7 @@ a cada porta aberta. Não usa mDNS: nenhum desses servidores se anuncia por mDNS
 |---|---|---|
 | `suporta_ferramentas` | `true`, `false`, `"auto"` (padrão) | `false` = **ferramentas por texto**; `"auto"` = sonda na primeira conversa com ferramentas |
 | `suporta_visao` | `true`/`false` | `false` = no lugar da imagem vai o aviso de que o modelo não enxerga; sem o campo, o zylos manda a imagem e, se o modelo recusar, refaz o pedido sem ela e lembra |
-| `devolve_raciocinio` | `true`/`false` | `false` = o raciocínio do modelo nunca volta para ele; sem o campo, volta na mesma conversa e, se o serviço recusar, o pedido é refeito sem ele e o zylos lembra |
+| `devolve_raciocinio` | `true`/`false` | `true` = o raciocínio do modelo volta para ele na mesma conversa; se o serviço recusar, o pedido é refeito sem ele e o zylos lembra. Sem o campo, não volta: na medição da F80.8 o bot acertou menos com ele ligado |
 | `suporta_streaming` | `true`/`false` | informativo |
 | `janela_contexto` | tokens | o laço compacta antes de passar dela (padrão 100 mil) |
 | `pedidos_por_minuto` | número | ritmo (F61.7): o pedido espera a vez do lado de cá, com aviso `ritmo` no cartão de espera, em vez de levar 429 |

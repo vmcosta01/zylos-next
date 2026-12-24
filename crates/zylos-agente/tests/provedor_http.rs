@@ -210,7 +210,9 @@ async fn raciocinio_volta_ao_servico_que_aceita() {
             .with_state(s.clone()),
     )
     .await;
-    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let mut pronto = bot(end, Lingua::OpenaiChat);
+    pronto.provedor.devolve_raciocinio = Some(true);
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &pronto);
     let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
     let e = a.executar(pedido(), CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
@@ -236,7 +238,9 @@ async fn raciocinio_recusado_e_refeito_sem_ele() {
             .with_state(s.clone()),
     )
     .await;
-    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let mut pronto = bot(end, Lingua::OpenaiChat);
+    pronto.provedor.devolve_raciocinio = Some(true);
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &pronto);
     let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
     let e = a.executar(pedido(), CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
@@ -257,6 +261,24 @@ async fn raciocinio_recusado_e_refeito_sem_ele() {
         .find(|m| m["role"] == "assistant")
         .expect("mensagem do assistente");
     assert!(assistente_terceiro.get("reasoning_content").is_none());
+}
+
+#[tokio::test]
+async fn raciocinio_nao_volta_sem_o_campo_ligado() {
+    let s = Estado::default();
+    let end = subir(
+        Router::new()
+            .route("/v1/chat/completions", post(pensador))
+            .with_state(s.clone()),
+    )
+    .await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat));
+    let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let corpos = s.corpos.lock().unwrap();
+    assert_eq!(corpos.len(), 2, "duas voltas");
+    assert!(!corpos[1].to_string().contains("preciso calcular"));
 }
 
 /// Modelo que não enxerga: lê uma imagem do disco e o serviço recusa a imagem.
