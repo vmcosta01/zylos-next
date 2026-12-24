@@ -330,7 +330,9 @@ pub fn conferir(e: &Escrita, diffs: &BTreeMap<String, Diff>) -> Result<(), ErroG
         ) => {
             sem_uso(&|c| {
                 let marca = format!("{{{c}}}");
-                nome.contains(&marca) || conteudo.contains(&marca)
+                // `{{` é a chave escrita no arquivo, não o começo de um campo.
+                let usa = |modelo: &str| modelo.replace("{{", "").contains(&marca);
+                usa(nome) || usa(conteudo)
             })?;
             let pasta = pasta.replace('\\', "/");
             let pasta = pasta.trim_matches('/');
@@ -950,6 +952,18 @@ mod testes {
         let diffs = BTreeMap::from([("fato-1".to_string(), diff_sql())]);
         assert!(matches!(conferir(&e, &diffs), Err(ErroGravacao::Campos(_))));
         assert!(conferir(&escrita_sql(), &diffs).is_ok());
+
+        e.salvaguarda = Salvaguarda::PastaDeImportacao;
+        for (conteudo, falta) in [("{{id}};{nome}", true), ("{{{id}}};{nome}", false)] {
+            e.caminho = Caminho::ArquivoDeTroca {
+                pasta: "entrada".into(),
+                nome: "PED.TXT".into(),
+                conteudo: conteudo.into(),
+                codificacao: Default::default(),
+            };
+            let achado = conferir(&e, &diffs);
+            assert_eq!(matches!(achado, Err(ErroGravacao::Campos(_))), falta);
+        }
     }
 
     #[test]
