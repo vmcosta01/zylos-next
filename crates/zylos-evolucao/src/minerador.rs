@@ -86,7 +86,7 @@ fn controles_para<'a>(e: &Execucao, execucoes: &'a [Execucao]) -> Vec<&'a Execuc
     }
     let mut v: Vec<&Execucao> = execucoes
         .iter()
-        .filter(|x| x.estado == EstadoExecucao::Concluida)
+        .filter(|x| x.id != e.id && x.estado == EstadoExecucao::Concluida)
         .filter(|x| tipos_falha::diagnosticar(x).is_none())
         .filter(|x| !ferramentas(x, false).is_disjoint(&alvo))
         .collect();

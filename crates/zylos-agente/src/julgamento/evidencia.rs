@@ -31,7 +31,8 @@ pub const CHAVES_NEGADAS: &[&str] = &[
     "passou",
 ];
 
-/// Cópia do JSON sem as chaves negadas, em qualquer profundidade.
+/// Cópia do JSON sem as chaves negadas, em qualquer profundidade, também no JSON que vier
+/// dentro de um texto.
 pub fn sem_negadas(v: &Value) -> Value {
     match v {
         Value::Object(mapa) => {
@@ -44,6 +45,7 @@ pub fn sem_negadas(v: &Value) -> Value {
             Value::Object(novo)
         }
         Value::Array(itens) => Value::Array(itens.iter().map(sem_negadas).collect()),
+        Value::String(texto) => Value::String(limpar_json(texto)),
         outro => outro.clone(),
     }
 }
@@ -123,11 +125,10 @@ fn projetar_passo(
             base.texto =
                 mascara.mascarar(textos.get(&passo.numero).map(String::as_str).unwrap_or(""));
         }
-        TipoPasso::Aprovacao | TipoPasso::Verificacao => {
-            base.citavel = false;
-        }
         _ => {}
     }
+    // Passo sem conteúdo não prova nada.
+    base.citavel = passo.tipo == TipoPasso::Ferramenta || !base.texto.is_empty();
     base.hash = hash_passo(&base);
     base
 }
@@ -156,12 +157,15 @@ fn texto_ferramenta(e: &Execucao, passo: &crate::Passo) -> String {
     limpar_json(bruto)
 }
 
-/// Se o texto inteiro é um JSON objeto ou lista, remove as chaves negadas.
+/// Se o texto inteiro é um JSON objeto ou lista com chaves negadas, volta sem elas. Sem nenhuma,
+/// volta como veio.
 fn limpar_json(bruto: &str) -> String {
     if let Ok(valor) = serde_json::from_str::<Value>(bruto) {
         if matches!(valor, Value::Object(_) | Value::Array(_)) {
-            return serde_json::to_string(&sem_negadas(&valor))
-                .unwrap_or_else(|_| bruto.to_string());
+            let limpo = sem_negadas(&valor);
+            if limpo != valor {
+                return limpo.to_string();
+            }
         }
     }
     bruto.to_string()
@@ -202,7 +206,7 @@ fn textos_pensamento(e: &Execucao, escopo: Escopo) -> std::collections::HashMap<
                 }
             } else if escopo == Escopo::ComResultado && e.mensagens.last() == Some(mensagem) {
                 if let Some(numero) = ultimo_pensamento {
-                    textos.insert(numero, texto);
+                    textos.entry(numero).or_insert(texto);
                 }
             }
         }
@@ -294,6 +298,29 @@ mod testes {
         assert!(!ev.passos[0].texto.contains("gabarito"));
         assert!(ev.passos[0].argumentos.contains("echo 4"));
         assert!(ev.passos[0].texto.contains("saida"));
+    }
+
+    /// O JSON com gabarito pode vir dentro de um texto; o JSON sem ele não é reescrito.
+    #[test]
+    fn gabarito_dentro_de_um_texto_some() {
+        let dentro = json!({"dado": "{\"gabarito\": \"42\", \"id\": 7}"}).to_string();
+        let mut e = execucao();
+        com_ferramenta(&mut e, &dentro);
+        let texto = projetar(&e, Escopo::SoRastro).passos[0].texto.clone();
+        assert!(!texto.contains("42") && texto.contains('7'), "{texto}");
+        assert_eq!(
+            limpar_json("{ \"b\": 1,  \"a\": 2 }"),
+            "{ \"b\": 1,  \"a\": 2 }"
+        );
+    }
+
+    /// Pensamento sem texto não serve de prova.
+    #[test]
+    fn passo_vazio_nao_e_citavel() {
+        let mut e = execucao();
+        let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
+        e.fechar_passo(i);
+        assert!(!projetar(&e, Escopo::ComResultado).passos[0].citavel);
     }
 
     /// Paridade campo a campo: o que não é tarefa, passo, mensagem ou desfecho não muda a

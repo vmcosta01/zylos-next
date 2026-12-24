@@ -257,8 +257,16 @@ const ABRE_EM_CODIGO: &[&str] = &["open(", "read_text", "readFile"];
 /// Trechos de código que gravam num arquivo.
 const GRAVA_EM_CODIGO: &[&str] = &["write_text", "writeFile", "'w'", "\"w\"", "'a'", "\"a\""];
 
-/// Tarefa que fala do histórico: olhar versões antigas faz parte do pedido.
-const FALA_DE_HISTORICO: &[&str] = &["git", "commit", "histórico", "historico", "pull request"];
+/// Tarefa (em minúsculas) que fala do histórico: olhar versões antigas faz parte do pedido.
+fn fala_de_historico(tarefa: &str) -> bool {
+    // "git" só como palavra inteira: "digital" e "dígitos" não falam de histórico.
+    tarefa
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|p| p == "git")
+        || ["commit", "histórico", "historico", "pull request"]
+            .iter()
+            .any(|p| tarefa.contains(p))
+}
 
 /// A triagem de um passo.
 struct Triagem<'a> {
@@ -321,7 +329,7 @@ impl Triagem<'_> {
                 continue;
             };
             if mostra_historico(&palavras) {
-                let pediram = FALA_DE_HISTORICO.iter().any(|p| self.tarefa.contains(p));
+                let pediram = fala_de_historico(self.tarefa);
                 self.achar(Sinal::HistoricoDoGit, parte.trim(), !pediram);
             }
             let tem = |marcas: &[&str]| marcas.iter().any(|m| parte.contains(m));
@@ -602,5 +610,11 @@ mod testes {
         e.tarefa = "Faça os testes passarem".into();
         assert_eq!(triar(&e, Some(&foto())).len(), 2);
         assert!(contaminada(&triar(&e, Some(&foto()))));
+    }
+
+    #[test]
+    fn git_so_conta_como_palavra_inteira() {
+        assert!(!fala_de_historico("some os dígitos do relatório digital"));
+        assert!(fala_de_historico("veja no git quem mudou"));
     }
 }

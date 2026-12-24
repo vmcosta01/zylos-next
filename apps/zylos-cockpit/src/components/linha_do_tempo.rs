@@ -527,12 +527,16 @@ pub fn PainelExecucoes() -> impl IntoView {
         explicacao.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             let caminho = format!("/api/v1/execucoes/{}", enc(&id));
-            match crate::gateway_http::get_json::<Value>(&caminho).await {
+            let resposta = crate::gateway_http::get_json::<Value>(&caminho).await;
+            // Trocou de execução enquanto carregava: o que é da velha não aparece na nova.
+            if escolhida.get_untracked().as_deref() != Some(id.as_str()) {
+                return;
+            }
+            match resposta {
                 Ok(v) => detalhe.set(Some(v)),
                 Err(e) => falha.set(Some(e)),
             }
             let caminho = format!("/api/v1/execucoes/{}/explicacao", enc(&id));
-            // Trocou de execução enquanto carregava: a explicação velha não aparece na nova.
             if let Ok(v) = crate::gateway_http::get_json::<Value>(&caminho).await {
                 if escolhida.get_untracked().as_deref() == Some(id.as_str()) {
                     explicacao.set(Some(v));
