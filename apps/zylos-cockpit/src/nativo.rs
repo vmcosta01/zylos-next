@@ -265,20 +265,33 @@ fn ouvir_pedidos() {
     });
 }
 
+/// O que pediram para abrir antes de a página ouvir eventos.
+async fn pegar_pedido() {
+    let r: Result<Option<serde_json::Value>, String> =
+        invocar("pedido_pendente", serde_json::json!({})).await;
+    if let Some(p) = r.ok().flatten().and_then(|v| ler_pedido(&v)) {
+        pedido_abrir().set(Some(p));
+    }
+}
+
 /// 35.12: texto vindo do "Compartilhar" ou do assistente do Android vira rascunho no chat.
 /// Nunca é enviado sozinho; o app entrega cada texto uma vez.
-pub fn ouvir_rascunhos() {
-    fn pegar() {
-        leptos::task::spawn_local(async {
-            let r: Result<serde_json::Value, String> =
-                invocar("rascunho_pegar", serde_json::json!({})).await;
-            if let Some(t) = r.ok().and_then(|v| v["texto"].as_str().map(str::to_string)) {
-                pedido_abrir().set(Some(("chat-texto".into(), t)));
-            }
-        });
+async fn pegar_rascunho() {
+    let r: Result<serde_json::Value, String> =
+        invocar("rascunho_pegar", serde_json::json!({})).await;
+    if let Some(t) = r.ok().and_then(|v| v["texto"].as_str().map(str::to_string)) {
+        pedido_abrir().set(Some(("chat-texto".into(), t)));
     }
-    ouvir_tauri("rascunho", |_| pegar());
-    pegar();
+}
+
+/// No app do celular os eventos só dizem que há algo; o conteúdo vem do comando.
+pub fn ouvir_celular() {
+    fn ouvir<F: std::future::Future<Output = ()> + 'static>(evento: &str, pegar: fn() -> F) {
+        ouvir_tauri(evento, move |_| leptos::task::spawn_local(pegar()));
+        leptos::task::spawn_local(pegar());
+    }
+    ouvir("zylos:abrir", pegar_pedido);
+    ouvir("rascunho", pegar_rascunho);
 }
 
 /// Chama `ao_chegar` a cada evento do Tauri com esse nome, enquanto a página viver.
@@ -367,14 +380,7 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
                     break;
                 }
                 // Link `zylos://` que abriu o app antes de o cockpit existir.
-                if let Ok(Some(v)) =
-                    invocar::<Option<serde_json::Value>>("pedido_pendente", serde_json::json!({}))
-                        .await
-                {
-                    if let Some(p) = ler_pedido(&v) {
-                        pedido_abrir().set(Some(p));
-                    }
-                }
+                pegar_pedido().await;
                 break;
             }
             gloo_timers::future::sleep(std::time::Duration::from_millis(400)).await;

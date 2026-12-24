@@ -278,6 +278,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding-top: env(safe-area-inset-top);
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--color-border-default);
   background: var(--color-bg-translucent);
@@ -1271,6 +1272,8 @@ body {
 @media (max-width: 767px) {
   /* No celular a barra de cima é fixa: o aviso aparece logo abaixo dela. */
   .toast-container { top: 4rem; left: var(--space-4); width: auto; }
+  /* Nenhum aviso pode cobrir o botão Parar do controle. */
+  :root:has(.cel-controle) .toast-container { top: auto; bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
 
 @keyframes toast-enter {
@@ -2470,3 +2473,62 @@ body {
 .meu-mes-barras li { display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: .5rem; }
 .meu-mes-barra { display: block; height: 8px; border-radius: var(--radius-md); background: var(--color-accent-primary); }
 .mapa-form td, .mapa-resultado td, .mapa-resultado th { padding: 2px 4px; font-size: var(--text-sm); }
+
+/* ── App do celular (29.E a 29.F): parear, PIN e controle ── */
+.cel-tela {
+  min-height: 100dvh; max-width: 480px; margin: 0 auto; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: center; gap: var(--space-4);
+  padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+.cel-tela h1 { font-size: var(--text-xl); font-weight: 600; }
+.cel-form { display: grid; gap: var(--space-3); }
+.cel-tela .cel-campo, .cel-folha .cel-campo, .cel-controle .cel-campo {
+  display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--color-text-secondary);
+}
+.cel-campo input {
+  /* 16px: abaixo disso o Android aproxima a página ao focar o campo. */
+  font: inherit; font-size: 16px; min-height: 44px; width: 100%; box-sizing: border-box; padding: 8px 10px;
+  color: var(--color-text-primary); background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+}
+.cel-campo .cel-pin { letter-spacing: 0.4em; }
+.cel-tela .btn, .cel-folha .btn, .cel-controle .btn { min-height: 44px; justify-content: center; }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.cel-codigo {
+  font-size: var(--text-2xl); font-weight: 600; text-align: center;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.cel-erro { color: var(--color-status-error); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.cel-faixa {
+  padding: var(--space-2) var(--space-4); font-size: var(--text-sm);
+  background: var(--color-bg-tertiary); color: var(--color-status-error);
+}
+.cel-folha-fundo {
+  position: fixed; inset: 0; z-index: 1200; /* acima dos avisos */ display: flex; align-items: flex-end; justify-content: center;
+  background: color-mix(in oklch, var(--ink) 40%, transparent);
+}
+.cel-folha {
+  width: 100%; max-width: 480px; max-height: 100%; overflow-y: auto; box-sizing: border-box;
+  display: grid; gap: var(--space-4); background: var(--color-bg-primary);
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.cel-folha h2 { font-size: var(--text-lg); font-weight: 600; }
+.cel-controle { display: grid; gap: var(--space-4); max-width: 640px; }
+.cel-controle h3 { font-size: var(--text-base); font-weight: 600; }
+.cel-controle .cel-grande { width: 100%; min-height: 56px; font-size: var(--text-base); }
+.cel-controle .cel-parar { color: var(--color-status-error); border-color: currentColor; }
+.cel-lista { list-style: none; padding: 0; margin: 0; }
+.cel-lista li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  min-height: 44px; padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border-default);
+}
+.cel-lista li > span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.cel-lista small { font-size: var(--text-xs); color: var(--color-text-secondary); }
+.cel-marca { min-width: 2.5em; font-size: var(--text-sm); color: var(--color-status-error); }
+.cel-marca.cel-certo { color: var(--color-status-success); }
+.cel-desparear { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+/* A câmera aparece atrás da página enquanto o QR é lido. */
+.cel-lendo-qr, .cel-lendo-qr body { background: transparent !important; }
+.cel-lendo-qr .cel-parear { justify-content: flex-end; }
+.cel-lendo-qr .cel-parear > :not(h1) { background: var(--color-bg-primary); }

@@ -43,6 +43,21 @@ pub struct PairedDevice {
     /// Número de conferência (só pendente).
     #[serde(default)]
     pub conferencia: Option<String>,
+    /// O app está aberto e ligado a este PC agora.
+    #[serde(default)]
+    pub online: bool,
+    /// Controle ligado no próprio celular.
+    #[serde(default)]
+    pub controle_ligado: bool,
+    /// Este PC deixa os bots usarem o celular.
+    #[serde(default)]
+    pub controle_permitido: bool,
+    /// Aprovações travadas por PIN errado no celular.
+    #[serde(default)]
+    pub travado: bool,
+    /// O que o celular pode fazer no zylos: `leitor`, `aprovador` ou `operador`.
+    #[serde(default)]
+    pub papel: String,
 }
 
 fn estado_ativo() -> String {
@@ -93,9 +108,26 @@ pub struct EstadoPorta {
     pub enderecos: Vec<String>,
     #[serde(default)]
     pub erro: Option<String>,
+    /// SHA-256 do certificado, em hexadecimal.
+    #[serde(default)]
+    pub impressao: Option<String>,
 }
 
 impl EstadoPorta {
+    /// Igual ao que o app do celular mostra antes de enviar um código digitado:
+    /// 20 dígitos em grupos de 4.
+    pub fn impressao_curta(&self) -> Option<String> {
+        let letras: Vec<char> = self
+            .impressao
+            .as_ref()?
+            .to_ascii_uppercase()
+            .chars()
+            .take(20)
+            .collect();
+        let grupos: Vec<String> = letras.chunks(4).map(String::from_iter).collect();
+        Some(grupos.join("-"))
+    }
+
     /// Por que o botão Parear está desabilitado; `None` quando pode parear.
     pub fn motivo_sem_parear(&self) -> Option<String> {
         if self.ligada {
@@ -312,6 +344,58 @@ pub fn PhoneRelayPanel() -> impl IntoView {
         });
     };
 
+    let mudar_controle = move |id: String, ev: leptos::ev::Event| {
+        let permitido = event_target_checked(&ev);
+        let chave = event_target::<web_sys::HtmlInputElement>(&ev);
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/controle"),
+                &serde_json::json!({ "permitido": permitido }),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => {
+                    chave.set_checked(!permitido);
+                    show_err(e);
+                }
+            }
+        });
+    };
+
+    let mudar_papel = move |id: String, de: String, ev: leptos::ev::Event| {
+        let papel = event_target_value(&ev);
+        let campo = event_target::<web_sys::HtmlSelectElement>(&ev);
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/papel"),
+                &serde_json::json!({ "papel": papel }),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => {
+                    campo.set_value(&de);
+                    show_err(e);
+                }
+            }
+        });
+    };
+
+    let destravar = move |id: String| {
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/destravar"),
+                &serde_json::json!({}),
+            )
+            .await
+            {
+                Ok(_) => reload(),
+                Err(e) => show_err(e),
+            }
+        });
+    };
+
     let trocar = move |_| {
         trocar_confirma.set(false);
         enviando.set(Some("identidade".into()));
@@ -373,6 +457,13 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                         <p class="qr-hint">
                                             {crate::tf!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", "Scan with the zylos app on your phone or type the code — expires in {}:{:02}", left / 60, left % 60)}
                                         </p>
+                                        {porta.get().impressao_curta().map(|i| view! {
+                                            <p class="qr-hint">
+                                                {crate::t!("Ao digitar o código, confira se o celular mostra esta impressão:", "When typing the code, check that the phone shows this fingerprint:")}
+                                                <br/>
+                                                <code data-teste="impressao">{i}</code>
+                                            </p>
+                                        })}
                                     </div>
                                 </div>
                             }.into_any()
@@ -414,7 +505,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                 }}
                 <div class="device-list">
                     <For each=move || devices.get()
-                         key=|d| (d.id.clone(), d.estado.clone())
+                         key=|d| (d.id.clone(), d.estado.clone(), d.online, d.controle_ligado, d.controle_permitido, d.travado, d.papel.clone())
                          children=move |dev| {
                              let id = dev.id.clone();
                              let last_seen = dev.last_seen;
@@ -448,7 +539,54 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                          <span class="device-last-seen">
                                              {move || crate::tf!("Última vez: {}", "Last seen: {}", relative_time(last_seen, now.get()))}
                                          </span>
+                                         {(dev.estado == "ativo").then(|| view! {
+                                             <span>{if dev.online {
+                                                 crate::t!("Conectado agora", "Connected now")
+                                             } else {
+                                                 crate::t!("Sem conexão", "Not connected")
+                                             }}</span>
+                                         })}
                                      </div>
+                                     {(dev.estado == "ativo").then(|| {
+                                         let id = dev.id.clone();
+                                         let (id_papel, papel) = (dev.id.clone(), dev.papel.clone());
+                                         view! {
+                                             <label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:44px">
+                                                 {crate::t!("Este celular pode", "This phone can")}
+                                                 <select data-teste="papel" on:change=move |ev| mudar_papel(id_papel.clone(), papel.clone(), ev)>
+                                                     {[
+                                                         ("leitor", crate::t!("só ver", "only view")),
+                                                         ("aprovador", crate::t!("ver e aprovar pedidos", "view and approve requests")),
+                                                         ("operador", crate::t!("ver, aprovar e mandar trabalho", "view, approve and send work")),
+                                                     ].map(|(valor, texto)| view! {
+                                                         <option value=valor selected=dev.papel == valor>{texto}</option>
+                                                     }).collect_view()}
+                                                 </select>
+                                             </label>
+                                             <label style="display:flex;gap:8px;align-items:center;min-height:44px">
+                                                 <input type="checkbox" data-teste="controle-permitido"
+                                                     prop:checked=dev.controle_permitido
+                                                     on:change=move |ev| mudar_controle(id.clone(), ev) />
+                                                 {crate::t!("Bots podem usar este celular", "Bots can use this phone")}
+                                             </label>
+                                             <p style="color:var(--ink-2);margin:0">{
+                                                 if dev.controle_permitido && !dev.controle_ligado {
+                                                     crate::t!("Falta ligar o controle na aba Celular do app, no próprio celular.", "Control still has to be turned on in the app's Phone tab, on the phone itself.")
+                                                 } else {
+                                                     crate::t!("Os bots veem a tela e tocam nela. O botão Parar fica no celular.", "Bots see the screen and tap on it. The Stop button is on the phone.")
+                                                 }
+                                             }</p>
+                                         }
+                                     })}
+                                     {dev.travado.then(|| {
+                                         let id = dev.id.clone();
+                                         view! {
+                                             <p role="status">{crate::t!("Aprovações travadas: o PIN foi errado várias vezes neste celular.", "Approvals locked: the PIN was entered wrong several times on this phone.")}</p>
+                                             <button class="pair-btn" data-teste="destravar" on:click=move |_| destravar(id.clone())>
+                                                 {crate::t!("Destravar", "Unlock")}
+                                             </button>
+                                         }
+                                     })}
                                      <div class="device-actions">
                                          <Show when=move || !mostrar() fallback=move || {
                                              let f = fazer.clone();
@@ -544,6 +682,19 @@ mod tests {
     }
 
     #[test]
+    fn impressao_curta_em_grupos() {
+        let porta = |i: Option<&str>| EstadoPorta {
+            impressao: i.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(
+            porta(Some(&"ab12".repeat(16))).impressao_curta().as_deref(),
+            Some("AB12-AB12-AB12-AB12-AB12")
+        );
+        assert_eq!(porta(None).impressao_curta(), None);
+    }
+
+    #[test]
     fn test_platform_icons() {
         let mut d = PairedDevice {
             id: "x".into(),
@@ -553,6 +704,11 @@ mod tests {
             last_seen: 0,
             estado: "ativo".into(),
             conferencia: None,
+            online: false,
+            controle_ligado: false,
+            controle_permitido: false,
+            travado: false,
+            papel: "leitor".into(),
         };
         assert_eq!(d.icon(), "\u{1f4f1}");
         d.platform = "other".into();

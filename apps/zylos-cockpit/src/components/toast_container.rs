@@ -86,6 +86,8 @@ impl ToastStore {
             message: message.into(),
         };
         self.toasts.update(|list| {
+            // O mesmo aviso de novo (a conexão que cai várias vezes) toma o lugar do anterior.
+            list.retain(|t| (t.variant, &t.message) != (toast.variant, &toast.message));
             list.push(toast);
             // Max 3 visible — remove oldest if exceeded
             while list.len() > 3 {
@@ -277,6 +279,16 @@ mod tests {
         assert_eq!(ToastVariant::Info.auto_dismiss_ms(), Some(5000));
         assert_eq!(ToastVariant::Error.auto_dismiss_ms(), None);
         assert_eq!(ToastVariant::Warning.auto_dismiss_ms(), None);
+    }
+
+    #[test]
+    fn aviso_repetido_nao_empilha() {
+        let store = ToastStore::new();
+        store.dispatch(ToastVariant::Error, "caiu");
+        store.dispatch(ToastVariant::Info, "caiu");
+        store.dispatch(ToastVariant::Error, "caiu");
+        let ids: Vec<_> = store.toasts().get_untracked().iter().map(|t| t.id).collect();
+        assert_eq!(ids, [2, 3]);
     }
 
     #[test]

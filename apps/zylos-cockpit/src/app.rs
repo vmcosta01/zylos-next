@@ -250,7 +250,7 @@ pub fn App() -> impl IntoView {
     });
 
     if crate::nativo::no_celular() {
-        crate::nativo::ouvir_rascunhos();
+        crate::nativo::ouvir_celular();
     }
 
     // Fetch health on mount

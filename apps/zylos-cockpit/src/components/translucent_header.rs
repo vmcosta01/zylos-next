@@ -121,7 +121,8 @@ pub fn TranslucentHeader(
             <div class="header-right">
                 <span class="version-badge">{move || version.get()}</span>
                 <ThemeToggle />
-                <AuthHeaderButton />
+                // No celular, sair é desparear, na aba Celular.
+                {(!crate::nativo::no_celular()).then(|| view! { <AuthHeaderButton /> })}
             </div>
         </header>
         // O tablist só pode ter abas como filhos (ARIA): o botão "Áreas" fica fora dele.
