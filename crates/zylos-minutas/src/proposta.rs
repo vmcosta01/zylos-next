@@ -225,7 +225,10 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
         if ["contratante", "contratada"].contains(&modelo.id) {
             // O documento tem campo próprio na minuta.
             let nome = DOCUMENTO.as_ref().and_then(|r| r.find(valor));
-            valor = nome.map_or(valor, |m| &valor[..m.start()]);
+            // Com o documento na frente do nome, não há o que cortar.
+            valor = nome
+                .filter(|m| m.start() > 0)
+                .map_or(valor, |m| &valor[..m.start()]);
         }
         let valor = valor.to_string();
         match c.valores.get_mut(modelo.id) {
@@ -292,6 +295,14 @@ fn item_novo(ja_ha: &str, valor: &str) -> bool {
 /// A quantia de um preço que não diz de que item é: ela sozinha já prova o valor.
 fn preco_do_total(campo: &Campo) -> Option<String> {
     if campo.id != "preco" || !nome_do_item(&campo.valor).is_empty() {
+        return None;
+    }
+    // "Mensalidade" e "por ano" mudam o preço: a quantia sozinha não prova isso.
+    let valor = campo.valor.to_lowercase();
+    if ["mês", "mens", "ano", "anua"]
+        .iter()
+        .any(|p| valor.contains(p))
+    {
         return None;
     }
     let quantia = REAIS.as_ref()?.find(&campo.valor)?;
@@ -642,7 +653,11 @@ mod testes {
         );
         assert_eq!(valor(&c, "preco"), "Total: R$ 86.000,00");
         // Sem estar na proposta, nem a quantia nem o item entram.
-        for inventado in ["Total: R$ 6.000,00", "Site: R$ 86.000,00"] {
+        for inventado in [
+            "Total: R$ 6.000,00",
+            "Site: R$ 86.000,00",
+            "Mensalidade: R$ 86.000,00",
+        ] {
             let c = conferir(texto, &[campo("preco", inventado, inventado)]);
             assert!(c.valores.is_empty(), "{inventado}");
         }
@@ -671,6 +686,9 @@ mod testes {
             )],
         );
         assert_eq!(valor(&c, "contratada"), "Pixel Norte Ltda.");
+        let antes = "CNPJ 00.000.000/0001-00, Pixel Norte Ltda.";
+        let c = conferir(antes, &[campo("contratada", antes, antes)]);
+        assert_eq!(valor(&c, "contratada"), antes);
     }
 
     #[test]
