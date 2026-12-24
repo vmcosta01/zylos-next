@@ -347,17 +347,16 @@ fn contem_o_fato(maior: &str, menor: &str) -> bool {
             .collect()
     };
     let (maior, menor) = (palavras(maior), palavras(menor));
-    let Some(depois) = maior
-        .windows(menor.len().max(1))
-        .position(|j| j == menor)
-        .map(|i| (i, i + menor.len()))
-    else {
+    if menor.len() < 5 {
+        return false;
+    }
+    let Some(inicio) = maior.windows(menor.len()).position(|j| j == menor) else {
         return false;
     };
     // "Não é verdade que ..." e "... nunca mais" mudam o fato em vez de completá-lo.
-    let (antes, depois) = (&maior[..depois.0], &maior[depois.1..]);
-    let muda = |p: Option<&String>| p.is_some_and(|p| VIRA_SENTIDO.contains(&p.as_str()));
-    menor.len() >= 5 && !antes.iter().any(|p| muda(Some(p))) && !muda(depois.first())
+    let (antes, depois) = (&maior[..inicio], &maior[inicio + menor.len()..]);
+    let muda = |p: &String| VIRA_SENTIDO.contains(&p.as_str());
+    !antes.iter().any(muda) && !depois.first().is_some_and(muda)
 }
 
 struct Buscar {
