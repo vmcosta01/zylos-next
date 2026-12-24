@@ -29,6 +29,8 @@ use crate::{anonimo, codigo, registro, varredor};
 const TENANT_DO_DONO: &str = "local";
 const AMOSTRA: usize = 50;
 const PAGINA: usize = 500;
+/// Pastas de troca mostradas por pasta autorizada; mais que isso a resposta diz que parou.
+const MAX_TROCAS: usize = 50;
 
 /// O que a oficina pede ao zylos: cofre das pontes e livro de provas.
 pub trait Apoio: Send + Sync {
@@ -313,7 +315,14 @@ impl Oficina<'_> {
             for e in &achado.executaveis {
                 corpo += &format!("- executável: {e}\n");
             }
-            for (onde, formato, quantos) in escada::pastas_de_troca(pasta, 50) {
+            let trocas = escada::pastas_de_troca(pasta, MAX_TROCAS);
+            if trocas.len() == MAX_TROCAS {
+                completo = false;
+                corpo += &format!(
+                    "- arquivos de troca: só as primeiras {MAX_TROCAS} pastas; pode haver mais\n"
+                );
+            }
+            for (onde, formato, quantos) in trocas {
                 corpo += &format!("- arquivos de troca em {onde}: {formato:?}, {quantos}\n");
             }
             for n in &achado.nao_vistas {

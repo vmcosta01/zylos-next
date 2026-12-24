@@ -157,8 +157,12 @@ fn tipo_do(tipo: &str) -> TipoCampo {
             _ => TipoCampo::Texto,
         };
     }
+    // Só o nome do tipo: `enum('interno','externo')` não é número.
     let t = tipo.to_ascii_lowercase();
-    if t.contains("int") || t.contains("serial") || t.contains("autoinc") {
+    let t = t.split('(').next().unwrap_or_default();
+    if ["interval", "point", "enum"].iter().any(|n| t.contains(n)) {
+        TipoCampo::Texto
+    } else if t.contains("int") || t.contains("serial") || t.contains("autoinc") {
         TipoCampo::Inteiro
     } else if t.contains("num")
         || t.contains("dec")
@@ -631,6 +635,9 @@ mod testes {
     fn tipos_pela_declaracao() {
         assert_eq!(tipo_do("int"), TipoCampo::Inteiro);
         assert_eq!(tipo_do("SERIAL"), TipoCampo::Inteiro);
+        assert_eq!(tipo_do("int(10) unsigned"), TipoCampo::Inteiro);
+        assert_eq!(tipo_do("enum('interno','data')"), TipoCampo::Texto);
+        assert_eq!(tipo_do("interval"), TipoCampo::Texto);
         assert_eq!(tipo_do("decimal(10,2)"), TipoCampo::Decimal);
         assert_eq!(tipo_do("money"), TipoCampo::Decimal);
         assert_eq!(tipo_do("real"), TipoCampo::Decimal);

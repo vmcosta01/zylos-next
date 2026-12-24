@@ -334,42 +334,43 @@ impl Mapa {
                     if t.detalhes.chaves.is_empty() {
                         "não sabido".to_string()
                     } else {
-                        t.detalhes.chaves.join(", ")
+                        esc(&t.detalhes.chaves.join(", "))
                     }
                 ));
                 s.push_str(&format!(
                     "- Geração do id: {}\n",
-                    t.detalhes.geracao_id.as_deref().unwrap_or("não sabido")
+                    esc(t.detalhes.geracao_id.as_deref().unwrap_or("não sabido"))
                 ));
                 s.push_str(&format!(
                     "- Exclusão: {}\n",
                     match &t.detalhes.exclusao {
                         Exclusao::Fisica => "física".to_string(),
                         Exclusao::Logica { coluna, valor } => {
-                            format!("lógica por {coluna} = {valor}")
+                            format!("lógica por {} = {}", esc(coluna), esc(valor))
                         }
                         Exclusao::NaoSei => "não sabido".to_string(),
                     }
                 ));
                 s.push_str(&format!(
                     "- Marcador de mudança: {}\n",
-                    t.detalhes
+                    esc(t
+                        .detalhes
                         .marcador_mudanca
                         .as_deref()
-                        .unwrap_or("não sabido")
+                        .unwrap_or("não sabido"))
                 ));
                 s.push_str(&format!(
                     "- Encoding: {}\n",
-                    t.detalhes.encoding.as_deref().unwrap_or("não sabido")
+                    esc(t.detalhes.encoding.as_deref().unwrap_or("não sabido"))
                 ));
                 s.push_str(&format!(
                     "- Datas: {}\n",
-                    t.detalhes.datas.as_deref().unwrap_or("não sabido")
+                    esc(t.detalhes.datas.as_deref().unwrap_or("não sabido"))
                 ));
                 if !t.detalhes.tabelas_de_codigo.is_empty() {
                     s.push_str("- Tabelas de código:\n");
                     for (coluna, tabela) in &t.detalhes.tabelas_de_codigo {
-                        s.push_str(&format!(" - {coluna} → {tabela}\n"));
+                        s.push_str(&format!(" - {} → {}\n", esc(coluna), esc(tabela)));
                     }
                 }
                 s.push('\n');
@@ -524,7 +525,7 @@ fn parse_decimal(s: &str) -> Option<DecimalExato> {
     } else {
         (resto, "")
     };
-    if int.is_empty() && frac.is_empty() {
+    if !format!("{int}{frac}").contains(|c: char| c.is_ascii_digit()) {
         return None;
     }
     if !int.chars().all(|c| c.is_ascii_digit() || c == '.')
@@ -641,6 +642,12 @@ pub(crate) mod testes {
             });
         }
         t
+    }
+
+    #[test]
+    fn so_pontos_nao_e_numero() {
+        assert!(!numero_igual("...", "0"));
+        assert!(numero_igual(",50", "0.5"));
     }
 
     #[test]

@@ -391,9 +391,9 @@ fn formato_do_arquivo(caminho: &Path) -> Option<FormatoTroca> {
 }
 
 // Segmentos separados por \r ou \n; no MSH o campo 1 é o próprio `|`.
-pub fn mensagens_hl7(conteudo: &str) -> Vec<Vec<Vec<String>>> {
+pub fn mensagens_hl7(conteudo: &str) -> Result<Vec<Vec<Vec<String>>>, String> {
     if conteudo.len() > TETO_BYTES {
-        return Vec::new();
+        return Err("conteúdo acima de 5 MiB".to_string());
     }
     let mut mensagens: Vec<Vec<Vec<String>>> = Vec::new();
     let mut atual: Vec<Vec<String>> = Vec::new();
@@ -416,7 +416,7 @@ pub fn mensagens_hl7(conteudo: &str) -> Vec<Vec<Vec<String>>> {
     if !atual.is_empty() {
         mensagens.push(atual);
     }
-    mensagens
+    Ok(mensagens)
 }
 
 /// Linhas xDT: 3 dígitos de tamanho, 4 do campo e o valor. O tamanho declarado conta a linha
@@ -649,7 +649,9 @@ mod testes {
 
     #[test]
     fn mensagens_hl7_separa_e_msh_campo1_e_barra() {
-        let m = mensagens_hl7("MSH|^~\\&|SIMHOSP|1.0\rPID|1||123\rMSH|^~\\&|X\rPID|2||456\n");
+        let m =
+            mensagens_hl7("MSH|^~\\&|SIMHOSP|1.0\rPID|1||123\rMSH|^~\\&|X\rPID|2||456\n").unwrap();
+        assert!(mensagens_hl7(&"x".repeat(TETO_BYTES + 1)).is_err());
         assert_eq!(m.len(), 2);
         assert_eq!(m[0][0][0], "MSH");
         assert_eq!(m[0][0][1], "|");

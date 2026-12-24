@@ -78,6 +78,8 @@ impl Entregas {
         // Corpo maior que o teto de bytes: guarda só o começo, em fronteira de caractere.
         let (corpo_guardado, truncado) = if corpo.len() > self.teto_bytes {
             let corte = fronteira_utf8(&corpo, self.teto_bytes);
+            // Etiqueta sem o fim deixaria de esconder o valor para quem pedisse o meio dela.
+            let corte = etiqueta_aberta(&corpo, corte).map_or(corte, |(inicio, _)| inicio);
             (corpo[..corte].to_owned(), true)
         } else {
             (corpo, false)
@@ -133,6 +135,11 @@ impl Entregas {
                 "comece de 0 ou de uma posição menor",
             ));
         }
+        // Começar no meio de uma etiqueta mostraria o dado pessoal sem ela.
+        let de = match etiqueta_aberta(&g.corpo, indice_byte(&g.corpo, de)) {
+            Some((inicio, _)) => g.corpo[..inicio].chars().count(),
+            None => de,
+        };
         Ok(g.pedaco(de, orcamento))
     }
 
@@ -353,6 +360,24 @@ mod testes {
             break;
         }
         assert_eq!(montado, corpo);
+    }
+
+    #[test]
+    fn posicao_no_meio_da_etiqueta_volta_ao_comeco_dela() {
+        let corpo = format!("ab [[pessoal:nome|Zelinda Quixote]] {}", "x".repeat(400));
+        let e = Entregas::nova();
+        let (id, _) = extrair(&e.entregar(dono(), "r", corpo.clone(), 200));
+        for de in 3..35 {
+            let p = e.continuar(dono(), &id, de, 200).expect("continua");
+            assert!(
+                p.starts_with("[[pessoal:nome|Zelinda Quixote]]"),
+                "{de}: {p}"
+            );
+        }
+        // O teto de bytes cai dentro da etiqueta: ela inteira fica de fora.
+        let e = Entregas::com_limites(4, 25, Duration::from_secs(60));
+        let p = e.entregar(dono(), "r", corpo, 200);
+        assert!(p.starts_with("r\nab \n[guardado"), "{p}");
     }
 
     #[test]
