@@ -1459,6 +1459,8 @@ pub enum Passo {
     Digitar {
         texto: String,
         em: Option<Alvo>,
+        limpar: bool,
+        enter: bool,
     },
     Tecla(String),
     Esperar {
@@ -1505,10 +1507,24 @@ impl Passo {
             Passo::Parar(a) => format!("parar {}", a.as_deref().unwrap_or("o app")),
             Passo::Limpar(a) => format!("limpar {}", a.as_deref().unwrap_or("o app")),
             Passo::Tocar(a) => format!("tocar {}", a.descrever()),
-            Passo::Digitar { texto, em } => match em {
-                Some(a) => format!("digitar {texto:?} em {}", a.descrever()),
-                None => format!("digitar {texto:?}"),
-            },
+            Passo::Digitar {
+                texto,
+                em,
+                limpar,
+                enter,
+            } => {
+                let mut s = match em {
+                    Some(a) => format!("digitar {texto:?} em {}", a.descrever()),
+                    None => format!("digitar {texto:?}"),
+                };
+                if *limpar {
+                    s.push_str(" (limpando antes)");
+                }
+                if *enter {
+                    s.push_str(" (enter)");
+                }
+                s
+            }
             Passo::Tecla(t) => format!("tecla {t}"),
             Passo::Esperar { alvo, .. } => format!("esperar {}", alvo.descrever()),
             Passo::Ver { alvo, .. } => format!("ver {}", alvo.descrever()),
@@ -1581,22 +1597,31 @@ fn passo_de(v: &Value, n: usize) -> Result<Passo, String> {
         "parar" => Passo::Parar(texto_opcional(&val)?),
         "limpar" => Passo::Limpar(texto_opcional(&val)?),
         "tocar" => Passo::Tocar(alvo_de(&val, n, chave)?),
-        "digitar" => match &val {
-            Value::String(s) => Passo::Digitar {
-                texto: s.clone(),
-                em: None,
-            },
-            Value::Object(m) => {
-                let texto = m
-                    .get("texto")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| format!("passo {n} (digitar): falta `texto`"))?
-                    .to_string();
-                let em = m.get("em").map(|e| alvo_de(e, n, chave)).transpose()?;
-                Passo::Digitar { texto, em }
-            }
-            _ => return Err(format!("passo {n} (digitar): espera um texto")),
-        },
+ "digitar" => match &val {
+ Value::String(s) => Passo::Digitar {
+ texto: s.clone(),
+  em: None,
+ limpar: false,
+ enter: false,
+ },
+ Value::Object(m) => {
+ let texto = m
+ .get("texto")
+.and_then(Value::as_str)
+.ok_or_else(|| format!("passo {n} (digitar): falta `texto`"))?
+.to_string();
+ let em = m.get("em").map(|e| alvo_de(e, n, chave)).transpose()?;
+  let limpar = m.get("limpar").and_then(Value::as_bool).unwrap_or(false);
+ let enter = m.get("enter").and_then(Value::as_bool).unwrap_or(false);
+ Passo::Digitar {
+ texto,
+  em,
+  limpar,
+ enter,
+ }
+  }
+ _ => return Err(format!("passo {n} (digitar): espera um texto")),
+ },
         "tecla" => match &val {
             Value::String(s) if codigo_tecla(s).is_some() => Passo::Tecla(s.clone()),
             _ => {
@@ -1716,8 +1741,12 @@ impl Fluxo {
     pub fn de_yaml(texto: &str) -> Result<Fluxo, String> {
         let v: serde_yaml::Value =
             serde_yaml::from_str(texto).map_err(|e| format!("YAML inválido: {e}"))?;
-        let v = yaml_para_json(v);
-        let (nome, app, passos) = match &v {
+        Fluxo::de_valor(&yaml_para_json(v))
+    }
+
+    /// O mesmo que [`Fluxo::de_yaml`], já em JSON.
+    fn de_valor(v: &Value) -> Result<Fluxo, String> {
+        let (nome, app, passos) = match v {
             Value::Array(_) => (None, None, v.clone()),
             Value::Object(m) => (
                 m.get("nome").and_then(Value::as_str).map(String::from),
@@ -1982,12 +2011,25 @@ async fn rodar_passo_simples(
             let (x, y) = d.ponto_de(alvo, ESPERA_PADRAO, c).await?;
             d.tocar_em(x, y, c).await
         }
-        Passo::Digitar { texto, em } => {
+        Passo::Digitar {
+            texto,
+            em,
+            limpar,
+            enter,
+        } => {
             if let Some(alvo) = em {
                 let (x, y) = d.ponto_de(alvo, ESPERA_PADRAO, c).await?;
                 d.tocar_em(x, y, c).await?;
             }
-            d.digitar(texto, c).await
+            if *limpar {
+                d.limpar_campo(c).await?;
+            }
+            d.digitar(texto, c).await?;
+            if *enter {
+                d.tecla(TECLA_ENTER, c).await
+            } else {
+                Ok(())
+            }
         }
         Passo::Tecla(t) => {
             let cod = codigo_tecla(t)
@@ -2072,6 +2114,13 @@ pub async fn rodar_fluxo(
             Err(e) => (None, Some(roteiro::sem_conteudo_da_tela(&e.to_string()))),
         };
         let passou = erro.is_none();
+        // Passo que age: espera a tela assentar antes do próximo, para o próximo
+        // passo não ler a tela do meio da transição. Sem árvore, segue sem erro.
+        if passou && i + 1 < fluxo.passos.len() && age(p) && !espera_propria(&fluxo.passos[i + 1]) {
+            if let Ok(primeira) = d.tela(c).await {
+                let _ = assentar(d, primeira, c).await;
+            }
+        }
         passos.push(ResultadoPasso {
             numero: i + 1,
             passo: p.descrever(),
@@ -2103,6 +2152,60 @@ pub async fn rodar_fluxo(
         passos,
         capturas,
     }
+}
+
+/// `KEYCODE_ENTER`.
+const TECLA_ENTER: &str = "66";
+
+/// Passo que muda a tela: depois dele, o próximo pode ler uma tela em transição.
+fn age(p: &Passo) -> bool {
+    matches!(
+        p,
+        Passo::Abrir(_)
+            | Passo::Tocar(_)
+            | Passo::Digitar { .. }
+            | Passo::Tecla(_)
+            | Passo::Deslizar(_)
+    )
+}
+
+/// Passo que já espera por conta própria: não adianta assentar antes dele.
+fn espera_propria(p: &Passo) -> bool {
+    matches!(
+        p,
+        Passo::Pausa(_) | Passo::Esperar { .. } | Passo::Ver { .. } | Passo::NaoVer { .. }
+    )
+}
+
+/// As linhas da tela, uma por elemento relevante, até `limite`. Com `filtro` (já normalizado),
+/// só os elementos que casam, cada um com o valor ao lado.
+fn linhas_da_tela(tela: &[Elemento], filtro: Option<&str>, limite: usize) -> Vec<String> {
+    let casa = |e: &Elemento, f: &str| {
+        normal(&e.texto).contains(f)
+            || normal(&e.descricao).contains(f)
+            || normal(&e.id).contains(f)
+    };
+    // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
+    // responder pela árvore em vez de ler a imagem. Candidatos: o que não casa o filtro.
+    let candidatos: Vec<([i32; 4], &str)> = filtro
+        .map(|f| {
+            tela.iter()
+                .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
+                .map(|o| (o.limites, o.texto.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    tela.iter()
+        .filter(|e| e.relevante())
+        .filter(|e| filtro.is_none_or(|f| casa(e, f)))
+        .take(limite)
+        .map(
+            |e| match valor_junto(e.limites, candidatos.iter().copied()) {
+                Some(v) => format!("{} → valor: {v:?}", e.linha()),
+                None => e.linha(),
+            },
+        )
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2284,35 +2387,7 @@ impl Ferramenta for Tela {
         let aviso = aviso
             .map(|a| format!("Atenção: {a}.\n"))
             .unwrap_or_default();
-        let casa = |e: &Elemento, f: &str| {
-            normal(&e.texto).contains(f)
-                || normal(&e.descricao).contains(f)
-                || normal(&e.id).contains(f)
-        };
-        // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
-        // responder pela árvore em vez de ler a imagem. Candidatos: o que não casa o filtro.
-        let candidatos: Vec<([i32; 4], &str)> = filtro
-            .as_deref()
-            .map(|f| {
-                tela.iter()
-                    .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
-                    .map(|o| (o.limites, o.texto.as_str()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let linhas: Vec<String> = tela
-            .iter()
-            .filter(|e| e.relevante())
-            .filter(|e| filtro.as_deref().is_none_or(|f| casa(e, f)))
-            .take(300)
-            .map(|e| {
-                let mut l = e.linha();
-                if let Some(v) = valor_junto(e.limites, candidatos.iter().copied()) {
-                    l.push_str(&format!(" → valor: {v:?}"));
-                }
-                l
-            })
-            .collect();
+        let linhas = linhas_da_tela(&tela, filtro.as_deref(), 300);
         let t = if linhas.is_empty() {
             "A tela não tem elementos com texto (talvez esteja carregando).".to_string()
         } else {
@@ -2915,25 +2990,22 @@ impl Ferramenta for RodarFluxo {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let ap = escolher(&self.d, &a, true, ctx).await?;
-        let (texto, base) = match (
-            a.get("fluxo").and_then(Value::as_str),
-            a.get("caminho").and_then(Value::as_str),
-        ) {
-            (Some(t), _) => (t.to_string(), None),
-            (None, Some(c)) => {
-                let r = raiz(ctx)?;
-                let p = resolver(&r, c)?;
+        let texto_de = |k: &str| a.get(k).and_then(Value::as_str);
+        let (fluxo, base) = match (texto_de("fluxo"), texto_de("caminho"), a.get("passos")) {
+            (Some(t), None, None) => (Fluxo::de_yaml(t), None),
+            (None, Some(c), None) => {
+                let p = resolver(&raiz(ctx)?, c)?;
                 let t = std::fs::read_to_string(&p)
                     .map_err(|e| ErroFerramenta::falhou(format!("não li {c}: {e}")))?;
-                (t, p.parent().map(Path::to_path_buf))
+                (Fluxo::de_yaml(&t), p.parent().map(Path::to_path_buf))
             }
-            _ => {
-                return Err(ErroFerramenta::ArgumentosInvalidos(
-                    "diga o fluxo (YAML) ou o caminho do arquivo".into(),
-                ))
-            }
+            (None, None, Some(passos)) => (Fluxo::de_valor(passos), None),
+            _ => (
+                Err("diga um só de: fluxo (YAML), caminho do arquivo ou passos".into()),
+                None,
+            ),
         };
-        let mut fluxo = Fluxo::de_yaml(&texto).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        let mut fluxo = fluxo.map_err(ErroFerramenta::ArgumentosInvalidos)?;
         fluxo.pasta = base.clone();
         let saida = match base {
             Some(b) => Some(b.join("capturas")),
@@ -2953,7 +3025,17 @@ impl Ferramenta for RodarFluxo {
         if let Some(rel) = rel {
             r.capturas = r.capturas.iter().map(|c| format!("{rel}/{c}")).collect();
         }
-        Ok(Saida::texto(r.texto()).com_dados(json!(r)))
+        // A tela em que parou, no fim do texto: o modelo não gasta outra chamada
+        // olhando. Sem árvore, segue sem a tela (o relatório já diz o motivo).
+        let mut texto = r.texto();
+        if let Ok((tela, _)) = ap.retrato(&ctx.cancelar).await {
+            let linhas = linhas_da_tela(&tela, None, 60);
+            if !linhas.is_empty() {
+                texto.push_str("\n\nTela onde parou:\n");
+                texto.push_str(&linhas.join("\n"));
+            }
+        }
+        Ok(Saida::texto(texto).com_dados(json!(r)))
     }
 }
 
@@ -3082,12 +3164,13 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         }),
         Arc::new(RodarFluxo {
             perfil: p(
-                "mobile.fluxo",
-                "Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório.",
-                json!({"type": "object", "properties": {
-                    "fluxo": {"type": "string", "maxLength": 50000, "description": "o YAML do fluxo"},
-                    "caminho": {"type": "string", "maxLength": 500, "description": "ou o arquivo do fluxo no espaço de trabalho"}
-                }, "additionalProperties": false}),
+  "mobile.fluxo",
+   "Junta passos previsíveis (abrir, tocar, digitar, voltar) numa chamada só, sem o modelo no meio: roda sem pensar entre os passos, para no primeiro erro e mostra a tela onde parou. Use para o que já sabe o caminho; para o que depende do que aparece, use mobile.tela e mobile.tocar.",
+ json!({"type": "object", "properties": {
+ "fluxo": {"type": "string", "maxLength": 50000, "description": "o YAML do fluxo"},
+ "caminho": {"type": "string", "maxLength": 500, "description": "ou o arquivo do fluxo no espaço de trabalho"},
+  "passos": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "object"}, "description": "ou a lista de passos, um objeto por passo, com as mesmas chaves do YAML (ex.: {\"tocar\": \"Entrar\"})"}
+ }, "additionalProperties": false}),
                 Efeito::EscritaLocal,
             )
             .com_envio_para_fora(true)
@@ -3311,7 +3394,9 @@ mod tests {
             f.passos[2],
             Passo::Digitar {
                 texto: "ana@exemplo.com".into(),
-                em: Some(Alvo::Texto("E-mail".into()))
+                em: Some(Alvo::Texto("E-mail".into())),
+                limpar: false,
+                enter: false,
             }
         );
         assert_eq!(
