@@ -152,6 +152,17 @@ fn contem_palavra(texto: &str, pedaco: &str) -> bool {
     })
 }
 
+/// `app` é `nome` ou começa com ele como palavra inteira: "firefox" casa "firefox-esr", mas
+/// "notepad" não casa "notepad++".
+fn comeca_com(app: &str, nome: &str) -> bool {
+    app.strip_prefix(nome).is_some_and(|resto| {
+        resto
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, '-' | '_' | '.'))
+    })
+}
+
 /// Fabricantes que abrem a descrição do programa no Windows ("Microsoft Word").
 const FABRICANTES: &[&str] = &["microsoft ", "google ", "mozilla ", "adobe "];
 
@@ -166,7 +177,7 @@ fn app_casa(j: &Janela, lista: &[String]) -> bool {
         .find_map(|f| app.strip_prefix(f))
         .unwrap_or(&app);
     lista.iter().map(|l| normalizar(l)).any(|l| {
-        !l.is_empty() && (programa == l || app.starts_with(&l) || sem_fabricante.starts_with(&l))
+        !l.is_empty() && (programa == l || comeca_com(&app, &l) || comeca_com(sem_fabricante, &l))
     })
 }
 
@@ -428,6 +439,8 @@ mod tests {
         // O executável tem de ser igual, não só começar parecido.
         for (app, programa) in [
             ("Outro editor", "notepad2.exe"),
+            ("Notepad++", "notepad++.exe"),
+            ("Microsoft Excelente", ""),
             ("Windows PowerShell", "powershell.exe"),
             ("Microsoft Word", "WINWORD.EXE"),
         ] {
