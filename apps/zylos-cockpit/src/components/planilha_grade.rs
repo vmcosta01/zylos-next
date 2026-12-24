@@ -708,6 +708,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                 fixas.set(topo);
                 desenho.set((de.max(linhas + 1), ate, antes.4 .2 + 1));
             }
+            let meu = pedido.get_value();
             match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
                 Ok(_) => {
                     // Rolada, a janela conta as linhas congeladas antigas: tira para não faltar
@@ -719,12 +720,16 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                     }
                 }
                 Err(e) => {
-                    let versao = desenho.get_untracked().2 + 1;
-                    inicio.set(antes.0);
-                    grade.set(antes.1);
-                    congeladas.set(antes.2);
-                    fixas.set(antes.3);
-                    desenho.set((antes.4 .0, antes.4 .1, versao));
+                    // Só volta ao que era se nada mudou na tela desde então (rolagem, outra
+                    // escolha): o que veio depois vale mais.
+                    if pedido.get_value() == meu {
+                        let versao = desenho.get_untracked().2 + 1;
+                        inicio.set(antes.0);
+                        grade.set(antes.1);
+                        congeladas.set(antes.2);
+                        fixas.set(antes.3);
+                        desenho.set((antes.4 .0, antes.4 .1, versao));
+                    }
                     falha.set(Some(e));
                 }
             }
