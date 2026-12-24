@@ -51,6 +51,59 @@ fn dividir_marca(marca: &str) -> (String, String) {
     (marca[..corte].to_string(), marca[corte..].to_string())
 }
 
+/// Faz o shell avisar sozinho: env para bash/cmd, args para PowerShell.
+///
+/// Nunca troca variável que quem abriu já pôs em `env` (nome sem diferenciar
+/// maiúsculas). O PowerShell só ganha o script quando todo argumento já
+/// presente é `-NoLogo` ou `-NoProfile`; com `-Command` já presente, não muda.
+pub fn integrar(casca: Casca, args: &mut Vec<String>, env: &mut Vec<(String, String)>) {
+    fn tem_env(env: &[(String, String)], nome: &str) -> bool {
+        env.iter().any(|(k, _)| k.eq_ignore_ascii_case(nome))
+    }
+    match casca {
+        Casca::Bash => {
+            // As duas andam juntas: só com o aviso de começo, o terminal ficaria "ocupado" para sempre.
+            if !tem_env(env, "PROMPT_COMMAND") && !tem_env(env, "PS0") {
+                env.push((
+                    "PROMPT_COMMAND".into(),
+                    r#"printf '\033]633;D;%s\007\033]633;P;PastaCrua=%s\007' "$?" "$PWD""#.into(),
+                ));
+                env.push(("PS0".into(), r#"\e]633;C\a"#.into()));
+            }
+        }
+        Casca::Cmd => {
+            if !tem_env(env, "PROMPT") {
+                env.push(("PROMPT".into(), r#"$e]633;P;PastaCrua=$P$e\$P$G"#.into()));
+            }
+        }
+        Casca::PowerShell => {
+            if !args
+                .iter()
+                .all(|a| a.eq_ignore_ascii_case("-NoLogo") || a.eq_ignore_ascii_case("-NoProfile"))
+            {
+                return;
+            }
+            args.push("-NoExit".into());
+            args.push("-Command".into());
+            args.push(script_powershell().into());
+        }
+    }
+}
+
+/// Script do PowerShell: guarda o prompt original e o substitui por um que
+/// emite as marcas 633. Sem aspas duplas: passa por linha de comando do Windows.
+fn script_powershell() -> &'static str {
+    concat!(
+        "$global:zfPrompt=$function:prompt; ",
+        "function global:prompt { ",
+        "$zfOk=$?; ",
+        "$zfCode=if ($zfOk) {0} elseif ($LASTEXITCODE) {$LASTEXITCODE} else {1}; ",
+        "if ($null -ne $global:zfCodigo) { $zfCode=$global:zfCodigo; $global:zfCodigo=$null }; ",
+        "[char]27+']633;D;'+$zfCode+[char]7+[char]27+']633;P;PastaCrua='+(Get-Location).ProviderPath+[char]7+(& $global:zfPrompt) ",
+        "}"
+    )
+}
+
 pub fn montar(casca: Casca, comando: &str, marca: &str) -> Result<String, String> {
     validar(comando)?;
     if marca.is_empty() || marca.contains(['.', '\r', '\n']) {
@@ -61,13 +114,17 @@ pub fn montar(casca: Casca, comando: &str, marca: &str) -> Result<String, String
     texto.push('\r');
     texto.push_str(&match casca {
         // `$?` é o primeiro argumento a ser expandido: ainda é o do comando da pessoa.
+        // Guarda o código antes do printf e devolve o mesmo, para o prompt seguinte
+        // (PROMPT_COMMAND) não ver o código do printf.
         Casca::Bash => format!(
-            "printf 'ZF1.%s%s.%s.%s.FZ\\n' '{a}' '{b}' \"$?\" \
-             \"$(printf %s \"$PWD\" | od -An -tx1 | tr -d ' \\n')\""
+            "zf=$?; printf 'ZF1.%s%s.%s.%s.FZ\\n' '{a}' '{b}' \"$zf\" \
+             \"$(printf %s \"$PWD\" | od -An -tx1 | tr -d ' \\n')\"; (exit $zf)"
         ),
         // `$?` diz se deu certo; o código só existe quando quem rodou foi um programa.
+        // Guarda em $global:zfCodigo para o prompt seguinte não perder o código.
         Casca::PowerShell => format!(
             "$zf=$?; $zc=if ($zf) {{0}} elseif ($LASTEXITCODE) {{$LASTEXITCODE}} else {{1}}; \
+             $global:zfCodigo=$zc; \
              'ZF1.{{0}}{{1}}.{{2}}.{{3}}.FZ' -f '{a}','{b}',$zc,\
              (-join ([Text.Encoding]::UTF8.GetBytes((Get-Location).ProviderPath) | \
              ForEach-Object {{ $_.ToString('x2') }}))"
@@ -184,6 +241,73 @@ mod testes {
         let (_, fim) = achar_fim(texto, "M").unwrap();
         assert_eq!(fim.codigo, -2);
         assert_eq!(fim.pasta, "/tmp/pasta com espaço");
+    }
+
+    #[test]
+    fn integrar_bash_nao_troca_env_existente() {
+        let mut args = Vec::new();
+        let mut env = vec![("prompt_command".into(), "echo oi".into())];
+        integrar(Casca::Bash, &mut args, &mut env);
+        assert_eq!(env, vec![("prompt_command".into(), "echo oi".into())]);
+    }
+
+    #[test]
+    fn integrar_bash_sem_env() {
+        let mut args = Vec::new();
+        let mut env = Vec::new();
+        integrar(Casca::Bash, &mut args, &mut env);
+        assert_eq!(
+            env,
+            vec![
+                (
+                    "PROMPT_COMMAND".into(),
+                    r#"printf '\033]633;D;%s\007\033]633;P;PastaCrua=%s\007' "$?" "$PWD""#.into()
+                ),
+                ("PS0".into(), r#"\e]633;C\a"#.into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn integrar_cmd_nao_troca_env_existente() {
+        let mut args = Vec::new();
+        let mut env = vec![("prompt".into(), "$P$G".into())];
+        integrar(Casca::Cmd, &mut args, &mut env);
+        assert_eq!(env, vec![("prompt".into(), "$P$G".into())]);
+        let mut env = Vec::new();
+        integrar(Casca::Cmd, &mut args, &mut env);
+        assert_eq!(
+            env,
+            vec![("PROMPT".into(), r#"$e]633;P;PastaCrua=$P$e\$P$G"#.into())]
+        );
+    }
+
+    #[test]
+    fn integrar_powershell_acrescenta_script() {
+        let mut args = vec!["-NoLogo".into(), "-noprofile".into()];
+        let mut env = Vec::new();
+        integrar(Casca::PowerShell, &mut args, &mut env);
+        assert_eq!(args[..2], ["-NoLogo", "-noprofile"]);
+        assert_eq!(args[2], "-NoExit");
+        assert_eq!(args[3], "-Command");
+        let script = &args[4];
+        assert!(!script.contains('"'), "{script:?}");
+        assert!(
+            script.contains("$global:zfPrompt=$function:prompt"),
+            "{script:?}"
+        );
+        assert!(script.contains("function global:prompt"), "{script:?}");
+        assert!(script.contains("[char]27+']633;D;'"), "{script:?}");
+        assert!(script.contains("PastaCrua="), "{script:?}");
+        assert!(script.contains("$global:zfCodigo"), "{script:?}");
+    }
+
+    #[test]
+    fn integrar_powershell_com_command_nao_muda() {
+        let mut args = vec!["-NoLogo".into(), "-Command".into(), "Get-Date".into()];
+        let mut env = Vec::new();
+        integrar(Casca::PowerShell, &mut args, &mut env);
+        assert_eq!(args, vec!["-NoLogo", "-Command", "Get-Date"]);
     }
 
     #[test]

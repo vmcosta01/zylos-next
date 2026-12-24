@@ -7,6 +7,7 @@
 
 pub mod comando;
 pub mod estado;
+pub mod marcas;
 mod saida;
 pub mod terminal;
 

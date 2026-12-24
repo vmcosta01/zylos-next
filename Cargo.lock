@@ -20275,6 +20275,7 @@ dependencies = [
  "regex",
  "serde",
  "toml 0.8.23",
+ "zylos-acp",
 ]
 
 [[package]]

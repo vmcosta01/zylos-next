@@ -1,6 +1,7 @@
 //! Um PTY vivo: o programa roda dentro, a saída fica guardada e o estado vem do manifesto.
 
 use crate::estado::{Detector, Estado, Manifesto};
+use crate::marcas::{LeitorDeMarcas, Situacao};
 use crate::saida::Saida;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
@@ -46,6 +47,12 @@ pub struct Info {
     pub fim: u64,
     pub codigo_saida: Option<i32>,
     pub criado_em_s: u64,
+    /// Pasta atual, se o shell avisou por marca 633.
+    pub pasta_atual: Option<String>,
+    /// Código do último comando, se o shell avisou por marca 633.
+    pub ultimo_codigo: Option<i32>,
+    /// `Some(true)` rodando, `Some(false)` livre, `None` sem aviso ainda.
+    pub ocupado: Option<bool>,
 }
 
 /// Um terminal vivo: PTY, filho rodando e saída acumulada.
@@ -67,14 +74,19 @@ pub struct Terminal {
     rodando: AtomicBool,
     /// Marca de um comando que passou do prazo e ainda ocupa o shell.
     marca_pendente: Mutex<Option<String>>,
+    situacao: Arc<Mutex<Situacao>>,
 }
 
 impl Terminal {
     /// Abre o PTY, roda o programa e põe threads de leitura e de espera do filho.
-    pub fn abrir(id: String, p: Pedido, manifesto: Manifesto) -> Result<Self, String> {
+    pub fn abrir(id: String, mut p: Pedido, manifesto: Manifesto) -> Result<Self, String> {
         // Antes do PTY: um manifesto ruim não pode deixar processo vivo sem dono.
         let detector =
             Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
+        // Shell conhecido ganha a integração 633; o que já veio em env/args não muda.
+        if let Some(casca) = crate::comando::Casca::do_programa(&p.programa) {
+            crate::comando::integrar(casca, &mut p.args, &mut p.env);
+        }
         let par = native_pty_system()
             .openpty(PtySize {
                 rows: p.linhas.max(1),
@@ -109,17 +121,32 @@ impl Terminal {
         let ultimo = Arc::new(Mutex::new(Instant::now()));
         let codigo = Arc::new(Mutex::new(None));
         let terminou = Arc::new(AtomicBool::new(false));
+        let situacao = Arc::new(Mutex::new(Situacao::default()));
         std::thread::Builder::new()
             .name(format!("saida-{id}"))
             .spawn({
-                let (s, u) = (Arc::clone(&saida), Arc::clone(&ultimo));
+                let (s, u, st) = (
+                    Arc::clone(&saida),
+                    Arc::clone(&ultimo),
+                    Arc::clone(&situacao),
+                );
                 move || {
                     let mut r = leitor;
+                    let mut leitor_marcas = LeitorDeMarcas::novo("");
                     let mut buf = [0u8; 4096];
                     loop {
                         match r.read(&mut buf) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => {
+                                // Os bytes guardados continuam crus; as marcas só
+                                // alimentam a Situacao, sem travar se não houver.
+                                let leitura = leitor_marcas.ler(&buf[..n]);
+                                if !leitura.marcas.is_empty() {
+                                    let mut st = st.lock().unwrap_or_else(|e| e.into_inner());
+                                    for marca in &leitura.marcas {
+                                        st.aplicar(&marca.tipo);
+                                    }
+                                }
                                 s.lock()
                                     .unwrap_or_else(|e| e.into_inner())
                                     .escrever(&buf[..n]);
@@ -159,6 +186,7 @@ impl Terminal {
                 .unwrap_or(0),
             saida,
             ultimo,
+            situacao,
             master: Mutex::new(par.master),
             writer: Mutex::new(escritor),
             killer: Mutex::new(killer),
@@ -214,6 +242,11 @@ impl Terminal {
             .unwrap_or_else(|e| e.into_inner())
             .elapsed()
             .as_secs();
+        let situacao = self
+            .situacao
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         Info {
             id: self.id.clone(),
             programa: self.programa.clone(),
@@ -225,6 +258,9 @@ impl Terminal {
             fim,
             codigo_saida: *self.codigo.lock().unwrap_or_else(|e| e.into_inner()),
             criado_em_s: self.criado_em_s,
+            pasta_atual: situacao.pasta,
+            ultimo_codigo: situacao.codigo,
+            ocupado: situacao.ocupado,
         }
     }
 
@@ -279,6 +315,12 @@ impl Terminal {
                 let texto = crate::sem_ansi(&String::from_utf8_lossy(&bytes));
                 if let Some((pos, fim_cmd)) = crate::comando::achar_fim(&texto, &marca) {
                     let saida = texto[..pos].to_string();
+                    // Cobre sh e cmd, que não avisam código por marca.
+                    {
+                        let mut st = self.situacao.lock().unwrap_or_else(|e| e.into_inner());
+                        st.codigo = Some(fim_cmd.codigo);
+                        st.pasta = Some(fim_cmd.pasta.clone());
+                    }
                     return Ok(Resultado {
                         terminou: true,
                         codigo: Some(fim_cmd.codigo),
@@ -391,6 +433,47 @@ mod testes {
         assert!(esperar(Duration::from_secs(10), || t
             .rodar("echo b", Duration::from_secs(5))
             .is_ok()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bash_integrado_avisa_pasta_e_codigo() {
+        if !std::path::Path::new("/bin/bash").exists() {
+            return;
+        }
+        let t = abrir("/bin/bash");
+        t.escrever(b"cd /tmp\r").expect("escreve cd");
+        assert!(
+            esperar(Duration::from_secs(10), || {
+                t.info().pasta_atual.as_deref() == Some("/tmp")
+            }),
+            "pasta_atual = {:?}",
+            t.info().pasta_atual
+        );
+        t.escrever(b"(exit 7)\r").expect("escreve exit");
+        assert!(
+            esperar(Duration::from_secs(10), || {
+                t.info().ultimo_codigo == Some(7)
+            }),
+            "ultimo_codigo = {:?}",
+            t.info().ultimo_codigo
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rodar_grava_codigo_na_situacao() {
+        for programa in ["/bin/sh", "/bin/bash"] {
+            if !std::path::Path::new(programa).exists() {
+                continue;
+            }
+            let t = abrir(programa);
+            let r = t.rodar("(exit 3)", Duration::from_secs(10)).unwrap();
+            assert!(r.terminou && r.codigo == Some(3), "{r:?}");
+            // O prompt que vem depois do marcador não pode trocar o 3 pelo código do printf.
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(t.info().ultimo_codigo, Some(3), "{programa}");
+        }
     }
 
     #[cfg(unix)]
