@@ -127,3 +127,127 @@ pub fn escolher(
     }
     indices
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn pesos() -> PesosIndexador {
+        let mut s: u64 = 0x1234_5678_9abc_def0;
+        let mut lcg = move || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 32) as f32 / u32::MAX as f32) * 2.0 - 1.0
+        };
+        let dim = 4;
+        let cabecas = 2;
+        let dim_cabeca = 4;
+        PesosIndexador {
+            dim,
+            cabecas,
+            dim_cabeca,
+            q_proj: (0..cabecas * dim_cabeca * dim).map(|_| lcg()).collect(),
+            k_proj: (0..dim_cabeca * dim).map(|_| lcg()).collect(),
+            q_norm: (0..dim_cabeca).map(|_| lcg()).collect(),
+            k_norm: (0..dim_cabeca).map(|_| lcg()).collect(),
+            eps: 1e-6,
+            top_k: 4,
+            kpool: 2,
+            theta: 10000.0,
+            fracao_rope: 0.5,
+        }
+    }
+
+    fn x_aleatorio(s: &mut u64, dim: usize) -> Vec<f32> {
+        (0..dim)
+            .map(|_| {
+                *s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((*s >> 32) as f32 / u32::MAX as f32) * 2.0 - 1.0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn menos_de_top_k_mais_kpool_devolve_todas() {
+        let p = pesos();
+        let mut cache = CacheIndexador::novo();
+        let mut s: u64 = 42;
+        for pos in 0..5 {
+            let x = x_aleatorio(&mut s, p.dim);
+            guardar_chave(&p, &mut cache, &x, pos);
+        }
+        let x = x_aleatorio(&mut s, p.dim);
+        assert_eq!(escolher(&p, &cache, &x, 5), vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn onze_chaves_devolve_dois_blocos_e_a_sobra() {
+        let p = pesos();
+        let mut cache = CacheIndexador::novo();
+        let mut s: u64 = 7;
+        for pos in 0..11 {
+            let x = x_aleatorio(&mut s, p.dim);
+            guardar_chave(&p, &mut cache, &x, pos);
+        }
+        let x = x_aleatorio(&mut s, p.dim);
+        let idx = escolher(&p, &cache, &x, 11);
+        assert_eq!(idx.len(), 5);
+        assert!(idx.contains(&10));
+        assert!(idx.windows(2).all(|w| w[0] < w[1]));
+        let mut vistos = idx.clone();
+        vistos.sort_unstable();
+        vistos.dedup();
+        assert_eq!(vistos.len(), idx.len());
+        assert!(idx.iter().all(|&i| i < 11));
+    }
+
+    #[test]
+    fn bloco_guardado_e_a_conta_a_mao() {
+        let p = pesos();
+        let mut cache = CacheIndexador::novo();
+        let mut s: u64 = 99;
+        let x0 = x_aleatorio(&mut s, p.dim);
+        let x1 = x_aleatorio(&mut s, p.dim);
+        guardar_chave(&p, &mut cache, &x0, 0);
+        guardar_chave(&p, &mut cache, &x1, 1);
+        assert_eq!(cache.blocos.len(), 1);
+        let k0 = matvec(&p.k_proj, p.dim_cabeca, p.dim, &x0);
+        let k1 = matvec(&p.k_proj, p.dim_cabeca, p.dim, &x1);
+        let mut media = vec![0.0f32; p.dim_cabeca];
+        for i in 0..p.dim_cabeca {
+            media[i] = (k0[i] + k1[i]) * 0.5;
+        }
+        let mut esperado = rms_norm(&media, &p.k_norm, p.eps);
+        rope_parcial(&mut esperado, p.dim_cabeca, p.fracao_rope, p.theta, 0);
+        for (a, b) in cache.blocos[0].iter().zip(esperado.iter()) {
+            assert!((a - b).abs() < 1e-6, "{a}!= {b}");
+        }
+    }
+
+    #[test]
+    fn empate_escolhe_menores_indices() {
+        let mut p = pesos();
+        p.q_proj = vec![0.0; p.q_proj.len()];
+        let mut cache = CacheIndexador::novo();
+        let mut s: u64 = 123;
+        for pos in 0..11 {
+            let x = x_aleatorio(&mut s, p.dim);
+            guardar_chave(&p, &mut cache, &x, pos);
+        }
+        let x = x_aleatorio(&mut s, p.dim);
+        assert_eq!(escolher(&p, &cache, &x, 11), vec![0, 1, 2, 3, 10]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn kpool_zero_entra_em_panico() {
+        let mut p = pesos();
+        p.kpool = 0;
+        let mut cache = CacheIndexador::novo();
+        let x = vec![0.0f32; p.dim];
+        guardar_chave(&p, &mut cache, &x, 0);
+    }
+}
