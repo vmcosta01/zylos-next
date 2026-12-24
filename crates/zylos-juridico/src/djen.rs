@@ -167,6 +167,12 @@ fn linhas_do_prazo(p: &Prazo) -> String {
             ));
         }
     }
+    if !p.sem_prazo.is_empty() {
+        s.push_str(&format!(
+            "- **Dias sem prazo na conta:** {}\n",
+            p.sem_prazo.join("; ")
+        ));
+    }
     for a in &p.avisos {
         s.push_str(&format!("- **Atenção ao prazo:** {}\n", a));
     }
@@ -232,14 +238,15 @@ pub fn prazo_do_teor(
     disponibilizacao: NaiveDate,
     cal: &Calendario,
 ) -> (String, Option<&'static str>) {
-    let ds = datas(disponibilizacao, cal);
-    let prazo = calcular(origem, &ds, cal);
+    let cal = cal.do_tribunal(origem.tribunal, origem.orgao);
+    let ds = datas(disponibilizacao, &cal);
+    let prazo = calcular(origem, &ds, &cal);
     let md = format!(
         "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
 - **Início do prazo (estimado):** {}\n{}\
-- **Atenção:** estimativa pelo calendário forense (feriados nacionais e recesso; \
-feriado local e suspensão só se informados; não conta prazo em dobro nem regra \
-de juizado). Confira no PJe.\n",
+- **Atenção:** estimativa pelo calendário forense e, quando existe, pelo do tribunal; \
+feriado do município e suspensão só de uma vara ou de um tipo de processo não entram; \
+não conta prazo em dobro nem regra de juizado. Confira no PJe.\n",
         ds.disponibilizacao.format("%d/%m/%Y"),
         ds.publicacao.format("%d/%m/%Y"),
         ds.inicio_prazo.format("%d/%m/%Y"),
