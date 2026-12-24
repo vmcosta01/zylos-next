@@ -112,10 +112,14 @@ pub fn ler_do_pai(pasta: &Path, caminhos: &[&str]) -> Result<Vec<Material>, Stri
     if caminhos.len() > MAX_ARQUIVOS {
         return Err(format!("no máximo {MAX_ARQUIVOS} arquivos de material"));
     }
+    // `resolver` compara com a raiz canônica; crua, no Windows ela nunca bate.
+    let raiz = pasta
+        .canonicalize()
+        .map_err(|e| format!("espaço inacessível: {e}"))?;
     caminhos
         .iter()
         .map(|c| {
-            let abs = resolver(pasta, c).map_err(|e| e.to_string())?;
+            let abs = resolver(&raiz, c).map_err(|e| e.to_string())?;
             let bytes = fs::metadata(&abs).map_err(|e| format!("{c}: {e}"))?.len();
             if bytes > MAX_BYTES as u64 {
                 return Err(format!("{c}: {bytes} bytes, acima de {MAX_BYTES}"));
@@ -247,6 +251,18 @@ mod testes {
             assert!(ler_do_pai(pai.path(), &[c]).is_err(), "{c}");
         }
         assert!(ler_do_pai(pai.path(), &["a"; MAX_ARQUIVOS + 1]).is_err());
+    }
+
+    /// No Windows a pasta temporária nunca chega canônica; aqui o atalho faz o mesmo papel.
+    #[cfg(unix)]
+    #[test]
+    fn pasta_do_pai_por_atalho_tambem_serve() {
+        let base = tempfile::tempdir().unwrap();
+        let (real, atalho) = (base.path().join("real"), base.path().join("atalho"));
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("a.txt"), "oi").unwrap();
+        std::os::unix::fs::symlink(&real, &atalho).unwrap();
+        assert_eq!(ler_do_pai(&atalho, &["a.txt"]).unwrap()[0].texto, "oi");
     }
 
     #[test]
