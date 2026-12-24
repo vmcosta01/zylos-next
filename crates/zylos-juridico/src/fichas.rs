@@ -1,6 +1,9 @@
 //! Fichas por tipo de peça (F82.4): quando usar, o que ter em mãos, os artigos, a estrutura, a
 //! conferência e quando parar. Resumidas dos módulos de redação de `sensdiego/codigo-aberto`, de
 //! Diego Sens (commit 4d712eb, Apache-2.0).
+//! As de contratos e de família por escritura (F83.6) são próprias: `acordo-socios`,
+//! `confidencialidade`, `contrato-social`, `divorcio`, `guarda`, `partilha`, `pensao` e
+//! `prestacao-servicos`.
 //!
 //! Item de conferência que começa com `{termo|termo}` é conferido por palavra; os outros só a
 //! leitura confere.
@@ -40,6 +43,7 @@ const ARQUIVOS: &[(&str, &str)] = &[
         "acordo-homologacao",
         include_str!("fichas/acordo-homologacao.md"),
     ),
+    ("acordo-socios", include_str!("fichas/acordo-socios.md")),
     (
         "agravo-instrumento",
         include_str!("fichas/agravo-instrumento.md"),
@@ -51,10 +55,15 @@ const ARQUIVOS: &[(&str, &str)] = &[
     ),
     ("apelacao", include_str!("fichas/apelacao.md")),
     (
+        "confidencialidade",
+        include_str!("fichas/confidencialidade.md"),
+    ),
+    (
         "consignacao-pagamento",
         include_str!("fichas/consignacao-pagamento.md"),
     ),
     ("contestacao", include_str!("fichas/contestacao.md")),
+    ("contrato-social", include_str!("fichas/contrato-social.md")),
     (
         "cumprimento-sentenca",
         include_str!("fichas/cumprimento-sentenca.md"),
@@ -67,6 +76,7 @@ const ARQUIVOS: &[(&str, &str)] = &[
         "dissolucao-parcial-sociedade",
         include_str!("fichas/dissolucao-parcial-sociedade.md"),
     ),
+    ("divorcio", include_str!("fichas/divorcio.md")),
     (
         "embargos-declaracao",
         include_str!("fichas/embargos-declaracao.md"),
@@ -92,6 +102,7 @@ const ARQUIVOS: &[(&str, &str)] = &[
         include_str!("fichas/exibicao-documento-coisa.md"),
     ),
     ("exigir-contas", include_str!("fichas/exigir-contas.md")),
+    ("guarda", include_str!("fichas/guarda.md")),
     (
         "habilitacao-impugnacao-credito",
         include_str!("fichas/habilitacao-impugnacao-credito.md"),
@@ -121,7 +132,13 @@ const ARQUIVOS: &[(&str, &str)] = &[
         include_str!("fichas/manifestacao-generica.md"),
     ),
     ("oposicao", include_str!("fichas/oposicao.md")),
+    ("partilha", include_str!("fichas/partilha.md")),
+    ("pensao", include_str!("fichas/pensao.md")),
     ("peticao-inicial", include_str!("fichas/peticao-inicial.md")),
+    (
+        "prestacao-servicos",
+        include_str!("fichas/prestacao-servicos.md"),
+    ),
     (
         "producao-antecipada-prova",
         include_str!("fichas/producao-antecipada-prova.md"),
@@ -395,8 +412,8 @@ nomes: contestacao | defesa do reu
     }
 
     #[test]
-    fn as_37_fichas_abrem_e_nenhum_nome_se_repete() {
-        assert_eq!(todas().len(), 37);
+    fn as_45_fichas_abrem_e_nenhum_nome_se_repete() {
+        assert_eq!(todas().len(), 45);
         let mut vistos = std::collections::HashSet::new();
         for f in todas() {
             for n in &f.nomes {
@@ -416,6 +433,20 @@ nomes: contestacao | defesa do reu
         assert_eq!(achada("# Apelação\n"), Some("apelacao"));
         assert_eq!(achada("Bom dia"), None);
         assert!(achar("agravo_de-instrumento").is_some());
+    }
+
+    #[test]
+    fn ficha_de_contrato_nao_toma_o_lugar_da_acao() {
+        for (inicio, arquivo) in [
+            ("AÇÃO DE DIVÓRCIO LITIGIOSO", "acoes-familia"),
+            ("DIVÓRCIO CONSENSUAL", "acoes-familia"),
+            ("ESCRITURA DE DIVÓRCIO", "divorcio"),
+            ("CONTRATO DE PRESTAÇÃO DE SERVIÇOS", "prestacao-servicos"),
+            ("ALTERAÇÃO DE CONTRATO SOCIAL", "contrato-social"),
+        ] {
+            let ficha = da_peca(&format!("{inicio}\n\nAs partes...")).unwrap();
+            assert_eq!(ficha.arquivo, arquivo, "{inicio}");
+        }
     }
 
     #[test]

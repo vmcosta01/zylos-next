@@ -791,6 +791,39 @@ async fn artefato_abre_isolado_e_comentario_vai_para_a_conversa() {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+/// F79.7: três conversas pedem algo que só a pessoa faz; nada notifica e a lista sai completa.
+#[tokio::test]
+async fn pendencias_de_tres_conversas_sem_notificar() {
+    let (d, app) = montar();
+    criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    for (tarefa, pedido) in [(1, "Aprovar o deploy"), (2, "Pagar"), (3, "Assinar")] {
+        let autor = zylos_empresa::projeto::Autor::Conversa { tarefa };
+        loja.pedir_a_pessoa("site", autor, pedido, "o lançamento")
+            .unwrap();
+    }
+    assert!(loja.avisos("site").pendentes.is_empty());
+    assert!(loja.chat("site", None).is_empty());
+
+    let lista = "/api/v1/projetos/site/pendencias";
+    let (s, v) = pedir(&app, Method::GET, lista, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let ps = v["pendencias"].as_array().unwrap();
+    assert_eq!(ps.len(), 3, "{v}");
+    assert_eq!(ps[0]["pedido"], "Aprovar o deploy");
+    assert_eq!(ps[0]["destrava"], "o lançamento");
+    assert_eq!(ps[2]["autor"], json!({"tipo": "conversa", "tarefa": 3}));
+
+    let (s, v) = pedir(&app, Method::POST, &format!("{lista}/1/concluir"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = pedir(&app, Method::GET, lista, None).await;
+    assert_eq!(v["pendencias"][0]["id"], 2, "as abertas vêm primeiro: {v}");
+    assert_eq!(v["pendencias"][2]["id"], 1);
+    assert!(v["pendencias"][2]["feito_em"].is_string());
+    let (s, _) = pedir(&app, Method::POST, &format!("{lista}/9/concluir"), None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
 /// F44.11: três listas com fonte; decisão já resolvida some; não esvazia a fila.
 #[tokio::test]
 async fn precisa_de_mim_em_tres_listas_com_fonte() {

@@ -319,6 +319,11 @@ impl Ponte {
         } else {
             nomes.join(", ")
         };
+        let escondido = chamadas.iter().any(|c| {
+            c.argumentos
+                .to_string()
+                .contains(zylos_ferramentas::VALOR_ESCONDIDO)
+        });
         let mut resumo = format!("O bot {} quer usar ", e.bot);
         let partes: Vec<String> = chamadas
             .iter()
@@ -349,14 +354,19 @@ impl Ponte {
                 tenant: Some(e.tenant.clone()),
                 dono: Some(e.dono.clone()),
                 // Iguais = mesmo bot, mesmas ferramentas com os mesmos argumentos, em
-                // qualquer execução (F15.7). A execução e a tarefa ficam de fora do hash.
+                // qualquer execução (F15.7). A execução e a tarefa ficam de fora do hash, menos
+                // com valor escondido: duas senhas diferentes não podem parecer o mesmo pedido.
                 hash_equivalencia: Some(zylos_approval::politica::hash_do_pedido(
                     &e.bot,
                     &ferramenta,
                     cat,
                     &json!(chamadas
                         .iter()
-                        .map(|c| json!({"nome": c.nome, "argumentos": c.argumentos}))
+                        .map(|c| if escondido {
+                            json!({"nome": c.nome, "argumentos": c.argumentos, "execucao": e.id})
+                        } else {
+                            json!({"nome": c.nome, "argumentos": c.argumentos})
+                        })
                         .collect::<Vec<_>>())
                     .to_string(),
                 )),
@@ -364,7 +374,7 @@ impl Ponte {
             })
             .await
             .map_err(|err| err.to_string())?;
-        if nomes.len() == 1 && !gasto {
+        if nomes.len() == 1 && !gasto && !escondido {
             if let Ok(Some(regra)) = store
                 .regra_que_cobre(
                     &e.bot,

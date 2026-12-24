@@ -17,6 +17,8 @@
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
+//! - `GET /api/v1/projetos/:nome/pendencias` (F79.7): o que só a pessoa pode fazer, abertas
+//!   primeiro; `POST /api/v1/projetos/:nome/pendencias/:id/concluir` marca uma como feita.
 //! - `GET /api/v1/projetos/:nome/precisa-de-mim` (F44.11): três listas (resposta, decisão,
 //!   mudança), até 5 por lista, com a fonte de cada item; só lê, não envia nada.
 //! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
@@ -96,6 +98,11 @@ pub fn rotas() -> Router<ExecucoesState> {
             get(get_assunto).put(put_assunto).delete(delete_assunto),
         )
         .route("/projetos/:nome/presenca", post(post_presenca))
+        .route("/projetos/:nome/pendencias", get(get_pendencias))
+        .route(
+            "/projetos/:nome/pendencias/:id/concluir",
+            post(post_concluir_pendencia),
+        )
         .route("/projetos/:nome/precisa-de-mim", get(get_precisa_de_mim))
         .route("/projetos/:nome/eventos", get(get_eventos))
 }
@@ -1201,6 +1208,48 @@ async fn post_voltar(
         )
             .into_response(),
         Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "nao-voltou", m)),
+    }
+}
+
+/// F79.7: o que só a pessoa pode fazer neste projeto, as abertas primeiro.
+async fn get_pendencias(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let mut v = loja.pendencias(&nome);
+    v.sort_by_key(|p| p.feito_em.is_some());
+    ok(json!({"pendencias": v}))
+}
+
+/// F79.7: a pessoa fez o que a pendência pedia.
+async fn post_concluir_pendencia(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("concluir pendências");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let _g = st.areas.empresas.trava.lock().await;
+    let autor = Autor::Pessoa {
+        nome: quem.dono.clone(),
+    };
+    match loja.concluir_pendencia(&nome, id, autor) {
+        Ok(p) => ok(json!(p)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pendencia-invalida",
+            m,
+        )),
     }
 }
 

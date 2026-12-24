@@ -56,6 +56,8 @@ pub mod normaliza;
 pub mod politica_mcp;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
+/// O que fica no lugar do valor digitado em campo de senha, cartão ou código (F78.7).
+pub const VALOR_ESCONDIDO: &str = "[valor escondido]";
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 #[cfg(all(feature = "codigo", feature = "navegador"))]
 pub mod edu_render;
@@ -613,6 +615,12 @@ pub trait Ferramenta: Send + Sync {
     ) -> Option<String> {
         self.aprovacao_pelo_alvo(argumentos, cancelar).await
     }
+
+    /// O texto desta chamada que não pode ficar gravado, porque o alvo é um campo de senha,
+    /// cartão ou código (F78.7).
+    async fn valor_secreto(&self, _execucao: &str, _argumentos: &Value) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -851,6 +859,17 @@ impl Registro {
         let f = self.entradas.get(nome)?.ferramenta.clone();
         f.aprovacao_pelo_alvo_na_execucao(execucao, argumentos, cancelar)
             .await
+    }
+
+    /// Veja [`Ferramenta::valor_secreto`].
+    pub async fn valor_secreto(
+        &self,
+        nome: &str,
+        execucao: &str,
+        argumentos: &Value,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        f.valor_secreto(execucao, argumentos).await
     }
 
     /// Só as ferramentas que `permite` aceita.

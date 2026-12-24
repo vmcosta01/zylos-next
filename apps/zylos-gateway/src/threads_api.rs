@@ -181,6 +181,24 @@ impl ThreadsStore {
         self.list_in_space(quem, None)
     }
 
+    /// As threads que `quem` pode alterar: as dele, ou todas do tenant com papel amplo.
+    pub fn proprias(&self, quem: &Identidade) -> Result<Vec<ThreadView>, ThreadsError> {
+        let conn = self.lock();
+        let mut st = conn.prepare(
+            r#"SELECT t.id, t.name, t.bot_id, t.position, t.created_at,
+                  (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id),
+                  (SELECT MAX(created_at) FROM chat_messages m WHERE m.thread_id = t.id),
+                  t.space_id
+           FROM chat_threads t
+           WHERE t.tenant = ?1 AND (?2 OR t.dono = ?3)"#,
+        )?;
+        let rows = st.query_map(
+            params![quem.tenant, quem.papel_amplo(), quem.dono],
+            row_to_thread,
+        )?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Lista as threads de um Space; `None` ou `geral` devolve todas (o Geral enxerga tudo).
     /// Só as do tenant de `quem`.
     pub fn list_in_space(

@@ -8615,6 +8615,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "loopy-core"
+version = "0.2.0"
+source = "git+https://github.com/itsthecsguy/loopy?rev=802982a9b99450dd3a832d6a5e9119ed61f16fbb#802982a9b99450dd3a832d6a5e9119ed61f16fbb"
+dependencies = [
+ "half",
+ "loopy-gguf",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "loopy-gguf"
+version = "0.2.0"
+source = "git+https://github.com/itsthecsguy/loopy?rev=802982a9b99450dd3a832d6a5e9119ed61f16fbb#802982a9b99450dd3a832d6a5e9119ed61f16fbb"
+dependencies = [
+ "half",
+ "memmap2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lru-cache"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19248,6 +19272,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "zylos-gabarito",
  "zylos-pensar",
 ]
 
@@ -19811,6 +19836,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "zylos-gabarito"
+version = "1.0.0"
+dependencies = [
+ "loopy-core",
+ "loopy-gguf",
 ]
 
 [[package]]

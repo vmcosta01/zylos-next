@@ -10,7 +10,7 @@
 use leptos::prelude::*;
 use serde::Deserialize;
 
-use super::configuracao::{self, ConfigBusca, ConfigExecutores, Escolha, ListaProvedores};
+use super::configuracao::{self, Escolha, ListaProvedores};
 use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
 use crate::i18n::{use_i18n, Locale};
 
@@ -319,12 +319,12 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
             Passo::Modelo => view! { <EscolherModelo escolha=escolha modelo=modelo barato=barato /> }.into_any(),
             Passo::Execucao => view! {
                 <p>{crate::t!("Onde o código que os bots escrevem vai rodar:", "Where the code the bots write will run:")}</p>
-                <ConfigExecutores />
+                <super::extra_host::ExtraPorChave chave="config-executores" />
             }
             .into_any(),
             Passo::Busca => view! {
                 <p>{crate::t!("A busca na web usa o SearXNG (sem chave, roda na sua máquina). O Brave é opcional.", "Web search uses SearXNG (no key, runs on your machine). Brave is optional.")}</p>
-                <ConfigBusca />
+                <super::extra_host::ExtraPorChave chave="config-busca" />
             }
             .into_any(),
             Passo::PrimeiroBot => view! {

@@ -17,6 +17,11 @@ use zylos_pensar::conversa::{
 };
 use zylos_pensar::linguas::ErroProvedor;
 
+/// Um teste por vez: as variáveis `ZYLOS_F52_*` valem para o processo inteiro. Sem isto, o
+/// `ZYLOS_F52_FATOS=0` de um teste fazia a execução de outro não ser aprendida (falhava às
+/// vezes, mais no Windows).
+static AMBIENTE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Cérebro roteirizado: devolve as respostas na ordem e guarda o que viu.
 struct Roteiro {
     respostas: Mutex<VecDeque<RespostaConversa>>,
@@ -164,6 +169,7 @@ fn com_bloco(ms: &[Mensagem]) -> bool {
 
 #[tokio::test]
 async fn aprende_em_sombra_e_so_injeta_quando_ligado() {
+    let _vez = AMBIENTE.lock().await;
     let d = tempfile::tempdir().unwrap();
     // Sombra (padrão): aprende três vezes, nada vai ao modelo.
     std::env::remove_var("ZYLOS_F52_FATOS");
@@ -231,6 +237,7 @@ fn acoes(e: &Execucao) -> Vec<Value> {
 /// o segundo julgamento vira aviso à pessoa, e a execução continua até o fim.
 #[tokio::test]
 async fn juiz_manda_um_recado_e_depois_avisa_a_pessoa() {
+    let _vez = AMBIENTE.lock().await;
     std::env::set_var("ZYLOS_F52_JUIZ", "1");
     let mut roteiro: Vec<RespostaConversa> = (1..=3)
         .map(|i| bash(&i.to_string(), &format!("cargo test t{i}")))
@@ -324,6 +331,7 @@ fn linhas_f52(e: &Execucao) -> Vec<String> {
 /// ligada; o terminal (protegido) fica; chamar a podada traz todas de volta.
 #[tokio::test]
 async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
+    let _vez = AMBIENTE.lock().await;
     let d = tempfile::tempdir().unwrap();
     std::env::set_var("ZYLOS_F52_PODA", "sombra");
     for _ in 0..5 {
@@ -362,6 +370,7 @@ async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
 /// típico é anunciada em sombra e, ligada, para com o motivo no erro.
 #[tokio::test]
 async fn limite_duro_do_envelope_para_so_quando_ligado() {
+    let _vez = AMBIENTE.lock().await;
     let d = tempfile::tempdir().unwrap();
     std::env::remove_var("ZYLOS_F52_ENVELOPE");
     for _ in 0..5 {

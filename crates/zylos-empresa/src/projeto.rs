@@ -923,7 +923,10 @@ pub fn pedido_do_coordenador(
         s.push_str("\n\nFim do chat do projeto:");
         for m in &chat[inicio..] {
             let texto: String = m.texto.chars().take(2_000).collect();
-            s.push_str(&format!("\n[{}] {texto}", quem_falou(&m.autor)));
+            // O número vai junto: projeto.reagir e projeto.editar_mensagem pedem a mensagem
+            // pelo número, e sem ele o coordenador editou a mensagem errada (aceite com
+            // modelo real).
+            s.push_str(&format!("\n#{} [{}] {texto}", m.id, quem_falou(&m.autor)));
         }
     }
     if let Some(regra) = regra_de_silencio(chat, chrono::Utc::now()) {
@@ -1028,10 +1031,21 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
 /// O bloco comum (`REGRAS_DE_TRABALHO` + fuso) anexado ao pedido do coordenador e das conversas.
 fn bloco_regras_de_trabalho(e: &crate::Empresa) -> String {
     let mut s = format!("\n\n{REGRAS_DE_TRABALHO}");
-    if let Some(l) = linha_do_fuso(e, Utc::now()) {
-        s.push_str(&format!("\n\n{l}"));
-    }
+    let agora = Utc::now();
+    let l = linha_do_fuso(e, agora).unwrap_or_else(|| linha_da_hora_utc(agora));
+    s.push_str(&format!("\n\n{l}"));
     s
+}
+
+/// Sem fuso no projeto, a hora em UTC: sem ela o coordenador não sabia que horas eram,
+/// marcava `projeto.acordar_em` "daqui a 2 minutos" para 13 h depois e não respondia "que
+/// horas são" (aceite com modelo real).
+pub fn linha_da_hora_utc(agora: DateTime<Utc>) -> String {
+    format!(
+        "Agora são {} UTC. O projeto não tem fuso: diga horários em UTC e, em datas RFC 3339 \
+         (lembretes, projeto.acordar_em), use Z.",
+        agora.format("%d/%m/%Y %H:%M")
+    )
 }
 
 /// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
@@ -1366,6 +1380,13 @@ impl Loja {
         let p = self.arquivo(nome, f)?;
         let b = serde_json::to_vec_pretty(v).map_err(|x| x.to_string())?;
         gravar(&p, &b).map_err(|x| x.to_string())
+    }
+
+    /// Muda quando o chat do projeto muda (tamanho e data do arquivo); `None` sem chat.
+    pub fn marca_do_chat(&self, nome: &str) -> Option<String> {
+        let m = std::fs::metadata(self.arquivo(nome, "chat.jsonl").ok()?).ok()?;
+        let em = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+        Some(format!("{}:{}", m.len(), em.ok()?.as_nanos()))
     }
 
     /// Mensagens do chat, mais velhas primeiro. `tarefa`: `None` = todas.
@@ -2915,6 +2936,7 @@ mod tests {
         // Só as últimas mensagens do chat entram.
         assert!(p.contains("[ana (pessoa)] msg 29"));
         assert!(p.contains("[você (coordenador)] msg 30"));
+        assert!(p.contains("\n#29 [ana (pessoa)] msg 29"), "{p}");
         assert!(!p.contains("] msg 10\n"));
         assert!(p.ends_with("- ana escreveu no chat: e o post?"));
         // Os cargos abaixo do topo aparecem para abrir conversa.
@@ -3660,6 +3682,8 @@ mod tests {
         assert!(e.validar().iter().any(|p| p.starts_with("fuso")));
         e.fuso = None;
         assert!(linha_do_fuso(&e, agora).is_none());
+        assert!(linha_da_hora_utc(agora).contains("08/12/2026 15:30 UTC"));
+        assert!(bloco_regras_de_trabalho(&e).contains(" UTC. O projeto não tem fuso"));
     }
 
     #[test]

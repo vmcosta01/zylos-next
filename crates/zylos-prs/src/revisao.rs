@@ -567,45 +567,7 @@ pub async fn revisar(
             pulado(Papel::Autor, String::new(), MotivoPulo::SemRevisor),
             pulado(Papel::Auditor, String::new(), MotivoPulo::SemRevisor),
         ),
-        Some(rev) => {
-            let modelo_autor = rev.modelo(Papel::Autor);
-            let modelo_auditor = rev.modelo(Papel::Auditor);
-            // Mesma validação de modelo antes de gastar qualquer coisa
-            if zylos_panel::familia::familia_do_modelo(&modelo_autor)
-                == zylos_panel::familia::familia_do_modelo(&modelo_auditor)
-            {
-                let erro = MotivoPulo::Erro {
-                    detalhe: "autor e auditor com o mesmo modelo ou a mesma família de modelo"
-                        .to_string(),
-                };
-                (
-                    pulado(Papel::Autor, modelo_autor, erro.clone()),
-                    pulado(Papel::Auditor, modelo_auditor, erro),
-                )
-            } else {
-                let a = avaliar(
-                    rev,
-                    Papel::Autor,
-                    modelo_autor,
-                    pedido,
-                    estado,
-                    teto_dia_usd,
-                    hoje,
-                )
-                .await;
-                let b = avaliar(
-                    rev,
-                    Papel::Auditor,
-                    modelo_auditor,
-                    pedido,
-                    estado,
-                    teto_dia_usd,
-                    hoje,
-                )
-                .await;
-                (a, b)
-            }
-        }
+        Some(rev) => avaliar_papeis(rev, pedido, estado, teto_dia_usd, hoje).await,
     };
 
     let antes = estado
@@ -646,6 +608,50 @@ pub async fn revisar(
     registro.liberado = matches!(decisao, DecisaoRevisao::Liberado);
     estado.revisoes.insert(chave, registro.clone());
     (decisao, registro)
+}
+
+/// Os dois papéis de um pedido, com a validação de família antes de gastar.
+pub(crate) async fn avaliar_papeis(
+    rev: &dyn Revisor,
+    pedido: &PedidoRevisao,
+    estado: &mut Estado,
+    teto_dia_usd: f64,
+    hoje: &str,
+) -> (Parecer, Parecer) {
+    let modelo_autor = rev.modelo(Papel::Autor);
+    let modelo_auditor = rev.modelo(Papel::Auditor);
+    if zylos_panel::familia::familia_do_modelo(&modelo_autor)
+        == zylos_panel::familia::familia_do_modelo(&modelo_auditor)
+    {
+        let erro = MotivoPulo::Erro {
+            detalhe: "autor e auditor com o mesmo modelo ou a mesma família de modelo".to_string(),
+        };
+        return (
+            pulado(Papel::Autor, modelo_autor, erro.clone()),
+            pulado(Papel::Auditor, modelo_auditor, erro),
+        );
+    }
+    let a = avaliar(
+        rev,
+        Papel::Autor,
+        modelo_autor,
+        pedido,
+        estado,
+        teto_dia_usd,
+        hoje,
+    )
+    .await;
+    let b = avaliar(
+        rev,
+        Papel::Auditor,
+        modelo_auditor,
+        pedido,
+        estado,
+        teto_dia_usd,
+        hoje,
+    )
+    .await;
+    (a, b)
 }
 
 /// Um papel: pula por orçamento sem chamar ou chama e soma o gasto real.

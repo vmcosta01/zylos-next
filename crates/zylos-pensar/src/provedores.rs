@@ -11,6 +11,8 @@
 //! `rede_interna = true` explícito, e o nome é conferido de novo na hora da conexão
 //! ([`cliente_para`]): um nome "interno" que resolve para fora é recusado.
 
+use std::collections::BTreeMap;
+
 use std::net::{IpAddr, SocketAddr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -126,6 +128,9 @@ pub struct Provedor {
     /// dele (em vez do padrão de 100 mil).
     #[serde(default)]
     pub janela_contexto: Option<u32>,
+    /// Teto de saída (max_tokens) máximo que o provedor aceita. `None` = sem teto dito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_saida: Option<u32>,
     /// Quantos pedidos por minuto o provedor aceita (F61.7). Dito, o zylos espera do lado de
     /// cá em vez de levar 429.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,6 +167,7 @@ impl Provedor {
             suporta_visao: None,
             suporta_streaming: None,
             janela_contexto: None,
+            max_saida: None,
             pedidos_por_minuto: None,
             tokens_por_minuto: None,
             chave_em_x_api_key: false,
@@ -219,13 +225,16 @@ pub fn de_fabrica() -> Vec<Provedor> {
             "https://integrate.api.nvidia.com/v1",
             Some("NVIDIA_API_KEY"),
         ),
-        Provedor::novo(
-            "anthropic",
-            Anthropic,
-            "https://api.anthropic.com/v1",
-            Some("ANTHROPIC_API_KEY"),
-        )
-        .nativo(),
+        Provedor {
+            max_saida: Some(32_000),
+            ..Provedor::novo(
+                "anthropic",
+                Anthropic,
+                "https://api.anthropic.com/v1",
+                Some("ANTHROPIC_API_KEY"),
+            )
+            .nativo()
+        },
         // Servidores locais, sem chave.
         Provedor::novo("ollama", Openai, "http://localhost:11434/v1", None),
         Provedor::novo("lmstudio", Openai, "http://localhost:1234/v1", None),
@@ -292,6 +301,9 @@ struct ArquivoExtra {
     padrao: Option<String>,
     #[serde(default)]
     provedor: Vec<Provedor>,
+    /// Limites de contexto aprendidos das recusas, por `"provedor/modelo"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    janelas: BTreeMap<String, u32>,
 }
 
 /// Nome reservado: no `bot.toml`, `provedor = "padrao"` usa o modelo padrão global.
@@ -312,6 +324,7 @@ pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<Stri
     let bloco = toml::to_string(&ArquivoExtra {
         padrao: None,
         provedor: vec![ficha.clone()],
+        janelas: BTreeMap::new(),
     })
     .map_err(|e| format!("ficha não vira TOML: {e}"))?;
     let mut novo = atual.trim_end().to_string();
@@ -331,6 +344,7 @@ pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<Stri
 pub struct Catalogo {
     provedores: Vec<Provedor>,
     padrao: Option<String>,
+    janelas: BTreeMap<String, u32>,
 }
 
 /// `extra_toml` com o modelo padrão trocado (`None` tira), validado como um todo. Só a
@@ -356,6 +370,38 @@ pub fn com_padrao(extra_toml: Option<&str>, alvo: Option<&str>) -> Result<String
             .ok_or_else(|| format!("modelo padrão \"{a}\": o provedor não existe"))?;
     }
     Ok(novo)
+}
+
+/// `extra_toml` com a janela aprendida de `provedor`/`modelo` guardada. `None` se já guarda
+/// um valor menor ou igual (não sobe). Preserva comentários e o resto do arquivo.
+pub fn com_janela(
+    extra_toml: Option<&str>,
+    provedor: &str,
+    modelo: &str,
+    limite: u32,
+) -> Result<Option<String>, String> {
+    if limite == 0 {
+        return Err("janela precisa ser maior que zero".into());
+    }
+    let atual = extra_toml.unwrap_or("");
+    let mut doc: toml_edit::DocumentMut = atual
+        .parse()
+        .map_err(|e: toml_edit::TomlError| format!("provedores.toml inválido: {}", e.message()))?;
+    let chave = format!("{provedor}/{modelo}");
+    let tabela = doc
+        .entry("janelas")
+        .or_insert(toml_edit::table())
+        .as_table_mut()
+        .ok_or("provedores.toml: [janelas] não é uma tabela")?;
+    if let Some(ja) = tabela.get(&chave).and_then(|v| v.as_integer()) {
+        if ja <= limite as i64 {
+            return Ok(None);
+        }
+    }
+    tabela.insert(&chave, toml_edit::value(limite as i64));
+    let novo = doc.to_string();
+    Catalogo::carregar(Some(&novo))?;
+    Ok(Some(novo))
 }
 
 pub fn nome_simples(s: &str) -> bool {
@@ -456,6 +502,7 @@ impl Catalogo {
     pub fn carregar(extra_toml: Option<&str>) -> Result<Self, String> {
         let mut provedores = de_fabrica();
         let mut padrao = None;
+        let mut janelas = BTreeMap::new();
         if let Some(txt) = extra_toml {
             let extra: ArquivoExtra = toml::from_str(txt)
                 .map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
@@ -463,6 +510,10 @@ impl Catalogo {
                 .padrao
                 .map(|p| p.trim().to_string())
                 .filter(|p| !p.is_empty());
+            if let Some((chave, _)) = extra.janelas.iter().find(|(_, limite)| **limite == 0) {
+                return Err(format!("janela \"{chave}\" precisa ser maior que zero"));
+            }
+            janelas = extra.janelas;
             for (i, p) in extra.provedor.iter().enumerate() {
                 if extra.provedor[..i].iter().any(|q| q.nome == p.nome) {
                     return Err(format!("ficha \"{}\" aparece mais de uma vez", p.nome));
@@ -503,6 +554,12 @@ impl Catalogo {
                     p.nome
                 ));
             }
+            if p.max_saida == Some(0) {
+                return Err(format!(
+                    "ficha \"{}\": max_saida precisa ser maior que zero",
+                    p.nome
+                ));
+            }
             if p.lingua.e_agente() {
                 if !nome_de_agente_ok(&p.endereco) {
                     return Err(format!(
@@ -522,7 +579,11 @@ impl Catalogo {
                 "\"{PADRAO}\" é reservado para o modelo padrão; dê outro nome à ficha"
             ));
         }
-        Ok(Self { provedores, padrao })
+        Ok(Self {
+            provedores,
+            padrao,
+            janelas,
+        })
     }
 
     pub fn achar(&self, nome: &str) -> Option<&Provedor> {
@@ -532,6 +593,16 @@ impl Catalogo {
     /// O modelo padrão global, como está no arquivo (`"provedor/modelo"`).
     pub fn padrao(&self) -> Option<&str> {
         self.padrao.as_deref()
+    }
+
+    /// A ficha com a janela de contexto já aprendida para `modelo`, se for menor que a dita.
+    pub fn com_janela_aprendida(&self, ficha: &Provedor, modelo: &str) -> Provedor {
+        let mut ficha = ficha.clone();
+        if let Some(&aprendida) = self.janelas.get(&format!("{}/{modelo}", ficha.nome)) {
+            let dita = ficha.janela_contexto.unwrap_or(aprendida);
+            ficha.janela_contexto = Some(dita.min(aprendida));
+        }
+        ficha
     }
 
     /// A ficha e o modelo de `nome`. Com `nome = "padrao"`, os do modelo padrão global (o
@@ -863,5 +934,27 @@ mod testes {
         let mut q = Provedor::novo("y", Lingua::OpenaiChat, "http://192.168.0.10:1/v1", None);
         q.rede_interna = true;
         assert!(cliente_para(&reqwest::Client::new(), &q).await.is_ok());
+    }
+
+    #[test]
+    fn janela_aprendida_so_desce_e_preserva_o_arquivo() {
+        let toml = com_janela(
+            Some("# meu\npadrao = \"openrouter/a\"\n"),
+            "groq",
+            "m.1",
+            8192,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            toml.starts_with("# meu\npadrao = \"openrouter/a\"\n"),
+            "{toml}"
+        );
+        assert_eq!(com_janela(Some(&toml), "groq", "m.1", 9000).unwrap(), None);
+        let catalogo = Catalogo::carregar(Some(&toml)).unwrap();
+        let ficha = catalogo.achar("groq").unwrap();
+        let janela = |modelo| catalogo.com_janela_aprendida(ficha, modelo).janela_contexto;
+        assert_eq!(janela("m.1"), Some(8192));
+        assert_eq!(janela("outro"), None);
     }
 }

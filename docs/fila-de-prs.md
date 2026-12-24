@@ -220,6 +220,10 @@ escreveu (um teste planta um marcador na conversa e prova que ele não chega ao 
   `zylos/carimbo/<commit>` que junta os `docs/trackrecord.d/<n>.md` no TRACKRECORD (apagando os
   copiados) e põe `- #n título` em `## [Não lançado]` do CHANGELOG. Ele passa pela fila como
   qualquer PR (precisa do sim). `"carimbar_no_merge": false` desliga.
+- **CI que não começa (79.2):** check que passa de 120 minutos na fila sem nenhuma máquina
+  pegá-lo é cancelado e rodado de novo uma vez; se a fila vencer outra vez, vira aviso
+  ("não é teste reprovado, é falta de máquina") e nada entra. Muda com
+  `"prazo_ci_fila_min"`; 0 desliga.
 - **Trem vermelho (54.12):** com os nomes dos testes que falharam, uma nova tentativa só com
   eles; passou = instável (vai para `instaveis` no estado); falhou de novo = prefixos do lote
   apontam o culpado. Uma vez por dia o pior instável é avisado e, com 2 falhas ou mais, entra
