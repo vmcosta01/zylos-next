@@ -23,10 +23,6 @@ async fn main() -> anyhow::Result<()> {
     // ambiente antes de qualquer tarefa, agente ou processo filho existir.
     zylos_gateway::prs_api::ler_segredo_janela();
     zylos_gateway::prs_api::ler_acesso_ao_github();
-    // 133: no Windows, sem console próprio, cada programa aberto daqui deixaria o dele para trás.
-    if let Err(e) = zylos_processos::console::garantir_invisivel() {
-        eprintln!("zylos-gateway: sem console invisível: {e}");
-    }
     // F18.4: `zylos-gateway dados backup|restaurar` roda e sai, sem subir o servidor.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(codigo) = zylos_gateway::backup::linha_de_comando(&args) {
@@ -58,6 +54,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .with(camada)
         .init();
+
+    // 133: no Windows, sem console próprio, cada programa aberto daqui deixaria o dele para trás.
+    if let Err(e) = zylos_processos::console::garantir_invisivel() {
+        warn!("sem console invisível, os programas abertos podem deixar janelas ocultas na memória: {e}");
+    }
 
     // F62.4: vigia de travamento do laço (aparece em /api/v1/health/detalhada).
     zylos_gateway::saude::iniciar_vigia();
