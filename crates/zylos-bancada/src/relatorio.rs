@@ -328,6 +328,8 @@ mod testes {
             },
             acertou,
             erro: None,
+            temperatura: 0.0,
+            semente: 7,
         }
     }
 
