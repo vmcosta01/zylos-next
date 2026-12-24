@@ -8,6 +8,7 @@
 //! linha, atribuído na leitura, então duas conversas gravando juntas não disputam id.
 
 use std::io::Write as _;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -24,8 +25,36 @@ pub enum TipoRegistro {
     Alegacao,
 }
 
+/// De quem veio, no texto que o modelo lê.
+pub(crate) fn origem(autor: &Autor) -> String {
+    match autor {
+        Autor::Coordenador => "coordenador".to_string(),
+        Autor::Conversa { tarefa } => format!("conversa #{tarefa}"),
+        Autor::Pessoa { nome } => format!("pessoa {nome}"),
+        Autor::Sistema => "sistema".to_string(),
+        Autor::Fora { origem } => format!("de fora: {origem}"),
+    }
+}
+
+/// Acrescenta uma linha ao arquivo e devolve a posição dela (1, 2, 3...). Chame com
+/// [`GRAVANDO`] travada.
+pub(crate) fn acrescentar(caminho: &Path, linha: &str) -> Result<u64, String> {
+    let antes = std::fs::read(caminho).unwrap_or_default();
+    // Linha cortada por uma queda no meio: a nova entrada começa na linha seguinte.
+    let cortada = antes.last().is_some_and(|c| *c != b'\n');
+    let linhas = antes.iter().filter(|c| **c == b'\n').count() as u64 + u64::from(cortada);
+    let inicio = if cortada { "\n" } else { "" };
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(caminho)
+        .and_then(|mut f| f.write_all(format!("{inicio}{linha}\n").as_bytes()))
+        .map_err(|e| e.to_string())?;
+    Ok(linhas + 1)
+}
+
 /// Minúsculas e sem acento, para comparar.
-fn normalizar(s: &str) -> String {
+pub(crate) fn normalizar(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
@@ -70,7 +99,7 @@ pub const MAX_TEXTO: usize = 2_000;
 pub const MAX_REFS: usize = 10;
 const ARQUIVO: &str = "registro.jsonl";
 /// Uma gravação por vez no processo: o id devolvido é a linha que a entrada ocupou.
-static GRAVANDO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static GRAVANDO: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Uma entrada do registro.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -90,13 +119,7 @@ pub struct Registro {
 impl Registro {
     /// `#<id> [<RÓTULO>] <autor> <data>: <texto>`, para o modelo.
     pub fn linha(&self) -> String {
-        let autor = match &self.autor {
-            Autor::Coordenador => "coordenador".to_string(),
-            Autor::Conversa { tarefa } => format!("conversa #{tarefa}"),
-            Autor::Pessoa { nome } => format!("pessoa {nome}"),
-            Autor::Sistema => "sistema".to_string(),
-            Autor::Fora { origem } => format!("de fora: {origem}"),
-        };
+        let autor = origem(&self.autor);
         let em: String = self.em.chars().take(16).collect();
         let refs = if self.refs.is_empty() {
             String::new()
@@ -177,8 +200,6 @@ impl Loja {
         }
         let _trava = GRAVANDO.lock().unwrap_or_else(|e| e.into_inner());
         let p = self.pasta(nome).ok_or("nome inválido")?.join(ARQUIVO);
-        // Linha cortada por uma queda no meio: a nova entrada começa na linha seguinte.
-        let cortada = std::fs::read(&p).is_ok_and(|b| b.last().is_some_and(|c| *c != b'\n'));
         let total = self.linhas_do_registro(nome).len() as u64;
         if let Some(r) = refs.iter().find(|r| **r == 0 || **r > total) {
             return Err(format!("não há a entrada #{r} no registro"));
@@ -192,18 +213,7 @@ impl Loja {
             refs,
         };
         let linha = serde_json::to_string(&r).map_err(|e| e.to_string())?;
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(p)
-            .map_err(|e| e.to_string())?;
-        let linha = if cortada {
-            format!("\n{linha}\n")
-        } else {
-            format!("{linha}\n")
-        };
-        f.write_all(linha.as_bytes()).map_err(|e| e.to_string())?;
-        r.id = total + 1;
+        r.id = acrescentar(&p, &linha)?;
         Ok(r)
     }
 

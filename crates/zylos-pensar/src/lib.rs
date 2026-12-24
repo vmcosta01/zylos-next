@@ -456,6 +456,23 @@ pub fn listar_provedores(
         .collect())
 }
 
+/// Guarda a janela de contexto aprendida de `provedor`/`modelo` no `provedores.toml`.
+pub fn guardar_janela(
+    cfg: &Config,
+    provedor: &str,
+    modelo: &str,
+    limite: u32,
+) -> Result<(), ErroPensar> {
+    let caminho = caminho_extra(cfg)?;
+    let atual = ler_extra(&caminho)?;
+    let Some(novo) = provedores::com_janela(atual.as_deref(), provedor, modelo, limite)
+        .map_err(ErroPensar::Catalogo)?
+    else {
+        return Ok(());
+    };
+    gravar_extra(&caminho, &novo)
+}
+
 /// Grava mais uma ficha no `provedores.toml` (o assistente de provedores locais). Valida o
 /// arquivo inteiro antes de gravar; grava num temporário e troca, para não deixar o arquivo
 /// pela metade.
@@ -665,7 +682,7 @@ pub fn preparar_com_cofre(
     })?;
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
-    let provedor = provedor.clone();
+    let provedor = catalogo.com_janela_aprendida(provedor, &modelo);
     conferir_agente_ligado(&bot.nome, &provedor, ambiente)?;
     sigilo::conferir(&bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
@@ -705,7 +722,7 @@ pub fn preparar_alvo_com_cofre(
     })?;
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
-    let provedor = provedor.clone();
+    let provedor = catalogo.com_janela_aprendida(provedor, &modelo);
     conferir_agente_ligado(&base.bot.nome, &provedor, ambiente)?;
     sigilo::conferir(&base.bot, &provedor)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;

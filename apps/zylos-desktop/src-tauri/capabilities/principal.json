@@ -34,6 +34,7 @@
     "allow-estado-atualizacao",
     "allow-procurar-atualizacao",
     "allow-aplicar-atualizacao",
+    "allow-cancelar-espera-atualizacao",
     "allow-escolher-pasta-dados",
     "allow-mover-dados",
     "allow-definir-controle-computador",

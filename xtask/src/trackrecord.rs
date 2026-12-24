@@ -4,9 +4,9 @@
 //! 10/12 achou linhas faltando e status errados. Esta checagem lê as tabelas de tarefas e
 //! reprova: linha quebrada (um `|` sem escape), status fora da lista, 🟡 sem local do código ou
 //! sem "aceite:" (o teste real que o fecha), ✅ sem teste ou evidência, ⬜ mexido sem dizer o
-//! que bloqueia, ➖/⏸️ sem motivo e resumo diferente da soma das linhas. `--gerar` regrava o
-//! resumo a partir das linhas. Ideia do `port/tools/ledger-check.ts` e `readme-coverage.ts` do
-//! rokartur/rscode (Apache-2.0).
+//! que bloqueia, ➖/⏸️ sem motivo, resumo diferente da soma das linhas e fase fechada sem
+//! auditoria ou sem resumo de entrega (79.4). `--gerar` regrava o resumo a partir das linhas.
+//! Ideia do `port/tools/ledger-check.ts` e `readme-coverage.ts` do rokartur/rscode (Apache-2.0).
 //!
 //! Linhas antigas que ainda não seguem as regras de conteúdo (🟡, ✅, ⬜) ficam em
 //! `docs/deriva/trackrecord-base.txt` (`id regra`). A lista é uma catraca: só encolhe; achado
@@ -29,6 +29,7 @@ pub(crate) enum Regra {
     BrancoParadoSemBloqueio,
     SemMotivo,
     ResumoDiferente,
+    FaseFechadaSemProva,
 }
 
 impl Regra {
@@ -41,10 +42,11 @@ impl Regra {
             Regra::BrancoParadoSemBloqueio => "branco-parado-sem-bloqueio",
             Regra::SemMotivo => "sem-motivo",
             Regra::ResumoDiferente => "resumo-diferente",
+            Regra::FaseFechadaSemProva => "fase-fechada-sem-prova",
         }
     }
 
-    /// Regras sobre o conteúdo de uma linha antiga, que a catraca pode tolerar. As outras
+    /// Regras sobre o conteúdo de uma linha ou fase antiga, que a catraca pode tolerar. As outras
     /// (linha quebrada, status inventado, resumo) sempre falham.
     pub(crate) fn tolerada_na_base(self) -> bool {
         matches!(
@@ -53,6 +55,7 @@ impl Regra {
                 | Regra::VerdeSemEvidencia
                 | Regra::BrancoParadoSemBloqueio
                 | Regra::SemMotivo
+                | Regra::FaseFechadaSemProva
         )
     }
 }
@@ -253,14 +256,24 @@ fn chave_da_fase(titulo: &str) -> String {
     titulo.split_whitespace().next().unwrap_or("").to_string()
 }
 
-/// Lê as tabelas de tarefas (entre `## Tarefas por fase` e `## Log`): achados por linha e
-/// contagem por fase.
-fn ler_tarefas(linhas: &[&str]) -> (Vec<Achado>, BTreeMap<String, Contagem>) {
+/// Achados por linha, contagem por fase e fases fechadas (chave e linha do título `### `).
+type Tarefas = (
+    Vec<Achado>,
+    BTreeMap<String, Contagem>,
+    Vec<(String, usize)>,
+);
+
+/// Lê as tabelas de tarefas (entre `## Tarefas por fase` e `## Log`).
+fn ler_tarefas(linhas: &[&str]) -> Tarefas {
     let mut achados = Vec::new();
     let mut contagens: BTreeMap<String, Contagem> = BTreeMap::new();
+    let mut fechadas: Vec<(String, usize)> = Vec::new();
     let mut dentro = false;
     let mut fase = String::new();
+    let mut linha_do_titulo = 0usize;
     let mut cabecalho: Option<Vec<String>> = None;
+    let mut tem_verde = false;
+    let mut aberta = false;
     for (i, linha) in linhas.iter().enumerate() {
         if linha.starts_with("## ") {
             dentro = linha.starts_with("## Tarefas por fase");
@@ -270,7 +283,13 @@ fn ler_tarefas(linhas: &[&str]) -> (Vec<Achado>, BTreeMap<String, Contagem>) {
             continue;
         }
         if let Some(titulo) = linha.strip_prefix("### ") {
+            if tem_verde && !aberta {
+                fechadas.push((fase.clone(), linha_do_titulo));
+            }
             fase = chave_da_fase(titulo);
+            linha_do_titulo = i + 1;
+            tem_verde = false;
+            aberta = false;
             cabecalho = None;
             continue;
         }
@@ -292,14 +311,27 @@ fn ler_tarefas(linhas: &[&str]) -> (Vec<Achado>, BTreeMap<String, Contagem>) {
         let conta = contagens.entry(fase.clone()).or_default();
         conta.total += 1;
         match cel.get(status).map(|c| simbolo(c)) {
-            Some("✅") => conta.verde += 1,
-            Some("🟡") => conta.amarelo += 1,
-            Some("⬜") => conta.branco += 1,
-            _ => {}
+            Some("✅") => {
+                conta.verde += 1;
+                tem_verde = true;
+            }
+            Some("🟡") => {
+                conta.amarelo += 1;
+                aberta = true;
+            }
+            Some("⬜") => {
+                conta.branco += 1;
+                aberta = true;
+            }
+            Some("➖") => {}
+            _ => aberta = true,
         }
         achados.extend(conferir_tarefa(i + 1, cab, &cel));
     }
-    (achados, contagens)
+    if tem_verde && !aberta {
+        fechadas.push((fase, linha_do_titulo));
+    }
+    (achados, contagens, fechadas)
 }
 
 /// Linha de dado da tabela `## Resumo por fase`.
@@ -433,12 +465,66 @@ fn conferir_resumo(linhas: &[&str], contagens: &BTreeMap<String, Contagem>) -> V
 }
 
 /// Confere o texto inteiro do TRACKRECORD; achados em ordem de linha.
-pub(crate) fn conferir(texto: &str) -> Vec<Achado> {
+pub(crate) fn conferir(texto: &str, arquivos: &BTreeSet<String>) -> Vec<Achado> {
     let linhas: Vec<&str> = texto.lines().collect();
-    let (mut achados, contagens) = ler_tarefas(&linhas);
+    let (mut achados, contagens, fechadas) = ler_tarefas(&linhas);
     achados.extend(conferir_resumo(&linhas, &contagens));
+    achados.extend(conferir_provas(&fechadas, arquivos));
     achados.sort_by_key(|a| a.linha);
     achados
+}
+
+/// Fase fechada precisa dos dois documentos: auditoria em `evals/audits/` e resumo de
+/// entrega em `docs/handoffs/`. `arquivos` são os nomes dos arquivos das duas pastas.
+fn conferir_provas(fechadas: &[(String, usize)], arquivos: &BTreeSet<String>) -> Vec<Achado> {
+    let mut achados = Vec::new();
+    for (chave, linha) in fechadas {
+        let Some(numero) = chave.strip_prefix('F') else {
+            continue;
+        };
+        if numero.is_empty() || !numero.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let minuscula = chave.to_lowercase();
+        let tem_auditoria = arquivos
+            .iter()
+            .any(|a| a.ends_with(".md") && a.starts_with(&format!("{minuscula}-audit")));
+        let handoff = format!("HANDOFF_{chave}.md");
+        let mut faltam: Vec<String> = Vec::new();
+        if !tem_auditoria {
+            faltam.push(format!("evals/audits/{minuscula}-audit*.md"));
+        }
+        if !arquivos.contains(&handoff) {
+            faltam.push(format!("docs/handoffs/{handoff}"));
+        }
+        if !faltam.is_empty() {
+            achados.push(Achado {
+                linha: *linha,
+                id: chave.clone(),
+                regra: Regra::FaseFechadaSemProva,
+                texto: format!("fase fechada sem {}", faltam.join(" e ")),
+            });
+        }
+    }
+    achados
+}
+
+/// Nomes dos arquivos de `evals/audits/` e `docs/handoffs/`; pasta ausente vale vazio.
+fn nomes_das_pastas(raiz: &Path) -> Result<BTreeSet<String>> {
+    let mut nomes = BTreeSet::new();
+    for pasta in ["evals/audits", "docs/handoffs"] {
+        let caminho = raiz.join(pasta);
+        if !caminho.exists() {
+            continue;
+        }
+        for entrada in fs::read_dir(&caminho).with_context(|| format!("lendo {pasta}"))? {
+            let entrada = entrada.with_context(|| format!("lendo {pasta}"))?;
+            if let Some(nome) = entrada.file_name().to_str() {
+                nomes.insert(nome.to_string());
+            }
+        }
+    }
+    Ok(nomes)
 }
 
 fn linha_de_tabela(celulas: &[String]) -> String {
@@ -457,7 +543,7 @@ fn linha_de_tabela(celulas: &[String]) -> String {
 /// do resumo que mudam são reescritas; o resto fica byte a byte.
 pub(crate) fn gerar_resumo(texto: &str) -> String {
     let linhas: Vec<&str> = texto.lines().collect();
-    let (_, contagens) = ler_tarefas(&linhas);
+    let (_, contagens, _) = ler_tarefas(&linhas);
     let resumo = ler_resumo(&linhas);
     let fases = resumo.iter().filter(|r| r.chave != "Total");
     let soma = somar(fases.map(|r| contagens.get(&r.chave).copied().unwrap_or_default()));
@@ -554,7 +640,11 @@ fn conferir_repositorio(raiz: &Path) -> Result<(usize, Vec<String>)> {
     let base = fs::read_to_string(raiz.join(BASE)).unwrap_or_default();
     let linhas: Vec<&str> = texto.lines().collect();
     let tarefas = ler_tarefas(&linhas).1.values().map(|c| c.total).sum();
-    Ok((tarefas, falhas(&conferir(&texto), &ler_base(&base))))
+    let arquivos = nomes_das_pastas(raiz)?;
+    Ok((
+        tarefas,
+        falhas(&conferir(&texto, &arquivos), &ler_base(&base)),
+    ))
 }
 
 pub(crate) fn rodar(mut args: Vec<String>) -> Result<()> {
@@ -579,7 +669,8 @@ pub(crate) fn rodar(mut args: Vec<String>) -> Result<()> {
     if crate::chave(&mut args, "--base") {
         let texto =
             fs::read_to_string(raiz.join(ARQUIVO)).with_context(|| format!("lendo {ARQUIVO}"))?;
-        let chaves = chaves(&conferir(&texto));
+        let arquivos = nomes_das_pastas(&raiz)?;
+        let chaves = chaves(&conferir(&texto, &arquivos));
         let mut saida = CABECALHO.to_string();
         for c in &chaves {
             saida.push_str(c);
@@ -626,7 +717,10 @@ mod testes {
 ";
 
     fn regras(texto: &str) -> Vec<Regra> {
-        conferir(texto).into_iter().map(|a| a.regra).collect()
+        conferir(texto, &BTreeSet::new())
+            .into_iter()
+            .map(|a| a.regra)
+            .collect()
     }
 
     fn trocado(de: &str, para: &str) -> String {
@@ -706,18 +800,74 @@ mod testes {
 
     #[test]
     fn catraca_so_encolhe() {
-        let achados = conferir(&trocado("aceite:", "depois:"));
+        let achados = conferir(&trocado("aceite:", "depois:"), &BTreeSet::new());
         let base: BTreeSet<String> = ["1.2 amarelo-sem-local-ou-aceite".to_string()].into();
         assert_eq!(falhas(&achados, &base), Vec::<String>::new());
         assert_eq!(falhas(&achados, &BTreeSet::new()).len(), 1);
         assert_eq!(falhas(&[], &base).len(), 1, "exceção vencida também falha");
-        let quebrada = conferir(&trocado("| Um | ✅ |", "| Um | 🟢 |"));
+        let quebrada = conferir(&trocado("| Um | ✅ |", "| Um | 🟢 |"), &BTreeSet::new());
         let base: BTreeSet<String> = ["1.1 status-desconhecido".to_string()].into();
         let falhas = falhas(&quebrada, &base);
         assert!(
             falhas.iter().any(|f| f.contains("status-desconhecido")),
             "status inventado não entra na base: {falhas:?}"
         );
+    }
+
+    const F90: &str = "\
+## Resumo por fase
+
+| Fase | Tarefas | ✅ | 🟡 | ⬜ | Status | PRs |
+|---|---|---|---|---|---|---|
+| F90 Teste | 2 | 1 | 0 | 0 | 🔵 | #1 |
+| **Total** | **2** | **1** | **0** | **0** | | |
+
+## Tarefas por fase
+
+### F90 — Teste
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 90.1 | Um | ✅ | #1 | `crates/a/src/b.rs` | teste x verde |
+| 90.2 | Dois | ➖ | — | — | sem motivo |
+
+## Log
+";
+
+    #[test]
+    fn fase_fechada_sem_documentos_acusa() {
+        let achados = conferir(F90, &BTreeSet::new());
+        assert_eq!(achados.len(), 1);
+        assert_eq!(achados[0].regra, Regra::FaseFechadaSemProva);
+        assert_eq!(achados[0].id, "F90");
+        assert!(achados[0].texto.contains("evals/audits/f90-audit*.md"));
+        assert!(achados[0].texto.contains("docs/handoffs/HANDOFF_F90.md"));
+    }
+
+    #[test]
+    fn fase_fechada_com_um_documento_acusa_o_que_falta() {
+        let arquivos: BTreeSet<String> = ["f90-audit-v2.md".to_string()].into();
+        let achados = conferir(F90, &arquivos);
+        assert_eq!(achados.len(), 1);
+        assert!(achados[0].texto.contains("HANDOFF_F90.md"));
+        assert!(!achados[0].texto.contains("f90-audit"));
+    }
+
+    #[test]
+    fn fase_fechada_com_os_dois_documentos_passa() {
+        let arquivos: BTreeSet<String> =
+            ["f90-audit.md".to_string(), "HANDOFF_F90.md".to_string()].into();
+        assert_eq!(conferir(F90, &arquivos), Vec::<Achado>::new());
+    }
+
+    #[test]
+    fn fase_com_amarelo_nao_e_fechada() {
+        let t = F90.replace(
+            "| 90.2 | Dois | ➖ | — | — | sem motivo |",
+            "| 90.2 | Dois | 🟡 | #1 | `crates/a/src/c.rs` | aceite: rodar no PC |",
+        );
+        let t = gerar_resumo(&t);
+        assert_eq!(conferir(&t, &BTreeSet::new()), Vec::<Achado>::new());
     }
 
     #[test]

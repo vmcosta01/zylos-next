@@ -138,6 +138,7 @@ pub mod tipos;
 pub mod trajetorias;
 pub mod trava_teste;
 pub mod trechos;
+pub mod valores_secretos;
 pub mod verificador;
 pub mod worktree;
 
@@ -456,6 +457,7 @@ impl Execucao {
             aviso_circulo: None,
             aprovadas: Vec::new(),
             liberadas_revisor: Default::default(),
+            valores_secretos: Vec::new(),
             origem: None,
             pai_id: None,
             worktree: None,
@@ -737,6 +739,34 @@ impl Agente {
             (Some(c), true) => c.clone(),
             _ => self.cerebro.clone(),
         }
+    }
+
+    /// F79.3: resposta vazia ou cortada. Ordem fixa, uma vez cada: teto de saída maior, depois outro modelo.
+    /// Devolve se mudou algo.
+    fn reagir_ao_modelo(
+        &self,
+        e: &mut Execucao,
+        c: &Arc<dyn Cerebro>,
+        por: &str,
+        vez: u32,
+    ) -> bool {
+        let acao = match vez {
+            1 if c.aumentar_saida() => "teto_maior",
+            2 if c.trocar_modelo() => "outro_modelo",
+            _ => return false,
+        };
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({
+                "aviso": "reacao_modelo",
+                "por": por,
+                "acao": acao,
+                "provedor": c.provedor(),
+                "modelo": c.modelo(),
+            }),
+        );
+        e.fechar_passo(i);
+        true
     }
 
     /// F61.6: troca para o econômico quando o gasto chega perto do teto, uma vez, e anota no
@@ -1569,7 +1599,7 @@ impl Agente {
         let entrada = self.entrada_gancho(e, ev);
         if let Some(r) = self.disparar_gancho(e, entrada).await {
             if !r.contexto.is_empty() {
-                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+                inserir_contexto_de_gancho(&mut e.mensagens, &r.contexto.join("\n"));
             }
         }
     }
@@ -2454,7 +2484,7 @@ impl Agente {
                     p.detalhe = "O zylos parou no meio desta ação. Confirme para ela rodar de novo (pode repetir um envio).".into();
                     e.pedido = Some(p);
                 }
-                let chamadas = e.pendentes.clone();
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
             }
@@ -2513,7 +2543,8 @@ impl Agente {
                 );
                 e.fechar_passo(i);
                 e.pedido = Some(novo);
-                let chamadas = e.pendentes.clone();
+                valores_secretos::no_pedido(e);
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
                 return Ok(());
@@ -2881,6 +2912,8 @@ impl Agente {
         {
             e.resposta = Some(resumo::parcial(e));
         }
+        // F78.7: depois dos recibos, que conferem a chamada como o modelo a fez.
+        valores_secretos::na_execucao(e);
         self.guardar_experiencia(e).await;
         self.aprender_fatos_projeto(e).await;
         self.emitir(
@@ -3064,6 +3097,10 @@ impl Agente {
                 .filter(|d| !podadas.contains(&d.nome))
                 .cloned()
                 .collect();
+            economia::abrir_contexto_se_arquivado(
+                &mut e.categorias_abertas,
+                !e.arquivo_contexto.vazio(),
+            );
             let mut definicoes = economia::definicoes_da_volta(&ofertadas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
@@ -3187,7 +3224,17 @@ impl Agente {
                         && !compactou_por_falha
                     {
                         compactou_por_falha = true;
-                        let alvo = tokens_estimados(e) / 2;
+                        let mut alvo = tokens_estimados(e) / 2;
+                        if let zylos_pensar::linguas::ErroProvedor::Recusou { trecho, .. } = &erro {
+                            if let Some(limite) = zylos_pensar::falhas::limite_de_contexto(trecho) {
+                                if e.limites.max_tokens_contexto == 0
+                                    || limite < e.limites.max_tokens_contexto
+                                {
+                                    e.limites.max_tokens_contexto = limite;
+                                }
+                                alvo = alvo.min(limite as usize * 4 / 5);
+                            }
+                        }
                         if self.compactar_ate(e, alvo, None, "contexto_cheio").await > 0 {
                             continue;
                         }
@@ -3349,6 +3396,7 @@ impl Agente {
                 }
                 if truncadas < LIMITE_TRUNCADAS {
                     truncadas += 1;
+                    self.reagir_ao_modelo(e, &cerebro_volta, "cortada", truncadas);
                     e.mensagens.push(Mensagem::usuario(AVISO_TRUNCADA));
                     continue;
                 }
@@ -3373,8 +3421,9 @@ impl Agente {
                     partes: vec![Parte::texto("(sem resposta)")],
                     chamadas: vec![],
                 });
-                if vazias < LIMITE_VAZIAS {
-                    vazias += 1;
+                vazias += 1;
+                let reagiu = self.reagir_ao_modelo(e, &cerebro_volta, "vazia", vazias);
+                if vazias <= LIMITE_VAZIAS || reagiu {
                     e.mensagens.push(Mensagem::usuario(AVISO_VAZIA));
                     continue;
                 }
@@ -3413,7 +3462,8 @@ impl Agente {
                         e.pendentes = vec![chamada];
                         e.estado = EstadoExecucao::AguardandoAprovacao;
                         self.guardar_alvos(e);
-                        let chamadas = e.pendentes.clone();
+                        let chamadas =
+                            valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                         return self
                             .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                             .await;
@@ -3984,6 +4034,14 @@ impl Agente {
                 if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
                     motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
+                // Também quando a pessoa negar: a chamada fica no histórico do mesmo jeito.
+                if let Some(v) = self
+                    .ferramentas
+                    .valor_secreto(&c.nome, &e.id, &c.argumentos)
+                    .await
+                {
+                    valores_secretos::juntar(&mut e.valores_secretos, v);
+                }
             }
             self.julgar_arriscadas(
                 e,
@@ -4038,7 +4096,7 @@ impl Agente {
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
                 self.guardar_alvos(e);
-                let chamadas = e.pendentes.clone();
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
@@ -4056,11 +4114,12 @@ impl Agente {
             if !pedem.is_empty() {
                 e.previas = self.previas(e, &resposta.chamadas);
                 e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
+                valores_secretos::no_pedido(e);
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
                 self.guardar_alvos(e);
-                let chamadas = e.pendentes.clone();
+                let chamadas = valores_secretos::chamadas(&e.pendentes, &e.valores_secretos);
                 return self
                     .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
@@ -4794,6 +4853,9 @@ impl Agente {
         let ctx_ref = &ctx;
         let reaproveitadas = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
         let reaproveitadas_ref = &reaproveitadas;
+        // A página pode ter sido aberta nesta mesma volta: só agora dá para ver o campo.
+        let digitados = std::sync::Mutex::new(Vec::<String>::new());
+        let digitados_ref = &digitados;
         let resultados: Vec<(ChamadaFerramenta, Result<_, ErroFerramenta>, f64)> =
             stream::iter(chamadas.into_iter().map(|c| async move {
                 let t = Instant::now();
@@ -4823,6 +4885,14 @@ impl Agente {
                             argumentos: barreira_memoria::antes(&c.nome, &c.argumentos, escopo),
                             ..c.clone()
                         };
+                        if let Some(v) = registro
+                            .valor_secreto(&copia.nome, &ctx_ref.id_execucao, &copia.argumentos)
+                            .await
+                        {
+                            if let Ok(mut l) = digitados_ref.lock() {
+                                l.push(v);
+                            }
+                        }
                         // Progresso ao vivo: cada aviso da ferramenta vira evento enquanto
                         // ela roda; o canal fecha quando o contexto da chamada some.
                         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -4858,6 +4928,10 @@ impl Agente {
             .buffered(paralelas)
             .collect()
             .await;
+
+        for v in digitados.into_inner().unwrap_or_default() {
+            valores_secretos::juntar(&mut e.valores_secretos, v);
+        }
 
         let mut cancelada = false;
         // F56.16: volta só de leitura que não traz nada novo conta para parar a busca.
@@ -7020,6 +7094,18 @@ fn resumo(partes: &[Parte]) -> String {
     r
 }
 
+/// Contexto de gancho (`inicio_turno`, compactação) entra ANTES do pedido mais novo, marcado
+/// como contexto: no fim, o modelo tomava o texto do gancho pelo pedido (um mod que conta
+/// eventos fez o Sonnet responder "12" a "quanto é 3+3"; aceite com modelo real).
+pub(crate) fn inserir_contexto_de_gancho(mensagens: &mut Vec<Mensagem>, texto: &str) {
+    let nota = Mensagem::usuario(format!("[contexto de um gancho; não é o pedido]\n{texto}"));
+    if matches!(mensagens.last(), Some(Mensagem::Usuario { .. })) {
+        mensagens.insert(mensagens.len() - 1, nota);
+    } else {
+        mensagens.push(nota);
+    }
+}
+
 #[cfg(test)]
 mod testes_leitura {
     use super::*;
@@ -7045,6 +7131,25 @@ mod testes_leitura {
         let reg = Registro::default();
         let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
         assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn contexto_de_gancho_vai_antes_do_pedido() {
+        let mut m = vec![Mensagem::usuario("quanto é 3+3?")];
+        super::inserir_contexto_de_gancho(&mut m, "eventos vistos: 12");
+        let textos: Vec<String> = m
+            .iter()
+            .map(|x| match x {
+                Mensagem::Usuario { partes } => match &partes[0] {
+                    Parte::Texto { texto } => texto.clone(),
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            })
+            .collect();
+        assert!(textos[0].contains("eventos vistos: 12"));
+        assert!(textos[0].starts_with("[contexto de um gancho"));
+        assert_eq!(textos[1], "quanto é 3+3?");
     }
 
     /// Aceite com modelo real: na pasta real o gateway põe `terminal` em `sempre`; o comando

@@ -133,6 +133,8 @@ pub async fn fetch_bots() -> Result<Vec<BotEntry>, String> {
 #[derive(Clone, Copy)]
 pub struct ChatCtx {
     pub selected_bot: RwSignal<Option<String>>,
+    /// Hora (ms) da mensagem a mostrar quando a conversa carregar (79.9).
+    pub ir_para: RwSignal<Option<u64>>,
     pub bots: RwSignal<Vec<BotEntry>>,
     /// Enquanto a lista não chegou (a tela mostra "carregando", não "nenhum bot").
     pub bots_loading: RwSignal<bool>,
@@ -145,6 +147,7 @@ pub fn provide_chat() -> ChatCtx {
     let live = crate::agent_state::use_agent_states();
     let ctx = ChatCtx {
         selected_bot: RwSignal::new(None),
+        ir_para: RwSignal::new(None),
         bots: RwSignal::new(Vec::new()),
         bots_loading: RwSignal::new(true),
         bots_error: RwSignal::new(None),
@@ -536,6 +539,9 @@ pub fn ChatPanel() -> impl IntoView {
     let selected_bot = shared
         .map(|c| c.selected_bot)
         .unwrap_or_else(|| RwSignal::new(None::<String>));
+    let ir_para = shared
+        .map(|c| c.ir_para)
+        .unwrap_or_else(|| RwSignal::new(None));
     let input_text = RwSignal::new(String::new());
     let bots = shared
         .map(|c| c.bots)
@@ -868,6 +874,17 @@ pub fn ChatPanel() -> impl IntoView {
         });
         if pausa {
             rolagem_da_lista.update_value(|r| r.seguir = crate::lista_virtual::Seguir::Fim);
+        }
+        // 79.9: a mensagem achada na busca vai para o topo, mesmo fora da parte desenhada.
+        let achada = ir_para.get_untracked().and_then(|ms| {
+            let item = messages.with_untracked(|m| m.iter().position(|x| x.timestamp_ms == ms))?;
+            Some((ms, item))
+        });
+        if let Some((ms, item)) = achada {
+            ir_para.set(None);
+            rolagem_da_lista.update_value(|r| r.seguir = crate::lista_virtual::Seguir::Livre);
+            ancora.set_value(Some(crate::lista_virtual::Ancora { item, dentro: 0.0 }));
+            crate::rolar_ate::rolar_ate(format!("chat-msg-{ms}"));
         }
         // A resposta crescendo também mexe nas alturas.
         let _ = live.with(|l| l.as_ref().map(|l| (l.texto.len(), l.ferramentas.len())));
@@ -1363,6 +1380,7 @@ pub fn ChatPanel() -> impl IntoView {
                         let (ini, fim, antes, depois) = faixa(janela.get(), total);
                         let itens = msgs.iter().enumerate().skip(ini).take(fim - ini).map(|(i, msg)| {
                             let content = msg.content.clone();
+                            let ancora_dom = format!("chat-msg-{}", msg.timestamp_ms);
                             let item = match msg.role {
                                 MessageRole::User => {
                                     let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
@@ -1413,7 +1431,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     } else {
                                         let texto = content.clone();
                                         view! {
-                                            <div class="chat2-msg chat2-usuario">
+                                            <div class="chat2-msg chat2-usuario" id=ancora_dom>
                                                 <div class="chat2-balao">{content}</div>
                                                 {(!loading).then(|| view! {
                                                     <div class="message-actions">
@@ -1427,7 +1445,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     }
                                 }
                                 MessageRole::System => view! {
-                                    <div class="chat2-msg chat2-sistema">{content}</div>
+                                    <div class="chat2-msg chat2-sistema" id=ancora_dom>{content}</div>
                                 }.into_any(),
                                 MessageRole::Bot => {
                                     let html = markdown_seguro(&content);
@@ -1440,7 +1458,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     let manter_i = super::versoes::guardadas_antes(&msgs, i);
                                     let ultima = !loading && i + 1 == total;
                                     view! {
-                                        <div class="chat2-msg chat2-agente">
+                                        <div class="chat2-msg chat2-agente" id=ancora_dom>
                                             <div class="chat2-autor">
                                                 <span class="chat2-avatar">{ini}</span>{bot_display.clone()}
                                                 {modelo.map(|m| view! { <span class="message-model">{m}</span> })}

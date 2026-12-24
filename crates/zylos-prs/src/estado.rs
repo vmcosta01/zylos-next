@@ -112,6 +112,12 @@ pub struct Estado {
     /// 51.6: vida de cada PR na fila de revisão (abertura, 1º comentário, fila, rodadas).
     #[serde(default)]
     pub medidas: BTreeMap<u64, crate::auditavel::Medida>,
+    /// 79.2: CI parado na fila sem começar, por chave `"{sha}:{execucao}"`.
+    #[serde(default)]
+    pub ci_parado: BTreeMap<String, crate::ci_parado::Parado>,
+    /// 79.2: `"{sha}:{execucao}"` de execuções que a fila cancelou por prazo e vai repetir uma vez.
+    #[serde(default)]
+    pub canceladas: BTreeSet<String>,
 }
 
 impl Estado {

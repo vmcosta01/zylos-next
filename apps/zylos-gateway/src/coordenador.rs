@@ -29,6 +29,7 @@ use dashmap::DashMap;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 use zylos_agente::{Decisao, EstadoExecucao, EventoAgente, Execucao, LimitesPedidos, Observador};
+use zylos_empresa::duplicado::{procurar, Duplicado, Onde, Trabalho};
 use zylos_empresa::projeto::{
     checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa, pedido_de_revisao,
     pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
@@ -2370,6 +2371,9 @@ enum Acao {
     SugerirConector,
     Registrar,
     BuscarRegistro,
+    PedirAPessoa,
+    Pendencias,
+    ConcluirPendencia,
     Reagir,
     EditarMensagem,
     Anexar,
@@ -2565,6 +2569,9 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
         def_sugerir_conector(),
         def_registrar(),
         def_buscar_registro(),
+        def_pedir_a_pessoa(),
+        def_pendencias(),
+        def_concluir_pendencia(),
     ];
     let mut v = montar_ferramentas(p, Some(id), defs);
     // Conversa presa a um aparelho: as ferramentas mobile.* agem nele (só valem se o bot da
@@ -2618,6 +2625,60 @@ fn def_buscar_registro() -> DefFerramenta {
             "additionalProperties": false
         }),
         Efeito::Leitura,
+    )
+}
+
+/// F79.7: o que só a pessoa pode fazer, sem notificar ninguém.
+fn def_pedir_a_pessoa() -> DefFerramenta {
+    (
+        Acao::PedirAPessoa,
+        "projeto.pedir_a_pessoa",
+        "Registra o que só a pessoa pode fazer com as próprias mãos ou contas (ex.: aprovar um deploy, confirmar um pagamento). Não é para dúvida nem decisão: use projeto.registrar ou um cartão para isso. Não avisa ninguém: fica na caixa do projeto e aparece quando a pessoa pedir. Siga com o que não depende disso.",
+        json!({
+            "type": "object",
+            "properties": {
+                "pedido": {"type": "string", "minLength": 1, "maxLength": zylos_empresa::pendencias::MAX_PEDIDO},
+                "destrava": {"type": "string", "minLength": 1, "maxLength": zylos_empresa::pendencias::MAX_DESTRAVA}
+            },
+            "required": ["pedido", "destrava"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
+/// F79.7: a caixa do que espera a pessoa.
+fn def_pendencias() -> DefFerramenta {
+    (
+        Acao::Pendencias,
+        "projeto.pendencias",
+        "Lista o que só a pessoa pode fazer neste projeto. Por padrão só as abertas; passe todas=true para incluir as já feitas. Use quando a pessoa perguntar o que falta ela fazer.",
+        json!({
+            "type": "object",
+            "properties": {
+                "todas": {"type": "boolean"}
+            },
+            "additionalProperties": false
+        }),
+        Efeito::Leitura,
+    )
+}
+
+/// F79.7: marca uma pendência como feita.
+fn def_concluir_pendencia() -> DefFerramenta {
+    (
+        Acao::ConcluirPendencia,
+        "projeto.concluir_pendencia",
+        "Marca uma pendência como feita, quando a pessoa disser que fez. Use o id devolvido por projeto.pendencias.",
+        json!({
+            "type": "object",
+            "properties": {
+                "pendencia": {"type": "integer", "minimum": 1}
+            },
+            "required": ["pendencia"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
     )
 }
 
@@ -2741,6 +2802,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
                     "modelo": modelo_arg(),
                     "esforco": esforco_arg(),
+                    "mesmo_assim": {"type": "integer", "minimum": 1, "description": "número do cartão em que a pessoa escolheu abrir outra conversa para um trabalho que já existe"},
                     "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
                 },
                 "required": ["titulo", "tarefa"],
@@ -2950,6 +3012,9 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_publicar_artefato(),
         def_registrar(),
         def_buscar_registro(),
+        def_pedir_a_pessoa(),
+        def_pendencias(),
+        def_concluir_pendencia(),
         (
             Acao::DividirLote,
             "projeto.dividir_lote",
@@ -3084,6 +3149,14 @@ fn conversa_de(a: &Value) -> Result<u64, ErroFerramenta> {
 }
 
 impl FerramentaProjeto {
+    /// Quem está chamando: a conversa ou o coordenador.
+    fn autor(&self) -> Autor {
+        match self.de {
+            Some(tarefa) => Autor::Conversa { tarefa },
+            None => Autor::Coordenador,
+        }
+    }
+
     /// O conteúdo de `conteudo` (texto) ou de `de_arquivo` (relativo à pasta de trabalho da
     /// conversa, sem sair dela), para projeto.anexar e projeto.publicar_artefato.
     async fn conteudo_ou_arquivo(
@@ -3173,10 +3246,18 @@ impl FerramentaProjeto {
         let p = &self.p;
         match self.acao {
             Acao::AbrirConversa => {
+                let titulo = texto_arg(&a, "titulo");
+                let tarefa = texto_arg(&a, "tarefa");
+                if let Some(dup) = ja_existe(p, titulo, tarefa).await {
+                    let Some(n) = a["mesmo_assim"].as_u64() else {
+                        return recusar_duplicado(p, &dup, titulo).await;
+                    };
+                    conferir_mesmo_assim(p, n, &pergunta_duplicado(&dup, titulo))?;
+                }
                 let t = abrir_conversa(
                     p,
-                    texto_arg(&a, "titulo"),
-                    texto_arg(&a, "tarefa"),
+                    titulo,
+                    tarefa,
                     a["cargo"].as_str(),
                     a["aparelho"].as_str(),
                     AjusteConversa::dos_argumentos(&a),
@@ -3608,13 +3689,9 @@ impl FerramentaProjeto {
                     .as_array()
                     .map(|l| l.iter().filter_map(Value::as_u64).collect())
                     .unwrap_or_default();
-                let autor = match self.de {
-                    Some(t) => Autor::Conversa { tarefa: t },
-                    None => Autor::Coordenador,
-                };
                 let r = p
                     .loja()
-                    .registrar(&p.nome, tipo, autor, texto_arg(&a, "texto"), refs)
+                    .registrar(&p.nome, tipo, self.autor(), texto_arg(&a, "texto"), refs)
                     .map_err(ErroFerramenta::falhou)?;
                 Ok(Saida::texto(format!("Anotado: {}", r.linha())).com_dados(json!({"id": r.id})))
             }
@@ -3636,6 +3713,43 @@ impl FerramentaProjeto {
                 }
                 let linhas: Vec<String> = achados.iter().map(|r| r.linha()).collect();
                 Ok(Saida::texto(linhas.join("\n")))
+            }
+            Acao::PedirAPessoa => {
+                let nova = p
+                    .loja()
+                    .pedir_a_pessoa(
+                        &p.nome,
+                        self.autor(),
+                        texto_arg(&a, "pedido"),
+                        texto_arg(&a, "destrava"),
+                    )
+                    .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!("Registrado: {}", nova.linha()))
+                    .com_dados(json!({"id": nova.id})))
+            }
+            Acao::Pendencias => {
+                let todas = a["todas"].as_bool().unwrap_or(false);
+                let linhas: Vec<String> = p
+                    .loja()
+                    .pendencias(&p.nome)
+                    .iter()
+                    .filter(|x| todas || x.feito_em.is_none())
+                    .map(|x| x.linha())
+                    .collect();
+                if linhas.is_empty() {
+                    return Ok(Saida::texto("Nada esperando a pessoa neste projeto."));
+                }
+                Ok(Saida::texto(linhas.join("\n")))
+            }
+            Acao::ConcluirPendencia => {
+                let id = a["pendencia"].as_u64().ok_or_else(|| {
+                    ErroFerramenta::ArgumentosInvalidos("pendencia é obrigatória".into())
+                })?;
+                let feita = p
+                    .loja()
+                    .concluir_pendencia(&p.nome, id, self.autor())
+                    .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!("Feito: {}", feita.linha())))
             }
             Acao::Perfil | Acao::Aparelhos => unreachable!("tratada em executar"),
             Acao::ProporMemoria => {
@@ -3959,6 +4073,139 @@ async fn mudar_situacao(
     };
     publicar_conversa(p, &t);
     Ok(t)
+}
+
+/// Como mostrar o trabalho que já existe.
+fn nome_do_existente(dup: &Duplicado) -> String {
+    match &dup.onde {
+        Onde::Conversa(n) => format!("a conversa #{n} («{}»)", dup.titulo),
+        Onde::Pr { numero, .. } => format!("o PR #{numero} («{}»)", dup.titulo),
+    }
+}
+
+/// A pergunta do cartão de duplicado, para o pedido novo e para o existente.
+fn pergunta_duplicado(dup: &Duplicado, novo_titulo: &str) -> String {
+    format!(
+        "Já existe {} para isto: abrir outra «{novo_titulo}»?",
+        nome_do_existente(dup)
+    )
+}
+
+/// Não abre a conversa: mostra o que já existe e deixa a pessoa decidir num cartão.
+async fn recusar_duplicado(
+    p: &Projeto,
+    dup: &Duplicado,
+    novo_titulo: &str,
+) -> Result<Saida, ErroFerramenta> {
+    let cartao = cartao_duplicado(p, &pergunta_duplicado(dup, novo_titulo), dup).await?;
+    let (conversa, pr) = match &dup.onde {
+        Onde::Conversa(n) => (Some(*n), None),
+        Onde::Pr { numero, .. } => (None, Some(*numero)),
+    };
+    let texto = format!(
+        "Não abri a conversa: já existe {} para isto. Motivo: {}. Cartão #{cartao} aberto para a \
+         pessoa decidir. Se ela escolher abrir outra, chame de novo com mesmo_assim: {cartao}; se \
+         escolher continuar, use projeto.mensagem_conversa na conversa que já existe.",
+        nome_do_existente(dup),
+        dup.motivo
+    );
+    Ok(Saida::texto(texto)
+        .com_dados(json!({"duplicado": true, "cartao": cartao, "conversa": conversa, "pr": pr})))
+}
+
+/// Abre o cartão de duplicado, reaproveitando um aberto com a mesma pergunta.
+async fn cartao_duplicado(
+    p: &Projeto,
+    pergunta: &str,
+    dup: &Duplicado,
+) -> Result<u64, ErroFerramenta> {
+    let loja = p.loja();
+    let cartoes = loja.cartoes(&p.nome);
+    if let Some(c) = cartoes
+        .abertos(None)
+        .into_iter()
+        .find(|c| c.pergunta == pergunta)
+    {
+        return Ok(c.id);
+    }
+    abrir_cartao(
+        p,
+        CartaoNovo {
+            pergunta: pergunta.to_string(),
+            opcoes: vec![
+                Opcao {
+                    rotulo: "Continuar na que já existe".into(),
+                    consequencia: "Não abre conversa nova; o trabalho segue na que já existe."
+                        .into(),
+                },
+                Opcao {
+                    rotulo: "Abrir outra mesmo assim".into(),
+                    consequencia: "Abre uma conversa nova para o mesmo trabalho.".into(),
+                },
+            ],
+            recomendada: 0,
+            motivo: dup.motivo.clone(),
+            tarefa: None,
+            sem_volta: false,
+        },
+    )
+    .await
+    .map_err(ErroFerramenta::falhou)
+}
+
+/// Confere o `mesmo_assim`: o cartão é o deste pedido e a pessoa escolheu abrir outra.
+fn conferir_mesmo_assim(p: &Projeto, n: u64, pergunta: &str) -> Result<(), ErroFerramenta> {
+    let cartoes = p.loja().cartoes(&p.nome);
+    let Some(cartao) = cartoes.cartao(n).filter(|c| c.pergunta == pergunta) else {
+        return Err(ErroFerramenta::falhou(format!(
+            "o cartão #{n} não é o deste pedido"
+        )));
+    };
+    match cartao.escolha.as_ref().and_then(|e| e.opcao) {
+        Some(1) => Ok(()),
+        Some(_) => Err(ErroFerramenta::falhou(format!(
+            "no cartão #{n} a pessoa escolheu continuar na que já existe"
+        ))),
+        None => Err(ErroFerramenta::falhou(format!(
+            "a pessoa ainda não decidiu o cartão #{n}"
+        ))),
+    }
+}
+
+/// Os trabalhos que já existem: conversas abertas do quadro e PRs abertos das tarefas.
+async fn existentes(p: &Projeto) -> Vec<Trabalho> {
+    let loja = p.loja();
+    let quadro = loja.quadro(&p.nome);
+    let mut saida = Vec::new();
+    for t in &quadro.tarefas {
+        if estado_conversa(t, Espera::default()).em_aberto() {
+            saida.push(Trabalho {
+                onde: Onde::Conversa(t.id),
+                titulo: t.titulo.clone(),
+                texto: t.descricao.clone(),
+            });
+        }
+    }
+    for t in &quadro.tarefas {
+        if let Some(pr) = &t.pr {
+            if matches!(pr.estado.as_str(), "aberto" | "rascunho" | "") {
+                saida.push(Trabalho {
+                    onde: Onde::Pr {
+                        numero: pr.numero,
+                        url: pr.url.clone(),
+                    },
+                    titulo: t.titulo.clone(),
+                    texto: t.descricao.clone(),
+                });
+            }
+        }
+    }
+    saida
+}
+
+/// Procura um duplicado para o pedido novo entre os trabalhos que já existem.
+async fn ja_existe(p: &Projeto, titulo: &str, tarefa: &str) -> Option<Duplicado> {
+    procurar(titulo, tarefa, &existentes(p).await)
 }
 
 /// Abre um cartão, põe no chat e avisa o SSE. Usado pela API e pelo coordenador.
@@ -4397,5 +4644,89 @@ mod tests {
         let regs = p.loja().registros("site");
         assert_eq!(regs[1].autor, Autor::Coordenador);
         assert_eq!(regs[1].refs, [1]);
+    }
+
+    #[tokio::test]
+    async fn abrir_conversa_avisa_duplicado() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        };
+        let precos = crate::precos::Precos::de_json(r#"{"modelos": {}}"#).unwrap();
+        let st = ExecucoesState::novo(cfg, precos, zylos_ferramentas::Registro::novo())
+            .com_empresas(d.path().join("empresas"));
+        let p = Projeto::novo(&st, &Identidade::local(), "site");
+        let loja = p.loja();
+        let empresa: zylos_empresa::Empresa = serde_json::from_value(json!({
+            "nome": "site",
+            "cargos": [
+                {"id": "chefe", "titulo": "Chefe", "bot": "chefe"},
+                {"id": "dev", "titulo": "Dev", "bot": "dev", "chefe": "chefe"},
+            ],
+        }))
+        .unwrap();
+        loja.gravar(&empresa).unwrap();
+        let mut quadro = loja.quadro("site");
+        let nova = TarefaNova {
+            titulo: "Implementar a 79.5".into(),
+            descricao: "avisar de trabalho duplicado".into(),
+            cargo: "dev".into(),
+            precisa_aprovacao: false,
+            depende_de: vec![],
+        };
+        let t = quadro.adicionar(&empresa, nova, None).unwrap();
+        loja.gravar_quadro("site", &quadro).unwrap();
+        let achar = |v: Vec<Arc<dyn Ferramenta>>, nome: &str| {
+            v.into_iter().find(|f| f.perfil().nome == nome).unwrap()
+        };
+        let ctx = Contexto::default();
+        let f = achar(ferramentas(&p), "projeto.abrir_conversa");
+        let r = f
+            .executar(
+                json!({"titulo": "F79.5: trabalho duplicado", "tarefa": "fazer o aviso"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let dados = r.dados.unwrap();
+        assert_eq!(dados["duplicado"], true);
+        assert_eq!(dados["conversa"], t);
+        let cartao_id = dados["cartao"].as_u64().unwrap();
+        let cartoes = loja.cartoes("site");
+        let cartao = cartoes.cartao(cartao_id).unwrap();
+        assert!(cartao.aberto());
+        assert_eq!(cartao.opcoes.len(), 2);
+        assert_eq!(cartao.recomendada, 0);
+        assert_eq!(loja.quadro("site").tarefas.len(), 1);
+        // A segunda chamada reaproveita o cartão.
+        let r2 = f
+            .executar(
+                json!({"titulo": "F79.5: trabalho duplicado", "tarefa": "fazer o aviso"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(r2.dados.unwrap()["cartao"], cartao_id);
+        assert_eq!(loja.cartoes("site").cartoes.len(), 1);
+        // mesmo_assim antes da escolha falha.
+        let insistir = json!({
+            "titulo": "F79.5: trabalho duplicado",
+            "tarefa": "fazer o aviso",
+            "mesmo_assim": cartao_id,
+        });
+        assert!(f.executar(insistir.clone(), &ctx).await.is_err());
+        assert_eq!(loja.quadro("site").tarefas.len(), 1);
+        // Com a opção "abrir mesmo assim" escolhida, o pedido passa da conferência.
+        let pergunta = cartao.pergunta.clone();
+        let mut cartoes = loja.cartoes("site");
+        cartoes
+            .escolher(cartao_id, 1, &Autor::Pessoa { nome: "ana".into() })
+            .unwrap();
+        loja.gravar_cartoes("site", &cartoes).unwrap();
+        conferir_mesmo_assim(&p, cartao_id, &pergunta).unwrap();
+        assert!(conferir_mesmo_assim(&p, cartao_id, "outra pergunta").is_err());
     }
 }
