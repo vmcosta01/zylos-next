@@ -5,12 +5,14 @@ use crate::especialistas::{CamadaMoe, Especialista};
 use crate::fusao_ple::{self, EstadoPle, PesosPle};
 use crate::gdn::{self, EstadoGdn, Layout, PesosGdn};
 use crate::hiperconexoes::{self, PesosHc};
+use crate::indexador::{CacheIndexador, PesosIndexador};
 use crate::operacoes::matvec;
 
 /// Bloco de mistura de tokens de uma camada.
 pub enum Mistura {
     Gdn(PesosGdn),
-    Atencao(PesosAtencao),
+    /// Atenção cheia; com indexador, vira QSA (esparsa depois de top_k + kpool).
+    Atencao(PesosAtencao, Option<PesosIndexador>),
 }
 
 /// Uma camada do tronco.
@@ -55,6 +57,7 @@ pub struct Estado {
     pub gdn: Vec<Option<EstadoGdn>>,
     pub kv: Vec<Option<CacheKv>>,
     pub ple: Vec<Option<EstadoPle>>,
+    pub indexador: Vec<Option<CacheIndexador>>,
 }
 
 /// Saída de um passo.
@@ -102,9 +105,16 @@ pub fn passo(
                     .expect("estado GDN ausente para a camada");
                 gdn::passo(p, estado, &cur)
             }
-            Mistura::Atencao(p) => {
+            Mistura::Atencao(p, None) => {
                 let cache = e.kv[idx].as_mut().expect("cache KV ausente para a camada");
                 atencao::passo(p, cache, &cur, posicao)
+            }
+            Mistura::Atencao(p, Some(pi)) => {
+                let cache = e.kv[idx].as_mut().expect("cache KV ausente para a camada");
+                let ci = e.indexador[idx]
+                    .as_mut()
+                    .expect("cache do indexador ausente para a camada");
+                atencao::passo_qsa(p, cache, pi, ci, &cur, posicao)
             }
         };
         hiperconexoes::combinar_saida(&mut res_hc, &saida, &inject, m.config.hc, m.config.dim);
@@ -286,7 +296,7 @@ impl Modelo {
             };
             let hc_atencao = pesos_hc(c, &mut s);
             let mistura = if i % 4 == 3 {
-                Mistura::Atencao(pesos_atencao(c, &mut s))
+                Mistura::Atencao(pesos_atencao(c, &mut s), None)
             } else {
                 Mistura::Gdn(pesos_gdn(c, &mut s))
             };
@@ -315,6 +325,7 @@ impl Estado {
         let mut gdn = Vec::with_capacity(m.camadas.len());
         let mut kv = Vec::with_capacity(m.camadas.len());
         let mut ple = Vec::with_capacity(m.camadas.len());
+        let mut indexador = Vec::with_capacity(m.camadas.len());
         for camada in &m.camadas {
             match &camada.mistura {
                 Mistura::Gdn(p) => {
@@ -325,10 +336,12 @@ impl Estado {
                         p.dv,
                     )));
                     kv.push(None);
+                    indexador.push(None);
                 }
-                Mistura::Atencao(_) => {
+                Mistura::Atencao(_, pi) => {
                     gdn.push(None);
                     kv.push(Some(CacheKv::novo()));
+                    indexador.push(pi.as_ref().map(|_| CacheIndexador::novo()));
                 }
             }
             ple.push(
@@ -338,7 +351,12 @@ impl Estado {
                     .map(|_| EstadoPle::novo(m.config.dim, m.config.hc, 4, 3)),
             );
         }
-        Estado { gdn, kv, ple }
+        Estado {
+            gdn,
+            kv,
+            ple,
+            indexador,
+        }
     }
 }
 
