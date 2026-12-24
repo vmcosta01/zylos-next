@@ -270,3 +270,43 @@ fn tudo_em_rust() {
         "exceções que não existem mais (apague de NAO_RUST_PERMITIDO): {sobrando:?}"
     );
 }
+
+/// ADR-F29-1 e ADR-F29-12: Kotlin só onde o Android não aceita outra coisa, arquivo por
+/// arquivo. Decisão (travas, PIN, rede) nunca vai para lá.
+const KOTLIN_PERMITIDO: &str =
+    "apps/zylos-celular/plugin-acessibilidade/android/src/main/java/dev/zylos/celular/";
+const KOTLIN_ARQUIVOS: [&str; 5] = [
+    "Plugin.kt",
+    "ServicoAcessibilidade.kt",
+    "ServicoPrimeiroPlano.kt",
+    "Teclado.kt",
+    "Botao.kt",
+];
+
+#[test]
+fn so_kotlin_permitido() {
+    let mut todos = Vec::new();
+    arquivos(&raiz(), &mut todos);
+    let mut fora = Vec::new();
+    let mut achados = std::collections::BTreeSet::new();
+    for rel in todos.iter().map(|p| relativo(p)) {
+        if !matches!(rel.rsplit('.').next(), Some("kt" | "java" | "swift")) {
+            continue;
+        }
+        match rel
+            .strip_prefix(KOTLIN_PERMITIDO)
+            .filter(|n| KOTLIN_ARQUIVOS.contains(n))
+        {
+            Some(n) => {
+                achados.insert(n.to_string());
+            }
+            None => fora.push(rel),
+        }
+    }
+    assert!(fora.is_empty(), "código nativo fora da exceção: {fora:?}");
+    assert_eq!(
+        achados.len(),
+        KOTLIN_ARQUIVOS.len(),
+        "exceção que não existe mais (apague de KOTLIN_ARQUIVOS); achei {achados:?}"
+    );
+}
