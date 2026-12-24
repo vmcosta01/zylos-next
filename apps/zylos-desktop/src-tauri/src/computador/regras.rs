@@ -19,7 +19,7 @@ pub struct ControleComputador {
     /// Desligado de fábrica: o gateway nem recebe as ferramentas.
     pub ligado: bool,
     /// Bot → aplicativos que ele pode usar (nome do executável ou do app, sem diferença de
-    /// maiúsculas e sem `.exe`: `notepad`, `excel`, `firefox`).
+    /// maiúsculas e sem `.exe`: `notepad`, `excel`, `word`, `firefox`).
     pub apps_por_bot: BTreeMap<String, Vec<String>>,
     /// Pedaços de título que bloqueiam a janela (sem diferença de maiúsculas e acentos).
     pub titulos_bloqueados: Vec<String>,
@@ -88,7 +88,11 @@ impl Default for ControleComputador {
 pub struct Janela {
     pub id: u32,
     pub pid: u32,
+    /// Nome que o sistema mostra. No Windows é a descrição do arquivo ("Microsoft Excel",
+    /// "Bloco de notas"), que muda com o idioma.
     pub app: String,
+    /// Nome do arquivo do executável, sem a pasta (`EXCEL.EXE`). Vazio quando o sistema não diz.
+    pub programa: String,
     pub titulo: String,
     pub x: i32,
     pub y: i32,
@@ -101,6 +105,16 @@ pub struct Janela {
 }
 
 impl Janela {
+    /// O nome do app para as recusas, com o do executável quando os dois são diferentes: é o
+    /// que a pessoa precisa escrever na lista de liberados.
+    fn nome_completo(&self) -> String {
+        if self.programa.is_empty() || normalizar(&self.programa) == normalizar(&self.app) {
+            format!("\"{}\"", self.app)
+        } else {
+            format!("\"{}\" ({})", self.app, self.programa)
+        }
+    }
+
     pub fn contem(&self, x: i32, y: i32) -> bool {
         !self.minimizada
             && x >= self.x
@@ -138,15 +152,22 @@ fn contem_palavra(texto: &str, pedaco: &str) -> bool {
     })
 }
 
-/// O app da janela casa com algum nome da lista? (igual, ou o nome do app começa com ele:
-/// `notepad` libera `notepad` e `Notepad.exe`; `excel` libera `EXCEL`).
-fn app_casa(app: &str, lista: &[String]) -> bool {
-    let a = normalizar(app);
-    !a.is_empty()
-        && lista
-            .iter()
-            .map(|l| normalizar(l))
-            .any(|l| !l.is_empty() && (a == l || a.starts_with(&l)))
+/// Fabricantes que abrem a descrição do programa no Windows ("Microsoft Word").
+const FABRICANTES: &[&str] = &["microsoft ", "google ", "mozilla ", "adobe "];
+
+/// O app da janela casa com algum nome da lista? Vale o nome do executável, igual (`excel`
+/// libera `EXCEL.EXE`), ou o começo do nome do app, com ou sem o fabricante (`notepad` libera
+/// `Notepad`; `word` libera "Microsoft Word", cujo executável é `WINWORD.EXE`).
+fn app_casa(j: &Janela, lista: &[String]) -> bool {
+    let programa = normalizar(&j.programa);
+    let app = normalizar(&j.app);
+    let sem_fabricante = FABRICANTES
+        .iter()
+        .find_map(|f| app.strip_prefix(f))
+        .unwrap_or(&app);
+    lista.iter().map(|l| normalizar(l)).any(|l| {
+        !l.is_empty() && (programa == l || app.starts_with(&l) || sem_fabricante.starts_with(&l))
+    })
 }
 
 impl ControleComputador {
@@ -174,10 +195,10 @@ impl ControleComputador {
                 j.titulo
             ));
         }
-        if !app_casa(&j.app, self.apps_do_bot(bot)) {
+        if !app_casa(j, self.apps_do_bot(bot)) {
             return Err(format!(
-                "o aplicativo \"{}\" não está liberado para o bot {bot} (Preferências → Controle do computador)",
-                j.app
+                "o aplicativo {} não está liberado para o bot {bot} (Preferências → Controle do computador)",
+                j.nome_completo()
             ));
         }
         Ok(())
@@ -318,6 +339,7 @@ mod tests {
             id: 1,
             pid: 100,
             app: app.into(),
+            programa: String::new(),
             titulo: titulo.into(),
             x: 0,
             y: 0,
@@ -383,6 +405,50 @@ mod tests {
             .alvo("escritor", &z, 1)
             .unwrap_err()
             .contains("próprio Zylos"));
+    }
+
+    /// Defeito 128: no Windows o nome do app é a descrição do arquivo, que não é o nome que a
+    /// tela pede.
+    #[test]
+    fn o_nome_do_executavel_libera_o_app_no_windows() {
+        let r = regras();
+        let com = |app: &str, programa: &str| {
+            let mut j = janela(app, "Pasta1");
+            j.programa = programa.into();
+            j
+        };
+        for (app, programa) in [
+            ("Microsoft Excel", "EXCEL.EXE"),
+            ("Bloco de notas", "notepad.exe"),
+            // Sem o executável, o fabricante não atrapalha.
+            ("Microsoft Excel", ""),
+        ] {
+            assert!(r.alvo("escritor", &com(app, programa), 1).is_ok(), "{app}");
+        }
+        // O executável tem de ser igual, não só começar parecido.
+        for (app, programa) in [
+            ("Outro editor", "notepad2.exe"),
+            ("Windows PowerShell", "powershell.exe"),
+            ("Microsoft Word", "WINWORD.EXE"),
+        ] {
+            assert!(r.alvo("escritor", &com(app, programa), 1).is_err(), "{app}");
+        }
+        // A recusa diz o nome que a pessoa pode escrever na lista.
+        let e = r
+            .alvo("escritor", &com("Microsoft Word", "WINWORD.EXE"), 1)
+            .unwrap_err();
+        assert!(e.contains("\"Microsoft Word\" (WINWORD.EXE)"), "{e}");
+        // "word" é como a pessoa chama; o executável é outro.
+        let mut w = regras();
+        w.apps_por_bot
+            .insert("escritor".into(), vec!["word".into()]);
+        assert!(w
+            .alvo("escritor", &com("Microsoft Word", "WINWORD.EXE"), 1)
+            .is_ok());
+        // Título bloqueado continua bloqueado mesmo com o executável liberado.
+        let mut b = com("Microsoft Excel", "EXCEL.EXE");
+        b.titulo = "senhas - senha.xlsx".into();
+        assert!(r.alvo("escritor", &b, 1).unwrap_err().contains("bloqueada"));
     }
 
     #[test]
