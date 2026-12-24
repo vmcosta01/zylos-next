@@ -1,0 +1,26 @@
+# Fase 3 do nosso Qwen4: o motor em Rust (F81.4, F81.8, 68.4, 68.5)
+
+Plano aprovado: [`plano-qwen4-conselho-2026-12-23.md`](plano-qwen4-conselho-2026-12-23.md), Fase 3.
+Entrega da fase: motor Rust rodando o Qwen4 em 4 bits no PC, com trava de um processo por vez. A placa começa
+desligada; se falhar, o motor passa para a CPU e não tenta de novo até reiniciar. Especialistas pouco usados vêm
+do SSD sob demanda (é o padrão). CPU com `maddubs` (AVX2); o i5-13420H não tem AVX-512 VNNI.
+
+Régua (medições de 24/12, llama.cpp b13494, QUASAR Q4_K_M): 22 tokens/s com a placa, 10 só na CPU,
+75,6 s até a 1ª palavra com 16 mil tokens. Juízes: o gabarito (Fase 1) e os alarmes (Fase 2).
+
+Cada tarefa: rascunho na GhostCLI (GPTAstra), revisão por outro modelo (Opus 5.5), testes antes de seguir.
+
+| # | Tarefa | Aceite | Estado |
+|---|--------|--------|--------|
+| 1 | `zylos-motor::gguf`: leitor de GGUF v3 (cabeçalho, metadados, índice de tensores, alinhamento), lendo por posição no arquivo, sem carregar tudo. | arquivo sintético escrito no próprio teste é lido de volta; arquivo truncado dá erro, não pânico | rascunho pedido |
+| 2 | `zylos-motor::armario` (68.4 + 81.8): nosso arquivo de especialistas, um bloco contínuo por especialista, manifesto com versão, posição, tamanho e SHA-256; gravação em arquivo provisório e troca numa única operação; ao abrir, confere versão e os primeiros e últimos 4 KB de cada parte. | gravação interrompida no começo, no meio, no fim e na troca sempre deixa um arquivo que passa no SHA-256 | rascunho pedido |
+| 3 | `zylos-motor::quant`: desempacotar Q4_K, Q6_K e Q8_0 (referência escalar) e produto matriz-vetor Q4_K × Q8_K com AVX2 (`maddubs`), com caminho escalar de reserva. | AVX2 igual ao escalar; escalar igual ao desempacotado em f32 com erro ≤ 1e-5 | a fazer |
+| 4 | `zylos-motor::cache` (68.5): cache de especialistas por camada com orçamento de RAM, LRU, contagem de acertos; leitura do armário sob demanda. | orçamento nunca estourado; taxa de acerto medida em sequência sintética | a fazer |
+| 5 | `zylos-motor::placa` (81.4): planejador do que vai para a placa, com folga de 512 MB; poucas combinações testa todas, muitas usa regra rápida. | nenhum plano simulado invade a folga | a fazer |
+| 6 | `zylos-motor::trava`: um processo por vez (arquivo de trava), placa desligada por padrão, queda para a CPU sem nova tentativa até reiniciar. | segundo processo recusado; falha simulada da placa cai para a CPU | a fazer |
+| 7 | Passada completa na CPU com pesos quantizados, reaproveitando as contas do gabarito; conferida contra o gabarito na miniatura e pelos alarmes. | alarme passa sem aviso contra o gabarito em f32 dentro do ruído da quantização | a fazer |
+| 8 | Medição no PC contra a régua (bancada 68.1), só na CPU primeiro. | números em `medicoes-68-2.md` | a fazer |
+| 9 | Caminho da placa (CUDA), atrás da trava da GPU. | só depois da 8 | a fazer |
+
+Ponto em aberto: o formato ternário do Pack of Pups (Loyal) pode virar uma opção do armário; ver o relatório
+sobre o Loyal quando sair.
