@@ -23,6 +23,7 @@ futures = { workspace = true }
 zylos-egress = { workspace = true }
 
 [dev-dependencies]
+zylos-tokens = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

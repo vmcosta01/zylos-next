@@ -75,6 +75,15 @@ fn entidades(s: &str) -> String {
 
 /// HTML para texto com títulos em Markdown, sem scripts e estilos.
 pub fn html_para_texto(html: &str) -> String {
+    converter_html(html, false)
+}
+
+/// Igual, com as tabelas de dados em Markdown, para o corte repetir o cabeçalho (F74.4).
+pub fn html_com_tabelas(html: &str) -> String {
+    converter_html(html, true)
+}
+
+fn converter_html(html: &str, tabelas: bool) -> String {
     let mut s = html.to_string();
     for tag in ["script", "style", "noscript", "svg", "head"] {
         loop {
@@ -88,6 +97,9 @@ pub fn html_para_texto(html: &str) -> String {
                 .unwrap_or(s.len());
             s.replace_range(i..fim, " ");
         }
+    }
+    if tabelas {
+        s = tabelas_em_markdown(&s);
     }
     let mut out = String::new();
     let mut resto = s.as_str();
@@ -137,6 +149,26 @@ pub fn html_para_texto(html: &str) -> String {
         }
     }
     limpo.trim().to_string()
+}
+
+fn tabelas_em_markdown(html: &str) -> String {
+    let baixo = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let (mut feito, mut desde) = (0, 0);
+    for (f, fecho) in baixo.match_indices("</table>") {
+        let fim = f + fecho.len();
+        // A abertura mais perto do fecho: tabela dentro de tabela vira Markdown, a de fora não.
+        if let Some(i) = baixo[desde..f].rfind("<table").map(|i| desde + i) {
+            if let Some(t) = crate::tabela::html_para_markdown(&html[i..fim]) {
+                out.push_str(&html[feito..i]);
+                out.push_str(&format!("\n\n{t}\n\n"));
+                feito = fim;
+            }
+        }
+        desde = fim;
+    }
+    out.push_str(&html[feito..]);
+    out
 }
 
 fn u16_em(b: &[u8], i: usize) -> Option<usize> {
@@ -696,6 +728,15 @@ mod tests {
         let t = ler("contrato.docx", marcado).unwrap();
         assert!(t.contains(r#"[alterado por Outra Parte em 10/12/2026: "2%" → "20%"]"#));
         assert!(avisos(&t)[0].contains("por Outra Parte"));
+    }
+
+    #[test]
+    fn tabela_do_html_so_vira_markdown_quando_pedem() {
+        let h = "<p>Preços: é só</p><table><tr><td><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></td></tr></table><p>Fim</p>";
+        let t = html_com_tabelas(h);
+        assert!(t.contains("| A | B |\n|---|---|\n| 1 | 2 |"), "{t}");
+        assert!(t.starts_with("Preços: é só") && t.ends_with("Fim"));
+        assert!(!html_para_texto(h).contains('|'));
     }
 
     #[test]

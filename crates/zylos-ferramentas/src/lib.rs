@@ -20,6 +20,8 @@ pub mod auditoria_externa;
 pub mod codigo;
 pub mod computador;
 pub mod corte;
+#[cfg(feature = "memoria")]
+pub mod corte_por_bot;
 pub mod dados;
 pub mod design;
 mod diagrama;
@@ -801,6 +803,7 @@ impl Registro {
             let caminho = pasta_documentos(ambiente).join("indice.db");
             match zylos_rag::Indice::abrir(&caminho, emb) {
                 Ok(i) => {
+                    let i = i.com_receita(corte_por_bot::receita_do_ambiente(ambiente));
                     let i = match zylos_rag::reordenador_do_ambiente(ambiente) {
                         Some(r) => i.com_reordenador(r),
                         None => i,

@@ -55,12 +55,60 @@ pub fn citacao(a: &Value) -> String {
     s
 }
 
+/// O aviso da coleção com documentos cortados pela receita antiga (F74.12).
+pub fn aviso_corte(c: &Value) -> Option<String> {
+    let velhos = c["desatualizados"].as_u64().unwrap_or(0);
+    let sem = c["sem_texto"].as_u64().unwrap_or(0);
+    if velhos == 0 {
+        return None;
+    }
+    let mut s = crate::tf!(
+        "{} documentos com o corte antigo: clique em Reindexar.",
+        "{} documents with the old chunking: click Reindex.",
+        velhos
+    );
+    if sem > 0 {
+        s.push(' ');
+        s.push_str(&crate::tf!(
+            "{} precisam ser enviados de novo.",
+            "{} must be uploaded again.",
+            sem
+        ));
+    }
+    Some(s)
+}
+
+/// O começo que repete o pedaço anterior e o resto (`repete` vem em caracteres).
+pub fn separar_repetido(p: &Value) -> (String, String) {
+    let texto = txt(&p["texto"]);
+    let n = p["repete"].as_u64().unwrap_or(0) as usize;
+    let corte = texto.char_indices().nth(n).map_or(texto.len(), |(i, _)| i);
+    let (a, b) = texto.split_at(corte);
+    (a.to_string(), b.to_string())
+}
+
+/// `#2 · Garantia · p. 3 · 180 tokens`.
+fn titulo_pedaco(p: &Value) -> String {
+    let mut s = format!("#{}", p["posicao"].as_u64().unwrap_or(0) + 1);
+    if !txt(&p["secao"]).is_empty() {
+        s.push_str(&format!(" · {}", txt(&p["secao"])));
+    }
+    if let Some(n) = p["pagina"].as_u64() {
+        s.push_str(&format!(" · p. {n}"));
+    }
+    s.push_str(&format!(" · {} tokens", p["tokens"]));
+    s
+}
+
 #[component]
 pub fn PainelDocumentos() -> impl IntoView {
     let colecoes = RwSignal::new(Vec::<Value>::new());
     let modelo = RwSignal::new(String::new());
     let aberta = RwSignal::new("documentos".to_string());
     let documentos = RwSignal::new(Vec::<Value>::new());
+    // O documento aberto e os pedaços dele.
+    let visto = RwSignal::new(String::new());
+    let pedacos = RwSignal::new(Vec::<Value>::new());
     let consulta = RwSignal::new(String::new());
     let achados = RwSignal::new(Vec::<Value>::new());
     let nome = RwSignal::new(String::new());
@@ -166,6 +214,30 @@ pub fn PainelDocumentos() -> impl IntoView {
         });
     };
 
+    let ver_pedacos = move |nome: String| {
+        pedacos.set(Vec::new());
+        if visto.get_untracked() == nome {
+            visto.set(String::new());
+            return;
+        }
+        visto.set(nome.clone());
+        let caminho = format!(
+            "{}/pedacos?nome={}",
+            base(&aberta.get_untracked()),
+            crate::auth::url_encode(&nome)
+        );
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>(&caminho).await {
+                // A pessoa pode ter aberto outro enquanto este carregava.
+                Ok(v) if visto.get_untracked() == nome => {
+                    pedacos.set(v["pedacos"].as_array().cloned().unwrap_or_default())
+                }
+                Ok(_) => {}
+                Err(e) => falha.set(Some(msg(e))),
+            }
+        });
+    };
+
     view! {
         <div class="runs-panel">
             <div class="runs-list">
@@ -179,9 +251,10 @@ pub fn PainelDocumentos() -> impl IntoView {
                     let n2 = n.clone();
                     view! {
                         <button class="run-item" class:ativo=move || aberta.get() == n2
-                            on:click=move |_| { aberta.set(n.clone()); achados.set(Vec::new()); carregar(); }>
+                            on:click=move |_| { aberta.set(n.clone()); achados.set(Vec::new()); visto.set(String::new()); carregar(); }>
                             <strong>{txt(&c["nome"])}</strong>
                             <span class="muted">{crate::tf!("{} documentos · {} pedaços", "{} documents · {} chunks", c["documentos"], c["pedacos"])}</span>
+                            {aviso_corte(&c).map(|a| view! { <small class="muted">{a}</small> })}
                         </button>
                     }
                 }).collect_view()}
@@ -207,7 +280,7 @@ pub fn PainelDocumentos() -> impl IntoView {
                         "Rastreamento importado.",
                     )>{crate::t!("Importar", "Import")}</button>
                 </details>
-                <button class="btn btn-sm" title={crate::t!("Refaz os vetores com o modelo de embeddings atual", "Rebuilds the vectors with the current embeddings model")}
+                <button class="btn btn-sm" title={crate::t!("Refaz os documentos com o corte e o modelo de embeddings atuais", "Rebuilds the documents with the current chunking and embeddings model")}
                     on:click=move |_| postar(format!("{}/reindexar", base(&aberta.get_untracked())), json!({}), "Coleção reindexada.")>
                     {crate::t!("Reindexar", "Reindex")}
                 </button>
@@ -234,8 +307,35 @@ pub fn PainelDocumentos() -> impl IntoView {
                 </ol>
                 <h3>{move || crate::tf!("Documentos em {}", "Documents in {}", aberta.get())}</h3>
                 <ul>
-                    {move || documentos.get().into_iter().map(|d| view! {
-                        <li>{txt(&d["nome"])} " " <span class="muted">{crate::tf!("{} pedaços · {}", "{} chunks · {}", d["pedacos"], txt(&d["origem"]))}</span></li>
+                    {move || documentos.get().into_iter().map(|d| {
+                        let n = txt(&d["nome"]);
+                        let (n2, n3) = (n.clone(), n.clone());
+                        view! {
+                            <li>
+                                <button class="btn btn-sm" title={crate::t!("Ver como o documento foi cortado", "See how the document was split")}
+                                    aria-expanded=move || (visto.get() == n2).to_string()
+                                    on:click=move |_| ver_pedacos(n.clone())>{txt(&d["nome"])}</button>
+                                " " <span class="muted">{crate::tf!("{} pedaços · {}", "{} chunks · {}", d["pedacos"], txt(&d["origem"]))}</span>
+                                {move || (visto.get() == n3).then(|| pedacos.get().into_iter().map(|p| {
+                                    let (repetido, novo) = separar_repetido(&p);
+                                    let contexto = txt(&p["contexto"]);
+                                    view! {
+                                        <div class=format!("doc-pedaco cor-{}", p["posicao"].as_u64().unwrap_or(0) % 6)>
+                                            <strong>{titulo_pedaco(&p)}</strong>
+                                            <p class="doc-trecho">
+                                                {(!repetido.is_empty()).then(|| view! {
+                                                    <mark title={crate::t!("Repete o fim do pedaço anterior", "Repeats the end of the previous chunk")}>{repetido}</mark>
+                                                })}
+                                                {novo}
+                                            </p>
+                                            {(!contexto.is_empty()).then(|| view! {
+                                                <small class="muted">{crate::tf!("Contexto dos vizinhos: {}", "Context from neighbours: {}", contexto)}</small>
+                                            })}
+                                        </div>
+                                    }
+                                }).collect_view())}
+                            </li>
+                        }
                     }).collect_view()}
                 </ul>
             </div>
@@ -265,6 +365,17 @@ mod tests {
         // A padrão ("documentos") ainda não existe: não pede os documentos dela (404).
         assert_eq!(escolher_colecao(&lista, "documentos"), "contratos");
         assert_eq!(escolher_colecao(&[], "documentos"), "documentos");
+    }
+
+    #[test]
+    fn pedaco_separa_o_repetido_e_avisa_corte_antigo() {
+        let p = json!({"posicao": 1, "secao": "Ação", "pagina": 2, "tokens": 9,
+                       "texto": "às três e pronto", "repete": 7});
+        assert_eq!(separar_repetido(&p), ("às três".into(), " e pronto".into()));
+        assert_eq!(titulo_pedaco(&p), "#2 · Ação · p. 2 · 9 tokens");
+        assert_eq!(aviso_corte(&json!({"desatualizados": 0})), None);
+        let a = aviso_corte(&json!({"desatualizados": 3, "sem_texto": 1})).unwrap();
+        assert!(a.starts_with('3') && a.contains("1 precisam"));
     }
 
     #[test]

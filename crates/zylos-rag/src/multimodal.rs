@@ -473,6 +473,7 @@ pub fn para_pedacos(modais: &[PedacoModal]) -> Vec<Pedaco> {
             secao: m.secao.clone(),
             texto: m.texto.clone(),
             pagina: m.pagina,
+            contexto: String::new(),
         })
         .collect()
 }
