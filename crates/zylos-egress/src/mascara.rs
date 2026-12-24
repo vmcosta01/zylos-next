@@ -120,14 +120,23 @@ impl Mascara {
         if trechos.is_empty() {
             return texto.to_string();
         }
-        // Início crescente; no empate, o mais longo primeiro. Sobrepostos: fica o primeiro.
+        // Início crescente; no empate, o mais longo primeiro. Sobrepostos: junta num só,
+        // do menor início ao maior fim, para a cauda do segundo não sair em claro.
         trechos.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)));
+        let mut unidos: Vec<(Tipo, usize, usize)> = Vec::new();
+        for trecho in trechos {
+            if let Some(ultimo) = unidos.last_mut() {
+                if trecho.1 < ultimo.2 {
+                    // Sobreposto: estende o fim, mantém o tipo do primeiro.
+                    ultimo.2 = ultimo.2.max(trecho.2);
+                    continue;
+                }
+            }
+            unidos.push(trecho);
+        }
         let mut saida = String::with_capacity(texto.len());
         let mut pos = 0;
-        for (tipo, i, f) in trechos {
-            if i < pos {
-                continue;
-            }
+        for (tipo, i, f) in unidos {
             saida.push_str(&texto[pos..i]);
             let marca = self.marca_para(tipo, &texto[i..f]);
             saida.push_str(&marca);
@@ -215,6 +224,17 @@ mod testes {
         let mut m = Mascara::nova(s);
         let x = m.mascarar("use senha-do-banco-123 no login");
         assert_eq!(x, "use [[SEGREDO_1]] no login");
+    }
+
+    #[test]
+    fn segredos_sobrepostos_viram_uma_marca_so() {
+        let mut s = Segredos::novo();
+        s.acrescentar("ABCDEFGHIJ");
+        s.acrescentar("HIJKLMNOP");
+        let mut m = Mascara::nova(s);
+        let x = m.mascarar("a ABCDEFGHIJKLMNOP b");
+        assert_eq!(x, "a [[SEGREDO_1]] b");
+        assert_eq!(m.desmascarar(&x), "a ABCDEFGHIJKLMNOP b");
     }
 
     #[test]

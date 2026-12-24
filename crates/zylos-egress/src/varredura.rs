@@ -199,7 +199,8 @@ impl Segredos {
 }
 
 impl Segredos {
-    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere.
+    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere. Os
+    /// trechos podem se sobrepor: quem troca o texto precisa uni-los.
     pub fn trechos(&self, texto: &str) -> Vec<(usize, usize)> {
         let b = texto.as_bytes();
         let mut r = Vec::new();
@@ -208,16 +209,14 @@ impl Segredos {
             if n > b.len() {
                 continue;
             }
-            let mut i = 0;
-            while i + n <= b.len() {
+            // Toda posição, mesmo dentro de um achado: dois segredos do mesmo tamanho podem se
+            // sobrepor, e pular o segundo deixaria a cauda dele sair.
+            for i in 0..=b.len() - n {
                 if texto.is_char_boundary(i)
                     && texto.is_char_boundary(i + n)
                     && self.hashes.contains(&(n, hash(&b[i..i + n])))
                 {
                     r.push((i, i + n));
-                    i += n;
-                } else {
-                    i += 1;
                 }
             }
         }
@@ -364,22 +363,12 @@ pub fn mascarar(texto: &str, segredos: &Segredos) -> (String, BTreeSet<Tipo>) {
         trechos.extend(r.find_iter(texto).map(|m| (m.range(), Tipo::ChaveApi)));
     }
     trechos.extend(senhas(texto, false).into_iter().map(|r| (r, Tipo::Senha)));
-    // Segredos conhecidos: procura a janela exata (só por hash).
-    let b = texto.as_bytes();
-    for &n in &segredos.tamanhos {
-        let mut i = 0;
-        while n <= b.len() && i + n <= b.len() {
-            if texto.is_char_boundary(i)
-                && texto.is_char_boundary(i + n)
-                && segredos.hashes.contains(&(n, hash(&b[i..i + n])))
-            {
-                trechos.push((i..i + n, Tipo::Segredo));
-                i += n;
-            } else {
-                i += 1;
-            }
-        }
-    }
+    trechos.extend(
+        segredos
+            .trechos(texto)
+            .into_iter()
+            .map(|(i, f)| (i..f, Tipo::Segredo)),
+    );
     if trechos.is_empty() {
         return (texto.to_string(), BTreeSet::new());
     }
