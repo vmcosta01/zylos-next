@@ -6,12 +6,12 @@
 //! - Chaves (`t("health.status")`) para alguns textos fixos, com os dois pacotes abaixo (os
 //!   nomes das abas ficam em `tabs::INFO`); o teste
 //!   `chaves_do_codigo_existem_nos_dois` falha se o código usa uma chave sem tradução.
-//! - Texto da tela com as duas línguas lado a lado: [`t!`]`("Salvar", "Save")` e
-//!   [`tf!`]`("{n} casos", "{n} cases")` (o `format!` de cada língua). Esquecer o inglês não
+//! - Texto da tela com as duas línguas lado a lado: `t!("Salvar", "Save")` e
+//!   `tf!("{n} casos", "{n} cases")` (o `format!` de cada língua). Esquecer o inglês não
 //!   compila, e o teste `textos_da_tela_passam_pela_traducao` falha se um texto de `view!`
 //!   ficar sem `t!`.
 //!
-//! O idioma fica no `localStorage` ([`CHAVE_IDIOMA`](crate::i18n::CHAVE_IDIOMA)); trocar recarrega a página, e os dois
+//! O idioma fica no `localStorage` ([`CHAVE_IDIOMA`]); trocar recarrega a página, e os dois
 //! módulos wasm (principal e `extras`) leem o mesmo valor ao abrir.
 
 use leptos::prelude::*;

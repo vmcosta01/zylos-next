@@ -2,7 +2,7 @@
 //!
 //! Este módulo oferece acesso **somente leitura** ao banco SQLite WAL produzido
 //! por `crate::duravel`. Nenhuma operação de escrita, migração ou criação de
-//! tabela é executada; bancos com `user_version` fora de [`VERSOES_LIDAS`] resultam em
+//! tabela é executada; bancos com `user_version` fora de `VERSOES_LIDAS` resultam em
 //! erro explícito. O objetivo é permitir inspeção segura de execuções "estranhas"
 //! sem risco de corromper o estado ou disparar retomadas acidentais.
 
@@ -83,7 +83,7 @@ pub struct EfeitoDescrito {
 impl LeitorOffline {
     /// Abre o banco no caminho informado em modo somente leitura.
     /// Falha se o arquivo não existir, se não for legível ou se a versão do
-    /// esquema não estiver em [`VERSOES_LIDAS`].
+    /// esquema não estiver em `VERSOES_LIDAS`.
     pub fn abrir(caminho: &Path) -> Result<LeitorOffline, ErroLeitor> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
