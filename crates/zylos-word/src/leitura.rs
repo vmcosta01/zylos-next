@@ -252,13 +252,58 @@ fn texto_simples(item: &Elemento) -> String {
     }
 }
 
-/// O caractere de um w:sym. De U+F000 em diante o desenho depende da fonte (Wingdings e afins).
+/// O caractere de um w:sym. De U+F000 em diante o desenho depende da fonte:
+/// o que não conhecemos sai como "�", para ninguém ler um sinal pelo outro.
 fn simbolo(item: &Elemento) -> Option<char> {
     let n = u32::from_str_radix(&item.attr("w:char")?, 16).ok()?;
-    if n >= 0xF000 {
-        return Some('•');
+    if n < 0xF000 {
+        return char::from_u32(n);
     }
-    char::from_u32(n)
+    let conhecido = match item
+        .attr("w:font")
+        .unwrap_or_default()
+        .to_lowercase()
+        .as_str()
+    {
+        "symbol" => da_fonte_symbol(n - 0xF000),
+        "wingdings" => da_fonte_wingdings(n - 0xF000),
+        _ => None,
+    };
+    Some(conhecido.unwrap_or(char::REPLACEMENT_CHARACTER))
+}
+
+/// Os sinais da fonte Symbol que aparecem em contrato; "n°" costuma vir assim.
+fn da_fonte_symbol(codigo: u32) -> Option<char> {
+    Some(match codigo {
+        0xA2 => '′',
+        0xA3 => '≤',
+        0xB0 => '°',
+        0xB1 => '±',
+        0xB2 => '″',
+        0xB3 => '≥',
+        0xB4 => '×',
+        0xB7 => '•',
+        0xB8 => '÷',
+        0xB9 => '≠',
+        0xBC => '…',
+        0xD2 | 0xE2 => '®',
+        0xD3 | 0xE3 => '©',
+        0xD4 | 0xE4 => '™',
+        _ => return None,
+    })
+}
+
+/// Caixas marcadas ou não, que dizem qual opção vale, e os marcadores de lista.
+fn da_fonte_wingdings(codigo: u32) -> Option<char> {
+    Some(match codigo {
+        0x6F | 0xA8 => '☐',
+        0xA7 | 0xD8 => '•',
+        0xFB => '✗',
+        0xFC => '✓',
+        0xFD => '☒',
+        0xFE => '☑',
+        _ => return None,
+    })
 }
 
 /// Acrescenta o texto, juntando com o anterior se a marca é a mesma.
