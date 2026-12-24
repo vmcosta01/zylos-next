@@ -700,22 +700,18 @@ impl RelayStore {
 
     /// Trava as aprovações do aparelho (PINs errados).
     pub fn travar_aprovacao(&self, tenant: &str, id: &str) -> Result<(), RelayError> {
-        let n = self.conn().execute(
-            "UPDATE relay_devices SET aprovacao_travada = 1 WHERE id =?1 AND tenant =?2",
-            params![id, tenant],
-        )?;
-        if n == 0 {
-            Err(RelayError::NotFound)
-        } else {
-            Ok(())
-        }
+        self.definir_travado(tenant, id, true)
     }
 
     /// Destrava as aprovações do aparelho.
     pub fn destravar_aprovacao(&self, tenant: &str, id: &str) -> Result<(), RelayError> {
+        self.definir_travado(tenant, id, false)
+    }
+
+    fn definir_travado(&self, tenant: &str, id: &str, travado: bool) -> Result<(), RelayError> {
         let n = self.conn().execute(
-            "UPDATE relay_devices SET aprovacao_travada = 0 WHERE id =?1 AND tenant =?2",
-            params![id, tenant],
+            "UPDATE relay_devices SET aprovacao_travada = ?1 WHERE id = ?2 AND tenant = ?3",
+            params![travado, id, tenant],
         )?;
         if n == 0 {
             Err(RelayError::NotFound)
