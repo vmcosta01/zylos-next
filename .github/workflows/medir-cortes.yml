@@ -1,4 +1,4 @@
-# TEMPORÁRIO (F74.2): mede as receitas de corte com o modelo real. Sai antes do merge.
+# TEMPORÁRIO (F74.2): mede as receitas de corte com o modelo real, já com as correções da revisão. Sai antes do merge.
 name: Medir cortes (temporário)
 on:
   push:
