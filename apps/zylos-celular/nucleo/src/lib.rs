@@ -1,5 +1,10 @@
 pub mod cofre;
+pub mod espera;
+pub mod notificar;
+pub mod pareamento;
 pub mod pin;
+#[cfg(test)]
+mod teste;
 pub mod tls;
 pub mod travas;
 

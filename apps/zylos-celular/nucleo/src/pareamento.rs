@@ -1,0 +1,868 @@
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::tls;
+use crate::ErroNucleo;
+
+/// Prazo de cada pedido curto ao PC.
+const PRAZO: Duration = Duration::from_secs(10);
+pub const PORTA_PADRAO: u16 = 3918;
+pub const MAX_BYTES_CONVITE: usize = 2000;
+pub const MAX_ENDERECOS: usize = 8;
+pub const MAX_NOME_PC: usize = 80;
+pub const MAX_NOME_APARELHO: usize = 100;
+
+/// Convite lido do QR. `codigo` já normalizado (maiúsculas, `0`→`O`, `1`→`I`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Convite {
+    pub codigo: String,
+    pub enderecos: Vec<SocketAddr>,
+    pub impressao: String,
+    pub nome_pc: String,
+}
+
+/// Vínculo guardado no cofre. O `Debug` esconde o token.
+#[derive(Serialize, Deserialize)]
+pub struct Vinculo {
+    pub aparelho: String,
+    pub token: String,
+    pub impressao: String,
+    pub enderecos: Vec<SocketAddr>,
+    pub nome_pc: String,
+    /// Último endereço que respondeu bem; só memória, não vai para o cofre.
+    #[serde(skip)]
+    ultimo_bom: Mutex<Option<SocketAddr>>,
+}
+
+impl std::fmt::Debug for Vinculo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Vinculo")
+            .field("aparelho", &self.aparelho)
+            .field("token", &"***")
+            .field("impressao", &self.impressao)
+            .field("enderecos", &self.enderecos)
+            .field("nome_pc", &self.nome_pc)
+            .finish()
+    }
+}
+
+/// Estado do aparelho, como vem de `GET /api/v1/celular/eu`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Situacao {
+    pub id: String,
+    pub estado: EstadoSituacao,
+    pub nome: String,
+    pub papel: String,
+    pub pode_aprovar: bool,
+    pub pode_executar: bool,
+    pub travado: bool,
+    pub controle_permitido: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EstadoSituacao {
+    Pendente { conferencia: String },
+    Ativo,
+}
+
+/// Normaliza o código igual ao `normalize_code` do gateway: só ASCII alfanumérico,
+/// maiúsculas, `0`→`O`, `1`→`I`. O alfabeto do gateway não gera esses quatro, então
+/// um código com eles é erro de digitação e não casa com nada.
+pub fn normalizar_codigo(codigo: &str) -> String {
+    codigo
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| match c.to_ascii_uppercase() {
+            '0' => 'O',
+            '1' => 'I',
+            o => o,
+        })
+        .collect()
+}
+
+/// Impressão curta para conferência visual: 20 hex em grupos de 4 com hífen, maiúsculos.
+pub fn impressao_curta(impressao: &str) -> String {
+    let maiusculas = impressao.to_ascii_uppercase();
+    let letras: Vec<char> = maiusculas.chars().take(20).collect();
+    letras
+        .chunks(4)
+        .map(String::from_iter)
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Rede privada, loopback, link-local, ULA ou 100.64/10. IPv4 mapeado conta como o IPv4.
+pub fn endereco_privado(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || (o[0] == 100 && (o[1] & 0b1100_0000) == 64)
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            v6.is_loopback() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn erro_convite(msg: &str) -> ErroNucleo {
+    ErroNucleo::Convite(msg.to_string())
+}
+
+/// Lê um `ip:porta` (IPv6 entre colchetes) e exige rede privada e porta ≠ 0.
+fn ler_endereco(texto: &str) -> Result<SocketAddr, ErroNucleo> {
+    let addr: SocketAddr = texto
+        .parse()
+        .map_err(|_| erro_convite("endereço inválido"))?;
+    if addr.port() == 0 {
+        return Err(erro_convite("porta zero"));
+    }
+    if !endereco_privado(addr.ip()) {
+        return Err(erro_convite("endereço fora da rede privada"));
+    }
+    Ok(addr)
+}
+
+/// Lê o QR `zylos://parear?c=..&e=..&f=..&n=..`. Texto que não é do zylos vira
+/// `Convite("Esse QR não é de um PC com zylos")`.
+pub fn ler_convite(texto: &str) -> Result<Convite, ErroNucleo> {
+    if texto.len() > MAX_BYTES_CONVITE {
+        return Err(erro_convite("convite grande demais"));
+    }
+    let Some(restante) = texto.strip_prefix("zylos://parear") else {
+        return Err(ErroNucleo::Convite(
+            "Esse QR não é de um PC com zylos".to_string(),
+        ));
+    };
+    let Some(query) = restante.strip_prefix('?') else {
+        return Err(erro_convite("convite sem parâmetros"));
+    };
+    let mut codigo = None;
+    let mut enderecos: Option<Vec<SocketAddr>> = None;
+    let mut impressao = None;
+    let mut nome_pc = None;
+    for par in query.split('&') {
+        let Some((chave, valor)) = par.split_once('=') else {
+            return Err(erro_convite("parâmetro sem valor"));
+        };
+        let valor = percent_decode(valor)?;
+        match chave {
+            "c" => codigo = Some(valor),
+            "e" => {
+                let lista: Vec<&str> = valor.split(',').collect();
+                if lista.is_empty() || lista.len() > MAX_ENDERECOS {
+                    return Err(erro_convite("quantidade de endereços inválida"));
+                }
+                let mut v = Vec::with_capacity(lista.len());
+                for item in lista {
+                    v.push(ler_endereco(item.trim())?);
+                }
+                enderecos = Some(v);
+            }
+            "f" => impressao = Some(valor),
+            "n" => nome_pc = Some(valor),
+            _ => {}
+        }
+    }
+    let Some(codigo) = codigo else {
+        return Err(erro_convite("sem código"));
+    };
+    let codigo = normalizar_codigo(&codigo);
+    if codigo.len() != 8 {
+        return Err(erro_convite("código precisa ter 8 caracteres"));
+    }
+    let Some(enderecos) = enderecos else {
+        return Err(erro_convite("sem endereços"));
+    };
+    let Some(impressao) = impressao else {
+        return Err(erro_convite("sem impressão"));
+    };
+    if impressao.len() != 64 || !impressao.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(erro_convite("impressão precisa ter 64 hex"));
+    }
+    let nome_pc = nome_pc.unwrap_or_default();
+    if nome_pc.chars().count() > MAX_NOME_PC || nome_pc.chars().any(char::is_control) {
+        return Err(erro_convite("nome do PC inválido"));
+    }
+    Ok(Convite {
+        codigo,
+        enderecos,
+        impressao: impressao.to_ascii_lowercase(),
+        nome_pc,
+    })
+}
+
+/// Decodifica `%XX` e `+` (espaço). Erro em `%` solto ou byte inválido.
+fn percent_decode(texto: &str) -> Result<String, ErroNucleo> {
+    let bytes = texto.as_bytes();
+    let mut saida = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                if i + 2 >= bytes.len() {
+                    return Err(erro_convite("percentual incompleto"));
+                }
+                let hi = hex_valor(bytes[i + 1]).ok_or_else(|| erro_convite("hex inválido"))?;
+                let lo = hex_valor(bytes[i + 2]).ok_or_else(|| erro_convite("hex inválido"))?;
+                saida.push(hi << 4 | lo);
+                i += 3;
+            }
+            b'+' => {
+                saida.push(b' ');
+                i += 1;
+            }
+            b => {
+                saida.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(saida).map_err(|_| erro_convite("utf-8 inválido"))
+}
+
+fn hex_valor(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Aceita `ip` (porta 3918) ou `ip:porta`, com as mesmas regras de rede privada.
+pub fn convite_digitado(endereco: &str, codigo: &str) -> Result<(SocketAddr, String), ErroNucleo> {
+    let texto = endereco.trim();
+    if texto.is_empty() {
+        return Err(erro_convite("endereço vazio"));
+    }
+    let addr: SocketAddr = match texto.parse() {
+        Ok(a) => a,
+        Err(_) => {
+            // Sem porta: tenta só o IP e usa a porta padrão.
+            let ip: IpAddr = texto
+                .parse()
+                .map_err(|_| erro_convite("endereço inválido"))?;
+            SocketAddr::new(ip, PORTA_PADRAO)
+        }
+    };
+    if addr.port() == 0 {
+        return Err(erro_convite("porta zero"));
+    }
+    if !endereco_privado(addr.ip()) {
+        return Err(erro_convite("endereço fora da rede privada"));
+    }
+    let codigo = normalizar_codigo(codigo);
+    if codigo.len() != 8 {
+        return Err(erro_convite("código precisa ter 8 caracteres"));
+    }
+    Ok((addr, codigo))
+}
+
+#[derive(Serialize)]
+struct CorpoParear<'a> {
+    code: &'a str,
+    device_name: &'a str,
+    platform: &'a str,
+}
+
+#[derive(Deserialize)]
+struct RespostaParear {
+    device: RespostaAparelho,
+    token: String,
+    conferencia: String,
+    #[allow(dead_code)]
+    pendente_ate: u64,
+}
+
+#[derive(Deserialize)]
+struct RespostaAparelho {
+    id: String,
+}
+
+/// Tenta os endereços em ordem, 5 s cada. `OutraIdentidade` não encerra a busca;
+/// se nenhum servir e algum deu isso, é esse o erro.
+pub async fn parear(c: &Convite, nome: &str) -> Result<(Vinculo, String), ErroNucleo> {
+    if nome.trim().is_empty()
+        || nome.chars().count() > MAX_NOME_APARELHO
+        || nome.chars().any(char::is_control)
+    {
+        return Err(ErroNucleo::Convite("nome do aparelho inválido".to_string()));
+    }
+    let plataforma = if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else {
+        "other"
+    };
+    let mut outra_identidade = false;
+    let mut ultimo: Option<ErroNucleo> = None;
+    for addr in &c.enderecos {
+        match tentar_parear(c, addr, nome, plataforma).await {
+            Ok((vinculo, conferencia)) => {
+                let mut v = vinculo;
+                // O endereço que respondeu vai para a frente.
+                v.enderecos.retain(|a| a != addr);
+                v.enderecos.insert(0, *addr);
+                return Ok((v, conferencia));
+            }
+            Err(ErroNucleo::OutraIdentidade) => {
+                outra_identidade = true;
+                ultimo = Some(ErroNucleo::OutraIdentidade);
+            }
+            Err(e) => ultimo = Some(e),
+        }
+    }
+    if outra_identidade {
+        return Err(ErroNucleo::OutraIdentidade);
+    }
+    Err(ultimo.unwrap_or(ErroNucleo::ForaDoAlcance(
+        "nenhum endereço respondeu".to_string(),
+    )))
+}
+
+async fn tentar_parear(
+    c: &Convite,
+    addr: &SocketAddr,
+    nome: &str,
+    plataforma: &str,
+) -> Result<(Vinculo, String), ErroNucleo> {
+    let cliente = tls::cliente(&c.impressao)?;
+    let url = format!("https://{addr}/api/v1/celular/parear");
+    let corpo = CorpoParear {
+        code: &c.codigo,
+        device_name: nome,
+        platform: plataforma,
+    };
+    let resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        cliente.post(&url).json(&corpo).send(),
+    )
+    .await
+    .map_err(|_| ErroNucleo::ForaDoAlcance("tempo esgotado".to_string()))?
+    .map_err(|e| tls::traduzir(e))?;
+    let status = resp.status();
+    if status.is_success() {
+        let r: RespostaParear = resp.json().await.map_err(|e| tls::traduzir(e))?;
+        let vinculo = Vinculo {
+            aparelho: r.device.id,
+            token: r.token,
+            impressao: c.impressao.clone(),
+            enderecos: c.enderecos.clone(),
+            nome_pc: c.nome_pc.clone(),
+            ultimo_bom: Mutex::new(None),
+        };
+        return Ok((vinculo, r.conferencia));
+    }
+    if status.as_u16() == 400 {
+        return Err(ErroNucleo::Codigo);
+    }
+    if status.as_u16() == 429 {
+        let espera = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(300);
+        return Err(ErroNucleo::Espere(espera));
+    }
+    if status.as_u16() == 403 || status.as_u16() == 409 {
+        let texto = resp.text().await.unwrap_or_default();
+        let mensagem = serde_json::from_str::<serde_json::Value>(&texto)
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+            .unwrap_or_else(|| format!("recusado ({})", status.as_u16()));
+        return Err(ErroNucleo::Recusado(mensagem));
+    }
+    Err(ErroNucleo::ForaDoAlcance(format!(
+        "status {}",
+        status.as_u16()
+    )))
+}
+
+impl Vinculo {
+    /// Só para teste: um vínculo com esse endereço e essa impressão.
+    #[cfg(test)]
+    pub fn de_teste(endereco: SocketAddr, impressao: String) -> Self {
+        Vinculo {
+            aparelho: "dev-1".into(),
+            token: "tok-do-aparelho".into(),
+            impressao,
+            enderecos: vec![endereco],
+            nome_pc: "PC".into(),
+            ultimo_bom: Mutex::new(None),
+        }
+    }
+
+    /// Primeiro endereço que responde `GET /celular/eu` com o token em 4 s (a rota
+    /// que atende também o aparelho ainda pendente).
+    /// Lembra o último bom em memória e tenta ele primeiro.
+    pub async fn alcancar(&self) -> Result<(reqwest::Client, String), ErroNucleo> {
+        let mut ordem: Vec<SocketAddr> = Vec::with_capacity(self.enderecos.len());
+        let ultimo = self.ultimo_bom.lock().ok().and_then(|g| *g);
+        ordem.extend(ultimo.filter(|u| self.enderecos.contains(u)));
+        for a in &self.enderecos {
+            if !ordem.contains(a) {
+                ordem.push(*a);
+            }
+        }
+        let mut ultimo_erro: Option<ErroNucleo> = None;
+        for addr in ordem {
+            let cliente = match tls::cliente(&self.impressao) {
+                Ok(c) => c,
+                Err(e) => return Err(e),
+            };
+            let url = format!("https://{addr}/api/v1/celular/eu");
+            let resultado = tokio::time::timeout(
+                Duration::from_secs(4),
+                cliente.get(&url).bearer_auth(&self.token).send(),
+            )
+            .await;
+            match resultado {
+                Ok(Ok(resp)) if resp.status().is_success() => {
+                    if let Ok(mut guarda) = self.ultimo_bom.lock() {
+                        *guarda = Some(addr);
+                    }
+                    return Ok((cliente, format!("https://{addr}")));
+                }
+                Ok(Ok(resp)) if resp.status().as_u16() == 401 => {
+                    return Err(ErroNucleo::Desconectado)
+                }
+                Ok(Ok(resp)) => {
+                    ultimo_erro = Some(ErroNucleo::ForaDoAlcance(format!(
+                        "status {}",
+                        resp.status().as_u16()
+                    )));
+                }
+                Ok(Err(e)) => ultimo_erro = Some(tls::traduzir(e)),
+                Err(_) => {
+                    ultimo_erro = Some(ErroNucleo::ForaDoAlcance("tempo esgotado".to_string()))
+                }
+            }
+        }
+        Err(ultimo_erro.unwrap_or(ErroNucleo::ForaDoAlcance(
+            "nenhum endereço respondeu".to_string(),
+        )))
+    }
+}
+
+#[derive(Deserialize)]
+struct RespostaEu {
+    id: String,
+    #[serde(default)]
+    estado: Option<String>,
+    #[serde(default)]
+    conferencia: Option<String>,
+    #[serde(default)]
+    nome: Option<String>,
+    #[serde(default)]
+    papel: Option<String>,
+    #[serde(default)]
+    pode: Option<Pode>,
+    #[serde(default)]
+    travado: Option<bool>,
+    #[serde(default)]
+    controle_permitido: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct Pode {
+    #[serde(default)]
+    aprovar: bool,
+    #[serde(default)]
+    executar: bool,
+}
+
+/// `GET /api/v1/celular/eu`. 401 com `erro: "aparelho"` = `Desconectado`.
+pub async fn situacao(v: &Vinculo) -> Result<Situacao, ErroNucleo> {
+    let (cliente, base) = v.alcancar().await?;
+    let resp = cliente
+        .get(format!("{base}/api/v1/celular/eu"))
+        .bearer_auth(&v.token)
+        .timeout(PRAZO)
+        .send()
+        .await
+        .map_err(|e| tls::traduzir(e))?;
+    if resp.status().as_u16() == 401 {
+        let texto = resp.text().await.unwrap_or_default();
+        if serde_json::from_str::<serde_json::Value>(&texto)
+            .ok()
+            .and_then(|j| j.get("erro").and_then(|e| e.as_str()).map(str::to_string))
+            .as_deref()
+            == Some("aparelho")
+        {
+            return Err(ErroNucleo::Desconectado);
+        }
+        return Err(ErroNucleo::ForaDoAlcance("não autorizado".to_string()));
+    }
+    if !resp.status().is_success() {
+        return Err(ErroNucleo::ForaDoAlcance(format!(
+            "status {}",
+            resp.status().as_u16()
+        )));
+    }
+    let r: RespostaEu = resp.json().await.map_err(|e| tls::traduzir(e))?;
+    let estado = match r.estado.as_deref() {
+        Some("pendente") => EstadoSituacao::Pendente {
+            conferencia: r.conferencia.unwrap_or_default(),
+        },
+        _ => EstadoSituacao::Ativo,
+    };
+    Ok(Situacao {
+        id: r.id,
+        estado,
+        nome: r.nome.unwrap_or_default(),
+        papel: r.papel.unwrap_or_default(),
+        pode_aprovar: r.pode.as_ref().map(|p| p.aprovar).unwrap_or(false),
+        pode_executar: r.pode.as_ref().map(|p| p.executar).unwrap_or(false),
+        travado: r.travado.unwrap_or(false),
+        controle_permitido: r.controle_permitido.unwrap_or(false),
+    })
+}
+
+/// `DELETE /api/v1/celular/eu`; `Desconectado` conta como feito.
+pub async fn desparear(v: &Vinculo) -> Result<(), ErroNucleo> {
+    let (cliente, base) = match v.alcancar().await {
+        Err(ErroNucleo::Desconectado) => return Ok(()),
+        r => r?,
+    };
+    let resp = cliente
+        .delete(format!("{base}/api/v1/celular/eu"))
+        .bearer_auth(&v.token)
+        .timeout(PRAZO)
+        .send()
+        .await
+        .map_err(|e| tls::traduzir(e))?;
+    if resp.status().as_u16() == 401 {
+        return Ok(());
+    }
+    if resp.status().is_success() {
+        return Ok(());
+    }
+    Err(ErroNucleo::ForaDoAlcance(format!(
+        "status {}",
+        resp.status().as_u16()
+    )))
+}
+
+/// `POST /api/v1/celular/eu/travar`.
+pub async fn travar_aprovacoes(v: &Vinculo) -> Result<(), ErroNucleo> {
+    let (cliente, base) = v.alcancar().await?;
+    let resp = cliente
+        .post(format!("{base}/api/v1/celular/eu/travar"))
+        .bearer_auth(&v.token)
+        .timeout(PRAZO)
+        .send()
+        .await
+        .map_err(|e| tls::traduzir(e))?;
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(ErroNucleo::ForaDoAlcance(format!(
+            "status {}",
+            resp.status().as_u16()
+        )))
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use axum::{
+        http::StatusCode,
+        routing::{get, post},
+        Json, Router,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    fn convite_valido() -> Convite {
+        Convite {
+            codigo: "ABCDEFGH".to_string(),
+            enderecos: vec![SocketAddr::from(([192, 168, 0, 10], 3918))],
+            impressao: "a".repeat(64),
+            nome_pc: "PC da sala".to_string(),
+        }
+    }
+
+    #[test]
+    fn convite_sem_esquema() {
+        let e = ler_convite("https://parear?c=ABCDEFGH&e=192.168.0.10:3918&f=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&n=PC").unwrap_err();
+        assert!(matches!(e, ErroNucleo::Convite(_)));
+    }
+
+    #[test]
+    fn convite_codigo_curto() {
+        let e = ler_convite("zylos://parear?c=ABC&e=192.168.0.10:3918&f=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&n=PC").unwrap_err();
+        assert!(matches!(e, ErroNucleo::Convite(_)));
+    }
+
+    #[test]
+    fn convite_endereco_publico() {
+        let e = ler_convite("zylos://parear?c=ABCDEFGH&e=8.8.8.8:3918&f=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&n=PC").unwrap_err();
+        assert!(matches!(e, ErroNucleo::Convite(_)));
+    }
+
+    #[test]
+    fn convite_impressao_curta() {
+        let e =
+            ler_convite("zylos://parear?c=ABCDEFGH&e=192.168.0.10:3918&f=abc&n=PC").unwrap_err();
+        assert!(matches!(e, ErroNucleo::Convite(_)));
+    }
+
+    #[test]
+    fn convite_muitos_enderecos() {
+        let e = ler_convite("zylos://parear?c=ABCDEFGH&e=192.168.0.10:3918,192.168.0.11:3918,192.168.0.12:3918,192.168.0.13:3918,192.168.0.14:3918,192.168.0.15:3918,192.168.0.16:3918,192.168.0.17:3918,192.168.0.18:3918&f=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&n=PC").unwrap_err();
+        assert!(matches!(e, ErroNucleo::Convite(_)));
+    }
+
+    #[test]
+    fn convite_grande_demais() {
+        let texto = format!(
+            "zylos://parear?c=ABCDEFGH&e=192.168.0.10:3918&f={}&n={}",
+            "a".repeat(64),
+            "x".repeat(2000)
+        );
+        assert!(matches!(ler_convite(&texto), Err(ErroNucleo::Convite(_))));
+    }
+
+    #[test]
+    fn convite_valido_normaliza_codigo() {
+        let c = ler_convite("zylos://parear?c=abcd-efgh&e=192.168.0.10:3918&f=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&n=PC%20da%20sala").unwrap();
+        assert_eq!(c.codigo, "ABCDEFGH");
+        assert_eq!(c.impressao, "a".repeat(64));
+        assert_eq!(c.nome_pc, "PC da sala");
+    }
+
+    #[test]
+    fn convite_digitado_sem_porta() {
+        let (addr, codigo) = convite_digitado("192.168.0.10", "abcd-efgh").unwrap();
+        assert_eq!(addr, SocketAddr::from(([192, 168, 0, 10], 3918)));
+        assert_eq!(codigo, "ABCDEFGH");
+    }
+
+    #[test]
+    fn convite_digitado_publico() {
+        assert!(convite_digitado("8.8.8.8", "ABCDEFGH").is_err());
+    }
+
+    #[test]
+    fn impressao_curta_formato() {
+        assert_eq!(
+            impressao_curta("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"),
+            "ABCD-EF01-2345-6789-ABCD"
+        );
+    }
+
+    #[test]
+    fn debug_sem_token() {
+        let v = Vinculo {
+            aparelho: "dev-1".to_string(),
+            token: "segredo-super-secreto".to_string(),
+            impressao: "a".repeat(64),
+            enderecos: vec![SocketAddr::from(([192, 168, 0, 10], 3918))],
+            nome_pc: "PC".to_string(),
+            ultimo_bom: Mutex::new(None),
+        };
+        assert!(!format!("{v:?}").contains("segredo-super-secreto"));
+    }
+
+    #[tokio::test]
+    async fn parear_caminho_feliz() {
+        let app = Router::new().route(
+            "/api/v1/celular/parear",
+            post(|Json(req): Json<serde_json::Value>| async move {
+                assert_eq!(req["code"], "ABCDEFGH");
+                assert_eq!(req["device_name"], "Meu celular");
+                (
+                    StatusCode::CREATED,
+                    Json(serde_json::json!({
+                     "device": { "id": "dev-1" },
+                    "token": "tok-1",
+                     "conferencia": "CONF-1",
+                     "pendente_ate": 999,
+                     })),
+                )
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let mut c = convite_valido();
+        c.enderecos = vec![addr];
+        c.impressao = impressao;
+        let (v, conferencia) = parear(&c, "Meu celular").await.unwrap();
+        assert_eq!(v.aparelho, "dev-1");
+        assert_eq!(v.token, "tok-1");
+        assert_eq!(conferencia, "CONF-1");
+        assert_eq!(v.enderecos[0], addr);
+    }
+
+    #[tokio::test]
+    async fn parear_codigo_errado() {
+        let app = Router::new().route(
+            "/api/v1/celular/parear",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "invalid_or_expired_code" })),
+                )
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let mut c = convite_valido();
+        c.enderecos = vec![addr];
+        c.impressao = impressao;
+        assert!(matches!(
+            parear(&c, "Meu celular").await.unwrap_err(),
+            ErroNucleo::Codigo
+        ));
+    }
+
+    #[tokio::test]
+    async fn parear_429_com_retry_after() {
+        let app = Router::new().route(
+            "/api/v1/celular/parear",
+            post(|| async {
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(axum::http::header::RETRY_AFTER, "42")],
+                    Json(serde_json::json!({ "error": "pedidos_demais" })),
+                )
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let mut c = convite_valido();
+        c.enderecos = vec![addr];
+        c.impressao = impressao;
+        assert!(matches!(
+            parear(&c, "Meu celular").await.unwrap_err(),
+            ErroNucleo::Espere(42)
+        ));
+    }
+
+    #[tokio::test]
+    async fn parear_segundo_endereco_responde() {
+        let chamadas = Arc::new(AtomicUsize::new(0));
+        let chamadas2 = chamadas.clone();
+        let app = Router::new().route(
+            "/api/v1/celular/parear",
+            post(move || {
+                let chamadas = chamadas2.clone();
+                async move {
+                    if chamadas.fetch_add(1, Ordering::SeqCst) > 0 {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(serde_json::json!({ "error": "x" })),
+                        )
+                    } else {
+                        (
+                            StatusCode::CREATED,
+                            Json(serde_json::json!({
+                             "device": { "id": "dev-2" },
+                            "token": "tok-2",
+                            "conferencia": "CONF-2",
+                             "pendente_ate": 999,
+                             })),
+                        )
+                    }
+                }
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let mut c = convite_valido();
+        c.enderecos = vec![SocketAddr::from(([127, 0, 0, 1], 9)), addr];
+        c.impressao = impressao;
+        let (v, _) = parear(&c, "Meu celular").await.unwrap();
+        assert_eq!(v.enderecos[0], addr);
+    }
+
+    #[tokio::test]
+    async fn situacao_pendente_e_desconectado() {
+        let app = Router::new().route(
+            "/api/v1/celular/eu",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    Json(serde_json::json!({
+                     "id": "dev-1", "estado": "pendente", "conferencia": "CONF-1",
+                    })),
+                )
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let v = Vinculo {
+            aparelho: "dev-1".to_string(),
+            token: "tok".to_string(),
+            impressao,
+            enderecos: vec![addr],
+            nome_pc: "PC".to_string(),
+            ultimo_bom: Mutex::new(None),
+        };
+        let s = situacao(&v).await.unwrap();
+        assert_eq!(
+            s.estado,
+            EstadoSituacao::Pendente {
+                conferencia: "CONF-1".to_string()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn desparear_401_conta_como_feito() {
+        let app = Router::new().route(
+            "/api/v1/celular/eu",
+            get(|| async { "ok" }).delete(|| async {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({ "erro": "aparelho" })),
+                )
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let v = Vinculo {
+            aparelho: "dev-1".to_string(),
+            token: "tok".to_string(),
+            impressao,
+            enderecos: vec![addr],
+            nome_pc: "PC".to_string(),
+            ultimo_bom: Mutex::new(None),
+        };
+        desparear(&v).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn identidade_trocada_e_desconectado() {
+        let app = Router::new().route(
+            "/api/v1/celular/eu",
+            get(|| async {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({"erro": "aparelho"})),
+                )
+            }),
+        );
+        let (addr, impressao) = crate::teste::pc_tls(app).await;
+        let mut c = convite_valido();
+        c.enderecos = vec![addr];
+        assert!(matches!(
+            parear(&c, "Meu celular").await,
+            Err(ErroNucleo::OutraIdentidade)
+        ));
+        let v = Vinculo {
+            aparelho: "dev-1".into(),
+            token: "tok".into(),
+            impressao,
+            enderecos: vec![addr],
+            nome_pc: "PC".into(),
+            ultimo_bom: Mutex::new(None),
+        };
+        assert!(matches!(situacao(&v).await, Err(ErroNucleo::Desconectado)));
+        desparear(&v).await.unwrap();
+    }
+}

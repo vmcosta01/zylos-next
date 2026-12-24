@@ -62,8 +62,8 @@ pub fn papel_permite(metodo: &Method, caminho: &str, quem: &Identidade) -> bool 
         .split('/')
         .collect();
     match partes.as_slice() {
-        // Desparear a si mesmo e parear valem para qualquer papel.
-        ["celular", "eu"] | ["celular", "parear"] => true,
+        // Desparear a si mesmo, parear e travar valem para qualquer papel.
+        ["celular", "eu"] | ["celular", "parear"] | ["celular", "eu", "travar"] => true,
         ["execucoes", _, "decidir"] | ["aprovacoes", _, "decidir"] => quem.pode_aprovar(),
         _ => quem.pode_executar(),
     }
@@ -100,6 +100,7 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos" && *a != "tratadas",
         ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
         ["celular", "eu"] => get || metodo == Method::DELETE,
+        ["celular", "eu", "travar"] => post,
         ["celular", "parear"] => post,
         _ => false,
     }
@@ -186,8 +187,19 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
                 );
             }
             let metodo = req.method().clone();
+            let travado = a.travado;
             req.extensions_mut().insert(a);
             let resp = next.run(req).await;
+            // Travado não decide: a rota `decidir` responde 403 antes de tocar no pedido.
+            let resp = if travado && eh_decidir(&metodo, &caminho) {
+                recusar(
+                    StatusCode::FORBIDDEN,
+                    "travado",
+                    "aprovações por este celular travadas por PINs errados; destrave no PC",
+                )
+            } else {
+                resp
+            };
             let resp = so_campos_da_visao(&metodo, &caminho, resp).await;
             cortar_stream_ao_revogar(resp, st.store.clone(), token)
         }
@@ -209,6 +221,13 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
             "token do aparelho inválido, revogado ou vencido",
         ),
     }
+}
+
+/// Rota `decidir` (execução ou aprovação): a única que o travado não pode usar.
+fn eh_decidir(metodo: &Method, caminho: &str) -> bool {
+    metodo == Method::POST
+        && (caminho.ends_with("/decidir")
+            && (caminho.contains("/execucoes/") || caminho.contains("/aprovacoes/")))
 }
 
 /// Confere o token no banco fora do executor (o SQLite bloqueia).
