@@ -92,7 +92,7 @@ pub async fn vigiar(v: Arc<Vinculo>, a: Arc<dyn Avisador>, parar: CancellationTo
 3. **`limpar_app` e `parar_app` pelo app:** o Android não deixa um app apagar dados nem encerrar outro. `AparelhoRemoto` devolve erro que diz isso e sugere o `adb`. Por isso o fluxo do 29.F4 é o `docs/exemplos/mobile/ci/configuracoes.yaml` com `cel:`, não o `login.yaml` (que começa com `limpar` e usa um app que não existe no emulador).
 4. **53.1:** "o Rust lê por loopback" vira chamada direta do Rust do app ao serviço (plugin Tauri): sem porta aberta no celular.
 5. **Token no celular:** `android-native-keyring-store` (Rust, usa o Keystore do Android por JNI), sem Kotlin a mais.
-6. **35.12:** assistente e compartilhamento são filtros de `intent` no manifesto, lidos do lado Rust; só o botão do painel rápido precisa de uma classe Kotlin (depende da resposta do Victor de 2026-12-24).
+6. **35.12:** assistente e compartilhamento são filtros de `intent` no manifesto, lidos do lado Rust; só o botão do painel rápido precisa de uma classe Kotlin (autorizada pelo Victor em 2026-12-24).
 
 ## Tarefas
 

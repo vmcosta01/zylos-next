@@ -2312,7 +2312,7 @@ fn tela_por_ocr(
 }
 
 /// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.
-/// `cel:<id>` é o app Zylos no celular, que chega na 29.F.
+/// `cel:<id>` é o app Zylos no celular (29.F).
 ///
 /// Sem serial no pedido nem no ambiente, o aparelho fica fixo no único ligado (o `adb` não
 /// troca de alvo no meio de um fluxo). Para uma ação (`acao`), esse único só vale se for
@@ -2821,7 +2821,7 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
             if let Some(props) = esq.get_mut("properties").and_then(Value::as_object_mut) {
                 props.insert(
                     "aparelho".into(),
-                    json!({"type": "string", "maxLength": 120, "description": "serial do adb (de mobile.dispositivos); sem ele, o aparelho padrão"}),
+                    json!({"type": "string", "maxLength": 120, "description": "serial do adb ou cel:<id>, de mobile.dispositivos; sem ele, o aparelho padrão"}),
                 );
             }
         }

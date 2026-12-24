@@ -319,7 +319,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         None
     );
 
-    // `cel:` (o app no celular) ainda não existe, mas já conta como real.
+    // `cel:` (o app no celular) só anda pelo gateway, e conta como real.
     let e = reg
         .chamar(
             "mobile.tocar",
@@ -328,7 +328,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         )
         .await
         .unwrap_err();
-    assert!(e.to_string().contains("29.F"), "{e}");
+    assert!(e.to_string().contains("só funciona pelo gateway"), "{e}");
     assert!(alvo(
         "mobile.tocar",
         json!({"x": 1, "y": 1, "aparelho": "cel:abc"})
