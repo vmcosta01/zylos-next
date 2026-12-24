@@ -445,6 +445,8 @@ pub(crate) async fn rodar_jsonl(
 /// A primeira linha de um comando de versão (até 10 s). Erro = não achou ou não respondeu.
 pub(crate) async fn versao(programa: &str, args: &[&str]) -> Result<String, String> {
     let mut c = Command::new(programa);
+    // Perguntar a versão já roda o programa: sem as chaves do zylos (defeito 121).
+    zylos_acp::limpar_ambiente(&mut c, &[]);
     c.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1047,6 +1049,16 @@ mod tests {
         assert!(p.to_ascii_lowercase().ends_with("codex.cmd"), "{p}");
         // Sem achar, fica o nome puro (o aviso de "não encontrado" continua o mesmo).
         assert_eq!(programa_padrao("nao-existe-xyz", &amb), "nao-existe-xyz");
+    }
+
+    /// Defeito 121: a pergunta de versão entregava as chaves do zylos ao programa. O próprio
+    /// cargo põe `CARGO_PKG_NAME` no ambiente do teste, e ela não está na lista do que passa.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_pergunta_de_versao_nao_leva_as_chaves() {
+        assert!(std::env::var_os("CARGO_PKG_NAME").is_some());
+        let v = versao("sh", &["-c", "echo \"v1 [$CARGO_PKG_NAME]\""]).await;
+        assert_eq!(v.as_deref(), Ok("v1 []"));
     }
 
     #[test]

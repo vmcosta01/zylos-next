@@ -219,6 +219,7 @@ impl ClienteLsp {
         raiz: &Path,
     ) -> Result<Arc<ClienteLsp>, String> {
         let mut cmd = tokio::process::Command::new(comando);
+        crate::ambiente_de_projeto(&mut cmd);
         cmd.args(args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

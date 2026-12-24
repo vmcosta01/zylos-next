@@ -649,8 +649,9 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
 }
 
 async fn tem_pytest(python: &str, pasta: &Path) -> bool {
-    Command::new(python)
-        .current_dir(pasta)
+    let mut c = Command::new(python);
+    crate::ambiente_de_projeto(&mut c);
+    c.current_dir(pasta)
         .args(["-c", "import pytest"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -731,6 +732,7 @@ impl Ferramenta for Testes {
             cr.args = vec!["-m", "unittest", "discover", "-v"];
         }
         let mut c = Command::new(cr.programa);
+        crate::ambiente_de_projeto(&mut c);
         c.current_dir(&pasta).args(&cr.args);
         if let Some(f) = a.get("filtro").and_then(Value::as_str) {
             if !filtro_ok(f) {
