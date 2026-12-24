@@ -78,7 +78,10 @@ impl PluginsInstalados {
                     v.push(Instalado {
                         nome: nome.to_string(),
                         sha: sha.to_string(),
-                        exemplos: manifesto["exemplos"].clone(),
+                        exemplos: manifesto
+                            .get("exemplos")
+                            .cloned()
+                            .unwrap_or_else(|| json!([])),
                         pasta,
                     });
                 }

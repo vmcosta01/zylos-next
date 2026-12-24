@@ -57,12 +57,13 @@ fn casa_de(
             .filter(|v| !v.to_string_lossy().trim().is_empty())
             .map(PathBuf::from)
     };
-    var("ZYLOS_DADOS").or_else(|| {
-        var("USERPROFILE")
-            .or_else(|| var("HOME"))
-            .or(usuario)
-            .map(|u| u.join(".zylos"))
-    })
+    if let Some(dados) = var("ZYLOS_DADOS") {
+        return Some(dados);
+    }
+    var("USERPROFILE")
+        .or_else(|| var("HOME"))
+        .or(usuario)
+        .map(|u| u.join(".zylos"))
 }
 
 /// Pasta de bots que o gateway embutido usa (`ZYLOS_BOTS_DIR`, senão `bots` na [`casa`]).

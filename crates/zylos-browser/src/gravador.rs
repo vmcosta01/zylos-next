@@ -331,21 +331,22 @@ pub fn segredos_da_rotina(passos: &[Passo]) -> Vec<String> {
 pub fn campos_da_rotina(passos: &[Passo]) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for p in passos {
-        if let Passo::Digitar {
+        let Passo::Digitar {
             seletor,
             rotulo,
             segredo: None,
             ..
         } = p
-        {
-            let nome = if rotulo.trim().is_empty() {
-                seletor
-            } else {
-                rotulo
-            };
-            if !v.contains(nome) {
-                v.push(nome.clone());
-            }
+        else {
+            continue;
+        };
+        let nome = if rotulo.trim().is_empty() {
+            seletor
+        } else {
+            rotulo
+        };
+        if !v.contains(nome) {
+            v.push(nome.clone());
         }
     }
     v
@@ -369,7 +370,7 @@ pub fn trocar_valor(passos: &mut [Passo], campo: &str, novo: &str) -> Result<(),
         });
     };
     for p in passos {
-        if let Passo::Digitar {
+        let Passo::Digitar {
             seletor,
             rotulo,
             valor,
@@ -377,19 +378,20 @@ pub fn trocar_valor(passos: &mut [Passo], campo: &str, novo: &str) -> Result<(),
             segredo: None,
             ..
         } = p
-        {
-            if rotulo != certo && !(rotulo.trim().is_empty() && seletor == certo) {
-                continue;
+        else {
+            continue;
+        };
+        if rotulo != certo && !(rotulo.trim().is_empty() && seletor == certo) {
+            continue;
+        }
+        let antigo = valor.replace(novo.to_string());
+        match ate {
+            Some(Condicao::Valor { valor: v, .. } | Condicao::Texto { texto: v })
+                if Some(&*v) == antigo.as_ref() =>
+            {
+                *v = novo.to_string();
             }
-            let antigo = valor.replace(novo.to_string());
-            match ate {
-                Some(Condicao::Valor { valor: v, .. } | Condicao::Texto { texto: v })
-                    if Some(&*v) == antigo.as_ref() =>
-                {
-                    *v = novo.to_string();
-                }
-                _ => {}
-            }
+            _ => {}
         }
     }
     Ok(())
