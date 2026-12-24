@@ -3,8 +3,8 @@
 
 use crate::calendario::{Calendario, SemExpediente};
 use crate::djen::Datas;
-use crate::ordem_teor::{ordem, regime, PrazoLegal, Regime};
-use crate::prazo_escrito::{achar, frases, limpar, outro_comeco, Escrito, Unidade};
+use crate::ordem_teor::{ordem, pode_ser_penal, regime, PrazoLegal, Regime};
+use crate::prazo_escrito::{achar, audiencias, frases, limpar, outro_comeco, Escrito, Unidade};
 use chrono::{Duration, NaiveDate};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -22,17 +22,19 @@ pub struct Conta {
     pub vencimento: NaiveDate,
     pub como: String,
     pub escrito: bool,
+    /// A quem o prazo foi dado, quando não é a parte.
+    pub terceiro: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-/// As contas possíveis, a mais cedo primeiro. Sem contas: não se sabe o prazo.
+/// As contas possíveis, as da parte antes das de terceiro e a mais cedo primeiro. Sem contas: não se sabe o prazo.
 pub struct Prazo {
     pub peca: Option<&'static str>,
     pub contas: Vec<Conta>,
     pub avisos: Vec<String>,
 }
 
-fn aviso_regime(r: Regime) -> Option<String> {
+fn aviso_regime(r: Regime, houve_corridos: bool) -> Option<String> {
     let (nome, corridos) = match r {
         Regime::Comum => return None,
         Regime::Juizado => ("juizado", false),
@@ -40,7 +42,7 @@ fn aviso_regime(r: Regime) -> Option<String> {
         Regime::Eleitoral => ("a Justiça Eleitoral", true),
         Regime::Penal => ("processo penal ou da infância", true),
     };
-    let conta = if corridos {
+    let conta = if corridos && houve_corridos {
         "; contei em dias corridos"
     } else {
         ""
@@ -59,13 +61,14 @@ fn texto_unidade(u: Unidade) -> &'static str {
     }
 }
 
-fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, reg: Regime) -> Option<Conta> {
+fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -> Option<Conta> {
     if e.quantidade == 0 && !matches!(e.unidade, Unidade::Ate(_)) {
         return None;
     }
-    let unidade = match (e.unidade, reg) {
-        (Unidade::DiasUteis, Regime::Penal | Regime::Eleitoral) => Unidade::DiasCorridos,
-        (u, _) => u,
+    let unidade = if corridos && !e.uteis && matches!(e.unidade, Unidade::DiasUteis) {
+        Unidade::DiasCorridos
+    } else {
+        e.unidade
     };
     let mais = |d: NaiveDate, n: u32| {
         let d = d.checked_add_signed(Duration::days(i64::from(n)))?;
@@ -80,7 +83,7 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, reg: Regime) -> O
         Unidade::Ate(d) if d < datas.publicacao => return None,
         Unidade::Ate(d) => d,
     };
-    let como = match unidade {
+    let mut como = match unidade {
         Unidade::Ate(_) => format!("data escrita no teor: «{}»", e.trecho),
         _ => format!(
             "{} {}, prazo escrito no teor: «{}»",
@@ -89,10 +92,14 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, reg: Regime) -> O
             e.trecho
         ),
     };
+    if let Some(t) = &e.terceiro {
+        como.push_str(&format!(", dado a «{t}»"));
+    }
     Some(Conta {
         vencimento,
         como,
         escrito: true,
+        terceiro: e.terceiro.clone(),
     })
 }
 
@@ -113,6 +120,7 @@ fn conta_legal(p: &PrazoLegal, datas: &Datas, cal: &Calendario) -> Conta {
         vencimento,
         como,
         escrito: false,
+        terceiro: None,
     }
 }
 
@@ -130,6 +138,69 @@ fn tem_recesso(cal: &Calendario, inicio: NaiveDate, fim: NaiveDate) -> bool {
     false
 }
 
+fn avisos_audiencias(limpo: &str, datas: &Datas) -> Vec<String> {
+    audiencias(limpo)
+        .into_iter()
+        .filter(|a| a.data >= datas.publicacao)
+        .map(|a| {
+            let hora = a.hora.map(|h| format!(" às {h}")).unwrap_or_default();
+            let dia = a.data.format("%d/%m/%Y");
+            format!("audiência marcada para {dia}{hora}: «{}»", a.trecho)
+        })
+        .collect()
+}
+
+/// As contas de cada prazo escrito e se alguma saiu em dias corridos por causa do ramo.
+fn contas_escritas(
+    escritos: &[Escrito],
+    datas: &Datas,
+    cal: &Calendario,
+    reg: Regime,
+    misto: bool,
+) -> (Vec<Conta>, bool) {
+    let corridos = matches!(reg, Regime::Penal | Regime::Eleitoral);
+    let mut contas = Vec::new();
+    let mut mudou = false;
+    for e in escritos {
+        let muda = matches!(e.unidade, Unidade::DiasUteis) && !e.uteis;
+        contas.extend(conta_escrita(e, datas, cal, corridos));
+        if muda && misto && !corridos {
+            contas.extend(conta_escrita(e, datas, cal, true));
+        }
+        mudou |= muda && (corridos || misto);
+    }
+    (contas, mudou)
+}
+
+fn aviso_terceiro(contas: &[Conta]) -> Option<String> {
+    let t = contas.iter().find_map(|c| c.terceiro.as_deref())?;
+    Some(if contas.iter().any(|c| c.terceiro.is_none()) {
+        format!("o prazo dado a «{t}» aparece por último; se você defende quem recebeu essa ordem, ele é o seu")
+    } else {
+        format!("o prazo escrito foi dado a «{t}»; confira se há algum para a sua parte")
+    })
+}
+
+/// As contas da parte antes das de terceiro e, em cada grupo, a mais cedo primeiro.
+fn ordenar_e_unir(mut contas: Vec<Conta>) -> Vec<Conta> {
+    // As escritas entraram antes: com o mesmo vencimento, a escrita vem primeiro no texto.
+    contas.sort_by_key(|c| (c.terceiro.is_some(), c.vencimento));
+    let mut unidas: Vec<Conta> = Vec::new();
+    for c in contas {
+        match unidas.last_mut() {
+            Some(u)
+                if u.vencimento == c.vencimento && u.terceiro.is_some() == c.terceiro.is_some() =>
+            {
+                u.como.push_str(" · também ");
+                u.como.push_str(&c.como);
+                u.escrito |= c.escrito;
+            }
+            _ => unidas.push(c),
+        }
+    }
+    unidas
+}
+
 /// Os vencimentos estimados de uma intimação.
 pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     let limpo = limpar(o.texto);
@@ -140,12 +211,8 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     let ord = ordem(&fr, o.classe);
     let esc = achar(&limpo);
     let reg = regime(o.tribunal, o.orgao, o.classe);
-    let mut contas: Vec<Conta> = Vec::new();
-    for e in &esc {
-        if let Some(c) = conta_escrita(e, datas, cal, reg) {
-            contas.push(c);
-        }
-    }
+    let misto = pode_ser_penal(o.orgao, o.classe) && reg != Regime::Penal;
+    let (mut contas, corridos) = contas_escritas(&esc, datas, cal, reg, misto);
     if reg == Regime::Comum {
         let tem_escrito_na_frase = esc.iter().any(|e| Some(e.frase) == ord.frase);
         for p in &ord.legais {
@@ -155,23 +222,13 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
             contas.push(conta_legal(p, datas, cal));
         }
     }
-    // As escritas entraram antes: com o mesmo vencimento, a escrita vem primeiro no texto.
-    contas.sort_by_key(|c| c.vencimento);
-    let mut unidas: Vec<Conta> = Vec::new();
-    for c in contas {
-        match unidas.last_mut() {
-            Some(u) if u.vencimento == c.vencimento => {
-                u.como.push_str(" · também ");
-                u.como.push_str(&c.como);
-                u.escrito |= c.escrito;
-            }
-            _ => unidas.push(c),
-        }
-    }
-    let mut avisos: Vec<String> = Vec::new();
-    if unidas.len() > 1 {
+    let unidas = ordenar_e_unir(contas);
+    let mut avisos = avisos_audiencias(&limpo, datas);
+    let n_parte = unidas.iter().filter(|c| c.terceiro.is_none()).count();
+    if n_parte > 1 {
         avisos.push("há mais de um prazo possível; o de cima é o mais cedo. Resolve lendo o inteiro teor: qual ato é seu e qual prazo o juiz fixou".to_string());
     }
+    avisos.extend(aviso_terceiro(&unidas));
     if let Some(n) = ord.nota {
         avisos.push(n.to_string());
     }
@@ -181,7 +238,10 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
             t
         ));
     }
-    avisos.extend(aviso_regime(reg));
+    if misto {
+        avisos.push("o órgão também julga processo criminal e a classe não diz qual é o caso; no criminal, o prazo corre em dias corridos".to_string());
+    }
+    avisos.extend(aviso_regime(reg, corridos));
     if unidas
         .iter()
         .any(|c| tem_recesso(cal, datas.disponibilizacao, c.vencimento))

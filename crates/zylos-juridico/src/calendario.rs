@@ -201,6 +201,8 @@ mod tests {
         assert_eq!(c.vencimento(dia(2026, 3, 2), 15), dia(2026, 3, 20));
         // Atravessando a Sexta-feira Santa (03/04/2026): um dia a mais.
         assert_eq!(c.vencimento(dia(2026, 3, 30), 5), dia(2026, 4, 6));
+        // Atravessando o Dia da Justiça (terça, 08/12/2026).
+        assert_eq!(c.vencimento(dia(2026, 12, 7), 2), dia(2026, 12, 9));
         // Começo em dia sem expediente vai para o próximo útil.
         assert_eq!(c.vencimento(dia(2026, 3, 7), 1), dia(2026, 3, 9));
         // Prazo que entra no recesso fica parado até 21/01.

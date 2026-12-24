@@ -67,6 +67,49 @@ fn acha(fr: &[String], p: impl Fn(&str) -> bool) -> Option<usize> {
     fr.iter().position(|s| p(s))
 }
 
+/// Palavras de crime no órgão ou na classe.
+const CRIME: &[&str] = &["penal", "criminal", "crime", "violencia domestica"];
+/// Classes que são sempre penais.
+const CLASSE_PENAL: &[&str] = &[
+    "habeas corpus",
+    "inquerito policial",
+    "ato infracional",
+    "socioeducativa",
+    "infancia",
+    "flagrante",
+    "prisao preventiva",
+    "prisao temporaria",
+    "liberdade provisoria",
+    "termo circunstanciado",
+    "execucao da pena",
+    "medidas protetivas",
+];
+fn tem_crime(s: &str) -> bool {
+    tem(s, CRIME) && !s.contains("nao criminal")
+}
+/// Classe civil: decide antes do órgão.
+fn classe_civil(c: &str) -> bool {
+    tem(
+        c,
+        &[
+            "civel",
+            "fazenda publica",
+            "procedimento comum",
+            "cumprimento de sentenca",
+            "execucao fiscal",
+            "titulo extrajudicial",
+            "monitoria",
+            "mandado de seguranca",
+            "alimentos",
+            "divorcio",
+            "inventario",
+            "usucapiao",
+            "despejo",
+            "embargos de terceiro",
+            "busca e apreensao em alienacao",
+        ],
+    )
+}
 /// O ramo do processo, pelo tribunal, pela classe e pelo órgão.
 pub fn regime(tribunal: &str, orgao: &str, classe: &str) -> Regime {
     let t = sem_acento(tribunal);
@@ -78,24 +121,12 @@ pub fn regime(tribunal: &str, orgao: &str, classe: &str) -> Regime {
     if t.starts_with("tre") || t == "tse" {
         return Regime::Eleitoral;
     }
-    // "Vara Cível e Criminal" não diz a matéria: aí só a classe decide.
-    let crime = |s: &str| {
-        tem(s, &["penal", "criminal", "crime", "violencia domestica"])
-            && !s.contains("nao criminal")
-    };
-    if crime(&c)
-        || tem(
-            &c,
-            &[
-                "habeas corpus",
-                "inquerito policial",
-                "ato infracional",
-                "socioeducativa",
-                "infancia",
-            ],
-        )
-        || (crime(&o) && !o.contains("civel"))
-    {
+    // A classe decide primeiro.
+    if tem(&c, CLASSE_PENAL) || tem_crime(&c) {
+        return Regime::Penal;
+    }
+    // O órgão que também julga matéria civil não diz qual é o caso ([`pode_ser_penal`]).
+    if tem_crime(&o) && !classe_civil(&c) && !tem(&o, &["civel", "fazenda publica"]) {
         return Regime::Penal;
     }
     if o.contains("juizado")
@@ -106,6 +137,12 @@ pub fn regime(tribunal: &str, orgao: &str, classe: &str) -> Regime {
         return Regime::Juizado;
     }
     Regime::Comum
+}
+/// Órgão com palavra de crime e classe nem civil nem penal.
+pub fn pode_ser_penal(orgao: &str, classe: &str) -> bool {
+    let o = sem_acento(orgao);
+    let c = sem_acento(classe);
+    tem_crime(&o) && !classe_civil(&c) && !tem(&c, CLASSE_PENAL) && !tem_crime(&c)
 }
 
 /// O que o teor pede e os prazos da lei. As frases vêm de [`crate::prazo_escrito::frases`].
@@ -449,4 +486,46 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
     });
     o.nota = Some("decisão que julgou embargos de declaração: o prazo do recurso contra a decisão embargada recomeça do zero (art. 1.026 do CPC); veja qual era a decisão");
     Some((o, true))
+}
+
+#[cfg(test)]
+mod tests_regime {
+    use super::*;
+    #[test]
+    fn juizado_fazenda() {
+        assert_eq!(
+            regime(
+                "",
+                "Juizado Especial Criminal e Fazenda Pública",
+                "Procedimento do Juizado Especial da Fazenda Pública"
+            ),
+            Regime::Juizado
+        );
+    }
+    #[test]
+    fn vara_criminal_sem_classe() {
+        assert_eq!(regime("", "Vara Criminal", ""), Regime::Penal);
+    }
+    #[test]
+    fn vara_criminal_classe_civil() {
+        assert_eq!(
+            regime("", "Vara Criminal", "Cumprimento de Sentença"),
+            Regime::Comum
+        );
+    }
+    #[test]
+    fn plantao_flagrante() {
+        assert_eq!(
+            regime("", "Plantão", "Auto de Prisão em Flagrante"),
+            Regime::Penal
+        );
+    }
+    #[test]
+    fn vara_criminal_fazenda() {
+        assert_ne!(
+            regime("", "Vara Criminal e Fazenda Pública", ""),
+            Regime::Penal
+        );
+        assert!(pode_ser_penal("Vara Criminal e Fazenda Pública", ""));
+    }
 }
