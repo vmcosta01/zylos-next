@@ -556,11 +556,12 @@ fn veredito_da_parte(c: &Citacao, id: &str, artigo: &str, acervo: &Acervo) -> Op
     })
 }
 
-/// "art. 5º, e, ainda, da CF": a vogal solta entre vírgulas pode ser só uma palavra da frase.
+/// "art. 5º, e, ainda, da CF": a vogal solta entre vírgulas pode ser só uma palavra da frase, e o
+/// "x" pode ser o inciso X.
 fn ambigua(citado: &str) -> bool {
     citado
         .split(',')
-        .any(|p| matches!(p.trim(), "a" | "e" | "o"))
+        .any(|p| matches!(p.trim(), "a" | "e" | "o" | "i" | "v" | "x" | "l" | "c"))
 }
 
 fn texto_compilado(meta: &MetaNorma) -> bool {
@@ -858,6 +859,8 @@ mod tests {
             ("art. 6º, X, do CDC", "fora"),
             ("art. 12, § 2º, do CDC", "fora"),
             ("art. 12, e, ainda, do CDC", "fora"),
+            ("art. 6º, x, do CDC", "fora"),
+            ("CDC, art. 6º, xi.", "fora"),
             ("art. 85, § 99, do CPC", "inexistente"),
             ("art. 20, § 4º, do CPC", "fora"),
         ] {

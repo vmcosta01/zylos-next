@@ -51,7 +51,7 @@ static NIVEIS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?P<caput>\b[Cc]aput\b)",
         r"|(?P<unico>(?i:par[áa]grafo\s+[úu]nico|§\s*[úu]nico))",
-        r"|(?:§|(?i:\bpar[áa]grafo))\s*(?P<par>\d+)\s*[ºo°]?(?P<letra>-[A-Z]\b)?",
+        r"|(?:§|(?i:\bpar[áa]grafo))\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|(?P<ponto>[A-NP-Z])\b)?",
         r"|(?i:\binciso\s+(?P<minusculo>[ivxlc]+))\b",
         r"|(?:(?i:\bincisos?)\s+)?\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\b",
         r#"|(?i:\bal[íi]neas?)\s+["“'‘]?(?P<alinea>[a-z])\b["”'’]?\)?"#,
@@ -60,7 +60,9 @@ static NIVEIS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 /// O que sobra sem ser lido e muda o endereço.
 static SOBRA: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    regex(r"(?i)\d|§|\bart|\binciso|\bal[íi]nea|\bpar[áa]grafo|\bitem\b|\b[b-df-np-z]\b")
+    regex(
+        r"(?i)\d|§|\bart|\binciso|\bal[íi]nea|\bpar[áa]grafo|\bitem\b|\b[b-df-np-z]\b|,\s*[ivxl]{2,}\s*(?:,|$)",
+    )
 });
 /// O começo de um parágrafo, inciso ou alínea. O acervo pode trazer o artigo inteiro numa linha.
 static ROTULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -99,7 +101,9 @@ fn sem_marcacao(texto: &str) -> String {
 /// "§§ 1º e 2º" vira "§ 1º e § 2º".
 fn abrir_paragrafos(citacao: &str) -> String {
     static LISTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        regex(r"§§\s*\d+\s*[ºo°]?(?:-[A-Z]\b)?(?:(?:\s*,\s*|\s+e\s+)\d+\s*[ºo°]?(?:-[A-Z]\b)?)*")
+        regex(
+            r"§§\s*\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?(?:(?:\s*,\s*|\s+e\s+)\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?)*",
+        )
     });
     static NUMERO: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"\d+"));
     let (Some(lista), Some(numero)) = (LISTA.as_ref(), NUMERO.as_ref()) else {
@@ -314,7 +318,7 @@ impl Endereco {
     /// Se o artigo traz o rótulo desta parte num lugar que não soubemos separar.
     fn aparece_solta(&self, artigo: &str, linhas: &[(Endereco, String)]) -> bool {
         let rotulo = match (&self.alinea, &self.inciso, &self.paragrafo) {
-            (Some(alinea), ..) => format!(r"\b{alinea}\)"),
+            (Some(alinea), ..) => format!(r"\b{alinea}\s*[-–—.)]"),
             (_, Some(inciso), _) => format!(r"\b{inciso}\s*[-–—.)]"),
             (_, _, Some(p)) if p == "único" => r"(?i)par[áa]grafo\s+[úu]nico".to_string(),
             (_, _, Some(p)) => match p.split_once('-') {
@@ -608,6 +612,7 @@ mod testes {
                 "CDC, art. 51, §§ 1º e 4º-A",
                 "§ 1º Presume-se exagerada a vantagem que:\nI - ofende os princípios;\nIII - se mostra onerosa.\n§ 4º-A É facultado ao consumidor.",
             ),
+            ("CDC, art. 51, § 4ºA", "§ 4º-A É facultado ao consumidor."),
             ("CDC, art. 51, § 4º-A", "§ 4º-A É facultado ao consumidor."),
         ] {
             assert_eq!(citado(citacao, "CDC", ART_51), esperado, "{citacao}");
@@ -786,6 +791,7 @@ mod testes {
             assert_eq!(parte_citada(citacao, "CDC", ART_51), esperado, "{citacao}");
         }
         for citacao in [
+            "CDC, art. 51, iv",
             "CDC, arts. 39 e 51, IV",
             "CDC, art. 51, parágrafo primeiro",
             "CDC, art. 51, §§ 1º a 3º",

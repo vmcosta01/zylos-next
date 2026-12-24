@@ -58,10 +58,10 @@ const JANELA: &str = r"(?:,[^.;:)\r\n]{0,60}?)??";
 
 /// Parágrafos, incisos e alíneas em sequência, colados na citação: "§ 1º, II, \"a\"".
 const PARTE: &str = concat!(
-    r"(?:§§\s*\d+\s*[ºo°]?(?:-[A-Z]\b)?(?:(?:\s*,\s*|\s+[ea]\s+)\d+\s*[ºo°]?(?:-[A-Z]\b)?)*",
-    r"|§\s*(?:\d+\s*[ºo°]?(?:-[A-Z]\b)?|[úu]nico\b)",
-    r"|[Pp]ar[áa]grafos?\s+(?:\d+\s*[ºo°]?(?:-[A-Z]\b)?|\p{L}+)",
-    r"|(?:[Ii]ncisos?\s+)?\b[IVXLC]+(?:-[A-Z])?\b|(?:[Ii]nciso|[Ii]tem)\s+[\p{L}\d]+",
+    r"(?:§§\s*\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?(?:(?:\s*,\s*|\s+[ea]\s+)\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?)*",
+    r"|§\s*(?:\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?|[úu]nico\b)",
+    r"|[Pp]ar[áa]grafos?\s+(?:\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?|\p{L}+)",
+    r"|(?:[Ii]ncisos?\s+)?\b[IVXLC]+(?:-[A-Z])?\b|(?:[Ii]nciso|[Ii]tem)\s+[\p{L}\d]+|\b[ivxl]{2,}\b",
     r#"|[Aa]l[íi]neas?\s+["“'‘]?[a-z]\b["”'’]?\)?|["“'‘][a-z]["”'’]|\b[a-z]\)|\b[Cc]aput\b)"#,
 );
 
@@ -135,7 +135,10 @@ fn dispositivos(
     lista: &str,
     dentro: &str,
 ) -> Vec<(String, String)> {
-    let antes = p.partes_antes.captures(&texto[..todo.start()]);
+    // As partes ficam coladas no artigo: basta olhar um pedaço curto do que vem antes.
+    let perto = texto[..todo.start()].char_indices().rev().nth(200);
+    let antes = &texto[perto.map_or(0, |(i, _)| i)..todo.start()];
+    let antes = p.partes_antes.captures(antes);
     let depois = p
         .partes_depois
         .captures(&texto[todo.end()..])
@@ -394,6 +397,13 @@ mod tests {
                 "CPC, art. 85, §§ 2º, 3º e 99, e 500 reais",
                 vec!["art. 85, §§ 2º, 3º e 99"],
             ),
+            (
+                "o § 1º do art. 10 e o § 2º do art. 85 do CPC",
+                vec!["§ 2º do art. 85"],
+            ),
+            ("CPC, art. 135, § 6ºB, e outros", vec!["art. 135, § 6ºB"]),
+            ("CF, art. 5º, xi, vale", vec!["art. 5º, xi"]),
+            ("CPC, art. 85, § 4º - A autora alega", vec!["art. 85, § 4º"]),
             ("CPC, art. 85 § 99", vec!["art. 85, § 99"]),
             (
                 "CDC, art. 51, parágrafo primeiro",
