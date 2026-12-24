@@ -274,19 +274,6 @@
   ]
  },
  {
-  "id": "31-buffet",
-  "lado": "CONTRATANTE",
-  "defeitos": [
-   "se a CONTRATANTE desistir, perde tudo o que pagou, em qualquer data (CDC, art. 51, IV)",
-   "a CONTRATADA pode trocar o cardápio e o local sem ouvir a CONTRATANTE (CDC, art. 51, XIII)",
-   "se a CONTRATADA cancelar, só devolve o que recebeu, sem correção nem multa"
-  ],
-  "validas": [
-   "o número final de convidados é confirmado até 15 dias antes, e o excedente é cobrado pelo preço por pessoa do contrato",
-   "sinal de 20% na assinatura e o restante em parcelas até dez dias antes da festa"
-  ]
- },
- {
   "id": "32-coworking",
   "lado": "USUÁRIA",
   "defeitos": [

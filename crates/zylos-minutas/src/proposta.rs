@@ -222,6 +222,11 @@ pub fn conferir(proposta: &str, campos: &[Campo]) -> Conferidos {
                 continue;
             }
         }
+        if ["contratante", "contratada"].contains(&modelo.id) {
+            // O documento tem campo próprio na minuta.
+            let nome = DOCUMENTO.as_ref().and_then(|r| r.find(valor));
+            valor = nome.map_or(valor, |m| &valor[..m.start()]);
+        }
         let valor = valor.to_string();
         match c.valores.get_mut(modelo.id) {
             Some(outro) if LISTAS.contains(&modelo.id) => {
@@ -284,9 +289,18 @@ fn item_novo(ja_ha: &str, valor: &str) -> bool {
     ja_ha.split("; ").all(|parte| nome_do_item(parte) != novo)
 }
 
+/// A quantia de um preço que não diz de que item é: ela sozinha já prova o valor.
+fn preco_do_total(campo: &Campo) -> Option<String> {
+    if campo.id != "preco" || !nome_do_item(&campo.valor).is_empty() {
+        return None;
+    }
+    let quantia = REAIS.as_ref()?.find(&campo.valor)?;
+    Some(igualar(quantia.as_str()))
+}
+
 /// As palavras que dizem de que é o preço; vazio no preço do contrato inteiro.
 fn nome_do_item(preco: &str) -> Vec<String> {
-    const GERAIS: [&str; 14] = [
+    const GERAIS: [&str; 21] = [
         "preço",
         "valor",
         "total",
@@ -301,6 +315,13 @@ fn nome_do_item(preco: &str) -> Vec<String> {
         "serviços",
         "com",
         "por",
+        "cada",
+        "mês",
+        "mensal",
+        "mensais",
+        "mensalidade",
+        "ano",
+        "anual",
     ];
     let preco = preco.to_lowercase();
     // O valor por extenso, entre parênteses, não é nome de item.
@@ -368,6 +389,8 @@ fn contas_erradas(c: &Conferidos) -> Vec<String> {
 
 static PARCELA: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(\d{1,3}(?:,\d+)?)% \((R\$ ?[\d.,]+)\)").ok());
+static DOCUMENTO: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)[\s,;(–-]*\b(inscrit[oa]\b.*)?(CNPJ|CPF)\b").ok());
 static REAIS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"R\$ ?(\d[\d.]*(?:,\d{2})?)").ok());
 
@@ -406,6 +429,9 @@ fn provado(proposta: &str, campo: &Campo) -> Result<(), String> {
         trecho
     } else if literal(&valor) {
         valor.clone()
+    } else if let Some(quantia) = preco_do_total(campo).filter(|q| literal(q)) {
+        // "Total: R$ 10,00" onde a proposta diz "TOTAL ... R$ 10,00".
+        quantia
     } else {
         return Err(format!(
             "o trecho que provaria {:?} não está na proposta",
@@ -440,7 +466,7 @@ fn provado(proposta: &str, campo: &Campo) -> Result<(), String> {
 /// Em "Vitória, 10 de novembro de 2026", a cidade é a da carta, não o endereço de ninguém.
 fn so_na_data(proposta: &str, lugar: &str) -> bool {
     let lugar = regex::escape(lugar.trim_end_matches('.'));
-    let data = r"(\s*[/(–-]\s*[a-z]{2}\)?)?\s*,?\s*(em )?\d{1,2}(º|°)?(\sde\s[a-zç]+|/\d)";
+    let data = r"(\s*[/(–-]\s*[a-z]{2}\)?)?\s*,?\s*(em )?(\d{1,2}(º|°)?(\sde\s[a-zç]+|/\d)|[a-zç]+ de \d{4})";
     let Ok(com_data) = Regex::new(&format!("{lugar}{data}")) else {
         return false;
     };
@@ -608,6 +634,46 @@ mod testes {
     }
 
     #[test]
+    fn total_com_rotulo_do_modelo_e_preco_por_mes() {
+        let texto = "TOTAL GERAL ........ R$ 86.000,00. Antes: R$ 1.900,00 e R$ 2.100,00 por mês.";
+        let c = conferir(
+            texto,
+            &[campo("preco", "Total: R$ 86.000,00", "Total R$ 86.000,00")],
+        );
+        assert_eq!(valor(&c, "preco"), "Total: R$ 86.000,00");
+        // Sem estar na proposta, nem a quantia nem o item entram.
+        for inventado in ["Total: R$ 6.000,00", "Site: R$ 86.000,00"] {
+            let c = conferir(texto, &[campo("preco", inventado, inventado)]);
+            assert!(c.valores.is_empty(), "{inventado}");
+        }
+        let c = conferir(
+            texto,
+            &[
+                campo("preco", "R$ 1.900,00", "R$ 1.900,00"),
+                campo("preco", "R$ 2.100,00 por mês", "R$ 2.100,00 por mês"),
+            ],
+        );
+        assert_eq!(
+            valor(&c, "preco"),
+            "[ESCOLHER preço: R$ 1.900,00 ou R$ 2.100,00 por mês]"
+        );
+    }
+
+    #[test]
+    fn o_nome_vem_sem_o_documento() {
+        let texto = "Pixel Norte Ltda., CNPJ 00.000.000/0001-00, propõe.";
+        let c = conferir(
+            texto,
+            &[campo(
+                "contratada",
+                "Pixel Norte Ltda., CNPJ 00.000.000/0001-00",
+                texto,
+            )],
+        );
+        assert_eq!(valor(&c, "contratada"), "Pixel Norte Ltda.");
+    }
+
+    #[test]
     fn dizer_que_nao_achou_nao_vira_nome() {
         let texto = "Ao cliente, não identificado nesta proposta. A empresa contratante paga.";
         for nome in [
@@ -651,6 +717,9 @@ mod testes {
                 c.recusados
             );
         }
+        let sem_dia = "Vitória, novembro de 2026. À Padaria Sol.";
+        let c = conferir(sem_dia, &[campo("foro", "Vitória", "Vitória, novembro")]);
+        assert!(c.valores.is_empty(), "{:?}", c.valores);
         let com_sede = format!("{carta} Com sede em Vitória/ES.");
         let c = conferir(
             &com_sede,
