@@ -1,6 +1,7 @@
 // Atenção completa densa, um token por vez, com cache de K/V.
 // Referência: loopy (MIT/Apache), run_qsa.
 
+use crate::indexador::{self, CacheIndexador, PesosIndexador};
 use crate::operacoes::{matvec, rms_norm, sigmoid, softmax};
 
 /// Pesos da atenção de uma camada.
@@ -81,6 +82,29 @@ pub fn rope_parcial(v: &mut [f32], dim_cabeca: usize, fracao: f32, theta: f32, p
 /// aplica RoPE parcial, guarda k/v no cache, faz atenção causal com GQA, aplica a porta
 /// sigmoid elemento a elemento e projeta a saída.
 pub fn passo(p: &PesosAtencao, cache: &mut CacheKv, x: &[f32], posicao: usize) -> Vec<f32> {
+    passo_com(p, cache, x, posicao, None)
+}
+
+/// Passo da atenção QSA: igual a [`passo`], mas o Lightning Indexer escolhe as
+/// posições quando o contexto passa de `top_k + kpool` (antes disso fica denso).
+pub fn passo_qsa(
+    p: &PesosAtencao,
+    cache: &mut CacheKv,
+    indexador: &PesosIndexador,
+    cache_indexador: &mut CacheIndexador,
+    x: &[f32],
+    posicao: usize,
+) -> Vec<f32> {
+    passo_com(p, cache, x, posicao, Some((indexador, cache_indexador)))
+}
+
+fn passo_com(
+    p: &PesosAtencao,
+    cache: &mut CacheKv,
+    x: &[f32],
+    posicao: usize,
+    indexador: Option<(&PesosIndexador, &mut CacheIndexador)>,
+) -> Vec<f32> {
     let d = p.dim;
     let n_heads = p.cabecas_q;
     let n_kv = p.cabecas_kv;
@@ -133,7 +157,14 @@ pub fn passo(p: &PesosAtencao, cache: &mut CacheKv, x: &[f32], posicao: usize) -
     cache.v.extend_from_slice(&v);
     cache.posicoes += 1;
 
-    // 4. Atenção causal densa com GQA: todas as posições até a atual.
+    // 4. Escolha das posições (todas, ou as do indexador) e atenção causal com GQA.
+    let escolhidas: Vec<usize> = match indexador {
+        Some((pi, ci)) => {
+            indexador::guardar_chave(pi, ci, x, posicao);
+            indexador::escolher(pi, ci, x, posicao)
+        }
+        None => (0..cache.posicoes).collect(),
+    };
     assert!(
         n_kv > 0 && n_heads.is_multiple_of(n_kv),
         "cabecas_q precisa ser múltiplo de cabecas_kv"
@@ -141,12 +172,12 @@ pub fn passo(p: &PesosAtencao, cache: &mut CacheKv, x: &[f32], posicao: usize) -
     let group_size = n_heads / n_kv;
     let escala = 1.0f32 / (hd as f32).sqrt();
     let mut attn_gated = vec![0.0f32; n_heads * vd];
-    let mut scores = vec![0.0f32; cache.posicoes];
+    let mut scores = vec![0.0f32; escolhidas.len()];
 
     for h in 0..n_heads {
         let kv_h = h / group_size;
         let qh = &q[h * hd..(h + 1) * hd];
-        for (si, c_idx) in (0..cache.posicoes).enumerate() {
+        for (si, &c_idx) in escolhidas.iter().enumerate() {
             let kh = &cache.k[c_idx * n_kv * hd + kv_h * hd..c_idx * n_kv * hd + (kv_h + 1) * hd];
             let mut dot = 0.0f32;
             for j in 0..hd {
@@ -157,7 +188,7 @@ pub fn passo(p: &PesosAtencao, cache: &mut CacheKv, x: &[f32], posicao: usize) -
         let pesos = softmax(&scores);
 
         let out_h = &mut attn_gated[h * vd..(h + 1) * vd];
-        for (si, c_idx) in (0..cache.posicoes).enumerate() {
+        for (si, &c_idx) in escolhidas.iter().enumerate() {
             let w = pesos[si];
             let vh = &cache.v[c_idx * n_kv * vd + kv_h * vd..c_idx * n_kv * vd + (kv_h + 1) * vd];
             for j in 0..vd {
