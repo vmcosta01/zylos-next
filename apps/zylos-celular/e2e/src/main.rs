@@ -89,7 +89,7 @@ async fn guardar(saida: &Path) {
     let arvore = adb::shell("uiautomator dump /sdcard/e2e.xml && cat /sdcard/e2e.xml").await;
     // Não filtra por processo: se o app caiu, ele já não tem número.
     let registro = adb::shell(&format!(
-        "logcat -d -b main,system,events,crash -v time | grep -E '{DO_APP}|{PACOTE}'"
+        "logcat -d -b main,system,events,crash -v time | grep -E '{DO_APP}|{PACOTE}' | grep -vE 's_gl|uiautomator|D.AndroidRuntime|I.AndroidRuntime|nativeloader'"
     ))
     .await;
     if let Ok(r) = &registro {
