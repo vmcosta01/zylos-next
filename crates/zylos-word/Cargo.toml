@@ -1,0 +1,18 @@
+[package]
+name = "zylos-word"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Contratos em Word (F83): lê o .docx com alterações marcadas, comentários, notas e números de cláusula, e devolve o arquivo com marcas de revisão."
+
+[dependencies]
+quick-xml = "0.41"
+serde.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

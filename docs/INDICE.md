@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1049 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1088 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 753 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 792 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,7 +34,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (39)
 - [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (117)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (156)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
@@ -272,7 +272,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
 - [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md) · `runbooks/rb-zylos-ganchos-modos.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
-- [RB-zylos-juridico: rotinas jurídicas (F64 e F66)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66 e F82)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
 - [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
 - [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](../runbooks/rb-zylos-observabilidade.md) · `runbooks/rb-zylos-observabilidade.md`
 - [Runbook — Operação Diária do Zylos-Next](../runbooks/rb-zylos-operacao-diaria.md) · `runbooks/rb-zylos-operacao-diaria.md`
@@ -557,9 +557,47 @@ README de cada pacote do workspace.
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
 - [zylos-juridico](../crates/zylos-juridico/README.md) · `crates/zylos-juridico/README.md`
+- [Ação monitória](../crates/zylos-juridico/src/fichas/acao-monitoria.md) · `crates/zylos-juridico/src/fichas/acao-monitoria.md`
+- [Ação rescisória](../crates/zylos-juridico/src/fichas/acao-rescisoria.md) · `crates/zylos-juridico/src/fichas/acao-rescisoria.md`
+- [Ações de família contenciosas](../crates/zylos-juridico/src/fichas/acoes-familia.md) · `crates/zylos-juridico/src/fichas/acoes-familia.md`
+- [Ações possessórias](../crates/zylos-juridico/src/fichas/acoes-possessorias.md) · `crates/zylos-juridico/src/fichas/acoes-possessorias.md`
+- [Acordo e homologação judicial](../crates/zylos-juridico/src/fichas/acordo-homologacao.md) · `crates/zylos-juridico/src/fichas/acordo-homologacao.md`
+- [Agravo de instrumento ou contraminuta](../crates/zylos-juridico/src/fichas/agravo-instrumento.md) · `crates/zylos-juridico/src/fichas/agravo-instrumento.md`
+- [Agravo interno](../crates/zylos-juridico/src/fichas/agravo-interno.md) · `crates/zylos-juridico/src/fichas/agravo-interno.md`
+- [Alegações finais ou memoriais](../crates/zylos-juridico/src/fichas/alegacoes-finais.md) · `crates/zylos-juridico/src/fichas/alegacoes-finais.md`
+- [Apelação ou contrarrazões](../crates/zylos-juridico/src/fichas/apelacao.md) · `crates/zylos-juridico/src/fichas/apelacao.md`
+- [Consignação em pagamento](../crates/zylos-juridico/src/fichas/consignacao-pagamento.md) · `crates/zylos-juridico/src/fichas/consignacao-pagamento.md`
+- [Contestação](../crates/zylos-juridico/src/fichas/contestacao.md) · `crates/zylos-juridico/src/fichas/contestacao.md`
+- [Cumprimento de sentença](../crates/zylos-juridico/src/fichas/cumprimento-sentenca.md) · `crates/zylos-juridico/src/fichas/cumprimento-sentenca.md`
+- [Demarcação e divisão de terras particulares](../crates/zylos-juridico/src/fichas/demarcacao-divisao.md) · `crates/zylos-juridico/src/fichas/demarcacao-divisao.md`
+- [Dissolução parcial de sociedade](../crates/zylos-juridico/src/fichas/dissolucao-parcial-sociedade.md) · `crates/zylos-juridico/src/fichas/dissolucao-parcial-sociedade.md`
+- [Embargos de declaração](../crates/zylos-juridico/src/fichas/embargos-declaracao.md) · `crates/zylos-juridico/src/fichas/embargos-declaracao.md`
+- [Embargos de terceiro](../crates/zylos-juridico/src/fichas/embargos-terceiro.md) · `crates/zylos-juridico/src/fichas/embargos-terceiro.md`
+- [Especificação ou indicação de provas](../crates/zylos-juridico/src/fichas/especificacao-provas.md) · `crates/zylos-juridico/src/fichas/especificacao-provas.md`
+- [Exceção de pré-executividade](../crates/zylos-juridico/src/fichas/excecao-pre-executividade.md) · `crates/zylos-juridico/src/fichas/excecao-pre-executividade.md`
+- [Execução de título extrajudicial](../crates/zylos-juridico/src/fichas/execucao-titulo-extrajudicial.md) · `crates/zylos-juridico/src/fichas/execucao-titulo-extrajudicial.md`
+- [Exibição de documento ou coisa](../crates/zylos-juridico/src/fichas/exibicao-documento-coisa.md) · `crates/zylos-juridico/src/fichas/exibicao-documento-coisa.md`
+- [Ação de exigir contas](../crates/zylos-juridico/src/fichas/exigir-contas.md) · `crates/zylos-juridico/src/fichas/exigir-contas.md`
+- [Habilitação e impugnação de crédito](../crates/zylos-juridico/src/fichas/habilitacao-impugnacao-credito.md) · `crates/zylos-juridico/src/fichas/habilitacao-impugnacao-credito.md`
+- [Homologação do penhor legal](../crates/zylos-juridico/src/fichas/homologacao-penhor-legal.md) · `crates/zylos-juridico/src/fichas/homologacao-penhor-legal.md`
+- [Incidente de desconsideração da personalidade jurídica](../crates/zylos-juridico/src/fichas/incidente-desconsideracao-personalidade-juridica.md) · `crates/zylos-juridico/src/fichas/incidente-desconsideracao-personalidade-juridica.md`
+- [Inventário e partilha](../crates/zylos-juridico/src/fichas/inventario-partilha.md) · `crates/zylos-juridico/src/fichas/inventario-partilha.md`
+- [Procedimentos de jurisdição voluntária](../crates/zylos-juridico/src/fichas/jurisdicao-voluntaria.md) · `crates/zylos-juridico/src/fichas/jurisdicao-voluntaria.md`
+- [Liquidação de sentença](../crates/zylos-juridico/src/fichas/liquidacao-sentenca.md) · `crates/zylos-juridico/src/fichas/liquidacao-sentenca.md`
+- [Manifestação processual genérica](../crates/zylos-juridico/src/fichas/manifestacao-generica.md) · `crates/zylos-juridico/src/fichas/manifestacao-generica.md`
+- [Oposição](../crates/zylos-juridico/src/fichas/oposicao.md) · `crates/zylos-juridico/src/fichas/oposicao.md`
+- [Petição inicial](../crates/zylos-juridico/src/fichas/peticao-inicial.md) · `crates/zylos-juridico/src/fichas/peticao-inicial.md`
+- [Produção antecipada da prova](../crates/zylos-juridico/src/fichas/producao-antecipada-prova.md) · `crates/zylos-juridico/src/fichas/producao-antecipada-prova.md`
+- [Prova pericial](../crates/zylos-juridico/src/fichas/prova-pericial.md) · `crates/zylos-juridico/src/fichas/prova-pericial.md`
+- [Recurso especial e recurso extraordinário](../crates/zylos-juridico/src/fichas/recurso-especial-extraordinario.md) · `crates/zylos-juridico/src/fichas/recurso-especial-extraordinario.md`
+- [Regulação de avaria grossa](../crates/zylos-juridico/src/fichas/regulacao-avaria-grossa.md) · `crates/zylos-juridico/src/fichas/regulacao-avaria-grossa.md`
+- [Réplica ou impugnação à contestação](../crates/zylos-juridico/src/fichas/replica.md) · `crates/zylos-juridico/src/fichas/replica.md`
+- [Restauração de autos](../crates/zylos-juridico/src/fichas/restauracao-autos.md) · `crates/zylos-juridico/src/fichas/restauracao-autos.md`
+- [Tutela provisória de urgência ou da evidência](../crates/zylos-juridico/src/fichas/tutela-urgencia-evidencia.md) · `crates/zylos-juridico/src/fichas/tutela-urgencia-evidencia.md`
 - [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
 - [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
 - [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`
+- [zylos-minutas](../crates/zylos-minutas/README.md) · `crates/zylos-minutas/README.md`
 - [zylos-mobile](../crates/zylos-mobile/README.md) · `crates/zylos-mobile/README.md`
 - [curto.md](../crates/zylos-mods/exemplos/guarda/estilos/curto.md) · `crates/zylos-mods/exemplos/guarda/estilos/curto.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
@@ -593,6 +631,7 @@ README de cada pacote do workspace.
 - [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
 - [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
+- [zylos-word](../crates/zylos-word/README.md) · `crates/zylos-word/README.md`
 - [Exemplos](../examples/README.md) · `examples/README.md`
 - [@zylos/agui](../sdk/typescript/agui/README.md) · `sdk/typescript/agui/README.md`
 - [@zylos/sandbox](../sdk/typescript/sandbox/README.md) · `sdk/typescript/sandbox/README.md`

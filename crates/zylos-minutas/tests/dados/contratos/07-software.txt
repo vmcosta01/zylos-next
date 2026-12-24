@@ -1,0 +1,39 @@
+CONTRATO DE DESENVOLVIMENTO DE SOFTWARE SOB ENCOMENDA
+CONTRATANTE: Rota Logística Ltda., CNPJ 00.000.000/0001-00, com sede em São Paulo/SP.
+CONTRATADA: Nuvem Código Ltda., CNPJ 00.000.000/0001-00, com sede em São Paulo/SP.
+Data: 10 de novembro de 2026.
+1. OBJETO
+1.1 O presente contrato tem por objeto o desenvolvimento sobencomenda de um sistema de gestão de frotas e rotas, incluindo telas, relatórios e integrações, conforme especificação técnica anexa.
+2. OBRIGAÇÕES DA CONTRATADA
+2.1 A CONTRATADA se obriga a desenvolver, testar e entregar o sistema conforme o cronograma anexo, observando as especificações aprovadas pelo CLIENTE.
+2.2 A CONTRATADA manterá registro das atividades e comunicará ao CLIENTE qualquer desvio de prazo ou de escopo.
+3. OBRIGAÇÕES DO CLIENTE
+3.1 O CLIENTE fornecerá, no prazo de 5 (cinco) dias úteis, as informações e acessos necessários ao desenvolvimento.
+3.2 O CLIENTE designará um representante técnico para acompanhar o projeto.
+4. PRAZO E ENTREGA
+4.1 O prazo total de desenvolvimento é de 90 (noventa) dias, contados da assinatura deste contrato.
+4.2 A entrega será feita por meio de acesso ao ambiente de produção, com envio de credenciais ao representante do CLIENTE.
+5. PAGAMENTO
+5.1 O valor total do contrato é de R$ 120.000,00 (cento e vinte mil reais), pago 100% adiantado, na assinatura, sem etapas nem aceite.
+5.2 O pagamento será feito por transferência bancária, com emissão de nota fiscal pela CONTRATADA.
+6. USO DO SOFTWARE
+6.1 O CLIENTE pode usar o sistema desenvolvido para suas operações logísticas, dentro do escopo contratado.
+6.2 A CONTRATADA manterá a titularidade dos seus materiais e ferramentas de trabalho utilizados no projeto.
+6.3 O sistema poderá tratar dados pessoais de motoristas, como nome, CPF e informações de jornada, para fins de gestão de frotas.
+7. CONFIDENCIALIDADE
+7.1 As partes guardam sigilo sobre informações técnicas e comerciais trocadas durante a execução.
+7.2 O sigilo perdura por 2 (dois) anos após o término do contrato.
+8. PENALIDADES
+8.1 As penalidades aplicáveis às partes serão aquelas previstas na cláusula 15 deste contrato.
+9. SUPORTE
+9.1 A CONTRATADA prestará suporte gratuito por 90 (noventa) dias após a entrega, cobrando por hora após esse período.
+10. COMUNICAÇÕES
+10.1 As comunicações serão feitas por e-mail aos representantes designados pelas partes.
+11. FORO
+11.1 Fica eleito o foro da comarca de São Paulo/SP, onde estão sediadas as partes, para dirimir dúvidas oriundas deste contrato.
+12. DISPOSIÇÕES GERAIS
+12.1 Este contrato é regido pela legislação brasileira.
+12.2 As partes poderão alterá-lo por escrito, mediante aditivo assinado por ambas.
+13. ASSINATURAS
+13.1 Pelo CLIENTE: ___________________________
+13.2 Pela CONTRATADA: ___________________________

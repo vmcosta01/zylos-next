@@ -289,7 +289,9 @@ async fn post_documento(
             } else {
                 StatusCode::OK
             };
-            (s, Json(json!(info))).into_response()
+            let mut corpo = json!(info);
+            corpo["avisos"] = json!(zylos_rag::formatos::avisos(&texto));
+            (s, Json(corpo)).into_response()
         }
         Err(e) => do_indice(e),
     }

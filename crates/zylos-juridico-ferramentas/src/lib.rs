@@ -1,0 +1,54 @@
+//! As rotinas jurídicas que usam rede e disco (F64.2, F66.3, F78.1) e as ferramentas que os bots
+//! chamam na conversa (F82.7). A lógica está em `zylos_juridico`; o `zylos` de linha de comando e
+//! os bots usam as mesmas funções daqui.
+
+pub mod caso;
+pub mod contas;
+pub mod djen;
+pub mod jurisprudencia;
+pub mod pdf;
+pub mod processo;
+pub mod rede;
+
+use std::sync::Arc;
+
+use zylos_ferramentas::Ferramenta;
+
+/// O que uma consulta devolve: o texto para mostrar e o código de saída do comando.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resultado {
+    pub texto: String,
+    pub codigo: i32,
+    /// O tribunal marca o processo como sigiloso: o texto não vai para um modelo.
+    pub sigiloso: bool,
+}
+
+impl Resultado {
+    fn novo(texto: String, codigo: i32) -> Self {
+        Self {
+            texto,
+            codigo,
+            sigiloso: false,
+        }
+    }
+}
+
+/// Todas as ferramentas jurídicas, com a configuração do ambiente do gateway.
+pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Ferramenta>> {
+    let acervo = ambiente("ZYLOS_CORPUS_LEIS").map(Into::into);
+    vec![
+        Arc::new(contas::Citacoes::nova(acervo)),
+        Arc::new(contas::Prazo),
+        Arc::new(contas::Prescricao),
+        Arc::new(contas::Ficha),
+        Arc::new(contas::Estrategia),
+        Arc::new(caso::Autos),
+        Arc::new(caso::Caso),
+        Arc::new(rede::Processo::novo(ambiente("ZYLOS_DATAJUD_CHAVE"))),
+        Arc::new(rede::Djen::novo(
+            ambiente("ZYLOS_DJEN_OAB"),
+            ambiente("ZYLOS_DJEN_UF"),
+        )),
+        Arc::new(rede::Jurisprudencia),
+    ]
+}

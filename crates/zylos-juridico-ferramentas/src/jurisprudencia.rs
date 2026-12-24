@@ -12,6 +12,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use clap::Args;
+
+use crate::Resultado;
 use coletar::{Achado, Erro};
 use zylos_juridico::cnj::{self, Numero};
 use zylos_juridico::divisao::Janela;
@@ -48,7 +50,8 @@ pub struct ArgsJurisprudencia {
     pub saida: Option<PathBuf>,
 }
 
-pub async fn rodar(a: ArgsJurisprudencia, em_json: bool) -> Result<i32> {
+/// Busca, grava o inteiro teor e devolve o que mostrar.
+pub async fn buscar(a: ArgsJurisprudencia, em_json: bool) -> Result<Resultado> {
     let numero = a.numero.as_deref().map(ler_numero).transpose()?;
     let palavras = match &numero {
         Some(_) => String::new(),
@@ -100,14 +103,14 @@ pub async fn rodar(a: ArgsJurisprudencia, em_json: bool) -> Result<i32> {
 
     let arquivo = pasta.join(format!("{nome}.md"));
     let arquivo = guardar(&achados, &arquivo)?.then_some(arquivo);
-    if em_json {
+    let texto = if em_json {
         let decisoes: Vec<&Decisao> = achados.iter().flat_map(|a| &a.decisoes).collect();
         let saida = serde_json::json!({"bases": achados, "decisoes": decisoes, "arquivo": arquivo});
-        println!("{saida}");
+        format!("{saida}\n")
     } else {
-        print!("{}", relatorio(&achados, arquivo.as_deref()));
-    }
-    Ok(codigo_de_saida(&achados))
+        relatorio(&achados, arquivo.as_deref())
+    };
+    Ok(Resultado::novo(texto, codigo_de_saida(&achados)))
 }
 
 /// 0 = achou e veio tudo o que foi pedido; 3 = nada encontrado; 1 = alguma base falhou.

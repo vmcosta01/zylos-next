@@ -23,8 +23,15 @@ fn colecao_de(a: &Value) -> String {
         .to_string()
 }
 
-/// O que a importação de um arquivo deixou: pedaços e se o documento era novo.
-type Importado = Arc<Result<(usize, bool), String>>;
+/// O que a importação de um arquivo deixou.
+struct Importacao {
+    pedacos: usize,
+    novo: bool,
+    /// Alterações marcadas, comentários e texto oculto de um arquivo do Word (F83.1).
+    avisos: Vec<String>,
+}
+
+type Importado = Arc<Result<Importacao, String>>;
 
 struct Importar {
     perfil: Perfil,
@@ -71,6 +78,7 @@ impl Ferramenta for Importar {
         let col = colecao_de(&a);
         let mut feitos = Vec::new();
         let mut erros = Vec::new();
+        let mut avisos = Vec::new();
         for p in arquivos {
             if ctx.cancelar.is_cancelled() {
                 break;
@@ -96,15 +104,20 @@ impl Ferramenta for Importar {
                             .indice
                             .adicionar(&col, &rel, "arquivo", &t)
                             .await
-                            .map(|d| (d.pedacos, d.novo))
+                            .map(|d| Importacao {
+                                pedacos: d.pedacos,
+                                novo: d.novo,
+                                avisos: zylos_rag::formatos::avisos(&t),
+                            })
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(e),
                     })
                 })
                 .await;
             match importado.as_ref() {
-                Ok((pedacos, novo)) => {
-                    feitos.push(json!({"nome": rel, "pedacos": pedacos, "novo": novo}))
+                Ok(i) => {
+                    feitos.push(json!({"nome": rel, "pedacos": i.pedacos, "novo": i.novo}));
+                    avisos.extend(i.avisos.iter().map(|a| format!("{rel}: {a}")));
                 }
                 Err(e) => erros.push(format!("{rel}: {e}")),
             }
@@ -124,6 +137,10 @@ impl Ferramenta for Importar {
         );
         if !erros.is_empty() {
             t.push_str(&format!("\nNão deu: {}", erros.join("; ")));
+        }
+        for aviso in &avisos {
+            t.push('\n');
+            t.push_str(aviso);
         }
         if feitos.is_empty() && !erros.is_empty() {
             return Err(ErroFerramenta::falhou(t));
