@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F83)
+# TRACKRECORD — Plano zylos 100% (F13 a F84)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 544 de 1093 tarefas auditadas; 297 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
+**Status geral:** 🟡 EM ANDAMENTO — 544 de 1100 tarefas auditadas; 297 com código no master esperando teste real; 253 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -135,7 +135,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 3 | 5 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 4 | 3 | 0 | ⬜ | (plano) |
-| **Total** | **1093** | **544** | **297** | **246** | | |
+| F84 Aprender sem se enganar (ideias do Soup) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
+| **Total** | **1100** | **544** | **297** | **253** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1813,6 +1814,19 @@ Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ✅ | #514, #522 | `zylos citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste | — |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ✅ | #522 | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos peca ficha` e `zylos peca conferir` | — |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | 🟡 | #514 | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis | aceite: conferir a minuta no Word do PC |
+
+### F84 — Aprender sem se enganar
+Aprovada pelo Victor em 2026-12-24 (7 itens). Plano: `docs/PLANO-100.md`, seção F84. Análise: `docs/reverse-engineering/soup-2026-12-24.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 84.1 | Conferir a aula antes de ensinar. Recusar o treino quando os exemplos não mostr… | ⬜ | — | — | — |
+| 84.2 | Boletim com a melhor nota de cada matéria. Comparar cada versão com a melhor no… | ⬜ | — | — | — |
+| 84.3 | Medir a margem de erro da prova. Repetir a prova no mesmo modelo, guardar a var… | ⬜ | — | — | — |
+| 84.4 | Correções viram aula, com uma parte guardada para prova. O texto corrigido vale… | ⬜ | — | — | — |
+| 84.5 | Teste de segredo decorado. Espalhar frases inventadas entre os exemplos e, depo… | ⬜ | — | — | — |
+| 84.6 | Freio no treino que falha. Depois de uma falha com os mesmos dados e a mesma re… | ⬜ | — | — | — |
+| 84.7 | Teste curto de ensino do Qwen4. Rodar um único passo com o Soup isolado, só com… | ⬜ | — | — | — |
 
 ## Log cronológico
 
