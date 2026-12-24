@@ -81,8 +81,7 @@ pub fn analisar(ferramentas: &[Value]) -> Vec<Achado> {
             .get("name")
             .and_then(Value::as_str)
             .filter(|n| !n.is_empty());
-        let nome_seguro = nome.map(texto_seguro);
-        let rotulo = nome_seguro.clone();
+        let rotulo = nome.map(texto_seguro);
         match nome {
             Some(n) => {
                 let vezes = vistos.entry(n).or_insert(0usize);
@@ -91,12 +90,9 @@ pub fn analisar(ferramentas: &[Value]) -> Vec<Achado> {
                     achados.push(erro(rotulo.clone(), "nome duplicado"));
                 }
             }
-            None => {
-                achados.push(erro(None, "ferramenta sem name de texto"));
-            }
+            None => achados.push(erro(None, "ferramenta sem name de texto")),
         }
-        let descricao = ferramenta.get("description").and_then(Value::as_str);
-        match descricao {
+        match ferramenta.get("description").and_then(Value::as_str) {
             Some(d) if !d.trim().is_empty() => {
                 if zylos_egress::injecao::avaliar(d).suspeita() {
                     achados.push(erro(
@@ -107,14 +103,13 @@ pub fn analisar(ferramentas: &[Value]) -> Vec<Achado> {
             }
             _ => achados.push(aviso(rotulo.clone(), "sem descrição")),
         }
-        let esquema = ferramenta.get("inputSchema");
-        let valido = match esquema {
+        let esquema_valido = match ferramenta.get("inputSchema") {
             Some(e) if e.is_object() && e.get("type").and_then(Value::as_str) == Some("object") => {
                 jsonschema::JSONSchema::compile(e).is_ok()
             }
             _ => false,
         };
-        if !valido {
+        if !esquema_valido {
             achados.push(erro(
                 rotulo,
                 "inputSchema ausente ou não é objeto com type object",
