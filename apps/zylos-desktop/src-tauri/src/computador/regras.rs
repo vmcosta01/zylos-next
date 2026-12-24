@@ -163,8 +163,14 @@ fn comeca_com(app: &str, nome: &str) -> bool {
     })
 }
 
-/// Fabricantes que abrem a descrição do programa no Windows ("Microsoft Word").
-const FABRICANTES: &[&str] = &["microsoft ", "google ", "mozilla ", "adobe "];
+/// Palavras que abrem a descrição do programa no Windows ("Microsoft Word"). Sozinhas na lista
+/// liberariam tudo do fabricante, por isso não valem como nome de aplicativo.
+const FABRICANTES: &[&str] = &["microsoft", "windows", "google", "mozilla", "adobe"];
+
+/// `nome` é só o fabricante, e não um aplicativo?
+fn so_fabricante(nome: &str) -> bool {
+    FABRICANTES.contains(&normalizar(nome).as_str())
+}
 
 /// O app da janela casa com algum nome da lista? Vale o nome do executável, igual (`excel`
 /// libera `EXCEL.EXE`), ou o começo do nome do app, com ou sem o fabricante (`notepad` libera
@@ -174,14 +180,26 @@ fn app_casa(j: &Janela, lista: &[String]) -> bool {
     let app = normalizar(&j.app);
     let sem_fabricante = FABRICANTES
         .iter()
-        .find_map(|f| app.strip_prefix(f))
+        .find_map(|f| app.strip_prefix(f)?.strip_prefix(' '))
         .unwrap_or(&app);
     lista.iter().map(|l| normalizar(l)).any(|l| {
-        !l.is_empty() && (programa == l || comeca_com(&app, &l) || comeca_com(sem_fabricante, &l))
+        !l.is_empty()
+            && !so_fabricante(&l)
+            && (programa == l || comeca_com(&app, &l) || comeca_com(sem_fabricante, &l))
     })
 }
 
 impl ControleComputador {
+    /// Os nomes da lista que são só o fabricante (`microsoft`) e por isso não liberam nada.
+    pub fn nomes_amplos(&self) -> Vec<&str> {
+        self.apps_por_bot
+            .values()
+            .flatten()
+            .filter(|n| so_fabricante(n))
+            .map(|n| n.trim())
+            .collect()
+    }
+
     pub fn apps_do_bot(&self, bot: &str) -> &[String] {
         self.apps_por_bot.get(bot).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -462,6 +480,32 @@ mod tests {
         let mut b = com("Microsoft Excel", "EXCEL.EXE");
         b.titulo = "senhas - senha.xlsx".into();
         assert!(r.alvo("escritor", &b, 1).unwrap_err().contains("bloqueada"));
+    }
+
+    #[test]
+    fn so_o_fabricante_nao_libera_nada() {
+        let mut r = regras();
+        r.apps_por_bot.insert(
+            "amplo".into(),
+            vec!["Microsoft".into(), " windows ".into(), "google.exe".into()],
+        );
+        for (app, programa) in [
+            ("Microsoft Excel", "EXCEL.EXE"),
+            ("Windows PowerShell", "powershell.exe"),
+            ("Google Chrome", "chrome.exe"),
+        ] {
+            let mut j = janela(app, "Pasta1");
+            j.programa = programa.into();
+            assert!(r.alvo("amplo", &j, 1).is_err(), "{app}");
+        }
+        assert_eq!(r.nomes_amplos(), ["Microsoft", "windows", "google.exe"]);
+        assert!(regras().nomes_amplos().is_empty());
+        // Com o nome do programa junto, vale.
+        r.apps_por_bot
+            .insert("certo".into(), vec!["windows powershell".into()]);
+        assert!(r
+            .alvo("certo", &janela("Windows PowerShell", "Pasta1"), 1)
+            .is_ok());
     }
 
     #[test]
