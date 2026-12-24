@@ -48,6 +48,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agregacao;
+pub mod amostra_rastros;
 pub mod anti_sorte;
 mod arquivo;
 pub mod autonomia;
@@ -61,23 +63,29 @@ pub mod curador;
 pub mod decisor;
 pub mod desvio;
 mod erro;
+pub mod estado_mantido;
 pub mod evolucao;
 pub mod experimento;
 pub mod falhas;
 pub mod faltou;
+pub mod indice_padroes;
 pub mod isolamento;
 pub mod laco;
 pub mod linha_base;
+pub mod lote_plateau;
 pub mod melhorias;
 pub mod memoria;
 pub mod minerador;
 pub mod modos;
 pub mod motor;
+pub mod nota_mudanca;
 pub mod orcamento;
 pub mod orquestrador;
+pub mod patch_wiki;
 pub mod pesquisador;
 pub mod portao;
 pub mod proponente;
+pub mod propositor_leitor;
 pub mod refletor;
 pub mod regras_com_prova;
 pub mod resumo;

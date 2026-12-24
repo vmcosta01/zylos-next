@@ -584,6 +584,10 @@ pub struct Execucao {
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,
+    /// F71.1: o que foi recuperado do trabalho anterior no arranque (o mesmo texto que o
+    /// modelo recebeu) ou por que não deu. `None` = recuperação desligada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recuperacao: Option<crate::recuperacao::Envelope>,
     /// F30: o code mode sob demanda já ligou nesta execução. Fica ligado mesmo depois de a
     /// compactação apagar o resultado grande ou o aviso que o ligaram.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

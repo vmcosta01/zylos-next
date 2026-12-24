@@ -18,6 +18,7 @@
 //! - `zylos-daemon instalar/remover/iniciar/parar/estado`: subcomandos de
 //!   gerenciamento do serviço do sistema.
 
+mod desfecho;
 mod local_guard;
 mod terminais_api;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
