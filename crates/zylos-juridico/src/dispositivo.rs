@@ -64,7 +64,8 @@ static SOBRA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static ROTULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?P<unico>(?:\bPar[áa]grafo|\bPAR[ÁA]GRAFO|§)\s*(?i:[úu]nico)\b)",
-        r"|§\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|\s*[-–—]?\s*(?P<ponto>[A-Z])\.|(?P<traco>\s*[-–—]\s*)?(?P<talvez>[A-Z])\b)?",
+        r"|§\s*(?P<par>\d+)(?:\s*[º°](?P<colada>[A-Z])\b|\s*[ºo°]?",
+        r"(?:\s*-(?P<letra>[A-Z])\b|\s*[-–—]?\s*(?P<ponto>[A-Z])\.|\s*[-–—]\s*(?P<talvez>[A-Z])\b)?)",
         r"|\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\s*[-–—]\s",
         r"|\b(?P<alinea>[a-z])\)\s",
     ))
@@ -402,11 +403,15 @@ fn proximo(atual: &Endereco, c: &regex::Captures, antes: &str, depois: &str) -> 
     let mut paragrafo = numero_do_paragrafo(c)?;
     let ultimo = atual.paragrafo.as_deref().unwrap_or_default();
     if let Some(talvez) = c.name("talvez") {
-        // "§ 1º - A União decide" abre o § 1º; depois dele, "§ 1º - A O prazo" é o § 1º-A. Colada,
-        // como em "§ 6ºB (Vetado)", a letra é do número.
-        let colada = c.name("traco").is_none();
-        if frase && (colada || ultimo.split('-').next() == Some(paragrafo.as_str())) {
+        // "§ 1º - A União decide" abre o § 1º; depois dele, "§ 1º - A O prazo" é o § 1º-A.
+        if frase && ultimo.split('-').next() == Some(paragrafo.as_str()) {
             paragrafo = format!("{paragrafo}-{}", talvez.as_str());
+        }
+        frase = true;
+    } else if let Some(colada) = c.name("colada") {
+        // Colada no "º", como em "§ 6ºB (Vetado)", a letra é do número. Em "§ 1ºA lei", não.
+        if frase {
+            paragrafo = format!("{paragrafo}-{}", colada.as_str());
         }
         frase = true;
     }
@@ -721,6 +726,16 @@ mod testes {
         }
         let eleitoral = "Art. 135. Funcionarão as mesas. § 6º Os tribunais farão ampla divulgação. § 6ºB (VETADO) § 7º A mesa decide.";
         assert!(citado("art. 135, § 6º", "", eleitoral).starts_with("§ 6º Os tribunais"));
+        // Sem o "º", a letra solta é o começo da frase.
+        let transito = "Art. 100. Nenhum veículo excederá o peso. § 1 O peso é medido. § 2 O Contran regulamentará: I - o eixo. §14 O Prefeito será ouvido.";
+        for (parte, comeca) in [
+            ("§ 2º", "§ 2 O Contran"),
+            ("§ 2º, I", "I - o eixo."),
+            ("§ 14", "§14 O Prefeito"),
+        ] {
+            let texto = citado(&format!("art. 100, {parte}"), "", transito);
+            assert!(texto.starts_with(comeca), "{parte}: {texto}");
+        }
         let vetado = Parte::NaoExiste("§ 6-B".into());
         assert_eq!(parte_citada("art. 135, § 6º-B", "", eleitoral), vetado);
         let altera = "Art. 1º O art. 10 da Lei nº 1 passa a vigorar com esta redação: § 3º A empresa responde.";
