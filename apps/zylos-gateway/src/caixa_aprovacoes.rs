@@ -667,7 +667,12 @@ impl Ponte {
         }
         Some(ChaveSessao {
             tenant: e.tenant.clone(),
-            sessao: e.conversa_id.clone().unwrap_or_else(|| e.id.clone()),
+            // Conversa vazia não pode juntar execuções diferentes.
+            sessao: e
+                .conversa_id
+                .clone()
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| e.id.clone()),
             dono: e.dono.clone(),
             bot: e.bot.clone(),
             ferramenta: chamada.nome.clone(),
