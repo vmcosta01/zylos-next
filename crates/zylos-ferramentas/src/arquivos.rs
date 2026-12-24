@@ -166,6 +166,11 @@ pub fn resolver(raiz: &Path, relativo: &str) -> Result<PathBuf, ErroFerramenta> 
     // Links simbólicos: o ancestral que existe precisa continuar dentro da raiz.
     let mut existente = destino.as_path();
     while !existente.exists() {
+        // Link quebrado: escrever nele criaria o alvo, que pode estar fora (um repositório
+        // clonado traz links prontos).
+        if existente.is_symlink() {
+            return Err(invalido(format!("{rel:?} é um link quebrado")));
+        }
         match existente.parent() {
             Some(p) => existente = p,
             None => break,
@@ -766,6 +771,19 @@ impl Ferramenta for Aplicar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F26.4: link que aponta para um arquivo de fora que ainda não existe.
+    #[cfg(unix)]
+    #[test]
+    fn link_quebrado_nao_leva_para_fora() {
+        let fora = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let raiz = d.path().canonicalize().unwrap();
+        std::os::unix::fs::symlink(fora.path().join("novo.txt"), raiz.join("atalho")).unwrap();
+        assert!(resolver(&raiz, "atalho").is_err());
+        assert!(resolver(&raiz, "atalho/dentro.txt").is_err());
+        assert!(resolver(&raiz, "novo.txt").is_ok());
+    }
     use crate::Registro;
 
     fn ctx(d: &tempfile::TempDir) -> Contexto {
