@@ -1746,14 +1746,14 @@ Aprovada pelo Victor em 2026-12-22 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 79.7 | Caixa do que só a pessoa pode fazer, por projeto: guarda o pedido, a origem e o… | 🟡 | #530 | Em `crates/zylos-empresa/src/pendencias.rs`: três conversas registram, nenhuma notifica e a lista sai completa | aceite: falta com modelo real |
 | 79.8 | Atualizar sem derrubar trabalho (apps/zylos-desktop): "Reiniciar agora" e a ins… | 🟡 | #530 | Em `apps/zylos-desktop/src-tauri/src/andamento.rs`: com execução ativa, o motor só encerra com a escolha da pessoa | aceite: falta no aplicativo instalado no Windows |
 | 79.9 | Busca em todas as conversas: índice FTS5 do texto das mensagens, com projeto, d… | 🟡 | #530 | Em `apps/zylos-gateway/src/busca_conversas.rs`: busca com projeto e data no resultado | aceite: falta com as conversas reais no PC |
-| 79.10 | Ordens permanentes do coordenador: regras guardadas por projeto (quantas conver… | ⬜ | — | — | — |
-| 79.11 | Modelo por papel em cada projeto: escrever, revisar, auditar e tarefa simples,… | ⬜ | — | — | — |
-| 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não cons… | ⬜ | — | — | — |
-| 79.13 | Recado entre projetos: envio e recebimento com a aprovação da pessoa, texto tra… | ⬜ | — | — | — |
-| 79.14 | Código de verificação com aprovação: procura o código só no e-mail autorizado e… | ⬜ | — | — | — |
-| 79.15 | Eventos de servidores MCP como gatilho: assinatura do evento, limite por minuto… | ⬜ | — | — | — |
-| 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o qu… | ⬜ | — | — | — |
-| 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecid… | ⬜ | — | — | — |
+| 79.10 | Ordens permanentes do coordenador: regras guardadas por projeto (quantas conver… | 🟡 | #530 | Em `crates/zylos-empresa/src/ordens.rs`: com a ordem de manter uma, as três conversas do plano andam uma de cada vez e um resumo só sai no fim (`apps/zylos-gateway/tests/coordenador.rs`). | aceite: falta com modelo real |
+| 79.11 | Modelo por papel em cada projeto: escrever, revisar, auditar e tarefa simples,… | 🟡 | #530 | Em `crates/zylos-empresa/src/papeis.rs`: quem escreveu nunca revisa, mesmo sendo o primeiro da lista de quem revisa. | aceite: falta com modelo real caído |
+| 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não cons… | 🟡 | #530 | Em `crates/zylos-empresa/src/antes_de_desistir.rs`: a conversa acha a saída na memória do projeto, tenta mais uma vez, só uma, e cita a fonte. | aceite: falta com modelo real |
+| 79.13 | Recado entre projetos: envio e recebimento com a aprovação da pessoa, texto tra… | 🟡 | #530 | Em `crates/zylos-empresa/src/recados.rs`: só o texto do cartão atravessa e só com o sim. Os dois projetos são da mesma pessoa, então um cartão vale para mandar e receber. | aceite: falta com modelo real |
+| 79.14 | Código de verificação com aprovação: procura o código só no e-mail autorizado e… | 🟡 | #530 | Em `crates/zylos-ferramentas/src/navegador/codigo.rs`: com navegador de verdade e e-mail falso, site diferente do remetente é recusado e o código não aparece em nenhuma saída. Revisão de segurança própria (Fable, duas leituras). | aceite: falta com e-mail real |
+| 79.15 | Eventos de servidores MCP como gatilho: assinatura do evento, limite por minuto… | 🟡 | #530 | Em `crates/zylos-fluxos/src/gatilhos.rs` e `apps/zylos-gateway/src/gatilhos_api.rs`: o aviso acorda o bot uma vez e o que passa do limite por minuto é ignorado. | aceite: falta com servidor real |
+| 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o qu… | 🟡 | #530 | Em `apps/zylos-gateway/src/resumo_manha.rs`: fonte fora do ar é dita, não inventada. | aceite: falta com agenda e e-mail reais |
+| 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecid… | 🟡 | #530 | Em `crates/zylos-agente/src/previsao.rs`: no histórico guardado (70 tarefas inventadas), a duração real cai na faixa em mais de 70% de todos os casos, e com poucas parecidas diz que não sabe. | aceite: falta com o histórico real |
 
 ### F80 — O que a ferramenta responde ao modelo
 Aprovada pelo Victor em 2026-12-22 (10 itens). Plano: `docs/PLANO-100.md`, seção F80. Análise: `docs/reverse-engineering/oppi-2026-12-22.md`.
@@ -6613,3 +6613,14 @@ O que muda o trabalho de um bot nasce desligado: `[contexto] recuperacao` no bot
 - 71.12 ✅ 71.18 ✅ 71.34 ✅ 71.41 ✅ ADR-064: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado.
 
 Rascunho pela GPTAstra e revisão pelo Opus, com segunda leitura em seis das nove partes. Os 15 pareceres foram conferidos no código: 7 achados procediam e foram corrigidos.
+
+### 2026-12-24 — F79 (79.10 a 79.17): novidades do Claude dentro do zylos
+
+- 🟡 79.10 Ordens permanentes: `crates/zylos-empresa/src/ordens.rs`; com a ordem de manter uma, as três conversas do plano andam uma de cada vez e um resumo só sai no fim (`apps/zylos-gateway/tests/coordenador.rs`). aceite: falta com modelo real.
+- 🟡 79.11 Modelo por papel: `crates/zylos-empresa/src/papeis.rs`; quem escreveu nunca revisa, mesmo sendo o primeiro da lista de quem revisa. aceite: falta com modelo real caído.
+- 🟡 79.12 Antes de desistir: `crates/zylos-empresa/src/antes_de_desistir.rs`; a conversa acha a saída na memória do projeto, tenta mais uma vez, só uma, e cita a fonte. aceite: falta com modelo real.
+- 🟡 79.13 Recado entre projetos: `crates/zylos-empresa/src/recados.rs`; só o texto do cartão atravessa e só com o sim. Os dois projetos são da mesma pessoa, então um cartão vale para mandar e receber. aceite: falta com modelo real.
+- 🟡 79.14 Código de verificação: `crates/zylos-ferramentas/src/navegador/codigo.rs`; com navegador de verdade e e-mail falso, site diferente do remetente é recusado e o código não aparece em nenhuma saída. Revisão de segurança própria (Fable, duas leituras). aceite: falta com e-mail real.
+- 🟡 79.15 Eventos de servidores MCP: `crates/zylos-fluxos/src/gatilhos.rs` e `apps/zylos-gateway/src/gatilhos_api.rs`; o aviso acorda o bot uma vez e o que passa do limite por minuto é ignorado. aceite: falta com servidor real.
+- 🟡 79.16 Resumo da manhã: `apps/zylos-gateway/src/resumo_manha.rs`; fonte fora do ar é dita, não inventada. aceite: falta com agenda e e-mail reais.
+- 🟡 79.17 Previsão de tempo: `crates/zylos-agente/src/previsao.rs`; no histórico guardado (70 tarefas inventadas), a duração real cai na faixa em mais de 70% de todos os casos, e com poucas parecidas diz que não sabe. aceite: falta com o histórico real.

@@ -19,6 +19,8 @@
 //!   fora, devolve o resumo dos avisos que esperaram.
 //! - `GET /api/v1/projetos/:nome/pendencias` (F79.7): o que só a pessoa pode fazer, abertas
 //!   primeiro; `POST /api/v1/projetos/:nome/pendencias/:id/concluir` marca uma como feita.
+//! - `GET/PUT /api/v1/projetos/:nome/ordens` (F79.10) `{manter?, resumo?, limite_usd?,
+//!   pausada?}`: as ordens permanentes; o PUT muda só o que veio.
 //! - `GET /api/v1/projetos/:nome/precisa-de-mim` (F44.11): três listas (resposta, decisão,
 //!   mudança), até 5 por lista, com a fonte de cada item; só lê, não envia nada.
 //! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
@@ -103,6 +105,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             "/projetos/:nome/pendencias/:id/concluir",
             post(post_concluir_pendencia),
         )
+        .route("/projetos/:nome/ordens", get(get_ordens).put(put_ordens))
         .route("/projetos/:nome/precisa-de-mim", get(get_precisa_de_mim))
         .route("/projetos/:nome/eventos", get(get_eventos))
 }
@@ -640,6 +643,9 @@ pub(crate) async fn responder_cartao(
             format!("não há o cartão {id}"),
         )
     })?;
+    // 79.13: só a escolha da própria pessoa manda o recado; o coordenador fechar o cartão com
+    // a opção "Mandar" não vale como sim.
+    coordenador::entregar_recado(st, quem, nome, id, r == RespostaCartao::Escolher(0));
     respondido(st, quem, nome, Some(&c));
     Ok(c)
 }
@@ -1224,6 +1230,41 @@ async fn get_pendencias(
     let mut v = loja.pendencias(&nome);
     v.sort_by_key(|p| p.feito_em.is_some());
     ok(json!({"pendencias": v}))
+}
+
+/// F79.10: as ordens permanentes do projeto.
+async fn get_ordens(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(l) => ok(json!(l.ordens(&nome))),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// F79.10: muda as ordens permanentes; só os campos que vieram.
+async fn put_ordens(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(corpo): Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("mudar as ordens do projeto");
+    }
+    if let Err(e) = loja_com(&st, &quem, &nome) {
+        return resposta_erro(e);
+    }
+    match coordenador::mudar_ordens(&Projeto::novo(&st, &quem, &nome), &corpo).await {
+        Ok(o) => ok(json!(o)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ordens-invalidas",
+            m,
+        )),
+    }
 }
 
 /// F79.7: a pessoa fez o que a pendência pedia.

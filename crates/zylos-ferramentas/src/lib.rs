@@ -481,6 +481,23 @@ impl Saida {
         self
     }
 
+    /// O objeto JSON que a ferramenta devolveu: o estruturado ou o texto lido como JSON.
+    pub fn json(&self) -> Option<Value> {
+        let texto = || -> String {
+            self.partes
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect()
+        };
+        self.dados
+            .clone()
+            .or_else(|| serde_json::from_str(&texto()).ok())
+            .filter(Value::is_object)
+    }
+
     pub fn com_dados(mut self, d: Value) -> Self {
         self.dados = Some(d);
         self

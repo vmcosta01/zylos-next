@@ -116,6 +116,7 @@ pub mod piso_caminhos;
 mod plano;
 pub mod porte;
 pub mod pre_parada;
+pub mod previsao;
 pub mod programa;
 pub mod programa_sob_demanda;
 pub mod prompt_juiz;
