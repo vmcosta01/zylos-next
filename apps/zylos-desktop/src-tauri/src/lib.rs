@@ -9,6 +9,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod andamento;
 pub mod apps_artefato;
 pub mod atalhos;
 pub mod atualizacao;
@@ -539,6 +540,7 @@ pub fn run() {
             comandos::estado_atualizacao,
             comandos::procurar_atualizacao,
             comandos::aplicar_atualizacao,
+            comandos::cancelar_espera_atualizacao,
             comandos::escolher_pasta_dados,
             comandos::mover_dados,
             comandos::definir_controle_computador,
@@ -553,19 +555,31 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")
         .run(|app, ev| {
-            if let RunEvent::Exit = ev {
-                if let Some(st) = app.try_state::<AppState>() {
-                    let g = st.gateway.clone();
-                    tauri::async_runtime::block_on(async move { g.encerrar().await });
+            match ev {
+                RunEvent::ExitRequested { api, code, .. } => {
+                    if andamento::SAIDA_DECIDIDA.load(std::sync::atomic::Ordering::SeqCst)
+                        || code == Some(tauri::RESTART_EXIT_CODE)
+                    {
+                        return;
+                    }
+                    api.prevent_exit();
+                    andamento::perguntar_e_sair(app.clone(), code.unwrap_or(0));
                 }
-                // Versão nova já baixada entra ao sair (19.E1), com o gateway já parado.
-                if let Some(a) = app.try_state::<Arc<atualizacao::Atualizador>>() {
-                    match a.instalar() {
-                        Ok(true) => tracing::info!("versão nova instalada ao sair"),
-                        Ok(false) => {}
-                        Err(e) => tracing::warn!("{e}"),
+                RunEvent::Exit => {
+                    if let Some(st) = app.try_state::<AppState>() {
+                        let g = st.gateway.clone();
+                        tauri::async_runtime::block_on(async move { g.encerrar().await });
+                    }
+                    // Versão nova já baixada entra ao sair (19.E1), com o gateway já parado.
+                    if let Some(a) = app.try_state::<Arc<atualizacao::Atualizador>>() {
+                        match a.instalar() {
+                            Ok(true) => tracing::info!("versão nova instalada ao sair"),
+                            Ok(false) => {}
+                            Err(e) => tracing::warn!("{e}"),
+                        }
                     }
                 }
+                _ => {}
             }
         });
 }
