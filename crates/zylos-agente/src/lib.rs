@@ -1556,7 +1556,7 @@ impl Agente {
         let entrada = self.entrada_gancho(e, ev);
         if let Some(r) = self.disparar_gancho(e, entrada).await {
             if !r.contexto.is_empty() {
-                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+                inserir_contexto_de_gancho(&mut e.mensagens, &r.contexto.join("\n"));
             }
         }
     }
@@ -3018,6 +3018,10 @@ impl Agente {
                 .filter(|d| !podadas.contains(&d.nome))
                 .cloned()
                 .collect();
+            economia::abrir_contexto_se_arquivado(
+                &mut e.categorias_abertas,
+                !e.arquivo_contexto.vazio(),
+            );
             let mut definicoes = economia::definicoes_da_volta(&ofertadas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
@@ -6965,6 +6969,18 @@ fn resumo(partes: &[Parte]) -> String {
     r
 }
 
+/// Contexto de gancho (`inicio_turno`, compactação) entra ANTES do pedido mais novo, marcado
+/// como contexto: no fim, o modelo tomava o texto do gancho pelo pedido (um mod que conta
+/// eventos fez o Sonnet responder "12" a "quanto é 3+3"; aceite com modelo real).
+pub(crate) fn inserir_contexto_de_gancho(mensagens: &mut Vec<Mensagem>, texto: &str) {
+    let nota = Mensagem::usuario(format!("[contexto de um gancho; não é o pedido]\n{texto}"));
+    if matches!(mensagens.last(), Some(Mensagem::Usuario { .. })) {
+        mensagens.insert(mensagens.len() - 1, nota);
+    } else {
+        mensagens.push(nota);
+    }
+}
+
 #[cfg(test)]
 mod testes_leitura {
     use super::*;
@@ -6990,6 +7006,25 @@ mod testes_leitura {
         let reg = Registro::default();
         let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
         assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn contexto_de_gancho_vai_antes_do_pedido() {
+        let mut m = vec![Mensagem::usuario("quanto é 3+3?")];
+        super::inserir_contexto_de_gancho(&mut m, "eventos vistos: 12");
+        let textos: Vec<String> = m
+            .iter()
+            .map(|x| match x {
+                Mensagem::Usuario { partes } => match &partes[0] {
+                    Parte::Texto { texto } => texto.clone(),
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            })
+            .collect();
+        assert!(textos[0].contains("eventos vistos: 12"));
+        assert!(textos[0].starts_with("[contexto de um gancho"));
+        assert_eq!(textos[1], "quanto é 3+3?");
     }
 
     /// Aceite com modelo real: na pasta real o gateway põe `terminal` em `sempre`; o comando
