@@ -211,6 +211,11 @@ fn abrir_envelope(d: &mut Delegado) {
         Ok(content) => d.resposta = Some(content),
         Err(falta) => {
             d.estado = EstadoExecucao::Falhou;
+            // O `content` de um envelope não pronto já vai no erro: sem isto o pai recebia o
+            // mesmo trecho duas vezes, a segunda com o JSON cru (junção F71.45 × F75).
+            if matches!(falta, Falta::NaoPronto { .. }) {
+                d.resposta = None;
+            }
             d.erro = Some(match &falta {
                 Falta::NaoPronto { content } => format!("{falta}; o que há até agora:\n{content}"),
                 _ => falta.to_string(),
@@ -940,6 +945,7 @@ mod tests {
         assert!(erro && t.contains("envelope final não encontrado"), "{t}");
         let (t, erro) = abrir(r#"{"content": "só metade", "ready": false}"#);
         assert!(erro && t.contains("só metade"), "{t}");
+        assert_eq!(t.matches("só metade").count(), 1, "{t}");
         let longo = "linha \"com aspas\"\n".repeat(200);
         let (t, erro) = abrir(&format!(
             "pronto:\n{}",
