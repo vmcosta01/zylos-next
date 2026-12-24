@@ -318,7 +318,7 @@ fn regex_audiencia() -> Option<&'static [Regex; 3]> {
     })
     .as_ref()
 }
-fn mes(nome: &str) -> Option<u32> {
+pub(crate) fn mes(nome: &str) -> Option<u32> {
     const MESES: [&str; 12] = [
         "janeiro",
         "fevereiro",

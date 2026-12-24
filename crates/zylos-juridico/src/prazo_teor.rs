@@ -32,6 +32,8 @@ pub struct Prazo {
     pub peca: Option<&'static str>,
     pub contas: Vec<Conta>,
     pub avisos: Vec<String>,
+    /// Os dias que a conta pulou, com o motivo e a fonte.
+    pub sem_prazo: Vec<String>,
 }
 
 fn aviso_regime(r: Regime, houve_corridos: bool) -> Option<String> {
@@ -72,7 +74,7 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
     };
     let mais = |d: NaiveDate, n: u32| {
         let d = d.checked_add_signed(Duration::days(i64::from(n)))?;
-        Some(if cal.util(d) { d } else { cal.proximo_util(d) })
+        Some(cal.vence_em(d))
     };
     let vencimento = match unidade {
         Unidade::DiasUteis => cal.vencimento(datas.inicio_prazo, e.quantidade),
@@ -248,9 +250,13 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     {
         avisos.push("a conta pulou o recesso (20/12 a 20/01); em caso urgente o prazo pode correr nele (arts. 214 e 215 do CPC)".to_string());
     }
+    let fim = unidas.iter().map(|c| c.vencimento).max();
+    let sem_prazo = fim.map(|fim| cal.sem_prazo(datas.disponibilizacao, fim));
+    avisos.extend(fim.and_then(|fim| cal.aviso(datas.disponibilizacao, fim)));
     Prazo {
         peca: ord.peca,
         contas: unidas,
         avisos,
+        sem_prazo: sem_prazo.unwrap_or_default(),
     }
 }

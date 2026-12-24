@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use crate::calendario_tjes::salvo;
+use crate::djen::pasta_padrao;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde_json::{json, Value};
@@ -148,7 +150,10 @@ Efeito::Leitura,
             orgao: campo("orgao"),
             classe: campo("classe"),
         };
-        let cal = Calendario::default().com_datas(feriados);
+        let mut cal = Calendario::default().com_datas(feriados);
+        if let Ok(pasta) = pasta_padrao() {
+            cal = cal.com_tjes(salvo(&pasta));
+        }
         let (linhas, peca) = prazo_do_teor(&origem, disponibilizacao, &cal);
         let peca = peca.unwrap_or("[VERIFICAR] o teor não nomeia a peça");
         Ok(Saida::texto(format!(
