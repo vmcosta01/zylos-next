@@ -347,6 +347,7 @@ impl Atendente for PonteAgente {
         let ctx_gov = governanca::CtxGov {
             execucao_id: &self.execucao_id,
             bot: &self.bot,
+            custo_execucao_usd: None,
         };
         let decisao = self.governanca.antes(&chamada, perfil, &ctx_gov).await;
         let negar = match &decisao.veredito {

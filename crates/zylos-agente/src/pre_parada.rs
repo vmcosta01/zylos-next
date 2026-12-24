@@ -267,10 +267,10 @@ fn nota_de_arremate(cfg: &Config) -> String {
     }
     if cfg.podar_testes {
         n.push_str(&format!(
-            " Para cada teste que você criou ou mudou nesta execução, chame agente.delegar com \
-             perfil \"{PODA}\" passando o teste e a pergunta se ele guarda comportamento: o que \
-             voltar PODAR sai, REESCREVER é reescrito contra o comportamento, MANTER fica. Nunca \
-             tire um teste por estar falhando."
+            " Chame agente.delegar UMA vez só com perfil \"{PODA}\", passando de uma vez todos os \
+             testes que você criou ou mudou nesta execução (não uma chamada por teste) e pedindo \
+             uma linha de veredito para cada um: o que voltar PODAR sai, REESCREVER é reescrito \
+             contra o comportamento, MANTER fica. Nunca tire um teste por estar falhando."
         ));
     }
     n.push_str(
@@ -350,8 +350,21 @@ pub fn falta_para_objetivo(estado: &Estado, tem_testes: bool) -> Option<&'static
     }
 }
 
+/// Sobra orçamento para o arremate? Ele delega e roda os testes de novo: com metade de algum
+/// teto já gasta, a tarefa pronta poderia falhar por causa dele.
+pub fn ha_folga(gasto: &crate::Gasto, limites: &crate::Limites) -> bool {
+    let custo = gasto
+        .custo_usd
+        .zip(limites.max_custo_usd)
+        .is_none_or(|(g, max)| g < max / 2.0);
+    let passos = limites.max_passos == 0 || gasto.chamadas_modelo < limites.max_passos.div_ceil(2);
+    let tempo =
+        limites.max_segundos == 0 || gasto.segundos_ativos < limites.max_segundos as f64 / 2.0;
+    custo && passos && tempo
+}
+
 /// Decide se o agente pode encerrar. `tem_testes`: o bot tem `testes.rodar`. `pode_simplificar`:
-/// é a execução principal e o bot pode delegar (subagente nunca simplifica).
+/// é a execução principal, o bot pode delegar (subagente nunca simplifica) e [`ha_folga`].
 pub fn decidir(
     cfg: &Config,
     estado: &mut Estado,
@@ -745,6 +758,28 @@ mod tests {
             Decisao::Continuar(n) => assert!(n.contains(PODA) && !n.contains(SIMPLIFICADOR), "{n}"),
             outra => panic!("{outra:?}"),
         }
+    }
+
+    /// 138: tarefa pronta não pode falhar porque o arremate gastou o resto do orçamento.
+    #[test]
+    fn com_metade_de_um_teto_gasta_nao_ha_folga() {
+        let limites = crate::Limites {
+            max_passos: 10,
+            max_segundos: 100,
+            max_custo_usd: Some(1.0),
+            ..Default::default()
+        };
+        let gasto = |chamadas_modelo, segundos_ativos, custo_usd| crate::Gasto {
+            chamadas_modelo,
+            segundos_ativos,
+            custo_usd,
+            ..Default::default()
+        };
+        assert!(ha_folga(&gasto(4, 49.0, Some(0.49)), &limites));
+        assert!(ha_folga(&gasto(4, 49.0, None), &limites));
+        assert!(!ha_folga(&gasto(5, 0.0, None), &limites));
+        assert!(!ha_folga(&gasto(0, 50.0, None), &limites));
+        assert!(!ha_folga(&gasto(0, 0.0, Some(0.5)), &limites));
     }
 
     #[test]

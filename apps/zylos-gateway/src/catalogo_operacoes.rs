@@ -252,6 +252,7 @@ pub async fn chamar(
     let cg = CtxGov {
         execucao_id: &amb.execucao_id,
         bot: amb.bot,
+        custo_execucao_usd: None,
     };
     let decisao = gov.antes(&chamada, perfil, &cg).await;
     if let Veredito::Bloquear { motivo } = &decisao.veredito {

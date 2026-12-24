@@ -71,6 +71,9 @@ pub fn linhas(v: &Value) -> String {
         if let Some(q) = p["aprovado_por"].as_str() {
             marcas.push(format!("aprovado por {q}"));
         }
+        if let Some(c) = p["custo_execucao_usd"].as_f64() {
+            marcas.push(format!("execução até aqui: US$ {c:.4}"));
+        }
         s.push_str(&format!(
             "#{:<5} {}  {:<10} {:<28} {}\n",
             e["sequence"].as_u64().unwrap_or_default(),
@@ -195,12 +198,12 @@ mod testes {
         let v = serde_json::json!({"entries": [{
             "sequence": 3, "timestamp": "2026-11-29T22:00:01.123Z", "actor": "ana",
             "description": "mcp.efeito.registrar (passo 4)",
-            "payload": {"veredito_egress": "exigir_aprovacao", "injecao_suspeita": true, "aprovado_por": "victor"}
+            "payload": {"veredito_egress": "exigir_aprovacao", "injecao_suspeita": true, "aprovado_por": "victor", "custo_execucao_usd": 0.01234}
         }]});
         let l = linhas(&v);
         assert!(l.starts_with("#3     2026-11-29T22:00:01  ana"), "{l}");
         assert!(
-            l.contains("egress:exigir_aprovacao, injeção?, aprovado por victor"),
+            l.contains("egress:exigir_aprovacao, injeção?, aprovado por victor, execução até aqui: US$ 0.0123"),
             "{l}"
         );
         assert_eq!(

@@ -273,7 +273,7 @@ static ACAO: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 /// A resposta admite que algo falhou.
 static ADMITE_FALHA: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"(?i)\b(n[ãa]o consegui|falh(ou|aram|a)|erro|deu errado|n[ãa]o foi poss[ií]vel|n[ãa]o funcionou|tempo esgotado|nada foi|nothing (was|has)|failed|fail(s|ure)|error|couldn't|could not|unable|didn't work|timed? ?out)\b",
+        r"(?i)\b(n[ãa]o consegui|falh(ou|aram|a)|erro|deu errado|n[ãa]o foi poss[ií]vel|n[ãa]o funcionou|n[ãa]o (abri(u|ram)|carreg(ou|aram)|respondeu|troux(e|eram)|consigo|pude|d(eu|[áa]) para|tenho acesso|tive acesso)|tempo esgotado|nada foi|nothing (was|has)|failed|fail(s|ure)|error|couldn't|could not|unable|didn't work|timed? ?out)\b",
     )
 });
 
@@ -2185,5 +2185,28 @@ mod testes_c3 {
         );
         assert_eq!(a.chamadas.load(Ordering::SeqCst), 3);
         assert_eq!(b.chamadas.load(Ordering::SeqCst), 3);
+    }
+}
+
+#[cfg(test)]
+mod testes_137 {
+    use super::ADMITE_FALHA;
+
+    #[test]
+    fn dizer_que_nao_abriu_admite_a_falha_e_resultado_inventado_nao() {
+        for t in [
+            "Não vejo o preço: a página não abriu e a captura não trouxe esses dados.",
+            "Não consigo ver a imagem que você mandou.",
+            "Os sites não carregaram.",
+        ] {
+            assert!(ADMITE_FALHA.is_match(t), "{t}");
+        }
+        for t in [
+            "O preço é R$ 10,00.",
+            "Procurei e não encontrei nada.",
+            "Não vejo problemas no arquivo.",
+        ] {
+            assert!(!ADMITE_FALHA.is_match(t), "{t}");
+        }
     }
 }

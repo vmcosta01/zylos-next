@@ -1622,8 +1622,51 @@ pub fn nota_colecoes(colecoes: &[(String, usize)]) -> Option<String> {
     ))
 }
 
-/// Linha que vai no fim da tarefa para o agente saber dos anexos.
-pub fn nota_anexos(anexos: &[crate::files_api::Guardado]) -> Option<String> {
+/// Maior imagem anexada que vai na mensagem: 5 MB em base64, o teto dos provedores.
+const MAX_IMAGEM_ANEXO: u64 = 3_750_000;
+
+/// O tipo da imagem pelos primeiros bytes (a extensão pode mentir).
+fn mime_de_imagem(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// As imagens anexadas que o modelo recebe na própria mensagem: (nome, imagem).
+fn imagens_dos_anexos(
+    anexos: &[crate::files_api::Guardado],
+) -> Vec<(String, zylos_pensar::conversa::Parte)> {
+    use base64::Engine as _;
+    anexos
+        .iter()
+        .filter(|a| a.bytes <= MAX_IMAGEM_ANEXO)
+        .filter_map(|a| {
+            let conteudo = std::fs::read(&a.caminho).ok()?;
+            let imagem = zylos_pensar::conversa::Parte::Imagem {
+                mime: mime_de_imagem(&conteudo)?.into(),
+                base64: base64::engine::general_purpose::STANDARD.encode(&conteudo),
+            };
+            Some((a.nome.clone(), imagem))
+        })
+        .take(zylos_agente::imagens_pedido::MAX_IMAGENS_NO_PEDIDO)
+        .collect()
+}
+
+/// Linha que vai no fim da tarefa para o agente saber dos anexos. `na_mensagem`: as imagens que
+/// ele já recebe junto; `tem_ler`: o robô tem `arquivos.ler`.
+pub fn nota_anexos(
+    anexos: &[crate::files_api::Guardado],
+    na_mensagem: &[String],
+    tem_ler: bool,
+) -> Option<String> {
     if anexos.is_empty() {
         return None;
     }
@@ -1632,9 +1675,23 @@ pub fn nota_anexos(anexos: &[crate::files_api::Guardado]) -> Option<String> {
         .map(|a| format!("anexos/{} ({})", a.nome, tamanho_legivel(a.bytes)))
         .collect::<Vec<_>>()
         .join(", ");
-    Some(format!(
-        "\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: {lista}. Use arquivos.ler para abrir.]"
-    ))
+    let mut nota = format!("\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: {lista}.");
+    if !na_mensagem.is_empty() {
+        nota.push_str(&format!(
+            " Já vão nesta mensagem, sem precisar abrir: {}.",
+            na_mensagem.join(", ")
+        ));
+    }
+    if na_mensagem.len() < anexos.len() {
+        nota.push_str(if tem_ler {
+            " Use arquivos.ler para abrir."
+        } else {
+            " Você não tem arquivos.ler: se nenhuma ferramenta sua abre estes arquivos, diga isso \
+             à pessoa e não procure outro caminho."
+        });
+    }
+    nota.push(']');
+    Some(nota)
 }
 
 fn tamanho_legivel(b: u64) -> String {
@@ -3308,7 +3365,19 @@ pub(crate) async fn iniciar_ajustado(
         limites.max_tokens_contexto = limites.max_tokens_contexto.min(j);
     }
     let mut tarefa = pedido.tarefa;
-    if let Some(nota) = nota_anexos(&pedido.anexos) {
+    // A imagem anexada vai na mensagem: só como arquivo, o modelo não teria como vê-la.
+    let (nomes, imagens): (Vec<_>, Vec<_>) = if pedido.anexos.is_empty() {
+        Default::default()
+    } else {
+        let anexos = pedido.anexos.clone();
+        tokio::task::spawn_blocking(move || imagens_dos_anexos(&anexos))
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .unzip()
+    };
+    let tem_ler = m.agente.ferramentas().perfil("arquivos.ler").is_some();
+    if let Some(nota) = nota_anexos(&pedido.anexos, &nomes, tem_ler) {
         tarefa.push_str(&nota);
     }
     // Injeção de memória/perfil no prompt de sistema (`[memoria_prompt]`). Quando ativo e com
@@ -3420,6 +3489,11 @@ pub(crate) async fn iniciar_ajustado(
     });
     if let Some(id) = pedido.id {
         execucao.id = id;
+    }
+    if let Some(zylos_pensar::conversa::Mensagem::Usuario { partes }) =
+        execucao.mensagens.last_mut()
+    {
+        partes.extend(imagens);
     }
     if let Some(n) = pedido.cliente.nota_sistema {
         execucao.sistema.push_str(&n);
@@ -6146,5 +6220,56 @@ mod testes_historico {
         let t = vec![turno("usuario", "  "), turno("user", "oi")];
         let m = historico_do_pedido(&t).unwrap();
         assert_eq!(m.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod testes_de_anexos {
+    use super::*;
+    use crate::files_api::Guardado;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nresto";
+
+    fn guardado(pasta: &std::path::Path, nome: &str, conteudo: &[u8]) -> Guardado {
+        let caminho = pasta.join(nome);
+        std::fs::write(&caminho, conteudo).unwrap();
+        Guardado {
+            nome: nome.into(),
+            caminho,
+            bytes: conteudo.len() as u64,
+        }
+    }
+
+    #[test]
+    fn imagem_e_reconhecida_pelo_conteudo_e_so_tres_vao() {
+        let d = tempfile::tempdir().unwrap();
+        let mut anexos = vec![
+            guardado(d.path(), "foto.txt", PNG),
+            guardado(d.path(), "texto.png", b"nao sou imagem"),
+            guardado(d.path(), "som.webp", b"RIFF\0\0\0\0WAVE"),
+            guardado(d.path(), "b.webp", b"RIFF\0\0\0\0WEBP"),
+            guardado(d.path(), "c.jpg", b"\xff\xd8\xff\xe0"),
+            guardado(d.path(), "d.gif", b"GIF89a"),
+        ];
+        let nomes = |a: &[Guardado]| -> Vec<String> {
+            imagens_dos_anexos(a).into_iter().map(|(n, _)| n).collect()
+        };
+        assert_eq!(nomes(&anexos), ["foto.txt", "b.webp", "c.jpg"]);
+        anexos[0].bytes = MAX_IMAGEM_ANEXO + 1;
+        assert_eq!(nomes(&anexos), ["b.webp", "c.jpg", "d.gif"]);
+    }
+
+    #[test]
+    fn a_nota_so_manda_ler_o_que_o_robo_consegue_ler() {
+        let d = tempfile::tempdir().unwrap();
+        let anexos = [
+            guardado(d.path(), "a.csv", b"1,2"),
+            guardado(d.path(), "f.png", PNG),
+        ];
+        let nota = |a: &[Guardado], vao: &[String], ler| nota_anexos(a, vao, ler).unwrap();
+        let foto = ["f.png".to_string()];
+        assert!(nota(&anexos, &foto, true).contains("Use arquivos.ler para abrir."));
+        assert!(nota(&anexos, &foto, false).contains("Você não tem arquivos.ler"));
+        assert!(!nota(&anexos[1..], &foto, true).contains("arquivos.ler"));
     }
 }

@@ -2114,6 +2114,7 @@ impl Agente {
                 let ctx = governanca::CtxGov {
                     execucao_id: &e.id,
                     bot: &e.bot,
+                    custo_execucao_usd: e.gasto.custo_usd,
                 };
                 let gov = self.governanca_de(e);
                 // F47.6: o arquivo por referência é varrido como se viesse escrito na chamada.
@@ -3692,7 +3693,8 @@ impl Agente {
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
                         && self.delegador.is_some()
-                        && self.ferramentas.perfil("agente.delegar").is_some();
+                        && self.ferramentas.perfil("agente.delegar").is_some()
+                        && pre_parada::ha_folga(&e.gasto, &e.limites);
                     let d = pre_parada::decidir(
                         &self.pre_parada,
                         &mut e.pre_parada,
@@ -5511,6 +5513,7 @@ impl Agente {
             let ctx_gov = governanca::CtxGov {
                 execucao_id: &e.id,
                 bot: &e.bot,
+                custo_execucao_usd: e.gasto.custo_usd,
             };
             if let Some(r) = self.governanca.depois(&c, &feito, &ctx_gov).await {
                 e.passos[i].detalhe["evidencia"] = match r {
@@ -5921,6 +5924,7 @@ impl Agente {
             let ctx_gov = governanca::CtxGov {
                 execucao_id: &id,
                 bot: &bot,
+                custo_execucao_usd: e.gasto.custo_usd,
             };
             if let Some(r) = self.governanca.depois(&f.chamada, &feito, &ctx_gov).await {
                 e.passos[j].detalhe["evidencia"] = match r {

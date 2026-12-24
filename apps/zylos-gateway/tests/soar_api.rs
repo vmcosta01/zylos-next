@@ -475,6 +475,7 @@ async fn soar_de_ponta_a_ponta() {
             dono: None,
             instante: chrono::Utc::now(),
             segredos: vec!["SLACK_TOKEN".into()],
+            custo_execucao_usd: None,
         })
         .await
         .unwrap();
