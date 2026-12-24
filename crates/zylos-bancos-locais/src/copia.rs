@@ -85,7 +85,12 @@ fn percorrer(
                 "aponte o arquivo de verdade, sem link",
             ));
         }
-        let mut entrada = File::open(caminho)?.take(resta.saturating_add(1));
+        // O programa apaga o acompanhante ao fechar o banco, até entre a conferência e aqui.
+        let aberto = match File::open(caminho) {
+            Err(e) if i > 0 && e.kind() == io::ErrorKind::NotFound => continue,
+            aberto => aberto?,
+        };
+        let mut entrada = aberto.take(resta.saturating_add(1));
         let mut saida = destino.map(|d| File::create(d.join(&nome))).transpose()?;
         let mut conteudo = Sha256::new();
         let mut bloco = vec![0u8; 256 * 1024];

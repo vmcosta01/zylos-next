@@ -58,11 +58,12 @@ async fn resposta(pedido: reqwest::RequestBuilder) -> Result<Value> {
         .context("não deu para falar com o gateway")?;
     let estado = r.status();
     let t = r.text().await.context("resposta do gateway ilegível")?;
-    let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
+    let v: serde_json::Result<Value> = serde_json::from_str(&t);
     if !estado.is_success() {
+        let v = v.unwrap_or_default();
         bail!("{estado}: {}", v["detail"].as_str().unwrap_or(&t));
     }
-    Ok(v)
+    v.context("a resposta não veio do gateway do zylos; confira o endereço")
 }
 
 fn operacoes(catalogo: &Value) -> impl Iterator<Item = &Value> {

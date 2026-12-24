@@ -191,7 +191,7 @@ impl Lista {
             motivo: m.motivo,
             em: agora,
         });
-        Ok(self.versoes.last().unwrap())
+        Ok(&self.versoes[self.versoes.len() - 1])
     }
 
     pub fn atual(&self, id: &str) -> Option<&Desconhecido> {
@@ -271,8 +271,12 @@ impl Lista {
     }
 }
 
+/// Numa linha só: uma quebra na pergunta viraria título ou item da lista.
 fn escape(s: &str) -> String {
-    s.replace('|', "\\|")
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('|', "\\|")
 }
 
 fn lista(v: &[String]) -> String {
@@ -589,7 +593,7 @@ mod tests {
     #[test]
     fn markdown_escapa_pipe_e_separa_pendentes_de_resolvidos() {
         let mut l = Lista::default();
-        let d = abrir(&mut l, "pergunta | com pipe?");
+        let d = abrir(&mut l, "pergunta | com\n## pipe?");
         l.mudar(
             &d.id,
             1,
@@ -604,7 +608,7 @@ mod tests {
         .unwrap();
         let md = l.markdown("Desconhecidos");
         assert!(md.contains("# Desconhecidos"));
-        assert!(md.contains("pergunta \\| com pipe?"));
+        assert!(md.contains("### pergunta \\| com ## pipe?\n"));
         assert!(md.contains("falta \\| acesso"));
         assert!(md.contains("## Bloqueado"));
         assert!(!md.contains("## Resolvidos"));
