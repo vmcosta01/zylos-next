@@ -51,6 +51,7 @@ Rotas relevantes (porta do celular, TLS):
 | `/api/v1/celular/parear` | `POST` | Única rota sem token: consome o código do QR |
 | `/api/v1/celular/eu` | `GET` | Estado do próprio aparelho (pendente ou ativo) |
 | `/api/v1/celular/eu` | `DELETE` | O aparelho se desparea sozinho |
+| `/api/v1/celular/canal` | `GET` (WebSocket) | Canal por onde o PC pede ações ao app; só abre com o controle permitido no PC |
 
 Checklist de operação:
 
