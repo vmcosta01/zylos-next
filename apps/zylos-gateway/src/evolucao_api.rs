@@ -1196,7 +1196,15 @@ async fn publicar_fotos(
             .map_err(|e| format!("ler a foto {nome}: {e}"))?;
         fotos.push((format!("{pasta}/{nome}"), dados));
     }
-    let (git, ramo_fotos) = (git.clone(), format!("{ramo}-fotos"));
+    // O resumo das fotos no nome: foto trocada depois de uma tentativa que falhou vai de novo.
+    use sha2::Digest;
+    let mut resumo = sha2::Sha256::new();
+    for (nome, dados) in &fotos {
+        resumo.update(nome);
+        resumo.update(dados);
+    }
+    let resumo = hex::encode(resumo.finalize());
+    let (git, ramo_fotos) = (git.clone(), format!("{ramo}-fotos-{}", &resumo[..8]));
     let sha = tokio::task::spawn_blocking(move || {
         git.publicar_fotos(&ramo_fotos, &fotos, "fotos de antes e depois da tela")
     })
