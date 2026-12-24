@@ -2401,6 +2401,7 @@ body {
 .planilha-num { width: 48px; flex: none; text-align: right; color: var(--color-text-tertiary); background: var(--color-bg-secondary); position: sticky; left: 0; }
 .planilha-cel { width: 96px; flex: none; color: var(--color-text-primary); cursor: cell; }
 .planilha-sel { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+.planilha-sel-caixa { position: absolute; width: 96px; height: 24px; box-sizing: border-box; outline: 2px solid var(--color-accent-primary); outline-offset: -2px; pointer-events: none; }
 .planilha-presa { background: var(--color-bg-secondary); }
 .planilha-fixa { border-bottom: 2px solid var(--color-border-default); }
 .planilha-fixa .planilha-cel { color: var(--color-text-primary); background: var(--color-bg-secondary); }
