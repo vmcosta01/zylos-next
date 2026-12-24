@@ -11,6 +11,7 @@ mod casos;
 mod cobertura;
 mod deriva;
 mod docs;
+mod documentos_por_item;
 mod dubles;
 mod guardas;
 mod icones;
@@ -100,6 +101,11 @@ cargo xtask <comando>
       Todo pacote de crates/ e apps/ precisa ser citado por um documento de runbooks/,
       playbooks/ ou docs/soar/; exceções com motivo em docs/deriva/sem-runbook.txt (catraca).
       Também roda em `cargo test -p xtask`. --base regrava a lista.
+
+  documentos
+      Todo item do TRACKRECORD com código, e todo item entregue em docs/trackrecord.d/, aponta em
+      docs/deriva/documentos-por-item.txt o runbook, playbook, POP, POT ou SOAR que o explica,
+      e o documento cita o item. Também roda em `cargo test -p xtask`.
 
   quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
       Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
@@ -199,6 +205,7 @@ fn main() -> Result<()> {
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
         "cobertura" => cobertura::rodar(args),
+        "documentos" => documentos_por_item::rodar(),
         "trackrecord" => trackrecord::rodar(args),
         "casos" => casos::rodar(args),
         "quarentena" => quarentena::rodar(args),

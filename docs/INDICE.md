@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1100 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1102 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 804 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 806 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -37,7 +37,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (106)
+- [Histórico (arquivado)](#histórico-arquivado) (108)
 - [Outros documentos](#outros-documentos) (26)
 
 ## Manifesto e regras do agente
@@ -116,7 +116,7 @@ Checklist de testes, métricas de agentes e resultados medidos.
 O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas.
 
 - [Memory — Zylos-Next v6.0](../MEMORY.md) · `MEMORY.md`
-- [Task Board — Zylos-Next](../TASKS.md) · `TASKS.md`
+- [Quadro de tarefas do zylos-next](../TASKS.md) · `TASKS.md`
 - [Compliance Documental — Fase 9 (Cockpit v2)](DOCUMENT_COMPLIANCE_FASE9.md) · `docs/DOCUMENT_COMPLIANCE_FASE9.md`
 - [Zylos-Gateway Competitive Gap Implementation Plan](IMPLEMENTATION_PLAN.md) · `docs/IMPLEMENTATION_PLAN.md`
 - [Plano de Implementação Detalhado — Zylos Cockpit v2](IMPLEMENTATION_PLAN_DETAILED.md) · `docs/IMPLEMENTATION_PLAN_DETAILED.md`
@@ -1192,7 +1192,9 @@ Documentos de fases antigas, mantidos para consulta.
 - [HANDOFF_7 — Integração E2E e Release v1.0](historico/HANDOFF_7.md) · `docs/historico/HANDOFF_7.md`
 - [Implementation Plan — Zylos-Next v6.0](historico/IMPLEMENTATION_PLAN.md) · `docs/historico/IMPLEMENTATION_PLAN.md`
 - [Implementation Plan — Fase 8: Auditoria Externa Remediation](historico/IMPLEMENTATION_PLAN_FASE8.md) · `docs/historico/IMPLEMENTATION_PLAN_FASE8.md`
+- [Estado e pendências do MEMORY.md em 2026-12-01](historico/MEMORY-estado-2026-12-01.md) · `docs/historico/MEMORY-estado-2026-12-01.md`
 - [Índice Consolidado — Engenharia Reversa Zylos-Next](historico/REVERSE_ENGINEERING_INDEX.md) · `docs/historico/REVERSE_ENGINEERING_INDEX.md`
+- [Task Board — Zylos-Next](historico/TASKS-2026-12-01.md) · `docs/historico/TASKS-2026-12-01.md`
 - [zylos-next: mapa do que existe, o que é de verdade e o que falta (29/11/2026)](historico/gap-analysis-2026-11-29.md) · `docs/historico/gap-analysis-2026-11-29.md`
 - [Engenharia Reversa: Langflow vs Zylos-Next](historico/langflow-reverse-engineering-report.md) · `docs/historico/langflow-reverse-engineering-report.md`
 - [Engenharia Reversa: Macro (macro-inc/macro)](historico/macro-reverse-engineering-report.md) · `docs/historico/macro-reverse-engineering-report.md`

@@ -188,7 +188,7 @@ Os 22 conceitos mantêm a numeração #1..#22. Cada um traz **Regra**, **Arquivo
 **Regra:** `docs/TRACKRECORD.md` é a fonte única de andamento. `TASKS.md`, `MEMORY.md` e `docs/PLANO.md` (plano antigo, F0–F12) apontam para ele e para `docs/PLANO-100.md`, e são revistos ao fechar cada fase. Toda fase fecha com handoff; todo PR fecha com `docs/trackrecord.d/<PR>.md`. Documento que descreve um sistema que não existe mais é pior que nenhum.
 **Arquivo:** `docs/TRACKRECORD.md`, `docs/trackrecord.d/<PR>.md`, `docs/handoffs/HANDOFF_Fxx.md`, `TASKS.md`, `MEMORY.md`
 **Fontes:** F2 Step 33 · F3 · F4 · F5
-**Como se verifica:** `cargo xtask trackrecord` (CI). `cargo xtask deriva` e `cargo xtask cobertura` (à mão — **LACUNA**). Fechamento de fase: `isolated-audit` com Fable.
+**Como se verifica:** `cargo xtask trackrecord` (CI). `cargo xtask deriva`, `cargo xtask cobertura` e `cargo xtask documentos` (CI, job "aneis", em todo PR). Fechamento de fase: `isolated-audit` com Fable.
 **Contra-exemplo:** `MEMORY.md` parado enquanto o código anda = contexto falso para o próximo agente.
 
 ### 18. User Journey como Documento Obrigatório (APP_FLOW.md)
@@ -446,12 +446,12 @@ Este documento muda quando o projeto muda.
 Lições de 11/2026 a 12/2026 que viraram regra. Cada uma tem "Por quê" e "Como se verifica".
 
 ### 11.1 A Anthropic (Claude) só coordena
-Rascunho de código, revisão, leitura em massa, testes e análises vão para modelos da GhostCLI. Mapa: escrita = GPTAstra; revisão = Opus 5.5; auditoria = Fable 5.2; tarefas simples ou em massa (classificar, resumir, conferir) = GLM-5.3-Flash. Quem escreve e quem revisa são SEMPRE modelos diferentes.
+Rascunho de código, revisão, leitura em massa, testes e análises vão para modelos da GhostCLI. Mapa: escrita = GPTAstra; revisão = Opus 5.5; auditoria = Fable 5.2; tarefas simples ou em massa (classificar, resumir, conferir) = GLM-5.3-Flash. Quando um deles não estiver na lista viva da GhostCLI (`GET /v1/models`), vale o da mesma família ou o mais barato que estiver nela, nunca o mesmo para escrever e revisar. Em 24/12/2026 a lista tinha só `claude-gpt-6.3-astra`, `claude-opus-5-6`, `claude-fable-5.2` e `claude-sonnet-5-5`; o GLM-5.3-Flash não estava, e as tarefas em massa foram para o Sonnet. Quem escreve e quem revisa são SEMPRE modelos diferentes.
 **Por quê:** corta o gasto que mais pesa e o modelo que escreve não enxerga o próprio erro.
 **Como se verifica:** o `docs/trackrecord.d/<PR>.md` registra quem escreveu e quem revisou; `revisao.yml` procura dois modelos diferentes no marcador (LACUNA: ainda só relatório).
 
 ### 11.2 Reserva quando os modelos fortes falham
-Se os modelos fortes falham, usar GLM-5.3, MiMo ou DeepSeek pela GhostCLI. A API da NVIDIA é reserva, e o que ela produzir é revisado por um modelo da GhostCLI. Se a GhostCLI inteira cair, não se escreve código com tokens da Anthropic: espera-se.
+Se o modelo do papel falha, usar outro da lista viva da GhostCLI, mantendo quem escreve diferente de quem revisa. Os modelos da NVIDIA não são usados (decisão do Victor em 23/12/2026: erravam demais). GLM-5.3, MiMo e DeepSeek eram a reserva e saíram da lista em dezembro; só voltam a valer se voltarem à lista. Se a GhostCLI inteira cair, não se escreve código com tokens da Anthropic: espera-se.
 **Por quê:** queda de fornecedor não pode virar código sem revisão nem gasto indevido.
 **Como se verifica:** registro dos modelos usados no `docs/trackrecord.d/<PR>.md`; revisão por outro modelo.
 
@@ -526,13 +526,13 @@ Limitar compilações paralelas (RAM), limpar pastas de build e nunca deixar o r
 **Como se verifica:** todo PR que toca workflow é revisado (arquivo sensível, regra 11.11) e conferido no fechamento de fase. LACUNA: nenhuma checagem automática impede um workflow de PR de usar o runner self-hosted.
 
 ### 11.17 Documento e código não divergem
-Todo pacote tem documento operacional. Documento que diz o contrário do código é defeito, corrigido no mesmo PR.
+Todo pacote e todo item com código têm documento de operação (runbook, playbook, POP, POT ou SOAR), ou o motivo escrito de não precisar, em `docs/deriva/documentos-por-item.txt`. O PR que entrega o item traz o documento e a linha. Documento que diz o contrário do código é defeito, corrigido no mesmo PR.
 **Por quê:** documento desatualizado faz o próximo agente escrever código errado.
-**Como se verifica:** `cargo xtask deriva` e `cargo xtask cobertura` — à mão (LACUNA: colocar no CI).
+**Como se verifica:** `cargo xtask deriva`, `cargo xtask cobertura` e `cargo xtask documentos` no job "aneis" do CI, que roda também em PR só de documentação.
 
 ---
 
-## Conformidade em 2026-12-18 e plano para voltar à regra
+## Conformidade em 2026-12-24 e plano para voltar à regra
 
 | Regra | Situação | Evidência | Ação |
 |-------|----------|-----------|------|
@@ -540,17 +540,18 @@ Todo pacote tem documento operacional. Documento que diz o contrário do código
 | CI em todo PR | Cumprida | `ci.yml` com os xtask automáticos | Manter |
 | Revisor ≠ escritor (modelo diferente) | Cumprida, com exceções | Exceção nos dias de queda da GhostCLI | Registrar a exceção no `docs/trackrecord.d/<PR>.md` |
 | TRACKRECORD conferido | Cumprida | `cargo xtask trackrecord` no CI | Manter |
-| Auditoria de fim de fase (AGENTS.md exige duas) | Não cumprida | Só F17, F21, F22, F23 em `evals/audits/` | Auditar as fases fechadas com Fable, em lotes |
-| HANDOFF ao fechar fase | Não cumprida | `docs/handoffs/` para na F34 | Gerar o handoff de cada fase ao fechá-la (skill `handoff-author`) |
-| `MEMORY.md`, `TASKS.md` e `docs/PLANO.md` vivos | Não cumprida | Parados desde o início de dezembro | Virar ponteiros para o TRACKRECORD e o PLANO-100; revisar ao fechar fase |
-| Mordida em todo conserto | Não cumprida | Quase nenhuma linha `mordida:` nos registros | Exigir a linha no `docs/trackrecord.d/<PR>.md` |
-| ✅ só com aceite real | Pendente | 253 itens 🟡 aguardando aceite | Rodadas de aceitação no PC |
-| Este documento atualizado | Não cumprida | Sem mudança de 2026-11-10 a 2026-12-18 | Camada 10: atualizar a cada regra nova e conferir todo mês |
+| Auditoria de fim de fase (AGENTS.md exige duas) | Não cumprida | `cargo xtask trackrecord` já reprova fase fechada sem auditoria; as antigas que faltam são as linhas `fase-fechada-sem-prova` de `docs/deriva/trackrecord-base.txt` | Auditar essas fases com Fable e tirar as linhas da lista |
+| HANDOFF ao fechar fase | Cumprida em parte | O CI cobra desde o item 79.4; `docs/handoffs/` ainda para na F34 | Escrever o handoff das fases com todo o código entregue |
+| `MEMORY.md`, `TASKS.md` e `docs/PLANO.md` vivos | Cumprida | Desde 2026-12-24 apontam para o TRACKRECORD e o PLANO-100; o conteúdo parado está em `docs/historico/` | Manter sem status dentro deles |
+| Mordida em todo conserto | Não cumprida | Nenhum dos 9 registros de PR lidos em 2026-12-24 tem a linha `mordida:`; `cargo xtask travas` confere o conserto em duas fases, mas não a linha | Exigir a linha no `docs/trackrecord.d/<PR>.md` de todo PR de conserto |
+| ✅ só com aceite real | Pendente | A contagem de 🟡 fica no resumo do `docs/TRACKRECORD.md` | Rodadas de aceitação no PC |
+| Documento de operação por item | Cumprida em parte | `cargo xtask documentos` no CI desde 2026-12-24; os itens `pendente` da lista ainda não têm documento | Zerar os `pendente` |
+| Este documento atualizado | Cumprida em 2026-12-24 | Versão 4.1.0 | Camada 10: atualizar a cada regra nova e conferir todo mês |
 
 **Lacunas de ferramenta:**
 - `revisao.yml` só gera relatório (`ZYLOS_REVISAO_OBRIGATORIA` não é "sim"). Ação: ligar depois de um lote piloto.
-- `cargo xtask deriva`, `cobertura`, `casos`, `trava-tela` e `telas-mobile` estão fora do CI. Ação: colocar no `noturno.yml`, começando por `deriva` e `cobertura`.
-- Nada confere se uma fase fechada tem handoff e auditoria. Ação: criar a checagem em xtask; até lá, conferir no fechamento de fase.
+- `cargo xtask casos` só roda no `noturno.yml`; `trava-tela` e `telas-mobile` estão fora do CI. Ação: avaliar o custo de cada um antes de ligar.
+- Nada confere a linha `mordida:` nem quem escreveu e quem revisou. Ação: criar a checagem no registro do PR.
 
 ---
 
@@ -585,3 +586,4 @@ Todo pacote tem documento operacional. Documento que diz o contrário do código
 
 - **3.1.0 (2026-11-10):** 22 conceitos e 10 camadas, escrita para o fluxo antigo (ferramentas do CÓRTEX em JavaScript).
 - **4.0.0 (2026-12-18):** reescrita para o zylos-next. Toda regra ganhou "Como se verifica" com as ferramentas reais (`cargo xtask`, workflows). Precedência explícita (Victor > este documento > AGENTS.md/RULES.md > skills). Penalidade proporcional. Conceitos adaptados ao workspace Rust e ao app de desktop (#2, #16, #21), ao TRACKRECORD como fonte única (#7, #17, #22) e ao PLANO-100 (#19). Nova camada 11 com as regras de trabalho com IA (GhostCLI, escritor ≠ revisor, subagentes, simplificação, fila em lotes, repositório público). Nova seção de conformidade e de lições do projeto. Removidas as citações às ferramentas do sistema antigo.
+- **4.1.0 (2026-12-24):** documento de operação por item vira regra cobrada no CI (#17, 11.17, `cargo xtask documentos`); `deriva`, `cobertura` e `trackrecord` passam a rodar também em PR só de documentação; 11.1 e 11.2 seguem a lista viva da GhostCLI e tiram os modelos da NVIDIA; conformidade refeita.
