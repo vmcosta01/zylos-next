@@ -643,21 +643,28 @@ impl GitLocal {
         }
     }
 
-    /// Prepara e envia um ramo com a reversão de um commit do master. Devolve o nome do ramo.
-    pub fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit> {
+    /// Prepara e envia um ramo com a reversão de merges do master (PR e commit), dados do mais
+    /// antigo ao mais novo. Devolve o nome do ramo.
+    pub fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit> {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
         self.preparar(&principal)?;
-        // A fila faz squash, mas um merge feito à mão tem dois pais e pede `-m 1`.
-        let pais = self.wt(&["rev-list", "--parents", "-n", "1", sha])?;
-        if pais.split_whitespace().count() > 2 {
-            self.wt(&["revert", "--no-edit", "-m", "1", sha])?;
-        } else {
-            self.wt(&["revert", "--no-edit", sha])?;
+        let mut ramo = "zylos/reverte".to_string();
+        for (numero, sha) in merges.iter().rev() {
+            // O squash da fila tem um pai; o merge do trem ou feito à mão tem dois e pede `-m 1`.
+            let pais = self.wt(&["rev-list", "--parents", "-n", "1", sha])?;
+            if pais.split_whitespace().count() > 2 {
+                self.wt(&["revert", "--no-edit", "-m", "1", sha])?;
+            } else {
+                self.wt(&["revert", "--no-edit", sha])?;
+            }
+            ramo.push_str(&format!("-{numero}"));
         }
         // Com o commit no nome: a segunda reversão do mesmo PR não esbarra na primeira.
-        let curto: String = sha.chars().take(12).collect();
-        let ramo = format!("zylos/reverte-{numero}-{curto}");
+        if let Some((_, sha)) = merges.last() {
+            ramo.push('-');
+            ramo.extend(sha.chars().take(12));
+        }
         let destino = format!("HEAD:refs/heads/{ramo}");
         self.wt(&["push", "--quiet", &self.remoto, &destino])?;
         Ok(ramo)

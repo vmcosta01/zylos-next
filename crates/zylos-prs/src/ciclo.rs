@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Operações de git que o ciclo usa além do teste do lote.
 pub trait Repositorio: Bancada {
     fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit>;
-    fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit>;
+    /// Ramo com a reversão dos merges dados (PR e commit), do mais antigo ao mais novo.
+    fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit>;
     /// Trechos em conflito entre o master e o PR (vazio se não conflitam).
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit>;
     /// Defeito 111: publica os PRs aprovados num envio só e devolve o merge de cada um.
@@ -70,8 +71,8 @@ impl Repositorio for GitLocal {
     fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit> {
         GitLocal::atualizar_ramo(self, pr)
     }
-    fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit> {
-        GitLocal::reverter(self, sha, numero)
+    fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit> {
+        GitLocal::reverter(self, merges)
     }
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         GitLocal::trechos_conflito(self, pr)
@@ -594,6 +595,100 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
     rodar_dentro(amb, estado, cfg, agora).await
 }
 
+/// O pedido de revisão de um PR e os achados das regras de sintaxe da base (48.4).
+fn pedido_de_revisao(
+    repo: &dyn Repositorio,
+    estado: &mut Estado,
+    pr: &Pr,
+    arquivos: &[crate::modelo::ArquivoMudado],
+) -> (PedidoRevisao, Vec<crate::achados::Achado>) {
+    let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
+    // F58.3: push que mexeu na superfície reabre achados já resolvidos.
+    for m in crate::revisao::reabrir_por_superficie(estado, pr.numero, &pr.sha, &|de| {
+        repo.arquivos_mudados(de, &pr.sha)
+    }) {
+        tracing::info!("#{}: {m}", pr.numero);
+    }
+    let abertos = estado
+        .achados_abertos
+        .get(&pr.numero)
+        .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
+        .unwrap_or_default();
+    // Lidas da base (master), não do head: um PR não afrouxa a própria revisão.
+    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
+    let instrucoes = crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
+    // 48.4: regras da base, rodadas no código do head do PR.
+    let sintaxe = match repo
+        .ler_no_commit(&base, crate::sintaxe::ARQUIVO)
+        .map(|t| crate::sintaxe::ler_toml(&t))
+    {
+        Some(Ok(regras)) => {
+            crate::sintaxe::rodar_em(&regras, &|c| repo.ler_no_commit(&pr.sha, c), &caminhos)
+        }
+        Some(Err(e)) => {
+            tracing::warn!("{} inválido: {e}", crate::sintaxe::ARQUIVO);
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+    let proibidos = repo
+        .ler_no_commit(&base, revisao::PROIBIDOS)
+        .unwrap_or_default();
+    let pedido = PedidoRevisao {
+        proibidos,
+        numero: pr.numero,
+        titulo: pr.titulo.clone(),
+        sha: pr.sha.clone(),
+        base,
+        merge_base,
+        arvore: repo.arvore(&pr.sha).unwrap_or_default(),
+        arquivos: arquivos.to_vec(),
+        diff,
+        abertos,
+        instrucoes,
+        // 54.7: o head lido para conferir âncoras e citações dos achados.
+        conteudos: arquivos
+            .iter()
+            .filter_map(|a| {
+                let t = repo.ler_no_commit(&pr.sha, &a.caminho)?;
+                Some((a.caminho.clone(), t))
+            })
+            .collect(),
+    };
+    (pedido, sintaxe)
+}
+
+/// D.10: o rascunho que o zylos abriu para melhorar a si mesmo (linha `Melhoria: <id>` no corpo)
+/// só fica pronto com o sim neste commit ou com três revisões limpas. `Err` diz o que falta.
+async fn rascunho_pode_sair(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    revisor: Option<&dyn revisao::Revisor>,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    agora: &str,
+) -> Result<(), String> {
+    let corpo = forja
+        .corpo(pr.numero)
+        .await
+        .map_err(|e| format!("não li a descrição do PR ({e})"))?
+        .unwrap_or_default();
+    let melhoria = corpo.lines().any(|l| l.trim().starts_with("Melhoria: "));
+    if !melhoria || estado.tem_sim(pr.numero, &pr.sha) {
+        return Ok(());
+    }
+    let Some(rev) = revisor else {
+        return Err("faltam 3 revisões limpas, e não há revisor de código configurado".into());
+    };
+    let arquivos = forja
+        .arquivos(pr.numero)
+        .await
+        .map_err(|e| format!("não consegui ler o diff ({e})"))?;
+    let (pedido, _) = pedido_de_revisao(repo, estado, pr, &arquivos);
+    revisao::pode_sair_de_rascunho(rev, &pedido, estado, cfg.teto_dia_usd, &dia(agora), agora).await
+}
+
 /// F57.15: uma volta pelas issues por commit do principal e por dia.
 async fn cuidar_das_issues(
     forja: &dyn Forja,
@@ -642,6 +737,19 @@ async fn rodar_dentro(
             return r;
         }
     };
+    if !cfg.simular {
+        for m in &mut estado.merges {
+            if prs.iter().any(|p| p.numero == m.numero) {
+                continue;
+            }
+            if let Some(ramo) = m.ramo_a_apagar.take() {
+                if let Err(e) = forja.apagar_ramo(&ramo).await {
+                    r.erros
+                        .push(format!("#{}: não apaguei o ramo: {e}", m.numero));
+                }
+            }
+        }
+    }
     let master_sha = forja.sha_principal().await.ok();
     let mut shas_vivos: BTreeSet<String> = prs.iter().map(|p| p.sha.clone()).collect();
     if let Some(m) = &master_sha {
@@ -851,6 +959,21 @@ async fn rodar_dentro(
             if !pr.autor.eq_ignore_ascii_case(&cfg.login_zylos) {
                 continue;
             }
+            if let Err(falta) =
+                rascunho_pode_sair(forja, &*repo, revisor_codigo, estado, cfg, pr, agora).await
+            {
+                let texto = format!("rascunho de melhoria do zylos: {falta}");
+                if estado.avisar_uma_vez(format!("{}:{}:rascunho", pr.numero, pr.sha))
+                    && !cfg.simular
+                {
+                    let aviso = format!("PR #{} \"{}\" fica em {texto}.", pr.numero, pr.titulo);
+                    avisos
+                        .avisar(&Aviso::sim(aviso, pr.numero, pr.sha.clone()))
+                        .await;
+                }
+                r.fora_da_fila.push((pr.numero, texto));
+                continue;
+            }
             if !cfg.simular {
                 if let Err(e) = forja.marcar_pronto(pr.numero).await {
                     r.erros
@@ -947,64 +1070,7 @@ async fn rodar_dentro(
         match decisao {
             Decisao::PorRegra { .. } => {
                 if let Some(rev) = revisor_codigo {
-                    let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
-                    // F58.3: push que mexeu na superfície reabre achados já resolvidos.
-                    for m in
-                        crate::revisao::reabrir_por_superficie(estado, pr.numero, &pr.sha, &|de| {
-                            repo.arquivos_mudados(de, &pr.sha)
-                        })
-                    {
-                        tracing::info!("#{}: {m}", pr.numero);
-                    }
-                    let abertos = estado
-                        .achados_abertos
-                        .get(&pr.numero)
-                        .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
-                        .unwrap_or_default();
-                    // Lidas da base (master), não do head: um PR não afrouxa a própria revisão.
-                    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
-                    let instrucoes =
-                        crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
-                    // 48.4: regras da base, rodadas no código do head do PR.
-                    let sintaxe = match repo
-                        .ler_no_commit(&base, crate::sintaxe::ARQUIVO)
-                        .map(|t| crate::sintaxe::ler_toml(&t))
-                    {
-                        Some(Ok(regras)) => crate::sintaxe::rodar_em(
-                            &regras,
-                            &|c| repo.ler_no_commit(&pr.sha, c),
-                            &caminhos,
-                        ),
-                        Some(Err(e)) => {
-                            tracing::warn!("{} inválido: {e}", crate::sintaxe::ARQUIVO);
-                            Vec::new()
-                        }
-                        None => Vec::new(),
-                    };
-                    let proibidos = repo
-                        .ler_no_commit(&base, revisao::PROIBIDOS)
-                        .unwrap_or_default();
-                    let pedido = PedidoRevisao {
-                        proibidos,
-                        numero: pr.numero,
-                        titulo: pr.titulo.clone(),
-                        sha: pr.sha.clone(),
-                        base,
-                        merge_base,
-                        arvore: repo.arvore(&pr.sha).unwrap_or_default(),
-                        arquivos: arquivos.clone(),
-                        diff,
-                        abertos,
-                        instrucoes,
-                        // 54.7: o head lido para conferir âncoras e citações dos achados.
-                        conteudos: arquivos
-                            .iter()
-                            .filter_map(|a| {
-                                let t = repo.ler_no_commit(&pr.sha, &a.caminho)?;
-                                Some((a.caminho.clone(), t))
-                            })
-                            .collect(),
-                    };
+                    let (pedido, sintaxe) = pedido_de_revisao(&*repo, estado, pr, &arquivos);
                     let hoje = dia(agora);
                     let (mut decisao, mut reg) = revisao::revisar(
                         Some(rev),
@@ -1291,10 +1357,15 @@ async fn rodar_dentro(
                     sha: sha_merge,
                     quando: agora.to_string(),
                     conferido: false,
+                    commit_do_ci: trem.last().map(|(_, sha)| sha.clone()),
+                    // Sem o ramo, a forja podia fechar o PR antes de ver que ele entrou.
+                    ramo_a_apagar: (!trem.is_empty()).then(|| pr.ramo.clone()),
                 });
-                if let Err(e) = forja.apagar_ramo(&pr.ramo).await {
-                    r.erros
-                        .push(format!("#{}: não apaguei o ramo: {e}", pr.numero));
+                if trem.is_empty() {
+                    if let Err(e) = forja.apagar_ramo(&pr.ramo).await {
+                        r.erros
+                            .push(format!("#{}: não apaguei o ramo: {e}", pr.numero));
+                    }
                 }
             }
             Err(e) => {
@@ -1735,7 +1806,7 @@ async fn congelar_se_master_vermelho(
 
 /// Corpo do PR de reversão (F58.3): como todo PR do zylos, começa pelo bloco "o que o Victor
 /// precisa olhar". Sem a lista de arquivos, o bloco pede a leitura do diff inteiro.
-fn corpo_da_reversao(numero: u64, sha: &str, mudados: Option<&[String]>) -> String {
+fn corpo_da_reversao(prs: &str, sha: &str, mudados: Option<&[String]>) -> String {
     let bloco = match mudados {
         Some(m) => crate::olhar::gerar(m),
         None => format!(
@@ -1745,7 +1816,7 @@ fn corpo_da_reversao(numero: u64, sha: &str, mudados: Option<&[String]>) -> Stri
         ),
     };
     format!(
-        "{bloco}O master ficou vermelho depois do merge do #{numero} ({sha}). Esta reversão desfaz aquele merge. Ela também só entra com o seu sim."
+        "{bloco}O master ficou vermelho depois do merge de {prs} ({sha}). Esta reversão desfaz isso. Ela também só entra com o seu sim."
     )
 }
 
@@ -1761,20 +1832,40 @@ async fn conferir_master(
     let pendentes: Vec<usize> = (0..estado.merges.len())
         .filter(|&i| !estado.merges[i].conferido)
         .collect();
+    let mut vistos: BTreeSet<String> = BTreeSet::new();
     for i in pendentes {
         let m = estado.merges[i].clone();
-        let checks = match forja.checks(&m.sha).await {
+        let commit = m.commit_do_ci.clone().unwrap_or_else(|| m.sha.clone());
+        if !vistos.insert(commit.clone()) {
+            continue;
+        }
+        // Um trem inteiro é conferido, e revertido, de uma vez.
+        let do_mesmo_ci =
+            |x: &MergeFeito| x.commit_do_ci.as_ref().unwrap_or(&x.sha) == &commit && !x.conferido;
+        let grupo: Vec<(u64, String)> = estado
+            .merges
+            .iter()
+            .filter(|x| do_mesmo_ci(x))
+            .map(|x| (x.numero, x.sha.clone()))
+            .collect();
+        let conferir = |merges: &mut Vec<MergeFeito>| {
+            merges
+                .iter_mut()
+                .filter(|x| do_mesmo_ci(x))
+                .for_each(|x| x.conferido = true)
+        };
+        let nomes: Vec<String> = grupo.iter().map(|(n, _)| format!("#{n}")).collect();
+        let nomes = nomes.join(", ");
+        let checks = match forja.checks(&commit).await {
             Ok(c) => c,
             Err(e) => {
-                r.erros.push(format!(
-                    "não li o CI do master depois do #{}: {e}",
-                    m.numero
-                ));
+                r.erros
+                    .push(format!("não li o CI do master depois de {nomes}: {e}"));
                 continue;
             }
         };
         match situacao(&checks) {
-            SituacaoCi::Verde => estado.merges[i].conferido = true,
+            SituacaoCi::Verde => conferir(&mut estado.merges),
             SituacaoCi::Rodando | SituacaoCi::SemChecks => {}
             SituacaoCi::Vermelho => {
                 // Falha passageira no master: roda de novo uma vez antes de reverter.
@@ -1786,7 +1877,7 @@ async fn conferir_master(
                     )
                 }) {
                     let log = forja.log_check(c).await.ok().flatten();
-                    let chave = ci::chave_rerun(&m.sha, c);
+                    let chave = ci::chave_rerun(&commit, c);
                     match ci::acao(
                         c,
                         &ci::classificar(c, log.as_deref()),
@@ -1809,31 +1900,29 @@ async fn conferir_master(
                     continue;
                 }
                 // Primeiro pai: vale para o squash da fila e para merge feito à mão.
-                let mudados = repo.arquivos_mudados(&format!("{}^1", m.sha), &m.sha);
-                match repo.reverter(&m.sha, m.numero) {
+                let mudados = repo.arquivos_mudados(&format!("{}^1", m.sha), &commit);
+                match repo.reverter(&grupo) {
                     Ok(ramo) => {
-                        let corpo = corpo_da_reversao(m.numero, &m.sha, mudados.as_deref());
+                        let corpo = corpo_da_reversao(&nomes, &commit, mudados.as_deref());
                         match forja
                             .abrir_pr(
                                 &ramo,
-                                &format!("Reverte #{}: o master ficou vermelho", m.numero),
+                                &format!("Reverte {nomes}: o master ficou vermelho"),
                                 &corpo,
                                 false,
                             )
                             .await
                         {
                             Ok(n) => {
-                                r.reversoes.push((m.numero, n));
-                                estado.merges[i].conferido = true;
+                                r.reversoes.extend(grupo.iter().map(|(m, _)| (*m, n)));
+                                conferir(&mut estado.merges);
                             }
-                            Err(e) => r
-                                .erros
-                                .push(format!("não abri a reversão do #{}: {e}", m.numero)),
+                            Err(e) => r.erros.push(format!("não abri a reversão de {nomes}: {e}")),
                         }
                     }
                     Err(e) => r
                         .erros
-                        .push(format!("não preparei a reversão do #{}: {e}", m.numero)),
+                        .push(format!("não preparei a reversão de {nomes}: {e}")),
                 }
             }
         }
@@ -1958,7 +2047,7 @@ mod tests {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _sha: &str, _numero: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -1996,13 +2085,13 @@ mod tests {
             ".github/workflows/ci.yml".to_string(),
             "crates/a/src/lib.rs".to_string(),
         ];
-        let corpo = corpo_da_reversao(7, "abc123", Some(&mudados));
+        let corpo = corpo_da_reversao("#7", "abc123", Some(&mudados));
         assert!(
             crate::olhar::conferir(&corpo, &mudados, true).is_empty(),
             "{corpo}"
         );
         assert!(corpo.contains("ci.yml") && corpo.contains("#7"));
-        let corpo = corpo_da_reversao(9, "abc123", None);
+        let corpo = corpo_da_reversao("#9", "abc123", None);
         assert!(
             crate::olhar::conferir(&corpo, &[], true).is_empty(),
             "{corpo}"
@@ -2109,10 +2198,14 @@ mod testes_trem {
         comentarios: Mutex<Vec<(u64, String)>>,
         cancelados: Mutex<Vec<u64>>,
         repetidos: Mutex<Vec<u64>>,
+        corpo: String,
     }
 
     #[async_trait]
     impl Forja for ForjaFalsa {
+        async fn corpo(&self, _n: u64) -> Result<Option<String>, ErroForja> {
+            Ok(Some(self.corpo.clone()))
+        }
         async fn prs_abertos(&self) -> Result<Vec<Pr>, ErroForja> {
             Ok(self.prs.clone())
         }
@@ -2232,7 +2325,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -2300,6 +2393,53 @@ mod testes_trem {
         }
     }
 
+    /// Só o último commit do trem tem CI: o resultado vale para todos, e o vermelho reverte tudo
+    /// num PR só.
+    #[tokio::test]
+    async fn trem_e_conferido_pelo_ci_do_ultimo_commit() {
+        for (estado_ci, reversoes) in [
+            (EstadoCheck::Verde, vec![]),
+            (EstadoCheck::Vermelho, vec![(1, 0), (2, 0)]),
+        ] {
+            let mut forja = ForjaFalsa {
+                master: "t2".into(),
+                ..Default::default()
+            };
+            forja
+                .checks
+                .insert("t2".into(), vec![check(9, "Testes", estado_ci)]);
+            forja.logs.insert(
+                9,
+                "test x ... FAILED\ntest result: FAILED. 3 passed; 1 failed".into(),
+            );
+            let entrou = |n: u64| MergeFeito {
+                numero: n,
+                sha: format!("t{n}"),
+                quando: String::new(),
+                conferido: false,
+                commit_do_ci: Some("t2".into()),
+                ramo_a_apagar: None,
+            };
+            let mut estado = Estado {
+                merges: vec![entrou(1), entrou(2)],
+                ..Default::default()
+            };
+            let mut r = Relatorio::default();
+            for _ in 0..2 {
+                conferir_master(
+                    &forja,
+                    &mut RepoTrem { publica: true },
+                    &mut estado,
+                    &config(),
+                    &mut r,
+                )
+                .await;
+            }
+            assert_eq!(r.reversoes, reversoes, "{r:?}");
+            assert!(estado.merges.iter().all(|m| m.conferido));
+        }
+    }
+
     struct RepoVerde;
     impl Bancada for RepoVerde {
         fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
@@ -2310,7 +2450,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -2428,7 +2568,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -2437,6 +2577,91 @@ mod testes_trem {
         fn contexto_revisao(&self, _pr: &Pr) -> Option<(String, String, String)> {
             Some(("b".into(), "mb".into(), self.0.clone()))
         }
+    }
+
+    /// Três modelos que aprovam; o terceiro só existe com `terceiro`, e responde o que ele diz.
+    struct TresRevisores {
+        terceiro: Option<&'static str>,
+    }
+
+    #[async_trait]
+    impl revisao::Revisor for TresRevisores {
+        fn modelo(&self, papel: revisao::Papel) -> String {
+            match papel {
+                revisao::Papel::Autor => "gpt-6-astra".into(),
+                revisao::Papel::Auditor => "claude-opus-5-6".into(),
+                revisao::Papel::Terceiro => "z-ai/glm-5.3".into(),
+            }
+        }
+        fn tem_terceiro(&self) -> bool {
+            self.terceiro.is_some()
+        }
+        fn custo_estimado(&self, _papel: revisao::Papel) -> f64 {
+            0.0
+        }
+        async fn parecer(
+            &self,
+            papel: revisao::Papel,
+            _pedido: &PedidoRevisao,
+        ) -> (revisao::Parecer, f64) {
+            let achados = match papel {
+                revisao::Papel::Terceiro => self.terceiro.unwrap_or_default(),
+                _ => "",
+            };
+            let resposta = format!(r#"{{"revisado":true,"achados":[{achados}]}}"#);
+            let leitura = crate::achados::ler_resposta(&resposta, crate::achados::Fim::Completo);
+            let parecer = revisao::Parecer::de_leitura(papel, self.modelo(papel), leitura);
+            (parecer, 0.0)
+        }
+    }
+
+    /// D.10 (defeito 106): o rascunho de melhoria do zylos espera três revisões limpas ou o sim.
+    #[tokio::test]
+    async fn rascunho_de_melhoria_so_sai_com_tres_revisoes_limpas_ou_o_sim() {
+        let rodada = |corpo: &'static str, terceiro: Option<&'static str>, sim: bool| async move {
+            let mut forja = base();
+            forja.prs[0].rascunho = true;
+            forja.prs[0].autor = "zylos-bot".into();
+            forja.corpo = corpo.into();
+            let mut estado = Estado::default();
+            if sim {
+                estado.sims.insert(
+                    1,
+                    crate::estado::Sim {
+                        numero: 1,
+                        canal: "cli".into(),
+                        sha: "p1".into(),
+                        quando: "2026-12-13T02:00:00Z".into(),
+                    },
+                );
+            }
+            let amb = Ambiente {
+                forja: &forja,
+                repo: &mut RepoComDiff("+x\n".into()),
+                avisos: &AvisosFalsos::default(),
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: Some(&TresRevisores { terceiro }),
+            };
+            let r = rodar(amb, &mut estado, &config(), "2026-12-13T03:00:00Z").await;
+            let motivo = r.fora_da_fila.first().map(|f| f.1.clone());
+            (r.marcados_prontos, motivo.unwrap_or_default())
+        };
+        const MELHORIA: &str = "Conserta o relógio.\n\nMelhoria: abc123";
+        const ERRO: &str = r#"{"gravidade":"maior","texto":"apaga o arquivo errado"}"#;
+        assert_eq!(rodada(MELHORIA, Some(""), false).await.0, [1]);
+        let (prontos, motivo) = rodada(MELHORIA, None, false).await;
+        assert!(
+            prontos.is_empty() && motivo.contains("modelo_terceiro"),
+            "{motivo}"
+        );
+        let (prontos, motivo) = rodada(MELHORIA, Some(ERRO), false).await;
+        assert!(
+            prontos.is_empty() && motivo.contains("apontou problema"),
+            "{motivo}"
+        );
+        assert_eq!(rodada(MELHORIA, Some(ERRO), true).await.0, [1]);
+        assert_eq!(rodada("Outro PR do zylos.", None, false).await.0, [1]);
     }
 
     /// Aprova cada PR sozinho e dá `resposta` na revisão de lote (número 0), que conta.
@@ -2451,6 +2676,7 @@ mod testes_trem {
             match papel {
                 revisao::Papel::Autor => "gpt-6-astra".into(),
                 revisao::Papel::Auditor => "claude-opus-5-6".into(),
+                revisao::Papel::Terceiro => "z-ai/glm-5.3".into(),
             }
         }
         fn custo_estimado(&self, _papel: revisao::Papel) -> f64 {
@@ -2668,7 +2894,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
@@ -2915,7 +3141,7 @@ mod testes_trem {
         fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
             Ok(Atualizacao::JaEstava)
         }
-        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+        fn reverter(&self, _m: &[(u64, String)]) -> Result<String, ErroGit> {
             Ok(String::new())
         }
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {

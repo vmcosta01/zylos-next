@@ -16,6 +16,18 @@ use crate::modelo::ArquivoMudado;
 pub enum Papel {
     Autor,
     Auditor,
+    /// D.10: a terceira opinião de um rascunho do próprio zylos.
+    Terceiro,
+}
+
+impl Papel {
+    pub fn nome(self) -> &'static str {
+        match self {
+            Papel::Autor => "autor",
+            Papel::Auditor => "auditor",
+            Papel::Terceiro => "terceiro revisor",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +227,10 @@ impl PedidoRevisao {
 pub trait Revisor: Send + Sync {
     /// Modelo que este revisor usa para o papel (para conferir que autor ≠ auditor ANTES de gastar).
     fn modelo(&self, papel: Papel) -> String;
+    /// D.10: há um terceiro modelo configurado?
+    fn tem_terceiro(&self) -> bool {
+        false
+    }
     fn custo_estimado(&self, papel: Papel) -> f64;
     /// F50.7: quantas cópias independentes de cada papel revisam o mesmo pedido (1 = uma só).
     fn copias(&self) -> u8 {
@@ -280,19 +296,13 @@ pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
         match &p.veredito {
             Veredito::Aprova => {}
             Veredito::Reprova { pontos, .. } => {
-                let nome = match p.papel {
-                    Papel::Autor => "autor",
-                    Papel::Auditor => "auditor",
-                };
+                let nome = p.papel.nome();
                 for ponto in pontos {
                     motivos.push(format!("{} reprovou: {}", nome, ponto));
                 }
             }
             Veredito::Pulado { motivo } => {
-                let nome = match p.papel {
-                    Papel::Autor => "autor",
-                    Papel::Auditor => "auditor",
-                };
+                let nome = p.papel.nome();
                 let texto = match motivo {
                     MotivoPulo::Orcamento { .. } => {
                         format!("revisão do {} pulada: limite de gasto do dia", nome)
@@ -636,6 +646,59 @@ pub async fn revisar(
     (decisao, registro)
 }
 
+/// D.10: o rascunho de uma melhoria do próprio zylos só fica pronto com três revisões limpas do
+/// commit atual, de duas famílias de modelo ([`zylos_panel::rascunho`]). Faz a revisão dupla e,
+/// se ela liberar, a terceira. `Err` diz o que falta.
+pub async fn pode_sair_de_rascunho(
+    rev: &dyn Revisor,
+    pedido: &PedidoRevisao,
+    estado: &mut Estado,
+    teto_dia_usd: f64,
+    hoje: &str,
+    agora: &str,
+) -> Result<(), String> {
+    use zylos_panel::rascunho::{self, Revisao};
+    let (decisao, reg) = revisar(Some(rev), pedido, estado, teto_dia_usd, hoje, agora).await;
+    if let DecisaoRevisao::Bloqueado { motivos } = decisao {
+        return Err(motivos.join("; "));
+    }
+    if !rev.tem_terceiro() {
+        return Err("falta configurar o terceiro revisor (`modelo_terceiro`)".into());
+    }
+    let chave = pedido.chave();
+    let terceiro = match estado.terceiras.get(&chave) {
+        Some(p) => p.clone(),
+        None => {
+            let modelo = rev.modelo(Papel::Terceiro);
+            let p = avaliar(
+                rev,
+                Papel::Terceiro,
+                modelo,
+                pedido,
+                estado,
+                teto_dia_usd,
+                hoje,
+            )
+            .await;
+            // Só o que foi lido de verdade vale para as próximas rodadas.
+            if !matches!(p.veredito, Veredito::Pulado { .. }) {
+                estado.terceiras.insert(chave, p.clone());
+            }
+            p
+        }
+    };
+    let revisoes: Vec<Revisao> = [&reg.autor, &reg.auditor, &terceiro]
+        .into_iter()
+        .filter(|p| !matches!(p.veredito, Veredito::Pulado { .. }))
+        .map(|p| Revisao {
+            sha: pedido.sha.clone(),
+            modelo: p.modelo.clone(),
+            limpa: p.veredito == Veredito::Aprova,
+        })
+        .collect();
+    rascunho::pode_sair_de_rascunho(&revisoes, &pedido.sha)
+}
+
 /// Os dois papéis de um pedido, com a validação de família antes de gastar.
 pub(crate) async fn avaliar_papeis(
     rev: &dyn Revisor,
@@ -780,6 +843,7 @@ mod testes {
             match papel {
                 Papel::Autor => self.modelo_autor.clone(),
                 Papel::Auditor => self.modelo_auditor.clone(),
+                Papel::Terceiro => "z-ai/glm-5.3".into(),
             }
         }
 
@@ -787,6 +851,7 @@ mod testes {
             match papel {
                 Papel::Autor => self.custo_autor,
                 Papel::Auditor => self.custo_auditor,
+                Papel::Terceiro => 0.0,
             }
         }
 
@@ -795,6 +860,7 @@ mod testes {
             let (veredito, custo) = match papel {
                 Papel::Autor => (self.veredito_autor.clone(), self.custo_autor),
                 Papel::Auditor => (self.veredito_auditor.clone(), self.custo_auditor),
+                Papel::Terceiro => (Veredito::Aprova, 0.0),
             };
             let parecer = Parecer {
                 papel,
@@ -1533,6 +1599,7 @@ mod testes {
             match papel {
                 Papel::Autor => "modelo-a".into(),
                 Papel::Auditor => "modelo-b".into(),
+                Papel::Terceiro => "modelo-c".into(),
             }
         }
         fn custo_estimado(&self, _papel: Papel) -> f64 {

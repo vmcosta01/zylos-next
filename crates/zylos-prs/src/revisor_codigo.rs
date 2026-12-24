@@ -41,6 +41,10 @@ pub struct ConfigRevisaoCodigo {
     pub modelo_autor: String,
     /// Modelo que faz o papel de auditor (tem de ser diferente do `modelo_autor`).
     pub modelo_auditor: String,
+    /// D.10: terceiro modelo, para o rascunho de melhoria do próprio zylos. Sem ele, o rascunho
+    /// espera o sim.
+    #[serde(default)]
+    pub modelo_terceiro: Option<String>,
     /// Custo estimado de uma revisão, em dólares.
     #[serde(default = "custo_padrao")]
     pub custo_por_revisao_usd: f64,
@@ -102,6 +106,7 @@ impl RevisorCodigoHttp {
         match papel {
             Papel::Autor => self.cfg.lente_autor.as_deref(),
             Papel::Auditor => self.cfg.lente_auditor.as_deref(),
+            Papel::Terceiro => None,
         }
     }
 
@@ -303,7 +308,12 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
         match papel {
             Papel::Autor => self.cfg.modelo_autor.clone(),
             Papel::Auditor => self.cfg.modelo_auditor.clone(),
+            Papel::Terceiro => self.cfg.modelo_terceiro.clone().unwrap_or_default(),
         }
+    }
+
+    fn tem_terceiro(&self) -> bool {
+        self.cfg.modelo_terceiro.is_some()
     }
 
     fn custo_estimado(&self, _papel: Papel) -> f64 {
@@ -442,6 +452,9 @@ fn instrucoes(papel: Papel, lente: Option<&str>) -> String {
         Papel::Auditor => {
             "Olhe primeiro segurança, perda de dados, erro escondido e testes que não testam."
         }
+        Papel::Terceiro => {
+            "Olhe primeiro o que os outros deixam passar: caso de borda, dado antigo e efeito fora do arquivo mudado."
+        }
     };
     let lente = lente
         .and_then(crate::lentes::texto)
@@ -567,6 +580,7 @@ mod testes {
             variavel_chave: "CHAVE_REVISOR_CODIGO".into(),
             modelo_autor: "modelo-autor-x".into(),
             modelo_auditor: "modelo-auditor-y".into(),
+            modelo_terceiro: None,
             custo_por_revisao_usd: 0.10,
             copias: 1,
             lente_autor: None,

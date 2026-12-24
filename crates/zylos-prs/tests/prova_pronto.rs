@@ -111,11 +111,25 @@ impl ForjaLocal {
         );
         (!s.is_empty()).then_some(s)
     }
+
+    /// Como o GitHub: o PR cuja ponta já está no master conta como mesclado.
+    fn reconhecer_merges(&self) {
+        self.prs.lock().unwrap().retain(|p| {
+            let entrou = self.sha_remoto(&p.ramo).is_some_and(|s| {
+                git_ok(&self.remoto, &["merge-base", "--is-ancestor", &s, "master"])
+            });
+            if entrou {
+                self.mesclados.lock().unwrap().push(p.numero);
+            }
+            !entrou
+        });
+    }
 }
 
 #[async_trait]
 impl Forja for ForjaLocal {
     async fn prs_abertos(&self) -> Result<Vec<Pr>, ErroForja> {
+        self.reconhecer_merges();
         let mut v = self.prs.lock().unwrap().clone();
         // A ponta do ramo pode ter mudado (a fila atualiza ramos com o master).
         for p in &mut v {
@@ -424,6 +438,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
     .await;
     eprintln!("rodada 1: {r:#?}");
 
+    forja.reconhecer_merges();
     let mut m = forja.mesclados.lock().unwrap().clone();
     assert_eq!(m, vec![1, 2, 3, 4, 5, 7, 8, 9], "rodada 1: {}", r.texto());
     assert_eq!(r.culpados.iter().map(|c| c.0).collect::<Vec<_>>(), vec![6]);
@@ -436,9 +451,10 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         r.conflitos.is_empty(),
         "conflitos de lista não vão para revisão"
     );
-    // 5 e 8 não juntavam direto com o master depois do 2: a fila atualizou os ramos.
-    assert_eq!(r.atualizados, vec![5, 8]);
-    assert_eq!(*forja.recusas_conflito.lock().unwrap(), 2);
+    // 5 e 8 não juntam direto com o master depois do 2: o trem resolve a lista ao juntar e entra
+    // num envio só, sem passar pelo merge da forja nem mexer nos ramos (defeito 111).
+    assert!(r.atualizados.is_empty(), "{:?}", r.atualizados);
+    assert_eq!(*forja.recusas_conflito.lock().unwrap(), 0);
     assert_eq!(r.marcados_prontos, vec![3, 6, 9]);
     // Lote 1 (1 a 5) verde num teste. Lote 2 (6 a 9) vermelho com o nome do teste que falhou
     // (54.12): a nova tentativa só com ele falha de novo, o prefixo [6] já fica vermelho e o
@@ -545,6 +561,7 @@ impl zylos_prs::revisao::Revisor for RevisorFalso {
         match papel {
             zylos_prs::revisao::Papel::Autor => "modelo-autor-falso".into(),
             zylos_prs::revisao::Papel::Auditor => "modelo-auditor-falso".into(),
+            zylos_prs::revisao::Papel::Terceiro => "modelo-terceiro-falso".into(),
         }
     }
 
@@ -734,6 +751,7 @@ async fn revisor_bloqueia_e_libera() {
     )
     .await;
 
+    forja.reconhecer_merges();
     let mesclados = forja.mesclados.lock().unwrap().clone();
     assert!(
         !mesclados.contains(&1),
