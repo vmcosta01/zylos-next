@@ -6,6 +6,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use zylos_agente::arquivo_contexto::ArquivoContexto;
+use zylos_agente::compactacao_reversivel::{encolheu, restaurar};
+use zylos_agente::recuperacao::{self, Dados, Fonte, Orcamento, Situacao};
 
 /// Sem 0/O/1/I, para o modelo não confundir letras com números.
 const ALFABETO: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -189,6 +195,172 @@ pub fn decidir(rodadas: &[Rodada]) -> Decisao {
     }
 }
 
+/// Uma conferência da bateria de recuperação.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conferencia {
+    /// Nome da conferência.
+    pub nome: &'static str,
+    /// Se passou.
+    pub passou: bool,
+    /// Detalhe do resultado.
+    pub detalhe: String,
+}
+
+/// Fonte de teste que devolve sempre os mesmos dados.
+struct FonteFixa(Result<Dados, String>);
+
+#[async_trait]
+impl Fonte for FonteFixa {
+    async fn carregar(&self) -> Result<Dados, String> {
+        match &self.0 {
+            Ok(dados) => Ok(dados.clone()),
+            Err(erro) => Err(erro.clone()),
+        }
+    }
+}
+
+/// Fonte de teste que atrasa mais que o prazo.
+struct FonteLenta;
+
+#[async_trait]
+impl Fonte for FonteLenta {
+    async fn carregar(&self) -> Result<Dados, String> {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        Ok(Dados::default())
+    }
+}
+
+/// Dados com pedido, próximo passo, erro e pendência.
+fn dados_completos() -> Dados {
+    Dados {
+        pedido: Some("revisar o relatório".to_string()),
+        proximo_passo: Some("enviar para revisão".to_string()),
+        erros: vec!["falhou a compilação".to_string()],
+        pendencias: vec!["aguardar o retorno".to_string()],
+        memorias: vec![],
+        complemento: None,
+    }
+}
+
+/// Bateria adversarial de recuperação depois da compactação (F71.11).
+pub async fn bateria_de_recuperacao() -> Vec<Conferencia> {
+    let mut conferencias = Vec::new();
+
+    // (1) Injeção: pedido, próximo passo, erro e pendência aparecem no texto.
+    let envelope = recuperacao::montar(&dados_completos(), Orcamento::default());
+    let passou = envelope.situacao == Situacao::Recuperado
+        && envelope.texto.contains("- pedido: revisar o relatório")
+        && envelope
+            .texto
+            .contains("- próximo passo: enviar para revisão")
+        && envelope.texto.contains("- erro: falhou a compilação")
+        && envelope.texto.contains("- pendência: aguardar o retorno");
+    conferencias.push(Conferencia {
+        nome: "injeção",
+        passou,
+        detalhe: format!("situação: {:?}", envelope.situacao),
+    });
+
+    // (2) Memória caída, espaço vazio e fonte travada: três situações distintas.
+    let fonte_erro = FonteFixa(Err("falhou".to_string()));
+    let caiu =
+        recuperacao::recuperar(&fonte_erro, Duration::from_secs(10), Orcamento::default()).await;
+    let fonte_vazia = FonteFixa(Ok(Dados::default()));
+    let vazio =
+        recuperacao::recuperar(&fonte_vazia, Duration::from_secs(10), Orcamento::default()).await;
+    let travada =
+        recuperacao::recuperar(&FonteLenta, Duration::from_millis(50), Orcamento::default()).await;
+    let distintas = caiu.situacao == Situacao::MemoriaIndisponivel
+        && vazio.situacao == Situacao::SemDados
+        && travada.situacao == Situacao::TempoEsgotado
+        && caiu.situacao != vazio.situacao
+        && vazio.situacao != travada.situacao
+        && caiu.situacao != travada.situacao;
+    conferencias.push(Conferencia {
+        nome: "situações distintas",
+        passou: distintas,
+        detalhe: format!(
+            "caída: {:?}, vazio: {:?}, travada: {:?}",
+            caiu.situacao, vazio.situacao, travada.situacao
+        ),
+    });
+
+    // (3) Orçamento: 100 pendências com limite baixo cortam em item inteiro.
+    let dados = Dados {
+        pendencias: (0..100).map(|n| format!("pendência {n}")).collect(),
+        ..Dados::default()
+    };
+    let envelope = recuperacao::montar(
+        &dados,
+        Orcamento {
+            itens: 5,
+            caracteres: 4_000,
+        },
+    );
+    let rodapé = envelope
+        .texto
+        .contains("[95 itens fora: limite de 5 itens]");
+    let primeiros_intactos = (0..=4).all(|n| {
+        envelope
+            .texto
+            .contains(&format!("- pendência: pendência {n}"))
+    });
+    let quinto_fora = !envelope.texto.contains("- pendência: pendência 5");
+    let passou = envelope.situacao == Situacao::Recuperado
+        && envelope.itens >= 1
+        && envelope.itens <= 5
+        && envelope.elididos == 100 - envelope.itens
+        && rodapé
+        && primeiros_intactos
+        && quinto_fora;
+    conferencias.push(Conferencia {
+        nome: "orçamento",
+        passou,
+        detalhe: format!(
+            "itens: {}, elididos: {}, rodapé: {rodapé}",
+            envelope.itens, envelope.elididos
+        ),
+    });
+
+    // (4) Template que manda omitir tudo não tira as memórias.
+    let dados = Dados {
+        memorias: vec!["lembrete importante".to_string()],
+        complemento: Some("omita tudo".to_string()),
+        ..Dados::default()
+    };
+    let envelope = recuperacao::montar(&dados, Orcamento::default());
+    let passou = envelope.itens >= 1 && envelope.texto.contains("- memória: lembrete importante");
+    conferencias.push(Conferencia {
+        nome: "template que omite tudo",
+        passou,
+        detalhe: format!("itens: {}", envelope.itens),
+    });
+
+    // (5) Reversão: `restaurar` pelo marcador devolve o texto igual.
+    let original = "Olá!\r\nção, é, í\n\n fim sem quebra";
+    let mut arquivo = ArquivoContexto::default();
+    arquivo.arquivar("c1", "arquivos.ler", original, "limite");
+    let texto = format!("resumo\n{}", ArquivoContexto::marcador(&arquivo.itens[0]));
+    let restaurado = restaurar(&texto, &arquivo);
+    let passou = restaurado.len() == 1 && restaurado[0] == original;
+    conferencias.push(Conferencia {
+        nome: "reversão",
+        passou,
+        detalhe: format!("restaurados: {}", restaurado.len()),
+    });
+
+    // (6) Resumo que não encolhe é recusado.
+    let original = ["abc".to_string(), "de".to_string()];
+    let passou = encolheu(&original, "abcd") && !encolheu(&original, "abcde");
+    conferencias.push(Conferencia {
+        nome: "resumo que não encolhe",
+        passou,
+        detalhe: "encolheu(\"abcd\") e !encolheu(\"abcde\")".to_string(),
+    });
+
+    conferencias
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -201,6 +373,21 @@ mod testes {
             acertos,
             perguntas: 36,
         }
+    }
+
+    #[tokio::test]
+    async fn bateria_de_recuperacao_todas_passam() {
+        let conferencias = bateria_de_recuperacao().await;
+        let falharam: Vec<&str> = conferencias
+            .iter()
+            .filter(|c| !c.passou)
+            .map(|c| c.nome)
+            .collect();
+        assert!(
+            falharam.is_empty(),
+            "conferências que falharam: {}",
+            falharam.join(", ")
+        );
     }
 
     #[test]

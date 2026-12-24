@@ -33,6 +33,8 @@ pub enum EvolutionEdge {
     Repairs,
     /// Skill destino depende de skill origem.
     DependsOn,
+    /// Skill origem foi motivada por um padrão da wiki (`padrao:<nome>`).
+    MotivatedBy,
 }
 
 impl std::fmt::Display for EvolutionEdge {
@@ -42,9 +44,13 @@ impl std::fmt::Display for EvolutionEdge {
             Self::Replaces => write!(f, "replaces"),
             Self::Repairs => write!(f, "repairs"),
             Self::DependsOn => write!(f, "depends_on"),
+            Self::MotivatedBy => write!(f, "motivated_by"),
         }
     }
 }
+
+/// Prefixo dos nós que são padrões da wiki, e não skills.
+const PADRAO: &str = "padrao:";
 
 /// Estado de uma skill no grafo de evolução.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,7 +160,7 @@ impl SkillEvolutionGraph {
     pub fn active_skills(&self) -> Vec<&SkillNode> {
         self.graph
             .node_weights()
-            .filter(|n| matches!(n.status, SkillStatus::Active))
+            .filter(|n| matches!(n.status, SkillStatus::Active) && !n.skill_id.starts_with(PADRAO))
             .collect()
     }
 
@@ -162,7 +168,10 @@ impl SkillEvolutionGraph {
     pub fn deprecated_skills(&self) -> Vec<&SkillNode> {
         self.graph
             .node_weights()
-            .filter(|n| matches!(n.status, SkillStatus::Deprecated { .. }))
+            .filter(|n| {
+                matches!(n.status, SkillStatus::Deprecated { .. })
+                    && !n.skill_id.starts_with(PADRAO)
+            })
             .collect()
     }
 
@@ -330,9 +339,97 @@ impl SkillEvolutionGraph {
             .collect())
     }
 
+    /// Adiciona as motivações de uma skill: cada padrão vira um nó `padrao:<nome>`
+    /// (se ainda não existe) e uma aresta `MotivatedBy` da skill para o padrão,
+    /// sem duplicar nós nem arestas.
+    pub fn add_motivation(
+        &mut self,
+        skill_id: &str,
+        padroes: &[String],
+    ) -> Result<(), EvolutionError> {
+        let from_idx = self
+            .node_map
+            .get(skill_id)
+            .copied()
+            .ok_or_else(|| EvolutionError::SkillNotFound(skill_id.to_string()))?;
+        for padrao in padroes {
+            let nome = padrao.trim();
+            if nome.is_empty() {
+                continue;
+            }
+            let id = format!("{PADRAO}{nome}");
+            let to_idx = match self.node_map.get(&id).copied() {
+                Some(idx) => idx,
+                None => {
+                    let idx = self.graph.add_node(SkillNode {
+                        skill_id: id.clone(),
+                        name: nome.to_string(),
+                        contract: None,
+                        status: SkillStatus::Active,
+                        version: "1.0".into(),
+                    });
+                    self.node_map.insert(id, idx);
+                    idx
+                }
+            };
+            let ja_existe = self.graph.edge_references().any(|e| {
+                e.source() == from_idx
+                    && e.target() == to_idx
+                    && *e.weight() == EvolutionEdge::MotivatedBy
+            });
+            if !ja_existe {
+                self.graph
+                    .add_edge(from_idx, to_idx, EvolutionEdge::MotivatedBy);
+            }
+        }
+        Ok(())
+    }
+
+    /// Retorna os nomes dos padrões que motivaram a skill, na ordem das arestas.
+    pub fn motivations(&self, skill_id: &str) -> Result<Vec<String>, EvolutionError> {
+        let idx = self
+            .node_map
+            .get(skill_id)
+            .copied()
+            .ok_or_else(|| EvolutionError::SkillNotFound(skill_id.to_string()))?;
+        let mut nomes = Vec::new();
+        for e in self
+            .graph
+            .edges_directed(idx, petgraph::Direction::Outgoing)
+        {
+            if *e.weight() == EvolutionEdge::MotivatedBy {
+                if let Some(nome) = self.graph[e.target()].skill_id.strip_prefix(PADRAO) {
+                    nomes.push(nome.to_string());
+                }
+            }
+        }
+        // O petgraph percorre as arestas da mais nova para a mais velha.
+        nomes.reverse();
+        Ok(nomes)
+    }
+
+    /// Retorna as skills ativas sem nenhuma motivação registrada.
+    pub fn orphans(&self) -> Vec<&SkillNode> {
+        self.active_skills()
+            .into_iter()
+            .filter(|n| {
+                let idx = self.node_map.get(&n.skill_id).copied();
+                idx.is_none_or(|i| {
+                    !self
+                        .graph
+                        .edges_directed(i, petgraph::Direction::Outgoing)
+                        .any(|e| e.weight() == &EvolutionEdge::MotivatedBy)
+                })
+            })
+            .collect()
+    }
+
     /// Retorna o número total de skills no grafo.
     pub fn skill_count(&self) -> usize {
-        self.graph.node_count()
+        self.graph
+            .node_weights()
+            .filter(|n| !n.skill_id.starts_with(PADRAO))
+            .count()
     }
 
     /// Retorna o número total de relações no grafo.

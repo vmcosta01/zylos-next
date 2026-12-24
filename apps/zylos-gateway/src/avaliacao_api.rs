@@ -333,6 +333,9 @@ struct NovoExperimento {
     /// Bot cujo modelo dá a nota dos critérios `juiz`.
     #[serde(default)]
     juiz: Option<String>,
+    /// Quantas vezes o juiz dá cada nota (a final é a média). Vazio = 1.
+    #[serde(default)]
+    amostras: Option<u32>,
     #[serde(default)]
     limites: LimitesPedidos,
 }
@@ -359,6 +362,9 @@ pub struct ResumoLado {
     pub rotulo: String,
     pub casos: usize,
     pub nota_media: f64,
+    /// Casos que o juiz não conseguiu julgar: ficam fora da média.
+    #[serde(default)]
+    pub sem_nota: usize,
     pub custo_usd: f64,
     pub segundos_medio: f64,
     pub falhas: usize,
@@ -388,11 +394,18 @@ pub fn resumir(lados: &[(String, String)], rodadas: &[Rodada]) -> Vec<ResumoLado
         .map(|(i, (bot, rotulo))| {
             let r: Vec<&Rodada> = rodadas.iter().filter(|x| x.lado == i).collect();
             let n = r.len().max(1) as f64;
+            // Caso em que o juiz não deu nota não puxa a média para baixo (71.43).
+            let com_nota: Vec<f64> = r
+                .iter()
+                .filter(|x| !avaliacao::sem_nota(&x.notas))
+                .map(|x| x.nota)
+                .collect();
             ResumoLado {
                 bot: bot.clone(),
                 rotulo: rotulo.clone(),
                 casos: r.len(),
-                nota_media: r.iter().map(|x| x.nota).sum::<f64>() / n,
+                nota_media: com_nota.iter().sum::<f64>() / com_nota.len().max(1) as f64,
+                sem_nota: r.len() - com_nota.len(),
                 custo_usd: r.iter().map(|x| x.custo_usd).sum(),
                 segundos_medio: r.iter().map(|x| x.segundos).sum::<f64>() / n,
                 falhas: r.iter().filter(|x| x.estado != "concluida").count(),
@@ -412,6 +425,19 @@ impl Experimento {
                 )
             })
             .collect()
+    }
+}
+
+/// O juiz de uma corrida: os passos ficam em cache e, com `amostras` maior que 1, a nota é a
+/// média (71.14).
+pub(crate) fn juiz_de_corrida(
+    cerebro: Arc<dyn zylos_agente::Cerebro>,
+    amostras: Option<u32>,
+) -> Arc<dyn Juiz> {
+    let juiz: Arc<dyn Juiz> = Arc::new(JuizModelo::novo(cerebro));
+    match amostras {
+        Some(n) if n > 1 => Arc::new(avaliacao::JuizAmostrado::novo(juiz, n)),
+        _ => juiz,
     }
 }
 
@@ -435,7 +461,7 @@ async fn criar_experimento(
     let juiz: Option<Arc<dyn Juiz>> = match &p.juiz {
         None => None,
         Some(b) => match crate::execucoes_api::cerebro_do_bot(&st, &quem.tenant, b).await {
-            Ok(c) => Some(Arc::new(JuizModelo(c))),
+            Ok(c) => Some(juiz_de_corrida(c, p.amostras)),
             Err(e) => return ruim(format!("o bot juiz {b} não carregou: {e}")),
         },
     };

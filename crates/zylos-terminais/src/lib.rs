@@ -19,6 +19,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// Máximo de terminais vivos do serviço quando ninguém define outro.
 const LIMITE_PADRAO: usize = 16;
 
+/// Mensagem de erro quando o limite de terminais vivos é atingido.
+pub const LIMITE_DE_TERMINAIS: &str = "limite de terminais";
+
 /// O dono dos terminais vivos: abre, lista, pega e fecha.
 pub struct Gerente {
     /// Terminais vivos na ordem de criação (uma trava só: limite e ordem não se separam).
@@ -57,7 +60,7 @@ impl Gerente {
     pub fn abrir(&self, p: Pedido) -> Result<Info, String> {
         let mut lista = self.lista();
         if lista.len() >= self.limite {
-            return Err("limite de terminais".to_string());
+            return Err(LIMITE_DE_TERMINAIS.to_string());
         }
         let manifesto = escolher(&p.programa, &self.extras);
         let n = self.seq.fetch_add(1, Ordering::SeqCst) + 1;

@@ -61,6 +61,9 @@ pub struct PedidoDelegacao {
     /// que escreva.
     #[serde(default)]
     pub confere_o_pai: bool,
+    /// F71.20: arquivos do pai que vão para o espaço da filha; a tarefa só tem as fichas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material: Vec<crate::material_delegado::Material>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -152,6 +155,30 @@ pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
     }
 }
 
+/// F71.45: com `ZYLOS_ENVELOPE_SUBAGENTE=1`, a filha termina com `{content, ready}`.
+fn envelope_ligado() -> bool {
+    std::env::var("ZYLOS_ENVELOPE_SUBAGENTE").as_deref() == Ok("1")
+}
+
+/// Troca a resposta da filha pelo `content` do envelope. Sem envelope pronto, ela não
+/// concluiu, por mais que o texto pareça uma entrega.
+fn abrir_envelope(d: &mut Delegado) {
+    use crate::envelope_final::{ler, Falta};
+    if d.estado != EstadoExecucao::Concluida {
+        return;
+    }
+    match ler(d.resposta.as_deref().unwrap_or_default()) {
+        Ok(content) => d.resposta = Some(content),
+        Err(falta) => {
+            d.estado = EstadoExecucao::Falhou;
+            d.erro = Some(match &falta {
+                Falta::NaoPronto { content } => format!("{falta}; o que há até agora:\n{content}"),
+                _ => falta.to_string(),
+            });
+        }
+    }
+}
+
 /// O caminho de uma delegação, usado pelo laço (`agente.delegar` direto) e pelos programas
 /// (F37.15: `zylos.agente.delegar` de dentro de `programa.executar`, várias em paralelo).
 /// Tem tudo o que precisa sem emprestar o agente, para rodar dentro do sandbox.
@@ -178,6 +205,43 @@ impl Delegacao {
         }
     }
 
+    /// F71.20: os arquivos de `material`, lidos do espaço do pai.
+    async fn ler_material(
+        &self,
+        argumentos: &serde_json::Value,
+        limites: &LimitesPedidos,
+    ) -> Result<Vec<crate::material_delegado::Material>, zylos_ferramentas::ErroFerramenta> {
+        use zylos_ferramentas::ErroFerramenta;
+        let Some(lista) = argumentos["material"].as_array().filter(|l| !l.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let Some(pasta) = self.pasta.clone() else {
+            return Err(ErroFerramenta::falhou(
+                "material precisa de uma pasta de trabalho",
+            ));
+        };
+        if let Some(c) = crate::contrato::chamada_bloqueada(
+            &limites.nao_carregar,
+            &argumentos["material"],
+            Some(&pasta),
+        ) {
+            return Err(ErroFerramenta::falhou(format!(
+                "{c} está na lista do que esta etapa não carrega"
+            )));
+        }
+        let lista: Vec<String> = lista
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            let lista: Vec<&str> = lista.iter().map(String::as_str).collect();
+            crate::material_delegado::ler_do_pai(&pasta, &lista)
+        })
+        .await
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+        .map_err(ErroFerramenta::falhou)
+    }
+
     /// Cria a filha, avisa (para o cockpit desenhar a árvore), espera e devolve o resultado
     /// com `dados` {execucao_id, estado, custo_usd, segundos_parado, falhou}.
     #[allow(
@@ -201,7 +265,7 @@ impl Delegacao {
             )));
         }
         registro.validar(nome, argumentos)?;
-        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) {
+        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) || orcamento.max_tokens == Some(0) {
             return Err(ErroFerramenta::falhou(
                 "não sobrou orçamento para um subagente",
             ));
@@ -235,6 +299,13 @@ impl Delegacao {
         if let Some(n) = argumentos["max_passos"].as_u64() {
             limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
         }
+        // F71.44: quem delega pode apertar o teto de cada filha, nunca afrouxar.
+        if let Some(c) = argumentos["max_custo_usd"].as_f64() {
+            limites.max_custo_usd = Some(limites.max_custo_usd.map_or(c, |m| m.min(c)));
+        }
+        if let Some(n) = argumentos["max_tokens"].as_u64() {
+            limites.max_tokens = Some(limites.max_tokens.map_or(n, |m| m.min(n)));
+        }
         let tarefa = argumentos["tarefa"]
             .as_str()
             .unwrap_or_default()
@@ -248,10 +319,18 @@ impl Delegacao {
         } else {
             tarefa
         };
+        let material = self.ler_material(argumentos, orcamento).await?;
+        let tarefa = crate::material_delegado::tarefa_com_material(&tarefa, &material);
         let tarefa = com_regras_do_projeto(self.pasta.as_deref(), tarefa);
         let tarefa = match &briefing {
             Some(b) => format!("{tarefa}{}", crate::briefing::para_a_tarefa(b)),
             None => tarefa,
+        };
+        let envelope = envelope_ligado();
+        let tarefa = if envelope {
+            crate::envelope_final::pedir(&tarefa)
+        } else {
+            tarefa
         };
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
@@ -263,6 +342,7 @@ impl Delegacao {
             skill: texto_de("skill"),
             worktree: None,
             confere_o_pai: false,
+            material,
         };
         let g = self.ganchos.as_ref();
         if let Some(g) = g.filter(|g| g.tem(zylos_ganchos::Evento::SubagenteInicio)) {
@@ -362,8 +442,11 @@ impl Delegacao {
         for o in &self.observadores {
             o.evento(&ev, pai).await;
         }
-        let fim = self.delegador.esperar(&id, cancelar).await;
+        let mut fim = self.delegador.esperar(&id, cancelar).await;
         guarda_filha.0 = None;
+        if envelope {
+            abrir_envelope(&mut fim);
+        }
         let (mut texto, mut falhou) = resultado_para_o_pai(&quem, &fim);
         // F65.6: o supervisor confere o "pronto quando" onde o trabalho foi feito (a worktree
         // isolada, antes de fechar, ou a pasta do pai). Filha que não terminou não é conferida.
@@ -410,6 +493,7 @@ impl Delegacao {
                 "execucao_id": fim.execucao_id,
                 "estado": fim.estado,
                 "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+                "tokens": fim.gasto.tokens(),
                 "segundos_parado": fim.segundos_parado,
                 "fontes_lidas": fim.fontes_lidas,
                 "falhou": falhou,
@@ -700,6 +784,33 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn so_o_envelope_pronto_conta_como_concluido() {
+        let abrir = |resposta: &str| {
+            let mut d = Delegado {
+                execucao_id: "f".into(),
+                estado: EstadoExecucao::Concluida,
+                resposta: Some(resposta.into()),
+                erro: None,
+                gasto: Gasto::default(),
+                fontes_lidas: vec![],
+                segundos_parado: 0.0,
+            };
+            abrir_envelope(&mut d);
+            resultado_para_o_pai("x", &d)
+        };
+        let (t, erro) = abrir("Meu plano: 1. ler; 2. escrever.");
+        assert!(erro && t.contains("envelope final não encontrado"), "{t}");
+        let (t, erro) = abrir(r#"{"content": "só metade", "ready": false}"#);
+        assert!(erro && t.contains("só metade"), "{t}");
+        let longo = "linha \"com aspas\"\n".repeat(200);
+        let (t, erro) = abrir(&format!(
+            "pronto:\n{}",
+            json!({"content": longo, "ready": true})
+        ));
+        assert!(!erro && t.ends_with(&longo), "{t}");
+    }
 
     #[test]
     fn destino_acp_vira_delegacao_acp_so_leitura() {

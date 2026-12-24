@@ -733,8 +733,13 @@ Nada de estilo, nomes ou opinião: só comportamento errado que um teste mostra.
 devolva [].";
 
 /// Instrução de sistema do juiz.
-pub const SISTEMA_JUIZ: &str = "Você confere um achado de falha em código Rust. Leia o trecho e o \
-teste. Pense o quanto precisar, mas termine com UMA linha exatamente assim: \
+pub const SISTEMA_JUIZ: &str = "## Tarefa\n\
+Você confere um achado de falha em código Rust. Leia o trecho e o teste.\n\n\
+## Critérios\n\
+Confirme só se o teste falha hoje por causa do erro descrito e o erro é real. \
+Refute se o teste não falha por esse erro ou se o erro não é real.\n\n\
+## Formulário\n\
+Pense o quanto precisar, mas termine com UMA linha exatamente assim: \
 `VEREDITO-ACHADO: CONFIRMA <hash>` se o teste falha hoje por causa do erro descrito e o erro é \
 real, ou `VEREDITO-ACHADO: REFUTA <hash>` se não. Use o hash dado. Nenhuma outra linha pode \
 começar com VEREDITO-ACHADO.";
@@ -1113,9 +1118,7 @@ mod testes_t2 {
 
     #[test]
     fn raciocinio_longo_antes_da_linha() {
-        let texto = format!(
-            "Vamos analisar...\n- o teste falha\n- por causa do índice\n\nVEREDITO-ACHADO: REFUTA {HASH}"
-        );
+        let texto = format!("Vamos analisar...\n- o teste falha\n- por causa do índice\n\nVEREDITO-ACHADO: REFUTA {HASH}");
         let v = ler_veredito(&texto, HASH).unwrap();
         assert_eq!(v, Veredito::Refuta);
     }

@@ -2424,7 +2424,7 @@ fn def_publicar_artefato() -> DefFerramenta {
     (
         Acao::PublicarArtefato,
         "projeto.publicar_artefato",
-        "Publica uma página HTML para a pessoa ver no cockpit (relatório, protótipo, painel, plano para revisar). Dê `html` ou `de_arquivo` (relativo à sua pasta de trabalho). Publicar de novo com o mesmo `slug` troca a página e sobe a versão. Os comentários que a pessoa deixar na página chegam para quem publicou. A página roda isolada: sem rede, só o que vier nela.",
+        "Publica uma página HTML para a pessoa ver no cockpit (relatório, protótipo, painel, plano para revisar). Dê `html` ou `de_arquivo` (relativo à sua pasta de trabalho). Publicar de novo com o mesmo `slug` troca a página e sobe a versão. Os comentários que a pessoa deixar na página chegam para quem publicou. A página roda isolada: sem rede, só o que vier nela. O `papel` diz se a publicação é rascunho, autocritica, observacao ou autoritativo (o padrão); só o autoritativo é consumido por outros nós.",
         json!({
             "type": "object",
             "properties": {
@@ -2432,6 +2432,8 @@ fn def_publicar_artefato() -> DefFerramenta {
                 "titulo": {"type": "string", "minLength": 1, "maxLength": 200},
                 "html": {"type": "string", "maxLength": 2097152},
                 "de_arquivo": {"type": "string", "minLength": 1, "maxLength": 300},
+                "papel": {"type": "string", "enum": ["rascunho", "autocritica", "observacao", "autoritativo"], "description": "o papel da publicação; padrão autoritativo"},
+                "no": {"type": "string", "minLength": 1, "maxLength": 200, "description": "o nó, papel ou tarefa que produziu a publicação"},
                 "texto": {"type": "string", "maxLength": 4000, "description": "a mensagem que vai junto no chat"}
             },
             "required": ["slug", "titulo"],
@@ -3554,10 +3556,18 @@ impl FerramentaProjeto {
                 let html = String::from_utf8(bytes).map_err(|_| {
                     ErroFerramenta::ArgumentosInvalidos("o HTML não é UTF-8".into())
                 })?;
+                let papel = match texto_arg(&a, "papel") {
+                    "rascunho" => zylos_empresa::projeto::PapelArtefato::Rascunho,
+                    "autocritica" => zylos_empresa::projeto::PapelArtefato::Autocritica,
+                    "observacao" => zylos_empresa::projeto::PapelArtefato::Observacao,
+                    _ => zylos_empresa::projeto::PapelArtefato::Autoritativo,
+                };
+                let no = texto_arg(&a, "no");
+                let no = if no.is_empty() { None } else { Some(no) };
                 let art = {
                     let _g = p.st.areas.empresas.trava.lock().await;
                     p.loja()
-                        .publicar_artefato(&p.nome, &slug, &titulo, self.de, &html)
+                        .publicar_artefato_com(&p.nome, &slug, &titulo, self.de, &html, papel, no)
                         .map_err(ErroFerramenta::ArgumentosInvalidos)?
                 };
                 let autor = self

@@ -450,6 +450,7 @@ impl Avaliadores for AvaliadoresAgente {
             skill: None,
             worktree: None,
             confere_o_pai: true,
+            material: Vec::new(),
             // O verificador não cria outros subagentes.
             profundidade: subagentes::MAX_PROFUNDIDADE,
         };

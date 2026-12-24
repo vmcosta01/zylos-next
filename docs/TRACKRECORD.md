@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 544 de 1093 tarefas auditadas; 297 com código no master esperando teste real; 246 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
+**Status geral:** 🟡 EM ANDAMENTO — 548 de 1093 tarefas auditadas; 338 com código no master esperando teste real; 201 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 70 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados, e a F71 inteira (recuperação do trabalho anterior, juiz confiável, subagentes e linhagem dos nós), com as chaves desligadas e só provada com modelo falso)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -121,7 +121,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 0 | 0 | 4 | ⬜ | #422 (plano) |
 | F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 0 | 0 | 45 | ⬜ | — |
+| F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 4 | 41 | 0 | ⬜ | — |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
 | F74 Pedaços melhores para a busca (ideias do chonkie) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
@@ -135,7 +135,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 3 | 5 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 4 | 3 | 0 | ⬜ | (plano) |
-| **Total** | **1093** | **544** | **297** | **246** | | |
+| **Total** | **1093** | **548** | **338** | **201** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1549,51 +1549,51 @@ Aprovada pelo Victor em 2026-12-18 (45 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 71.1 | Envelope de recuperação no arranque: Ligar o estado compactado ao arranque da ex… | ⬜ | — | — | — |
-| 71.2 | Mostrar recuperação no gateway e no cockpit: Publicar o mesmo bloco de recuperaç… | ⬜ | — | — | — |
-| 71.3 | Recuperação nunca derruba o host: Envolver todo o caminho de recuperação em enve… | ⬜ | — | — | — |
-| 71.4 | Orçamento de injeção com banner: Colocar limite de itens e de caracteres no bloc… | ⬜ | — | — | — |
-| 71.5 | Timeout na leitura de memória: Proteger a leitura de memória com tokio::time::ti… | ⬜ | — | — | — |
-| 71.6 | Precedência fixa dos dados essenciais: Anexar o conteúdo essencial (memórias) an… | ⬜ | — | — | — |
-| 71.7 | Compactação reversível: Fazer dry-run quando faltar chave de API, abortar se o t… | ⬜ | — | — | — |
-| 71.8 | Higiene na chamada do modelo: No resumidor, repetir só 429, 5xx e timeout e nunc… | ⬜ | — | — | — |
-| 71.9 | Desfecho como enum e código estável: Trocar a comparação de texto livre por enum… | ⬜ | — | — | — |
-| 71.10 | Detector de travado versus ocupado: Gerar fingerprint por tentativa, escalar só… | ⬜ | — | — | — |
-| 71.11 | Teste duro de recuperação pós-compactação: Ampliar a régua adversarial atual com… | ⬜ | — | — | — |
-| 71.12 | Regra de licença antes de copiar: Registrar que o beads é MIT (arquivo LICENSE d… | ⬜ | — | — | — |
-| 71.13 | Passos de avaliação gerados antes da nota: Fazer o juiz em duas passagens: uma c… | ⬜ | — | — | — |
-| 71.14 | Nota contínua por amostragem no caminho offline: Adicionar ao Avaliador um modo… | ⬜ | — | — | — |
-| 71.15 | Prompt de juiz em três blocos com escala explícita: Criar um template único de p… | ⬜ | — | — | — |
-| 71.16 | Harness de meta-avaliação do juiz: Montar um harness que compara a nota do juiz… | ⬜ | — | — | — |
-| 71.17 | Medir viés do juiz a favor de texto de LLM: Dentro do mesmo harness, rodar pares… | ⬜ | — | — | — |
-| 71.18 | Atribuição ao reaproveitar o rlm: O repositório alexzhang13/rlm é MIT (arquivo L… | ⬜ | — | — | — |
-| 71.19 | Compactar histórico do subagente: Resumir o histórico quando a conversa do subag… | ⬜ | — | — | — |
-| 71.20 | Delegar contexto grande por metadados: Criar um modo de delegação em que o mater… | ⬜ | — | — | — |
-| 71.21 | Lote de chamadas de modelo dentro do agente: Fazer um lote que manda N pedaços p… | ⬜ | — | — | — |
-| 71.22 | Agregação em scan no laço de evolução: Trocar a chamada única de agregação das r… | ⬜ | — | — | — |
-| 71.23 | Shuffle com duplicação p=2: Antes de fatiar as reflexões, duplicar a lista (p=2)… | ⬜ | — | — | — |
-| 71.24 | Controller de batch por plateau: Medir a latência num grid pequeno de batch size… | ⬜ | — | — | — |
-| 71.25 | Medir coverage e specificity das mudanças: Colocar um juiz LLM que dá nota de co… | ⬜ | — | — | — |
-| 71.26 | Segunda passada para raras e contraditórias: Marcar reflexões de baixa frequênci… | ⬜ | — | — | — |
-| 71.27 | Ler portao.rs e laco.rs antes: Ler `crates/zylos-evolucao/src/portao.rs` e o `la… | ⬜ | — | — | — |
-| 71.28 | Patch incremental na wiki: Trocar a reescrita do arquivo da wiki por patch em JS… | ⬜ | — | — | — |
-| 71.29 | Índice de padrões na wiki: Criar e manter um índice com uma linha por padrão no… | ⬜ | — | — | — |
-| 71.30 | Proveniência da skill: Registrar no SKILL.md os padrões do wiki que motivaram a… | ⬜ | — | — | — |
-| 71.31 | Amostragem estratificada de traces: No Wiki Maintainer, mandar até 8 traces por… | ⬜ | — | — | — |
-| 71.32 | Propositor ReAct com leitura sob demanda: Dar ao propositor as ferramentas read_… | ⬜ | — | — | — |
-| 71.33 | Portão mede contra o conjunto vazio: Usar o score do conjunto sem skills como R_… | ⬜ | — | — | — |
-| 71.34 | Atribuição de prompt copiado: Se algum prompt do Apêndice E for copiado literal,… | ⬜ | — | — | — |
-| 71.35 | Identidade de execução do nó: Calcular a identidade k_v de cada `DagNode` como h… | ⬜ | — | — | — |
-| 71.36 | Saída canônica por nó: Marcar em cada nó qual artefato é o autoritativo, separan… | ⬜ | — | — | — |
-| 71.37 | Estado local do nó em três classes: Tipar o estado de cada nó em três classes: c… | ⬜ | — | — | — |
-| 71.38 | Invalidação por descendência e ramos em paralelo: Trocar recomputação global por… | ⬜ | — | — | — |
-| 71.39 | Métricas de maintained-state no portão: Medir preserve exato, churn, contaminaçã… | ⬜ | — | — | — |
-| 71.40 | Dependência por entrada real, não por nome: Expor em `zylos-fluxos` a superfície… | ⬜ | — | — | — |
-| 71.41 | Regra de uso do material do paper: Registrar em doc que o pacote do arXiv 2605.0… | ⬜ | — | — | — |
-| 71.42 | Checar o diff do assimilator: Verificar se o caminho `diff` do assimilator, que… | ⬜ | — | — | — |
-| 71.43 | Checklist anti-Geval no parse do juiz: Proibir mapear falha de parse para nota 0… | ⬜ | — | — | — |
-| 71.44 | Orçamento por subagente (guard-rails): Adicionar `max_budget_usd` e `max_tokens`… | ⬜ | — | — | — |
-| 71.45 | Protocolo de finalização estruturado do subagente: Trocar leitura de texto livre… | ⬜ | — | — | — |
+| 71.1 | Envelope de recuperação no arranque: Ligar o estado compactado ao arranque da ex… | 🟡 | #532 | Em `crates/zylos-agente/src/recuperacao.rs`: `recuperacao.rs` + `recuperacao_fonte.rs`: teste `a_primeira_volta_ja_recebe_o_trabalho_anterior`. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.2 | Mostrar recuperação no gateway e no cockpit: Publicar o mesmo bloco de recuperaç… | 🟡 | #532 | Em `apps/zylos-cockpit/src/components/comandos_contexto.rs`: O endpoint devolve o mesmo texto que entrou na conversa (`execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior`) e o `/estado` do chat o mostra (`comandos_contexto.rs`). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.3 | Recuperação nunca derruba o host: Envolver todo o caminho de recuperação em enve… | 🟡 | #532 | Em `crates/zylos-agente/tests/f71.rs`: Memória caída, vazia e travada dão três avisos e a execução segue (`memoria_fora_do_ar_e_nada_a_recuperar_nao_derrubam_a_execucao`, `tres_situacoes_com_tres_avisos`, bateria de recuperação). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.4 | Orçamento de injeção com banner: Colocar limite de itens e de caracteres no bloc… | 🟡 | #532 | Em `crates/zylos-agente/src/recuperacao.rs`: Corte em item inteiro com o limite citado, e o complemento nunca tira nem passa à frente dos itens (`limite_de_itens_cita_o_limite`, `complemento_nao_tira_itens_e_vem_depois`). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.5 | Timeout na leitura de memória: Proteger a leitura de memória com tokio::time::ti… | 🟡 | #532 | Em `crates/zylos-agente/tests/f71.rs`: Memória caída, vazia e travada dão três avisos e a execução segue (`memoria_fora_do_ar_e_nada_a_recuperar_nao_derrubam_a_execucao`, `tres_situacoes_com_tres_avisos`, bateria de recuperação). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.6 | Precedência fixa dos dados essenciais: Anexar o conteúdo essencial (memórias) an… | 🟡 | #532 | Em `crates/zylos-agente/src/recuperacao.rs`: Corte em item inteiro com o limite citado, e o complemento nunca tira nem passa à frente dos itens (`limite_de_itens_cita_o_limite`, `complemento_nao_tira_itens_e_vem_depois`). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.7 | Compactação reversível: Fazer dry-run quando faltar chave de API, abortar se o t… | 🟡 | #532 | Em `crates/zylos-agente/src/compactacao_reversivel.rs`: `compactacao_reversivel.rs`: volta igual byte a byte, recusa o resumo que não encolhe e só ensaia sem modelo barato. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.8 | Higiene na chamada do modelo: No resumidor, repetir só 429, 5xx e timeout e nunc… | 🟡 | #532 | Em `crates/zylos-agente/tests/f71.rs`: Só repete 429, 5xx e prazo; cancelar no meio não abre tentativa nova e os tokens ficam medidos (`cancelar_no_meio_do_resumo_nao_tenta_de_novo`). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.9 | Desfecho como enum e código estável: Trocar a comparação de texto livre por enum… | 🟡 | #532 | Em `apps/zylos-daemon/src/desfecho.rs`: `desfecho.rs` no daemon: código estável no lugar do texto livre; três respostas de erro iguais escalam, erro que muda tem o triplo da paciência e gateway lento não é morto. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.10 | Detector de travado versus ocupado: Gerar fingerprint por tentativa, escalar só… | 🟡 | #532 | Em `apps/zylos-daemon/src/desfecho.rs`: `desfecho.rs` no daemon: código estável no lugar do texto livre; três respostas de erro iguais escalam, erro que muda tem o triplo da paciência e gateway lento não é morto. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.11 | Teste duro de recuperação pós-compactação: Ampliar a régua adversarial atual com… | 🟡 | #532 | Em `crates/zylos-avaliacao/src/compactacao_dura.rs`: `bateria_de_recuperacao_todas_passam` em `compactacao_dura.rs`. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.12 | Regra de licença antes de copiar: Registrar que o beads é MIT (arquivo LICENSE d… | ✅ | #532 | Em `DECISIONS.md` (ADR-064, conferido na leitura das licenças): beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | — |
+| 71.13 | Passos de avaliação gerados antes da nota: Fazer o juiz em duas passagens: uma c… | 🟡 | #532 | Em `crates/zylos-agente/src/prompt_juiz.rs`: `prompt_juiz.rs`: passos antes da nota, com reuso por tipo de caso, e pedido em três blocos com uma escala só. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.14 | Nota contínua por amostragem no caminho offline: Adicionar ao Avaliador um modo… | 🟡 | #532 | Em `objetivo.rs`: `JuizAmostrado`: média das amostras só no caminho offline; `objetivo.rs` segue com uma chamada. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.15 | Prompt de juiz em três blocos com escala explícita: Criar um template único de p… | 🟡 | #532 | Em `crates/zylos-agente/src/prompt_juiz.rs`: `prompt_juiz.rs`: passos antes da nota, com reuso por tipo de caso, e pedido em três blocos com uma escala só. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.16 | Harness de meta-avaliação do juiz: Montar um harness que compara a nota do juiz… | 🟡 | #532 | Em `crates/zylos-avaliacao/src/meta_avaliacao.rs`: `meta_avaliacao.rs`: ρ, τ e viés a favor de texto de modelo, conferidos com rótulos sintéticos. Ainda não há rótulos humanos reais para medir o nosso juiz. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.17 | Medir viés do juiz a favor de texto de LLM: Dentro do mesmo harness, rodar pares… | 🟡 | #532 | Em `crates/zylos-avaliacao/src/meta_avaliacao.rs`: `meta_avaliacao.rs`: ρ, τ e viés a favor de texto de modelo, conferidos com rótulos sintéticos. Ainda não há rótulos humanos reais para medir o nosso juiz. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.18 | Atribuição ao reaproveitar o rlm: O repositório alexzhang13/rlm é MIT (arquivo L… | ✅ | #532 | Em `DECISIONS.md` (ADR-064, conferido na leitura das licenças): beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | — |
+| 71.19 | Compactar histórico do subagente: Resumir o histórico quando a conversa do subag… | 🟡 | #532 | Em `crates/zylos-agente/tests/f71.rs`: `filha_com_historico_maior_que_a_janela_termina_com_o_resumo`: a compactação que já existia cobre a filha; só faltava a prova. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.20 | Delegar contexto grande por metadados: Criar um modo de delegação em que o mater… | 🟡 | #532 | Em `crates/zylos-agente/src/material_delegado.rs`: `material_delegado.rs`: o pedido leva só a ficha e a filha lê o conteúdo por ferramenta. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.21 | Lote de chamadas de modelo dentro do agente: Fazer um lote que manda N pedaços p… | 🟡 | #532 | Em `crates/zylos-agente/src/lote_modelo.rs`: `lote_modelo.rs` e `prompts` em `modelo.perguntar`: ordem mantida, limite de paralelismo e uma falha não derruba as outras. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.22 | Agregação em scan no laço de evolução: Trocar a chamada única de agregação das r… | 🟡 | #532 | Em `crates/zylos-evolucao/src/agregacao.rs`: `agregacao.rs`: 100 reflexões viram 10 fatias e uma junção (11 chamadas), embaralhamento com duplicação e semente fixa, e a reflexão rara volta na segunda passada. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.23 | Shuffle com duplicação p=2: Antes de fatiar as reflexões, duplicar a lista (p=2)… | 🟡 | #532 | Em `crates/zylos-evolucao/src/agregacao.rs`: `agregacao.rs`: 100 reflexões viram 10 fatias e uma junção (11 chamadas), embaralhamento com duplicação e semente fixa, e a reflexão rara volta na segunda passada. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.24 | Controller de batch por plateau: Medir a latência num grid pequeno de batch size… | 🟡 | #532 | Em `crates/zylos-evolucao/src/lote_plateau.rs`: `lote_plateau.rs`: para no platô e guarda a curva entre reinícios. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.25 | Medir coverage e specificity das mudanças: Colocar um juiz LLM que dá nota de co… | 🟡 | #532 | Em `crates/zylos-evolucao/src/nota_mudanca.rs`: `nota_mudanca.rs`: cobertura e especificidade no resumo diário e no painel. O custo dessa chamada ainda não entra no teto diário da evolução. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.26 | Segunda passada para raras e contraditórias: Marcar reflexões de baixa frequênci… | 🟡 | #532 | Em `crates/zylos-evolucao/src/agregacao.rs`: `agregacao.rs`: 100 reflexões viram 10 fatias e uma junção (11 chamadas), embaralhamento com duplicação e semente fixa, e a reflexão rara volta na segunda passada. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.27 | Ler portao.rs e laco.rs antes: Ler `crates/zylos-evolucao/src/portao.rs` e o `la… | 🟡 | #532 | Em `docs/f71-notas-do-portao.md`: `docs/f71-notas-do-portao.md`: as notas foram escritas e revisadas junto com a mudança, e não antes dela como o item pedia. | aceite: não dá mais para cumprir a ordem; fica o registro |
+| 71.28 | Patch incremental na wiki: Trocar a reescrita do arquivo da wiki por patch em JS… | 🟡 | #532 | Em `crates/zylos-evolucao/src/patch_wiki.rs`: `patch_wiki.rs` e `indice_padroes.rs`: três tipos de remendo com alvo exato, e um padrão por linha sem repetir. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.29 | Índice de padrões na wiki: Criar e manter um índice com uma linha por padrão no… | 🟡 | #532 | Em `crates/zylos-evolucao/src/patch_wiki.rs`: `patch_wiki.rs` e `indice_padroes.rs`: três tipos de remendo com alvo exato, e um padrão por linha sem repetir. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.30 | Proveniência da skill: Registrar no SKILL.md os padrões do wiki que motivaram a… | 🟡 | #532 | Em `crates/zylos-ferramentas/src/skills.rs`: `skills.rs`, `evolution.rs`: a skill guarda os padrões que a motivaram e o grafo lê as arestas de volta. | aceite: o teste passa, mas nenhuma tela ou rotina chama `grafo_de_proveniencia` ainda |
+| 71.31 | Amostragem estratificada de traces: No Wiki Maintainer, mandar até 8 traces por… | 🟡 | #532 | Em `crates/zylos-evolucao/src/amostra_rastros.rs`: `amostra_rastros.rs`, `propositor_leitor.rs`, `manutencao_wiki.rs`: até 5 falhos e 3 aprovados, logs cortados em 15.000 caracteres, segredo mascarado, pelo menos 4 rastros lidos e uma mudança por dia, dentro do teto da evolução. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.32 | Propositor ReAct com leitura sob demanda: Dar ao propositor as ferramentas read_… | 🟡 | #532 | Em `crates/zylos-evolucao/src/amostra_rastros.rs`: `amostra_rastros.rs`, `propositor_leitor.rs`, `manutencao_wiki.rs`: até 5 falhos e 3 aprovados, logs cortados em 15.000 caracteres, segredo mascarado, pelo menos 4 rastros lidos e uma mudança por dia, dentro do teto da evolução. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.33 | Portão mede contra o conjunto vazio: Usar o score do conjunto sem skills como R_… | 🟡 | #532 | Em `crates/zylos-evolucao/src/laco.rs`: `quem_nao_supera_o_vazio_e_recusado_e_nada_e_adotado`. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.34 | Atribuição de prompt copiado: Se algum prompt do Apêndice E for copiado literal,… | ✅ | #532 | Em `DECISIONS.md` (ADR-064, conferido na leitura das licenças): beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | — |
+| 71.35 | Identidade de execução do nó: Calcular a identidade k_v de cada `DagNode` como h… | 🟡 | #532 | Em `apps/zylos-gateway/src/linhagem_nos.rs`: `linhagem_nos.rs`: identidade pelas entradas de verdade e estado em três classes. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.36 | Saída canônica por nó: Marcar em cada nó qual artefato é o autoritativo, separan… | 🟡 | #532 | Em `crates/zylos-empresa/src/projeto.rs`: `quem_vem_depois_so_ve_a_saida_autoritativa_do_no`. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.37 | Estado local do nó em três classes: Tipar o estado de cada nó em três classes: c… | 🟡 | #532 | Em `apps/zylos-gateway/src/linhagem_nos.rs`: `linhagem_nos.rs`: identidade pelas entradas de verdade e estado em três classes. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.38 | Invalidação por descendência e ramos em paralelo: Trocar recomputação global por… | 🟡 | #532 | Em `apps/zylos-gateway/src/orchestrate_api.rs`: `mudar_so_a_sintese_nao_refaz_busca_nem_analise` e `ramos_independentes_rodam_em_paralelo` (tempo simulado, abaixo de 70% do sequencial). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.39 | Métricas de maintained-state no portão: Medir preserve exato, churn, contaminaçã… | 🟡 | #532 | Em `crates/zylos-evolucao/src/estado_mantido.rs`: `estado_mantido.rs`: quatro medidas no replay e no painel. Na wiki só preservação e alteração dizem algo, porque lá não há marcas nem citações para medir contaminação e consistência. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.40 | Dependência por entrada real, não por nome: Expor em `zylos-fluxos` a superfície… | 🟡 | #532 | Em `apps/zylos-gateway/src/linhagem_nos.rs`: Sem mudança em `zylos-fluxos`: a identidade do 71.35 já usa a entrada resolvida, então entradas diferentes não se confundem. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.41 | Regra de uso do material do paper: Registrar em doc que o pacote do arXiv 2605.0… | ✅ | #532 | Em `DECISIONS.md` (ADR-064, conferido na leitura das licenças): beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | — |
+| 71.42 | Checar o diff do assimilator: Verificar se o caminho `diff` do assimilator, que… | 🟡 | #532 | Em `crates/zylos-assimilator/src/diff.rs`: `comparar_so_executa_so_os_invalidados` no assimilador. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.43 | Checklist anti-Geval no parse do juiz: Proibir mapear falha de parse para nota 0… | 🟡 | #532 | Em `crates/zylos-verification/src/judge.rs`: Resposta ilegível sai como indisponível, com a instância registrada, e nunca como 0 ou reprovado (`judge.rs`, `portao.rs`, `avaliacao.rs`, painel do DAG). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.44 | Orçamento por subagente (guard-rails): Adicionar `max_budget_usd` e `max_tokens`… | 🟡 | #532 | Em `crates/zylos-agente/tests/f71.rs`: `max_tokens` e teto de custo por filha; para no teto e diz o motivo (`delegacao_para_no_teto_de_tokens_e_o_pai_nao_abre_outra`). Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
+| 71.45 | Protocolo de finalização estruturado do subagente: Trocar leitura de texto livre… | 🟡 | #532 | Em `crates/zylos-agente/src/envelope_final.rs`: `envelope_final.rs`: com a chave ligada, sem `ready` não conta como concluído. Provado com modelo falso. | aceite: rodar com modelo real no PC, com a chave do item ligada |
 
 ### F72 — Não perder, não repetir, não vazar (ideias do Omega)
 Aprovada pelo Victor em 2026-12-19 (14 itens). Plano: `docs/PLANO-100.md`, seção F72. Análise: `docs/reverse-engineering/omega-2026-12-19.md`.
@@ -6551,3 +6551,53 @@ Medido num navegador no PC (24/12, cópia da teste-planilha): salto para a linha
 - ✅ 78.11 Busca com variantes da pergunta: a medida de 200 perguntas não mostrou ganho acima do acaso; decidido que fica desligada, como o plano manda.
 - ⬜ 78.12 espera a 68.8 (motor local), que está em construção em outra frente.
 - 🟡 78.7 Conferir o digitado, defeitos 66 e 67 do teste no PC, corrigidos no código e à espera de nova rodada. **66:** o que vai em campo de senha, cartão ou código fica trocado por `[valor escondido]` na execução gravada, nos checkpoints, nos eventos e no cartão de aprovação (`crates/zylos-agente/src/valores_secretos.rs`); enquanto a execução anda, só a memória tem o valor. A mensagem que a pessoa escreveu na conversa continua como ela escreveu. **67:** sem ajuste no ambiente, o prazo de página ociosa virava zero e toda aba fechava na varredura de 10 segundos; agora vale o padrão de 5 minutos, contado do último uso, e a aba de uma execução em curso não fecha.
+
+### 2026-12-24 — F71: recuperação do trabalho anterior, juiz confiável e linhagem dos nós (45 itens)
+
+O que muda o trabalho de um bot nasce desligado: `[contexto] recuperacao` no bot.toml, `ZYLOS_ENVELOPE_SUBAGENTE`, `ZYLOS_PORTAO_VAZIO`, `ZYLOS_EVOLUCAO_AGREGAR`, `ZYLOS_EVOLUCAO_PROPOSITOR` e `reuse` no pedido do DAG nascem desligados. Valem sem chave: resposta ilegível do juiz vira indisponível; o juiz da evolução faz uma chamada a mais por grupo de casos, para gerar os passos; com um juiz de rubrica já configurado, cada mudança de skill ganha uma nota (outra chamada); e o daemon espera 9 respostas de erro diferentes, em vez de 3, antes de reiniciar o servidor. Todas as provas abaixo usam modelo falso; nenhuma chave foi ligada ainda com modelo real.
+
+**Recuperação e compactação**
+- 71.1 ✅ `recuperacao.rs` + `recuperacao_fonte.rs`: teste `a_primeira_volta_ja_recebe_o_trabalho_anterior`.
+- 71.2 ✅ O endpoint devolve o mesmo texto que entrou na conversa (`execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior`) e o `/estado` do chat o mostra (`comandos_contexto.rs`).
+- 71.3 ✅ 71.5 ✅ Memória caída, vazia e travada dão três avisos e a execução segue (`memoria_fora_do_ar_e_nada_a_recuperar_nao_derrubam_a_execucao`, `tres_situacoes_com_tres_avisos`, bateria de recuperação).
+- 71.4 ✅ 71.6 ✅ Corte em item inteiro com o limite citado, e o complemento nunca tira nem passa à frente dos itens (`limite_de_itens_cita_o_limite`, `complemento_nao_tira_itens_e_vem_depois`).
+- 71.7 ✅ `compactacao_reversivel.rs`: volta igual byte a byte, recusa o resumo que não encolhe e só ensaia sem modelo barato.
+- 71.8 ✅ Só repete 429, 5xx e prazo; cancelar no meio não abre tentativa nova e os tokens ficam medidos (`cancelar_no_meio_do_resumo_nao_tenta_de_novo`).
+- 71.9 ✅ 71.10 ✅ `desfecho.rs` no daemon: código estável no lugar do texto livre; três respostas de erro iguais escalam, erro que muda tem o triplo da paciência e gateway lento não é morto.
+- 71.11 ✅ `bateria_de_recuperacao_todas_passam` em `compactacao_dura.rs`.
+- 71.19 ✅ `filha_com_historico_maior_que_a_janela_termina_com_o_resumo`: a compactação que já existia cobre a filha; só faltava a prova.
+
+**Juiz**
+- 71.13 ✅ 71.15 ✅ `prompt_juiz.rs`: passos antes da nota, com reuso por tipo de caso, e pedido em três blocos com uma escala só.
+- 71.14 ✅ `JuizAmostrado`: média das amostras só no caminho offline; `objetivo.rs` segue com uma chamada.
+- 71.16 ✅ 71.17 ✅ `meta_avaliacao.rs`: ρ, τ e viés a favor de texto de modelo, conferidos com rótulos sintéticos. Ainda não há rótulos humanos reais para medir o nosso juiz.
+- 71.43 ✅ Resposta ilegível sai como indisponível, com a instância registrada, e nunca como 0 ou reprovado (`judge.rs`, `portao.rs`, `avaliacao.rs`, painel do DAG).
+
+**Subagentes**
+- 71.20 ✅ `material_delegado.rs`: o pedido leva só a ficha e a filha lê o conteúdo por ferramenta.
+- 71.21 ✅ `lote_modelo.rs` e `prompts` em `modelo.perguntar`: ordem mantida, limite de paralelismo e uma falha não derruba as outras.
+- 71.44 ✅ `max_tokens` e teto de custo por filha; para no teto e diz o motivo (`delegacao_para_no_teto_de_tokens_e_o_pai_nao_abre_outra`).
+- 71.45 ✅ `envelope_final.rs`: com a chave ligada, sem `ready` não conta como concluído.
+
+**Evolução e wiki**
+- 71.22 ✅ 71.23 ✅ 71.26 ✅ `agregacao.rs`: 100 reflexões viram 10 fatias e uma junção (11 chamadas), embaralhamento com duplicação e semente fixa, e a reflexão rara volta na segunda passada.
+- 71.24 ✅ `lote_plateau.rs`: para no platô e guarda a curva entre reinícios.
+- 71.25 ✅ `nota_mudanca.rs`: cobertura e especificidade no resumo diário e no painel. O custo dessa chamada ainda não entra no teto diário da evolução.
+- 71.27 🟡 `docs/f71-notas-do-portao.md`: as notas foram escritas e revisadas junto com a mudança, e não antes dela como o item pedia. aceite: não dá mais para cumprir a ordem; fica o registro.
+- 71.28 ✅ 71.29 ✅ `patch_wiki.rs` e `indice_padroes.rs`: três tipos de remendo com alvo exato, e um padrão por linha sem repetir.
+- 71.30 🟡 `skills.rs`, `evolution.rs`: a skill guarda os padrões que a motivaram e o grafo lê as arestas de volta. aceite: o teste passa, mas nenhuma tela ou rotina chama `grafo_de_proveniencia` ainda.
+- 71.31 ✅ 71.32 ✅ `amostra_rastros.rs`, `propositor_leitor.rs`, `manutencao_wiki.rs`: até 5 falhos e 3 aprovados, logs cortados em 15.000 caracteres, segredo mascarado, pelo menos 4 rastros lidos e uma mudança por dia, dentro do teto da evolução.
+- 71.33 ✅ `quem_nao_supera_o_vazio_e_recusado_e_nada_e_adotado`.
+- 71.39 ✅ `estado_mantido.rs`: quatro medidas no replay e no painel. Na wiki só preservação e alteração dizem algo, porque lá não há marcas nem citações para medir contaminação e consistência.
+
+**Linhagem dos nós**
+- 71.35 ✅ 71.37 ✅ `linhagem_nos.rs`: identidade pelas entradas de verdade e estado em três classes.
+- 71.36 ✅ `quem_vem_depois_so_ve_a_saida_autoritativa_do_no`.
+- 71.38 ✅ `mudar_so_a_sintese_nao_refaz_busca_nem_analise` e `ramos_independentes_rodam_em_paralelo` (tempo simulado, abaixo de 70% do sequencial).
+- 71.40 ✅ Sem mudança em `zylos-fluxos`: a identidade do 71.35 já usa a entrada resolvida, então entradas diferentes não se confundem.
+- 71.42 ✅ `comparar_so_executa_so_os_invalidados` no assimilador.
+
+**Licenças**
+- 71.12 ✅ 71.18 ✅ 71.34 ✅ 71.41 ✅ ADR-064: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado.
+
+Rascunho pela GPTAstra e revisão pelo Opus, com segunda leitura em seis das nove partes. Os 15 pareceres foram conferidos no código: 7 achados procediam e foram corrigidos.

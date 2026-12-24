@@ -203,6 +203,10 @@ async fn pasta() -> tempfile::TempDir {
             "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n\n[aprovacao]\nsempre = [\"matematica.calcular\"]\n",
         ),
         ("mudo", "provedor = \"falso\"\nmodelo = \"m\"\n"),
+        (
+            "lembra",
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[contexto]\nrecuperacao = true\n",
+        ),
         ("pensador", "provedor = \"pensa\"\nmodelo = \"m\"\n"),
         (
             "resiliente",
@@ -629,6 +633,50 @@ async fn execucao_terminada_fica_solta() {
         presas.is_empty(),
         "execuções presas depois do fim: {presas:?}"
     );
+}
+
+/// F71.2: o que o endpoint devolve é o que o agente recebeu.
+#[tokio::test]
+async fn execucao_nova_da_mesma_conversa_recebe_o_resumo_da_anterior() {
+    let (_d, app) = roteador().await;
+    let executar_conversa = |app: &Router, bot: &str, tarefa: &str, conversa_id: &str| {
+        let app = app.clone();
+        let bot = bot.to_string();
+        let tarefa = tarefa.to_string();
+        let conversa_id = conversa_id.to_string();
+        async move {
+            let (s, v) = pedir(
+                &app,
+                Method::POST,
+                &format!("/api/v1/bots/{bot}/executar"),
+                Some(json!({ "tarefa": tarefa, "conversa_id": conversa_id })),
+            )
+            .await;
+            assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+            let id = v["execucao_id"].as_str().unwrap().to_string();
+            esperar(&app, &id, |e| e == "concluida").await
+        }
+    };
+    let primeira = executar_conversa(&app, "lembra", "Some a planilha de custos", "c-1").await;
+    assert!(primeira["recuperacao"].is_null(), "{primeira}");
+    let segunda = executar_conversa(&app, "lembra", "Continue", "c-1").await;
+    assert_eq!(
+        segunda["recuperacao"]["situacao"], "recuperado",
+        "{segunda}"
+    );
+    let texto = segunda["recuperacao"]["texto"].as_str().unwrap();
+    assert!(texto.contains("Some a planilha de custos"), "{segunda}");
+    let trecho = serde_json::to_string(texto).unwrap();
+    let trecho = &trecho[1..trecho.len() - 1];
+    assert!(
+        segunda["mensagens"].to_string().contains(trecho),
+        "{segunda}"
+    );
+    let outra = executar_conversa(&app, "lembra", "Some a planilha de custos", "c-2").await;
+    assert!(outra["recuperacao"].is_null(), "{outra}");
+    let _ = executar_conversa(&app, "calc", "Quanto é 1+1?", "c-3").await;
+    let segunda_calc = executar_conversa(&app, "calc", "Quanto é 2+2?", "c-3").await;
+    assert!(segunda_calc["recuperacao"].is_null(), "{segunda_calc}");
 }
 
 #[tokio::test]

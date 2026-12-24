@@ -152,7 +152,7 @@ async fn abrir(
     let gerente = Arc::clone(&e.gerente);
     match task::spawn_blocking(move || gerente.abrir(pedido)).await {
         Ok(Ok(info)) => Ok((StatusCode::CREATED, Json(info))),
-        Ok(Err(msg)) if msg.contains("limite de terminais") => {
+        Ok(Err(msg)) if msg == zylos_terminais::LIMITE_DE_TERMINAIS => {
             Err(erro(StatusCode::TOO_MANY_REQUESTS, msg))
         }
         Ok(Err(msg)) => Err(erro(StatusCode::INTERNAL_SERVER_ERROR, msg)),
