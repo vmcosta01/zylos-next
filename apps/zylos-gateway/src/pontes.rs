@@ -41,7 +41,8 @@ impl Apoio for ApoioDoGateway {
             payload: json!({"tenant": tenant, "ponte": conteudo}),
             tags: vec!["ponte".into()],
         };
-        self.runtime.block_on(self.livro.anexar(pedido)).map(|_| ())
+        self.runtime.block_on(self.livro.anexar(pedido))?;
+        Ok(())
     }
 }
 
