@@ -732,6 +732,23 @@ fn erro(m: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::passageiro(m)
 }
 
+/// O programa de um servidor MCP local. Recebe só o ambiente básico do sistema e o que o `env`
+/// da configuração declara: as chaves do zylos não passam.
+fn comando_do_servidor(
+    programa: std::path::PathBuf,
+    cfg: &ConfigServidor,
+) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new(programa);
+    zylos_acp::limpar_ambiente(&mut c, &[]);
+    c.args(&cfg.args)
+        .envs(&cfg.env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    c
+}
+
 impl ClienteMcp {
     /// Conecta e faz o aperto de mão (`initialize` + `notifications/initialized`).
     pub async fn conectar(cfg: &ConfigServidor) -> Result<Self, ErroFerramenta> {
@@ -750,13 +767,7 @@ impl ClienteMcp {
                 }
                 None => std::path::PathBuf::from(cmd),
             };
-            let mut filho = tokio::process::Command::new(programa)
-                .args(&cfg.args)
-                .envs(&cfg.env)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true)
+            let mut filho = comando_do_servidor(programa, cfg)
                 .spawn()
                 .map_err(|e| erro(format!("não iniciei o servidor MCP {}: {e}", cfg.nome)))?;
             let entrada = Arc::new(Mutex::new(
@@ -1920,6 +1931,25 @@ pub fn conferir_binario(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn servidor_local_so_recebe_o_basico_e_o_declarado() {
+        let arq = ArquivoMcp::de_toml(
+            "[[servidor]]\nnome = \"x\"\ncomando = \"p\"\nenv = { SERVICO_X_API = \"abc\" }\n",
+        )
+        .unwrap();
+        let c = comando_do_servidor("p".into(), &arq.servidores[0]);
+        let mut declarada = false;
+        for (nome, valor) in c.as_std().get_envs() {
+            let nome = nome.to_string_lossy();
+            if nome == "SERVICO_X_API" {
+                declarada = valor.is_some_and(|v| v == "abc");
+            } else {
+                assert!(zylos_acp::pode_herdar(&nome, &[]), "{nome}");
+            }
+        }
+        assert!(declarada);
+    }
 
     #[test]
     fn preset_zword_le() {

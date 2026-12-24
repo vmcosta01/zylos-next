@@ -171,6 +171,21 @@ mod testes_ambiente {
     use super::*;
 
     #[test]
+    fn limpar_ambiente_deixa_so_o_basico_no_comando() {
+        let manter = ["agentex_".to_string()];
+        let mut c = tokio::process::Command::new("true");
+        c.env("SERVICO_X_API", "segredo");
+        limpar_ambiente(&mut c, &manter);
+        let nomes: Vec<_> = c
+            .as_std()
+            .get_envs()
+            .map(|(n, _)| n.to_string_lossy().into_owned())
+            .collect();
+        assert!(nomes.iter().all(|n| pode_herdar(n, &manter)), "{nomes:?}");
+        assert!(nomes.iter().any(|n| n.eq_ignore_ascii_case("PATH")));
+    }
+
+    #[test]
     fn so_passa_o_basico_e_o_do_proprio_agente() {
         let manter = ["agentex_".to_string(), String::new()];
         for n in [

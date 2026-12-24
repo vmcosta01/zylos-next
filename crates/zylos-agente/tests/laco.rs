@@ -2511,6 +2511,29 @@ async fn terminei_falso_insistente_falha_com_sem_evidencia() {
     assert!(e.erro.unwrap().starts_with("sem evidência"));
 }
 
+/// C3: com o juiz fora do ar (circuito aberto), nem a conclusão que a heurística aceita vale.
+#[tokio::test]
+async fn sem_juiz_disponivel_a_execucao_nao_conclui() {
+    let pronta = "Não rodei os testes: não tenho ferramenta para isso aqui.";
+    let circuito = || Arc::new(circuito::CircuitoCompartilhado::novo("juiz"));
+    let juiz = circuito();
+    for _ in 0..3 {
+        juiz.falha("mudo");
+    }
+    let a = Agente::novo(
+        Roteiro::com(vec![texto(pronta), texto(pronta)]),
+        Registro::com_embutidas(),
+    )
+    .com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico))
+    .com_circuitos(circuito(), juiz);
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEvidencia));
+    assert!(e.erro.unwrap().contains("não vale sem juiz"));
+}
+
 #[tokio::test]
 async fn conclusao_com_evidencia_passa_de_primeira() {
     let c = Roteiro::com(vec![

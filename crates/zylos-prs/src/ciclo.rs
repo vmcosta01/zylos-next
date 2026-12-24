@@ -1432,7 +1432,12 @@ async fn revisar_lote(
             }
         }
     }
-    let pedido = revisao_lote::montar_pedido(&itens, &mapa, &lote[0].base, conteudos);
+    let mut pedido = revisao_lote::montar_pedido(&itens, &mapa, &lote[0].base, conteudos);
+    // Os achados viram comentário público: vale a lista geral, lida da base.
+    pedido.proibidos = repo
+        .contexto_revisao(&lote[0])
+        .and_then(|(base, _, _)| repo.ler_no_commit(&base, revisao::PROIBIDOS))
+        .unwrap_or_default();
     let achados =
         match revisao_lote::revisar(rev, &pedido, estado, cfg.teto_dia_usd, &dia(agora)).await {
             ResultadoLote::SemDefeito => {

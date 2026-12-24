@@ -3757,17 +3757,25 @@ impl Agente {
                 if let (false, false, Some(j)) = (recusa, e.limites.sem_juiz_objetivo, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
-                    // F39.89: juiz doente não é chamado; vale só o piso heurístico, e o
-                    // rastro mostra que o portão estava fechado.
+                    // F39.89: juiz doente não é chamado, e o rastro mostra que o portão estava
+                    // fechado. O piso heurístico só reprova: sem juiz não se conclui (C3).
                     let (v, quem, circ) = match self.circuito_juiz.permite() {
-                        circuito::Permissao::Negar { resta } => (
-                            objetivo::JuizHeuristico::avaliar(&e.tarefa, &texto, &ev),
-                            "heuristico (circuito:juiz aberto)".to_string(),
-                            Some(json!({
-                                "estado": "aberto",
-                                "motivo": circuito::motivo_negado("juiz", resta),
-                            })),
-                        ),
+                        circuito::Permissao::Negar { resta } => {
+                            let motivo = circuito::motivo_negado("juiz", resta);
+                            let mut v = objetivo::JuizHeuristico::avaliar(&e.tarefa, &texto, &ev);
+                            if v.comprovado() {
+                                v = objetivo::Veredito::SemEvidencia {
+                                    motivo: format!(
+                                        "juiz fora do ar ({motivo}); a conclusão não vale sem juiz"
+                                    ),
+                                };
+                            }
+                            (
+                                v,
+                                "heuristico (circuito:juiz aberto)".to_string(),
+                                Some(json!({"estado": "aberto", "motivo": motivo})),
+                            )
+                        }
                         _ => {
                             let (v, falhou) = j.julgar_com_falha(&e.tarefa, &texto, &ev).await;
                             let m = if falhou {
