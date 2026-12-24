@@ -844,4 +844,12 @@ mod testes {
         assert_eq!(laudo.defeitos[0].motivo, Motivo::Cortado);
         assert_eq!(laudo.avisos.len(), 1);
     }
+
+    /// Começo igual e assunto diferente não é a pergunta da prova.
+    #[test]
+    fn pergunta_longa_so_parecida_nao_acusada() {
+        let indice = IndiceDaProva::novo(&prova());
+        let outra = "Explique como funciona a fotossíntese artificial usada em painéis solares";
+        assert_eq!(indice.procurar(outra), None);
+    }
 }
