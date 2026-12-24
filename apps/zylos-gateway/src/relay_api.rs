@@ -18,6 +18,7 @@
 //! vence depois de 30 dias sem uso (cada uso só atualiza `last_seen`). Banco:
 //! `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`; `:memory:` nos testes).
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -117,6 +118,10 @@ pub struct RelayDevice {
     /// Controle ligado agora; a rota GET devices preenche (aqui fica falso).
     #[serde(default)]
     pub controle_ligado: bool,
+    /// Já conectou de um endereço da internet desde que o gateway abriu (SEGURANCA E6); a
+    /// rota GET devices preenche (aqui fica falso).
+    #[serde(default)]
+    pub origem_publica: bool,
 }
 
 fn papel_leitor() -> String {
@@ -478,6 +483,7 @@ impl RelayStore {
                 travado: false,
                 online: false,
                 controle_ligado: false,
+                origem_publica: false,
             },
             token,
             conferencia,
@@ -575,6 +581,7 @@ impl RelayStore {
                 travado: r.get::<_, i64>(9)? != 0,
                 online: false,
                 controle_ligado: false,
+                origem_publica: false,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -782,6 +789,8 @@ pub struct RelayState {
     pub limite: Arc<LimitePorMinuto<IpAddr>>,
     /// Pedidos por minuto de cada aparelho pareado (SEGURANCA D1).
     pub limite_aparelho: Arc<LimitePorMinuto<String>>,
+    /// Aparelhos que já conectaram de um endereço da internet (SEGURANCA E6).
+    pub origem_publica: Arc<Mutex<HashSet<String>>>,
     /// Com a porta do celular ligada: endereços, impressão do certificado e nome do PC que
     /// vão no QR. Desligada, o QR leva só o código.
     pub qr: Arc<std::sync::RwLock<Option<DadosQr>>>,
@@ -829,6 +838,7 @@ impl RelayState {
             canais: Arc::default(),
             limite: Arc::default(),
             limite_aparelho: Arc::default(),
+            origem_publica: Arc::default(),
             qr: Arc::default(),
             erro_porta: Arc::default(),
         }
@@ -841,6 +851,7 @@ impl RelayState {
             canais: Arc::default(),
             limite: Arc::default(),
             limite_aparelho: Arc::default(),
+            origem_publica: Arc::default(),
             qr: Arc::default(),
             erro_porta: Arc::default(),
         }
@@ -987,10 +998,12 @@ async fn get_devices(
         Ok(mut devices) => {
             // online/controle_ligado vêm do canal aberto agora, não do banco.
             let ligados = st.canais.online(&quem.tenant);
+            let de_fora = st.origem_publica.lock().unwrap_or_else(|p| p.into_inner());
             for d in &mut devices {
                 let ligado = ligados.iter().find(|l| l.id == d.id);
                 d.online = ligado.is_some();
                 d.controle_ligado = ligado.is_some_and(|l| l.controle);
+                d.origem_publica = de_fora.contains(&d.id);
             }
             Json(json!({ "total": devices.len(), "devices": devices })).into_response()
         }

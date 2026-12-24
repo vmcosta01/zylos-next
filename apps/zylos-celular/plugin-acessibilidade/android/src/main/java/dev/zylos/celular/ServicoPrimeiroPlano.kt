@@ -22,12 +22,18 @@ class ServicoPrimeiroPlano : Service() {
     @Volatile
     var aoParar: (() -> Unit)? = null
 
+    /** O Android derruba o app se o serviço for parado antes de mostrar o aviso: parar cedo espera. */
+    @Volatile
+    private var querido = false
+
     private const val PARAR = "dev.zylos.celular.PARAR"
     private const val CANAL = "zylos_controle"
     private const val NOTA = 1
 
     /** Lança se o Android recusar (app em segundo plano). */
     fun ligar(contexto: Context, titulo: String, texto: String) {
+      querido = true
+      ligado = false
       contexto.startForegroundService(
         Intent(contexto, ServicoPrimeiroPlano::class.java)
           .putExtra("titulo", titulo)
@@ -36,7 +42,9 @@ class ServicoPrimeiroPlano : Service() {
     }
 
     fun desligar(contexto: Context) {
-      contexto.stopService(Intent(contexto, ServicoPrimeiroPlano::class.java))
+      querido = false
+      if (ligado) contexto.stopService(Intent(contexto, ServicoPrimeiroPlano::class.java))
+      ligado = false
     }
   }
 
@@ -50,9 +58,10 @@ class ServicoPrimeiroPlano : Service() {
     }
     try {
       mostrar(intent?.getStringExtra("titulo") ?: "", intent?.getStringExtra("texto") ?: "")
-      ligado = true
+      ligado = querido
+      if (!querido) stopSelf()
     } catch (e: RuntimeException) {
-      // Recusado (Android 12 em diante, em segundo plano): sem o serviço, mas sem derrubar o app.
+      // Recusado (Android 12 em diante, em segundo plano).
       stopSelf()
     }
     return START_NOT_STICKY

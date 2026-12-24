@@ -3074,7 +3074,10 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
                 );
             }
         }
-        Perfil::novo(nome, desc, esq, ef).com_tempo_limite(Duration::from_secs(60))
+        // SEGURANCA S6: o que a tela mostra foi escrito por outros (mensagens, páginas).
+        Perfil::novo(nome, desc, esq, ef)
+            .com_conteudo_externo()
+            .com_tempo_limite(Duration::from_secs(60))
     };
     let vazio = json!({"type": "object", "properties": {}, "additionalProperties": false});
     vec![
@@ -3212,6 +3215,14 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tela_vai_como_conteudo_externo() {
+        for f in ferramentas(Dispositivo::novo("adb")) {
+            let p = f.perfil();
+            assert!(p.capacidades.conteudo_externo, "{}", p.nome);
+        }
+    }
 
     /// Aparelho falso que devolve uma tela por leitura e repete a última.
     struct Sequencia(std::sync::Mutex<Vec<Vec<Elemento>>>);

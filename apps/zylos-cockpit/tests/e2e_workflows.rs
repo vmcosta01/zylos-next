@@ -227,6 +227,7 @@ fn test_workflow_phone_relay_session() {
         controle_ligado: false,
         controle_permitido: false,
         travado: false,
+        origem_publica: false,
         papel: "leitor".to_string(),
     };
     let json = serde_json::to_string(&device).unwrap();

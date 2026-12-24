@@ -13,12 +13,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::{
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{header, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -186,6 +186,16 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
                     "limite",
                     "pedidos demais em um minuto; espere um pouco",
                 );
+            }
+            let ip = req
+                .extensions()
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|c| c.0.ip());
+            if let Some(ip) = ip.filter(|ip| !origem_privada(*ip)) {
+                let mut de_fora = st.origem_publica.lock().unwrap_or_else(|p| p.into_inner());
+                if de_fora.insert(a.id.clone()) {
+                    tracing::warn!(target: "auditoria", aparelho = %a.id, %ip, "celular: conexão de endereço da internet");
+                }
             }
             // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
             req.headers_mut().remove(header::AUTHORIZATION);

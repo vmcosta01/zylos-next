@@ -55,6 +55,9 @@ pub struct PairedDevice {
     /// Aprovações travadas por PIN errado no celular.
     #[serde(default)]
     pub travado: bool,
+    /// Já conectou de um endereço da internet: a porta do celular pode estar exposta.
+    #[serde(default)]
+    pub origem_publica: bool,
     /// O que o celular pode fazer no zylos: `leitor`, `aprovador` ou `operador`.
     #[serde(default)]
     pub papel: String,
@@ -505,7 +508,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                 }}
                 <div class="device-list">
                     <For each=move || devices.get()
-                         key=|d| (d.id.clone(), d.estado.clone(), d.online, d.controle_ligado, d.controle_permitido, d.travado, d.papel.clone())
+                         key=|d| (d.id.clone(), d.estado.clone(), d.online, d.controle_ligado, d.controle_permitido, d.travado, d.origem_publica, d.papel.clone())
                          children=move |dev| {
                              let id = dev.id.clone();
                              let last_seen = dev.last_seen;
@@ -577,6 +580,9 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                                  }
                                              }</p>
                                          }
+                                     })}
+                                     {dev.origem_publica.then(|| view! {
+                                         <p role="alert">{crate::t!("Este celular já conectou de um endereço da internet. Se a porta do zylos foi aberta no roteador, feche: fora de casa, use uma VPN.", "This phone has connected from an internet address. If the zylos port was opened on the router, close it: away from home, use a VPN.")}</p>
                                      })}
                                      {dev.travado.then(|| {
                                          let id = dev.id.clone();
@@ -708,6 +714,7 @@ mod tests {
             controle_ligado: false,
             controle_permitido: false,
             travado: false,
+            origem_publica: false,
             papel: "leitor".into(),
         };
         assert_eq!(d.icon(), "\u{1f4f1}");

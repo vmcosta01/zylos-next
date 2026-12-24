@@ -577,6 +577,29 @@ async fn limite_por_aparelho() {
     }
 }
 
+/// SEGURANCA E6: o painel avisa quando um aparelho conecta de endereço da internet.
+#[tokio::test(flavor = "multi_thread")]
+async fn aviso_origem_publica() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    let confirmar = format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar");
+    chamar_pc(&r.principal, pedido(Method::POST, &confirmar, None, None)).await;
+    for (origem, avisa) in [(CELULAR, false), ("8.8.8.8:1", true), (CELULAR, true)] {
+        let mut eu = pedido(Method::GET, "/api/v1/celular/eu", Some(&token), None);
+        eu.extensions_mut()
+            .insert(ConnectInfo(origem.parse::<SocketAddr>().unwrap()));
+        assert_eq!(chamar(&r.celular, eu).await.0, StatusCode::OK);
+        let lista = pedido(
+            Method::GET,
+            "/api/v1/hermes/desktop/relay/devices",
+            None,
+            None,
+        );
+        let (_, v) = chamar_pc(&r.principal, lista).await;
+        assert_eq!(v["devices"][0]["origem_publica"], avisa, "{origem}: {v}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn trocar_identidade_invalida_aparelhos() {
     let r = roteadores().await;

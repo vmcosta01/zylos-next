@@ -67,6 +67,7 @@ fn test_paired_device_serialization_roundtrip() {
         controle_ligado: false,
         controle_permitido: true,
         travado: false,
+        origem_publica: false,
         papel: "aprovador".to_string(),
     };
     let json = serde_json::to_string(&dev).unwrap();
