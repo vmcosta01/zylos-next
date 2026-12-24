@@ -9,7 +9,7 @@
 //!    não são alvo.
 //! 4. O caso nasce com o contrato "isto não pode acontecer de novo" ([`contrato_contra`]) e só
 //!    é aceito se falha no código de agora ([`zylos_regressao::promover`], *fail-to-pass*).
-//! 5. O contrato não pode acusar execuções parecidas que deram certo ([`controles_para`], 70.10);
+//! 5. O contrato não pode acusar execuções parecidas que deram certo (`controles_para`, 70.10);
 //!    se acusa, é estreitado para o erro exato, e sem jeito o caso é descartado.
 //! 6. A assinatura decide, por hash, se o caso vai para o conjunto conhecido
 //!    (`~/.zylos/evolucao/casos`) ou para o separado (`~/.zylos/evolucao/heldout`). O separado

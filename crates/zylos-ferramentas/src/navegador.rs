@@ -1,5 +1,5 @@
 //! Navegador real como ferramentas: `navegador.abrir`, `.ler`, `.retrato`, `.clicar`, `.digitar`,
-//! `.tecla`, `.captura`, `.preencher_codigo` ([`codigo`]) e `.fechar`.
+//! `.tecla`, `.captura`, `.preencher_codigo` (`codigo`) e `.fechar`.
 //!
 //! Um Chrome (ou Edge, ou Chromium) sem janela é aberto na primeira chamada e reaproveitado;
 //! cada execução tem a sua aba. Use quando `web.ler` não basta: página que depende de
