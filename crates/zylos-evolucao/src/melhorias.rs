@@ -467,31 +467,76 @@ pub fn capturas_exigidas() -> Vec<String> {
     v
 }
 
+/// Teto de cada foto do PR.
+const MAX_FOTO: u64 = 5 * 1024 * 1024;
+
+fn e_foto(arquivo: &Path) -> bool {
+    use std::io::Read;
+    let mut inicio = [0u8; 8];
+    std::fs::metadata(arquivo).is_ok_and(|m| m.is_file() && m.len() <= MAX_FOTO)
+        && std::fs::File::open(arquivo).is_ok_and(|mut f| f.read_exact(&mut inicio).is_ok())
+        && inicio == *b"\x89PNG\r\n\x1a\n"
+}
+
+/// D.9: as fotos de [`capturas_exigidas`] que estão em `pasta` e podem ir no PR (PNG de até
+/// 5 MB), com o nome e o caminho. Sem tela no diff = lista vazia.
+pub fn capturas_prontas(caminhos: &[String], pasta: &Path) -> Vec<(String, PathBuf)> {
+    if !caminhos.iter().any(|c| e_tela(c)) {
+        return vec![];
+    }
+    capturas_exigidas()
+        .into_iter()
+        .map(|nome| (nome.clone(), pasta.join(nome)))
+        .filter(|(_, arquivo)| e_foto(arquivo))
+        .collect()
+}
+
 /// D.9: se algum caminho do diff é de tela, devolve as capturas de [`capturas_exigidas`] que
-/// não estão em `pasta` como arquivo não vazio. Sem tela no diff = lista vazia.
+/// não estão entre as [`capturas_prontas`]. Sem tela no diff = lista vazia.
 pub fn capturas_faltando(caminhos: &[String], pasta: &Path) -> Vec<String> {
     if !caminhos.iter().any(|c| e_tela(c)) {
         return vec![];
     }
-    let mut faltando = vec![];
-    for nome in capturas_exigidas() {
-        let arquivo = pasta.join(&nome);
-        let ok = match std::fs::metadata(&arquivo) {
-            Ok(m) => m.is_file() && m.len() > 0,
-            Err(_) => false,
-        };
-        if !ok {
-            faltando.push(nome);
+    let prontas = capturas_prontas(caminhos, pasta);
+    capturas_exigidas()
+        .into_iter()
+        .filter(|nome| !prontas.iter().any(|(p, _)| p == nome))
+        .collect()
+}
+
+/// Tabela com as fotos (`nome`, `link`) lado a lado, antes e depois.
+fn tabela_de_fotos(fotos: &[(String, String)]) -> String {
+    let celula = |quando: &str, onde: &str, tema: &str| {
+        let nome = format!("{quando}-{onde}-{tema}.png");
+        match fotos.iter().find(|(n, _)| *n == nome) {
+            Some((_, link)) => format!("![{quando}, {onde}, {tema}]({link})"),
+            None => "falta".to_string(),
+        }
+    };
+    let mut t = "\n| | Antes | Depois |\n|---|---|---|".to_string();
+    for onde in ["computador", "celular"] {
+        for tema in ["claro", "escuro"] {
+            t.push_str(&format!(
+                "\n| {onde}, tema {tema} | {} | {} |",
+                celula("antes", onde, tema),
+                celula("depois", onde, tema)
+            ));
         }
     }
-    faltando
+    t.push('\n');
+    t
 }
 
 /// Corpo do PR em português simples, para o Victor (que não programa): o que estava errado,
 /// o que muda para ele, de onde veio, e as travas: "Revisão: à parte" ou "Revisão: normal"
-/// conforme `revisao_isolada`, as capturas que faltam (se houver) e a lista de revisões que o
+/// conforme `revisao_isolada`, as `fotos` (nome e link), as que faltam (se houver) e a lista de revisões que o
 /// PR ainda precisa (O5). Termina com a linha `Melhoria: <id>`.
-pub fn corpo_do_pr(m: &Melhoria, revisao_isolada: bool, capturas_que_faltam: &[String]) -> String {
+pub fn corpo_do_pr(
+    m: &Melhoria,
+    revisao_isolada: bool,
+    capturas_que_faltam: &[String],
+    fotos: &[(String, String)],
+) -> String {
     let mut linhas: Vec<String> = vec![
         format!("## {}", m.titulo),
         format!("**O que estava errado:** {}", m.descricao),
@@ -520,6 +565,9 @@ pub fn corpo_do_pr(m: &Melhoria, revisao_isolada: bool, capturas_que_faltam: &[S
     } else {
         "Revisão: normal".to_string()
     });
+    if !fotos.is_empty() {
+        linhas.push(tabela_de_fotos(fotos));
+    }
     if !capturas_que_faltam.is_empty() {
         linhas.push(format!(
             "Faltam as capturas: {}",
@@ -593,7 +641,7 @@ mod testes_t4 {
             if i == 3 {
                 std::fs::write(&caminho, b"").expect("escrever vazio");
             } else {
-                std::fs::write(&caminho, b"png").expect("escrever captura");
+                std::fs::write(&caminho, b"\x89PNG\r\n\x1a\nfoto").expect("escrever captura");
             }
         }
         let v = capturas_faltando(&["apps/zylos-desktop/index.html".to_string()], dir.path());
@@ -632,7 +680,7 @@ mod testes_t5 {
     #[test]
     fn corpo_do_pr_pequeno_sem_capturas() {
         let m = melhoria_exemplo();
-        let corpo = corpo_do_pr(&m, false, &[]);
+        let corpo = corpo_do_pr(&m, false, &[], &[]);
         assert!(corpo.contains("## Erro na lista de contas"), "título");
         assert!(
             corpo.contains("**De onde veio:** o caçador de falhas"),
@@ -653,6 +701,30 @@ mod testes_t5 {
         );
     }
 
+    /// Defeito 132: as fotos estavam na pasta e o PR não as citava.
+    #[test]
+    fn fotos_da_pasta_entram_na_tabela_do_pr() {
+        let dir = tempfile::tempdir().expect("pasta");
+        let css = ["apps/zylos-cockpit/styles.css".to_string()];
+        let gravar = |nome: &str, dados: &[u8]| {
+            std::fs::write(dir.path().join(nome), dados).expect("escrever captura")
+        };
+        gravar("antes-celular-claro.png", b"\x89PNG\r\n\x1a\nfoto");
+        gravar("depois-celular-claro.png", b"texto");
+        let prontas = capturas_prontas(&css, dir.path());
+        assert_eq!(prontas.len(), 1);
+        assert_eq!(capturas_faltando(&css, dir.path()).len(), 7);
+        assert!(capturas_prontas(&["src/a.rs".to_string()], dir.path()).is_empty());
+        let fotos = [(prontas[0].0.clone(), "https://x/a.png".to_string())];
+        let corpo = corpo_do_pr(&melhoria_exemplo(), false, &[], &fotos);
+        assert!(
+            corpo.contains(
+                "| celular, tema claro | ![antes, celular, claro](https://x/a.png) | falta |"
+            ),
+            "{corpo}"
+        );
+    }
+
     #[test]
     fn corpo_do_pr_com_revisao_isolada_e_capturas() {
         let mut m = melhoria_exemplo();
@@ -667,7 +739,7 @@ mod testes_t5 {
             "antes-celular-claro.png".to_string(),
             "depois-celular-escuro.png".to_string(),
         ];
-        let corpo = corpo_do_pr(&m, true, &faltam);
+        let corpo = corpo_do_pr(&m, true, &faltam, &[]);
         assert!(
             corpo.contains("Revisão: à parte, porque mexe em teste que já existia"),
             "linha de revisão à parte"
@@ -1307,7 +1379,7 @@ mod testes_instavel {
         let mut lista = Backlog::default();
         assert!(lista.adicionar(a));
         assert!(!lista.adicionar(b));
-        assert!(corpo_do_pr(&lista.itens[0], false, &[]).contains("teste instável"));
+        assert!(corpo_do_pr(&lista.itens[0], false, &[], &[]).contains("teste instável"));
         assert_ne!(de_teste_instavel("outro", 2, agora).id, lista.itens[0].id);
     }
 }

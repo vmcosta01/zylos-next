@@ -191,6 +191,9 @@ fn trocar_pasta(texto: &str, pasta: &str, apelido: &str) -> String {
     saida + &texto[desde..]
 }
 
+/// Como começa todo arquivo PNG.
+const CABECALHO_PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
 impl GitLocal {
     pub fn novo(repo: impl Into<PathBuf>, comando_teste: Vec<String>) -> Self {
         GitLocal {
@@ -700,21 +703,36 @@ impl GitLocal {
     /// raiz do repositório, conteúdo) num único commit com `mensagem`, e envia (push normal,
     /// nunca forçado). Recusa caminho absoluto, com `..`, vazio, ou dentro de `.git`. Recusa se o
     /// ramo já existir no remoto (não sobrescreve trabalho de ninguém). Devolve o sha do commit.
-    pub fn publicar_ramo(
+    pub fn publicar_ramo<C: AsRef<[u8]>>(
         &self,
         ramo: &str,
-        arquivos: &[(String, String)],
+        arquivos: &[(String, C)],
         mensagem: &str,
     ) -> Result<String, ErroGit> {
         self.publicar_ramo_removendo(ramo, arquivos, &[], mensagem)
     }
 
-    /// Como [`GitLocal::publicar_ramo`], apagando também os caminhos de `remover` (que não
-    /// precisam existir). Usado pelo PR de carimbo (54.11).
-    pub fn publicar_ramo_removendo(
+    /// Publica as fotos de um PR num ramo só delas e devolve o commit, para o link não mudar. Se
+    /// uma tentativa anterior já publicou o ramo, devolve o commit que está lá.
+    pub fn publicar_fotos(
         &self,
         ramo: &str,
-        arquivos: &[(String, String)],
+        fotos: &[(String, Vec<u8>)],
+        mensagem: &str,
+    ) -> Result<String, ErroGit> {
+        if self.ramo_existe(ramo)? {
+            let sha = self.git(&["rev-parse", &self.ref_remota(ramo)])?;
+            return Ok(sha.trim().to_string());
+        }
+        self.publicar_ramo(ramo, fotos, mensagem)
+    }
+
+    /// Como [`GitLocal::publicar_ramo`], apagando também os caminhos de `remover` (que não
+    /// precisam existir). Usado pelo PR de carimbo (54.11).
+    pub fn publicar_ramo_removendo<C: AsRef<[u8]>>(
+        &self,
+        ramo: &str,
+        arquivos: &[(String, C)],
         remover: &[String],
         mensagem: &str,
     ) -> Result<String, ErroGit> {
@@ -760,6 +778,12 @@ impl GitLocal {
             let principal = self.ref_remota(&self.principal);
             let mut achados = Vec::new();
             for (caminho, conteudo) in arquivos {
+                let conteudo = conteudo.as_ref();
+                // Foto não tem linhas para varrer.
+                if conteudo.starts_with(CABECALHO_PNG) {
+                    continue;
+                }
+                let conteudo = String::from_utf8_lossy(conteudo);
                 let antes = self
                     .git(&["show", &format!("{principal}:{caminho}")])
                     .unwrap_or_default();
@@ -1629,6 +1653,30 @@ mod testes_publicar {
     }
 
     #[test]
+    fn fotos_vao_inteiras_num_ramo_so_delas_e_uma_vez_so() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let foto = [CABECALHO_PNG, &[0, 255, 254, 10, 13][..]].concat();
+        let fotos = vec![("docs/fotos-de-pr/m1/antes.png".to_string(), foto.clone())];
+        let sha = gl
+            .publicar_fotos("zylos/m1-fotos", &fotos, "fotos")
+            .expect("publicar");
+        let (c, tamanho) = g(
+            &bare,
+            &[
+                "cat-file",
+                "-s",
+                "zylos/m1-fotos:docs/fotos-de-pr/m1/antes.png",
+            ],
+        );
+        assert_eq!((c, tamanho.trim()), (0, foto.len().to_string().as_str()));
+        let de_novo = gl
+            .publicar_fotos("zylos/m1-fotos", &fotos, "fotos")
+            .expect("publicar de novo");
+        assert_eq!(de_novo, sha);
+    }
+
+    #[test]
     fn cria_ramo_no_remoto_com_arquivo_e_mensagem() {
         let (_dir, bare, _trabalho, clone) = montar();
         let gl = GitLocal::novo(clone, vec![]);
@@ -1741,12 +1789,12 @@ mod testes_publicar {
         assert_eq!(git_t(&trabalho, &["push", "-q", "origin", "master"]).0, 0);
         let gl = GitLocal::novo(clone, vec![]);
         assert!(!gl.ramo_existe("zylos/link").expect("ramo_existe"));
-        let r = gl.publicar_ramo("zylos/link", &[("atalho/x.txt".into(), "x".into())], "m");
+        let r = gl.publicar_ramo("zylos/link", &[("atalho/x.txt".into(), "x")], "m");
         let erro = r.expect_err("devia recusar o link").to_string();
         assert!(erro.contains("link simbólico"), "{erro}");
         let (_, ramos) = g(&bare, &["branch", "--list", "zylos/link"]);
         assert!(ramos.trim().is_empty(), "{ramos}");
-        gl.publicar_ramo("zylos/link", &[("ok.txt".into(), "ok".into())], "m")
+        gl.publicar_ramo("zylos/link", &[("ok.txt".into(), "ok")], "m")
             .expect("publicação boa");
         assert!(gl.ramo_existe("zylos/link").expect("ramo_existe"));
     }
@@ -1757,7 +1805,7 @@ mod testes_publicar {
         let gl = GitLocal::novo(clone, vec![]);
         for ruim in ["a:b", "a b", "a..b", "x.lock", "a~1"] {
             assert!(
-                gl.publicar_ramo(ruim, &[("a.txt".into(), "a".into())], "m")
+                gl.publicar_ramo(ruim, &[("a.txt".into(), "a")], "m")
                     .is_err(),
                 "{ruim}"
             );
@@ -1785,7 +1833,9 @@ mod testes_publicar {
         let (_dir, bare, _trabalho, clone) = montar();
         let gl = GitLocal::novo(clone, vec![]);
         let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
-        assert!(gl.publicar_ramo("zylos/vazia", &[], "nada").is_err());
+        assert!(gl
+            .publicar_ramo::<String>("zylos/vazia", &[], "nada")
+            .is_err());
         assert!(gl.publicar_ramo("", &arquivos, "sem nome").is_err());
         assert!(gl.publicar_ramo("-dash", &arquivos, "traço").is_err());
         let (_, ramos) = g(&bare, &["branch", "--list", "zylos/*"]);

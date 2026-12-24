@@ -223,6 +223,14 @@ impl Github {
         format!("{}/repos/{}/{}/{}", self.api, self.dono, self.repo, caminho)
     }
 
+    /// Endereço de um arquivo num commit, que serve de imagem no corpo do PR.
+    pub fn link_do_arquivo(&self, commit: &str, caminho: &str) -> String {
+        format!(
+            "https://github.com/{}/{}/blob/{commit}/{caminho}?raw=true",
+            self.dono, self.repo
+        )
+    }
+
     fn esconder(&self, t: &str) -> String {
         mascarar(t, std::slice::from_ref(&self.token))
     }
