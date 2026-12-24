@@ -430,16 +430,14 @@ async fn post_reindexar(
         Err(e) => return do_indice(e),
     };
     // Quem foi cortado de novo já ganhou vetores do modelo atual.
-    let n = match r.refeitos {
-        0 => match i.reindexar(&col).await {
-            Ok(n) => n,
-            Err(e) => return do_indice(e),
-        },
-        n => n,
-    };
+    if r.refeitos == 0 {
+        if let Err(e) = i.reindexar(&col).await {
+            return do_indice(e);
+        }
+    }
     Json(json!({
         "colecao": col,
-        "documentos": n,
+        "documentos": r.refeitos + r.em_dia + r.sem_texto.len(),
         "modelo": i.modelo(),
         "refeitos": r.refeitos,
         "sem_texto": r.sem_texto,

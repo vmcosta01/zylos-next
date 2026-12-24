@@ -390,6 +390,10 @@ fn partir_cercado(b: &str, c: &Corte, medir: Medir) -> Vec<String> {
         return soltas(b);
     };
     let abre = linhas[i].trim_end();
+    // Abertura longa demais para repetir em cada parte.
+    if medir(abre) > c.tamanho / 2 {
+        return soltas(b);
+    }
     let fim = linhas[i + 1..]
         .iter()
         .position(|l| fecha(l, cerca))
@@ -586,6 +590,14 @@ mod tests {
     fn com(receita: &str, nome: &str, t: &str) -> Vec<Pedaco> {
         let c = Corte::ler(receita).unwrap();
         cortar(nome, t, &c, &Palavras, Regras::padrao())
+    }
+
+    #[test]
+    fn abertura_de_cerca_enorme_nao_estoura_o_limite() {
+        let t = format!("```{}\nlet a = 1;\nlet b = 2;\n```\n", "x ".repeat(600));
+        for p in com("tokens:100;codigo", "a.md", &t) {
+            assert!(Palavras.contar(&p.texto) <= 100, "{}", p.texto);
+        }
     }
 
     #[test]
