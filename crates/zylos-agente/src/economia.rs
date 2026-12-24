@@ -413,6 +413,16 @@ pub fn encurtar_texto(texto: &str) -> Option<String> {
     Some(format!("{ini}\n{ENCURTADO}\n{fim}"))
 }
 
+/// O texto tem a forma exata de um resultado encurtado por [`encurtar_texto`]?
+pub fn foi_encurtado(texto: &str) -> bool {
+    texto
+        .split_once(&format!("\n{ENCURTADO}\n"))
+        .is_some_and(|(ini, fim)| {
+            ini.chars().count() == MAX_RESULTADO_ANTIGO * 3 / 4
+                && fim.chars().count() == MAX_RESULTADO_ANTIGO / 4
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

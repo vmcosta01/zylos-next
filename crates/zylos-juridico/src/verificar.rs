@@ -226,6 +226,39 @@ impl Acervo {
         self.refs.get(&(id.to_string(), chave.to_string()))
     }
 
+    /// O texto inteiro do artigo que a conferência confirmou.
+    pub fn texto(&self, item: &Item) -> Option<&str> {
+        let norma = self.normas.get(item.norma_id.as_deref()?)?;
+        let chave = normalizar_artigo(item.citacao.artigo.as_deref()?);
+        let texto = variantes_milhar(&chave).iter().find_map(|v| norma.get(v))?;
+        Some(texto)
+    }
+
+    /// Lei sem apelido na tabela, achada pelo número: "Lei 13.966/2019" é a norma `lei-13966`.
+    fn id_pelo_numero(&self, nome: &str) -> Option<String> {
+        let nome = nome.trim().to_lowercase();
+        let depois = nome.strip_prefix("lei")?;
+        let (entre, resto) = depois.split_at(depois.find(|c: char| c.is_ascii_digit())?);
+        // Só a lei federal: "Decreto-Lei" e "Lei Estadual" têm numeração própria.
+        let tipo = match entre
+            .trim()
+            .trim_end_matches(['º', '°', '.', 'o'])
+            .trim_end_matches('n')
+            .trim()
+        {
+            "" | "federal" => "lei",
+            "complementar" | "complementar federal" => "lc",
+            _ => return None,
+        };
+        let numero: String = resto
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .filter(char::is_ascii_digit)
+            .collect();
+        let id = format!("{tipo}-{numero}");
+        self.normas.contains_key(&id).then_some(id)
+    }
+
     /// Acervo montado na memória (testes, ou um acervo vindo de outro lugar).
     pub fn de_memoria(normas: Vec<(&str, Vec<(&str, &str)>)>) -> Self {
         let normas = normas
@@ -318,6 +351,8 @@ pub struct Relatorio {
     pub fora_da_vigencia: usize,
     /// Menções com cara de citação que o extrator não leu: não foram conferidas.
     pub nao_classificadas: Vec<String>,
+    /// Frases que afirmam uma regra de contratos, sociedades ou família que já não vale.
+    pub vencidas: Vec<crate::vencidas::Vencida>,
     pub acervo_degradado: bool,
     pub verbetes: usize,
     pub normas: usize,
@@ -388,7 +423,7 @@ fn veredito_do_artigo(
     ano_fatos: Option<i32>,
 ) -> (Option<String>, Veredito) {
     let bruto = c.norma.as_deref().unwrap_or_default();
-    let Some(id) = resolver_alias(bruto) else {
+    let Some(id) = resolver_alias(bruto).or_else(|| acervo.id_pelo_numero(bruto)) else {
         return (None, fora(format!("norma não reconhecida: \"{bruto}\"")));
     };
     let Some(mapa) = acervo.normas.get(&id) else {
@@ -521,6 +556,7 @@ pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -
         fora_da_vigencia: conta(|v| matches!(v, Veredito::ForaDaVigencia { .. })),
         itens,
         nao_classificadas,
+        vencidas: crate::vencidas::procurar(texto, ano_fatos),
         acervo_degradado: acervo.degradado(),
         verbetes: acervo.total_verbetes(),
         normas: acervo.total_normas(),
@@ -587,6 +623,12 @@ pub fn relatorio_texto(r: &Relatorio) -> String {
         for m in r.nao_classificadas.iter().take(8) {
             out.push_str(&format!("      · \"{m}\"\n"));
         }
+    }
+    for v in &r.vencidas {
+        out.push_str(&format!(
+            "🟠 REGRA VENCIDA: \"{}\"\n   └─ hoje: {} Fonte: {}, conferida em {}.\n",
+            v.trecho, v.hoje, v.fonte, v.conferida_em
+        ));
     }
     if r.confirmadas > 0 {
         out.push_str(
@@ -827,5 +869,23 @@ mod tests {
         assert_eq!(a.linhas_invalidas(), [("cdc.jsonl".to_string(), 2)]);
         assert_eq!(verificar("", &a).linhas_invalidas, 1);
         Ok(())
+    }
+
+    #[test]
+    fn lei_sem_apelido_e_achada_pelo_numero_e_da_o_texto() {
+        let acervo = Acervo::de_memoria(vec![("lei-13966", vec![("2", "Circular em dez dias.")])]);
+        let r = verificar("art. 2º da Lei nº 13.966/2019", &acervo);
+        assert_eq!(r.itens[0].norma_id.as_deref(), Some("lei-13966"));
+        assert_eq!(acervo.texto(&r.itens[0]), Some("Circular em dez dias."));
+        for nome in ["Lei 13.966", "Lei Federal n. 13.966/2019", "lei no 13.966"] {
+            assert!(acervo.id_pelo_numero(nome).is_some(), "{nome}");
+        }
+        for nome in [
+            "Lei Complementar 13.966/2019",
+            "Decreto-Lei 13.966",
+            "Lei Estadual nº 13.966/2010",
+        ] {
+            assert_eq!(acervo.id_pelo_numero(nome), None, "{nome}");
+        }
     }
 }

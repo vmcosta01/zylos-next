@@ -14,10 +14,9 @@
 //! (`/work` nos que montam; `ZYLOS_WORK` no nativo) e o que o código criar lá volta como
 //! artefato (17.9).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -31,6 +30,7 @@ use zylos_sandbox::executor_nativo::ExecutorNativo;
 use zylos_sandbox::executor_wasm::{self, Entrada, ExecutorWasm, OpcoesWasm};
 use zylos_sandbox::executor_wsl::ExecutorWsl;
 
+use crate::arquivos::{conteudo_mudou, retrato, Retrato};
 use crate::{arquivos, corte, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Executores conhecidos, na ordem padrão. `wsl` só entra se pedido (pede aprovação).
@@ -247,30 +247,6 @@ pub async fn diagnostico(op: &OpcoesCodigo) -> Value {
 }
 
 // ------------------------------------------------------------ artefatos (17.9)
-
-type Retrato = BTreeMap<String, (u64, SystemTime)>;
-
-fn retrato(raiz: &Path) -> Retrato {
-    walkdir::WalkDir::new(raiz)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            let rel = e
-                .path()
-                .strip_prefix(raiz)
-                .ok()?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if rel.starts_with(".zylos/") {
-                return None;
-            }
-            let md = e.metadata().ok()?;
-            Some((rel, (md.len(), md.modified().ok()?)))
-        })
-        .collect()
-}
 
 fn artefatos(antes: &Retrato, depois: &Retrato, max: u64) -> Vec<Value> {
     depois
@@ -677,7 +653,8 @@ impl Ferramenta for Executar {
                 None => erro_ferramenta(e),
             },
         })?;
-        let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
+        let depois = retrato(&raiz);
+        let arts = artefatos(&antes, &depois, self.op.max_artefato_bytes);
         let resumo_rede = registros.as_deref().map(rede::resumo).unwrap_or_default();
         Ok(saida_de(&r, &arts, &resumo_rede).com_dados(json!({
             "rede": registros,
@@ -685,6 +662,7 @@ impl Ferramenta for Executar {
             "codigo_saida": r.codigo_saida,
             "linguagem": linguagem.nome(),
             "artefatos": arts,
+            "mudou_arquivos": conteudo_mudou(&antes, &depois),
             "morto": r.morto,
             "falhou": falhou(&r),
             "sessao": sessao,
@@ -859,7 +837,8 @@ impl Ferramenta for ExecutarWasm {
         )
         .await
         .map_err(erro_ferramenta)?;
-        let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
+        let depois = retrato(&raiz);
+        let arts = artefatos(&antes, &depois, self.op.max_artefato_bytes);
         let r = ResultadoExecucao {
             executor: "wasm".into(),
             codigo_saida: s.codigo_saida,
@@ -878,6 +857,7 @@ impl Ferramenta for ExecutarWasm {
             "codigo_saida": r.codigo_saida,
             "retorno": s.retorno,
             "artefatos": arts,
+            "mudou_arquivos": conteudo_mudou(&antes, &depois),
             "morto": r.morto,
             "falhou": falhou(&r),
             "duracao_ms": s.duracao.as_millis() as u64,

@@ -18,6 +18,8 @@
 //!   **apenas crido** (estava no evento a que a declaração se refere), que nunca é gravado:
 //!   é calculado na hora da consulta.
 
+mod quadro;
+
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -327,6 +329,7 @@ impl Caso {
         db.pragma_update(None, "foreign_keys", "ON")?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch(ESQUEMA)?;
+        db.execute_batch(quadro::ESQUEMA)?;
         Ok(Self { db })
     }
 

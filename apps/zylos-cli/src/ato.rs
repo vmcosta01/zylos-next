@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use zylos_juridico::ato::{self, Ato, ErroAto, Secao, Tese};
+use zylos_juridico::normas_levantadas::{afastar, levantar};
 use zylos_juridico::verificar::Acervo;
 
 #[derive(Args)]
@@ -67,6 +68,13 @@ pub enum AcaoAto {
         por: String,
         #[arg(long)]
         nota: String,
+    },
+    /// Levanta uma norma do caso: ela precisa aparecer no documento ou ter --nao-se-aplica com o motivo
+    Norma {
+        /// A citação, com artigo e norma ("art. 186 do Código Civil")
+        citacao: String,
+        #[arg(long, value_name = "MOTIVO")]
+        nao_se_aplica: Option<String>,
     },
     /// Registra uma rodada do contraditório (F66.10): papel juiz ou adversario, o modelo que rodou e cada objeção como "alvo::objeção" (sem objeção = nada a opor)
     Rodada {
@@ -163,6 +171,19 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
         AcaoAto::Conferir { citacao, por, nota } => {
             ato.conferir(&citacao, &por, &nota).map(|_| true)
         }
+        AcaoAto::Norma {
+            citacao,
+            nao_se_aplica,
+        } => {
+            // Aqui só se reconhece a citação; a conferência no acervo é do `pronto`.
+            let sem_acervo = Acervo::de_memoria(Vec::new());
+            match nao_se_aplica {
+                Some(m) => afastar(&mut ato.normas, &citacao, &m, &sem_acervo),
+                None => levantar(&mut ato.normas, &citacao, &sem_acervo),
+            }
+            .map(|_| true)
+            .map_err(ErroAto)
+        }
         AcaoAto::Rodada {
             papel,
             modelo,
@@ -215,6 +236,12 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
                     for d in ato.decisoes.iter().filter(|d| d.questao == q.id) {
                         let marca = if d.corrigida { " (corrigida)" } else { "" };
                         println!("  decisão: {} por {}{marca}", d.resultado, d.por);
+                    }
+                }
+                for n in &ato.normas {
+                    match &n.nao_se_aplica {
+                        Some(m) => println!("norma {}: não se aplica ({m})", n.citacao),
+                        None => println!("norma {}", n.citacao),
                     }
                 }
                 let p = ato.pendencias();

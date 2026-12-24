@@ -6,6 +6,7 @@
 //! - [`protocolo`]: a conferência antes de protocolar, conforme o tipo da peça.
 //! - [`ato`]: o arco do ato judicial (portão do magistrado, cobertura das teses, ancoragem,
 //!   citações e voz) e o manifesto do que falta; [`voz`]: marcas de texto de máquina.
+//! - [`banca`]: a banca de processos fictícios com gabarito, que mede as respostas de um modelo.
 //! - [`exner`]: do grafo de argumentos ao .docx, com o certificado do que foi provado.
 //! - [`audiencia`]: a transcrição de audiência com o whisper.cpp local (marca o que revisar).
 //! - [`caso`]: o caso como grafo (declarações, contradições, quem sabia de quê e desde quando).
@@ -37,6 +38,7 @@ pub mod apoio;
 pub mod ato;
 pub mod audiencia;
 pub mod autos;
+pub mod banca;
 pub mod calendario;
 pub mod caso;
 pub mod cnj;
@@ -46,15 +48,20 @@ pub mod datajud;
 pub mod divisao;
 pub mod djen;
 pub mod djen_parte;
+pub mod estrategia;
 pub mod exner;
 pub mod extrair;
+pub mod fichas;
+pub mod frentes;
 pub mod guarda;
 pub mod hashes;
+pub mod impacto;
 pub mod importar;
 pub mod indice;
 pub mod indice_autos;
 pub mod nfse;
 pub mod normas;
+pub mod normas_levantadas;
 pub mod ordem_teor;
 pub mod prazo_escrito;
 pub mod prazo_teor;
@@ -64,6 +71,7 @@ pub mod prosa;
 pub mod protocolo;
 pub mod prova;
 pub mod tjes;
+pub mod vencidas;
 pub mod verificar;
 pub mod vigencia;
 pub mod voz;

@@ -136,10 +136,18 @@ impl Programas for ProgramasFalsos {
         &self,
         _: &str,
         codigo: &str,
-        _: PathBuf,
+        pasta: PathBuf,
         at: Arc<dyn Atendente>,
     ) -> Result<RelatorioPrograma, String> {
         let v: Value = serde_json::from_str(codigo).map_err(|e| e.to_string())?;
+        // `{"grava": "a.js"}`: escreve direto na pasta de trabalho, sem ferramenta.
+        if let Some(arquivo) = v["grava"].as_str() {
+            std::fs::write(pasta.join(arquivo), "1").map_err(|e| e.to_string())?;
+            return Ok(RelatorioPrograma {
+                valor: Some(json!(null)),
+                ..Default::default()
+            });
+        }
         // `{"paralelo": [...]}`: todas as chamadas de uma vez (o `Promise.all` do programa).
         if let Some(lista) = v["paralelo"].as_array() {
             let rs = futures::future::join_all(
@@ -248,6 +256,33 @@ async fn chamadas_do_programa_viram_passos_filhos() {
     assert!(filhos.iter().all(|f| f.detalhe["pai"] == json!(pai.numero)));
     assert_eq!(filhos[0].detalhe["id_chamada"], json!("p1.1"));
     assert_eq!(e.gasto.chamadas_ferramenta, 3);
+}
+
+/// Aceite de 23/12: três programas que só olhavam o ambiente fizeram o agente rodar testes,
+/// simplificação e poda. Programa só conta como mudança quando muda algum arquivo do projeto.
+#[tokio::test]
+async fn programa_conta_como_mudanca_so_quando_muda_arquivo() {
+    for (codigo, mudou) in [
+        (json!([]), false),
+        (json!([{"nome": "web.eco", "args": {"texto": "a"}}]), false),
+        (json!({"grava": "target/debug/x"}), false),
+        (json!({"grava": "a.js"}), true),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("target/debug")).unwrap();
+        let (r, _) = registro();
+        let codigo = codigo.to_string();
+        let e = Agente::novo(
+            roteiro(vec![programa("javascript", &codigo), texto("pronto")]),
+            r,
+        )
+        .com_pasta_fixa(d.path())
+        .com_programas(Arc::new(ProgramasFalsos))
+        .executar(pedido(), CancellationToken::new())
+        .await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+        assert_eq!(e.pre_parada.mudou, mudou, "{codigo}");
+    }
 }
 
 #[tokio::test]

@@ -19002,7 +19002,9 @@ dependencies = [
  "zylos-ganchos",
  "zylos-grafo-codigo",
  "zylos-juridico",
+ "zylos-juridico-ferramentas",
  "zylos-migracoes",
+ "zylos-minutas",
  "zylos-mods",
  "zylos-pensar",
  "zylos-prs",
@@ -19013,6 +19015,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-skills",
  "zylos-vault",
+ "zylos-word",
 ]
 
 [[package]]
@@ -19530,11 +19533,13 @@ dependencies = [
  "zylos-grafo",
  "zylos-grafo-codigo",
  "zylos-integrations",
+ "zylos-juridico-ferramentas",
  "zylos-live-comm",
  "zylos-mcp-servidor",
  "zylos-memory-sync",
  "zylos-memory-system",
  "zylos-migracoes",
+ "zylos-minutas",
  "zylos-modelo-falso",
  "zylos-mods",
  "zylos-panel",
@@ -19671,6 +19676,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-juridico-ferramentas"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "clap",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-egress",
+ "zylos-ferramentas",
+ "zylos-juridico",
+ "zylos-pensar",
+]
+
+[[package]]
 name = "zylos-live-comm"
 version = "1.0.0"
 dependencies = [
@@ -19793,6 +19817,22 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "zylos-minutas"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-ferramentas",
+ "zylos-juridico",
+ "zylos-word",
 ]
 
 [[package]]
@@ -19961,6 +20001,7 @@ dependencies = [
  "tracing",
  "tract-onnx",
  "zylos-egress",
+ "zylos-word",
 ]
 
 [[package]]
@@ -20260,4 +20301,14 @@ dependencies = [
  "wiremock",
  "zylos-agent-shield",
  "zylos-egress",
+]
+
+[[package]]
+name = "zylos-word"
+version = "1.0.0"
+dependencies = [
+ "quick-xml 0.41.0",
+ "serde",
+ "serde_json",
+ "zip",
 ]

@@ -25,13 +25,14 @@ mod autoinicio;
 mod automatizar;
 mod autos;
 mod avaliar;
+mod banca_juridica;
 mod canais;
 mod caso;
 mod citacoes;
 mod contexto;
+mod contrato;
 mod decisor;
 mod desinstalar;
-mod djen;
 mod djen_parte;
 mod documentos;
 mod doutor;
@@ -46,7 +47,6 @@ mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
-mod jurisprudencia;
 mod login;
 mod lote;
 mod mcp;
@@ -55,12 +55,12 @@ mod mcp_login;
 mod mobile;
 mod mods;
 mod nfse;
+mod peca;
 mod pergunta;
 mod politicas;
 mod portao;
 mod prescricao;
 mod problema;
-mod processo;
 mod provas_juridicas;
 mod prs;
 mod rastrear;
@@ -79,6 +79,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
 use tracing_subscriber::EnvFilter;
+use zylos_juridico_ferramentas::{djen, jurisprudencia, processo};
 
 /// Zylos-Next CLI — manage agents, tasks, and system health from the terminal.
 #[derive(Parser)]
@@ -354,12 +355,16 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Lê, compara, revisa e monta contratos em Word (.docx), sem rede e sem modelo
+    Contrato(contrato::ArgsContrato),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
     Processo(processo::ArgsProcesso),
     /// Busca decisões do TJES com o inteiro teor, por palavra, processo ou período
     Jurisprudencia(jurisprudencia::ArgsJurisprudencia),
     /// Provas de comportamento jurídico (exige/proíbe) sobre respostas de um modelo
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
+    /// Mede respostas de um modelo em processos fictícios com gabarito
+    BancaJuridica(banca_juridica::ArgsBancaJuridica),
     /// Calcula prescrição e decadência do Código Civil a partir de um arquivo de fatos
     Prescricao(prescricao::ArgsPrescricao),
     /// Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
@@ -372,6 +377,8 @@ enum Commands {
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
     Exner(exner::ArgsExner),
+    /// A peça antes e depois: ficha de cada tipo, estratégia, frentes do caso e documento novo (F82)
+    Peca(peca::ArgsPeca),
     /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
     Ato(ato::ArgsAto),
     /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
@@ -506,8 +513,18 @@ const TEMPO_BOT: std::time::Duration = std::time::Duration::from_secs(130);
 
 #[derive(Subcommand)]
 enum ConfigAction {
-    /// Display current effective configuration
-    Show,
+    /// O modelo, o raciocínio e o modo rápido em uso por bot, e de onde veio cada valor
+    Show {
+        /// Só este bot
+        #[arg(long, conflicts_with_all = ["projeto", "conversa"])]
+        bot: Option<String>,
+        /// Uma conversa de projeto (com --conversa)
+        #[arg(long, requires = "conversa")]
+        projeto: Option<String>,
+        /// O número da conversa no projeto
+        #[arg(long, requires = "projeto")]
+        conversa: Option<u64>,
+    },
     /// Validate a config file without applying it
     Validate { path: String },
 }
@@ -566,15 +583,18 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Portao(_)
  | Commands::Decisor(_)
             | Commands::Citacoes(_)
+            | Commands::Contrato(_)
  | Commands::Processo(_)
             | Commands::Jurisprudencia(_)
             | Commands::ProvasJuridicas(_)
+            | Commands::BancaJuridica(_)
             | Commands::Prescricao(_)
             | Commands::Sustenta(_)
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
             | Commands::Audiencia(_)
             | Commands::Exner(_)
+            | Commands::Peca(_)
             | Commands::Ato(_)
             | Commands::Caso(_)
             | Commands::Autos(_)
@@ -612,6 +632,14 @@ fn precisa_gateway(c: &Commands) -> bool {
 /// Windows dá à linha principal (o ACP fechava na hora no CI). Roda numa linha com folga.
 const PILHA_PRINCIPAL: usize = 16 * 1024 * 1024;
 
+/// Mostra o resultado de uma rotina jurídica e sai com o código dela.
+fn sair_com(r: zylos_juridico_ferramentas::Resultado) -> ! {
+    use std::io::Write;
+    print!("{}", r.texto);
+    let _ = std::io::stdout().flush();
+    std::process::exit(r.codigo)
+}
+
 fn main() -> Result<()> {
     std::thread::Builder::new()
         .name("zylos-cli".into())
@@ -638,6 +666,9 @@ async fn principal() -> Result<()> {
         .init();
 
     let mut cli = Cli::parse();
+    // F54.3: os recibos da linha de comando vão para o mesmo livro do gateway.
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    zylos_egress::recibo::instalar_no_primeiro_envio(casa.join(zylos_egress::recibo::ARQUIVO));
     let url_explicita = cli.gateway_url.is_some()
         || std::env::var("ZYLOS_GATEWAY_URL")
             .map(|v| !v.trim().is_empty())
@@ -691,28 +722,31 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json")?,
+        Commands::Contrato(a) => contrato::rodar(a)?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
-        Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::Processo(a) => sair_com(processo::acompanhar(a).await?),
         Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,
         Commands::Sustenta(a) => {
             std::process::exit(sustenta::rodar(a, cli.format == "json").await?)
         }
+        Commands::BancaJuridica(a) => banca_juridica::rodar(a)?,
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
         Commands::Jurisprudencia(a) => {
-            std::process::exit(jurisprudencia::rodar(a, cli.format == "json").await?)
+            sair_com(jurisprudencia::buscar(a, cli.format == "json").await?)
         }
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }
         Commands::Audiencia(a) => audiencia::rodar(a)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
+        Commands::Peca(a) => std::process::exit(peca::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
         Commands::Autos(a) => std::process::exit(autos::rodar(a, cli.format == "json")?),
-        Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
+        Commands::Djen(a) => sair_com(djen::varrer(a).await?),
         Commands::Documentos(a) => documentos::rodar(a, cli.format == "json")?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
@@ -735,7 +769,19 @@ async fn principal() -> Result<()> {
             TaskAction::Cancel { id } => cmd_task_cancel(&client, &gateway_url, &id).await?,
         },
         Commands::Config { action } => match action {
-            ConfigAction::Show => cmd_config_show(&client, &gateway_url).await?,
+            ConfigAction::Show {
+                bot,
+                projeto,
+                conversa,
+            } => {
+                let formatar = if cli.format == "json" {
+                    |v: &Value| v.to_string()
+                } else {
+                    texto_da_configuracao
+                };
+                let caminho = caminho_da_configuracao(bot, projeto, conversa);
+                cmd_provedores(&gateway_url, &caminho, formatar).await?
+            }
             ConfigAction::Validate { path } => cmd_config_validate(&path)?,
         },
         Commands::Soar { action } => match action {
@@ -1418,20 +1464,40 @@ async fn cmd_task_cancel(client: &reqwest::Client, base: &str, id: &str) -> Resu
     handle_response(resp, "execução cancelada").await
 }
 
-async fn cmd_config_show(client: &reqwest::Client, base: &str) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/gateway/health"))
-        .send()
-        .await
-        .context("Cannot reach gateway for config inspection")?;
+fn caminho_da_configuracao(
+    bot: Option<String>,
+    projeto: Option<String>,
+    conversa: Option<u64>,
+) -> String {
+    let filtros = [
+        ("bot", bot),
+        ("projeto", projeto),
+        ("conversa", conversa.map(|c| c.to_string())),
+    ];
+    let filtros = filtros.iter().filter_map(|(k, v)| Some((k, v.as_ref()?)));
+    // Só para codificar os valores: o endereço é trocado pelo do gateway.
+    let url = reqwest::Url::parse_with_params("http://zylos/", filtros);
+    let consulta = url.ok().and_then(|u| u.query().map(str::to_string));
+    format!("configuracao?{}", consulta.unwrap_or_default())
+}
 
-    if resp.status().is_success() {
-        let body: Value = resp.json().await?;
-        println!("{}", serde_json::to_string_pretty(&body)?);
-    } else {
-        println!("Gateway returned HTTP {}", resp.status());
+/// A resposta de `GET /api/v1/configuracao`: um bloco por bot.
+fn texto_da_configuracao(v: &Value) -> String {
+    let bots = v["bots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if bots.is_empty() {
+        return "Nenhum bot instalado.".into();
     }
-    Ok(())
+    bots.iter()
+        .map(|b| {
+            let nome = b["nome"].as_str().unwrap_or("?");
+            let corpo = match b["problema"].as_str() {
+                Some(p) => format!("problema: {p}"),
+                None => b["texto"].as_str().unwrap_or("?").to_string(),
+            };
+            format!("{nome}\n  {}", corpo.replace('\n', "\n  "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn cmd_config_validate(path: &str) -> Result<()> {
@@ -1589,6 +1655,24 @@ fn print_json_or_table(value: &Value, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Aceite de 23/12 (F39.39): o comando só mostrava nome, situação e versão do serviço.
+    #[test]
+    fn config_show_diz_de_onde_veio_cada_valor() {
+        assert_eq!(caminho_da_configuracao(None, None, None), "configuracao?");
+        assert_eq!(
+            caminho_da_configuracao(None, Some("a&b".into()), Some(3)),
+            "configuracao?projeto=a%26b&conversa=3"
+        );
+        let v = serde_json::json!({"bots": [
+            {"nome": "ana", "texto": "modelo: p/m — do bot (bot.toml) (por bot ana)\nrápido: (nenhum definido)"},
+            {"nome": "bia", "problema": "bot.toml ilegível"}
+        ]});
+        assert_eq!(
+            texto_da_configuracao(&v),
+            "ana\n  modelo: p/m — do bot (bot.toml) (por bot ana)\n  rápido: (nenhum definido)\n\nbia\n  problema: bot.toml ilegível"
+        );
+    }
 
     #[test]
     fn erro_mostra_codigo_fixo_e_se_da_para_repetir() {

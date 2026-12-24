@@ -33,6 +33,7 @@ pub mod comandos_api;
 pub mod composio_api;
 pub mod computer_view_api;
 pub mod config;
+mod configuracao_api;
 pub mod contrato_api;
 pub mod coordenador;
 pub mod correcao_api;
@@ -416,6 +417,18 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
     )) {
         tracing::warn!(erro = %e, "web.rastrear recusada");
+    }
+    // F83: ler, comparar, marcar e montar contratos em Word.
+    for f in zylos_minutas::ferramentas::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de contrato recusada");
+        }
+    }
+    // F82.7: citações, prazo, prescrição, fichas, autos, caso e consultas aos tribunais.
+    for f in zylos_juridico_ferramentas::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta jurídica recusada");
+        }
     }
     for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {

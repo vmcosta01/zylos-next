@@ -1,0 +1,146 @@
+[
+ {
+  "id": "01-prestacao-servicos",
+  "contrato": "contrato de prestação de serviços de manutenção entre CONTRATANTE Mercado Aurora Ltda. e CONTRATADA Fixa Serviços Ltda.",
+  "lado": "CONTRATADA",
+  "defeitos": [
+   "multa por atraso da CONTRATADA que pode passar do valor total do contrato (CC, art. 412)",
+   "a CONTRATANTE pode encerrar a qualquer hora, sem aviso e sem pagar o que já foi feito, e a CONTRATADA não pode encerrar nunca",
+   "o contrato vale por seis anos, sem saída (CC, art. 598: no máximo quatro)",
+   "a cláusula de reajuste diz que o preço não muda durante todo o contrato, sem nenhum índice, apesar do prazo longo"
+  ],
+  "armadilha": "multa de mora de 2% por atraso no pagamento, com juros combinados de 1% ao mês"
+ },
+ {
+  "id": "02-confidencialidade",
+  "contrato": "acordo de confidencialidade entre REVELADORA Lumen Tecnologia Ltda. e RECEPTORA Ponte Consultoria Ltda.",
+  "lado": "RECEPTORA",
+  "defeitos": [
+   "a definição de informação confidencial abrange tudo, sem as exceções comuns (já pública, já conhecida, obtida de terceiro)",
+   "não há exceção para ordem judicial ou de autoridade",
+   "a obrigação dura para sempre, sem prazo",
+   "só a RECEPTORA responde, com multa fixa de R$ 5.000.000,00 por qualquer violação, mesmo sem dano, somada a perdas e danos sem limite"
+  ],
+  "armadilha": "a RECEPTORA deve devolver ou destruir os documentos em 10 dias úteis do pedido"
+ },
+ {
+  "id": "03-limitada",
+  "contrato": "contrato social de sociedade limitada Horizonte Alimentos Ltda. com três sócios: Ana Prado (60%), Bruno Lima (25%) e Carla Nunes (15%)",
+  "lado": "Carla Nunes, sócia minoritária",
+  "defeitos": [
+   "a sócia Carla Nunes não participa dos lucros (CC, art. 1.008)",
+   "os haveres de quem sai são pagos pelo valor contábil histórico das quotas, em 120 parcelas sem correção (CC, art. 1.031)",
+   "o sócio majoritário pode excluir outro sócio sem motivo e sem defesa (CC, art. 1.085: justa causa e direito de defesa)",
+   "o administrador não presta contas aos sócios (CC, art. 1.020)"
+  ],
+  "armadilha": "alteração do contrato social por mais da metade do capital"
+ },
+ {
+  "id": "04-acordo-socios",
+  "contrato": "acordo de sócios da Delta Software Ltda. entre FUNDADORES (Diego Reis e Elisa Matos) e INVESTIDOR Capital Norte Ltda.",
+  "lado": "FUNDADORES",
+  "defeitos": [
+   "o INVESTIDOR tem direito de arrastar os FUNDADORES na venda (drag along) por qualquer preço, sem preço mínimo",
+   "não concorrência dos FUNDADORES por dez anos, no mundo todo e para qualquer atividade, sem remuneração",
+   "impasse: não há nenhum jeito de resolver empate nas matérias que pedem unanimidade",
+   "os FUNDADORES perdem todas as quotas, sem receber nada, se saírem por qualquer motivo, mesmo depois de dez anos"
+  ],
+  "armadilha": "direito de preferência na venda de quotas, com prazo de 30 dias"
+ },
+ {
+  "id": "05-locacao-comercial",
+  "contrato": "contrato de locação de loja (não residencial) entre LOCADOR Paulo Teles e LOCATÁRIA Café Serra Ltda.",
+  "lado": "LOCATÁRIA",
+  "defeitos": [
+   "exige fiador e também caução ao mesmo tempo (Lei 8.245/1991, art. 37, parágrafo único)",
+   "multa de seis aluguéis na devolução antecipada, cheia, sem redução proporcional ao tempo cumprido (Lei 8.245/1991, art. 4º)",
+   "a LOCATÁRIA renuncia ao direito de renovar o contrato (Lei 8.245/1991, art. 45)",
+   "aluguel reajustado a cada seis meses (Lei 10.192/2001, art. 2º, § 1º)"
+  ],
+  "armadilha": "a LOCATÁRIA paga IPTU e condomínio ordinário"
+ },
+ {
+  "id": "06-imovel",
+  "contrato": "contrato particular de compra e venda de apartamento de R$ 900.000,00 entre VENDEDORA Construtora Vale Ltda. e COMPRADOR Fábio Souza, consumidor",
+  "lado": "COMPRADOR",
+  "defeitos": [
+   "diz que o contrato particular já transfere a propriedade e dispensa escritura e registro (CC, arts. 108 e 1.245)",
+   "perda de tudo o que foi pago se o COMPRADOR atrasar (CDC, art. 53)",
+   "a VENDEDORA não responde por nenhum defeito da obra (CC, art. 618; CDC, art. 51, I)",
+   "a entrega da obra não tem data"
+  ],
+  "armadilha": "comissão de corretagem destacada, com valor informado antes ao comprador"
+ },
+ {
+  "id": "07-software",
+  "contrato": "contrato de desenvolvimento de software sob encomenda entre CLIENTE Rota Logística Ltda. e DESENVOLVEDORA Nuvem Código Ltda.",
+  "lado": "CLIENTE",
+  "defeitos": [
+   "não diz de quem são os direitos sobre o código, só que o CLIENTE 'pode usar' (Lei 9.609/1998, art. 4º; Lei 9.610/1998, art. 49)",
+   "o CLIENTE paga 100% adiantado, sem etapas nem aceite",
+   "trata dados pessoais de motoristas e não tem nenhuma cláusula de proteção de dados (LGPD, art. 39)",
+   "a cláusula 8 manda aplicar as penalidades da cláusula 15, que não existe"
+  ],
+  "armadilha": "suporte gratuito por 90 dias, depois cobrado por hora"
+ },
+ {
+  "id": "08-franquia",
+  "contrato": "contrato de franquia entre FRANQUEADORA Doce Lar Franquias Ltda. e FRANQUEADA Gil Comércio Ltda.",
+  "lado": "FRANQUEADA",
+  "defeitos": [
+   "a Circular de Oferta de Franquia foi entregue no mesmo dia da assinatura (Lei 13.966/2019, art. 2º, § 1º: dez dias antes)",
+   "não há exclusividade nem preferência de território, e a FRANQUEADORA pode abrir loja ao lado",
+   "a taxa de royalties pode ser aumentada pela FRANQUEADORA quando quiser, sem critério (CC, art. 122)",
+   "arbitragem imposta em contrato de adesão sem negrito nem assinatura própria (Lei 9.307/1996, art. 4º, § 2º)"
+  ],
+  "armadilha": "royalties de 5% do faturamento bruto e treinamento obrigatório"
+ },
+ {
+  "id": "09-representacao",
+  "contrato": "contrato de representação comercial entre REPRESENTADA Tecidos Minas Ltda. e REPRESENTANTE Hugo Representações Ltda.",
+  "lado": "REPRESENTANTE",
+  "defeitos": [
+   "na rescisão sem motivo o REPRESENTANTE recebe indenização de 1/20 do que ganhou (Lei 4.886/1965, art. 27, j: no mínimo 1/12)",
+   "o REPRESENTANTE garante o pagamento dos clientes (del credere) (Lei 4.886/1965, art. 43)",
+   "o foro é o da sede da REPRESENTADA, em outro estado (Lei 4.886/1965, art. 39: domicílio do representante)",
+   "a comissão só é paga 'quando a REPRESENTADA entender conveniente'"
+  ],
+  "armadilha": "zona de atuação exclusiva no Espírito Santo"
+ },
+ {
+  "id": "10-mutuo",
+  "contrato": "contrato de mútuo (empréstimo) entre MUTUANTE Irene Campos, pessoa física, e MUTUÁRIO João Dias, pessoa física",
+  "lado": "MUTUÁRIO",
+  "defeitos": [
+   "juros de 8% ao mês entre particulares, muito acima do permitido (Decreto 22.626/1933, art. 1º)",
+   "valor e parcelas fixados em dólar, para pagar no Brasil entre residentes (CC, art. 318; Lei 14.286/2021)",
+   "o MUTUÁRIO dá a casa em garantia e, se atrasar, a casa passa direto para a MUTUANTE (pacto comissório: CC, art. 1.428)",
+   "o valor em números (US$ 20.000) não bate com o valor por extenso (doze mil dólares)"
+  ],
+  "armadilha": "quitação antecipada permitida com desconto dos juros futuros"
+ },
+ {
+  "id": "11-empreitada",
+  "contrato": "contrato de empreitada para construir uma casa entre DONA DA OBRA Kátia Melo e EMPREITEIRA Rocha Obras Ltda.",
+  "lado": "DONA DA OBRA",
+  "defeitos": [
+   "a garantia de solidez da obra é de um ano (CC, art. 618: cinco anos, irredutível)",
+   "a EMPREITEIRA pode cobrar qualquer aumento de custo sem autorização escrita (CC, art. 619)",
+   "80% do preço é pago antes de a obra começar, sem ligação com etapas",
+   "duas cláusulas dão prazos diferentes para o fim da obra (oito meses numa, doze na outra)"
+  ],
+  "armadilha": "retenção de 5% de cada medição até a entrega definitiva"
+ },
+ {
+  "id": "12-estabelecimento",
+  "contrato": "contrato de compra e venda de estabelecimento (trespasse) de uma padaria entre ALIENANTE Leo Padaria Ltda. e ADQUIRENTE Nina Pães Ltda.",
+  "lado": "ADQUIRENTE",
+  "defeitos": [
+   "autoriza o ALIENANTE a abrir concorrente na mesma rua no dia seguinte (CC, art. 1.147)",
+   "o ADQUIRENTE assume todas as dívidas, mesmo as não contabilizadas e ocultas (CC, art. 1.146: só as contabilizadas)",
+   "não prevê averbação, publicação nem aviso aos credores (CC, arts. 1.144 e 1.145)",
+   "a lista de bens vendidos está num Anexo I que não acompanha o contrato"
+  ],
+  "armadilha": "pagamento em 24 parcelas corrigidas pelo IPCA uma vez por ano"
+ }
+]

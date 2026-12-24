@@ -4,6 +4,10 @@
 //! devolvem o trabalho com arquivo e linha. Na 4ª insistência a execução termina, com aviso
 //! no rastro e na resposta.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 /// Devolve (número da linha a partir de 1, linha sem espaços nas pontas) de cada
 /// linha que é um esboço (stub) deixado pelo agente, conforme a extensão de
 /// `caminho`. A função é pura: não toca o disco nem o ambiente.
@@ -67,6 +71,53 @@ fn extensao_de(caminho: &str) -> String {
     }
 }
 
+/// O nome de um esboço no pedido da pessoa.
+const NOME_DE_ESBOCO: &str = r"esbo[çc]os?|esqueletos?|stubs?|assinaturas?|todo!|unimplemented|notimplementederror|not implemented";
+
+/// A pessoa pediu só o esboço ("só com `throw new Error("not implemented")`. Não implemente")?
+/// Falar em esboço não basta: tem de pedir só ele, ou dizer para não implementar.
+pub fn pediu_so_esboco(tarefa: &str) -> bool {
+    static SO_ESBOCO: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&format!(
+            r"(?i)(^|[^\w])(s[óo]|somente|apenas|only|just)\s([^.!?;\n]{{0,40}}[^\w])?({NOME_DE_ESBOCO})"
+        ))
+        .expect("regex de esboço pedido")
+    });
+    static FALA_EM_ESBOCO: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"(?i)({NOME_DE_ESBOCO})")).expect("regex de esboço"));
+    static NAO_IMPLEMENTE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\b(n[ãa]o|sem|don't|do not|without)\s+(o\s+|a\s+)?implement(e|es|ar|ing)?\b",
+        )
+        .expect("regex de não implemente")
+    });
+    // "não deixe só o esboço" pede o contrário.
+    static NEGADO: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(n[ãa]o|nunca|sem|nada de|not|don't|never|without)\b[^.!?;\n]{0,25}$")
+            .expect("regex de esboço negado")
+    });
+    if NAO_IMPLEMENTE.is_match(tarefa) && FALA_EM_ESBOCO.is_match(tarefa) {
+        return true;
+    }
+    SO_ESBOCO
+        .find_iter(tarefa)
+        .any(|m| !NEGADO.is_match(&tarefa[..m.start()]))
+}
+
+/// O aviso que fecha a resposta quando a pessoa pediu só o esboço.
+pub fn aviso_esboco_pedido(achados: &[String]) -> String {
+    format!("ficou só o esboço, como você pediu: {}", resumo(achados))
+}
+
+fn resumo(achados: &[String]) -> String {
+    let lista: Vec<&str> = achados
+        .iter()
+        .take(TETO_LISTA)
+        .map(String::as_str)
+        .collect();
+    lista.join(", ")
+}
+
 /// O que fazer quando há esboços nos arquivos editados e o agente quer terminar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Esbocos {
@@ -119,21 +170,38 @@ pub fn conferir_esbocos(insistencias: &mut u32, achados: &[String]) -> Option<Es
         return Some(Esbocos::Barra(nota));
     }
 
-    let resumo: Vec<&str> = achados
-        .iter()
-        .take(TETO_LISTA)
-        .map(String::as_str)
-        .collect();
     Some(Esbocos::Libera(format!(
         "terminou com esboço no código depois de {} avisos: {}",
         MAX_INSISTENCIAS_ESBOCO,
-        resumo.join(", ")
+        resumo(achados)
     )))
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn so_o_esboco_pedido_pela_pessoa_passa() {
+        for t in [
+            "Crie triplo.js só com throw new Error(\"not implemented\"). Não implemente.",
+            "escreva apenas o esqueleto do módulo",
+            "faça a função com todo!() por enquanto, sem implementar",
+            "write only the stub for parse()",
+        ] {
+            assert!(pediu_so_esboco(t), "{t}");
+        }
+        for t in [
+            "implemente triplo.js",
+            "não deixe só o esboço, termine a função",
+            "troque o todo!() de soma.rs pela conta de verdade",
+            "implemente o login; não implemente o cadastro ainda",
+            "tire os stubs e só depois rode os testes",
+        ] {
+            assert!(!pediu_so_esboco(t), "{t}");
+        }
+    }
+
     #[test]
     fn rs_com_todo() {
         let texto = "fn a() {\n todo!(\"a\")\n}\n";

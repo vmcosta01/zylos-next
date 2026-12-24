@@ -7,9 +7,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
-use std::path::PathBuf;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -132,7 +132,15 @@ pub trait Livro: Send {
     fn gravar(&mut self, r: &Recibo) -> Result<(), String>;
     /// (seq, hash) do último recibo gravado, se houver.
     fn ultimo(&self) -> Option<(u64, String)>;
+    /// Garante que ninguém mais grava entre ler o último recibo e gravar o próximo. O arquivo
+    /// devolvido é a trava, solta quando sai de escopo. `None` = livro só deste processo.
+    fn reservar(&mut self) -> Result<Option<File>, String> {
+        Ok(None)
+    }
 }
+
+/// Nome do arquivo dos recibos na pasta de dados do zylos.
+pub const ARQUIVO: &str = "recibos-saida.jsonl";
 
 #[derive(Default)]
 pub struct LivroMemoria {
@@ -150,11 +158,14 @@ impl Livro for LivroMemoria {
     }
 }
 
+/// Livro em disco, que o gateway e a linha de comando dividem (ver [`Livro::reservar`]).
 #[derive(Debug)]
 pub struct LivroArquivo {
     caminho: PathBuf,
     ultimo_seq: u64,
     ultimo_hash: String,
+    /// Até onde do arquivo este processo já leu ou gravou.
+    lido: u64,
 }
 
 impl LivroArquivo {
@@ -168,24 +179,48 @@ impl LivroArquivo {
                 fs::create_dir_all(pai).map_err(|e| format!("nao criou pasta {:?}: {e}", pai))?;
             }
         }
-        let recibos = if caminho.exists() {
-            let texto =
-                fs::read_to_string(&caminho).map_err(|e| format!("nao leu {:?}: {e}", caminho))?;
-            ler_jsonl(&texto)?
-        } else {
-            Vec::new()
-        };
-        verificar_cadeia(&recibos)?;
-        let (ultimo_seq, ultimo_hash) = recibos
-            .last()
-            .map(|r| (r.seq, r.hash.clone()))
-            .unwrap_or((0, String::new()));
-        Ok(Self {
+        let mut livro = Self {
             caminho,
-            ultimo_seq,
-            ultimo_hash,
-        })
+            ultimo_seq: 0,
+            ultimo_hash: "0".repeat(64),
+            lido: 0,
+        };
+        livro.reservar()?;
+        Ok(livro)
     }
+
+    /// Lê e confere o que outro processo gravou desde a última vez. Só com a trava na mão.
+    fn atualizar(&mut self) -> Result<(), String> {
+        let tamanho = match fs::metadata(&self.caminho) {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(format!("nao leu {:?}: {e}", self.caminho)),
+        };
+        if tamanho < self.lido {
+            return Err(format!("{:?} encolheu: recibos apagados", self.caminho));
+        }
+        if tamanho == self.lido {
+            return Ok(());
+        }
+        let texto = ler_desde(&self.caminho, self.lido)
+            .map_err(|e| format!("nao leu {:?}: {e}", self.caminho))?;
+        let novos = ler_jsonl(&texto)?;
+        continuar_cadeia(&self.ultimo_hash, &novos)?;
+        if let Some(r) = novos.last() {
+            self.ultimo_seq = r.seq;
+            self.ultimo_hash = r.hash.clone();
+        }
+        self.lido += texto.len() as u64;
+        Ok(())
+    }
+}
+
+fn ler_desde(caminho: &Path, inicio: u64) -> std::io::Result<String> {
+    let mut f = File::open(caminho)?;
+    f.seek(SeekFrom::Start(inicio))?;
+    let mut texto = String::new();
+    f.read_to_string(&mut texto)?;
+    Ok(texto)
 }
 
 impl Livro for LivroArquivo {
@@ -203,7 +238,27 @@ impl Livro for LivroArquivo {
             .map_err(|e| format!("sync falhou em {:?}: {e}", self.caminho))?;
         self.ultimo_seq = r.seq;
         self.ultimo_hash = r.hash.clone();
+        self.lido += linha.len() as u64;
         Ok(())
+    }
+
+    fn reservar(&mut self) -> Result<Option<File>, String> {
+        let mut nome = self.caminho.clone().into_os_string();
+        nome.push(".trava");
+        // `write`, não `append`: o Windows nega a trava em arquivo aberto só para acrescentar.
+        let trava = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&nome)
+            .and_then(|f| match f.lock() {
+                // Disco sem trava (algumas pastas de rede): segue como antes, sem dividir.
+                Err(e) if e.kind() != std::io::ErrorKind::Unsupported => Err(e),
+                _ => Ok(f),
+            })
+            .map_err(|e| format!("nao travou {nome:?}: {e}"))?;
+        self.atualizar()?;
+        Ok(Some(trava))
     }
 
     fn ultimo(&self) -> Option<(u64, String)> {
@@ -235,29 +290,26 @@ pub fn ler_jsonl(texto: &str) -> Result<Vec<Recibo>, String> {
 }
 
 /// Valida a cadeia de recibos: o `anterior` de cada recibo deve bater com o
-/// `hash` do recibo imediatamente anterior. Devolve `Err` apontando o `seq`
-/// que quebrou.
+/// `hash` do recibo imediatamente anterior (64 zeros no primeiro). Devolve
+/// `Err` apontando o `seq` que quebrou.
 pub fn verificar_cadeia(recibos: &[Recibo]) -> Result<(), String> {
-    for (i, r) in recibos.iter().enumerate() {
+    continuar_cadeia(&"0".repeat(64), recibos)
+}
+
+/// Como [`verificar_cadeia`], para recibos que vêm depois do que tem o hash `ultimo`.
+fn continuar_cadeia(ultimo: &str, recibos: &[Recibo]) -> Result<(), String> {
+    let mut esperado = ultimo;
+    for r in recibos {
         if !r.confere() {
             return Err(format!("recibo seq {} falhou no proprio hash", r.seq));
         }
-        if i == 0 {
-            if r.anterior != "0".repeat(64) {
-                return Err(format!(
-                    "recibo seq {} (o primeiro) tem anterior diferente de 64 zeros",
-                    r.seq
-                ));
-            }
-        } else {
-            let esperado = &recibos[i - 1].hash;
-            if r.anterior != *esperado {
-                return Err(format!(
-                    "cadeia quebrada no recibo seq {}: anterior '{}' nao bate com hash '{}' do recibo anterior",
-                    r.seq, r.anterior, esperado
-                ));
-            }
+        if r.anterior != esperado {
+            return Err(format!(
+                "cadeia quebrada no recibo seq {}: anterior '{}' nao bate com hash '{}' do recibo anterior",
+                r.seq, r.anterior, esperado
+            ));
         }
+        esperado = &r.hash;
     }
     Ok(())
 }
@@ -302,6 +354,8 @@ pub fn antes_de_enviar(
         }
     }
 
+    // Segura a trava até o fim da função: o recibo novo aponta para o último do livro.
+    let reserva = livro.reservar();
     let (seq, anterior) = livro
         .ultimo()
         .map(|(s, h)| (s + 1, h))
@@ -323,7 +377,11 @@ pub fn antes_de_enviar(
     };
     recibo.hash = recibo.calcular_hash();
 
-    match livro.gravar(&recibo) {
+    let gravado = match &reserva {
+        Ok(_) => livro.gravar(&recibo),
+        Err(e) => Err(e.clone()),
+    };
+    match gravado {
         Ok(()) => Ok(recibo),
         Err(e) => {
             if destino.tipo.sensivel() {
@@ -346,6 +404,7 @@ pub fn antes_de_enviar(
 // ---------------------------------------------------------------------------
 
 static LIVRO_INSTALADO: OnceLock<Mutex<Box<dyn Livro>>> = OnceLock::new();
+static CAMINHO_DO_LIVRO: OnceLock<PathBuf> = OnceLock::new();
 static LIVRO_MEMORIA_PADRAO: OnceLock<Mutex<LivroMemoria>> = OnceLock::new();
 
 /// Livro que nunca grava: o gateway instala este quando o livro em disco não abre (cadeia
@@ -369,6 +428,19 @@ pub fn instalar(livro: Box<dyn Livro>) -> bool {
     LIVRO_INSTALADO.set(Mutex::new(livro)).is_ok()
 }
 
+/// Como [`instalar`], mas só abre `caminho` no primeiro envio: comando que não envia nada não lê
+/// nem cria o livro. Se ele não abrir, nada sensível sai ([`LivroIndisponivel`]).
+pub fn instalar_no_primeiro_envio(caminho: PathBuf) {
+    let _ = CAMINHO_DO_LIVRO.set(caminho);
+}
+
+fn abrir_ou_bloquear(caminho: &Path) -> Box<dyn Livro> {
+    match LivroArquivo::abrir(caminho) {
+        Ok(livro) => Box::new(livro),
+        Err(e) => Box::new(LivroIndisponivel(e)),
+    }
+}
+
 /// Usa o livro global (ou um `LivroMemoria` interno se nenhum foi
 /// instalado) para registrar uma saída antes do envio.
 pub fn registrar(
@@ -376,6 +448,9 @@ pub fn registrar(
     dados: &[u8],
     consentimento: Consentimento,
 ) -> Result<Recibo, Bloqueio> {
+    if let Some(caminho) = CAMINHO_DO_LIVRO.get() {
+        LIVRO_INSTALADO.get_or_init(|| Mutex::new(abrir_ou_bloquear(caminho)));
+    }
     if let Some(slot) = LIVRO_INSTALADO.get() {
         let mut guarda = slot.lock().unwrap_or_else(|e| e.into_inner());
         antes_de_enviar(&mut **guarda, destino, dados, consentimento)
@@ -564,6 +639,62 @@ mod tests {
             endereco: "https://web".into(),
         };
         let _ = antes_de_enviar(&mut livro, &web, b"x", Consentimento::Nenhum).unwrap();
+    }
+
+    fn caminho_de_teste(nome: &str) -> PathBuf {
+        env::temp_dir().join(format!("zylos-recibos-{}-{nome}.jsonl", std::process::id()))
+    }
+
+    fn gravar_um(livro: &mut LivroArquivo, texto: &str) -> Result<Recibo, Bloqueio> {
+        antes_de_enviar(
+            livro,
+            &Destino::de_url(TipoDestino::Conector, "https://exemplo.com"),
+            texto.as_bytes(),
+            Consentimento::Aprovacao { id: "t".into() },
+        )
+    }
+
+    /// O gateway e a linha de comando gravam no mesmo arquivo: a cadeia continua uma só.
+    #[test]
+    fn dois_livros_no_mesmo_arquivo_formam_uma_cadeia() {
+        let caminho = caminho_de_teste("dividido");
+        let _ = fs::remove_file(&caminho);
+        std::thread::scope(|s| {
+            for quem in ["gateway", "cli"] {
+                let mut livro = LivroArquivo::abrir(&caminho).unwrap();
+                s.spawn(move || {
+                    for i in 0..20 {
+                        gravar_um(&mut livro, &format!("{quem} {i}")).unwrap();
+                    }
+                });
+            }
+        });
+        let recibos = ler_jsonl(&fs::read_to_string(&caminho).unwrap()).unwrap();
+        verificar_cadeia(&recibos).unwrap();
+        let seqs: Vec<u64> = recibos.iter().map(|r| r.seq).collect();
+        assert_eq!(seqs, (1..=40).collect::<Vec<u64>>());
+        let _ = fs::remove_file(&caminho);
+    }
+
+    /// Recibo estranho ou apagado com o livro aberto: o envio sensível não sai.
+    #[test]
+    fn adulteracao_com_o_livro_aberto_bloqueia() {
+        let caminho = caminho_de_teste("adulterado");
+        let _ = fs::remove_file(&caminho);
+        let mut livro = LivroArquivo::abrir(&caminho).unwrap();
+        let primeiro = gravar_um(&mut livro, "a").unwrap();
+        let intacto = fs::read_to_string(&caminho).unwrap();
+
+        let mut falso = primeiro;
+        falso.seq = 2;
+        falso.hash = falso.calcular_hash();
+        let linha = serde_json::to_string(&falso).unwrap();
+        for adulterado in [format!("{intacto}{linha}\n"), String::new()] {
+            fs::write(&caminho, adulterado).unwrap();
+            let r = gravar_um(&mut livro, "b");
+            assert!(matches!(r, Err(Bloqueio::NaoGravou(_))), "{r:?}");
+        }
+        let _ = fs::remove_file(&caminho);
     }
 
     /// LivroArquivo em pasta temporária.

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use zylos_juridico::caso::{Caso, Lote};
+use zylos_juridico::impacto;
 
 #[derive(Args)]
 pub struct ArgsCaso {
@@ -28,6 +29,27 @@ pub enum AcaoCaso {
     QuemSabia { declaracao: String },
     /// Desfaz uma aresta (contradição, sabia_de, participação) sem apagá-la
     Invalidar { aresta: i64, motivo: String },
+    /// Mostra as frentes do caso, gravando-as antes se houver arquivo
+    Frentes {
+        /// Arquivo JSON com as frentes a gravar no banco do caso
+        arquivo: Option<PathBuf>,
+        /// Data de referência do quadro; sem ela, usa hoje
+        #[arg(long)]
+        hoje: Option<chrono::NaiveDate>,
+    },
+    /// Mostra quais pontos já analisados voltam para análise
+    Pontos {
+        /// Arquivo JSON com os pontos a gravar no banco do caso
+        arquivo: Option<PathBuf>,
+    },
+    /// Reabre só o que o documento muda nos pontos já analisados
+    Impacto {
+        /// Documento a analisar
+        documento: PathBuf,
+        /// Resposta do modelo com as marcas; sem ela, mostra o pedido
+        #[arg(long)]
+        resposta: Option<PathBuf>,
+    },
     /// Prazo de guarda do caso: define, mostra o que venceu, apaga o vencido ou apaga tudo agora
     Guarda {
         /// A pasta do caso
@@ -146,6 +168,57 @@ pub fn rodar(a: ArgsCaso, json: bool) -> Result<i32> {
                     println!("apenas crido (estava no evento, sem confirmação): {p}");
                 }
             }
+        }
+        AcaoCaso::Frentes { arquivo, hoje } => {
+            if let Some(arquivo) = arquivo {
+                let f: Vec<zylos_juridico::frentes::Frente> = crate::peca::ler_json(&arquivo)?;
+                caso.gravar_frentes(&f)?;
+            }
+            let f = caso.frentes()?;
+            return crate::peca::mostrar_frentes(&f, hoje, json);
+        }
+        AcaoCaso::Pontos { arquivo } => {
+            if let Some(arquivo) = arquivo {
+                let p: Vec<impacto::Ponto> = crate::peca::ler_json(&arquivo)?;
+                caso.gravar_pontos(&p)?;
+            }
+            let p = caso.pontos()?;
+            let refazer = caso.a_refazer()?;
+            return crate::peca::mostrar_refazer(&refazer, p.len(), json);
+        }
+        AcaoCaso::Impacto {
+            documento,
+            resposta,
+        } => {
+            let documento = crate::peca::ler(&documento)?;
+            if caso.documento_visto(&documento)? {
+                if json {
+                    println!("[]");
+                } else {
+                    println!("documento já analisado: não reabre mais nada");
+                }
+                return Ok(0);
+            }
+            let Some(resposta) = resposta else {
+                let p = caso.pontos()?;
+                println!("{}", impacto::pedido(&p, &documento));
+                return Ok(0);
+            };
+            let marcas = match impacto::ler_marcas(&crate::peca::ler(&resposta)?) {
+                Ok(m) => m,
+                Err(problema) => {
+                    eprintln!("marcas recusadas: {problema}");
+                    return Ok(1);
+                }
+            };
+            let refazer = match caso.aplicar_documento(&documento, &marcas) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return Ok(1);
+                }
+            };
+            return crate::peca::mostrar_refazer(&refazer, caso.pontos()?.len(), json);
         }
         AcaoCaso::Invalidar { aresta, motivo } => {
             if caso.invalidar(aresta, &motivo)? {
