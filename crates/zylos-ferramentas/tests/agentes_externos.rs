@@ -97,7 +97,7 @@ fn ctx(c: &Cena) -> Contexto {
 #[tokio::test]
 async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
     let c = cena(true);
-    std::env::set_var("ZYLOS_FALSO_ARGS", &c.args);
+    std::env::set_var("CLAUDE_FALSO_ARGS", &c.args);
     let s = c
         .reg
         .chamar(
