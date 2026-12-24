@@ -162,13 +162,13 @@ pub fn do_texto(texto: &str) -> Codigo {
                 && j[3].starts_with(unidade)
         })
     };
-    if limite_de("segundos") {
+    if limite_de("segundo") {
         return Codigo::TempoEsgotado;
     }
-    if t.contains("limite de passos") || limite_de("passos") {
+    if t.contains("limite de passos") || limite_de("passo") {
         return Codigo::LimiteDePassos;
     }
-    if limite_de("tokens") {
+    if limite_de("token") {
         return Codigo::ContextoPerdido;
     }
     if t.contains("mesma chamada") || t.contains("repetição") || t.contains("repeticao") {
@@ -357,6 +357,7 @@ mod testes {
             Codigo::LimiteDePassos
         );
         assert_eq!(do_texto("limite de 30 segundos"), Codigo::TempoEsgotado);
+        assert_eq!(do_texto("parou no limite de 1 passo."), Codigo::LimiteDePassos);
         assert_eq!(
             do_texto("passou do limite de crédito do cliente"),
             Codigo::Desconhecida
