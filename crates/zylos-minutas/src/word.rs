@@ -17,10 +17,10 @@ pub struct Lido {
     pub achados: Vec<String>,
 }
 
-/// O contrato marcado, o limpo e o relatório para uma pessoa.
+/// O contrato no Word e o relatório para uma pessoa.
 pub struct Marcado {
-    pub marcado: Vec<u8>,
-    pub limpo: Vec<u8>,
+    /// O marcado e o limpo; `None` quando nenhuma mudança entrou no Word.
+    pub word: Option<(Vec<u8>, Vec<u8>)>,
     pub relatorio: String,
 }
 
@@ -71,14 +71,8 @@ pub fn marcar(
                 .push(format!("{trecho:?}: ficou fora do Word ({motivo})")),
         }
     }
-    // Sem nenhuma mudança que coubesse, o contrato volta como veio e o relatório diz por quê.
-    let (marcado, limpo) = editado.map_or_else(
-        || (bytes.to_vec(), bytes.to_vec()),
-        |e| (e.marcado, e.limpo),
-    );
     Ok(Marcado {
-        marcado,
-        limpo,
+        word: editado.map(|e| (e.marcado, e.limpo)),
         relatorio: relatorio(&conferida),
     })
 }

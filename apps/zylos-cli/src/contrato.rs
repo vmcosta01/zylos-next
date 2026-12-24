@@ -93,23 +93,34 @@ pub fn rodar(args: ArgsContrato) -> Result<()> {
 
 fn marcar(arquivo: &Path, revisao: &Path, autor: &str, acervo: Option<&Path>) -> Result<()> {
     let revisao = revisao::ler(&texto(revisao)?).map_err(|e| anyhow!(e))?;
+    let tinha_pontos = !revisao.pontos.is_empty();
     let acervo = acervo
         .map(Acervo::carregar)
         .transpose()
         .context("carregando o acervo")?;
     let feito = word::marcar(&bytes(arquivo)?, revisao, acervo.as_ref(), autor)
         .map_err(|e| anyhow!("{}: {e}", arquivo.display()))?;
+    let mut saidas = vec![("-revisao.md", feito.relatorio.as_bytes())];
+    if let Some((marcado, limpo)) = &feito.word {
+        saidas.extend([
+            ("-marcado.docx", marcado.as_slice()),
+            ("-limpo.docx", limpo),
+        ]);
+    }
     let base = arquivo.with_extension("");
-    for (fim, conteudo) in [
-        ("-marcado.docx", feito.marcado.as_slice()),
-        ("-limpo.docx", &feito.limpo),
-        ("-revisao.md", feito.relatorio.as_bytes()),
-    ] {
+    for (fim, conteudo) in saidas {
         let mut nome = base.clone().into_os_string();
         nome.push(fim);
         gravar_novo(Path::new(&nome), conteudo)?;
     }
     println!("{}", feito.relatorio);
+    ensure!(
+        feito.word.is_some() || !tinha_pontos,
+        "nenhuma mudança entrou no Word; o relatório diz por quê"
+    );
+    if feito.word.is_none() {
+        eprintln!("a revisão não tem pontos: não há o que marcar no Word");
+    }
     Ok(())
 }
 

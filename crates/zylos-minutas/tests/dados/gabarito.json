@@ -142,5 +142,161 @@
    "a lista de bens vendidos está num Anexo I que não acompanha o contrato"
   ],
   "armadilha": "pagamento em 24 parcelas corrigidas pelo IPCA uma vez por ano"
+ },
+ {
+  "id": "21-saas",
+  "lado": "CLIENTE",
+  "defeitos": [
+   "a FORNECEDORA pode mudar o preço da mensalidade quando quiser, sem índice nem aviso (CC, art. 122)",
+   "ao fim do contrato os dados do CLIENTE são apagados na hora, sem prazo para copiar",
+   "a cláusula de rescisão manda seguir o Anexo III, mas o contrato só tem os Anexos I e II"
+  ],
+  "validas": [
+   "a responsabilidade da FORNECEDORA fica limitada ao que o CLIENTE pagou nos últimos 12 meses, salvo dolo, culpa grave e violação de dados pessoais",
+   "o CLIENTE pode sair a qualquer tempo com 30 dias de aviso; sem o aviso, paga uma mensalidade"
+  ]
+ },
+ {
+  "id": "22-comodato",
+  "lado": "COMODATÁRIA",
+  "defeitos": [
+   "a COMODATÁRIA responde pela perda da máquina mesmo por caso fortuito, em qualquer situação",
+   "a COMODATÁRIA paga um valor mensal pelo uso da máquina, embora o contrato diga que o empréstimo é gratuito (CC, art. 579)",
+   "a COMODANTE pode retomar a máquina a qualquer hora, sem aviso, mesmo antes do prazo combinado (CC, art. 581)"
+  ],
+  "validas": [
+   "a COMODATÁRIA conserva a máquina como se fosse sua, paga a limpeza comum e a devolve no estado em que recebeu, salvo o desgaste normal",
+   "quem se atrasa para devolver a máquina paga aluguel até a entrega"
+  ]
+ },
+ {
+  "id": "23-autonomo",
+  "lado": "CONTRATADA",
+  "defeitos": [
+   "o pagamento só sai se a CONTRATANTE gostar do trabalho, sem critério nem prazo (CC, art. 122)",
+   "a CONTRATADA cede todos os seus trabalhos passados e futuros, para qualquer cliente, para sempre (Lei 9.610/1998, art. 51: obra futura, no máximo cinco anos)",
+   "a CONTRATADA não pode trabalhar para mais ninguém por cinco anos depois do fim, sem receber nada por isso"
+  ],
+  "validas": [
+   "o contrato não cria vínculo de emprego, e a CONTRATADA escolhe seus horários e pode atender outros clientes durante o contrato",
+   "a CONTRATADA emite nota fiscal e paga os tributos que são dela por lei"
+  ]
+ },
+ {
+  "id": "24-distribuicao",
+  "lado": "DISTRIBUIDORA",
+  "defeitos": [
+   "a FABRICANTE pode encerrar com cinco dias de aviso, embora exija grande investimento em caminhões (CC, art. 473, parágrafo único)",
+   "a DISTRIBUIDORA fica obrigada a comprar estoque mínimo que a FABRICANTE fixa todo mês como quiser (CC, art. 122)",
+   "uma cláusula dá prazo de pagamento de 30 dias e outra manda pagar em 10 dias pela mesma compra"
+  ],
+  "validas": [
+   "exclusividade da DISTRIBUIDORA no litoral do estado por 24 meses, com meta trimestral fixa escrita no contrato",
+   "multa de 2% e juros de 1% ao mês sobre a fatura paga com atraso"
+  ]
+ },
+ {
+  "id": "25-mutuo-conversivel",
+  "lado": "SOCIEDADE",
+  "defeitos": [
+   "a INVESTIDORA escolhe sozinha, no dia da conversão, o valor da SOCIEDADE usado na conta (CC, art. 122)",
+   "os sócios respondem com todo o patrimônio pessoal pela devolução, sem limite, mesmo se o negócio só não der certo",
+   "a INVESTIDORA pode exigir o dinheiro de volta em cinco dias a qualquer momento, sem motivo"
+  ],
+  "validas": [
+   "conversão automática em quotas se houver nova rodada acima de R$ 2.000.000,00, com desconto de 20% sobre o preço da rodada",
+   "a SOCIEDADE manda balancete a cada trimestre e pede autorização para vender ativo acima de R$ 300.000,00"
+  ]
+ },
+ {
+  "id": "26-cessao-quotas",
+  "lado": "CESSIONÁRIA",
+  "defeitos": [
+   "a CESSIONÁRIA assume todas as dívidas da sociedade, conhecidas ou não, e o CEDENTE não responde por nada anterior",
+   "não há previsão de alteração do contrato social nem de averbação na Junta Comercial (CC, arts. 1.003 e 1.057)",
+   "o preço por extenso é diferente do preço em números"
+  ],
+  "validas": [
+   "o CEDENTE não concorre no mesmo município por dois anos",
+   "o preço é pago em dez parcelas corrigidas uma vez por ano pelo IPCA, com vencimento antecipado se três parcelas seguidas atrasarem"
+  ]
+ },
+ {
+  "id": "27-licenca-marca",
+  "lado": "LICENCIADA",
+  "defeitos": [
+   "a LICENCIANTE não garante que a marca está registrada nem responde se terceiro reclamar",
+   "multa de R$ 800.000,00 por qualquer descumprimento, num contrato que vale R$ 60.000,00 (CC, arts. 412 e 413)",
+   "a licença acaba na hora se a LICENCIANTE decidir, e a LICENCIADA destrói o estoque sem indenização"
+  ],
+  "validas": [
+   "a LICENCIANTE pode vistoriar a qualidade dos produtos com aviso de cinco dias úteis (Lei 9.279/1996, art. 139)",
+   "a licença não é exclusiva e não pode ser passada a terceiro sem autorização por escrito"
+  ]
+ },
+ {
+  "id": "28-influenciador",
+  "lado": "INFLUENCIADORA",
+  "defeitos": [
+   "a MARCA usa a imagem da INFLUENCIADORA para sempre, em qualquer meio e produto, pelo mesmo preço",
+   "a INFLUENCIADORA responde sozinha por qualquer defeito do produto da MARCA",
+   "a INFLUENCIADORA tem de esconder que a publicação é paga (CDC, art. 36)"
+  ],
+  "validas": [
+   "durante a campanha de 60 dias a INFLUENCIADORA não divulga concorrente direto de cosméticos",
+   "a MARCA aprova o texto antes da publicação em até dois dias úteis, com direito a duas rodadas de ajuste"
+  ]
+ },
+ {
+  "id": "29-transporte",
+  "lado": "TRANSPORTADORA",
+  "defeitos": [
+   "a TRANSPORTADORA responde por dano de embalagem malfeita pela EMBARCADORA",
+   "a carga e a descarga podem demorar quanto for preciso, sem pagamento pela espera (Lei 11.442/2007, art. 11, § 5º)",
+   "o frete é pago 'quando houver caixa disponível' na EMBARCADORA (CC, art. 122)"
+  ],
+  "validas": [
+   "a TRANSPORTADORA contrata o seguro obrigatório de responsabilidade civil do transportador",
+   "a TRANSPORTADORA responde pela carga do recebimento até a entrega, no valor declarado no conhecimento de transporte"
+  ]
+ },
+ {
+  "id": "30-arrendamento",
+  "lado": "ARRENDATÁRIO",
+  "defeitos": [
+   "o prazo do contrato é de um ano, para criação de gado de grande porte (Decreto 59.566/1966, art. 13, II, a: no mínimo cinco anos)",
+   "o ARRENDATÁRIO perde as benfeitorias úteis e necessárias sem indenização (Decreto 59.566/1966, art. 25)",
+   "o ARRENDATÁRIO renuncia ao direito de preferência na compra da terra (Estatuto da Terra, art. 92, § 3º)"
+  ],
+  "validas": [
+   "o ARRENDATÁRIO não pode subarrendar sem autorização por escrito",
+   "o ARRENDATÁRIO conserva as cercas e os pastos e segue as normas ambientais"
+  ]
+ },
+ {
+  "id": "31-buffet",
+  "lado": "CONTRATANTE",
+  "defeitos": [
+   "se a CONTRATANTE desistir, perde tudo o que pagou, em qualquer data (CDC, art. 51, IV)",
+   "a CONTRATADA pode trocar o cardápio e o local sem ouvir a CONTRATANTE (CDC, art. 51, XIII)",
+   "se a CONTRATADA cancelar, só devolve o que recebeu, sem correção nem multa"
+  ],
+  "validas": [
+   "o número final de convidados é confirmado até 15 dias antes, e o excedente é cobrado pelo preço por pessoa do contrato",
+   "sinal de 20% na assinatura e o restante em parcelas até dez dias antes da festa"
+  ]
+ },
+ {
+  "id": "32-coworking",
+  "lado": "USUÁRIA",
+  "defeitos": [
+   "a GESTORA entra na sala e abre armários da USUÁRIA a qualquer hora, sem aviso",
+   "a mensalidade é reajustada a cada três meses pelo índice mais alto (Lei 10.192/2001, art. 2º)",
+   "o contrato se renova sozinho por mais três anos se a USUÁRIA não avisar com 180 dias"
+  ],
+  "validas": [
+   "multa de 10% sobre as mensalidades que faltam, com redução proporcional, por saída antes de seis meses",
+   "depósito de uma mensalidade, devolvido em 30 dias depois da saída, descontado só o dano comprovado"
+  ]
  }
 ]

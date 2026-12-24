@@ -10,7 +10,7 @@ use zylos_juridico::vencidas::procurar;
 use zylos_juridico::verificar::{verificar, Acervo, Veredito};
 use zylos_word::edicao::{Acao, Pedido};
 
-use crate::revisao::{Ponto, Revisao};
+use crate::revisao::{Ponto, Revisao, Tipo};
 
 /// A revisão depois da conferência, com o que uma pessoa ainda precisa olhar.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -191,13 +191,13 @@ fn ajustar_acao(ponto: &mut Ponto) {
 }
 
 /// As mudanças para marcar no Word. Dois pontos no mesmo trecho: só o primeiro muda o texto, o
-/// segundo comenta.
+/// segundo comenta. A cláusula válida fica só no relatório.
 pub fn pedidos(revisao: &Revisao) -> Vec<Pedido> {
     let mut vistos = HashSet::new();
     revisao
         .pontos
         .iter()
-        .filter(|p| !p.trecho.is_empty())
+        .filter(|p| p.tipo != Tipo::Negociar && !p.trecho.is_empty())
         .map(|p| {
             let acao = if vistos.insert(p.trecho.as_str()) {
                 p.acao
@@ -225,6 +225,22 @@ fn comentario(ponto: &Ponto) -> String {
     texto
 }
 
+const NEGOCIAVEIS: &str = "Cláusulas válidas que dá para negociar (não foram marcadas no Word)";
+
+fn escrever_ponto(saida: &mut String, ponto: &Ponto) {
+    saida.push_str(&format!("{}\n", ponto.problema));
+    for (rotulo, texto) in [
+        ("Hoje diz", &ponto.trecho),
+        ("Sugestão", &ponto.sugestao),
+        ("Segunda opção", &ponto.alternativa),
+        ("Base", &ponto.base),
+    ] {
+        if !texto.trim().is_empty() {
+            saida.push_str(&format!("- {rotulo}: {texto}\n"));
+        }
+    }
+}
+
 /// O relatório para uma pessoa ler, em Markdown.
 pub fn relatorio(c: &Conferida) -> String {
     let mut saida = String::new();
@@ -235,24 +251,26 @@ pub fn relatorio(c: &Conferida) -> String {
     if !c.revisao.resumo.is_empty() {
         saida.push_str(&format!("{}\n", c.revisao.resumo));
     }
-    for (indice, ponto) in c.revisao.pontos.iter().enumerate() {
+    let (negociaveis, problemas): (Vec<&Ponto>, Vec<&Ponto>) = c
+        .revisao
+        .pontos
+        .iter()
+        .partition(|p| p.tipo == Tipo::Negociar);
+    for (indice, ponto) in problemas.into_iter().enumerate() {
         saida.push_str(&format!(
             "\n### {}. Cláusula {}: risco {}\n",
             indice + 1,
             ponto.clausula,
             ponto.risco.nome()
         ));
-        saida.push_str(&format!("{}\n", ponto.problema));
-        for (rotulo, texto) in [
-            ("Hoje diz", &ponto.trecho),
-            ("Sugestão", &ponto.sugestao),
-            ("Segunda opção", &ponto.alternativa),
-            ("Base", &ponto.base),
-        ] {
-            if !texto.trim().is_empty() {
-                saida.push_str(&format!("- {rotulo}: {texto}\n"));
-            }
-        }
+        escrever_ponto(&mut saida, ponto);
+    }
+    if !negociaveis.is_empty() {
+        saida.push_str(&format!("\n## {NEGOCIAVEIS}\n"));
+    }
+    for ponto in negociaveis {
+        saida.push_str(&format!("\n### Cláusula {}\n", ponto.clausula));
+        escrever_ponto(&mut saida, ponto);
     }
     for (titulo, itens) in [
         ("Conferir", &c.avisos),
@@ -279,6 +297,7 @@ mod testes {
         Ponto {
             clausula: "1".into(),
             trecho: trecho.into(),
+            tipo: Tipo::Ilegal,
             risco,
             problema: "pesa.".into(),
             base: String::new(),
@@ -396,6 +415,23 @@ mod testes {
             "{:?}",
             c.avisos
         );
+    }
+
+    #[test]
+    fn clausula_valida_fica_so_no_relatorio() {
+        let mut valida = ponto("vinte por cento", Risco::Alto, Acao::Trocar, "2%");
+        valida.tipo = Tipo::Negociar;
+        let problema = ponto("dez anos", Risco::Baixo, Acao::Trocar, "um ano");
+        let c = conferida(vec![valida, problema], None);
+        let trechos: Vec<_> = pedidos(&c.revisao).into_iter().map(|p| p.trecho).collect();
+        assert_eq!(trechos, ["dez anos"]);
+        let texto = relatorio(&c);
+        let (problemas, negociaveis) = texto.split_once(NEGOCIAVEIS).unwrap();
+        assert!(
+            problemas.contains("### 1. Cláusula 1: risco baixo"),
+            "{texto}"
+        );
+        assert!(negociaveis.contains("Sugestão: 2%"), "{texto}");
     }
 
     #[test]

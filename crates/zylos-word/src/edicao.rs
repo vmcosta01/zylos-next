@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 const DOCUMENTO: &str = "word/document.xml";
 const COMENTARIOS: &str = "word/comments.xml";
 const RELACOES: &str = "word/_rels/document.xml.rels";
+const RELACOES_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const TIPOS: &str = "[Content_Types].xml";
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const TIPO_COMENTARIOS: &str =
@@ -508,6 +509,15 @@ fn comeco(texto: &str) -> String {
     }
 }
 
+/// Uma parte que o pacote ainda não tem, só com a raiz.
+fn parte_nova(raiz: Elemento) -> Xml {
+    let declaracao = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
+    Xml {
+        antes: vec![No::Cru(declaracao.to_string())],
+        raiz,
+    }
+}
+
 /// Junta os comentários novos aos que já havia e, se faltar, cria a parte e a registra.
 fn guardar_comentarios(
     pacote: &mut Pacote,
@@ -518,12 +528,8 @@ fn guardar_comentarios(
         return Ok(());
     }
     let ja_havia = atuais.is_some();
-    let mut parte = atuais.unwrap_or_else(|| Xml {
-        antes: vec![No::Cru(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#.to_string(),
-        )],
-        raiz: Elemento::novo("w:comments").com("xmlns:w", W),
-    });
+    let mut parte =
+        atuais.unwrap_or_else(|| parte_nova(Elemento::novo("w:comments").com("xmlns:w", W)));
     parte
         .raiz
         .filhos
@@ -538,9 +544,10 @@ fn guardar_comentarios(
         .com("ContentType", TIPO_COMENTARIOS);
     tipos.raiz.filhos.push(No::Elemento(tipo));
     pacote.por(TIPOS, escrever(&tipos));
+    // A parte de relações é opcional: sem ela, começa uma vazia.
     let mut relacoes = pacote
         .xml(RELACOES)?
-        .ok_or("falta word/_rels/document.xml.rels")?;
+        .unwrap_or_else(|| parte_nova(Elemento::novo("Relationships").com("xmlns", RELACOES_NS)));
     let relacao = Elemento::novo("Relationship")
         .com("Id", "rIdZylosComentarios")
         .com("Type", RELACAO_COMENTARIOS)
