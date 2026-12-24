@@ -287,7 +287,12 @@ mod tests {
         store.dispatch(ToastVariant::Error, "caiu");
         store.dispatch(ToastVariant::Info, "caiu");
         store.dispatch(ToastVariant::Error, "caiu");
-        let ids: Vec<_> = store.toasts().get_untracked().iter().map(|t| t.id).collect();
+        let ids: Vec<_> = store
+            .toasts()
+            .get_untracked()
+            .iter()
+            .map(|t| t.id)
+            .collect();
         assert_eq!(ids, [2, 3]);
     }
 

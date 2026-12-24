@@ -728,45 +728,35 @@ impl RelayStore {
     /// `authenticate`: estado ativo e dentro do prazo de ociosidade).
     pub fn ativo_por_id(&self, id: &str, now: u64) -> Result<Option<AparelhoAtivo>, RelayError> {
         let c = self.conn();
-        let linha: Option<(String, String, i64, String, String, String, i64, i64)> = c
+        let linha: Option<(String, i64, AparelhoAtivo)> = c
             .query_row(
-                "SELECT name, estado, last_seen, tenant, dono, papeis, aprovacao_travada,
-  controle_permitido
- FROM relay_devices WHERE id =?1",
+                "SELECT estado, last_seen, id, name, tenant, dono, papeis, aprovacao_travada,
+                        controle_permitido
+                 FROM relay_devices WHERE id = ?1",
                 params![id],
                 |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                        r.get(7)?,
-                    ))
+                    let papeis: String = r.get(6)?;
+                    let aparelho = AparelhoAtivo {
+                        id: r.get(2)?,
+                        nome: r.get(3)?,
+                        identidade: Identidade {
+                            tenant: r.get(4)?,
+                            dono: r.get(5)?,
+                            papeis: papeis_efetivos("leitor", &papeis_do_texto(&papeis)),
+                        },
+                        travado: r.get::<_, i64>(7)? != 0,
+                        controle_permitido: r.get::<_, i64>(8)? != 0,
+                    };
+                    Ok((r.get(0)?, r.get(1)?, aparelho))
                 },
             )
             .optional()?;
-        let Some((nome, estado, last_seen, tenant, dono, papeis, travado, controle)) = linha else {
-            return Ok(None);
-        };
-        if EstadoAparelho::do_banco(&estado) != EstadoAparelho::Ativo
-            || (last_seen as u64) + TOKEN_OCIOSO_SECS <= now
-        {
-            return Ok(None);
-        }
-        Ok(Some(AparelhoAtivo {
-            id: id.to_string(),
-            nome,
-            identidade: Identidade {
-                tenant,
-                dono,
-                papeis: papeis_efetivos("leitor", &papeis_do_texto(&papeis)),
-            },
-            travado: travado != 0,
-            controle_permitido: controle != 0,
-        }))
+        Ok(linha
+            .filter(|(estado, visto, _)| {
+                EstadoAparelho::do_banco(estado) == EstadoAparelho::Ativo
+                    && (*visto as u64) + TOKEN_OCIOSO_SECS > now
+            })
+            .map(|(_, _, aparelho)| aparelho))
     }
 
     /// Revoga o aparelho do tenant (o token deixa de valer).

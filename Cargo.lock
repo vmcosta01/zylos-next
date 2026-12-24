@@ -19063,6 +19063,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-celular-e2e"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "zylos-celular-canal",
+ "zylos-celular-nucleo",
+ "zylos-ferramentas",
+ "zylos-gateway",
+ "zylos-live-comm",
+ "zylos-skills",
+]
+
+[[package]]
 name = "zylos-celular-nucleo"
 version = "1.0.0"
 dependencies = [

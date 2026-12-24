@@ -116,9 +116,10 @@ jobs:
           api-level: "34"
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./target/debug/zylos-celular-e2e --apk apk/zylos-celular-x86_64.apk --saida capturas
+          script: ./target/debug/zylos-celular-e2e apk/zylos-celular-x86_64.apk capturas
       - name: Guardar capturas e log do app na falha
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

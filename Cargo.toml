@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "examples",
     "apps/zylos-cli",
+    "apps/zylos-celular/e2e",
     "apps/zylos-celular/nucleo",
     "apps/zylos-celular/plugin-acessibilidade",
     "apps/zylos-celular/src-tauri",

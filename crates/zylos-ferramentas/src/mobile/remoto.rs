@@ -98,7 +98,7 @@ impl AparelhoRemoto {
             .celulares
             .pedir(self.tenant.as_deref(), &self.id, acao, prazo, c)
             .await
-            .map_err(|m| falha(m))?;
+            .map_err(falha)?;
         match desfecho {
             Desfecho::Feito { dados } => Ok(dados),
             Desfecho::Recusado { motivo, detalhe } => Err(falha(format!(
