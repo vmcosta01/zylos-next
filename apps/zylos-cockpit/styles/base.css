@@ -2387,6 +2387,8 @@ body {
 .projeto-reacao-nova { opacity: .4; }
 .projeto-reacao-nova:hover { opacity: 1; }
 .projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
+.cartao-previa { min-width: 0; overflow-wrap: anywhere; }
+.cartao-previa pre { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
 /* F47.11: grade da planilha do projeto. */
 .planilha { margin: .5rem 0; }

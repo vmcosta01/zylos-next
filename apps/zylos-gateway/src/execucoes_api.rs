@@ -1549,6 +1549,10 @@ struct PedidoExecutar {
     /// Entrega declarada (F38.9): arquivos que precisam existir para a execução concluir.
     #[serde(default)]
     entrega: Option<Vec<String>>,
+    /// O texto foi montado por um programa (a CLI resumindo uma pasta), não por uma pessoa: não
+    /// tenta adivinhar o comando ou o fluxo que ele pede.
+    #[serde(default)]
+    texto_pronto: bool,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -4248,7 +4252,11 @@ async fn post_executar(
     // um prompt de servidor ou um comando salvo traz.
     // Sem barra, o pedido em linguagem natural também é reconhecido: o texto da pessoa fica
     // como está e a nota (o que foi entendido + roteiro) vai para o fim do prompt de sistema.
-    let (tarefa, entendido) = crate::fluxos::reconhecer(pedido.tarefa);
+    let (tarefa, entendido) = if pedido.texto_pronto {
+        (pedido.tarefa, None)
+    } else {
+        crate::fluxos::reconhecer(pedido.tarefa)
+    };
     let nota_entendido = entendido
         .as_ref()
         .map(|e| crate::fluxos::nota_de_sistema(e, &tarefa));
@@ -4281,7 +4289,10 @@ async fn post_executar(
     }
     // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
     // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
-    let tarefa = if tarefa.trim_start().starts_with('/') || crate::intencao::desligado() {
+    let tarefa = if pedido.texto_pronto
+        || tarefa.trim_start().starts_with('/')
+        || crate::intencao::desligado()
+    {
         tarefa
     } else {
         let (pasta_bots, bot, tenant) =
