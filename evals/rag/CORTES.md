@@ -26,11 +26,16 @@ Modelo `multilingual-e5-large-q8` com `jina-reranker-v2-base-multilingual-q8`.
 | `tokens:270/40;tabelas` | 60.5% | 85.5% | 0.715 | 4 / 9 | 638 | 855 | não |
 | `caracteres:800/120;tabelas` | 60.5% | 84.0% | 0.701 | 4 / 12 | 635 | 856 | não |
 | `tokens:200/30` | 59.0% | 84.0% | 0.698 | 3 / 11 | 719 | 711 | não |
+| `tokens:200/30;tabelas;vizinho=ambos:40` | 63.0% | 84.0% | 0.723 | 3 / 11 | 733 | 717 | não |
+| `tokens:270/40;tabelas;vizinho=ambos:40` | 61.5% | 82.5% | 0.711 | 3 / 14 | 638 | 839 | não |
+| `tokens:200;tabelas;semantico;vizinho=ambos:40` | 63.0% | 81.5% | 0.713 | 2 / 15 | 751 | 681 | não |
+| `tokens:270;tabelas;semantico` | 57.0% | 78.5% | 0.672 | 1 / 20 | 668 | 805 | não |
 
 **Nenhum venceu: o padrão continua `caracteres:800/120`.** Medir em tokens põe o trecho certo em
-primeiro lugar mais vezes (64,0% contra 58,5%), mas perde no top 5.
+primeiro lugar mais vezes (64,0% contra 58,5%), mas perde no top 5. O corte por assunto é o que mais
+perde: 78,5% a 81,5%.
 
-A perda não vem de trecho partido ao meio: em cada receita acima, pelo menos 199 dos 200 trechos
+A perda não vem de trecho partido ao meio: nas cinco primeiras linhas, pelo menos 199 dos 200 trechos
 anotados estão inteiros em algum pedaço.
 
 ## Só o índice (`ZYLOS_REORDENADOR=nenhum`)
