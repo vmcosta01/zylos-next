@@ -1715,12 +1715,12 @@ mod testes_pendente {
         let mut e = exec_com_skill("local", "c");
         e.estado = zylos_agente::EstadoExecucao::Falhou;
         e.erro = Some("prazo de 30 s estourou\ndetalhe".into());
-        e.resposta = Some("token ghp_0123456789abcdefghijABCDEFGHIJ012345".into());
+        e.resposta = Some("token ghp_abcdefghijklmnopqrstuvwxyz0123456789".into());
         let r = rastro_de(&e);
         assert!(!r.passou);
         assert_eq!(r.grupo, "prazo de ## s estourou");
         assert!(
-            r.log.contains("detalhe") && !r.log.contains("ghp_0123456789"),
+            r.log.contains("detalhe") && !r.log.contains("ghp_abcdef"),
             "{}",
             r.log
         );
