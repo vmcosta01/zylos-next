@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
@@ -30,15 +30,17 @@ impl Hibernavel for FonteNavegador {
             .unwrap_or_default()
             .as_secs() as i64;
 
+        let em_curso = EM_CURSO.lock().ok().and_then(|g| g.clone());
         let mut resultado = Vec::new();
         for instancia in zylos_ferramentas::navegador::todas() {
             for (id, ociosa_s) in instancia.abas().await {
+                let guardas = guardas_da_aba(&id, em_curso.as_ref());
                 resultado.push(InfoSessao {
                     id,
                     ocioso_desde: agora.saturating_sub(ociosa_s as i64),
                     bytes_cache: BYTES_POR_ABA,
                     hibernada: false,
-                    guardas: Guardas::default(),
+                    guardas,
                 });
             }
         }
@@ -55,37 +57,51 @@ impl Hibernavel for FonteNavegador {
     }
 }
 
-static MONITOR: OnceLock<Arc<Monitor>> = OnceLock::new();
-static PARAR_TX: OnceLock<watch::Sender<bool>> = OnceLock::new();
+/// Diz se a execução ainda não terminou: a aba dela não é ociosa, mesmo parada esperando a
+/// pessoa aprovar.
+type EmCurso = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+static EM_CURSO: Mutex<Option<EmCurso>> = Mutex::new(None);
 
-/// Metas do ambiente; o que não vier vale o padrão de [`Metas`]. Antes, sem as variáveis,
-/// tudo virava 0: aba do navegador ociosa há 0 s já hibernava, e a varredura de 10 s fechava
-/// a página entre um `navegador.abrir` e o `navegador.retrato` seguinte (aceite com modelo
-/// real: "nenhuma página aberta" cinco vezes seguidas).
-fn metas_do_ambiente(get: &dyn Fn(&str) -> Option<String>) -> Metas {
+fn guardas_da_aba(id: &str, em_curso: Option<&EmCurso>) -> Guardas {
+    Guardas {
+        turno_ativo: em_curso.is_some_and(|f| f(id)),
+        ..Default::default()
+    }
+}
+
+/// As metas do ambiente; o que não veio (ou não é número) fica no padrão, nunca em zero: com
+/// zero segundos de ociosidade, toda página aberta fechava na varredura seguinte.
+fn metas_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Metas {
+    let numero = |n: &str| ambiente(n).and_then(|v| v.trim().parse::<u64>().ok());
     let padrao = Metas::default();
-    let numero = |nome: &str| get(nome).and_then(|v| v.trim().parse::<u64>().ok());
     Metas {
         ocioso_s: numero("ZYLOS_HIBERNAR_OCIOSO_S").unwrap_or(padrao.ocioso_s),
         sessao_bytes: numero("ZYLOS_META_SESSAO_MB")
-            .map(|mb| mb.saturating_mul(1024 * 1024))
-            .unwrap_or(padrao.sessao_bytes),
+            .map_or(padrao.sessao_bytes, |mb| mb.saturating_mul(1024 * 1024)),
         primeira_tecla_ms: numero("ZYLOS_META_TECLA_MS").unwrap_or(padrao.primeira_tecla_ms),
     }
 }
+
+static MONITOR: OnceLock<Arc<Monitor>> = OnceLock::new();
+static PARAR_TX: OnceLock<watch::Sender<bool>> = OnceLock::new();
 
 /// Obtém ou cria o monitor global com metas vindas do ambiente.
 pub fn monitor() -> Arc<Monitor> {
     MONITOR
         .get_or_init(|| {
-            let metas = metas_do_ambiente(&|k| std::env::var(k).ok());
+            let metas = metas_do_ambiente(&|n| std::env::var(n).ok());
             Arc::new(Monitor::novo(metas).com_fonte(Arc::new(FonteNavegador)))
         })
         .clone()
 }
 
-/// Inicia o ciclo automático de varredura a cada 10 segundos.
-pub fn ligar() {
+/// Inicia o ciclo automático de varredura a cada 10 segundos. `em_curso` diz se a execução
+/// de um id ainda não terminou.
+pub fn ligar(em_curso: impl Fn(&str) -> bool + Send + Sync + 'static) {
+    // O gateway que subiu por último manda: o anterior, no mesmo processo, já acabou.
+    if let Ok(mut g) = EM_CURSO.lock() {
+        *g = Some(Arc::new(em_curso));
+    }
     let (tx, rx) = watch::channel(false);
     let _ = PARAR_TX.set(tx);
     let m = monitor();
@@ -187,16 +203,6 @@ fn percentis(v: &mut [u64]) -> (u64, u64) {
 mod testes {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
-
-    #[test]
-    fn sem_variaveis_vale_o_padrao_e_nao_zero() {
-        let m = metas_do_ambiente(&|_| None);
-        assert_eq!(m, Metas::default());
-        assert_eq!(m.ocioso_s, 300);
-        let m = metas_do_ambiente(&|k| (k == "ZYLOS_HIBERNAR_OCIOSO_S").then(|| "60".into()));
-        assert_eq!(m.ocioso_s, 60);
-        assert_eq!(m.sessao_bytes, Metas::default().sessao_bytes);
-    }
     use zylos_agente::hibernacao::{Guardas, Hibernavel, InfoSessao, Metas, Monitor};
 
     struct FonteFalsa {
@@ -247,6 +253,23 @@ mod testes {
         let varredura = mon.varrer(1000).await;
         assert!(!varredura.hibernadas.is_empty());
         assert!(!fonte.ociosa.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn sem_ajuste_no_ambiente_a_pagina_tem_o_prazo_padrao() {
+        assert_eq!(metas_do_ambiente(&|_| None), Metas::default());
+        assert_eq!(metas_do_ambiente(&|_| Some("abc".into())), Metas::default());
+        let m = metas_do_ambiente(&|n| (n == "ZYLOS_HIBERNAR_OCIOSO_S").then(|| "60".into()));
+        assert_eq!(m.ocioso_s, 60);
+        assert_eq!(m.sessao_bytes, Metas::default().sessao_bytes);
+    }
+
+    #[test]
+    fn aba_de_execucao_em_curso_nao_hiberna() {
+        let em_curso: EmCurso = Arc::new(|id| id == "esperando");
+        assert!(!guardas_da_aba("esperando", Some(&em_curso)).livre());
+        assert!(guardas_da_aba("acabou", Some(&em_curso)).livre());
+        assert!(guardas_da_aba("esperando", None).livre());
     }
 
     #[test]

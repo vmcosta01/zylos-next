@@ -5750,3 +5750,106 @@ async fn entrega_sem_pasta_para_conferir_falha_fechada() {
     a.executar_existente(&mut e, CancellationToken::new()).await;
     assert_eq!(e.motivo_fim, Some(MotivoFim::SemEntrega));
 }
+
+/// Imita `navegador.digitar`: o alvo é um campo de senha.
+struct DigitarSenha {
+    perfil: Perfil,
+    digitado: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl Ferramenta for DigitarSenha {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let t = a["texto"].as_str().unwrap_or_default().to_string();
+        self.digitado.lock().unwrap().push(t);
+        Ok(Saida::texto("Digitei."))
+    }
+    async fn valor_secreto(&self, _: &str, a: &Value) -> Option<String> {
+        (a["seletor"] == "#password").then(|| a["texto"].as_str().unwrap_or_default().into())
+    }
+}
+
+/// F78.7: a senha chega ao campo, mas não fica na execução, nos checkpoints nem nos avisos.
+#[tokio::test]
+async fn senha_digitada_nao_fica_na_execucao_gravada() {
+    const SENHA: &str = "Abrico#7";
+    struct Avisos(Arc<Mutex<Vec<String>>>);
+    #[async_trait]
+    impl zylos_agente::Observador for Avisos {
+        async fn evento(&self, ev: &EventoAgente, e: &zylos_agente::Execucao) {
+            if matches!(ev, EventoAgente::AguardandoAprovacao { .. }) {
+                let mut l = self.0.lock().unwrap();
+                l.push(serde_json::to_string(ev).unwrap());
+                l.push(serde_json::to_string(&e.pedido).unwrap());
+            }
+        }
+    }
+    for aprovar in [true, false] {
+        let digitado = Arc::new(Mutex::new(Vec::new()));
+        let mut r = Registro::com_embutidas();
+        r.registrar(DigitarSenha {
+            perfil: Perfil::novo(
+                "navegador.digitar",
+                "digita",
+                json!({"type":"object","properties":{"seletor":{"type":"string"},"texto":{"type":"string"}}}),
+                Efeito::EscritaExterna,
+            ),
+            digitado: digitado.clone(),
+        })
+        .unwrap();
+        let c = Roteiro::com(vec![
+            chamadas(&[(
+                "s1",
+                "navegador.digitar",
+                json!({"seletor": "#password", "texto": SENHA}),
+            )]),
+            texto(&format!("Entrei com a senha {SENHA}.")),
+        ]);
+        let banco = Arc::new(zylos_agente::duravel::Banco::em_memoria().unwrap());
+        let avisos = Arc::new(Mutex::new(Vec::new()));
+        let a = Agente::novo(c, r)
+            .com_observador(Arc::new(zylos_agente::duravel::Gravador(banco.clone())))
+            .com_observador(Arc::new(Avisos(avisos.clone())));
+        let mut e = a
+            .executar(
+                pedido(&format!("entre no site com a senha {SENHA}")),
+                CancellationToken::new(),
+            )
+            .await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+        assert_eq!(avisos.lock().unwrap().len(), 2);
+        assert!(avisos.lock().unwrap().iter().all(|t| !t.contains(SENHA)));
+        a.retomar(
+            &mut e,
+            Decisao {
+                aprovar,
+                motivo: None,
+                quem: Some("ana".into()),
+                resposta: None,
+                valor_usd: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        let esperado: &[&str] = if aprovar { &[SENHA] } else { &[] };
+        assert_eq!(*digitado.lock().unwrap(), esperado);
+        let tudo = serde_json::to_string(&e).unwrap();
+        assert!(!tudo.contains(SENHA), "{tudo}");
+        assert!(tudo.contains(zylos_ferramentas::VALOR_ESCONDIDO));
+        let gravada = &banco.carregar(1).unwrap()[0].execucao;
+        assert!(!serde_json::to_string(gravada).unwrap().contains(SENHA));
+        for passo in 0..=e.passos.len() as u32 {
+            if let Some(x) = banco.checkpoint(&e.id, passo).unwrap() {
+                assert!(
+                    !serde_json::to_string(&x).unwrap().contains(SENHA),
+                    "passo {passo}"
+                );
+            }
+        }
+    }
+}

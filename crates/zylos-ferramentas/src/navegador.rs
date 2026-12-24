@@ -142,8 +142,11 @@ impl Sessoes {
         self.abas
             .lock()
             .await
-            .get(id)
-            .map(|(a, _)| a.clone())
+            .get_mut(id)
+            .map(|(a, uso)| {
+                *uso = Instant::now();
+                a.clone()
+            })
             .ok_or_else(|| {
                 ErroFerramenta::falhou("nenhuma página aberta; use navegador.abrir antes")
             })
@@ -668,6 +671,20 @@ impl Ferramenta for FerramentaNavegador {
         self.sessoes.risco_do_alvo(id, self.acao, a).await
     }
 
+    async fn valor_secreto(&self, execucao: &str, a: &Value) -> Option<String> {
+        if !matches!(self.acao, Acao::Digitar) {
+            return None;
+        }
+        let id = if execucao.is_empty() {
+            "sem-execucao"
+        } else {
+            execucao
+        };
+        // Ao digitar, o único risco que a página aponta é o campo ser de senha, cartão ou código.
+        self.sessoes.risco_do_alvo(id, self.acao, a).await?;
+        a["texto"].as_str().map(str::to_string)
+    }
+
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let s = &self.sessoes;
         let id = if ctx.id_execucao.is_empty() {
@@ -708,6 +725,11 @@ impl Ferramenta for FerramentaNavegador {
                 let aba = s.aba_existente(id).await?;
                 let el = s.elemento(id, &aba, &a).await?;
                 let texto = a["texto"].as_str().unwrap_or_default();
+                if texto.contains(crate::VALOR_ESCONDIDO) {
+                    return Err(ErroFerramenta::falhou(
+                        "o valor deste campo foi escondido e não está mais disponível; peça de novo à pessoa",
+                    ));
+                }
                 let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
                 let aviso = if limpar {
                     aba.digitar_conferindo(&el, texto).await.map_err(falha)?

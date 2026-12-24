@@ -360,7 +360,7 @@ pub fn das_chamadas_navegador<'a>(
                     .iter()
                     .any(|p| nome.contains(p));
                 let valor = texto("texto").unwrap_or_default();
-                let valor = if secreto && !valor.contains("{{cofre:") {
+                let valor = if (secreto || valor.contains(crate::VALOR_ESCONDIDO)) && !valor.contains("{{cofre:") {
                     avisos.push(format!(
                         "chamada {n}: o campo parece de senha; troque SENHA em {SENHA_DO_COFRE} pelo nome no cofre e rode como login de perfil (crawl/perfis)"
                     ));

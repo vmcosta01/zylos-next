@@ -203,7 +203,7 @@ pub(crate) struct Entrada {
     pub(crate) agente: Option<Arc<Agente>>,
     banco: Option<Arc<Banco>>,
     /// Eventos AG-UI já emitidos; o `id:` do SSE é a posição + 1.
-    pub(crate) eventos: Mutex<Vec<Value>>,
+    pub(crate) eventos: Arc<Mutex<Vec<Value>>>,
     tradutor: Mutex<Tradutor>,
     /// Avisa quem está no SSE que chegou evento.
     pub(crate) aviso: tokio::sync::watch::Sender<usize>,
@@ -273,17 +273,67 @@ impl Entrada {
             agente,
             banco,
             tradutor: Mutex::new(Tradutor::retomado(&eventos)),
-            eventos: Mutex::new(eventos),
+            eventos: Arc::new(Mutex::new(eventos)),
             aviso: tokio::sync::watch::channel(n).0,
             vez: tokio::sync::Mutex::new(()),
         }
     }
 
+    /// F78.7: tira dos eventos já emitidos, na memória e no banco, o que foi digitado em
+    /// campo de senha.
+    fn esconder(&self, segredos: &[String]) {
+        if segredos.is_empty() {
+            return;
+        }
+        let mudaram = match self.eventos.lock() {
+            Ok(mut v) => zylos_agente::valores_secretos::nos_eventos(&mut v, segredos),
+            Err(_) => return,
+        };
+        self.gravar_eventos(mudaram);
+    }
+
+    /// Grava os eventos destas posições como estão na memória. Duas gravações do mesmo evento
+    /// podem trocar de ordem, então confere depois: a última palavra é sempre a da memória, e
+    /// uma senha já escondida não volta ao banco.
+    fn gravar_eventos(&self, posicoes: Vec<usize>) {
+        let (Some(b), false) = (self.banco.clone(), posicoes.is_empty()) else {
+            return;
+        };
+        let Ok(h) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (id, eventos) = (self.id.clone(), self.eventos.clone());
+        h.spawn_blocking(move || {
+            let ler = || -> Vec<(usize, Value)> {
+                eventos.lock().map_or_else(
+                    |_| Vec::new(),
+                    |v| {
+                        posicoes
+                            .iter()
+                            .filter_map(|i| v.get(*i).map(|e| (*i, e.clone())))
+                            .collect()
+                    },
+                )
+            };
+            let mut agora = ler();
+            loop {
+                if let Err(e) = b.salvar_eventos(&id, &agora) {
+                    tracing::warn!(erro = %e, "não gravou os eventos");
+                    return;
+                }
+                let depois = ler();
+                if depois == agora {
+                    return;
+                }
+                agora = depois;
+            }
+        });
+    }
+
     pub(crate) fn registrar(&self, novos: Vec<Value>) {
-        let (desde, aceitos, n) = match self.eventos.lock() {
+        let (desde, n) = match self.eventos.lock() {
             Ok(mut v) => {
                 let desde = v.len();
-                let mut aceitos = Vec::new();
                 for ev in novos {
                     let n = v.len();
                     let aceita = n < MAX_EVENTOS
@@ -300,28 +350,17 @@ impl Entrada {
                                 "name": "zylos.eventos_cortados",
                                 "value": {"a_partir": n, "limite": MAX_EVENTOS},
                             });
-                            aceitos.push(m.clone());
                             v.push(m);
                         }
                         continue;
                     }
-                    aceitos.push(ev.clone());
                     v.push(ev);
                 }
-                (desde, aceitos, v.len())
+                (desde, v.len())
             }
             Err(_) => return,
         };
-        if let (Some(b), false) = (self.banco.clone(), aceitos.is_empty()) {
-            let id = self.id.clone();
-            if let Ok(h) = tokio::runtime::Handle::try_current() {
-                h.spawn_blocking(move || {
-                    if let Err(e) = b.salvar_eventos(&id, desde, &aceitos) {
-                        tracing::warn!(erro = %e, "não gravou os eventos");
-                    }
-                });
-            }
-        }
+        self.gravar_eventos((desde..n).collect());
         self.aviso.send_replace(n);
     }
 }
@@ -875,6 +914,13 @@ impl Observador for Espelho {
                 .map(|mut t| t.traduzir(ev, e))
                 .unwrap_or_default();
             entrada.registrar(novos);
+            // Os pedaços de texto passam às centenas; o próximo evento de verdade limpa todos.
+            if !matches!(
+                ev,
+                EventoAgente::Texto { .. } | EventoAgente::Raciocinio { .. }
+            ) {
+                entrada.esconder(&e.valores_secretos);
+            }
         }
     }
 }
@@ -1297,7 +1343,12 @@ impl Observador for ParaCaixa {
         let Some(p) = self.0.seguranca.caixa.clone() else {
             return;
         };
-        abrir_na_caixa(&self.0, &p, e, chamadas).await;
+        let limpa = (!e.valores_secretos.is_empty()).then(|| {
+            let mut c = e.clone();
+            zylos_agente::valores_secretos::na_execucao(&mut c);
+            c
+        });
+        abrir_na_caixa(&self.0, &p, limpa.as_ref().unwrap_or(e), chamadas).await;
     }
 }
 
@@ -5615,6 +5666,39 @@ mod tests {
         );
         no.tags = vec![tag];
         grafo.add_node(no).await.expect("add_node");
+    }
+
+    /// F78.7: a senha some dos eventos em memória e no banco, mesmo gravados há pouco.
+    #[tokio::test]
+    async fn senha_some_dos_eventos_gravados() {
+        let banco = Arc::new(Banco::em_memoria().unwrap());
+        let e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: String::new(),
+            tarefa: "entrar".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        banco.salvar(&e).unwrap();
+        let x = Entrada::nova(e, None, Some(banco.clone()), Vec::new());
+        x.registrar(vec![
+            serde_json::json!({"type": "RUN_STARTED"}),
+            serde_json::json!({"type": "TOOL_CALL_ARGS", "toolCallId": "c", "delta": "{\"texto\":\"Abrico#7\"}"}),
+        ]);
+        x.esconder(&["Abrico#7".to_string()]);
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let g = &banco.carregar(1).unwrap()[0];
+            let tudo = serde_json::to_string(&g.eventos).unwrap();
+            if g.eventos.len() == 2 && !tudo.contains("Abrico") {
+                assert!(tudo.contains(zylos_ferramentas::VALOR_ESCONDIDO));
+                return;
+            }
+        }
+        panic!("a senha ficou no banco");
     }
 
     /// F61.4: fato frio (sem uso há meses) fica fora do prompt; o mais forte vem primeiro.

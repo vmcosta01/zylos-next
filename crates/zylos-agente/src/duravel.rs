@@ -153,6 +153,13 @@ impl Banco {
 
     /// Grava a execução e o checkpoint do passo atual.
     pub fn salvar(&self, e: &Execucao) -> Result<(), ErroBanco> {
+        let limpa = (!e.valores_secretos.is_empty()).then(|| {
+            let mut c = e.clone();
+            crate::valores_secretos::na_execucao(&mut c);
+            c
+        });
+        let segredos = &e.valores_secretos;
+        let e = limpa.as_ref().unwrap_or(e);
         let corpo = serde_json::to_string(e)?;
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
@@ -186,6 +193,7 @@ impl Banco {
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
         )?;
+        esconder_nos_antigos(&tx, &e.id, segredos)?;
         tx.commit()?;
         Ok(())
     }
@@ -226,19 +234,14 @@ impl Banco {
         Ok(n > 0)
     }
 
-    /// Acrescenta eventos AG-UI a partir da posição `desde` (0 = primeiro).
-    pub fn salvar_eventos(
-        &self,
-        id: &str,
-        desde: usize,
-        eventos: &[Value],
-    ) -> Result<(), ErroBanco> {
+    /// Grava eventos AG-UI, cada um com a sua posição (0 = primeiro).
+    pub fn salvar_eventos(&self, id: &str, eventos: &[(usize, Value)]) -> Result<(), ErroBanco> {
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
-        for (i, ev) in eventos.iter().enumerate() {
+        for (i, ev) in eventos {
             tx.execute(
                 "INSERT OR REPLACE INTO eventos (execucao_id, seq, corpo_json) VALUES (?1, ?2, ?3)",
-                params![id, (desde + i) as i64, ev.to_string()],
+                params![id, *i as i64, ev.to_string()],
             )?;
         }
         tx.commit()?;
@@ -440,6 +443,32 @@ impl crate::efeitos::LivroEfeitos for Banco {
             .optional()
             .map_err(|x| x.to_string())
     }
+}
+
+/// F78.7: os checkpoints de antes de o zylos ver que o campo era de senha.
+fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result<(), ErroBanco> {
+    for s in segredos {
+        // Como o valor aparece dentro do JSON; se o pedaço não está lá, nem lê a linha.
+        let escrito = serde_json::to_string(s)?;
+        let dentro = &escrito[1..escrito.len() - 1];
+        let achados: Vec<(i64, String)> = c
+            .prepare(
+                "SELECT passo, corpo_json FROM checkpoints
+                 WHERE execucao_id = ?1 AND instr(corpo_json, ?2) > 0",
+            )?
+            .query_map(params![id, dentro], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (passo, corpo) in achados {
+            let mut antiga: Execucao = serde_json::from_str(&corpo)?;
+            antiga.valores_secretos = segredos.to_vec();
+            crate::valores_secretos::na_execucao(&mut antiga);
+            c.execute(
+                "UPDATE checkpoints SET corpo_json = ?3 WHERE execucao_id = ?1 AND passo = ?2",
+                params![id, passo, serde_json::to_string(&antiga)?],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Grava a execução a cada evento que muda o histórico.
@@ -779,10 +808,9 @@ mod tests {
         b.salvar(&e).unwrap();
         b.salvar_eventos(
             &e.id,
-            0,
             &[
-                json!({"type": "RUN_STARTED"}),
-                json!({"type": "STEP_STARTED"}),
+                (0, json!({"type": "RUN_STARTED"})),
+                (1, json!({"type": "STEP_STARTED"})),
             ],
         )
         .unwrap();

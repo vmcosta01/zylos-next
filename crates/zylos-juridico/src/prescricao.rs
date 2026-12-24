@@ -5,7 +5,7 @@
 //! os cenários que dá para contar. É estimativa para o advogado conferir.
 
 use crate::calendario::{Calendario, SemExpediente};
-use crate::prescricao_regras::{regra, Especie, Prazo, Regra};
+use crate::prescricao_regras::{regra, Comeco, Especie, Prazo, Regra};
 use chrono::{Datelike, Duration, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -23,6 +23,10 @@ pub enum CausaSuspensao {
     PrazoNaoVencido,
     AcaoDeEviccao,
     ApuracaoCriminal,
+    /// Pedido de pagamento (lei antiga) ou de reconsideração da recusa (lei nova).
+    PedidoASeguradora,
+    Mediacao,
+    RecuperacaoJudicialOuFalencia,
 }
 
 impl CausaSuspensao {
@@ -38,6 +42,9 @@ impl CausaSuspensao {
             Self::PrazoNaoVencido => "art. 199, II",
             Self::AcaoDeEviccao => "art. 199, III",
             Self::ApuracaoCriminal => "art. 200",
+            Self::PedidoASeguradora => "Lei 15.040/2024, art. 127; antes dela, Súmula 229 do STJ",
+            Self::Mediacao => "Lei 13.140/2015, art. 17, parágrafo único",
+            Self::RecuperacaoJudicialOuFalencia => "Lei 11.101/2005, art. 6º, I",
         }
     }
 }
@@ -51,6 +58,7 @@ pub enum CausaInterrupcao {
     TituloEmInventarioOuConcurso,
     AtoJudicialMora,
     ReconhecimentoPeloDevedor,
+    InstituicaoArbitragem,
 }
 
 impl CausaInterrupcao {
@@ -62,6 +70,17 @@ impl CausaInterrupcao {
             Self::TituloEmInventarioOuConcurso => "art. 202, IV",
             Self::AtoJudicialMora => "art. 202, V",
             Self::ReconhecimentoPeloDevedor => "art. 202, VI",
+            Self::InstituicaoArbitragem => "Lei 9.307/1996, art. 19, § 2º",
+        }
+    }
+
+    /// A regra que faz a interrupção voltar à data do pedido. O protesto judicial segue o
+    /// despacho ("nas condições do inciso antecedente").
+    fn volta_ao_pedido(&self) -> Option<&'static str> {
+        match self {
+            Self::DespachoCitacao | Self::Protesto => Some("CPC, art. 240, § 1º"),
+            Self::InstituicaoArbitragem => Some("Lei 9.307/1996, art. 19, § 2º"),
+            _ => None,
         }
     }
 }
@@ -80,6 +99,18 @@ pub struct Interrupcao {
     pub causa: CausaInterrupcao,
     pub data: NaiveDate,
     pub ultimo_ato: Option<NaiveDate>,
+    /// Quando a ação (ou o pedido de arbitragem) foi proposta: a interrupção volta a esse dia.
+    #[serde(default)]
+    pub propositura: Option<NaiveDate>,
+}
+
+impl Interrupcao {
+    /// O dia que decide se a interrupção chegou a tempo.
+    fn vale_de(&self) -> NaiveDate {
+        self.propositura
+            .filter(|_| self.causa.volta_ao_pedido().is_some())
+            .unwrap_or(self.data)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -120,6 +151,7 @@ pub struct Conta {
     pub ultimo_dia: NaiveDate,
     pub prorrogado: Option<NaiveDate>,
     pub dias_suspensos: u32,
+    pub interrompido: bool,
     pub em_tempo: Option<bool>,
     pub passos: Vec<String>,
 }
@@ -153,15 +185,18 @@ fn somar_dias(d: NaiveDate, dias: i64) -> Result<NaiveDate, ErroPrescricao> {
         .ok_or(ErroPrescricao::DataForaDoAlcance)
 }
 
-/// Art. 132: o dia do começo não conta; o prazo em anos vence no dia de igual número, ou no
+/// Art. 132: o dia do começo não conta; o prazo em meses e anos vence no dia de igual número, ou no
 /// seguinte quando ele não existe (29/02 vira 01/03).
 fn somar_prazo(inicio: NaiveDate, prazo: Prazo) -> Result<NaiveDate, ErroPrescricao> {
     match prazo {
         Prazo::Dias(n) => somar_dias(inicio, i64::from(n)),
         Prazo::Anos(n) => {
-            let fim = n
-                .checked_mul(12)
-                .and_then(|m| inicio.checked_add_months(Months::new(m)))
+            let meses = n.checked_mul(12).ok_or(ErroPrescricao::DataForaDoAlcance)?;
+            somar_prazo(inicio, Prazo::Meses(meses))
+        }
+        Prazo::Meses(n) => {
+            let fim = inicio
+                .checked_add_months(Months::new(n))
                 .ok_or(ErroPrescricao::DataForaDoAlcance)?;
             // O chrono recua para 28/02; a lei manda ir para o dia imediato.
             if fim.day() == inicio.day() {
@@ -173,9 +208,42 @@ fn somar_prazo(inicio: NaiveDate, prazo: Prazo) -> Result<NaiveDate, ErroPrescri
     }
 }
 
-/// Na decadência só a incapacidade absoluta para o prazo (arts. 207 e 208).
-fn suspensao_vale(regra: &Regra, s: &Suspensao) -> bool {
-    regra.especie == Especie::Prescricao || s.causa == CausaSuspensao::AbsolutamenteIncapaz
+/// Por que a suspensão informada não vale para a regra; `None` quando vale.
+fn suspensao_nao_vale(regra: &Regra, s: &Suspensao) -> Option<&'static str> {
+    if regra.especie == Especie::Decadencia && s.causa != CausaSuspensao::AbsolutamenteIncapaz {
+        // Na decadência só a incapacidade absoluta para o prazo (arts. 207 e 208).
+        Some("não se aplica à decadência (art. 207)")
+    } else if s.causa == CausaSuspensao::PedidoASeguradora
+        && !matches!(
+            regra.id,
+            "segurado-antigo"
+                | "segurado-contra-seguradora"
+                | "beneficiario-ou-terceiro-contra-seguradora"
+        )
+    {
+        Some("só vale para quem cobra da seguradora")
+    } else {
+        None
+    }
+}
+
+/// As suspensões informadas que valem. O pedido à seguradora só conta uma vez na lei nova.
+fn suspensoes_validas<'a>(regra: &Regra, f: &'a Fatos) -> Vec<&'a Suspensao> {
+    let mut v: Vec<&Suspensao> = f
+        .suspensoes
+        .iter()
+        .filter(|s| suspensao_nao_vale(regra, s).is_none())
+        .collect();
+    v.sort_by_key(|s| s.inicio);
+    let mut ja_pediu = false;
+    v.retain(|s| {
+        let repetido = s.causa == CausaSuspensao::PedidoASeguradora
+            && regra.id != "segurado-antigo"
+            && ja_pediu;
+        ja_pediu |= s.causa == CausaSuspensao::PedidoASeguradora;
+        !repetido
+    });
+    v
 }
 
 /// O recomeço é do último ato do processo (art. 202, parágrafo único).
@@ -185,6 +253,7 @@ fn precisa_do_ultimo_ato(c: CausaInterrupcao) -> bool {
         CausaInterrupcao::DespachoCitacao
             | CausaInterrupcao::Protesto
             | CausaInterrupcao::AtoJudicialMora
+            | CausaInterrupcao::InstituicaoArbitragem
     )
 }
 
@@ -202,7 +271,7 @@ fn paradas(regra: &Regra, f: &Fatos) -> Result<Vec<Parada>, ErroPrescricao> {
         fim: data(PANDEMIA.1)?,
         artigo: "Lei 14.010/2020, art. 3º",
     }];
-    for s in f.suspensoes.iter().filter(|s| suspensao_vale(regra, s)) {
+    for s in suspensoes_validas(regra, f) {
         if let Some(fim) = s.fim {
             v.push(Parada {
                 inicio: s.inicio,
@@ -298,10 +367,16 @@ fn prorrogar(ultimo: NaiveDate) -> Option<NaiveDate> {
         .flatten()
 }
 
+/// O último dia em que ainda dá tempo, já com o dia útil seguinte.
+fn limite(ultimo: NaiveDate) -> NaiveDate {
+    prorrogar(ultimo).unwrap_or(ultimo)
+}
+
 fn contar(regra: &Regra, inicio: NaiveDate, f: &Fatos) -> Result<Conta, ErroPrescricao> {
     let prazo = match regra.prazo {
         Prazo::Anos(1) => "1 ano".to_string(),
         Prazo::Anos(n) => format!("{n} anos"),
+        Prazo::Meses(n) => format!("{n} meses"),
         Prazo::Dias(n) => format!("{n} dias"),
     };
     let mut passos = vec![format!(
@@ -309,17 +384,42 @@ fn contar(regra: &Regra, inicio: NaiveDate, f: &Fatos) -> Result<Conta, ErroPres
         regra.artigo,
         data_br(inicio)
     )];
-    for s in f.suspensoes.iter().filter(|s| !suspensao_vale(regra, s)) {
+    if f.ciencia.is_some() && regra.comeco() == Comeco::Fixo {
         passos.push(format!(
-            "A suspensão informada ({}) não se aplica à decadência (art. 207).",
-            s.causa.artigo()
+            "A lei fixa o começo deste prazo ({}); a data da ciência não muda a conta.",
+            regra.conta_de
         ));
+    }
+    let validas = suspensoes_validas(regra, f);
+    for s in &f.suspensoes {
+        if let Some(motivo) = suspensao_nao_vale(regra, s) {
+            passos.push(format!(
+                "A suspensão informada ({}) {motivo}.",
+                s.causa.artigo()
+            ));
+        } else if !validas.iter().any(|v| std::ptr::eq(*v, s)) {
+            passos.push(format!(
+                "O pedido à seguradora de {} não conta: a suspensão é uma só (Lei 15.040/2024, \
+                 art. 127).",
+                data_br(s.inicio)
+            ));
+        }
+    }
+    if validas
+        .iter()
+        .any(|s| s.causa == CausaSuspensao::ApuracaoCriminal)
+    {
+        passos.push(
+            "O art. 200 só para o prazo se o fato depende de apuração criminal, com inquérito ou \
+             ação penal: confira."
+                .to_string(),
+        );
     }
     let paradas = paradas(regra, f)?;
     let mut t = trecho(regra, &paradas, inicio, &mut passos)?;
 
     let mut interrupcoes: Vec<&Interrupcao> = f.interrupcoes.iter().collect();
-    interrupcoes.sort_by_key(|i| i.data);
+    interrupcoes.sort_by_key(|i| i.vale_de());
     let mut ja_interrompeu = false;
     for i in interrupcoes {
         let (quando, artigo) = (data_br(i.data), i.causa.artigo());
@@ -331,12 +431,19 @@ fn contar(regra: &Regra, inicio: NaiveDate, f: &Fatos) -> Result<Conta, ErroPres
             passos.push(format!(
                 "A interrupção de {quando} ({artigo}) não conta: só há uma (art. 202, caput)."
             ));
-        } else if i.data < inicio || i.data > t.ultimo {
+        } else if i.vale_de() < inicio || i.vale_de() > limite(t.ultimo) {
             passos.push(format!(
                 "A interrupção de {quando} ({artigo}) está fora do prazo e não conta."
             ));
         } else {
             ja_interrompeu = true;
+            if let (Some(pedido), Some(lei)) = (i.propositura, i.causa.volta_ao_pedido()) {
+                passos.push(format!(
+                    "A interrupção de {quando} volta ao dia do pedido, {} ({lei}), se o autor \
+                     cuidou da citação no prazo.",
+                    data_br(pedido)
+                ));
+            }
             let recomeco = i.ultimo_ato.unwrap_or(i.data);
             passos.push(format!(
                 "Interrompido em {quando} ({artigo}); recomeça inteiro de {} (art. 202, \
@@ -362,19 +469,42 @@ fn contar(regra: &Regra, inicio: NaiveDate, f: &Fatos) -> Result<Conta, ErroPres
         ultimo_dia: t.ultimo,
         prorrogado,
         dias_suspensos: u32::try_from(t.dias).unwrap_or(u32::MAX),
-        em_tempo: f.ajuizamento.map(|a| a <= prorrogado.unwrap_or(t.ultimo)),
+        interrompido: ja_interrompeu,
+        em_tempo: f.ajuizamento.map(|a| a <= limite(t.ultimo)),
         passos,
     })
+}
+
+/// O dia de que a lei manda contar, entre os que foram informados.
+fn comeco(regra: &Regra, f: &Fatos) -> Option<NaiveDate> {
+    match regra.comeco() {
+        Comeco::Ciencia => f.ciencia.or(f.inicio),
+        Comeco::Violacao | Comeco::Fixo => f.inicio,
+    }
+}
+
+/// Até quando o vício oculto podia aparecer, contado da entrega (art. 445, § 1º).
+fn prazo_para_aparecer(regra: &Regra) -> Option<Prazo> {
+    match regra.id {
+        "vicio-oculto-movel" => Some(Prazo::Dias(180)),
+        "vicio-oculto-imovel" => Some(Prazo::Anos(1)),
+        _ => None,
+    }
 }
 
 /// O que falta informar para a conta poder ser feita.
 fn faltas(regra: &Regra, f: &Fatos) -> Vec<String> {
     let mut falta = Vec::new();
-    if f.inicio.is_none() {
+    if prazo_para_aparecer(regra).is_some() {
+        if f.inicio.is_none() || f.ciencia.is_none() {
+            falta
+                .push("as datas da entrega (início) e de quando o vício apareceu (ciência)".into());
+        }
+    } else if comeco(regra, f).is_none() {
         falta.push(format!("a data de início: conta-se {}", regra.conta_de));
     }
-    for s in &f.suspensoes {
-        if s.fim.is_none() && suspensao_vale(regra, s) {
+    for s in suspensoes_validas(regra, f) {
+        if s.fim.is_none() {
             falta.push(format!(
                 "o fim da suspensão de {} ({}): a causa ainda dura ou falta a data em que acabou",
                 data_br(s.inicio),
@@ -407,12 +537,12 @@ pub fn calcular(f: &Fatos) -> Result<Resposta, ErroPrescricao> {
     let interrupcao_invertida = f
         .interrupcoes
         .iter()
-        .any(|i| i.ultimo_ato.is_some_and(|x| x < i.data));
+        .any(|i| i.vale_de() > i.data || i.ultimo_ato.is_some_and(|x| x < i.data));
     if suspensao_invertida || interrupcao_invertida {
         return Err(ErroPrescricao::PeriodoInvertido);
     }
     let falta = faltas(regra, f);
-    let Some(inicio) = f.inicio.filter(|_| falta.is_empty()) else {
+    let Some(inicio) = comeco(regra, f).filter(|_| falta.is_empty()) else {
         return Ok(Resposta::FaltaProva { falta });
     };
 
@@ -437,6 +567,15 @@ pub fn calcular(f: &Fatos) -> Result<Resposta, ErroPrescricao> {
             data_br(inicio)
         ));
     }
+    if let (Some(prazo), Some(entrega)) = (prazo_para_aparecer(regra), f.inicio) {
+        let ate = somar_prazo(entrega, prazo)?;
+        if inicio > ate {
+            motivos.push(format!(
+                "o vício apareceu depois de {}, o fim do prazo para aparecer (CC, art. 445, § 1º)",
+                data_br(ate)
+            ));
+        }
+    }
     if !motivos.is_empty() {
         return Ok(Resposta::DependeDoJuiz {
             motivos,
@@ -445,8 +584,31 @@ pub fn calcular(f: &Fatos) -> Result<Resposta, ErroPrescricao> {
     }
 
     let conta = contar(regra, inicio, f)?;
+    // Só importa quando nenhuma interrupção valeu: a que valeu é a única (art. 202, caput).
+    let pode_faltar = regra.especie == Especie::Prescricao && !conta.interrompido;
+    let falta: Vec<String> = f
+        .interrupcoes
+        .iter()
+        .filter(|i| pode_faltar && i.propositura.is_none() && i.data > limite(conta.ultimo_dia))
+        .filter_map(|i| {
+            i.causa.volta_ao_pedido().map(|lei| {
+                format!(
+                    "a data em que a ação foi proposta: a interrupção de {} ({}) veio depois do \
+                     último dia, mas volta ao dia do pedido ({lei})",
+                    data_br(i.data),
+                    i.causa.artigo()
+                )
+            })
+        })
+        .collect();
+    if !falta.is_empty() {
+        return Ok(Resposta::FaltaProva { falta });
+    }
     let mut cenarios = Vec::new();
-    if let Some(ciencia) = f.ciencia.filter(|c| *c > inicio) {
+    if let Some(ciencia) = f
+        .ciencia
+        .filter(|c| *c > inicio && regra.comeco() == Comeco::Violacao)
+    {
         motivos.push(
             "o prazo corre da violação ou de quando a pessoa soube dela? Quem decide é o juiz"
                 .to_string(),
@@ -456,7 +618,7 @@ pub fn calcular(f: &Fatos) -> Result<Resposta, ErroPrescricao> {
     let renuncia = f.interrupcoes.iter().find(|i| {
         regra.especie == Especie::Prescricao
             && i.causa == CausaInterrupcao::ReconhecimentoPeloDevedor
-            && i.data > conta.ultimo_dia
+            && i.data > limite(conta.ultimo_dia)
     });
     if let Some(i) = renuncia {
         motivos.push(format!(
@@ -710,6 +872,114 @@ mod testes {
         }))?;
         assert_eq!(calcular(&f), Err(ErroPrescricao::PeriodoInvertido));
         assert!(fatos(serde_json::json!({"regra": "alugueis", "comeco": "2021-03-10"})).is_err());
+        Ok(())
+    }
+
+    /// Casos fictícios, conta feita à mão pelo artigo citado (F78.3, 24/12/2026).
+    #[test]
+    fn casos_conferidos_na_lei() -> R {
+        let casos = [
+            // Já interrompido pelo protesto: a confissão não interrompe de novo (202, caput).
+            (
+                r#"{"regra":"divida-liquida-instrumento","inicio":"2021-02-01","interrupcoes":[{"causa":"protesto_cambial","data":"2023-06-05"},{"causa":"reconhecimento_pelo_devedor","data":"2025-04-02"}]}"#,
+                "2028-06-05",
+            ),
+            // Despacho depois do último dia, ação proposta antes (CPC, 240, § 1º).
+            (
+                r#"{"regra":"divida-liquida-instrumento","inicio":"2021-02-10","interrupcoes":[{"causa":"despacho_citacao","data":"2026-03-20","propositura":"2026-02-05","ultimo_ato":"2026-09-15"}]}"#,
+                "2031-09-15",
+            ),
+            // O último dia caiu num domingo: o ato da segunda-feira ainda interrompe (132, § 1º).
+            (
+                r#"{"regra":"alugueis","inicio":"2021-03-10","interrupcoes":[{"causa":"protesto_cambial","data":"2024-03-11"}]}"#,
+                "2027-03-11",
+            ),
+            // Dolo: conta do negócio, não da descoberta (178, II).
+            (
+                r#"{"regra":"anulacao-erro-dolo-fraude-lesao","inicio":"2021-03-10","ciencia":"2023-03-10"}"#,
+                "2025-03-10",
+            ),
+            // Imóvel, comprador já na posse: metade de um ano são seis meses (445, parte final).
+            (
+                r#"{"regra":"vicio-redibitorio-imovel-ja-na-posse","inicio":"2025-08-31"}"#,
+                "2026-03-01",
+            ),
+            // Vício oculto: 30 dias da descoberta (445, § 1º).
+            (
+                r#"{"regra":"vicio-oculto-movel","inicio":"2025-02-01","ciencia":"2025-05-10"}"#,
+                "2025-06-09",
+            ),
+            // Reconsideração da recusa: 31 dias parados, e só o primeiro pedido (Lei 15.040, 127).
+            (
+                r#"{"regra":"segurado-contra-seguradora","ciencia":"2026-01-10","suspensoes":[{"causa":"pedido_a_seguradora","inicio":"2026-03-01","fim":"2026-03-31"},{"causa":"pedido_a_seguradora","inicio":"2026-05-01","fim":"2026-05-31"}]}"#,
+                "2027-02-10",
+            ),
+            // Venceu durante a parada da pandemia (Lei 14.010, 3º).
+            (
+                r#"{"regra":"alimentos","inicio":"2020-07-05"}"#,
+                "2022-10-30",
+            ),
+            // Casados até 20/06/2022 (197, I).
+            (
+                r#"{"regra":"divida-liquida-instrumento","inicio":"2019-01-10","suspensoes":[{"causa":"conjuges","inicio":"2015-05-09","fim":"2022-06-20"}]}"#,
+                "2027-06-20",
+            ),
+            // Ação penal até a sentença definitiva (200).
+            (
+                r#"{"regra":"reparacao-civil-extracontratual","inicio":"2021-04-10","suspensoes":[{"causa":"apuracao_criminal","inicio":"2021-04-10","fim":"2023-09-18"}]}"#,
+                "2026-09-18",
+            ),
+            // Mediação: 91 dias (Lei 13.140, 17).
+            (
+                r#"{"regra":"divida-liquida-instrumento","inicio":"2021-04-10","suspensoes":[{"causa":"mediacao","inicio":"2023-02-01","fim":"2023-05-02"}]}"#,
+                "2026-07-10",
+            ),
+            // Mediação não para decadência (207).
+            (
+                r#"{"regra":"preferencia-condomino","ciencia":"2025-04-10","suspensoes":[{"causa":"mediacao","inicio":"2025-05-01"}]}"#,
+                "2025-10-07",
+            ),
+            // Vítima fez 18 anos já na lei nova (206, § 6º).
+            (
+                r#"{"regra":"abuso-sexual-crianca-adolescente","inicio":"2026-12-15"}"#,
+                "2046-12-15",
+            ),
+        ];
+        for (json, esperado) in casos {
+            let c = conta(serde_json::from_str(json)?).map_err(|e| format!("{json}: {e}"))?;
+            assert_eq!(c.ultimo_dia, dia(esperado)?, "{json}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn despacho_tardio_sem_a_data_da_acao_falta_prova() -> R {
+        let mut json = serde_json::json!({
+            "regra": "divida-liquida-instrumento", "inicio": "2021-02-10",
+            "interrupcoes": [{"causa": "despacho_citacao", "data": "2026-03-20", "ultimo_ato": "2026-09-15"}]
+        });
+        let Resposta::FaltaProva { falta } = calcular(&fatos(json.clone())?)? else {
+            return Err("devia pedir a data da ação".into());
+        };
+        assert!(falta[0].contains("proposta"), "{falta:?}");
+        // Proposta depois do último dia: não interrompe.
+        json["interrupcoes"][0]["propositura"] = "2026-02-11".into();
+        let c = conta(json.clone())?;
+        assert_eq!((c.ultimo_dia, c.interrompido), (dia("2026-02-10")?, false));
+        json["interrupcoes"][0]["propositura"] = "2026-03-21".into();
+        assert_eq!(
+            calcular(&fatos(json)?),
+            Err(ErroPrescricao::PeriodoInvertido)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn vicio_que_apareceu_tarde_demais_vai_ao_juiz() -> R {
+        let (motivos, _) = juiz(serde_json::json!({
+            "regra": "vicio-oculto-movel", "inicio": "2025-02-01", "ciencia": "2025-09-10"
+        }))?;
+        assert!(motivos[0].contains("445"), "{motivos:?}");
         Ok(())
     }
 
