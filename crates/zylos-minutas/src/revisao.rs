@@ -3,6 +3,19 @@
 
 use serde::{Deserialize, Serialize};
 use zylos_word::edicao::Acao;
+/// O que há de errado com a cláusula. Sem tipo, ou com um desconhecido, o ponto segue como problema.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tipo {
+    Ilegal,
+    Contradicao,
+    Falta,
+    /// Válida e comum: o lado só ficaria melhor com outra.
+    Negociar,
+    #[default]
+    #[serde(other)]
+    Abusiva,
+}
 /// O tamanho do risco para o lado defendido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -19,6 +32,8 @@ pub struct Ponto {
     /// Cópia literal de um pedaço do contrato.
     #[serde(default)]
     pub trecho: String,
+    #[serde(default)]
+    pub tipo: Tipo,
     #[serde(default = "medio")]
     pub risco: Risco,
     pub problema: String,
@@ -80,6 +95,7 @@ Confira também o que a lei limita e passa despercebido:
 Para cada problema, monte um ponto:
 - clausula: o número da cláusula;
 - trecho: cópia LITERAL do MENOR pedaço do contrato que precisa mudar (algumas palavras, não a cláusula inteira), que aparece uma vez só, dentro de um único parágrafo, sem o número da cláusula;
+- tipo: ilegal (a lei proíbe, limita ou anula), abusiva (um lado decide sozinho, sem limite ou sem contrapartida, ou o lado perde tudo ou fica preso), contradicao (prazo, valor ou referência que não fecha), falta (some algo sem o qual o lado fica sem proteção) ou negociar (a cláusula é válida e comum nesse tipo de contrato, e o lado só ficaria melhor com outra). O teste: se um juiz manteria a cláusula como está e outros contratos do mesmo tipo a têm, é negociar, mesmo que pese contra o lado: teto de responsabilidade com ressalvas, multa proporcional ou de costume, aviso prévio, prazo curto mas possível, dever de devolver ou conservar;
 - risco: alto (nulo, faz perder muito dinheiro ou direito, ou prende o lado sem saída), medio ou baixo;
 - problema: uma frase sobre o que acontece com o lado;
 - base: só artigo de lei, súmula ou tema de que você tem certeza, com o nome da lei; sem certeza, vazia; problema só comercial não precisa de base; nunca invente;
@@ -88,13 +104,13 @@ Para cada problema, monte um ponto:
 - sugestao: em trocar, o texto que entra no lugar do trecho, e só dele; em incluir, a cláusula nova, sem número, que entra depois do parágrafo do trecho; em excluir (sai o parágrafo inteiro) e em comentar (não há redação a propor), vazia;
 - alternativa: segunda redação, mais fácil de a outra parte aceitar, que ainda protege o lado.
 
-Não aponte cláusula válida e normal de mercado, nem a que favorece o lado (no máximo, diga no resumo). Não invente fato, valor nem nome: o que falta vira \"[PREENCHER: o quê]\". Junte num ponto só o que tem a mesma correção. Só o que vale negociar: três pontos bons valem mais que oito de enchimento. Risco alto primeiro, no máximo 8 pontos, cada campo o mais curto que der.
+Não aponte a cláusula que favorece o lado. Ponto de tipo negociar, só se valer a pena, e no máximo dois. Não invente fato, valor nem nome: o que falta vira \"[PREENCHER: o quê]\". Junte num ponto só o que tem a mesma correção. Só o que vale negociar: três pontos bons valem mais que oito de enchimento. Risco alto primeiro, no máximo 8 pontos, cada campo o mais curto que der.
 ";
 
 const SEM_LADO: &str = "Ninguém disse o lado. Escolha o mais provável de quem pediu (em geral quem recebeu o contrato pronto e, na dúvida, a parte com mais obrigações), escreva a escolha e o porquê em premissa e siga, sem perguntar.";
 
 const FORMA: &str = r#"Responda SÓ um objeto JSON com esta forma:
-{"lado":"...","premissa":"...","resumo":"...","pontos":[{"clausula":"3.1","trecho":"...","risco":"alto","problema":"...","base":"...","base_diz":"...","acao":"trocar","sugestao":"...","alternativa":"..."}]}"#;
+{"lado":"...","premissa":"...","resumo":"...","pontos":[{"clausula":"3.1","trecho":"...","tipo":"abusiva","risco":"alto","problema":"...","base":"...","base_diz":"...","acao":"trocar","sugestao":"...","alternativa":"..."}]}"#;
 
 /// O lado defendido, como vai na instrução.
 pub fn lado_do_pedido(lado: Option<&str>) -> String {
@@ -137,5 +153,17 @@ mod tests {
     fn campo_repetido_nao_derruba_a_revisao() {
         let r = ler(r#"{"lado":"A","lado_presumido":false,"resumo":"a","resumo":"b","pontos":[]}"#);
         assert!(r.is_ok(), "{r:?}");
+    }
+
+    #[test]
+    fn tipo_que_falta_ou_nao_existe_segue_como_problema() {
+        for tipo in ["", r#""tipo":"outra coisa","#, r#""tipo":"abusiva","#] {
+            let r = ler(&format!(r#"{{"pontos":[{{{tipo}"problema":"x"}}]}}"#)).unwrap();
+            assert_eq!(
+                r.pontos.first().map(|p| p.tipo),
+                Some(Tipo::Abusiva),
+                "{tipo}"
+            );
+        }
     }
 }
