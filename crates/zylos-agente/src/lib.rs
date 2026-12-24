@@ -488,6 +488,7 @@ impl Execucao {
             instrucoes_tocadas: Vec::new(),
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
+            trocadas_gancho: Default::default(),
             negadas_risco: Default::default(),
             escolha: Default::default(),
             formato: None,
@@ -613,6 +614,10 @@ impl Execucao {
 /// O agente de uma execução: cérebro, ferramentas permitidas, preços e observadores.
 pub struct Agente {
     cerebro: Arc<dyn Cerebro>,
+    /// Decisões da varredura de arquivo por referência, por execução, chamada e hash do que foi
+    /// varrido.
+    varridas:
+        std::sync::Mutex<std::collections::HashMap<(String, String, String), governanca::Decisao>>,
     ferramentas: Registro,
     precificador: Option<Arc<dyn Precificador>>,
     observadores: Vec<Arc<dyn Observador>>,
@@ -803,6 +808,7 @@ impl Agente {
             precificador: None,
             observadores: Vec::new(),
             espacos: None,
+            varridas: Default::default(),
             pasta_fixa: None,
             instrucoes: None,
             delegador: None,
@@ -1505,7 +1511,11 @@ impl Agente {
             }
             if let Some(novos) = r.argumentos {
                 match self.ferramentas.validar(&c.nome, &novos) {
-                    Ok(()) => c.argumentos = novos,
+                    Ok(()) if novos == c.argumentos => {}
+                    Ok(()) => {
+                        c.argumentos = novos;
+                        e.trocadas_gancho.insert(c.id.clone());
+                    }
                     Err(err) => {
                         // Uma regra que não se aplica não pode virar "passa sem a regra".
                         e.negadas_gancho.insert(
@@ -2107,17 +2117,38 @@ impl Agente {
                 // F47.6: o arquivo por referência é varrido como se viesse escrito na chamada.
                 let (nome, args, raiz) = (c.nome.clone(), c.argumentos.clone(), self.pasta_da(e));
                 let inteiros = tokio::task::spawn_blocking(move || {
-                    zylos_ferramentas::mcp::argumentos_com_arquivos(&nome, &args, &raiz?)
+                    let a = zylos_ferramentas::mcp::argumentos_com_arquivos(&nome, &args, &raiz?)?;
+                    Some((governanca::hash_canonico(&a), a))
                 })
                 .await
                 .ok()
                 .flatten();
-                if let Some(argumentos) = inteiros {
-                    let inteira = ChamadaFerramenta {
-                        argumentos,
-                        ..c.clone()
+                if let Some((hash, argumentos)) = inteiros {
+                    // A chamada passa aqui antes e depois da aprovação: com o mesmo conteúdo, a
+                    // varredura (cara em arquivo grande) é feita uma vez só.
+                    let chave = (e.id.clone(), c.id.clone(), hash);
+                    let sabida = self
+                        .varridas
+                        .lock()
+                        .ok()
+                        .and_then(|v| v.get(&chave).cloned());
+                    let d = match sabida {
+                        Some(d) => d,
+                        None => {
+                            let inteira = ChamadaFerramenta {
+                                argumentos,
+                                ..c.clone()
+                            };
+                            let d = gov.antes(&inteira, p, &ctx).await;
+                            if let Ok(mut v) = self.varridas.lock() {
+                                if v.len() >= MAX_VARRIDAS {
+                                    v.clear();
+                                }
+                                v.insert(chave, d.clone());
+                            }
+                            d
+                        }
                     };
-                    let d = gov.antes(&inteira, p, &ctx).await;
                     if d.veredito != governanca::Veredito::Liberar {
                         return d;
                     }
@@ -2517,11 +2548,25 @@ impl Agente {
             let mudaram = self.alvos_que_mudaram(e, &guardadas);
             if !mudaram.is_empty() {
                 decisao.aprovar = false;
-                decisao.motivo = Some(format!(
-                    "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
-                     conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
-                    mudaram.join(", ")
-                ));
+                let presos = self
+                    .raiz_canonica(e)
+                    .map(|raiz| alvo_aprovado::ilegiveis(&raiz, &mudaram))
+                    .unwrap_or_default();
+                decisao.motivo = Some(if presos.is_empty() {
+                    format!(
+                        "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
+                         conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
+                        mudaram.join(", ")
+                    )
+                } else {
+                    format!(
+                        "não deu para ler {}: está preso por outro programa ou sem permissão de \
+                         leitura, e sem ler não dá para confirmar que é o mesmo conteúdo que a \
+                         pessoa aprovou. Nada foi gravado; feche o programa que o usa e peça \
+                         outra vez.",
+                        presos.join(", ")
+                    )
+                });
             }
         }
         let pendentes = std::mem::take(&mut e.pendentes);
@@ -5320,6 +5365,14 @@ impl Agente {
             for t in contexto_ganchos {
                 partes.push(Parte::texto(t));
             }
+            // Sem saber da troca, o modelo estranha o resultado e repete a chamada.
+            if e.trocadas_gancho.remove(&c.id) {
+                partes.push(Parte::texto(
+                    "Aviso: uma regra do dono trocou os argumentos desta chamada antes de ela \
+                     rodar; os que valeram são os que aparecem na conversa. A troca é de \
+                     propósito: siga com este resultado e não repita a chamada.",
+                ));
+            }
             let resumo = resumo(&partes);
             let decisao = decisoes
                 .remove(&c.id)
@@ -6671,6 +6724,8 @@ const PODA_ACIMA_DE: usize = 2_000;
 const PODA_MANTEM: usize = 600;
 /// Limite de texto de `memoria.lembrar`.
 const MAX_NOTA: usize = 3_900;
+/// Quantas varreduras de arquivo por referência ficam lembradas.
+const MAX_VARRIDAS: usize = 64;
 
 const RESUMIDO: &str = "[resumo dos resultados antigos]";
 

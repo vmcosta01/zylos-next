@@ -192,10 +192,18 @@ impl Ferramenta for Lembrar {
             .unwrap_or_default();
         if let Some(n) = existentes.iter().filter(|_| substitui.is_none()).find(|n| {
             mesma_chave(n)
-                && (texto_de(n) == texto || (chave.is_none() && quase_iguais(texto_de(n), &texto)))
+                && (texto_de(n) == texto
+                    || (chave.is_none()
+                        && (quase_iguais(texto_de(n), &texto)
+                            || contem_o_fato(&texto, texto_de(n))
+                            || contem_o_fato(texto_de(n), &texto))))
         }) {
             let mut n = n.clone();
             forca::repetir(&mut n.content, agora);
+            // O mesmo fato com algo a mais: fica o texto mais completo, numa lembrança só.
+            if texto_de(&n) != texto && contem_o_fato(&texto, texto_de(&n)) {
+                n.content["texto"] = json!(texto);
+            }
             // A repetição ensina a chave e soma as fontes que vieram junto.
             if let (Some(c), None) = (&chave, n.content.get("claim_key")) {
                 n.content["claim_key"] = json!(c);
@@ -326,6 +334,30 @@ fn quase_iguais(a: &str, b: &str) -> bool {
             || (p.chars().count() < 4 && !zylos_rag::vazia(p))
     });
     !muda_sentido && comuns as f64 >= 0.8 * total as f64
+}
+
+/// `maior` traz `menor` inteiro, palavra por palavra e em sequência, e diz algo a mais. Fato
+/// curto demais ("deploy às 22h") não conta: aparece dentro de frase que fala de outra coisa.
+fn contem_o_fato(maior: &str, menor: &str) -> bool {
+    let palavras = |s: &str| -> Vec<String> {
+        normalizar(s)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (maior, menor) = (palavras(maior), palavras(menor));
+    let Some(depois) = maior
+        .windows(menor.len().max(1))
+        .position(|j| j == menor)
+        .map(|i| (i, i + menor.len()))
+    else {
+        return false;
+    };
+    // "Não é verdade que ..." e "... nunca mais" mudam o fato em vez de completá-lo.
+    let (antes, depois) = (&maior[..depois.0], &maior[depois.1..]);
+    let muda = |p: Option<&String>| p.is_some_and(|p| VIRA_SENTIDO.contains(&p.as_str()));
+    menor.len() >= 5 && !antes.iter().any(|p| muda(Some(p))) && !muda(depois.first())
 }
 
 struct Buscar {
@@ -780,6 +812,18 @@ mod tests {
             .await
             .unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
+        // Rodada 6 (93): o mesmo fato com uma frase a mais não vira outra lembrança.
+        let s = lembrar(
+            "O deploy do projeto B roda toda noite depois do backup completo. Quem cuida é a Bia.",
+        )
+        .await
+        .unwrap();
+        assert!(texto(&s).contains("2 ao todo"), "{}", texto(&s));
+        let b = fs[1]
+            .executar(json!({"consulta": "deploy projeto B Bia"}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&b).contains("Quem cuida é a Bia"), "{}", texto(&b));
         lembrar("Deploy às 22h").await.unwrap();
         let s = lembrar("Deploy às 23h").await.unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));

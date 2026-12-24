@@ -3011,7 +3011,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         (
             Acao::Perfil,
             "projeto.perfil",
-            "Grava fatos fixos da pessoa (fuso, idioma, linguagem preferida, editor, formato de resposta) no perfil do projeto, com a origem nesta execução. Operações: adicionar, atualizar, descartar. Nada de senha ou chave: valores que parecem segredo são recusados.",
+            "Grava fatos fixos da pessoa (fuso, pelo nome IANA, como America/Sao_Paulo; idioma, linguagem preferida, editor, formato de resposta) no perfil do projeto, com a origem nesta execução. Operações: adicionar, atualizar, descartar. Nada de senha ou chave: valores que parecem segredo são recusados.",
             json!({
                 "type": "object",
                 "properties": {
@@ -3148,8 +3148,9 @@ fn perfil_para_prompt(p: &Projeto) -> String {
 }
 
 /// `projeto.perfil`: aplica as operações com a origem nesta execução; o perfil só aceita
-/// origem que o rastro conhece (uma execução viva deste gateway).
-fn aplicar_perfil(
+/// origem que o rastro conhece (uma execução viva deste gateway). O fuso dito pela pessoa vale
+/// também para o projeto: é ele que a tela e as rotinas usam.
+async fn aplicar_perfil(
     p: &Projeto,
     argumentos: &Value,
     id_execucao: &str,
@@ -3173,7 +3174,52 @@ fn aplicar_perfil(
     if !rel.recusadas.is_empty() {
         texto.push_str(&format!("\nRecusadas: {}", rel.recusadas.join("; ")));
     }
+    if let Some(fuso) = fuso_das_operacoes(&argumentos["operacoes"]).filter(|_| rel.aplicadas > 0) {
+        match gravar_fuso(p, &fuso).await {
+            Ok(true) => texto.push_str(&format!("\nO fuso do projeto agora é {fuso}.")),
+            Ok(false) => {}
+            Err(e) => texto.push_str(&format!("\nO fuso do projeto não foi gravado: {e}")),
+        }
+    }
     Ok(Saida::texto(texto))
+}
+
+/// O fuso IANA que as operações do perfil gravam: `America/Sao_Paulo` sozinho ou numa frase.
+fn fuso_das_operacoes(operacoes: &Value) -> Option<String> {
+    let de_fuso = |o: &&Value| {
+        ["topico", "subtopico"].iter().any(|c| {
+            let c = texto_arg(o, c).to_lowercase();
+            c.contains("fuso") || c.contains("timezone")
+        })
+    };
+    let ops = operacoes.as_array()?;
+    let ditos = ops.iter().filter(|o| texto_arg(o, "op") != "descartar");
+    ditos.filter(de_fuso).find_map(|o| {
+        texto_arg(o, "valor")
+            .split(|c: char| !c.is_alphanumeric() && !"/_+-".contains(c))
+            .filter(|t| t.contains('/') || *t == "UTC")
+            .find_map(|t| {
+                Some(
+                    zylos_empresa::projeto::fuso_valido(t)?
+                        .iana_name()?
+                        .to_string(),
+                )
+            })
+    })
+}
+
+/// Grava o fuso do projeto; `false` se já era este.
+async fn gravar_fuso(p: &Projeto, fuso: &str) -> Result<bool, String> {
+    let _g = p.st.areas.empresas.trava.lock().await;
+    let loja = p.loja();
+    let mut e = loja
+        .ler(&p.nome)
+        .ok_or_else(|| format!("projeto {} não existe", p.nome))?;
+    if e.fuso.as_deref() == Some(fuso) {
+        return Ok(false);
+    }
+    e.fuso = Some(fuso.to_string());
+    loja.gravar(&e).map(|_| true)
 }
 
 fn texto_arg<'a>(a: &'a Value, campo: &str) -> &'a str {
@@ -4066,7 +4112,7 @@ impl Ferramenta for FerramentaProjeto {
 
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         if matches!(self.acao, Acao::Perfil) {
-            return aplicar_perfil(&self.p, &argumentos, &ctx.id_execucao);
+            return aplicar_perfil(&self.p, &argumentos, &ctx.id_execucao).await;
         }
         if matches!(self.acao, Acao::Aparelhos) {
             // Os Android ligados a esta máquina, pelo mesmo `adb` das ferramentas mobile.*.
@@ -4429,6 +4475,13 @@ pub(crate) async fn escolha_para_a_conversa(
     nome: &str,
     c: &zylos_empresa::projeto::Cartao,
 ) {
+    if let Some(texto) = zylos_empresa::projeto::memoria_do_cartao_de_testes(c) {
+        let assunto = zylos_empresa::projeto::ASSUNTO_TESTES;
+        let loja = st.areas.empresas.do_tenant(&quem.tenant);
+        if let Err(erro) = loja.gravar_memoria(nome, assunto, &texto) {
+            tracing::warn!(%erro, "a escolha sobre os testes não foi para a memória do projeto");
+        }
+    }
     let (Some(t), Some(o)) = (c.tarefa, c.opcao_em_vigor().and_then(|i| c.opcoes.get(i))) else {
         return;
     };
@@ -4766,5 +4819,29 @@ mod tests {
         loja.gravar_cartoes("site", &cartoes).unwrap();
         conferir_mesmo_assim(&p, cartao_id, &pergunta).unwrap();
         assert!(conferir_mesmo_assim(&p, cartao_id, "outra pergunta").is_err());
+    }
+}
+
+#[cfg(test)]
+mod testes_do_fuso {
+    use super::*;
+
+    #[test]
+    fn o_fuso_sai_das_operacoes_do_perfil() {
+        let op = |op: &str, sub: &str, valor: &str| {
+            fuso_das_operacoes(
+                &json!([{"op": op, "topico": "pessoa", "subtopico": sub, "valor": valor}]),
+            )
+        };
+        let sp = Some("America/Sao_Paulo".to_string());
+        assert_eq!(op("adicionar", "fuso", "America/Sao_Paulo"), sp);
+        assert_eq!(
+            op("atualizar", "Fuso horário", "Brasília (America/Sao_Paulo)."),
+            sp
+        );
+        assert_eq!(op("descartar", "fuso", "America/Sao_Paulo"), None);
+        assert_eq!(op("adicionar", "cidade", "America/Sao_Paulo"), None);
+        assert_eq!(op("adicionar", "fuso", "horário de Brasília"), None);
+        assert_eq!(op("adicionar", "fuso", "Marte/Cratera"), None);
     }
 }

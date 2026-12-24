@@ -7,7 +7,7 @@
 //! Segredos conhecidos (chaves de provedor, tokens do operador, valores do cofre) entram
 //! só como hash SHA-256 com o tamanho ([`Segredos`]): o detector nunca guarda o texto puro.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -101,6 +101,9 @@ pub struct Segredos {
     /// O nome de quem tem nome (a chave no cofre, a variável de ambiente), para o SOAR saber
     /// qual segredo revogar quando o egress barra um vazamento (F21.7). Nunca o valor.
     nomes: std::collections::HashMap<(usize, [u8; 32]), String>,
+    /// Filtro barato por tamanho: 16 bits de um hash rolante de cada segredo. Só decide se vale
+    /// pagar o SHA-256, que continua sendo a prova; 16 bits não ajudam a adivinhar o valor.
+    filtro: BTreeMap<usize, HashSet<u16>>,
 }
 
 impl Segredos {
@@ -119,6 +122,10 @@ impl Segredos {
         }
         self.hashes.insert((v.len(), hash(v.as_bytes())));
         self.tamanhos.insert(v.len());
+        self.filtro
+            .entry(v.len())
+            .or_default()
+            .insert(resumo(rolante(v.as_bytes())));
         true
     }
 
@@ -140,6 +147,9 @@ impl Segredos {
         for (k, v) in &outro.nomes {
             self.nomes.insert(*k, v.clone());
         }
+        for (n, r) in &outro.filtro {
+            self.filtro.entry(*n).or_default().extend(r);
+        }
     }
 
     /// Os nomes dos segredos que aparecem em `texto` (só os que têm nome).
@@ -150,11 +160,8 @@ impl Segredos {
             return v;
         }
         for &n in &self.tamanhos {
-            if n > b.len() {
-                continue;
-            }
-            for w in b.windows(n) {
-                if let Some(nome) = self.nomes.get(&(n, hash(w))) {
+            for (_, h) in self.achados(b, n) {
+                if let Some(nome) = self.nomes.get(&(n, h)) {
                     v.insert(nome.clone());
                 }
             }
@@ -194,7 +201,33 @@ impl Segredos {
         let b = texto.as_bytes();
         self.tamanhos
             .iter()
-            .any(|&n| n <= b.len() && b.windows(n).any(|w| self.hashes.contains(&(n, hash(w)))))
+            .any(|&n| self.achados(b, n).next().is_some())
+    }
+
+    /// Onde (e com que hash) há um segredo de `n` bytes em `b`. O hash rolante anda um byte por
+    /// vez, então o SHA-256 só é calculado onde o filtro bate (defeito 70).
+    fn achados<'a>(
+        &'a self,
+        b: &'a [u8],
+        n: usize,
+    ) -> impl Iterator<Item = (usize, [u8; 32])> + 'a {
+        let filtro = self.filtro.get(&n).filter(|_| n <= b.len());
+        let sai = BASE.wrapping_pow(n as u32);
+        let mut r = filtro.map_or(0, |_| rolante(&b[..n]));
+        let ate = filtro.map_or(0, |_| b.len() - n + 1);
+        (0..ate).filter_map(move |i| {
+            if i > 0 {
+                r = r
+                    .wrapping_mul(BASE)
+                    .wrapping_add(u32::from(b[i + n - 1]))
+                    .wrapping_sub(sai.wrapping_mul(u32::from(b[i - 1])));
+            }
+            if !filtro?.contains(&resumo(r)) {
+                return None;
+            }
+            let h = hash(&b[i..i + n]);
+            self.hashes.contains(&(n, h)).then_some((i, h))
+        })
     }
 }
 
@@ -205,24 +238,28 @@ impl Segredos {
         let mut r = Vec::new();
         // Do maior para o menor: um segredo que contém outro vence.
         for &n in self.tamanhos.iter().rev() {
-            if n > b.len() {
-                continue;
-            }
-            let mut i = 0;
-            while i + n <= b.len() {
-                if texto.is_char_boundary(i)
-                    && texto.is_char_boundary(i + n)
-                    && self.hashes.contains(&(n, hash(&b[i..i + n])))
-                {
+            let mut livre = 0;
+            for (i, _) in self.achados(b, n) {
+                if i >= livre && texto.is_char_boundary(i) && texto.is_char_boundary(i + n) {
                     r.push((i, i + n));
-                    i += n;
-                } else {
-                    i += 1;
+                    livre = i + n;
                 }
             }
         }
         r
     }
+}
+
+/// Multiplicador ímpar do hash rolante polinomial.
+const BASE: u32 = 0x0100_0193;
+
+fn rolante(b: &[u8]) -> u32 {
+    b.iter()
+        .fold(0, |r, &x| r.wrapping_mul(BASE).wrapping_add(u32::from(x)))
+}
+
+fn resumo(r: u32) -> u16 {
+    (r >> 16) as u16
 }
 
 fn hash(b: &[u8]) -> [u8; 32] {
@@ -593,6 +630,47 @@ mod tests {
             .into_iter()
             .map(Tipo::nome)
             .collect()
+    }
+
+    /// Defeito 70: o hash rolante só poupa SHA-256; o que é achado, e onde, não muda.
+    #[test]
+    fn o_filtro_acha_o_mesmo_que_a_comparacao_direta() {
+        let segredos = ["segredo-um", "segredo-dois", "çedilha-ção", "aaaaaaaa"];
+        let mut s = Segredos::novo();
+        s.acrescentar_nomeado("UM", segredos[0]);
+        let mut outro = Segredos::novo();
+        segredos[1..].iter().for_each(|v| {
+            outro.acrescentar(v);
+        });
+        s.juntar(&outro);
+        for texto in [
+            "segredo-um no começo e no fim segredo-dois",
+            "aaaaaaaaaaaaaaaaa",
+            "xçedilha-çãox segredo-u segredo-tres",
+            "curto",
+            "",
+        ] {
+            let mut esperado = Vec::new();
+            let mut tamanhos: Vec<_> = segredos.iter().map(|v| v.len()).collect();
+            tamanhos.sort_unstable_by(|a, b| b.cmp(a));
+            tamanhos.dedup();
+            for n in tamanhos {
+                let mut i = 0;
+                while i + n <= texto.len() {
+                    let igual = texto.get(i..i + n).is_some_and(|t| segredos.contains(&t));
+                    if igual {
+                        esperado.push((i, i + n));
+                    }
+                    i += if igual { n } else { 1 };
+                }
+            }
+            assert_eq!(s.trechos(texto), esperado, "{texto}");
+            assert_eq!(s.contido_em(texto), !esperado.is_empty(), "{texto}");
+            assert_eq!(
+                s.nomes_em(texto).contains("UM"),
+                texto.contains("segredo-um")
+            );
+        }
     }
 
     #[test]

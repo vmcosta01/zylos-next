@@ -1820,6 +1820,24 @@ pub fn ajustar_para_pasta_real(
     ferramentas
 }
 
+/// O que há de errado nos `ganchos.toml` geral e dos bots, para o dono saber já na subida (um
+/// arquivo inválido só aparecia na primeira execução).
+pub(crate) fn avisos_dos_ganchos(pasta_bots: &std::path::Path) -> Vec<String> {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let ap = match zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa)) {
+        Ok(ap) => ap,
+        Err(e) => return vec![e],
+    };
+    let bots = std::fs::read_dir(pasta_bots)
+        .into_iter()
+        .flatten()
+        .flatten();
+    let fontes: Vec<_> = std::iter::once(casa.join("ganchos.toml"))
+        .chain(bots.map(|b| b.path().join("ganchos.toml")))
+        .collect();
+    zylos_ganchos::Ganchos::carregar(&fontes, &ap).1
+}
+
 /// Os ganchos aprovados que valem para o bot: `<dados>/ganchos.toml`,
 /// `<bots>/<bot>/ganchos.toml` e, com pasta fixa, `<pasta>/.zylos/ganchos.toml` (F37.3).
 /// Aprovações ilegíveis ou uma regra aprovada que não se lê: `Err` (a execução não sai sem
@@ -4333,7 +4351,8 @@ async fn post_executar(
         }
     };
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
-    let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
+    let estilo = pedido.estilo.as_deref();
+    let mut tarefa = match crate::interruptores::com_estilo_ou_mod(tarefa, estilo).await {
         Ok(t) => t,
         Err(motivo) => {
             return problema_simples(
@@ -4563,25 +4582,52 @@ async fn get_execucoes(
 }
 
 impl ExecucoesState {
-    /// Os contadores das execuções que `quem` pode ver, no fuso dado ("Meu mês", F47.7).
+    /// Os contadores das execuções que `quem` pode ver desde `desde`, no fuso dado ("Meu mês",
+    /// F47.7): as da memória, que estão mais em dia, e as do banco que já saíram dela.
     pub(crate) fn registros_para_resumo(
         &self,
         quem: &Identidade,
         fuso: &chrono::FixedOffset,
+        desde: chrono::DateTime<chrono::Utc>,
     ) -> Vec<crate::meu_mes::Registro> {
-        self.execucoes
-            .iter()
-            .filter_map(|kv| {
-                let e = kv.value().execucao.lock().ok()?;
-                quem.pode_ver(&e.tenant).then(|| crate::meu_mes::Registro {
+        let mut por_id = std::collections::HashMap::new();
+        if let Some(b) = &self.banco {
+            let guardadas = b
+                .contadores_desde(&quem.tenant, desde)
+                .unwrap_or_else(|erro| {
+                    tracing::warn!(%erro, "resumo só com as execuções da memória");
+                    Vec::new()
+                });
+            for c in guardadas {
+                let Ok(quando) = chrono::DateTime::parse_from_rfc3339(&c.criada_em) else {
+                    continue;
+                };
+                let r = crate::meu_mes::Registro {
+                    quando: quando.with_timezone(fuso),
+                    bot: c.bot,
+                    conversa: c.conversa,
+                    tarefa: c.tarefa,
+                    custo_usd: c.custo_usd,
+                };
+                por_id.insert(c.id, r);
+            }
+        }
+        for kv in self.execucoes.iter() {
+            let Ok(e) = kv.value().execucao.lock() else {
+                continue;
+            };
+            if quem.pode_ver(&e.tenant) {
+                let r = crate::meu_mes::Registro {
                     quando: e.criada_em.with_timezone(fuso),
                     bot: e.bot.clone(),
                     conversa: e.conversa_id.clone(),
                     tarefa: e.tarefa.clone(),
                     custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
-                })
-            })
-            .collect()
+                };
+                por_id.insert(e.id.clone(), r);
+            }
+        }
+        por_id.into_values().collect()
     }
 }
 

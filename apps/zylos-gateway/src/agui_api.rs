@@ -546,10 +546,12 @@ async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun)
     if let Err(motivo) = interruptores.conferir() {
         return invalido(motivo);
     }
-    let tarefa = match crate::interruptores::com_estilo(
+    let tarefa = match crate::interruptores::com_estilo_ou_mod(
         interruptores.tarefa(tarefa),
         e.forwarded_props.get("estilo").and_then(|v| v.as_str()),
-    ) {
+    )
+    .await
+    {
         Ok(t) => t,
         Err(motivo) => return invalido(motivo),
     };

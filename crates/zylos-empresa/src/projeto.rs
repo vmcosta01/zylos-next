@@ -1016,6 +1016,7 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
      - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e escreva na resposta qual foi, numa frase como \"Entendi que a data é a da entrega (era 10 de janeiro); se era outra, me diga\". Vale também quando você completou algo que faltava no pedido (qual item, qual data, qual lugar). Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
+     - Antes de dizer que falta um texto, um arquivo ou um dado, liste a pasta de trabalho e os anexos e abra o que tiver nome parecido. Achou um candidato, trabalhe nele e diga qual usou; só pergunte se não há nenhum, ou se dois servem igualmente.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -1310,11 +1311,13 @@ pub fn comando_de_teste(ferramenta: &str, argumentos: &serde_json::Value) -> boo
         .any(|c| texto.contains(&format!(" {c} ")))
 }
 
+const RODOU_TESTES: &str = "já rodou os testes";
+
 /// Cartão que pergunta como seguir depois de vários testes seguidos (42.12).
 pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
     CartaoNovo {
         pergunta: format!(
-            "A conversa #{tarefa} já rodou os testes {vezes} vezes desde a sua última mensagem. Como seguir?"
+            "A conversa #{tarefa} {RODOU_TESTES} {vezes} vezes desde a sua última mensagem. Como seguir?"
         ),
         opcoes: vec![
             Opcao {
@@ -1326,7 +1329,7 @@ pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
                 consequencia: "Segue rodando todos os testes a cada tentativa.".to_string(),
             },
             Opcao {
-                rotulo: "Parar e mostrar o que falha".to_string(),
+                rotulo: PARAR_TESTES.to_string(),
                 consequencia: "Para e mostra quais testes ainda falham e por quê.".to_string(),
             },
         ],
@@ -1335,6 +1338,25 @@ pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
         tarefa: Some(tarefa),
         sem_volta: false,
     }
+}
+
+/// Assunto da memória que guarda a resposta ao [`cartao_de_testes`].
+pub const ASSUNTO_TESTES: &str = "testes-repetidos";
+const PARAR_TESTES: &str = "Parar e mostrar o que falha";
+
+/// O que lembrar da resposta a um [`cartao_de_testes`], para as próximas conversas (42.12).
+/// "Parar" vale só para aquela hora e não vira memória.
+pub fn memoria_do_cartao_de_testes(c: &Cartao) -> Option<String> {
+    if !c.pergunta.contains(RODOU_TESTES) || !c.opcoes.iter().any(|o| o.rotulo == PARAR_TESTES) {
+        return None;
+    }
+    let o = c.opcoes.get(c.opcao_em_vigor()?)?;
+    (o.rotulo != PARAR_TESTES).then(|| {
+        format!(
+            "Quando os testes se repetem muito, a pessoa escolheu \"{}\": {}",
+            o.rotulo, o.consequencia
+        )
+    })
 }
 
 /// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
@@ -3301,6 +3323,30 @@ mod tests {
         let cartao = cartao_de_testes(3, 5);
         assert!(validar_cartao(&cartao).is_ok());
         assert!(cartao.pergunta.contains("5 vezes"));
+    }
+
+    #[test]
+    fn a_escolha_do_cartao_de_testes_vira_memoria_menos_a_de_parar() {
+        let memoria = |pergunta: Option<&str>, opcao: usize| {
+            let n = cartao_de_testes(3, 5);
+            let mut c = serde_json::to_value(&n).unwrap();
+            c["id"] = 1.into();
+            c["criado_em"] = "2026-01-01T00:00:00Z".into();
+            c["escolha"] =
+                serde_json::json!({"opcao": opcao, "por": "ana", "em": "2026-01-01T00:00:00Z"});
+            if let Some(p) = pergunta {
+                c["pergunta"] = p.into();
+            }
+            memoria_do_cartao_de_testes(&serde_json::from_value(c).unwrap())
+        };
+        assert!(memoria(None, 1)
+            .unwrap()
+            .contains("Seguir com a suíte toda"));
+        assert!(memoria(None, 0)
+            .unwrap()
+            .contains("Só os testes que falham"));
+        assert_eq!(memoria(None, 2), None);
+        assert_eq!(memoria(Some("Qual cor usar?"), 1), None);
     }
 
     #[test]
