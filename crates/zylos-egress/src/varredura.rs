@@ -293,8 +293,10 @@ static SENHA: LazyLock<Regex> = LazyLock::new(|| {
     .expect("padrão de senha")
 });
 
-/// Palavras que vêm depois de "senha é" sem serem a senha ("a senha é forte").
-const NAO_SENHA: [&str; 22] = [
+/// Palavras que vêm depois de "senha é" ou "senha:" sem serem a senha: "a senha é forte", e as
+/// de código em comentário de PR ("o token: const X"). É lista fechada de propósito: uma palavra
+/// comum fora dela continua escondida, porque pode ser a senha.
+const NAO_SENHA: &[&str] = &[
     "forte",
     "fraca",
     "segura",
@@ -317,6 +319,54 @@ const NAO_SENHA: [&str; 22] = [
     "o",
     "um",
     "uma",
+    "rápida",
+    "rápido",
+    "rapida",
+    "rapido",
+    "lenta",
+    "lento",
+    "curta",
+    "curto",
+    "longa",
+    "longo",
+    "válida",
+    "válido",
+    "valida",
+    "valido",
+    "inválida",
+    "inválido",
+    "invalida",
+    "invalido",
+    "vazia",
+    "vazio",
+    "igual",
+    "diferente",
+    "correta",
+    "correto",
+    "incorreta",
+    "incorreto",
+    "opcional",
+    "temporário",
+    "const",
+    "static",
+    "async",
+    "await",
+    "match",
+    "struct",
+    "enum",
+    "impl",
+    "self",
+    "none",
+    "some",
+    "null",
+    "true",
+    "false",
+    "string",
+    "option",
+    "result",
+    "bool",
+    "usize",
+    "vec",
 ];
 
 /// Trechos de `texto` que são senhas anunciadas. `rigoroso` só aceita valores com cara de
@@ -692,6 +742,10 @@ mod tests {
         let (t, ti) = mascarar("a senha é forte e o pin é novo", &s);
         assert_eq!(t, "a senha é forte e o pin é novo");
         assert!(ti.is_empty());
+        // Comentário de PR: adjetivo e palavra de código não são senha; o resto continua sendo.
+        let codigo = "o teste de senha é rápido; no token: const LIMITE, senha: String.";
+        assert_eq!(mascarar(codigo, &s).0, codigo);
+        assert!(!mascarar("senha: girassol", &s).0.contains("girassol"));
     }
 
     #[test]
