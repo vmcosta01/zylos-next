@@ -773,7 +773,8 @@ pub(crate) fn historico_da_execucao(
     t.execucao_id
         .as_ref()
         .and_then(|x| st.execucoes.get(x).map(|v| v.value().clone()))
-        .and_then(|v| v.execucao.lock().ok().map(|x| x.mensagens.clone()))
+        .and_then(|v| v.mostrar())
+        .map(|e| e.mensagens)
         .unwrap_or_default()
 }
 

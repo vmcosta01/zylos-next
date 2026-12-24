@@ -572,9 +572,9 @@ impl Zylos {
         // Pendência já perguntada (a mesma pausa não vira duas perguntas).
         let mut perguntada: Option<usize> = None;
         loop {
-            let e = match entrada.execucao.lock() {
-                Ok(e) => e.clone(),
-                Err(_) => return Err(ErroMcp::interno("execução indisponível")),
+            let e = match entrada.mostrar() {
+                Some(e) => e,
+                None => return Err(ErroMcp::interno("execução indisponível")),
             };
             if e.estado.terminou() {
                 let custo = e.gasto.custo_usd;
@@ -1079,7 +1079,7 @@ impl Zylos {
     fn ler_rastro(&self, id: &str) -> Result<Vec<ConteudoRecurso>, ErroMcp> {
         let uri = format!("zylos://execucoes/{id}/rastro");
         let e = crate::execucoes_api::visivel(&self.st, &self.quem, id)
-            .and_then(|x| x.execucao.lock().ok().map(|g| g.clone()))
+            .and_then(|x| x.mostrar())
             .ok_or_else(|| ErroMcp::recurso_inexistente(&uri))?;
         let v = json!({
             "execucao_id": e.id,
@@ -1297,7 +1297,7 @@ impl Backend for Zylos {
             .st
             .execucoes
             .iter()
-            .filter_map(|e| e.value().execucao.lock().ok().map(|g| g.clone()))
+            .filter_map(|e| e.value().mostrar())
             .filter(|e| self.quem.pode_ver(&e.tenant))
             .collect();
         execucoes.sort_by_key(|a| std::cmp::Reverse(a.atualizada_em));

@@ -222,7 +222,7 @@ fn erro(code: i64, m: impl Into<String>) -> ErroRpc {
 }
 
 fn foto(entrada: &Arc<Entrada>) -> Option<Execucao> {
-    entrada.execucao.lock().ok().map(|g| g.clone())
+    entrada.mostrar()
 }
 
 /// A execução `id` deste bot, se `quem` pode vê-la (senão "não encontrada", sem dizer mais).
@@ -511,7 +511,7 @@ fn listar(st: &ExecucoesState, quem: &Identidade, bot: &str, p: &Value) -> Resul
                 && quem.pode_ver(&e.tenant)
                 && contexto_pedido.is_none_or(|c| contexto(&e) == c)
                 && estado.is_none_or(|s| estado_a2a(e.estado) == s);
-            entra.then(|| e.clone())
+            entra.then(|| e.escondida().into_owned())
         })
         .collect();
     todas.sort_by_key(|a| std::cmp::Reverse(a.atualizada_em));

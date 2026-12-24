@@ -506,8 +506,24 @@ fn dono_local() -> String {
     DONO_LOCAL.into()
 }
 
+impl Serialize for Execucao {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        Execucao::serialize(&self.escondida(), s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Execucao {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Execucao::deserialize(d)
+    }
+}
+
 /// Uma execução do agente, do pedido ao fim.
+///
+/// Escrita em JSON, sai sempre sem o que foi digitado em campo de senha (F78.7): `remote`
+/// deixa o serde gerar só as funções, e o `Serialize` de verdade, abaixo, esconde antes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Execucao {
     pub id: String,
     pub bot: String,
