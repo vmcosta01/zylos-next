@@ -2,6 +2,8 @@
 //! uso, contexto cheio, rede...) em vez de só quebrar, e os argumentos de ferramenta que um
 //! modelo fraco manda cortados ou sujos são consertados quando dá.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -23,7 +25,15 @@ pub enum ClasseFalha {
     Autenticacao,
     PedidoRecusado,
     RespostaEstranha,
+    ModeloDesconhecido,
 }
+
+const SINAIS_MODELO: &[&str] = &[
+    "model_not_found",
+    "unknown model",
+    "invalid model",
+    "modelo não existe",
+];
 
 const SINAIS_LIMITE: &[&str] = &[
     "rate limit",
@@ -57,6 +67,8 @@ pub fn classificar(e: &ErroProvedor) -> ClasseFalha {
                 ClasseFalha::LimiteUso
             } else if *status == 413 || tem(SINAIS_CONTEXTO) {
                 ClasseFalha::ContextoCheio
+            } else if matches!(status, 400 | 404 | 422) && modelo_desconhecido(&t) {
+                ClasseFalha::ModeloDesconhecido
             } else if matches!(status, 401 | 403) {
                 ClasseFalha::Autenticacao
             } else if (500..=599).contains(status) {
@@ -90,6 +102,7 @@ impl ClasseFalha {
             ClasseFalha::TempoEsgotado => "o provedor demorou demais para responder",
             ClasseFalha::Autenticacao => "o provedor recusou a chave (autenticação)",
             ClasseFalha::PedidoRecusado => "o provedor recusou o pedido",
+            ClasseFalha::ModeloDesconhecido => "o provedor não conhece este modelo; confira o nome",
             ClasseFalha::RespostaEstranha => {
                 "o provedor devolveu uma resposta que não deu para ler"
             }
@@ -232,6 +245,70 @@ fn tirar_virgula(s: &mut String) {
     if s.ends_with(',') {
         s.pop();
     }
+}
+
+/// A recusa diz que o provedor não tem o modelo pedido. `t` já em minúsculas.
+fn modelo_desconhecido(t: &str) -> bool {
+    SINAIS_MODELO.iter().any(|s| t.contains(s))
+        || (t.contains("model") && (t.contains("does not exist") || t.contains("not found")))
+}
+
+/// Os nomes da lista mais parecidos com `modelo`, do mais parecido para o menos (até 3).
+pub fn nomes_parecidos(modelo: &str, lista: &[String]) -> Vec<String> {
+    let alvo = pedacos(modelo);
+    let mut achados: Vec<(usize, &String)> = lista
+        .iter()
+        .filter_map(|nome| {
+            let outro = pedacos(nome);
+            let comum = alvo.intersection(&outro).count();
+            let total = alvo.union(&outro).count();
+            let pontos = (comum * 100).checked_div(total)?;
+            (pontos >= 40).then_some((pontos, nome))
+        })
+        .collect();
+    achados.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    achados
+        .into_iter()
+        .take(3)
+        .map(|(_, n)| n.clone())
+        .collect()
+}
+
+/// `anthropic/claude-sonnet-5.5[1m]` → {claude, sonnet, 5}.
+fn pedacos(nome: &str) -> BTreeSet<String> {
+    let nome = nome.rsplit('/').next().unwrap_or(nome);
+    nome.trim_end_matches("[1m]")
+        .to_lowercase()
+        .split(['-', '.', '_', ':'])
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Depois de cada um destes textos vem o limite de contexto do modelo, em tokens.
+const ANTES_DO_LIMITE: &[(&str, &str)] = &[
+    ("maximum context length is", ""),
+    ("prompt is too long:", ">"),
+    ("exceeds the context window of", ""),
+    ("n_ctx", ""),
+    ("context size", ""),
+];
+
+/// O limite de contexto (em tokens) que a recusa anuncia, quando há um número claro.
+pub fn limite_de_contexto(trecho: &str) -> Option<u32> {
+    let t = trecho.to_lowercase();
+    let resto = ANTES_DO_LIMITE.iter().find_map(|(frase, separador)| {
+        let (_, resto) = t.split_once(frase)?;
+        Some(resto.split_once(separador)?.1)
+    })?;
+    let inicio = resto.find(|c: char| c.is_ascii_digit())?;
+    let numero: String = resto[inicio..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ',')
+        .filter(|c| *c != ',')
+        .collect();
+    let n: u32 = numero.parse().ok()?;
+    (1024..=10_000_000).contains(&n).then_some(n)
 }
 
 #[cfg(test)]
@@ -399,5 +476,55 @@ mod testes_46_1 {
             HeaderValue::from_bytes("ré".as_bytes()).unwrap(),
         );
         assert_eq!(id_pedido(&cab, &chave_bot()), None);
+    }
+
+    #[test]
+    fn modelo_que_nao_existe_tem_classe_propria() {
+        let recusa = |status, trecho: &str| ErroProvedor::Recusou {
+            status,
+            trecho: trecho.into(),
+            espera_s: None,
+            repetir: None,
+        };
+        let e = recusa(404, "The model `gpt-9` does not exist");
+        assert_eq!(classificar(&e), ClasseFalha::ModeloDesconhecido);
+        let e = recusa(404, "page not found");
+        assert_eq!(classificar(&e), ClasseFalha::PedidoRecusado);
+    }
+
+    #[test]
+    fn sugere_os_nomes_parecidos() {
+        let lista: Vec<String> = ["claude-opus-5-6", "claude-sonnet-5-5", "gpt-6-astra"]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            nomes_parecidos("anthropic/claude-sonnet-5.6", &lista),
+            ["claude-sonnet-5-5", "claude-opus-5-6"]
+        );
+        assert!(nomes_parecidos("mimo", &lista).is_empty());
+    }
+
+    #[test]
+    fn le_o_limite_na_recusa() {
+        let casos = [
+            (
+                "This model's maximum context length is 128,000 tokens",
+                Some(128_000),
+            ),
+            (
+                "prompt is too long: 210000 tokens > 200000 maximum",
+                Some(200_000),
+            ),
+            (
+                "request (9000 tokens) exceeds the context window of 8192",
+                Some(8192),
+            ),
+            ("exceeds n_ctx (4096)", Some(4096)),
+            ("context size is 12", None),
+            ("prompt is too long", None),
+        ];
+        for (trecho, limite) in casos {
+            assert_eq!(limite_de_contexto(trecho), limite, "{trecho}");
+        }
     }
 }

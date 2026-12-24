@@ -734,6 +734,34 @@ impl Agente {
         }
     }
 
+    /// F79.3: resposta vazia ou cortada. Ordem fixa, uma vez cada: teto de saída maior, depois outro modelo.
+    /// Devolve se mudou algo.
+    fn reagir_ao_modelo(
+        &self,
+        e: &mut Execucao,
+        c: &Arc<dyn Cerebro>,
+        por: &str,
+        vez: u32,
+    ) -> bool {
+        let acao = match vez {
+            1 if c.aumentar_saida() => "teto_maior",
+            2 if c.trocar_modelo() => "outro_modelo",
+            _ => return false,
+        };
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({
+                "aviso": "reacao_modelo",
+                "por": por,
+                "acao": acao,
+                "provedor": c.provedor(),
+                "modelo": c.modelo(),
+            }),
+        );
+        e.fechar_passo(i);
+        true
+    }
+
     /// F61.6: troca para o econômico quando o gasto chega perto do teto, uma vez, e anota no
     /// rastro de qual para qual modelo e com quanto gasto.
     fn trocar_para_economico(&self, e: &mut Execucao) {
@@ -3141,7 +3169,17 @@ impl Agente {
                         && !compactou_por_falha
                     {
                         compactou_por_falha = true;
-                        let alvo = tokens_estimados(e) / 2;
+                        let mut alvo = tokens_estimados(e) / 2;
+                        if let zylos_pensar::linguas::ErroProvedor::Recusou { trecho, .. } = &erro {
+                            if let Some(limite) = zylos_pensar::falhas::limite_de_contexto(trecho) {
+                                if e.limites.max_tokens_contexto == 0
+                                    || limite < e.limites.max_tokens_contexto
+                                {
+                                    e.limites.max_tokens_contexto = limite;
+                                }
+                                alvo = alvo.min(limite as usize * 4 / 5);
+                            }
+                        }
                         if self.compactar_ate(e, alvo, None, "contexto_cheio").await > 0 {
                             continue;
                         }
@@ -3303,6 +3341,7 @@ impl Agente {
                 }
                 if truncadas < LIMITE_TRUNCADAS {
                     truncadas += 1;
+                    self.reagir_ao_modelo(e, &cerebro_volta, "cortada", truncadas);
                     e.mensagens.push(Mensagem::usuario(AVISO_TRUNCADA));
                     continue;
                 }
@@ -3327,8 +3366,9 @@ impl Agente {
                     partes: vec![Parte::texto("(sem resposta)")],
                     chamadas: vec![],
                 });
-                if vazias < LIMITE_VAZIAS {
-                    vazias += 1;
+                vazias += 1;
+                let reagiu = self.reagir_ao_modelo(e, &cerebro_volta, "vazia", vazias);
+                if vazias <= LIMITE_VAZIAS || reagiu {
                     e.mensagens.push(Mensagem::usuario(AVISO_VAZIA));
                     continue;
                 }
