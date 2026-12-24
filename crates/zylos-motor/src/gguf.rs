@@ -343,3 +343,212 @@ fn ler_valor<R: Read + Seek>(r: &mut R, tipo: u32) -> Result<Valor, ErroGguf> {
         ))),
     }
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    // Contador para gerar nomes de arquivos temporários únicos.
+    static CONTADOR: AtomicU64 = AtomicU64::new(0);
+
+    // Tipos de metadado do GGUF (mesma numeração do leitor).
+    const T_U32: u32 = 4;
+    const T_TEXTO: u32 = 8;
+
+    // Tipos de tensor (mesma numeração do leitor).
+    const T_F32: u32 = 0;
+    const T_Q8_0: u32 = 8;
+    const T_Q4_K: u32 = 12;
+
+    /// Escreve um `u32` em little-endian.
+    fn w_u32(buf: &mut Vec<u8>, v: u32) {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+
+    /// Escreve um `u64` em little-endian.
+    fn w_u64(buf: &mut Vec<u8>, v: u64) {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+
+    /// Escreve uma string GGUF: `u64` com o tamanho seguido dos bytes UTF-8.
+    fn w_string(buf: &mut Vec<u8>, s: &str) {
+        w_u64(buf, s.len() as u64);
+        buf.extend_from_slice(s.as_bytes());
+    }
+
+    /// Escreve um metadado de tipo `tipo` com a chave `chave`.
+    fn w_metadado(buf: &mut Vec<u8>, chave: &str, tipo: u32, escrever: impl FnOnce(&mut Vec<u8>)) {
+        w_string(buf, chave);
+        w_u32(buf, tipo);
+        escrever(buf);
+    }
+
+    /// Escreve a info de um tensor: nome, `n_dims`, dims, tipo e offset.
+    fn w_info_tensor(buf: &mut Vec<u8>, nome: &str, dims: &[u64], tipo: u32, offset: u64) {
+        w_string(buf, nome);
+        w_u32(buf, dims.len() as u32);
+        for &d in dims {
+            w_u64(buf, d);
+        }
+        w_u32(buf, tipo);
+        w_u64(buf, offset);
+    }
+
+    fn montar_gguf() -> Vec<u8> {
+        let mut buf: Vec<u8> = Vec::new();
+        w_u32(&mut buf, MAGIC);
+        w_u32(&mut buf, 3);
+        w_u64(&mut buf, 2);
+        w_u64(&mut buf, 2);
+        w_metadado(&mut buf, "general.alignment", T_U32, |b| w_u32(b, 32));
+        w_metadado(&mut buf, "general.name", T_TEXTO, |b| {
+            w_string(b, "modelo de teste")
+        });
+        w_info_tensor(&mut buf, "peso", &[4, 8], T_F32, 0);
+        w_info_tensor(&mut buf, "q8", &[64], T_Q8_0, 128);
+        let resto = buf.len() % 32;
+        if resto != 0 {
+            buf.resize(buf.len() + (32 - resto), 0);
+        }
+        // Dados F32: 32 valores 0.0..=31.0.
+        for i in 0..32u32 {
+            buf.extend_from_slice(&(i as f32).to_le_bytes());
+        }
+        // Dados Q8_0: 68 bytes com padrão reconhecível.
+        for i in 0..68u32 {
+            buf.push((i % 251) as u8);
+        }
+        buf
+    }
+
+    /// Cria um arquivo temporário com `conteudo` e devolve o caminho.
+    fn escrever_temp(conteudo: &[u8]) -> std::path::PathBuf {
+        let n = CONTADOR.fetch_add(1, Ordering::Relaxed);
+        let caminho =
+            std::env::temp_dir().join(format!("zylos_gguf_{}_{}.bin", std::process::id(), n));
+        let mut arq = std::fs::File::create(&caminho).unwrap();
+        arq.write_all(conteudo).unwrap();
+        caminho
+    }
+
+    /// Lê o arquivo `caminho` com `Gguf::ler` e devolve o resultado.
+    fn ler_arquivo(caminho: &std::path::Path) -> Result<Gguf, ErroGguf> {
+        let mut arq = std::fs::File::open(caminho).unwrap();
+        Gguf::ler(&mut arq)
+    }
+
+    #[test]
+    fn le_nomes_dims_tipos_posicoes_e_bytes() {
+        let bytes = montar_gguf();
+        let caminho = escrever_temp(&bytes);
+        let gguf = ler_arquivo(&caminho).unwrap();
+
+        assert_eq!(gguf.versao, 3);
+        assert_eq!(gguf.metadado("general.alignment"), Some(&Valor::U32(32)));
+        assert_eq!(
+            gguf.metadado("general.name"),
+            Some(&Valor::Texto("modelo de teste".to_string()))
+        );
+        assert_eq!(gguf.metadado("inexistente"), None);
+
+        let peso = gguf.tensor("peso").unwrap();
+        assert_eq!(peso.nome, "peso");
+        assert_eq!(peso.dims, vec![4, 8]);
+        assert_eq!(peso.tipo, T_F32);
+        assert_eq!(peso.bytes, 128);
+        assert_eq!(peso.posicao, gguf.inicio_dados);
+
+        let q8 = gguf.tensor("q8").unwrap();
+        assert_eq!(q8.nome, "q8");
+        assert_eq!(q8.dims, vec![64]);
+        assert_eq!(q8.tipo, T_Q8_0);
+        assert_eq!(q8.bytes, 68);
+        assert_eq!(q8.posicao, gguf.inicio_dados + 128);
+
+        assert_eq!(gguf.tensor("inexistente"), None);
+
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn ler_tensor_devolve_os_bytes_certos() {
+        let bytes = montar_gguf();
+        let caminho = escrever_temp(&bytes);
+        let gguf = ler_arquivo(&caminho).unwrap();
+
+        let mut arq = std::fs::File::open(&caminho).unwrap();
+        let peso = gguf.ler_tensor(&mut arq, "peso").unwrap();
+        assert_eq!(peso.len(), 128);
+        for (i, chunk) in peso.as_chunks::<4>().0.iter().enumerate() {
+            let v = f32::from_le_bytes(*chunk);
+            assert_eq!(v, i as f32);
+        }
+
+        let q8 = gguf.ler_tensor(&mut arq, "q8").unwrap();
+        assert_eq!(q8.len(), 68);
+        for (i, &b) in q8.iter().enumerate() {
+            assert_eq!(b, (i % 251) as u8);
+        }
+
+        assert!(matches!(
+            gguf.ler_tensor(&mut arq, "inexistente"),
+            Err(ErroGguf::Formato(_))
+        ));
+
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn magic_errado_da_erro_magic() {
+        let mut bytes = montar_gguf();
+        bytes[0] = 0x00;
+        let caminho = escrever_temp(&bytes);
+        let erro = ler_arquivo(&caminho).unwrap_err();
+        assert!(matches!(erro, ErroGguf::Magic));
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn versao_1_da_erro_versao() {
+        let mut bytes = montar_gguf();
+        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
+        let caminho = escrever_temp(&bytes);
+        let erro = ler_arquivo(&caminho).unwrap_err();
+        assert!(matches!(erro, ErroGguf::Versao(1)));
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn truncar_em_10_pontos_da_erro_sem_panico() {
+        let bytes = montar_gguf();
+        // 10 pontos: dentro do cabeçalho, metadados, infos e dados.
+        let pontos = [1usize, 4, 8, 12, 20, 40, 80, 120, 200, bytes.len() - 1];
+        for &p in &pontos {
+            let caminho = escrever_temp(&bytes[..p]);
+            let resultado = ler_arquivo(&caminho);
+            assert!(
+                resultado.is_err(),
+                "truncamento em {p} deveria dar Err, deu Ok"
+            );
+            std::fs::remove_file(&caminho).unwrap();
+        }
+    }
+
+    #[test]
+    fn bytes_do_tipo_q4k_e_nao_multiplos() {
+        // Q4_K: 256 elementos -> 144 bytes.
+        assert_eq!(bytes_do_tipo(T_Q4_K, 256), Some(144));
+        assert_eq!(bytes_do_tipo(T_Q4_K, 512), Some(288));
+        // Elementos não múltiplos do bloco -> None.
+        assert_eq!(bytes_do_tipo(T_Q4_K, 255), None);
+        assert_eq!(bytes_do_tipo(T_Q4_K, 257), None);
+        assert_eq!(bytes_do_tipo(T_Q8_0, 63), None);
+        assert_eq!(bytes_do_tipo(T_Q8_0, 65), None);
+        // F32: qualquer quantidade.
+        assert_eq!(bytes_do_tipo(T_F32, 32), Some(128));
+        // Tipo desconhecido -> None.
+        assert_eq!(bytes_do_tipo(99, 256), None);
+    }
+}

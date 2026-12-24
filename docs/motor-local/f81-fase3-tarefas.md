@@ -38,3 +38,13 @@ sobre o Loyal quando sair.
 - Memória no Windows: mapear arquivo em modo privado reserva memória do tamanho do arquivo inteiro. Para especialistas
   e tabela de n-gramas, só leitura direta ou mapeamento só leitura, conferindo a memória reservada.
 - Rascunho (68.8): 81% de aceitação e mesmo assim 0,48x da velocidade. Medir antes de ligar.
+
+## Notas do estudo do Betelgeuse (outra frente, 24/12)
+
+Relatório na pasta do projeto (betelgeuse/relatorio-betelgeuse-2026-12-24.md). O que entra aqui:
+- Tarefa 3: o i5-13420H tem AVX-VNNI (`vpdpbusd` de 256 bits); depois do AVX2, um caminho VNNI.
+- Hash de n-gramas: sem sinal no llama.cpp oficial e no loopy → tendência a `Modulo::SemSinal`; confirmar com o GGUF real.
+- Armário: um bloco por especialista alinhado em 4 KiB (bom para leitura direta sem buffer).
+- 81.3/81.5: teste de que cortar e restaurar o estado dá resultado idêntico (eles tiveram defeito aí).
+- Próxima janela de placa (b13494): leitura de 16 mil tokens com `-b/-ub` 2048 e 4096; cache de
+  especialistas `--n-cpu-moe 40 --moe-cache-mib 1000/2000/3000` com `--load-mode mmap` e Q2_K_XL primeiro.
