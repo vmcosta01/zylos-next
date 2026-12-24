@@ -22,7 +22,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::celular::acesso::{AparelhoPendente, PelaPortaDoCelular};
+use crate::celular::acesso::{
+    AparelhoPendente, LimitePorMinuto, PelaPortaDoCelular, PEDIDOS_POR_MINUTO,
+};
 use crate::identidade::{Identidade, IdentidadeAdmin, Papel};
 use axum::{
     extract::{ConnectInfo, Path, State},
@@ -777,7 +779,9 @@ pub struct RelayState {
     /// Canais WebSocket abertos dos aparelhos (ADR-F29-12).
     pub canais: Arc<crate::celular::aparelhos::CanaisCelular>,
     /// Pedidos de pareamento por origem (só a porta do celular passa a origem).
-    pub limite: Arc<crate::celular::acesso::LimitePorOrigem>,
+    pub limite: Arc<LimitePorMinuto<IpAddr>>,
+    /// Pedidos por minuto de cada aparelho pareado (SEGURANCA D1).
+    pub limite_aparelho: Arc<LimitePorMinuto<String>>,
     /// Com a porta do celular ligada: endereços, impressão do certificado e nome do PC que
     /// vão no QR. Desligada, o QR leva só o código.
     pub qr: Arc<std::sync::RwLock<Option<DadosQr>>>,
@@ -824,6 +828,7 @@ impl RelayState {
             store: Arc::new(store),
             canais: Arc::default(),
             limite: Arc::default(),
+            limite_aparelho: Arc::default(),
             qr: Arc::default(),
             erro_porta: Arc::default(),
         }
@@ -835,6 +840,7 @@ impl RelayState {
             store: Arc::new(RelayStore::open(":memory:").expect("sqlite em memória")),
             canais: Arc::default(),
             limite: Arc::default(),
+            limite_aparelho: Arc::default(),
             qr: Arc::default(),
             erro_porta: Arc::default(),
         }
@@ -932,7 +938,10 @@ pub fn parear(st: &RelayState, origem: Option<IpAddr>, req: PairRequest) -> Resp
             tracing::warn!(target: "auditoria", %ip, "celular: pareamento de origem pública recusado");
             return err(StatusCode::FORBIDDEN, "origem_publica");
         }
-        if !st.limite.permitir(ip, now_secs()) {
+        if !st
+            .limite
+            .permitir(ip.to_canonical(), PEDIDOS_POR_MINUTO, now_secs())
+        {
             return (
                 StatusCode::TOO_MANY_REQUESTS,
                 [(axum::http::header::RETRY_AFTER, "60")],
@@ -1847,13 +1856,16 @@ mod tests {
 
         let st = RelayState::in_memory();
         let ip = Some("192.168.0.9".parse().unwrap());
-        for _ in 0..crate::celular::acesso::PEDIDOS_POR_MINUTO {
+        for _ in 0..PEDIDOS_POR_MINUTO {
             assert_eq!(parear(&st, ip, req()).status(), StatusCode::BAD_REQUEST);
         }
-        assert_eq!(
-            parear(&st, ip, req()).status(),
-            StatusCode::TOO_MANY_REQUESTS
-        );
+        // O mesmo endereço escrito como IPv6 não ganha outra conta.
+        for mesmo in ["192.168.0.9", "::ffff:192.168.0.9"] {
+            assert_eq!(
+                parear(&st, Some(mesmo.parse().unwrap()), req()).status(),
+                StatusCode::TOO_MANY_REQUESTS
+            );
+        }
     }
 
     #[test]
