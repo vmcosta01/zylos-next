@@ -1,4 +1,4 @@
-//! `/contexto` e `/compactar [foco]` no chat (F37.6). Valem para a execução em andamento: sem
+//! `/contexto` e `/compactar [foco]` no chat (F37.6); `/estado` mostra a recuperação (F71.2). Valem para a execução em andamento: sem
 //! uma, o chat explica. `/ajuda` lista os comandos com barra que o chat entende (F37.11).
 
 use serde_json::Value;
@@ -12,6 +12,8 @@ pub enum ComandoContexto {
     Ajuda,
     /// Desfaz as mudanças de arquivo da última execução deste chat (F37.5).
     Desfazer,
+    /// Mostra o texto do envelope de recuperação que a execução recebeu no arranque (F71.2).
+    Estado,
 }
 
 /// Lê `/contexto`, `/compactar [foco]` e `/ajuda` no começo da mensagem.
@@ -26,6 +28,7 @@ pub fn comando(texto: &str) -> Option<ComandoContexto> {
         )),
         "/ajuda" | "/help" | "/comandos" if resto.is_empty() => Some(ComandoContexto::Ajuda),
         "/desfazer" | "/rewind" | "/undo" if resto.is_empty() => Some(ComandoContexto::Desfazer),
+        "/estado" | "/state" if resto.is_empty() => Some(ComandoContexto::Estado),
         _ => None,
     }
 }
@@ -52,10 +55,14 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/compactar [o que manter]",
         "compacta a execução em andamento agora",
     ),
-    (
-        "/desfazer",
-        "desfaz as mudanças de arquivo da última execução",
-    ),
+ (
+"/desfazer",
+"desfaz as mudanças de arquivo da última execução",
+),
+(
+ "/estado",
+"mostra o texto de recuperação que a execução recebeu no arranque",
+),
     (
         "/rapido [sim|nao|padrao]",
         "modo rápido do provedor (Anthropic e OpenAI); custa mais por token",
@@ -126,10 +133,11 @@ pub const SEM_EXECUCAO: &str =
     "Não há execução neste chat. /contexto e /compactar valem enquanto o bot trabalha; /desfazer, para a última execução depois que ela parou.";
 
 async fn chamar(metodo: &str, id: &str, acao: &str, corpo: Option<Value>) -> Result<Value, String> {
-    let url = crate::gateway_http::api_url(&format!(
-        "/api/v1/execucoes/{}/{acao}",
-        crate::auth::url_encode(id)
-    ))?;
+    let mut caminho = format!("/api/v1/execucoes/{}", crate::auth::url_encode(id));
+    if !acao.is_empty() {
+        caminho = format!("{caminho}/{acao}");
+    }
+    let url = crate::gateway_http::api_url(&caminho)?;
     let req = if metodo == "GET" {
         crate::auth::authed(gloo_net::http::Request::get(&url))
             .build()
@@ -177,9 +185,28 @@ pub async fn executar(c: ComandoContexto, id: &str) -> String {
         )
         .await
         .map(|v| texto_desfazer(&v["codigo"])),
+        ComandoContexto::Estado => chamar("GET", id, "", None).await.map(|v| texto_estado(&v)),
         ComandoContexto::Ajuda => Ok(texto_ajuda(&[])),
     };
     r.unwrap_or_else(|e| format!("Não deu: {e}"))
+}
+
+/// Texto do `/estado`: o envelope de recuperação que a execução recebeu no arranque.
+/// Com `texto` não vazio, devolve o texto igual; vazio, o `aviso`; sem `recuperacao`,
+/// a frase de que a execução começou sem recuperação.
+pub fn texto_estado(v: &Value) -> String {
+    let Some(rec) = v.get("recuperacao").filter(|r| !r.is_null()) else {
+        return "Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot.".to_string();
+    };
+    let texto = rec.get("texto").and_then(Value::as_str).unwrap_or("");
+    if !texto.is_empty() {
+        return texto.to_string();
+    }
+    rec.get("aviso")
+        .and_then(Value::as_str)
+        .filter(|a| !a.is_empty())
+        .unwrap_or("Sem texto de recuperação para esta execução.")
+        .to_string()
 }
 
 /// Resumo do que `/desfazer` fez.
@@ -337,6 +364,40 @@ mod tests {
         );
         assert_eq!(comando("/ajuda"), Some(ComandoContexto::Ajuda));
         assert_eq!(comando("/desfazer"), Some(ComandoContexto::Desfazer));
+        assert_eq!(comando("/estado"), Some(ComandoContexto::Estado));
+        assert_eq!(comando("/state"), Some(ComandoContexto::Estado));
+        assert_eq!(comando("/estado extra"), None);
+        assert_eq!(
+            texto_estado(&serde_json::json!({
+              "recuperacao": {
+              "situacao": "recuperado",
+            "texto": "Trabalho anterior: 3 arquivos abertos.",
+             "itens": 3,
+              "elididos": 0
+            }
+            })),
+            "Trabalho anterior: 3 arquivos abertos."
+        );
+        assert_eq!(
+            texto_estado(&serde_json::json!({
+            "recuperacao": {
+              "situacao": "sem_dados",
+            "texto": "",
+             "itens": 0,
+            "elididos": 0,
+               "aviso": "Nada guardado do trabalho anterior."
+             }
+            })),
+            "Nada guardado do trabalho anterior."
+        );
+        assert_eq!(
+texto_estado(&serde_json::json!({ "recuperacao": null })),
+"Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot."
+);
+        assert_eq!(
+ texto_estado(&serde_json::json!({})),
+"Esta execução começou sem recuperação do trabalho anterior. Para ligar, use `[contexto] recuperacao = true` no bot."
+ );
         let t = texto_desfazer(&serde_json::json!({
             "restaurados": ["/p/a"], "apagados": [], "nao_restauraveis": [["/p/g", "grande"]]
         }));

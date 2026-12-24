@@ -1144,7 +1144,8 @@ pub fn ChatPanel() -> impl IntoView {
             input_text.set(String::new());
             let rodando = live.get_untracked().map(|l| l.execucao_id.clone());
             let id = match c {
-                super::comandos_contexto::ComandoContexto::Desfazer => {
+                super::comandos_contexto::ComandoContexto::Desfazer
+                | super::comandos_contexto::ComandoContexto::Estado => {
                     rodando.or_else(|| ultima_execucao.get_untracked())
                 }
                 _ => rodando,

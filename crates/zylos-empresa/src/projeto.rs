@@ -1051,6 +1051,21 @@ pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> 
 // Artefatos publicados (42.14)
 // ---------------------------------------------------------------------------
 
+/// O papel de uma publicação (F71.36): só a autoritativa vale para quem vem depois.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PapelArtefato {
+    /// Versão de trabalho.
+    Rascunho,
+    /// Crítica do próprio autor.
+    Autocritica,
+    /// Observação de ferramenta.
+    Observacao,
+    /// A saída que vale.
+    #[default]
+    Autoritativo,
+}
+
 /// Uma página HTML que uma conversa (ou o coordenador) publicou para a pessoa ver no cockpit.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Artefato {
@@ -1065,6 +1080,12 @@ pub struct Artefato {
     pub versao: u32,
     #[serde(default)]
     pub comentarios: Vec<Comentario>,
+    /// O papel desta publicação; artefato antigo vale como autoritativo (F71.36).
+    #[serde(default)]
+    pub papel: PapelArtefato,
+    /// O nó, papel ou tarefa que produziu (F71.36).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<String>,
 }
 
 /// Um comentário da pessoa num artefato.
@@ -1499,6 +1520,25 @@ impl Loja {
         tarefa: Option<u64>,
         html: &str,
     ) -> Result<Artefato, String> {
+        let papel = PapelArtefato::Autoritativo;
+        self.publicar_artefato_com(nome, slug, titulo, tarefa, html, papel, None)
+    }
+
+    /// Como [`Loja::publicar_artefato`], com o papel e o nó de origem (F71.36).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "os campos da publicação, já com nome em quem chama"
+    )]
+    pub fn publicar_artefato_com(
+        &self,
+        nome: &str,
+        slug: &str,
+        titulo: &str,
+        tarefa: Option<u64>,
+        html: &str,
+        papel: PapelArtefato,
+        no: Option<&str>,
+    ) -> Result<Artefato, String> {
         if !self.existe(nome) {
             return Err(format!("não há o projeto {nome}"));
         }
@@ -1518,6 +1558,8 @@ impl Loja {
         });
         a.titulo = titulo.to_string();
         a.tarefa = tarefa;
+        a.papel = papel;
+        a.no = no.map(str::to_string);
         a.publicado_em = agora();
         a.versao += 1;
         let p = self.arquivo(nome, &format!("artefatos/{slug}.html"))?;
@@ -1564,6 +1606,14 @@ impl Loja {
             .collect();
         v.sort_by(|a, b| b.publicado_em.cmp(&a.publicado_em));
         v
+    }
+
+    /// A saída do nó que vale para quem vem depois: a publicação autoritativa mais nova dele.
+    pub fn saida_do_no(&self, nome: &str, no: &str) -> Option<Artefato> {
+        self.artefatos(nome)
+            .into_iter()
+            .filter(|a| a.papel == PapelArtefato::Autoritativo && a.no.as_deref() == Some(no))
+            .max_by_key(|a| a.publicado_em)
     }
 
     /// Guarda um comentário num artefato e devolve o artefato com ele. Lê e grava o `.json`
@@ -3705,5 +3755,32 @@ mod tests {
         );
         assert_eq!(l.artefatos("redacao").len(), 1);
         assert!(l.html_do_artefato("redacao", "../redacao").is_none());
+    }
+
+    #[test]
+    fn quem_vem_depois_so_ve_a_saida_autoritativa_do_no() {
+        // F71.36
+        let (_d, l) = loja();
+        let publicar = |slug: &str, papel| {
+            l.publicar_artefato_com("redacao", slug, slug, None, "<p>x</p>", papel, Some("n1"))
+                .unwrap();
+        };
+        publicar("rascunho", PapelArtefato::Rascunho);
+        assert_eq!(l.saida_do_no("redacao", "n1"), None);
+        publicar("final", PapelArtefato::Autoritativo);
+        publicar("critica", PapelArtefato::Autocritica);
+        assert_eq!(l.saida_do_no("redacao", "n1").unwrap().slug, "final");
+        assert_eq!(l.saida_do_no("redacao", "outro"), None);
+    }
+
+    #[test]
+    fn artefato_antigo_sem_papel_le_como_autoritativo() {
+        // F71.36
+        let a: Artefato = serde_json::from_str(
+            r#"{"slug":"plano","titulo":"Plano","publicado_em":"2026-01-01T00:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(a.papel, PapelArtefato::Autoritativo);
+        assert_eq!(a.no, None);
     }
 }
