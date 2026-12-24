@@ -279,7 +279,7 @@ fn pasta() -> PathBuf {
 
 fn token() -> Result<String> {
     arquivo::token(&|k| std::env::var(k).ok())
-        .context("defina ZYLOS_GITHUB_TOKEN com um token do GitHub")
+        .context("defina ZYLOS_PRS_GITHUB_TOKEN com um token do GitHub")
 }
 
 fn ler_config() -> Result<ConfigArquivo> {

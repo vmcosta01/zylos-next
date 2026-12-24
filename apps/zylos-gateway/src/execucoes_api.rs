@@ -3610,6 +3610,19 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         }
         Err(_) => return 0,
     };
+    let pais: std::collections::HashMap<String, String> = gravadas
+        .iter()
+        .filter_map(|g| Some((g.execucao.id.clone(), g.execucao.pai_id.clone()?)))
+        .collect();
+    // A conversa a que a execução pertence: um subagente para junto com ela.
+    let raiz = |id: &str| {
+        let subir = |id: &&str| pais.get(*id).map(String::as_str);
+        std::iter::successors(Some(id), subir)
+            .take(9)
+            .last()
+            .unwrap_or(id)
+            .to_string()
+    };
     let mut retomadas = 0;
     for g in gravadas {
         let mut e = g.execucao;
@@ -3626,6 +3639,22 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         let prof = profundidade(st, &e);
         // Conversa de projeto: volta com as ferramentas de projeto, a cópia git e o vigia.
         let religada = crate::coordenador::religar(st, &e);
+        let recusa = interrompida
+            .then(|| crate::coordenador::recusa_de_quem_pediu(st, &e.tenant, &raiz(&e.id)))
+            .flatten();
+        if let Some(motivo) = recusa {
+            e.estado = EstadoExecucao::Falhou;
+            e.erro = Some(format!("não continuou depois do reinício: {motivo}"));
+            if let Some(b) = &st.banco {
+                let _ = b.salvar(&e);
+            }
+            let entrada = Arc::new(Entrada::nova(e, None, st.banco.clone(), g.eventos));
+            st.guardar(entrada.id.clone(), entrada.clone());
+            if let Some(r) = religada {
+                crate::coordenador::seguir(r, entrada);
+            }
+            continue;
+        }
         let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
         match montar(
             st,

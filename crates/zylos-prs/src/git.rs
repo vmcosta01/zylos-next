@@ -784,7 +784,10 @@ impl GitLocal {
     /// TRACKRECORD, o CHANGELOG e os registros `docs/trackrecord.d/<n>.md` dos PRs que
     /// entraram, junta tudo e apaga os registros copiados. `Ok(None)` quando não há nada a
     /// carimbar (nenhum arquivo mudaria).
-    pub fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+    pub fn carimbar(
+        &self,
+        prs: &[(u64, String)],
+    ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
         let ler = |caminho: &str| self.git(&["show", &format!("{principal}:{caminho}")]).ok();
@@ -823,7 +826,7 @@ impl GitLocal {
             &remover,
             &crate::carimbo::titulo(&numeros),
         )?;
-        Ok(Some(ramo))
+        Ok(Some((ramo, arquivos)))
     }
 
     /// Como `git_em` no clone, mas devolve (código de saída, stdout) sem tratar código
@@ -1570,11 +1573,13 @@ mod testes_publicar {
         let (c, o) = git_t(&trabalho, &["push", "-q", "origin", "master"]);
         assert_eq!(c, 0, "push: {o}");
         let gl = GitLocal::novo(clone, vec![]);
-        let ramo = gl
+        let (ramo, arquivos) = gl
             .carimbar(&[(7, "Sete".into()), (8, "Oito".into())])
             .expect("carimbar")
             .expect("tinha o que carimbar");
         assert!(ramo.starts_with("zylos/carimbo/"));
+        let caminhos: Vec<&str> = arquivos.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(caminhos, ["docs/TRACKRECORD.md", "CHANGELOG.md"]);
         let (_, tr) = g(&bare, &["show", &format!("{ramo}:docs/TRACKRECORD.md")]);
         assert_eq!(tr, "# Registro\n\n### 7: feito\n");
         let (_, cl) = g(&bare, &["show", &format!("{ramo}:CHANGELOG.md")]);

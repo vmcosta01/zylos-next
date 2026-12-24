@@ -1544,6 +1544,75 @@ async fn conversa_volta_do_reinicio_com_ferramentas_e_vigia() {
     esperar_no_chat(&app2, "principal", "Pronto: o rodapé foi corrigido.").await;
 }
 
+/// Defeito 105 (43.6): a pessoa pediu pelo GitHub, saiu da lista e o gateway caiu no meio. A
+/// conversa dela não continua depois do reinício, e o motivo aparece.
+#[tokio::test]
+async fn conversa_de_quem_saiu_da_lista_nao_continua_depois_da_queda() {
+    use zylos_agente::EstadoExecucao;
+    let (d, app, _) = montar_tudo_com(false, true).await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Liste os arquivos"})),
+    )
+    .await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    let execucao = loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let c = p["conversas"].as_array().and_then(|l| l.first()).cloned();
+        if let Some(id) = c.as_ref().and_then(|c| c["execucao_id"].as_str()) {
+            let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+            if e["estado"] == "aguardando_aprovacao" {
+                break id.to_string();
+            }
+        }
+        assert!(Instant::now() < ate, "a conversa não pediu aprovação");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+
+    // A queda no meio do trabalho, com um subagente rodando.
+    let banco = zylos_agente::duravel::Banco::abrir(&d.path().join("execucoes.db")).unwrap();
+    let gravadas = banco.carregar(50).unwrap();
+    let mut e = gravadas
+        .into_iter()
+        .map(|g| g.execucao)
+        .find(|e| e.id == execucao)
+        .unwrap();
+    e.estado = EstadoExecucao::Rodando;
+    banco.salvar(&e).unwrap();
+    e.pai_id = Some(std::mem::replace(&mut e.id, "filha".into()));
+    banco.salvar(&e).unwrap();
+    let loja = zylos_empresa::Loja::nova(d.path().join("empresas"));
+    let mut q = loja.quadro("site");
+    q.tarefa_mut(1).unwrap().pedido_por = Some("github:dono/lista-105#7 @ana".into());
+    loja.gravar_quadro("site", &q).unwrap();
+    let dados = std::path::PathBuf::from(std::env::var("ZYLOS_DADOS").unwrap());
+    std::fs::create_dir_all(&dados).unwrap();
+    let lista = dados.join("quem-pode.toml");
+    std::fs::write(
+        &lista,
+        "[[regra]]\nlugar = \"github:dono/lista-105\"\npessoa = \"bruno\"\nnivel = \"explicito\"\n",
+    )
+    .unwrap();
+
+    let st2 = estado_em(d.path(), true);
+    zylos_gateway::execucoes_api::restaurar(&st2).await;
+    std::fs::remove_file(&lista).unwrap();
+    let app2 = Router::new()
+        .nest("/api/v1", create_execucoes_router(st2))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    for id in [execucao.as_str(), "filha"] {
+        let (_, e) = pedir(&app2, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+        assert_eq!(e["estado"], "falhou", "{id}: {e}");
+        let erro = e["erro"].as_str().unwrap_or_default();
+        assert!(erro.contains("quem pediu não pode mais pedir"), "{erro}");
+    }
+}
+
 /// Lote 9: o coordenador vê os Android ligados e abre uma conversa presa a um deles (as
 /// mobile.* dela levam `-s <serial>`), e pede à pessoa um conector que falta num cartão.
 #[cfg(unix)]

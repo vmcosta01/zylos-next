@@ -971,6 +971,17 @@ pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
     })
 }
 
+/// Defeito 105: por que a execução `id`, interrompida pela queda do gateway, não continua
+/// sozinha: ela é de uma conversa pedida de fora por quem não pode mais pedir.
+pub(crate) fn recusa_de_quem_pediu(st: &ExecucoesState, tenant: &str, id: &str) -> Option<String> {
+    let loja = st.areas.empresas.do_tenant(tenant);
+    loja.listar()
+        .into_iter()
+        .flat_map(|emp| loja.quadro(&emp.nome).tarefas)
+        .find(|t| t.execucao_id.as_deref() == Some(id))
+        .and_then(|t| quem_pediu_ainda_pode(&t).err())
+}
+
 /// Como roda quem confere o trabalho da execução `pai` (F40.5): só lê, na pasta em que ela
 /// trabalhou. Se o pai é o coordenador, quem trabalhou foram as conversas, cada uma na sua
 /// pasta: a ferramenta `conversas.consultar` lê todas.

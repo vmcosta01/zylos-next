@@ -483,9 +483,12 @@ fn ler_dia(ps: &[&str]) -> Option<(Dia, usize)> {
     Some((Dia::DoMes(mes, dia), n))
 }
 
+/// Dia, hora e quantas palavras foram lidas.
+type Quando = (Option<Dia>, Option<(u32, u32)>, usize);
+
 /// O dia e a hora no começo de `ps`, em qualquer ordem ("Dec 26 at 10am", "10am on Monday"), e
 /// a posição logo depois da última palavra usada.
-fn ler_quando(ps: &[&str]) -> Option<(Option<Dia>, Option<(u32, u32)>, usize)> {
+fn ler_quando(ps: &[&str]) -> Option<Quando> {
     let (mut dia, mut hora, mut fim, mut i) = (None, None, 0, 0);
     while let Some(p) = ps.get(i) {
         if dia.is_none() {

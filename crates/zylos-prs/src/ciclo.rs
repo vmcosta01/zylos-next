@@ -25,7 +25,10 @@ pub trait Repositorio: Bancada {
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit>;
     /// 54.11: publica o ramo de carimbo dos PRs que entraram (número, título). `Ok(None)`
     /// quando não há nada a carimbar.
-    fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+    fn carimbar(
+        &self,
+        prs: &[(u64, String)],
+    ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
         let _ = prs;
         Ok(None)
     }
@@ -64,7 +67,10 @@ impl Repositorio for GitLocal {
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         GitLocal::trechos_conflito(self, pr)
     }
-    fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+    fn carimbar(
+        &self,
+        prs: &[(u64, String)],
+    ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
         GitLocal::carimbar(self, prs)
     }
     fn contexto_revisao(&self, pr: &Pr) -> Option<(String, String, String)> {
@@ -610,6 +616,10 @@ async fn rodar_dentro(
     }
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
     medir(forja, estado, &prs, agora).await;
+    // Defeito 108: PR que já entrou ou foi fechado não tem o que vigiar.
+    estado
+        .vigias
+        .retain(|n, _| prs.iter().any(|p| p.numero == *n));
     triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
 
     let autores = cfg.autores();
@@ -1213,6 +1223,11 @@ async fn rodar_dentro(
                 r.mesclados.push(pr.numero);
                 estado.sims.remove(&pr.numero);
                 estado.pedidos.remove(&pr.numero);
+                estado.vigias.remove(&pr.numero);
+                // Defeito 109: sem isto o painel pedia atenção para ele até a rodada seguinte.
+                if let Some(m) = estado.medidas.get_mut(&pr.numero) {
+                    m.saiu_em = Some(agora.to_string());
+                }
                 estado.merges.push(MergeFeito {
                     numero: pr.numero,
                     sha: sha_merge,
@@ -1304,8 +1319,8 @@ async fn abrir_carimbo(
     if prs.is_empty() {
         return;
     }
-    let ramo = match repo.carimbar(&prs) {
-        Ok(Some(ramo)) => ramo,
+    let (ramo, arquivos) = match repo.carimbar(&prs) {
+        Ok(Some(c)) => c,
         Ok(None) => return,
         Err(e) => {
             r.erros.push(format!("não publiquei o carimbo: {e}"));
@@ -1313,23 +1328,25 @@ async fn abrir_carimbo(
         }
     };
     let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
-    // F58.3: o carimbo só mexe nesses arquivos, nenhum de superfície.
-    let tocados = [
-        "docs/TRACKRECORD.md".to_string(),
-        "CHANGELOG.md".to_string(),
-    ];
-    let corpo = crate::olhar::gerar(&tocados)
-        + &format!(
-        "Carimbo da fila (54.11): junta no fim do `docs/TRACKRECORD.md` os registros de `docs/trackrecord.d/` dos PRs {} e põe uma linha para cada um na seção \"Não lançado\" do `CHANGELOG.md`. Só mexe nesses arquivos.",
-        numeros.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ")
-    );
-    match forja
-        .abrir_pr(&ramo, &crate::carimbo::titulo(&numeros), &corpo, false)
-        .await
-    {
+    let titulo = crate::carimbo::titulo(&numeros);
+    let corpo = corpo_do_carimbo(&numeros, &arquivos);
+    match forja.abrir_pr(&ramo, &titulo, &corpo, false).await {
         Ok(n) => r.carimbo = Some(n),
         Err(e) => r.erros.push(format!("não abri o PR de carimbo: {e}")),
     }
+}
+
+/// O corpo do PR de carimbo, com plano, hash da evidência e risco (51.6, defeito 109), como
+/// todo PR que o zylos abre.
+fn corpo_do_carimbo(numeros: &[u64], arquivos: &[(String, String)]) -> String {
+    let tocados: Vec<String> = arquivos.iter().map(|(c, _)| c.clone()).collect();
+    let lista: Vec<String> = numeros.iter().map(|n| format!("#{n}")).collect();
+    crate::olhar::gerar(&tocados)
+        + &crate::auditavel::gerar_para(&crate::carimbo::titulo(numeros), arquivos)
+        + &format!(
+            "Carimbo da fila (54.11): junta no fim do `docs/TRACKRECORD.md` os registros de `docs/trackrecord.d/` dos PRs {} e põe uma linha para cada um na seção \"Não lançado\" do `CHANGELOG.md`. Só mexe nesses arquivos.",
+            lista.join(", ")
+        )
 }
 
 /// 54.12: uma vez por dia, avisa o teste mais instável do registro, para alguém corrigir a
@@ -2472,9 +2489,26 @@ mod testes_trem {
     async fn caminho_feliz_entra() {
         let f = base();
         let mut e = com_sim("p1");
+        // Defeito 108: o #1 entra nesta rodada e o #9 já não está aberto.
+        e.vigiar(1, "2027-01-01T00:00:00Z", true);
+        e.vigiar(9, "2027-01-01T00:00:00Z", false);
         let r = rodada(&f, &mut e, &AvisosFalsos::default()).await;
         assert_eq!(r.mesclados, vec![1]);
         assert!(r.congelada.is_none());
+        assert!(e.vigias.is_empty(), "{:?}", e.vigias);
+        // Defeito 109: o que entrou não pede mais atenção no painel.
+        let mut medida = e.medidas[&1].clone();
+        medida.risco = crate::auditavel::Risco::Alto;
+        assert!(crate::auditavel::avisos(&[(1, medida)].into(), "2026-12-13T03:00:00Z").is_empty());
+    }
+
+    #[test]
+    fn corpo_do_carimbo_traz_plano_hash_e_risco() {
+        let arquivos = [("CHANGELOG.md".to_string(), "novo".to_string())];
+        let corpo = corpo_do_carimbo(&[7, 8], &arquivos);
+        let bloco = crate::auditavel::ler(&corpo).expect("bloco completo");
+        assert_eq!(bloco.plano, "carimbo: registro e CHANGELOG de #7, #8");
+        assert_eq!(bloco.hash, crate::auditavel::hash_evidencia(&arquivos));
     }
 
     /// Repositório verde que devolve a reprodução gravada (54.16).
