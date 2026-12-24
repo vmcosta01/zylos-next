@@ -295,7 +295,7 @@ pub fn html_para_markdown(html: &str, url: &str) -> (String, String) {
     let md = htmd::HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style", "noscript", "iframe", "svg", "form"])
         .build()
-        .convert(&ficha_sem_cabecalho(&conteudo))
+        .convert(ficha_sem_cabecalho(&conteudo))
         .unwrap_or_default();
     (titulo.trim().to_string(), numerar_links(&md))
 }

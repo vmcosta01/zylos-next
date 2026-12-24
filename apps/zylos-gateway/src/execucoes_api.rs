@@ -5186,8 +5186,8 @@ pub(crate) fn cancelar(st: &ExecucoesState, id: &str) -> Response {
                     if let Some(a) = agente {
                         a.soltar_sessao(&e);
                     }
-                    if let Some(b) = banco {
-                        b.salvar(&e);
+                    if let Some(erro) = banco.and_then(|b| b.salvar(&e).err()) {
+                        tracing::warn!(%erro, "o cancelamento não foi gravado");
                     }
                 });
             }
