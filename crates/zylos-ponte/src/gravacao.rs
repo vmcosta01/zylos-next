@@ -850,7 +850,8 @@ fn gravar_sql(
     // Pelo próprio SQLite: no Linux, abrir e fechar o arquivo por fora soltaria a trava acima.
     let leitura = Connection::open_with_flags(banco, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     leitura.backup("main", &destino, None::<fn(rusqlite::backup::Progress)>)?;
-    File::open(&destino)?.sync_all()?;
+    // Com escrita: o Windows recusa descarregar no disco um arquivo aberto só para leitura.
+    OpenOptions::new().write(true).open(&destino)?.sync_all()?;
     rodar(&t, instrucoes, e, p)?;
     t.commit().map_err(|e| match e.sqlite_error_code() {
         // Estes o SQLite recusa antes de escrever.

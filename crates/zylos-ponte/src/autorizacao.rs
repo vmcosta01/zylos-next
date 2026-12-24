@@ -508,7 +508,9 @@ mod testes {
 
     #[test]
     fn recusa_pasta_inexistente_e_relativa() {
-        let p = pedido_valido(PathBuf::from("/caminho/que/nao/existe"));
+        // `/caminho` não é absoluto no Windows.
+        let (_d, pasta) = pasta_temp();
+        let p = pedido_valido(pasta.join("nao-existe"));
         assert!(matches!(
             conferir(p, "x", agora()),
             Err(Recusa::PastaInexistente(_))
