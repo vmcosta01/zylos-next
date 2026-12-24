@@ -7,7 +7,8 @@ name: Noturno (modelo real)
 # Segredo: ZYLOS_TESTE_GHOSTCLI_KEY. A entrada "texto" desliga as ferramentas nativas
 # (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
 # Sem segredo, o job avisa e termina verde.
-# Modelos: todos os de GET /v1/models da GhostCLI (10 em 2026-12-01).
+# Modelos: os 4 de GET /v1/models da GhostCLI em 2026-12-24 (Hy4, DeepSeek, GLM e MiMo dão 404);
+# o Sonnet roda também no modo por texto.
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
 # Segurança (repositório público com runner próprio): o workflow só roda por agenda ou à mão, e
 # PRs de fora precisam de aprovação para rodar qualquer workflow (configuração do repositório).
@@ -36,9 +37,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # 0,30: com o preço pessimista, o exemplo 07 (RAG, com os trechos no contexto) passa de
-  # 0,10 mesmo em modelo barato (Hy4 deu 0,12 no run 46554690461).
-  ZYLOS_TETO_CUSTO_USD: "0.30"
+  # 0,60: em 24/12/2026 o gpt-6-astra passou de 0,30 (preço pessimista) nos exemplos 13,
+  # 15-19, 21, 24 e no portão; o braço "desligada" do A/B da F52 chega a 0,51.
+  ZYLOS_TETO_CUSTO_USD: "0.60"
 
 jobs:
   deriva:
@@ -177,7 +178,8 @@ jobs:
           fi
           git worktree add -q "$RUNNER_TEMP/base" "$ultimo~1"
           ( cd "$RUNNER_TEMP/base/crates/zylos-provado/provas" && cargo anneal verify --color never --quiet --request request.json --receipt-out "$RUNNER_TEMP/recibo-base.json" )
-          cargo anneal inspect --color never $ANNEAL_INSTAVEL --diff "$RUNNER_TEMP/recibo-base.json" "$RUNNER_TEMP/recibo.json" --no-regressions
+          # O anneal recusa --allow-anneal-unstable junto com --diff (erro na noite 51494658144).
+          cargo anneal inspect --color never --diff "$RUNNER_TEMP/recibo-base.json" "$RUNNER_TEMP/recibo.json" --no-regressions
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -193,7 +195,9 @@ jobs:
     name: Sandbox nativo (PC do Victor)
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
     runs-on: [self-hosted, Windows, zylos-noturno]
-    timeout-minutes: 60
+    # Com -j 1 e o target frio a compilação passa de 60 min (24/12/2026: estourou no 4º bloco;
+    # os 3 primeiros passaram).
+    timeout-minutes: 120
     defaults:
       run:
         shell: powershell
@@ -319,8 +323,12 @@ jobs:
           if-no-files-found: ignore
 
   ao-vivo:
+    # Um job do PC por vez (needs + max-parallel: 1): o outro executor fica livre para o `delegar`.
+    # Em série, os modelos que começarem depois das 7h de Brasília são pulados pelo passo
+    # "Tem chave e modelo, e é de madrugada?".
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
+    needs: [sandbox-nativo]
+    if: ${{ !cancelled() && (github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal') }}
     runs-on: [self-hosted, Windows, zylos-noturno]
     permissions:
       contents: read
@@ -339,6 +347,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - provedor: ghostcli
@@ -346,34 +355,16 @@ jobs:
             modelo: claude-sonnet-5-5
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: gpt-6-astra
+            modelo: claude-gpt-6.3-astra
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-opus-5-5
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-sonnet-5
+            modelo: claude-opus-5-6
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: claude-fable-5.2
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: tencent/Hy4-preview
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: deepseek-ai/DeepSeek-V4.1-Flash-1017
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: z-ai/glm-5.3
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: z-ai/glm-5.3-flash
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: XiaomiMiMo/MiMo-V2.6-Pro
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: z-ai/glm-5.3-flash
+            modelo: claude-sonnet-5-5
             texto: true
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
@@ -631,7 +622,7 @@ jobs:
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
           echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
           rm -rf "$base/zylos-bench" && mkdir -p "$base/zylos-bench/hermes"
-          for par in "bench-bot z-ai/glm-5.3-flash" "bench-proponente gpt-6-astra" "bench-juiz claude-sonnet-5-5"; do
+          for par in "bench-bot claude-sonnet-5-5" "bench-proponente claude-gpt-6.3-astra" "bench-juiz claude-sonnet-5-5"; do
             set -- $par
             mkdir -p "$ZYLOS_BOTS_DIR/$1"
             printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$2" > "$ZYLOS_BOTS_DIR/$1/bot.toml"
