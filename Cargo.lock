@@ -19140,6 +19140,7 @@ dependencies = [
  "windows-service",
  "windows-sys 0.59.0",
  "zylos-contrato",
+ "zylos-processos",
  "zylos-relogio",
  "zylos-terminais",
 ]
@@ -19581,6 +19582,7 @@ dependencies = [
  "zylos-pensar",
  "zylos-personalities",
  "zylos-planilha",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
