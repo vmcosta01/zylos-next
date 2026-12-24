@@ -1368,6 +1368,7 @@ async fn lancar_execucao(
         extras: ferramentas_da_conversa(p, id),
         pasta,
         modelo,
+        projeto: Some(p.nome.clone()),
         ..Default::default()
     };
     let r = iniciar_ajustado(&p.st, bot, inicio, ajustes).await;
@@ -1550,7 +1551,13 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 .ok()?
                 .modelo
         };
-        let efetivo = t.modelo.clone().or_else(do_bot);
+        // F39.39: o padrão do projeto vale mais que o do bot.
+        let do_projeto = || {
+            let padroes = crate::padroes::ler(&p.quem.tenant).ok()?;
+            let alvo = padroes.projeto.get(&p.nome)?.modelo.clone()?;
+            Some(crate::padroes::so_o_modelo(&alvo).to_string())
+        };
+        let efetivo = t.modelo.clone().or_else(do_projeto).or_else(do_bot);
         if efetivo.as_deref().map(str::trim) == Some(rev.modelo.trim()) {
             let _ = p.postar(
                 Autor::Sistema,

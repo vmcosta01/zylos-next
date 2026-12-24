@@ -658,6 +658,11 @@ async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
             inicio.elapsed()
         );
     }
+    // Um pedido com barra depois de uma mensagem comum não se cancela sozinho.
+    let barra = json!({"conversa": "p2", "texto": "/plano segunda etapa"});
+    let (_, v) = pedir(&app, uri, seg, barra).await;
+    let resposta = v["respostas"][0]["texto"].as_str().unwrap_or_default();
+    assert!(resposta.starts_with("vi "), "{v}");
 }
 
 /// F61.15: `/acordar pc` no canal e `POST /api/v1/acordar` mandam o pacote mágico ao
@@ -761,4 +766,90 @@ async fn acordar_o_pc_pelo_canal_e_pela_api() {
     let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
     let v: Value = serde_json::from_slice(&b).unwrap();
     assert_eq!(v["alvos"], json!(["pc"]));
+}
+
+/// F39.39/F39.40: o padrão de uma conversa de canal muda o modelo dela, o conflito é recusado ao
+/// salvar e a tela mostra de onde veio o valor.
+#[tokio::test]
+async fn padrao_do_canal_troca_o_modelo_e_conflito_nao_salva() {
+    std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
+    let modelo = Router::new().route(
+        "/v1/chat/completions",
+        post(|Json(c): Json<Value>| async move {
+            Json(json!({
+                "choices": [{"message": {"content": format!("sou {}", c["model"])}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2}
+            }))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, modelo).await.unwrap() });
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end);
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    // Só esta conversa: os outros testes dividem a pasta de dados.
+    let conversa = format!("padrao-{}", std::process::id());
+    let canal = format!("webhook:{conversa}");
+    let salvar = |modelo: Option<&str>, raciocinio: Option<&str>| {
+        let corpo =
+            json!({"camada": "canal", "nome": canal, "modelo": modelo, "raciocinio": raciocinio});
+        let pedido = Request::builder()
+            .method(Method::PUT)
+            .uri("/api/v1/configuracao")
+            .header("content-type", "application/json")
+            .body(Body::from(corpo.to_string()))
+            .unwrap();
+        let app = app.clone();
+        async move {
+            let r = app.oneshot(pedido).await.unwrap();
+            let s = r.status();
+            let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            (s, String::from_utf8_lossy(&b).into_owned())
+        }
+    };
+    for (modelo, raciocinio, motivo) in [
+        (Some("sumido/x"), None, "sumido/x não pode ser usado"),
+        (None, Some("turbo"), "muito_alto"),
+    ] {
+        let (s, corpo) = salvar(modelo, raciocinio).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{corpo}");
+        assert!(corpo.contains(motivo), "{corpo}");
+    }
+    let (s, corpo) = salvar(Some("falso/do-canal"), None).await;
+    assert_eq!(s, StatusCode::OK, "{corpo}");
+
+    let (uri, seg) = ("/api/v1/canais/webhook/calc", "segredo-de-teste-123");
+    let vincular = format!("/vincular {}", codigo(&st));
+    pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": conversa, "texto": vincular}),
+    )
+    .await;
+    let oi = json!({"conversa": conversa, "texto": "qual é o seu modelo?"});
+    let (_, v) = pedir(&app, uri, seg, oi.clone()).await;
+    assert_eq!(v["respostas"][0]["texto"], "sou \"do-canal\"", "{v}");
+
+    let pedido = Request::builder()
+        .uri(format!("/api/v1/configuracao?bot=calc&canal={canal}"))
+        .body(Body::empty())
+        .unwrap();
+    let r = app.clone().oneshot(pedido).await.unwrap();
+    let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    let origem = &v["bots"][0]["origem"]["modelo"];
+    assert_eq!(origem["valor"], "falso/do-canal", "{v}");
+    assert_eq!(origem["camada"], "canal", "{v}");
+
+    // Sem modelo nem raciocínio, o padrão sai e a conversa volta ao modelo do bot.
+    let (s, corpo) = salvar(None, None).await;
+    assert_eq!(s, StatusCode::OK, "{corpo}");
+    let (_, v) = pedir(&app, uri, seg, oi).await;
+    assert_eq!(v["respostas"][0]["texto"], "sou \"m\"", "{v}");
 }

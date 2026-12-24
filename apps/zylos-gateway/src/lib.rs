@@ -97,6 +97,7 @@ pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
+mod padroes;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;

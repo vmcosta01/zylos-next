@@ -115,21 +115,26 @@ fn cancelar_por_preempcao(st: &ExecucoesState, id: &str) {
 }
 
 /// Mensagem nova da mesma pessoa cancela a execução que ainda roda nesta conversa.
-/// Registra a chegada e devolve o número dela (0 se não preempta).
+/// Devolve o número da chegada, que só fica registrada se ela preempta (comando não preempta).
 fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) -> u64 {
-    if msg.starts_with('/') || !preempcao_ligada() {
-        return 0;
-    }
-    let numero = st
-        .areas
-        .canais
+    let canais = &st.areas.canais;
+    let numero = canais
         .proximo_numero
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         + 1;
-    st.areas
-        .canais
+    if msg.starts_with('/') || !preempcao_ligada() {
+        return numero;
+    }
+    let chegou = (quem.to_string(), numero);
+    canais
         .chegadas
-        .insert(chave.to_string(), (quem.to_string(), numero));
+        .entry(chave.to_string())
+        .and_modify(|ultima| {
+            if ultima.1 < numero {
+                *ultima = chegou.clone();
+            }
+        })
+        .or_insert(chegou.clone());
     let Some((id, dono)) = st
         .areas
         .canais

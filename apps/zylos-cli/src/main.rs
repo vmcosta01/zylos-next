@@ -516,14 +516,33 @@ enum ConfigAction {
     /// O modelo, o raciocínio e o modo rápido em uso por bot, e de onde veio cada valor
     Show {
         /// Só este bot
-        #[arg(long, conflicts_with_all = ["projeto", "conversa"])]
+        #[arg(long, conflicts_with = "conversa")]
         bot: Option<String>,
-        /// Uma conversa de projeto (com --conversa)
-        #[arg(long, requires = "conversa")]
+        /// Como fica nas conversas deste projeto (com --conversa, numa só)
+        #[arg(long)]
         projeto: Option<String>,
         /// O número da conversa no projeto
         #[arg(long, requires = "projeto")]
         conversa: Option<u64>,
+        /// Como fica neste canal: telegram ou telegram:123
+        #[arg(long, conflicts_with = "projeto")]
+        canal: Option<String>,
+    },
+    /// Grava o modelo e o raciocínio padrão de um canal, de um projeto ou de todos (só admin).
+    /// Sem --modelo e sem --raciocinio, tira o padrão
+    Padrao {
+        /// telegram (o canal todo) ou telegram:123 (uma conversa)
+        #[arg(long, conflicts_with = "projeto")]
+        canal: Option<String>,
+        /// O projeto; sem --canal e sem --projeto, vale para todos os bots sem modelo próprio
+        #[arg(long)]
+        projeto: Option<String>,
+        /// provedor/modelo
+        #[arg(long)]
+        modelo: Option<String>,
+        /// baixo, medio, alto, muito_alto ou maximo
+        #[arg(long)]
+        raciocinio: Option<String>,
     },
     /// Validate a config file without applying it
     Validate { path: String },
@@ -773,14 +792,36 @@ async fn principal() -> Result<()> {
                 bot,
                 projeto,
                 conversa,
+                canal,
             } => {
                 let formatar = if cli.format == "json" {
                     |v: &Value| v.to_string()
                 } else {
                     texto_da_configuracao
                 };
-                let caminho = caminho_da_configuracao(bot, projeto, conversa);
+                let caminho = caminho_da_configuracao(bot, projeto, conversa, canal);
                 cmd_provedores(&gateway_url, &caminho, formatar).await?
+            }
+            ConfigAction::Padrao {
+                canal,
+                projeto,
+                modelo,
+                raciocinio,
+            } => {
+                let (camada, nome) = match (canal, projeto) {
+                    (Some(c), _) => ("canal", c),
+                    (None, Some(p)) => ("projeto", p),
+                    (None, None) => ("padrao", String::new()),
+                };
+                let corpo = serde_json::json!({
+                    "camada": camada,
+                    "nome": nome,
+                    "modelo": modelo,
+                    "raciocinio": raciocinio,
+                });
+                let url = format!("{}/api/v1/configuracao", gateway_url.trim_end_matches('/'));
+                let pedido = http::cliente(TEMPO_BOT)?.put(url).json(&corpo);
+                mostrar_resposta(pedido, |_| "Padrão gravado.".into()).await?
             }
             ConfigAction::Validate { path } => cmd_config_validate(&path)?,
         },
@@ -1041,8 +1082,15 @@ mod testes_gateway {
 async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> String) -> Result<()> {
     let client = http::cliente(TEMPO_BOT)?;
     let url = format!("{}/api/v1/{}", base.trim_end_matches('/'), caminho);
-    let resp = client
-        .get(&url)
+    mostrar_resposta(client.get(&url), formatar).await
+}
+
+/// Manda o pedido ao gateway e mostra a resposta, ou o motivo da recusa.
+async fn mostrar_resposta(
+    pedido: reqwest::RequestBuilder,
+    formatar: fn(&Value) -> String,
+) -> Result<()> {
+    let resp = pedido
         .send()
         .await
         .context("não deu para falar com o gateway")?;
@@ -1468,11 +1516,13 @@ fn caminho_da_configuracao(
     bot: Option<String>,
     projeto: Option<String>,
     conversa: Option<u64>,
+    canal: Option<String>,
 ) -> String {
     let filtros = [
         ("bot", bot),
         ("projeto", projeto),
         ("conversa", conversa.map(|c| c.to_string())),
+        ("canal", canal),
     ];
     let filtros = filtros.iter().filter_map(|(k, v)| Some((k, v.as_ref()?)));
     // Só para codificar os valores: o endereço é trocado pelo do gateway.
@@ -1659,9 +1709,12 @@ mod tests {
     /// Aceite de 23/12 (F39.39): o comando só mostrava nome, situação e versão do serviço.
     #[test]
     fn config_show_diz_de_onde_veio_cada_valor() {
-        assert_eq!(caminho_da_configuracao(None, None, None), "configuracao?");
         assert_eq!(
-            caminho_da_configuracao(None, Some("a&b".into()), Some(3)),
+            caminho_da_configuracao(None, None, None, None),
+            "configuracao?"
+        );
+        assert_eq!(
+            caminho_da_configuracao(None, Some("a&b".into()), Some(3), None),
             "configuracao?projeto=a%26b&conversa=3"
         );
         let v = serde_json::json!({"bots": [

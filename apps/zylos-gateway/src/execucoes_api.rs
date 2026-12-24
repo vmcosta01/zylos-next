@@ -1431,7 +1431,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/bots/:nome/memorias", get(get_memorias))
         .route(
             "/configuracao",
-            get(crate::configuracao_api::get_configuracao),
+            get(crate::configuracao_api::get_configuracao).put(crate::configuracao_api::put_padrao),
         )
         .route("/execucoes", get(get_execucoes))
         .route("/resumo", get(crate::meu_mes::get_resumo))
@@ -1901,7 +1901,7 @@ fn juntar_mods(
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
 /// o bot já usa ou deixa usar (o principal, as reservas, os ajudantes, `[modelos] permitidos`).
 /// Assim um tenant não gasta a chave da instalação num modelo caro que ninguém liberou.
-fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
+pub(crate) fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
     let alvo = alvo.trim();
     let principal = format!("{}/{}", base.provedor.nome, base.modelo);
     if alvo == principal || alvo == base.provedor.nome {
@@ -1926,6 +1926,8 @@ pub(crate) struct Ajustes {
     pub(crate) modelo: Option<String>,
     /// Só as ferramentas que não escrevem nem rodam nada.
     pub(crate) so_leitura: bool,
+    /// O projeto da conversa, que pode ter modelo e raciocínio padrão (F39.39).
+    pub(crate) projeto: Option<String>,
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
@@ -1947,6 +1949,7 @@ async fn montar(
         pasta,
         modelo,
         so_leitura,
+        projeto: _,
     } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -3229,7 +3232,7 @@ pub(crate) async fn iniciar_com(
 pub(crate) async fn iniciar_ajustado(
     st: &ExecucoesState,
     nome: &str,
-    pedido: Inicio,
+    mut pedido: Inicio,
     ajustes: Ajustes,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
@@ -3267,6 +3270,23 @@ pub(crate) async fn iniciar_ajustado(
                 format!("a execução {id} já existe"),
             )));
         }
+    }
+    // F39.39: o que ninguém escolheu vem do padrão do canal, do projeto ou do global. Fica
+    // gravado na escolha, para a execução continuar igual depois de um reinício.
+    match crate::padroes::ler(&pedido.quem.tenant) {
+        Ok(p) => p.completar(
+            &mut pedido.escolha,
+            zylos_pensar::bots::carregar(&st.cfg.pasta_bots, nome)
+                .ok()
+                .as_ref(),
+            ajustes.projeto.as_deref(),
+            pedido.conversa_id.as_deref(),
+            ajustes
+                .modelo
+                .as_ref()
+                .is_some_and(|m| !m.trim().is_empty()),
+        ),
+        Err(e) => tracing::warn!("padrões de modelo ignorados: {e}"),
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
     let mut m = montar(
