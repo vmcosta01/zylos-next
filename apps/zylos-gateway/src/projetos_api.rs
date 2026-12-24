@@ -42,6 +42,7 @@ use zylos_empresa::projeto::{
     checklist_do_plano, esta_fora, estado_conversa, estagio, lembretes_vencidos, Autor, CartaoNovo,
     Espera, EstadoConversa, ItemChecklist,
 };
+use zylos_empresa::versao::{self, ErroEscrita, Esperada};
 use zylos_empresa::{Loja, Situacao, Tarefa};
 
 use crate::coordenador::{self, Projeto};
@@ -1283,7 +1284,11 @@ async fn get_assunto(
             .ok_or_else(|| sem_assunto(&assunto))
     });
     match r {
-        Ok(t) => ok(json!({"assunto": assunto, "texto": t})),
+        Ok(t) => ok(json!({
+            "assunto": assunto,
+            "texto": t,
+            "versao": versao::de(&t),
+        })),
         Err(e) => resposta_erro(e),
     }
 }
@@ -1291,6 +1296,8 @@ async fn get_assunto(
 #[derive(Deserialize)]
 struct TextoMemoria {
     texto: String,
+    /// A versão que quem grava leu (75.9); `nova` = o assunto ainda não existe.
+    versao: Option<String>,
 }
 
 async fn put_assunto(
@@ -1302,12 +1309,19 @@ async fn put_assunto(
     if !quem.pode_executar() {
         return sem_permissao("gravar a memória dos projetos");
     }
+    let esperada = Esperada::de_texto(p.versao.as_deref());
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
-        loja.gravar_memoria(&nome, &assunto, &p.texto)
-            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida", m))
+        loja.gravar_memoria_se(&nome, &assunto, &p.texto, &esperada)
+            .map_err(|e| {
+                let (status, tipo) = match e {
+                    ErroEscrita::Conflito { .. } => (StatusCode::CONFLICT, "memoria-conflito"),
+                    _ => (StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida"),
+                };
+                erro(status, tipo, e.to_string())
+            })
     });
     match r {
-        Ok(()) => ok(json!({"assunto": assunto, "gravado": true})),
+        Ok(v) => ok(json!({"assunto": assunto, "gravado": true, "versao": v})),
         Err(e) => resposta_erro(e),
     }
 }

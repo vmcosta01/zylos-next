@@ -28,7 +28,7 @@ pub fn encurtar(
         Parte::Texto { texto } => Some(texto),
         _ => None,
     })?;
-    let curto = corte::meio(texto, max);
+    let curto = corte::busca(texto, max).or_else(|| corte::meio(texto, max));
     if completa.is_none() && curto.is_none() {
         return None;
     }
@@ -45,11 +45,11 @@ pub fn encurtar(
     d.guardar_em(&chave, &inteiro, Instant::now());
     *texto = format!(
         "{mostrado}\n[saída guardada: {} linhas, {} caracteres. Marcador {}. Veja o que foi \
-         omitido com contexto.recuperar {{\"chave\": \"{chave}\", \"de\": 1, \"ate\": 200}} ou \
-         {{\"chave\": \"{chave}\", \"busca\": \"texto\"}}]",
+        omitido com {}]",
         inteiro.lines().count(),
         inteiro.chars().count(),
         ccr::marcador(&chave),
+        ccr::comando_recuperar(&chave),
     );
     Some(chave)
 }

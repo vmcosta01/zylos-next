@@ -418,6 +418,12 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     )) {
         tracing::warn!(erro = %e, "web.rastrear recusada");
     }
+    // 75.15: uma página pela API oficial do site.
+    if let Err(e) = registro.registrar(zylos_rastreador::ExtrairSite::novo(
+        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
+    )) {
+        tracing::warn!(erro = %e, "web.extrair recusada");
+    }
     // F83: ler, comparar, marcar e montar contratos em Word.
     for f in zylos_minutas::ferramentas::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {

@@ -937,14 +937,30 @@ async fn recolher_gateway_orfao(caminho: &Path) {
         return;
     };
     let pid = assinatura.pid;
-    let r =
-        tokio::task::spawn_blocking(move || crate::processo::encerrar_se_mesmo(&assinatura)).await;
+    let r = tokio::task::spawn_blocking(move || {
+        let antes = crate::processo::situacao(&assinatura);
+        let resultado = crate::processo::encerrar_se_mesmo(&assinatura);
+        (antes, resultado)
+    })
+    .await;
     match r {
-        Ok(crate::processo::ResultadoSinal::Encerrado) => {
-            info!("gateway órfão de um daemon anterior encerrado (pid {pid})")
+        Ok((antes, crate::processo::ResultadoSinal::Encerrado)) => {
+            if matches!(antes, Some(crate::processo::Situacao::Pausado)) {
+                info!("gateway órfão pausado de um daemon anterior encerrado (pid {pid})")
+            } else {
+                info!("gateway órfão de um daemon anterior encerrado (pid {pid})")
+            }
         }
-        Ok(crate::processo::ResultadoSinal::JaAusente) => {}
-        Ok(crate::processo::ResultadoSinal::Recusado { motivo }) => warn!("{motivo}"),
+        Ok((antes, crate::processo::ResultadoSinal::JaAusente)) => match antes {
+            Some(crate::processo::Situacao::Terminado) => {
+                info!("gateway anterior já tinha terminado (pid {pid})")
+            }
+            Some(crate::processo::Situacao::Substituido) => {
+                info!("o PID {pid} agora é de outro processo; não mexi nele")
+            }
+            _ => {}
+        },
+        Ok((_, crate::processo::ResultadoSinal::Recusado { motivo })) => warn!("{motivo}"),
         Err(e) => warn!("não deu para conferir o gateway anterior (pid {pid}): {e}"),
     }
 }

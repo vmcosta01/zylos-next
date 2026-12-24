@@ -293,6 +293,13 @@ fn cortar_linha(linha: &str) -> String {
     }
 }
 
+/// O trecho repetido do comando de recuperação: `contexto.recuperar {"chave": ...} ou {...}`.
+pub(crate) fn comando_recuperar(chave: &str) -> String {
+    format!(
+        "contexto.recuperar {{\"chave\": \"{chave}\", \"de\": 1, \"ate\": 200}} ou {{\"chave\": \"{chave}\", \"busca\": \"texto\"}}"
+    )
+}
+
 /// Se `texto` tem mais que `limite` caracteres: guarda o original e devolve a
 /// visão compacta; senão None (o texto vai como está). Todo-erro não compacta.
 pub fn compactar(
@@ -303,6 +310,23 @@ pub fn compactar(
 ) -> Option<Compactado> {
     if texto.chars().count() <= limite {
         return None;
+    }
+
+    if let Some(amostra) = zylos_ferramentas::corte::busca(texto, limite) {
+        let chave = chave(texto);
+        deposito.guardar_em(&chave, texto, agora);
+        let total = texto.lines().count();
+        let visao = format!(
+            "{amostra}\n[lista inteira guardada: {total} linhas. Marcador {}. Veja o resto com {}]",
+            marcador(&chave),
+            comando_recuperar(&chave),
+        );
+        return Some(Compactado {
+            texto: visao,
+            chave,
+            original_chars: texto.chars().count(),
+            linhas: total,
+        });
     }
 
     let linhas: Vec<&str> = separar_linhas(texto);
@@ -322,12 +346,11 @@ pub fn compactar(
     deposito.guardar_em(&chave, texto, agora);
 
     let cabecalho = format!(
-        "[saída grande guardada sem perda: {} linhas, {} caracteres. Marcador {}. Peça trechos exatos com contexto.recuperar {{\"chave\": \"{}\", \"de\": 1, \"ate\": 200}} ou {{\"chave\": \"{}\", \"busca\": \"texto\"}}]",
+        "[saída grande guardada sem perda: {} linhas, {} caracteres. Marcador {}. Peça trechos exatos com {}]",
         total,
         texto.chars().count(),
         marcador(&chave),
-        chave,
-        chave,
+        comando_recuperar(&chave),
     );
 
     let mut partes: Vec<String> = vec![cabecalho];
@@ -988,6 +1011,25 @@ mod tests {
             let max = 1 + (proximo() % 700) as usize;
             assert_eq!(juntar_paginas(&t, max).0, t, "max={max}");
         }
+    }
+
+    #[test]
+    fn busca_por_erro_vira_amostra_e_o_fim_e_recuperavel() {
+        let lista: String = (1..=100)
+            .map(|i| format!("src/a.rs:{i}: error número {i}\n"))
+            .collect();
+        let d = DepositoMemoria::novo();
+        let c = compactar(&lista, 500, &d, Instant::now()).unwrap();
+        assert!(c.texto.starts_with("src/a.rs:1: error número 1\n"));
+        assert!(c.texto.contains("de 100 resultados"), "{}", c.texto);
+        assert_eq!(c.original_chars, lista.chars().count());
+        let fim = recuperar(
+            &serde_json::json!({"chave": c.chave, "de": 100, "ate": 100}),
+            &d,
+            Instant::now(),
+        )
+        .unwrap();
+        assert!(fim.contains("error número 100"), "{fim}");
     }
 
     #[test]

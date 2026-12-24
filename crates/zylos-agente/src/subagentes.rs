@@ -9,9 +9,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use zylos_pensar::conversa::ChamadaFerramenta;
+use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, Parte};
 
-use crate::{EstadoExecucao, Gasto, LimitesPedidos};
+use crate::{EstadoExecucao, Gasto, LimitesPedidos, MotivoFim};
 
 /// Onde o projeto guarda as regras para quem trabalha nele (54.17), na ordem de preferência.
 pub const ARQUIVOS_WORKER: &[&str] = &[".zylos/worker.md", "worker.md", "WORKER.md"];
@@ -120,6 +120,36 @@ pub fn destino_acp(c: &ChamadaFerramenta) -> Option<ChamadaFerramenta> {
     })
 }
 
+fn cortar_em(texto: &str, max: usize) -> String {
+    texto.chars().take(max).collect()
+}
+
+/// O último texto não vazio que o assistente escreveu, cortado em `MAX_RESPOSTA_FILHA`.
+pub fn parcial_de(e: &crate::Execucao) -> Option<String> {
+    if e.estado != EstadoExecucao::Falhou || e.resposta.is_some() {
+        return None;
+    }
+    if !matches!(
+        e.motivo_fim,
+        Some(MotivoFim::LimitePassos | MotivoFim::LimiteTempo | MotivoFim::Orcamento)
+    ) {
+        return None;
+    }
+    e.mensagens.iter().rev().find_map(|m| {
+        let Mensagem::Assistente { partes, .. } = m else {
+            return None;
+        };
+        let texto: String = partes
+            .iter()
+            .filter_map(|p| match p {
+                Parte::Texto { texto } => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect();
+        (!texto.trim().is_empty()).then(|| cortar_em(&texto, MAX_RESPOSTA_FILHA))
+    })
+}
+
 /// O texto que volta ao pai como resultado da ferramenta.
 pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
     let custo = d
@@ -135,15 +165,25 @@ pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
         (Some(r), EstadoExecucao::Concluida) => {
             let n = r.chars().count();
             let r = if n > MAX_RESPOSTA_FILHA {
-                let corte: String = r.chars().take(MAX_RESPOSTA_FILHA).collect();
                 format!(
-                    "{corte}\n\n[resposta cortada: {n} caracteres; a inteira está na execução {}]",
+                    "{}\n\n[resposta cortada: {n} caracteres; a inteira está na execução {}]",
+                    cortar_em(r, MAX_RESPOSTA_FILHA),
                     d.execucao_id
                 )
             } else {
                 r.clone()
             };
             (format!("{cab}\n\n{r}"), false)
+        }
+        (Some(r), _) => {
+            let motivo = d.erro.clone().unwrap_or_else(|| "sem resposta".into());
+            (
+                format!(
+                    "{cab} Não concluiu: {motivo}\n\nTrabalho parcial, NÃO VERIFICADO (a filha parou antes de terminar; confira antes de usar):\n\n{}",
+                    cortar_em(r, MAX_RESPOSTA_FILHA)
+                ),
+                true,
+            )
         }
         _ => {
             let motivo = d.erro.clone().unwrap_or_else(|| "sem resposta".into());
@@ -638,6 +678,41 @@ pub fn resumo_de(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn filha_que_falhou_devolve_o_parcial_sem_verificar() {
+        use super::*;
+        let d = Delegado {
+            execucao_id: "filha-1".into(),
+            estado: EstadoExecucao::Falhou,
+            resposta: Some("achei A".into()),
+            erro: Some("limite de passos".into()),
+            gasto: Gasto::default(),
+            fontes_lidas: vec![],
+            segundos_parado: 0.0,
+        };
+        let (texto, erro) = resultado_para_o_pai("pesquisadora", &d);
+        assert!(texto.contains("NÃO VERIFICADO"));
+        assert!(texto.contains("achei A"));
+        assert!(erro);
+    }
+
+    #[test]
+    fn parcial_so_de_quem_parou_no_limite() {
+        use super::*;
+        let mut e = crate::Execucao::nova(
+            serde_json::from_value(json!({"bot": "b", "sistema": "", "tarefa": "t"})).unwrap(),
+        );
+        e.estado = EstadoExecucao::Falhou;
+        e.motivo_fim = Some(MotivoFim::LimitePassos);
+        e.mensagens.push(Mensagem::Assistente {
+            partes: vec![Parte::texto("achei B")],
+            chamadas: vec![],
+        });
+        assert_eq!(parcial_de(&e).as_deref(), Some("achei B"));
+        e.estado = EstadoExecucao::Cancelada;
+        assert_eq!(parcial_de(&e), None);
+    }
+
     #[test]
     fn fork_trunca_textos_longos_e_marca_erro() {
         use super::*;

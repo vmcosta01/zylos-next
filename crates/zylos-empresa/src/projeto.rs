@@ -13,11 +13,17 @@
 
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::versao::{self, ErroEscrita, Esperada};
 use crate::{agora, gravar, Loja, Situacao, Tarefa};
+
+/// Conferir a versão da memória e gravar são um passo só: duas conversas não se sobrescrevem
+/// sem aviso.
+static TRAVA_MEMORIA: Mutex<()> = Mutex::new(());
 
 // ---------------------------------------------------------------------------
 // Estado da conversa
@@ -2065,19 +2071,68 @@ impl Loja {
     /// Grava (substitui) o arquivo de um assunto. Um assunto por arquivo, até
     /// [`MAX_MEMORIA`] bytes.
     pub fn gravar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        self.gravar_memoria_se(nome, assunto, texto, &Esperada::Qualquer)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    /// Grava conferindo a versão lida. Devolve a versão nova do texto.
+    pub fn gravar_memoria_se(
+        &self,
+        nome: &str,
+        assunto: &str,
+        texto: &str,
+        esperada: &Esperada,
+    ) -> Result<String, ErroEscrita> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
         if !self.existe(nome) {
-            return Err(format!("não há o projeto {nome}"));
+            return Err(ErroEscrita::Outro(format!("não há o projeto {nome}")));
         }
         if texto.trim().is_empty() {
-            return Err("memória vazia: para apagar use apagar_memoria".into());
-        }
-        if texto.len() > MAX_MEMORIA {
-            return Err(format!(
-                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            return Err(ErroEscrita::Outro(
+                "memória vazia: para apagar use apagar_memoria".into(),
             ));
         }
-        let p = self.arquivo_memoria(nome, assunto)?;
-        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())
+        if texto.len() > MAX_MEMORIA {
+            return Err(ErroEscrita::Outro(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            )));
+        }
+        let atual = self.ler_memoria(nome, assunto);
+        versao::conferir(esperada, atual.as_deref())?;
+        let p = self
+            .arquivo_memoria(nome, assunto)
+            .map_err(ErroEscrita::Outro)?;
+        gravar(&p, texto.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
+        Ok(versao::de(texto))
+    }
+    /// Troca uma seção do assunto conferindo a versão da seção lida.
+    /// Devolve a versão nova do texto inteiro.
+    pub fn editar_secao_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        titulo: &str,
+        versao_da_secao: &str,
+        nova: &str,
+    ) -> Result<String, ErroEscrita> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.existe(nome) {
+            return Err(ErroEscrita::Outro(format!("não há o projeto {nome}")));
+        }
+        let atual = self
+            .ler_memoria(nome, assunto)
+            .ok_or_else(|| ErroEscrita::SecaoAusente(titulo.to_string()))?;
+        let novo = versao::trocar_secao(&atual, titulo, versao_da_secao, nova)?;
+        if novo.len() > MAX_MEMORIA {
+            return Err(ErroEscrita::Outro(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            )));
+        }
+        let p = self
+            .arquivo_memoria(nome, assunto)
+            .map_err(ErroEscrita::Outro)?;
+        gravar(&p, novo.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
+        Ok(versao::de(&novo))
     }
 
     pub fn apagar_memoria(&self, nome: &str, assunto: &str) -> bool {
@@ -2768,6 +2823,22 @@ mod tests {
         let l = Loja::nova(d.path());
         l.gravar(&crate::tests::redacao()).unwrap();
         (d, l)
+    }
+
+    #[test]
+    fn segunda_gravacao_com_a_mesma_versao_da_conflito() {
+        let (_d, l) = loja();
+        l.gravar_memoria("redacao", "estilo", "primeira").unwrap();
+        let lida = l.ler_memoria("redacao", "estilo").unwrap();
+        let esperada = Esperada::Versao(versao::de(&lida));
+        l.gravar_memoria_se("redacao", "estilo", "segunda", &esperada)
+            .unwrap();
+        let r = l.gravar_memoria_se("redacao", "estilo", "terceira", &esperada);
+        assert!(matches!(r, Err(ErroEscrita::Conflito { .. })), "{r:?}");
+        assert_eq!(
+            l.ler_memoria("redacao", "estilo").as_deref(),
+            Some("segunda")
+        );
     }
 
     #[test]

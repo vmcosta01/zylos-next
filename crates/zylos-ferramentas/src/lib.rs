@@ -22,6 +22,7 @@ pub mod computador;
 pub mod corte;
 pub mod dados;
 pub mod design;
+pub mod diagnosticos;
 mod diagrama;
 pub mod diff;
 pub mod em_voo;
@@ -36,6 +37,7 @@ pub mod orcamento_imagem;
 pub mod orquestradores;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
+pub mod procedencia;
 pub mod retomada;
 pub mod video;
 pub use embutidas::{

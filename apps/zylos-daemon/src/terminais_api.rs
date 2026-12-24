@@ -109,6 +109,7 @@ pub fn rotas(e: EstadoTerminais) -> Router {
         .route("/terminais/:id/saida", get(saida))
         .route("/terminais/:id/entrada", post(entrada))
         .route("/terminais/:id/tamanho", post(tamanho))
+        .route("/terminais/:id/visto", post(visto))
         .with_state(e)
 }
 
@@ -203,6 +204,19 @@ async fn tamanho(
     t.redimensionar(c.linhas, c.colunas)
         .map_err(|m| erro(StatusCode::INTERNAL_SERVER_ERROR, m))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn visto(
+    State(e): State<EstadoTerminais>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Falha> {
+    let gerente = Arc::clone(&e.gerente);
+    match task::spawn_blocking(move || gerente.marcar_visto(&id)).await {
+        Ok(Ok(())) => Ok(StatusCode::NO_CONTENT),
+        Ok(Err(msg)) if msg.starts_with("sem terminal") => Err(erro(StatusCode::NOT_FOUND, msg)),
+        Ok(Err(msg)) => Err(erro(StatusCode::INTERNAL_SERVER_ERROR, msg)),
+        Err(e) => Err(interno(e)),
+    }
 }
 
 async fn fechar(

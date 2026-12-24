@@ -9,6 +9,7 @@ use zylos_pensar::conversa::{
     conversar, DefinicaoFerramenta, EscolhaFerramenta, Mensagem, MotivoParada, PedidoConversa,
     RespostaConversa,
 };
+use zylos_pensar::governo;
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
 use zylos_pensar::raciocinio::NivelRaciocinio;
@@ -286,6 +287,26 @@ fn limite_da_chave(e: &ErroProvedor) -> Option<Option<Duration>> {
         TipoRecusa::LimiteDeTaxa | TipoRecusa::CotaEsgotada
     )
     .then(|| espera_s.map(Duration::from_secs))
+}
+
+/// Desfecho do pedido para o governo por provedor: `Ok` = certo; recusa de
+/// taxa/cota/sobrecarga = cota; rede, tempo esgotado ou 5xx = transitória; o resto, outro.
+fn desfecho_governo(resposta: &Result<RespostaConversa, ErroProvedor>) -> governo::Desfecho {
+    use zylos_pensar::espera::{classificar, TipoRecusa};
+    match resposta {
+        Ok(_) => governo::Desfecho::Certo,
+        Err(ErroProvedor::Recusou { status, trecho, .. }) => match classificar(*status, trecho) {
+            TipoRecusa::LimiteDeTaxa | TipoRecusa::Sobrecarga | TipoRecusa::CotaEsgotada => {
+                governo::Desfecho::Cota
+            }
+            TipoRecusa::Outra if *status >= 500 => governo::Desfecho::Transitoria,
+            TipoRecusa::Outra => governo::Desfecho::Outro,
+        },
+        Err(ErroProvedor::Rede { .. } | ErroProvedor::TempoEsgotado { .. }) => {
+            governo::Desfecho::Transitoria
+        }
+        Err(_) => governo::Desfecho::Outro,
+    }
 }
 
 /// Erro que vale tentar de novo.
@@ -572,7 +593,22 @@ impl CerebroProvedor {
                 raciocinio,
                 rapido,
             };
+            let vaga = governo::Governo::global()
+                .entrar(&self.provedor.nome, tentativa > 0)
+                .await;
             let resposta = conversar(&self.cliente, pedido).await;
+            drop(vaga);
+            // Com chaves reservas, o limite é da chave (rodízio) e não do provedor.
+            let so_da_chave = self.chaves.len() > 1
+                && resposta.as_ref().err().and_then(limite_da_chave).is_some();
+            if !so_da_chave {
+                governo::Governo::global().anotar(
+                    &self.provedor.nome,
+                    desfecho_governo(&resposta),
+                    std::time::Instant::now(),
+                    governo::sorteio(),
+                );
+            }
             // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
             if let Err(e) = &resposta {
                 if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
