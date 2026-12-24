@@ -19423,6 +19423,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-skills",
+ "zylos-tokens",
  "zylos-vlm-ocr",
 ]
 

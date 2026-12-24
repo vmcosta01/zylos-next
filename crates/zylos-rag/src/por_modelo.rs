@@ -124,9 +124,8 @@ fn numero(resposta: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::corte::{cortar_por_assunto, Ajuda, Corte};
-    use crate::regras::Regras;
-    use std::sync::Mutex;
+    use crate::corte::{Corte, Receita};
+    use std::sync::{Arc, Mutex};
 
     /// Responde o que mandarem, em ordem; depois, repete a última.
     struct Falso(Mutex<Vec<Result<&'static str, String>>>, f64, Mutex<usize>);
@@ -159,17 +158,11 @@ mod tests {
                 )
             })
             .collect();
-        let d = Falso(Mutex::new(respostas), custo, Mutex::new(0));
-        let c = Corte::ler("tokens:480;modelo").unwrap();
+        let d = Arc::new(Falso(Mutex::new(respostas), custo, Mutex::new(0)));
+        let mut r = Receita::from(Corte::ler("tokens:480;modelo").unwrap());
+        r.decisor = Some(d.clone());
         let emb = crate::Hash::default();
-        let ajuda = Ajuda {
-            emb: &emb,
-            decisor: Some(&d),
-        };
-        let cont = zylos_tokens::Aproximado;
-        let ps = cortar_por_assunto("a", &t.join("\n\n"), &c, &cont, Regras::padrao(), ajuda)
-            .await
-            .unwrap();
+        let ps = r.cortar("a", &t.join("\n\n"), &emb).await.unwrap();
         let ps: Vec<String> = ps.into_iter().map(|p| p.texto).collect();
         assert_eq!(ps.join("\n\n"), t.join("\n\n"));
         let n = *d.2.lock().unwrap();

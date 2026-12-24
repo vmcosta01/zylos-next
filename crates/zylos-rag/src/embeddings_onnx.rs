@@ -562,8 +562,11 @@ impl Motor {
         let offsets = &cods[0].get_offsets()[..n];
         let media = |f: &Range<usize>| {
             let mut v = vec![0f32; h.shape()[2]];
-            for (j, (a, b)) in offsets.iter().enumerate() {
-                if a < b && *b > f.start && *a < f.end {
+            let dela = |(a, b): &(usize, usize)| a < b && *b > f.start && *a < f.end;
+            // Parte que ficou fora do limite do modelo: vale o que ele leu.
+            let nenhum = !offsets.iter().any(dela);
+            for (j, o) in offsets.iter().enumerate() {
+                if nenhum || dela(o) {
                     v.iter_mut()
                         .enumerate()
                         .for_each(|(k, x)| *x += h[[0, j, k]]);

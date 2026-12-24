@@ -19,11 +19,8 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::corte::{cortar_por_assunto, Ajuda, Corte, Unidade};
-use crate::por_modelo::Decidir;
-use crate::regras::Regras;
+use crate::corte::{Corte, Receita};
 use crate::{raizes, rrf_ponderado, Embeddings, Pedaco, Reordenar, SecaoTardia};
-use zylos_tokens::{Aproximado, Contador};
 
 /// Tamanho e sobreposição dos pedaços, em caracteres (~200 tokens, 15% de sobreposição).
 /// Medido na avaliação de 200 perguntas (`evals/rag`): 800 caracteres acertam mais no top 5
@@ -152,10 +149,7 @@ impl Default for OpcoesBusca {
 pub struct Indice {
     db: Mutex<Connection>,
     emb: Arc<dyn Embeddings>,
-    corte: Corte,
-    contador: Arc<dyn Contador>,
-    regras: Regras,
-    decisor: Option<Arc<dyn Decidir>>,
+    receita: Receita,
     reordenador: Option<Arc<dyn Reordenar>>,
     /// Coleções que já avisaram que têm documentos com corte antigo.
     avisadas: Mutex<HashSet<String>>,
@@ -551,10 +545,7 @@ impl Indice {
         Ok(Indice {
             db: Mutex::new(db),
             emb,
-            corte: Corte::padrao(),
-            contador: Arc::new(Aproximado),
-            regras: Regras::padrao().clone(),
-            decisor: None,
+            receita: Corte::padrao().into(),
             reordenador: None,
             avisadas: Mutex::default(),
         })
@@ -569,42 +560,25 @@ impl Indice {
     /// Troca o tamanho e a sobreposição dos pedaços (em caracteres) dos próximos
     /// documentos indexados.
     pub fn com_pedacos(mut self, tamanho: usize, sobreposicao: usize) -> Self {
-        self.corte.tamanho = tamanho;
-        self.corte.sobreposicao = sobreposicao;
+        self.receita.corte.tamanho = tamanho;
+        self.receita.corte.sobreposicao = sobreposicao;
         self
     }
 
     /// Troca a receita do corte dos próximos documentos (F74). Os que já estão no índice só
     /// mudam com [`Indice::reindexar_corte`].
-    pub fn com_corte(mut self, corte: Corte, contador: Arc<dyn Contador>) -> Self {
-        self.corte = corte;
-        self.contador = contador;
+    pub fn com_receita(mut self, receita: Receita) -> Self {
+        self.receita = receita;
         self
     }
 
-    pub fn com_regras(mut self, regras: Regras) -> Self {
-        self.regras = regras;
-        self
+    pub fn receita(&self) -> &Receita {
+        &self.receita
     }
 
-    /// Quem responde quando a receita tem `modelo` (F74.9).
-    pub fn com_decisor(mut self, decisor: Arc<dyn Decidir>) -> Self {
-        self.decisor = Some(decisor);
-        self
-    }
-
-    /// O que decide onde os pedaços começam e acabam: a receita, quem conta os tokens e as
-    /// regras de frase, se não forem as padrão. Fica guardado com cada documento.
+    /// A receita em texto, como fica guardada com cada documento.
     pub fn corte(&self) -> String {
-        let mut s = self.corte.versao();
-        if self.corte.unidade == Unidade::Tokens {
-            s.push_str(&format!("@{}", self.contador.nome()));
-        }
-        let impressao = self.regras.impressao();
-        if impressao != Regras::padrao().impressao() {
-            s.push_str(&format!("#{impressao}"));
-        }
-        s
+        self.receita.versao()
     }
 
     pub fn abrir(caminho: &Path, emb: Arc<dyn Embeddings>) -> Result<Self, String> {
@@ -777,19 +751,7 @@ impl Indice {
                 antigos.insert(r.0, de_bytes(&r.1));
             }
         }
-        let ajuda = Ajuda {
-            emb: &*self.emb,
-            decisor: self.decisor.as_deref(),
-        };
-        let ps = cortar_por_assunto(
-            nome,
-            texto,
-            &self.corte,
-            &*self.contador,
-            &self.regras,
-            ajuda,
-        )
-        .await?;
+        let ps = self.receita.cortar(nome, texto, &*self.emb).await?;
         let entradas: Vec<String> = ps.iter().map(|p| entrada_de(nome, p, com_titulo)).collect();
         let tardios = self.tardios(nome, &ps, com_titulo).await?;
         // O vetor tardio depende dos vizinhos: o hash do pedaço sozinho não serve para reusar.
@@ -868,7 +830,7 @@ impl Indice {
         ps: &[Pedaco],
         com_titulo: bool,
     ) -> Result<Option<Vec<Vec<f32>>>, String> {
-        if !self.corte.tardio || ps.is_empty() {
+        if !self.receita.corte.tardio || ps.is_empty() {
             return Ok(None);
         }
         let secoes: Vec<SecaoTardia> = ps
@@ -1115,7 +1077,10 @@ impl Indice {
             let ps: Vec<Pedaco> = doc.iter().map(|x| x.3.clone()).collect();
             match self.tardios(&doc[0].1, &ps, doc[0].2).await? {
                 Some(v) => tardios.get_or_insert_default().extend(v),
-                None => break,
+                None => {
+                    tardios = None;
+                    break;
+                }
             }
         }
         let com_hash = tardios.is_none();
@@ -1401,7 +1366,7 @@ mod tests {
     fn novo(pasta: &Path, receita: &str) -> Indice {
         Indice::abrir(&pasta.join("i.db"), Arc::new(Hash::default()))
             .unwrap()
-            .com_corte(Corte::ler(receita).unwrap(), Arc::new(Aproximado))
+            .com_receita(Corte::ler(receita).unwrap().into())
     }
 
     fn texto() -> String {
@@ -1491,7 +1456,7 @@ mod tests {
         let c = Corte::ler("tokens:64;tardio").unwrap();
         let i = Indice::em_memoria(Arc::new(Tardio))
             .unwrap()
-            .com_corte(c, Arc::new(Aproximado));
+            .com_receita(c.into());
         let t = format!("{}\n\n# Fim\n\nAcabou.", texto());
         let d = i.adicionar("c", "a.md", "o", &t).await.unwrap();
         assert_eq!(d.calculados, d.pedacos);

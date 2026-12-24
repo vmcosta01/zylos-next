@@ -10,7 +10,9 @@
 //!
 //! Ideias dos cortadores do feyninc/chonkie (MIT), reescritas.
 
-use zylos_tokens::Contador;
+use std::sync::Arc;
+
+use zylos_tokens::{Aproximado, Contador};
 
 use crate::indice::{SOBREPOSICAO, TAMANHO};
 use crate::por_modelo::Decidir;
@@ -200,36 +202,90 @@ impl Item {
     }
 }
 
-/// Quem ajuda a achar as mudanças de assunto.
-pub struct Ajuda<'a> {
-    pub emb: &'a dyn Embeddings,
-    /// Para o corte por modelo (F74.9). Sem ele, `modelo` na receita não muda nada.
-    pub decisor: Option<&'a dyn Decidir>,
+/// Tudo o que decide onde os pedaços começam e acabam.
+#[derive(Clone)]
+pub struct Receita {
+    pub corte: Corte,
+    pub contador: Arc<dyn Contador>,
+    pub regras: Regras,
+    /// Quem responde quando o corte tem `modelo` (F74.9). Sem ele, `modelo` não muda nada.
+    pub decisor: Option<Arc<dyn Decidir>>,
 }
 
-/// Corta `texto` pela receita, com os cortes por assunto (`semantico` e `modelo`).
-pub async fn cortar_por_assunto(
-    nome: &str,
-    texto: &str,
-    c: &Corte,
-    contador: &dyn Contador,
-    regras: &Regras,
-    ajuda: Ajuda<'_>,
-) -> Result<Vec<Pedaco>, String> {
-    if !c.semantico && !c.modelo {
-        return Ok(cortar(nome, texto, c, contador, regras));
+impl From<Corte> for Receita {
+    fn from(corte: Corte) -> Self {
+        Receita {
+            corte,
+            contador: Arc::new(Aproximado),
+            regras: Regras::padrao().clone(),
+            decisor: None,
+        }
     }
-    let mut itens = itens(nome, texto, c, &|t| c.medir(t, contador), regras);
-    if c.semantico {
-        crate::semantico::marcar(&mut itens, c.min_frases, ajuda.emb).await?;
-    }
-    if let Some(d) = ajuda.decisor.filter(|_| c.modelo) {
-        crate::por_modelo::marcar(&mut itens, d, contador).await;
-    }
-    Ok(fechar(&itens, c, contador, regras))
 }
 
-/// Corta `texto` pela receita, sem as partes que pedem um modelo ([`cortar_por_assunto`]).
+impl Receita {
+    /// `ZYLOS_RAG_CORTE` (a receita) e `ZYLOS_RAG_REGRAS` (um TOML com as regras de frase).
+    /// Valor ruim avisa no log e fica o padrão: a busca não para por causa disso.
+    pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Receita {
+        let valor = |n: &str| ambiente(n).filter(|v| !v.trim().is_empty());
+        let mut r = Receita::from(Corte::padrao());
+        if let Some(v) = valor("ZYLOS_RAG_CORTE") {
+            match Corte::ler(&v) {
+                Ok(c) => r.corte = c,
+                Err(e) => tracing::warn!("ZYLOS_RAG_CORTE: {e}; usando o corte padrão"),
+            }
+        }
+        if let Some(v) = valor("ZYLOS_RAG_REGRAS") {
+            let lidas = std::fs::read_to_string(v.trim()).map_err(|e| e.to_string());
+            match lidas.and_then(|t| Regras::de_toml(&t)) {
+                Ok(x) => r.regras = x,
+                Err(e) => tracing::warn!("ZYLOS_RAG_REGRAS: {e}; usando as regras padrão"),
+            }
+        }
+        // Abrir o tokenizador custa um segundo: só quando ele vai ser usado.
+        if r.corte.unidade == Unidade::Tokens || r.corte.modelo {
+            r.contador = crate::contador_do_ambiente(ambiente);
+        }
+        r
+    }
+
+    /// A receita como fica guardada com cada documento: o corte, quem conta os tokens e as
+    /// regras de frase, se não forem as padrão.
+    pub fn versao(&self) -> String {
+        let mut s = self.corte.versao();
+        if self.corte.unidade == Unidade::Tokens {
+            s.push_str(&format!("@{}", self.contador.nome()));
+        }
+        let impressao = self.regras.impressao();
+        if impressao != Regras::padrao().impressao() {
+            s.push_str(&format!("#{impressao}"));
+        }
+        s
+    }
+
+    /// Corta `texto`, com os cortes por assunto (`semantico` e `modelo`).
+    pub async fn cortar(
+        &self,
+        nome: &str,
+        texto: &str,
+        emb: &dyn Embeddings,
+    ) -> Result<Vec<Pedaco>, String> {
+        let (c, contador) = (&self.corte, &*self.contador);
+        if !c.semantico && !c.modelo {
+            return Ok(cortar(nome, texto, c, contador, &self.regras));
+        }
+        let mut itens = itens(nome, texto, c, &|t| c.medir(t, contador), &self.regras);
+        if c.semantico {
+            crate::semantico::marcar(&mut itens, c.min_frases, emb).await?;
+        }
+        if let Some(d) = self.decisor.as_deref().filter(|_| c.modelo) {
+            crate::por_modelo::marcar(&mut itens, d, contador).await;
+        }
+        Ok(fechar(&itens, c, contador, &self.regras))
+    }
+}
+
+/// Corta `texto` pela receita, sem as partes que pedem um modelo ([`Receita::cortar`]).
 pub fn cortar(
     nome: &str,
     texto: &str,
@@ -404,7 +460,10 @@ fn agrupar(itens: &[Item], c: &Corte, medir: Medir) -> Vec<Pedaco> {
             soma += peso(fim);
             fim += 1;
         }
-        let resto = (fim..itens.len()).take_while(|k| junto(i, *k)).count();
+        let resto = (fim..itens.len())
+            .take(c.min_frases)
+            .take_while(|k| junto(i, *k))
+            .count();
         if resto > 0 && resto < c.min_frases {
             fim = fim
                 .saturating_sub(c.min_frases - resto)

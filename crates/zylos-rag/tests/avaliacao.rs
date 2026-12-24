@@ -25,9 +25,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde_json::{json, Value};
-use zylos_rag::corte::Corte;
+use zylos_rag::corte::{Corte, Receita};
 use zylos_rag::{Embeddings, Hash, Indice, OpcoesBusca, Reordenar, Variante};
-use zylos_tokens::{Aproximado, Contador};
 
 fn raiz() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -92,14 +91,13 @@ struct Resultado {
 }
 
 async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) -> Resultado {
-    avaliar_corte(emb, reord, Corte::padrao(), Arc::new(Aproximado)).await
+    avaliar_corte(emb, reord, Corte::padrao().into()).await
 }
 
 async fn avaliar_corte(
     emb: Arc<dyn Embeddings>,
     reord: Option<Arc<dyn Reordenar>>,
-    corte: Corte,
-    contador: Arc<dyn Contador>,
+    receita: Receita,
 ) -> Resultado {
     let qs = perguntas();
     assert_eq!(qs.len(), 200, "o conjunto tem 200 perguntas");
@@ -116,9 +114,8 @@ async fn avaliar_corte(
         Some(r) => format!("{} + {}", emb.nome(), r.nome()),
         None => emb.nome(),
     };
-    let mut ind = Indice::em_memoria(emb)
-        .unwrap()
-        .com_corte(corte, contador.clone());
+    let contador = receita.contador.clone();
+    let mut ind = Indice::em_memoria(emb).unwrap().com_receita(receita);
     if let Some(r) = reord {
         ind = ind.com_reordenador(r);
     }
@@ -321,7 +318,9 @@ async fn comparar_cortes() {
     let mut padrao: Option<Resultado> = None;
     for c in receitas {
         let receita = c.versao();
-        let r = avaliar_corte(emb.clone(), reord.clone(), c, contador.clone()).await;
+        let mut corte = Receita::from(c);
+        corte.contador = contador.clone();
+        let r = avaliar_corte(emb.clone(), reord.clone(), corte).await;
         let (g, p) = padrao.as_ref().map_or((0, 0), |a| ganhos(&r, a));
         let vence = padrao.as_ref().is_some_and(|a| vence(&r, a));
         let linha = format!(

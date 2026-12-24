@@ -159,6 +159,9 @@ impl Regras {
     /// O ponto que vem depois de `antes` termina a frase? Não termina depois de abreviação, de
     /// inicial ("J. Silva") nem de número no começo da linha ("1. Item").
     fn termina(&self, antes: &str) -> bool {
+        // Só o fim interessa; olhar tudo a cada ponto ficaria lento numa linha gigante.
+        let ini = antes.char_indices().rev().nth(200).map_or(0, |(i, _)| i);
+        let antes = &antes[ini..];
         let linha = antes.rsplit('\n').next().unwrap_or(antes);
         let palavra = linha
             .rsplit(|c: char| c.is_whitespace() || matches!(c, '(' | '[' | '"' | '“'))
