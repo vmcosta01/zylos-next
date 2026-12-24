@@ -24,6 +24,9 @@ use zylos_gateway::relay_api::{RelayError, RelayState};
 
 const PACOTE: &str = "dev.zylos.celular";
 const PIN: &str = "730518";
+/// O que no registro do Android conta por que o app caiu.
+const DO_APP: &str =
+    "AndroidRuntime|RustStdoutStderr|chromium|Tauri|DEBUG|lowmemorykiller|am_crash|am_proc_died";
 const NOME_NOVO: &str = "Zylos de Ana ção";
 const FLUXO: &str = "docs/exemplos/mobile/ci/configuracoes.yaml";
 const LENTO: Duration = Duration::from_secs(90);
@@ -78,18 +81,28 @@ async fn passo(nome: &str, f: impl Future<Output = Result<()>>) -> Result<()> {
     Ok(())
 }
 
-/// O melhor que der: a falha que interessa já aconteceu. O log é só do app.
+/// O melhor que der: a falha que interessa já aconteceu. O fim do registro sai também no
+/// texto da execução, porque o arquivo guardado nem sempre está ao alcance de quem lê.
 async fn guardar(saida: &Path) {
     let _ = std::fs::create_dir_all(saida);
     let captura = adb::rodar(&["exec-out", "screencap", "-p"]).await;
     let arvore = adb::shell("uiautomator dump /sdcard/e2e.xml && cat /sdcard/e2e.xml").await;
-    let log = adb::shell(&format!("logcat -d --pid=$(pidof {PACOTE})")).await;
-    let queda = adb::shell("logcat -d -b crash").await;
+    // Não filtra por processo: se o app caiu, ele já não tem número.
+    let registro = adb::shell(&format!(
+        "logcat -d -b main,system,events,crash -v time | grep -E '{DO_APP}|{PACOTE}'"
+    ))
+    .await;
+    if let Ok(r) = &registro {
+        let linhas: Vec<_> = r.lines().collect();
+        let fim = linhas.len().saturating_sub(300);
+        for l in &linhas[fim..] {
+            eprintln!("| {}", l.chars().take(400).collect::<String>());
+        }
+    }
     for (nome, conteudo) in [
         ("tela.png", captura),
         ("arvore.xml", arvore.map(String::into_bytes)),
-        ("app.log", log.map(String::into_bytes)),
-        ("quedas.log", queda.map(String::into_bytes)),
+        ("registro.log", registro.map(String::into_bytes)),
     ] {
         match conteudo {
             Ok(c) => drop(std::fs::write(saida.join(nome), c)),
