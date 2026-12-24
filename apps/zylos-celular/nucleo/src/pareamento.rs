@@ -283,8 +283,6 @@ struct RespostaParear {
     device: RespostaAparelho,
     token: String,
     conferencia: String,
-    #[allow(dead_code)]
-    pendente_ate: u64,
 }
 
 #[derive(Deserialize)]
@@ -353,10 +351,10 @@ async fn tentar_parear(
     )
     .await
     .map_err(|_| ErroNucleo::ForaDoAlcance("tempo esgotado".to_string()))?
-    .map_err(|e| tls::traduzir(e))?;
+    .map_err(tls::traduzir)?;
     let status = resp.status();
     if status.is_success() {
-        let r: RespostaParear = resp.json().await.map_err(|e| tls::traduzir(e))?;
+        let r: RespostaParear = resp.json().await.map_err(tls::traduzir)?;
         let vinculo = Vinculo {
             aparelho: r.device.id,
             token: r.token,
@@ -495,7 +493,7 @@ pub async fn situacao(v: &Vinculo) -> Result<Situacao, ErroNucleo> {
         .timeout(PRAZO)
         .send()
         .await
-        .map_err(|e| tls::traduzir(e))?;
+        .map_err(tls::traduzir)?;
     if resp.status().as_u16() == 401 {
         let texto = resp.text().await.unwrap_or_default();
         if serde_json::from_str::<serde_json::Value>(&texto)
@@ -514,7 +512,7 @@ pub async fn situacao(v: &Vinculo) -> Result<Situacao, ErroNucleo> {
             resp.status().as_u16()
         )));
     }
-    let r: RespostaEu = resp.json().await.map_err(|e| tls::traduzir(e))?;
+    let r: RespostaEu = resp.json().await.map_err(tls::traduzir)?;
     let estado = match r.estado.as_deref() {
         Some("pendente") => EstadoSituacao::Pendente {
             conferencia: r.conferencia.unwrap_or_default(),
@@ -545,7 +543,7 @@ pub async fn desparear(v: &Vinculo) -> Result<(), ErroNucleo> {
         .timeout(PRAZO)
         .send()
         .await
-        .map_err(|e| tls::traduzir(e))?;
+        .map_err(tls::traduzir)?;
     if resp.status().as_u16() == 401 {
         return Ok(());
     }
@@ -567,7 +565,7 @@ pub async fn travar_aprovacoes(v: &Vinculo) -> Result<(), ErroNucleo> {
         .timeout(PRAZO)
         .send()
         .await
-        .map_err(|e| tls::traduzir(e))?;
+        .map_err(tls::traduzir)?;
     if resp.status().is_success() {
         Ok(())
     } else {

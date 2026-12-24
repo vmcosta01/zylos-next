@@ -358,6 +358,10 @@ async fn atender(
     }
 }
 
+#[allow(
+    clippy::result_large_err,
+    reason = "o erro é o do tungstenite, do tamanho que ele escolheu"
+)]
 async fn enviar(ws: &mut Ws, m: &DoCelular) -> Result<(), ErroWs> {
     let texto = serde_json::to_string(m).map_err(|e| ErroWs::Io(e.into()))?;
     ws.send(Message::Text(texto)).await

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-proibidos-mudar"
+description = "Enables the proibidos_mudar command without any pre-configured scope."
+commands.allow = ["proibidos_mudar"]
+
+[[permission]]
+identifier = "deny-proibidos-mudar"
+description = "Denies the proibidos_mudar command without any pre-configured scope."
+commands.deny = ["proibidos_mudar"]

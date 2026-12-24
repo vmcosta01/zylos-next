@@ -216,6 +216,10 @@ fn eh_recusa(corpo: &[u8]) -> bool {
 }
 
 impl Interno {
+    #[allow(
+        clippy::result_large_err,
+        reason = "o Err já é a resposta HTTP pronta, usada uma vez por pedido"
+    )]
     async fn repassar(&self, req: Request) -> Result<Response, Response> {
         let caminho = req.uri().path().to_string();
         if !caminho_valido(&caminho) {
@@ -283,6 +287,10 @@ impl Interno {
     }
 
     /// O caminho até o PC e se ele veio da memória (pode estar velho).
+    #[allow(
+        clippy::result_large_err,
+        reason = "o Err já é a resposta HTTP pronta, usada uma vez por pedido"
+    )]
     async fn via(&self, v: &Vinculo) -> Result<(Caminho, bool), Response> {
         let lembrado = self.trava(&self.caminho).clone();
         if let Some(c) = lembrado.filter(|c| c.token == v.token) {
@@ -310,6 +318,10 @@ impl Interno {
         }
     }
 
+    #[allow(
+        clippy::result_large_err,
+        reason = "o Err já é a resposta HTTP pronta, usada uma vez por pedido"
+    )]
     async fn devolver(&self, r: reqwest::Response, v: &Vinculo) -> Result<Response, Response> {
         let mut volta = Response::builder().status(r.status());
         for n in &VOLTAM {
@@ -579,10 +591,10 @@ mod testes {
             move || {
                 let vezes = vezes.clone();
                 async move {
-                    vezes.fetch_add(1, SeqCst);
                     // Pânico na tarefa da conexão: o cliente vê a conexão cair sem resposta.
-                    std::panic::resume_unwind(Box::new(()));
-                    #[allow(unreachable_code)]
+                    if vezes.fetch_add(1, SeqCst) < usize::MAX {
+                        std::panic::resume_unwind(Box::new(()));
+                    }
                     ""
                 }
             }

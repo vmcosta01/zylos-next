@@ -175,7 +175,9 @@ impl Celular {
         let proxy = proxy::subir(estado, CancellationToken::new()).await?;
         self.acompanhar_atual();
         if self.travas.ligado() {
-            self.mostrar_controle(true).await;
+            // Sem esperar: na partida o Android ainda pode não responder.
+            let eu = Arc::clone(self);
+            tokio::spawn(async move { eu.mostrar_controle(true).await });
         }
         Ok(proxy)
     }
