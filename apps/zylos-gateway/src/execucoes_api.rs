@@ -1625,6 +1625,14 @@ pub fn nota_colecoes(colecoes: &[(String, usize)]) -> Option<String> {
 /// Maior imagem anexada que vai na mensagem: 5 MB em base64, o teto dos provedores.
 const MAX_IMAGEM_ANEXO: u64 = 3_750_000;
 
+fn inicio_de(caminho: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut b = Vec::new();
+    let arquivo = std::fs::File::open(caminho).ok()?;
+    arquivo.take(12).read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
 /// O tipo da imagem pelos primeiros bytes (a extensão pode mentir).
 fn mime_de_imagem(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -1640,31 +1648,42 @@ fn mime_de_imagem(b: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// As imagens anexadas que o modelo recebe na própria mensagem: (nome, imagem).
-fn imagens_dos_anexos(
-    anexos: &[crate::files_api::Guardado],
-) -> Vec<(String, zylos_pensar::conversa::Parte)> {
+/// As imagens anexadas: as que vão na própria mensagem e o nome das que não couberam.
+#[derive(Default)]
+struct ImagensAnexadas {
+    na_mensagem: Vec<(String, zylos_pensar::conversa::Parte)>,
+    de_fora: Vec<String>,
+}
+
+fn imagens_dos_anexos(anexos: &[crate::files_api::Guardado]) -> ImagensAnexadas {
     use base64::Engine as _;
-    anexos
-        .iter()
-        .filter(|a| a.bytes <= MAX_IMAGEM_ANEXO)
-        .filter_map(|a| {
-            let conteudo = std::fs::read(&a.caminho).ok()?;
-            let imagem = zylos_pensar::conversa::Parte::Imagem {
-                mime: mime_de_imagem(&conteudo)?.into(),
-                base64: base64::engine::general_purpose::STANDARD.encode(&conteudo),
-            };
-            Some((a.nome.clone(), imagem))
-        })
-        .take(zylos_agente::imagens_pedido::MAX_IMAGENS_NO_PEDIDO)
-        .collect()
+    let mut r = ImagensAnexadas::default();
+    for a in anexos {
+        let Some(mime) = inicio_de(&a.caminho).and_then(|b| mime_de_imagem(&b)) else {
+            continue;
+        };
+        let cabe = a.bytes <= MAX_IMAGEM_ANEXO
+            && r.na_mensagem.len() < zylos_agente::imagens_pedido::MAX_IMAGENS_NO_PEDIDO;
+        match cabe.then(|| std::fs::read(&a.caminho)) {
+            Some(Ok(conteudo)) => r.na_mensagem.push((
+                a.nome.clone(),
+                zylos_pensar::conversa::Parte::Imagem {
+                    mime: mime.into(),
+                    base64: base64::engine::general_purpose::STANDARD.encode(&conteudo),
+                },
+            )),
+            _ => r.de_fora.push(a.nome.clone()),
+        }
+    }
+    r
 }
 
 /// Linha que vai no fim da tarefa para o agente saber dos anexos. `na_mensagem`: as imagens que
-/// ele já recebe junto; `tem_ler`: o robô tem `arquivos.ler`.
+/// ele já recebe junto; `de_fora`: as que não couberam; `tem_ler`: o robô tem `arquivos.ler`.
 pub fn nota_anexos(
     anexos: &[crate::files_api::Guardado],
     na_mensagem: &[String],
+    de_fora: &[String],
     tem_ler: bool,
 ) -> Option<String> {
     if anexos.is_empty() {
@@ -1682,7 +1701,13 @@ pub fn nota_anexos(
             na_mensagem.join(", ")
         ));
     }
-    if na_mensagem.len() < anexos.len() {
+    if !de_fora.is_empty() {
+        nota.push_str(&format!(
+            " Imagens que não couberam na mensagem e você não vai ver (diga isso à pessoa): {}.",
+            de_fora.join(", ")
+        ));
+    }
+    if na_mensagem.len() + de_fora.len() < anexos.len() {
         nota.push_str(if tem_ler {
             " Use arquivos.ler para abrir."
         } else {
@@ -3366,18 +3391,18 @@ pub(crate) async fn iniciar_ajustado(
     }
     let mut tarefa = pedido.tarefa;
     // A imagem anexada vai na mensagem: só como arquivo, o modelo não teria como vê-la.
-    let (nomes, imagens): (Vec<_>, Vec<_>) = if pedido.anexos.is_empty() {
-        Default::default()
+    let anexadas = if pedido.anexos.is_empty() {
+        ImagensAnexadas::default()
     } else {
         let anexos = pedido.anexos.clone();
         tokio::task::spawn_blocking(move || imagens_dos_anexos(&anexos))
             .await
             .unwrap_or_default()
-            .into_iter()
-            .unzip()
     };
+    let de_fora = anexadas.de_fora;
+    let (nomes, imagens): (Vec<_>, Vec<_>) = anexadas.na_mensagem.into_iter().unzip();
     let tem_ler = m.agente.ferramentas().perfil("arquivos.ler").is_some();
-    if let Some(nota) = nota_anexos(&pedido.anexos, &nomes, tem_ler) {
+    if let Some(nota) = nota_anexos(&pedido.anexos, &nomes, &de_fora, tem_ler) {
         tarefa.push_str(&nota);
     }
     // Injeção de memória/perfil no prompt de sistema (`[memoria_prompt]`). Quando ativo e com
@@ -6251,12 +6276,18 @@ mod testes_de_anexos {
             guardado(d.path(), "c.jpg", b"\xff\xd8\xff\xe0"),
             guardado(d.path(), "d.gif", b"GIF89a"),
         ];
-        let nomes = |a: &[Guardado]| -> Vec<String> {
-            imagens_dos_anexos(a).into_iter().map(|(n, _)| n).collect()
+        let nomes = |a: &[Guardado]| -> (Vec<String>, Vec<String>) {
+            let r = imagens_dos_anexos(a);
+            let vao = r.na_mensagem.into_iter().map(|(n, _)| n).collect();
+            (vao, r.de_fora)
         };
-        assert_eq!(nomes(&anexos), ["foto.txt", "b.webp", "c.jpg"]);
+        let (vao, de_fora) = nomes(&anexos);
+        assert_eq!(vao, ["foto.txt", "b.webp", "c.jpg"]);
+        assert_eq!(de_fora, ["d.gif"]);
         anexos[0].bytes = MAX_IMAGEM_ANEXO + 1;
-        assert_eq!(nomes(&anexos), ["b.webp", "c.jpg", "d.gif"]);
+        let (vao, de_fora) = nomes(&anexos);
+        assert_eq!(vao, ["b.webp", "c.jpg", "d.gif"]);
+        assert_eq!(de_fora, ["foto.txt"]);
     }
 
     #[test]
@@ -6266,10 +6297,13 @@ mod testes_de_anexos {
             guardado(d.path(), "a.csv", b"1,2"),
             guardado(d.path(), "f.png", PNG),
         ];
-        let nota = |a: &[Guardado], vao: &[String], ler| nota_anexos(a, vao, ler).unwrap();
+        let nota = |a: &[Guardado], vao: &[String], ler| nota_anexos(a, vao, &[], ler).unwrap();
         let foto = ["f.png".to_string()];
         assert!(nota(&anexos, &foto, true).contains("Use arquivos.ler para abrir."));
         assert!(nota(&anexos, &foto, false).contains("Você não tem arquivos.ler"));
         assert!(!nota(&anexos[1..], &foto, true).contains("arquivos.ler"));
+        let grande = nota_anexos(&anexos[1..], &[], &foto, true).unwrap();
+        assert!(grande.contains("não couberam na mensagem e você não vai ver"));
+        assert!(!grande.contains("arquivos.ler"));
     }
 }

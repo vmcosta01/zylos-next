@@ -427,8 +427,8 @@ fn recusa_por_ferramentas(e: &ErroProvedor) -> bool {
 }
 
 /// O modelo sem visão que recebia só "[imagem]" inventava o que havia nela.
-const IMAGEM_NAO_VISTA: &str = "[imagem que você não consegue ver: este modelo não lê imagens. \
-Diga isso à pessoa e não descreva o que não viu]";
+const IMAGEM_NAO_VISTA: &str = "[imagem que você não consegue ver. Diga isso à pessoa e não \
+descreva o que não viu]";
 
 /// O provedor recusou o pedido por causa de uma imagem.
 fn recusa_por_imagem(e: &ErroProvedor) -> bool {
@@ -1001,7 +1001,7 @@ impl CerebroProvedor {
             Err(e)
                 if recusa_por_imagem(e) && crate::imagens_pedido::contar_imagens(mensagens) > 0 =>
             {
-                tracing::warn!(modelo = %self.modelo, "o provedor recusou a imagem; seguindo sem ela");
+                tracing::warn!(modelo = %self.modelo, erro = ?e, "o provedor recusou a imagem; seguindo sem ela");
                 let limpas = self.descrever_imagens(mensagens).await;
                 self.pensar_com(sistema, &limpas, ferramentas).await
             }
