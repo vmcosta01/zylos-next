@@ -105,8 +105,18 @@ const NOTAS_DO_LACO: &[&str] = &[
     crate::condicao::NOTA_CONDICAO,
     crate::conselheiro::NOTA_CONSELHO,
     crate::formato::NOTA_FORMATO,
+    crate::catraca::NOTA_CATRACA,
+    crate::esbocos::NOTA_ESBOCO,
+    crate::entrega::NOTA_ENTREGA,
+    crate::pre_parada::NOTA_ARREMATE,
+    crate::reforcos::NOTA_PROMESSA,
     "[aviso do zylos]",
 ];
+
+/// O texto é uma nota do próprio laço, e não uma fala da pessoa?
+pub fn nota_do_laco(texto: &str) -> bool {
+    NOTAS_DO_LACO.iter().any(|n| texto.starts_with(n))
+}
 
 /// As chamadas de ferramenta do turno atual (desde a última fala de verdade da pessoa; as notas
 /// do laço não abrem turno novo), em ordem, com o resultado de cada uma.
@@ -116,7 +126,7 @@ pub fn evidencias(mensagens: &[Mensagem], ferramentas: &Registro) -> Vec<Evidenc
         .rposition(|m| match m {
             Mensagem::Usuario { partes } => !matches!(
                 partes.first(),
-                Some(Parte::Texto { texto }) if NOTAS_DO_LACO.iter().any(|n| texto.starts_with(n))
+                Some(Parte::Texto { texto }) if nota_do_laco(texto)
             ),
             _ => false,
         })

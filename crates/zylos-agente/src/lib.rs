@@ -1005,7 +1005,9 @@ impl Agente {
             return Vec::new();
         }
         match self.raiz_canonica(e) {
-            Some(raiz) => catraca::conferir_editados(&raiz, &e.pre_parada.editados),
+            Some(raiz) => {
+                catraca::conferir_editados(&raiz, &e.pre_parada.editados, e.pre_parada.podados)
+            }
             None => Vec::new(),
         }
     }
@@ -5131,6 +5133,10 @@ impl Agente {
                 // não recebe o pedido de novo.
                 if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {
                     e.pre_parada.simplificou = true;
+                }
+                if rodou && !erro && pre_parada::delegou_poda(&c.nome, &c.argumentos) {
+                    e.pre_parada.podados +=
+                        catraca::aprovados_para_podar(&resumo::texto_de(&partes));
                 }
             }
             let antes_dos_ganchos = completa.is_some().then(|| partes.clone());

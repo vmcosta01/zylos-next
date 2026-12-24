@@ -99,6 +99,11 @@ pub fn delegou_simplificador(nome: &str, argumentos: &serde_json::Value) -> bool
     nome == "agente.delegar" && argumentos["perfil"].as_str() == Some(SIMPLIFICADOR)
 }
 
+/// A chamada pede um veredito ao verificador de poda?
+pub fn delegou_poda(nome: &str, argumentos: &serde_json::Value) -> bool {
+    nome == "agente.delegar" && argumentos["perfil"].as_str() == Some(PODA)
+}
+
 /// Quantas vezes a regra devolve o trabalho ao modelo antes de falhar a execução.
 pub const MAX_AVISOS: u32 = 3;
 
@@ -162,6 +167,9 @@ pub struct Estado {
     /// Vezes que o agente quis terminar com testes mais fracos que no último commit (C1).
     #[serde(default)]
     pub avisos_catraca: u32,
+    /// Testes que o verificador de poda aprovou tirar: a catraca não os pede de volta.
+    #[serde(default)]
+    pub podados: usize,
 }
 
 /// Teto de arquivos lembrados em [`Estado::editados`].
@@ -245,9 +253,12 @@ pub enum Decisao {
     Falhar(String),
 }
 
+/// Começo da nota do arremate automático.
+pub const NOTA_ARREMATE: &str = "[arremate automático]";
+
 /// A nota única do arremate automático, com as passadas ligadas no `[encerrar]`.
 fn nota_de_arremate(cfg: &Config) -> String {
-    let mut n = String::from("[arremate automático] Antes de terminar:");
+    let mut n = format!("{NOTA_ARREMATE} Antes de terminar:");
     if cfg.simplificar {
         n.push_str(
             " chame agente.delegar com perfil \"simplificador-codigo\" e a tarefa \"Simplifique \
