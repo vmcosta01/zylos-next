@@ -57,7 +57,7 @@ pub fn rms_norm_um_mais(x: &[f32], w: &[f32], eps: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Normalização L2: x / max(‖x‖₂, eps).
+/// Normalização L2: x / sqrt(‖x‖₂² + eps), com eps dentro da raiz como no loopy.
 pub fn l2_norm(x: &[f32], eps: f32) -> Vec<f32> {
     // Igual às referências do Qwen4 (loopy, fla): x / sqrt(soma(x²) + eps).
     let soma_quadrados: f32 = x.iter().map(|v| v * v).sum();

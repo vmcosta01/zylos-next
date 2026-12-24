@@ -93,6 +93,11 @@ impl CamadaMoe {
                 *s += peso * v;
             }
         }
+        assert_eq!(
+            self.portao_compartilhado.len(),
+            x.len(),
+            "portão do especialista compartilhado com tamanho errado"
+        );
         let portao = sigmoid(
             self.portao_compartilhado
                 .iter()

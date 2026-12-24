@@ -15,6 +15,8 @@ tokio = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
+# Só nos testes dos alarmes (F81.2/81.3): a miniatura do gabarito faz papel de motor.
+zylos-gabarito = { path = "../zylos-gabarito" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [[bin]]
