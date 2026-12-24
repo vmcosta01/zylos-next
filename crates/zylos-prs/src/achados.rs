@@ -84,7 +84,8 @@ pub struct Achado {
     /// true quando era Bloqueador sem local ou evidência e virou Maior.
     #[serde(default)]
     pub rebaixado: bool,
-    /// 54.7: o próprio revisor marcou como especulação, estilo, etc. (virou detalhe).
+    /// 54.7: era Maior sem prova, o próprio revisor marcou como especulação, estilo etc., e virou
+    /// detalhe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recusa: Option<Recusa>,
 }
@@ -210,8 +211,14 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
         let arquivo = b.arquivo.filter(|s| !s.trim().is_empty());
         let sem_prova = arquivo.is_none() || b.evidencia.trim().is_empty();
         let rebaixado = gravidade == Gravidade::Bloqueador && sem_prova;
-        // 54.7: o que o revisor marcou como especulação, estilo etc. não impede.
-        let recusa = b.tipo.as_deref().and_then(Recusa::de_tipo);
+        // 54.7: o maior sem prova que o revisor marcou como especulação, estilo etc. não impede.
+        // Com arquivo e citação, quem decide é a conferência no código ([`ancorar`]): os modelos
+        // preenchem `tipo` até em bloqueador provado (defeito 124).
+        let recusa = b
+            .tipo
+            .as_deref()
+            .filter(|_| gravidade == Gravidade::Maior && sem_prova)
+            .and_then(Recusa::de_tipo);
         achados.push(Achado {
             gravidade: if recusa.is_some() {
                 Gravidade::Detalhe
@@ -656,7 +663,7 @@ Gravidades: \"bloqueador\" (quebra, falha de segurança, perda de dados, teste q
 \"maior\" (erro provável ou regra do projeto violada), \"detalhe\" (o resto). \
 Todo bloqueador precisa de arquivo, linha e evidência copiada exatamente do diff; sem isso ele conta como maior. \
 Arquivo, linha e evidência são conferidos no código: achado maior ou bloqueador com linha que não existe ou citação que não está lá é descartado. \
-Se o achado é especulação, estilo, checagem defensiva de nulo ou de baixa confiança, marque \"tipo\": \"speculative_what_if\", \"style_or_nit\", \"defensive_null_paranoia\" ou \"low_confidence\" (vira detalhe). \
+Só no achado que NÃO deve impedir o PR (especulação, estilo, checagem defensiva de nulo ou baixa confiança), use gravidade \"detalhe\" e marque \"tipo\": \"speculative_what_if\", \"style_or_nit\", \"defensive_null_paranoia\" ou \"low_confidence\"; em bloqueador, ou em maior com citação, o tipo não vale nada. \
 Se não conseguiu ler ou revisar o diff inteiro, responda {\"revisado\": false, \"achados\": []}. \
 Responda só o JSON (depois da linha da árvore, se o pedido trouxer uma), neste formato: \
 {\"revisado\": true, \"achados\": [{\"gravidade\": \"bloqueador|maior|detalhe\", \"arquivo\": \"caminho\", \"linha\": 12, \"evidencia\": \"trecho do diff\", \"texto\": \"o problema em uma frase\", \"tipo\": \"opcional\"}], \"resolvidos\": [\"id de achado anterior que este commit corrigiu\"]}";
@@ -1239,14 +1246,23 @@ mod testes {
         assert_eq!(m.len(), 1);
     }
 
+    /// Defeito 124: o `tipo` só solta o maior que veio sem prova.
     #[test]
-    fn tipo_de_recusa_do_revisor_vira_detalhe() {
-        let j = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t","tipo":"speculative_what_if"},{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t","tipo":"outra"}]}"#;
-        let a = revisado(ler_resposta(j, Fim::Completo));
+    fn tipo_do_revisor_so_rebaixa_maior_sem_prova() {
+        let ler = |gravidade: &str, evidencia: &str| {
+            let j = format!(
+                r#"{{"achados":[{{"gravidade":"{gravidade}","arquivo":"a.rs","linha":1,"evidencia":"{evidencia}","texto":"t","tipo":"low_confidence"}}]}}"#
+            );
+            let a = revisado(ler_resposta(&j, Fim::Completo)).remove(0);
+            (a.gravidade, a.rebaixado, a.recusa)
+        };
+        assert_eq!(ler("bloqueador", "e"), (Gravidade::Bloqueador, false, None));
+        assert_eq!(ler("bloqueador", ""), (Gravidade::Maior, true, None));
+        assert_eq!(ler("maior", "e"), (Gravidade::Maior, false, None));
         assert_eq!(
-            (a[0].gravidade, a[0].recusa),
-            (Gravidade::Detalhe, Some(Recusa::SpeculativeWhatIf))
+            ler("maior", ""),
+            (Gravidade::Detalhe, false, Some(Recusa::LowConfidence))
         );
-        assert_eq!((a[1].gravidade, a[1].recusa), (Gravidade::Bloqueador, None));
+        assert_eq!(ler("detalhe", "e"), (Gravidade::Detalhe, false, None));
     }
 }
