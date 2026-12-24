@@ -7564,7 +7564,7 @@ pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
         format!("{} e {ultima}", partes.join(", "))
     };
     Some(format!(
-        "Atenção: {razao}. Termine agora: entregue o que já tem pronto, sem começar trabalho \
+        "[aviso do zylos] Atenção: {razao}. Termine agora: entregue o que já tem pronto, sem começar trabalho \
          novo, e diga em uma linha o que ficou faltando."
     ))
 }
