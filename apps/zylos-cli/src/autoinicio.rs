@@ -149,6 +149,9 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
         // nenhum para passar aos programas que abre (133).
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    // O serviço vive mais que a CLI: se herdasse a saída dela, quem lê essa saída esperaria o
+    // serviço acabar (150).
+    zylos_processos::saida::nao_passar_adiante();
 
     let mut filho = cmd.spawn().context("falha ao iniciar o zylos-daemon")?;
 

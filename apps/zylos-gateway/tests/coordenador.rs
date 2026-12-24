@@ -771,6 +771,88 @@ async fn cartao_da_conversa_nao_para_e_a_escolha_entra_no_proximo_passo() {
     }
 }
 
+/// 148: Parar numa conversa que trabalha para a execução dela, e Retomar continua o trabalho.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parar_a_conversa_que_trabalha_e_retomar_de_onde_parou() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Pinte o botão"})),
+    )
+    .await;
+    // Com o cartão aberto, a conversa está no trabalho demorado.
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/cartoes?abertos=true",
+            None,
+        )
+        .await;
+        if v["cartoes"].as_array().is_some_and(|a| !a.is_empty()) {
+            break;
+        }
+        assert!(Instant::now() < ate, "o cartão não apareceu: {v}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let exec = conversa(&app, 1).await["execucao_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/1/parar",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["estado"], "parada", "{v}");
+
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, x) = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v1/execucoes/{exec}"),
+            None,
+        )
+        .await;
+        if x["estado"] == "cancelada" {
+            break;
+        }
+        assert!(Instant::now() < ate, "a execução não parou: {x}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    // O vigia anota o fim, e a conversa segue parada, sem virar falha.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let c = conversa(&app, 1).await;
+    assert_eq!(c["estado"], "parada", "{c}");
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/1/retomar",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let c = conversa(&app, 1).await;
+        if c["estado"] == "concluida" {
+            assert_ne!(c["execucao_id"], json!(exec), "{c}");
+            break;
+        }
+        assert!(Instant::now() < ate, "a conversa não continuou: {c}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro() {
     let (_d, app) = montar_com(true).await;

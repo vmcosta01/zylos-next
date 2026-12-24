@@ -144,12 +144,16 @@ fn iniciando(c: &Coordenacao) -> &DashMap<String, ()> {
     &c.iniciando
 }
 
+fn chave_da_conversa(tenant: &str, projeto: &str, id: u64) -> String {
+    format!("{tenant}\u{1f}{projeto}\u{1f}{id}")
+}
+
 /// Segura a conversa enquanto a execução dela nasce. Erro se outra já está nascendo.
 fn segurar_conversa(p: &Projeto, id: u64) -> Result<Marca, String> {
     Marca::pegar(
         &p.st,
         iniciando,
-        format!("{}\u{1f}{}\u{1f}{id}", p.quem.tenant, p.nome),
+        chave_da_conversa(&p.quem.tenant, &p.nome, id),
     )
     .ok_or_else(|| format!("a conversa #{id} já está começando uma execução"))
 }
@@ -1305,6 +1309,37 @@ pub(crate) fn rodando(st: &ExecucoesState, t: &Tarefa) -> bool {
         .unwrap_or(false)
 }
 
+/// A conversa trabalha ou a execução dela ainda está nascendo.
+pub(crate) fn ocupada(st: &ExecucoesState, quem: &Identidade, nome: &str, t: &Tarefa) -> bool {
+    rodando(st, t)
+        || iniciando(&st.areas.empresas.coordenacao).contains_key(&chave_da_conversa(
+            &quem.tenant,
+            nome,
+            t.id,
+        ))
+}
+
+/// Põe para trabalhar de novo uma conversa que a pessoa parou no meio (148). A que nunca
+/// começou só volta para a lista. Se não der, ela volta a ficar parada.
+pub(crate) async fn continuar(p: &Arc<Projeto>, id: u64) -> Result<(), String> {
+    let quadro = p.loja().quadro(&p.nome);
+    if quadro.tarefa(id).is_none_or(|t| t.execucao_id.is_none()) {
+        return Ok(());
+    }
+    let texto = "A pessoa parou esta conversa e agora a retomou. Continue de onde você parou.";
+    if let Err(m) = retomar_com_mensagem(p, id, texto).await {
+        let _ = mudar_situacao(p, id, |t| {
+            Ok(match t.situacao {
+                Situacao::Aberta => Situacao::Parada,
+                outra => outra,
+            })
+        })
+        .await;
+        return Err(m);
+    }
+    Ok(())
+}
+
 async fn lancar_execucao(
     p: &Arc<Projeto>,
     id: u64,
@@ -1404,6 +1439,12 @@ async fn lancar_execucao(
     loja.gravar_quadro(&p.nome, &q)?;
     let t = t.ok_or("a tarefa sumiu")?;
     publicar_conversa(p, &t);
+    if t.situacao == Situacao::Parada {
+        // A pessoa parou enquanto a execução nascia.
+        if let Some(x) = &t.execucao_id {
+            crate::execucoes_api::cancelar(&p.st, x);
+        }
+    }
     if let Some(entrada) = entrada {
         let p2 = p.clone();
         tokio::spawn(async move { vigiar(p2, id, entrada).await });
@@ -1615,6 +1656,11 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
             // Outra execução assumiu a conversa: este vigia acabou.
             return;
         };
+        if terminou && t.situacao == Situacao::Parada {
+            // A pessoa parou: ninguém é acordado e nada recomeça sozinho.
+            publicar_conversa(&p, &t);
+            return;
+        }
         if terminou {
             if let Some(r) = e.resposta.as_deref().filter(|r| !r.trim().is_empty()) {
                 let _ = p.postar(Autor::Conversa { tarefa: id }, r, Some(id), None);
@@ -1681,6 +1727,8 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
         let (nova, erro) = match e.estado {
             EstadoExecucao::Concluida if t.precisa_aprovacao => (Situacao::Aguardando, None),
             EstadoExecucao::Concluida => (Situacao::Feita, None),
+            // Quem parou foi a pessoa: a conversa fica parada, não falhou.
+            EstadoExecucao::Cancelada if t.situacao == Situacao::Parada => (Situacao::Parada, None),
             EstadoExecucao::Cancelada => (Situacao::Falhou, Some("cancelada".to_string())),
             _ => (
                 Situacao::Falhou,

@@ -89,6 +89,8 @@
 .tab-panel-empresas .runs-list > details,
 .tab-panel-empresas .runs-list > .secao-titulo,
 .tab-panel-empresas .runs-list > .timeline-row { grid-column: 1 / -1; }
+/* O aviso de erro fica à vista mesmo com a conversa rolada. */
+.tab-panel-empresas .runs-timeline > .error-banner { position: sticky; top: 0; z-index: 2; }
 .tab-panel-empresas .runs-list > .pagina-cabeca { margin-bottom: var(--space-4); }
 .tab-panel-empresas .runs-list > .secao-titulo { margin: var(--space-6) 0 0; }
 .tab-panel-empresas .run-item {

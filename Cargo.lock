@@ -19033,6 +19033,7 @@ dependencies = [
  "zylos-minutas",
  "zylos-mods",
  "zylos-pensar",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",

@@ -786,11 +786,11 @@ async fn mudar_conversa(
     })?;
     match parar {
         Some(p) => {
-            if matches!(t.situacao, Situacao::Feita | Situacao::Fazendo) {
+            if t.situacao == Situacao::Feita {
                 return Err(erro(
                     StatusCode::CONFLICT,
                     "nao-da-para-parar",
-                    format!("a conversa {id} está {:?}", t.situacao).to_lowercase(),
+                    format!("a conversa {id} já terminou"),
                 ));
             }
             q.mudar(id, Situacao::Parada);
@@ -806,6 +806,13 @@ async fn mudar_conversa(
                     format!("a conversa {id} não está parada"),
                 ));
             }
+            if coordenador::ocupada(st, quem, nome, &t) {
+                return Err(erro(
+                    StatusCode::CONFLICT,
+                    "ainda-parando",
+                    format!("a conversa {id} ainda está parando; tente de novo em instantes"),
+                ));
+            }
             q.mudar(id, Situacao::Aberta);
             if let Some(x) = q.tarefa_mut(id) {
                 x.lembrar_em = None;
@@ -813,13 +820,19 @@ async fn mudar_conversa(
         }
     }
     loja.gravar_quadro(nome, &q).map_err(gravacao)?;
+    let t = q.tarefa(id).cloned().unwrap_or(t);
+    // 148: a execução para depois de o quadro dizer "parada", para o vigia dela não anotar falha.
+    if t.situacao == Situacao::Parada && coordenador::rodando(st, &t) {
+        if let Some(x) = &t.execucao_id {
+            crate::execucoes_api::cancelar(st, x);
+        }
+    }
     let abertos: Vec<u64> = loja
         .cartoes(nome)
         .abertos(None)
         .iter()
         .filter_map(|c| c.tarefa)
         .collect();
-    let t = q.tarefa(id).cloned().unwrap_or(t);
     let v = conversa_json(st, &t, &abertos);
     coordenador::publicar(st, &quem.tenant, nome, "conversa", v.clone());
     Ok(v)
@@ -849,9 +862,15 @@ async fn post_retomar(
     if !quem.pode_executar() {
         return sem_permissao("retomar conversas");
     }
-    match mudar_conversa(&st, &quem, &nome, id, None).await {
-        Ok(v) => ok(v),
-        Err(e) => resposta_erro(e),
+    let v = match mudar_conversa(&st, &quem, &nome, id, None).await {
+        Ok(v) => v,
+        Err(e) => return resposta_erro(e),
+    };
+    // 148: a que já tinha começado volta a trabalhar de onde parou.
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::continuar(&p, id).await {
+        Ok(()) => ok(v),
+        Err(m) => resposta_erro(erro(StatusCode::CONFLICT, "nao-continuou", m)),
     }
 }
 

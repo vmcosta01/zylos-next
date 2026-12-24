@@ -692,7 +692,7 @@ async fn principal() -> Result<()> {
         || std::env::var("ZYLOS_GATEWAY_URL")
             .map(|v| !v.trim().is_empty())
             .unwrap_or(false);
-    let gateway_url = servico::resolver_gateway(cli.gateway_url.take());
+    let mut gateway_url = servico::resolver_gateway(cli.gateway_url.take());
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
 
@@ -707,6 +707,8 @@ async fn principal() -> Result<()> {
                 Ok(autoinicio::Desfecho::JaDePe(_)) => {}
                 Ok(autoinicio::Desfecho::Iniciado(u)) => {
                     eprintln!("gateway iniciado automaticamente em {u}");
+                    // O serviço anuncia uma porta nova: o comando segue por ela (149).
+                    gateway_url = u;
                 }
                 Ok(autoinicio::Desfecho::Desligado(_)) => {}
                 Err(e) => {
