@@ -5,7 +5,11 @@
 
 /// Como reduzir o hash ao tamanho de cada cabeça. Ponto em aberto: a especificação do
 /// loopy fala em `%` sem sinal, mas o qvac-grid converte para i64 e usa resto com sinal.
-/// O padrão é com sinal; a comparação com o arquivo real decide.
+/// O padrão é com sinal; a comparação com o arquivo real decide. Cuidado: com sinal e
+/// bit alto 1, o resto é negativo e a linha cai na faixa da cabeça anterior (ou abaixo de
+/// zero na cabeça 0). Se a referência oficial for em PyTorch, o `%` de lá arredonda para
+/// baixo e nunca dá negativo, o que seria um terceiro modo; a auditoria de 24/12 lembrou
+/// disso. O código de referência do loopy (`qwen4_config.rs`) usa o modo sem sinal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Modulo {
     #[default]
@@ -25,6 +29,7 @@ pub struct HashNgramas {
 
 impl HashNgramas {
     pub fn qwen4(tamanhos: [u64; 16], offsets: [i64; 16]) -> Self {
+        assert!(tamanhos.iter().all(|&t| t > 0), "tamanho de cabeça zero");
         Self {
             multiplicadores: [23703573157769, 20109073645365, 8052911324071],
             eos: 248044,

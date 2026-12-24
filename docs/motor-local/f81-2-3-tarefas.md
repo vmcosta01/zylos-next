@@ -6,6 +6,6 @@ Entrega da fase: dois testes que reprovam um erro plantado de propósito.
 | # | Tarefa | Aceite | Estado |
 |---|--------|--------|--------|
 | 1 | `zylos-bancada::alarme` (81.2): compara duas execuções gulosas (32 palavras mais prováveis por passo) e dá passou / aviso / reprovado. Limites iniciais do nvguard: diferença de logit > 8, KL do começo > 0,01, KL média > 0,1, menos de 80% de palavras em comum, texto que se separa antes da 8ª palavra, repetição, velocidade 7% menor, memória 256 MB maior. Aviso na metade do limite. | testes de unidade com cada motivo | rascunho pedido |
-| 2 | `zylos-bancada::conversa_limpa` (81.3): mesma pergunta em duas conversas seguidas dá a mesma resposta; versão com uma conversa intrusa no meio. | gerador de brinquedo limpo passa, vazado reprova | rascunho pedido |
+| 2 | `zylos-bancada::conversa_limpa` (81.3): mesma pergunta em duas conversas seguidas dá a mesma resposta; versão com uma conversa intrusa no meio. | gerador de brinquedo limpo passa, vazado reprova | feito (6 testes); revisão do Opus pedida |
 | 3 | Teste com a miniatura do gabarito (`zylos-gabarito`, só como dependência de teste): duas execuções da mesma versão passam sem aviso; pesos comprimidos de propósito (2 bits por linha) são reprovados; uma miniatura que esquece de zerar o estado entre conversas é reprovada pela conversa limpa. | os três casos no `cargo test` | a fazer |
 | 4 | Recalibrar os limites com o motor real (Fase 3) e o piso de ruído do BF16. | registrado em `medicoes-68-2.md` | depois da Fase 3 |

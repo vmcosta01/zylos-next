@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod conversa_limpa;
 pub mod corpus;
 pub mod estatistica;
 pub mod leitura;
