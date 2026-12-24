@@ -26,6 +26,7 @@ mod diagrama;
 pub mod diff;
 pub mod em_voo;
 pub mod embutidas;
+mod fora_do_laco;
 pub mod fundo;
 pub mod gh;
 pub mod grafo;

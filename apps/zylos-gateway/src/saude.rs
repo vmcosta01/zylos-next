@@ -4,7 +4,8 @@
 //! (`GET /api/v1/health/detalhada`) conta o que existe na instalação, então só quem a
 //! administra lê: `{versao, uptime_s, pasta_dados, bancos: {nome: "ok" | "erro: ..."},
 //! executores, provedores_configurados, pendentes_aprovacao, vigia}`. Provedores saem só pelo nome.
-//! `vigia` (F62.4) diz se o laço do gateway travou: `{voltas, travamentos, pior_atraso_ms, dormido_s}`.
+//! `vigia` (F62.4) diz se o laço do gateway travou: `{voltas, travamentos, sem_folego,
+//! pior_atraso_ms, dormido_s}`; `sem_folego` são os atrasos do computador inteiro, não do gateway.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,6 +36,7 @@ pub fn vigia_json() -> Value {
         json!({
             "voltas": r.voltas,
             "travamentos": r.travamentos,
+            "sem_folego": r.sem_folego,
             "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
             "dormido_s": r.dormido.as_secs(),
         })

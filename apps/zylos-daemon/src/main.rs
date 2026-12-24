@@ -322,6 +322,7 @@ fn vigia_json() -> serde_json::Value {
         serde_json::json!({
             "voltas": r.voltas,
             "travamentos": r.travamentos,
+            "sem_folego": r.sem_folego,
             "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
             "dormido_s": r.dormido.as_secs(),
         })
