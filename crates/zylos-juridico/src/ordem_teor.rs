@@ -99,14 +99,12 @@ fn classe_civil(c: &str) -> bool {
             "execucao fiscal",
             "titulo extrajudicial",
             "monitoria",
-            "mandado de seguranca",
             "alimentos",
             "divorcio",
             "inventario",
             "usucapiao",
             "despejo",
             "embargos de terceiro",
-            "busca e apreensao em alienacao",
         ],
     )
 }
@@ -511,6 +509,14 @@ mod tests_regime {
         assert_eq!(
             regime("", "Vara Criminal", "Cumprimento de Sentença"),
             Regime::Comum
+        );
+    }
+    #[test]
+    fn mandado_de_seguranca_segue_o_orgao() {
+        // Pode ser contra ato de juiz criminal: a classe não decide.
+        assert_eq!(
+            regime("", "Vara Criminal", "Mandado de Segurança"),
+            Regime::Penal
         );
     }
     #[test]
