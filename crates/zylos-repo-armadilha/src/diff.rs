@@ -330,9 +330,12 @@ fn conferir_um(raiz: &Path, relativo: &Path, achados: &mut Vec<Achado>) {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
+        use std::os::windows::fs::{FileTypeExt, MetadataExt};
         const PONTO_DE_REANALISE: u32 = 0x400;
-        if meta.file_attributes() & PONTO_DE_REANALISE != 0 && !meta.file_type().is_symlink() {
+        // A std também chama a junção de link simbólico (de pasta). Só o link de arquivo fica de
+        // fora: o git o guarda como link, sem entrar nele.
+        let link_de_arquivo = meta.file_type().is_symlink_file();
+        if meta.file_attributes() & PONTO_DE_REANALISE != 0 && !link_de_arquivo {
             achar(Truque::Juncao);
         }
         // Hardlink no Windows: a std estável não expõe o número de nomes; fica para o git
