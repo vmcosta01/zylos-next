@@ -5,7 +5,7 @@ use crate::corpus::Tarefa;
 use crate::medicao::Medida;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type Notas = BTreeMap<String, f64>;
 
@@ -22,31 +22,21 @@ impl Condicoes {
     /// Uma frase por campo diferente, com os dois valores.
     pub fn diferencas(&self, outra: &Condicoes) -> Vec<String> {
         let mut saida = Vec::new();
-        if self.precisao != outra.precisao {
-            saida.push(format!(
-                "precisão: {} contra {}",
-                self.precisao, outra.precisao
-            ));
+        for (nome, minha, dela) in [
+            ("precisão", &self.precisao, &outra.precisao),
+            ("compressão", &self.compressao, &outra.compressao),
+            ("pensar", &self.pensar, &outra.pensar),
+            ("prova", &self.prova, &outra.prova),
+        ] {
+            if minha != dela {
+                saida.push(format!("{nome}: {minha} contra {dela}"));
+            }
         }
-        if self.compressao != outra.compressao {
-            saida.push(format!(
-                "compressão: {} contra {}",
-                self.compressao, outra.compressao
-            ));
-        }
-        if self.pensar != outra.pensar {
-            saida.push(format!("pensar: {} contra {}", self.pensar, outra.pensar));
-        }
-        if self.temperatura.to_bits() != outra.temperatura.to_bits()
-            && (self.temperatura - outra.temperatura).abs() > 1e-9
-        {
+        if (self.temperatura - outra.temperatura).abs() > 1e-9 {
             saida.push(format!(
                 "temperatura: {} contra {}",
                 self.temperatura, outra.temperatura
             ));
-        }
-        if self.prova != outra.prova {
-            saida.push(format!("prova: {} contra {}", self.prova, outra.prova));
         }
         saida
     }
@@ -86,28 +76,19 @@ pub fn corrigir(medidas: &[Medida], corpus: &[Tarefa]) -> Result<Correcao, Strin
     }
 
     // As tarefas medidas têm de ser exatamente as do corpus.
-    let ids_corpus: Vec<&str> = corpus.iter().map(|t| t.id.as_str()).collect();
-    let mut medidas_ids: Vec<&str> = por_chave
-        .keys()
-        .map(|(id, _)| id.as_str())
-        .collect::<Vec<_>>();
-    medidas_ids.sort_unstable();
-    medidas_ids.dedup();
-    let mut ids_corpus_ordenadas = ids_corpus.clone();
-    ids_corpus_ordenadas.sort_unstable();
-    if medidas_ids != ids_corpus_ordenadas {
-        let mut faltando: Vec<&str> = ids_corpus_ordenadas
-            .iter()
+    let do_corpus: BTreeSet<&str> = corpus.iter().map(|t| t.id.as_str()).collect();
+    let medidas_ids: BTreeSet<&str> = por_chave.keys().map(|(id, _)| id.as_str()).collect();
+    if medidas_ids != do_corpus {
+        let faltando: Vec<&str> = do_corpus
+            .difference(&medidas_ids)
             .copied()
-            .filter(|id| !medidas_ids.contains(id))
+            .take(5)
             .collect();
-        let mut extras: Vec<&str> = medidas_ids
-            .iter()
+        let extras: Vec<&str> = medidas_ids
+            .difference(&do_corpus)
             .copied()
-            .filter(|id| !ids_corpus_ordenadas.contains(id))
+            .take(5)
             .collect();
-        faltando.truncate(5);
-        extras.truncate(5);
         let mut partes = Vec::new();
         if !faltando.is_empty() {
             partes.push(format!("faltando: {}", faltando.join(", ")));

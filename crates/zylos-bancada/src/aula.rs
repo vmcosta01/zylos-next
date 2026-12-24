@@ -441,13 +441,15 @@ fn julgar_premia_tamanho(
     if media_10_maior && (condicao_d || condicao_mcnemar) {
         let linhas: Vec<usize> = pares.iter().filter(|p| p.1 > p.2).map(|p| p.0).collect();
         Some(Defeito {
-  motivo: Motivo::PremiaTamanho,
- linhas,
-  explicacao: format!(
-   "escolhida em média {:.1} caracteres contra {:.1} da rejeitada (d de Cohen {d:.2}, mais longas em {mais_longas} de {} pares, iguais em {iguais})",
-   media_escolhida, media_rejeitada, pares.len()
- ),
-  })
+            motivo: Motivo::PremiaTamanho,
+            linhas,
+            explicacao: format!(
+                "escolhida em média {media_escolhida:.1} caracteres contra {media_rejeitada:.1} da \
+                 rejeitada (d de Cohen {d:.2}, mais longas em {mais_longas} de {} pares, iguais em \
+                 {iguais})",
+                pares.len()
+            ),
+        })
     } else {
         None
     }

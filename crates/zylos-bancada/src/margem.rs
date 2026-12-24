@@ -75,21 +75,21 @@ pub fn medir_margem(repeticoes: &[Correcao], condicoes: &Condicoes) -> Result<Ma
             }
         }
     }
-    let materias: Vec<&str> = repeticoes[0].notas.keys().map(String::as_str).collect();
-    for correcao in &repeticoes[1..] {
-        let chaves: Vec<&str> = correcao.notas.keys().map(String::as_str).collect();
-        if chaves != materias {
-            return Err("matérias diferentes entre repetições".to_string());
-        }
+    let materias = &repeticoes[0].notas;
+    if repeticoes
+        .iter()
+        .any(|c| !c.notas.keys().eq(materias.keys()))
+    {
+        return Err("matérias diferentes entre repetições".to_string());
     }
     let mut base = Notas::new();
     let mut variacao = Notas::new();
-    for materia in &materias {
+    for materia in materias.keys() {
         let mut soma = 0.0;
         let mut menor = f64::INFINITY;
         let mut maior = f64::NEG_INFINITY;
         for correcao in repeticoes {
-            let nota = correcao.notas[*materia];
+            let nota = correcao.notas[materia];
             soma += nota;
             menor = menor.min(nota);
             maior = maior.max(nota);
@@ -123,9 +123,7 @@ pub fn julgar_ganho(
     if !diferencas.is_empty() {
         return Err(format!("condições diferentes: {}", diferencas.join("; ")));
     }
-    let chaves_base: Vec<&str> = medida.base.keys().map(String::as_str).collect();
-    let chaves_notas: Vec<&str> = notas.keys().map(String::as_str).collect();
-    if chaves_base != chaves_notas {
+    if !medida.base.keys().eq(notas.keys()) {
         return Err("matérias diferentes das da base".to_string());
     }
     let mut eixos = BTreeMap::new();

@@ -58,7 +58,8 @@ impl Parecer {
                 Some((rotulo, nota)) => format!("{nota:.2} ({rotulo})"),
                 None => "—".to_string(),
             };
-            let queda = format!("{:.1}", materia.queda * 100.0);
+            // nota que subiu não é queda negativa
+            let queda = format!("{:.1}", materia.queda.max(0.0) * 100.0);
             let situacao = if materia.reprovada {
                 "reprovada"
             } else {
