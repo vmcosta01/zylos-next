@@ -8,10 +8,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsCompat.Type
 import app.tauri.annotation.Command
 import app.tauri.annotation.Permission
 import app.tauri.annotation.TauriPlugin
@@ -53,6 +57,18 @@ class CelularPlugin(private val activity: Activity) : Plugin(activity) {
     ServicoPrimeiroPlano.aoParar = { avisarRust("parar", JSObject()) }
     val historico = activity.intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
     if (!historico) receber(activity.intent)
+    activity.runOnUiThread { respeitarBarras() }
+  }
+
+  /** O Tauri desenha atrás das barras do Android: as abas ficariam sob os botões e o teclado cobriria o campo. */
+  private fun respeitarBarras() {
+    val raiz = activity.findViewById<View>(android.R.id.content) ?: return
+    ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, insets ->
+      val b = insets.getInsets(Type.systemBars() or Type.displayCutout() or Type.ime())
+      v.setPadding(b.left, b.top, b.right, b.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+    ViewCompat.requestApplyInsets(raiz)
   }
 
   override fun onNewIntent(intent: Intent) = receber(intent)
