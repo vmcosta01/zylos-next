@@ -29,6 +29,7 @@ anyhow = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 # F56.12: o cofre de marcadores é o injetor do proxy de saída.
 zylos-egress = { workspace = true }
+zylos-processos = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 # F17.10: sandbox nativo (AppContainer + Job Object).

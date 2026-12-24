@@ -18703,6 +18703,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing",
+ "zylos-processos",
 ]
 
 [[package]]
@@ -19439,6 +19440,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-planilha",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-repo-armadilha",
@@ -19983,6 +19985,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-processos"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "tracing",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "zylos-provado"
 version = "1.0.0"
 
@@ -20186,6 +20198,7 @@ dependencies = [
  "wasmtime-wasi",
  "windows-sys 0.59.0",
  "zylos-egress",
+ "zylos-processos",
 ]
 
 [[package]]
