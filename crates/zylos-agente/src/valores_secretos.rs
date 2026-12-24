@@ -145,6 +145,7 @@ pub fn na_execucao(e: &mut Execucao) {
         }
         e.pendentes = chamadas(&e.pendentes, &s);
         em(&mut e.pedido, &s);
+        em(&mut e.trava, &s);
         em(&mut e.plano, &s);
         em(&mut e.motivos_aprovacao, &s);
         em(&mut e.previas, &s);

@@ -21,12 +21,12 @@ use tracing::{debug, info, warn};
 /// Persistent context graph with SQLite WAL backend
 pub struct ContextGraph {
     /// In-memory graph representation (loaded on demand)
-    graph: Arc<RwLock<DiGraph<ContextNode, ContextEdge>>>,
+    pub(crate) graph: Arc<RwLock<DiGraph<ContextNode, ContextEdge>>>,
     /// Node ID to graph index mapping for O(1) lookups
-    node_index_map: Arc<RwLock<HashMap<NodeId, NodeIndex>>>,
+    pub(crate) node_index_map: Arc<RwLock<HashMap<NodeId, NodeIndex>>>,
     /// SQLite connection (WAL mode enabled). Uses Mutex because rusqlite::Connection
     /// is Send but not Sync — concurrent access must be serialized.
-    conn: Arc<Mutex<Connection>>,
+    pub(crate) conn: Arc<Mutex<Connection>>,
 }
 
 impl ContextGraph {
@@ -87,59 +87,7 @@ impl ContextGraph {
                  FROM context_nodes"
             )?;
 
-        let nodes = stmt.query_map([], |row| {
-            let id_str: String = row.get(0)?;
-            let content_str: String = row.get(1)?;
-            let scope_str: String = row.get(2)?;
-            let owner_id: String = row.get(3)?;
-            let content_hash: String = row.get(4)?;
-            let created_at: String = row.get(5)?;
-            let ttl_secs: Option<i64> = row.get(6)?;
-            let embedding_blob: Option<Vec<u8>> = row.get(7)?;
-            let tags_str: String = row.get(8)?;
-
-            let id = NodeId::from_str(&id_str).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    0,
-                    rusqlite::types::Type::Text,
-                    Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
-                )
-            })?;
-
-            let content: serde_json::Value =
-                serde_json::from_str(&content_str).unwrap_or(serde_json::Value::Null);
-
-            let scope: MemoryScope = scope_str.parse().unwrap_or(MemoryScope::Global);
-
-            let embedding = embedding_blob.and_then(|blob| {
-                if blob.len() % 4 != 0 {
-                    return None;
-                }
-                let mut vec = Vec::with_capacity(blob.len() / 4);
-                for bytes in blob.as_chunks::<4>().0 {
-                    vec.push(f32::from_le_bytes(*bytes));
-                }
-                Some(vec)
-            });
-
-            let tags: Vec<String> = if tags_str.is_empty() {
-                Vec::new()
-            } else {
-                tags_str.split(',').map(|s| s.to_string()).collect()
-            };
-
-            Ok(ContextNode {
-                id,
-                content,
-                scope,
-                owner_id,
-                content_hash,
-                created_at,
-                ttl_secs: ttl_secs.map(|t| t as u64),
-                embedding,
-                tags,
-            })
-        })?;
+        let nodes = stmt.query_map([], ler_no)?;
 
         for node_result in nodes {
             let node = node_result?;
@@ -151,37 +99,7 @@ impl ContextGraph {
         let mut stmt =
             conn.prepare("SELECT from_id, to_id, relation, weight, created_at FROM context_edges")?;
 
-        let edges = stmt.query_map([], |row| {
-            let from_str: String = row.get(0)?;
-            let to_str: String = row.get(1)?;
-            let relation: String = row.get(2)?;
-            let weight: f64 = row.get(3)?;
-            let created_at: String = row.get(4)?;
-
-            let from = NodeId::from_str(&from_str).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    0,
-                    rusqlite::types::Type::Text,
-                    Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
-                )
-            })?;
-
-            let to = NodeId::from_str(&to_str).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    1,
-                    rusqlite::types::Type::Text,
-                    Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
-                )
-            })?;
-
-            Ok(ContextEdge {
-                from,
-                to,
-                relation,
-                weight,
-                created_at,
-            })
-        })?;
+        let edges = stmt.query_map([], ler_aresta)?;
 
         for edge_result in edges {
             let edge = edge_result?;
@@ -341,24 +259,22 @@ impl ContextGraph {
 
         // Remove from database (cascades to edges)
         {
-            let conn = self.conn.lock().await;
+            let mut conn = self.conn.lock().await;
+            let conn = conn.transaction()?;
+            // Esquecer de verdade: as cópias que a limpeza guardou (F72.7) somem junto.
+            conn.execute(
+                "DELETE FROM lapides WHERE id = ?1 OR EXISTS (
+                     SELECT 1 FROM context_nodes n WHERE n.id = ?1
+                      AND n.content_hash = lapides.content_hash
+                      AND n.scope = lapides.scope AND n.owner_id = lapides.owner_id)",
+                params![id_str],
+            )?;
             conn.execute("DELETE FROM context_nodes WHERE id = ?1", params![id_str])?;
+            conn.commit()?;
         }
 
         // Remove from in-memory graph
-        {
-            let mut graph = self.graph.write().await;
-            let mut node_map = self.node_index_map.write().await;
-
-            if let Some(idx) = node_map.remove(&id) {
-                graph.remove_node(idx);
-                // Rebuild index map since indices shift after removal
-                node_map.clear();
-                for idx in graph.node_indices() {
-                    node_map.insert(graph[idx].id, idx);
-                }
-            }
-        }
+        self.tirar_da_memoria(id).await?;
 
         debug!(node_id = %id, "Removed node from context graph");
         Ok(())
@@ -519,8 +435,91 @@ pub struct GraphStats {
     pub scope_counts: HashMap<MemoryScope, usize>,
 }
 
+/// Texto da coluna `coluna` que não virou o tipo esperado.
+fn erro_de_conversao(coluna: usize, erro: String) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(
+        coluna,
+        rusqlite::types::Type::Text,
+        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, erro)),
+    )
+}
+
+/// Lê um nó na ordem de colunas `id, content, scope, owner_id, content_hash, created_at,
+/// ttl_secs, embedding, tags`.
+pub(crate) fn ler_no(row: &rusqlite::Row<'_>) -> rusqlite::Result<ContextNode> {
+    let id_str: String = row.get(0)?;
+    let content_str: String = row.get(1)?;
+    let scope_str: String = row.get(2)?;
+    let owner_id: String = row.get(3)?;
+    let content_hash: String = row.get(4)?;
+    let created_at: String = row.get(5)?;
+    let ttl_secs: Option<i64> = row.get(6)?;
+    let embedding_blob: Option<Vec<u8>> = row.get(7)?;
+    let tags_str: String = row.get(8)?;
+
+    let id = NodeId::from_str(&id_str).map_err(|e| erro_de_conversao(0, e))?;
+
+    let content: serde_json::Value =
+        serde_json::from_str(&content_str).unwrap_or(serde_json::Value::Null);
+
+    let scope: MemoryScope = scope_str.parse().unwrap_or(MemoryScope::Global);
+
+    let embedding = embedding_blob.and_then(|blob| {
+        if blob.len() % 4 != 0 {
+            return None;
+        }
+        let mut vec = Vec::with_capacity(blob.len() / 4);
+        for bytes in blob.as_chunks::<4>().0 {
+            vec.push(f32::from_le_bytes(*bytes));
+        }
+        Some(vec)
+    });
+
+    let tags: Vec<String> = if tags_str.is_empty() {
+        Vec::new()
+    } else {
+        tags_str.split(',').map(|s| s.to_string()).collect()
+    };
+
+    Ok(ContextNode {
+        id,
+        content,
+        scope,
+        owner_id,
+        content_hash,
+        created_at,
+        ttl_secs: ttl_secs.map(|t| t as u64),
+        embedding,
+        tags,
+    })
+}
+
+/// Lê uma aresta na ordem de colunas `from_id, to_id, relation, weight, created_at`.
+pub(crate) fn ler_aresta(row: &rusqlite::Row<'_>) -> rusqlite::Result<ContextEdge> {
+    let from_str: String = row.get(0)?;
+    let to_str: String = row.get(1)?;
+    let relation: String = row.get(2)?;
+    let weight: f64 = row.get(3)?;
+    let created_at: String = row.get(4)?;
+
+    let from = NodeId::from_str(&from_str).map_err(|e| erro_de_conversao(0, e))?;
+
+    let to = NodeId::from_str(&to_str).map_err(|e| erro_de_conversao(1, e))?;
+
+    Ok(ContextEdge {
+        from,
+        to,
+        relation,
+        weight,
+        created_at,
+    })
+}
+
 /// F18.3: as migrações do esquema `grafo_contexto`, em ordem (versão na tabela `zylos_migracoes`).
-const MIGRACOES_GRAFO: &[&str] = &[include_str!("../migracoes/context_graph/001_inicial.sql")];
+const MIGRACOES_GRAFO: &[&str] = &[
+    include_str!("../migracoes/context_graph/001_inicial.sql"),
+    include_str!("../migracoes/context_graph/002_lapides.sql"),
+];
 
 #[cfg(test)]
 mod tests {

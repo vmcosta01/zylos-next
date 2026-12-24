@@ -244,6 +244,7 @@ async fn retomar(st: ExecucoesState, quem: Identidade, e: EntradaRun) -> Respons
         quem: Some(quem.dono.clone()),
         resposta: None,
         valor_usd: None,
+        pedido: None,
     };
     match agui_oficial::ler_resposta(resposta, pergunta) {
         Ok(Resposta::Aprovar) => {}

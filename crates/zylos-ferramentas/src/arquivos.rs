@@ -391,7 +391,13 @@ impl Ferramenta for Ler {
                     md.len()
                 )));
             }
-            std::fs::read(&p).map_err(io)?
+            let alvo = p.canonicalize().map_err(io)?;
+            if !alvo.starts_with(&raiz) {
+                return Err(ErroFerramenta::falhou(
+                    "o arquivo aponta para fora do espaço de trabalho",
+                ));
+            }
+            zylos_egress::abrir_seguro::ler_sem_atalho(&alvo, MAX_BYTES as u64).map_err(io)?
         };
         let texto = String::from_utf8(bytes)
             .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;

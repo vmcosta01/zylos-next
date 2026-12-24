@@ -227,7 +227,7 @@ impl GitLocal {
 
     /// Comando git com a identidade e as opções da fila (sem prompt, sem editor).
     fn comando_git(&self, dir: &Path, args: &[&str]) -> Command {
-        let mut c = Command::new("git");
+        let mut c = Command::new(zylos_egress::programa_fixo::comando("git"));
         c.current_dir(dir)
             .args([
                 "-c",

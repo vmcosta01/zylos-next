@@ -60,6 +60,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+mod filtro_eventos;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;

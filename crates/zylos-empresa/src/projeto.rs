@@ -11,7 +11,6 @@
 //! Arquivos na pasta da empresa (ver [`Loja`]): `chat.jsonl`, `cartoes.json`,
 //! `avisos.json` e `memoria/<assunto>.md`.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -1945,12 +1944,7 @@ impl Loja {
     fn acrescentar(&self, nome: &str, m: &Mensagem) -> Result<(), String> {
         let p = self.arquivo(nome, "chat.jsonl")?;
         let linha = serde_json::to_string(m).map_err(|x| x.to_string())?;
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(p)
-            .map_err(|x| x.to_string())?;
-        writeln!(f, "{linha}").map_err(|x| x.to_string())?;
+        zylos_egress::jsonl::anexar_linhas(&p, &[linha]).map_err(|x| x.to_string())?;
         Ok(())
     }
 

@@ -148,7 +148,9 @@ fn estado_a2a(e: EstadoExecucao) -> EstadoTarefa {
     match e {
         EstadoExecucao::Pendente => EstadoTarefa::Enviada,
         EstadoExecucao::Rodando => EstadoTarefa::Trabalhando,
-        EstadoExecucao::AguardandoAprovacao => EstadoTarefa::PedeAutorizacao,
+        EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => {
+            EstadoTarefa::PedeAutorizacao
+        }
         EstadoExecucao::AguardandoResposta => EstadoTarefa::PedeEntrada,
         EstadoExecucao::Concluida => EstadoTarefa::Concluida,
         EstadoExecucao::Falhou => EstadoTarefa::Falhou,
@@ -181,6 +183,8 @@ pub fn tarefa_de(e: &Execucao) -> Tarefa {
             .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
             .and_then(|c| c.argumentos["pergunta"].as_str())
             .map(str::to_string),
+        // F72.2: o motivo da trava está escrito no pedido.
+        EstadoExecucao::Travada => e.pedido.as_ref().map(|p| p.detalhe.clone()),
         EstadoExecucao::AguardandoAprovacao => Some(format!(
             "Aguardando aprovação humana no zylos para: {}. Quem decide é a caixa de \
              aprovações do zylos; depois a tarefa continua sozinha.",
@@ -287,6 +291,7 @@ async fn enviar(
                     quem: Some(format!("a2a:{}", quem.dono)),
                     resposta: Some(texto),
                     valor_usd: None,
+                    pedido: None,
                 };
                 execucoes_api::decidir(st, id, d).await.map_err(|r| {
                     erro(
@@ -296,7 +301,7 @@ async fn enviar(
                 })?;
                 Ok(entrada)
             }
-            EstadoExecucao::AguardandoAprovacao => Err(erro(
+            EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => Err(erro(
                 codigos::OPERACAO_NAO_SUPORTADA,
                 "a tarefa espera aprovação humana na caixa de aprovações do zylos; \
                  por A2A só dá para acompanhar",

@@ -225,6 +225,7 @@ impl ClienteLsp {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true)
             .current_dir(raiz);
+        let _ = zylos_egress::ambiente_filho::proteger(cmd.as_std_mut(), Some(raiz));
         let mut filho = cmd.spawn().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 format!("o programa {comando} não foi encontrado")

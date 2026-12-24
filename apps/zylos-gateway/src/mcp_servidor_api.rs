@@ -605,7 +605,7 @@ impl Zylos {
             if ultimo != Some(e.estado) {
                 ultimo = Some(e.estado);
                 let msg = match e.estado {
-                    EstadoExecucao::AguardandoAprovacao => format!(
+                    EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => format!(
                         "a execução {id} espera aprovação no zylos{}",
                         self.st
                             .seguranca
@@ -710,6 +710,7 @@ impl Zylos {
                 quem,
                 resposta: Some(resposta),
                 valor_usd: None,
+                pedido: None,
             });
         }
         // Aprovar pelo cliente segue a mesma regra das ferramentas diretas.
@@ -737,6 +738,7 @@ impl Zylos {
             quem,
             resposta: None,
             valor_usd: None,
+            pedido: None,
         })
     }
 

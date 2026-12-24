@@ -125,6 +125,8 @@ pub enum EstadoExecucao {
     AguardandoAprovacao,
     /// O modelo chamou `humano.perguntar` e espera a resposta.
     AguardandoResposta,
+    /// 72.2: parou porque o livro de efeitos não gravou; espera o sim de uma pessoa.
+    Travada,
     Concluida,
     Falhou,
     Cancelada,
@@ -135,7 +137,9 @@ impl EstadoExecucao {
     pub fn aguardando(self) -> bool {
         matches!(
             self,
-            EstadoExecucao::AguardandoAprovacao | EstadoExecucao::AguardandoResposta
+            EstadoExecucao::AguardandoAprovacao
+                | EstadoExecucao::AguardandoResposta
+                | EstadoExecucao::Travada
         )
     }
 
@@ -145,6 +149,27 @@ impl EstadoExecucao {
             EstadoExecucao::Concluida | EstadoExecucao::Falhou | EstadoExecucao::Cancelada
         )
     }
+}
+
+/// 72.2: a execução parou porque o livro de efeitos não gravou.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trava {
+    pub chave: String,
+    pub chamada: ChamadaFerramenta,
+    pub fase: FaseTrava,
+    pub erro: String,
+    /// O resultado que não foi gravado (`efeitos::resultado_para_json`), para gravar quando o
+    /// livro voltar. Só na fase `Resultado`, e só quando dá certeza sobre o efeito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resultado: Option<Value>,
+}
+
+/// `Reivindicacao`: a ferramenta não rodou. `Resultado`: rodou e o resultado não foi gravado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FaseTrava {
+    Reivindicacao,
+    Resultado,
 }
 
 /// Por que a execução terminou (ou parou).
@@ -486,6 +511,9 @@ pub struct Decisao {
     /// estimativa do pedido.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valor_usd: Option<f64>,
+    /// Id do `PedidoHumano` que a pessoa viu. Sem ele, vale como antes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<String>,
 }
 
 /// O que pedir ao agente.
@@ -699,6 +727,10 @@ pub struct Execucao {
     /// queda, a retomada só continua se a configuração atual for a mesma.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_fixada: Option<crate::retomada_fixa::ConfigFixada>,
+    /// Selo (sha256) dos argumentos de cada chamada pendente de aprovação (72.4),
+    /// por id da chamada: recalculado antes de executar; diferente, nega.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub selos_aprovacao: std::collections::BTreeMap<String, String>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
@@ -720,6 +752,12 @@ pub struct Execucao {
     /// Arquivos de regras do repositório já lidos nesta execução (F25.1i), relativos ao espaço.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regras_lidas: Vec<String>,
+    /// 72.5: a ficha de quem é dono da execução no banco; a coluna manda, não o JSON.
+    #[serde(skip)]
+    pub ficha: i64,
+    /// 72.2: a trava do livro de efeitos, quando a execução parou esperando uma pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trava: Option<Trava>,
     /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedido: Option<crate::pedidos::PedidoHumano>,

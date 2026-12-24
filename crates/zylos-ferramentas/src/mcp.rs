@@ -858,9 +858,12 @@ impl ClienteMcp {
                 None => std::path::PathBuf::from(cmd),
             };
             // limpar_ambiente roda dentro de comando_do_servidor (#545); o id do lançamento
-            // (F76.7, #535) entra depois, junto das variáveis declaradas.
-            let mut filho = comando_do_servidor(programa, cfg)
-                .env(crate::mcp_lancamento::VAR_LANCAMENTO, &lancamento_id)
+            // (F76.7, #535) entra depois das variáveis declaradas, e a proteção do ambiente
+            // (F72, #541) por último, como ela pede.
+            let mut c = comando_do_servidor(programa.clone(), cfg);
+            c.env(crate::mcp_lancamento::VAR_LANCAMENTO, &lancamento_id);
+            let _ = zylos_egress::ambiente_filho::proteger(c.as_std_mut(), None);
+            let mut filho = c
                 .spawn()
                 .map_err(|e| erro(format!("não iniciei o servidor MCP {}: {e}", cfg.nome)))?;
             // F76.7: com o hash fixado, o processo tem de ser o arquivo conferido; sem ele, um

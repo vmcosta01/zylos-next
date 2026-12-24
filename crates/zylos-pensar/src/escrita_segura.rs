@@ -84,7 +84,14 @@ fn gravar_atomico_com(
             renomear,
             esperar,
         ) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                // F72.1: sem sincronizar a pasta, uma queda de energia pode desfazer a troca de
+                // nome. O arquivo novo já está no lugar, então falhar aqui é só aviso.
+                if let Err(e) = zylos_egress::jsonl::sincronizar_pasta(caminho) {
+                    tracing::warn!(erro = %e, "não sincronizei a pasta depois de gravar");
+                }
+                return Ok(());
+            }
             Err(ErroEscrita::Preso { .. }) => {
                 let _ = fs::remove_file(&tmp_caminho);
                 return Err(ErroEscrita::Preso {
