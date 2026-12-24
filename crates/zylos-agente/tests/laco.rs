@@ -5846,7 +5846,16 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
             )]),
             texto(&format!("Entrei com a senha {SENHA}.")),
         ]);
-        let banco = Arc::new(zylos_agente::duravel::Banco::em_memoria().unwrap());
+        let pasta = tempfile::tempdir().unwrap();
+        let banco =
+            Arc::new(zylos_agente::duravel::Banco::abrir(&pasta.path().join("e.db")).unwrap());
+        // Nem nos arquivos do banco (`.db`, `-wal`), onde a versão antiga de uma linha sobra.
+        let nos_arquivos = || {
+            std::fs::read_dir(pasta.path()).unwrap().any(|a| {
+                let b = std::fs::read(a.unwrap().path()).unwrap();
+                b.windows(SENHA.len()).any(|j| j == SENHA.as_bytes())
+            })
+        };
         let avisos = Arc::new(Mutex::new(Vec::new()));
         let a = Agente::novo(c, r)
             .com_observador(Arc::new(zylos_agente::duravel::Gravador(banco.clone())))
@@ -5860,6 +5869,11 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
         assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
         assert_eq!(avisos.lock().unwrap().len(), 2);
         assert!(avisos.lock().unwrap().iter().all(|t| !t.contains(SENHA)));
+        assert!(
+            !nos_arquivos(),
+            "a senha sobrou no arquivo durante a espera"
+        );
+        assert!(!serde_json::to_string(&e).unwrap().contains(SENHA));
         a.retomar(
             &mut e,
             Decisao {
@@ -5890,6 +5904,7 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
                 );
             }
         }
+        assert!(!nos_arquivos(), "a senha sobrou no arquivo depois do fim");
     }
 }
 

@@ -284,6 +284,14 @@ impl Entrada {
         }
     }
 
+    /// A execução para mostrar a alguém: sem o que foi digitado em campo de senha (F78.7).
+    pub(crate) fn mostrar(&self) -> Option<Execucao> {
+        self.execucao
+            .lock()
+            .ok()
+            .map(|e| e.escondida().into_owned())
+    }
+
     /// F78.7: tira dos eventos já emitidos, na memória e no banco, o que foi digitado em
     /// campo de senha.
     fn esconder(&self, segredos: &[String]) {
@@ -294,13 +302,14 @@ impl Entrada {
             Ok(mut v) => zylos_agente::valores_secretos::nos_eventos(&mut v, segredos),
             Err(_) => return,
         };
-        self.gravar_eventos(mudaram);
+        self.gravar_eventos(mudaram, true);
     }
 
     /// Grava os eventos destas posições como estão na memória. Duas gravações do mesmo evento
     /// podem trocar de ordem, então confere depois: a última palavra é sempre a da memória, e
     /// uma senha já escondida não volta ao banco.
-    fn gravar_eventos(&self, posicoes: Vec<usize>) {
+    /// `apagar`: a versão anterior tinha senha, e não pode sobrar no arquivo.
+    fn gravar_eventos(&self, posicoes: Vec<usize>, apagar: bool) {
         let (Some(b), false) = (self.banco.clone(), posicoes.is_empty()) else {
             return;
         };
@@ -321,6 +330,7 @@ impl Entrada {
                 )
             };
             let mut agora = ler();
+            let mut apagar = apagar;
             loop {
                 if let Err(e) = b.salvar_eventos(&id, &agora) {
                     tracing::warn!(erro = %e, "não gravou os eventos");
@@ -328,9 +338,13 @@ impl Entrada {
                 }
                 let depois = ler();
                 if depois == agora {
-                    return;
+                    break;
                 }
+                apagar = true;
                 agora = depois;
+            }
+            if apagar {
+                b.apagar_rastros();
             }
         });
     }
@@ -388,7 +402,7 @@ impl Entrada {
             }
             Err(_) => return,
         };
-        self.gravar_eventos((desde..n).collect());
+        self.gravar_eventos((desde..n).collect(), false);
         self.aviso.send_replace(n);
     }
 }
@@ -953,11 +967,12 @@ impl Observador for Espelho {
             }
             *g = e.clone();
             drop(g);
-            let novos = entrada
+            let mut novos = entrada
                 .tradutor
                 .lock()
                 .map(|mut t| t.traduzir(ev, e))
                 .unwrap_or_default();
+            zylos_agente::valores_secretos::nos_eventos(&mut novos, &e.valores_secretos);
             entrada.registrar(novos);
             // Os pedaços de texto passam às centenas; o próximo evento de verdade limpa todos.
             if !matches!(
@@ -988,13 +1003,13 @@ pub(crate) async fn esperar_fim(
     loop {
         if let Ok(e) = entrada.execucao.lock() {
             if e.estado.terminou() || (para_em_espera && e.estado.aguardando()) {
-                return e.clone();
+                return e.escondida().into_owned();
             }
         }
         let falta = ate.saturating_duration_since(std::time::Instant::now());
         if falta.is_zero() {
             if let Ok(e) = entrada.execucao.lock() {
-                return e.clone();
+                return e.escondida().into_owned();
             }
         }
         // O aviso muda a cada evento; o tempo cobre a corrida entre ler o estado e esperar.
@@ -1044,7 +1059,7 @@ pub(crate) fn vista_da_arvore(
     st: &ExecucoesState,
     entrada: &Arc<Entrada>,
 ) -> Option<zylos_agente::Execucao> {
-    let mut e = entrada.execucao.lock().ok()?.clone();
+    let mut e = entrada.mostrar()?;
     if e.estado == EstadoExecucao::Rodando {
         if let Some(f) = esperando_na_arvore(st, &e.id) {
             e.estado = f.estado;
@@ -1284,7 +1299,10 @@ pub(crate) fn esperando_na_arvore(st: &ExecucoesState, raiz: &str) -> Option<Esp
                 id: e.id.clone(),
                 bot: e.bot.clone(),
                 estado: e.estado,
-                pendentes: e.pendentes.clone(),
+                pendentes: zylos_agente::valores_secretos::chamadas(
+                    &e.pendentes,
+                    &e.valores_secretos,
+                ),
             });
             Some((e.id.clone(), e.pai_id.clone(), espera))
         })
@@ -1392,12 +1410,7 @@ impl Observador for ParaCaixa {
         let Some(p) = self.0.seguranca.caixa.clone() else {
             return;
         };
-        let limpa = (!e.valores_secretos.is_empty()).then(|| {
-            let mut c = e.clone();
-            zylos_agente::valores_secretos::na_execucao(&mut c);
-            c
-        });
-        abrir_na_caixa(&self.0, &p, limpa.as_ref().unwrap_or(e), chamadas).await;
+        abrir_na_caixa(&self.0, &p, &e.escondida(), chamadas).await;
     }
 }
 
@@ -4019,7 +4032,7 @@ async fn get_pontos(
     let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
-    let Ok(passos) = entrada.execucao.lock().map(|e| e.passos.clone()) else {
+    let Some(passos) = entrada.mostrar().map(|e| e.passos) else {
         return nao_encontrada(&id);
     };
     let i = id.clone();
@@ -5013,7 +5026,7 @@ async fn get_contexto(
     let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
-    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+    let Some(e) = entrada.mostrar() else {
         return nao_encontrada(&id);
     };
     let r = match &entrada.agente {
@@ -5149,7 +5162,7 @@ async fn get_roteiro(
     let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
-    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+    let Some(e) = entrada.mostrar() else {
         return nao_encontrada(&id);
     };
     let chamadas: Vec<_> = e
@@ -5207,7 +5220,7 @@ async fn get_recibos(
     let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
-    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+    let Some(e) = entrada.mostrar() else {
         return nao_encontrada(&id);
     };
     let nomes: Vec<String> = st
@@ -5305,6 +5318,8 @@ pub(crate) fn cancelar(st: &ExecucoesState, id: &str) -> Response {
                 e.motivo_fim = Some(zylos_agente::MotivoFim::Cancelada);
                 e.pendentes.clear();
                 e.atualizada_em = chrono::Utc::now();
+                // F78.7: ninguém mais vai digitar a senha desta execução.
+                zylos_agente::valores_secretos::na_execucao(&mut e);
                 e.clone()
             });
             if let Some(e) = copia {
@@ -6133,6 +6148,46 @@ mod tests {
         );
         no.tags = vec![tag];
         grafo.add_node(no).await.expect("add_node");
+    }
+
+    /// F78.7: enquanto a aprovação espera, a memória tem a senha, mas a API não a mostra.
+    #[test]
+    fn api_nao_mostra_a_senha_que_espera_aprovacao() {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: String::new(),
+            tarefa: "entrar".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        let c = zylos_pensar::conversa::ChamadaFerramenta {
+            id: "c".into(),
+            nome: "navegador.digitar".into(),
+            argumentos: serde_json::json!({"seletor": "#s", "texto": "Abrico#7"}),
+        };
+        e.mensagens
+            .push(zylos_pensar::conversa::Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![c.clone()],
+            });
+        e.pendentes = vec![c.clone()];
+        e.estado = EstadoExecucao::AguardandoAprovacao;
+        e.valores_secretos = vec!["Abrico#7".into()];
+        let v = publica(&e);
+        assert!(!v.to_string().contains("Abrico"), "{v}");
+        assert_eq!(
+            v["pendentes"][0]["argumentos"]["texto"],
+            zylos_ferramentas::VALOR_ESCONDIDO
+        );
+        assert_eq!(v["pendentes"][0]["argumentos"]["seletor"], "#s");
+        let x = Entrada::nova(e, None, None, Vec::new());
+        let vista = format!("{:?}", x.mostrar().unwrap());
+        assert!(!vista.contains("Abrico"), "{vista}");
+        // Quem continua a execução ainda tem o que digitar.
+        assert_eq!(x.execucao.lock().unwrap().pendentes, vec![c]);
     }
 
     /// F78.7: a senha some dos eventos em memória e no banco, mesmo gravados há pouco.

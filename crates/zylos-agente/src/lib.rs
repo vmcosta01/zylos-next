@@ -3621,6 +3621,17 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Concluida, MotivoFim::Resposta)
                     .await;
             }
+            // F78.7: antes de a chamada entrar na conversa, que já é gravada no próximo evento.
+            // Também quando a pessoa negar: a chamada fica no histórico do mesmo jeito.
+            for c in &resposta.chamadas {
+                if let Some(v) = self
+                    .ferramentas
+                    .valor_secreto(&c.nome, &e.id, &c.argumentos)
+                    .await
+                {
+                    valores_secretos::juntar(&mut e.valores_secretos, v);
+                }
+            }
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
                 chamadas: arriscada::com_declaracoes(&resposta.chamadas, &declaracoes),
@@ -4304,14 +4315,6 @@ impl Agente {
                 }
                 if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
                     motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
-                }
-                // Também quando a pessoa negar: a chamada fica no histórico do mesmo jeito.
-                if let Some(v) = self
-                    .ferramentas
-                    .valor_secreto(&c.nome, &e.id, &c.argumentos)
-                    .await
-                {
-                    valores_secretos::juntar(&mut e.valores_secretos, v);
                 }
             }
             self.julgar_arriscadas(

@@ -12,6 +12,7 @@
 //! confirmar. Isso evita mandar o mesmo e-mail duas vezes.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -55,6 +56,9 @@ pub struct Contadores {
 
 pub struct Banco {
     conn: Mutex<Connection>,
+    /// Há versão antiga com senha no `-wal`, e o último [`Banco::apagar_rastros`] não
+    /// conseguiu (outro programa lia o banco). A próxima gravação tenta de novo.
+    rastros: AtomicBool,
 }
 
 const ESQUEMA: &str = "
@@ -165,12 +169,14 @@ impl Banco {
         }
         let c = Connection::open(caminho)?;
         c.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;",
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
+             PRAGMA secure_delete=ON;",
         )?;
         c.execute_batch(ESQUEMA)?;
         migrar(&c)?;
         Ok(Banco {
             conn: Mutex::new(c),
+            rastros: AtomicBool::new(false),
         })
     }
 
@@ -180,6 +186,7 @@ impl Banco {
         migrar(&c)?;
         Ok(Banco {
             conn: Mutex::new(c),
+            rastros: AtomicBool::new(false),
         })
     }
 
@@ -188,15 +195,34 @@ impl Banco {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// F78.7: trocar a senha na linha não a tira do arquivo: a versão antiga fica no `-wal`
+    /// até ele ser reaproveitado. Leva tudo para o banco e zera o `-wal`; o que sai do banco
+    /// é apagado de fato pelo `secure_delete`.
+    pub fn apagar_rastros(&self) {
+        let feito = self
+            .conn()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                r.get::<_, i64>(0)
+            });
+        let sobrou = !matches!(feito, Ok(0));
+        if sobrou {
+            tracing::warn!("o banco de execuções estava em uso: limpo o -wal na próxima gravação");
+        }
+        self.rastros.store(sobrou, Ordering::Relaxed);
+    }
+
     /// Grava a execução e o checkpoint do passo atual.
     pub fn salvar(&self, e: &Execucao) -> Result<(), ErroBanco> {
-        let limpa = (!e.valores_secretos.is_empty()).then(|| {
-            let mut c = e.clone();
-            crate::valores_secretos::na_execucao(&mut c);
-            c
-        });
-        let segredos = &e.valores_secretos;
-        let e = limpa.as_ref().unwrap_or(e);
+        let trocou = self.gravar(e)?;
+        if trocou || self.rastros.load(Ordering::Relaxed) {
+            self.apagar_rastros();
+        }
+        Ok(())
+    }
+
+    /// `true` quando uma versão já gravada tinha a senha e foi trocada.
+    fn gravar(&self, e: &Execucao) -> Result<bool, ErroBanco> {
+        // O JSON da execução já sai sem o que foi digitado em campo de senha.
         let corpo = serde_json::to_string(e)?;
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
@@ -237,13 +263,14 @@ impl Banco {
                 _ => ErroBanco::PerdeuPosse(e.id.clone()),
             });
         }
+        // Antes do checkpoint de agora, que pode ficar no lugar de um com a senha.
+        let trocou = esconder_nos_antigos(&tx, &e.id, &e.valores_secretos)?;
         tx.execute(
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
         )?;
-        esconder_nos_antigos(&tx, &e.id, segredos)?;
         tx.commit()?;
-        Ok(())
+        Ok(trocou)
     }
 
     /// A conexão com `synchronous=FULL` enquanto a trava está presa (72.2). No WAL o normal
@@ -576,7 +603,9 @@ impl crate::efeitos::LivroEfeitos for Banco {
 }
 
 /// F78.7: os checkpoints de antes de o zylos ver que o campo era de senha.
-fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result<(), ErroBanco> {
+/// Devolve se algum foi trocado.
+fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result<bool, ErroBanco> {
+    let mut trocou = false;
     for s in segredos {
         // Como o valor aparece dentro do JSON; se o pedaço não está lá, nem lê a linha.
         let escrito = serde_json::to_string(s)?;
@@ -591,14 +620,19 @@ fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result
         for (passo, corpo) in achados {
             let mut antiga: Execucao = serde_json::from_str(&corpo)?;
             antiga.valores_secretos = segredos.to_vec();
-            crate::valores_secretos::na_execucao(&mut antiga);
+            let limpo = serde_json::to_string(&antiga)?;
+            // "12" dentro de "2012" é achado, mas não é a senha.
+            if limpo == corpo {
+                continue;
+            }
+            trocou = true;
             c.execute(
                 "UPDATE checkpoints SET corpo_json = ?3 WHERE execucao_id = ?1 AND passo = ?2",
-                params![id, passo, serde_json::to_string(&antiga)?],
+                params![id, passo, limpo],
             )?;
         }
     }
-    Ok(())
+    Ok(trocou)
 }
 
 /// Grava a execução a cada evento que muda o histórico.
