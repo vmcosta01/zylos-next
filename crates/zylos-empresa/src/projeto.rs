@@ -1354,7 +1354,11 @@ impl Loja {
             .ok_or_else(|| "nome inválido".to_string())
     }
 
-    fn ler_json<T: Default + for<'de> Deserialize<'de>>(&self, nome: &str, f: &str) -> T {
+    pub(crate) fn ler_json<T: Default + for<'de> Deserialize<'de>>(
+        &self,
+        nome: &str,
+        f: &str,
+    ) -> T {
         self.arquivo(nome, f)
             .ok()
             .and_then(|p| std::fs::read(p).ok())
@@ -1362,7 +1366,12 @@ impl Loja {
             .unwrap_or_default()
     }
 
-    fn gravar_json<T: Serialize>(&self, nome: &str, f: &str, v: &T) -> Result<(), String> {
+    pub(crate) fn gravar_json<T: Serialize>(
+        &self,
+        nome: &str,
+        f: &str,
+        v: &T,
+    ) -> Result<(), String> {
         let p = self.arquivo(nome, f)?;
         let b = serde_json::to_vec_pretty(v).map_err(|x| x.to_string())?;
         gravar(&p, &b).map_err(|x| x.to_string())
@@ -2476,7 +2485,7 @@ pub fn aparelho_valido(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
 }
 
-/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (precisa ser diferente do da conversa); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
+/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (o primeiro candidato; ver `papeis::revisores`); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Revisao {
     pub modelo: String,
@@ -2485,8 +2494,11 @@ pub struct Revisao {
 }
 
 /// Título e texto da tarefa da revisora, ou None quando a conversa não cabe revisão (42.5).
+/// Quem decide o modelo é `papeis::revisores` (79.11).
 pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(String, String)> {
-    let rev = e.revisao.as_ref()?;
+    if e.revisao.is_none() && e.modelos.revisar.is_empty() {
+        return None;
+    }
     if t.revisa.is_some() {
         return None;
     }
@@ -2494,10 +2506,6 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
         return None;
     }
     if t.situacao != crate::Situacao::Feita {
-        return None;
-    }
-    let modelo = rev.modelo.trim();
-    if modelo.is_empty() || t.modelo.as_deref().map(str::trim) == Some(modelo) {
         return None;
     }
     let titulo = format!("Revisar a conversa #{}", t.id);
@@ -3087,10 +3095,12 @@ mod tests {
         assert!(texto.contains("APROVADO"));
         assert!(texto.contains("https://github.com/a/b/pull/7"));
 
-        t.modelo = Some("claude-opus-5-5".into());
-        assert_eq!(pedido_de_revisao(&e, &t), None);
+        // Quem escreveu não revisa: sem outro modelo, não há revisor.
+        let autores = ["claude-opus-5-5".to_string()];
+        assert!(crate::papeis::revisores(&e, &autores).is_empty());
+        e.modelos.revisar = vec!["x/claude-opus-5-5".into(), "glm".into()];
+        assert_eq!(crate::papeis::revisores(&e, &autores), ["glm"]);
 
-        t.modelo = None;
         t.revisa = Some(3);
         assert_eq!(pedido_de_revisao(&e, &t), None);
 

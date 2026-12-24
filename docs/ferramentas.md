@@ -26,7 +26,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 11 |
 | [`multimodal`](#multimodal) | 8 |
-| [`navegador`](#navegador) | 8 |
+| [`navegador`](#navegador) | 9 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
@@ -215,6 +215,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `ref`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
 | `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
+| `navegador.preencher_codigo` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Preenche um campo com o código de verificação que o site acabou de mandar por e-mail. Procura no e-mail autorizado e pergunta à pessoa antes; você não vê o código. Use no lugar de ler o código no e-mail. |
 | `navegador.retrato` | rede, sai (egress) | `so_interativos` | Retrato da página aberta como árvore de acessibilidade: cada botão, link e campo ganha uma ref @eN para clicar ou digitar. Gasta bem menos que navegador.ler; so_interativos=true encolhe mais. |
 | `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
 

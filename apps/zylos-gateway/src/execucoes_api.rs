@@ -1389,6 +1389,11 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
             get(crate::meu_mes::get_perguntas).post(crate::meu_mes::post_mapa),
         )
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
+        .route("/execucoes/previsao", get(get_previsao))
+        .route(
+            "/resumo-da-manha",
+            get(crate::resumo_manha::get_resumo_da_manha),
+        )
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
@@ -1849,8 +1854,10 @@ pub(crate) struct Ajustes {
     pub(crate) extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
     /// Pasta de trabalho (a cópia git da conversa).
     pub(crate) pasta: Option<std::path::PathBuf>,
-    /// Outro modelo do mesmo provedor.
+    /// Outro modelo: do mesmo provedor (`nome`) ou de outro (`provedor/nome`).
     pub(crate) modelo: Option<String>,
+    /// As reservas no lugar das do bot, na mesma forma (F79.11); `None` fica com as do bot.
+    pub(crate) reservas: Option<Vec<String>>,
     /// Só as ferramentas que não escrevem nem rodam nada.
     pub(crate) so_leitura: bool,
 }
@@ -1874,6 +1881,7 @@ async fn montar(
         pasta,
         modelo,
         so_leitura,
+        reservas,
     } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -1881,6 +1889,9 @@ async fn montar(
     let cofres = st.seguranca.cofres.clone();
     let t = tenant.to_string();
     let alvo = escolha.modelo.clone();
+    let do_projeto = modelo
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
     let qualquer_modelo = crate::identidade::eh_tenant_da_instalacao(tenant);
     let pronto = match tokio::task::spawn_blocking(move || {
         let cofre = cofres.valores(&t).map_err(ErroMontar::Cofre)?;
@@ -1897,8 +1908,36 @@ async fn montar(
                 )));
             }
         }
-        let pronto = match alvo.as_deref() {
-            None => base,
+        // F79.11: `provedor/nome` só troca de provedor se ele existe e o tenant pode usá-lo.
+        let de_outro = |alvo: &str| {
+            (alvo.contains('/') && (qualquer_modelo || modelo_permitido(&base, alvo)))
+                .then(|| {
+                    zylos_pensar::preparar_alvo_com_cofre(
+                        &cfg,
+                        &crate::bots_api::ambiente,
+                        &do_cofre,
+                        &base,
+                        alvo,
+                    )
+                    .ok()
+                })
+                .flatten()
+        };
+        let da_conversa = match (&alvo, do_projeto.as_deref()) {
+            (None, Some(m)) => de_outro(m),
+            _ => None,
+        };
+        let reservas = reservas.map(|v| {
+            v.into_iter()
+                .map(|r| match de_outro(&r) {
+                    Some(_) => r,
+                    None => format!("{}/{r}", base.provedor.nome),
+                })
+                .collect::<Vec<_>>()
+        });
+        let trocou = da_conversa.is_some();
+        let mut pronto = match alvo.as_deref() {
+            None => da_conversa.unwrap_or(base),
             Some(a) => zylos_pensar::preparar_alvo_com_cofre(
                 &cfg,
                 &crate::bots_api::ambiente,
@@ -1908,6 +1947,12 @@ async fn montar(
             )
             .map_err(|e| ErroMontar::Modelo(e.to_string()))?,
         };
+        if let Some(r) = reservas {
+            pronto.bot.agente.modelos.reserva = r;
+        }
+        if let Some(m) = do_projeto.filter(|_| alvo.is_none() && !trocou) {
+            pronto.modelo = m;
+        }
         Ok((pronto, cofre))
     })
     .await
@@ -1945,13 +1990,6 @@ async fn montar(
     // F37.24: o nível de raciocínio escolhido no chat vence o do bot.
     if let Some(n) = escolha.raciocinio {
         pronto.bot.agente.modelos.raciocinio = Some(n);
-    }
-    // Modelo escolhido para esta conversa de projeto (mesmo provedor do bot), quando o
-    // chat não escolheu outro (F37.23).
-    if escolha.modelo.is_none() {
-        if let Some(m) = modelo.filter(|m| !m.trim().is_empty()) {
-            pronto.modelo = m.trim().to_string();
-        }
     }
     // F37.25: o modo rápido escolhido no chat vence o do bot. Ligar custa mais: fora do
     // tenant da instalação, só num bot em que o operador pôs `[modelos] rapido`.
@@ -4509,6 +4547,38 @@ async fn get_execucoes(
     let limite = f.limite.unwrap_or(50).min(200);
     let itens: Vec<Value> = lista.into_iter().take(limite).map(|(_, v)| v).collect();
     Json(json!({ "execucoes": itens })).into_response()
+}
+
+#[derive(Deserialize)]
+struct PedidoPrevisao {
+    bot: String,
+    tarefa: String,
+}
+
+/// `GET /execucoes/previsao?bot=&tarefa=` (F79.17): quanto costuma levar uma tarefa assim.
+async fn get_previsao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Query(p): Query<PedidoPrevisao>,
+) -> Response {
+    let historico: Vec<_> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| {
+            let e = kv.value().execucao.lock().ok()?;
+            (quem.pode_ver(&e.tenant) && e.bot == p.bot && e.estado == EstadoExecucao::Concluida)
+                .then(|| zylos_agente::previsao::Caso {
+                    tarefa: e.tarefa.clone(),
+                    segundos: e.gasto.segundos_ativos,
+                })
+        })
+        .collect();
+    let faixa = zylos_agente::previsao::prever(&historico, &p.tarefa);
+    let frase = faixa.as_ref().map_or_else(
+        || "ainda não sei: há poucas tarefas parecidas terminadas".to_string(),
+        |f| f.frase(),
+    );
+    Json(json!({"previsao": faixa, "frase": frase})).into_response()
 }
 
 impl ExecucoesState {

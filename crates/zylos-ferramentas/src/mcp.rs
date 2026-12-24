@@ -68,19 +68,24 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{mpsc::UnboundedSender, oneshot, Mutex};
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
 
 pub const VERSAO_PROTOCOLO: &str = "2025-06-18";
 const TEMPO_PEDIDO: Duration = Duration::from_secs(60);
+/// Espera entre duas tentativas do fluxo de avisos (dobra até o máximo).
+const FLUXO_ESPERA_MIN: Duration = Duration::from_secs(5);
+const FLUXO_ESPERA_MAX: Duration = Duration::from_secs(300);
+/// Uma conexão do fluxo de avisos vive no máximo isto; depois reconecta.
+const FLUXO_VIDA: Duration = Duration::from_secs(24 * 3600);
 /// Teto de um pedido que segue mandando progresso (`notifications/progress`): tarefas longas
 /// do servidor não caem nos 60 s, mas também não seguram a execução para sempre.
 const TEMPO_LONGO: Duration = Duration::from_secs(30 * 60);
@@ -160,10 +165,17 @@ pub struct ConfigServidor {
     /// Servidores do mesmo grupo dividem um só login (tokens com o nome do grupo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oauth_grupo: Option<String>,
-    /// Ferramentas (nome original) que sempre pedem aprovação: nem `[aprovacao] nunca` nem
+    /// Ferramentas (nome original) que sempre pedem aprovação: nem `[aprovacao]nunca` nem
     /// modo algum dispensam.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sempre_aprovar: Vec<String>,
+    /// URIs de recursos a assinar com `resources/subscribe` após o `initialized` (F79.15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assinar: Vec<String>,
+    /// A pessoa autorizou `navegador.preencher_codigo` a procurar códigos de verificação neste
+    /// servidor de e-mail (F79.14).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub codigos: bool,
     /// SHA-256 fixado do programa em `comando` (F65.20): se o arquivo achado não confere, o
     /// servidor não sobe. Use com programas baixados (ex.: o preset `zword`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -430,7 +442,8 @@ pub fn definir_perguntador(p: Option<Arc<dyn Perguntador>>) {
         .unwrap_or_else(|e| e.into_inner()) = p;
 }
 
-fn perguntador() -> Option<Arc<dyn Perguntador>> {
+/// Quem leva perguntas à pessoa agora, se houver.
+pub(crate) fn perguntador() -> Option<Arc<dyn Perguntador>> {
     perguntador_global()
         .read()
         .unwrap_or_else(|e| e.into_inner())
@@ -615,15 +628,35 @@ pub fn responder_servidor(v: &Value) -> Option<Value> {
 
 /// Notificações do servidor que o cliente acompanha: `tools/list_changed` e `progress` (este
 /// só para chamadas em andamento, cujo token foi registrado).
+/// Aviso de um servidor MCP: uma notificação que pode acordar um bot (F79.15).
+#[derive(Debug, Clone)]
+pub struct AvisoMcp {
+    pub servidor: String,
+    /// Método sem o prefixo `notifications/`.
+    pub evento: String,
+    pub dados: Value,
+}
+
+static OUVINTE_MCP: OnceLock<UnboundedSender<AvisoMcp>> = OnceLock::new();
+
+/// Liga o único ouvinte dos avisos MCP; sem ouvinte nada é guardado. `false` = já havia um.
+pub fn ouvir_avisos(tx: UnboundedSender<AvisoMcp>) -> bool {
+    OUVINTE_MCP.set(tx).is_ok()
+}
+
 fn anotar_notificacao(
     v: &Value,
+    servidor: &str,
     mudou: &std::sync::atomic::AtomicBool,
     prog: &Progresso,
     criado: std::time::Instant,
 ) {
-    match v.get("method").and_then(Value::as_str) {
-        Some("notifications/tools/list_changed") => mudou.store(true, Ordering::SeqCst),
-        Some("notifications/progress") => {
+    let Some(metodo) = v.get("method").and_then(Value::as_str) else {
+        return;
+    };
+    match metodo {
+        "notifications/tools/list_changed" => mudou.store(true, Ordering::SeqCst),
+        "notifications/progress" => {
             let token = v.pointer("/params/progressToken").map(|t| match t {
                 Value::String(s) => s.clone(),
                 o => o.to_string(),
@@ -636,6 +669,26 @@ fn anotar_notificacao(
             }
         }
         _ => {}
+    }
+    if v.get("id").is_some() || !metodo.starts_with("notifications/") {
+        return;
+    }
+    let evento = &metodo["notifications/".len()..];
+    if matches!(evento, "progress" | "cancelled" | "initialized" | "message") {
+        return;
+    }
+    let dados = v.get("params").cloned().unwrap_or(Value::Null);
+    let dados = if dados.to_string().len() > 16 * 1024 {
+        json!({"cortado": true})
+    } else {
+        dados
+    };
+    if let Some(tx) = OUVINTE_MCP.get() {
+        let _ = tx.send(AvisoMcp {
+            servidor: servidor.to_string(),
+            evento: evento.to_string(),
+            dados,
+        });
     }
 }
 
@@ -780,7 +833,7 @@ impl ClienteMcp {
                         continue;
                     };
                     if v.get("method").and_then(Value::as_str).is_some() {
-                        anotar_notificacao(&v, &mudou, &prog, criado);
+                        anotar_notificacao(&v, &nome_srv, &mudou, &prog, criado);
                         // Pergunta à pessoa: responde em outra tarefa, sem travar a leitura.
                         if eh_pergunta(&v) {
                             let (e3, quem, nome_srv) = (e2.clone(), quem.clone(), nome_srv.clone());
@@ -864,7 +917,93 @@ impl ClienteMcp {
         )
         .await?;
         c.notificar("notifications/initialized").await?;
+        if !cfg.assinar.is_empty() {
+            for uri in &cfg.assinar {
+                if let Err(e) = c.pedir("resources/subscribe", json!({"uri": uri})).await {
+                    tracing::warn!(servidor = %cfg.nome, uri = %uri, "não assinei recurso MCP: {e}");
+                }
+            }
+        }
         Ok(c)
+    }
+
+    /// F79.15: escuta o fluxo de avisos do servidor HTTP (GET com SSE) enquanto o cliente
+    /// existir. Queda reconecta com espera crescente; servidor sem esse fluxo (405) encerra.
+    fn ouvir_fluxo(self: &Arc<Self>) {
+        let fraco = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut espera = FLUXO_ESPERA_MIN;
+            while let Some(c) = fraco.upgrade() {
+                let r = c.abrir_fluxo().await;
+                drop(c);
+                match r {
+                    Ok(None) => return,
+                    Ok(Some(mut r)) => {
+                        espera = FLUXO_ESPERA_MIN;
+                        let mut leitor = LeitorSse::default();
+                        loop {
+                            let pedaco = match tokio::time::timeout(TEMPO_PEDIDO, r.chunk()).await {
+                                Ok(Ok(Some(b))) => Some(b),
+                                // Silêncio é normal: só confere se o cliente ainda existe.
+                                Err(_) => None,
+                                Ok(Ok(None) | Err(_)) => break,
+                            };
+                            let Some(c) = fraco.upgrade() else { return };
+                            for d in pedaco.iter().flat_map(|b| leitor.empurrar(b)) {
+                                c.rastro_chegou(&d);
+                                if let Ok(v) = serde_json::from_str::<Value>(&d) {
+                                    anotar_notificacao(
+                                        &v,
+                                        &c.nome,
+                                        &c.lista_mudou,
+                                        &c.progresso,
+                                        c.criado,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => tracing::debug!("fluxo de avisos do MCP: {e}"),
+                }
+                tokio::time::sleep(espera).await;
+                espera = (espera * 2).min(FLUXO_ESPERA_MAX);
+            }
+        });
+    }
+
+    /// O GET do fluxo de avisos; `None` = o servidor não oferece.
+    async fn abrir_fluxo(&self) -> Result<Option<reqwest::Response>, ErroFerramenta> {
+        let Transporte::Http {
+            url,
+            cliente,
+            cabecalhos,
+            sessao,
+            ..
+        } = &self.transporte
+        else {
+            return Ok(None);
+        };
+        let mut req = cliente
+            .get(url)
+            .header("Accept", "text/event-stream")
+            .header("MCP-Protocol-Version", VERSAO_PROTOCOLO)
+            .timeout(FLUXO_VIDA);
+        for (k, v) in cabecalhos {
+            req = req.header(k, v);
+        }
+        if let Some(t) = self.token_oauth(None).await {
+            req = req.bearer_auth(t);
+        }
+        if let Some(s) = sessao.lock().await.clone() {
+            req = req.header("Mcp-Session-Id", s);
+        }
+        let r = req.send().await.map_err(|e| erro(e.to_string()))?;
+        if r.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+            return Ok(None);
+        }
+        r.error_for_status()
+            .map(Some)
+            .map_err(|e| erro(e.to_string()))
     }
 
     async fn notificar(&self, metodo: &str) -> Result<(), ErroFerramenta> {
@@ -1048,7 +1187,13 @@ impl ClienteMcp {
                     continue;
                 };
                 if v.get("method").and_then(Value::as_str).is_some() {
-                    anotar_notificacao(&v, &self.lista_mudou, &self.progresso, self.criado);
+                    anotar_notificacao(
+                        &v,
+                        &self.nome,
+                        &self.lista_mudou,
+                        &self.progresso,
+                        self.criado,
+                    );
                     if eh_pergunta(&v) {
                         let r = responder_elicitacao(&self.nome, &v, &self.chamadores).await;
                         self.enviar_resposta_http(&r).await;
@@ -1386,6 +1531,9 @@ pub async fn ferramentas_do_servidor(
     cfg: &ConfigServidor,
 ) -> Result<(Arc<ClienteMcp>, Vec<Arc<dyn Ferramenta>>), ErroFerramenta> {
     let cliente = Arc::new(ClienteMcp::conectar(cfg).await?);
+    if !cfg.assinar.is_empty() {
+        cliente.ouvir_fluxo();
+    }
     let anunciadas = cliente.listar().await?;
     let mut fs: Vec<Arc<dyn Ferramenta>> = Vec::new();
     let mut vistos = std::collections::HashSet::new();

@@ -795,6 +795,14 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   "npm run dev", texto = "ready in" } }`, na primeira linha com o texto combinado (uma vez por
   processo). O bot que abriu o comando não acorda com ele, porque já recebe a saída na própria
   execução, e comando parado de propósito não acorda ninguém.
+- **Evento de servidor MCP (F79.15):** `quando = { mcp = { servidor = "obras", evento =
+  "resources/updated", contem = "contrato", max_por_minuto = 2 } }` acorda o bot quando o
+  servidor avisa. `evento` é o método sem `notifications/`; `contem` é opcional. O mesmo aviso
+  repetido acorda uma vez só, e o que passa do limite por minuto (padrão 2) é ignorado. O aviso
+  chega ao bot como informação de fora, nunca como instrução. Para receber mudanças de um
+  recurso, liste as URIs em `assinar = [...]` do servidor no `mcp.toml`.
+- **Previsão de tempo (F79.17):** `GET /api/v1/execucoes/previsao?bot=&tarefa=` devolve a faixa
+  de duração de tarefas parecidas do bot, ou diz que ainda não sabe quando há poucas.
 - **Batimento x cron:** em `.zylos/gatilhos.toml`, `quando = { batimento = 30 }` (5 a 1440
   minutos) junta todos os batimentos vencidos do mesmo bot num pedido só, uma rodada proativa
   em lote; `horario` continua sendo o cron de hora exata.

@@ -115,6 +115,7 @@ pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod resumo_manha;
 pub mod revisao;
 pub mod rotas_abas;
 pub mod sala_agenda;
