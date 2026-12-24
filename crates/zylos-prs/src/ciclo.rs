@@ -397,6 +397,21 @@ impl Relatorio {
                 n(&self.adiados)
             ));
         }
+        for (pr, m) in &self.fora_da_fila {
+            l.push(format!("#{pr} está fora da fila: {m}."));
+        }
+        if !self.bloqueados_na_revisao.is_empty() {
+            l.push(format!(
+                "A revisão bloqueou: {}. O motivo está no comentário do PR.",
+                n(&self.bloqueados_na_revisao)
+            ));
+        }
+        if !self.revisoes_puladas.is_empty() {
+            l.push(format!(
+                "Sem revisão, não entram sozinhos: {}.",
+                n(&self.revisoes_puladas)
+            ));
+        }
         for e in &self.erros {
             l.push(format!("Erro: {e}"));
         }
@@ -1837,6 +1852,20 @@ mod tests {
     impl Bancada for RepoFalso {
         fn testar(&mut self, _prefixo: &[Pr], _lote: &[Pr]) -> fila::ResultadoTeste {
             fila::ResultadoTeste::Verde
+        }
+    }
+
+    #[test]
+    fn o_relatorio_conta_quem_ficou_de_fora() {
+        let r = Relatorio {
+            fora_da_fila: vec![(5, "ainda é rascunho".into())],
+            bloqueados_na_revisao: vec![6],
+            revisoes_puladas: vec![7],
+            ..Default::default()
+        };
+        let texto = r.texto();
+        for parte in ["#5", "ainda é rascunho", "bloqueou: #6", "#7"] {
+            assert!(texto.contains(parte), "{parte}: {texto}");
         }
     }
 

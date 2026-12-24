@@ -383,15 +383,17 @@ fn sem_licoes(estado: &Estado, p: &Parecer) -> Parecer {
     )
 }
 
-/// Atualiza os achados abertos do PR com a rodada (sem os rejeitados em lições, 48.2): entram os que impedem aprovar; saem só os
-/// que algum revisor deu como resolvidos e que ninguém repetiu nesta rodada.
+/// Atualiza os achados abertos do PR com a rodada (sem os rejeitados em lições, 48.2): entram os
+/// que impedem aprovar; saem os que algum revisor deu como resolvidos e os de arquivo que não
+/// está mais no diff (o conserto foi desfazer a mudança, e ninguém mais fala dele), desde que
+/// ninguém repita nesta rodada.
 fn atualizar_abertos(
     estado: &mut Estado,
-    numero: u64,
-    sha: &str,
+    pedido: &PedidoRevisao,
     autor: &Parecer,
     auditor: &Parecer,
 ) -> (Vec<Achado>, usize) {
+    let (numero, sha) = (pedido.numero, &pedido.sha);
     let (juntos, filtrados) = crate::licoes::filtrar(
         &estado.licoes_revisao,
         achados::sintetizar(&[
@@ -402,7 +404,20 @@ fn atualizar_abertos(
     let ids: std::collections::BTreeSet<String> = juntos.iter().map(achados::id).collect();
     let abertos = estado.achados_abertos.entry(numero).or_default();
     let resolvidos = estado.achados_resolvidos.entry(numero).or_default();
-    for id in autor.resolvidos.iter().chain(&auditor.resolvidos) {
+    let leram = [autor, auditor]
+        .iter()
+        .all(|p| !matches!(p.veredito, Veredito::Pulado { .. }));
+    let saiu_do_diff = |a: &Achado| {
+        let mudou = |arq: &String| pedido.arquivos.iter().any(|m| m.caminho == *arq);
+        !pedido.arquivos.is_empty() && a.arquivo.as_ref().is_some_and(|arq| !mudou(arq))
+    };
+    let desfeitos: Vec<String> = abertos
+        .iter()
+        .filter(|(_, a)| leram && saiu_do_diff(a))
+        .map(|(id, _)| id.clone())
+        .collect();
+    let fechados = autor.resolvidos.iter().chain(&auditor.resolvidos);
+    for id in fechados.chain(&desfeitos) {
         if ids.contains(id) {
             continue;
         }
@@ -506,6 +521,15 @@ fn pergunta_ao_victor(
     if pulados == 0 {
         for (id, motivo) in estado.contestacoes.remove(&numero).unwrap_or_default() {
             let ainda = desta_rodada.iter().any(|a| achados::id(a) == id);
+            // O revisor convencido costuma dar o achado como resolvido na mesma rodada: volta para
+            // os abertos, de onde a contestação aceita o tira gravando a lição (defeito 81).
+            if let (false, Some(a)) = (ainda, antes.get(&id)) {
+                if let Some(r) = estado.achados_resolvidos.get_mut(&numero) {
+                    r.remove(&id);
+                }
+                let abertos = estado.achados_abertos.entry(numero).or_default();
+                abertos.entry(id.clone()).or_insert_with(|| a.clone());
+            }
             match crate::triagem_autor::contestacao_aceita(
                 estado, numero, &id, &motivo, ainda, agora,
             ) {
@@ -513,7 +537,7 @@ fn pergunta_ao_victor(
                 Ok(None) => perguntas.push(format!(
                     "a contestação do achado {id} não convenceu o revisor"
                 )),
-                Err(e) => tracing::debug!("contestação do achado {id} sem efeito: {e}"),
+                Err(e) => tracing::warn!("contestação do achado {id} sem efeito: {e}"),
             }
         }
     }
@@ -575,13 +599,8 @@ pub async fn revisar(
         .get(&pedido.numero)
         .cloned()
         .unwrap_or_default();
-    let (desta_rodada, filtrados_por_licao) = atualizar_abertos(
-        estado,
-        pedido.numero,
-        &pedido.sha,
-        &autor_parecer,
-        &auditor_parecer,
-    );
+    let (desta_rodada, filtrados_por_licao) =
+        atualizar_abertos(estado, pedido, &autor_parecer, &auditor_parecer);
     let pergunta = pergunta_ao_victor(
         estado,
         pedido.numero,
@@ -1098,6 +1117,65 @@ mod testes {
 
     const LIMPA: &str = r#"{"achados":[]}"#;
     const COM_BLOQUEADOR: &str = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"src/lib.rs","linha":3,"evidencia":"x.unwrap()","texto":"unwrap em dado de rede"}]}"#;
+
+    /// Uma rodada com um bloqueador e outra em que os dois revisores respondem `segunda`.
+    async fn duas_rodadas(
+        mexer: impl FnOnce(&mut Estado, &mut PedidoRevisao, &str) -> String,
+    ) -> (Estado, DecisaoRevisao, String) {
+        let (mut estado, mut pedido) = (estado_vazio(), pedido_teste());
+        let com = leitura(COM_BLOQUEADOR);
+        let Leitura::Revisado { achados: a, .. } = &com else {
+            panic!("leitura");
+        };
+        let id = achados::id(&a[0]);
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, com.clone()),
+                (Papel::Auditor, com),
+            ]),
+        };
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        pedido.sha = "def456".into();
+        let segunda = leitura(&mexer(&mut estado, &mut pedido, &id));
+        rev.roteiro
+            .lock()
+            .unwrap()
+            .extend([(Papel::Autor, segunda.clone()), (Papel::Auditor, segunda)]);
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        (estado, d, id)
+    }
+
+    /// Defeito 81: a contestação aceita vira lição mesmo com o achado dado como resolvido.
+    #[tokio::test]
+    async fn contestacao_aceita_na_rodada_que_resolve_grava_a_licao() {
+        let (estado, d, id) = duas_rodadas(|estado, _, id| {
+            let motivo = BTreeMap::from([(id.to_string(), "não vem da rede".to_string())]);
+            estado.contestacoes.insert(7, motivo);
+            format!(r#"{{"achados":[],"resolvidos":["{id}"]}}"#)
+        })
+        .await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        assert!(estado.licoes_revisao.iter().any(|l| l.id == id));
+        assert!(!estado.achados_abertos.contains_key(&7));
+        assert!(
+            !estado.achados_resolvidos.contains_key(&7) || estado.achados_resolvidos[&7].is_empty()
+        );
+    }
+
+    /// Defeito 82: desfazer a mudança do arquivo fecha o bloqueador; sem desfazer, ele fica.
+    #[tokio::test]
+    async fn bloqueador_fecha_quando_o_arquivo_sai_do_diff() {
+        let (_, d, _) = duas_rodadas(|_, _, _| LIMPA.into()).await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        let (estado, d, _) = duas_rodadas(|_, pedido, _| {
+            pedido.arquivos[0].caminho = "src/outro.rs".into();
+            LIMPA.into()
+        })
+        .await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        assert!(!estado.achados_abertos.contains_key(&7));
+    }
 
     /// Estado com um achado do PR 7 resolvido no commit `sha`; devolve o id.
     fn com_resolvido(estado: &mut Estado, sha: &str) -> String {

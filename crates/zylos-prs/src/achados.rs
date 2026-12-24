@@ -546,8 +546,32 @@ fn linha_limpa(l: &str) -> &str {
     l.strip_prefix(['+', '-', ' ']).unwrap_or(l).trim()
 }
 
+/// Menos letras que isto (sem espaço) só vale como linha inteira: `}` está em todo lugar.
+const MINIMO_DO_TRECHO: usize = 8;
+
+/// A citação está em `palheiro`, em linhas seguidas. O revisor costuma citar só um pedaço da
+/// linha (defeito 83): a primeira linha citada pode ser o fim da de verdade, a última o começo, e
+/// uma citação de uma linha só pode ser um trecho do meio.
 fn em_sequencia(agulha: &[&str], palheiro: &[&str]) -> bool {
-    !agulha.is_empty() && palheiro.windows(agulha.len()).any(|j| j == agulha)
+    if agulha.is_empty() {
+        return false;
+    }
+    if palheiro.windows(agulha.len()).any(|j| j == agulha) {
+        return true;
+    }
+    let letras = |l: &&str| l.chars().filter(|c| !c.is_whitespace()).count();
+    if agulha.iter().map(letras).sum::<usize>() < MINIMO_DO_TRECHO {
+        return false;
+    }
+    match agulha {
+        [so] => palheiro.iter().any(|l| l.contains(so)),
+        [primeira, meio @ .., ultima] => palheiro.windows(agulha.len()).any(|j| {
+            j[0].ends_with(primeira)
+                && j[1..j.len() - 1] == *meio
+                && j[j.len() - 1].starts_with(ultima)
+        }),
+        [] => false,
+    }
 }
 
 /// 54.7: confere a âncora (arquivo e linha) e a citação (evidência literal) de cada achado que
@@ -1083,7 +1107,7 @@ mod testes {
 
     #[test]
     fn ancorar_confere_a_citacao_no_arquivo_ou_no_diff() {
-        let diff = "+    let x = 1;\n-let y = 2;\n contexto\n";
+        let diff = "+    let x = 1;\n-let y = 2;\n let velho = 1;\n contexto\n";
         let arqs = ["src/a.rs".to_string()];
         let nada = |_: &str| None;
         for ev in [
@@ -1091,6 +1115,9 @@ mod testes {
             "+    let x = 1;",
             "let y = 2;",
             "```\nlet x = 1;\n```",
+            // Só um pedaço da linha, e duas linhas começando no meio da primeira (defeito 83).
+            "t velho = 1",
+            "velho = 1;\n contexto",
         ] {
             let (m, _) = ancorar(
                 vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, ev, "x")],
@@ -1106,6 +1133,10 @@ mod testes {
             diff,
             &nada,
         );
+        assert_eq!(d[0].1, Recusa::CitacaoInexistente);
+        // Um pedaço curto demais está em todo lugar: não prova nada.
+        let curto = vec![ach(Gravidade::Bloqueador, "src/a.rs", 1, "= 1;", "x")];
+        let (_, d) = ancorar(curto, &arqs, diff, &nada);
         assert_eq!(d[0].1, Recusa::CitacaoInexistente);
         // Fora de ordem não vale.
         let (_, d) = ancorar(

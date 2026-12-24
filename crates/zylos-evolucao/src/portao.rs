@@ -255,7 +255,16 @@ pub fn classificar_falha(texto: &str) -> TipoFalha {
         "formato",
         "parse",
     ];
-    if marcas.iter().any(|m| t.contains(m)) {
+    // O erro de verdade diz a conta: "chegou ao limite de 2 passos".
+    let palavras: Vec<&str> = t.split_whitespace().collect();
+    let limite = palavras.windows(4).any(|j| {
+        j[..2] == ["limite", "de"]
+            && j[2].starts_with(|c: char| c.is_ascii_digit())
+            && ["passos", "segundos", "tokens"]
+                .iter()
+                .any(|u| j[3].starts_with(u))
+    });
+    if limite || marcas.iter().any(|m| t.contains(m)) {
         TipoFalha::Harness
     } else {
         TipoFalha::Modelo
@@ -675,6 +684,14 @@ mod testes {
         );
         assert_eq!(
             classificar_falha("a soma deu 7 e devia dar 8"),
+            TipoFalha::Modelo
+        );
+        assert_eq!(
+            classificar_falha("chegou ao limite de 2 passos sem terminar"),
+            TipoFalha::Harness
+        );
+        assert_eq!(
+            classificar_falha("passou do limite de crédito do cliente"),
             TipoFalha::Modelo
         );
     }
