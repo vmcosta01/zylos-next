@@ -434,8 +434,8 @@ mod testes {
     fn openai_monta_bearer_sistema_e_caminho() {
         let fab = de_fabrica();
         let chave = crate::chaves::tests_segredo("sk-x");
-        let (url, cab, corpo) = montar(&pedido(&fab[1], &chave, "Você é o Vigia.")).unwrap();
-        assert_eq!(url, "https://integrate.api.nvidia.com/v1/chat/completions");
+        let (url, cab, corpo) = montar(&pedido(&fab[0], &chave, "Você é o Vigia.")).unwrap();
+        assert_eq!(url, "https://api.openai.com/v1/chat/completions");
         assert_eq!(cab[AUTHORIZATION], "Bearer sk-x");
         assert!(cab[AUTHORIZATION].is_sensitive());
         assert_eq!(corpo["model"], "m-1");
@@ -453,7 +453,7 @@ mod testes {
     fn anthropic_monta_x_api_key_versao_e_system() {
         let fab = de_fabrica();
         let chave = crate::chaves::tests_segredo("sk-ant-api-x");
-        let (url, cab, corpo) = montar(&pedido(&fab[2], &chave, "Alma")).unwrap();
+        let (url, cab, corpo) = montar(&pedido(&fab[1], &chave, "Alma")).unwrap();
         assert_eq!(url, "https://api.anthropic.com/v1/messages");
         assert_eq!(cab["x-api-key"], "sk-ant-api-x");
         assert!(cab["x-api-key"].is_sensitive());
@@ -473,7 +473,7 @@ mod testes {
         let chave = crate::chaves::tests_segredo("k");
         let (_, _, c) = montar(&pedido(&fab[0], &chave, "  ")).unwrap();
         assert_eq!(c["messages"].as_array().unwrap().len(), 1);
-        let (_, _, c) = montar(&pedido(&fab[2], &chave, "")).unwrap();
+        let (_, _, c) = montar(&pedido(&fab[1], &chave, "")).unwrap();
         assert!(c.get("system").is_none());
     }
 
@@ -584,11 +584,11 @@ mod testes {
     fn listagem_das_duas_linguas() {
         let fab = de_fabrica();
         let chave = crate::chaves::tests_segredo("k-1");
-        let (url, cab) = montar_listagem(&fab[1], &chave).unwrap();
-        assert_eq!(url, "https://integrate.api.nvidia.com/v1/models");
+        let (url, cab) = montar_listagem(&fab[0], &chave).unwrap();
+        assert_eq!(url, "https://api.openai.com/v1/models");
         assert_eq!(cab[AUTHORIZATION], "Bearer k-1");
         assert!(cab[AUTHORIZATION].is_sensitive());
-        let (url, cab) = montar_listagem(&fab[2], &chave).unwrap();
+        let (url, cab) = montar_listagem(&fab[1], &chave).unwrap();
         assert_eq!(url, "https://api.anthropic.com/v1/models?limit=1000");
         assert_eq!(cab["x-api-key"], "k-1");
         assert!(cab["x-api-key"].is_sensitive());

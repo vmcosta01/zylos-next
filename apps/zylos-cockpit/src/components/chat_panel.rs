@@ -1804,7 +1804,7 @@ mod testes_bots {
     fn so_bots_sem_problema_viram_agentes() {
         let r: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","modelo":"m","problema":null},
+                {"nome":"vigia","provedor":"anthropic","modelo":"m","problema":null},
                 {"nome":"sem-alma","provedor":null,"modelo":null,"problema":"falta o arquivo ALMA.md"}
             ]}"#,
         )
@@ -1812,7 +1812,7 @@ mod testes_bots {
         let l = bots_prontos(r);
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].name, "vigia");
-        assert_eq!(l[0].provider, "nvidia");
+        assert_eq!(l[0].provider, "anthropic");
         assert!(!l[0].working, "gateway antigo (sem estado) = ocioso");
         assert_eq!(l[0].display_name, "vigia", "sem nome_exibicao: o da pasta");
     }
@@ -1821,7 +1821,7 @@ mod testes_bots {
     fn nome_de_exibicao_vem_do_gateway() {
         let r: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","modelo":"m","problema":null,"nome_exibicao":"Vigia da Noite"}
+                {"nome":"vigia","provedor":"anthropic","modelo":"m","problema":null,"nome_exibicao":"Vigia da Noite"}
             ]}"#,
         )
         .unwrap();
@@ -1834,7 +1834,7 @@ mod testes_bots {
     fn estado_trabalhando_vira_working() {
         let r: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"nvidia","modelo":"m","problema":null,"estado":"trabalhando"},
+                {"nome":"vigia","provedor":"anthropic","modelo":"m","problema":null,"estado":"trabalhando"},
                 {"nome":"arq","provedor":"openai","modelo":"m","problema":null,"estado":"ocioso"}
             ]}"#,
         )

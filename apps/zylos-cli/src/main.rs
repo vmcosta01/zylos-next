@@ -1810,16 +1810,16 @@ mod tests {
                 action: ProvedoresAction::Listar
             }
         ));
-        let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "nvidia"]).unwrap();
+        let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "groq"]).unwrap();
         assert!(
-            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
+            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "groq")
         );
     }
 
     #[test]
     fn texto_de_provedores_e_modelos() {
         let v = serde_json::json!({"provedores": [
-            {"nome": "nvidia", "lingua": "openai_chat", "chave_pronta": true},
+            {"nome": "groq", "lingua": "openai_chat", "chave_pronta": true},
             {"nome": "openai-api", "lingua": "openai_chat", "chave_pronta": false, "problema_da_chave": "OPENAI_API_KEY não está"}
         ]});
         let t = texto_dos_provedores(&v);
@@ -1829,9 +1829,8 @@ mod tests {
             .nth(1)
             .unwrap()
             .contains("sem chave: OPENAI_API_KEY não está"));
-        let m =
-            texto_dos_modelos(&serde_json::json!({"provedor": "nvidia", "modelos": ["a", "b"]}));
-        assert_eq!(m, "a\nb\n(2 modelos em nvidia)");
+        let m = texto_dos_modelos(&serde_json::json!({"provedor": "groq", "modelos": ["a", "b"]}));
+        assert_eq!(m, "a\nb\n(2 modelos em groq)");
     }
 
     #[test]
@@ -1890,9 +1889,9 @@ mod tests {
         assert_eq!(
             texto_do_bot(
                 false,
-                r#"{"status":424,"detail":"NVIDIA_API_KEY não está no arquivo"}"#
+                r#"{"status":424,"detail":"GROQ_API_KEY não está no arquivo"}"#
             ),
-            Err("NVIDIA_API_KEY não está no arquivo".to_string())
+            Err("GROQ_API_KEY não está no arquivo".to_string())
         );
         assert_eq!(
             texto_do_bot(false, "Failed to parse the request body\n"),

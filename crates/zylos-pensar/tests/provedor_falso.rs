@@ -204,6 +204,7 @@ async fn cena() -> Cena {
     bot(&bots, "oat", "falso-oat", Some("m"), "a");
     bot(&bots, "sem-modelo", "falso-openai", None, "a");
     bot(&bots, "fantasma", "nao-existe", Some("m"), "a");
+    bot(&bots, "antigo", "nvidia", Some("m"), "a");
     let cfg = Config {
         pasta_bots: bots,
         arquivo_chaves: dir.path().join(".env"),
@@ -344,8 +345,24 @@ async fn erros_de_configuracao() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&e, ErroPensar::ProvedorDesconhecido { provedor, existentes } if provedor == "nao-existe" && existentes.contains("nvidia"))
+        matches!(&e, ErroPensar::ProvedorDesconhecido { provedor, existentes } if provedor == "nao-existe" && existentes.contains("groq"))
     );
+    // Bot antigo da NVIDIA: segue na lista, sem problema, e ao usar diz o que fazer.
+    assert!(zylos_pensar::bots::listar(&c.cfg.pasta_bots)
+        .iter()
+        .any(|b| b.nome == "antigo" && b.problema.is_none()));
+    let e = perguntar(&c.cfg, &cl, &sem_ambiente, "antigo", "x")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, ErroPensar::ProvedorRetirado { provedor, .. } if provedor == "nvidia"),
+        "{e:?}"
+    );
+    assert!(e.to_string().contains("escolha outro provedor"));
+    let e = listar_modelos(&c.cfg, &cl, &sem_ambiente, "nvidia")
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ErroPensar::ProvedorRetirado { .. }), "{e:?}");
     assert_eq!(
         perguntar(&c.cfg, &cl, &sem_ambiente, "ninguem", "x")
             .await
@@ -411,7 +428,7 @@ async fn lista_provedores_com_estado_da_chave_sem_valor() {
         "token de assinatura não conta como chave pronta"
     );
     assert!(
-        lista.iter().any(|p| p.nome == "nvidia"),
+        lista.iter().any(|p| p.nome == "groq"),
         "as de fábrica aparecem"
     );
     let json = serde_json::to_string(&lista).unwrap();
