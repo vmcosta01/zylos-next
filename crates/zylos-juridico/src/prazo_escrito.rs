@@ -3,7 +3,7 @@
 
 use crate::normas::sem_acento;
 use chrono::NaiveDate;
-use regex::Regex;
+use regex::{Captures, Regex};
 use std::sync::OnceLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Em que o prazo é contado.
@@ -20,6 +20,10 @@ pub struct Escrito {
     pub unidade: Unidade,
     pub trecho: String,
     pub frase: usize,
+    /// O juiz escreveu "úteis": vale em qualquer ramo.
+    pub uteis: bool,
+    /// A quem o prazo foi dado, quando é ente público ou auxiliar do juízo, e não a parte.
+    pub terceiro: Option<String>,
 }
 static HTML: OnceLock<Option<Regex>> = OnceLock::new();
 fn html() -> Option<&'static Regex> {
@@ -173,17 +177,12 @@ fn outro_assunto(antes: &str) -> bool {
 /// frase). Algarismo e extenso que divergem viram dois prazos.
 pub fn achar(limpo: &str) -> Vec<Escrito> {
     let mut saida: Vec<Escrito> = Vec::new();
-    let mut por = |quantidade: u32, unidade: Unidade, trecho: &str, frase: usize| {
-        if !saida
-            .iter()
-            .any(|e| (e.quantidade, e.unidade, e.frase) == (quantidade, unidade, frase))
-        {
-            saida.push(Escrito {
-                quantidade,
-                unidade,
-                trecho: trecho.trim().to_owned(),
-                frase,
-            });
+    let mut por = |e: Escrito| {
+        if !saida.iter().any(|x| {
+            (x.quantidade, x.unidade, x.frase, &x.terceiro)
+                == (e.quantidade, e.unidade, e.frase, &e.terceiro)
+        }) {
+            saida.push(e);
         }
     };
     let (Some(prazo), Some(data)) = (regex_prazo(), regex_data()) else {
@@ -193,7 +192,8 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
         for cap in prazo.captures_iter(frase) {
             let Some(m) = cap.get(0) else { continue };
             let modo = cap.name("mod").map_or("", |x| x.as_str());
-            if modo == "-multa" || outro_assunto(frase.get(..m.start()).unwrap_or_default()) {
+            let antes = frase.get(..m.start()).unwrap_or_default();
+            if modo == "-multa" || outro_assunto(antes) {
                 continue;
             }
             let unidade = if cap.name("u").is_some_and(|u| u.as_str().starts_with('h')) {
@@ -212,22 +212,111 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                 .or(cap.name("x2"))
                 .and_then(|x| extenso(x.as_str()));
             for q in [algarismo, palavra].into_iter().flatten() {
-                por(q, unidade, m.as_str(), i);
+                por(Escrito {
+                    quantidade: q,
+                    unidade,
+                    trecho: m.as_str().trim().to_owned(),
+                    frase: i,
+                    uteis: modo == " uteis",
+                    terceiro: dirigido_a_terceiro(antes),
+                });
             }
         }
         for cap in data.captures_iter(frase) {
-            let n = |k: usize| cap.get(k).and_then(|x| x.as_str().parse::<u32>().ok());
-            let mes = n(2).or_else(|| cap.get(5).and_then(|x| mes(x.as_str())));
-            let (Some(dia), Some(mes), Some(ano)) = (n(1).or(n(4)), mes, n(3).or(n(6))) else {
-                continue;
-            };
-            let ano = i32::try_from(ano).unwrap_or_default();
-            if let (Some(d), Some(m)) = (NaiveDate::from_ymd_opt(ano, mes, dia), cap.get(0)) {
-                por(0, Unidade::Ate(d), m.as_str(), i);
+            if let (Some(d), Some(m)) = (data_de(&cap), cap.get(0)) {
+                por(Escrito {
+                    quantidade: 0,
+                    unidade: Unidade::Ate(d),
+                    trecho: m.as_str().trim().to_owned(),
+                    frase: i,
+                    uteis: false,
+                    terceiro: dirigido_a_terceiro(frase.get(..m.start()).unwrap_or_default()),
+                });
             }
         }
     }
     saida
+}
+/// A data dos grupos 1 a 6 de [`DATA`].
+fn data_de(cap: &Captures<'_>) -> Option<NaiveDate> {
+    let n = |k: usize| cap.get(k).and_then(|x| x.as_str().parse::<u32>().ok());
+    let mes = n(2).or_else(|| cap.get(5).and_then(|x| mes(x.as_str())))?;
+    let ano = i32::try_from(n(3).or(n(6))?).ok()?;
+    NaiveDate::from_ymd_opt(ano, mes, n(1).or(n(4))?)
+}
+/// Quem recebeu a última ordem antes do prazo, se for ente público ou auxiliar do juízo. Na
+/// dúvida (a parte também aparece entre a ordem e o prazo), `None`: o prazo é tratado como seu.
+fn dirigido_a_terceiro(antes: &str) -> Option<String> {
+    static R: OnceLock<Option<(Regex, Regex, Regex)>> = OnceLock::new();
+    let (ordem, ente, parte) = R
+        .get_or_init(|| {
+            Some((
+                Regex::new(r"\b(?:intim(?:e-se|em-se|ar|o)|notifi(?:que|quem)-se|notificar|oficie-se|requisite-se|determino|cumpra(?:-se)?|cit(?:e-se|em-se|ar))\b").ok()?,
+                Regex::new(r"^,? ?(?:pessoalmente )?(?:(?:a|ao|aos|o|os|as) )?(?:parte )?(?:(?:requerid|executad|demandad|impetrad)[oa] )?(municipio|estado|uniao|fazenda publica|inss|autarquia|ente publico|orgao|secretaria|autoridade|perit[oa]|cartorio|ministerio publico|delegad[oa]|delegacia)\b(?: (?:reu|re|requerid[oa]|executad[oa]|demandad[oa]|impetrad[oa])\b)?").ok()?,
+                Regex::new(r"\b(?:partes?|autor(?:a|es)?|reus?|res?|requer(?:entes?|id[oa]s?)|exequentes?|executad[oa]s?|demandad[oa]s?|impetrantes?|embargantes?|embargad[oa]s?|apelad[oa]s?|agravad[oa]s?|recorrid[oa]s?|advogad[oa]s?|patron[oa]s?|defesa|defensoria|interessad[oa]s?)\b").ok()?,
+            ))
+        })
+        .as_ref()?;
+    let resto = antes.get(ordem.find_iter(antes).last()?.end()..)?;
+    let cap = ente.captures(resto)?;
+    let depois = resto.get(cap.get(0)?.end()..)?;
+    (!parte.is_match(depois)).then(|| cap.get(1).map(|m| m.as_str().to_owned()))?
+}
+/// Uma audiência que o teor marca.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Audiencia {
+    pub data: NaiveDate,
+    /// "14:30".
+    pub hora: Option<String>,
+    pub trecho: String,
+}
+/// As audiências marcadas no teor já limpo, com a hora quando houver.
+pub fn audiencias(limpo: &str) -> Vec<Audiencia> {
+    let mut saida: Vec<Audiencia> = Vec::new();
+    let Some(regras) = regex_audiencia() else {
+        return saida;
+    };
+    for frase in frases(limpo).iter().filter(|f| f.contains("audiencia")) {
+        for cap in regras.iter().flat_map(|re| re.captures_iter(frase)) {
+            let (Some(data), Some(m)) = (data_de(&cap), cap.get(0)) else {
+                continue;
+            };
+            let hora = cap.get(7).and_then(|h| {
+                let h: u32 = h.as_str().parse().ok().filter(|h| *h < 24)?;
+                Some(format!(
+                    "{h:02}:{}",
+                    cap.get(8).map_or("00", |x| x.as_str())
+                ))
+            });
+            match saida.iter_mut().find(|a| a.data == data) {
+                Some(a) if a.hora.is_none() || a.hora == hora || hora.is_none() => {
+                    a.hora = a.hora.take().or(hora);
+                }
+                _ => saida.push(Audiencia {
+                    data,
+                    hora,
+                    trecho: m.as_str().trim().to_owned(),
+                }),
+            }
+        }
+    }
+    saida
+}
+/// A audiência antes da data, depois dela ou remarcada na mesma frase.
+fn regex_audiencia() -> Option<&'static [Regex; 3]> {
+    static R: OnceLock<Option<[Regex; 3]>> = OnceLock::new();
+    R.get_or_init(|| {
+        let quando = format!(r"\b{DATA}(?:[^;\d]{{0,25}}\b(\d{{1,2}})(?: ?horas|h|:)(\d{{2}})?)?");
+        Some([
+            Regex::new(&format!(r"audiencia[^;]{{0,120}}?{quando}")).ok()?,
+            Regex::new(&format!(r"{quando}[^;]{{0,60}}?audiencia")).ok()?,
+            Regex::new(&format!(
+                r"(?:redesign|remarc|adi)[^;]{{0,60}}?para[^;]{{0,30}}?{quando}"
+            ))
+            .ok()?,
+        ])
+    })
+    .as_ref()
 }
 fn mes(nome: &str) -> Option<u32> {
     const MESES: [&str; 12] = [
@@ -259,12 +348,12 @@ r"(?:\bprazo\b[^0-9.;]{{0,25}}?|\bem ate |\bem |\bdentro de |\bdentro em |\bno m
 })
 .as_ref()
 }
+/// Uma data em algarismos (grupos 1 a 3) ou com o mês por extenso (4 a 6).
+const DATA: &str = r"(?:(\d{1,2})[/.](\d{1,2})[/.](\d{4})|(\d{1,2})º? de ([a-z]+) de (\d{4}))";
 fn regex_data() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
-    R.get_or_init(|| {
-Regex::new(r"\bate (?:o dia )?(?:(\d{1,2})[/.](\d{1,2})[/.](\d{4})|(\d{1,2})º? de ([a-z]+) de (\d{4}))").ok()
-})
-.as_ref()
+    R.get_or_init(|| Regex::new(&format!(r"\bate (?:o dia )?{DATA}")).ok())
+        .as_ref()
 }
 /// O marco de onde o prazo corre, quando o teor diz que não é a publicação.
 pub fn outro_comeco(limpo: &str) -> Option<String> {
@@ -294,4 +383,48 @@ fn regex_comeco() -> Option<&'static Regex> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"(?:contad[oa]s?|a contar|a partir) d[aeo] ([^.;]{1,40})").ok())
         .as_ref()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn so_e_de_terceiro_quando_a_ultima_ordem_e_dele() {
+        let t = |s: &str| dirigido_a_terceiro(s);
+        assert_eq!(t("intime-se o municipio para, "), Some("municipio".into()));
+        assert_eq!(
+            t("intime-se a parte requerida estado reu para cumprir, "),
+            Some("estado".into())
+        );
+        for seu in [
+            "intime-se o autor para falar sobre a peticao do municipio, ",
+            "intime-se o estado para cumprir em 48 horas e intime-se o autor para, ",
+            "intime-se o municipio em 48 horas e a parte autora ",
+            "intime-se o estado em 48 horas e, apos, intime-se a re para, ",
+            "manifeste-se o autor, ",
+        ] {
+            assert_eq!(t(seu), None, "{seu}");
+        }
+    }
+
+    #[test]
+    fn audiencia_com_data_e_hora() {
+        for (teor, dia, hora) in [
+            ("Designo audiência de conciliação para o dia 10/03/2026, às 14h30.", 10, Some("14:30")),
+            ("Fica designado o dia 11 de março de 2026, às 9 horas, para a realização da audiência.", 11, Some("09:00")),
+            ("Audiência de instrução em 12.03.2026.", 12, None),
+            ("A audiência fica redesignada para 13/03/2026 às 08:15.", 13, Some("08:15")),
+        ] {
+            let a = audiencias(&limpar(teor));
+            assert_eq!(a.len(), 1, "{teor}");
+            assert_eq!(Some(a[0].data), NaiveDate::from_ymd_opt(2026, 3, dia), "{teor}");
+            assert_eq!(a[0].hora.as_deref(), hora, "{teor}");
+        }
+        assert!(audiencias("manifeste-se ate o dia 10/03/2026.").is_empty());
+        let duas = audiencias(&limpar(
+            "A audiência do dia 10/03/2026 fica redesignada para o dia 20/03/2026, às 15h.",
+        ));
+        assert_eq!(duas.len(), 2);
+    }
 }

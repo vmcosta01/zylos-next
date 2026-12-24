@@ -154,6 +154,8 @@ fn linhas_do_prazo(p: &Prazo) -> String {
         for (i, c) in p.contas.iter().enumerate() {
             let rotulo = if i == 0 {
                 "- **Vencimento estimado:**"
+            } else if c.terceiro.is_some() {
+                "- **Prazo dado a outro:**"
             } else {
                 "- **Outra conta possível:**"
             };
