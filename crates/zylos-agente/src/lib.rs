@@ -2823,6 +2823,15 @@ impl Agente {
                     "chegou ao limite de {} segundos sem terminar",
                     e.limites.max_segundos
                 ),
+                MotivoFim::Orcamento
+                    if e.limites.max_tokens.is_some_and(|m| e.gasto.tokens() >= m) =>
+                {
+                    format!(
+                        "gastou {} tokens, no limite de {}",
+                        e.gasto.tokens(),
+                        e.limites.max_tokens.unwrap_or(0)
+                    )
+                }
                 MotivoFim::Orcamento => format!(
                     "gastou US$ {:.4}, acima do limite de US$ {:.4}",
                     e.gasto.custo_usd.unwrap_or(0.0),
@@ -2888,6 +2897,9 @@ impl Agente {
     }
 
     fn passou_do_orcamento(e: &Execucao) -> bool {
+        if e.limites.max_tokens.is_some_and(|m| e.gasto.tokens() >= m) {
+            return true;
+        }
         matches!(
             (e.gasto.custo_usd, e.limites.max_custo_usd),
             (Some(gasto), Some(max)) if gasto > max
@@ -4857,6 +4869,7 @@ impl Agente {
             let mut custo_filho = None;
             let mut custo_real = None;
             let mut parado_filho = 0.0;
+            let mut tokens_filho = 0;
             let mut uso_ajudante = None;
             let mut passou_teste = None;
             let mut testes_no_fundo = None;
@@ -4931,6 +4944,7 @@ impl Agente {
                         .filter(|x| x.is_finite() && *x >= 0.0 && !filho && !consulta);
                     if filho {
                         parado_filho = k.segundos_parado.unwrap_or(0.0).max(0.0);
+                        tokens_filho = k.tokens.unwrap_or(0);
                     }
                     if consulta {
                         uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
@@ -5417,6 +5431,7 @@ impl Agente {
             }
             // A espera da filha por uma pessoa não conta no prazo do pai (B7).
             e.gasto.segundos_esperando_subagentes += parado_filho;
+            e.gasto.tokens_subagentes += tokens_filho;
             if let Some(cf) = custo_filho {
                 // O custo do subagente (ou do modelo ajudante) entra no pai (no passo e no
                 // total).
@@ -5784,6 +5799,7 @@ impl Agente {
             if let Some(cf) = k.custo_usd.filter(|_| delegou) {
                 e.passos[j].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
+                e.gasto.tokens_subagentes += k.tokens.unwrap_or(0);
             } else if let Some(d) = &f.dados {
                 // `modelo.perguntar` de dentro do programa: tokens e custo na conta da execução.
                 let (u, custo) = ajudantes::uso_de(d);
@@ -6839,6 +6855,10 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
             .limites
             .max_custo_usd
             .map(|m| ((m - gasto) / n as f64).max(0.0)),
+        max_tokens: e
+            .limites
+            .max_tokens
+            .map(|m| m.saturating_sub(e.gasto.tokens()) / n as u64),
         sem_juiz_objetivo: e.limites.sem_juiz_objetivo,
         // F45.2: o subagente também não lê o que a etapa exclui.
         nao_carregar: e.limites.nao_carregar.clone(),

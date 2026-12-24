@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::arquivo_contexto::ArquivoContexto;
+use crate::arquivo_contexto::{Arquivado, ArquivoContexto};
 
 /// Registro de auditoria de uma compactação, guardado no passo dela.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,14 +38,33 @@ pub fn encolheu(original: &[String], resumo: &str) -> bool {
     resumo.len() < original.iter().map(String::len).sum()
 }
 
-/// Os originais citados pelos marcadores de `compactado`, iguais ao que saiu.
-pub fn restaurar(compactado: &str, arquivo: &ArquivoContexto) -> Vec<String> {
-    compactado
+/// O arquivado que cada marcador de `texto` cita.
+fn citados<'a>(texto: &str, arquivo: &'a ArquivoContexto) -> Vec<&'a Arquivado> {
+    texto
         .split("[arquivado chave=")
         .skip(1)
         .filter_map(|r| r.split_whitespace().next())
         .filter_map(|chave| arquivo.itens.iter().find(|i| i.chave == chave))
-        .map(|i| i.texto.clone())
+        .collect()
+}
+
+/// Os originais citados pelos marcadores de `compactado`, iguais ao que saiu. O que foi podado
+/// duas vezes volta pelo primeiro corte: segue o marcador da mesma chamada até o texto inteiro.
+pub fn restaurar(compactado: &str, arquivo: &ArquivoContexto) -> Vec<String> {
+    citados(compactado, arquivo)
+        .into_iter()
+        .map(|mut item| {
+            for _ in 0..arquivo.itens.len() {
+                let anterior = citados(&item.texto, arquivo)
+                    .into_iter()
+                    .find(|a| a.id_chamada == item.id_chamada && a.chave != item.chave);
+                match anterior {
+                    Some(a) => item = a,
+                    None => break,
+                }
+            }
+            item.texto.clone()
+        })
         .collect()
 }
 

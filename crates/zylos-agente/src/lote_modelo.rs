@@ -164,10 +164,14 @@ pub async fn em_lote(
     regra: &Regra,
     cancelar: &CancellationToken,
 ) -> (Vec<Result<Resposta, Falha>>, Telemetria) {
-    let respostas: Vec<_> = futures::stream::iter(pedidos)
-        .map(|p| async move {
+    // Os futuros prontos antes do fluxo: assim o empréstimo de cada pedido fica com ele.
+    let chamadas: Vec<_> = pedidos
+        .iter()
+        .map(|p| async {
             perguntar(c, sistema, &[Mensagem::usuario(p.clone())], regra, cancelar).await
         })
+        .collect();
+    let respostas: Vec<_> = futures::stream::iter(chamadas)
         .buffered(regra.paralelo.max(1))
         .collect()
         .await;

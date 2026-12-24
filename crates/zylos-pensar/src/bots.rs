@@ -640,6 +640,8 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// F71.44: tokens que uma execução do bot pode gastar, com os dos subagentes.
+    pub max_tokens: Option<u64>,
     /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
     /// (padrão 10; 0 desliga a delegação).
     pub max_subagentes: Option<u32>,

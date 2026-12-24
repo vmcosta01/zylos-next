@@ -1083,6 +1083,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 papel,
                 negar,
                 worktree: p.worktree,
+                material: p.material,
                 ..Default::default()
             },
         };
@@ -1673,6 +1674,8 @@ pub(crate) struct FimPedido {
     pub(crate) negar: Vec<String>,
     /// Worktree própria do subagente (F37.15, `isolar`).
     pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
+    /// Arquivos que o pai delegou ao subagente (F71.20).
+    pub(crate) material: Vec<zylos_agente::material_delegado::Material>,
 }
 
 /// O que o cliente AG-UI (CopilotKit) manda além da conversa (F25.1j).
@@ -3403,6 +3406,26 @@ pub(crate) async fn iniciar_ajustado(
         }
     }
     let id = execucao.id.clone();
+    let material = pedido.fim.material;
+    if !material.is_empty() {
+        let pasta = m.agente.pasta_da(&execucao);
+        let gravou = tokio::task::spawn_blocking(move || match pasta {
+            Some(p) => {
+                zylos_agente::material_delegado::gravar(&p, &material).map_err(|e| e.to_string())
+            }
+            None => Err("o gateway está sem pasta de espaços".to_string()),
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        if let Err(e) = gravou {
+            return Err(Box::new(problema_simples(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "material-nao-copiado",
+                "Material não copiado",
+                format!("não deu para pôr o material no espaço do subagente: {e}"),
+            )));
+        }
+    }
     if !pedido.anexos.is_empty() {
         let pasta = m.agente.pasta_da(&execucao);
         let anexos = pedido.anexos;
@@ -4318,6 +4341,7 @@ async fn post_executar(
             papel: None,
             negar: interruptores.negar(),
             worktree: None,
+            material: Vec::new(),
         },
     };
     match iniciar(&st, &nome, inicio).await {

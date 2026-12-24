@@ -511,6 +511,8 @@ pub struct Comuns {
     pub fontes_lidas: Vec<String>,
     /// Segundos que um subagente ficou parado esperando uma pessoa.
     pub segundos_parado: Option<f64>,
+    /// Tokens que um subagente gastou (F71.44).
+    pub tokens: Option<u64>,
     /// Execução filha que a chamada abriu.
     pub execucao_id: Option<String>,
     /// Nome e versão da skill usada (`skills.*`).
@@ -536,6 +538,7 @@ impl Comuns {
                 })
                 .unwrap_or_default(),
             segundos_parado: d["segundos_parado"].as_f64(),
+            tokens: d["tokens"].as_u64(),
             execucao_id: texto("execucao_id"),
             skill: texto("nome").zip(texto("versao")),
         }
