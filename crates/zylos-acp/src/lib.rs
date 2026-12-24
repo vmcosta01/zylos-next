@@ -144,6 +144,8 @@ const AMBIENTE_BASICO: &[&str] = &[
     "JAVA_HOME",
     "GOPATH",
     "GOROOT",
+    // Onde a medição de cobertura grava: sem ela, o arquivo cai na pasta de trabalho do filho.
+    "LLVM_PROFILE_FILE",
 ];
 
 /// Um agente externo pode herdar esta variável? Só o básico do sistema e o que começa com um
@@ -190,6 +192,7 @@ mod testes_ambiente {
         let manter = ["agentex_".to_string(), String::new()];
         for n in [
             "Path",
+            "LLVM_PROFILE_FILE",
             "HOME",
             "lc_all",
             "ProgramFiles(x86)",
