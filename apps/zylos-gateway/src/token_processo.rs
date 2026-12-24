@@ -49,11 +49,12 @@ impl TokenProcesso {
     }
 }
 
-/// Rotas que respondem sem token: só a saúde (o desktop e o supervisor perguntam por ela).
+/// Rotas que respondem sem token: a saúde (o desktop e o supervisor perguntam por ela) e a
+/// moldura vazia dos apps (um `iframe` não manda cabeçalho).
 fn livre(path: &str) -> bool {
     matches!(
         path,
-        "/api/v1/health" | "/api/v1/cockpit/health" | "/health"
+        "/api/v1/health" | "/api/v1/cockpit/health" | "/health" | crate::moldura_app::CAMINHO
     )
 }
 

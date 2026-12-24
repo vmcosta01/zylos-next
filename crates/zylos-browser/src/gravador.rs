@@ -327,6 +327,91 @@ pub fn segredos_da_rotina(passos: &[Passo]) -> Vec<String> {
     v
 }
 
+/// Campos digitados que aceitam outro valor ao repetir: o rótulo, ou o seletor sem rótulo.
+pub fn campos_da_rotina(passos: &[Passo]) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for p in passos {
+        if let Passo::Digitar {
+            seletor,
+            rotulo,
+            segredo: None,
+            ..
+        } = p
+        {
+            let nome = if rotulo.trim().is_empty() {
+                seletor
+            } else {
+                rotulo
+            };
+            if !v.contains(nome) {
+                v.push(nome.clone());
+            }
+        }
+    }
+    v
+}
+
+/// Troca o que será digitado num campo (160), pelo nome de [`campos_da_rotina`]. A condição
+/// do passo que esperava o texto antigo passa a esperar o novo.
+pub fn trocar_valor(passos: &mut [Passo], campo: &str, novo: &str) -> Result<(), String> {
+    let campos = campos_da_rotina(passos);
+    let Some(certo) = campos
+        .iter()
+        .find(|c| c.trim().to_lowercase() == campo.trim().to_lowercase())
+    else {
+        return Err(if campos.is_empty() {
+            "esta rotina não tem campo digitado para trocar".into()
+        } else {
+            format!(
+                "a rotina não tem o campo \"{campo}\"; campos: {}",
+                campos.join(", ")
+            )
+        });
+    };
+    for p in passos {
+        if let Passo::Digitar {
+            seletor,
+            rotulo,
+            valor,
+            ate,
+            segredo: None,
+            ..
+        } = p
+        {
+            if rotulo != certo && !(rotulo.trim().is_empty() && seletor == certo) {
+                continue;
+            }
+            let antigo = valor.replace(novo.to_string());
+            match ate {
+                Some(Condicao::Valor { valor: v, .. } | Condicao::Texto { texto: v })
+                    if Some(&*v) == antigo.as_ref() =>
+                {
+                    *v = novo.to_string();
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Volta os textos digitados e as condições para os de `gravados`: o que se troca numa
+/// repetição não muda a rotina guardada.
+pub fn restaurar_valores(passos: &mut [Passo], gravados: &[Passo]) {
+    for (p, g) in passos.iter_mut().zip(gravados) {
+        if let (
+            Passo::Digitar { valor, ate, .. },
+            Passo::Digitar {
+                valor: v, ate: a, ..
+            },
+        ) = (p, g)
+        {
+            valor.clone_from(v);
+            ate.clone_from(a);
+        }
+    }
+}
+
 /// Grava a skill em `pasta`: `SKILL.md` com as instruções em linguagem simples e
 /// `passos.json` com os passos (sem nenhum segredo).
 pub fn escrever_skill(
@@ -640,6 +725,35 @@ async fn vale(aba: &Aba, cond: &Condicao, antes: &[String]) -> Resultado<bool> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// 160: a mesma rotina com outro texto, sem mudar o que ficou guardado.
+    #[test]
+    fn rotina_repete_com_outro_valor_e_guarda_o_original() {
+        let digitar = |rotulo: &str, valor: Option<&str>, segredo: Option<&str>| Passo::Digitar {
+            seletor: format!("#{}", rotulo.to_lowercase()),
+            rotulo: rotulo.into(),
+            alternativos: vec![],
+            ate: valor.map(|v| Condicao::Valor {
+                seletor: "#x".into(),
+                valor: v.into(),
+            }),
+            valor: valor.map(str::to_string),
+            segredo: segredo.map(str::to_string),
+        };
+        let gravados = vec![
+            digitar("Cidade", Some("Vitória"), None),
+            digitar("Senha", None, Some("senha")),
+        ];
+        assert_eq!(campos_da_rotina(&gravados), ["Cidade"]);
+        let mut passos = gravados.clone();
+        trocar_valor(&mut passos, "cidade", "Serra").unwrap();
+        assert_eq!(passos[0], digitar("Cidade", Some("Serra"), None));
+        assert_eq!(passos[1], gravados[1]);
+        let e = trocar_valor(&mut passos, "Senha", "x").unwrap_err();
+        assert!(e.contains("campos: Cidade"), "{e}");
+        restaurar_valores(&mut passos, &gravados);
+        assert_eq!(passos, gravados);
+    }
 
     #[test]
     fn senha_e_cpf_viram_segredo_e_texto_comum_fica() {
