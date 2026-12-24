@@ -217,10 +217,20 @@ fn conversa(conteudo: Value, ferramentas: Option<Value>, modelo: &Value) -> Valu
 /// Começo de `zylos_agente::duravel::NOTA_RETOMADA`.
 const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução";
 
+fn so_imagens_do_resultado(m: &Value) -> bool {
+    m["role"] == "user"
+        && m["content"]
+            .as_array()
+            .is_some_and(|ps| ps.iter().any(|p| p["type"] == "image_url"))
+}
+
 /// O que responder a um pedido de `/chat/completions`.
 pub fn responder(pedido: &Value) -> Resposta {
-    let vazio = Vec::new();
-    let msgs = pedido["messages"].as_array().unwrap_or(&vazio);
+    let mut msgs = pedido["messages"].as_array().cloned().unwrap_or_default();
+    // As imagens de um resultado chegam numa mensagem `user` logo depois da `tool`: são parte
+    // do resultado, não uma pergunta da pessoa.
+    msgs.dedup_by(|m, antes| antes["role"] == "tool" && so_imagens_do_resultado(m));
+    let msgs = msgs.as_slice();
     let modelo = pedido.get("model").cloned().unwrap_or_else(|| json!("m"));
     // O juiz de objetivo (F32.3) usa o mesmo modelo falso: responde o veredito em JSON. Sem isto,
     // o juiz sem veredito (CÓRTEX C3) recusaria toda conclusão.
@@ -446,6 +456,15 @@ mod tests {
             nome(responder(&passo("computador__capturar_tela", "Tela"))),
             "Escrevi no Bloco de Notas."
         );
+        // Focar devolve também a foto da janela, numa mensagem `user` à parte.
+        let mut com_foto = passo("computador__focar_janela", "Foquei");
+        com_foto["messages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"role": "user", "content": [
+            {"type": "text", "text": "Imagens do resultado de k3:"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]}));
+        assert_eq!(nome(responder(&com_foto)), "computador__digitar");
         assert!(
             nome(responder(&passo("computador__digitar", "negada: senha"))).starts_with("Parei")
         );

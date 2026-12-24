@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1089 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1100 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 793 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 804 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,11 +34,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (39)
 - [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (156)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
-- [Outros documentos](#outros-documentos) (23)
+- [Outros documentos](#outros-documentos) (26)
 
 ## Manifesto e regras do agente
 
@@ -562,15 +562,19 @@ README de cada pacote do workspace.
 - [Ações de família contenciosas](../crates/zylos-juridico/src/fichas/acoes-familia.md) · `crates/zylos-juridico/src/fichas/acoes-familia.md`
 - [Ações possessórias](../crates/zylos-juridico/src/fichas/acoes-possessorias.md) · `crates/zylos-juridico/src/fichas/acoes-possessorias.md`
 - [Acordo e homologação judicial](../crates/zylos-juridico/src/fichas/acordo-homologacao.md) · `crates/zylos-juridico/src/fichas/acordo-homologacao.md`
+- [Acordo de sócios](../crates/zylos-juridico/src/fichas/acordo-socios.md) · `crates/zylos-juridico/src/fichas/acordo-socios.md`
 - [Agravo de instrumento ou contraminuta](../crates/zylos-juridico/src/fichas/agravo-instrumento.md) · `crates/zylos-juridico/src/fichas/agravo-instrumento.md`
 - [Agravo interno](../crates/zylos-juridico/src/fichas/agravo-interno.md) · `crates/zylos-juridico/src/fichas/agravo-interno.md`
 - [Alegações finais ou memoriais](../crates/zylos-juridico/src/fichas/alegacoes-finais.md) · `crates/zylos-juridico/src/fichas/alegacoes-finais.md`
 - [Apelação ou contrarrazões](../crates/zylos-juridico/src/fichas/apelacao.md) · `crates/zylos-juridico/src/fichas/apelacao.md`
+- [Acordo de confidencialidade](../crates/zylos-juridico/src/fichas/confidencialidade.md) · `crates/zylos-juridico/src/fichas/confidencialidade.md`
 - [Consignação em pagamento](../crates/zylos-juridico/src/fichas/consignacao-pagamento.md) · `crates/zylos-juridico/src/fichas/consignacao-pagamento.md`
 - [Contestação](../crates/zylos-juridico/src/fichas/contestacao.md) · `crates/zylos-juridico/src/fichas/contestacao.md`
+- [Contrato social de limitada](../crates/zylos-juridico/src/fichas/contrato-social.md) · `crates/zylos-juridico/src/fichas/contrato-social.md`
 - [Cumprimento de sentença](../crates/zylos-juridico/src/fichas/cumprimento-sentenca.md) · `crates/zylos-juridico/src/fichas/cumprimento-sentenca.md`
 - [Demarcação e divisão de terras particulares](../crates/zylos-juridico/src/fichas/demarcacao-divisao.md) · `crates/zylos-juridico/src/fichas/demarcacao-divisao.md`
 - [Dissolução parcial de sociedade](../crates/zylos-juridico/src/fichas/dissolucao-parcial-sociedade.md) · `crates/zylos-juridico/src/fichas/dissolucao-parcial-sociedade.md`
+- [Divórcio](../crates/zylos-juridico/src/fichas/divorcio.md) · `crates/zylos-juridico/src/fichas/divorcio.md`
 - [Embargos de declaração](../crates/zylos-juridico/src/fichas/embargos-declaracao.md) · `crates/zylos-juridico/src/fichas/embargos-declaracao.md`
 - [Embargos de terceiro](../crates/zylos-juridico/src/fichas/embargos-terceiro.md) · `crates/zylos-juridico/src/fichas/embargos-terceiro.md`
 - [Especificação ou indicação de provas](../crates/zylos-juridico/src/fichas/especificacao-provas.md) · `crates/zylos-juridico/src/fichas/especificacao-provas.md`
@@ -578,6 +582,7 @@ README de cada pacote do workspace.
 - [Execução de título extrajudicial](../crates/zylos-juridico/src/fichas/execucao-titulo-extrajudicial.md) · `crates/zylos-juridico/src/fichas/execucao-titulo-extrajudicial.md`
 - [Exibição de documento ou coisa](../crates/zylos-juridico/src/fichas/exibicao-documento-coisa.md) · `crates/zylos-juridico/src/fichas/exibicao-documento-coisa.md`
 - [Ação de exigir contas](../crates/zylos-juridico/src/fichas/exigir-contas.md) · `crates/zylos-juridico/src/fichas/exigir-contas.md`
+- [Guarda e convivência](../crates/zylos-juridico/src/fichas/guarda.md) · `crates/zylos-juridico/src/fichas/guarda.md`
 - [Habilitação e impugnação de crédito](../crates/zylos-juridico/src/fichas/habilitacao-impugnacao-credito.md) · `crates/zylos-juridico/src/fichas/habilitacao-impugnacao-credito.md`
 - [Homologação do penhor legal](../crates/zylos-juridico/src/fichas/homologacao-penhor-legal.md) · `crates/zylos-juridico/src/fichas/homologacao-penhor-legal.md`
 - [Incidente de desconsideração da personalidade jurídica](../crates/zylos-juridico/src/fichas/incidente-desconsideracao-personalidade-juridica.md) · `crates/zylos-juridico/src/fichas/incidente-desconsideracao-personalidade-juridica.md`
@@ -586,7 +591,10 @@ README de cada pacote do workspace.
 - [Liquidação de sentença](../crates/zylos-juridico/src/fichas/liquidacao-sentenca.md) · `crates/zylos-juridico/src/fichas/liquidacao-sentenca.md`
 - [Manifestação processual genérica](../crates/zylos-juridico/src/fichas/manifestacao-generica.md) · `crates/zylos-juridico/src/fichas/manifestacao-generica.md`
 - [Oposição](../crates/zylos-juridico/src/fichas/oposicao.md) · `crates/zylos-juridico/src/fichas/oposicao.md`
+- [Partilha de bens do casal](../crates/zylos-juridico/src/fichas/partilha.md) · `crates/zylos-juridico/src/fichas/partilha.md`
+- [Pensão alimentícia](../crates/zylos-juridico/src/fichas/pensao.md) · `crates/zylos-juridico/src/fichas/pensao.md`
 - [Petição inicial](../crates/zylos-juridico/src/fichas/peticao-inicial.md) · `crates/zylos-juridico/src/fichas/peticao-inicial.md`
+- [Contrato de prestação de serviços](../crates/zylos-juridico/src/fichas/prestacao-servicos.md) · `crates/zylos-juridico/src/fichas/prestacao-servicos.md`
 - [Produção antecipada da prova](../crates/zylos-juridico/src/fichas/producao-antecipada-prova.md) · `crates/zylos-juridico/src/fichas/producao-antecipada-prova.md`
 - [Prova pericial](../crates/zylos-juridico/src/fichas/prova-pericial.md) · `crates/zylos-juridico/src/fichas/prova-pericial.md`
 - [Recurso especial e recurso extraordinário](../crates/zylos-juridico/src/fichas/recurso-especial-extraordinario.md) · `crates/zylos-juridico/src/fichas/recurso-especial-extraordinario.md`
@@ -1213,8 +1221,11 @@ Arquivos que ainda não têm seção própria.
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
+- [F81.1: gabarito do Qwen4 em Rust (Fase 1 do plano)](motor-local/f81-1-tarefas.md) · `docs/motor-local/f81-1-tarefas.md`
+- [F81.2 e F81.3: alarmes do motor (Fase 2 do plano do nosso Qwen4)](motor-local/f81-2-3-tarefas.md) · `docs/motor-local/f81-2-3-tarefas.md`
+- [Fase 0 do plano do Qwen4: a conta de memória (23/12/2026)](motor-local/fase0-conta-memoria.md) · `docs/motor-local/fase0-conta-memoria.md`
 - [Medições da 68.2: a régua (llama.cpp) no PC do projeto](motor-local/medicoes-68-2.md) · `docs/motor-local/medicoes-68-2.md`
+- [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
-- [526.md](trackrecord.d/526.md) · `docs/trackrecord.d/526.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

@@ -160,4 +160,24 @@ async fn pagina_de_teste_pede_confirmacao_pelo_campo() {
     ] {
         assert_eq!(pede(acao, a.clone()).await, None, "{acao} {a}");
     }
+    // F78.7: só o que vai em campo de senha, cartão ou código é escondido da execução gravada.
+    for (seletor, secreto) in [
+        ("#pw", true),
+        ("#num", true),
+        ("#otp", true),
+        ("#busca", false),
+    ] {
+        let a = json!({"seletor": seletor, "texto": "segredo"});
+        let v = f("digitar").valor_secreto("ex-6514", &a).await;
+        assert_eq!(v.as_deref(), secreto.then_some("segredo"), "{seletor}");
+    }
+    assert_eq!(
+        f("clicar")
+            .valor_secreto("ex-6514", &json!({"seletor": "#pagar"}))
+            .await,
+        None
+    );
+    // Escondido, o valor não volta a ser digitado como se fosse a senha.
+    let a = json!({"seletor": "#pw", "texto": zylos_ferramentas::VALOR_ESCONDIDO});
+    assert!(f("digitar").executar(a, &ctx).await.is_err());
 }

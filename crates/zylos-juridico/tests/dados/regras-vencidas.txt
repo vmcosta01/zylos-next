@@ -100,3 +100,4 @@ V|publicacao-diario-oficial|As companhias publicizam seus atos no Diário Oficia
 V|publicacao-diario-oficial|Meu professor disse que a companhia publica no Diário Oficial.
 C|publicacao-diario-oficial|As companhias publicizam seus atos em jornal de grande circulação e na internet.
 C|publicacao-diario-oficial|A companhia pode publicar seus atos em jornal de grande circulação e na internet.
+C|separacao-previa|O pedido não pede separação prévia nem prazo de um ou dois anos como condição do divórcio.

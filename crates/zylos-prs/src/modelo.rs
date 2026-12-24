@@ -60,6 +60,8 @@ pub struct Pr {
 #[serde(rename_all = "snake_case")]
 pub enum EstadoCheck {
     Rodando,
+    /// Na fila, nenhum runner pegou (79.2).
+    NaFila,
     Verde,
     Vermelho,
     Cancelado,
@@ -125,7 +127,10 @@ pub fn situacao(checks: &[Check]) -> SituacaoCi {
     }) {
         return SituacaoCi::Vermelho;
     }
-    if contam.iter().any(|c| c.estado == EstadoCheck::Rodando) {
+    if contam
+        .iter()
+        .any(|c| matches!(c.estado, EstadoCheck::Rodando | EstadoCheck::NaFila))
+    {
         return SituacaoCi::Rodando;
     }
     SituacaoCi::Verde

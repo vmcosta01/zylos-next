@@ -390,15 +390,20 @@ mod tests {
     #[test]
     fn test_duration_is_sub_millisecond() {
         let g = Guardrail::new();
-        // Run multiple checks to get a sense of timing
-        for _ in 0..100 {
-            let result = g.check("Normal agent output with sufficient content.", "success");
-            assert!(
-                result.duration_us < 1000,
-                "Check took {}µs, expected <1000µs",
-                result.duration_us
-            );
-        }
+        let mut duracoes: Vec<u64> = (0..100)
+            .map(|_| {
+                g.check("Normal agent output with sufficient content.", "success")
+                    .duration_us
+            })
+            .collect();
+        duracoes.sort_unstable();
+        // A mediana, e não o pior caso: numa máquina ocupada, o sistema pode parar o teste no meio
+        // de uma das medidas.
+        let mediana = duracoes[duracoes.len() / 2];
+        assert!(
+            mediana < 1000,
+            "median check took {mediana}µs, expected <1000µs"
+        );
     }
 
     #[test]

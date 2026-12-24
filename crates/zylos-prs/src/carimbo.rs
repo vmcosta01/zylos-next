@@ -8,6 +8,7 @@
 
 /// Seção do CHANGELOG que recebe as entradas até a próxima versão.
 const NAO_LANCADO: &str = "## [Não lançado]";
+
 /// Prefixo dos ramos de carimbo.
 const PREFIXO_RAMO: &str = "zylos/carimbo/";
 
@@ -99,6 +100,14 @@ pub fn changelog_com(changelog: &str, entradas: &[(u64, String)]) -> String {
     let mut saida = linhas.join("\n");
     saida.push('\n');
     saida
+}
+
+/// Se o caminho é coberto pela lista de carimbo: igual a um item, ou dentro de um item
+/// terminado em `/` (pasta inteira).
+pub fn arquivo_de_carimbo(caminho: &str, lista: &[String]) -> bool {
+    lista
+        .iter()
+        .any(|c| caminho == c || (c.ends_with('/') && caminho.starts_with(c.as_str())))
 }
 
 /// Ramo do PR de carimbo, preso ao master depois do lote.
