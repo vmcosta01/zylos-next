@@ -418,8 +418,9 @@ impl Ponte {
         // F34.15a: "aprovar nesta execução" vale para a mesma ferramenta na mesma conversa.
         let chave = Self::chave_sessao(e, chamadas, cat);
         if let Some(chave) = &chave {
-            if self.liberacao_valida(chave, Instant::now()) {
-                if store
+            // Falhou ao gravar: segue pendente, como se não houvesse liberação.
+            if self.liberacao_valida(chave, Instant::now())
+                && store
                     .decide(
                         &id,
                         ApprovalDecision::AllowOnce,
@@ -427,10 +428,8 @@ impl Ponte {
                     )
                     .await
                     .is_ok()
-                {
-                    return Ok(Aberto::AprovadoPorRegra(id));
-                }
-                // Falhou: segue pendente, como se não houvesse liberação.
+            {
+                return Ok(Aberto::AprovadoPorRegra(id));
             }
         }
         // Liga o pedido à execução sob a mesma trava de `decidido_na_execucao`: ou a
