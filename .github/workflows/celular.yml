@@ -59,6 +59,14 @@ jobs:
         run: |
           command -v trunk || cargo install trunk --version 0.22.2 --locked
           command -v cargo-tauri || cargo install tauri-cli --version 2.13.1 --locked
+      # O repositório do Maven recusa (429) quando muitos trabalhos baixam tudo de novo.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-celular-${{ hashFiles('apps/zylos-celular/plugin-acessibilidade/android/build.gradle.kts', 'Cargo.lock') }}
+          restore-keys: gradle-celular-
       - name: Projeto Android
         working-directory: apps/zylos-celular/src-tauri
         run: |
@@ -70,6 +78,13 @@ jobs:
       - name: Compilar
         working-directory: apps/zylos-celular/src-tauri
         run: cargo tauri android build --ci --debug --apk --target ${{ matrix.alvo }}
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.ref == 'refs/heads/master' && matrix.alvo == 'x86_64'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-celular-${{ hashFiles('apps/zylos-celular/plugin-acessibilidade/android/build.gradle.kts', 'Cargo.lock') }}
       - name: Juntar o APK
         run: |
           mkdir -p saida
