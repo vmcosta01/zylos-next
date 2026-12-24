@@ -39,6 +39,7 @@ use zylos_empresa::projeto::{
     Prioridade, MEMORIA_DO_COORDENADOR,
 };
 use zylos_empresa::projeto::{foto_pr, PrConversa};
+use zylos_empresa::versao::{self, ErroEscrita, Esperada};
 use zylos_empresa::worktree::WorktreeConversa;
 use zylos_empresa::{Empresa, Loja, Situacao, Tarefa, TarefaNova};
 use zylos_ferramentas::repositorio::OpcoesGithub;
@@ -81,6 +82,8 @@ pub struct Coordenacao {
     /// Conversas travadas já avisadas ao coordenador (`tenant␟projeto␟id` -> marca), para
     /// avisar uma vez por travamento.
     travadas: DashMap<String, String>,
+    /// Cutucões já feitos por lugar (`tenant␟projeto␟chat` ou `tenant␟projeto␟id`).
+    cutucados: DashMap<String, zylos_empresa::estagnacao::Cutucao>,
     /// PRs sendo olhados agora (`tenant␟projeto␟conversa`), para não olhar duas vezes.
     olhando_pr: DashMap<String, ()>,
     /// Conversas cuja execução está nascendo agora (`tenant␟projeto␟id`): voltar a um passo e
@@ -530,6 +533,85 @@ pub(crate) fn projetos_esperando(st: &ExecucoesState, quem: &Identidade) -> Vec<
                 .then(|| json!({"nome": e.nome, "precisa_de_voce": voce, "cartoes": cartoes}))
         })
         .collect()
+}
+
+/// Cutuca o coordenador quando uma mensagem fica sem resposta: no chat principal, quem
+/// responde é ele; nas conversas `Fazendo` sem execução esperando pessoa, quem responde
+/// é o agente dela. Só mensagens das últimas 24 h.
+fn sem_resposta(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    use zylos_empresa::estagnacao::{cutucar, sem_resposta as sem_resposta_pura};
+    let mut n = 0;
+    let chat = loja.chat(nome, None);
+    if let Some(s) = sem_resposta_pura(&chat, None, agora) {
+        let chave = chave(&quem.tenant, nome);
+        let ocupado = st
+            .areas
+            .empresas
+            .coordenacao
+            .filas
+            .get(&chave)
+            .is_some_and(|f| f.rodando.load(Ordering::SeqCst));
+        if let Some(novo) = cutucar(&s, ocupado, ultimo_cutucado(st, &chave).as_ref(), agora) {
+            st.areas.empresas.coordenacao.cutucados.insert(chave, novo);
+            acordar(
+                st,
+                quem,
+                nome,
+                format!(
+                    "A mensagem #{} do chat está sem resposta há {} min e nada está rodando. Responda agora, ou reaja a ela se não pede resposta.",
+                    s.mensagem,
+                    s.ha_s / 60
+                ),
+            );
+            n += 1;
+        }
+    }
+    for t in loja.quadro(nome).tarefas {
+        if t.situacao != Situacao::Fazendo || esperando_pessoa(st, &t) {
+            continue;
+        }
+        let Some(s) = sem_resposta_pura(&chat, Some(t.id), agora) else {
+            continue;
+        };
+        let chave = format!("{}\u{1f}{nome}\u{1f}{}", quem.tenant, t.id);
+        let ocupado = t
+            .execucao_id
+            .as_ref()
+            .and_then(|id| st.execucoes.get(id).map(|e| e.value().clone()))
+            .is_some_and(|e| e.execucao.lock().ok().is_some_and(|x| !x.estado.terminou()));
+        if let Some(novo) = cutucar(&s, ocupado, ultimo_cutucado(st, &chave).as_ref(), agora) {
+            st.areas.empresas.coordenacao.cutucados.insert(chave, novo);
+            acordar(
+                st,
+                quem,
+                nome,
+                format!(
+                    "A mensagem #{} na conversa #{} ({}) está sem resposta há {} min. Leia a conversa e responda ou oriente (projeto.mensagem_conversa).",
+                    s.mensagem,
+                    t.id,
+                    t.titulo,
+                    s.ha_s / 60
+                ),
+            );
+            n += 1;
+        }
+    }
+    n
+}
+
+fn ultimo_cutucado(st: &ExecucoesState, chave: &str) -> Option<zylos_empresa::estagnacao::Cutucao> {
+    st.areas
+        .empresas
+        .coordenacao
+        .cutucados
+        .get(chave)
+        .map(|c| c.value().clone())
 }
 
 fn esperando_pessoa(st: &ExecucoesState, t: &Tarefa) -> bool {
@@ -1991,6 +2073,7 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             };
             n += lembretes(st, &loja, &quem, &e.nome, agora).await;
             n += travadas(st, &loja, &quem, &e.nome, agora);
+            n += sem_resposta(st, &loja, &quem, &e.nome, agora);
             n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
             n += checkins(st, &loja, &quem, &e.nome, agora).await;
@@ -2782,12 +2865,14 @@ fn def_memoria_gravar() -> DefFerramenta {
     (
         Acao::MemoriaGravar,
         "projeto.memoria.gravar",
-        "Grava (substitui) um assunto da memória do projeto, em markdown, até 4 KB. Um arquivo por assunto (ex.: preferencias, deploy). Guarde o que uma conversa futura precisaria perguntar de novo. Grave na hora, quando aprender; não espere o fim.",
+        "Grava (substitui) um assunto da memória do projeto, em markdown, até 4 KB. Um arquivo por assunto (ex.: preferencias, deploy). Guarde o que uma conversa futura precisaria perguntar de novo. Grave na hora, quando aprender; não espere o fim. Informe `versao` lida em projeto.memoria.ler (ou \"nova\" se o assunto não existe); com `secao`, `versao` é a da seção e `texto` é o trecho novo, com o título.",
         json!({
             "type": "object",
             "properties": {
                 "assunto": {"type": "string", "minLength": 1, "maxLength": 64},
-                "texto": {"type": "string", "minLength": 1, "maxLength": 4096}
+                "texto": {"type": "string", "minLength": 1, "maxLength": 4096},
+                "versao": {"type": "string", "minLength": 1, "maxLength": 64},
+                "secao": {"type": "string", "minLength": 1, "maxLength": 64}
             },
             "required": ["assunto", "texto"],
             "additionalProperties": false
@@ -3786,7 +3871,7 @@ impl FerramentaProjeto {
                 match a["assunto"].as_str().filter(|s| !s.is_empty()) {
                     Some(x) => loja
                         .ler_memoria(&p.nome, x)
-                        .map(Saida::texto)
+                        .map(|t| Saida::texto(versao::com_rodape(&t)))
                         .ok_or_else(|| ErroFerramenta::falhou(format!("não há memória sobre {x}"))),
                     None => {
                         let notas = loja.memoria(&p.nome);
@@ -3803,9 +3888,33 @@ impl FerramentaProjeto {
             }
             Acao::MemoriaGravar => {
                 let assunto = texto_arg(&a, "assunto");
-                p.loja()
-                    .gravar_memoria(&p.nome, assunto, texto_arg(&a, "texto"))
-                    .map_err(ErroFerramenta::falhou)?;
+                let texto = versao::sem_rodape(texto_arg(&a, "texto"));
+                let versao = a["versao"].as_str().filter(|s| !s.is_empty());
+                let secao = a["secao"].as_str().filter(|s| !s.is_empty());
+                let loja = p.loja();
+                let nova = match secao {
+                    Some(titulo) => {
+                        let versao = versao.ok_or_else(|| {
+                            ErroFerramenta::ArgumentosInvalidos(
+                                "com `secao`, `versao` é obrigatória".to_string(),
+                            )
+                        })?;
+                        loja.editar_secao_memoria(&p.nome, assunto, titulo, versao, texto)
+                    }
+                    None => {
+                        // Sem versão só cria: por cima de outro texto, precisa ter lido antes.
+                        let esperada = Esperada::de_texto(versao.or(Some("nova")));
+                        match loja.gravar_memoria_se(&p.nome, assunto, texto, &esperada) {
+                            Err(ErroEscrita::Conflito { atual: Some(atual) })
+                                if atual.trim() == texto.trim() =>
+                            {
+                                Ok(versao::de(&atual))
+                            }
+                            r => r,
+                        }
+                    }
+                }
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
                 publicar(
                     &p.st,
                     &p.quem.tenant,
@@ -3813,7 +3922,9 @@ impl FerramentaProjeto {
                     "memoria",
                     json!({"assunto": assunto}),
                 );
-                Ok(Saida::texto(format!("Memória \"{assunto}\" gravada.")))
+                Ok(Saida::texto(format!(
+                    "Memória \"{assunto}\" gravada. Versão: {nova}."
+                )))
             }
             Acao::Lembrete => {
                 let id = conversa_de(&a)?;

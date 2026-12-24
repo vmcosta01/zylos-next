@@ -625,10 +625,11 @@ ferramenta!(
         "type": "object",
         "properties": {
             "padrao": {"type": "string", "minLength": 1},
-            "regex": {"type": "boolean"},
-            "caminho": {"type": "string"}
-        },
-        "required": ["padrao"],
+        "regex": {"type": "boolean"},
+        "caminho": {"type": "string"},
+        "pular": {"type": "integer", "minimum": 0}
+    },
+    "required": ["padrao"],
         "additionalProperties": false
     }),
     Efeito::Leitura
@@ -641,6 +642,9 @@ impl Ferramenta for Procurar {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let base = caminho_arg(&a);
+        let pular = a.get("pular").and_then(Value::as_u64).unwrap_or(0) as usize;
+        // Um a mais que a página: diz se há mais sem contar tudo.
+        let teto = pular.saturating_add(MAX_ACHADOS + 1);
         let padrao = a["padrao"].as_str().unwrap_or("");
         let re = if a.get("regex").and_then(Value::as_bool).unwrap_or(false) {
             regex::Regex::new(padrao)
@@ -648,8 +652,8 @@ impl Ferramenta for Procurar {
             regex::Regex::new(&regex::escape(padrao))
         }
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("regex inválida: {e}")))?;
-        let resultados = if let Some(arm) = &ctx.armazem {
-            arm.procurar(base, &re, MAX_ACHADOS)?
+        let mut resultados = if let Some(arm) = &ctx.armazem {
+            arm.procurar(base, &re, teto)?
         } else {
             let raiz = raiz(ctx)?;
             let base_path = resolver(&raiz, base)?;
@@ -678,7 +682,7 @@ impl Ferramenta for Procurar {
                             linha: i + 1,
                             trecho,
                         });
-                        if v.len() >= MAX_ACHADOS {
+                        if v.len() >= teto {
                             break 'fora;
                         }
                     }
@@ -686,16 +690,28 @@ impl Ferramenta for Procurar {
             }
             v
         };
+        resultados.drain(..pular.min(resultados.len()));
+        let ha_mais = resultados.len() > MAX_ACHADOS;
+        resultados.truncate(MAX_ACHADOS);
         let n = resultados.len();
-        let texto = if resultados.is_empty() {
-            "nada encontrado".to_string()
-        } else {
-            resultados
+        let mut texto = match (n, pular) {
+            (0, 0) => "nada encontrado".to_string(),
+            (0, _) => format!("nada depois dos primeiros {pular} resultados"),
+            _ => resultados
                 .iter()
                 .map(|a| format!("{}:{}: {}", a.caminho, a.linha, a.trecho))
                 .collect::<Vec<_>>()
-                .join("\n")
+                .join("\n"),
         };
+        if ha_mais {
+            let mut proxima = a.clone();
+            proxima["pular"] = json!(pular + n);
+            texto.push_str(&format!(
+                "\n[AMOSTRA: resultados {} a {}; há mais. Continue com arquivos.procurar {proxima}]",
+                pular + 1,
+                pular + n
+            ));
+        }
         Ok(Saida::texto(texto).com_dados(json!({"achados": n})))
     }
 }

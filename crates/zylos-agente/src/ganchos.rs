@@ -163,29 +163,18 @@ pub fn texto_bloqueio(motivo: &str) -> String {
 /// Junta a decisão da governança com o resultado dos ganchos. Bloqueio da governança vence;
 /// gancho só aperta (bloqueia ou pede aprovação), nunca libera.
 pub fn combinar(d: Decisao, r: &Resultado) -> Decisao {
-    if matches!(d.veredito, Veredito::Bloquear { .. }) {
-        return d;
-    }
-    if let Some(m) = &r.bloquear {
-        return Decisao {
-            veredito: Veredito::Bloquear {
-                motivo: format!("{PREFIXO_BLOQUEIO} {m}"),
-            },
-            ..d
-        };
-    }
-    if r.pedir_aprovacao.is_empty() {
-        return d;
-    }
-    let mut motivos = match d.veredito {
-        Veredito::ExigirAprovacao { motivos } => motivos,
-        _ => Vec::new(),
+    let p = crate::permissao::juntar([
+        crate::permissao::de_veredito(&d.veredito),
+        crate::permissao::de_ganchos(r),
+    ]);
+    let veredito = match p {
+        crate::permissao::Permissao::Negada { motivo } => Veredito::Bloquear { motivo },
+        crate::permissao::Permissao::Perguntar { motivos } => Veredito::ExigirAprovacao { motivos },
+        crate::permissao::Permissao::Permitida { .. } | crate::permissao::Permissao::SemRegra => {
+            d.veredito
+        }
     };
-    motivos.extend(r.pedir_aprovacao.iter().cloned());
-    Decisao {
-        veredito: Veredito::ExigirAprovacao { motivos },
-        ..d
-    }
+    Decisao { veredito, ..d }
 }
 
 /// Defesa fixa (não depende de configuração): o agente não escreve nas aprovações dos

@@ -895,6 +895,11 @@ impl Precificador for PrecosDoOperador {
 /// com `Arc` o ciclo nunca solta a execução (achado pelo detector da F62.12).
 struct Espelho(Arc<Mutex<Option<std::sync::Weak<Entrada>>>>);
 
+/// Execução terminada não muda mais de estado (75.8): evento atrasado não a reabre.
+fn selada(guardada: &Execucao, nova: &Execucao) -> bool {
+    guardada.estado.terminou() && guardada.estado != nova.estado
+}
+
 #[async_trait]
 impl Observador for Espelho {
     async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
@@ -905,9 +910,20 @@ impl Observador for Espelho {
             .and_then(|g| g.as_ref().and_then(std::sync::Weak::upgrade));
         if let Some(entrada) = alvo {
             // Estado antes dos eventos: quem vê o fim no SSE já acha a execução terminada.
-            if let Ok(mut g) = entrada.execucao.lock() {
-                *g = e.clone();
+            let mut g = match entrada.execucao.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            if selada(&g, e) {
+                tracing::warn!(
+                    execucao_id = %e.id,
+                    estado = ?e.estado,
+                    "evento de execução já selada ignorado"
+                );
+                return;
             }
+            *g = e.clone();
+            drop(g);
             let novos = entrada
                 .tradutor
                 .lock()
@@ -1171,7 +1187,10 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             Some((e, parado)) => zylos_agente::subagentes::Delegado {
                 execucao_id: e.id.clone(),
                 estado: e.estado,
-                resposta: e.resposta.clone(),
+                resposta: e
+                    .resposta
+                    .clone()
+                    .or_else(|| zylos_agente::subagentes::parcial_de(&e)),
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
                 fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
@@ -1864,6 +1883,19 @@ fn politicas_do_bot(
         ));
     }
     camadas.push((Camada::Bot, pasta_bots.join(bot).join("politicas.toml")));
+    let registro = casa.join(zylos_pensar::presenca::ARQUIVO);
+    // 75.11: regra que sumiu de um arquivo não passa calada.
+    for (_, caminho) in &camadas {
+        zylos_pensar::presenca::conferir(
+            &registro,
+            caminho,
+            zylos_pensar::presenca::Tipo::Politica,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let bot_toml = pasta_bots.join(bot).join("bot.toml");
+    zylos_pensar::presenca::conferir(&registro, &bot_toml, zylos_pensar::presenca::Tipo::Bot)
+        .map_err(|e| e.to_string())?;
     Politicas::carregar(&camadas).map_err(|e| e.to_string())
 }
 
@@ -5666,6 +5698,20 @@ mod tests {
         let s = r.status();
         let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
         (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    #[test]
+    fn execucao_terminada_nao_muda_de_estado() {
+        let com = |estado| {
+            let pedido = json!({"bot": "b", "sistema": "", "tarefa": "t"});
+            let mut e = Execucao::nova(serde_json::from_value(pedido).unwrap());
+            e.estado = estado;
+            e
+        };
+        use EstadoExecucao::{Cancelada, Concluida, Rodando};
+        assert!(selada(&com(Cancelada), &com(Concluida)));
+        assert!(!selada(&com(Rodando), &com(Concluida)));
+        assert!(!selada(&com(Cancelada), &com(Cancelada)));
     }
 
     /// Aceite de 23/12 (37.4): trocar o modo logo que a tarefa aparece parada respondia 200, e a

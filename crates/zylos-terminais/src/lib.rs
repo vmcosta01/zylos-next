@@ -6,6 +6,7 @@
 //! vivos; o estado de cada um sai de um `Manifesto` de padrões.
 
 pub mod estado;
+mod firme;
 mod saida;
 pub mod terminal;
 
@@ -73,6 +74,12 @@ impl Gerente {
     /// Info de todos os terminais, na ordem de criação.
     pub fn listar(&self) -> Vec<Info> {
         self.lista().iter().map(|(_, t)| t.info()).collect()
+    }
+
+    /// Marca o fim do terminal como visto; sem terminal ou sem fim, Err.
+    pub fn marcar_visto(&self, id: &str) -> Result<(), String> {
+        let t = self.pegar(id).ok_or_else(|| format!("sem terminal {id}"))?;
+        t.marcar_visto()
     }
 
     /// O terminal com esse id, se ainda está vivo.

@@ -23,6 +23,7 @@ pub mod conselho;
 pub mod conselho_formato;
 pub mod duplicado;
 pub mod enxame;
+pub mod estagnacao;
 pub mod ordens;
 pub mod papeis;
 pub mod pendencias;
@@ -33,6 +34,7 @@ pub mod questionario;
 pub mod recados;
 pub mod registro;
 pub mod relatorio;
+pub mod versao;
 pub mod worktree;
 
 use std::collections::{HashMap, HashSet};
@@ -658,9 +660,7 @@ fn gravar(p: &Path, conteudo: &[u8]) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, conteudo)?;
-    std::fs::rename(tmp, p)
+    zylos_pensar::escrita_segura::gravar_atomico(p, conteudo, 5).map_err(std::io::Error::other)
 }
 
 impl Loja {

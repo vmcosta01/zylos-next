@@ -19300,6 +19300,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "toml 0.8.23",
@@ -19957,6 +19958,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "url",
+ "uuid",
  "zylos-egress",
  "zylos-modelo-falso",
 ]

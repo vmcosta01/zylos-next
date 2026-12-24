@@ -1,6 +1,7 @@
 //! Um PTY vivo: o programa roda dentro, a saída fica guardada e o estado vem do manifesto.
 
 use crate::estado::{Detector, Estado, Manifesto};
+use crate::firme::Firme;
 use crate::saida::Saida;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
@@ -34,6 +35,7 @@ pub struct Info {
     pub fim: u64,
     pub codigo_saida: Option<i32>,
     pub criado_em_s: u64,
+    pub visto: bool,
 }
 
 /// Um terminal vivo: PTY, filho rodando e saída acumulada.
@@ -44,6 +46,8 @@ pub struct Terminal {
     manifesto: String,
     detector: Detector,
     criado_em_s: u64,
+    firme: Mutex<Firme>,
+    visto: AtomicBool,
     saida: Arc<Mutex<Saida>>,
     ultimo: Arc<Mutex<Instant>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
@@ -141,6 +145,8 @@ impl Terminal {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
+            firme: Mutex::new(Firme::novo(Estado::Ocioso)),
+            visto: AtomicBool::new(false),
             saida,
             ultimo,
             master: Mutex::new(par.master),
@@ -196,18 +202,34 @@ impl Terminal {
             .unwrap_or_else(|e| e.into_inner())
             .elapsed()
             .as_secs();
+        let visto_bruto =
+            self.detector
+                .estado(&cauda, parado_s, self.terminou.load(Ordering::SeqCst));
+        let estado = self
+            .firme
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .observar(visto_bruto, Instant::now());
         Info {
             id: self.id.clone(),
             programa: self.programa.clone(),
             pasta: self.pasta.clone(),
             manifesto: self.manifesto.clone(),
-            estado: self
-                .detector
-                .estado(&cauda, parado_s, self.terminou.load(Ordering::SeqCst)),
+            estado,
             fim,
             codigo_saida: *self.codigo.lock().unwrap_or_else(|e| e.into_inner()),
             criado_em_s: self.criado_em_s,
+            visto: self.visto.load(Ordering::SeqCst),
         }
+    }
+
+    /// Marca o fim como visto, só quando o programa já terminou.
+    pub fn marcar_visto(&self) -> Result<(), String> {
+        if !self.terminou.load(Ordering::SeqCst) {
+            return Err(format!("terminal {} ainda não terminou", self.id));
+        }
+        self.visto.store(true, Ordering::SeqCst);
+        Ok(())
     }
 
     /// Mata o programa do terminal sem fechar o PTY nesta thread.

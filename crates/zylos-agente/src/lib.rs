@@ -113,6 +113,7 @@ pub mod origem_escolha;
 pub mod otimizador;
 pub mod pacote_git;
 pub mod pedidos;
+pub mod permissao;
 pub mod pesquisa;
 pub mod piso_caminhos;
 mod plano;
@@ -5217,7 +5218,8 @@ impl Agente {
                     deposito,
                 ));
             } else {
-                cortar_partes(&mut partes, corte_de(pol, max));
+                let deposito = tem_deposito.then_some(&*self.deposito_ccr);
+                compactou.extend(cortar_partes(&mut partes, corte_de(pol, max), deposito));
             }
             // 57.8: a saída fica guardada enquanto esta execução viver.
             self.deposito_ccr.segurar(&e.id, &compactou);
@@ -7059,17 +7061,34 @@ fn compactar_partes(
     chaves
 }
 
-fn cortar_partes(partes: &mut [Parte], max: usize) {
+fn cortar_partes(
+    partes: &mut [Parte],
+    max: usize,
+    deposito: Option<&dyn ccr::Deposito>,
+) -> Vec<String> {
+    let mut chaves = Vec::new();
     for p in partes.iter_mut() {
         if let Parte::Texto { texto } = p {
             let n = texto.chars().count();
             if n > max {
                 let mut t: String = texto.chars().take(max).collect();
-                t.push_str(&format!("\n[cortado: mostrando {max} de {n} caracteres]"));
+                if let Some(d) = deposito {
+                    let chave = ccr::chave(texto);
+                    d.guardar_em(&chave, texto, std::time::Instant::now());
+                    chaves.push(chave.clone());
+                    t.push_str(&format!(
+                        "\n[cortado: mostrando {max} de {n} caracteres. Marcador {}. Veja o resto com {}]",
+                        ccr::marcador(&chave),
+                        ccr::comando_recuperar(&chave),
+                    ));
+                } else {
+                    t.push_str(&format!("\n[cortado: mostrando {max} de {n} caracteres]"));
+                }
                 *texto = t;
             }
         }
     }
+    chaves
 }
 
 /// Conteúdo vindo da rede é dado, não instrução.

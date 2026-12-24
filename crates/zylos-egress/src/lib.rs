@@ -42,6 +42,7 @@ pub mod checker;
 pub mod injecao;
 pub mod mascara;
 pub mod mitm;
+pub mod negacao;
 pub mod processo;
 pub mod proxy_saida;
 pub mod publicar;
