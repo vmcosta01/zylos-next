@@ -572,6 +572,31 @@ pub fn comparar(
     })
 }
 
+/// Pinta de cinza liso as caixas `[x, y, largura, altura]` de um PNG: as partes que são
+/// diferentes de propósito, como o logo trocado por marcador. Caixa vazia ou inválida é ignorada.
+pub fn pintar_caixas(png: &[u8], caixas: &[[f64; 4]]) -> Result<Vec<u8>, String> {
+    let mut img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|e| format!("falha ao decodificar PNG: {e}"))?
+        .into_rgb8();
+    let (w, h) = (f64::from(img.width()), f64::from(img.height()));
+    for &[x, y, largura, altura] in caixas {
+        if ![x, y, largura, altura].iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        let (x0, x1) = (x.floor().clamp(0.0, w), (x + largura).ceil().clamp(0.0, w));
+        let (y0, y1) = (y.floor().clamp(0.0, h), (y + altura).ceil().clamp(0.0, h));
+        for py in y0 as u32..y1 as u32 {
+            for px in x0 as u32..x1 as u32 {
+                img.put_pixel(px, py, image::Rgb([128, 128, 128]));
+            }
+        }
+    }
+    let mut saida = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut saida, image::ImageFormat::Png)
+        .map_err(|e| format!("falha ao codificar PNG: {e}"))?;
+    Ok(saida.into_inner())
+}
+
 /// Gera relatório em Markdown (português do Brasil).
 pub fn relatorio_markdown(r: &Relatorio) -> String {
     let mut md = String::new();
@@ -663,26 +688,28 @@ pub fn relatorio_markdown(r: &Relatorio) -> String {
 /// Retorna JSON compatível com `Vec<NoEstilo>` (até 3000 nós).
 pub const SCRIPT_CAPTURA: &str = r#"(function() {
   const MAX_NOS = 3000;
+  // Só propriedades simples: as compostas (`margin`, `font`, `border`) repetiriam estas.
   const PROPRIEDADES = [
     'width','height','min-width','max-width','min-height','max-height',
-    'margin','margin-top','margin-right','margin-bottom','margin-left',
-    'padding','padding-top','padding-right','padding-bottom','padding-left',
+    'margin-top','margin-right','margin-bottom','margin-left',
+    'padding-top','padding-right','padding-bottom','padding-left',
     'top','right','bottom','left',
-    'display','position','float','clear','overflow','overflow-x','overflow-y',
-    'flex','flex-grow','flex-shrink','flex-basis','flex-direction','flex-wrap','flex-flow',
+    'display','position','float','clear','overflow-x','overflow-y','visibility','z-index',
+    'flex-grow','flex-shrink','flex-basis','flex-direction','flex-wrap',
     'justify-content','align-items','align-self','align-content','order',
-    'grid','grid-template','grid-template-rows','grid-template-columns','grid-template-areas',
-    'grid-row','grid-column','grid-area','gap','row-gap','column-gap',
-    'box-sizing',
-    'border-width','border-top-width','border-right-width','border-bottom-width','border-left-width',
-    'font','font-family','font-size','font-weight','font-style','font-variant',
+    'grid-template-rows','grid-template-columns','row-gap','column-gap',
+    'box-sizing','object-fit','transform',
+    'border-top-width','border-right-width','border-bottom-width','border-left-width',
+    'border-top-style','border-right-style','border-bottom-style','border-left-style',
+    'border-top-color','border-right-color','border-bottom-color','border-left-color',
+    'border-top-left-radius','border-top-right-radius',
+    'border-bottom-right-radius','border-bottom-left-radius',
+    'font-family','font-size','font-weight','font-style','font-variant',
     'line-height','letter-spacing','word-spacing','text-indent','text-transform',
-    'text-decoration','text-align','vertical-align','white-space','word-break',
-    'text-overflow','text-shadow',
-    'color','background-color','background-image','background',
-    'border-color','border-top-color','border-right-color','border-bottom-color','border-left-color',
-    'opacity','box-shadow','outline-color',
-    'fill','stroke'
+    'text-decoration-line','text-align','vertical-align','white-space','word-break',
+    'text-overflow','text-shadow','list-style-type',
+    'color','background-color','background-image','background-size','background-position',
+    'background-repeat','opacity','box-shadow'
   ];
 
   function caminhoNo(el) {
@@ -723,11 +750,14 @@ pub const SCRIPT_CAPTURA: &str = r#"(function() {
   }
 
   const nos = [];
-  const elementos = document.querySelectorAll('body *');
+  const marcas = [];
+  const elementos = document.querySelectorAll('body, body *');
   const scrollY = window.scrollY || window.pageYOffset || 0;
 
   for (const el of elementos) {
     if (nos.length >= MAX_NOS) break;
+    if (['script','style','noscript','template','iframe'].includes(el.tagName.toLowerCase())) continue;
+    if (el.ownerSVGElement) continue;
 
     const rect = el.getBoundingClientRect();
     // Só nós visíveis (área > 0 e dentro do viewport estendido)
@@ -736,11 +766,14 @@ pub const SCRIPT_CAPTURA: &str = r#"(function() {
     const style = window.getComputedStyle(el);
     const estilos = {};
     for (const prop of PROPRIEDADES) {
-      estilos[prop] = style.getPropertyValue(prop) || '';
+      // O endereço da imagem muda no clone de propósito.
+      estilos[prop] = (style.getPropertyValue(prop) || '').replace(/url\([^)]*\)/g, 'url()');
     }
 
+    const caminho = caminhoNo(el);
+    if (el.hasAttribute('data-zylos-marca')) marcas.push(caminho);
     nos.push({
-      caminho: caminhoNo(el),
+      caminho: caminho,
       tag: el.tagName.toLowerCase(),
       texto: textoDireto(el),
       caixa: [
@@ -753,12 +786,33 @@ pub const SCRIPT_CAPTURA: &str = r#"(function() {
     });
   }
 
-  return JSON.stringify(nos);
+  return { nos: nos, marcas: marcas };
 })()"#;
 
 #[cfg(test)]
 mod testes {
-    use super::normalizar_css;
+    use super::{normalizar_css, pintar_caixas};
+
+    #[test]
+    fn pintar_caixas_corta_na_borda_e_ignora_invalida() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(10, 10, image::Rgb([255, 0, 0]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let caixas = [
+            [2.0, 2.0, 3.0, 3.0],
+            [8.0, 8.0, 10.0, 10.0],
+            [f64::NAN, 0.0, 1.0, 1.0],
+            [-5.0, 0.0, 6.0, 1.0],
+            [5.0, 0.0, 0.0, 5.0],
+        ];
+        let saida = pintar_caixas(png.get_ref(), &caixas).unwrap();
+        let img = image::load_from_memory(&saida).unwrap().into_rgb8();
+        let cinza = |x, y| img.get_pixel(x, y).0 == [128, 128, 128];
+        assert!(cinza(2, 2) && cinza(4, 4) && cinza(9, 9) && cinza(0, 0));
+        assert!(!cinza(5, 5) && !cinza(1, 1) && !cinza(5, 2));
+        assert!(pintar_caixas(b"nao e png", &[]).is_err());
+    }
 
     #[test]
     fn zero_com_qualquer_unidade_vira_zero() {

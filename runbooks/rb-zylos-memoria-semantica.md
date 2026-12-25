@@ -156,3 +156,137 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/documentos/colecoes/<colecao>/busca
 - Plano: [PLANO-100 §F22](../docs/PLANO-100.md#f22-memória-semântica-local-de-verdade-5-a-6-dias) · Status: [TRACKRECORD §F22](../docs/TRACKRECORD.md#f22--memória-semântica-local-onnx)
 - POP: [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md)
 - Desktop (pasta solta como coleção ainda pendente, 19.B7): [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)
+
+## Complemento de 2026-12-25: busca semântica (RAG): modelos, índice, pedaços
+
+### Como usar (passo a passo simples)
+
+1. Baixe os modelos locais com `zylos-cli modelos baixar`.
+2. Confira o que está instalado com `zylos-cli modelos estado`.
+3. Se o estado disser que o modelo não está instalado, baixe de novo e reinicie o gateway.
+4. Para testar uma busca, use `POST /api/v1/documentos/colecoes/<colecao>/buscar` com `{"consulta": "...", "limite": 5}` numa coleção já existente.
+5. Se a busca ficar lenta, desligue o reordenador ou use o modelo leve. `ZYLOS_REORDENADOR` e `ZYLOS_MODELO_EMBEDDINGS` são lidos ao iniciar o gateway: defina-os antes de subir o gateway.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli modelos baixar` | Baixa o modelo de `ZYLOS_MODELO_EMBEDDINGS` e o reordenador, conferindo o SHA-256; o gateway passa a usá-lo na próxima subida |
+| `zylos-cli modelos estado` | Mostra se o modelo local está instalado e qual embedder o gateway vai usar |
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `ZYLOS_MODELOS_DIR` | `~/.zylos/modelos` | Pasta dos modelos |
+| `ZYLOS_MODELO_EMBEDDINGS` | `e5-large` | `e5-small` para o modelo leve |
+| `ZYLOS_REORDENADOR` | ligado se o modelo estiver presente | `nenhum` desliga o reordenador |
+| `ZYLOS_RAG_PESOS_U8` | desligado | `1` converte os pesos u8 para i8 na carga |
+| `ZYLOS_EXIGIR_MODELO` | desligado | `1` faz os testes falharem sem modelo |
+| `ZYLOS_ATUALIZAR_DOCS` | desligado | `1` reescreve `evals/rag/RESULTADO.md` |
+| `ZYLOS_CONFERIR_CACHE_MODELOS` | desligado | Liga a conferência do cache de modelos |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `zylos-cli modelos estado` diz "não instalado" | Sem modelo; caiu para hashing | `zylos-cli modelos baixar` e reiniciar o gateway |
+| Modelo "não carrega" após cópia manual | SHA-256 diferente | Apagar a pasta do modelo e baixar de novo |
+| Primeira busca depois de trocar o modelo demora | Reindexação automática da coleção | Esperado; aguarde |
+| Busca lenta | Reordenador em CPU fraca | `ZYLOS_REORDENADOR=nenhum` ou `ZYLOS_MODELO_EMBEDDINGS=e5-small` (defina antes de subir o gateway) |
+| Cache volta como esqueleto | Pasta e nomes existem, arquivos vazios ou truncados | Apagar os arquivos ruins e baixar de novo |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O e5-large int8 no `tract` levou 1970 s no primeiro documento da avaliação (47 pedaços) num runner AMD EPYC 7763 (Zen 3, só AVX2), contra 33 s num EPYC 9V74 com AVX-512.
+- O cache de modelos confere só o tamanho dos arquivos; o SHA-256 é conferido ao carregar.
+- O reordenador `jina-reranker-v2-base-multilingual` é CC-BY-NC-4.0 (uso não comercial).
+- Pedaços de 800 caracteres com 120 de sobreposição, por título, parágrafo e página.
+- A avaliação de 200 perguntas falha abaixo de 85% no top 5.
+- O código não oferece um comando para isso: ligar o multimodal.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 22.1 | Embeddings ONNX locais: `tract` + tokenizers, e5-large (padrão) e e5-small, SHA-256 conferido | `crates/zylos-rag/src/embeddings_onnx.rs` |
+| 22.2 | Índice vetorial `sqlite-vec` (`vec0`, cosseno, por coleção) dentro do SQLite do índice | `crates/zylos-rag/src/indice.rs` |
+| 22.3 | Busca híbrida FTS5/BM25 com raízes (Snowball PT) + vetor, RRF ponderado (0,7/1, k=10) e reordenador jina-v2 nos 20 primeiros | `crates/zylos-rag/src/indice.rs` |
+| 22.4 | Fatiamento melhor: pedaços de 800/120 por título, parágrafo e página | `crates/zylos-rag/src/indice.rs` |
+| 22.5 | Memória do agente usa o mesmo motor | `crates/zylos-ferramentas/src/memoria.rs` |
+| 22.6 | Conjunto de avaliação de 200 perguntas | `evals/rag/` |
+| 22.7 | Citações no chat | `crates/zylos-ferramentas/src/documentos.rs` |
+| 22.8 | Reindexação incremental: hash por pedaço | `crates/zylos-rag/src/indice.rs` |
+| 22.9 | Modelo local rápido em CPU sem AVX-512 | `crates/zylos-rag/examples/perfil_modelo.rs` |
+| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção | `zylos-rag/src/multimodal.rs` |
+| F39.65 | Menos falha intermitente na instalação/local do RAG local (ONNX) | `crates/zylos-rag/src/cache_modelos.rs` |
+| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | `crates/zylos-rag/src/formatos.rs` |
+| 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | `crates/zylos-ferramentas/src/dados.rs` |
+| 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | `crates/zylos-rag/src/indice.rs` |
+| 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | `crates/zylos-rag/src/indice.rs` |
+| 66.6 | Busca por texto no acervo e referência auditável. Índice SQLite FTS5 por artigo… | `crates/zylos-juridico/src/indice.rs` |
+| 78.11 | Busca nos documentos com mais de uma forma da pergunta em crates/zylos-rag: vari… | `crates/zylos-rag/src/indice.rs` |
+
+## Complemento de 2026-12-25: pedaços melhores para a busca
+
+### Como usar (passo a passo simples)
+
+1. Deixe o modelo de busca instalado. Rode `zylos-cli modelos estado` e veja se ele aparece como instalado.
+2. Se não estiver instalado, rode `zylos-cli modelos baixar` e reinicie o gateway.
+3. Envie os documentos pela aba Documentos do cockpit ou pela rota de documentos do gateway.
+4. Para ver como um documento foi cortado em pedaços, rode `zylos-cli rag pedacos --ver`.
+5. Na aba Documentos, clique num documento para ver os pedaços dele.
+6. Se trocar a receita de corte, o log e a tela avisam. Rode `zylos-cli rag reindexar` para refazer os pedaços.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli modelos estado` | Mostra se o modelo local está instalado e qual embedder o gateway vai usar |
+| `zylos-cli modelos baixar` | Baixa o modelo de `ZYLOS_MODELO_EMBEDDINGS` e o reordenador, conferindo o SHA-256 |
+| `zylos-cli rag pedacos --ver` | Gera a página com os pedaços coloridos, com tokens e o trecho repetido do anterior |
+| `zylos-cli rag reindexar` | Refaz os pedaços e os vetores com a receita atual |
+
+| Variável | O que faz |
+|---|---|
+| `ZYLOS_RAG_CORTE` | Escolhe a receita de corte, por exemplo `caracteres:800/120` ou `tokens:270/40;tabelas;codigo;vizinho=ambos:40` |
+| `ZYLOS_RAG_REGRAS` | Aponta o arquivo TOML com as regras de corte |
+| `ZYLOS_RAG_CORTE_BOT` | Nome do bot que responde o corte por modelo de linguagem |
+| `ZYLOS_MODELOS_DIR` | Pasta onde ficam os modelos |
+| `ZYLOS_EXIGIR_MODELO` | Faz os testes de avaliação falharem sem o modelo local |
+| `ZYLOS_CORTES` | Usado na avaliação para comparar receitas de corte |
+| `ZYLOS_ATUALIZAR_DOCS` | Regrava `evals/rag/RESULTADO.md` ao rodar a avaliação |
+| `ZYLOS_GRAVAR_LIMIARES` | Usado na avaliação para gravar os limites medidos |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A busca acha só por palavra | O modelo local não está instalado e a busca caiu para hashing | Rode `zylos-cli modelos baixar` e reinicie o gateway |
+| O log avisa que o modelo de embeddings está ausente | Primeira subida, antes do download terminar | Espere o gateway baixar em segundo plano e reinicie |
+| A busca ficou pior depois de trocar a receita | A nova receita não venceu a atual na avaliação de 200 perguntas | Volte para `caracteres:800/120` ou rode a avaliação de novo |
+| O corte por modelo de linguagem não roda | A receita não pede `modelo` ou `ZYLOS_RAG_CORTE_BOT` não está definido | Defina o bot em `ZYLOS_RAG_CORTE_BOT` e use `modelo` na receita |
+| A página de pedaços não abre | O comando foi rodado sem `--ver` | Rode `zylos-cli rag pedacos --ver` |
+
+### Limites e riscos
+
+- O padrão continua `caracteres:800/120`. Nenhum corte novo venceu na avaliação de 200 perguntas.
+- `tokens:270/40` fez 86,5% no top 5, abaixo dos 88,0% do padrão, mas com mais acertos em 1º lugar.
+- O corte por modelo de linguagem está desligado por padrão e tem teto de US$ 0,05 por documento.
+- O corte por modelo de linguagem foi testado só com modelo falso. Falta cortar um documento real com um bot de verdade no PC.
+- A página de pedaços ainda não foi vista no aplicativo instalado.
+- O corte semântico e o late chunking rodam local, com o e5 ONNX.
+- O corte por tokens usa o tokenizador do modelo de busca. Sem ele, estima 3 caracteres por token.
+- Cada documento guarda a receita e o texto original. Trocar a receita avisa no log e na tela.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 74.1 | Contador de tokens comum: conta com o tokenizador do modelo de busca e, sem ele, estima 3 caracteres por token. Substitui as contas próprias de `zylos-mods`, `zylos-browser`, `zylos-grafo-codigo` e `zylos-agente`. | `crates/zylos-tokens/src/lib.rs` |
+| 74.2 | Banco de medida de cortes: `comparar_cortes` mede qualquer receita nas 200 perguntas, com o modelo completo. Nenhum corte novo venceu; o padrão continua `caracteres:800/120`. | `crates/zylos-rag/tests/avaliacao.rs` |
+| 74.3 | Pedaços medidos em tokens: junção gulosa por tokens, com mínimo de frases e sobreposição em frases inteiras. | `crates/zylos-rag/src/corte.rs` |
+| 74.4 | Tabelas com cabeçalho em cada pedaço: Markdown, HTML, CSV e XLSX cortadas por linha repetem legenda e cabeçalho. | `crates/zylos-rag/src/tabela.rs` |
+| 74.5 | Código cortado por função e classe no RAG, reaproveitando o tree-sitter de `zylos-grafo-codigo`. Vale para Rust, Python, TypeScript, JavaScript e Go. | `crates/zylos-rag/src/codigo.rs` e `crates/zylos-grafo-codigo/src/partes.rs` |
+| 74.6 | Contexto do vizinho e do documento: refinaria depois do corte com prefixo, sufixo ou dos dois lados. Entra na busca, não no texto mostrado. | `crates/zylos-rag/src/corte.rs` |
+| 74.7 | Corte semântico local: o e5 ONNX compara janela de frases com a próxima, suaviza a curva e corta onde o assunto muda. | `crates/zylos-rag/src/semantico.rs` |
+| 74.8 | Late chunking local: o vetor do pedaço é tirado da seção inteira, com o e5 ONNX de `embeddings_onnx.rs`. | `crates/zylos-rag/src/embeddings_onnx.rs` |
+| 74.9 | Corte por modelo de linguagem, desligado por padrão, com teto de US$ 0,05 por documento. Testado só com modelo falso; falta cortar um documento real com um bot de verdade no PC. | `crates/zylos-rag/src/por_modelo.rs` |
+| 74.10 | Regras de corte como dados: níveis de delimitadores em TOML, com padrão em português. | `regras_pt_br.toml` |
+| 74.11 | Ver os pedaços: `zylos-cli rag pedacos --ver` gera HTML com cor por pedaço, tokens e o trecho repetido do anterior. Clicar num documento na aba Documentos mostra os pedaços. | `apps/zylos-cockpit/src/components/documentos_panel.rs` |
+| 74.12 | Versão do corte e reindexação: cada índice guarda a estratégia de corte que gerou os pedaços. Trocar a receita avisa no log e na tela, e `zylos-cli rag reindexar` refaz. | `apps/zylos-cli/src/rag.rs` |

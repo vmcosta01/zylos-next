@@ -309,3 +309,111 @@ async fn ferramenta_grava_as_paginas_no_espaco() {
     assert!(texto.starts_with("# Documentação"), "{texto}");
     assert!(d.path().join("exec/rastreio/127.0.0.1/INDICE.md").exists());
 }
+
+/// PDF de uma página, escrito à mão.
+fn pdf(texto: &str) -> Vec<u8> {
+    let desenho = format!("BT /F1 12 Tf 72 720 Td ({texto}) Tj ET");
+    let objetos = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R\
+         /Resources<</Font<</F1 5 0 R>>>>>>"
+            .into(),
+        format!("<</Length {}>>stream\n{desenho}\nendstream", desenho.len()),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>".into(),
+    ];
+    let mut p = "%PDF-1.4\n".to_string();
+    let mut tabela = format!("xref\n0 {}\n0000000000 65535 f \n", objetos.len() + 1);
+    for (i, o) in objetos.iter().enumerate() {
+        tabela.push_str(&format!("{:010} 00000 n \n", p.len()));
+        p.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+    }
+    let inicio = p.len();
+    p.push_str(&format!(
+        "{tabela}trailer<</Size {}/Root 1 0 R>>\nstartxref\n{inicio}\n%%EOF\n",
+        objetos.len() + 1
+    ));
+    p.into_bytes()
+}
+
+fn contexto(pasta: &std::path::Path) -> Contexto {
+    Contexto {
+        id_execucao: "e".into(),
+        pasta_trabalho: Some(pasta.join("exec")),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn pdf_ligado_na_pagina_e_lido() {
+    let app = Router::new()
+        .route(
+            "/",
+            get(|| async { axum::response::Html(pagina("Editais", "Veja.", &["/edital.pdf"])) }),
+        )
+        .route(
+            "/edital.pdf",
+            get(|| async {
+                (
+                    [("content-type", "application/pdf")],
+                    pdf("Prazo de dez dias"),
+                )
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let d = tempfile::tempdir().unwrap();
+    zylos_rastreador::Rastrear::novo(op())
+        .executar(
+            json!({"url": format!("{end}/"), "profundidade": 1}),
+            &contexto(d.path()),
+        )
+        .await
+        .unwrap();
+    let p = d.path().join("exec/rastreio/127.0.0.1/002-edital-pdf.md");
+    let texto = std::fs::read_to_string(p).unwrap();
+    assert!(texto.contains("Prazo de dez dias"), "{texto}");
+}
+
+#[tokio::test]
+async fn site_que_mudou_avisa_a_troca_do_seletor() {
+    let visitas = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let app = Router::new().route(
+        "/",
+        get(move || {
+            let antes = visitas.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+            async move {
+                let html = pagina("Cafeteira", "Faz café.", &[]);
+                axum::response::Html(if antes {
+                    html
+                } else {
+                    html.replace("class=\"preco\"", "class=\"valor\"")
+                })
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let d = tempfile::tempdir().unwrap();
+    let impressoes = zylos_rastreador::adaptativo::Impressoes::abrir(&d.path().join("i.db"));
+    let f = zylos_rastreador::Rastrear::novo(op()).com_impressoes(Some(impressoes.unwrap().into()));
+    for (n, troca) in [("1", false), ("2", true)] {
+        // Pastas diferentes: a segunda leitura não vem do cache da primeira.
+        let pasta = d.path().join(n);
+        let s = f
+            .executar(
+                json!({"url": format!("{end}/"), "max_paginas": 1,
+                       "extrair": {"campos": {"preco": {"seletor": ".preco"}}}}),
+                &contexto(&pasta),
+            )
+            .await
+            .unwrap();
+        let partes = format!("{:?}", s.partes);
+        assert_eq!(partes.contains("o site mudou"), troca, "{partes}");
+        let extraido = pasta.join("exec/rastreio/127.0.0.1/extraido.json");
+        let v: Value = serde_json::from_slice(&std::fs::read(extraido).unwrap()).unwrap();
+        assert_eq!(v[0]["dados"]["preco"], "R$ 9", "{v}");
+    }
+}

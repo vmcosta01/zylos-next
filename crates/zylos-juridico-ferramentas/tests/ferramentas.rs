@@ -19,7 +19,12 @@ fn montar() -> (tempfile::TempDir, Registro, Contexto) {
         .collect();
     std::fs::write(jsonl.join("codigo-processo-civil.jsonl"), linhas).unwrap();
     let leis = d.path().join("leis").to_string_lossy().into_owned();
-    let ambiente = move |v: &str| (v == "ZYLOS_CORPUS_LEIS").then(|| leis.clone());
+    let casa = d.path().join("casa").to_string_lossy().into_owned();
+    let ambiente = move |v: &str| match v {
+        "ZYLOS_CORPUS_LEIS" => Some(leis.clone()),
+        "ZYLOS_DADOS" => Some(casa.clone()),
+        _ => None,
+    };
     let mut registro = Registro::default();
     for f in zylos_juridico_ferramentas::do_ambiente(&ambiente) {
         registro.registrar_arc(f).unwrap();
@@ -151,4 +156,47 @@ async fn estrategia_de_um_caminho_so_e_recusada() {
         s.contains("Caminho escolhido: apelar") && s.contains("o laudo é claro"),
         "{s}"
     );
+}
+
+/// F85: sem o acesso no cofre, o PJe não é consultado; e os autos por processo só leem o que já
+/// foi guardado.
+#[tokio::test]
+async fn pje_sem_cofre_e_autos_sem_leitura_dizem_o_que_falta() {
+    let (_d, r, mut ctx) = montar();
+    let numero = "0000001-75.2026.8.08.0001";
+    let e = chamar(&r, &ctx, "juridico.pje", json!({ "numero": numero }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("PJE_CPF") && e.contains("Tokens e cofre"), "{e}");
+    // O endereço vem do cofre e é conferido antes de qualquer envio.
+    ctx.segredos = zylos_ferramentas::http::Segredos::de_pares(&[
+        ("PJE_CPF", "12345678901"),
+        ("PJE_SENHA", "x"),
+        ("PJE_URL_1G", "https://pje.exemplo.com/"),
+    ]);
+    let e = chamar(&r, &ctx, "juridico.pje", json!({ "numero": numero }))
+        .await
+        .unwrap_err();
+    assert!(e.contains(".jus.br"), "{e}");
+    let e = chamar(&r, &ctx, "juridico.autos", json!({ "processo": numero }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("juridico.pje"), "{e}");
+    let e = chamar(
+        &r,
+        &ctx,
+        "juridico.autos",
+        json!({ "processo": numero, "arquivo": "a.pdf" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.contains("só um"), "{e}");
+    // Tipo errado é recusado, e não vira a lista de peças.
+    for (campo, a) in [
+        ("processo", json!({ "processo": 1 })),
+        ("achar", json!({ "processo": numero, "achar": 1 })),
+    ] {
+        let e = chamar(&r, &ctx, "juridico.autos", a).await.unwrap_err();
+        assert!(e.contains(campo), "{e}");
+    }
 }

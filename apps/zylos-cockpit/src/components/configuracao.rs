@@ -9,11 +9,10 @@ use serde::Deserialize;
 use crate::gateway_http::{get_json_detalhado, post_json_detalhado, put_json_detalhado};
 
 /// Provedores mostrados primeiro, nesta ordem (o resto vem em "mostrar todos").
-pub const PRINCIPAIS: [&str; 6] = [
+pub const PRINCIPAIS: [&str; 5] = [
     "anthropic",
     "openai-api",
     "openrouter",
-    "nvidia",
     "ollama",
     "lmstudio",
 ];
@@ -84,7 +83,6 @@ pub fn rotulo(nome: &str) -> String {
         "anthropic" => "Anthropic (Claude)".into(),
         "openai-api" => "OpenAI".into(),
         "openrouter" => "OpenRouter".into(),
-        "nvidia" => "NVIDIA".into(),
         "ollama" => crate::t!("Ollama (neste computador)", "Ollama (on this computer)").into(),
         "lmstudio" => crate::t!(
             "LM Studio (neste computador)",
@@ -685,7 +683,8 @@ pub fn ConfigBusca() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match get_json_detalhado::<EstadoBusca>("/api/v1/sistema/busca").await {
                 Ok(e) => {
-                    if url.get_untracked().is_empty() {
+                    // `try_`: a pessoa pode ter saído da tela no meio do pedido.
+                    if url.try_get_untracked().is_some_and(|u| u.is_empty()) {
                         url.set(e.searxng_url.clone().unwrap_or_default());
                     }
                     estado.set(Some(e));
@@ -901,7 +900,7 @@ mod tests {
         ]);
         let n: Vec<&str> = l.iter().map(|p| p.nome.as_str()).collect();
         assert_eq!(n, ["anthropic", "ollama", "gemini", "groq"]);
-        assert!(principal("nvidia") && !principal("groq"));
+        assert!(principal("openrouter") && !principal("groq"));
         assert_eq!(rotulo("openai-api"), "OpenAI");
         assert_eq!(rotulo("meu"), "meu");
     }

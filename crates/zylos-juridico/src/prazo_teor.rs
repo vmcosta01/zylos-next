@@ -3,7 +3,7 @@
 
 use crate::calendario::{Calendario, SemExpediente};
 use crate::djen::{self, Datas};
-use crate::ordem_teor::{ordem, pode_ser_penal, regime, PrazoLegal, Regime};
+use crate::ordem_teor::{ordem, pode_ser_penal, regime, teor_penal, PrazoLegal, Regime};
 use crate::prazo_escrito::{achar, audiencias, frases, limpar, outro_comeco, Escrito, Unidade};
 use chrono::{Duration, NaiveDate};
 
@@ -241,7 +241,9 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     let ord = ordem(&fr, o.classe);
     let esc = achar(&limpo);
     let reg = regime(o.tribunal, o.orgao, o.classe);
-    let misto = pode_ser_penal(o.orgao, o.classe) && reg != Regime::Penal;
+    let pelo_orgao = pode_ser_penal(o.orgao, o.classe) && reg != Regime::Penal;
+    let pelo_teor = matches!(reg, Regime::Comum | Regime::Juizado) && teor_penal(&limpo, o.classe);
+    let misto = pelo_orgao || pelo_teor;
     let (mut contas, corridos) = contas_escritas(&esc, datas, cal, reg, misto);
     if reg == Regime::Comum {
         let tem_escrito_na_frase = esc.iter().any(|e| Some(e.frase) == ord.frase);
@@ -264,6 +266,14 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         avisos.push("há mais de um prazo possível; o de cima é o mais cedo. Resolve lendo o inteiro teor: qual ato é seu e qual prazo o juiz fixou".to_string());
     }
     avisos.extend(aviso_terceiro(&unidas));
+    if esc.iter().any(|e| {
+        fr.get(e.frase).is_some_and(|f| {
+            f.split([' ', '(', ','])
+                .any(|p| matches!(p, "cite-se" | "citem-se"))
+        })
+    }) {
+        avisos.push("o teor manda citar alguém: o prazo escrito nessa ordem é de quem vai ser citado; se você é do lado do autor, ele não corre para você".to_string());
+    }
     if let Some(n) = ord.nota {
         avisos.push(n.to_string());
     }
@@ -274,7 +284,12 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         ));
     }
     if misto {
-        avisos.push("o órgão também julga processo criminal e a classe não diz qual é o caso; no criminal, o prazo corre em dias corridos".to_string());
+        let motivo = if pelo_teor {
+            "o teor fala em processo criminal"
+        } else {
+            "o órgão também julga processo criminal"
+        };
+        avisos.push(format!("{motivo} e a classe não diz qual é o caso; no criminal, o prazo corre em dias corridos"));
     }
     avisos.extend(aviso_regime(reg, corridos));
     if unidas

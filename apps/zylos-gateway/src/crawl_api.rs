@@ -29,10 +29,11 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use zylos_agente::Cerebro;
-use zylos_ferramentas::roteiro::{ler_cookies, Roteiro};
+use zylos_ferramentas::renderizar::PeloNavegador;
+use zylos_ferramentas::roteiro::ler_cookies;
+use zylos_rastreador::adaptativo::Impressoes;
 use zylos_rastreador::{
-    Credenciais, Embutidor, ExtratorLlm, Pedido, Rastreador, Renderizador, Sessao, SessaoPronta,
-    Situacao,
+    Credenciais, Embutidor, ExtratorLlm, Pedido, Rastreador, Sessao, SessaoPronta, Situacao,
 };
 
 use crate::execucoes_api::{problema_simples, Areas, ExecucoesState};
@@ -64,14 +65,21 @@ impl Rastreios {
         if privados {
             web.permitir_privados = true;
         }
-        let nav = zylos_ferramentas::navegador::Sessoes::do_ambiente_com(amb, web.clone());
+        let nav = zylos_ferramentas::navegador::Sessoes::travadas_do_ambiente(amb, web.clone());
         Arc::new_cyclic(|fraco: &Weak<Rastreios>| {
             let ponte = Arc::new(Ponte(fraco.clone()));
-            let rastreador = Rastreador::novo(dir.clone(), web)
+            let mut rastreador = Rastreador::novo(dir.clone(), web)
                 .com_extrator(Arc::new(ExtratorDoBot { cfg, cliente }))
-                .com_renderizador(Arc::new(PeloNavegador(nav.clone())))
+                .com_renderizador(Arc::new(PeloNavegador::novo(nav.clone())))
                 .com_credenciais(ponte.clone())
                 .com_embutidor(ponte);
+            if let Some(i) = Impressoes::do_ambiente(amb) {
+                let dir = dir.clone();
+                rastreador = rastreador.com_impressoes(
+                    i,
+                    Arc::new(move |id| json!(dono_na_pasta(&dir.join(id))).to_string()),
+                );
+            }
             Rastreios {
                 rastreador,
                 ativos: DashMap::new(),
@@ -182,7 +190,11 @@ pub fn dono_de(st: &Areas, id: &str) -> (String, String) {
 }
 
 fn dono_do_arquivo(r: &Rastreador, id: &str) -> (String, String) {
-    let lido: Option<(String, String)> = std::fs::read(r.pasta(id).join("dono.json"))
+    dono_na_pasta(&r.pasta(id))
+}
+
+fn dono_na_pasta(pasta: &std::path::Path) -> (String, String) {
+    let lido: Option<(String, String)> = std::fs::read(pasta.join("dono.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
     lido.unwrap_or_else(|| {
@@ -255,27 +267,6 @@ impl ExtratorLlm for ExtratorDoBot {
     }
 }
 
-/// O navegador do F2 desenha as páginas que precisam de JavaScript.
-pub struct PeloNavegador(pub Arc<zylos_ferramentas::navegador::Sessoes>);
-
-#[async_trait]
-impl Renderizador for PeloNavegador {
-    async fn renderizar(&self, url: &str) -> Result<String, String> {
-        // Uma aba isolada por página: o rastreador busca várias ao mesmo tempo.
-        self.0
-            .html_com_roteiro(url, &Roteiro::default())
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    async fn renderizar_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, String> {
-        self.0
-            .html_com_roteiro(url, r)
-            .await
-            .map_err(|e| e.to_string())
-    }
-}
-
 /// Começa (ou retoma) o rastreamento `id` em segundo plano.
 pub fn lancar(st: &Areas, id: &str) {
     let r = st.rastreios.clone();
@@ -308,6 +299,7 @@ pub fn retomar(st: &Areas) -> usize {
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .merge(crate::crawl_perfis::rotas())
+        .merge(crate::furtivo_api::rotas())
         .route("/crawl", post(post_crawl).get(get_lista))
         .route("/crawl/:id", get(get_crawl))
         .route("/crawl/:id/eventos", get(get_eventos))

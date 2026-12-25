@@ -41,3 +41,55 @@
 2. Rode `ZYLOS_SEED=<n> ITERATIONS=1 cargo test -p <pacote> <teste>` até reproduzir.
 3. Só depois corrija. Nunca aumente repetições nem ponha `#[ignore]` para esconder a falha
    (regra 6 do [TESTING.md](../TESTING.md)).
+
+## Complemento de 2026-12-25: vigia de travamento e sementes
+
+### Como usar (passo a passo simples)
+
+1. Para ver se o gateway travou, abra a rota de saúde detalhada do gateway.
+   O campo `vigia` mostra voltas, travamentos, pior atraso e tempo dormido.
+2. Para ver o mesmo no daemon, use `zylos-daemon estado --json`.
+   O campo `vigia` temos mesmos campos.
+3. Para repetir um teste que falhou por sorteio, use a semente indicada no log.
+Rode `ZYLOS_SEED=<n> ITERATIONS=1 cargo test -p <pacote> <teste>`.
+4. Para ligar o vigia do vigia, defina `ZYLOS_VIGIA_URL` com um endereço real.
+Sem essa variável, nada sai desta máquina.
+5. Para mudar o intervalo do sinal, defina `ZYLOS_VIGIA_SEGUNDOS`.
+O padrão é 300; só vale com `ZYLOS_VIGIA_URL`.
+
+### Comandos, variáveis e falhas
+
+| Item | Onde ver | O que mostra |
+|---|---|---|
+| Vigia do gateway | `GET /api/v1/health/detalhada` | `vigia: {voltas, travamentos, pior_atraso_ms, dormido_s}` |
+| Vigia do daemon | `zylos-daemon estado --json` | `vigia` com os mesmos campos |
+| Semente de teste | `ZYLOS_SEED` | Repete o mesmo caso de sorteio |
+| Vigia externo | `ZYLOS_VIGIA_URL` | Endereço que recebe o sinal de vida |
+| Intervalo do sinal | `ZYLOS_VIGIA_SEGUNDOS` | Padrão 300; só vale com `ZYLOS_VIGIA_URL` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `travamentos` sobe | Laço principal ficou bloqueado | Veja o log `laço principal ficou travado (vigia F62.4)` e o `atraso_ms` |
+| `dormido_s` sobe junto com atraso alto | PC voltou do sono | Não é travamento; o tempo dormido não conta no atraso |
+| Teste falha sempre do mesmo jeito | Semente não foi fixada | Rode com `ZYLOS_SEED=<n> ITERATIONS=1` |
+| Nenhum sinal sai para fora | `ZYLOS_VIGIA_URL` não está definida | Defina a variável com um endereço real |
+| Sinal para de chegar | Gateway sem saúde recente | Confira o gateway; o sinal só sai com gateway saudável |
+| Falha ao enviar o sinal | Erro de rede ou endereço | Só vai para o log; nada para nem reinicia |
+
+### Limites e riscos
+
+- O vigia acorda a cada 250 ms e mede o atraso no relógio acordado.
+- O tempo em que o PC dorme não conta como travamento.
+- O vigia do daemon só envia sinal enquanto o gateway está saudável.
+- O sinal não leva dado nenhum, só o endereço.
+- Falha ao enviar o sinal só vai para o log.
+- O código não oferece um comando para isso: ligar ou desligar o vigia.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 62.1 | Testes que falham sempre do mesmo jeito: relógio de teste controlado e número-se… | `crates/zylos-relogio` (`RelogioFalso`, `semente::para_cada`); `fila_sorteada_bate_com_a_semente` |
+| 62.4 | Vigia de travamento do gateway e do daemon: mede quanto tempo o laço principal f… | `zylos_relogio::vigia` no gateway (`/health/detalhada` campo `vigia`) e no daemon; 13 testes do crate |
+| 63.15 | Vigia do vigia, opcional | `apps/zylos-daemon/src/vigia.rs`: `ZYLOS_VIGIA_URL`, sinal só com gateway rodando e saúde recente; sem configuração nada sai |

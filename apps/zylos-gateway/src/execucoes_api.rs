@@ -1461,6 +1461,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::catalogo_operacoes::rotas())
         .merge(crate::cofre_tenant::rotas())
+        .merge(crate::pje_api::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::presenca::rotas())
@@ -1479,6 +1480,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
+        .merge(crate::projeto_agenda::rotas())
         .merge(crate::planilhas_api::rotas())
         .merge(crate::documentos_api::rotas())
         .merge(crate::manifesto_api::rotas())
@@ -1578,6 +1580,9 @@ struct PedidoExecutar {
     /// Conversa temporária (F37.26): sem memória do tenant e sem as ferramentas de memória.
     #[serde(default)]
     temporaria: bool,
+    /// Mensagem editada ou refeita: não recupera a execução que ela substitui (F71.1).
+    #[serde(default)]
+    refeita: bool,
     tarefa: String,
     #[serde(default)]
     conversa_id: Option<String>,
@@ -1881,6 +1886,9 @@ pub(crate) struct FimPedido {
     pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
     /// Arquivos que o pai delegou ao subagente (F71.20).
     pub(crate) material: Vec<zylos_agente::material_delegado::Material>,
+    /// A pessoa editou ou refez a mensagem: a execução anterior saiu da conversa e não entra
+    /// na recuperação.
+    pub(crate) refeita: bool,
 }
 
 /// O que o cliente AG-UI (CopilotKit) manda além da conversa (F25.1j).
@@ -2793,6 +2801,7 @@ where
         // Conta só depois de pegar a vez: esperando na fila não é trabalhando.
         let _acordado = zylos_sandbox::acordado::Pedido::novo();
         let t0 = std::time::Instant::now();
+        let pasta = agente.pasta_da(&execucao);
         let fim = tarefa(agente, execucao, cancelar).await;
         if let Some(r) = &rota {
             if fim.estado.terminou() {
@@ -2803,7 +2812,7 @@ where
         }
         // F61.3: o resultado fica não lido até a pessoa abrir.
         crate::nao_lidas::registrar(&fim);
-        revisar_se_terminou(&st2, &fim).await;
+        revisar_se_terminou(&st2, &fim, pasta).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim.clone();
         }
@@ -2880,7 +2889,14 @@ pub(crate) fn terminadas_recentes(st: &ExecucoesState, limite: usize) -> Vec<Exe
 /// F33: execução que terminou (concluída, com falha ou cancelada) conta os usos de skill; se é de
 /// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
 /// pessoa ficam de fora (voltam a rodar depois).
-async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
+///
+/// 63.12: as falhas com prova viram ocorrências aqui, também nas subexecuções (é nelas que o
+/// código costuma rodar). `pasta` é onde a execução trabalhou, para conferir o arquivo citado.
+async fn revisar_se_terminou(
+    st: &ExecucoesState,
+    fim: &Execucao,
+    pasta: Option<std::path::PathBuf>,
+) {
     let Some(evo) = st.memoria.evolucao.clone() else {
         return;
     };
@@ -2894,11 +2910,23 @@ async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
     }
     // Subexecuções contam uso de skill, mas a revisão é da conversa de primeiro nível.
     crate::evolucao_api::contar_usos(&evo, fim);
+    let licoes = crate::evolucao_api::licoes_da(fim, pasta).await;
+    if fim.pai_id.is_some() && licoes.is_empty() {
+        return;
+    }
+    let cerebro = cerebro_do_bot(st, &fim.tenant, &fim.bot).await;
+    crate::evolucao_api::registrar_licoes(
+        evo.clone(),
+        cerebro.as_ref().ok().cloned(),
+        st.precos.clone(),
+        licoes,
+        fim,
+    );
     if fim.pai_id.is_some() {
         return;
     }
     crate::evolucao_api::anotar_falhas(&evo, fim);
-    match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
+    match cerebro {
         Ok(cerebro) => crate::evolucao_api::revisar_em_segundo_plano(
             evo,
             cerebro,
@@ -2963,12 +2991,12 @@ pub(crate) async fn resumidor_do_bot(
     cerebros_do_bot(st, &pronto, &cofre, None).1
 }
 
-/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
-pub(crate) async fn alma_do_bot(
+/// O bot pronto para rodar, como o tenant o vê.
+async fn bot_pronto(
     st: &ExecucoesState,
     tenant: &str,
     nome: &str,
-) -> Result<String, String> {
+) -> Result<zylos_pensar::BotPronto, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
     let cofres = st.seguranca.cofres.clone();
@@ -2981,11 +3009,33 @@ pub(crate) async fn alma_do_bot(
             &|k| cofre.get(k).cloned(),
             &n,
         )
-        .map(|p| p.bot.alma)
         .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
+pub(crate) async fn alma_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    Ok(bot_pronto(st, tenant, nome).await?.bot.alma)
+}
+
+/// Retrato do bot: SHA-256 do `Debug` do bot, do provedor e do modelo. Sem chave.
+pub(crate) async fn retrato_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    let p = bot_pronto(st, tenant, nome).await?;
+    let texto = format!("{:?}\n{}\n{}", p.bot, p.provedor.nome, p.modelo);
+    Ok(format!(
+        "{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(texto.as_bytes())
+    ))
 }
 
 /// As ferramentas chamadas em cada execução do tenant, para o minerador de skills (F25.1e).
@@ -3428,15 +3478,19 @@ fn conselheiro_do_bot(
     }
 }
 
-/// F71.1 e F71.2: a fonte de recuperação do próximo início, ou `None` quando não há
-/// execução terminada para recuperar. Só a mesma conversa, o mesmo tenant, o mesmo
-/// dono e o mesmo bot; a mais nova vence.
+/// F71.1 e F71.2: a fonte de recuperação do próximo início. Só a mesma conversa, o
+/// mesmo tenant, o mesmo dono e o mesmo bot; a mais nova vence. Sem conversa ou sem
+/// execução anterior, devolve uma fonte vazia, para o aviso de recuperação ficar
+/// registrado mesmo sem nada a recuperar; mensagem refeita também (`refeita`).
 fn fonte_recuperacao(
     st: &ExecucoesState,
     bot: &str,
     pedido: &Inicio,
-) -> Option<Arc<dyn zylos_agente::recuperacao::Fonte>> {
-    let conversa = pedido.conversa_id.as_deref()?;
+) -> Arc<dyn zylos_agente::recuperacao::Fonte> {
+    let conversa = pedido.conversa_id.as_deref();
+    let Some(conversa) = conversa.filter(|_| !pedido.fim.refeita) else {
+        return Arc::new(crate::recuperacao_fonte::UltimaExecucao::nenhuma());
+    };
     let mut melhor: Option<(
         chrono::DateTime<chrono::Utc>,
         crate::recuperacao_fonte::UltimaExecucao,
@@ -3463,7 +3517,10 @@ fn fonte_recuperacao(
             ));
         }
     }
-    melhor.map(|(_, fonte)| Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>)
+    match melhor {
+        Some((_, fonte)) => Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>,
+        None => Arc::new(crate::recuperacao_fonte::UltimaExecucao::nenhuma()),
+    }
 }
 
 pub(crate) async fn iniciar(
@@ -3559,7 +3616,7 @@ pub(crate) async fn iniciar_ajustado(
     // execução mais nova já terminada da mesma conversa, do mesmo tenant, dono e bot.
     // Subagente (`pai`) não recebe recuperação.
     if pedido.pai.is_none() {
-        ajustes.recuperacao = fonte_recuperacao(st, nome, &pedido);
+        ajustes.recuperacao = Some(fonte_recuperacao(st, nome, &pedido));
     }
     let mut m = montar(
         st,
@@ -3644,6 +3701,18 @@ pub(crate) async fn iniciar_ajustado(
             sistema.push_str(&t);
         }
     }
+    // 63.12: as falhas que este bot já repetiu, com prova, entram como regra.
+    let regras_servidas = st
+        .memoria
+        .evolucao
+        .as_ref()
+        .filter(|_| !pedido.escolha.temporaria)
+        .and_then(|evo| {
+            let (t, causas) =
+                crate::evolucao_api::trecho_de_regras(evo, &pedido.quem.tenant, nome)?;
+            sistema.push_str(&t);
+            Some((evo.clone(), causas))
+        });
     // F37.12: só nome e descrição das skills ficam no contexto; o corpo vem com skills.ler.
     // Um papel que não permite as skills não recebe o índice (não pode usá-las).
     let papel_nega_skills = pedido.fim.papel.as_ref().is_some_and(|p| {
@@ -3704,6 +3773,10 @@ pub(crate) async fn iniciar_ajustado(
     });
     if let Some(id) = pedido.id {
         execucao.id = id;
+    }
+    // 63.13: anota que a regra foi servida, para depois saber se o erro voltou.
+    if let Some((evo, causas)) = regras_servidas {
+        crate::evolucao_api::anotar_regras_servidas(&evo, &execucao.id, causas);
     }
     if let Some(zylos_pensar::conversa::Mensagem::Usuario { partes }) =
         execucao.mensagens.last_mut()
@@ -4787,6 +4860,7 @@ async fn post_executar(
             negar: interruptores.negar(),
             worktree: None,
             material: Vec::new(),
+            refeita: pedido.refeita,
         },
     };
     match iniciar(&st, &nome, inicio).await {
@@ -5849,7 +5923,7 @@ pub(crate) async fn decidir(
             .await;
         // Terminou depois da decisão (aprovada ou recusada): rastro bruto e revisor também,
         // como no fim de uma execução que não parou.
-        revisar_se_terminou(&st2, &e).await;
+        revisar_se_terminou(&st2, &e, agente.pasta_da(&e)).await;
         if let Ok(mut g) = entrada.execucao.lock() {
             // Cancelada enquanto a resposta chegava: não escreve por cima do cancelamento.
             if g.estado == EstadoExecucao::Cancelada && e.estado != EstadoExecucao::Cancelada {
@@ -5993,7 +6067,8 @@ mod tests {
         let delta =
             serde_json::json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "a"});
         let cheio = vec![delta.clone(); MAX_EVENTOS];
-        let ent = Entrada::nova(e, None, None, cheio);
+        // Sem os segredos do processo: os de outro teste segurariam o texto e trocariam a ordem.
+        let ent = Entrada::nova(e, None, None, cheio).com_segredos(Default::default());
         let aprovacao =
             serde_json::json!({"type": "CUSTOM", "name": "zylos.aprovacao_pendente", "value": {}});
         let fim = serde_json::json!({"type": "RUN_FINISHED"});
