@@ -71,12 +71,15 @@ O que acontece:
    segundo botão) os mantém, só para quem declara ser o dono.
 3. A prévia abre em `http://127.0.0.1:<porta>/`, visível só neste computador, sem rodar script.
 4. O navegador fotografa o original e a cópia numa tela de 1280 pixels e dá uma nota de 0 a 100.
-   Antes da foto do original ele espera a página terminar de se montar (2,5 segundos sem mudança
-   nem busca de dados, no máximo 15). Se mesmo assim ela aparecer vazia, a resposta avisa que a
-   nota não vale.
+   Antes da foto do original ele espera a página terminar de se montar: olha por pelo
+   menos 8 segundos e no máximo 15, até passar 2,5 segundos sem mudança nem busca de dados. Se ela
+   ainda mudava no fim, a resposta avisa que a cópia pode estar incompleta; se apareceu vazia, diz
+   que não deu para comparar, em vez de dar nota. O que só aparece depois desse tempo, ou depois
+   de um clique, fica de fora.
    Há até três ajustes: refazer com a página já desenhada, quando o site é montado por
    JavaScript; copiar os estilos diferentes; copiar também os tamanhos. O que não melhora a nota
-   é desfeito, a não ser que traga conteúdo que faltava. Sem Chrome no computador, a cópia fica pronta e a resposta diz que não comparou.
+   é desfeito, a não ser que traga conteúdo que faltava. Sem Chrome no computador, a
+   cópia fica pronta e a resposta diz que não comparou.
 
 Na pasta ficam `index.html`, `recursos/` (com `ajustes.css`), `marcas/`, `clone.json` (o que foi
 copiado, trocado e o que faltou) e `igualdade.json` (notas, ajustes e diferenças que sobraram). Na

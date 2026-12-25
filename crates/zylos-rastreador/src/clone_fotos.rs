@@ -12,6 +12,8 @@ pub struct Foto {
     pub png: Vec<u8>,
     /// A página era mais alta que a foto?
     pub cortada: bool,
+    /// A página ainda mudava sozinha quando foi fotografada?
+    pub mudando: bool,
     pub nos: Vec<NoEstilo>,
     /// Caminhos dos elementos trocados por marcador (`data-zylos-marca`).
     pub marcas: Vec<String>,
@@ -66,6 +68,7 @@ impl Fotografo for FotografoNavegador {
         Ok(Foto {
             png: f.png,
             cortada: f.cortada,
+            mudando: f.mudando,
             nos: c.nos,
             marcas: c.marcas,
             html: f.html,

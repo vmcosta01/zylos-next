@@ -75,6 +75,8 @@ pub struct FotoPagina {
     pub png: Vec<u8>,
     /// A página era mais alta que a foto?
     pub cortada: bool,
+    /// O conteúdo ainda mudava sozinho, ou havia busca em aberto, quando a espera acabou?
+    pub mudando: bool,
     /// O que o script pedido devolveu.
     pub dados: Value,
     /// O HTML já desenhado pelo JavaScript da página.
@@ -95,7 +97,9 @@ const ROLAR_TUDO: &str = "(async () => { const dorme = (ms) => new Promise((r) =
 const CONTAR_MUDANCAS: &str = "(() => { window.__zylosMudou = 0; \
     new MutationObserver((l) => { window.__zylosMudou += l.length; }) \
     .observe(document, {childList: true, characterData: true, subtree: true}); })()";
-/// Página que se monta depois de carregar: quanto tempo parada conta como pronta, e o máximo.
+/// Página que se monta depois de carregar: o mínimo que se olha (ela pode parecer pronta e
+/// completar por temporizador), quanto tempo parada conta como pronta, e o máximo.
+const MONTAR_NO_MINIMO: Duration = Duration::from_secs(8);
 const PARADA: Duration = Duration::from_millis(2500);
 const PARADA_DEPOIS_DE_ROLAR: Duration = Duration::from_millis(800);
 const MONTAR_NO_MAXIMO: Duration = Duration::from_secs(15);
@@ -379,13 +383,15 @@ impl Sessoes {
                     .map_err(falha)?;
             }
             conferir(aba.navegar(url).await.map_err(falha)?).await?;
+            let mut mudando = false;
             if let Some(rede) = &mut rede {
                 aba.avaliar(CONTAR_MUDANCAS).await.map_err(falha)?;
-                esperar_montar(&aba, rede, PARADA).await?;
+                mudando = !esperar_montar(&aba, rede, MONTAR_NO_MINIMO, PARADA).await?;
             }
             aba.avaliar(ROLAR_TUDO).await.map_err(falha)?;
             if let Some(rede) = &mut rede {
-                esperar_montar(&aba, rede, PARADA_DEPOIS_DE_ROLAR).await?;
+                mudando |=
+                    !esperar_montar(&aba, rede, Duration::ZERO, PARADA_DEPOIS_DE_ROLAR).await?;
             }
             aba.avaliar(preparar).await.map_err(falha)?;
             aba.avaliar(ESPERAR_DESENHO).await.map_err(falha)?;
@@ -415,6 +421,7 @@ impl Sessoes {
             Ok(FotoPagina {
                 png,
                 cortada: inteira > altura,
+                mudando,
                 dados,
                 html,
                 url: final_,
@@ -451,13 +458,14 @@ impl Sessoes {
 }
 
 /// Espera a página ficar `parada` tempo sem mudar o conteúdo e sem pedido de rede em aberto,
-/// até [`MONTAR_NO_MAXIMO`]: site que busca os dados depois de carregar ainda está vazio no
-/// `load`.
+/// por pelo menos `minimo` e até [`MONTAR_NO_MAXIMO`]: site que busca os dados depois de
+/// carregar ainda está vazio no `load`. `false` = o tempo acabou e ela ainda mudava.
 async fn esperar_montar(
     aba: &Aba,
     rede: &mut tokio::sync::broadcast::Receiver<zylos_browser::cdp::Evento>,
+    minimo: Duration,
     parada: Duration,
-) -> Result<(), ErroFerramenta> {
+) -> Result<bool, ErroFerramenta> {
     use tokio::sync::broadcast::error::TryRecvError;
     let inicio = Instant::now();
     let mut desde = inicio;
@@ -496,12 +504,12 @@ async fn esperar_montar(
         if agora != antes || !abertos.is_empty() {
             antes = agora;
             desde = Instant::now();
-        } else if desde.elapsed() >= parada {
-            break;
+        } else if desde.elapsed() >= parada && inicio.elapsed() >= minimo {
+            return Ok(true);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    Ok(())
+    Ok(false)
 }
 
 /// Cookies simples no formato do `Network.setCookies`.

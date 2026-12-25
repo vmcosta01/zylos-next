@@ -44,6 +44,12 @@ setTimeout(async () => {
     document.getElementById('lista').append(li); }
 }, 1500);
 </script></body></html>"#;
+    // Parece pronta na carga e completa a lista aos 4 s, sem busca nenhuma que avise.
+    const PAGINA_COMPLETA_DEPOIS: &str = r#"<!doctype html><html><body><h1>Pedidos</h1>
+<p>Os pedidos de hoje.</p><ul id="lista"></ul><script>
+setTimeout(() => { for (let i = 0; i < 6; i++) { const li = document.createElement('li');
+  li.textContent = 'item ' + i; document.getElementById('lista').append(li); } }, 4000);
+</script></body></html>"#;
     const CSS: &str = "body{margin:0;font-family:sans-serif;background:#fff8ee}\
         h1{font-size:40px;margin:20px}p{margin:20px;padding:10px;background:#dfd}\
         .faixa{height:300px;background:url(../img/fundo.png)}";
@@ -59,6 +65,10 @@ setTimeout(async () => {
         .route(
             "/tardia",
             get(|| async { ([(CONTENT_TYPE, "text/html")], PAGINA_TARDIA) }),
+        )
+        .route(
+            "/depois",
+            get(|| async { ([(CONTENT_TYPE, "text/html")], PAGINA_COMPLETA_DEPOIS) }),
         )
         .route(
             "/itens",
@@ -226,6 +236,11 @@ async fn no_navegador_o_clone_fica_igual() {
         tentativas.iter().all(|t| t["valeu"] == true),
         "{tentativas:?}"
     );
+    assert!(igualdade(&dados).1 >= 99.0);
+    let html = std::fs::read_to_string(d.path().join("clone/127.0.0.1/index.html")).unwrap();
+    assert_eq!(html.matches("<li>").count(), 6, "{html}");
+
+    let (d, dados) = clonar("/depois").await;
     assert!(igualdade(&dados).1 >= 99.0);
     let html = std::fs::read_to_string(d.path().join("clone/127.0.0.1/index.html")).unwrap();
     assert_eq!(html.matches("<li>").count(), 6, "{html}");

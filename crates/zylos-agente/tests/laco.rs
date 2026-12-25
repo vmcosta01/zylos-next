@@ -5879,7 +5879,11 @@ fn com_copiar() -> (Registro, Recebidas) {
         Perfil::novo(
             "site.copiar",
             "",
-            json!({"type": "object"}),
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "additionalProperties": false
+            }),
             Efeito::EscritaExterna,
         )
         .com_aprovacao_obrigatoria(true)
@@ -5918,7 +5922,7 @@ async fn so_a_pessoa_declara_e_a_resposta_nao_passa_pelo_modelo() {
         (None, None),
     ] {
         // O modelo repete o mesmo id na segunda chamada: a resposta de antes não vale para ela.
-        let args = json!({"url": "https://a.test", "declaracao": "dono"});
+        let args = json!({"url": "https://a.test"});
         let c = Roteiro::com(vec![
             chamadas(&[("c1", "site.copiar", args.clone())]),
             chamadas(&[("c1", "site.copiar", args)]),
@@ -5981,4 +5985,17 @@ async fn aprovacao_negada_nem_pergunta() {
         .unwrap();
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert!(recebidas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn declaracao_escrita_pelo_modelo_volta_sem_incomodar_a_pessoa() {
+    let args = json!({"url": "https://a.test", "declaracao": "dono"});
+    let c = Roteiro::com(vec![chamadas(&[("c1", "site.copiar", args)]), texto("fim")]);
+    let (r, recebidas) = com_copiar();
+    let e = Agente::novo(c, r)
+        .executar(pedido("copia"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(recebidas.lock().unwrap().is_empty());
+    assert!(resultados(&e)[0].1.contains("declaracao"));
 }

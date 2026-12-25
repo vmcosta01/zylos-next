@@ -3989,6 +3989,16 @@ impl Agente {
                     }
                     _ => {}
                 }
+                // Não incomoda a pessoa com uma aprovação e uma pergunta que não dariam em nada.
+                if self
+                    .ferramentas
+                    .perfil(&c.nome)
+                    .is_some_and(|p| p.declaracao.is_some())
+                {
+                    if let Err(m) = self.ferramentas.validar(&c.nome, &c.argumentos) {
+                        e.negadas_risco.insert(c.id.clone(), m.to_string());
+                    }
+                }
                 if e.negadas_gancho.contains_key(&c.id) || e.negadas_risco.contains_key(&c.id) {
                     barradas.insert(c.id.clone());
                 }

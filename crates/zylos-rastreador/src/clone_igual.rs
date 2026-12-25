@@ -39,6 +39,8 @@ pub struct Tentativa {
 pub struct Igualdade {
     pub nota_inicial: f64,
     pub nota_final: f64,
+    /// O original apareceu sem texto nem figura: as notas não dizem nada.
+    pub original_vazio: bool,
     pub tentativas: Vec<Tentativa>,
     /// Trechos da página (em pixels, de cima para baixo) que ainda estão diferentes.
     pub faixas: Vec<Faixa>,
@@ -367,10 +369,10 @@ pub async fn igualar(
             zylos_ferramentas::navegador::ALTURA_MAXIMA_FOTO
         ));
     }
-    if vazia(&rodada.original) {
+    if rodada.original.mudando {
         avisos.push(
-            "a página original apareceu vazia para o navegador, então a nota não diz nada; \
-             confira se ela abre sem login"
+            "a página original ainda mudava sozinha quando foi copiada, então a cópia pode estar \
+             incompleta; confira na prévia"
                 .into(),
         );
     }
@@ -385,6 +387,7 @@ pub async fn igualar(
     let r = Igualdade {
         nota_inicial,
         nota_final: qa.nota,
+        original_vazio: vazia(&rodada.original),
         tentativas,
         faixas: qa.faixas,
         total_diferencas: qa.diferencas.len(),
@@ -414,6 +417,17 @@ fn numero(n: f64) -> String {
 
 /// O resultado em português simples, para a conversa e o terminal.
 pub fn texto(i: &Igualdade) -> String {
+    let avisos: String = i
+        .avisos
+        .iter()
+        .map(|a| format!("Atenção: {a}.\n"))
+        .collect();
+    if i.original_vazio {
+        return format!(
+            "Não deu para comparar: a página original apareceu vazia para o navegador, então a \
+             cópia também pode estar vazia. Confira se ela abre sem login.\n{avisos}"
+        );
+    }
     let mut s = format!(
         "O clone ficou {}% igual ao original numa tela de computador ({LARGURA} pixels de \
          largura)",
@@ -484,10 +498,7 @@ pub fn texto(i: &Igualdade) -> String {
             i.marcas_ignoradas
         );
     }
-    for a in &i.avisos {
-        s += &format!("Atenção: {a}.\n");
-    }
-    s
+    s + &avisos
 }
 
 #[cfg(test)]
@@ -527,7 +538,7 @@ mod tests {
         NoEstilo {
             caminho: caminho.into(),
             tag: "p".into(),
-            texto: String::new(),
+            texto: "oi".into(),
             caixa: [0.0, 0.0, 20.0, 1000.0],
             estilos: estilos
                 .iter()
@@ -757,15 +768,31 @@ mod tests {
 
     #[tokio::test]
     async fn original_vazio_avisa_que_a_nota_nao_vale() {
+        let mut vazio = no("html>body:nth-of-type(1)", &[]);
+        vazio.texto.clear();
+        let clone = vazio.clone();
         let (_d, r, _) = rodar(
-            foto(0, vec![no("html>body:nth-of-type(1)", &[])]),
-            |_, _| Ok(foto(0, vec![no("html>body:nth-of-type(1)", &[])])),
+            foto(0, vec![vazio]),
+            move |_, _| Ok(foto(0, vec![clone.clone()])),
             &CancellationToken::new(),
         )
         .await;
-        let r = r.unwrap();
-        assert_eq!(r.nota_final, 100.0);
-        assert!(texto(&r).contains("apareceu vazia"));
+        let t = texto(&r.unwrap());
+        assert!(t.contains("apareceu vazia") && !t.contains('%'), "{t}");
+    }
+
+    #[tokio::test]
+    async fn original_que_ainda_mudava_avisa() {
+        let mut original = foto(0, vec![no(ALVO, &[])]);
+        original.mudando = true;
+        let (_d, r, _) = rodar(
+            original,
+            |_, _| Ok(foto(0, vec![no(ALVO, &[])])),
+            &CancellationToken::new(),
+        )
+        .await;
+        let t = texto(&r.unwrap());
+        assert!(t.contains("100,0%") && t.contains("incompleta"), "{t}");
     }
 
     #[tokio::test]
