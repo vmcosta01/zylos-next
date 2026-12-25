@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// Erro ao adquirir uma trava de arquivo.
 #[derive(Debug)]
@@ -43,73 +43,66 @@ impl std::error::Error for ErroTrava {
 
 /// Trava de arquivo que garante um processo por vez.
 ///
-/// O arquivo da trava é criado ao adquirir e removido ao descartar.
+/// Usa a trava exclusiva do sistema operacional sobre o arquivo
+/// (`File::try_lock`): ela some sozinha se o processo morrer, então uma trava
+/// esquecida por uma queda nunca bloqueia o próximo processo, e um processo
+/// vivo nunca perde a sua. O arquivo fica no lugar ao soltar; só a trava sai.
 #[derive(Debug)]
 pub struct Trava {
     /// Caminho do arquivo da trava.
     caminho: PathBuf,
+    /// Arquivo aberto que segura a trava enquanto existir.
+    _arquivo: File,
 }
 
 impl Trava {
-    /// Adquire a trava criando o arquivo em `caminho` com `create_new`.
+    /// Adquire a trava exclusiva sobre o arquivo em `caminho`, criando-o se
+    /// preciso, e grava nele o pid do processo atual.
     ///
-    /// Se o arquivo já existir, devolve [`ErroTrava::Ocupada`] com o pid
-    /// lido do arquivo, quando possível.
+    /// Se outro processo (ou outro objeto `Trava` neste processo) já a
+    /// segura, devolve [`ErroTrava::Ocupada`] com o pid lido do arquivo.
     pub fn adquirir(caminho: &Path) -> Result<Trava, ErroTrava> {
-        match OpenOptions::new()
+        let mut arquivo = OpenOptions::new()
+            .read(true)
             .write(true)
-            .create_new(true)
+            .create(true)
+            .truncate(false)
             .open(caminho)
-        {
-            Ok(mut arquivo) => {
-                if let Err(e) = arquivo.write_all(std::process::id().to_string().as_bytes()) {
-                    let _ = fs::remove_file(caminho);
-                    return Err(ErroTrava::Io(e));
-                }
-                Ok(Trava {
-                    caminho: caminho.to_path_buf(),
-                })
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            .map_err(ErroTrava::Io)?;
+        match arquivo.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
                 let pid = fs::read_to_string(caminho)
                     .ok()
                     .and_then(|texto| texto.trim().parse::<u32>().ok());
-                Err(ErroTrava::Ocupada { pid })
+                return Err(ErroTrava::Ocupada { pid });
             }
-            Err(e) => Err(ErroTrava::Io(e)),
+            Err(TryLockError::Error(e)) => return Err(ErroTrava::Io(e)),
         }
+        arquivo.set_len(0).map_err(ErroTrava::Io)?;
+        arquivo
+            .write_all(std::process::id().to_string().as_bytes())
+            .map_err(ErroTrava::Io)?;
+        arquivo.flush().map_err(ErroTrava::Io)?;
+        Ok(Trava {
+            caminho: caminho.to_path_buf(),
+            _arquivo: arquivo,
+        })
     }
 
-    /// Adquire a trava, removendo antes uma trava cuja data de
-    /// modificação seja mais velha que `idade_maxima`.
-    ///
-    /// Se a trava for removida, tenta adquirir uma única vez.
+    /// Igual a [`Trava::adquirir`]. Mantida para quem pensa em "trava velha":
+    /// com a trava do sistema, a de um processo morto já está solta, e a de um
+    /// processo vivo nunca é tirada, qualquer que seja a idade do arquivo.
     pub fn adquirir_ou_limpar_velha(
         caminho: &Path,
-        idade_maxima: Duration,
+        _idade_maxima: Duration,
     ) -> Result<Trava, ErroTrava> {
-        if let Ok(meta) = fs::metadata(caminho) {
-            if let Ok(modificado) = meta.modified() {
-                if let Ok(idade) = SystemTime::now().duration_since(modificado) {
-                    if idade > idade_maxima {
-                        let _ = fs::remove_file(caminho);
-                        return Self::adquirir(caminho);
-                    }
-                }
-            }
-        }
         Self::adquirir(caminho)
     }
 
     /// Devolve o caminho do arquivo da trava.
     pub fn caminho(&self) -> &Path {
         &self.caminho
-    }
-}
-
-impl Drop for Trava {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.caminho);
     }
 }
 
@@ -159,7 +152,8 @@ impl ControlePlaca {
 
     /// Registra uma falha da placa, caindo para a CPU.
     ///
-    /// Se já tiver caído, mantém o primeiro motivo registrado.
+    /// Vale a partir de qualquer estado: uma falha antes de ligar também deixa
+    /// o processo na CPU até reiniciar. Se já tiver caído, mantém o primeiro motivo.
     pub fn registrar_falha(&mut self, motivo: &str) {
         if !matches!(self.estado, EstadoPlaca::CaiuParaCpu { .. }) {
             self.estado = EstadoPlaca::CaiuParaCpu {
@@ -188,9 +182,15 @@ mod testes {
     impl PastaTemp {
         fn nova() -> Self {
             let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
-            let caminho =
-                std::env::temp_dir().join(format!("zylos-motor-trava-{}-{n}", std::process::id()));
-            let _ = fs::create_dir_all(&caminho);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let caminho = std::env::temp_dir().join(format!(
+                "zylos-motor-trava-{}-{nanos}-{n}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&caminho).unwrap();
             PastaTemp(caminho)
         }
 
@@ -231,13 +231,28 @@ mod testes {
     }
 
     #[test]
-    fn trava_velha_e_limpa() {
+    fn arquivo_esquecido_por_queda_nao_bloqueia() {
+        // Um processo que caiu deixa o arquivo com o pid dele, mas sem trava.
+        let pasta = PastaTemp::nova();
+        let caminho = pasta.arquivo("trava.lock");
+        fs::write(&caminho, "999999").unwrap();
+        let trava = Trava::adquirir(&caminho).unwrap();
+        assert_eq!(
+            fs::read_to_string(trava.caminho()).unwrap(),
+            std::process::id().to_string()
+        );
+    }
+
+    #[test]
+    fn trava_viva_nunca_e_tirada_pela_idade() {
         let pasta = PastaTemp::nova();
         let caminho = pasta.arquivo("trava.lock");
         let _primeira = Trava::adquirir(&caminho).unwrap();
         std::thread::sleep(Duration::from_millis(20));
-        let segunda = Trava::adquirir_ou_limpar_velha(&caminho, Duration::ZERO).unwrap();
-        assert_eq!(segunda.caminho(), caminho.as_path());
+        assert!(matches!(
+            Trava::adquirir_ou_limpar_velha(&caminho, Duration::ZERO),
+            Err(ErroTrava::Ocupada { .. })
+        ));
     }
 
     #[test]

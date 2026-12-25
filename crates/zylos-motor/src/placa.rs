@@ -78,7 +78,14 @@ fn planejar_exato(itens: &[Item], validos: &[usize], limite: u64) -> Plano {
         for (pos, &idx) in validos.iter().enumerate() {
             if mascara & (1u64 << pos) != 0 {
                 let item = &itens[idx];
-                bytes = bytes.saturating_add(item.bytes);
+                // Soma que estoura o u64 conta como estouro do limite.
+                bytes = match bytes.checked_add(item.bytes) {
+                    Some(soma) if soma <= limite => soma,
+                    _ => {
+                        estoura = true;
+                        break;
+                    }
+                };
                 if bytes > limite {
                     estoura = true;
                     break;
@@ -122,7 +129,9 @@ fn planejar_guloso(itens: &[Item], validos: &[usize], limite: u64) -> Plano {
 
     for &idx in &ordem {
         let item = &itens[idx];
-        let novo_bytes = bytes.saturating_add(item.bytes);
+        let Some(novo_bytes) = bytes.checked_add(item.bytes) else {
+            continue;
+        };
         if novo_bytes <= limite {
             escolhidos.push(idx);
             bytes = novo_bytes;
