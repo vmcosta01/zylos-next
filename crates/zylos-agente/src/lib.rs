@@ -214,19 +214,17 @@ const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada 
      continuação. Ou use uma ferramenta para fazer o trabalho em partes.";
 
 /// Emenda a continuação de uma resposta cortada. A linha que ficou pela metade sai quando a
-/// continuação recomeça por ela (164).
+/// continuação recomeça por ela inteira (164); linha só parecida fica, para não perder texto.
 fn emendar(antes: &str, depois: &str) -> String {
-    let antes = antes.trim_end();
+    let (antes, depois) = (antes.trim_end(), depois.trim_start());
     let (inicio, metade) = antes.rsplit_once('\n').unwrap_or(("", antes));
-    let marca: String = metade.trim().chars().take(20).collect();
-    if !marca.is_empty() && depois.trim_start().starts_with(&marca) {
-        return format!(
-            "{inicio}{}{}",
-            if inicio.is_empty() { "" } else { "\n" },
-            depois.trim_start()
-        );
+    if metade.is_empty() || !depois.starts_with(metade.trim()) {
+        return format!("{antes}\n\n{depois}");
     }
-    format!("{antes}\n\n{depois}")
+    if inicio.is_empty() {
+        return depois.to_string();
+    }
+    format!("{inicio}\n{depois}")
 }
 
 /// A ferramenta precisa de aprovação humana? `aprovacao_obrigatoria` ignora `[aprovacao] nunca`;

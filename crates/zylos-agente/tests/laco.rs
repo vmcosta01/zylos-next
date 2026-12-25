@@ -3371,6 +3371,15 @@ async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
         e.resposta.as_deref(),
         Some("# Café\n\nO país exporta cerca de **30 mil** sacas.\n- item um\n- item dois")
     );
+
+    // Linha inteira que só começa parecida não some.
+    let c = Roteiro::com(vec![
+        cortada("- Relatório anual do setor: 2025"),
+        texto("- Relatório anual do setor: 2026"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert!(e.resposta.unwrap().contains("2025\n\n- Relatório"));
 }
 
 /// 164: relatório que sai em dois pedaços é conferido inteiro, e o que volta para corrigir não
