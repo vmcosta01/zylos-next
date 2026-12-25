@@ -16,3 +16,18 @@ O auditor lê texto e não roda programas. Os testes citados foram rodados por q
 ## Pedido recusado
 
 - **O aviso de conexão pela internet some quando o gateway reinicia, porque fica só na memória.** É verdade e está escrito no código. O aviso volta na próxima conexão pela internet, e a conexão fica no registro de auditoria. Guardar no banco deixaria o aviso aceso para sempre depois de a pessoa fechar a porta no roteador.
+
+## Depois do teste no Android simulado (25/12/2026)
+
+A primeira rodada completa no emulador achou defeitos que a leitura não tinha mostrado. O Fable 5.2 leu cada correção.
+
+| Defeito | Correção |
+|---|---|
+| O teclado do zylos contava como app proibido e parava o bot no primeiro campo | O teclado, e só ele, sai da conta: teste `teclado_do_zylos_pode_e_o_app_nao` |
+| Caixa de texto das Configurações recusada por não ter título | Herda o título da tela de trás, menos senha; caixa de confirmação segue recusada |
+| O botão Parar ficava recolhido no aviso | O canal do aviso passou a importância normal, sem som |
+| Ler a tela no meio de uma troca de tela era recusado | Só a leitura espera, até 1 s: teste `troca_de_tela_a_leitura_espera_e_o_toque_nao` |
+| As abas do app ficavam atrás dos botões do Android | A tela respeita as barras do sistema e o teclado |
+| Aviso falso de "Conexão perdida" | A situação do computador passa pelo filtro do celular |
+
+Dos 10 apontamentos da primeira leitura, um valeu (ler o título sem a cópia guardada). Os outros não se confirmam no código: o título só é gravado e lido dentro da mesma trava, e a caixa sem campo de texto não herda título.

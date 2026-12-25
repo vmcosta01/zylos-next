@@ -53,7 +53,7 @@ class ServicoAcessibilidade : AccessibilityService() {
   private val fila = Executors.newSingleThreadScheduledExecutor()
 
   /** Pacote e título da última tela com título, enquanto ela ou uma caixa dela está na frente. */
-  private var ultimaTela: Pair<CharSequence, String>? = null
+  private var ultimaTela: Pair<String?, String>? = null
 
   override fun onServiceConnected() {
     ativo = this
@@ -113,21 +113,18 @@ class ServicoAcessibilidade : AccessibilityService() {
   @Synchronized
   private fun tituloAtivo(): String? {
     esquecerCopia()
-    val ativa = windows.firstOrNull { it.isActive }
-    val raiz = ativa?.root
-    val pacote = raiz?.packageName
-    val titulo = ativa?.title?.toString()
-    if (pacote == null) {
-      ultimaTela = null
-    } else if (!titulo.isNullOrBlank()) {
-      ultimaTela = pacote to titulo
-    } else if (ultimaTela?.first?.toString() != pacote.toString()) {
-      ultimaTela = null
-    } else {
-      val campo = raiz.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-      return ultimaTela?.second?.takeIf { campo?.isEditable == true && !campo.isPassword }
+    val ativa = windows.firstOrNull { it.isActive } ?: return null
+    val titulo = ativa.title?.toString()?.takeIf { it.isNotBlank() }
+    val raiz = ativa.root
+    // No meio de uma troca, ou com o painel do Android aberto, a tela de trás continua a mesma.
+    if (raiz == null || ativa.type != AccessibilityWindowInfo.TYPE_APPLICATION) return titulo
+    val pacote = raiz.packageName?.toString()
+    if (titulo != null || ultimaTela?.first != pacote) {
+      ultimaTela = titulo?.let { pacote to it }
+      return titulo
     }
-    return titulo
+    val campo = raiz.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+    return ultimaTela?.second?.takeIf { campo?.isEditable == true && !campo.isPassword }
   }
 
   /** O Android guarda uma cópia da tela no processo, que pode ficar para trás. */
