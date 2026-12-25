@@ -7,6 +7,7 @@
 #![deny(unsafe_code)]
 
 pub mod armario;
+pub mod cache;
 pub mod gguf;
 pub mod produto;
 pub mod quant;
