@@ -68,7 +68,6 @@ exemplos 19, 20 e 24. Anote a data e o bot usado.
 
 ## 7. Armadilhas
 - Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-- Não cite a NVIDIA como fornecedora de modelos.
 - A estimativa de tokens é caracteres / 4. Ela vale para o relatório bater
 com o que dispara a compactação automática.
 - O histórico guardado nunca muda na minificação. Só a cópia que vai ao

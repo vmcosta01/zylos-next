@@ -54,7 +54,6 @@ Não use o mesmo conjunto para escolher e para medir.
 Não confunda falha do juiz com falha do candidato.
 Falha do juiz não conta como falha do candidato.
 Não meça sem modelo real.
-Não cite a NVIDIA como fornecedora de modelos.
 
 ## 8. Itens cobertos
 - 65.10: Juízes medidos com matriz de acerto. Cada juiz (preso 52.5, revisão F50, candidato)

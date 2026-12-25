@@ -50,7 +50,7 @@ o token de tempos em tempos e terminam quando ele deixa de valer.
 **Dados.** Cada área tem o seu banco SQLite com migrações versionadas
 (`crates/zylos-migracoes`, `PRAGMA user_version`), na pasta de dados (`ZYLOS_DADOS`
 ou `~/.zylos`): `ZYLOS_EXECUCOES_DB`, `ZYLOS_APPROVALS_DB`, `ZYLOS_ANALYTICS_DB`,
-`ZYLOS_EVIDENCIAS_DB`, entre outras listadas nos fatos.
+`ZYLOS_EVIDENCIAS_DB`, entre outras.
 
 | Trade-off | Escolha | Alternativa descartada |
 |---|---|---|

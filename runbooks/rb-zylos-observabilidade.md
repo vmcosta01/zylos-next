@@ -4,7 +4,7 @@
 **Data:** 15 de dezembro de 2026
 **Escopo:** Como ver se o zylos está saudável, como medir o que ele fez e como investigar quando algo dá errado — no PC local da própria pessoa dona.
 **Gatilho:** algo parece lento, um bot não respondeu, uma execução falhou, o cockpit mostra erro, ou o laço de evolução está travado.
-**Playbook pai:** não existe ainda um playbook de observabilidade no repositório (não há `playbooks/pop-*` de observabilidade citado nos fatos). **Workflow SOAR correspondente:** não existe ainda.
+**Playbook pai:** não existe ainda um playbook de observabilidade no repositório. **Workflow SOAR correspondente:** não existe ainda.
 **Público-alvo:** a pessoa dona do zylos (que não programa) e o próprio agente zylos, que executa os passos.
 
 ---
@@ -251,8 +251,8 @@ Entrada: nada. Comando: `curl http://127.0.0.1:3000/sentinel/stats` e `curl http
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| F39.45 | Tokens e custo de uma sessão completa, tirados do `usage` do provedor | `crates/zylos-medicao/src/lib.rs` |
-| F39.46 | Portão de desempenho contra a baseline da mesma máquina; regressão acima de 5% reprova | `crates/zylos-medicao/src/lib.rs` |
+| F39.45 | Tokens e custo de uma sessão completa, tirados do `usage` do provedor | `crates/zylos-medicao/src/sessao.rs` |
+| F39.46 | Portão de desempenho contra a baseline da mesma máquina; regressão acima de 5% reprova | `crates/zylos-medicao/src/portao.rs` |
 | 19.E4 | Logs diários do desktop e do gateway embutido, com rotação a cada 10 MB e guarda de 7 dias | `logs.rs` |
 | F39.32 | Evidências e recibos verificáveis por hash por qualquer programa, sem acessar o banco | `zylos_evidence_ledger` |
 | F39.56 | Histórico de decisões não truncável nem remendável sem detecção, mesmo após rotação | `zylos_evidence_ledger` |

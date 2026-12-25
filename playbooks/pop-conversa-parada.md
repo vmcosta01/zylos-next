@@ -9,7 +9,7 @@
 
 ## 2. Pré-condições
 
-- [ ] O gateway responde em `GET /api/v1/health` (sem porta fixa no material).
+- [ ] O gateway responde em `GET /api/v1/health`.
 - [ ] Você sabe qual conversa parou, cortou ou repete.
 - [ ] Você não enviou a mesma mensagem duas vezes seguidas.
 

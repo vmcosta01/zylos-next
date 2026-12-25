@@ -192,7 +192,7 @@ Componentes e Referências Cruzadas.
 (reverificar links depois de editar o README).
 4. O runbook aponta o playbook pai e o workflow SOAR correspondente: não existe ainda
 no repositório.
-5. Os comandos citados existem no código ou nos fatos; nada foi inventado.
+5. Os comandos citados existem no código.
 6. O índice de documentos é atualizado no Passo 8 (`cargo xtask indice`) e o índice
 central dos runbooks (`runbooks/README.md`) no Passo 9, ambos na mesma sessão em que
 o documento é criado.
