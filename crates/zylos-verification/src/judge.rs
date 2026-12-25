@@ -47,6 +47,15 @@ impl Default for PanelConfig {
     }
 }
 
+/// Um juiz cujo veredito não pôde ser lido ou não chegou.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Indisponivel {
+    /// Identificador do juiz indisponível.
+    pub juiz: String,
+    /// Motivo da indisponibilidade.
+    pub motivo: String,
+}
+
 /// Consolidated result from an adversarial panel deliberation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PanelResult {
@@ -62,6 +71,9 @@ pub struct PanelResult {
     pub valid_count: usize,
     /// Number of judges that voted invalid/refuted.
     pub refute_count: usize,
+    /// Juízes sem veredito legível, fora da média.
+    #[serde(default)]
+    pub indisponiveis: Vec<Indisponivel>,
 }
 
 /// An adversarial panel that collects and consolidates multiple judge verdicts.
@@ -78,6 +90,7 @@ pub struct PanelResult {
 pub struct AdversarialPanel {
     config: PanelConfig,
     verdicts: Vec<Verdict>,
+    indisponiveis: Vec<Indisponivel>,
     start: Option<Instant>,
 }
 
@@ -87,6 +100,7 @@ impl AdversarialPanel {
         Self {
             config,
             verdicts: Vec::new(),
+            indisponiveis: Vec::new(),
             start: None,
         }
     }
@@ -98,12 +112,24 @@ impl AdversarialPanel {
 
     /// Add a judge's verdict to the panel.
     ///
-    /// Truncates rationale to `max_rationale_len` if exceeded.
+    /// Truncates rationale to `max_rationale_len` characters if exceeded.
     pub fn add_verdict(&mut self, mut verdict: Verdict) {
-        if verdict.rationale.len() > self.config.max_rationale_len {
-            verdict.rationale.truncate(self.config.max_rationale_len);
+        if verdict.rationale.chars().count() > self.config.max_rationale_len {
+            verdict.rationale = verdict
+                .rationale
+                .chars()
+                .take(self.config.max_rationale_len)
+                .collect();
         }
         self.verdicts.push(verdict);
+    }
+
+    /// Registra um juiz sem veredito legível, fora da média.
+    pub fn add_indisponivel(&mut self, juiz: impl Into<String>, motivo: impl Into<String>) {
+        self.indisponiveis.push(Indisponivel {
+            juiz: juiz.into(),
+            motivo: motivo.into(),
+        });
     }
 
     /// Number of verdicts collected so far.
@@ -132,6 +158,7 @@ impl AdversarialPanel {
                 total_duration_us: total_us,
                 valid_count: 0,
                 refute_count: 0,
+                indisponiveis: self.indisponiveis.clone(),
             };
         }
 
@@ -158,6 +185,7 @@ impl AdversarialPanel {
             total_duration_us: total_us,
             valid_count,
             refute_count,
+            indisponiveis: self.indisponiveis.clone(),
         }
     }
 
@@ -287,8 +315,64 @@ mod tests {
             rationale: long_rationale.to_string(),
             duration_us: 50,
         });
-        assert_eq!(panel.verdicts[0].rationale.len(), 10);
+        assert_eq!(panel.verdicts[0].rationale.chars().count(), 10);
         assert_eq!(panel.verdicts[0].rationale, "This is a ");
+    }
+
+    #[test]
+    fn test_rationale_truncation_com_acento_sem_panico() {
+        let config = PanelConfig {
+            max_rationale_len: 3,
+            ..PanelConfig::default()
+        };
+        let mut panel = AdversarialPanel::new(config);
+        panel.add_verdict(Verdict {
+            judge_id: "j1".to_string(),
+            valid: true,
+            ground: Ground::Confirmado,
+            rationale: "ação é ótima".to_string(),
+            duration_us: 50,
+        });
+        assert_eq!(panel.verdicts[0].rationale, "açã");
+    }
+
+    #[test]
+    fn test_saida_nao_parseavel_entra_em_indisponiveis() {
+        let mut panel = AdversarialPanel::new(PanelConfig::default());
+        panel.add_indisponivel("juiz-x", "saída não parseável");
+        panel.add_verdict(make_verdict("j1", true, Ground::Confirmado));
+        panel.add_verdict(make_verdict("j2", true, Ground::Confirmado));
+        let result = panel.deliberate();
+        assert_eq!(result.indisponiveis.len(), 1);
+        assert_eq!(result.indisponiveis[0].juiz, "juiz-x");
+        assert_eq!(result.indisponiveis[0].motivo, "saída não parseável");
+        assert_eq!(result.valid_count, 2);
+        assert_eq!(result.refute_count, 0);
+        assert!(result.agreed);
+    }
+
+    #[test]
+    fn test_sem_veredito_legivel_e_indisponivel_nunca_reprovado() {
+        let mut panel = AdversarialPanel::new(PanelConfig::default());
+        panel.add_indisponivel("juiz-a", "sem resposta");
+        panel.add_indisponivel("juiz-b", "saída não parseável");
+        let result = panel.deliberate();
+        assert!(!result.agreed);
+        assert_eq!(result.consensus_ground, Ground::Crido);
+        assert_eq!(result.valid_count, 0);
+        assert_eq!(result.refute_count, 0);
+        assert_eq!(result.indisponiveis.len(), 2);
+    }
+
+    #[test]
+    fn test_indisponivel_fora_da_media() {
+        let mut panel = AdversarialPanel::new(PanelConfig::default());
+        panel.add_indisponivel("juiz-x", "saída não parseável");
+        panel.add_verdict(make_verdict("j1", true, Ground::Confirmado));
+        let result = panel.deliberate();
+        assert_eq!(result.valid_count, 1);
+        assert_eq!(result.refute_count, 0);
+        assert_eq!(result.indisponiveis.len(), 1);
     }
 
     #[test]
@@ -332,5 +416,13 @@ mod tests {
         assert_eq!(deserialized.consensus_ground, result.consensus_ground);
         assert_eq!(deserialized.agreed, result.agreed);
         assert_eq!(deserialized.valid_count, result.valid_count);
+        assert_eq!(deserialized.indisponiveis, result.indisponiveis);
+    }
+
+    #[test]
+    fn test_serde_sem_campo_indisponiveis() {
+        let json = r#"{"verdicts":[],"consensus_ground":"Crido","agreed":false,"total_duration_us":0,"valid_count":0,"refute_count":0}"#;
+        let deserialized: PanelResult = serde_json::from_str(json).unwrap();
+        assert!(deserialized.indisponiveis.is_empty());
     }
 }

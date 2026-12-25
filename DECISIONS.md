@@ -215,6 +215,23 @@
 - **Consequências:** Um motor só; o gateway não carrega mais o `zylos-soar` (o crate fica como biblioteca, já usando a mesma linguagem de condições). Playbooks YAML antigos em `playbooks/*.yaml` não são mais carregados no boot.
 - **Alternativas Rejeitadas:** Manter dois motores (duplica execução, aprovação e trilha); `evalexpr` para condições (traz funções e atribuição).
 
+## ADR-064: Uso de material externo na F71
+
+Data: 2026-12-24
+Status: Aprovado (F71)
+
+Contexto: a F71 usa ideias de projetos e artigos externos. Os trechos abaixo registram a licença de cada fonte e o que foi feito com ela.
+
+Decisão: beads (github.com/steveyegge/beads) é MIT. O que se aproveitou, recuperação no arranque e compactação reversível, foi reescrito em Rust. Trecho copiado exigiria o aviso MIT junto, e nenhum foi copiado.
+
+Decisão: rlm (github.com/alexzhang13/rlm) é MIT e o artigo dele é CC BY 4.0. Qualquer porte leva o aviso e a citação. Nenhum trecho foi copiado.
+
+Decisão: WikiSkill (Tang et al., arXiv 2608.27454) é CC BY 4.0. Prompt copiado literal levaria a origem no comentário do módulo. Os prompts da F71 foram escritos aqui.
+
+Decisão: arXiv 2605.06365 não declara licença de conteúdo, só a de submissão. Não se copia nem se parafraseia trecho dele no repositório. Só se cita como conceito. O commit f6cc8679 que ele cita vem sem endereço de repositório, então não foi conferido.
+
+Consequência: a revisão de diff procura trecho copiado. Nenhuma dependência nova veio desses projetos.
+
 ## Referências
 - [Manifesto Conceito #7](docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — Documentos Vivos
 - [ARCHITECTURE.md](./ARCHITECTURE.md) para detalhes técnicos de cada decisão

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::conhecimento::{Commit, Origem};
 use crate::erro::Resultado;
 use crate::evolucao::{EstadoProposta, Evolucao};
+use crate::nota_mudanca::NotaMudanca;
 use crate::orcamento::Situacao;
 
 /// O resumo de um dia.
@@ -21,6 +22,9 @@ pub struct ResumoDiario {
     pub aprovadas: Vec<Commit>,
     /// Desfeitas no dia.
     pub desfeitas: Vec<Commit>,
+    /// Notas de qualidade das mudanças do dia, da mais nova para a mais velha.
+    #[serde(default)]
+    pub notas: Vec<NotaMudanca>,
     /// Propostas esperando a pessoa (todas, não só do dia).
     pub pendentes: usize,
     pub orcamento: Situacao,
@@ -41,6 +45,11 @@ impl ResumoDiario {
             sozinhas: Vec::new(),
             aprovadas: Vec::new(),
             desfeitas: Vec::new(),
+            notas: crate::nota_mudanca::ultimas(&ev.pastas().estado, 200)
+                .into_iter()
+                .filter(|n| n.quando >= ini && n.quando < fim)
+                .take(20)
+                .collect(),
             pendentes: ev
                 .propostas()?
                 .iter()
@@ -78,6 +87,12 @@ impl ResumoDiario {
         secao(&mut s, "Fiz sozinho", &self.sozinhas);
         secao(&mut s, "Aprovado por você", &self.aprovadas);
         secao(&mut s, "Desfeito", &self.desfeitas);
+        if !self.notas.is_empty() {
+            s.push_str("\n### Qualidade das mudanças\n\n");
+            for nota in &self.notas {
+                s.push_str(&format!("- {}\n", nota.linha()));
+            }
+        }
         if self.pendentes > 0 {
             s.push_str(&format!(
                 "\n{} proposta(s) esperam sua aprovação.\n",
@@ -125,4 +140,41 @@ pub fn limites_do_dia<Tz: TimeZone>(dia: NaiveDate, fuso: &Tz) -> (DateTime<Utc>
         .map(|d| d.with_timezone(&Utc))
         .unwrap_or_else(|| Utc.from_utc_datetime(&meia_noite));
     (ini, ini + Duration::days(1))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::{nota_mudanca, LivroEmMemoria, Pastas, Politica};
+    use chrono::Utc;
+
+    #[test]
+    fn duas_mudancas_do_mesmo_tamanho_aparecem_com_notas_diferentes() {
+        let dir = tempfile::tempdir().unwrap();
+        let ev = Evolucao::abrir(
+            Pastas::na_casa(dir.path()),
+            Politica::default(),
+            std::sync::Arc::new(LivroEmMemoria::default()),
+        )
+        .unwrap();
+        let agora = Utc::now();
+        let vazio = ResumoDiario::montar(&ev, agora.date_naive(), &Utc).unwrap();
+        assert!(!vazio.para_markdown().contains("Qualidade das mudanças"));
+        for (alvo, cobertura) in [("relatorio", 0.9), ("prazos", 0.2)] {
+            let nota = NotaMudanca {
+                quando: agora,
+                alvo: alvo.into(),
+                cobertura,
+                especificidade: 0.5,
+                caracteres: 100,
+            };
+            nota_mudanca::guardar(&ev.pastas().estado, &nota).unwrap();
+        }
+        let md = ResumoDiario::montar(&ev, agora.date_naive(), &Utc)
+            .unwrap()
+            .para_markdown();
+        assert!(md.contains("### Qualidade das mudanças"), "{md}");
+        assert!(md.contains("- relatorio: cobertura 90%"), "{md}");
+        assert!(md.contains("- prazos: cobertura 20%"), "{md}");
+    }
 }

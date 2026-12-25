@@ -7,3 +7,7 @@ xtask = "run --package xtask --"
 # definida vale mais. Fora de `target/` para o `cargo clean` não apagar.
 [env]
 ZYLOS_DADOS = { value = ".dados-dev", relative = true }
+# Vigia de disco e memória (F79.6) desligada no que o cargo roda: teste não depende da máquina.
+# Para ligar: `ZYLOS_DISCO_MIN_PCT=10 ZYLOS_MEMORIA_MIN_PCT=15 cargo run ...`.
+ZYLOS_DISCO_MIN_PCT = "0"
+ZYLOS_MEMORIA_MIN_PCT = "0"

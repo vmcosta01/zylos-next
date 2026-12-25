@@ -406,6 +406,7 @@ fn anotar_novas(
     anotadas: &mut usize,
     propostas: &std::collections::HashMap<u32, Proposta>,
     quem: &str,
+    selo: &str,
     memoria: &mut Vec<super::memoria::Tentativa>,
     pasta: &Path,
 ) {
@@ -427,6 +428,7 @@ fn anotar_novas(
             medido: l.nota,
             desfecho: texto_do_desfecho(&l.desfecho),
             descricao: l.descricao.clone(),
+            selo: selo.to_string(),
         };
         if let Err(e) = super::memoria::anotar(pasta, &t) {
             tracing::warn!(erro = %e, "memória do experimento");
@@ -552,6 +554,7 @@ pub async fn rodar(
 
     // F65.9: a memória é lida antes da primeira ação (de noites e modelos anteriores).
     let mut memoria = super::memoria::ler(pasta_saida);
+    super::memoria::tirar_notas_de_outra_medicao(&mut memoria, &selo_inicial);
     let quem = bots.propositor.nome();
 
     // Linha 0: a base.
@@ -587,6 +590,7 @@ pub async fn rodar(
             &mut anotadas,
             &propostas,
             &quem,
+            &selo_inicial,
             &mut memoria,
             pasta_saida,
         );
@@ -760,6 +764,7 @@ pub async fn rodar(
         &mut anotadas,
         &propostas,
         &quem,
+        &selo_inicial,
         &mut memoria,
         pasta_saida,
     );

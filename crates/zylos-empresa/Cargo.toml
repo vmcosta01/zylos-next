@@ -16,6 +16,8 @@ jiff = "0.2"
 base64 = "0.22"
 zylos-fluxos = { workspace = true }
 zylos-skills = { workspace = true }
+sha2 = { workspace = true }
+zylos-pensar = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

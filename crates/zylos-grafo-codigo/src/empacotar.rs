@@ -147,7 +147,7 @@ pub fn resolver_marcador(texto: &str) -> Vec<(String, usize, usize)> {
 }
 
 pub fn tokens(t: &str) -> usize {
-    t.chars().count().div_ceil(4)
+    zylos_tokens::estimar(t)
 }
 
 pub fn empacotar(cands: &[Candidato], fonte: &dyn Fonte, orcamento_tokens: usize) -> Pacote {

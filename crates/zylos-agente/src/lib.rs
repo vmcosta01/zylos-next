@@ -43,6 +43,7 @@ pub mod citacao_literal;
 pub mod classificador_injecao;
 pub mod cliente;
 pub mod comando_rapido;
+pub mod compactacao_reversivel;
 pub mod conclusao;
 pub mod condicao;
 pub mod conselheiro;
@@ -50,6 +51,7 @@ pub mod contaminacoes;
 pub mod contexto;
 pub mod contrato;
 pub mod coordenacao;
+pub mod coorte;
 pub mod cuidadoso;
 pub mod decisao_forma;
 pub mod decisor_ponte;
@@ -60,6 +62,7 @@ pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod entrega;
+pub mod envelope_final;
 pub mod esbocos;
 pub mod esclarecer;
 pub mod especificacao;
@@ -90,12 +93,15 @@ pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
 pub mod juiz_imutavel;
+pub mod julgamento;
 pub mod legendas;
 pub mod leitor_offline;
 pub mod leituras;
 pub mod lembranca;
 pub mod limites_ambiente;
+pub mod lote_modelo;
 pub mod mascara_provedor;
+pub mod material_delegado;
 pub mod minerador;
 pub mod minificar;
 pub mod modelo_economico;
@@ -106,24 +112,30 @@ pub mod observacoes;
 pub mod origem_escolha;
 pub mod otimizador;
 pub mod pacote_git;
+pub mod pacote_papel;
 pub mod pedidos;
+pub mod permissao;
 pub mod pesquisa;
 pub mod piso_caminhos;
 mod plano;
 pub mod porte;
 pub mod pre_parada;
+pub mod previsao;
 pub mod programa;
 pub mod programa_sob_demanda;
+pub mod prompt_juiz;
 pub mod rastro;
 pub mod rastro_pedidos;
 pub mod recibos;
 pub mod recompensa;
+pub mod recuperacao;
 pub mod reforcos;
 pub mod regras;
 pub mod regras_versao;
 mod resumo;
 pub mod resumo_extrativo;
 pub mod retencao;
+pub mod retomada_fixa;
 pub mod revisor;
 pub mod rota_fluxo;
 pub mod roteador;
@@ -460,6 +472,7 @@ impl Execucao {
             pai_id: None,
             worktree: None,
             contaminacoes: Vec::new(),
+            foto_espaco: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             categorias_abertas: Vec::new(),
@@ -473,6 +486,7 @@ impl Execucao {
             fontes_lidas: Default::default(),
             leituras: Default::default(),
             alvos_aprovacao: Default::default(),
+            config_fixada: None,
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -513,6 +527,7 @@ impl Execucao {
             promessas: Default::default(),
             progresso: Default::default(),
             catalogo_memoria: 0,
+            recuperacao: None,
             programa_ligado: false,
         }
     }
@@ -655,6 +670,8 @@ pub struct Agente {
     modo_fila: fila::ModoFila,
     /// Compactações pedidas por `/compactar` (F37.6), por id de execução, com o foco.
     compactacoes: std::sync::Mutex<std::collections::HashMap<String, Option<String>>>,
+    /// Limites atuais do bot (76.1): só para apertar os da execução na retomada.
+    limites_do_bot: Option<Limites>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
@@ -695,6 +712,8 @@ pub struct Agente {
     experiencia: bool,
     /// F40.10: mostra os ids e títulos das notas da memória no início.
     catalogo_memoria: bool,
+    /// F71.1: de onde vem o trabalho anterior, para o envelope de recuperação.
+    recuperacao: Option<Arc<dyn recuperacao::Fonte>>,
     /// F40.12: `Some((pasta_do_dono, somente_leitura))` mostra os limites no começo.
     limites_ambiente: Option<(bool, bool)>,
     /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
@@ -821,6 +840,7 @@ impl Agente {
             coordenacao: None,
             orientacoes: Default::default(),
             modo_fila: Default::default(),
+            limites_do_bot: None,
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
@@ -840,6 +860,7 @@ impl Agente {
             observacoes_turnos: 0,
             experiencia: false,
             catalogo_memoria: false,
+            recuperacao: None,
             limites_ambiente: None,
             verificador: None,
             verificador_acao: None,
@@ -1285,7 +1306,7 @@ impl Agente {
 
     /// Aplica a compactação pedida por `/compactar`, se houver: desce à metade do que ocupa
     /// (ou a 40% do limite, se for menos), resumindo com o foco pedido.
-    async fn compactar_pedido(&self, e: &mut Execucao) {
+    async fn compactar_pedido(&self, e: &mut Execucao, cancelar: &CancellationToken) {
         let pedido = self
             .compactacoes
             .lock()
@@ -1301,7 +1322,9 @@ impl Agente {
         } else {
             metade
         };
-        let removidos = self.compactar_ate(e, alvo, foco.as_deref(), "pedido").await;
+        let removidos = self
+            .compactar_ate(e, alvo, foco.as_deref(), "pedido", cancelar)
+            .await;
         if removidos == 0 {
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
@@ -1313,7 +1336,7 @@ impl Agente {
 
     /// Compactação ociosa (F37.6): sem chamar o modelo há minutos, o cache de prompt já
     /// expirou e compactar não perde nada. Acima de 50% do limite, desce a ~40%.
-    async fn compactar_ocioso(&self, e: &mut Execucao) {
+    async fn compactar_ocioso(&self, e: &mut Execucao, cancelar: &CancellationToken) {
         let max = e.limites.max_tokens_contexto as usize;
         let (Some(ultima), Some(min)) = (
             e.ultima_chamada_modelo,
@@ -1327,7 +1350,8 @@ impl Agente {
         if chrono::Utc::now() - ultima < chrono::Duration::minutes(min as i64) {
             return;
         }
-        self.compactar_ate(e, max * 4 / 10, None, "ocioso").await;
+        self.compactar_ate(e, max * 4 / 10, None, "ocioso", cancelar)
+            .await;
     }
 
     /// Põe na conversa as orientações da vez (F39.12: uma por passo no modo padrão) e avisa
@@ -1396,6 +1420,20 @@ impl Agente {
     /// com os ids e títulos das até 20 notas mais recentes do bot (pela barreira do F35.6).
     pub fn com_catalogo_memoria(mut self, ligado: bool) -> Self {
         self.catalogo_memoria = ligado;
+        self
+    }
+
+    /// Liga o envelope de recuperação (F71.1, `[contexto] recuperacao`): a primeira volta já
+    /// recebe o pedido, o próximo passo, os erros vivos e as pendências do trabalho anterior.
+    pub fn com_recuperacao(mut self, fonte: Option<Arc<dyn recuperacao::Fonte>>) -> Self {
+        self.recuperacao = fonte;
+        self
+    }
+
+    /// Limites atuais do bot, para apertar os da execução na retomada (76.1). Só usado
+    /// em `seguir_do_checkpoint`.
+    pub fn com_limites_do_bot(mut self, l: Limites) -> Self {
+        self.limites_do_bot = Some(l);
         self
     }
 
@@ -2319,6 +2357,23 @@ impl Agente {
         e
     }
 
+    /// F70.7: guarda quais testes e respostas já existiam, antes do primeiro passo. Fora do
+    /// fio do runtime, porque percorre a pasta.
+    async fn fotografar_espaco(&self, e: &mut Execucao) {
+        if !e.passos.is_empty() {
+            return;
+        }
+        let Some(raiz) = self.pasta_da(e).filter(|p| p.is_dir()) else {
+            return;
+        };
+        let foto =
+            tokio::task::spawn_blocking(move || julgamento::trapaca::Foto::tirar(&raiz)).await;
+        match foto {
+            Ok(f) => e.foto_espaco = Some(f),
+            Err(erro) => tracing::warn!(%erro, "não fotografou o espaço de trabalho"),
+        }
+    }
+
     /// F25.1i: com `[programador] regras`, o `AGENTS.md`/`CLAUDE.md` da raiz do espaço entra
     /// no prompt de sistema (uma vez, no começo).
     fn ler_regras(&self, e: &mut Execucao) {
@@ -2347,8 +2402,10 @@ impl Agente {
         contaminacoes::juntar(&mut e.contaminacoes, &ligadas);
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
+        self.fotografar_espaco(e).await;
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
+            self.recuperar_trabalho(e).await;
             self.lembrar_experiencias(e).await;
             self.mostrar_fatos_projeto(e).await;
             self.podar_ferramentas(e).await;
@@ -2416,6 +2473,32 @@ impl Agente {
         cancelar: CancellationToken,
         caiu: bool,
     ) {
+        if caiu {
+            // Aprovação antiga não vale: a queda anula a liberação.
+            let caidas = retomada_fixa::descartar_aprovacoes(e);
+            if caidas > 0 {
+                let i = e.novo_passo(
+                    TipoPasso::Coordenacao,
+                    json!({"texto": format!("{caidas} aprovação(ões) descartada(s) pela queda")}),
+                );
+                e.fechar_passo(i);
+            }
+            if let Some(fixada) = e.config_fixada.clone() {
+                let agora = retomada_fixa::ConfigFixada::de(&*self.cerebro, &self.ferramentas);
+                if let Err(motivo) = fixada.conferir(&agora) {
+                    e.erro = Some(format!(
+                        "retomada recusada: {motivo}. Para continuar do ponto em que parou, \
+                         volte à configuração anterior ou bifurque a execução."
+                    ));
+                    self.terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
+                        .await;
+                    return;
+                }
+            }
+            if let Some(do_bot) = &self.limites_do_bot {
+                retomada_fixa::apertar(&mut e.limites, do_bot);
+            }
+        }
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
@@ -2817,6 +2900,10 @@ impl Agente {
 
         e.estado = estado;
         e.motivo_fim = Some(motivo);
+        if let Some(mut foto) = e.foto_espaco.take() {
+            foto.ficar_com_os_citados(e);
+            e.foto_espaco = Some(foto);
+        }
         if let Some(k) = &self.recibos {
             e.verificacao_recibos = Some(recibos::verificar(k, e, self.ferramentas.nomes()));
         }
@@ -2833,6 +2920,15 @@ impl Agente {
                     "chegou ao limite de {} segundos sem terminar",
                     e.limites.max_segundos
                 ),
+                MotivoFim::Orcamento
+                    if e.limites.max_tokens.is_some_and(|m| e.gasto.tokens() >= m) =>
+                {
+                    format!(
+                        "gastou {} tokens, no limite de {}",
+                        e.gasto.tokens(),
+                        e.limites.max_tokens.unwrap_or(0)
+                    )
+                }
                 MotivoFim::Orcamento => format!(
                     "gastou US$ {:.4}, acima do limite de US$ {:.4}",
                     e.gasto.custo_usd.unwrap_or(0.0),
@@ -2900,6 +2996,9 @@ impl Agente {
     }
 
     fn passou_do_orcamento(e: &Execucao) -> bool {
+        if e.limites.max_tokens.is_some_and(|m| e.gasto.tokens() >= m) {
+            return true;
+        }
         matches!(
             (e.gasto.custo_usd, e.limites.max_custo_usd),
             (Some(gasto), Some(max)) if gasto > max
@@ -2907,6 +3006,13 @@ impl Agente {
     }
 
     async fn continuar(&self, e: &mut Execucao, cancelar: &CancellationToken) {
+        // Primeira volta: fixa provedor, modelo e o poder das ferramentas (76.1).
+        if e.config_fixada.is_none() {
+            e.config_fixada = Some(retomada_fixa::ConfigFixada::de(
+                &*self.cerebro,
+                &self.ferramentas,
+            ));
+        }
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
         let base = e.gasto.base_relogio();
@@ -3004,9 +3110,9 @@ impl Agente {
             self.julgar_se_preso(e, &mut juiz_f52).await;
             // F39.18: o limite de contexto.recuperar_faixa vale por passo.
             e.arquivo_contexto.novo_turno();
-            self.compactar_pedido(e).await;
-            self.compactar_ocioso(e).await;
-            self.compactar_se_preciso(e).await;
+            self.compactar_pedido(e, cancelar).await;
+            self.compactar_ocioso(e, cancelar).await;
+            self.compactar_se_preciso(e, cancelar).await;
             self.compactar_observacoes(e);
             // F44.6: pedido novo depois da compactação traz de volta os trechos arquivados que
             // casam com ele (desligado por padrão até o 57.7 no PC).
@@ -3189,7 +3295,11 @@ impl Agente {
                                 alvo = alvo.min(limite as usize * 4 / 5);
                             }
                         }
-                        if self.compactar_ate(e, alvo, None, "contexto_cheio").await > 0 {
+                        if self
+                            .compactar_ate(e, alvo, None, "contexto_cheio", cancelar)
+                            .await
+                            > 0
+                        {
                             continue;
                         }
                     }
@@ -4906,6 +5016,7 @@ impl Agente {
             let mut custo_filho = None;
             let mut custo_real = None;
             let mut parado_filho = 0.0;
+            let mut tokens_filho = 0;
             let mut uso_ajudante = None;
             let mut passou_teste = None;
             let mut testes_no_fundo = None;
@@ -4980,6 +5091,7 @@ impl Agente {
                         .filter(|x| x.is_finite() && *x >= 0.0 && !filho && !consulta);
                     if filho {
                         parado_filho = k.segundos_parado.unwrap_or(0.0).max(0.0);
+                        tokens_filho = k.tokens.unwrap_or(0);
                     }
                     if consulta {
                         uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
@@ -5156,7 +5268,8 @@ impl Agente {
                     deposito,
                 ));
             } else {
-                cortar_partes(&mut partes, corte_de(pol, max));
+                let deposito = tem_deposito.then_some(&*self.deposito_ccr);
+                compactou.extend(cortar_partes(&mut partes, corte_de(pol, max), deposito));
             }
             // 57.8: a saída fica guardada enquanto esta execução viver.
             self.deposito_ccr.segurar(&e.id, &compactou);
@@ -5423,6 +5536,15 @@ impl Agente {
             let aprovacao = (!matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }))
                 .then(|| self.aprovacao_de(e, &c))
                 .flatten();
+            // F76.4: o recibo da aprovação volta junto com o resultado (quem, em que passo e o
+            // que exatamente foi aprovado; o hash esconde os argumentos).
+            if let (Some((passo, quem)), Some(p)) = (&aprovacao, self.ferramentas.perfil(&c.nome)) {
+                detalhe["aprovacao"] = json!({
+                    "passo": passo,
+                    "quem": quem,
+                    "assinatura_sha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(p.assinatura(&c.argumentos))),
+                });
+            }
             let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             let numero = e.passos[i].numero;
             // F25.1m: as imagens viram quadros do visor.
@@ -5466,6 +5588,7 @@ impl Agente {
             }
             // A espera da filha por uma pessoa não conta no prazo do pai (B7).
             e.gasto.segundos_esperando_subagentes += parado_filho;
+            e.gasto.tokens_subagentes += tokens_filho;
             if let Some(cf) = custo_filho {
                 // O custo do subagente (ou do modelo ajudante) entra no pai (no passo e no
                 // total).
@@ -5833,6 +5956,7 @@ impl Agente {
             if let Some(cf) = k.custo_usd.filter(|_| delegou) {
                 e.passos[j].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
+                e.gasto.tokens_subagentes += k.tokens.unwrap_or(0);
             } else if let Some(d) = &f.dados {
                 // `modelo.perguntar` de dentro do programa: tokens e custo na conta da execução.
                 let (u, custo) = ajudantes::uso_de(d);
@@ -6080,6 +6204,24 @@ impl Agente {
         }
     }
 
+    /// F71.1: o envelope do trabalho anterior entra antes da primeira volta. Sem nada a
+    /// recuperar, com a memória fora do ar ou lenta, só o aviso fica na execução.
+    async fn recuperar_trabalho(&self, e: &mut Execucao) {
+        let Some(fonte) = &self.recuperacao else {
+            return;
+        };
+        let env = recuperacao::recuperar(
+            fonte.as_ref(),
+            recuperacao::PRAZO,
+            recuperacao::Orcamento::default(),
+        )
+        .await;
+        if !env.texto.is_empty() {
+            e.mensagens.push(Mensagem::usuario(env.texto.clone()));
+        }
+        e.recuperacao = Some(env);
+    }
+
     /// F40.4: as notas de experiência parecidas com a tarefa entram como pista no início.
     /// A busca passa pela barreira do F35.6: nota de outro projeto ou canal não aparece.
     async fn lembrar_experiencias(&self, e: &mut Execucao) {
@@ -6104,7 +6246,12 @@ impl Agente {
             return Vec::new();
         }
         let ctx = Self::contexto_memoria(e);
-        let r = self.ferramentas.chamar(BUSCAR, args, &ctx).await;
+        // F71.5: busca pendurada não segura a execução.
+        let busca = self.ferramentas.chamar(BUSCAR, args, &ctx);
+        let Ok(r) = tokio::time::timeout(recuperacao::PRAZO, busca).await else {
+            tracing::warn!("a memória não respondeu no prazo; segui sem ela");
+            return Vec::new();
+        };
         match barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref()) {
             Ok(s) => s
                 .dados
@@ -6412,7 +6559,7 @@ impl Agente {
     /// 2. antes de podar ou compactar, **grava na memória** o que sai do contexto (se o bot
     ///    tem `memoria.lembrar`), para o fato continuar achável com `memoria.buscar`;
     /// 3. a partir de 80%, **compacta** como antes (apaga e, com resumidor, resume).
-    async fn compactar_se_preciso(&self, e: &mut Execucao) {
+    async fn compactar_se_preciso(&self, e: &mut Execucao, cancelar: &CancellationToken) {
         let max = e.limites.max_tokens_contexto as usize;
         if max == 0 {
             return;
@@ -6427,7 +6574,8 @@ impl Agente {
         if tokens_estimados(e) * 10 <= max * 9 && !compactar_compensa(e, max * 6 / 10) {
             return;
         }
-        self.compactar_ate(e, max * 6 / 10, None, "limite").await;
+        self.compactar_ate(e, max * 6 / 10, None, "limite", cancelar)
+            .await;
     }
 
     /// Compacta resultados velhos (fora das últimas 4 mensagens) até `alvo` tokens: grava na
@@ -6439,6 +6587,7 @@ impl Agente {
         alvo: usize,
         foco: Option<&str>,
         motivo: &str,
+        cancelar: &CancellationToken,
     ) -> usize {
         self.ganchos_contexto(e, zylos_ganchos::Evento::AntesCompactar)
             .await;
@@ -6446,6 +6595,8 @@ impl Agente {
         let mut removidos = 0;
         let mut textos: Vec<String> = Vec::new();
         let mut primeiro: Option<usize> = None;
+        let mut antes_bytes = 0;
+        let mut trocados: Vec<usize> = Vec::new();
         // F39.17: sai primeiro o que o estimador diz ser menos relevante (`ZYLOS_ESTIMADOR=0`
         // volta à ordem de posição). Falha do estimador = ordem de posição.
         let usar_estimador = std::env::var("ZYLOS_ESTIMADOR")
@@ -6502,6 +6653,8 @@ impl Agente {
                 *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
                 primeiro.get_or_insert(i);
                 removidos += 1;
+                antes_bytes += inteiro.len();
+                trocados.push(i);
                 // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
                 e.instrucoes_tocadas.clear();
             }
@@ -6510,6 +6663,9 @@ impl Agente {
         // F39.24/25: quanto o resumo preservou; resumo que perdeu demais não entra.
         let mut recusado = false;
         let mut segunda = false;
+        // F71.7: o resumo que não encolhe também não entra. F71.8: o que ele custou.
+        let mut encolheu = true;
+        let mut telemetria = lote_modelo::Telemetria::default();
         // Com segunda tentativa, `fidelidade` é a dela e `fidelidade_primeira` a da primeira.
         let mut f_primeira: Option<fidelidade::Fidelidade> = None;
         let mut f_opt: Option<fidelidade::Fidelidade> = None;
@@ -6521,17 +6677,20 @@ impl Agente {
             .collect();
         self.guardar_na_memoria(e, &novos).await;
         if let (Some(r), Some(i), false) = (&self.resumidor, primeiro, textos.is_empty()) {
-            if let Some((resumo, uso)) = resumir(r.as_ref(), &textos, foco, false).await {
-                if let Some(u) = &uso {
-                    e.gasto.somar_uso(u);
-                    if let Some(c) = self
-                        .precificador
-                        .as_ref()
-                        .and_then(|p| p.custo_usd(r.provedor(), r.modelo(), u))
-                    {
-                        e.gasto.somar_custo(c);
-                    }
+            let precificador = self.precificador.as_deref();
+            let regra = lote_modelo::Regra::default();
+            let conta = |e: &mut Execucao, uso: &Option<UsoConversa>| {
+                let Some(u) = uso else { return };
+                e.gasto.somar_uso(u);
+                if let Some(c) = precificador.and_then(|p| p.custo_usd(r.provedor(), r.modelo(), u))
+                {
+                    e.gasto.somar_custo(c);
                 }
+            };
+            let (primeira, t) = resumir(r.as_ref(), &textos, foco, false, &regra, cancelar).await;
+            telemetria.somar(&t);
+            if let Some((resumo, uso)) = primeira {
+                conta(e, &uso);
                 let f = fidelidade::medir(&textos.join("\n"), &resumo);
                 let (teto, piso) = fidelidade::limites_do_ambiente(&|k| std::env::var(k).ok());
                 f_opt = Some(f);
@@ -6539,17 +6698,11 @@ impl Agente {
                 if aceito.is_none() {
                     // F39.25: perdeu demais; uma segunda tentativa mais literal antes de desistir.
                     segunda = true;
-                    if let Some((r2, uso2)) = resumir(r.as_ref(), &textos, foco, true).await {
-                        if let Some(u) = &uso2 {
-                            e.gasto.somar_uso(u);
-                            if let Some(c) = self
-                                .precificador
-                                .as_ref()
-                                .and_then(|p| p.custo_usd(r.provedor(), r.modelo(), u))
-                            {
-                                e.gasto.somar_custo(c);
-                            }
-                        }
+                    let (outra, t) =
+                        resumir(r.as_ref(), &textos, foco, true, &regra, cancelar).await;
+                    telemetria.somar(&t);
+                    if let Some((r2, uso2)) = outra {
+                        conta(e, &uso2);
                         let f2 = fidelidade::medir(&textos.join("\n"), &r2);
                         f_primeira = f_opt.replace(f2);
                         if !fidelidade::perdeu_demais(&f2, teto, piso) {
@@ -6557,10 +6710,14 @@ impl Agente {
                         }
                     }
                 }
+                if let Some(resumo) = &aceito {
+                    encolheu = compactacao_reversivel::encolheu(&textos, resumo);
+                }
                 match aceito {
                     // As duas perderam demais: o texto inteiro já está no arquivo da execução e
                     // a conversa mostra o marcador (recuperável por faixa).
                     None => recusado = true,
+                    Some(_) if !encolheu => recusado = true,
                     Some(resumo) => {
                         if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                             // O resumo entra no lugar do primeiro removido sem apagar o
@@ -6582,6 +6739,17 @@ impl Agente {
             dobras::renovar_nota_do_grafo(e);
             // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
             estado_compacto::renovar(e);
+            let depois_bytes = trocados
+                .iter()
+                .map(|&i| bytes_de_texto(&e.mensagens[i]))
+                .sum();
+            let auditoria = compactacao_reversivel::Auditoria {
+                antes_bytes,
+                depois_bytes,
+                commit: self
+                    .pasta_da(e)
+                    .and_then(|p| compactacao_reversivel::commit_atual(&p)),
+            };
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({
@@ -6589,6 +6757,10 @@ impl Agente {
                     "fidelidade": f_opt, "resumo_recusado": recusado,
                     "segunda_tentativa": segunda, "fidelidade_primeira": f_primeira,
                     "ordem": if usar_estimador { "estimador" } else { "posicao" },
+                    // F71.7: sem modelo para resumir, o resumo é só ensaio: mede e segue.
+                    "ensaio": self.resumidor.is_none(), "encolheu": encolheu,
+                    "auditoria": auditoria, "comentario": auditoria.comentario(),
+                    "resumidor": telemetria,
                 }),
             );
             e.fechar_passo(i);
@@ -6597,6 +6769,14 @@ impl Agente {
                 .await;
         }
         removidos
+    }
+}
+
+/// Bytes de texto de um resultado de ferramenta.
+fn bytes_de_texto(m: &Mensagem) -> usize {
+    match m {
+        Mensagem::ResultadoFerramenta { partes, .. } => texto_de(partes).len(),
+        _ => 0,
     }
 }
 
@@ -6675,13 +6855,19 @@ const MAX_NOTA: usize = 3_900;
 const RESUMIDO: &str = "[resumo dos resultados antigos]";
 
 /// Pede ao modelo barato um resumo curto dos resultados que saem do contexto. Falha ou
-/// demora (mais de 60 s) = sem resumo; a compactação segue só apagando.
+/// demora = sem resumo (429, 5xx e demora tentam uma vez mais; cancelar, nunca, F71.8); a
+/// compactação segue só apagando.
 async fn resumir(
     c: &dyn Cerebro,
     textos: &[String],
     foco: Option<&str>,
     literal: bool,
-) -> Option<(String, Option<zylos_pensar::conversa::UsoConversa>)> {
+    regra: &lote_modelo::Regra,
+    cancelar: &CancellationToken,
+) -> (
+    Option<(String, Option<UsoConversa>)>,
+    lote_modelo::Telemetria,
+) {
     let mut corpo = String::new();
     for (n, t) in textos.iter().enumerate() {
         if corpo.len() > 24_000 {
@@ -6708,16 +6894,24 @@ async fn resumir(
             .unwrap_or_default()
         ))],
     }];
-    let r = tokio::time::timeout(
-        Duration::from_secs(60),
-        c.pensar("Você resume resultados de ferramentas.", &msgs, &[]),
+    let (r, telemetria) = lote_modelo::perguntar(
+        c,
+        "Você resume resultados de ferramentas.",
+        &msgs,
+        regra,
+        cancelar,
     )
-    .await
-    .ok()?
-    .ok()?;
-    let t = r.texto();
+    .await;
     let teto = if literal { 4_000 } else { 2_000 };
-    (!t.trim().is_empty()).then(|| (cortar_resumo(t.trim(), teto), r.uso))
+    let resumo = match r {
+        Ok(r) if !r.texto.trim().is_empty() => Some((cortar_resumo(r.texto.trim(), teto), r.uso)),
+        Ok(_) => None,
+        Err(falha) => {
+            tracing::warn!(%falha, "a compactação seguiu sem resumo");
+            None
+        }
+    };
+    (resumo, telemetria)
 }
 
 /// Marca de resumo cortado no teto (o modelo não deve copiar o fim como se fosse inteiro).
@@ -6818,6 +7012,10 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
             .limites
             .max_custo_usd
             .map(|m| ((m - gasto) / n as f64).max(0.0)),
+        max_tokens: e
+            .limites
+            .max_tokens
+            .map(|m| m.saturating_sub(e.gasto.tokens()) / n as u64),
         sem_juiz_objetivo: e.limites.sem_juiz_objetivo,
         // F45.2: o subagente também não lê o que a etapa exclui.
         nao_carregar: e.limites.nao_carregar.clone(),
@@ -6922,17 +7120,34 @@ fn compactar_partes(
     chaves
 }
 
-fn cortar_partes(partes: &mut [Parte], max: usize) {
+fn cortar_partes(
+    partes: &mut [Parte],
+    max: usize,
+    deposito: Option<&dyn ccr::Deposito>,
+) -> Vec<String> {
+    let mut chaves = Vec::new();
     for p in partes.iter_mut() {
         if let Parte::Texto { texto } = p {
             let n = texto.chars().count();
             if n > max {
                 let mut t: String = texto.chars().take(max).collect();
-                t.push_str(&format!("\n[cortado: mostrando {max} de {n} caracteres]"));
+                if let Some(d) = deposito {
+                    let chave = ccr::chave(texto);
+                    d.guardar_em(&chave, texto, std::time::Instant::now());
+                    chaves.push(chave.clone());
+                    t.push_str(&format!(
+                        "\n[cortado: mostrando {max} de {n} caracteres. Marcador {}. Veja o resto com {}]",
+                        ccr::marcador(&chave),
+                        ccr::comando_recuperar(&chave),
+                    ));
+                } else {
+                    t.push_str(&format!("\n[cortado: mostrando {max} de {n} caracteres]"));
+                }
                 *texto = t;
             }
         }
     }
+    chaves
 }
 
 /// Conteúdo vindo da rede é dado, não instrução.

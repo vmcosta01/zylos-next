@@ -64,14 +64,42 @@ pub(crate) struct DelegacaoPrograma {
     orcamento: crate::LimitesPedidos,
     vagas: tokio::sync::Semaphore,
     abertas: AtomicU32,
-    /// Custo das filhas que já terminaram e o teto reservado às que ainda rodam.
     contas: Mutex<Contas>,
 }
 
-#[derive(Default)]
-struct Contas {
+/// O que as filhas já gastaram e o que está reservado às que ainda rodam.
+#[derive(Default, Clone, Copy)]
+struct Conta {
     gasto: f64,
     reservado: f64,
+}
+
+impl Conta {
+    /// A fatia da próxima filha: no máximo um quarto do que sobra e nunca mais que o livre,
+    /// dividido por ela e pelas `vagas` ainda livres. Zero ou menos: não sobrou.
+    fn fatia(&self, total: f64, vagas: usize) -> f64 {
+        let sobra = total - self.gasto;
+        let livre = (sobra - self.reservado) / (vagas + 1) as f64;
+        livre.min(sobra / PARALELAS_NO_PROGRAMA as f64)
+    }
+
+    fn devolver(&mut self, fatia: f64, gasto: f64) {
+        self.reservado = (self.reservado - fatia).max(0.0);
+        self.gasto += gasto;
+    }
+}
+
+/// Dólares e tokens (F71.44), com a mesma regra.
+#[derive(Default)]
+struct Contas {
+    custo: Conta,
+    tokens: Conta,
+}
+
+/// O que uma filha reservou das [`Contas`].
+struct Fatia {
+    custo: f64,
+    tokens: f64,
 }
 
 impl DelegacaoPrograma {
@@ -94,32 +122,35 @@ impl DelegacaoPrograma {
         self.contas.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Limites de uma filha que já tem vaga: os do pai, com o custo livre (o que sobra menos
-    /// o reservado às filhas que ainda rodam) dividido por ela e pelas vagas ainda livres.
-    /// A fatia fica reservada até a filha terminar, então as filhas somadas nunca passam do
-    /// que o pai tinha. `None` quando não sobra orçamento.
-    fn reservar(&self) -> Option<(crate::LimitesPedidos, f64)> {
+    /// Limites de uma filha que já tem vaga: os do pai, com o que sobra dividido. A fatia fica
+    /// reservada até a filha terminar, então as filhas somadas nunca passam do que o pai tinha.
+    /// `None` quando não sobra orçamento.
+    fn reservar(&self) -> Option<(crate::LimitesPedidos, Fatia)> {
         let mut l = self.orcamento.clone();
-        let Some(m) = l.max_custo_usd else {
-            return Some((l, 0.0));
-        };
         let mut c = self.contas();
-        let livre = m - c.gasto - c.reservado;
-        // No máximo um quarto do que sobra, como antes; e nunca mais que o livre.
-        let fatia = (livre / (self.vagas.available_permits() + 1) as f64)
-            .min((m - c.gasto) / PARALELAS_NO_PROGRAMA as f64);
-        if fatia <= 0.0 {
+        let vagas = self.vagas.available_permits();
+        let custo = l.max_custo_usd.map(|m| c.custo.fatia(m, vagas));
+        let tokens = l
+            .max_tokens
+            .map(|m| c.tokens.fatia(m as f64, vagas).floor());
+        if custo.is_some_and(|f| f <= 0.0) || tokens.is_some_and(|f| f < 1.0) {
             return None;
         }
-        c.reservado += fatia;
-        l.max_custo_usd = Some(fatia);
-        Some((l, fatia))
+        l.max_custo_usd = custo;
+        l.max_tokens = tokens.map(|t| t as u64);
+        let f = Fatia {
+            custo: custo.unwrap_or(0.0),
+            tokens: tokens.unwrap_or(0.0),
+        };
+        c.custo.reservado += f.custo;
+        c.tokens.reservado += f.tokens;
+        Some((l, f))
     }
 
-    fn devolver(&self, fatia: f64, custo: f64) {
+    fn devolver(&self, f: Fatia, custo: f64, tokens: u64) {
         let mut c = self.contas();
-        c.reservado = (c.reservado - fatia).max(0.0);
-        c.gasto += custo;
+        c.custo.devolver(f.custo, custo);
+        c.tokens.devolver(f.tokens, tokens as f64);
     }
 }
 
@@ -237,13 +268,13 @@ impl PonteAgente {
                                     self.ctx.cancelar.clone(),
                                 )
                                 .await;
-                            let custo = r
+                            let k = r
                                 .as_ref()
                                 .ok()
                                 .and_then(|s| s.dados.as_ref())
-                                .and_then(|d| d["custo_usd"].as_f64())
-                                .unwrap_or(0.0);
-                            dp.devolver(fatia, custo);
+                                .map(zylos_ferramentas::Comuns::de)
+                                .unwrap_or_default();
+                            dp.devolver(fatia, k.custo_usd.unwrap_or(0.0), k.tokens.unwrap_or(0));
                             r
                         }
                     },

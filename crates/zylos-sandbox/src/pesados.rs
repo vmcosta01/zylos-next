@@ -162,9 +162,9 @@ async fn esperar_recurso(
         }
         if inicio.elapsed() >= lim.espera {
             return Err(ErroVaga::SemRecurso(format!(
-                "esperei {} min e continua faltando: {faltas}. Libere espaço (o zylos não apaga \
+                "esperei {} s e continua faltando: {faltas}. Libere espaço (o zylos não apaga \
                  nada sozinho) ou mude ZYLOS_DISCO_MIN_PCT e ZYLOS_MEMORIA_MIN_PCT",
-                lim.espera.as_secs() / 60
+                lim.espera.as_secs()
             )));
         }
         mudar_item(id, |i| i.motivo = Some(faltas));

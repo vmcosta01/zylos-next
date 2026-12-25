@@ -9,9 +9,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use zylos_pensar::conversa::ChamadaFerramenta;
+use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, Parte};
 
-use crate::{EstadoExecucao, Gasto, LimitesPedidos};
+use crate::{EstadoExecucao, Gasto, LimitesPedidos, MotivoFim};
 
 /// Onde o projeto guarda as regras para quem trabalha nele (54.17), na ordem de preferência.
 pub const ARQUIVOS_WORKER: &[&str] = &[".zylos/worker.md", "worker.md", "WORKER.md"];
@@ -61,6 +61,9 @@ pub struct PedidoDelegacao {
     /// que escreva.
     #[serde(default)]
     pub confere_o_pai: bool,
+    /// F71.20: arquivos do pai que vão para o espaço da filha; a tarefa só tem as fichas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material: Vec<crate::material_delegado::Material>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,6 +123,36 @@ pub fn destino_acp(c: &ChamadaFerramenta) -> Option<ChamadaFerramenta> {
     })
 }
 
+fn cortar_em(texto: &str, max: usize) -> String {
+    texto.chars().take(max).collect()
+}
+
+/// O último texto não vazio que o assistente escreveu, cortado em `MAX_RESPOSTA_FILHA`.
+pub fn parcial_de(e: &crate::Execucao) -> Option<String> {
+    if e.estado != EstadoExecucao::Falhou || e.resposta.is_some() {
+        return None;
+    }
+    if !matches!(
+        e.motivo_fim,
+        Some(MotivoFim::LimitePassos | MotivoFim::LimiteTempo | MotivoFim::Orcamento)
+    ) {
+        return None;
+    }
+    e.mensagens.iter().rev().find_map(|m| {
+        let Mensagem::Assistente { partes, .. } = m else {
+            return None;
+        };
+        let texto: String = partes
+            .iter()
+            .filter_map(|p| match p {
+                Parte::Texto { texto } => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect();
+        (!texto.trim().is_empty()).then(|| cortar_em(&texto, MAX_RESPOSTA_FILHA))
+    })
+}
+
 /// O texto que volta ao pai como resultado da ferramenta.
 pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
     let custo = d
@@ -135,9 +168,9 @@ pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
         (Some(r), EstadoExecucao::Concluida) => {
             let n = r.chars().count();
             let r = if n > MAX_RESPOSTA_FILHA {
-                let corte: String = r.chars().take(MAX_RESPOSTA_FILHA).collect();
                 format!(
-                    "{corte}\n\n[resposta cortada: {n} caracteres; a inteira está na execução {}]",
+                    "{}\n\n[resposta cortada: {n} caracteres; a inteira está na execução {}]",
+                    cortar_em(r, MAX_RESPOSTA_FILHA),
                     d.execucao_id
                 )
             } else {
@@ -145,9 +178,48 @@ pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
             };
             (format!("{cab}\n\n{r}"), false)
         }
+        (Some(r), _) => {
+            let motivo = d.erro.clone().unwrap_or_else(|| "sem resposta".into());
+            (
+                format!(
+                    "{cab} Não concluiu: {motivo}\n\nTrabalho parcial, NÃO VERIFICADO (a filha parou antes de terminar; confira antes de usar):\n\n{}",
+                    cortar_em(r, MAX_RESPOSTA_FILHA)
+                ),
+                true,
+            )
+        }
         _ => {
             let motivo = d.erro.clone().unwrap_or_else(|| "sem resposta".into());
             (format!("{cab} Não concluiu: {motivo}"), true)
+        }
+    }
+}
+
+/// F71.45: com `ZYLOS_ENVELOPE_SUBAGENTE=1`, a filha termina com `{content, ready}`.
+fn envelope_ligado() -> bool {
+    std::env::var("ZYLOS_ENVELOPE_SUBAGENTE").as_deref() == Ok("1")
+}
+
+/// Troca a resposta da filha pelo `content` do envelope. Sem envelope pronto, ela não
+/// concluiu, por mais que o texto pareça uma entrega.
+fn abrir_envelope(d: &mut Delegado) {
+    use crate::envelope_final::{ler, Falta};
+    if d.estado != EstadoExecucao::Concluida {
+        return;
+    }
+    match ler(d.resposta.as_deref().unwrap_or_default()) {
+        Ok(content) => d.resposta = Some(content),
+        Err(falta) => {
+            d.estado = EstadoExecucao::Falhou;
+            // O `content` de um envelope não pronto já vai no erro: sem isto o pai recebia o
+            // mesmo trecho duas vezes, a segunda com o JSON cru (junção F71.45 × F75).
+            if matches!(falta, Falta::NaoPronto { .. }) {
+                d.resposta = None;
+            }
+            d.erro = Some(match &falta {
+                Falta::NaoPronto { content } => format!("{falta}; o que há até agora:\n{content}"),
+                _ => falta.to_string(),
+            });
         }
     }
 }
@@ -178,6 +250,43 @@ impl Delegacao {
         }
     }
 
+    /// F71.20: os arquivos de `material`, lidos do espaço do pai.
+    async fn ler_material(
+        &self,
+        argumentos: &serde_json::Value,
+        limites: &LimitesPedidos,
+    ) -> Result<Vec<crate::material_delegado::Material>, zylos_ferramentas::ErroFerramenta> {
+        use zylos_ferramentas::ErroFerramenta;
+        let Some(lista) = argumentos["material"].as_array().filter(|l| !l.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let Some(pasta) = self.pasta.clone() else {
+            return Err(ErroFerramenta::falhou(
+                "material precisa de uma pasta de trabalho",
+            ));
+        };
+        if let Some(c) = crate::contrato::chamada_bloqueada(
+            &limites.nao_carregar,
+            &argumentos["material"],
+            Some(&pasta),
+        ) {
+            return Err(ErroFerramenta::falhou(format!(
+                "{c} está na lista do que esta etapa não carrega"
+            )));
+        }
+        let lista: Vec<String> = lista
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            let lista: Vec<&str> = lista.iter().map(String::as_str).collect();
+            crate::material_delegado::ler_do_pai(&pasta, &lista)
+        })
+        .await
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+        .map_err(ErroFerramenta::falhou)
+    }
+
     /// Cria a filha, avisa (para o cockpit desenhar a árvore), espera e devolve o resultado
     /// com `dados` {execucao_id, estado, custo_usd, segundos_parado, falhou}.
     #[allow(
@@ -201,7 +310,7 @@ impl Delegacao {
             )));
         }
         registro.validar(nome, argumentos)?;
-        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) {
+        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) || orcamento.max_tokens == Some(0) {
             return Err(ErroFerramenta::falhou(
                 "não sobrou orçamento para um subagente",
             ));
@@ -235,6 +344,13 @@ impl Delegacao {
         if let Some(n) = argumentos["max_passos"].as_u64() {
             limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
         }
+        // F71.44: quem delega pode apertar o teto de cada filha, nunca afrouxar.
+        if let Some(c) = argumentos["max_custo_usd"].as_f64() {
+            limites.max_custo_usd = Some(limites.max_custo_usd.map_or(c, |m| m.min(c)));
+        }
+        if let Some(n) = argumentos["max_tokens"].as_u64() {
+            limites.max_tokens = Some(limites.max_tokens.map_or(n, |m| m.min(n)));
+        }
         let tarefa = argumentos["tarefa"]
             .as_str()
             .unwrap_or_default()
@@ -245,13 +361,37 @@ impl Delegacao {
                 resumo_para_fork(pai, MAX_RESUMO_FORK),
                 tarefa
             )
+        } else if let Some(dep) = argumentos["depende_de"]
+            .as_array()
+            .filter(|l| !l.is_empty())
+        {
+            // 76.8: o pedido original e o pacote do que a subtarefa depende.
+            let dep: Vec<String> = dep
+                .iter()
+                .filter_map(|v| v.as_str().map(Into::into))
+                .collect();
+            let pacote = crate::pacote_papel::montar(&pecas_do_pai(pai), &dep, MAX_RESUMO_FORK);
+            format!(
+                "Contexto herdado da execução que delegou (resumo):\n\nPedido original:\n{}\n\n{}\n\n---\n\nSua tarefa:\n{}",
+                pedido_curto(&pai.tarefa),
+                pacote.texto,
+                tarefa
+            )
         } else {
             tarefa
         };
+        let material = self.ler_material(argumentos, orcamento).await?;
+        let tarefa = crate::material_delegado::tarefa_com_material(&tarefa, &material);
         let tarefa = com_regras_do_projeto(self.pasta.as_deref(), tarefa);
         let tarefa = match &briefing {
             Some(b) => format!("{tarefa}{}", crate::briefing::para_a_tarefa(b)),
             None => tarefa,
+        };
+        let envelope = envelope_ligado();
+        let tarefa = if envelope {
+            crate::envelope_final::pedir(&tarefa)
+        } else {
+            tarefa
         };
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
@@ -263,6 +403,7 @@ impl Delegacao {
             skill: texto_de("skill"),
             worktree: None,
             confere_o_pai: false,
+            material,
         };
         let g = self.ganchos.as_ref();
         if let Some(g) = g.filter(|g| g.tem(zylos_ganchos::Evento::SubagenteInicio)) {
@@ -362,8 +503,11 @@ impl Delegacao {
         for o in &self.observadores {
             o.evento(&ev, pai).await;
         }
-        let fim = self.delegador.esperar(&id, cancelar).await;
+        let mut fim = self.delegador.esperar(&id, cancelar).await;
         guarda_filha.0 = None;
+        if envelope {
+            abrir_envelope(&mut fim);
+        }
         let (mut texto, mut falhou) = resultado_para_o_pai(&quem, &fim);
         // F65.6: o supervisor confere o "pronto quando" onde o trabalho foi feito (a worktree
         // isolada, antes de fechar, ou a pasta do pai). Filha que não terminou não é conferida.
@@ -410,6 +554,7 @@ impl Delegacao {
                 "execucao_id": fim.execucao_id,
                 "estado": fim.estado,
                 "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+                "tokens": fim.gasto.tokens(),
                 "segundos_parado": fim.segundos_parado,
                 "fontes_lidas": fim.fontes_lidas,
                 "falhou": falhou,
@@ -530,6 +675,49 @@ mod testes {
 /// 42.11: limite de caracteres do resumo herdado por um subagente em modo fork.
 pub const MAX_RESUMO_FORK: usize = 12_000;
 
+/// 76.8: as peças do pai para o pacote de um papel: um resultado de ferramenta por recibo
+/// curto (`r-xxxxxxxx`) ou, sem recibo, `#n` (a ordem dos resultados).
+fn pecas_do_pai(pai: &crate::Execucao) -> Vec<crate::pacote_papel::Peca> {
+    use zylos_pensar::conversa::{Mensagem, Parte};
+    let mut nomes = std::collections::HashMap::new();
+    let mut pecas = Vec::new();
+    for m in &pai.mensagens {
+        match m {
+            Mensagem::Assistente { chamadas, .. } => {
+                nomes.extend(chamadas.iter().map(|c| (c.id.as_str(), c.nome.as_str())));
+            }
+            Mensagem::ResultadoFerramenta {
+                id_chamada,
+                partes,
+                erro,
+            } => {
+                let mut id = format!("#{}", pecas.len() + 1);
+                let mut textos = Vec::new();
+                for p in partes {
+                    let Parte::Texto { texto } = p else { continue };
+                    match texto.strip_prefix(crate::recibos::MARCA) {
+                        Some(recibo) => id = recibo.trim().to_string(),
+                        None => textos.push(texto.as_str()),
+                    }
+                }
+                let texto = textos.join("\n");
+                pecas.push(crate::pacote_papel::Peca {
+                    id,
+                    titulo: nomes
+                        .get(id_chamada.as_str())
+                        .unwrap_or(&"ferramenta")
+                        .to_string(),
+                    parcial: crate::pacote_papel::eh_parcial(&texto),
+                    texto,
+                    erro: *erro,
+                });
+            }
+            _ => {}
+        }
+    }
+    pecas
+}
+
 /// 42.11: monta um resumo do contexto da execução que delega, para um subagente
 /// em modo fork começar com o histórico (cortado) em vez da conversa limpa.
 pub fn resumo_para_fork(pai: &crate::Execucao, max: usize) -> String {
@@ -538,6 +726,13 @@ pub fn resumo_para_fork(pai: &crate::Execucao, max: usize) -> String {
 
 /// O pedido original entra até este tamanho (o resto do resumo precisa caber em `max`).
 const MAX_PEDIDO_FORK: usize = 4_000;
+
+fn pedido_curto(tarefa: &str) -> std::borrow::Cow<'_, str> {
+    match tarefa.char_indices().nth(MAX_PEDIDO_FORK) {
+        Some((i, _)) => format!("{}…", &tarefa[..i]).into(),
+        None => tarefa.into(),
+    }
+}
 
 /// 42.11: monta o resumo puro a partir do pedido original e das mensagens.
 pub fn resumo_de(
@@ -572,13 +767,8 @@ pub fn resumo_de(
         s
     }
 
-    let tarefa_curta: String;
-    let tarefa = if tarefa.chars().count() > MAX_PEDIDO_FORK {
-        tarefa_curta = tarefa.chars().take(MAX_PEDIDO_FORK).collect::<String>() + "…";
-        tarefa_curta.as_str()
-    } else {
-        tarefa
-    };
+    let tarefa = pedido_curto(tarefa);
+    let tarefa = tarefa.as_ref();
     let mut linhas = Vec::new();
     for m in mensagens {
         match m {
@@ -638,6 +828,41 @@ pub fn resumo_de(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn filha_que_falhou_devolve_o_parcial_sem_verificar() {
+        use super::*;
+        let d = Delegado {
+            execucao_id: "filha-1".into(),
+            estado: EstadoExecucao::Falhou,
+            resposta: Some("achei A".into()),
+            erro: Some("limite de passos".into()),
+            gasto: Gasto::default(),
+            fontes_lidas: vec![],
+            segundos_parado: 0.0,
+        };
+        let (texto, erro) = resultado_para_o_pai("pesquisadora", &d);
+        assert!(texto.contains("NÃO VERIFICADO"));
+        assert!(texto.contains("achei A"));
+        assert!(erro);
+    }
+
+    #[test]
+    fn parcial_so_de_quem_parou_no_limite() {
+        use super::*;
+        let mut e = crate::Execucao::nova(
+            serde_json::from_value(json!({"bot": "b", "sistema": "", "tarefa": "t"})).unwrap(),
+        );
+        e.estado = EstadoExecucao::Falhou;
+        e.motivo_fim = Some(MotivoFim::LimitePassos);
+        e.mensagens.push(Mensagem::Assistente {
+            partes: vec![Parte::texto("achei B")],
+            chamadas: vec![],
+        });
+        assert_eq!(parcial_de(&e).as_deref(), Some("achei B"));
+        e.estado = EstadoExecucao::Cancelada;
+        assert_eq!(parcial_de(&e), None);
+    }
+
     #[test]
     fn fork_trunca_textos_longos_e_marca_erro() {
         use super::*;
@@ -700,6 +925,34 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn so_o_envelope_pronto_conta_como_concluido() {
+        let abrir = |resposta: &str| {
+            let mut d = Delegado {
+                execucao_id: "f".into(),
+                estado: EstadoExecucao::Concluida,
+                resposta: Some(resposta.into()),
+                erro: None,
+                gasto: Gasto::default(),
+                fontes_lidas: vec![],
+                segundos_parado: 0.0,
+            };
+            abrir_envelope(&mut d);
+            resultado_para_o_pai("x", &d)
+        };
+        let (t, erro) = abrir("Meu plano: 1. ler; 2. escrever.");
+        assert!(erro && t.contains("envelope final não encontrado"), "{t}");
+        let (t, erro) = abrir(r#"{"content": "só metade", "ready": false}"#);
+        assert!(erro && t.contains("só metade"), "{t}");
+        assert_eq!(t.matches("só metade").count(), 1, "{t}");
+        let longo = "linha \"com aspas\"\n".repeat(200);
+        let (t, erro) = abrir(&format!(
+            "pronto:\n{}",
+            json!({"content": longo, "ready": true})
+        ));
+        assert!(!erro && t.ends_with(&longo), "{t}");
+    }
 
     #[test]
     fn destino_acp_vira_delegacao_acp_so_leitura() {

@@ -684,6 +684,33 @@ impl Aba {
         Ok(conferir_digitado::aviso(depois, true))
     }
 
+    /// Digita um segredo só se, depois do clique, a página ainda é a de `host` e o foco está num
+    /// campo de texto dela mesma em que `texto` cabe. Um quadro (`iframe`) de outro site por cima
+    /// do campo receberia o foco: aí não digita. `false` = não digitou.
+    pub async fn digitar_segredo(&self, el: &Elemento, texto: &str, host: &str) -> Resultado<bool> {
+        self.clicar(el).await?;
+        let pronto = self
+            .avaliar(&format!(
+                r#"((host, tamanho) => {{
+  const e = document.activeElement;
+  if (location.hostname !== host || !(e instanceof HTMLInputElement)) return false;
+  if (!['text', 'tel', 'number', 'password', 'search'].includes(e.type)) return false;
+  if (e.disabled || e.readOnly || (e.maxLength >= 0 && e.maxLength < tamanho)) return false;
+  e.value = '';
+  e.dispatchEvent(new Event('input', {{bubbles: true}}));
+  return document.activeElement === e;
+}})({host}, {tamanho})"#,
+                host = Value::from(host),
+                tamanho = texto.chars().count(),
+            ))
+            .await?;
+        if pronto != Value::Bool(true) {
+            return Ok(false);
+        }
+        self.cmd("Input.insertText", json!({"text": texto})).await?;
+        Ok(true)
+    }
+
     /// Compara o campo em foco com o texto pedido. `None` = o foco não está num campo com valor.
     async fn conferir_campo(&self, texto: &str) -> Resultado<Option<Conferencia>> {
         // Dá tempo para a página formatar o que recebeu.

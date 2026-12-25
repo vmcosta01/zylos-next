@@ -687,6 +687,11 @@ async fn despachar(
             if let Some(i) = info.instrucoes {
                 r["instructions"] = json!(i);
             }
+            // Lançado pelo zylos (F76.7): devolve o id do lançamento, para ele saber que
+            // está falando com o processo que abriu.
+            if let Ok(id) = std::env::var("ZYLOS_LANCAMENTO") {
+                r["_meta"] = json!({"zylos/lancamento": id});
+            }
             Ok(r)
         }
         "ping" => Ok(json!({})),

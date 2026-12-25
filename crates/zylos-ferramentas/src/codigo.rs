@@ -305,16 +305,19 @@ const MAX_TESTES: usize = 12_000;
 /// F80.1: o resultado com o começo e o fim de cada fluxo; `None` se já cabe inteiro. O fluxo
 /// que usa menos da metade do espaço cede a sobra ao outro, e o fim dos dois sempre aparece.
 fn encurtado(r: &ResultadoExecucao, max: usize) -> Option<ResultadoExecucao> {
-    let (saida, erros) = (r.saida.chars().count(), r.erros.chars().count());
-    if saida + erros <= max {
+    if r.saida.chars().count() + r.erros.chars().count() <= max {
         return None;
     }
+    // Diagnóstico repetido ocupa espaço sem dizer nada novo: junta antes de cortar.
+    let juntar = |t: &str| crate::diagnosticos::juntar(t).unwrap_or_else(|| t.to_string());
+    let (texto_saida, texto_erros) = (juntar(&r.saida), juntar(&r.erros));
+    let (saida, erros) = (texto_saida.chars().count(), texto_erros.chars().count());
     let cortar = |t: &str, outro: usize| {
         corte::meio(t, max - outro.min(max / 2)).unwrap_or_else(|| t.to_string())
     };
     Some(ResultadoExecucao {
-        saida: cortar(&r.saida, erros),
-        erros: cortar(&r.erros, saida),
+        saida: cortar(&texto_saida, erros),
+        erros: cortar(&texto_erros, saida),
         ..r.clone()
     })
 }
@@ -1016,6 +1019,110 @@ pub async fn verificar(op: &OpcoesCodigo, nome: &str) -> Option<Disponibilidade>
     Some(op.executor(nome)?.verificar().await)
 }
 
+// ------------------------------------------------------------ code mode (F30)
+
+/// [`crate::programa::Programas`] no executor WASM: JavaScript (QuickJS) e Python (CPython),
+/// sem rede, com a ponte para as ferramentas.
+#[derive(Debug, Clone)]
+pub struct ProgramasWasm {
+    pub wasm: OpcoesWasm,
+    pub limites: zylos_sandbox::programa::LimitesPrograma,
+    /// Pastas de skills para `programa.salvar` e `{ skill }`.
+    pub skills: Vec<PathBuf>,
+}
+
+impl ProgramasWasm {
+    pub fn novo(wasm: OpcoesWasm) -> Self {
+        ProgramasWasm {
+            wasm,
+            limites: Default::default(),
+            skills: Vec::new(),
+        }
+    }
+}
+
+struct PonteAtendente(Arc<dyn crate::programa::Atendente>);
+
+#[async_trait]
+impl zylos_sandbox::programa::Ponte for PonteAtendente {
+    async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Value, String> {
+        self.0.chamar(nome, argumentos).await
+    }
+}
+
+#[async_trait]
+impl crate::programa::Programas for ProgramasWasm {
+    fn linguagens(&self) -> Vec<&'static str> {
+        vec!["javascript", "python"]
+    }
+
+    fn skills(&self) -> Vec<PathBuf> {
+        self.skills.clone()
+    }
+
+    async fn executar(
+        &self,
+        linguagem: &str,
+        codigo: &str,
+        pasta_trabalho: PathBuf,
+        atendente: Arc<dyn crate::programa::Atendente>,
+    ) -> Result<crate::programa::RelatorioPrograma, String> {
+        let l = match Linguagem::de_nome(linguagem) {
+            Some(l @ (Linguagem::Javascript | Linguagem::Python)) => l,
+            _ => {
+                return Err(format!(
+                    "linguagem {linguagem} não serve: use javascript ou python"
+                ))
+            }
+        };
+        std::fs::create_dir_all(&pasta_trabalho).map_err(|e| e.to_string())?;
+        let r = zylos_sandbox::programa::executar_programa(
+            &self.wasm,
+            zylos_sandbox::programa::PedidoPrograma {
+                linguagem: l,
+                codigo: codigo.to_string(),
+                pasta_trabalho,
+                limites: self.limites.clone(),
+            },
+            Arc::new(PonteAtendente(atendente)),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(crate::programa::RelatorioPrograma {
+            valor: r.valor,
+            saida: r.saida,
+            saida_cortada: r.saida_cortada,
+            erro: r.erro.map(|e| {
+                let mut t = format!("{}: {}", e.nome, e.mensagem);
+                if !e.pilha.trim().is_empty() && !e.pilha.contains(&e.mensagem) {
+                    t.push('\n');
+                    t.push_str(e.pilha.trim_end());
+                } else if !e.pilha.trim().is_empty() {
+                    t = e.pilha.trim_end().to_string();
+                }
+                t
+            }),
+            erros: r.erros,
+            morto: if r.morto {
+                Some(r.motivo_morte.unwrap_or_else(|| "morto".into()))
+            } else {
+                None
+            },
+            chamadas: r
+                .chamadas
+                .into_iter()
+                .map(|c| crate::programa::ChamadaVista {
+                    nome: c.nome,
+                    ok: c.ok,
+                    ms: c.ms,
+                })
+                .collect(),
+            duracao_ms: r.duracao_ms,
+            ferramentas_ms: r.ferramentas_ms,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1644,109 +1751,5 @@ mod tests {
         );
         let tres = com_sessao(Linguagem::Javascript, "console.log(y)", "s1").unwrap();
         assert_eq!(rodar("node", "-e", &tres, d.path()).unwrap().trim(), "42");
-    }
-}
-
-// ------------------------------------------------------------ code mode (F30)
-
-/// [`crate::programa::Programas`] no executor WASM: JavaScript (QuickJS) e Python (CPython),
-/// sem rede, com a ponte para as ferramentas.
-#[derive(Debug, Clone)]
-pub struct ProgramasWasm {
-    pub wasm: OpcoesWasm,
-    pub limites: zylos_sandbox::programa::LimitesPrograma,
-    /// Pastas de skills para `programa.salvar` e `{ skill }`.
-    pub skills: Vec<PathBuf>,
-}
-
-impl ProgramasWasm {
-    pub fn novo(wasm: OpcoesWasm) -> Self {
-        ProgramasWasm {
-            wasm,
-            limites: Default::default(),
-            skills: Vec::new(),
-        }
-    }
-}
-
-struct PonteAtendente(Arc<dyn crate::programa::Atendente>);
-
-#[async_trait]
-impl zylos_sandbox::programa::Ponte for PonteAtendente {
-    async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Value, String> {
-        self.0.chamar(nome, argumentos).await
-    }
-}
-
-#[async_trait]
-impl crate::programa::Programas for ProgramasWasm {
-    fn linguagens(&self) -> Vec<&'static str> {
-        vec!["javascript", "python"]
-    }
-
-    fn skills(&self) -> Vec<PathBuf> {
-        self.skills.clone()
-    }
-
-    async fn executar(
-        &self,
-        linguagem: &str,
-        codigo: &str,
-        pasta_trabalho: PathBuf,
-        atendente: Arc<dyn crate::programa::Atendente>,
-    ) -> Result<crate::programa::RelatorioPrograma, String> {
-        let l = match Linguagem::de_nome(linguagem) {
-            Some(l @ (Linguagem::Javascript | Linguagem::Python)) => l,
-            _ => {
-                return Err(format!(
-                    "linguagem {linguagem} não serve: use javascript ou python"
-                ))
-            }
-        };
-        std::fs::create_dir_all(&pasta_trabalho).map_err(|e| e.to_string())?;
-        let r = zylos_sandbox::programa::executar_programa(
-            &self.wasm,
-            zylos_sandbox::programa::PedidoPrograma {
-                linguagem: l,
-                codigo: codigo.to_string(),
-                pasta_trabalho,
-                limites: self.limites.clone(),
-            },
-            Arc::new(PonteAtendente(atendente)),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-        Ok(crate::programa::RelatorioPrograma {
-            valor: r.valor,
-            saida: r.saida,
-            saida_cortada: r.saida_cortada,
-            erro: r.erro.map(|e| {
-                let mut t = format!("{}: {}", e.nome, e.mensagem);
-                if !e.pilha.trim().is_empty() && !e.pilha.contains(&e.mensagem) {
-                    t.push('\n');
-                    t.push_str(e.pilha.trim_end());
-                } else if !e.pilha.trim().is_empty() {
-                    t = e.pilha.trim_end().to_string();
-                }
-                t
-            }),
-            erros: r.erros,
-            morto: if r.morto {
-                Some(r.motivo_morte.unwrap_or_else(|| "morto".into()))
-            } else {
-                None
-            },
-            chamadas: r
-                .chamadas
-                .into_iter()
-                .map(|c| crate::programa::ChamadaVista {
-                    nome: c.nome,
-                    ok: c.ok,
-                    ms: c.ms,
-                })
-                .collect(),
-            duracao_ms: r.duracao_ms,
-            ferramentas_ms: r.ferramentas_ms,
-        })
     }
 }

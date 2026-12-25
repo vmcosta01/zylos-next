@@ -78,6 +78,8 @@ pub mod instantaneos_api;
 pub mod integrations_api;
 pub mod intencao;
 pub mod interruptores;
+pub mod julgamento_api;
+pub mod linhagem_nos;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
@@ -113,8 +115,10 @@ pub mod quadros_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
+mod recuperacao_fonte;
 pub mod relay_api;
 pub mod remote_input;
+pub mod resumo_manha;
 pub mod revisao;
 pub mod rotas_abas;
 pub mod sala_agenda;
@@ -418,6 +422,12 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
     )) {
         tracing::warn!(erro = %e, "web.rastrear recusada");
+    }
+    // 75.15: uma página pela API oficial do site.
+    if let Err(e) = registro.registrar(zylos_rastreador::ExtrairSite::novo(
+        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
+    )) {
+        tracing::warn!(erro = %e, "web.extrair recusada");
     }
     // F83: ler, comparar, marcar e montar contratos em Word.
     for f in zylos_minutas::ferramentas::do_ambiente(&bots_api::ambiente) {

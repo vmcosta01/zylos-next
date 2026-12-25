@@ -18,6 +18,8 @@
 //! - `zylos-daemon instalar/remover/iniciar/parar/estado`: subcomandos de
 //!   gerenciamento do serviço do sistema.
 
+mod desfecho;
+use desfecho::{Desfecho, ErroDesfecho};
 mod local_guard;
 mod terminais_api;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
@@ -431,10 +433,14 @@ async fn travar_pasta(dados: &Path, prazo: Duration) -> Result<std::fs::File> {
             Ok(()) => return Ok(arquivo),
             Err(std::fs::TryLockError::WouldBlock) => {
                 if std::time::Instant::now() >= fim {
-                    anyhow::bail!(
-                        "já há um zylos-daemon usando {}: pare o outro ou aponte ZYLOS_DADOS para outra pasta",
-                        dados.display()
-                    );
+                    return Err(anyhow::Error::new(ErroDesfecho::novo(
+                        Desfecho::Conflito,
+                        format!(
+                            "já há um zylos-daemon usando {}: pare o outro ou aponte \
+                             ZYLOS_DADOS para outra pasta",
+                            dados.display()
+                        ),
+                    )));
                 }
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
@@ -832,7 +838,7 @@ fn main() -> Result<()> {
         Comando::Rodar => {
             if let Err(e) = runtime()?.block_on(rodar_em_primeiro_plano(&cli)) {
                 eprintln!("zylos-daemon: {e:#}");
-                std::process::exit(1);
+                std::process::exit(Desfecho::de_erro(&e).codigo());
             }
         }
         Comando::ServicoWindows => {
@@ -921,6 +927,7 @@ mod tests {
         let primeiro = travar_pasta(tmp.path(), curto).await.unwrap();
         let e = travar_pasta(tmp.path(), curto).await.unwrap_err();
         assert!(e.to_string().contains("já há um zylos-daemon"), "{e}");
+        assert_eq!(Desfecho::de_erro(&e), Desfecho::Conflito);
         travar_pasta(&tmp.path().join("outra"), curto)
             .await
             .unwrap();

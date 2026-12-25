@@ -19,6 +19,8 @@
 //!   fora, devolve o resumo dos avisos que esperaram.
 //! - `GET /api/v1/projetos/:nome/pendencias` (F79.7): o que só a pessoa pode fazer, abertas
 //!   primeiro; `POST /api/v1/projetos/:nome/pendencias/:id/concluir` marca uma como feita.
+//! - `GET/PUT /api/v1/projetos/:nome/ordens` (F79.10) `{manter?, resumo?, limite_usd?,
+//!   pausada?}`: as ordens permanentes; o PUT muda só o que veio.
 //! - `GET /api/v1/projetos/:nome/precisa-de-mim` (F44.11): três listas (resposta, decisão,
 //!   mudança), até 5 por lista, com a fonte de cada item; só lê, não envia nada.
 //! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
@@ -44,6 +46,7 @@ use zylos_empresa::projeto::{
     checklist_do_plano, esta_fora, estado_conversa, estagio, lembretes_vencidos, Autor, CartaoNovo,
     Espera, EstadoConversa, ItemChecklist,
 };
+use zylos_empresa::versao::{self, ErroEscrita, Esperada};
 use zylos_empresa::{Loja, Situacao, Tarefa};
 
 use crate::coordenador::{self, Projeto};
@@ -103,6 +106,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             "/projetos/:nome/pendencias/:id/concluir",
             post(post_concluir_pendencia),
         )
+        .route("/projetos/:nome/ordens", get(get_ordens).put(put_ordens))
         .route("/projetos/:nome/precisa-de-mim", get(get_precisa_de_mim))
         .route("/projetos/:nome/eventos", get(get_eventos))
 }
@@ -640,6 +644,9 @@ pub(crate) async fn responder_cartao(
             format!("não há o cartão {id}"),
         )
     })?;
+    // 79.13: só a escolha da própria pessoa manda o recado; o coordenador fechar o cartão com
+    // a opção "Mandar" não vale como sim.
+    coordenador::entregar_recado(st, quem, nome, id, r == RespostaCartao::Escolher(0));
     respondido(st, quem, nome, Some(&c));
     Ok(c)
 }
@@ -1226,6 +1233,41 @@ async fn get_pendencias(
     ok(json!({"pendencias": v}))
 }
 
+/// F79.10: as ordens permanentes do projeto.
+async fn get_ordens(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(l) => ok(json!(l.ordens(&nome))),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// F79.10: muda as ordens permanentes; só os campos que vieram.
+async fn put_ordens(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(corpo): Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("mudar as ordens do projeto");
+    }
+    if let Err(e) = loja_com(&st, &quem, &nome) {
+        return resposta_erro(e);
+    }
+    match coordenador::mudar_ordens(&Projeto::novo(&st, &quem, &nome), &corpo).await {
+        Ok(o) => ok(json!(o)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ordens-invalidas",
+            m,
+        )),
+    }
+}
+
 /// F79.7: a pessoa fez o que a pendência pedia.
 async fn post_concluir_pendencia(
     State(st): State<ExecucoesState>,
@@ -1332,7 +1374,11 @@ async fn get_assunto(
             .ok_or_else(|| sem_assunto(&assunto))
     });
     match r {
-        Ok(t) => ok(json!({"assunto": assunto, "texto": t})),
+        Ok(t) => ok(json!({
+            "assunto": assunto,
+            "texto": t,
+            "versao": versao::de(&t),
+        })),
         Err(e) => resposta_erro(e),
     }
 }
@@ -1340,6 +1386,8 @@ async fn get_assunto(
 #[derive(Deserialize)]
 struct TextoMemoria {
     texto: String,
+    /// A versão que quem grava leu (75.9); `nova` = o assunto ainda não existe.
+    versao: Option<String>,
 }
 
 async fn put_assunto(
@@ -1351,12 +1399,19 @@ async fn put_assunto(
     if !quem.pode_executar() {
         return sem_permissao("gravar a memória dos projetos");
     }
+    let esperada = Esperada::de_texto(p.versao.as_deref());
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
-        loja.gravar_memoria(&nome, &assunto, &p.texto)
-            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida", m))
+        loja.gravar_memoria_se(&nome, &assunto, &p.texto, &esperada)
+            .map_err(|e| {
+                let (status, tipo) = match e {
+                    ErroEscrita::Conflito { .. } => (StatusCode::CONFLICT, "memoria-conflito"),
+                    _ => (StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida"),
+                };
+                erro(status, tipo, e.to_string())
+            })
     });
     match r {
-        Ok(()) => ok(json!({"assunto": assunto, "gravado": true})),
+        Ok(v) => ok(json!({"assunto": assunto, "gravado": true, "versao": v})),
         Err(e) => resposta_erro(e),
     }
 }
