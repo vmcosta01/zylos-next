@@ -255,7 +255,9 @@ fn AlcanceDoBot(
                         {crate::t!("pode escrever", "can write")}
                     </label>
                     <button class="btn btn-sm" on:click=move |_| {
-                        pastas.update(|l| l.remove(i));
+                        pastas.update(|l| {
+                            l.remove(i);
+                        });
                         salvar.run(());
                     }>{crate::t!("Tirar", "Remove")}</button>
                 </div>
