@@ -381,6 +381,10 @@ impl ControleComputador {
         if self.na_lista(bot, j) {
             return Ok(());
         }
+        // Minimizada, a moldura da Loja não diz de qual aplicativo é.
+        if j.minimizada && normalizar(&j.programa) == "applicationframehost" {
+            return Err("a janela deste aplicativo da Loja está minimizada: traga-a à frente com computador.abrir_programa".into());
+        }
         if !self.inteiro(bot) {
             return Err(format!(
                 "o aplicativo {} não está liberado para o bot {bot} (Preferências → Controle do computador)",
@@ -582,6 +586,15 @@ mod tests {
         j.loja = "Calculadora".into();
         assert!(app_casa(&j, &["Calculadora".to_string()]));
         assert!(!app_casa(&j, &["Calc".to_string()]));
+    }
+
+    #[test]
+    fn hospedeiro_minimizado_diz_para_trazer_a_frente() {
+        let mut j = janela("Application Frame Host", "Calculadora");
+        j.programa = "ApplicationFrameHost.exe".into();
+        j.minimizada = true;
+        let recusa = regras().alvo("bot", &j, 1).unwrap_err();
+        assert!(recusa.contains("computador.abrir_programa"), "{recusa}");
     }
 
     #[test]
