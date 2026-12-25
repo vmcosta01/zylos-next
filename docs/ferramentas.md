@@ -305,6 +305,6 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `web.buscar` | rede, sai (egress) | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
-| `web.ler` | rede, sai (egress) | `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Use para ler uma URL que você já tem. |
+| `web.ler` | rede, sai (egress) | `pagina_inicial`, `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Abre sozinha o navegador quando a página depende de JavaScript e lê PDF (com texto) e DOCX. Use para ler uma URL que você já tem. |
 
 `*` obrigatório.

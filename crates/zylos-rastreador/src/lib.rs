@@ -5,10 +5,12 @@
 //! - [`ajuste`]: BM25 para o Markdown "ajustado" à consulta e para o modo melhor primeiro.
 //! - [`rastrear`]: a fila, os filtros, `robots.txt`, `sitemap.xml`, o limite por domínio, o
 //!   cache condicional e o checkpoint que permite retomar.
+//! - [`adaptativo`]: seletores que se reencontram quando o site muda.
 //! - [`ferramenta`]: `web.rastrear` para o agente.
 
 #![forbid(unsafe_code)]
 
+pub mod adaptativo;
 pub mod ajuste;
 pub mod ancoragem;
 pub mod catalogo;

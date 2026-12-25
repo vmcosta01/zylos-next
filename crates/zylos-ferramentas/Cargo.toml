@@ -41,6 +41,11 @@ serde_yaml = "0.9"
 zylos-search-mcp = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 dom_smoothie = "0.12"
+dom_query = "0.22"
+# F69.2: ler PDF e DOCX da web, em Rust puro.
+pdf-extract = "0.12"
+flate2 = "1"
+zylos-word = { workspace = true }
 htmd = "0.6"
 texting_robots = "0.2"
 # F78.14: ler o SVG que o bot desenhou.

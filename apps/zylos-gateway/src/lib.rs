@@ -63,6 +63,7 @@ pub mod files_api;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
+pub mod furtivo_api;
 pub mod ganchos_api;
 pub mod gatilhos_api;
 pub mod gatilhos_evento;
@@ -418,9 +419,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
-    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::novo(
-        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
-    )) {
+    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::do_ambiente(&bots_api::ambiente))
+    {
         tracing::warn!(erro = %e, "web.rastrear recusada");
     }
     // 75.15: uma página pela API oficial do site.

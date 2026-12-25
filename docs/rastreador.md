@@ -17,7 +17,7 @@ Crate `zylos-rastreador`, usado de três jeitos:
   - `mesmo_dominio` (padrão: sim).
   - `incluir`/`excluir` por glob de URL: `*` dentro de um segmento, `**` qualquer coisa.
   - `regex`.
-  - Links para arquivos que não são página (imagens, pdf, zip, css, js) ficam de fora.
+  - Links para arquivos que não são página (imagens, zip, css, js) ficam de fora. PDF e DOCX são lidos (F69.2).
 - **Regras do site**:
   - Respeita `robots.txt`, inclusive o `Crawl-delay`.
   - `sitemap: true` lê `sitemap.xml` e os listados no `robots.txt`, incluindo índices de sitemap.
@@ -33,6 +33,7 @@ Crate `zylos-rastreador`, usado de três jeitos:
 - **Extração estruturada**:
   - `{"tipo": "seletores", "base": "div.produto", "campos": {"nome": {"seletor": ".nome"}, "link": {"seletor": "a", "atributo": "href"}}}` usa CSS e nenhum LLM.
   - XPath no mesmo esquema (F25.1a): um seletor que começa com `/`, `./` ou `(` é XPath, ou use `"xpath"` no campo. Com `"base": "//div[@class='produto']"`, os campos relativos (`./a/@href`) são lidos em cada item. Vale atributo (`/@href`), texto e valores (`count(//li)`). Não misture CSS e XPath no mesmo esquema.
+  - **Seletor que o site quebrou** (F69.4): enquanto o seletor acha, o zylos guarda uma impressão do elemento (tag, classes, texto, vizinhos) por URL e campo. Se numa próxima leitura da mesma URL ele não achar mais nada, o elemento mais parecido é usado e a troca sai em `trocas` e no aviso da ferramenta. Sem um parecido o bastante, o campo fica vazio, como antes. As impressões ficam em `impressoes.db`, separadas por dono, e somem depois de 90 dias. `"adaptativo": false` desliga. Só CSS, e nunca em página lida com sessão.
   - `"esquema"` (JSON Schema) junto dos seletores: textos viram número, inteiro ou booleano quando o esquema pede (`"R$ 1.234,50"` vira `1234.5`), e o resultado é validado. Se não passar, a página fica com `erro_extracao` dizendo o caminho e o motivo.
   - `{"tipo": "llm", "esquema": {...JSON Schema...}, "bot": "extrator"}` usa o modelo de um bot. A resposta é validada contra o esquema e, se falhar, volta ao modelo com os erros, até 3 tentativas. Sem `bot`, vale `ZYLOS_RASTREIO_BOT`.
 - **Sessão com login** (F25.1a), em `"sessao"`:
@@ -43,7 +44,7 @@ Crate `zylos-rastreador`, usado de três jeitos:
 - **Ações antes de ler** (F25.1a), em `"acoes"`, na ordem: `rolar` (rolagem infinita, para quando a página para de crescer), `clicar` (com `vezes` para "carregar mais"; da segunda vez em diante, ou com `opcional`, a falta do botão encerra o passo), `digitar` (os dois pelo `seletor` ou, sem ele, pelo `texto_visivel` do botão, link ou rótulo), `tecla`, `esperar` (seletor ou milissegundos) e `js`. Com ações, toda página abre no navegador, numa aba isolada.
 - **Filtro de relevância** (F25.1a), `"filtro": {"consulta"?, "minimo": 0.25, "peso_embedding": 0.5}`: a nota de 0 a 1 junta as palavras da consulta presentes na página (título conta mais) com a similaridade por embeddings do F22 (o limiar do modelo vira 0). Página abaixo do mínimo sai com `relevante: false` e os links dela não são seguidos. Com embeddings por hashing, vale só a parte das palavras.
 - **Rastreamento fundo com orçamento** (F25.1a): `"orcamento": {"segundos"?, "bytes"?, "irrelevantes_seguidas"?}` para no que vier primeiro, somando as retomadas; `"nota_minima_link"` deixa fora da fila os links sem palavras da consulta.
-- **Páginas que precisam de JavaScript**: a heurística olha para pouco texto, raiz vazia de framework, `<noscript>` e muitos scripts com o corpo vazio. Essas páginas são abertas no navegador do F2 quando há um Chrome disponível.
+- **Páginas que precisam de JavaScript**: a heurística olha para pouco texto, raiz vazia de framework, `<noscript>` e muitos scripts com o corpo vazio. Essas páginas são abertas no navegador quando há um Chrome disponível, com o mesmo navegador do `web.ler` (F69.1, abaixo).
 - **Cache condicional**: guarda ETag e Last-Modified de cada URL. Na próxima vez manda `If-None-Match` e `If-Modified-Since`; um 304 reaproveita a cópia salva e conta em `do_cache`.
 - **Retomada**: o estado (fila e URLs vistas) e cada página vão para o disco antes da próxima. Se o gateway cair no meio, o rastreamento continua sozinho quando ele sobe, sem buscar de novo o que já leu. Na CLI, use `--retomar <id>`.
 - **Segurança**: os mesmos bloqueios de SSRF do `web.ler` valem aqui (endereços internos e metadados de nuvem), verificados a cada redirecionamento.
@@ -78,6 +79,50 @@ POST /api/v1/crawl
 ```
 
 Os rastreamentos ficam em `ZYLOS_RASTREIOS_DIR` (padrão `~/.zylos/rastreios`). No cockpit, a aba **Rastreamentos** começa um rastreamento, acompanha o progresso e mostra cada página.
+
+## Página com JavaScript, PDF e DOCX (F69.1 e F69.2)
+
+`web.ler` e o rastreador usam o mesmo caminho:
+
+1. Baixa por HTTP.
+2. PDF ou DOCX (pelo conteúdo, não pelo nome): extrai o texto. PDF longo vem em partes de 100 páginas; `pagina_inicial` continua de onde parou. PDF digitalizado, protegido ou estragado gera aviso ou erro, nunca um texto vazio calado. Limites: 25 MB por arquivo, 40 s por leitura e proteção contra arquivo que se expande demais.
+3. Página que depende de JavaScript: abre no navegador do zylos, sem o perfil da pessoa.
+
+A resposta diz o caminho em `caminho`: `http`, `navegador` ou `navegador furtivo`.
+
+O navegador é um só por processo, com até 3 páginas ao mesmo tempo (`ZYLOS_NAVEGADOR_PARALELO`, de 1 a 16), e fecha depois de 2 minutos parado. Toda conexão dele passa por uma trava local que resolve o nome, recusa endereço interno e liga no IP conferido; isso vale para imagens, scripts e redirecionamentos.
+
+## Modo furtivo (F69.3)
+
+Desligado por padrão. Alguns sites públicos recusam qualquer leitor automático. Nos domínios que a pessoa ligar, o zylos se apresenta como um navegador comum.
+
+```bash
+zylos-cli furtivo ligar exemplo.com.br --motivo "consultar a tabela pública de preços"
+zylos-cli furtivo listar
+zylos-cli furtivo desligar exemplo.com.br
+```
+
+Na tela **Rastreamentos**, o bloco "Sites que bloqueiam robôs" faz o mesmo (`GET` e `POST /api/v1/crawl/furtivo`, `DELETE /api/v1/crawl/furtivo/:dominio`; só para quem administra a instalação).
+
+- **Como age**: a busca HTTP manda os cabeçalhos de um Chrome. Se vier um desafio anti-robô, a página abre num navegador novo, sem dados da pessoa, que espera o desafio sair sozinho, até 3 vezes. Não clica em desafio, não resolve captcha e não usa serviço pago.
+- **Prazo e motivo**: ligar exige um motivo e vale 90 dias; depois disso, para de valer até a pessoa rever.
+- **Registro**: cada uso vai para `~/.zylos/furtivo-uso.jsonl`, com domínio, motivo e forma, sem o caminho da página.
+- **Nunca**: em Meta e WhatsApp, em página lida com sessão ou cookies, nem para passar por cima de site pago. O `robots.txt` continua valendo.
+- **Só a pessoa liga**: os bots não alteram `furtivo.json` nem chamam a rota.
+- **Proxies** (opcional): `--proxy NOME` indica a variável de ambiente que guarda `http://usuario:senha@host:porta`. O zylos reveza entre eles e deixa de lado por um tempo o que falha. Se a variável não existe, a leitura dá erro em vez de sair pelo IP da casa. Na busca HTTP, é o proxy que resolve o nome do site; no navegador, ele recebe o IP já conferido.
+
+**Decisão sobre imitar a assinatura de rede do Chrome (`wreq`)**: ficou o plano B, `reqwest` com cabeçalhos coerentes. O `wreq` atual exige Rust 1.98, acima da versão mínima do projeto (1.95), e traz o BoringSSL em C. Site que olha a assinatura TLS ainda recusa a busca HTTP; aí entra o navegador.
+
+## Quando algo dá errado
+
+| Sinal | O que fazer |
+|---|---|
+| "página de desafio anti-robô" | O site barra robôs. Se a página é pública e há motivo, ligue o modo furtivo para o domínio. |
+| "o modo furtivo tentou 3 vezes" | O desafio não saiu sozinho. Abra a página no seu navegador; o zylos não resolve captcha. |
+| "sem navegador nesta instalação" ou Chrome não encontrado | Instale o Chrome ou aponte `ZYLOS_CHROME` para o executável. |
+| Aviso de PDF sem texto | É imagem digitalizada: baixe o arquivo e use a leitura com OCR do acervo. |
+| "a variável X, do proxy deste domínio, não existe" | Crie a variável de ambiente ou ligue o domínio de novo sem `--proxy`. |
+| Aviso de seletor trocado | O site mudou. Confira o valor e atualize o seletor. |
 
 ## Benchmark com páginas reais
 

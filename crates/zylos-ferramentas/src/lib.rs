@@ -31,6 +31,7 @@ pub mod diff;
 pub mod em_voo;
 pub mod embutidas;
 pub mod fundo;
+pub mod furtivo;
 pub mod gh;
 pub mod grafo;
 pub mod http;
@@ -48,6 +49,7 @@ pub use embutidas::{
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
     SEGREDO,
 };
+pub mod documento_web;
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
@@ -79,6 +81,7 @@ pub mod programa;
 pub mod programa_api;
 pub mod programador;
 pub mod recorte_leitura;
+pub mod renderizar;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;
@@ -86,6 +89,8 @@ pub mod skills_importar;
 pub mod skills_lock;
 pub mod skills_varredura;
 pub mod trailer;
+#[cfg(feature = "navegador")]
+pub mod trava_navegador;
 pub mod web;
 
 use std::collections::BTreeMap;

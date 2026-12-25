@@ -288,7 +288,7 @@ Quando o bot grava ou edita um `.svg`, o zylos confere o desenho (F78.14) e devo
 ## Web
 
 - `web.buscar` usa os provedores escolhidos por `ZYLOS_BUSCA_PROVEDORES` (padrão: SearXNG mais os que tiverem chave). SearXNG em `ZYLOS_SEARXNG_URL` (padrão `http://127.0.0.1:8888`, com `json` em `search.formats`); Brave, Tavily e Exa por `BRAVE_API_KEY`, `TAVILY_API_KEY` e `EXA_API_KEY`. Os resultados de vários provedores são juntados e deduplicados.
-- `web.ler` devolve o conteúdo principal da página em Markdown, com links numerados. Só http/https, até 5 MB e 5 redirecionamentos, respeita `robots.txt` e bloqueia endereços internos (loopback, rede privada, 169.254.169.254 e afins) em cada salto. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` libera a rede interna.
+- `web.ler` devolve o conteúdo principal da página em Markdown, com links numerados. Página que depende de JavaScript abre sozinha no navegador, e PDF e DOCX viram texto (`docs/rastreador.md`, F69). Só http/https, até 5 MB (25 MB para PDF e DOCX) e 5 redirecionamentos, respeita `robots.txt` e bloqueia endereços internos (loopback, rede privada, 169.254.169.254 e afins) em cada salto. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` libera a rede interna.
 
 Para subir um SearXNG local:
 

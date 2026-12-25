@@ -46,6 +46,8 @@ pub struct OpcoesNavegador {
     pub largura: u32,
     pub altura: u32,
     pub tempo_limite: Duration,
+    /// Opções a mais na linha de comando do navegador.
+    pub argumentos: Vec<String>,
 }
 
 impl Default for OpcoesNavegador {
@@ -57,6 +59,7 @@ impl Default for OpcoesNavegador {
             largura: 1280,
             altura: 900,
             tempo_limite: Duration::from_secs(30),
+            argumentos: Vec::new(),
         }
     }
 }
@@ -250,6 +253,7 @@ impl Navegador {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
+        cmd.args(&op.argumentos);
         if op.sem_janela {
             cmd.args([
                 "--headless=new",

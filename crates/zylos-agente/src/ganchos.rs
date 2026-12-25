@@ -178,7 +178,7 @@ pub fn combinar(d: Decisao, r: &Resultado) -> Decisao {
 }
 
 /// Defesa fixa (não depende de configuração): o agente não escreve nas aprovações dos
-/// ganchos, nos arquivos `ganchos.toml` nem no `ganchos-desligados.txt` (63.6). Mudar uma regra é coisa do dono, pela CLI.
+/// ganchos, nos arquivos `ganchos.toml` nem no `ganchos-desligados.txt` (63.6), nem na lista de sites do modo furtivo (F69.3). Mudar uma regra é coisa do dono, pela CLI.
 pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if perfil.efeito.so_le() {
         return false;
@@ -188,6 +188,7 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         t.contains(ARQUIVO_APROVACOES)
             || t.contains("ganchos.toml")
             || t.contains(zylos_ganchos::ARQUIVO_DESLIGADOS)
+            || t.contains("furtivo.json")
     };
     if crate::piso_caminhos::caminhos_da_chamada(perfil, &c.argumentos)
         .iter()
@@ -214,7 +215,10 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         || (texto.contains("ganchos") && (texto.contains(".zylos") || texto.contains("aprovad")))
 }
 
-/// O texto cita as rotas de ganchos do gateway, mesmo com `%xx` (até duas camadas), barras
+/// Liga o modo furtivo num site: só a pessoa, pela tela ou pela CLI.
+const ROTA_FURTIVO: &str = "/crawl/furtivo";
+
+/// O texto cita as rotas de ganchos do gateway (ou a do modo furtivo), mesmo com `%xx` (até duas camadas), barras
 /// repetidas ou `\/` do JSON?
 fn cita_rota_de_ganchos(texto: &str) -> bool {
     fn decodificar(t: &str) -> String {
@@ -257,7 +261,8 @@ fn cita_rota_de_ganchos(texto: &str) -> bool {
             }
             s
         };
-        if limpo.contains(&rota) || limpo.contains(&rota_com_ponto) {
+        if limpo.contains(&rota) || limpo.contains(&rota_com_ponto) || limpo.contains(ROTA_FURTIVO)
+        {
             return true;
         }
         let d = decodificar(&limpo);
@@ -576,6 +581,13 @@ mod tests {
         ));
         assert!(!mexe_nos_ganchos(
             &ch("arquivos.escrever", json!({"caminho": "src/main.rs"})),
+            &p
+        ));
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "arquivos.escrever",
+                json!({"caminho": "C:\\X\\.zylos\\furtivo.json"})
+            ),
             &p
         ));
         assert!(mexe_nos_ganchos(
