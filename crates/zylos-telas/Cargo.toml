@@ -1,0 +1,17 @@
+[package]
+name = "zylos-telas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Telas ao vivo no chat (F85.8): lê a linguagem openui 1.0, em que o agente descreve uma tela que aparece aos poucos."
+
+[dependencies]
+regex-lite = "0.1"
+serde_json.workspace = true
+
+[dev-dependencies]
+zylos-tokens.workspace = true
+
+[lints]
+workspace = true

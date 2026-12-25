@@ -369,6 +369,7 @@ impl Zylos {
                 .espacos_do_tenant(&self.quem.tenant)
                 .join(format!("mcp-{}", ctx.sessao.id)),
             cancelar: ctx.cancelar.clone(),
+            regras: None,
         };
         let aprovador = PeloMcp { z: self, ctx };
         let perfis = self.nativas();

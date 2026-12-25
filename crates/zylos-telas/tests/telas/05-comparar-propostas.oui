@@ -1,0 +1,5 @@
+root = Tela([Linha([a, b, c]), nota], "Propostas de acordo")
+a = Cartao("À vista", [Numero("Total", "R$ 18.000,00"), Texto("Pagamento em 10 dias."), Botao("Escolher", @ToAssistant("Quero seguir com a proposta à vista"), "principal")])
+b = Cartao("Em 6 vezes", [Numero("Total", "R$ 21.000,00"), Texto("Entrada de R$ 3.500,00 e 5 parcelas iguais."), Botao("Escolher", @ToAssistant("Quero seguir com a proposta em 6 vezes"))])
+c = Cartao("Em 12 vezes", [Numero("Total", "R$ 24.000,00"), Texto("Sem entrada, com multa de 10% no atraso."), Botao("Escolher", @ToAssistant("Quero seguir com a proposta em 12 vezes"))])
+nota = Texto("Os valores não incluem as custas.", "suave")

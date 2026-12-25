@@ -549,6 +549,16 @@ async fn jornadas(
         erros.push(format!("página publicada: {e}"));
     }
 
+    // Janelas nativas (F85.12): abrir, percorrer e fechar só pelo teclado.
+    for (nome, atalho, janela) in [
+        ("paleta", "\u{E009}k", "dialog.cmd-palette-overlay"),
+        ("atalhos", "\u{E009}/", "dialog.atalhos-painel"),
+    ] {
+        if let Err(e) = janela_pelo_teclado(s, atalho, janela).await {
+            erros.push(format!("janela {nome} pelo teclado: {e}"));
+        }
+    }
+
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
     let teclado = async {
         let r = reqwest::Client::new()
@@ -876,35 +886,7 @@ async fn jornadas(
     let longa = async {
         const TOTAL: usize = 300;
         let http = reqwest::Client::new();
-        let bot = servidores::BOT_DO_TESTE;
-        let lista: Value = http
-            .get(format!("{gateway}/api/v1/threads?space=geral"))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        // A tela abre a thread mais antiga do (Space, bot): usa essa, se já existe.
-        let existente = lista["threads"].as_array().and_then(|ts| {
-            ts.iter()
-                .filter(|t| t["space_id"] == "geral" && t["bot_id"] == bot)
-                .min_by_key(|t| t["position"].as_i64().unwrap_or(i64::MAX))
-                .and_then(|t| t["id"].as_str().map(str::to_string))
-        });
-        let thread = match existente {
-            Some(id) => id,
-            None => http
-                .post(format!("{gateway}/api/v1/threads"))
-                .json(&json!({"name": "Conversa longa", "bot_id": bot, "space_id": "geral"}))
-                .send()
-                .await?
-                .error_for_status()?
-                .json::<Value>()
-                .await?["id"]
-                .as_str()
-                .context("a thread nova não voltou o id")?
-                .to_string(),
-        };
+        let thread = conversa_do_teste(&http, gateway).await?;
         for i in 0..TOTAL {
             let (papel, linhas) = if i % 2 == 0 {
                 ("user", 1)
@@ -1042,6 +1024,22 @@ async fn jornadas(
         erros.push(format!("conversa longa: {e}"));
     }
 
+    s.cdp(
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": true}),
+    )
+    .await?;
+    let menu = menu_do_celular(s).await;
+    s.cdp("Emulation.clearDeviceMetricsOverride", json!({}))
+        .await?;
+    if let Err(e) = menu {
+        erros.push(format!("menu do celular: {e}"));
+    }
+
+    if let Err(e) = tela_viva(s, gateway, saida).await {
+        erros.push(format!("tela viva: {e}"));
+    }
+
     // Projeto novo pelo formulário (31.13) e as abas dele (31.10, 31.11). Fica no fim porque
     // instala bots, e as jornadas do chat contam com um bot só.
     let projeto_novo = async {
@@ -1078,6 +1076,171 @@ async fn jornadas(
         tempo_ms: 0,
         texto: String::new(),
     })
+}
+
+/// A conversa que o chat abre com o bot do teste, criada se ainda não existe.
+async fn conversa_do_teste(http: &reqwest::Client, gateway: &str) -> Result<String> {
+    let bot = servidores::BOT_DO_TESTE;
+    let lista: Value = http
+        .get(format!("{gateway}/api/v1/threads?space=geral"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    // A tela abre a thread mais antiga do (Space, bot): usa essa, se já existe.
+    let existente = lista["threads"].as_array().and_then(|ts| {
+        ts.iter()
+            .filter(|t| t["space_id"] == "geral" && t["bot_id"] == bot)
+            .min_by_key(|t| t["position"].as_i64().unwrap_or(i64::MAX))
+            .and_then(|t| t["id"].as_str().map(str::to_string))
+    });
+    Ok(match existente {
+        Some(id) => id,
+        None => http
+            .post(format!("{gateway}/api/v1/threads"))
+            .json(&json!({"name": "Conversa longa", "bot_id": bot, "space_id": "geral"}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?["id"]
+            .as_str()
+            .context("a thread nova não voltou o id")?
+            .to_string(),
+    })
+}
+
+/// F85.8: a resposta do bot traz uma tela. Ela pergunta à ferramenta do bot, refaz a pergunta
+/// quando a pessoa digita, sem tirar o foco do campo, e o botão fala com o bot pela pessoa.
+async fn tela_viva(s: &Sessao, gateway: &str, saida: &std::path::Path) -> Result<()> {
+    const TELA: &str = r#"Aqui está a conta.
+
+```openui
+root = Tela([Campo("a", "Primeiro número", "numero", $a), Numero("Vezes três", conta.dados.valor), Botao("Explicar", @ToAssistant("Explique esta conta"))], "Conta viva")
+$a = 4
+conta = Query("matematica.calcular", {expressao: "3*" + $a})
+linha estragada = = (
+```"#;
+    let http = reqwest::Client::new();
+    let thread = conversa_do_teste(&http, gateway).await?;
+    http.post(format!("{gateway}/api/v1/threads/{thread}/messages"))
+        .json(&json!({"role": "assistant", "content": TELA}))
+        .send()
+        .await?
+        .error_for_status()?;
+    s.script("location.reload();", vec![]).await?;
+    esperar_painel(s).await?;
+    abrir_aba(s, "tab-chat").await?;
+    let numero = |certo: &'static str| async move {
+        let fim = Instant::now() + Duration::from_secs(10);
+        loop {
+            let v = s
+                .script(
+                    "return document.querySelector('.tela-viva .tela-numero strong')?.innerText;",
+                    vec![],
+                )
+                .await?;
+            if v == json!(certo) {
+                return anyhow::Ok(());
+            }
+            if Instant::now() >= fim {
+                bail!("a conta mostrou {v}, e o certo é {certo}");
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    };
+    numero("12").await?;
+    s.script(
+        "window.__campo = document.querySelector('.tela-viva input');
+         window.__campo.focus(); window.__campo.select();",
+        vec![],
+    )
+    .await?;
+    for t in ["1", "5"] {
+        s.tecla(t).await?;
+    }
+    numero("45").await?;
+    let campo = s
+        .script(
+            "const c = document.activeElement; return [c === window.__campo, c.value];",
+            vec![],
+        )
+        .await?;
+    if campo != json!([true, "15"]) {
+        bail!("digitar trocou o campo ou tirou o foco dele: {campo}");
+    }
+    std::fs::write(saida.join("tela-viva.png"), s.tela().await?)?;
+    clicar_botao(s, "Explicar").await?;
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await
+}
+
+/// F85.12: na tela estreita o menu abre pelo teclado, e o Esc fecha e devolve o foco ao botão.
+async fn menu_do_celular(s: &Sessao) -> Result<()> {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    s.script(
+        "document.querySelector('[popovertarget=lateral]').focus();",
+        vec![],
+    )
+    .await?;
+    let aberto = "return document.querySelector('#lateral').matches(':popover-open');";
+    s.tecla("\u{E007}").await?;
+    if s.script(aberto, vec![]).await? != json!(true) {
+        bail!("o Enter no botão não abriu o menu");
+    }
+    s.tecla("\u{E004}").await?;
+    let dentro = "return document.querySelector('#lateral').contains(document.activeElement);";
+    if s.script(dentro, vec![]).await? != json!(true) {
+        bail!("o Tab não entrou no menu");
+    }
+    s.tecla("\u{E00C}").await?;
+    let voltou = "return !document.querySelector('#lateral').matches(':popover-open')
+        && document.activeElement.matches('[popovertarget=lateral]');";
+    if s.script(voltou, vec![]).await? != json!(true) {
+        bail!("o Esc não fechou o menu ou o foco não voltou ao botão");
+    }
+    Ok(())
+}
+
+/// Abre a janela pelo atalho com o foco num botão, anda com Tab, fecha com Esc e confere que o
+/// foco nunca foi para a página de trás e voltou ao botão de origem.
+async fn janela_pelo_teclado(s: &Sessao, atalho: &str, janela: &str) -> Result<()> {
+    s.script(
+        "document.querySelector('.collapsible-sidebar button').focus();
+         window.__origem = document.activeElement;",
+        vec![],
+    )
+    .await?;
+    s.tecla(atalho).await?;
+    s.esperar(&format!("{janela}[open]"), Duration::from_secs(5))
+        .await?;
+    for passo in 0..12 {
+        // Passado o último botão, o foco sai para o navegador (`body`) e volta para a janela.
+        let preso = s
+            .script(
+                "const f = document.activeElement;
+                 return (arguments[1] > 0 && f === document.body)
+                    || document.querySelector(arguments[0]).contains(f);",
+                vec![json!(janela), json!(passo)],
+            )
+            .await?;
+        if preso != json!(true) {
+            bail!("com {passo} Tab o foco foi para fora da janela");
+        }
+        s.tecla("\u{E004}").await?;
+    }
+    s.tecla("\u{E00C}").await?;
+    let fechou = s
+        .script(
+            "return !document.querySelector(arguments[0]).open
+                && document.activeElement === window.__origem;",
+            vec![json!(janela)],
+        )
+        .await?;
+    if fechou != json!(true) {
+        bail!("o Esc não fechou a janela ou o foco não voltou ao botão de origem");
+    }
+    Ok(())
 }
 
 /// Clica no botão com este texto exato dentro do conteúdo principal.

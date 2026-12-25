@@ -154,13 +154,15 @@ impl Sessao {
     }
 
     /// Aperta e solta uma tecla no elemento com foco (`\u{E004}` = Tab, `\u{E007}` = Enter).
-    pub async fn tecla(&self, tecla: &str) -> Result<()> {
+    /// Mais de uma é uma combinação: `\u{E009}k` = Ctrl+K.
+    pub async fn tecla(&self, teclas: &str) -> Result<()> {
+        let passo = |tipo, t: char| json!({"type": tipo, "value": t.to_string()});
+        let aperta = teclas.chars().map(|t| passo("keyDown", t));
+        let solta = teclas.chars().rev().map(|t| passo("keyUp", t));
+        let passos: Vec<Value> = aperta.chain(solta).collect();
         self.post(
             "/actions",
-            json!({"actions": [{"type": "key", "id": "teclado", "actions": [
-                {"type": "keyDown", "value": tecla},
-                {"type": "keyUp", "value": tecla},
-            ]}]}),
+            json!({"actions": [{"type": "key", "id": "teclado", "actions": passos}]}),
         )
         .await
         .map(|_| ())

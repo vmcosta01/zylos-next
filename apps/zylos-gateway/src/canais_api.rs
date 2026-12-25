@@ -455,7 +455,8 @@ pub async fn receber(
             vec![texto(if r.trim().is_empty() {
                 "(sem resposta)".into()
             } else {
-                r
+                // F85.8: o canal não desenha a tela ao vivo.
+                zylos_telas::so_texto::em_texto(&r)
             })]
         }
         EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => {

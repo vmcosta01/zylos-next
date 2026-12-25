@@ -15,7 +15,8 @@ html, body { background: var(--paper); }
   background: var(--paper);
 }
 .shell-layout > .shell-body { flex: 1; min-height: 0; display: flex; gap: 0; padding: 0; width: 100%; max-width: none; margin: 0; }
-.shell-sidebar-wrapper { display: flex; height: 100%; }
+/* Tela larga: tira o visual que o navegador dá a todo `popover` (a lateral só é um no celular). */
+.shell-sidebar-wrapper { display: flex; position: static; width: auto; height: 100%; margin: 0; padding: 0; border: 0; overflow: visible; color: inherit; background: none; }
 .shell-main {
   flex: 1;
   min-width: 0;
@@ -255,24 +256,17 @@ html, body { background: var(--paper); }
 .lat .lat-subtelas[hidden] { display: none !important; }
 
 /* ── Celular: a lateral abre por cima da tela pelo botão "Menu" da barra de baixo ── */
-.menu-fundo { display: none; }
 @media (max-width: 768px) {
-  .menu-fundo.aberto {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 900;
-    background: rgb(0 0 0 / 0.35);
-  }
-  .shell-sidebar-wrapper.aberta {
+  .shell-sidebar-wrapper:popover-open {
     display: flex;
     position: fixed;
     inset: 0 auto 0 0;
-    z-index: 901;
+    height: 100dvh;
     max-width: 85vw;
     box-shadow: var(--caixa-sombra);
   }
-  .shell-sidebar-wrapper.aberta .lat { max-width: 85vw; }
+  .shell-sidebar-wrapper::backdrop { background: rgb(0 0 0 / 0.35); }
+  .shell-sidebar-wrapper .lat { max-width: 85vw; }
   /* O status do canto não pode cobrir o topo do chat */
   .translucent-header { top: var(--space-2); right: var(--space-3); }
   .translucent-header .status-label { display: none; }

@@ -63,6 +63,7 @@ members = [
     "crates/zylos-rag",
     "crates/zylos-tokens",
     "crates/zylos-juridico",
+    "crates/zylos-telas",
     "crates/zylos-word",
     "crates/zylos-minutas",
     "crates/zylos-juridico-ferramentas",
@@ -198,6 +199,7 @@ zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-tokens = { path = "crates/zylos-tokens" }
 zylos-juridico = { path = "crates/zylos-juridico" }
+zylos-telas = { path = "crates/zylos-telas" }
 zylos-word = { path = "crates/zylos-word" }
 zylos-minutas = { path = "crates/zylos-minutas" }
 zylos-juridico-ferramentas = { path = "crates/zylos-juridico-ferramentas" }

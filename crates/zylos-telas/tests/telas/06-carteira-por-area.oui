@@ -1,0 +1,5 @@
+root = Tela([Linha([pizza, tabela])], "Carteira por área")
+areas = ["Consumidor", "Trabalho", "Família", "Empresarial", "Previdenciário"]
+casos = [42, 31, 18, 12, 9]
+pizza = Grafico("pizza", areas, [Serie("Casos", casos)])
+tabela = Tabela([Coluna("Área", areas), Coluna("Casos", casos), Coluna("Êxito", ["71%", "64%", "80%", "58%", "77%"])])

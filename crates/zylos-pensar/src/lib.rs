@@ -192,6 +192,20 @@ pub enum ErroPensar {
     RespostaEstranha(String),
 }
 
+impl ErroPensar {
+    /// O erro de carregar o bot `nome`.
+    pub fn do_bot(nome: &str, e: bots::ErroBot) -> Self {
+        match e {
+            bots::ErroBot::NomeInvalido => Self::NomeInvalido,
+            bots::ErroBot::Inexistente => Self::BotInexistente(nome.to_string()),
+            bots::ErroBot::MalFeito(motivo) => Self::BotMalFeito {
+                bot: nome.to_string(),
+                motivo,
+            },
+        }
+    }
+}
+
 /// Fichas de fábrica + `provedores.toml` (se existir).
 fn carregar_catalogo(cfg: &Config) -> Result<Catalogo, ErroPensar> {
     let extra = match &cfg.provedores_extra {
@@ -614,14 +628,8 @@ pub async fn perguntar(
     if pergunta.len() > LIMITE_PERGUNTA {
         return Err(ErroPensar::PerguntaGrande);
     }
-    let bot = bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| match e {
-        bots::ErroBot::NomeInvalido => ErroPensar::NomeInvalido,
-        bots::ErroBot::Inexistente => ErroPensar::BotInexistente(nome_bot.to_string()),
-        bots::ErroBot::MalFeito(m) => ErroPensar::BotMalFeito {
-            bot: nome_bot.to_string(),
-            motivo: m,
-        },
-    })?;
+    let bot =
+        bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| ErroPensar::do_bot(nome_bot, e))?;
 
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
@@ -686,14 +694,8 @@ pub fn preparar_com_cofre(
     if !bots::nome_valido(nome_bot) {
         return Err(ErroPensar::NomeInvalido);
     }
-    let bot = bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| match e {
-        bots::ErroBot::NomeInvalido => ErroPensar::NomeInvalido,
-        bots::ErroBot::Inexistente => ErroPensar::BotInexistente(nome_bot.to_string()),
-        bots::ErroBot::MalFeito(m) => ErroPensar::BotMalFeito {
-            bot: nome_bot.to_string(),
-            motivo: m,
-        },
-    })?;
+    let bot =
+        bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| ErroPensar::do_bot(nome_bot, e))?;
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
     let provedor = catalogo.com_janela_aprendida(provedor, &modelo);

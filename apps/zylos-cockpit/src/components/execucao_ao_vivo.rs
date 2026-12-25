@@ -460,7 +460,8 @@ mod navegador {
         tentativa: Rc<Cell<u32>>,
     ) -> Result<(), String> {
         let (id, desde) = estado
-            .get_untracked()
+            .try_get_untracked()
+            .flatten()
             .map(|e| (e.execucao_id, e.vistos))
             .ok_or("sem execução")?;
         let base = crate::gateway_config::gateway_base().ok_or("gateway não configurado")?;
@@ -476,6 +477,11 @@ mod navegador {
         );
         let on_message = Closure::wrap(Box::new(move |ev: web_sys::MessageEvent| {
             tent2.set(0);
+            // A pessoa saiu da tela: a resposta é retomada quando ela voltar.
+            if estado.is_disposed() {
+                es2.close();
+                return;
+            }
             let Some(dados) = ev.data().as_string() else {
                 return;
             };
@@ -509,7 +515,8 @@ mod navegador {
             let id = id.clone();
             let mesma = move || {
                 estado
-                    .get_untracked()
+                    .try_get_untracked()
+                    .flatten()
                     .is_some_and(|e| e.execucao_id == id && e.fim.is_none())
             };
             if !mesma() {
@@ -580,7 +587,12 @@ pub fn RaciocinioDobrado(texto: String) -> impl IntoView {
 }
 
 #[component]
-pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
+pub fn PainelAoVivo(
+    estado: RwSignal<Option<AoVivo>>,
+    /// Onde a conversa guarda as telas vivas (F85.8). Sem isso, a resposta sai como texto.
+    #[prop(optional, into)]
+    telas: Option<Signal<super::tela_viva::Lugar>>,
+) -> impl IntoView {
     let resposta = RwSignal::new(String::new());
     let segredo = RwSignal::new(String::new());
     let valor = RwSignal::new(String::new());
@@ -853,7 +865,14 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 </div>
                 {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
                 {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> " " {t}</p> })}
-                {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
+                {(!e.texto.is_empty()).then(|| {
+                    let texto = e.texto.clone();
+                    let corpo = match telas {
+                        Some(l) => super::tela_viva::partes_da_resposta(&texto, false, &l.get_untracked(), |t| t.to_string().into_any()),
+                        None => texto.into_any(),
+                    };
+                    view! { <div class="message agent"><div class="message-bubble">{corpo}</div></div> }
+                })}
                 {fontes}
                 {plano}
                 {subagentes}

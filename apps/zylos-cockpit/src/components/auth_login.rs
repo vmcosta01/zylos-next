@@ -1,5 +1,6 @@
 //! Login/Register UI component for the cockpit.
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
@@ -184,15 +185,13 @@ pub fn AuthHeaderButton() -> impl IntoView {
         >
             {move || if logged_in.get() { {crate::t!("Sair", "Sign out")} } else { {crate::t!("Login", "Login")} }}
         </button>
-        {move || {
-            (open.get() && !logged_in.get()).then(|| view! {
-                <div class="auth-modal" role="dialog" aria-modal="true" aria-label={crate::t!("Login", "Login")}>
-                    <div class="auth-modal-content">
-                        <button class="auth-modal-close" aria-label={crate::t!("Fechar", "Close")} on:click=move |_| open.set(false)>"×"</button>
-                        <LoginForm />
-                    </div>
-                </div>
-            })
-        }}
+        <Janela
+            aberta=Signal::derive(move || open.get() && !logged_in.get())
+            ao_fechar=move || open.set(false)
+            rotulo=crate::t!("Login", "Login")
+        >
+            <button class="btn btn-sm janela-fechar" aria-label={crate::t!("Fechar", "Close")} on:click=move |_| open.set(false)>"×"</button>
+            <LoginForm />
+        </Janela>
     }
 }

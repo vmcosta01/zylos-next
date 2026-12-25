@@ -15684,10 +15684,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-c-sharp"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21693507657ac083a43a7b00452521eef1760a54dbde80d9b1567367daa5257d"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-go"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8560a4d2f835cc0d4d2c2e03cbd0dde2f6114b43bc491164238d333e28b16ea"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-java"
+version = "0.23.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0aa6cbcdc8c679b214e616fd3300da67da0e492e066df01bcf5a5921a71e90d6"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -15704,10 +15724,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-kotlin-ng"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e800ebbda938acfbf224f4d2c34947a31994b1295ee6e819b65226c7b51b4450"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
+[[package]]
+name = "tree-sitter-php"
+version = "0.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5be68f5b75fc311f7bef753d164d7bb891e5b63cb036c27899ca86c1d0a57c0a"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
 
 [[package]]
 name = "tree-sitter-python"
@@ -19188,6 +19228,7 @@ dependencies = [
  "yrs",
  "zylos-contrato",
  "zylos-sala-cripto",
+ "zylos-telas",
 ]
 
 [[package]]
@@ -19571,6 +19612,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-skills",
+ "zylos-telas",
  "zylos-tokens",
  "zylos-vlm-ocr",
  "zylos-word",
@@ -19715,6 +19757,7 @@ dependencies = [
  "zylos-sentinel",
  "zylos-skills",
  "zylos-swarm-orchestrator",
+ "zylos-telas",
  "zylos-vault",
  "zylos-verification",
 ]
@@ -19765,8 +19808,12 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.8.23",
  "tree-sitter",
+ "tree-sitter-c-sharp",
  "tree-sitter-go",
+ "tree-sitter-java",
  "tree-sitter-javascript",
+ "tree-sitter-kotlin-ng",
+ "tree-sitter-php",
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
@@ -20417,6 +20464,15 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-telas"
+version = "1.0.0"
+dependencies = [
+ "regex-lite",
+ "serde_json",
+ "zylos-tokens",
 ]
 
 [[package]]

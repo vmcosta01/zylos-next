@@ -56,8 +56,6 @@ pub fn TranslucentHeader(
     active_tab: ReadSignal<Tab>,
     set_active_tab: WriteSignal<Tab>,
     open_palette: WriteSignal<bool>,
-    /// Celular: abre a lateral por cima da tela.
-    menu_celular: RwSignal<bool>,
 ) -> impl IntoView {
     let _ = open_palette;
     // Contador do Inbox: refeito a cada evento de aprovação do SSE. F61.3: no mesmo passo,
@@ -132,8 +130,7 @@ pub fn TranslucentHeader(
             // No celular a lateral fica escondida: este botão a abre por cima da tela, com as
             // mesmas áreas, atalhos e busca da tela larga.
             <button class="primary-tab" type="button" data-teste="menu-celular"
-                aria-expanded=move || menu_celular.get().to_string()
-                on:click=move |_| menu_celular.update(|m| *m = !*m)>
+                popovertarget="lateral">
                 <i class="ph ph-list" aria-hidden="true"></i>
                 <span>{crate::t!("Menu", "Menu")}</span>
             </button>

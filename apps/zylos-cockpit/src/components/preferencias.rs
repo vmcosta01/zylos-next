@@ -5,6 +5,7 @@
 //! chaves no cofre, pastas ligadas aos bots, gateway (o embutido, um já rodando ou um remoto)
 //! e a pasta de dados. O Zylos não manda telemetria.
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -928,16 +929,21 @@ fn Atualizacoes() -> impl IntoView {
                 <button class="btn btn-sm" data-teste="cancelar-espera" on:click=cancelar_espera>{crate::t!("Cancelar a espera", "Cancel the wait")}</button>
             })}
         </div>
-        {move || pergunta.get().map(|frase| view! {
-            <div role="alertdialog" data-teste="atualizar-com-trabalho" style="margin-top:8px">
-                <p>{frase}</p>
+        <Janela
+            aberta=Signal::derive(move || pergunta.with(Option::is_some))
+            ao_fechar=move || pergunta.set(None)
+            rotulo=crate::t!("Atualizar com trabalho em andamento", "Update with work in progress")
+            papel="alertdialog"
+            clique_fora=false
+            teste="atualizar-com-trabalho"
+        >
+                <p>{move || pergunta.get()}</p>
                 <div style="display:flex;gap:8px">
                     <button class="btn btn-sm btn-primary" on:click=move |_| aplicar("esperar")>{crate::t!("Esperar terminar", "Wait for it to finish")}</button>
                     <button class="btn btn-sm" on:click=move |_| aplicar("mesmo_assim")>{crate::t!("Reiniciar assim mesmo", "Restart anyway")}</button>
-                    <button class="btn btn-sm" on:click=move |_| pergunta.set(None)>{crate::t!("Agora não", "Not now")}</button>
+                    <button class="btn btn-sm" autofocus on:click=move |_| pergunta.set(None)>{crate::t!("Agora não", "Not now")}</button>
                 </div>
-            </div>
-        })}
+        </Janela>
         {move || erro.get().map(|e| view! { <p role="alert" style="color:var(--err)">{e}</p> })}
     }
 }

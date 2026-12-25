@@ -1,0 +1,8 @@
+root = Tela([filtros, numeros, tabela, acoes], "Processos")
+filtros = Linha([Escolha("fase", "Fase", ["todas", "conhecimento", "recurso", "execução"], $fase), Campo("busca", "Cliente", "texto", $busca)])
+$fase = "todas"
+$busca = ""
+lista = Query("processos.listar", {fase: $fase, busca: $busca}, {itens: []}, 300)
+numeros = Linha([Numero("Encontrados", @Count(lista.itens)), Numero("Parados há mais de 90 dias", @Count(@Filter(lista.itens, "dias_parado", ">", 90)))])
+tabela = Tabela([Coluna("Cliente", lista.itens.cliente), Coluna("Fase", lista.itens.fase), Coluna("Dias parado", lista.itens.dias_parado)])
+acoes = Linha([Botao("Atualizar", @Run(lista)), Botao("Limpar filtros", Action([@Reset($fase, $busca)]))])

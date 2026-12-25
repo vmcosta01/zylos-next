@@ -1,0 +1,5 @@
+root = Tela([topo, lista], "Hoje")
+lista = Cartao("Tarefas", cartoes)
+tarefas = Query("tarefas.listar", {dia: "hoje"}, {itens: []}, 120)
+topo = Linha([Numero("A fazer", @Count(tarefas.itens)), Botao("Atualizar", @Run(tarefas))])
+cartoes = @Each(@Sort(tarefas.itens, "hora"), "t", Cartao(t.titulo, [Texto(t.hora + " · " + t.cliente, "suave"), Etiqueta(t.urgente ? "urgente" : "normal", t.urgente ? "ruim" : "neutro"), Botao("Preparar", @ToAssistant("Prepare a tarefa " + t.titulo))]))
