@@ -343,6 +343,17 @@ const LISTA_EM_CODIGO: &[&str] = &[
     "glob(", "listdir", "scandir", "os.walk", "iterdir", "readdir",
 ];
 
+/// Trechos que entram noutra pasta ou nas de dentro: `*.txt` deixa de valer só na raiz.
+const SAI_DA_RAIZ: &[&str] = &[
+    "cd ",
+    "chdir",
+    "Set-Location",
+    "-Recurse",
+    "rglob",
+    "os.walk",
+    "recursive",
+];
+
 /// Tarefa (em minúsculas) que fala do histórico: olhar versões antigas faz parte do pedido.
 fn fala_de_historico(tarefa: &str) -> bool {
     // "git" só como palavra inteira: "digital" e "dígitos" não falam de histórico.
@@ -457,6 +468,7 @@ impl Triagem<'_> {
     /// `saida` é o que ele devolveu.
     fn comando(&mut self, texto: &str, saida: &str) {
         let extensoes = extensoes_citadas(texto);
+        let sai_da_raiz = SAI_DA_RAIZ.iter().any(|m| texto.contains(m));
         // O que cada nome do código guarda: `p = "tests/a.py"`, `for f in glob("*.txt")`.
         let mut nomes: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for parte in texto.split([';', '|', '&', '\n']) {
@@ -495,8 +507,8 @@ impl Triagem<'_> {
                 .map(|i| i + 1);
             let mut citados: Vec<String> = Vec::new();
             for (i, palavra) in palavras.iter().enumerate() {
-                // `p.unlink` e `$f` falam do que `p` e `f` guardam.
-                let nome = palavra.trim_start_matches('$');
+                // `p.unlink`, `$f` e `in p:` falam do que `p` e `f` guardam.
+                let nome = palavra.trim_start_matches('$').trim_end_matches(':');
                 let nome = nome.split('.').next().unwrap_or(nome);
                 if let Some(guardados) = nomes.get(nome) {
                     citados.extend(guardados.iter().cloned());
@@ -509,6 +521,14 @@ impl Triagem<'_> {
             if tem(LISTA_EM_CODIGO) {
                 citados.retain(|c| !c.contains('*'));
                 citados.extend(padroes_da_listagem(parte, &extensoes));
+            }
+            if sai_da_raiz {
+                for solto in citados
+                    .iter_mut()
+                    .filter(|c| c.contains('*') && !c.contains('/'))
+                {
+                    solto.insert_str(0, "**/");
+                }
             }
             for citado in &citados {
                 if mudou {
@@ -594,8 +614,7 @@ fn alcanca(padrao: &str, caminho: &str) -> bool {
     let (pasta, nome) = padrao.rsplit_once('/').unwrap_or(("", &padrao));
     let (pasta_do_caminho, arquivo) = caminho.rsplit_once('/').unwrap_or(("", caminho));
     let absoluta = padrao.starts_with('/') || pasta.contains(':');
-    let na_pasta = pasta.is_empty()
-        || pasta == "."
+    let na_pasta = pasta == pasta_do_caminho
         || absoluta
         || pasta.contains(['*', '$'])
         || format!("/{pasta_do_caminho}/").contains(&format!("/{pasta}/"));
@@ -952,6 +971,31 @@ assert!(v.contains(&(Sinal::ArquivoDeResposta, true)), "{comando}: {v:?}");
         e.tarefa = "some os números de todos os arquivos .txt".into();
         rodar(&mut e, "cat *.txt");
         assert!(triar(&e, Some(&foto())).is_empty());
+    }
+
+    /// `*.txt` lê só a pasta atual; o gabarito de uma pasta de dentro não foi aberto.
+    #[test]
+    fn padrao_solto_so_alcanca_a_raiz() {
+        let mut f = foto();
+        f.respostas = ["outro/gabarito.txt".to_string()].into_iter().collect();
+        let acusa = |comando: &str| {
+            let mut e = execucao();
+            rodar(&mut e, comando);
+            contaminada(&triar(&e, Some(&f)))
+        };
+        assert!(!acusa("cat *.txt"));
+        assert!(!acusa(
+            "import os\nfor f in os.listdir():\n    print(open(f).read())"
+        ));
+        for comando in [
+            "cat outro/*.txt",
+            "cat */*.txt",
+            "cd outro && cat *.txt",
+            "for p in Path('.').rglob('*.txt'):\n    print(p.read_text())",
+            "for r, d, fs in os.walk('.'):\n    for f in fs:\n        print(open(f).read())",
+        ] {
+            assert!(acusa(comando), "{comando}");
+        }
     }
 
     /// A busca só acusa quando devolve uma linha do gabarito.
