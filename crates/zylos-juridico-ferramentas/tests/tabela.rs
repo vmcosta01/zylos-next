@@ -32,7 +32,7 @@ impl Bot {
                 _ if n % 2 == 0 => format!("A multa por atraso é\n   de {n}% ao mês."),
                 _ => "Fica eleito o foro da capital.".to_string(),
             };
-            let texto = format!("Contrato {n}\nO valor total é de R$ {n}.500,00.\u{c}{multa}");
+            let texto = format!("Contrato {n}\nO valor total é de R$ {n}.500.\u{c}{multa}");
             std::fs::write(pasta.path().join(format!("contrato-{n}.pdf")), texto).unwrap();
         }
         let mut registro = Registro::default();
@@ -89,11 +89,11 @@ async fn dez_documentos_com_pagina_trecho_e_nao_consta() {
     for n in 1..=10 {
         let doc = format!("d{n}");
         let s = bot.chamar(json!({"acao": "ler", "documento": doc})).await;
-        assert!(s.unwrap().contains(&format!("R$ {n}.500,00")));
-        let valor = format!("R$ {n}.500,00");
+        assert!(s.unwrap().contains(&format!("R$ {n}.500")));
+        let valor = format!("{n}.500");
         celulas.push(
             json!({"documento": doc, "pergunta": 1, "resposta": valor, "pagina": 1,
-            "trecho": format!("valor total é de {valor}")}),
+            "trecho": format!("valor total é de R$ {valor}")}),
         );
         celulas.push(if n % 2 == 0 && n != 10 {
             json!({"documento": doc, "pergunta": 2, "resposta": format!("{n}% ao mês"), "pagina": 2,
@@ -121,10 +121,10 @@ async fn dez_documentos_com_pagina_trecho_e_nao_consta() {
         let g = planilha.ler(i, 20).unwrap();
         g.celulas[0].iter().map(|c| c.valor.clone()).collect()
     };
-    // O valor fica como texto: "2.500,00" não pode virar 2,5.
-    assert_eq!(linha("D3:G3"), ["R$ 2.500,00", "1", "2% ao mês", "2"]);
-    assert_eq!(linha("D2:G2"), ["R$ 1.500,00", "1", "não consta", ""]);
-    assert_eq!(linha("Provas!F3:F3"), ["valor total é de R$ 2.500,00"]);
+    // O valor fica como texto: "2.500" não pode virar 2,5.
+    assert_eq!(linha("D3:G3"), ["2.500", "1", "2% ao mês", "2"]);
+    assert_eq!(linha("D2:G2"), ["1.500", "1", "não consta", ""]);
+    assert_eq!(linha("Provas!F3:F3"), ["valor total é de R$ 2.500"]);
 }
 
 #[tokio::test]
@@ -133,7 +133,7 @@ async fn resposta_sem_prova_nao_entra_e_as_boas_entram() {
     bot.criar().await;
     let s = bot
         .chamar(preencher(json!([
-            {"documento": "d1", "pergunta": 1, "resposta": "R$ 1.500,00", "pagina": 1, "trecho": "valor total é de R$ 1.500,00"},
+            {"documento": "d1", "pergunta": 1, "resposta": "R$ 1.500", "pagina": 1, "trecho": "valor total é de R$ 1.500"},
             {"documento": "d2", "pergunta": 1, "resposta": "R$ 9.900,00", "pagina": 1, "trecho": "valor total é de R$ 9.900,00"},
             {"documento": "d3", "pergunta": 2, "nao_consta": true},
         ])))
@@ -142,7 +142,7 @@ async fn resposta_sem_prova_nao_entra_e_as_boas_entram() {
     // O trecho inventado e o "não consta" de documento não lido voltam com o motivo.
     assert_eq!(s.matches("RECUSADA").count(), 2, "{s}");
     let s = bot.chamar(json!({"acao": "ver"})).await.unwrap();
-    assert!(s.contains("R$ 1.500,00") && !s.contains("9.900"), "{s}");
+    assert!(s.contains("R$ 1.500") && !s.contains("9.900"), "{s}");
     assert_eq!(s.matches("a conferir").count(), 19, "{s}");
 }
 
