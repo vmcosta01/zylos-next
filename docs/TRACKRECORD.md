@@ -1678,7 +1678,7 @@ Aprovada pelo Victor em 2026-12-20 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 75.14 | Teste que varre o código: reprova leitura de variável de ambiente ou pasta pess… | ✅ | #536, #569 | Em `.github/leituras.txt`: `cargo xtask leituras` reprova leitura nova de variável de ambiente fora do ponto oficial; as antigas estão em `.github/leituras.txt`. | aceito no PC em 25/12 (#569): os 5 testes passaram no PC, inclusive o que varre o código inteiro. |
 | 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico d… | 🟡 | #536, #553 | Em `crates/zylos-ferramentas/src/web.rs`: Ferramenta `web.extrair` com extratores por site (API oficial primeiro) e no máximo 2 páginas por site na busca. | aceite: rodar com modelo, sites e Windows de verdade |
 | 75.16 | Procedência do dado raspado: cada dado diz de onde veio (local, nuvem, plano B)… | 🟡 | #536, #553 | Em `crates/zylos-ferramentas/src/web.rs`: Procedência de cada dado raspado e aviso de prova fraca; o render pago só roda se o caminho simples falhar. | aceite: rodar com modelo, sites e Windows de verdade |
-| 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | 🟡 | #536, #553 | Em `crates/zylos-assimilator/src/forca.rs`: o portão do assimilador usa o livro de provas, com prova presa à versão do porte; comportamento de nível `Teste` aponta os casos da gravação que o provam, a rota `/skills/:nome/assimilate/provas` lê e anota (`apps/zylos-gateway/src/assimilador_api.rs`), e a inspeção mostra o que mudou desde o último inventário. | aceite: um porte correto com comportamento declarado passar no portão no PC |
+| 75.17 | Prova com a força certa no assimilador: cada comportamento portado exige evidên… | 🟡 | #536, #553 | Em `crates/zylos-assimilator/src/forca.rs`: o portão do assimilador usa o livro de provas, com prova presa à versão do porte; comportamento de nível `Teste` aponta os casos da gravação que o provam, a rota `/skills/:nome/assimilate/provas` lê e anota (`apps/zylos-gateway/src/assimilador_api.rs`); arquivo em subpasta roda na subpasta dele, e gravação em que tudo falha é recusada (defeito 193, `crates/zylos-assimilator/src/original.rs`); a inspeção mostra o que mudou desde o último inventário. | aceite: um porte correto com comportamento declarado passar no portão no PC |
 
 ### F76 — Agir na tela sem susto (ideias do NVIDIA NOCA)
 Aprovada pelo Victor em 2026-12-21 (10 itens). Plano: `docs/PLANO-100.md`, seção F76. Análise: `docs/reverse-engineering/noca-2026-12-21.md`.
@@ -7106,3 +7106,7 @@ Evidência: testes de `zylos-empresa`, `zylos-fluxos`, `zylos-contrato`, `zylos-
 - ✅ Prazo dado a Município, Estado ou departamento sai como "Prazo dado a outro", também quando é o único; citação avisa de quem é o prazo.
 - ✅ Lista de anexos do PJe não sugere peça; o prazo do próprio edital não vira conta.
 - Evidência: textos inventados em `tests/intimacoes.rs`, que falhavam e passam; rodada real no PC com 21 intimações.
+
+### 2026-12-25 — F75.17: defeito 193 do assimilador (#553)
+
+- 🟡 **75.17** O assimilador roda o arquivo em subpasta na subpasta dele e recusa gravação em que tudo falha (defeito 193), em `crates/zylos-assimilator/src/original.rs` e `selftest.rs`. Revisado pelo Opus 5.5 pela GhostCLI, sem defeito real. aceite: um porte correto com comportamento declarado passar no portão no PC.

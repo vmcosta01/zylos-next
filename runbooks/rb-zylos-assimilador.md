@@ -121,7 +121,7 @@ Entrada: o exemplo do passo 4 e o ambiente do original (por exemplo, `python3` c
 O que fazer: rode, por exemplo:
   `cargo run -p zylos-assimilator --example gravar_hermes_xlsx`
 O que esperar: uma linha `N casos, N de fuzz, N instáveis, fingerprint... → ...`. Casos instáveis (hora, número aleatório, ordem de dicionário) ficam de fora com aviso.
-Se pela rota do gateway vier `422` dizendo que todos os casos deram erro, nada foi guardado: confira `args` e se `arquivos` traz o script e o que ele importa. Cada arquivo roda na mesma subpasta que tem na skill (`scripts/conta.py` continua em `scripts/`).
+Se pela rota do gateway vier `422` dizendo que todos os casos deram erro, nada foi guardado: confira `args` e se `arquivos` traz o script e o que ele importa. Cada arquivo roda na mesma subpasta que tem na skill (por exemplo, um conta.py dentro de scripts continua em scripts).
 Saída: `recording.json` e `heldout.json` na pasta da gravação.
 
 **Passo 6 — Fazer o porte.**
