@@ -73,10 +73,10 @@ pub struct Memoria {
 }
 
 impl Memoria {
-    pub async fn nova(fontes: &[Fonte]) -> Result<Self, String> {
+    pub async fn nova(emb: Arc<dyn Embeddings>, fontes: &[Fonte]) -> Result<Self, String> {
         let pasta = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut memoria = Self {
-            ferramentas: zylos_ferramentas::memoria::do_arquivo(pasta.path())?,
+            ferramentas: zylos_ferramentas::memoria::do_arquivo_com(pasta.path(), Some(emb), None)?,
             fonte_de: HashMap::new(),
             _pasta: pasta,
         };
@@ -102,6 +102,11 @@ impl Memoria {
     /// As ferramentas `memoria.*` sobre estas lembranças. Só o bot [`BOT`] as enxerga.
     pub fn ferramentas(&self) -> Vec<Arc<dyn Ferramenta>> {
         self.ferramentas.clone()
+    }
+
+    /// A fonte de onde veio a lembrança com este id.
+    pub fn fonte_de(&self, id: &str) -> Option<&str> {
+        self.fonte_de.get(id).map(String::as_str)
     }
 
     async fn chamar(
@@ -140,12 +145,12 @@ impl Buscador for Memoria {
             .into_iter()
             .flatten()
             .map(|item| {
-                let fonte = item["id"].as_str().and_then(|id| self.fonte_de.get(id));
+                let fonte = item["id"].as_str().and_then(|id| self.fonte_de(id));
                 let (Some(fonte), Some(texto)) = (fonte, item["texto"].as_str()) else {
                     return Err(format!("lembrança fora da prova: {item}"));
                 };
                 Ok(Achado {
-                    fonte: fonte.clone(),
+                    fonte: fonte.to_string(),
                     texto: texto.to_string(),
                 })
             })

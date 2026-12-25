@@ -62,8 +62,8 @@ async fn cada_lugar_de_hoje_so_ve_o_seu() {
     ];
     let emb = Arc::new(Hash::default());
     let crua = NoIndice::tudo(emb.clone(), &fontes).await.unwrap();
-    let documentos = NoIndice::documentos(emb, &fontes).await.unwrap();
-    let memoria = Memoria::nova(&fontes).await.unwrap();
+    let documentos = NoIndice::documentos(emb.clone(), &fontes).await.unwrap();
+    let memoria = Memoria::nova(emb, &fontes).await.unwrap();
 
     let n = medir_busca(&crua, &fontes, &perguntas).await.unwrap().geral;
     assert_eq!(n.acerto_5, 1.0);
@@ -100,8 +100,8 @@ async fn nota_de_hoje_no_escritorio() {
     let fontes = base.fontes_prontas().unwrap();
     let perguntas = base.perguntas_prontas().unwrap();
     let emb = Arc::new(Hash::default());
-    let documentos = NoIndice::documentos(emb, &fontes).await.unwrap();
-    let memoria = Memoria::nova(&fontes).await.unwrap();
+    let documentos = NoIndice::documentos(emb.clone(), &fontes).await.unwrap();
+    let memoria = Memoria::nova(emb, &fontes).await.unwrap();
     let crua = nota_crua(&fontes, &base).await;
     let documentos = medir_busca(&documentos, &fontes, &perguntas).await.unwrap();
     let memoria = medir_busca(&memoria, &fontes, &perguntas).await.unwrap();
