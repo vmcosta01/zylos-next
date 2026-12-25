@@ -32,6 +32,8 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_assimilator::entrada;
+use zylos_assimilator::forca::{self, Evidencia, Livro, NivelProva};
+use zylos_assimilator::inventario::{self, Item, Mudanca};
 use zylos_assimilator::porte_wasm::PorteWasm;
 use zylos_assimilator::rules::{auditar, Regras};
 
@@ -178,14 +180,24 @@ pub fn gravar(
     if p.so_inspecionar {
         let mut v = vista;
         v["precisa_consentimento"] = json!(precisa);
-        return (StatusCode::OK, json!({ "entrada": v }));
+        let mut corpo = json!({ "entrada": v });
+        match mudancas(pasta_skill, pasta_dados) {
+            Ok(Some(m)) => corpo["mudancas"] = m,
+            Ok(None) => {}
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, json!({"error": e})),
+        }
+        return (StatusCode::OK, corpo);
     }
     if precisa {
         if !p.consentir {
-            return (
-                StatusCode::CONFLICT,
-                json!({"error": "precisa de consentimento para este conteúdo", "entrada": vista}),
-            );
+            let mut corpo =
+                json!({"error": "precisa de consentimento para este conteúdo", "entrada": vista});
+            match mudancas(pasta_skill, pasta_dados) {
+                Ok(Some(m)) => corpo["mudancas"] = m,
+                Ok(None) => {}
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, json!({"error": e})),
+            }
+            return (StatusCode::CONFLICT, corpo);
         }
         if let Err(err) = entrada::consentir(pasta_dados, &e) {
             return (
@@ -233,6 +245,12 @@ pub fn gravar(
         proibidos: vec![pasta_dados.to_path_buf()],
         ..Default::default()
     };
+    if let Err(err) = gravar_inventario(pasta_skill, pasta_dados) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": err.to_string()}),
+        );
+    }
     let st = selftest(&rec, &opts);
     let fracas: Vec<String> = st
         .plantas
@@ -301,20 +319,35 @@ pub fn julgar_porte(pasta_dados: &Path, p: &PedidoPorte) -> (StatusCode, Value) 
         }
     };
     let regras = Regras::carregar(pasta_dados, &rec.skill).ok();
+    let mut livro = match Livro::carregar(&pasta_dados.join(forca::ARQ_PROVAS)) {
+        Ok(l) => l,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": e.to_string()}),
+            )
+        }
+    };
+    livro.so_do_porte(&porte.sha256);
     let opts = GateOpts {
         proibidos: vec![pasta_dados.to_path_buf()],
         conhecidas: regras.map(|r| r.conhecidas().to_vec()).unwrap_or_default(),
+        livro: Some(livro),
         ..Default::default()
     };
     let g = gate(&rec, &porte, &opts);
     let corpo = json!({
-        "aprovado": g.aprovado(),
-        "resumo": g.resumo(),
-        "checks": g.checks,
-        "diferencas": g.mismatches.iter().take(20).collect::<Vec<_>>(),
-        "violacoes": g.violacoes,
-        "plugin_sha256": porte.sha256,
-        "gravacao_fingerprint": rec.fingerprint,
+    "aprovado": g.aprovado(),
+    "resumo": g.resumo(),
+    "checks": g.checks,
+    "diferencas": g.mismatches.iter().take(20).collect::<Vec<_>>(),
+    "violacoes": g.violacoes,
+    "plugin_sha256": porte.sha256,
+    "gravacao_fingerprint": rec.fingerprint,
+    "provas": match &g.livro {
+    Some(l) => json!({"resumo": l.resumo(), "pendentes": l.pendentes()}),
+    None => Value::Null,
+    },
     });
     let mut corpo = corpo;
     if g.aprovado() {
@@ -500,6 +533,56 @@ async fn post_assimilate(
     }
 }
 
+async fn get_provas(
+    State(st): State<SkillsState>,
+    _quem: IdentidadeAdmin,
+    UrlPath(nome): UrlPath<String>,
+) -> Response {
+    if !nome_valido(&nome) {
+        return problema(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "nome inválido"}),
+        );
+    }
+    let dados = pasta_do_assimilador(&st, &nome);
+    let (status, corpo) = match tokio::task::spawn_blocking(move || ler_provas(&dados)).await {
+        Ok(r) => r,
+        Err(e) => {
+            return problema(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": e.to_string()}),
+            )
+        }
+    };
+    problema(status, corpo)
+}
+
+async fn post_provas(
+    State(st): State<SkillsState>,
+    _quem: IdentidadeAdmin,
+    UrlPath(nome): UrlPath<String>,
+    Json(p): Json<PedidoProva>,
+) -> Response {
+    if !nome_valido(&nome) {
+        return problema(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "nome inválido"}),
+        );
+    }
+    let dados = pasta_do_assimilador(&st, &nome);
+    let (status, corpo) = match tokio::task::spawn_blocking(move || anotar_prova(&dados, &p)).await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            return problema(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": e.to_string()}),
+            )
+        }
+    };
+    problema(status, corpo)
+}
+
 async fn post_porte(
     State(st): State<SkillsState>,
     quem: IdentidadeAdmin,
@@ -544,6 +627,153 @@ async fn post_porte(
         }
     }
     problema(status, corpo)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PedidoProva {
+    pub comportamento: String,
+    #[serde(default)]
+    pub exigido: Option<NivelProva>,
+    #[serde(default)]
+    pub evidencia: Option<Evidencia>,
+}
+
+static TRAVA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Declara um nível exigido ou anota uma evidência no livro de provas.
+/// Devolve `(status, corpo)`.
+pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) {
+    let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
+    if p.comportamento.is_empty() || p.comportamento.chars().count() > 200 {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "comportamento vazio ou maior que 200 caracteres"}),
+        );
+    }
+    if p.exigido.is_none() && p.evidencia.is_none() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "nenhum dos dois campos: exigido ou evidencia"}),
+        );
+    }
+    if let Some(e) = &p.evidencia {
+        if e.nivel == NivelProva::Teste {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "prova de teste só o portão dá"}),
+            );
+        }
+        if e.fonte.is_empty() {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "fonte vazia"}),
+            );
+        }
+        match &e.porte {
+            Some(sha) if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) => {}
+            _ => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "porte ausente ou não é 64 hexadecimais"}),
+                )
+            }
+        }
+    }
+    let mut livro = match Livro::carregar(&pasta_dados.join(forca::ARQ_PROVAS)) {
+        Ok(l) => l,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": e.to_string()}),
+            )
+        }
+    };
+    if let Some(nivel) = p.exigido {
+        livro.exigir(&p.comportamento, nivel);
+    }
+    if let Some(e) = &p.evidencia {
+        if !livro.comportamentos.contains_key(&p.comportamento) {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "comportamento não declarado"}),
+            );
+        }
+        if let Err(e) = livro.anotar(&p.comportamento, e.clone()) {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": e.to_string()}),
+            );
+        }
+    }
+    if let Err(e) = livro.gravar(&pasta_dados.join(forca::ARQ_PROVAS)) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": e.to_string()}),
+        );
+    }
+    auditar_ou_avisar(
+        pasta_dados,
+        &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "prova", "comportamento": p.comportamento, "exigido": p.exigido, "evidencia": p.evidencia}),
+    );
+    (
+        StatusCode::OK,
+        json!({"livro": livro, "resumo": livro.resumo(), "pendentes": livro.pendentes()}),
+    )
+}
+
+/// Lê o livro de provas gravado. Devolve `(status, corpo)`.
+pub fn ler_provas(pasta_dados: &Path) -> (StatusCode, Value) {
+    let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
+    match Livro::carregar(&pasta_dados.join(forca::ARQ_PROVAS)) {
+        Ok(livro) => (
+            StatusCode::OK,
+            json!({"livro": livro, "resumo": livro.resumo(), "pendentes": livro.pendentes()}),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": e.to_string()}),
+        ),
+    }
+}
+
+fn gravar_inventario(pasta_skill: &Path, pasta_dados: &Path) -> zylos_assimilator::Res<()> {
+    let itens = inventario::inventariar(pasta_skill)?;
+    std::fs::write(
+        pasta_dados.join("inventario.json"),
+        serde_json::to_string_pretty(&itens)?,
+    )?;
+    Ok(())
+}
+
+/// Compara o inventário gravado com o atual da pasta da skill.
+/// `None` quando ainda não há inventário gravado.
+fn mudancas(pasta_skill: &Path, pasta_dados: &Path) -> Result<Option<Value>, String> {
+    let caminho = pasta_dados.join("inventario.json");
+    if !caminho.exists() {
+        return Ok(None);
+    }
+    let texto = std::fs::read_to_string(&caminho).map_err(|e| e.to_string())?;
+    let antes: Vec<Item> = serde_json::from_str(&texto).map_err(|e| e.to_string())?;
+    let depois = inventario::inventariar(pasta_skill).map_err(|e| e.to_string())?;
+    let mudancas = inventario::comparar(&antes, &depois);
+    let lista: Vec<String> = mudancas
+        .iter()
+        .filter_map(|m| match m {
+            Mudanca::Igual => None,
+            Mudanca::Movido { de, para } => Some(format!("movido: {de} para {para}")),
+            Mudanca::Alterado { caminho } => Some(format!("alterado: {caminho}")),
+            Mudanca::Novo { caminho } => Some(format!("novo: {caminho}")),
+            Mudanca::Sumiu { caminho } => Some(format!("sumiu: {caminho}")),
+            Mudanca::MovidoEAlterado { de, para, .. } => {
+                Some(format!("movido e alterado: {de} para {para}"))
+            }
+        })
+        .take(50)
+        .collect();
+    Ok(Some(json!({
+        "resumo": inventario::resumo(&mudancas),
+        "lista": lista,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -628,6 +858,10 @@ pub fn rotas() -> Router<SkillsState> {
         .route("/skills/:nome/assimilate", post(post_assimilate))
         .route("/skills/:nome/assimilate/porte", post(post_porte))
         .route("/skills/:nome/assimilate/instalar", post(post_instalar))
+        .route(
+            "/skills/:nome/assimilate/provas",
+            axum::routing::get(get_provas).post(post_provas),
+        )
 }
 
 #[cfg(test)]
@@ -727,6 +961,88 @@ mod testes {
         p.arquivos = vec!["../segredo".into()];
         let (s, _) = gravar(skill.path(), dados.path(), "divisao", &p);
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn anotar_prova_declara_recusa_e_grava() {
+        let dados = tempfile::tempdir().unwrap();
+        let caminho = dados.path().join(forca::ARQ_PROVAS);
+        let (s, c) = anotar_prova(
+            dados.path(),
+            &PedidoProva {
+                comportamento: "soma".into(),
+                exigido: Some(NivelProva::AppRodando),
+                evidencia: None,
+            },
+        );
+        assert_eq!(s, StatusCode::OK, "{c}");
+        assert_eq!(c["resumo"], "0 provados, 0 refutados, 1 incertos");
+        assert_eq!(c["pendentes"], json!(["soma"]));
+        assert!(caminho.exists());
+        let (s, c) = anotar_prova(
+            dados.path(),
+            &PedidoProva {
+                comportamento: "soma".into(),
+                exigido: None,
+                evidencia: Some(Evidencia {
+                    nivel: NivelProva::Teste,
+                    favoravel: true,
+                    fonte: "portão".into(),
+                    porte: None,
+                }),
+            },
+        );
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+        assert_eq!(c["error"], "prova de teste só o portão dá");
+        let (s, c) = anotar_prova(
+            dados.path(),
+            &PedidoProva {
+                comportamento: "soma".into(),
+                exigido: None,
+                evidencia: Some(Evidencia {
+                    nivel: NivelProva::AppRodando,
+                    favoravel: true,
+                    fonte: "rodou".into(),
+                    porte: Some("abc".into()),
+                }),
+            },
+        );
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+        assert_eq!(c["error"], "porte ausente ou não é 64 hexadecimais");
+        let (s, c) = anotar_prova(
+            dados.path(),
+            &PedidoProva {
+                comportamento: "soma".into(),
+                exigido: None,
+                evidencia: Some(Evidencia {
+                    nivel: NivelProva::AppRodando,
+                    favoravel: true,
+                    fonte: "rodou".into(),
+                    porte: Some("a".repeat(64)),
+                }),
+            },
+        );
+        assert_eq!(s, StatusCode::OK, "{c}");
+        assert_eq!(c["resumo"], "1 provados, 0 refutados, 0 incertos");
+        assert_eq!(c["pendentes"], json!([]));
+        let lido = Livro::carregar(&caminho).unwrap();
+        assert_eq!(lido.comportamentos["soma"].evidencias.len(), 1);
+    }
+
+    #[test]
+    fn mudancas_renomeado_e_editado() {
+        let skill = tempfile::tempdir().unwrap();
+        let dados = tempfile::tempdir().unwrap();
+        std::fs::write(skill.path().join("a.py"), "a = 1\nb = 2\nc = 3\nd = 4\n").unwrap();
+        assert!(gravar_inventario(skill.path(), dados.path()).is_ok());
+        std::fs::remove_file(skill.path().join("a.py")).unwrap();
+        std::fs::write(skill.path().join("b.py"), "a = 1\nb = 2\nc = 3\nd = 5\n").unwrap();
+        let m = mudancas(skill.path(), dados.path()).unwrap().unwrap();
+        assert_eq!(
+            m["resumo"],
+            "0 iguais, 0 movidos, 0 alterados, 1 movidos e alterados, 0 novos, 0 sumiram"
+        );
+        assert_eq!(m["lista"], json!(["movido e alterado: a.py para b.py"]));
     }
 
     #[test]

@@ -27,8 +27,8 @@ pub struct Item {
     /// Tamanho em bytes.
     pub bytes: u64,
     /// Hash de 64 bits de cada linha não vazia, sem espaços nas pontas.
-    /// Em ordem crescente. Só em arquivos de texto de até 1 MB; não é gravado em disco.
-    #[serde(skip)]
+    /// Em ordem crescente. Só em arquivos de texto de até 1 MB.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linhas: Vec<u64>,
 }
 

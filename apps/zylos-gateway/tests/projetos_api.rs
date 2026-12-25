@@ -428,6 +428,17 @@ async fn memoria_por_assunto() {
     )
     .await;
     assert_eq!(v["texto"], "# Tom\nFrases curtas.");
+
+    // 75.9: sem versão só cria; por cima de outro texto, precisa dizer a versão lida.
+    let versao = v["versao"].clone();
+    let estilo = "/api/v1/projetos/site/memoria/estilo";
+    let gravar = |corpo| pedir(&app, Method::PUT, estilo, Some(corpo));
+    let (s, v) = gravar(json!({"texto": "# Outro"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let (s, v) = gravar(json!({"texto": "# Tom\nFrases curtas."})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = gravar(json!({"texto": "# Tom\nFrases longas.", "versao": versao})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(v["memoria"].as_array().unwrap().len(), 1);
 
