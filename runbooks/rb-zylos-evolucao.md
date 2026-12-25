@@ -140,3 +140,62 @@ Cada passo diz o que fazer, o comando exato e o que se espera ver.
 - Runbook relacionado: [runbooks/rb-zylos-operacao-diaria.md](rb-zylos-operacao-diaria.md) (rotina diária geral) e [runbooks/rb-zylos-prs.md](rb-zylos-prs.md) (quando uma melhoria vira PR).
 - Playbook pai: [playbooks/skill-evolution-lifecycle.md](../playbooks/skill-evolution-lifecycle.md) (ciclo de vida das skills que a evolução escreve).
 - Índice: [runbooks/README.md](README.md). Documento listado em `docs/INDICE.md` (gerado por `cargo xtask indice`).
+
+## Complemento de 2026-12-25: aprendizado, autonomia e revisores
+
+### Como usar (passo a passo simples)
+4. Decida cada proposta: `zylos-cli evolucao aprovar <ID>` ou `zylos-cli evolucao rejeitar <ID>`.
+1. Abra a aba **Evolução** no cockpit, na área Conhecimento, ou use o terminal.
+2. Leia o resumo do dia: `zylos-cli evolucao resumo`.
+3. Veja as propostas pendentes: `zylos-cli evolucao propostas`.
+4. Decida cada proposta: `zylos-cli evolucao aprovar <ID>`ou `zylos-cli evolucao rejeitar <ID>`.
+5. Veja o histórico do conhecimento: `zylos-cli evolucao historico`.
+6. Se algo ficou ruim, volte atrás: `zylos-cli evolucao desfazer <COMMIT>` ou `zylos-cli evolucao desfazer --hoje`.
+7. Para ver as regras com prova, abra `GET /api/v1/analytics/regras` no gateway.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli evolucao resumo` | Resumo do dia: o que mudou sozinho, o que espera aprovação e gasto. |
+| `zylos-cli evolucao historico` | Últimos commits do conhecimento. |
+| `zylos-cli evolucao propostas` | Propostas pendentes primeiro. |
+| `zylos-cli evolucao aprovar <ID>` | Aplica uma proposta pendente. |
+| `zylos-cli evolucao rejeitar <ID>` | Rejeita uma proposta pendente. |
+| `zylos-cli evolucao desfazer <COMMIT>` | Desfaz um commit do conhecimento. |
+| `zylos-cli evolucao desfazer --hoje` | Desfaz tudo que mudou sozinho hoje. |
+
+| Rota | O que devolve |
+|---|---|
+| `GET /api/v1/evolucao/resumo` | Resumo do dia: o que mudou sozinho, gasto e teto. |
+| `GET /api/v1/evolucao/propostas` | Propostas pendentes para aprovar ou rejeitar. |
+| `GET /api/v1/evolucao/historico` | Últimos commits do conhecimento, com desfazer. |
+| `POST /api/v1/evolucao/desfazer` | Desfaz um commit, ou tudo que mudou sozinho hoje. |
+| `GET /api/v1/analytics/regras` | Regras só com prova, com o efeito de cada regra. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A evolução parou de chamar o modelo | O teto diário de US$ 0,30 foi atingido | Espere o dia virar. O gasto é conferido antes de cada chamada. |
+| Uma proposta não aparece | Ela foi barrada por veto parecido | Veja `zylos-cli evolucao propostas` e confira os vetos em `~/.zylos/evolucao`. |
+| Uma regra não virou regra | Faltou prova: artefato de falha, porquê escrito ou arquivo citado que existe | Aguarde mais ocorrências; a regra só entra com 3 vezes em 30 dias. |
+| Uma regra parece morta | O sinal ainda não tem tempo ou oportunidades suficientes | Aguarde: o julgamento pede 14 dias e 10 oportunidades. |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O nível 1 de autonomia só vale com o resumo diário: tudo que mudou sem pedido aparece no resumo, com o commit para desfazer.
+- O nível 2 sempre pede aprovação; o piso nunca passa sozinho.
+- O orçamento reserva o custo máximo antes de chamar o modelo e devolve a sobra depois; assim o gasto do dia não passa do teto.
+- Uma regra só vira regra com prova: artefato de falha, porquê escrito e arquivo citado que existe no repositório.
+- Uma regra só é declarada morta com tempo e oportunidades suficientes.
+- O código não oferece um comando para mudar o nível de autonomia.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 33.1 | Crate `zylos-evolucao` e repositório de conhecimento versionado, cada mudança um commit com evidência no ledger (F14) | `crates/zylos-evolucao/src/conhecimento.rs` |
+| 33.7 | Aba Evolução no cockpit e resumo diário | `apps/zylos-gateway/tests/evolucao_api.rs` |
+| 33.8 | Orçamento diário (US$ 0,30) e níveis de autonomia | `crates/zylos-evolucao/tests/evolucao.rs`, `vetos.rs` |
+| 63.12 | Regra nova só com prova e depois de repetir | `crates/zylos-evolucao/src/regras_com_prova.rs` |
+| 63.13 | Saber se a regra funcionou | `crates/zylos-evolucao/src/regras_com_prova.rs` |

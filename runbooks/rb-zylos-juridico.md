@@ -77,3 +77,108 @@ Quando algo parece errado:
   Gravar um ponto de novo o tira dessa lista.
 - `zylos caso impacto <documento>` mostra o pedido para o modelo; com `--resposta <arquivo>`, reabre
   só o que o documento muda. "Documento já analisado" quer dizer que o mesmo texto já passou por ali.
+
+## Complemento de 2026-12-25: jurídico geral — citações, peça, ato, audiência e banca
+
+Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Os itens ✅ já têm aceite.
+
+### Como usar (passo a passo simples)
+
+1. Confira as citações de uma peça antes de mandar:
+   `zylos-cli citacoes --acervo <ACERVO> <ARQUIVO>`
+O comando sai com 1 quando alguma citação aponta artigo que não existe (🔴).
+Sem acervo, use `ZYLOS_CORPUS_LEIS` para apontar a pasta do acervo.
+2. Confira se a decisão citada sustenta a tese:
+`zylos-cli sustenta --bot <BOT> <PEDIDOS>`
+Um segundo modelo lê a decisão e só aceita se citar um trecho que está mesmo nela.
+3. Monte a peça a partir do grafo de argumentos:
+`zylos-cli exner --saida <SAIDA> --acervo <ACERVO> <GRAFO>`
+Sai com 1 quando o certificado é PARCIAL. Nada entra na peça fora do grafo.
+4. Antes de protocolar, confira o tipo da peça:
+`zylos-cli peca conferir <ARQUIVO>`
+E veja a ficha do tipo de peça:
+`zylos-cli peca ficha [NOME]`
+5. Para um ato judicial, registre as decisões e confira o manifesto:
+`zylos-cli ato decidir --por <POR> <QUESTAO> <RESULTADO>`
+`zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>`
+O manifesto diz se está pronto ou o que falta; sai com 1 se não estiver pronto.
+6. Transcreva uma audiência, só nesta máquina:
+`zylos-cli audiencia <ARQUIVO> --modelo <MODELO>`
+Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
+7. Rode a banca de processos fictícios:
+`zylos-cli banca-juridica --casos <CASOS> --trabalho <TRABALHO> pedidos`
+ Depois `juiz` e `relatorio`, na mesma ordem.
+
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli citacoes --acervo <ACERVO> <ARQUIVO>` | Confere artigo e súmula contra o acervo local |
+| `zylos-cli sustenta --bot <BOT> <PEDIDOS>` | Confere se a decisão citada sustenta a tese |
+| `zylos-cli exner --saida <SAIDA> --acervo <ACERVO> <GRAFO>` | Gera a peça em .docx a partir do grafo |
+| `zylos-cli peca ficha [NOME]` | Mostra a ficha de uma peça ou lista todas |
+| `zylos-cli peca conferir <ARQUIVO>` | Confere se a peça tem o que a ficha pede |
+| `zylos-cli peca estrategia [CASO]` | Gera o pedido de estratégia ou lê a resposta do modelo |
+| `zylos-cli ato pronto --acervo <ACERVO> <DOCUMENTO>` | Manifesto do documento: pronto ou o que falta |
+| `zylos-cli audiencia <ARQUIVO> --modelo <MODELO>` | Transcreve a audiência com o whisper.cpp |
+| `zylos-cli banca-juridica --casos <CASOS> --trabalho <TRABALHO> pedidos` | Gera os pedidos para o modelo avaliado |
+| `zylos-cli nfse --emitente <EMITENTE> emitir <PEDIDO>` | Emite a NFS-e nacional, com confirmação digitada |
+| `zylos-cli provas-juridicas --listar` | Lista as provas de comportamento jurídico |
+
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_CORPUS_LEIS` | Pasta do acervo de normas |
+| `ZYLOS_INTENCAO` | `ZYLOS_INTENCAO=0` desliga o reconhecimento de pedido sem a barra |
+| `ZYLOS_WHISPER` | Aponta outro executável `whisper-cli` |
+| `ZYLOS_WHISPER_MODELO` | Modelo ggml do whisper.cpp |
+| `ZYLOS_COFRE_DB` | Banco do cofre da NFS-e |
+| `ZYLOS_COFRE_SENHA` | Senha do cofre da NFS-e |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Tudo saiu ⚠️, nada 🔴 | Acervo ausente, vazio ou pasta errada | Confira `--acervo` ou `ZYLOS_CORPUS_LEIS` e se a pasta tem `jsonl/` |
+| Uma norma inteira saiu ⚠️ | Norma abaixo da linha de base, edição datada ou faixa substituída | Atualize o acervo, não o código |
+| Súmula sempre ⚠️ | Compilações de súmulas são parciais | Não trate ausência como erro |
+| `zylos-cli exner` saiu com 1 | Certificado PARCIAL | Confira o que falta no certificado antes de usar a peça |
+| `zylos-cli ato pronto` saiu com 1 | Falta decisão, tese enfrentada, trecho ou conferência | Veja o que o manifesto aponta e complete |
+| Pedido sem a barra não foi reconhecido | Mensagem longa ou sem o nome do comando | Digite o comando com a barra |
+| Conversa comum virou comando | Reconhecimento de pedido sem a barra | Desligue com `ZYLOS_INTENCAO=0` |
+| Segmento marcado `«?revisar»` | Baixa confiança na transcrição | Ouça o trecho e corrija o texto |
+| NFS-e não saiu | Confirmação não digitada ou certificado A1 ausente | Digite a confirmação no terminal e confira o cofre |
+
+### Limites e riscos
+
+- Os itens 🟡 têm código pronto, mas ainda sem prova em uso real: confira antes de confiar.
+- 🔴 só vale com a norma completa no acervo. Fora disso, o veredito é ⚠️.
+- A transcrição de audiência roda só no processador e só nesta máquina. Não há caminho para serviço de transcrição na nuvem.
+- A NFS-e nacional pede aprovação digitada a cada emissão e a cada cancelamento.
+- O `exner` nunca declara a peça pronta sozinho: o espelho e o contraditório ainda precisam confirmar.
+- O código não oferece um comando para conferir a peça no Word do PC.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 63.4 | Todo número da afirmação tem de estar no trecho citado | `zylos-verification::citacao::conferir` (números normalizados, piso de sobreposição por origem); ligado em `recibos::verificar` (vai para `sem_apoio`) · aceite no PC 2026-12-23 (#508): número fora do trecho citado saiu marcado. |
+| 64.0 | Pedido sem barra: o gateway reconhece o comando pedido | `apps/zylos-gateway/src/intencao.rs`: classificador determinístico e conservador, nota de dúvida em empate, `ZYLOS_INTENCAO=0` desliga |
+| 64.1 | Conferência de citações de lei (`zylos-cli citacoes`) | Crate `zylos-juridico` (`verificar.rs`, `normas.rs`): artigo e súmula contra acervo JSONL local (✅/🔴/⚠️), travas contra falso vermelho |
+| 64.6a | O arco do ato judicial (`zylos-cli ato`) | `zylos_juridico::ato` (portões do CPC, art. 489) e `voz` (marcas de texto de máquina) |
+| 64.6b | Exner: do grafo de argumentos à peça em .docx (`zylos-cli exner`) | `zylos_juridico::exner`: nada entra na peça fora do grafo; portões mecânicos fail-closed |
+| 64.7 | Transcrição de audiência (`zylos-cli audiencia`) | `zylos_juridico::audiencia`: em volta do whisper.cpp, só no processador e só nesta máquina |
+| 66.8 | Datas e valores na prosa. O `exner` e o `ato` reprovam número, data ou valor da… | Em `crates/zylos-juridico/src/prosa.rs`: número, data ou valor sem apoio vira aviso no ato (`numeros_sem_apoio`) |
+| 66.9 | Voz forense. Em `voz.rs`: isenções para fórmulas forenses, *in verbis* e interv… | Em `crates/zylos-juridico/src/voz.rs`: exceções forenses na voz |
+| 66.10 | Contraditório adversarial. Papéis "juiz" e "adversário" com modelos diferentes… | Em `crates/zylos-juridico/src/contraditorio.rs` e `crates/zylos-juridico/src/protocolo.rs`: rodada e resposta no `zylos-cli ato` e portão do protocolo |
+| 66.15 | Provas de comportamento jurídico. Casos exige/proíbe (não inventar alíquota, nã… | Em `crates/zylos-juridico/src/comportamento.rs` e `apps/zylos-cli/src/provas_juridicas.rs`: `zylos-cli provas-juridicas` com 10 casos embutidos |
+| 66.16 | Nota fiscal de honorários (NFS-e nacional). DPS, assinatura XML-DSig e mTLS com… | Em `crates/zylos-juridico/src/nfse.rs` e `apps/zylos-cli/src/nfse.rs`: DPS e cancelamento assinados (RSA-SHA256), mTLS, credenciais no cofre, aprovação digitada a cada emissão |
+| 78.4 | Citação que existe mas não serve: outro modelo lê a decisão citada e responde co… | Em `crates/zylos-juridico/src/apoio.rs`: `zylos-cli sustenta`, outro modelo diz se a decisão sustenta a tese, com trecho literal conferido · aceite no PC 2026-12-23 (#508): decisão que apoia separada da que contraria. |
+| 82.2 | Conferência antes de protocolar conforme o tipo de peça. Valor da causa só onde… | Em `crates/zylos-juridico/src/protocolo.rs`: `protocolo::portao` reconhece o tipo da peça (valor da causa só em inicial, embargos à execução e reconvenção; excesso de execução exige o valor correto) |
+| 82.3 | Banca de processos fictícios. Usar os 72 processos deles, presos ao commit e co… | `zylos-cli banca-juridica pedidos/juiz/relatorio`: 72 casos fictícios (sensdiego/codigo-aberto, Apache-2.0, 4d712eb; os casos não entram no repositório), gabarito nunca vai ao modelo, juiz de outro modelo; linha de base Sonnet 5.5 com juiz Fable 5.2: 133 de 214 respostas passaram |
+| 82.4 | Ficha para cada tipo de peça. Adaptar os 37 roteiros deles (contestação, réplic… | 37 fichas em `fichas/*.md`, citações conferidas pelo `zylos-cli citacoes` (nenhuma inexistente), `zylos-cli peca ficha` e `zylos-cli peca conferir` |
+| 82.6 | Nenhuma norma do caso esquecida. Toda norma levantada na análise é usada na peç… | Em `crates/zylos-juridico/src/normas_levantadas.rs`: norma levantada na análise é citada na peça ou recebe motivo; sem isso o ato não fica pronto |
+| 82.7 | Rotinas jurídicas como ferramentas dos bots. Citações, vigência, prazo, prescri… | Em `crates/zylos-juridico-ferramentas`: dez rotinas como ferramentas dos bots; citação falsa reprovada; processo sigiloso não chega ao modelo |
+| 82.8 | Estratégia antes da peça. Até 4 caminhos realmente diferentes (inclui negociar,… | `estrategia.rs`, `zylos-cli peca estrategia` e `juridico.estrategia`: 2 a 4 caminhos; às cegas em 16 casos, a peça com estratégia foi melhor em 21 de 32 julgamentos, com 9 erros graves contra 19 |
+| 82.9 | Documento novo sem refazer tudo. Cada ponto afetado é marcado como confirma, co… | `impacto.rs`, `zylos-cli caso pontos` e `zylos-cli caso impacto`: efeito do documento novo em cada ponto, com trecho literal conferido; reabre só o que mudou e o que depende disso |
+| 82.10 | Caso com vários processos. Recursos, incidentes, execuções e apensos em frentes… | `frentes.rs` e `zylos-cli caso frentes`: cada processo do caso com parte, fase, último evento e prazo; vencido no topo; avisa regime fora do CPC |
+| 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | `zylos-cli citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste |
+| 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos-cli peca ficha` e `zylos-cli peca conferir` |
+| 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis |
