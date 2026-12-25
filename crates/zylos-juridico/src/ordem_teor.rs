@@ -249,7 +249,16 @@ pub(crate) fn se_vier_recurso(f: &str) -> bool {
 
 /// O juiz nomeou perito: as partes têm 15 dias para impugnar, indicar assistente e dar quesitos.
 fn nomeia_perito(f: &str) -> bool {
-    palavra(f, &["nomeio", "designo"]) && palavra(f, &["perito", "perita"])
+    (palavra(f, &["nomeio"]) && palavra(f, &["perito", "perita"]))
+        || tem(
+            f,
+            &[
+                "designo perit",
+                "designo o perit",
+                "designo a perit",
+                "designo como perit",
+            ],
+        )
 }
 
 /// Respostas a ato da outra parte: embargos de declaração, recurso, contestação e inicial.

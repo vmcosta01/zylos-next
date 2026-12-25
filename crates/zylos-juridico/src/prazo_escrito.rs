@@ -28,6 +28,8 @@ pub struct Escrito {
     pub parte: Option<String>,
     /// "Após, intime-se o credor em 5 dias": só corre depois de outro ato.
     pub depois: bool,
+    /// A frase parece relatório: conta, com ressalva.
+    pub relato: bool,
 }
 static HTML: OnceLock<Option<Regex>> = OnceLock::new();
 fn html() -> Option<&'static Regex> {
@@ -88,7 +90,7 @@ fn guardar(out: &mut Vec<String>, frase: &str) {
     }
     match out.last_mut() {
         Some(u) if f.starts_with("prazo") => {
-            u.push(' ');
+            u.push_str(". ");
             u.push_str(f);
         }
         _ => out.push(f.to_owned()),
@@ -179,29 +181,62 @@ fn prazo_do_edital(antes: &str) -> bool {
             .any(|p| meio.contains(p))
         })
 }
-/// "Prisão civil pelo prazo de 30 dias" é pena; "sob pena de prisão, pague em 3 dias" é ordem.
+/// "Prisão civil do executado pelo prazo de 30 dias": entre a prisão e o número só há palavras de
+/// duração. Qualquer outra palavra ("sob pena de prisão, deve quitar em 3 dias") pode ser ordem.
 fn tempo_de_prisao(antes: &str) -> bool {
-    const ORDEM: [&str; 9] = [
-        "para ",
-        "pagu",
-        "pagar",
-        "pagamento",
-        "manifest",
-        "apresent",
-        "comprov",
-        "justifi",
-        "intim",
+    const DURACAO: &[&str] = &[
+        "civil",
+        "do",
+        "da",
+        "de",
+        "o",
+        "a",
+        "e",
+        "em",
+        "por",
+        "pelo",
+        "pela",
+        "no",
+        "prazo",
+        "periodo",
+        "tempo",
+        "regime",
+        "fechado",
+        "semiaberto",
+        "aberto",
+        "inicial",
+        "executado",
+        "devedor",
+        "alimentante",
+        "reu",
+        "requerido",
+        "maximo",
+        "minimo",
+        "total",
+        "simples",
     ];
-    [
-        "prisao",
-        "detencao",
-        "reclusao",
-        "encarceramento",
-        "recolhimento a prisao",
-    ]
-    .iter()
-    .filter_map(|p| fim_de(antes, 120).rsplit_once(p))
-    .any(|(_, meio)| !ORDEM.iter().any(|o| meio.contains(o)))
+    ["prisao", "detencao", "reclusao"]
+        .iter()
+        .filter_map(|p| antes.rsplit_once(p))
+        .any(|(_, meio)| {
+            meio.split(|c: char| !c.is_alphanumeric())
+                .filter(|p| !p.is_empty())
+                .all(|p| DURACAO.contains(&p))
+        })
+}
+/// Os tempos de prisão do teor, que não viram prazo, para avisar que ficaram de fora.
+pub(crate) fn tempos_de_prisao(limpo: &str) -> Vec<String> {
+    let Some(prazo) = regex_prazo() else {
+        return Vec::new();
+    };
+    frases(limpo)
+        .into_iter()
+        .filter(|f| {
+            prazo
+                .find_iter(f)
+                .any(|m| tempo_de_prisao(f.get(..m.start()).unwrap_or_default()))
+        })
+        .collect()
 }
 /// O que vem antes mostra que não é prazo para a parte (suspensão, edital, multa, pena).
 fn outro_assunto(antes: &str) -> bool {
@@ -263,6 +298,7 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                     terceiro: dirigido_a_terceiro(antes),
                     parte: parte_da_ordem(antes),
                     depois: so_depois(antes),
+                    relato: relato(frase) == Relato::Talvez,
                 });
             }
         }
@@ -278,6 +314,7 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                     terceiro: dirigido_a_terceiro(antes),
                     parte: parte_da_ordem(antes),
                     depois: false,
+                    relato: relato(frase) == Relato::Talvez,
                 });
             }
         }
@@ -352,9 +389,18 @@ fn so_depois(antes: &str) -> bool {
     .iter()
     .any(|p| antes.starts_with(p) || antes.contains(&format!(" {p}")))
 }
-/// A frase conta o que houve ou explica a lei, sem mandar nada agora.
-pub(crate) fn so_narra(f: &str) -> bool {
-    const NARRA: &[&str] = &[
+/// O quanto uma frase sem ordem parece contar o que houve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Relato {
+    Nao,
+    /// Um prazo escrito nela ainda pode ser de agora: conta, com ressalva.
+    Talvez,
+    /// Lei em tese ou passado claro: não conta.
+    Certo,
+}
+/// Se a frase conta o que houve ou explica a lei, sem mandar nada agora.
+pub(crate) fn relato(f: &str) -> Relato {
+    const CERTO: &[&str] = &[
         " preve ",
         " preveem ",
         " dispoe ",
@@ -365,13 +411,17 @@ pub(crate) fn so_narra(f: &str) -> bool {
         "segundo o art",
         "consoante o art",
         "foi determinad",
-        "foi deferid",
-        "foi concedid",
         "foi proferid",
         "despacho determinando",
         "decisao determinando",
         "despacho que determin",
         "decisao que determin",
+        "transcorreu o prazo",
+        "decorreu o prazo",
+    ];
+    const TALVEZ: &[&str] = &[
+        "foi deferid",
+        "foi concedid",
         "deixou de ",
         "deixaram de ",
         "quedou",
@@ -383,15 +433,37 @@ pub(crate) fn so_narra(f: &str) -> bool {
         "requereu",
         "narra que",
     ];
-    // "podera", "sera de": a lei em tese, quando a frase cita o artigo antes.
     let lei = ["art. ", "artigo "]
         .iter()
         .any(|p| f.starts_with(p) || f.starts_with(&format!("o {p}")));
-    (lei || NARRA.iter().any(|p| f.contains(p))) && !manda(f)
+    // "Foi intimado para juntar em 7 dias e deixou de fazê-lo": a intimação é antiga.
+    let descumprida = ["foi intimad", "foram intimad"].iter().any(|p| {
+        f.split_once(p).is_some_and(|(_, depois)| {
+            ["deixou de ", "deixaram de ", "quedou"]
+                .iter()
+                .any(|q| depois.contains(q))
+        })
+    });
+    if manda(f) {
+        Relato::Nao
+    } else if lei || descumprida || CERTO.iter().any(|p| f.contains(p)) {
+        Relato::Certo
+    } else if TALVEZ.iter().any(|p| f.contains(p)) {
+        Relato::Talvez
+    } else {
+        Relato::Nao
+    }
 }
 /// Verbo de ordem no presente, que o relatório e a citação da lei não usam.
 fn manda(f: &str) -> bool {
     const ORDEM: &[&str] = &[
+        // A frase que começa com "prazo" foi juntada à anterior por [`guardar`].
+        ". prazo",
+        "especifique",
+        "concede ",
+        "traga",
+        "deposite",
+        "indique",
         "devera",
         "deverao",
         "devendo",

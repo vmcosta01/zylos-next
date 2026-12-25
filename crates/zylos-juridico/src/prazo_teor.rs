@@ -8,7 +8,8 @@ use crate::ordem_teor::{
     PrazoLegal, Regime,
 };
 use crate::prazo_escrito::{
-    achar, audiencias, frases, limpar, outro_comeco, so_narra, Escrito, Unidade,
+    achar, audiencias, frases, limpar, outro_comeco, relato, tempos_de_prisao, Escrito, Relato,
+    Unidade,
 };
 use chrono::{Duration, NaiveDate};
 
@@ -114,6 +115,9 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
         como.push_str(&format!(", dado a «{t}»"));
     } else if let Some(p) = &e.parte {
         como.push_str(&format!(", para «{p}»"));
+    }
+    if e.relato {
+        como.push_str("; a frase parece relatório: confira se a ordem é de agora");
     }
     if e.depois {
         como.push_str("; só corre depois de outro ato, então a data certa pode ser mais tarde");
@@ -270,7 +274,12 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     let mut fora = Vec::new();
     for (i, f) in fr.iter_mut().enumerate() {
         let resposta = final_ && responde_recurso(f);
-        if so_narra(f) || (resposta && se_vier_recurso(f)) {
+        let narra = match relato(f) {
+            Relato::Nao => false,
+            Relato::Talvez => !esc.iter().any(|e| e.frase == i),
+            Relato::Certo => true,
+        };
+        if narra || (resposta && se_vier_recurso(f)) {
             let trazia_prazo = esc.iter().any(|e| e.frase == i)
                 || ordem(std::slice::from_ref(f), o.classe).peca.is_some();
             if trazia_prazo {
@@ -285,6 +294,10 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
                 .for_each(|e| e.depois = true);
         }
     }
+    fora.extend(tempos_de_prisao(&limpo).iter().map(|f| {
+        let comeco: String = f.chars().take(200).collect();
+        format!("{FORA} o tempo de prisão de «{comeco}»; confira no texto")
+    }));
     esc.retain(|e| fr.get(e.frase).is_some_and(|f| !f.is_empty()));
     let ord = ordem(&fr, o.classe);
     let reg = regime(o.tribunal, o.orgao, o.classe);
