@@ -9,7 +9,8 @@
 //!   risco). Sem consentimento para este SHA, devolve `409` com o que viu e não roda nada. Com
 //!   consentimento, grava o comportamento do original (dublês HTTP e SMTP), salva em
 //!   `<ZYLOS_SKILLS_DIR>/assimilador/<nome>/` e roda o self-test. Com `so_inspecionar`, só
-//!   devolve o que viu (para a tela pedir o consentimento).
+//!   devolve o que viu (para a tela pedir o consentimento). Cada item de `arquivos` mantém a
+//!   subpasta ao rodar. Se todos os casos dão erro, `422` e nada é guardado.
 //! - `POST /skills/:nome/assimilate/porte` `{ "wasm_base64": "..." }`: roda o portão contra o
 //!   plugin enviado e grava uma linha em `audit.jsonl`. Se passar, guarda o candidato pelo SHA e
 //!   abre um pedido na caixa única de aprovações (`skills.instalar_plugin`, categoria `deploy`,
@@ -34,6 +35,7 @@ use serde_json::{json, Value};
 use zylos_assimilator::entrada;
 use zylos_assimilator::forca::{self, Evidencia, Livro, NivelProva};
 use zylos_assimilator::inventario::{self, Item, Mudanca};
+use zylos_assimilator::original::caminho_interno;
 use zylos_assimilator::porte_wasm::PorteWasm;
 use zylos_assimilator::rules::{auditar, Regras};
 
@@ -210,17 +212,13 @@ pub fn gravar(
     original.args = p.args.clone();
     for a in &p.arquivos {
         let rel = Path::new(a);
-        if rel.is_absolute()
-            || rel
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
+        if !caminho_interno(rel) {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": format!("arquivo fora da skill: {a}")}),
             );
         }
-        original = original.com_arquivo(pasta_skill.join(rel));
+        original = original.com_arquivo_em(pasta_skill.join(rel), rel);
     }
     let mut op = OpcoesGravacao::nova(nome);
     op.regras_http = p.regras_http.clone();
@@ -235,6 +233,18 @@ pub fn gravar(
             )
         }
     };
+    if rec.tudo_falhou() {
+        // Não troca uma gravação boa por esta.
+        let erro = rec.cases.first().map(|c| json!(c.resultado));
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({
+                "error": "todos os casos deram erro, então a gravação não mostra o que a skill faz e não foi guardada; confira se `programa` e `args` estão certos e se `arquivos` tem o script e tudo o que ele importa",
+                "primeiro_erro": erro,
+                "entrada": vista,
+            }),
+        );
+    }
     if let Err(err) = rec.salvar(pasta_dados) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1023,6 +1033,28 @@ mod testes {
         assert!(std::fs::read_to_string(pasta.join("PROMOCAO.md"))
             .unwrap()
             .contains("casos_gravados"));
+
+        // 193: script em subpasta roda no mesmo lugar, e importa o vizinho dele.
+        let sub = skill.path().join("scripts");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::rename(skill.path().join("divisao.py"), sub.join("conta.py")).unwrap();
+        std::fs::write(sub.join("roda.py"), "import conta\n").unwrap();
+        p.args = vec!["scripts/roda.py".into()];
+        p.arquivos = vec!["scripts/roda.py".into(), "scripts/conta.py".into()];
+        let (s, c) = gravar(skill.path(), dados.path(), "divisao", &p);
+        assert_eq!(s, StatusCode::CREATED, "{c}");
+        assert_eq!(c["selftest"]["confiavel"], true, "{c}");
+
+        // Quando tudo falha, a gravação é recusada e a boa continua lá.
+        let boa = std::fs::read(dados.path().join("recording.json")).unwrap();
+        p.arquivos = vec!["scripts/conta.py".into()];
+        let (s, c) = gravar(skill.path(), dados.path(), "divisao", &p);
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+        assert!(c["primeiro_erro"]["erro"].is_string(), "{c}");
+        assert_eq!(
+            std::fs::read(dados.path().join("recording.json")).unwrap(),
+            boa
+        );
 
         // Arquivo fora da pasta da skill é recusado.
         p.arquivos = vec!["../segredo".into()];
