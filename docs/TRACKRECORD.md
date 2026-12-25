@@ -1,4 +1,4 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F86)
+# TRACKRECORD — Plano zylos 100% (F13 a F87)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
@@ -12,7 +12,7 @@ Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risc
 4. Uma fase só fecha quando **todas** as tarefas estão ✅ (ou ➖ com motivo) **e** todos os itens de "Aceite da fase" estão marcados com a evidência da auditoria no log.
 5. Definição de pronto (seção 1 do plano): sem simulação escondida; critério medido igual ao plano; teste que falha se a funcionalidade some; funciona nos 3 modos (local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant); funciona no Windows; docs na mesma PR; CI verde sem `#[ignore]` novo sem motivo; `cargo fmt --all` e clippy `-D warnings`.
 6. Merge só com CI verde. PRs pequenas, em português, uma por bloco da seção 4 do plano.
-7. **Tudo em Rust** (regra do Victor, 2026-11-29). Todo código do sistema (gateway, CLI, daemon, desktop, cockpit, crates, testes e ferramentas de desenvolvimento) é Rust. Não entra código novo de sistema em TypeScript, JavaScript ou Python. Exceções permitidas, e só estas: (a) código que os **bots executam** como convidado (`codigo.executar`, scripts de skills, Python/JS em WASM do F17); (b) a "cola" mínima que o navegador exige para carregar o WASM do cockpit (service worker `sw.js` e `extras-loader.js`); (c) scripts que rodam os **concorrentes** nos benchmarks (LangGraph, crawl4AI são Python). SDKs para outras linguagens (F25: `@zylos/agui`, SDK TypeScript de sandbox) só como clientes finos gerados a partir da API, fora do sistema. O protótipo SolidJS do desktop saiu no F19 (19.A1, #59). **Toda PR é auditada contra esta regra** (coluna Auditoria cita "Rust: ok").
+7. **Tudo em Rust** (regra do Victor, 2026-11-29). Todo código do sistema (gateway, CLI, daemon, desktop, cockpit, crates, testes e ferramentas de desenvolvimento) é Rust. Não entra código novo de sistema em TypeScript, JavaScript ou Python. Exceções permitidas, e só estas: (a) código que os **bots executam** como convidado (`codigo.executar`, scripts de skills, Python/JS em WASM do F17); (b) a "cola" mínima que o navegador exige para carregar o WASM do cockpit (service worker `sw.js` e `extras-loader.js`), e a que o navegador exige para iniciar a extensão da F87: até 150 linhas escritas à mão, mais o arquivo de ligação gerado; (c) scripts que rodam os **concorrentes** nos benchmarks (LangGraph, crawl4AI são Python). SDKs para outras linguagens (F25: `@zylos/agui`, SDK TypeScript de sandbox) só como clientes finos gerados a partir da API, fora do sistema. O protótipo SolidJS do desktop saiu no F19 (19.A1, #59). **Toda PR é auditada contra esta regra** (coluna Auditoria cita "Rust: ok").
 8. Cada frente paralela (thread) só edita as linhas das suas fases e adiciona entradas no log; conflito neste arquivo se resolve mantendo as duas versões das linhas.
 
 ---
@@ -138,7 +138,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F84 Aprender sem se enganar (ideias do Soup) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
 | F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 0 | 2 | 10 | ⬜ | (plano) |
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
-| **Total** | **1124** | **658** | **311** | **149** | | |
+| F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
+| **Total** | **1133** | **658** | **311** | **158** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1865,6 +1866,21 @@ Aprovada pelo Victor em 2026-12-25 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 | 86.6 | Preenchimento assistido. Abre uma janela do navegador, a pessoa entra e chega à… | ⬜ | — | — | — |
 | 86.7 | Ensaio e manual. PJe simulado com as falhas comuns (sessão caída, anexo recusad… | ⬜ | — | — | — |
 | 86.8 | Assinar e enviar com o sim da pessoa. A pessoa entra no PJe e digita as senha… | ⬜ | — | — | — |
+
+### F87 — Extensão no navegador
+Aprovada pelo Victor em 2026-12-25 (9 itens). Plano: `docs/PLANO-100.md`, seção F87. Análise: `docs/reverse-engineering/extensao-navegador-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 87.1 | Ligação segura. Programa pequeno em Rust entre a extensão e o zylos, pelo canal… | ⬜ | — | — | — |
+| 87.2 | Painel ao lado da página. A mesma conversa do zylos, com os mesmos bots e proje… | ⬜ | — | — | — |
+| 87.3 | Ler a aba com permissão. Lista de sites, bloqueados de fábrica, retirada de cam… | ⬜ | — | — | — |
+| 87.4 | Perguntar e comparar. Página, trecho selecionado ou até 5 abas escolhidas pela … | ⬜ | — | — | — |
+| 87.5 | Guardar no projeto. Página, trecho ou PDF, com origem, data e impressão digital… | ⬜ | — | — | — |
+| 87.6 | Ataques de leitura e manual. Páginas armadilhadas, instalação, atualização, rem… | ⬜ | — | — | — |
+| 87.7 | Preencher com conferência. Lista do que muda, sim da pessoa, preenchimento, rel… | ⬜ | — | — | — |
+| 87.8 | Clicar passo a passo. Navega e clica no que a pessoa liberou, e pede o sim da p… | ⬜ | — | — | — |
+| 87.9 | Ataques de ação. Aprovação forjada, página que muda depois do sim, botão disfar… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -7186,6 +7202,7 @@ Evidência: testes de `zylos-empresa`, `zylos-fluxos`, `zylos-contrato`, `zylos-
 | Fase | Tarefas | ✅ | 🟡 | ⬜ | Status | PR |
 |---|---|---|---|---|---|---|
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
+| F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
 
 Seção nova, depois da F85, com o título "F86 — Protocolo assistido no PJe":
 
@@ -7201,3 +7218,33 @@ Aprovada pelo Victor em 2026-12-25 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 | 86.6 | Preenchimento assistido. Abre uma janela do navegador, a pessoa entra e chega à… | ⬜ | — | — | — |
 | 86.7 | Ensaio e manual. PJe simulado com as falhas comuns (sessão caída, anexo recusad… | ⬜ | — | — | — |
 | 86.8 | Assinar e enviar com o sim da pessoa. A pessoa entra no PJe e digita as senha… | ⬜ | — | — | — |
+
+### 2026-12-25 — F87 (plano): extensão do zylos no Chrome e no Edge
+
+- ✅ 7 extensões abertas lidas no código e regras atuais do Chrome e do Edge conferidas na documentação; teste em Chromium 159 com extensão descartável.
+- ✅ Proposta escrita por Opus 5.6 e revisada por Fable 5.2 via GhostCLI, a partir de uma versão resumida; critérios, travas e prazos corrigidos.
+- ✅ Texto final do plano revisado por Fable 5.2 via GhostCLI: somas conferidas; dois aceites completados (87.3 e 87.5); os demais apontamentos já estavam nas regras da fase ou não eram defeito.
+- 32.14 (cookies importados) segue no plano ao lado da F87, com a pessoa escolhendo os sites (decisão do Victor em 2026-12-25).
+- Aprovada pelo Victor em 2026-12-25 (9 itens, as duas etapas e a exceção do JavaScript). Plano em `docs/PLANO-100.md` (F87).
+
+**Para a fila de merge:** no título do TRACKRECORD, F13 a F87; no resumo e no total, mais 9 tarefas não começadas. Na regra 7, "Tudo em Rust", acrescentar à exceção (b): "e a que o navegador exige para iniciar a extensão da F87: até 150 linhas escritas à mão, mais o arquivo de ligação gerado". Na tabela de fases, depois da F86:
+
+| Fase | Tarefas | ✅ | 🟡 | ⬜ | Status | PR |
+|---|---|---|---|---|---|---|
+| F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
+
+Seção nova, depois da F86, com o título "F87 — Extensão no navegador":
+
+Aprovada pelo Victor em 2026-12-25 (9 itens). Plano: `docs/PLANO-100.md`, seção F87. Análise: `docs/reverse-engineering/extensao-navegador-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 87.1 | Ligação segura. Programa pequeno em Rust entre a extensão e o zylos, pelo canal… | ⬜ | — | — | — |
+| 87.2 | Painel ao lado da página. A mesma conversa do zylos, com os mesmos bots e proje… | ⬜ | — | — | — |
+| 87.3 | Ler a aba com permissão. Lista de sites, bloqueados de fábrica, retirada de cam… | ⬜ | — | — | — |
+| 87.4 | Perguntar e comparar. Página, trecho selecionado ou até 5 abas escolhidas pela … | ⬜ | — | — | — |
+| 87.5 | Guardar no projeto. Página, trecho ou PDF, com origem, data e impressão digital… | ⬜ | — | — | — |
+| 87.6 | Ataques de leitura e manual. Páginas armadilhadas, instalação, atualização, rem… | ⬜ | — | — | — |
+| 87.7 | Preencher com conferência. Lista do que muda, sim da pessoa, preenchimento, rel… | ⬜ | — | — | — |
+| 87.8 | Clicar passo a passo. Navega e clica no que a pessoa liberou, e pede o sim da p… | ⬜ | — | — | — |
+| 87.9 | Ataques de ação. Aprovação forjada, página que muda depois do sim, botão disfar… | ⬜ | — | — | — |

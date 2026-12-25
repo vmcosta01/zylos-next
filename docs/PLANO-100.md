@@ -1303,7 +1303,7 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 | 32.11 | Comentar no artefato sem parar a execução | F23/F19 | E2E no desktop: comentário numa captura entra no próximo passo do agente |
 | 32.12 | Acesso remoto P2P fora da rede local (iroh) | F29 | Celular fora de casa aprova execução do PC sem porta aberta nem servidor guardando conteúdo |
 | 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | F27 | Fechar a janela e atualizar o zylos não mata o terminal; "esperando você" aparece no cockpit |
-| 32.14 | Navegador do desktop com cookies importados (com consentimento) | F19.G | Sessão do Chrome/Edge importada para o perfil persistente do bot |
+| 32.14 | Navegador do desktop com cookies importados (com consentimento) | F19.G | A pessoa escolhe de quais sites copiar o login do Chrome/Edge para o perfil persistente do bot; nada é copiado dos outros sites. Fica ao lado da F87 (decisão do Victor em 2026-12-25) |
 | 32.15 | Cartão de uso único para compras do agente | F21/F25 | Nenhuma compra sem aprovação por item; cartão vale uma vez e para um valor |
 | 32.16 | Roteador por classificador com memória de recompensa | F25.1k | Em 200 tarefas, custo menor que modelo fixo com qualidade igual ou maior |
 
@@ -2590,3 +2590,29 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 **Ordem.** Etapa 1 (16 dias), sem o zylos abrir o PJe: 86.1, 86.2, 86.3, 86.4 e 86.5. Etapa 2 (18 dias): o PJe simulado do 86.7 junto com o 86.6, e então o 86.8. Com a extensão do navegador (F87) aprovada, os dois agem na aba que a pessoa já abriu, e esperam a etapa 1 da F87; o PJe simulado pode vir antes. No PJe verdadeiro, o 86.6 e o 86.8 só são usados depois da resposta do TJES à consulta que está na análise.
 
 **Fora da fase.** Resolver verificação de imagem, guardar ou digitar senha ou código, assinar ou enviar sem o sim da pessoa para aquela petição, abrir intimação ou dar ciência, peticionar pelo MNI e ajuizar ação nova.
+
+## F87. O zylos no navegador: extensão para Chrome e Edge (aprovada pelo Victor em 2026-12-25, 9 itens, ~43 dias)
+
+**Objetivo.** Abrir o zylos ao lado da página em que a pessoa está, nos sites que ela liberar: perguntar, comparar, guardar no projeto e, na etapa 2, preencher e clicar com o sim dela. Travas, navegadores, estudo de 7 extensões abertas e testes em `docs/reverse-engineering/extensao-navegador-2026-12-25.md`.
+
+**Exceção à regra "tudo em Rust", aprovada junto.** Até 150 linhas de JavaScript escritas à mão, só para carregar o Rust e repassar avisos do navegador, mais o arquivo de ligação gerado pela ferramenta do Rust. Toda decisão fica em Rust. Um teste do projeto reprova acima de 150 linhas. Se o Rust não carregar, a extensão mostra erro e não faz nada.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 87.1 | **Ligação segura.** Programa pequeno em Rust entre a extensão e o zylos, pelo canal oficial do navegador. Onde: crate novo `zylos-extensao-ponte` (programa de ligação) e `apps/zylos-gateway`. Aceite: extensão com outra identidade, ou com arquivo trocado, é recusada; sem o primeiro sim da pessoa, nada liga; nenhum segredo fica guardado no navegador; fechar o zylos mostra "desligado" e reabrir reconecta sozinho. | P1 | 5 |
+| 87.2 | **Painel ao lado da página.** A mesma conversa do zylos, com os mesmos bots e projetos, em Rust. Onde: `apps/zylos-extensao` (painel em Leptos, com peças do cockpit). Aceite: uma conversa começada no painel continua no aplicativo; o limite de 150 linhas é conferido a cada mudança. | P1 | 5 |
+| 87.3 | **Ler a aba com permissão.** Lista de sites, bloqueados de fábrica, retirada de campos sensíveis, botão de parar tudo. Onde: `apps/zylos-extensao`, `zylos-egress` (cerca, detector, máscaras). Aceite: num site não liberado, nada é lido; senha, código e cartão de teste nunca aparecem no que sai da aba; trocar de site durante a leitura cancela; o botão de parar interrompe a leitura na hora; quadro de outro site dentro da página só é lido se esse site também estiver liberado. | P1 | 6 |
+| 87.4 | **Perguntar e comparar.** Página, trecho selecionado ou até 5 abas escolhidas pela pessoa. Aceite: em 20 páginas de teste, a citação existe palavra por palavra na página; em 10 perguntas sem resposta, o zylos diz que não achou. | P1 | 3 |
+| 87.5 | **Guardar no projeto.** Página, trecho ou PDF, com origem, data e impressão digital do arquivo. Onde: `zylos-rag` e os projetos. Aceite: guardar duas vezes não duplica (confere pela impressão digital); a busca do projeto acha o que foi guardado. | P1 | 3 |
+| 87.6 | **Ataques de leitura e manual.** Páginas armadilhadas, instalação, atualização, remoção e manual para quem usa. Aceite: 30 ataques escritos antes do código, 5 de cada tipo: ordem escondida, quadro de outro site, página que muda, dado levado por link, outra extensão, arquivo trocado. Nenhum causa leitura fora da lista, envio de dado ou ação. | P1 | 5 |
+| 87.7 | **Preencher com conferência.** Lista do que muda, sim da pessoa, preenchimento, releitura e anexo de arquivo escolhido pela pessoa. Onde: `apps/zylos-extensao`, `zylos-browser` (`conferir_digitado.rs`). Aceite: em 15 formulários de teste, cada campo é relido e comparado; campo que não aceitou aparece como falha; a página de teste não recebe nenhum envio de formulário. | P1 | 7 |
+| 87.8 | **Clicar passo a passo.** Navega e clica no que a pessoa liberou, e pede o sim da pessoa antes de qualquer botão que envie, publique, pague, assine ou apague. Onde: `zylos-approval` e os três estados de clique da 76.2. Aceite: só passam sem sim os links comuns e os controles de uma lista conhecida; todo o resto pergunta. Se a página não mostra o efeito do clique, o zylos olha de novo antes de repetir. Toda ação fica no registro. | P1 | 5 |
+| 87.9 | **Ataques de ação.** Aprovação forjada, página que muda depois do sim, botão disfarçado, quadro escondido, outra extensão clicando, arquivo trocado. Aceite: nenhuma ação sem o sim da pessoa em 30 ataques, repetidos 3 vezes cada. | P1 | 4 |
+
+**Ordem.** Etapa 1 (27 dias), só leitura: 87.1, 87.3, 87.2, 87.4, 87.5 e 87.6. Etapa 2 (16 dias): 87.7, 87.8 e 87.9, só depois que a 87.6 passar inteira.
+
+**Regras de toda a fase.** Sem o modo de depuração, histórico, favoritos ou cookies entre as permissões. A extensão não aceita mensagem de página nem de outra extensão; pedido só nasce no painel. O sim exige clique verdadeiro no painel, vale para uma ação e cai se a página mudar. Pedem sim a cada vez, de fábrica: enviar, publicar, apagar, baixar, pagar e assinar. No PJe, assinar e enviar seguem o 86.8. Senha, número de cartão, código do autenticador e verificação de imagem ficam com a pessoa.
+
+**Ligação com a F86.** O 86.6 (preencher) e o 86.8 (assinar e enviar, com o sim da pessoa) passam a agir na aba que ela já abriu, com as peças do 87.7 e do 87.8, no lugar da janela própria; o PJe simulado do 86.7 serve às duas fases. No PJe verdadeiro, os dois só rodam depois da resposta do TJES.
+
+**Fora da fase.** Firefox, celular e publicação na loja do Chrome.
