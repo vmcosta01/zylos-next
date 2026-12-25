@@ -12,6 +12,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+zylos-ferramentas = { workspace = true, features = ["memoria"] }
+zylos-rag = { workspace = true }
+tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
