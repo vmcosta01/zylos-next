@@ -3,6 +3,9 @@
 //! `campos` diz quais campos obrigatórios estão no arquivo; `conferir` compara
 //! com o registro em `<casa>/presenca-politicas.json` e recusa campo que sumiu;
 //! `aceitar` regrava o registro com o que o arquivo tem agora.
+//! Além dos campos, cada item de `aprovacao.negar`/`aprovacao.sempre` e cada
+//! regra `negar` da política vira um campo próprio, para item que some ser
+//! recusado mesmo com a lista ou a regra ainda presente.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -74,12 +77,16 @@ pub fn campos(texto: &str, tipo: Tipo) -> Result<BTreeSet<String>, String> {
             if !regras.is_empty() {
                 saida.insert("regra".to_string());
             }
-            if regras.iter().any(|r| {
-                r.get("efeito")
+            for r in &regras {
+                if r.get("efeito")
                     .and_then(|v| v.as_str())
                     .is_some_and(|e| e.eq_ignore_ascii_case("negar"))
-            }) {
-                saida.insert("regra.negar".to_string());
+                {
+                    saida.insert("regra.negar".to_string());
+                    if let Some(ferramenta) = r.get("ferramenta").and_then(|v| v.as_str()) {
+                        saida.insert(format!("regra.negar:{ferramenta}"));
+                    }
+                }
             }
         }
         Tipo::Bot => {
@@ -90,6 +97,18 @@ pub fn campos(texto: &str, tipo: Tipo) -> Result<BTreeSet<String>, String> {
             for chave in ["negar", "sempre", "modo", "prazo_minutos"] {
                 if aprovacao.is_some_and(|a| a.get(chave).is_some()) {
                     saida.insert(format!("aprovacao.{chave}"));
+                }
+            }
+            for chave in ["negar", "sempre"] {
+                if let Some(itens) = aprovacao
+                    .and_then(|a| a.get(chave))
+                    .and_then(|v| v.as_array())
+                {
+                    for item in itens {
+                        if let Some(texto) = item.as_str() {
+                            saida.insert(format!("aprovacao.{chave}:{texto}"));
+                        }
+                    }
                 }
             }
         }
@@ -225,6 +244,56 @@ mod tests {
         ));
         aceitar(&registro, &arquivo, Tipo::Bot).unwrap();
         conferir(&registro, &arquivo, Tipo::Bot).unwrap();
+        std::fs::remove_dir_all(&pasta).unwrap();
+    }
+
+    #[test]
+    fn tirar_item_de_negar_e_recusado() {
+        let pasta = pasta_temporaria();
+        let registro = pasta.join("presenca-politicas.json");
+        let arquivo = pasta.join("bot.toml");
+        escrever(&arquivo, "[aprovacao]\nnegar = [\"x\"]\n");
+        conferir(&registro, &arquivo, Tipo::Bot).unwrap();
+        escrever(&arquivo, "[aprovacao]\nnegar = []\n");
+        let erro = conferir(&registro, &arquivo, Tipo::Bot).unwrap_err();
+        assert!(matches!(erro, ErroPresenca::Sumiu { .. }));
+        assert!(erro.to_string().contains("aprovacao.negar:x"));
+        std::fs::remove_dir_all(&pasta).unwrap();
+    }
+
+    #[test]
+    fn tirar_um_item_de_negar_e_recusado() {
+        let pasta = pasta_temporaria();
+        let registro = pasta.join("presenca-politicas.json");
+        let arquivo = pasta.join("bot.toml");
+        escrever(&arquivo, "[aprovacao]\nnegar = [\"x\", \"y\"]\n");
+        conferir(&registro, &arquivo, Tipo::Bot).unwrap();
+        escrever(&arquivo, "[aprovacao]\nnegar = [\"x\"]\n");
+        let erro = conferir(&registro, &arquivo, Tipo::Bot).unwrap_err();
+        assert!(matches!(erro, ErroPresenca::Sumiu { .. }));
+        assert!(erro.to_string().contains("aprovacao.negar:y"));
+        std::fs::remove_dir_all(&pasta).unwrap();
+    }
+
+    #[test]
+    fn tirar_uma_regra_negar_e_recusado_e_aceitar_libera() {
+        let pasta = pasta_temporaria();
+        let registro = pasta.join("presenca-politicas.json");
+        let arquivo = pasta.join("politicas.toml");
+        escrever(
+ &arquivo,
+ "[[regra]]\nferramenta = \"a\"\nefeito = \"negar\"\n[[regra]]\nferramenta = \"b\"\nefeito = \"negar\"\n",
+ );
+        conferir(&registro, &arquivo, Tipo::Politica).unwrap();
+        escrever(
+            &arquivo,
+            "[[regra]]\nferramenta = \"a\"\nefeito = \"negar\"\n",
+        );
+        let erro = conferir(&registro, &arquivo, Tipo::Politica).unwrap_err();
+        assert!(matches!(erro, ErroPresenca::Sumiu { .. }));
+        assert!(erro.to_string().contains("regra.negar:b"));
+        aceitar(&registro, &arquivo, Tipo::Politica).unwrap();
+        conferir(&registro, &arquivo, Tipo::Politica).unwrap();
         std::fs::remove_dir_all(&pasta).unwrap();
     }
 

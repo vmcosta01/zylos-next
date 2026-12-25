@@ -1,0 +1,1007 @@
+# Que documento de operação explica cada item do plano. Conferido por `cargo xtask documentos`.
+#
+#   <item> <documento>, <documento>   o documento existe e cita o item
+#   <item> - # motivo                 o item não precisa de documento de operação
+#   <item> pendente # motivo          falta escrever (não vale em fase fechada)
+#
+# Quem entrega um item traz a linha dele e o documento no mesmo pedido de mudança.
+# Tipos: runbook (como funciona e como consertar), POP (um procedimento), POT (uma medição),
+# playbook `pb-` (uma decisão) e SOAR (resposta automática a incidente).
+
+13.1 runbooks/rb-zylos-checagens-ci.md
+13.2 runbooks/rb-zylos-checagens-ci.md
+13.3 runbooks/rb-zylos-checagens-ci.md
+13.4 runbooks/rb-zylos-checagens-ci.md
+13.5 runbooks/rb-zylos-checagens-ci.md
+13.6 runbooks/rb-zylos-checagens-ci.md
+13.7 runbooks/rb-zylos-checagens-ci.md
+13.8 runbooks/rb-zylos-checagens-ci.md
+13.9 runbooks/rb-zylos-checagens-ci.md
+13.10 runbooks/rb-zylos-checagens-ci.md
+13.11 runbooks/rb-zylos-checagens-ci.md
+14.1 runbooks/rb-zylos-governanca-agente.md
+14.2 runbooks/rb-zylos-governanca-agente.md
+14.3 runbooks/rb-zylos-egress.md
+14.4 runbooks/rb-zylos-governanca-agente.md
+14.5 runbooks/rb-zylos-governanca-agente.md
+14.6 runbooks/rb-zylos-governanca-agente.md
+14.7 runbooks/rb-zylos-risco-e-vazamento.md
+14.8 runbooks/rb-zylos-governanca-agente.md
+14.9 runbooks/zylos-cli.md
+14.10 runbooks/rb-zylos-governanca-agente.md
+15.1 runbooks/rb-zylos-aprovacao-unica.md
+15.2 runbooks/rb-zylos-aprovacao-unica.md
+15.3 runbooks/rb-zylos-aprovacao-unica.md
+15.4 runbooks/rb-zylos-aprovacao-unica.md, playbooks/pb-autonomia-do-agente.md
+15.5 runbooks/rb-zylos-aprovacao-unica.md, playbooks/pb-autonomia-do-agente.md
+15.6 runbooks/rb-zylos-aprovacao-unica.md, playbooks/pb-autonomia-do-agente.md
+15.7 runbooks/rb-zylos-aprovacao-unica.md
+15.8 runbooks/rb-zylos-aprovacao-unica.md
+15.9 - # refatoração de duplicata interna
+16.1 runbooks/rb-zylos-auth.md
+16.2 runbooks/rb-zylos-auth.md
+16.3 runbooks/rb-zylos-auth.md
+16.4 runbooks/rb-zylos-auth.md
+16.5 runbooks/rb-zylos-auth.md
+16.6 runbooks/rb-zylos-auth.md
+16.7 runbooks/rb-zylos-auth.md
+16.8 runbooks/rb-zylos-auth.md
+16.9 runbooks/rb-zylos-auth.md
+16.10 runbooks/rb-zylos-auth.md
+16.11 runbooks/rb-zylos-auth.md
+17.1 runbooks/rb-zylos-executores-codigo.md
+17.2 runbooks/rb-zylos-executores-codigo.md
+17.3 runbooks/rb-zylos-executores-codigo.md
+17.4 runbooks/rb-zylos-executores-codigo.md
+17.5 runbooks/rb-zylos-executores-codigo.md
+17.6 runbooks/rb-zylos-executores-codigo.md
+17.7 runbooks/rb-zylos-executores-codigo.md
+17.8 runbooks/rb-zylos-executores-codigo.md
+17.9 runbooks/rb-zylos-executores-codigo.md
+17.10 runbooks/rb-zylos-executores-codigo.md
+17.11 runbooks/rb-zylos-executores-codigo.md
+17.12 runbooks/rb-zylos-executores-codigo.md
+18.1 runbooks/zylos-gateway.md
+18.2 runbooks/zylos-gateway.md
+18.3 runbooks/zylos-gateway.md
+18.4 runbooks/zylos-gateway.md
+18.5 runbooks/zylos-gateway.md
+18.6 runbooks/zylos-gateway.md
+18.7 runbooks/zylos-gateway.md
+18.8 runbooks/zylos-gateway.md
+19.A1 runbooks/rb-zylos-desktop-app.md
+19.A2 - # refatoração interna de estado
+19.A3 runbooks/rb-zylos-desktop-app.md
+19.A4 runbooks/rb-zylos-desktop-app.md
+19.A5 runbooks/rb-zylos-desktop-app.md
+19.A6 runbooks/rb-zylos-desktop-app.md
+19.A7 runbooks/rb-zylos-desktop-app.md
+19.B1 runbooks/rb-zylos-desktop-app.md
+19.B2 runbooks/rb-zylos-desktop-app.md
+19.B3 runbooks/rb-zylos-desktop-app.md
+19.B4 runbooks/rb-zylos-desktop-app.md
+19.B5 runbooks/rb-zylos-desktop-app.md
+19.B6 runbooks/rb-zylos-desktop-app.md
+19.B7 runbooks/rb-zylos-desktop-app.md
+19.B8 runbooks/rb-zylos-desktop-app.md
+19.B9 runbooks/rb-zylos-desktop-app.md
+19.B10 runbooks/rb-zylos-desktop-app.md
+19.B11 runbooks/rb-zylos-desktop-app.md
+19.C1 runbooks/rb-zylos-desktop-app.md
+19.C2 runbooks/rb-zylos-desktop-app.md
+19.C3 runbooks/rb-zylos-desktop-app.md
+19.D1 runbooks/rb-zylos-desktop-app.md
+19.D2 runbooks/rb-zylos-desktop-app.md
+19.D3 runbooks/rb-zylos-desktop-app.md
+19.D5 runbooks/rb-zylos-desktop-app.md
+19.E1 runbooks/rb-zylos-ci-release.md
+19.E2 runbooks/rb-zylos-ci-release.md
+19.E3 runbooks/rb-zylos-desktop-app.md
+19.E4 runbooks/rb-zylos-observabilidade.md
+19.E5 runbooks/rb-zylos-ci-release.md
+19.E6 runbooks/rb-zylos-ci-release.md
+19.E7 runbooks/rb-zylos-ci-release.md
+19.E8 runbooks/rb-zylos-ci-release.md
+19.F1 runbooks/rb-zylos-checagens-ci.md
+19.F2 runbooks/rb-zylos-checagens-ci.md
+19.F3 runbooks/rb-zylos-checagens-ci.md
+19.F4 runbooks/rb-zylos-checagens-ci.md
+19.F5 runbooks/rb-zylos-checagens-ci.md
+19.G1 runbooks/rb-zylos-controle-computador.md
+19.G2 runbooks/rb-zylos-controle-computador.md
+19.G3 runbooks/rb-zylos-controle-computador.md
+20.1 runbooks/zylos-daemon.md
+20.2 runbooks/zylos-daemon.md
+20.3 runbooks/zylos-daemon.md
+20.4 runbooks/zylos-daemon.md
+20.5 - # limpeza de casca sem operação própria
+20.6 runbooks/zylos-daemon.md
+20.7 runbooks/zylos-cli.md
+21.1 runbooks/rb-zylos-soar.md
+21.2 runbooks/rb-zylos-soar.md
+21.3 runbooks/rb-zylos-soar.md
+21.4 runbooks/rb-zylos-soar.md
+21.5 runbooks/rb-zylos-soar.md
+21.6 runbooks/rb-zylos-soar.md
+21.7 runbooks/rb-zylos-soar.md
+22.1 runbooks/rb-zylos-memoria-semantica.md, playbooks/pot-busca-medir.md
+22.2 runbooks/rb-zylos-memoria-semantica.md
+22.3 runbooks/rb-zylos-memoria-semantica.md, playbooks/pot-busca-medir.md
+22.4 runbooks/rb-zylos-memoria-semantica.md
+22.5 runbooks/rb-zylos-memoria-semantica.md
+22.6 runbooks/rb-zylos-memoria-semantica.md, playbooks/pot-busca-medir.md
+22.7 runbooks/rb-zylos-memoria-semantica.md
+22.8 runbooks/rb-zylos-memoria-semantica.md
+22.9 runbooks/rb-zylos-memoria-semantica.md
+23.1 runbooks/zylos-cockpit.md
+23.2 runbooks/zylos-cockpit.md
+23.3 runbooks/zylos-cockpit.md
+23.4 runbooks/zylos-cockpit.md
+23.5 runbooks/zylos-cockpit.md
+23.6 runbooks/zylos-cockpit.md
+23.7 runbooks/zylos-cockpit.md
+23.8 runbooks/zylos-cockpit.md
+23.9 runbooks/zylos-cockpit.md
+24.1 - # verificação interna de órfãos
+24.2a - # ligação interna de crates
+24.2b - # fusão interna de crates
+24.2c - # arquivamento interno de crates
+24.3 - # teste de arquitetura interno
+24.4 - # atualização de documentação interna
+25.1a runbooks/rb-zylos-rastreador.md, playbooks/pop-raspagem-bloqueada.md
+25.1b runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
+25.1c runbooks/rb-zylos-fluxos.md
+25.1d runbooks/rb-zylos-projetos.md
+25.1e runbooks/rb-zylos-avaliacao-juizes.md
+25.1f runbooks/rb-zylos-executores-codigo.md
+25.1g runbooks/rb-zylos-verificacao-visual.md
+25.1h runbooks/rb-zylos-projetos.md
+25.1i runbooks/rb-zylos-mapa-codigo.md
+25.1j runbooks/rb-zylos-servidor-mcp.md
+25.1k runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+25.1l runbooks/rb-zylos-mapa-codigo.md
+25.1m runbooks/rb-zylos-verificacao-visual.md
+25.1n runbooks/rb-zylos-mapa-codigo.md
+25.2 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+25.3 runbooks/rb-zylos-celular.md
+27.1 runbooks/rb-zylos-mcp-cliente.md
+27.2 runbooks/rb-zylos-mcp-cliente.md
+27.3 runbooks/rb-zylos-mcp-cliente.md
+27.4 runbooks/rb-zylos-mcp-cliente.md
+27.5 runbooks/rb-zylos-mcp-cliente.md
+27.6 runbooks/rb-zylos-mcp-cliente.md
+27.7 runbooks/rb-zylos-mcp-cliente.md
+27.8 runbooks/rb-zylos-agentes-externos.md
+27.9 runbooks/rb-zylos-agentes-externos.md
+27.10 runbooks/rb-zylos-agentes-externos.md
+27.11 runbooks/rb-zylos-agentes-externos.md
+27.12 runbooks/rb-zylos-agentes-externos.md
+27.13 runbooks/rb-zylos-agentes-externos.md
+27.14 runbooks/rb-zylos-agentes-externos.md
+27.15 runbooks/rb-zylos-agentes-externos.md
+27.16 runbooks/rb-zylos-agentes-externos.md
+27.17 runbooks/rb-zylos-agentes-externos.md
+27.18 runbooks/rb-zylos-agentes-externos.md
+27.19 runbooks/rb-zylos-agentes-externos.md
+27.20 runbooks/rb-zylos-agentes-externos.md
+27.21 runbooks/rb-zylos-agentes-externos.md
+27.22 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-aprovacao-unica.md
+27.23 runbooks/rb-zylos-agentes-externos.md
+27.24 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-mcp-cliente.md
+27.25 runbooks/rb-zylos-agentes-externos.md
+27.26 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-projetos.md
+27.27 runbooks/rb-zylos-agentes-externos.md
+27.28 runbooks/rb-zylos-agentes-externos.md
+28.1 runbooks/rb-zylos-integracoes.md
+28.2 runbooks/rb-zylos-integracoes.md
+28.3 runbooks/rb-zylos-integracoes.md, runbooks/rb-zylos-modelos-e-gasto.md
+28.4 runbooks/rb-zylos-integracoes.md
+28.5 runbooks/rb-zylos-integracoes.md
+28.6 runbooks/rb-zylos-integracoes.md
+28.7 runbooks/rb-zylos-integracoes.md
+28.8 runbooks/rb-zylos-integracoes.md
+28.9 runbooks/rb-zylos-integracoes.md
+28.10 runbooks/rb-zylos-integracoes.md
+30.1 runbooks/rb-zylos-mapa-codigo.md
+30.2 runbooks/rb-zylos-mapa-codigo.md
+30.3 runbooks/rb-zylos-mapa-codigo.md
+30.4 runbooks/rb-zylos-mapa-codigo.md
+30.5 runbooks/rb-zylos-mapa-codigo.md
+30.6 runbooks/rb-zylos-mapa-codigo.md
+30.7 runbooks/rb-zylos-mapa-codigo.md, runbooks/zylos-cockpit.md
+30.8 runbooks/rb-zylos-mapa-codigo.md, runbooks/rb-zylos-skills.md
+30.9 runbooks/rb-zylos-mapa-codigo.md
+30.10 runbooks/rb-zylos-mapa-codigo.md
+31.1 runbooks/rb-zylos-projetos.md, playbooks/pop-projeto-acompanhar.md
+31.2 runbooks/rb-zylos-projetos.md, playbooks/pop-projeto-acompanhar.md
+31.3 runbooks/rb-zylos-projetos.md, playbooks/pop-projeto-acompanhar.md
+31.4 runbooks/rb-zylos-projetos.md, playbooks/pop-projeto-acompanhar.md
+31.5 runbooks/rb-zylos-projetos.md, playbooks/pop-projeto-acompanhar.md
+31.6 runbooks/rb-zylos-projetos.md, playbooks/pop-projeto-acompanhar.md
+31.7 runbooks/rb-zylos-projetos.md, runbooks/zylos-cockpit.md, playbooks/pop-projeto-acompanhar.md
+31.8 runbooks/rb-zylos-projetos.md, runbooks/rb-zylos-desktop-app.md
+31.9 runbooks/rb-zylos-projetos.md, runbooks/rb-zylos-cacador-noturno.md
+31.10 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
+31.11 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
+31.12 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
+31.13 pendente # documento pronto em playbooks/pop-projeto-tela.md; citar aqui quando o item entrar no TRACKRECORD
+34.1 runbooks/rb-zylos-risco-e-vazamento.md
+34.2 runbooks/rb-zylos-avaliacao-juizes.md
+34.3 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-projetos.md
+34.4 runbooks/rb-zylos-assimilador.md
+34.5 runbooks/rb-zylos-soar.md, runbooks/rb-zylos-porta-github.md
+34.6 runbooks/rb-zylos-rastreador.md, runbooks/rb-zylos-risco-e-vazamento.md, playbooks/pop-raspagem-bloqueada.md
+34.7 runbooks/rb-zylos-memoria-semantica.md, runbooks/rb-zylos-multimodal.md
+34.8 runbooks/rb-zylos-skills.md
+34.9 runbooks/rb-zylos-skills.md
+34.10 runbooks/rb-zylos-retomada.md, playbooks/pop-conversa-parada.md
+34.11 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+34.12 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
+34.13 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+34.17b runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+34.18 runbooks/rb-zylos-cacador-noturno.md, playbooks/pot-juizes-calibrar.md
+34.19 runbooks/rb-zylos-retomada.md
+34.22 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+34.23 runbooks/rb-zylos-executores-codigo.md
+34.24 runbooks/rb-zylos-rastreador.md, runbooks/rb-zylos-mapa-codigo.md, playbooks/pop-raspagem-bloqueada.md
+32.1 runbooks/rb-zylos-risco-e-vazamento.md
+32.2 runbooks/rb-zylos-aprovacao-unica.md, playbooks/pb-autonomia-do-agente.md
+32.3 runbooks/rb-zylos-avaliacao-juizes.md, playbooks/pot-juizes-calibrar.md
+32.4 runbooks/rb-zylos-retomada.md, playbooks/pop-conversa-parada.md
+32.5 runbooks/rb-zylos-executores-codigo.md
+32.6 runbooks/rb-zylos-memoria-do-bot.md, runbooks/rb-zylos-skills.md
+32.7 runbooks/rb-zylos-fluxos.md
+32.8 runbooks/rb-zylos-ganchos-modos.md, playbooks/pb-autonomia-do-agente.md
+32.9 runbooks/rb-zylos-risco-e-vazamento.md
+32.10 runbooks/rb-zylos-agentes-externos.md, runbooks/rb-zylos-projetos.md
+32.11 runbooks/rb-zylos-chat.md
+32.13 runbooks/rb-zylos-terminais.md
+32.16 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+35.1 runbooks/rb-zylos-risco-e-vazamento.md
+35.2 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+35.3 runbooks/rb-zylos-projetos.md
+35.4 runbooks/rb-zylos-risco-e-vazamento.md, runbooks/rb-zylos-skills.md
+35.5 runbooks/rb-zylos-projetos.md
+35.6 runbooks/rb-zylos-memoria-do-bot.md
+35.7 runbooks/rb-zylos-risco-e-vazamento.md
+35.8 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+35.9 runbooks/rb-zylos-fluxos.md, runbooks/rb-zylos-skills.md, playbooks/pop-fluxo-falhou.md
+35.10 runbooks/rb-zylos-chat.md
+35.11 runbooks/rb-zylos-checagens-ci.md
+33.1 runbooks/rb-zylos-evolucao.md, playbooks/pop-evolucao-desfazer.md
+33.2 runbooks/rb-zylos-memoria-do-bot.md
+33.3 runbooks/rb-zylos-skills.md
+33.4 runbooks/rb-zylos-avaliacao-juizes.md, playbooks/pot-juizes-calibrar.md
+33.5 runbooks/rb-zylos-avaliacao-juizes.md
+33.6 runbooks/rb-zylos-rastreador.md
+33.7 runbooks/rb-zylos-evolucao.md, runbooks/zylos-cockpit.md, playbooks/pop-evolucao-desfazer.md
+33.8 runbooks/rb-zylos-evolucao.md, playbooks/pop-evolucao-desfazer.md
+33.9 runbooks/rb-zylos-assimilador.md
+33.10 runbooks/rb-zylos-assimilador.md
+33.11 runbooks/rb-zylos-assimilador.md
+33.12 runbooks/rb-zylos-prs.md, playbooks/pb-fila-de-merge.md
+33.13 runbooks/rb-zylos-integracoes.md
+33.14 runbooks/rb-zylos-documentos.md
+33.15 runbooks/rb-zylos-documentos.md
+33.16 runbooks/rb-zylos-documentos.md
+33.17 runbooks/rb-zylos-skills.md
+D.1 runbooks/rb-zylos-prs.md
+D.2 runbooks/rb-zylos-avaliacao-juizes.md
+D.3 runbooks/rb-zylos-cacador-noturno.md
+D.4 runbooks/rb-zylos-cacador-noturno.md
+D.5 runbooks/rb-zylos-cacador-noturno.md
+D.6 runbooks/rb-zylos-cacador-noturno.md
+D.7 runbooks/rb-zylos-cacador-noturno.md
+D.8 runbooks/rb-zylos-spec.md
+D.9 runbooks/rb-zylos-verificacao-visual.md
+D.10 runbooks/rb-zylos-avaliacao-juizes.md
+36.1 runbooks/rb-zylos-avaliacao-juizes.md
+36.2 runbooks/rb-zylos-avaliacao-juizes.md, playbooks/pot-juizes-calibrar.md
+36.3 runbooks/rb-zylos-avaliacao-juizes.md
+36.4 runbooks/rb-zylos-avaliacao-juizes.md
+36.5 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+36.6 runbooks/rb-zylos-avaliacao-juizes.md
+36.7 runbooks/rb-zylos-avaliacao-juizes.md
+36.8 runbooks/rb-zylos-avaliacao-juizes.md
+36.9 runbooks/rb-zylos-retomada.md
+37.1 runbooks/rb-zylos-prs.md
+37.2 runbooks/rb-zylos-documentos.md
+37.3 runbooks/rb-zylos-ganchos-modos.md, playbooks/pb-autonomia-do-agente.md
+37.4 runbooks/rb-zylos-ganchos-modos.md, playbooks/pb-autonomia-do-agente.md
+37.5 runbooks/rb-zylos-retomada.md, playbooks/pop-conversa-parada.md
+37.6 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+37.7 runbooks/rb-zylos-modelos-e-gasto.md
+37.8 runbooks/rb-zylos-fluxos.md, playbooks/pop-conversa-parada.md
+37.9 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+37.10 runbooks/rb-zylos-modelos-e-gasto.md
+37.11 runbooks/rb-zylos-chat.md
+37.12 runbooks/rb-zylos-skills.md
+37.13 runbooks/rb-zylos-agentes-externos.md
+37.14 runbooks/rb-zylos-terminais.md
+37.15 runbooks/rb-zylos-fluxos.md
+37.16 runbooks/rb-zylos-mcp-cliente.md, playbooks/pop-mcp-servidor-adicionar.md
+37.17 runbooks/rb-zylos-mapa-codigo.md
+37.18 runbooks/rb-zylos-mapa-codigo.md
+37.19 runbooks/rb-zylos-chat.md
+37.20 runbooks/zylos-cli.md
+37.21 runbooks/rb-zylos-retomada.md
+37.22 runbooks/rb-zylos-chat.md
+37.23 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+37.24 runbooks/rb-zylos-modelos-e-gasto.md
+37.25 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+37.26 runbooks/rb-zylos-chat.md
+37.27 runbooks/rb-zylos-chat.md
+38.1 - # teste interno de consistência documental
+38.2 runbooks/rb-zylos-celular.md
+38.3 runbooks/rb-zylos-celular.md
+38.4 runbooks/rb-zylos-celular.md
+38.5 runbooks/rb-zylos-mapa-codigo.md
+38.6 runbooks/rb-zylos-mapa-codigo.md
+38.7 runbooks/rb-zylos-memoria-do-bot.md
+38.8 runbooks/rb-zylos-modelos-e-gasto.md
+38.9 runbooks/rb-zylos-retomada.md, playbooks/pop-conversa-parada.md
+38.10 runbooks/rb-zylos-spec.md
+F39.1 runbooks/rb-zylos-risco-e-vazamento.md
+F39.2 runbooks/rb-zylos-risco-e-vazamento.md
+F39.3 runbooks/rb-zylos-chat.md, playbooks/pop-conversa-parada.md
+F39.4 runbooks/rb-zylos-memoria-do-bot.md
+F39.5 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+F39.6 runbooks/rb-zylos-chat.md
+F39.8 runbooks/rb-zylos-cacador-noturno.md
+F39.11 runbooks/rb-zylos-memoria-do-bot.md
+F39.12 runbooks/rb-zylos-chat.md, playbooks/pop-conversa-parada.md
+F39.13 runbooks/rb-zylos-modelos-e-gasto.md
+F39.14 runbooks/rb-zylos-projetos.md
+F39.16 runbooks/rb-zylos-memoria-do-bot.md
+F39.19 runbooks/rb-zylos-modelos-e-gasto.md
+F39.21 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+F39.22 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+F39.29 runbooks/rb-zylos-motor-local.md
+F39.32 runbooks/rb-zylos-observabilidade.md
+F39.33 runbooks/rb-zylos-mcp-cliente.md
+F39.34 runbooks/rb-zylos-modelos-e-gasto.md
+F39.37 runbooks/rb-zylos-agentes-externos.md
+F39.41 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+F39.44 runbooks/rb-zylos-rastreador.md
+F39.48 runbooks/rb-zylos-aprovacao-unica.md
+F39.49 runbooks/rb-zylos-retomada.md
+F39.50 runbooks/zylos-daemon.md
+F39.52 runbooks/rb-zylos-retomada.md, playbooks/pop-conversa-parada.md
+F39.53 runbooks/zylos-cli.md
+F39.54 runbooks/zylos-cli.md
+F39.56 runbooks/rb-zylos-observabilidade.md
+F39.57 runbooks/rb-zylos-risco-e-vazamento.md
+F39.61 runbooks/rb-zylos-memoria-do-bot.md
+F39.62 runbooks/rb-zylos-memoria-do-bot.md
+F39.65 runbooks/rb-zylos-memoria-semantica.md
+F39.68 runbooks/rb-zylos-agentes-externos.md
+F39.69 runbooks/rb-zylos-ganchos-modos.md
+F39.73 runbooks/rb-zylos-mapa-codigo.md
+F39.76 runbooks/zylos-cockpit.md
+F39.78 runbooks/rb-zylos-chat.md
+F39.80 runbooks/rb-zylos-checagens-ci.md
+F39.81 runbooks/rb-zylos-verificacao-visual.md
+F39.84 runbooks/rb-zylos-cacador-noturno.md
+F39.85 runbooks/rb-zylos-projetos.md
+F39.88 runbooks/rb-zylos-risco-e-vazamento.md
+F39.89 runbooks/rb-zylos-avaliacao-juizes.md
+F39.91 runbooks/rb-zylos-multimodal.md
+F39.92 runbooks/rb-zylos-multimodal.md
+F39.94 runbooks/rb-zylos-skills.md
+F39.95 runbooks/rb-zylos-modelos-e-gasto.md
+F39.104 runbooks/rb-zylos-retomada.md
+F39.106 runbooks/rb-zylos-ci-release.md
+F39.109 runbooks/rb-zylos-motor-local.md
+F40.1 runbooks/rb-zylos-retomada.md
+F40.2 runbooks/rb-zylos-observabilidade.md
+F40.3 runbooks/rb-zylos-fluxos.md
+F40.4 runbooks/rb-zylos-memoria-do-bot.md
+F40.5 runbooks/rb-zylos-projetos.md
+F40.6 runbooks/rb-zylos-observabilidade.md
+F40.7 runbooks/rb-zylos-governanca-agente.md
+F40.8 runbooks/rb-zylos-mapa-codigo.md
+F40.9 runbooks/rb-zylos-skills.md
+F40.10 runbooks/rb-zylos-memoria-do-bot.md
+F40.11 runbooks/rb-zylos-avaliacao-juizes.md
+F40.12 runbooks/rb-zylos-executores-codigo.md
+F40.13 runbooks/rb-zylos-chat.md
+29.A1 runbooks/rb-zylos-celular.md
+29.B1 runbooks/rb-zylos-celular.md
+29.B2 runbooks/rb-zylos-celular.md
+29.B3 runbooks/rb-zylos-celular.md
+29.B4 runbooks/rb-zylos-celular.md
+29.B5 runbooks/rb-zylos-auth.md
+29.B6 runbooks/rb-zylos-celular.md
+29.C1 runbooks/rb-zylos-celular.md
+29.C2 runbooks/rb-zylos-celular.md
+29.C3 runbooks/rb-zylos-celular.md
+29.D1 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+29.D2 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+29.D3 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+29.D4 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+41.1 runbooks/rb-zylos-mods.md
+41.2 runbooks/rb-zylos-mods.md
+41.3 runbooks/rb-zylos-mods.md
+41.4 runbooks/rb-zylos-mods.md
+41.5 runbooks/rb-zylos-mods.md
+41.6 runbooks/rb-zylos-mods.md
+41.7 runbooks/rb-zylos-mods.md
+41.8 runbooks/rb-zylos-mods.md
+41.9 runbooks/rb-zylos-mods.md
+41.10 runbooks/rb-zylos-mods.md
+41.11 runbooks/rb-zylos-mods.md
+41.12 runbooks/rb-zylos-mods.md
+41.13 runbooks/rb-zylos-mods.md
+41.14 runbooks/rb-zylos-mods.md
+41.15 runbooks/rb-zylos-mods.md
+42.1 runbooks/rb-zylos-projetos.md
+42.2 runbooks/rb-zylos-projetos.md
+42.3 runbooks/rb-zylos-projetos.md
+42.4 runbooks/rb-zylos-projetos.md
+42.5 runbooks/rb-zylos-projetos.md
+42.6 runbooks/rb-zylos-projetos.md
+42.7 runbooks/rb-zylos-projetos.md
+42.8 runbooks/rb-zylos-projetos.md
+42.9 runbooks/rb-zylos-projetos.md
+42.10 runbooks/rb-zylos-projetos.md
+42.11 runbooks/rb-zylos-projetos.md
+42.12 runbooks/rb-zylos-projetos.md
+42.13 runbooks/rb-zylos-projetos.md
+42.14 runbooks/rb-zylos-projetos.md
+42.15 runbooks/rb-zylos-projetos.md
+42.16 runbooks/rb-zylos-projetos.md
+42.17 runbooks/rb-zylos-projetos.md
+43.1 runbooks/rb-zylos-porta-github.md
+43.2 runbooks/rb-zylos-porta-github.md
+43.3 runbooks/rb-zylos-porta-github.md
+43.4 runbooks/rb-zylos-porta-github.md
+43.5 runbooks/rb-zylos-porta-github.md
+43.6 runbooks/rb-zylos-porta-github.md
+43.7 runbooks/rb-zylos-porta-github.md
+43.8 runbooks/rb-zylos-porta-github.md
+43.9 runbooks/rb-zylos-porta-github.md
+43.10 runbooks/rb-zylos-porta-github.md
+43.11 runbooks/rb-zylos-porta-github.md
+43.12 runbooks/rb-zylos-porta-github.md
+43.13 runbooks/rb-zylos-porta-github.md
+43.14 runbooks/rb-zylos-cacador-noturno.md
+43.15 runbooks/rb-zylos-cacador-noturno.md
+43.16 runbooks/rb-zylos-cacador-noturno.md
+43.17 runbooks/rb-zylos-cacador-noturno.md
+44.1 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.2 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.3 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.4 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.5 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.6 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.7 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+44.8 runbooks/rb-zylos-contexto.md
+44.9 runbooks/rb-zylos-skills.md
+44.10 runbooks/rb-zylos-skills.md
+44.11 runbooks/rb-zylos-chat.md
+44.12 runbooks/rb-zylos-avaliacao-juizes.md
+45.1 runbooks/rb-zylos-fluxos.md
+45.2 runbooks/rb-zylos-fluxos.md
+45.3 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
+45.4 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
+45.5 runbooks/rb-zylos-documentos.md
+45.6 runbooks/rb-zylos-documentos.md
+45.7 runbooks/rb-zylos-documentos.md
+45.8 runbooks/rb-zylos-fluxos.md
+45.9 runbooks/rb-zylos-documentos.md
+45.10 runbooks/rb-zylos-documentos.md
+45.11 runbooks/rb-zylos-documentos.md
+45.12 runbooks/rb-zylos-documentos.md
+45.13 runbooks/rb-zylos-documentos.md
+45.14 runbooks/rb-zylos-spec.md
+46.1 runbooks/rb-zylos-modelos-e-gasto.md
+46.2 runbooks/rb-zylos-controle-computador.md
+46.3 runbooks/rb-zylos-chat.md
+46.4 runbooks/rb-zylos-mapa-codigo.md
+46.5 runbooks/rb-zylos-observabilidade.md
+46.6 runbooks/rb-zylos-desktop-app.md
+46.7 - # identidade interna de sessão longa
+46.8 - # entrega interna por git bundle
+46.9 runbooks/rb-zylos-prs.md
+46.10 - # crate interna de artefatos locais
+47.1 runbooks/rb-zylos-skills.md
+47.2 runbooks/rb-zylos-fluxos.md
+47.3 runbooks/rb-zylos-fluxos.md
+47.4 runbooks/rb-zylos-modelos-e-gasto.md
+47.5 runbooks/rb-zylos-memoria-semantica.md
+47.6 runbooks/rb-zylos-mcp-cliente.md, playbooks/pop-mcp-servidor-adicionar.md
+47.7 runbooks/rb-zylos-chat.md
+47.8 runbooks/rb-zylos-memoria-semantica.md
+47.9 runbooks/rb-zylos-desktop-app.md
+47.10 runbooks/rb-zylos-chat.md
+48.1 runbooks/rb-zylos-mapa-codigo.md
+48.2 runbooks/rb-zylos-mapa-codigo.md
+48.3 runbooks/rb-zylos-prs.md
+48.4 runbooks/rb-zylos-mapa-codigo.md
+48.5 runbooks/rb-zylos-prs.md
+48.6 runbooks/rb-zylos-verificacao-visual.md
+49.1 runbooks/rb-zylos-sala-reuniao.md, playbooks/pop-sala-abrir.md
+49.2 runbooks/rb-zylos-fluxos.md
+49.3 runbooks/rb-zylos-sala-reuniao.md, playbooks/pop-sala-abrir.md
+49.4 runbooks/rb-zylos-sala-reuniao.md, playbooks/pop-sala-abrir.md
+49.5 runbooks/rb-zylos-sala-reuniao.md
+49.6 runbooks/rb-zylos-sala-reuniao.md
+49.7 runbooks/rb-zylos-sala-reuniao.md
+49.8 runbooks/rb-zylos-sala-reuniao.md
+49.9 runbooks/rb-zylos-sala-reuniao.md
+49.10 runbooks/rb-zylos-sala-reuniao.md
+49.11 runbooks/rb-zylos-sala-reuniao.md
+49.12 runbooks/rb-zylos-sala-reuniao.md
+49.13 runbooks/rb-zylos-sala-reuniao.md
+49.14 runbooks/rb-zylos-sala-reuniao.md
+49.15 runbooks/rb-zylos-sala-reuniao.md
+49.16 runbooks/rb-zylos-sala-reuniao.md
+49.18 runbooks/rb-zylos-sala-reuniao.md
+50.1 runbooks/rb-zylos-prs.md
+50.2 runbooks/rb-zylos-prs.md
+50.3 runbooks/rb-zylos-prs.md
+50.4 runbooks/rb-zylos-prs.md
+50.5 runbooks/rb-zylos-prs.md
+50.6 runbooks/rb-zylos-spec.md
+50.7 runbooks/rb-zylos-prs.md
+50.8 runbooks/rb-zylos-spec.md
+50.9 runbooks/rb-zylos-prs.md
+50.10 runbooks/rb-zylos-prs.md
+50.11 runbooks/rb-zylos-fluxos.md
+50.12 runbooks/rb-zylos-spec.md
+51.1 runbooks/rb-zylos-skills.md
+51.2 runbooks/rb-zylos-skills.md
+51.3 runbooks/rb-zylos-skills.md
+51.4 runbooks/rb-zylos-skills.md
+51.5 runbooks/rb-zylos-skills.md
+51.6 runbooks/rb-zylos-prs.md
+51.7 runbooks/rb-zylos-skills.md
+52.1 runbooks/rb-zylos-memoria-do-bot.md
+52.2 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+52.3 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+52.4 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+52.5 runbooks/rb-zylos-avaliacao-juizes.md, playbooks/pot-juizes-calibrar.md, playbooks/pot-economia-de-contexto.md
+52.6 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+52.7 runbooks/rb-zylos-memoria-do-bot.md
+52.8 runbooks/rb-zylos-avaliacao-juizes.md
+53.2 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.5 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.6 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.7 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.10 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.11 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.12 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+53.13 runbooks/rb-zylos-celular.md, playbooks/pot-celular-acerto.md
+54.1 runbooks/rb-zylos-risco-e-vazamento.md
+54.2 runbooks/rb-zylos-risco-e-vazamento.md
+54.3 runbooks/rb-zylos-risco-e-vazamento.md
+54.4 runbooks/rb-zylos-risco-e-vazamento.md
+54.5 runbooks/rb-zylos-risco-e-vazamento.md
+54.6 runbooks/rb-zylos-skills.md
+54.7 runbooks/rb-zylos-prs.md
+54.8 runbooks/rb-zylos-prs.md
+54.9 runbooks/rb-zylos-ganchos-modos.md
+54.10 runbooks/rb-zylos-prs.md
+54.11 runbooks/rb-zylos-prs.md
+54.12 runbooks/rb-zylos-prs.md
+54.13 runbooks/rb-zylos-prs.md
+54.14 runbooks/rb-zylos-prs.md
+54.15 runbooks/rb-zylos-projetos.md
+54.16 runbooks/rb-zylos-retomada.md
+54.17 runbooks/rb-zylos-projetos.md
+55.1 runbooks/rb-zylos-mcp-cliente.md, playbooks/pop-mcp-servidor-adicionar.md
+55.2 runbooks/rb-zylos-mcp-cliente.md, playbooks/pop-mcp-servidor-adicionar.md
+55.3 runbooks/rb-zylos-integracoes.md
+55.4 runbooks/rb-zylos-integracoes.md
+55.5 runbooks/rb-zylos-integracoes.md
+55.6 runbooks/rb-zylos-integracoes.md
+56.1 runbooks/rb-zylos-integracoes.md
+56.2 runbooks/rb-zylos-memoria-do-bot.md
+56.3 runbooks/rb-zylos-memoria-do-bot.md
+56.4 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+56.5 runbooks/rb-zylos-assimilador.md
+56.6 runbooks/rb-zylos-prs.md
+56.7 runbooks/rb-zylos-spec.md
+56.8 runbooks/rb-zylos-mcp-cliente.md
+56.9 runbooks/rb-zylos-modelos-e-gasto.md
+56.10 runbooks/rb-zylos-chat.md
+56.11 runbooks/rb-zylos-memoria-do-bot.md
+56.12 runbooks/rb-zylos-egress.md
+56.13 runbooks/rb-zylos-avaliacao-juizes.md
+56.14 runbooks/rb-zylos-integracoes.md
+56.15 runbooks/rb-zylos-mapa-codigo.md
+56.16 runbooks/rb-zylos-retomada.md
+56.17 runbooks/rb-zylos-mapa-codigo.md
+57.1 runbooks/zylos-daemon.md
+57.2 runbooks/zylos-daemon.md
+57.3 runbooks/rb-zylos-retomada.md
+57.4 runbooks/zylos-daemon.md
+57.5 runbooks/rb-zylos-ganchos-modos.md
+57.6 runbooks/rb-zylos-chat.md
+57.7 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+57.8 runbooks/rb-zylos-memoria-semantica.md
+57.9 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+57.10 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+57.11 runbooks/rb-zylos-modelos-e-gasto.md
+57.12 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+57.13 runbooks/rb-zylos-avaliacao-juizes.md
+57.14 runbooks/rb-zylos-memoria-semantica.md
+57.15 runbooks/rb-zylos-porta-github.md
+57.16 runbooks/rb-zylos-checagens-ci.md
+58.1 runbooks/rb-zylos-executores-codigo.md
+58.2 runbooks/rb-zylos-risco-e-vazamento.md
+58.3 runbooks/rb-zylos-prs.md
+58.4 runbooks/rb-zylos-projetos.md
+58.5 runbooks/rb-zylos-terminais.md
+58.6 runbooks/rb-zylos-risco-e-vazamento.md
+58.7 runbooks/rb-zylos-risco-e-vazamento.md
+58.8 runbooks/rb-zylos-checagens-ci.md
+58.9 runbooks/rb-zylos-prs.md
+58.10 runbooks/rb-zylos-prs.md
+58.11 runbooks/rb-zylos-spec.md
+58.12 runbooks/rb-zylos-checagens-ci.md
+58.13 runbooks/rb-zylos-prs.md
+58.14 runbooks/rb-zylos-modelos-e-gasto.md
+58.15 runbooks/rb-zylos-skills.md
+59.1 runbooks/rb-zylos-checagens-ci.md
+59.2 runbooks/rb-zylos-checagens-ci.md
+59.3 runbooks/rb-zylos-verificacao-visual.md
+59.4 runbooks/rb-zylos-checagens-ci.md
+59.5 runbooks/rb-zylos-terminais.md
+59.6 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
+59.7 runbooks/rb-zylos-mods.md
+59.8 runbooks/rb-zylos-assimilador.md
+59.9 runbooks/rb-zylos-assimilador.md
+59.10 runbooks/rb-zylos-desktop-app.md
+59.11 runbooks/rb-zylos-mcp-cliente.md
+60.1 runbooks/rb-zylos-spec.md
+60.2 runbooks/rb-zylos-spec.md
+60.3 runbooks/rb-zylos-spec.md
+60.4 runbooks/rb-zylos-spec.md
+60.5 runbooks/rb-zylos-skills.md
+60.6 runbooks/rb-zylos-agentes-externos.md
+60.7 runbooks/rb-zylos-spec.md
+60.8 runbooks/rb-zylos-skills.md
+60.9 runbooks/rb-zylos-skills.md
+60.10 runbooks/rb-zylos-skills.md
+60.11 runbooks/rb-zylos-fluxos.md
+60.12 runbooks/rb-zylos-ganchos-modos.md
+60.13 runbooks/rb-zylos-ganchos-modos.md
+60.14 runbooks/zylos-cli.md
+61.1 runbooks/rb-zylos-retomada.md
+61.2 runbooks/rb-zylos-retomada.md
+61.3 runbooks/rb-zylos-chat.md
+61.4 runbooks/rb-zylos-memoria-do-bot.md
+61.5 runbooks/rb-zylos-memoria-do-bot.md
+61.6 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+61.7 runbooks/rb-zylos-modelos-e-gasto.md
+61.8 runbooks/rb-zylos-chat.md
+61.9 runbooks/rb-zylos-integracoes.md
+61.10 runbooks/rb-zylos-integracoes.md
+61.11 runbooks/rb-zylos-verificacao-visual.md
+61.12 runbooks/rb-zylos-verificacao-visual.md
+61.13 runbooks/rb-zylos-checagens-ci.md
+61.14 runbooks/rb-zylos-sala-reuniao.md
+61.15 runbooks/rb-zylos-celular.md
+61.16 runbooks/rb-zylos-mcp-cliente.md
+62.1 runbooks/rb-zylos-relogio-vigia.md
+62.2 runbooks/rb-zylos-checagens-ci.md
+62.3 runbooks/rb-zylos-checagens-ci.md
+62.4 runbooks/rb-zylos-relogio-vigia.md
+62.5 runbooks/rb-zylos-chat.md
+62.6 runbooks/rb-zylos-chat.md
+62.7 runbooks/rb-zylos-rastreador.md
+62.8 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+62.9 runbooks/rb-zylos-verificacao-visual.md
+62.10 runbooks/rb-zylos-chat.md
+62.11 runbooks/rb-zylos-checagens-ci.md
+62.12 runbooks/zylos-daemon.md
+62.13 runbooks/zylos-gateway.md
+63.1 runbooks/rb-zylos-avaliacao-juizes.md
+63.2 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+63.3 runbooks/rb-zylos-modelos-e-gasto.md, playbooks/pb-escolher-modelo.md
+63.4 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
+63.5 runbooks/rb-zylos-bancada.md
+63.6 runbooks/rb-zylos-ganchos-modos.md, playbooks/pb-autonomia-do-agente.md
+63.7 runbooks/rb-zylos-avaliacao-juizes.md
+63.8 runbooks/rb-zylos-avaliacao-juizes.md, playbooks/pot-juizes-calibrar.md
+63.9 runbooks/rb-zylos-risco-e-vazamento.md
+63.10 runbooks/rb-zylos-risco-e-vazamento.md
+63.11 runbooks/zylos-gateway.md
+63.12 runbooks/rb-zylos-evolucao.md
+63.13 runbooks/rb-zylos-evolucao.md
+63.14 runbooks/rb-zylos-avaliacao-juizes.md
+63.15 runbooks/rb-zylos-relogio-vigia.md
+63.16 runbooks/rb-zylos-avaliacao-juizes.md
+63.17 runbooks/rb-zylos-avaliacao-juizes.md
+63.18 runbooks/rb-zylos-observabilidade.md
+63.19 runbooks/zylos-daemon.md
+63.20 runbooks/rb-zylos-mapa-codigo.md
+63.21 runbooks/rb-zylos-avaliacao-juizes.md
+63.22 runbooks/rb-zylos-retomada.md, playbooks/pop-conversa-parada.md
+63.23 runbooks/rb-zylos-chat.md
+63.24 runbooks/rb-zylos-cacador-noturno.md
+64.0 runbooks/rb-zylos-juridico.md
+64.1 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
+64.2 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
+64.3 runbooks/rb-zylos-prazos-e-processos.md
+64.4 runbooks/rb-zylos-prazos-e-processos.md
+64.5 runbooks/rb-zylos-prazos-e-processos.md
+64.6a runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md
+64.6b runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md
+64.7 runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md
+65.1 runbooks/zylos-daemon.md
+65.2 runbooks/zylos-daemon.md
+65.3 runbooks/rb-zylos-cacador-noturno.md
+65.4 runbooks/rb-zylos-modelos-e-gasto.md
+65.5 runbooks/zylos-gateway.md
+65.6 runbooks/rb-zylos-projetos.md
+65.7 runbooks/rb-zylos-chat.md
+65.8 runbooks/rb-zylos-risco-e-vazamento.md
+65.9 runbooks/rb-zylos-cacador-noturno.md
+65.10 runbooks/rb-zylos-avaliacao-juizes.md, playbooks/pot-juizes-calibrar.md
+65.11 runbooks/rb-zylos-verificacao-visual.md
+65.12 runbooks/rb-zylos-controle-computador.md
+65.13 runbooks/rb-zylos-integracoes.md
+65.14 runbooks/rb-zylos-integracoes.md
+65.15 runbooks/rb-zylos-integracoes.md
+65.16 runbooks/rb-zylos-mapa-codigo.md
+65.17 runbooks/rb-zylos-integracoes.md
+65.18 runbooks/rb-zylos-chat.md
+65.19 runbooks/rb-zylos-skills.md
+65.20 runbooks/rb-zylos-mcp-cliente.md
+65.21 runbooks/rb-zylos-verificacao-visual.md
+66.1 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
+66.2 runbooks/rb-zylos-prazos-e-processos.md
+66.3 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
+66.4 runbooks/rb-zylos-prazos-e-processos.md
+66.5 runbooks/rb-zylos-documentos.md
+66.6 runbooks/rb-zylos-memoria-semantica.md
+66.7 runbooks/rb-zylos-prazos-e-processos.md
+66.8 runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md
+66.9 runbooks/rb-zylos-juridico.md
+66.10 runbooks/rb-zylos-juridico.md
+66.11 runbooks/rb-zylos-prazos-e-processos.md
+66.12 runbooks/rb-zylos-prazos-e-processos.md
+66.13 runbooks/rb-zylos-prazos-e-processos.md
+66.14 runbooks/rb-zylos-prazos-e-processos.md
+66.15 runbooks/rb-zylos-juridico.md
+66.16 runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md
+67.1 runbooks/rb-zylos-controle-computador.md
+67.2 runbooks/rb-zylos-controle-computador.md
+67.3 runbooks/rb-zylos-controle-computador.md
+67.4 runbooks/rb-zylos-controle-computador.md
+67.5 runbooks/rb-zylos-controle-computador.md
+67.6 runbooks/rb-zylos-controle-computador.md
+67.7 runbooks/rb-zylos-controle-computador.md
+67.8 runbooks/rb-zylos-controle-computador.md
+67.9 runbooks/rb-zylos-controle-computador.md
+67.10 runbooks/rb-zylos-controle-computador.md
+67.11 runbooks/rb-zylos-controle-computador.md
+67.12 runbooks/rb-zylos-controle-computador.md
+68.1 runbooks/rb-zylos-motor-local.md, playbooks/pot-motor-local-medir.md
+75.1 runbooks/rb-zylos-retomada.md
+C0 runbooks/rb-zylos-chat.md
+C2 runbooks/rb-zylos-chat.md
+C9 runbooks/rb-zylos-chat.md
+C11 runbooks/rb-zylos-chat.md
+C14 runbooks/rb-zylos-chat.md
+C16 runbooks/rb-zylos-chat.md
+C18 runbooks/rb-zylos-chat.md
+C20 runbooks/rb-zylos-chat.md
+C22 runbooks/rb-zylos-chat.md
+47.11 runbooks/rb-zylos-integracoes.md, playbooks/pop-planilha.md
+77.1 runbooks/rb-zylos-decisor.md
+77.2 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-modelos-e-gasto.md
+77.3 runbooks/rb-zylos-decisor.md, runbooks/rb-zylos-memoria-do-bot.md
+77.4 runbooks/rb-zylos-decisor.md
+78.1 runbooks/rb-zylos-prazos-e-processos.md
+78.2 runbooks/rb-zylos-prazos-e-processos.md
+78.3 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md, playbooks/pb-uso-juridico.md
+78.4 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
+78.5 runbooks/rb-zylos-agentes-externos.md
+78.6 runbooks/rb-zylos-verificacao-visual.md
+78.7 runbooks/rb-zylos-executores-codigo.md
+78.8 runbooks/rb-zylos-prs.md
+78.9 runbooks/rb-zylos-skills.md
+78.10 runbooks/rb-zylos-sala-reuniao.md, runbooks/rb-zylos-celular.md
+78.11 runbooks/rb-zylos-memoria-semantica.md
+78.13 runbooks/rb-zylos-fluxos.md, playbooks/pop-fluxo-falhou.md
+78.14 runbooks/rb-zylos-verificacao-visual.md
+78.15 runbooks/rb-zylos-skills.md
+79.1 runbooks/rb-zylos-prs.md
+79.2 runbooks/rb-zylos-prs.md
+79.3 runbooks/rb-zylos-retomada.md
+79.4 runbooks/rb-zylos-provado.md
+79.5 runbooks/rb-zylos-projetos.md
+79.6 runbooks/rb-zylos-observabilidade.md
+79.7 runbooks/rb-zylos-projetos.md
+79.8 runbooks/rb-zylos-desktop-app.md
+79.9 runbooks/rb-zylos-memoria-do-bot.md
+80.1 runbooks/rb-zylos-contexto.md, playbooks/pot-economia-de-contexto.md
+81.1 runbooks/rb-zylos-motor-local.md
+81.2 runbooks/rb-zylos-bancada.md
+81.3 runbooks/rb-zylos-chat.md
+82.1 runbooks/rb-zylos-prazos-e-processos.md, playbooks/pop-prazo-conferir.md
+82.2 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
+82.3 runbooks/rb-zylos-juridico.md, runbooks/rb-zylos-avaliacao-juizes.md
+82.4 runbooks/rb-zylos-juridico.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
+82.5 - # Refatoração interna de estado de fatos em case.rs.
+82.6 runbooks/rb-zylos-juridico.md, runbooks/rb-zylos-documentos.md, playbooks/pop-peca-conferir.md, playbooks/pb-uso-juridico.md
+82.7 runbooks/rb-zylos-juridico.md, runbooks/rb-zylos-mcp-cliente.md
+82.8 runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md
+82.9 runbooks/rb-zylos-documentos.md, runbooks/rb-zylos-juridico.md
+82.10 runbooks/rb-zylos-prazos-e-processos.md, runbooks/rb-zylos-juridico.md
+83.1 runbooks/rb-zylos-contratos-word.md, playbooks/pop-contrato-revisar.md
+83.2 runbooks/rb-zylos-contratos-word.md, playbooks/pop-contrato-revisar.md
+83.3 runbooks/rb-zylos-contratos-word.md
+83.4 runbooks/rb-zylos-contratos-word.md, playbooks/pop-contrato-revisar.md
+83.5 runbooks/rb-zylos-contratos-word.md, runbooks/rb-zylos-juridico.md
+83.6 runbooks/rb-zylos-contratos-word.md, runbooks/rb-zylos-juridico.md
+83.7 runbooks/rb-zylos-contratos-word.md, runbooks/rb-zylos-juridico.md
+F39.9 runbooks/rb-zylos-prs.md
+F39.10 runbooks/rb-zylos-prs.md
+F39.17 runbooks/rb-zylos-contexto.md
+F39.18 runbooks/rb-zylos-contexto.md
+F39.24 runbooks/rb-zylos-contexto.md
+F39.25 runbooks/rb-zylos-contexto.md
+C4 runbooks/rb-zylos-contexto.md
+C5 runbooks/rb-zylos-contexto.md
+F39.28 runbooks/rb-zylos-checagens-ci.md
+C7 runbooks/rb-zylos-checagens-ci.md
+C8 runbooks/rb-zylos-checagens-ci.md
+F39.30 runbooks/zylos-cli.md
+F39.39 runbooks/rb-zylos-modelos-e-gasto.md
+F39.40 runbooks/rb-zylos-modelos-e-gasto.md
+F39.45 runbooks/rb-zylos-observabilidade.md
+F39.46 runbooks/rb-zylos-observabilidade.md
+F39.58 runbooks/rb-zylos-risco-e-vazamento.md
+F39.59 runbooks/rb-zylos-risco-e-vazamento.md
+F39.72 runbooks/rb-zylos-mapa-codigo.md
+F39.75 runbooks/rb-zylos-mapa-codigo.md
+F39.77 runbooks/rb-zylos-retomada.md
+F39.79 runbooks/rb-zylos-retomada.md
+F39.93 runbooks/rb-zylos-multimodal.md
+F39.96 runbooks/rb-zylos-multimodal.md
+F39.98 runbooks/rb-zylos-rastreador.md
+F39.99 runbooks/rb-zylos-rastreador.md
+F39.101 runbooks/rb-zylos-rastreador.md
+F39.100 runbooks/rb-zylos-verificacao-visual.md
+F39.102 runbooks/rb-zylos-verificacao-visual.md
+C1 runbooks/rb-zylos-provado.md
+C6 runbooks/rb-zylos-provado.md
+C3 runbooks/rb-zylos-avaliacao-juizes.md
+C15 runbooks/rb-zylos-avaliacao-juizes.md
+C12 runbooks/rb-zylos-egress.md
+C13 runbooks/rb-zylos-egress.md
+
+# Itens de pedidos ainda abertos em 2026-12-25
+71.1 pendente # código no PR #532; o documento sai no pedido seguinte
+71.2 pendente # código no PR #532; o documento sai no pedido seguinte
+71.3 pendente # código no PR #532; o documento sai no pedido seguinte
+71.4 pendente # código no PR #532; o documento sai no pedido seguinte
+71.7 pendente # código no PR #532; o documento sai no pedido seguinte
+71.8 pendente # código no PR #532; o documento sai no pedido seguinte
+71.9 pendente # código no PR #532; o documento sai no pedido seguinte
+71.11 pendente # código no PR #532; o documento sai no pedido seguinte
+71.19 pendente # código no PR #532; o documento sai no pedido seguinte
+71.13 pendente # código no PR #532; o documento sai no pedido seguinte
+71.14 pendente # código no PR #532; o documento sai no pedido seguinte
+71.16 pendente # código no PR #532; o documento sai no pedido seguinte
+71.43 pendente # código no PR #532; o documento sai no pedido seguinte
+71.20 pendente # código no PR #532; o documento sai no pedido seguinte
+71.21 pendente # código no PR #532; o documento sai no pedido seguinte
+71.44 pendente # código no PR #532; o documento sai no pedido seguinte
+71.45 pendente # código no PR #532; o documento sai no pedido seguinte
+71.22 pendente # código no PR #532; o documento sai no pedido seguinte
+71.24 pendente # código no PR #532; o documento sai no pedido seguinte
+71.25 pendente # código no PR #532; o documento sai no pedido seguinte
+71.27 pendente # código no PR #532; o documento sai no pedido seguinte
+71.28 pendente # código no PR #532; o documento sai no pedido seguinte
+71.30 pendente # código no PR #532; o documento sai no pedido seguinte
+71.31 pendente # código no PR #532; o documento sai no pedido seguinte
+71.33 pendente # código no PR #532; o documento sai no pedido seguinte
+71.39 pendente # código no PR #532; o documento sai no pedido seguinte
+71.35 pendente # código no PR #532; o documento sai no pedido seguinte
+71.36 pendente # código no PR #532; o documento sai no pedido seguinte
+71.38 pendente # código no PR #532; o documento sai no pedido seguinte
+71.40 pendente # código no PR #532; o documento sai no pedido seguinte
+71.42 pendente # código no PR #532; o documento sai no pedido seguinte
+71.12 pendente # código no PR #532; o documento sai no pedido seguinte
+70.1 pendente # código no PR #533; o documento sai no pedido seguinte
+70.2 pendente # código no PR #533; o documento sai no pedido seguinte
+70.3 pendente # código no PR #533; o documento sai no pedido seguinte
+70.4 pendente # código no PR #533; o documento sai no pedido seguinte
+70.5 pendente # código no PR #533; o documento sai no pedido seguinte
+70.6 pendente # código no PR #533; o documento sai no pedido seguinte
+70.7 pendente # código no PR #533; o documento sai no pedido seguinte
+70.8 pendente # código no PR #533; o documento sai no pedido seguinte
+70.9 pendente # código no PR #533; o documento sai no pedido seguinte
+70.10 pendente # código no PR #533; o documento sai no pedido seguinte
+70.11 pendente # código no PR #533; o documento sai no pedido seguinte
+70.12 pendente # código no PR #533; o documento sai no pedido seguinte
+74.1 pendente # código no PR #534; o documento sai no pedido seguinte
+74.2 pendente # código no PR #534; o documento sai no pedido seguinte
+74.3 pendente # código no PR #534; o documento sai no pedido seguinte
+74.4 pendente # código no PR #534; o documento sai no pedido seguinte
+74.5 pendente # código no PR #534; o documento sai no pedido seguinte
+74.6 pendente # código no PR #534; o documento sai no pedido seguinte
+74.7 pendente # código no PR #534; o documento sai no pedido seguinte
+74.8 pendente # código no PR #534; o documento sai no pedido seguinte
+74.9 pendente # código no PR #534; o documento sai no pedido seguinte
+74.10 pendente # código no PR #534; o documento sai no pedido seguinte
+74.11 pendente # código no PR #534; o documento sai no pedido seguinte
+74.12 pendente # código no PR #534; o documento sai no pedido seguinte
+76.1 pendente # código no PR #535; o documento sai no pedido seguinte
+76.2 pendente # código no PR #535; o documento sai no pedido seguinte
+76.3 pendente # código no PR #535; o documento sai no pedido seguinte
+76.4 pendente # código no PR #535; o documento sai no pedido seguinte
+76.5 pendente # código no PR #535; o documento sai no pedido seguinte
+76.6 pendente # código no PR #535; o documento sai no pedido seguinte
+76.7 pendente # código no PR #535; o documento sai no pedido seguinte
+76.8 pendente # código no PR #535; o documento sai no pedido seguinte
+76.9 pendente # código no PR #535; o documento sai no pedido seguinte
+76.10 pendente # código no PR #535; o documento sai no pedido seguinte
+73.1 pendente # código no PR #538; o documento sai no pedido seguinte
+73.2 pendente # código no PR #538; o documento sai no pedido seguinte
+73.3 pendente # código no PR #538; o documento sai no pedido seguinte
+73.4 pendente # código no PR #538; o documento sai no pedido seguinte
+73.5 pendente # código no PR #538; o documento sai no pedido seguinte
+73.6 pendente # código no PR #538; o documento sai no pedido seguinte
+73.7 pendente # código no PR #538; o documento sai no pedido seguinte
+73.8 pendente # código no PR #538; o documento sai no pedido seguinte
+73.9 pendente # código no PR #538; o documento sai no pedido seguinte
+73.11 pendente # código no PR #538; o documento sai no pedido seguinte
+73.12 pendente # código no PR #538; o documento sai no pedido seguinte
+73.13 pendente # código no PR #538; o documento sai no pedido seguinte
+72.1 pendente # código no PR #541; o documento sai no pedido seguinte
+72.2 pendente # código no PR #541; o documento sai no pedido seguinte
+72.3 pendente # código no PR #541; o documento sai no pedido seguinte
+72.4 pendente # código no PR #541; o documento sai no pedido seguinte
+72.5 pendente # código no PR #541; o documento sai no pedido seguinte
+72.6 pendente # código no PR #541; o documento sai no pedido seguinte
+72.7 pendente # código no PR #541; o documento sai no pedido seguinte
+72.8 pendente # código no PR #541; o documento sai no pedido seguinte
+72.9 pendente # código no PR #541; o documento sai no pedido seguinte
+72.10 pendente # código no PR #541; o documento sai no pedido seguinte
+72.11 pendente # código no PR #541; o documento sai no pedido seguinte
+72.12 pendente # código no PR #541; o documento sai no pedido seguinte
+72.13 pendente # código no PR #541; o documento sai no pedido seguinte
+72.14 pendente # código no PR #541; o documento sai no pedido seguinte
+71.5 pendente # código no PR #542; o documento sai no pedido seguinte
+71.6 pendente # código no PR #542; o documento sai no pedido seguinte
+71.10 pendente # código no PR #542; o documento sai no pedido seguinte
+71.15 pendente # código no PR #542; o documento sai no pedido seguinte
+71.17 pendente # código no PR #542; o documento sai no pedido seguinte
+71.18 pendente # código no PR #542; o documento sai no pedido seguinte
+71.23 pendente # código no PR #542; o documento sai no pedido seguinte
+71.26 pendente # código no PR #542; o documento sai no pedido seguinte
+71.29 pendente # código no PR #542; o documento sai no pedido seguinte
+71.32 pendente # código no PR #542; o documento sai no pedido seguinte
+71.34 pendente # código no PR #542; o documento sai no pedido seguinte
+71.37 pendente # código no PR #542; o documento sai no pedido seguinte
+71.41 pendente # código no PR #542; o documento sai no pedido seguinte
+75.2 pendente # código no PR #542; o documento sai no pedido seguinte
+75.3 pendente # código no PR #542; o documento sai no pedido seguinte
+75.4 pendente # código no PR #542; o documento sai no pedido seguinte
+75.5 pendente # código no PR #542; o documento sai no pedido seguinte
+75.6 pendente # código no PR #542; o documento sai no pedido seguinte
+75.7 pendente # código no PR #542; o documento sai no pedido seguinte
+75.8 pendente # código no PR #542; o documento sai no pedido seguinte
+75.9 pendente # código no PR #542; o documento sai no pedido seguinte
+75.10 pendente # código no PR #542; o documento sai no pedido seguinte
+75.11 pendente # código no PR #542; o documento sai no pedido seguinte
+75.12 pendente # código no PR #542; o documento sai no pedido seguinte
+75.13 pendente # código no PR #542; o documento sai no pedido seguinte
+75.14 pendente # código no PR #542; o documento sai no pedido seguinte
+75.15 pendente # código no PR #542; o documento sai no pedido seguinte
+75.16 pendente # código no PR #542; o documento sai no pedido seguinte
+75.17 pendente # código no PR #542; o documento sai no pedido seguinte
+79.10 pendente # código no PR #542; o documento sai no pedido seguinte
+79.11 pendente # código no PR #542; o documento sai no pedido seguinte
+79.12 pendente # código no PR #542; o documento sai no pedido seguinte
+79.13 pendente # código no PR #542; o documento sai no pedido seguinte
+79.14 pendente # código no PR #542; o documento sai no pedido seguinte
+79.15 pendente # código no PR #542; o documento sai no pedido seguinte
+79.16 pendente # código no PR #542; o documento sai no pedido seguinte
+79.17 pendente # código no PR #542; o documento sai no pedido seguinte

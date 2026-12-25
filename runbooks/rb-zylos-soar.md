@@ -117,3 +117,67 @@ curl -s localhost:3000/api/v1/evidence/verificar | jq .   # cadeia do livro ínt
 | Incidente sem execuções | Nenhum filtro casou | Veja o filtro em `/soar/playbooks`; teste em `POST /soar/events` |
 | Execução falhou em `soar.revogar_segredo` | Sem `humano` aprovado antes, ou nome fora do cofre | Corrija o fluxo; revogue à mão em `/cofre` |
 | Nada chega no Telegram | Variáveis do Telegram ausentes | Configure e repita pelo painel SOAR → Testar |
+
+## Complemento de 2026-12-25: incidentes SOAR
+
+### Como usar (passo a passo simples)
+
+1. Crie a origem no painel SOAR ou pela API `POST /soar/origens`.
+2. Guarde o segredo que aparece uma vez só. Ele fica no cofre do tenant.
+3. Aponte o remetente para `POST /soar/webhook/:origem`.
+4. Envie a assinatura HMAC-SHA256 do corpo no cabeçalho `X-Zylos-Assinatura: sha256=<hex>`.
+5. O GitHub pode usar `X-Hub-Signature-256` no lugar.
+6. O gateway cria o incidente e roda os fluxos que casam com o filtro.
+7. Veja o resultado no painel SOAR, em execuções e evidências.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli soar list-playbooks` | Listaos fluxos com gatilho `incidente` |
+| `zylos-cli soar submit-event <EVENT_PATH>` | Envia um evento SOAR de um arquivo JSON ou YAML |
+
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_SOAR_DIR` | Pasta onde ficam os incidentes do SOAR (lida ao iniciar o gateway) |
+| `ZYLOS_GITHUB_API` | Troca a base da API do GitHub |
+| `ZYLOS_TELEGRAM_TOKEN` | Token do Telegram da instalação |
+| `ZYLOS_TELEGRAM_BOT` | Nome do bot do Telegram |
+| `ZYLOS_TELEGRAM_CHATS` | Chats permitidos para `soar.avisar` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Webhook devolve 404 | Origem não criada neste tenant, ou tenant sem cofre | Crie a origem e confira `?tenant=` |
+| Webhook devolve 401 | Assinatura errada ou segredo trocado | Recrie a origem e atualize o segredo no remetente |
+| Webhook devolve 429 | Mais de 30 incidentes por minuto | Agrupe os alertas no remetente |
+| Resposta com `repetido: true` | Mesmo `(origem, categoria, título, ativos)` há menos de 10 min | Nada a fazer: o primeiro já rodou |
+| Incidente sem execuções | Nenhum filtro casou | Veja o filtro em `/soar/playbooks` |
+| Execução falhou em `soar.revogar_segredo` | Sem `humano` ancestral aprovado antes | Corrija o fluxo ou revogue à mão em `/cofre` |
+| Nada chega no Telegram | Variáveis do Telegram ausentes | Configure e repita pelo painel SOAR (se repetir em menos de 10 min, a resposta vem com `repetido: true`) |
+
+### Limites e riscos
+
+- O corpo do webhook tem no máximo 256 KiB. Acima disso, devolve `413`.
+- O mesmo incidente em 10 min não roda de novo.
+- O limite é de 30 incidentes novos por minuto por tenant.
+- As origens `egress` e `sentinela` são só do gateway.
+- O nome da origem usa só `a-z`, `0-9` e `_`.
+- `soar.avisar` só funciona no tenant `local` e o `chat` tem de estar em `ZYLOS_TELEGRAM_CHATS`.
+- `soar.revogar_segredo` exige um `humano` ancestral aprovado antes no mesmo fluxo.
+- `soar.abrir_issue` exige `humano` aprovado ou `"sem_aprovacao": true`.
+- Texto que sai passa pelo egress. Segredos do cofre são barrados.
+- A condição tem limite de 2.000 caracteres e 40 níveis de profundidade.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real (o 34.5 é 🟡; os 21.x são ✅).
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 21.1 | Avaliador de condições | `crates/zylos-fluxos/src/expressao.rs` |
+| 21.2 | Webhook ligado ao executor | `POST /soar/webhook/:origem` |
+| 21.3 | Passos que chamam o agente | `soar.avisar`, `soar.revogar_segredo`, `soar.abrir_issue` |
+| 21.4 | Avaliar fundir com Fluxos | playbook = fluxo com gatilho `incidente` (ADR-063); gateway não carrega mais o motor do `zylos-soar` |
+| 21.5 | Chave de auditoria no cofre | Sai `[soar] audit_key` e o `AuditTrail` com chave fixa; trilha no livro de evidências |
+| 21.6 | Painel com dados reais | `soar_dashboard.rs` |
+| 21.7 | Playbooks de exemplo | `playbooks/soar/` |
+| 34.5 | Investigador de CI vermelho | 🟡 `apps/zylos-gateway/src/ci_repair.rs` (veio do `zylos-soar`) |

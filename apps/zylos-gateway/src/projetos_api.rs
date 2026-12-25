@@ -1531,6 +1531,8 @@ async fn get_assunto(
 struct TextoMemoria {
     texto: String,
     /// A versão que quem grava leu (75.9); `nova` = o assunto ainda não existe.
+    /// Sem versão (ausente ou vazia) só cria: gravar por cima de outro texto
+    /// exige ter lido antes.
     versao: Option<String>,
 }
 
@@ -1543,16 +1545,25 @@ async fn put_assunto(
     if !quem.pode_executar() {
         return sem_permissao("gravar a memória dos projetos");
     }
-    let esperada = Esperada::de_texto(p.versao.as_deref());
+    let versao_lida = p.versao.as_deref().filter(|v| !v.trim().is_empty());
+    let sem_versao = versao_lida.is_none();
+    let esperada = Esperada::de_texto(versao_lida.or(Some("nova")));
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
-        loja.gravar_memoria_se(&nome, &assunto, &p.texto, &esperada)
-            .map_err(|e| {
-                let (status, tipo) = match e {
-                    ErroEscrita::Conflito { .. } => (StatusCode::CONFLICT, "memoria-conflito"),
-                    _ => (StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida"),
-                };
-                erro(status, tipo, e.to_string())
-            })
+        let gravado = match loja.gravar_memoria_se(&nome, &assunto, &p.texto, &esperada) {
+            Err(ErroEscrita::Conflito { atual: Some(atual) })
+                if sem_versao && atual.trim() == p.texto.trim() =>
+            {
+                Ok(versao::de(&atual))
+            }
+            r => r,
+        };
+        gravado.map_err(|e| {
+            let (status, tipo) = match e {
+                ErroEscrita::Conflito { .. } => (StatusCode::CONFLICT, "memoria-conflito"),
+                _ => (StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida"),
+            };
+            erro(status, tipo, e.to_string())
+        })
     });
     match r {
         Ok(v) => ok(json!({"assunto": assunto, "gravado": true, "versao": v})),

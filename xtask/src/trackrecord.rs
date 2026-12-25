@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use crate::documentos_por_item::Item;
 use anyhow::{bail, Context, Result};
 
 /// Regra que uma linha (ou o resumo) quebrou.
@@ -262,6 +263,49 @@ type Tarefas = (
     BTreeMap<String, Contagem>,
     Vec<(String, usize)>,
 );
+
+/// Os itens das tabelas de tarefas, para `documentos_por_item`: `com_codigo` é ✅, 🟡, 🔵 ou ❌.
+pub(crate) fn itens(texto: &str) -> Vec<Item> {
+    let linhas: Vec<&str> = texto.lines().collect();
+    let (_, _, fechadas) = ler_tarefas(&linhas);
+    let mut itens = Vec::new();
+    let (mut dentro, mut fechada) = (false, false);
+    let mut cabecalho: Option<Vec<String>> = None;
+    for (i, linha) in linhas.iter().enumerate() {
+        if linha.starts_with("## ") {
+            dentro = linha.starts_with("## Tarefas por fase");
+        } else if linha.starts_with("### ") {
+            fechada = fechadas.iter().any(|(_, l)| *l == i + 1);
+        }
+        if !dentro || !linha.starts_with('|') {
+            cabecalho = None;
+            continue;
+        }
+        let cel = celulas(linha);
+        if separadora(&cel) {
+            continue;
+        }
+        let Some(cab) = &cabecalho else {
+            cabecalho = Some(cel);
+            continue;
+        };
+        let Some(status) = cab.iter().position(|c| c == "Status") else {
+            continue;
+        };
+        if let (Some(id), Some(st)) = (cel.first(), cel.get(status)) {
+            // Uma linha pode trazer mais de um item (`F39.45 + F39.46`, `C4, C5`) ou só uma
+            // parte dele (`37.3 (tela)`).
+            for id in id.split(['+', ',']) {
+                itens.push(Item {
+                    id: id.split('(').next().unwrap_or(id).trim().to_string(),
+                    com_codigo: matches!(simbolo(st), "✅" | "🟡" | "🔵" | "❌"),
+                    fase_fechada: fechada,
+                });
+            }
+        }
+    }
+    itens
+}
 
 /// Lê as tabelas de tarefas (entre `## Tarefas por fase` e `## Log`).
 fn ler_tarefas(linhas: &[&str]) -> Tarefas {
@@ -715,6 +759,26 @@ mod testes {
 
 ## Log
 ";
+
+    #[test]
+    fn linha_com_varios_itens_vira_um_item_por_id() {
+        let texto = BOM
+            .replace("| 1.1 | Um", "| F1.1 + F1.4 | Um")
+            .replace("| 1.2 | Dois", "| C4, C5 | Dois")
+            .replace("| 1.3 | Três", "| 1.3 (tela) | Três");
+        let ids: Vec<_> = itens(&texto)
+            .into_iter()
+            .map(|i| (i.id, i.com_codigo))
+            .collect();
+        let esperado = [
+            ("F1.1", true),
+            ("F1.4", true),
+            ("C4", true),
+            ("C5", true),
+            ("1.3", false),
+        ];
+        assert_eq!(ids, esperado.map(|(id, c)| (id.to_string(), c)));
+    }
 
     fn regras(texto: &str) -> Vec<Regra> {
         conferir(texto, &BTreeSet::new())

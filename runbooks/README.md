@@ -1,6 +1,6 @@
 # 📚 Runbooks — Zylos-Next
 
-**Última Atualização:** 15 de dezembro de 2026
+**Última Atualização:** 25 de dezembro de 2026
 **Cobertura:** Fase 0 → Fase 7, mais o Plano 100% (F14–F22, F27A)
 **Estrutura:** 3 níveis por runbook (Senior / Pleno / Júnior)
 
@@ -60,6 +60,38 @@ O zylos-next é um sistema de agentes de IA em Rust, de uso pessoal de UMA pesso
 Status de cada tarefa: [`docs/TRACKRECORD.md`](../docs/TRACKRECORD.md). Desenho: [`docs/PLANO-100.md`](../docs/PLANO-100.md).
 
 Marcados como desatualizados por fases mais novas (nota no topo do arquivo): `zylos-desktop.md`, `zylos-desktop-fase8.md`, `desktop-installer-build.md`, `fase7b-task-durability.md`, `fase7c-external-patterns.md`, `rb-zylos-approval.md` (aponta para o F15), `soar-incident-response.md` e `fase6-soar-orchestration.md` (F21).
+
+### Runbooks por assunto (F23 a F83, desde 2026-12-25)
+
+Cada item do plano aponta o documento dele em [`docs/deriva/documentos-por-item.txt`](../docs/deriva/documentos-por-item.txt), conferido por `cargo xtask documentos`.
+
+| Arquivo | Assunto |
+|---------|---------|
+| [`rb-zylos-chat.md`](./rb-zylos-chat.md) | conversa no cockpit e CLI: fila de orientações, editar/refazer, anexos, reações, não lidas, avisos, mensagens de erro ao usuário, resposta cortada |
+| [`rb-zylos-projetos.md`](./rb-zylos-projetos.md) | projetos com coordenador (Empresa), conversas, subagentes, tarefas, check-ins, pedidos à pessoa |
+| [`rb-zylos-modelos-e-gasto.md`](./rb-zylos-modelos-e-gasto.md) | provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento |
+| [`rb-zylos-contexto.md`](./rb-zylos-contexto.md) | janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens |
+| [`rb-zylos-retomada.md`](./rb-zylos-retomada.md) | checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz |
+| [`rb-zylos-fluxos.md`](./rb-zylos-fluxos.md) | fluxos, gatilhos, rotinas, etapas com contrato, execução em leque |
+| [`rb-zylos-spec.md`](./rb-zylos-spec.md) | especificar antes de programar, questionário, objetivo e plano |
+| [`rb-zylos-agentes-externos.md`](./rb-zylos-agentes-externos.md) | delegar a Claude/Codex, ACP nas duas direções, A2A, coordenação de agentes no mesmo repositório |
+| [`rb-zylos-integracoes.md`](./rb-zylos-integracoes.md) | HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores |
+| [`rb-zylos-mcp-cliente.md`](./rb-zylos-mcp-cliente.md) | usar servidores MCP de terceiros: instalar, aprovar, login, falhas |
+| [`rb-zylos-rastreador.md`](./rb-zylos-rastreador.md) | raspagem, rastreio, pesquisa na web, pesquisa profunda |
+| [`rb-zylos-mapa-codigo.md`](./rb-zylos-mapa-codigo.md) | mapa de código, LSP, revisão de código, modo programador, code mode |
+| [`rb-zylos-mods.md`](./rb-zylos-mods.md) | mods do zylos |
+| [`rb-zylos-skills.md`](./rb-zylos-skills.md) | skills: criar, instalar, quarentena, assinatura, varredura |
+| [`rb-zylos-contratos-word.md`](./rb-zylos-contratos-word.md) | contratos em Word, minutas, comparação |
+| [`rb-zylos-prazos-e-processos.md`](./rb-zylos-prazos-e-processos.md) | prazos, DJEN, processos, autos, sigilo, prescrição |
+| [`rb-zylos-sala-reuniao.md`](./rb-zylos-sala-reuniao.md) | sala de reunião própria, cifragem, visitantes |
+| [`rb-zylos-verificacao-visual.md`](./rb-zylos-verificacao-visual.md) | conferência visual de telas e do que foi entregue |
+| [`rb-zylos-memoria-do-bot.md`](./rb-zylos-memoria-do-bot.md) | memória, fatos, perfil, notas, sincronização |
+| [`rb-zylos-avaliacao-juizes.md`](./rb-zylos-avaliacao-juizes.md) | juízes, portão de regressão, bateria, experimentos, medição de harness |
+| [`rb-zylos-controle-computador.md`](./rb-zylos-controle-computador.md) | controle do mouse, teclado e tela do PC |
+| [`rb-zylos-cacador-noturno.md`](./rb-zylos-cacador-noturno.md) | caçador de falhas, laço noturno, zylos que melhora o próprio código |
+| [`rb-zylos-risco-e-vazamento.md`](./rb-zylos-risco-e-vazamento.md) | risco de comandos, repositório hostil, segredos, recibos de saída, injeção |
+| [`rb-zylos-motor-local.md`](./rb-zylos-motor-local.md) | modelo local e motor próprio, medições na placa |
+| [`rb-zylos-multimodal.md`](./rb-zylos-multimodal.md) | imagem, vídeo, voz, OCR, checagens de material |
 
 ### Runbooks Específicos de Task
 
@@ -128,8 +160,9 @@ Todo runbook segue exatamente esta estrutura (skill `runbook-builder`):
 | Runbooks de sprint | 3 |
 | Runbooks de crate/app | 8 |
 | Runbooks do plano 100% | 7 (F14–F22, F27A) |
+| Runbooks por assunto | 25 |
 | Runbooks de task | 1 |
-| **Total de runbooks** | **27** |
+| **Total neste índice** | **52** |
 | Apps documentados | 4 (`zylos-gateway`, `zylos-cli`, `zylos-daemon`, `zylos-cockpit`, via runbooks próprios e de fase) |
 | Níveis de profundidade | 3 (Senior/Pleno/Júnior) |
 | Total de testes cobertos | 280+ |
@@ -162,4 +195,4 @@ Componentes antes listados como stub estão implementados e testados:
 - ✅ `zylos-personalities` — taxonomia de divisões, estilos de comunicação, traços
 - ✅ `zylos-search-mcp` — fan-out paralelo, merge por score, dedupe por URL; provedores reais em `reais.rs` (SearXNG padrão em `http://127.0.0.1:8888`, configurado por `ZYLOS_BUSCA_PROVEDORES` e `ZYLOS_SEARXNG_URL`)
 
-Crates da workspace sem runbook dedicado ainda: `zylos-a2a`, `zylos-acp`, `zylos-assimilator`, `zylos-evolucao`, `zylos-grafo`, `zylos-rag` (coberto por `rb-zylos-memoria-semantica.md`), `zylos-vault`, `zylos-audit-log`, `zylos-evidence-ledger`, entre outros. A cobertura completa está na seção de índice de `crates/zylos-documentos` (`cargo xtask indice`).
+Quem confere a cobertura: `cargo xtask cobertura` (todo pacote tem documento; exceções em `docs/deriva/sem-runbook.txt`) e `cargo xtask documentos` (todo item do plano com código aponta o documento dele).

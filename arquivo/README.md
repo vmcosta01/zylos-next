@@ -55,6 +55,6 @@ para a F24.
 
 ## Ficaram no workspace sem dono, reservados
 
-Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-mobile` (25.3 e F29) e
-`zylos-visual-qa` (F39.102). O `zylos-hermes-adapter`, que também estava aqui, foi
+Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-mobile` (25.3 e F29).
+O `zylos-visual-qa` ganhou dono na F39.102: o `zylos-rastreador`. O `zylos-hermes-adapter`, que também estava aqui, foi
 apagado na F27.7: o perfil Hermes vive no servidor MCP do gateway.

@@ -226,12 +226,12 @@ mod testes {
 
     #[test]
     fn bom_e_crlf_no_arquivo_nao_viram_valor() {
-        let (_d, p) = arquivo(b"\xEF\xBB\xBFNVIDIA_API_KEY=nv-123\r\n");
+        let (_d, p) = arquivo(b"\xEF\xBB\xBFGROQ_API_KEY=gq-123\r\n");
         assert_eq!(
-            ler_chave(&p, "NVIDIA_API_KEY", &sem_ambiente)
+            ler_chave(&p, "GROQ_API_KEY", &sem_ambiente)
                 .unwrap()
                 .expor(),
-            "nv-123"
+            "gq-123"
         );
     }
 

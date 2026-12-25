@@ -22,6 +22,7 @@ Peças envolvidas:
 | Laço de melhoria | `crates/zylos-evolucao/src/laco.rs` | propõe, avalia, confere contabilidade, grava checkpoint para retomar |
 | Caçador noturno | `crates/zylos-evolucao/src/cacador.rs` | um modelo caça falhas, um juiz de outra família confirma |
 | Melhorias (backlog) | `crates/zylos-evolucao/src/melhorias.rs` | lista do que o zylos quer corrigir em si mesmo |
+| Falha que vira regra | `crates/zylos-evolucao/src/licoes.rs`, `regras_com_prova.rs` e `regras_vigor.rs` | grava a falha com prova, promove a que se repetiu, entrega a regra ao robô e aposenta a que não funcionou |
 | CLI | `apps/zylos-cli/src/evolucao.rs` | subcomandos `zylos evolucao ...` (alias `evoluir`) |
 | Rotas | gateway | `/evolucao/resumo`, `/evolucao/historico`, `/evolucao/propostas`, entre outras |
 
@@ -34,6 +35,8 @@ Peças envolvidas:
 **Anti-sorte (por que aceitar melhoria é difícil de propósito).** Um laço que tenta muitas variantes às vezes "ganha" por sorte. As defesas: fatia de casos selada que só se abre uma vez (com registro de quem abriu); ganho exigido cresce com `ganho_base · (1 + ln n)` para n variantes; os vizinhos do ajuste também têm de melhorar; ganho confirmado num segundo conjunto separado; bootstrap pareado de 1.000 reamostras (percentil 10); ganho precisa sobreviver ao custo de tokens ×1,5; melhora grande demais não é aceita, vai para auditoria. Liga com `ZYLOS_ANTI_SORTE=1`.
 
 **Isolamento.** O laço roda com lista de permissão de variáveis de ambiente (chaves de provedor e segredos do zylos são descartados) e tripwire de gabarito: texto que contém marcadores como `pass_rate` ou `rubrica` é recusado, para o proponente não ver o gabarito dos casos. Metade dos casos fica "separada" e nunca aparece como exemplo.
+
+**Falha repetida vira regra (63.12 e 63.13).** Quando uma execução do zylos termina (também as dos subagentes), cada comando que saiu com erro e cada teste vermelho viram uma ocorrência: causa (a linha do erro), artefato (código de saída ou nome do teste) e arquivo citado, conferido na pasta da execução. O porquê é escrito pelo modelo do próprio robô, numa chamada só e dentro do teto diário; se a conversa não mostra a causa, fica vazio. Com a mesma causa em 3 execuções dentro de 30 dias, todas com prova, porquê e arquivo, nasce a regra em `memoria/<tenant>/regras/`, pela mesma porta das outras mudanças: aparece no resumo do dia, dá para desfazer, e no nível 0 espera aprovação. A regra entra na mensagem de sistema dos robôs que cometeram aquela falha. Depois de 14 dias e 10 entregas, a que não diminuiu o erro vai para `arquivo/regras/`. Conversa temporária não grava nada, e a regra desfeita, rejeitada ou aposentada não volta sozinha.
 
 **Trade-offs aceitos.** Conhecimento é texto versionado em git (auditorável, revertível), não banco. Estado vivo (orçamento, contadores, propostas, heldout) fica fora do git em `~/.zylos/evolucao/`; o heldout fica fora de propósito, para não ser gravável. O git é chamado sincronamente (milissegundos), o que simplifica sem custar latência relevante.
 
@@ -83,6 +86,7 @@ Peças envolvidas:
 | "orçamento do dia esgotado" | teto de US$ 0,30 batido | esperar o dia virar; mudar teto é ação do piso, sempre pela pessoa |
 | proposta não aparece | ela foi barrada por veto parecido | `zylos evolucao propostas` mostra; vetos ficam em `~/.zylos/evolucao` |
 | laço pausado | checkpoint gravado (36.9) | retoma sozinho; `lacos --descartar <id>` se preferir recomeçar |
+| uma falha se repete e não vira regra | falta prova: a contagem em `descartes` de `GET /api/v1/analytics/regras` diz o que faltou (artefato, porquê, arquivo ou repetição) | ver as ocorrências em `~/.zylos/evolucao/regras/ocorrencias.jsonl`; `sem_porque` costuma ser teto do dia batido ou modelo fora do ar |
 | caçada não rodou | juiz da mesma família do caçador (regra O1) | escolher juiz de outra família em `ZYLOS_CACADOR_JUIZ` |
 | laço terminou com "contabilidade" | conferência contábil (36.6) falhou | nada da rodada vale; rodar de novo |
 
@@ -136,3 +140,62 @@ Cada passo diz o que fazer, o comando exato e o que se espera ver.
 - Runbook relacionado: [runbooks/rb-zylos-operacao-diaria.md](rb-zylos-operacao-diaria.md) (rotina diária geral) e [runbooks/rb-zylos-prs.md](rb-zylos-prs.md) (quando uma melhoria vira PR).
 - Playbook pai: [playbooks/skill-evolution-lifecycle.md](../playbooks/skill-evolution-lifecycle.md) (ciclo de vida das skills que a evolução escreve).
 - Índice: [runbooks/README.md](README.md). Documento listado em `docs/INDICE.md` (gerado por `cargo xtask indice`).
+
+## Complemento de 2026-12-25: aprendizado, autonomia e revisores
+
+### Como usar (passo a passo simples)
+4. Decida cada proposta: `zylos-cli evolucao aprovar <ID>` ou `zylos-cli evolucao rejeitar <ID>`.
+1. Abra a aba **Evolução** no cockpit, na área Conhecimento, ou use o terminal.
+2. Leia o resumo do dia: `zylos-cli evolucao resumo`.
+3. Veja as propostas pendentes: `zylos-cli evolucao propostas`.
+4. Decida cada proposta: `zylos-cli evolucao aprovar <ID>`ou `zylos-cli evolucao rejeitar <ID>`.
+5. Veja o histórico do conhecimento: `zylos-cli evolucao historico`.
+6. Se algo ficou ruim, volte atrás: `zylos-cli evolucao desfazer <COMMIT>` ou `zylos-cli evolucao desfazer --hoje`.
+7. Para ver as regras com prova, abra `GET /api/v1/analytics/regras` no gateway.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli evolucao resumo` | Resumo do dia: o que mudou sozinho, o que espera aprovação e gasto. |
+| `zylos-cli evolucao historico` | Últimos commits do conhecimento. |
+| `zylos-cli evolucao propostas` | Propostas pendentes primeiro. |
+| `zylos-cli evolucao aprovar <ID>` | Aplica uma proposta pendente. |
+| `zylos-cli evolucao rejeitar <ID>` | Rejeita uma proposta pendente. |
+| `zylos-cli evolucao desfazer <COMMIT>` | Desfaz um commit do conhecimento. |
+| `zylos-cli evolucao desfazer --hoje` | Desfaz tudo que mudou sozinho hoje. |
+
+| Rota | O que devolve |
+|---|---|
+| `GET /api/v1/evolucao/resumo` | Resumo do dia: o que mudou sozinho, gasto e teto. |
+| `GET /api/v1/evolucao/propostas` | Propostas pendentes para aprovar ou rejeitar. |
+| `GET /api/v1/evolucao/historico` | Últimos commits do conhecimento, com desfazer. |
+| `POST /api/v1/evolucao/desfazer` | Desfaz um commit, ou tudo que mudou sozinho hoje. |
+| `GET /api/v1/analytics/regras` | Regras só com prova, com o efeito de cada regra. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A evolução parou de chamar o modelo | O teto diário de US$ 0,30 foi atingido | Espere o dia virar. O gasto é conferido antes de cada chamada. |
+| Uma proposta não aparece | Ela foi barrada por veto parecido | Veja `zylos-cli evolucao propostas` e confira os vetos em `~/.zylos/evolucao`. |
+| Uma regra não virou regra | Faltou prova: artefato de falha, porquê escrito ou arquivo citado que existe | Aguarde mais ocorrências; a regra só entra com 3 vezes em 30 dias. |
+| Uma regra parece morta | O sinal ainda não tem tempo ou oportunidades suficientes | Aguarde: o julgamento pede 14 dias e 10 oportunidades. |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O nível 1 de autonomia só vale com o resumo diário: tudo que mudou sem pedido aparece no resumo, com o commit para desfazer.
+- O nível 2 sempre pede aprovação; o piso nunca passa sozinho.
+- O orçamento reserva o custo máximo antes de chamar o modelo e devolve a sobra depois; assim o gasto do dia não passa do teto.
+- Uma regra só vira regra com prova: artefato de falha, porquê escrito e arquivo citado que existe no repositório.
+- Uma regra só é declarada morta com tempo e oportunidades suficientes.
+- O código não oferece um comando para mudar o nível de autonomia.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 33.1 | Crate `zylos-evolucao` e repositório de conhecimento versionado, cada mudança um commit com evidência no ledger (F14) | `crates/zylos-evolucao/src/conhecimento.rs` |
+| 33.7 | Aba Evolução no cockpit e resumo diário | `apps/zylos-gateway/tests/evolucao_api.rs` |
+| 33.8 | Orçamento diário (US$ 0,30) e níveis de autonomia | `crates/zylos-evolucao/tests/evolucao.rs`, `vetos.rs` |
+| 63.12 | Regra nova só com prova e depois de repetir | `crates/zylos-evolucao/src/regras_com_prova.rs` |
+| 63.13 | Saber se a regra funcionou | `crates/zylos-evolucao/src/regras_com_prova.rs` |

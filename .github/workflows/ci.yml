@@ -150,9 +150,15 @@ jobs:
         run: cargo xtask manifesto
       - name: Conferir o catálogo de guardas (F58.8)
         run: cargo xtask guardas
-      - name: Conferir o TRACKRECORD (F59, 59.1)
-        # Aqui porque este job roda também em PR só de documentação.
+      # Estas quatro também são testes do xtask, mas o job de testes não roda em PR só de docs/.
+      - name: Conferir o TRACKRECORD (F59.1)
         run: cargo xtask trackrecord
+      - name: Conferir documento contra código (F33.16)
+        run: cargo xtask deriva
+      - name: Todo pacote tem documento de operação
+        run: cargo xtask cobertura
+      - name: Todo item com código tem documento de operação
+        run: cargo xtask documentos
 
   olhar:
     # F58.3: PR que mexe em superfície (regras de agente, CI, toolchain, .cargo, specs,

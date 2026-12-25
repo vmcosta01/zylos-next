@@ -74,15 +74,7 @@
 56.13 amarelo-sem-local-ou-aceite
 56.6 verde-sem-evidencia
 58.1 amarelo-sem-local-ou-aceite
-F13 fase-fechada-sem-prova
-F14 fase-fechada-sem-prova
-F15 fase-fechada-sem-prova
-F16 fase-fechada-sem-prova
-F18 fase-fechada-sem-prova
-F28 fase-fechada-sem-prova
-F36 fase-fechada-sem-prova
 F48 fase-fechada-sem-prova
-F39.100 + F39.102 amarelo-sem-local-ou-aceite
 F39.109 amarelo-sem-local-ou-aceite
 F39.2 amarelo-sem-local-ou-aceite
 F39.28 + F39.30 amarelo-sem-local-ou-aceite
@@ -97,6 +89,5 @@ F39.80 amarelo-sem-local-ou-aceite
 F39.81 amarelo-sem-local-ou-aceite
 F39.91 amarelo-sem-local-ou-aceite
 F39.93 + F39.96 amarelo-sem-local-ou-aceite
-F39.98 + F39.99 + F39.101 amarelo-sem-local-ou-aceite
 F40.11 amarelo-sem-local-ou-aceite
 F40.8 amarelo-sem-local-ou-aceite
