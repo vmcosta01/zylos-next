@@ -2,7 +2,7 @@
   "modelo": "claude-sonnet-5-5",
   "medido_em": "2026-12-25",
   "repeticoes": 3,
-  "como": "agente do workflow delegar, com o texto do sistema no começo do pedido",
-  "antes": "pedido antigo, mesmos casos: 4 de 120 erradas aprovadas, 1 de 123 certas reprovada",
-  "hash_pedido": "82f87cad9908b633eb61168e7490014b293bdba41d78c5cd1b9b76c6b773ce6f"
+  "como": "agente do workflow delegar, com o texto do sistema no começo do pedido; os passos foram gerados pelo mesmo modelo, um conjunto por repetição",
+  "antes": "pedido anterior à F71 (só PASSA ou FALHA), mesmos casos: 4 de 120 erradas aprovadas, 1 de 123 certas reprovada",
+  "hash_pedido": "a5bcebdebaadbbe551be6d3c7e78de6ac325accd54b53202ba09be7d5b57582d"
 }

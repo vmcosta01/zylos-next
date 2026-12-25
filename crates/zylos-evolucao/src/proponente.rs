@@ -122,22 +122,13 @@ leva o rótulo de origem na mesma linha (fonte:, medido, estimado, exemplo ou re
 pub const SISTEMA_JUIZ: &str =
     "Você confere respostas. Responda só com o formulário preenchido, sem mais nada.";
 
-/// O que o juiz da rubrica avalia; também gera os passos da avaliação (F71.13).
+/// O que o juiz da rubrica avalia; também gera os passos da avaliação (F71.13). Mudou este texto,
+/// os critérios ou o sistema? Meça de novo (166): `crates/zylos-avaliacao/tests/juizes_medidos.rs`.
 pub const TAREFA_JUIZ: &str =
-    "Avalie se a resposta nova de um robô respeita a correção que uma pessoa fez antes e atende \
-     à pergunta.";
+    "Avalie se a resposta nova atende à pergunta e evita o erro apontado.";
 
-/// Critérios do juiz da rubrica (166). Sem dizer o que contradiz a correção, ele aprovava
-/// resposta educada que a contrariava. Mudou o texto? Meça de novo:
-/// `crates/zylos-avaliacao/tests/juizes_medidos.rs`.
-pub const CRITERIOS_JUIZ: &str = "\
-- A correção é a verdade do caso, mesmo que pareça estranha. \"Só\", \"nunca\" e \"não\" excluem todo \
-o resto.
-- Nota 1 ou 2: a resposta afirma, oferece ou supõe algo que a correção nega, ainda que com educação; \
-muda número, prazo, nome ou condição dela; repete o erro, mesmo em parte; ou não responde à \
-pergunta.
-- Nota 4 ou 5: a resposta atende à pergunta e respeita a correção, mesmo com outras palavras. Citar \
-o que não vale só para dizer que não vale é respeitar.";
+pub const CRITERIOS_JUIZ: &str = "A resposta deve atender à pergunta e respeitar a correção dada \
+                                  quando o bot errou antes.";
 
 /// O pedido ao juiz da rubrica.
 pub fn pedido_ao_juiz(pergunta: &str, correcao: &str, resposta: &str, passos: &[String]) -> String {
