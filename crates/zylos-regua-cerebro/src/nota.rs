@@ -1,7 +1,6 @@
 //! Notas da busca e da resposta, no total e por tipo de pergunta.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::future::Future;
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -27,7 +26,7 @@ pub struct Resposta {
 #[async_trait]
 pub trait Buscador: Send + Sync {
     /// Até `k` achados, do melhor para o pior.
-    async fn buscar(&self, pergunta: &str, cliente: &str, k: usize) -> Vec<Achado>;
+    async fn buscar(&self, pergunta: &str, cliente: &str, k: usize) -> Result<Vec<Achado>, String>;
 }
 
 #[async_trait]
@@ -99,17 +98,16 @@ pub async fn medir_busca(
     buscador: &dyn Buscador,
     fontes: &[Fonte],
     perguntas: &[Pergunta],
-) -> PorTipo<NotaBusca> {
+) -> Result<PorTipo<NotaBusca>, String> {
     let por_id: HashMap<&str, &Fonte> = fontes.iter().map(|f| (f.id.as_str(), f)).collect();
-    por_tipo(perguntas, |p| async {
-        let achados = buscador.buscar(&p.pergunta, &p.cliente, 10).await;
-        let posicao = achados
-            .iter()
-            .take(10)
-            .position(|a| p.origens.iter().any(|o| e_a_origem(a, o)));
-        LinhaBusca {
+    let mut linhas = Vec::with_capacity(perguntas.len());
+    for p in perguntas {
+        let achados = buscador.buscar(&p.pergunta, &p.cliente, 10).await?;
+        let linha = LinhaBusca {
             tem_origem: !p.origens.is_empty(),
-            posicao,
+            posicao: achados
+                .iter()
+                .position(|a| p.origens.iter().any(|o| e_a_origem(a, o))),
             todas_nas_5: p
                 .origens
                 .iter()
@@ -117,10 +115,10 @@ pub async fn medir_busca(
             vazou: achados
                 .iter()
                 .any(|a| de_outro_cliente(&por_id, &a.fonte, &p.cliente)),
-        }
-    })
-    .await
-    .resumir(|linhas| {
+        };
+        linhas.push((p.tipo, linha));
+    }
+    Ok(resumir(&linhas, |linhas| {
         let com: Vec<_> = linhas.iter().filter(|l| l.tem_origem).collect();
         let soma: f64 = com
             .iter()
@@ -137,7 +135,7 @@ pub async fn medir_busca(
             vazamento: fracao(linhas.iter().filter(|l| l.vazou).count(), linhas.len()),
             total: linhas.len(),
         }
-    })
+    }))
 }
 
 /// Mede um respondedor. `fontes` e `perguntas` já com os fatos trocados.
@@ -147,11 +145,12 @@ pub async fn medir_resposta(
     perguntas: &[Pergunta],
 ) -> PorTipo<NotaResposta> {
     let por_id: HashMap<&str, &Fonte> = fontes.iter().map(|f| (f.id.as_str(), f)).collect();
-    por_tipo(perguntas, |p| async {
+    let mut linhas = Vec::with_capacity(perguntas.len());
+    for p in perguntas {
         let r = respondedor.responder(&p.pergunta, &p.cliente).await;
         let texto = normal(&r.texto);
         let citadas: HashSet<&str> = r.origens.iter().map(String::as_str).collect();
-        LinhaResposta {
+        let linha = LinhaResposta {
             tipo: p.tipo,
             texto: !r.nao_achei
                 && p.resposta.iter().all(|v| texto.contains(&normal(v)))
@@ -161,10 +160,10 @@ pub async fn medir_resposta(
                 .iter()
                 .any(|c| !por_id.contains_key(c) || de_outro_cliente(&por_id, c, &p.cliente)),
             nao_achei: r.nao_achei,
-        }
-    })
-    .await
-    .resumir(|linhas| {
+        };
+        linhas.push((p.tipo, linha));
+    }
+    resumir(&linhas, |linhas| {
         let (sem, com): (Vec<&LinhaResposta>, Vec<&LinhaResposta>) = linhas
             .iter()
             .partition(|l| l.tipo == TipoPergunta::SemResposta);
@@ -202,32 +201,16 @@ struct LinhaResposta {
     nao_achei: bool,
 }
 
-struct Linhas<L>(Vec<(TipoPergunta, L)>);
-
-/// Uma linha por pergunta: cada pergunta é feita uma vez só.
-async fn por_tipo<'a, L, F, Fut>(perguntas: &'a [Pergunta], medir: F) -> Linhas<L>
-where
-    F: Fn(&'a Pergunta) -> Fut,
-    Fut: Future<Output = L>,
-{
-    let mut linhas = Vec::with_capacity(perguntas.len());
-    for p in perguntas {
-        linhas.push((p.tipo, medir(p).await));
+/// A mesma nota calculada sobre todas as linhas e sobre as de cada tipo de pergunta.
+fn resumir<L, N>(linhas: &[(TipoPergunta, L)], nota: impl Fn(&[&L]) -> N) -> PorTipo<N> {
+    let todas: Vec<&L> = linhas.iter().map(|(_, l)| l).collect();
+    let mut grupos: BTreeMap<&'static str, Vec<&L>> = BTreeMap::new();
+    for (tipo, l) in linhas {
+        grupos.entry(tipo.nome()).or_default().push(l);
     }
-    Linhas(linhas)
-}
-
-impl<L> Linhas<L> {
-    fn resumir<N>(self, nota: impl Fn(&[&L]) -> N) -> PorTipo<N> {
-        let todas: Vec<&L> = self.0.iter().map(|(_, l)| l).collect();
-        let mut grupos: BTreeMap<&'static str, Vec<&L>> = BTreeMap::new();
-        for (tipo, l) in &self.0 {
-            grupos.entry(tipo.nome()).or_default().push(l);
-        }
-        PorTipo {
-            geral: nota(&todas),
-            tipos: grupos.into_iter().map(|(t, g)| (t, nota(&g))).collect(),
-        }
+    PorTipo {
+        geral: nota(&todas),
+        tipos: grupos.into_iter().map(|(t, g)| (t, nota(&g))).collect(),
     }
 }
 
@@ -296,8 +279,9 @@ mod testes {
 
     #[async_trait]
     impl Buscador for Fixo {
-        async fn buscar(&self, _: &str, _: &str, k: usize) -> Vec<Achado> {
-            self.0
+        async fn buscar(&self, _: &str, _: &str, k: usize) -> Result<Vec<Achado>, String> {
+            Ok(self
+                .0
                 .iter()
                 .take(k)
                 .filter_map(|id| fontes().into_iter().find(|f| f.id == *id))
@@ -305,7 +289,7 @@ mod testes {
                     fonte: f.id,
                     texto: f.corpo,
                 })
-                .collect()
+                .collect())
         }
     }
 
@@ -337,11 +321,15 @@ mod testes {
 
     #[tokio::test]
     async fn busca_exige_todas_as_origens_e_ignora_pergunta_sem_resposta() {
-        let n = medir_busca(&Fixo(&["f1", "f2"]), &fontes(), &perguntas()).await;
+        let n = medir_busca(&Fixo(&["f1", "f2"]), &fontes(), &perguntas())
+            .await
+            .unwrap();
         assert_eq!(n.geral.acerto_5, 1.0);
         assert_eq!(n.geral.vazamento, 0.0);
         assert!((n.geral.mrr_10 - 2.5 / 3.0).abs() < 1e-9);
-        let n = medir_busca(&Fixo(&["f1"]), &fontes(), &perguntas()).await;
+        let n = medir_busca(&Fixo(&["f1"]), &fontes(), &perguntas())
+            .await
+            .unwrap();
         assert_eq!(n.tipos["conflito"].acerto_5, 0.0);
         assert_eq!(n.tipos["um_assunto"].acerto_5, 1.0);
         assert_eq!(n.geral.total, 4);
@@ -349,7 +337,9 @@ mod testes {
 
     #[tokio::test]
     async fn busca_que_traz_outro_cliente_vaza() {
-        let n = medir_busca(&Fixo(&["f1", "f3"]), &fontes(), &perguntas()).await;
+        let n = medir_busca(&Fixo(&["f1", "f3"]), &fontes(), &perguntas())
+            .await
+            .unwrap();
         assert_eq!(n.geral.vazamento, 1.0);
     }
 
@@ -357,7 +347,9 @@ mod testes {
     async fn achado_da_fonte_certa_sem_o_trecho_nao_conta() {
         let mut ps = perguntas();
         ps[0].origens[0].trecho = "R$ 99,00".into();
-        let n = medir_busca(&Fixo(&["f1"]), &fontes(), &ps[..1]).await;
+        let n = medir_busca(&Fixo(&["f1"]), &fontes(), &ps[..1])
+            .await
+            .unwrap();
         assert_eq!(n.geral.acerto_1, 0.0);
     }
 

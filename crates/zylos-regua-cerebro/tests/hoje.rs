@@ -1,13 +1,11 @@
 //! O zylos de hoje, medido pela prova do 89.1.
 
-mod comum;
-
 use std::path::Path;
 use std::sync::Arc;
 
-use comum::{Crua, Documentos, Memoria};
 use zylos_rag::Hash;
 use zylos_regua_cerebro::base::{Base, Fonte, Origem, Pergunta, TipoFonte, TipoPergunta};
+use zylos_regua_cerebro::hoje::{Memoria, NoIndice};
 use zylos_regua_cerebro::nota::{medir_busca, NotaBusca, PorTipo};
 
 fn fonte(id: &str, tipo: TipoFonte, cliente: &str, corpo: &str) -> Fonte {
@@ -63,16 +61,22 @@ async fn cada_lugar_de_hoje_so_ve_o_seu() {
         pergunta("p2", "nome do contador", "lembranca", "Otávio Brandt"),
     ];
     let emb = Arc::new(Hash::default());
-    let crua = Crua::nova(emb.clone(), &fontes).await;
-    let documentos = Documentos::novo(emb, &fontes).await;
-    let memoria = Memoria::nova(&fontes).await;
+    let crua = NoIndice::tudo(emb.clone(), &fontes).await.unwrap();
+    let documentos = NoIndice::documentos(emb, &fontes).await.unwrap();
+    let memoria = Memoria::nova(&fontes).await.unwrap();
 
-    let n = medir_busca(&crua, &fontes, &perguntas).await.geral;
+    let n = medir_busca(&crua, &fontes, &perguntas).await.unwrap().geral;
     assert_eq!(n.acerto_5, 1.0);
     assert!(n.vazamento > 0.0, "a busca crua não separa cliente");
-    let n = medir_busca(&documentos, &fontes, &perguntas).await.geral;
+    let n = medir_busca(&documentos, &fontes, &perguntas)
+        .await
+        .unwrap()
+        .geral;
     assert_eq!(n.acerto_5, 0.5);
-    let n = medir_busca(&memoria, &fontes, &perguntas).await.geral;
+    let n = medir_busca(&memoria, &fontes, &perguntas)
+        .await
+        .unwrap()
+        .geral;
     assert_eq!(n.acerto_5, 0.5);
 }
 
@@ -81,8 +85,12 @@ fn escritorio() -> Base {
 }
 
 async fn nota_crua(fontes: &[Fonte], base: &Base) -> PorTipo<NotaBusca> {
-    let crua = Crua::nova(Arc::new(Hash::default()), fontes).await;
-    medir_busca(&crua, fontes, &base.perguntas_prontas().unwrap()).await
+    let crua = NoIndice::tudo(Arc::new(Hash::default()), fontes)
+        .await
+        .unwrap();
+    medir_busca(&crua, fontes, &base.perguntas_prontas().unwrap())
+        .await
+        .unwrap()
 }
 
 /// A nota de hoje em cada lugar. `--nocapture` mostra a tabela de `evals/cerebro/RESULTADO.md`.
@@ -92,11 +100,11 @@ async fn nota_de_hoje_no_escritorio() {
     let fontes = base.fontes_prontas().unwrap();
     let perguntas = base.perguntas_prontas().unwrap();
     let emb = Arc::new(Hash::default());
-    let documentos = Documentos::novo(emb, &fontes).await;
-    let memoria = Memoria::nova(&fontes).await;
+    let documentos = NoIndice::documentos(emb, &fontes).await.unwrap();
+    let memoria = Memoria::nova(&fontes).await.unwrap();
     let crua = nota_crua(&fontes, &base).await;
-    let documentos = medir_busca(&documentos, &fontes, &perguntas).await;
-    let memoria = medir_busca(&memoria, &fontes, &perguntas).await;
+    let documentos = medir_busca(&documentos, &fontes, &perguntas).await.unwrap();
+    let memoria = medir_busca(&memoria, &fontes, &perguntas).await.unwrap();
     println!("| lugar | tipo | acerto@1 | acerto@5 | MRR@10 | mistura de cliente |");
     println!("|---|---|---|---|---|---|");
     for (lugar, nota) in [

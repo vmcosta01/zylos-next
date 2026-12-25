@@ -166,27 +166,14 @@ impl Base {
     pub fn perguntas_prontas(&self) -> Result<Vec<Pergunta>, String> {
         let mut prontas = Vec::with_capacity(self.perguntas.len());
         for pergunta in &self.perguntas {
-            let mut resposta = Vec::with_capacity(pergunta.resposta.len());
-            for item in &pergunta.resposta {
-                resposta.push(self.trocar(item)?);
+            let mut pronta = pergunta.clone();
+            for item in pronta.resposta.iter_mut().chain(&mut pronta.proibido) {
+                *item = self.trocar(item)?;
             }
-            let mut origens = Vec::with_capacity(pergunta.origens.len());
-            for origem in &pergunta.origens {
-                origens.push(Origem {
-                    fonte: origem.fonte.clone(),
-                    trecho: self.trocar(&origem.trecho)?,
-                });
+            for origem in &mut pronta.origens {
+                origem.trecho = self.trocar(&origem.trecho)?;
             }
-            let mut proibido = Vec::with_capacity(pergunta.proibido.len());
-            for item in &pergunta.proibido {
-                proibido.push(self.trocar(item)?);
-            }
-            prontas.push(Pergunta {
-                resposta,
-                origens,
-                proibido,
-                ..pergunta.clone()
-            });
+            prontas.push(pronta);
         }
         Ok(prontas)
     }
@@ -209,8 +196,21 @@ impl Base {
     /// Lista todos os problemas de uma vez.
     pub fn validar(&self) -> Vec<Problema> {
         let mut problemas = Vec::new();
+        let por_id: HashMap<&str, &Fonte> =
+            self.fontes.iter().map(|f| (f.id.as_str(), f)).collect();
 
-        // `{{fato}}` desconhecido ou sem uso.
+        problemas.extend(self.validar_fatos_usados());
+        problemas.extend(self.validar_trechos(&por_id));
+        problemas.extend(self.validar_ids_e_perguntas(&por_id));
+        problemas.extend(self.validar_repetidas_e_respostas());
+        problemas.extend(self.validar_tipos_especiais());
+        problemas.extend(self.validar_resposta_na_pergunta());
+
+        problemas
+    }
+
+    fn validar_fatos_usados(&self) -> Vec<Problema> {
+        let mut problemas = Vec::new();
         let mut usados: HashSet<&str> = HashSet::new();
         for fonte in &self.fontes {
             for id in ids_fato(&fonte.corpo) {
@@ -251,10 +251,11 @@ impl Base {
                 ));
             }
         }
+        problemas
+    }
 
-        // Trecho que não existe na fonte.
-        let por_id: HashMap<&str, &Fonte> =
-            self.fontes.iter().map(|f| (f.id.as_str(), f)).collect();
+    fn validar_trechos(&self, por_id: &HashMap<&str, &Fonte>) -> Vec<Problema> {
+        let mut problemas = Vec::new();
         for pergunta in &self.perguntas {
             for origem in &pergunta.origens {
                 let Some(fonte) = por_id.get(origem.fonte.as_str()) else {
@@ -284,9 +285,11 @@ impl Base {
                 }
             }
         }
+        problemas
+    }
 
-        // Identificador repetido, origem de outro cliente, `mudou` sem valor antigo proibido,
-        // pergunta com resposta e sem origem.
+    fn validar_ids_e_perguntas(&self, por_id: &HashMap<&str, &Fonte>) -> Vec<Problema> {
+        let mut problemas = Vec::new();
         let mut vistos = HashSet::new();
         for id in self
             .fontes
@@ -331,8 +334,11 @@ impl Base {
                 ));
             }
         }
+        problemas
+    }
 
-        // Pergunta repetida no mesmo cliente, e resposta que nenhum trecho citado mostra.
+    fn validar_repetidas_e_respostas(&self) -> Vec<Problema> {
+        let mut problemas = Vec::new();
         let mut feitas = HashSet::new();
         for pergunta in &self.perguntas {
             if !feitas.insert((&pergunta.cliente, pergunta.pergunta.to_lowercase())) {
@@ -350,57 +356,58 @@ impl Base {
                 }
             }
         }
+        problemas
+    }
 
-        // `varios` com menos de 2 origens.
+    fn validar_tipos_especiais(&self) -> Vec<Problema> {
+        let mut problemas = Vec::new();
         for pergunta in &self.perguntas {
-            if pergunta.tipo == TipoPergunta::Varios && pergunta.origens.len() < 2 {
-                problemas.push(Problema::novo(
-                    "varios_sem_duas_origens",
-                    format!(
-                        "pergunta {} do tipo varios com {} origem(ns)",
-                        pergunta.id,
-                        pergunta.origens.len()
-                    ),
-                ));
-            }
-        }
-
-        // `conflito` com valores iguais.
-        for pergunta in &self.perguntas {
-            if pergunta.tipo == TipoPergunta::Conflito {
-                // Compara os valores já trocados: dois fatos podem ter o mesmo valor.
-                let valores: BTreeSet<String> = pergunta
-                    .resposta
-                    .iter()
-                    .map(|r| self.trocar(r).unwrap_or_else(|_| r.clone()))
-                    .collect();
-                if valores.len() < 2 {
+            match pergunta.tipo {
+                TipoPergunta::Varios if pergunta.origens.len() < 2 => {
                     problemas.push(Problema::novo(
-                        "conflito_valores_iguais",
+                        "varios_sem_duas_origens",
                         format!(
-                            "pergunta {} do tipo conflito com valores iguais: {:?}",
-                            pergunta.id, pergunta.resposta
+                            "pergunta {} do tipo varios com {} origem(ns)",
+                            pergunta.id,
+                            pergunta.origens.len()
                         ),
                     ));
                 }
+                TipoPergunta::Conflito => {
+                    // Compara os valores já trocados: dois fatos podem ter o mesmo valor.
+                    let valores: BTreeSet<String> = pergunta
+                        .resposta
+                        .iter()
+                        .map(|r| self.trocar(r).unwrap_or_else(|_| r.clone()))
+                        .collect();
+                    if valores.len() < 2 {
+                        problemas.push(Problema::novo(
+                            "conflito_valores_iguais",
+                            format!(
+                                "pergunta {} do tipo conflito com valores iguais: {:?}",
+                                pergunta.id, pergunta.resposta
+                            ),
+                        ));
+                    }
+                }
+                TipoPergunta::SemResposta if !pergunta.origens.is_empty() => {
+                    problemas.push(Problema::novo(
+                        "sem_resposta_com_origem",
+                        format!(
+                            "pergunta {} do tipo sem_resposta com {} origem(ns)",
+                            pergunta.id,
+                            pergunta.origens.len()
+                        ),
+                    ));
+                }
+                _ => {}
             }
         }
+        problemas
+    }
 
-        // `sem_resposta` com origem.
-        for pergunta in &self.perguntas {
-            if pergunta.tipo == TipoPergunta::SemResposta && !pergunta.origens.is_empty() {
-                problemas.push(Problema::novo(
-                    "sem_resposta_com_origem",
-                    format!(
-                        "pergunta {} do tipo sem_resposta com {} origem(ns)",
-                        pergunta.id,
-                        pergunta.origens.len()
-                    ),
-                ));
-            }
-        }
-
-        // Resposta que aparece na pergunta.
+    fn validar_resposta_na_pergunta(&self) -> Vec<Problema> {
+        let mut problemas = Vec::new();
         for pergunta in &self.perguntas {
             for item in &pergunta.resposta {
                 let Ok(trocado) = self.trocar(item) else {
@@ -417,7 +424,6 @@ impl Base {
                 }
             }
         }
-
         problemas
     }
 }
