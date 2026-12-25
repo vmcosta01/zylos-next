@@ -636,7 +636,6 @@ pub(crate) async fn responder_cartao(
         return Err(erro(s, codigo, m));
     }
     loja.gravar_cartoes(nome, &cs).map_err(gravacao)?;
-    drop(g);
     let c = cs.cartao(id).cloned().ok_or_else(|| {
         erro(
             StatusCode::NOT_FOUND,
@@ -647,6 +646,7 @@ pub(crate) async fn responder_cartao(
     // 79.13: só a escolha da própria pessoa manda o recado; o coordenador fechar o cartão com
     // a opção "Mandar" não vale como sim.
     coordenador::entregar_recado(st, quem, nome, id, r == RespostaCartao::Escolher(0));
+    drop(g);
     respondido(st, quem, nome, Some(&c));
     Ok(c)
 }

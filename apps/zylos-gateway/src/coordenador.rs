@@ -4672,7 +4672,7 @@ async fn pedir_recado(p: &Arc<Projeto>, destino: &str, texto: &str) -> Result<u6
         rotulo: rotulo.to_string(),
         consequencia: consequencia.to_string(),
     };
-    let cartao = abrir_cartao(
+    abrir_cartao_e(
         p,
         CartaoNovo {
             pergunta: zylos_empresa::recados::pergunta(destino, texto),
@@ -4685,22 +4685,23 @@ async fn pedir_recado(p: &Arc<Projeto>, destino: &str, texto: &str) -> Result<u6
             tarefa: None,
             sem_volta: true,
         },
-    )
-    .await?;
-    let _g = p.st.areas.empresas.trava.lock().await;
-    loja.guardar_recado(
-        &p.nome,
-        zylos_empresa::recados::Recado {
-            cartao,
-            destino: destino.to_string(),
-            texto: texto.to_string(),
+        |cartao| {
+            loja.guardar_recado(
+                &p.nome,
+                zylos_empresa::recados::Recado {
+                    cartao,
+                    destino: destino.to_string(),
+                    texto: texto.to_string(),
+                },
+            )
         },
-    )?;
-    Ok(cartao)
+    )
+    .await
 }
 
 /// A pessoa respondeu o cartão de um recado: ele sai da fila e, com o sim dela, chega ao chat
 /// principal do destino como texto de fora (é dado de outro projeto, não ordem da pessoa).
+/// Quem chama segura a trava dos projetos: a fila de recados é lida e gravada inteira.
 pub(crate) fn entregar_recado(
     st: &ExecucoesState,
     quem: &Identidade,
@@ -4978,6 +4979,16 @@ async fn ja_existe(p: &Projeto, titulo: &str, tarefa: &str) -> Option<Duplicado>
 
 /// Abre um cartão, põe no chat e avisa o SSE. Usado pela API e pelo coordenador.
 pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, String> {
+    abrir_cartao_e(p, c, |_| Ok(())).await
+}
+
+/// Igual a [`abrir_cartao`], e guarda junto, sob a mesma trava, o que a resposta vai precisar:
+/// quem responde na hora já encontra tudo gravado. Se `guardar` falhar, o cartão não abre.
+async fn abrir_cartao_e(
+    p: &Projeto,
+    c: CartaoNovo,
+    guardar: impl FnOnce(u64) -> Result<(), String>,
+) -> Result<u64, String> {
     let loja = p.loja();
     let tarefa = c.tarefa;
     let (id, cartao) = {
@@ -4987,9 +4998,14 @@ pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, Stri
                 return Err(format!("não há a conversa {t}"));
             }
         }
-        let mut cs = loja.cartoes(&p.nome);
+        let antes = loja.cartoes(&p.nome);
+        let mut cs = antes.clone();
         let id = cs.abrir(c)?;
         loja.gravar_cartoes(&p.nome, &cs)?;
+        if let Err(m) = guardar(id) {
+            loja.gravar_cartoes(&p.nome, &antes)?;
+            return Err(m);
+        }
         (id, cs.cartao(id).cloned())
     };
     if let Some(c) = &cartao {
@@ -5422,6 +5438,50 @@ mod tests {
         let regs = p.loja().registros("site");
         assert_eq!(regs[1].autor, Autor::Coordenador);
         assert_eq!(regs[1].refs, [1]);
+    }
+
+    /// A pessoa responde assim que o cartão existe, antes de quem o abriu voltar a rodar: a
+    /// trava atende por ordem de chegada, então a resposta entra logo depois da abertura.
+    #[tokio::test]
+    async fn sim_dado_na_hora_ainda_entrega_o_recado() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        };
+        let precos = crate::precos::Precos::de_json(r#"{"modelos": {}}"#).unwrap();
+        let st = ExecucoesState::novo(cfg, precos, zylos_ferramentas::Registro::novo())
+            .com_empresas(d.path().join("empresas"));
+        let quem = Identidade::local();
+        let p = Projeto::novo(&st, &quem, "site");
+        let loja = p.loja();
+        for nome in ["site", "loja"] {
+            let e: Empresa = serde_json::from_value(json!({
+                "nome": nome,
+                "cargos": [{"id": "chefe", "titulo": "Chefe", "bot": "chefe"}],
+            }))
+            .unwrap();
+            loja.gravar(&e).unwrap();
+        }
+        let sim = crate::projetos_api::RespostaCartao::Escolher(0);
+        let presa = st.areas.empresas.trava.lock().await;
+        let (aberto, respondido, ()) = tokio::join!(
+            biased;
+            pedir_recado(&p, "loja", "O site muda na sexta."),
+            crate::projetos_api::responder_cartao(&st, &quem, "site", 1, sim),
+            async { drop(presa) },
+        );
+        assert_eq!(aberto, Ok(1));
+        assert!(respondido.is_ok());
+        assert!(loja.recados("site").is_empty());
+        let chat = loja.chat("loja", None);
+        assert!(
+            chat.iter()
+                .any(|m| m.texto.contains("O site muda na sexta.")),
+            "{chat:?}"
+        );
     }
 
     #[tokio::test]

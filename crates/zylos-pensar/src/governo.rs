@@ -98,6 +98,22 @@ impl Governo {
     /// `ja_esperou`: quem repete o próprio pedido já cumpriu a espera dele e só disputa a vaga;
     /// a hora sorteada vale para os outros.
     pub async fn entrar(&self, nome: &str, ja_esperou: bool) -> Vaga<'_> {
+        loop {
+            if let Ok(vaga) = self.entrar_ou_desistir(nome, ja_esperou, None).await {
+                return vaga;
+            }
+        }
+    }
+
+    /// Igual a [`Governo::entrar`], mas quem tem outro provedor à mão não fica na fila de um
+    /// que está recusando: se a hora sorteada passar de `limite`, contado da chegada, devolve
+    /// quanto faltava. A espera só por vaga (provedor cheio, respondendo bem) não conta.
+    pub async fn entrar_ou_desistir(
+        &self,
+        nome: &str,
+        ja_esperou: bool,
+        limite: Option<Duration>,
+    ) -> Result<Vaga<'_>, Duration> {
         let inicio = Instant::now();
         loop {
             // O aviso é registrado antes de conferir: vaga solta no meio não se perde.
@@ -115,10 +131,13 @@ impl Governo {
                 let pode = estado.em_voo < estado.teto && falta.is_zero();
                 if pode || inicio.elapsed() >= ESPERA_VAGA_MAXIMA {
                     estado.em_voo += 1;
-                    return Vaga {
+                    return Ok(Vaga {
                         governo: self,
                         nome: nome.to_string(),
-                    };
+                    });
+                }
+                if !falta.is_zero() && limite.is_some_and(|l| inicio.elapsed() + falta > l) {
+                    return Err(falta);
                 }
                 if falta.is_zero() {
                     ESPERA_VAGA_MAXIMA.saturating_sub(inicio.elapsed())
@@ -290,6 +309,18 @@ mod testes {
         g.anotar("p", Desfecho::Outro, t0, 0.5);
         assert_eq!(g.teto("p"), TETO_INICIAL);
         assert_eq!(g.peso("p", t0), 1.0);
+    }
+    #[tokio::test]
+    async fn quem_tem_reserva_nao_espera_o_provedor_que_recusa() {
+        let g = governo();
+        g.anotar("p", Desfecho::Cota, Instant::now(), 1.0);
+        g.anotar("p", Desfecho::Cota, Instant::now(), 1.0);
+        let limite = Some(Duration::from_millis(200));
+        let falta = g.entrar_ou_desistir("p", false, limite).await.err();
+        assert!(falta.is_some_and(|f| f > Duration::from_secs(1)));
+        // Quem repete o próprio pedido já esperou, e o provedor que responde não faz esperar.
+        assert!(g.entrar_ou_desistir("p", true, limite).await.is_ok());
+        assert!(g.entrar_ou_desistir("outro", false, limite).await.is_ok());
     }
     #[tokio::test]
     async fn teto_um_segundo_so_entra_quando_a_primeira_vaga_e_solta() {

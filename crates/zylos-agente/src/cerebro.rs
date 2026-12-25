@@ -76,7 +76,13 @@ tokio::task_local! {
     /// Para onde vão os avisos de espera do provedor durante um `pensar` (o laço do agente
     /// liga isto e transforma cada aviso em [`crate::tipos::EventoAgente::EsperandoProvedor`]).
     pub static AVISOS_ESPERA: tokio::sync::mpsc::UnboundedSender<AvisoEspera>;
+    /// Ligado pelo [`CerebroComReserva`] enquanto ainda há outro modelo para tentar.
+    static HA_RESERVA: ();
 }
+
+/// Quem tem reserva espera no máximo isto na fila de um provedor que está recusando pedidos
+/// de todo mundo. É o recuo da primeira recusa: um tropeço isolado não troca o modelo.
+const FILA_COM_RESERVA: Duration = Duration::from_secs(1);
 
 /// Um aviso de espera: quanto, até que horas e por quê.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -660,9 +666,19 @@ impl CerebroProvedor {
                 raciocinio,
                 rapido,
             };
+            let limite = HA_RESERVA.try_with(|()| FILA_COM_RESERVA).ok();
             let vaga = governo::Governo::global()
-                .entrar(&self.provedor.nome, tentativa > 0)
-                .await;
+                .entrar_ou_desistir(&self.provedor.nome, tentativa > 0, limite)
+                .await
+                .map_err(|falta| ErroProvedor::Recusou {
+                    status: 503,
+                    trecho: format!(
+                        "{} está recusando pedidos; não esperei a vez porque há modelo reserva",
+                        self.provedor.nome
+                    ),
+                    espera_s: Some(falta.as_secs().max(1)),
+                    repetir: Some(false),
+                })?;
             let resposta = conversar(&self.cliente, pedido).await;
             drop(vaga);
             // Com chaves reservas, o limite é da chave (rodízio) e não do provedor.
@@ -1148,7 +1164,13 @@ impl Cerebro for CerebroComReserva {
         let mut i = self.atual.load(Ordering::Relaxed);
         loop {
             let c = &self.cerebros[i];
-            match c.pensar(sistema, mensagens, ferramentas).await {
+            let pensar = c.pensar(sistema, mensagens, ferramentas);
+            let resposta = if i + 1 < self.cerebros.len() {
+                HA_RESERVA.scope((), pensar).await
+            } else {
+                pensar.await
+            };
+            match resposta {
                 Ok(r) => return Ok(r),
                 Err(e) if vale_trocar(&e) && i + 1 < self.cerebros.len() => {
                     tracing::warn!(
