@@ -253,6 +253,49 @@ fn conta_pelo_tipo(
     }
 }
 
+/// Citação feita pelo sistema. Mandado, carta e aviso de recebimento seguem a
+/// juntada, mesmo quando o papel é digital.
+fn citacao_eletronica(nome: &str) -> bool {
+    nome.contains("eletronic")
+        && !["mandado", "aviso de recebimento", "carta"]
+            .iter()
+            .any(|meio| nome.contains(meio))
+}
+
+/// O dia do começo é o quinto dia útil depois da confirmação (art. 231, IX, do
+/// CPC); os 15 dias da contestação contam do dia útil seguinte a ele.
+fn citacao_eletronica_por_data(
+    nome: &str,
+    inicio: NaiveDate,
+    cal: &Calendario,
+) -> (Vec<ContaSugerida>, Option<String>, Vec<String>) {
+    if !nome.contains("confirmad") || tem_palavra(nome, "nao") {
+        return (
+            Vec::new(),
+            Some(
+                "citação eletrônica: o prazo começa no quinto dia útil depois da confirmação do recebimento (art. 231, IX, do CPC)"
+                    .to_string(),
+            ),
+            Vec::new(),
+        );
+    }
+    let comeco = cal.vencimento(inicio, 5);
+    (
+        vec![conta_pelo_tipo(
+            cal.proximo_util(comeco),
+            cal,
+            15,
+            "contestação",
+            "arts. 231, IX, e 335 do CPC",
+        )],
+        None,
+        vec![
+            "confira se a data é a da confirmação do recebimento".to_string(),
+            "se há audiência de conciliação, o prazo conta dela".to_string(),
+        ],
+    )
+}
+
 fn contas_por_tipo(
     tipo: Tipo,
     m: &Movimentacao<'_>,
@@ -482,6 +525,9 @@ fn contas_por_tipo(
                 );
             }
             let nome = sem_acento(m.nome);
+            if citacao_eletronica(&nome) {
+                return citacao_eletronica_por_data(&nome, inicio, cal);
+            }
             let feita = (nome.contains("juntada") || nome.contains("cumprid"))
                 && !nome.contains("nao cumprid")
                 && !nome.contains("negativ");

@@ -15,6 +15,10 @@
 {"caso":"disponibilização: publica no dia útil seguinte","nome":"Disponibilizado Sentença no DJ Eletrônico em 06/03/2026","tipo":"sentenca","vence":["2026-03-16","2026-03-30"],"artigos":["1.023","1.003"]}
 {"caso":"intimação sem o teor","nome":"Publicado Intimação em 06/03/2026.","tipo":"intimacao","vence":[],"artigos":[]}
 {"caso":"citação juntada","nome":"Juntada de mandado de citação cumprido","tipo":"citacao","vence":["2026-03-27"],"artigos":["335"]}
+{"caso":"citação eletrônica confirmada","nome":"Confirmada a citação eletrônica","tipo":"citacao","vence":["2026-04-07"],"artigos":["231, IX"]}
+{"caso":"citação eletrônica sem confirmação","nome":"Citação eletrônica não confirmada","tipo":"citacao","vence":[],"artigos":[]}
+{"caso":"citação eletrônica sem dizer se foi confirmada","nome":"Citação eletrônica cumprida","tipo":"citacao","vence":[],"artigos":[]}
+{"caso":"aviso de recebimento eletrônico é correio","nome":"Juntada de aviso de recebimento eletrônico de citação cumprida","tipo":"citacao","vence":["2026-03-27"],"artigos":["335"]}
 {"caso":"citação só expedida","nome":"Expedição de carta de citação","tipo":"citacao","vence":[],"artigos":[]}
 {"caso":"citação no juizado","nome":"Juntada de aviso de recebimento de citação cumprida","orgao":"1º Juizado Especial Cível de Exemplo","classe":"Procedimento do Juizado Especial Cível","tipo":"citacao","vence":[],"artigos":[]}
 {"caso":"audiência marcada","nome":"Audiência de conciliação designada para 10/04/2026 14:00","tipo":"audiencia","vence":[],"artigos":[],"audiencia":"2026-04-10"}
