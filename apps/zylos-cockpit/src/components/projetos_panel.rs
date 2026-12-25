@@ -1,8 +1,9 @@
 //! Projetos com coordenador (fase F31, item 31.7; barra de conversas da F32 32.10).
 //!
 //! Cada projeto tem um chat principal com o coordenador, conversas paralelas com estado
-//! (trabalhando, precisa de você, pronta para revisão, concluída, falhou, parada) e cartões
-//! de decisão com uma opção recomendada. Ao abrir um projeto o painel avisa o gateway que a
+//! (trabalhando, precisa de você, pronta para revisão, concluída, falhou, parada, arquivada) e
+//! cartões de decisão com uma opção recomendada. A biblioteca (31.10), as agendadas (31.11) e o
+//! formulário de projeto novo (31.13) vêm do módulo `extras`. Ao abrir um projeto o painel avisa o gateway que a
 //! pessoa voltou (`/presenca`) e mostra o resumo do que aconteceu enquanto ela estava fora.
 //!
 //! Fala com `/api/v1/projetos`. As funções puras ([`ordenar_conversas`], [`progresso`],
@@ -39,21 +40,24 @@ pub fn ordenar_conversas(ordem: &[String], cs: &[Value]) -> Vec<Value> {
 }
 
 /// Estados oferecidos no filtro da barra de conversas (42.15): `(valor, rótulo)`.
-pub const FILTROS_DE_ESTADO: [(&str, &str); 6] = [
+pub const FILTROS_DE_ESTADO: [(&str, &str); 7] = [
     ("", "Todos os estados"),
     ("precisa_de_voce", "Precisa de você"),
     ("trabalhando", "Trabalhando"),
     ("pronta_para_revisao", "Pronta para revisão"),
     ("parada", "Parada"),
     ("falhou", "Falhou"),
+    ("arquivada", "Arquivada"),
 ];
 
 /// As conversas que a barra mostra (42.15): só as do estado escolhido (vazio = todos) e,
-/// a menos que a pessoa peça, sem as concluídas. A conversa aberta sempre aparece.
+/// a menos que a pessoa peça, sem as concluídas nem as arquivadas (31.12). Escolher o estado
+/// "arquivada" já é pedir por elas. A conversa aberta sempre aparece.
 pub fn filtrar_conversas(
     cs: Vec<Value>,
     estado: &str,
     mostrar_concluidas: bool,
+    mostrar_arquivadas: bool,
     aberta: Option<u64>,
 ) -> Vec<Value> {
     cs.into_iter()
@@ -63,6 +67,9 @@ pub fn filtrar_conversas(
             }
             let e = c["estado"].as_str().unwrap_or_default();
             if e == "concluida" && !mostrar_concluidas {
+                return false;
+            }
+            if e == "arquivada" && !mostrar_arquivadas && estado != "arquivada" {
                 return false;
             }
             estado.is_empty() || e == estado
@@ -78,6 +85,7 @@ pub fn classe_do_estado(e: &str) -> &'static str {
         "trabalhando" => "projeto-estado projeto-estado-trabalhando",
         "falhou" => "projeto-estado projeto-estado-falhou",
         "concluida" => "projeto-estado projeto-estado-concluida",
+        "arquivada" => "projeto-estado projeto-estado-arquivada",
         _ => "projeto-estado",
     }
 }
@@ -154,16 +162,26 @@ pub fn anexos_da_mensagem(m: &Value, base: &str) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// "HH:MM" de um instante RFC 3339 no fuso do projeto (42.16): `deslocamento_min` vem do
-/// gateway. Texto que não é data dá vazio.
-pub fn hora_no_fuso(em: &str, deslocamento_min: i64) -> String {
+/// Um instante RFC 3339 no fuso do projeto (42.16): `deslocamento_min` vem do gateway. Texto que
+/// não é data dá vazio.
+fn no_fuso(em: &str, deslocamento_min: i64, formato: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(em)
         .map(|t| {
             (t.with_timezone(&chrono::Utc) + chrono::Duration::minutes(deslocamento_min))
-                .format("%H:%M")
+                .format(formato)
                 .to_string()
         })
         .unwrap_or_default()
+}
+
+/// "HH:MM" no fuso do projeto.
+pub fn hora_no_fuso(em: &str, deslocamento_min: i64) -> String {
+    no_fuso(em, deslocamento_min, "%H:%M")
+}
+
+/// "DD/MM/AAAA HH:MM" no fuso do projeto.
+pub fn data_no_fuso(em: &str, deslocamento_min: i64) -> String {
+    no_fuso(em, deslocamento_min, "%d/%m/%Y %H:%M")
 }
 
 /// Quem escreveu a mensagem, como aparece no chat.
@@ -233,6 +251,11 @@ pub fn selo_do_pr(pr: &Value) -> Option<(String, &'static str)> {
 /// A conversa já parou e pode ser resolvida pela pessoa?
 pub fn pode_concluir(estado: &str) -> bool {
     matches!(estado, "pronta_para_revisao" | "falhou" | "parada")
+}
+
+/// A conversa já parou e pode sair da vista (31.12)? O gateway confere de novo.
+pub fn pode_arquivar(estado: &str) -> bool {
+    pode_concluir(estado) || estado == "concluida"
 }
 
 /// Um botão de opção do cartão.
@@ -333,14 +356,13 @@ pub fn listas_do_precisa(listas: &Value) -> Vec<ListaPrecisa> {
     r
 }
 
-/// O que abrir em `projeto`: `<nome>` ou `<nome>/<conversa>/<mensagem>` (79.9), com a conversa
-/// vazia no chat principal.
-fn ler_destino(id: &str) -> (String, Option<(Option<u64>, u64)>) {
+/// O que abrir em `projeto`: `<nome>`, `<nome>/<conversa>` ou `<nome>/<conversa>/<mensagem>`
+/// (79.9), com a conversa vazia no chat principal.
+fn ler_destino(id: &str) -> (String, Option<u64>, Option<u64>) {
     let mut partes = id.split('/');
     let nome = partes.next().unwrap_or_default().to_string();
-    let conversa = partes.next().and_then(|c| c.parse().ok());
-    let mensagem = partes.next().and_then(|m| m.parse().ok());
-    (nome, mensagem.map(|m| (conversa, m)))
+    let mut numero = || partes.next().and_then(|n| n.parse().ok());
+    (nome, numero(), numero())
 }
 
 fn filtro_do_chat(f: Option<u64>) -> String {
@@ -355,6 +377,8 @@ pub fn PainelProjetos() -> impl IntoView {
     let detalhe = RwSignal::new(None::<Value>);
     let mensagens = RwSignal::new(Vec::<Value>::new());
     let conversa = RwSignal::new(None::<u64>);
+    // 31.10 e 31.11: `""` são as conversas; as outras abas são blocos do módulo `extras`.
+    let aba = RwSignal::new("");
     let filtro_estado = RwSignal::new(String::new());
     let artefatos = RwSignal::new(Vec::<Value>::new());
     let precisa = RwSignal::new(Vec::<ListaPrecisa>::new());
@@ -362,6 +386,13 @@ pub fn PainelProjetos() -> impl IntoView {
     // F79.7: `None` enquanto a pessoa não pede para ver.
     let pendencias = RwSignal::new(None::<Vec<Value>>);
     let mostrar_concluidas = RwSignal::new(false);
+    let mostrar_arquivadas = RwSignal::new(false);
+    let novo_aberto = RwSignal::new(false);
+    // Uma vez montado, o formulário só se esconde: fechar sem querer não apaga o que foi escrito.
+    let novo_montado = Memo::new(move |antes: Option<&bool>| {
+        let agora = novo_aberto.get();
+        agora || antes == Some(&true)
+    });
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
     let passo = RwSignal::new(String::new());
@@ -438,6 +469,8 @@ pub fn PainelProjetos() -> impl IntoView {
 
     let abrir = move |nome: String| {
         aberto.set(Some(nome.clone()));
+        novo_aberto.set(false);
+        aba.set("");
         conversa.set(None);
         resumo.set(None);
         detalhe.set(None);
@@ -467,11 +500,13 @@ pub fn PainelProjetos() -> impl IntoView {
         if let Some((destino, id)) = pedido.get() {
             if destino == "projeto" && !id.is_empty() {
                 pedido.set(None);
-                let (nome, mensagem) = ler_destino(&id);
+                let (nome, c, mensagem) = ler_destino(&id);
                 abrir(nome);
-                if let Some((c, m)) = mensagem {
+                if c.is_some() {
                     conversa.set(c);
                     carregar_projeto();
+                }
+                if let Some(m) = mensagem {
                     crate::rolar_ate::rolar_ate(format!("projeto-msg-{m}"));
                 }
             }
@@ -638,11 +673,13 @@ pub fn PainelProjetos() -> impl IntoView {
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
         );
-        let concluidas = todas.iter().filter(|c| c["estado"] == "concluida").count();
+        let quantas = |estado: &str| todas.iter().filter(|c| c["estado"] == estado).count();
+        let (concluidas, arquivadas) = (quantas("concluida"), quantas("arquivada"));
         let cs = filtrar_conversas(
             todas,
             &filtro_estado.get(),
             mostrar_concluidas.get(),
+            mostrar_arquivadas.get(),
             conversa.get(),
         );
         let itens = cs
@@ -652,13 +689,13 @@ pub fn PainelProjetos() -> impl IntoView {
                 let estado = txt(&c["estado"]);
                 let (feitos, total) = progresso(&c["checklist"]);
                 let parada = estado == "parada";
-                let terminou = estado == "concluida" || estado == "falhou";
+                let terminou = matches!(estado.as_str(), "concluida" | "falhou" | "arquivada");
                 view! {
                     <div class="projeto-conversa" class:selecionada=move || conversa.get() == Some(id)>
                         <button class="run-item" on:click=move |_| escolher_conversa(Some(id))>
                             <strong>{format!("#{id} {}", txt(&c["titulo"]))}</strong>
                             <span class=classe_do_estado(&estado)>{txt(&c["rotulo"])}</span>
-                            {c["estagio_rotulo"].as_str().filter(|e| !e.is_empty()).map(|e| view! { <span class="muted">{format!("· {e}")}</span> })}
+                            {c["estagio_rotulo"].as_str().filter(|e| !e.is_empty() && c["rotulo"] != *e).map(|e| view! { <span class="muted">{format!("· {e}")}</span> })}
                             {(total > 0).then(|| view! { <span class="muted">{format!("{feitos}/{total}")}</span> })}
                             {selo_do_pr(&c["pr"]).map(|(t, classe)| view! { <span class=classe>{t}</span> })}
                         </button>
@@ -699,13 +736,16 @@ pub fn PainelProjetos() -> impl IntoView {
                             <option value=*v selected=move || filtro_estado.get() == *v>{*r}</option>
                         }).collect_view()}
                     </select>
-                    {(concluidas > 0).then(|| view! {
+                    {[
+                        (concluidas, mostrar_concluidas, crate::tf!(" Concluídas ({})", " Resolved ({})", concluidas)),
+                        (arquivadas, mostrar_arquivadas, crate::tf!(" Arquivadas ({})", " Archived ({})", arquivadas)),
+                    ].into_iter().filter(|(n, _, _)| *n > 0).map(|(_, mostrar, rotulo)| view! {
                         <label class="muted">
-                            <input type="checkbox" prop:checked=move || mostrar_concluidas.get()
-                                on:change=move |ev| mostrar_concluidas.set(event_target_checked(&ev))/>
-                            {crate::tf!(" Concluídas ({})", " Resolved ({})", concluidas)}
+                            <input type="checkbox" prop:checked=move || mostrar.get()
+                                on:change=move |ev| mostrar.set(event_target_checked(&ev))/>
+                            {rotulo}
                         </label>
-                    })}
+                    }).collect_view()}
                 </div>
                 {itens}
             </nav>
@@ -721,16 +761,47 @@ pub fn PainelProjetos() -> impl IntoView {
             .find(|c| c["id"].as_u64() == Some(id))?
             .clone();
         let linhas = linhas_do_checklist(&c["checklist"]);
-        let concluir = pode_concluir(c["estado"].as_str().unwrap_or_default());
+        let estado = c["estado"].as_str().unwrap_or_default();
+        let concluir = pode_concluir(estado);
+        // 31.12: `(rota, rótulo, dica)` do botão que tira a conversa da vista ou a devolve.
+        let arquivo = if estado == "arquivada" {
+            Some((
+                "desarquivar",
+                crate::t!("Desarquivar", "Unarchive"),
+                crate::t!(
+                    "Volta para a lista como estava",
+                    "Goes back to the list as it was"
+                ),
+            ))
+        } else {
+            pode_arquivar(estado).then(|| {
+                (
+                    "arquivar",
+                    crate::t!("Arquivar", "Archive"),
+                    crate::t!(
+                        "Tira a conversa da lista sem apagar nada",
+                        "Takes the conversation off the list without deleting anything"
+                    ),
+                )
+            })
+        };
         Some(view! {
             <div class="projeto-conversa-topo">
-                {concluir.then(|| view! {
-                    <button class="btn btn-sm" style="float: right" prop:disabled=move || ocupado.get()
-                        title={crate::t!("O trabalho acabou: tira a conversa da lista de pendentes", "The work is done: take the conversation off the pending list")}
-                        on:click=move |_| acao(format!("/conversas/{id}/concluir"), json!({}))>
-                        {crate::t!("Concluir", "Resolve")}
-                    </button>
-                })}
+                <div class="projeto-conversa-acoes">
+                    {concluir.then(|| view! {
+                        <button class="btn btn-sm" prop:disabled=move || ocupado.get()
+                            title={crate::t!("O trabalho acabou: tira a conversa da lista de pendentes", "The work is done: take the conversation off the pending list")}
+                            on:click=move |_| acao(format!("/conversas/{id}/concluir"), json!({}))>
+                            {crate::t!("Concluir", "Resolve")}
+                        </button>
+                    })}
+                    {arquivo.map(|(rota, rotulo, dica)| view! {
+                        <button class="btn btn-sm" prop:disabled=move || ocupado.get() title=dica
+                            on:click=move |_| acao(format!("/conversas/{id}/{rota}"), json!({}))>
+                            {rotulo}
+                        </button>
+                    })}
+                </div>
                 <h3>{format!("#{id} {}", txt(&c["titulo"]))} " " <span class=classe_do_estado(&txt(&c["estado"]))>{txt(&c["rotulo"])}</span></h3>
                 <p class="muted">{crate::tf!("{} · US$ {:.4}", "{} · US$ {:.4}", txt(&c["cargo"]), c["custo_usd"].as_f64().unwrap_or(0.0))}</p>
                 {(!linhas.is_empty()).then(|| view! {
@@ -956,14 +1027,23 @@ pub fn PainelProjetos() -> impl IntoView {
                     <button class="btn btn-sm" on:click=move |_| { carregar_lista(); carregar_projeto(); }>
                         {crate::t!("Atualizar", "Refresh")}
                     </button>
+                    <button class="btn btn-sm" aria-expanded=move || novo_aberto.get().to_string()
+                        on:click=move |_| novo_aberto.update(|a| *a = !*a)>
+                        {crate::t!("Novo projeto", "New project")}
+                    </button>
+                </div>
+                <div class="projeto-novo" hidden=move || !novo_aberto.get()>
+                    {move || novo_montado.get().then(|| view! {
+                        <crate::components::extra_host::ExtraPorChave chave="projeto-novo" />
+                    })}
                 </div>
                 {move || {
                     let l = lista.get();
                     if l.is_empty() {
                         return view! {
                             <p class="muted">{crate::t!(
-                                "Nenhum projeto ainda. Crie uma empresa abaixo: cada empresa é um projeto, e o cargo sem chefe é o coordenador.",
-                                "No projects yet. Create a company below: each company is a project, and the role without a manager is the coordinator."
+                                "Nenhum projeto ainda. Clique em Novo projeto para criar o primeiro.",
+                                "No projects yet. Click New project to create the first one."
                             )}</p>
                         }.into_any();
                     }
@@ -993,6 +1073,25 @@ pub fn PainelProjetos() -> impl IntoView {
                 })}
                 {move || aberto.get().map(|n| view! {
                     <h2>{n}</h2>
+                    <div class="projeto-abas" role="group" aria-label={crate::t!("Partes do projeto", "Project sections")}>
+                        {[
+                            ("", crate::t!("Conversas", "Conversations")),
+                            ("biblioteca", crate::t!("Biblioteca", "Library")),
+                            ("agendadas", crate::t!("Agendadas", "Scheduled")),
+                        ].into_iter().map(|(chave, rotulo)| view! {
+                            <button class="btn btn-sm" aria-pressed=move || (aba.get() == chave).to_string()
+                                on:click=move |_| aba.set(chave)>{rotulo}</button>
+                        }).collect_view()}
+                    </div>
+                })}
+                {move || {
+                    let (projeto, aba) = (aberto.get()?, aba.get());
+                    (!aba.is_empty()).then(|| view! {
+                        <crate::components::extra_host::ExtraPorChave chave=format!("{aba}:{projeto}") />
+                    })
+                }}
+                <div class="projeto-aba-conversas" hidden=move || !aba.get().is_empty()>
+                {move || aberto.get().map(|_| view! {
                     <button class="btn btn-sm" aria-expanded=move || pendencias.get().is_some().to_string()
                         on:click=move |_| if pendencias.get_untracked().is_some() {
                             pendencias.set(None);
@@ -1108,6 +1207,7 @@ pub fn PainelProjetos() -> impl IntoView {
                         </button>
                     </div>
                 })}
+                </div>
             </div>
         </div>
     }
@@ -1170,33 +1270,45 @@ mod tests {
     }
 
     #[test]
-    fn filtro_esconde_concluidas_mas_nao_a_aberta() {
+    fn filtro_esconde_concluidas_e_arquivadas_mas_nao_a_aberta() {
         let cs = vec![
             json!({"id": 1, "estado": "trabalhando"}),
             json!({"id": 2, "estado": "concluida"}),
             json!({"id": 3, "estado": "parada"}),
+            json!({"id": 4, "estado": "arquivada"}),
         ];
-        let ids = |v: Vec<Value>| {
-            v.iter()
+        let ids = |estado, concluidas, arquivadas, aberta| {
+            filtrar_conversas(cs.clone(), estado, concluidas, arquivadas, aberta)
+                .iter()
                 .map(|c| c["id"].as_u64().unwrap())
                 .collect::<Vec<_>>()
         };
+        assert_eq!(ids("", false, false, None), [1, 3]);
+        assert_eq!(ids("", true, false, None), [1, 2, 3]);
+        assert_eq!(ids("", false, true, None), [1, 3, 4]);
+        assert_eq!(ids("parada", false, false, None), [3]);
+        assert_eq!(ids("parada", false, false, Some(2)), [2, 3]);
+        // Escolher o estado mostra as arquivadas sem marcar a caixa.
+        assert_eq!(ids("arquivada", false, false, None), [4]);
+        assert_eq!(ids("", false, false, Some(4)), [1, 3, 4]);
+    }
+
+    #[test]
+    fn data_no_fuso_do_projeto() {
         assert_eq!(
-            ids(filtrar_conversas(cs.clone(), "", false, None)),
-            vec![1, 3]
+            data_no_fuso("2026-12-25T01:00:00Z", -180),
+            "24/12/2026 22:00"
         );
-        assert_eq!(
-            ids(filtrar_conversas(cs.clone(), "", true, None)),
-            vec![1, 2, 3]
-        );
-        assert_eq!(
-            ids(filtrar_conversas(cs.clone(), "parada", false, None)),
-            vec![3]
-        );
-        assert_eq!(
-            ids(filtrar_conversas(cs, "parada", false, Some(2))),
-            vec![2, 3]
-        );
+        assert_eq!(data_no_fuso("x", -180), "");
+    }
+
+    #[test]
+    fn destino_com_projeto_conversa_e_mensagem() {
+        let p = || "p".to_string();
+        assert_eq!(ler_destino("p"), (p(), None, None));
+        assert_eq!(ler_destino("p/7"), (p(), Some(7), None));
+        assert_eq!(ler_destino("p//9"), (p(), None, Some(9)));
+        assert_eq!(ler_destino("p/7/9"), (p(), Some(7), Some(9)));
     }
 
     #[test]

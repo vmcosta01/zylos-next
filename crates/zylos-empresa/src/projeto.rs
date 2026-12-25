@@ -9,8 +9,9 @@
 //! próximas conversas fica na **memória do projeto**: um arquivo markdown por assunto.
 //!
 //! Arquivos na pasta da empresa (ver [`Loja`]): `chat.jsonl`, `cartoes.json`,
-//! `avisos.json` e `memoria/<assunto>.md`.
+//! `avisos.json`, `memoria/<assunto>.md` e `biblioteca/` (servida em `/biblioteca`).
 
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -39,18 +40,20 @@ pub enum EstadoConversa {
     Concluida,
     Falhou,
     Parada,
+    Arquivada,
 }
 
 impl EstadoConversa {
     /// A ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou
     /// (o cockpit a lê de `GET /api/v1/contrato`).
-    pub const ORDEM_DA_BARRA: [EstadoConversa; 6] = [
+    pub const ORDEM_DA_BARRA: [EstadoConversa; 7] = [
         EstadoConversa::PrecisaDeVoce,
         EstadoConversa::ProntaParaRevisao,
         EstadoConversa::Trabalhando,
         EstadoConversa::Falhou,
         EstadoConversa::Parada,
         EstadoConversa::Concluida,
+        EstadoConversa::Arquivada,
     ];
 
     /// O nome como vai no JSON (`precisa_de_voce`).
@@ -62,6 +65,7 @@ impl EstadoConversa {
             EstadoConversa::Concluida => "concluida",
             EstadoConversa::Falhou => "falhou",
             EstadoConversa::Parada => "parada",
+            EstadoConversa::Arquivada => "arquivada",
         }
     }
 
@@ -73,12 +77,27 @@ impl EstadoConversa {
             EstadoConversa::Concluida => "concluída",
             EstadoConversa::Falhou => "falhou",
             EstadoConversa::Parada => "parada",
+            EstadoConversa::Arquivada => "arquivada",
         }
     }
 
     /// Ainda há algo a fazer (por alguém)?
     pub fn em_aberto(self) -> bool {
-        !matches!(self, EstadoConversa::Concluida | EstadoConversa::Parada)
+        !matches!(
+            self,
+            EstadoConversa::Concluida | EstadoConversa::Parada | EstadoConversa::Arquivada
+        )
+    }
+
+    /// Pode ser arquivada: o trabalho já terminou, sem esperar a pessoa.
+    pub fn pode_arquivar(self) -> bool {
+        matches!(
+            self,
+            EstadoConversa::Concluida
+                | EstadoConversa::Falhou
+                | EstadoConversa::Parada
+                | EstadoConversa::ProntaParaRevisao
+        )
     }
 }
 
@@ -98,6 +117,9 @@ pub struct Espera {
 ///   de você" se ainda tem cartão aberto.
 /// - Recusada conta como falha: o resultado não serviu.
 pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
+    if t.arquivada_em.is_some() {
+        return EstadoConversa::Arquivada;
+    }
     match t.situacao {
         Situacao::Aberta | Situacao::Fazendo => {
             if espera.execucao_esperando_pessoa || espera.cartao_aberto {
@@ -126,6 +148,7 @@ pub enum Estagio {
     Trabalhando,
     Ociosa,
     Concluida,
+    Arquivada,
 }
 
 impl Estagio {
@@ -138,6 +161,7 @@ impl Estagio {
             Estagio::Trabalhando => "trabalhando",
             Estagio::Ociosa => "ociosa",
             Estagio::Concluida => "concluída",
+            Estagio::Arquivada => "arquivada",
         }
     }
 }
@@ -152,6 +176,7 @@ pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
         EstadoConversa::Parada => Estagio::Bloqueada,
         EstadoConversa::Falhou => Estagio::Falhou,
         EstadoConversa::Concluida => Estagio::Concluida,
+        EstadoConversa::Arquivada => Estagio::Arquivada,
         EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
         EstadoConversa::Trabalhando => Estagio::Ociosa,
     }
@@ -910,6 +935,10 @@ pub fn pedido_do_coordenador(
     if !memoria.trim().is_empty() {
         s.push_str(&format!("\n\nMemória do projeto:\n{}", memoria.trim()));
     }
+    let conversas: Vec<_> = conversas
+        .iter()
+        .filter(|c| c.estado != EstadoConversa::Arquivada)
+        .collect();
     if conversas.is_empty() {
         s.push_str("\n\nConversas: nenhuma ainda.");
     } else {
@@ -1278,6 +1307,37 @@ pub struct ArquivoBiblioteca {
     pub em: String,
 }
 
+/// De onde veio um arquivo da biblioteca: a mensagem mais recente que o levou.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrigemDoArquivo {
+    pub mensagem: u64,
+    pub conversa: Option<u64>,
+    pub em: String,
+}
+
+/// Para cada anexo, a mensagem mais recente (maior id) que o levou.
+pub fn origem_dos_arquivos(chat: &[Mensagem]) -> HashMap<&str, OrigemDoArquivo> {
+    let mut origens: HashMap<&str, OrigemDoArquivo> = HashMap::new();
+    for m in chat {
+        for caminho in &m.anexos {
+            let mais_nova = origens
+                .get(caminho.as_str())
+                .is_none_or(|o| m.id > o.mensagem);
+            if mais_nova {
+                origens.insert(
+                    caminho.as_str(),
+                    OrigemDoArquivo {
+                        mensagem: m.id,
+                        conversa: m.tarefa,
+                        em: m.em.clone(),
+                    },
+                );
+            }
+        }
+    }
+    origens
+}
+
 /// Quantos comandos de teste seguidos disparam o cartão de pergunta (42.12).
 pub const TESTES_ANTES_DE_PERGUNTAR: u32 = 5;
 
@@ -1380,6 +1440,7 @@ pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
         EstadoConversa::Concluida => "está concluída",
         EstadoConversa::Falhou => "falhou",
         EstadoConversa::Parada => "está parada",
+        EstadoConversa::Arquivada => "está arquivada",
     };
     format!("A conversa #{} ({}) {verbo}{detalhe}", t.id, t.titulo)
 }
@@ -2680,7 +2741,66 @@ mod tests {
             .collect();
         chaves.sort();
         chaves.dedup();
-        assert_eq!(chaves.len(), 6);
+        assert_eq!(chaves.len(), 7);
+    }
+
+    #[test]
+    fn arquivada_tira_da_barra_e_mudar_desarquiva() {
+        let mut t = tarefa(Situacao::Feita);
+        t.arquivada_em = Some("2026-01-01T00:00:00Z".into());
+        let espera = Espera::default();
+        assert_eq!(estado_conversa(&t, espera), EstadoConversa::Arquivada);
+        assert_eq!(
+            estagio(EstadoConversa::Arquivada, false),
+            Estagio::Arquivada
+        );
+        assert!(!EstadoConversa::Arquivada.em_aberto());
+        assert!(EstadoConversa::Concluida.pode_arquivar());
+        assert!(EstadoConversa::Falhou.pode_arquivar());
+        assert!(EstadoConversa::Parada.pode_arquivar());
+        assert!(EstadoConversa::ProntaParaRevisao.pode_arquivar());
+        assert!(!EstadoConversa::Trabalhando.pode_arquivar());
+        assert!(!EstadoConversa::PrecisaDeVoce.pode_arquivar());
+        assert!(!EstadoConversa::Arquivada.pode_arquivar());
+
+        let e = crate::tests::redacao();
+        let mut q = Quadro::default();
+        let id = q
+            .adicionar(
+                &e,
+                TarefaNova {
+                    titulo: "Escrever o post".into(),
+                    descricao: String::new(),
+                    cargo: "pesquisador".into(),
+                    precisa_aprovacao: false,
+                    depende_de: vec![],
+                },
+                None,
+            )
+            .unwrap();
+        q.mudar(id, Situacao::Feita);
+        q.tarefa_mut(id).unwrap().arquivada_em = Some("2026-01-01T00:00:00Z".into());
+        q.mudar(id, Situacao::Aberta);
+        assert_eq!(q.tarefa(id).unwrap().arquivada_em, None);
+    }
+
+    #[test]
+    fn pedido_do_coordenador_nao_lista_arquivada() {
+        let vista = |id, titulo: &str, estado| ConversaVista {
+            id,
+            titulo: titulo.into(),
+            cargo: "redator".into(),
+            estado,
+        };
+        let e = crate::tests::redacao();
+        let mut conversas = vec![vista(1, "Post antigo", EstadoConversa::Arquivada)];
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "");
+        assert!(pedido.contains("Conversas: nenhuma ainda."));
+
+        conversas.push(vista(2, "Post novo", EstadoConversa::Concluida));
+        let pedido = pedido_do_coordenador(&e, &[], &conversas, &[], "");
+        assert!(pedido.contains("#2 Post novo"));
+        assert!(!pedido.contains("Post antigo"));
     }
 
     fn tarefa(s: Situacao) -> Tarefa {
@@ -2704,6 +2824,32 @@ mod tests {
     }
 
     #[test]
+    fn origem_dos_arquivos_vale_a_mensagem_mais_nova() {
+        let mensagem = |id, tarefa, anexos: &[&str]| Mensagem {
+            id,
+            autor: Autor::Coordenador,
+            texto: String::new(),
+            em: format!("2026-01-01T1{id}:00:00Z"),
+            tarefa,
+            cartao: None,
+            reacoes: vec![],
+            editada_em: None,
+            anexos: anexos.iter().map(|a| a.to_string()).collect(),
+        };
+        let chat = [
+            mensagem(1, Some(7), &["a.md", "b.md"]),
+            mensagem(2, None, &["a.md"]),
+        ];
+        let origens = origem_dos_arquivos(&chat);
+        let origem = |caminho: &str| origens.get(caminho).map(|o| (o.mensagem, o.conversa));
+        assert_eq!(origem("a.md"), Some((2, None)));
+        assert_eq!(origem("b.md"), Some((1, Some(7))));
+        assert_eq!(origens["a.md"].em, "2026-01-01T12:00:00Z");
+        assert_eq!(origens.len(), 2);
+    }
+
+    #[test]
+
     fn estados_da_conversa() {
         let nada = Espera::default();
         let pessoa = Espera {

@@ -332,6 +332,9 @@ pub struct Tarefa {
     /// 79.12: a conversa já tentou de novo com o que o projeto tinha guardado.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub consultou_antigas: bool,
+    /// Quando a pessoa arquivou a conversa (RFC 3339). Some quando a situação muda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arquivada_em: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -443,6 +446,7 @@ impl Quadro {
             recados: Vec::new(),
             testes_seguidos: 0,
             consultou_antigas: false,
+            arquivada_em: None,
         });
         Ok(id)
     }
@@ -493,6 +497,7 @@ impl Quadro {
     pub fn mudar(&mut self, id: u64, s: Situacao) {
         if let Some(t) = self.tarefa_mut(id) {
             t.situacao = s;
+            t.arquivada_em = None;
             t.atualizada_em = agora();
         }
     }

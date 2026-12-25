@@ -549,6 +549,29 @@ async fn jornadas(
         erros.push(format!("página publicada: {e}"));
     }
 
+    // Projeto novo pelo formulário (31.13) e as abas dele (31.10, 31.11).
+    let projeto_novo = async {
+        clicar_botao(s, "Novo projeto").await?;
+        s.esperar(".projeto-novo [name='titulo']", Duration::from_secs(10))
+            .await?
+            .escrever("Projeto do formulário")
+            .await?;
+        s.achar(".projeto-novo [name='objetivo']")
+            .await?
+            .escrever("Teste")
+            .await?;
+        clicar_botao(s, "Criar projeto").await?;
+        esperar_texto(s, "projeto-do-formulario", Duration::from_secs(20)).await?;
+        clicar_botao(s, "Biblioteca").await?;
+        esperar_texto(s, "Nenhum arquivo ainda", Duration::from_secs(10)).await?;
+        clicar_botao(s, "Agendadas").await?;
+        esperar_texto(s, "Nada agendado", Duration::from_secs(10)).await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = projeto_novo.await {
+        erros.push(format!("projeto novo: {e}"));
+    }
+
     // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
     let teclado = async {
         let r = reqwest::Client::new()

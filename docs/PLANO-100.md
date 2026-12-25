@@ -956,6 +956,10 @@ A suíte tem 20 tarefas com ferramentas falsas determinísticas: 5 de um passo, 
 | 31.7 | Cockpit: aba Projetos (chat à esquerda, cartões das conversas à direita, tela da conversa) com testes de navegador |
 | 31.8 | Desktop: contador "precisa de você" na bandeja, link `zylos://projeto/...`, worktree git por conversa |
 | 31.9 | Avaliação do coordenador no noturno (pergunta rápida não abre conversa; pedido grande abre; estado certo; resumo junta avisos) |
+| 31.10 | Biblioteca do projeto: todos os arquivos num lugar, com a conversa de onde cada um veio |
+| 31.11 | Agendadas do projeto: retornos do coordenador, lembretes, pulso, fluxos e gatilhos numa lista só |
+| 31.12 | Arquivar e desarquivar conversa, separado de concluir |
+| 31.13 | Formulário simples de projeto novo: nome, objetivo e equipe, sem escrever `empresa.toml` |
 
 ### Aceite
 - [ ] Uma pergunta rápida no chat do projeto é respondida sem abrir conversa; um pedido com trabalho abre uma conversa que aparece com estado e checklist

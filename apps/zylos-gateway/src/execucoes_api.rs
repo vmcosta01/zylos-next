@@ -1436,6 +1436,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
+        .merge(crate::projeto_agenda::rotas())
         .merge(crate::planilhas_api::rotas())
         .merge(crate::documentos_api::rotas())
         .merge(crate::manifesto_api::rotas())
