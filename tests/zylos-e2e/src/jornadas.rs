@@ -191,16 +191,13 @@ impl Gateway {
     async fn subir() -> Gateway {
         std::env::set_var("ZYLOS_CANAIS_SEGREDO", SEGREDO_CANAL);
         let prov = subir_provedor().await;
-        // O governo de provedores (75.4) é um por processo e guarda a espera pelo nome: com o
-        // mesmo nome, a falha provocada numa jornada faria a outra esperar por ela.
-        let fora = format!("fora-{}", prov.rsplit(':').next().unwrap());
         let d = tempfile::tempdir().unwrap();
         let p = d.path();
         std::fs::write(
             p.join("provedores.toml"),
             format!(
                 "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
-                 [[provedor]]\nnome = \"{fora}\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
+                 [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
             ),
         )
         .unwrap();
@@ -220,7 +217,7 @@ impl Gateway {
             (
                 "resiliente",
                 "conta",
-                format!("provedor = \"{fora}\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[modelos]\nreserva = [\"falso/m\"]\n"),
+                "provedor = \"fora\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[modelos]\nreserva = [\"falso/m\"]\n".to_string(),
             ),
         ];
         for (nome, cenario, toml) in bots {
