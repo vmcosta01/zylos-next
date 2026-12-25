@@ -29,7 +29,7 @@ Limite conhecido: a página liberada vai para o modelo que o bot usa. O painel m
 ## Caminhos descartados
 
 - Ligação direta ao Chrome aberto (Chrome 144 ou mais novo): dá acesso ao perfil inteiro, sem escolha por site.
-- Copiar cookies para o navegador do zylos (32.14): a extensão atende ao mesmo desejo sem copiar sessão. O 32.14 continua no plano até decisão do dono.
+- Copiar cookies para o navegador do zylos: não é papel da extensão. Isso é o 32.14, que segue no plano ao lado da F87 por decisão do dono (2026-12-25), com a pessoa escolhendo os sites.
 - Publicar na loja: exige cadastro pago e revisão. Fica para depois, se o aviso de "modo de desenvolvedor" do Edge, que não se desliga, incomodar.
 
 ## Extensões estudadas

@@ -1299,7 +1299,7 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 | 32.11 | Comentar no artefato sem parar a execução | F23/F19 | E2E no desktop: comentário numa captura entra no próximo passo do agente |
 | 32.12 | Acesso remoto P2P fora da rede local (iroh) | F29 | Celular fora de casa aprova execução do PC sem porta aberta nem servidor guardando conteúdo |
 | 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | F27 | Fechar a janela e atualizar o zylos não mata o terminal; "esperando você" aparece no cockpit |
-| 32.14 | Navegador do desktop com cookies importados (com consentimento) | F19.G | Sessão do Chrome/Edge importada para o perfil persistente do bot |
+| 32.14 | Navegador do desktop com cookies importados (com consentimento) | F19.G | A pessoa escolhe de quais sites copiar o login do Chrome/Edge para o perfil persistente do bot; nada é copiado dos outros sites. Fica ao lado da F87 (decisão do Victor em 2026-12-25) |
 | 32.15 | Cartão de uso único para compras do agente | F21/F25 | Nenhuma compra sem aprovação por item; cartão vale uma vez e para um valor |
 | 32.16 | Roteador por classificador com memória de recompensa | F25.1k | Em 200 tarefas, custo menor que modelo fixo com qualidade igual ou maior |
 
