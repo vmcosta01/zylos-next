@@ -13,13 +13,15 @@
 //! O parágrafo, o inciso e a alínea da citação também são conferidos: ✅ só sai quando a parte
 //! citada foi achada no texto do artigo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::dispositivo::{maior_paragrafo, parte_citada, rotulo_do_artigo, Parte};
+use crate::dispositivo::{
+    artigos_colados, maior_paragrafo, mesmo_comeco, parte_citada, rotulo_do_artigo, Parte,
+};
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
     antecessora, eh_edicao_datada, mesmo_ano, nomes_por_extenso, normalizar_artigo,
@@ -74,6 +76,9 @@ pub struct Acervo {
     numeros: HashMap<(&'static str, String), (String, Option<u32>)>,
     /// Nome por extenso → id, ou `None` quando duas normas têm o mesmo nome.
     nomes: HashMap<String, Option<String>>,
+    /// id → artigos que aparecem colados em outro registro, com texto diferente do próprio ou sem
+    /// registro próprio: não se sabe qual redação vale.
+    colados: HashMap<String, HashSet<String>>,
 }
 
 #[derive(Deserialize)]
@@ -248,6 +253,16 @@ impl Acervo {
                 Err(_) => invalidas.push((nome.to_string(), i + 1)),
             }
         }
+        let colados: HashSet<String> = mapa
+            .values()
+            .flat_map(|t| artigos_colados(t))
+            .filter(|(numero, colado)| {
+                let proprio = variantes_milhar(numero).iter().find_map(|v| mapa.get(v));
+                proprio.is_none_or(|t| !mesmo_comeco(t, colado))
+            })
+            .map(|(numero, _)| numero)
+            .collect();
+        self.colados.insert(id.clone(), colados);
         self.linhas_invalidas.extend(invalidas);
         if let Some(nome) = nome_da_norma {
             self.registrar_nome(&id, &nome);
@@ -516,6 +531,14 @@ fn veredito_do_artigo(
         );
     };
     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
+    let colados = acervo.colados.get(&id);
+    if colados.is_some_and(|c| c.contains(&chave.replace('.', ""))) {
+        let motivo = format!(
+            "o acervo traz o art. {chave} de {id} junto do texto de outro artigo, e não dá para \
+             saber qual redação vale; conferir na fonte"
+        );
+        return (Some(id), fora(motivo));
+    }
     if let Some(t) = variantes_milhar(&chave).iter().find_map(|v| mapa.get(v)) {
         if let Some(rotulo) = rotulo_trocado(&chave, t) {
             let motivo = format!(
@@ -1057,6 +1080,39 @@ mod tests {
         let t = relatorio_texto(&r);
         assert!(t.ends_with("◻ fim-da-conferencia\n"), "{t}");
         assert!(!t.contains("A SOMA NÃO FECHA"));
+    }
+
+    #[test]
+    fn artigo_colado_em_outro_registro() -> Result<(), Box<dyn std::error::Error>> {
+        // Lei 8.212/1991: o registro 21 guarda a redação antiga, e a vigente está no 20.
+        let linhas = [
+            ("20", "Art. 20. A contribuição do empregado é esta. § 1º Os valores serão reajustados. Art. 21. A alíquota do contribuinte individual é de vinte por cento. § 3º O segurado complementa. Art. 22. A empresa paga."),
+            ("21", "Art. 21. A alíquota dos segurados empresários é de vinte por cento."),
+            ("22", "Art. 22.  A empresa paga. § 1º Em dobro."),
+        ];
+        let linhas = linhas
+            .into_iter()
+            .map(|(a, t)| (a.to_string(), t))
+            .chain((100..220).map(|n| (n.to_string(), "x")))
+            .map(|(a, t)| format!("{{\"artigo\":\"{a}\",\"texto\":\"{t}\"}}\n"));
+        let dir = tempfile::tempdir()?;
+        fs::create_dir_all(dir.path().join("jsonl"))?;
+        fs::write(
+            dir.path().join("jsonl/lei-8212.jsonl"),
+            linhas.collect::<String>(),
+        )?;
+        let acervo = Acervo::carregar(dir.path())?;
+        let de = |citacao: &str| {
+            let texto = format!("{citacao} da Lei 8.212/1991.");
+            verificar(&texto, &acervo).itens.remove(0).veredito
+        };
+        assert!(matches!(de("art. 21"), Veredito::ForaDoCorpus { .. }));
+        assert!(matches!(
+            de("art. 21, § 3º,"),
+            Veredito::ForaDoCorpus { .. }
+        ));
+        assert!(matches!(de("art. 20, § 1º,"), Veredito::Confirmada { .. }));
+        Ok(())
     }
 
     #[test]

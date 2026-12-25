@@ -225,6 +225,44 @@ fn tem_mais_de_um_artigo(artigo: &str) -> bool {
     outro_artigo(artigo).is_some() || comecos.count() > 1
 }
 
+/// Os outros artigos que o registro traz junto do seu: o número e o texto a partir dele. A lei que
+/// altera outra cita artigos dela, que não contam.
+pub(crate) fn artigos_colados(texto: &str) -> Vec<(String, String)> {
+    if texto.matches("Art.").count() < 2 {
+        return Vec::new();
+    }
+    let texto = sem_marcacao(texto);
+    if altera_outra_lei(&texto) {
+        return Vec::new();
+    }
+    let proprio = rotulo_do_artigo(&texto);
+    let comecos = OUTRO_ARTIGO.iter().flat_map(|r| r.captures_iter(&texto));
+    comecos
+        .filter(|c| c.name("aspas").is_none())
+        .filter_map(|c| {
+            let antes = &texto[..c.get(0)?.start()];
+            let numero = c.name("numero")?.as_str().replace(['.', 'º', 'o', '°'], "");
+            let outro = antes.contains(char::is_alphanumeric)
+                && !remete(antes)
+                && Some(&numero) != proprio.as_ref();
+            outro.then(|| (numero, texto[antes.len()..].to_string()))
+        })
+        .collect()
+}
+
+/// Se os dois textos do mesmo artigo começam igual, fora a marcação e os espaços.
+pub(crate) fn mesmo_comeco(um: &str, outro: &str) -> bool {
+    let comeco = |t: &str| -> String {
+        let letras = sem_marcacao(t)
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .take(80)
+            .collect();
+        letras
+    };
+    comeco(um) == comeco(outro)
+}
+
 /// O número no rótulo do começo do texto: "Art. 17-O. As pessoas" é o "17-O".
 pub(crate) fn rotulo_do_artigo(texto: &str) -> Option<String> {
     static NUMERO: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -830,6 +868,24 @@ mod testes {
             parte_citada("art. 99, § 2º", "", remissao),
             Parte::NaoExiste("§ 2º".into())
         );
+    }
+
+    #[test]
+    fn outros_artigos_no_mesmo_registro() {
+        let numeros =
+            |t: &str| -> Vec<String> { artigos_colados(t).into_iter().map(|(n, _)| n).collect() };
+        assert_eq!(
+            numeros("Art. 52. (Revogado pela EC nº 7.) * Art. 53. À Defensoria cabe orientar. Art. 6º-A. A União paga."),
+            ["53", "6-A"]
+        );
+        for sozinho in [
+            "Art. 99. A substituição se dá na forma do Art. 94. Parágrafo único. É livre.",
+            "Art. 1º A Lei nº 1 passa a vigorar assim: Art. 2º A empresa responde.",
+            "Art. 1º O juiz lerá: “Art. 2º A empresa responde.”",
+            "Art. 7º O prazo é de dez dias. Art. 7º O prazo é de vinte dias.",
+        ] {
+            assert!(numeros(sozinho).is_empty(), "{sozinho}");
+        }
     }
 
     #[test]
