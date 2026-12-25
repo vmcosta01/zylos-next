@@ -126,7 +126,7 @@ pub async fn medir_busca(
             .iter()
             .filter_map(|l| l.posicao)
             .map(|i| 1.0 / (i as f64 + 1.0))
-            .sum();
+            .fold(0.0, |a, b| a + b);
         NotaBusca {
             acerto_1: fracao(
                 com.iter().filter(|l| l.posicao == Some(0)).count(),
