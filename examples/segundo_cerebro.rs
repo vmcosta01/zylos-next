@@ -1,8 +1,11 @@
-//! 25 — Quanto o zylos acerta hoje, com origem, sobre o escritório fictício (F89.1).
+//! Quanto o zylos acerta hoje, com origem, sobre o escritório fictício (F89.1).
 //!
-//! `cargo run -p zylos-exemplos --example 25_segundo_cerebro`
+//! `cargo run -p zylos-exemplos --example segundo_cerebro`
 //! Com `ZYLOS_BOT=<bot>` quem responde é o modelo real. `ZYLOS_CEREBRO_RESPOSTAS=<arquivo>`
 //! guarda cada resposta assim que ela chega: rodar de novo só faz as perguntas que faltam.
+//!
+//! Sem número no nome de propósito: o noturno roda todos os numerados com modelo real, e as
+//! 120 perguntas não cabem no tempo dele.
 
 use std::collections::HashMap;
 use std::io::Write;

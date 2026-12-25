@@ -9,7 +9,7 @@ Pacote: `crates/zylos-regua-cerebro`. Mede se o zylos acha e responde certo, com
 
 ## Medir as respostas com modelo de verdade
 
-- `ZYLOS_BOT=<bot> ZYLOS_CEREBRO_RESPOSTAS=<arquivo> cargo run -p zylos-exemplos --example 25_segundo_cerebro`
+- `ZYLOS_BOT=<bot> ZYLOS_CEREBRO_RESPOSTAS=<arquivo> cargo run -p zylos-exemplos --example segundo_cerebro`
 - Cada resposta é gravada na hora. Caiu, ou sobraram perguntas com `FALHOU`: rode o mesmo comando, e ele faz só as que faltam. Para medir de novo do zero, use outro arquivo.
 - Sem `ZYLOS_BOT`, um roteiro fixo faz o papel do modelo e a nota fica perto de zero. Serve só para ver se o caminho funciona.
 
