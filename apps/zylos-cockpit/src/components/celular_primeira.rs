@@ -1,6 +1,9 @@
 //! App do celular (29.E2, 29.E3): primeira tela (ler o QR ou digitar o código, conferir
 //! com o PC, criar o PIN) e a folha que confirma uma aprovação com PIN ou biometria.
 //! O cockpit só aparece depois do pareamento confirmado no PC e do PIN criado.
+//!
+//! No módulo principal fica só [`PartidaCelular`]; as telas ([`PrimeiraTela`]) e a folha
+//! ([`FolhaConfirmar`]) vêm do módulo extras, porque o principal está perto de 1 MB gzip.
 
 use std::time::Duration;
 
@@ -8,7 +11,10 @@ use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::nativo::{atender_confirmacoes, invocar, no_celular, tirar_splash};
+use super::extra_host::ExtraPorChave;
+use crate::nativo::{
+    atender_confirmacoes, avisar_vinculo, invocar, no_celular, ouvir_vinculo, tirar_splash,
+};
 
 /// Resposta de `vinculo_estado`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -151,24 +157,22 @@ async fn ler_qr() -> Result<String, String> {
     Ok(qr.content)
 }
 
-/// Envolve o cockpit no app do celular; fora dele, devolve os filhos sem mudança.
-#[component]
-pub fn PartidaCelular(children: ChildrenFn) -> impl IntoView {
-    if !no_celular() {
-        return children().into_any();
-    }
-    tirar_splash();
-
+/// Relê o vínculo enquanto o componente existir: a cada 2 s, ou 5 s depois de pronto.
+/// Devolve o último estado lido, a falha da última leitura e o pedido de reler já.
+fn acompanhar_vinculo() -> (
+    RwSignal<Option<EstadoVinculo>>,
+    RwSignal<Option<String>>,
+    Callback<()>,
+) {
     let estado = RwSignal::new(None::<EstadoVinculo>);
     let falha = RwSignal::new(None::<String>);
-    let passo = RwSignal::new(Passo::Inicio);
     // Muda a cada comando que altera o vínculo: leitura começada antes dele não vale mais.
     let geracao = RwSignal::new(0_u32);
 
     let ler = move || async move {
-        let antes = geracao.get_untracked();
+        let antes = geracao.try_get_untracked();
         let lido = invocar::<EstadoVinculo>("vinculo_estado", json!({})).await;
-        if geracao.try_get_untracked() != Some(antes) {
+        if antes.is_none() || geracao.try_get_untracked() != antes {
             return;
         }
         match lido {
@@ -189,8 +193,8 @@ pub fn PartidaCelular(children: ChildrenFn) -> impl IntoView {
     leptos::task::spawn_local(async move {
         while !estado.is_disposed() {
             ler().await;
-            let pronto = estado.try_get_untracked().flatten();
-            let segundos = if pronto.is_some_and(|e| e.fase == "pronto") {
+            let lido = estado.try_get_untracked().flatten();
+            let segundos = if lido.is_some_and(|e| e.fase == "pronto") {
                 5
             } else {
                 2
@@ -198,32 +202,26 @@ pub fn PartidaCelular(children: ChildrenFn) -> impl IntoView {
             gloo_timers::future::sleep(Duration::from_secs(segundos)).await;
         }
     });
+    (estado, falha, reler)
+}
 
-    let tela = Memo::new(move |_| {
-        let e = estado.get();
-        tela_atual(e.as_ref().map(|e| e.fase.as_str()), falha.get().as_deref())
-    });
+/// Envolve o cockpit no app do celular; fora dele, devolve os filhos sem mudança.
+#[component]
+pub fn PartidaCelular(children: ChildrenFn) -> impl IntoView {
+    if !no_celular() {
+        return children().into_any();
+    }
+    tirar_splash();
+
+    let (estado, _, reler) = acompanhar_vinculo();
+    ouvir_vinculo(move || reler.run(()));
+    // Uma leitura que falha não tira o cockpit já montado.
+    let pronto = Memo::new(move |_| estado.get().is_some_and(|e| e.fase == "pronto"));
     let travado = Memo::new(move |_| estado.get().is_some_and(|e| e.travado));
 
     view! {
-        {move || match tela.get() {
-            TelaCelular::Carregando => view! {
-                <main class="cel-tela" role="status">
-                    <p>{crate::t!("Carregando…", "Loading…")}</p>
-                </main>
-            }.into_any(),
-            TelaCelular::SemEstado(e) => view! {
-                <main class="cel-tela">
-                    <p class="cel-erro" role="alert">{e}</p>
-                    <button class="btn btn-primary" on:click=move |_| reler.run(())>
-                        {crate::t!("Tentar de novo", "Try again")}
-                    </button>
-                </main>
-            }.into_any(),
-            TelaCelular::Parear => view! { <Parear passo reler /> }.into_any(),
-            TelaCelular::EsperandoPc => view! { <EsperandoPc estado reler passo /> }.into_any(),
-            TelaCelular::CriarPin => view! { <CriarPin reler /> }.into_any(),
-            TelaCelular::Pronto => view! {
+        {move || if pronto.get() {
+            view! {
                 <Show when=move || travado.get()>
                     <p class="cel-faixa" role="status">
                         {crate::t!(
@@ -233,11 +231,50 @@ pub fn PartidaCelular(children: ChildrenFn) -> impl IntoView {
                     </p>
                 </Show>
                 {children()}
-                <FolhaConfirmar reler />
-            }.into_any(),
+                <div class="cel-folha-host"><ExtraPorChave chave="celular-confirmar" /></div>
+            }.into_any()
+        } else {
+            view! { <ExtraPorChave chave="celular-primeira" /> }.into_any()
         }}
     }
     .into_any()
+}
+
+/// Da primeira abertura até o PIN criado. Quando o vínculo fica pronto, [`PartidaCelular`]
+/// troca esta tela pelo cockpit.
+#[component]
+pub fn PrimeiraTela() -> impl IntoView {
+    let (estado, falha, ler_ja) = acompanhar_vinculo();
+    let passo = RwSignal::new(Passo::Inicio);
+    let reler = Callback::new(move |()| {
+        ler_ja.run(());
+        avisar_vinculo();
+    });
+    let tela = Memo::new(move |_| {
+        let e = estado.get();
+        tela_atual(e.as_ref().map(|e| e.fase.as_str()), falha.get().as_deref())
+    });
+
+    move || match tela.get() {
+        TelaCelular::Carregando | TelaCelular::Pronto => view! {
+            <main class="cel-tela" role="status">
+                <p>{crate::t!("Carregando…", "Loading…")}</p>
+            </main>
+        }
+        .into_any(),
+        TelaCelular::SemEstado(e) => view! {
+            <main class="cel-tela">
+                <p class="cel-erro" role="alert">{e}</p>
+                <button class="btn btn-primary" on:click=move |_| reler.run(())>
+                    {crate::t!("Tentar de novo", "Try again")}
+                </button>
+            </main>
+        }
+        .into_any(),
+        TelaCelular::Parear => view! { <Parear passo reler /> }.into_any(),
+        TelaCelular::EsperandoPc => view! { <EsperandoPc estado reler passo /> }.into_any(),
+        TelaCelular::CriarPin => view! { <CriarPin reler /> }.into_any(),
+    }
 }
 
 /// Ler o QR ou digitar endereço e código, com a conferência da impressão do PC.
@@ -500,7 +537,7 @@ fn Erro(erro: RwSignal<Option<String>>) -> impl IntoView {
 
 /// Folha de PIN ou biometria pedida pelas aprovações (ver `nativo::pedir_confirmacao`).
 #[component]
-fn FolhaConfirmar(reler: Callback<()>) -> impl IntoView {
+pub fn FolhaConfirmar() -> impl IntoView {
     let aberta = RwSignal::new(false);
     let resposta = StoredValue::new(None::<bool>);
     let pin = RwSignal::new(String::new());
@@ -557,7 +594,7 @@ fn FolhaConfirmar(reler: Callback<()>) -> impl IntoView {
                 Ok(p) if p.travado => {
                     travou.set(true);
                     aviso.set(None);
-                    reler.run(());
+                    avisar_vinculo();
                 }
                 Ok(p) => aviso.set(Some(crate::tf!(
                     "PIN errado. Tentativas que restam: {}",

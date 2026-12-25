@@ -257,6 +257,13 @@ fn panel_for(key: &str) -> AnyView {
         </div>
         }
         .into_any(),
+        // Primeira abertura no celular e a folha do PIN, montadas por `PartidaCelular`.
+        "celular-primeira" => {
+            view! { <zylos_cockpit::components::celular_primeira::PrimeiraTela /> }.into_any()
+        }
+        "celular-confirmar" => {
+            view! { <zylos_cockpit::components::celular_primeira::FolhaConfirmar /> }.into_any()
+        }
         "celular-controle" => view! {
         <div class="tab-panel tab-panel-celular">
         <zylos_cockpit::components::celular_controle::CelularControle />

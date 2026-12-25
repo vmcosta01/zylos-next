@@ -174,15 +174,18 @@ pub fn pedir_abertura(destino: &str, id: &str) {
     }
 }
 
-fn disparar(evento: &str, detalhe: &str) {
+/// Devolve `true` se alguém atendeu, isto é, chamou `prevent_default`.
+fn disparar(evento: &str, detalhe: &str) -> bool {
     let init = web_sys::CustomEventInit::new();
+    init.set_cancelable(true);
     init.set_detail(&wasm_bindgen::JsValue::from_str(detalhe));
     if let (Some(w), Ok(ev)) = (
         web_sys::window(),
         web_sys::CustomEvent::new_with_event_init_dict(evento, &init),
     ) {
-        let _ = w.dispatch_event(&ev);
+        return w.dispatch_event(&ev) == Ok(false);
     }
+    false
 }
 
 fn detalhe_do_evento(ev: &web_sys::Event) -> Option<String> {
@@ -194,8 +197,8 @@ const EVENTO_CONFIRMAR: &str = "zylos-confirmar";
 const EVENTO_CONFIRMADO: &str = "zylos-confirmado";
 
 /// 29.E2: pede o PIN ou a biometria a quem mostra a folha ([`atender_confirmacoes`]).
-/// Vai por eventos da janela porque a folha vive no módulo principal e as aprovações
-/// também aparecem no `extras`, que é outro wasm.
+/// Vai por eventos da janela porque a folha vive no `extras`, que é outro wasm. Sem ninguém
+/// para mostrar a folha em 5 s (o `extras` não carregou), a resposta é não.
 pub async fn pedir_confirmacao() -> bool {
     use std::{cell::Cell, rc::Rc};
     let id = uuid::Uuid::new_v4().to_string();
@@ -207,10 +210,11 @@ pub async fn pedir_confirmacao() -> bool {
             _ => {}
         }
     });
-    disparar(EVENTO_CONFIRMAR, &id);
+    let mut atendido = false;
     // A liberação do PIN dura pouco: não adianta esperar para sempre.
-    for _ in 0..3000 {
-        if resposta.get().is_some() {
+    for vez in 0..3000 {
+        atendido = atendido || disparar(EVENTO_CONFIRMAR, &id);
+        if resposta.get().is_some() || (!atendido && vez >= 50) {
             break;
         }
         gloo_timers::future::sleep(std::time::Duration::from_millis(100)).await;
@@ -229,12 +233,26 @@ where
         let Some(id) = detalhe_do_evento(&ev) else {
             return;
         };
+        ev.prevent_default();
         let resposta = confirmar();
         leptos::task::spawn_local(async move {
             let certo = if resposta.await { "sim" } else { "nao" };
             disparar(EVENTO_CONFIRMADO, &format!("{id} {certo}"));
         });
     });
+    on_cleanup(move || ouvinte.remove());
+}
+
+const EVENTO_VINCULO: &str = "zylos-vinculo";
+
+/// Avisa o módulo principal de que o vínculo do celular pode ter mudado.
+pub fn avisar_vinculo() {
+    disparar(EVENTO_VINCULO, "");
+}
+
+/// Chama `ao_mudar` a cada [`avisar_vinculo`], enquanto o componente existir.
+pub fn ouvir_vinculo(ao_mudar: impl Fn() + 'static) {
+    let ouvinte = window_event_listener_untyped(EVENTO_VINCULO, move |_| ao_mudar());
     on_cleanup(move || ouvinte.remove());
 }
 

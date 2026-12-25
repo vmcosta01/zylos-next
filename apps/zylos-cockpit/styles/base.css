@@ -2513,6 +2513,8 @@ body {
   padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
+/* A folha do PIN carrega em silêncio, junto com o cockpit. */
+.cel-folha-host .skeleton-grid { display: none; }
 .cel-folha h2 { font-size: var(--text-lg); font-weight: 600; }
 .cel-controle { display: grid; gap: var(--space-4); max-width: 640px; }
 .cel-controle h3 { font-size: var(--text-base); font-weight: 600; }
