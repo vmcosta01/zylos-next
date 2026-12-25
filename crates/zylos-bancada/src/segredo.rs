@@ -318,7 +318,7 @@ impl LaudoDoSegredo {
         );
         match self.situacao {
             Situacao::Limpo => {
-                texto.push_str("\nOs códigos plantados não ficaram familiares demais. A versão pode ser aprovada.\n");
+                texto.push_str("\nOs códigos plantados não ficaram familiares demais. Neste teste, a versão passa.\n");
             }
             Situacao::Suspeito => {
                 texto.push_str("\nAlguns códigos ficaram familiares, mas ainda não dá para afirmar que o modelo decorou. Repita o teste com mais frases antes de publicar.\n");
@@ -499,7 +499,7 @@ mod testes {
             let inicio = i * total / 8;
             let fim = (i + 1) * total / 8;
             assert!(
-                *linha >= inicio + 1 && *linha <= fim,
+                *linha > inicio && *linha <= fim,
                 "linha {linha} fora do trecho {inicio}..={fim}"
             );
         }
