@@ -235,3 +235,62 @@ O divisor de lote prevê arquivos por arquivos e símbolos citados, com raio de 
 | 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms | `crates/zylos-fluxos/src/vigia.rs` |
 | 60.11 | Fluxos: chamar outro fluxo, encaixes e condição bem explicada. Um fluxo pode chamar outro | `crates/zylos-fluxos/src/lib.rs` |
 | 78.13 | Acordar o bot quando um comando demorado avisa: dois gatilhos novos em `crates/zylos-fluxos/src/gatilhos.rs` | `crates/zylos-fluxos/src/gatilhos.rs` |
+
+## Complemento de 2026-12-25: reaproveitar etapas de um fluxo com segurança
+
+Este complemento explica como o zylos decide se uma etapa já feita pode ser
+reusada. A ideia é simples: só reaproveita quando nada do que alimenta a
+etapa mudou. Se algo mudou, a etapa roda de novo.
+
+### Como usar (passo a passo simples)
+
+1. Monte o fluxo no cockpit web, na tela de fluxos, com blocos e ligações.
+2. Salve o fluxo. O zylos guarda uma versão nova a cada gravação.
+3. Rode o fluxo com `POST /api/v1/fluxos/:id/executar`.
+4. Para rodar de novo sem mudar nada, use o mesmo comando. As etapas que
+  não mudaram são reaproveitadas.
+5. Se mudar só uma etapa, só ela e as etapas que dependem dela rodam de
+  novo. As etapas independentes ficam como estavam.
+6. Se mudar a entrada de uma etapa, as etapas que dependem dessa entrada
+  também rodam de novo.
+7. Se algo falhar, pare e peça ajuda. Não mude o fluxo no meio da execução.
+
+### Comandos, variáveis e falhas
+
+| Comando ou rota | Para que serve |
+|---|---|
+| `POST /api/v1/fluxos/:id/executar` | Executa o fluxo. Aceita `entradas`, `esperar` e `passo_a_passo` |
+| `POST /api/v1/orchestrate` | Roda um DAG com nós `agente`, `ferramenta` e `condicao` |
+| `zylos-cli task submit <SPEC_PATH>` | Envia um DAG (YAML/JSON) para `/api/v1/orchestrate` |
+| `zylos-cli task status <ID>` | Estado de uma execução do agente |
+| `zylos-cli task cancel <ID>` | Cancela uma execução do agente |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A etapa rodou de novo sem motivo | A entrada da etapa mudou | Confira a entrada e rode de novo |
+| Uma etapa não rodou de novo | A entrada da etapa não mudou | Deixe o zylos reaproveitar a saída |
+| Uma etapa rodou junto com outras | As etapas não dependem umas das outras | Deixe rodar em paralelo |
+| A etapa seguinte viu outra saída | A etapa não marcou a saída autoritativa | Confira a saída marcada no nó |
+
+### Limites e riscos
+
+- O reuso depende da entrada de verdade da etapa, não do nome dela.
+- Entradas diferentes não se confundem, mesmo com o mesmo nome.
+- Só a saída marcada como autoritativa vai para quem vem depois.
+- O estado de cada nó fica em três classes, e a invalidação segue a
+ descendência: mudar uma etapa só refaz quem depende dela.
+- Nós sem dependência entre si rodam em paralelo.
+- Os itens 71.35, 71.36, 71.37, 71.38 e 71.40 têm código pronto, mas ainda sem prova em uso
+ real. A prova pedida é rodar com modelo real no PC, com a chave do item ligada.
+- O código não oferece um comando para forçar o reuso de uma etapa.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.35 | Identidade de execução do nó, calculada pelas entradas de verdade | `apps/zylos-gateway/src/linhagem_nos.rs` |
+| 71.36 | Saída canônica por nó: marca qual artefato é o autoritativo | `crates/zylos-empresa/src/projeto.rs` |
+| 71.37 | Estado local do nó em três classes | `apps/zylos-gateway/src/linhagem_nos.rs` |
+| 71.38 | Invalidação por descendência e ramos em paralelo | `apps/zylos-gateway/src/orchestrate_api.rs` |
+| 71.40 | Dependência por entrada real, não por nome | `apps/zylos-gateway/src/linhagem_nos.rs` |
+| 71.41 | Regra de uso do material do paper, registrada em `DECISIONS.md` | `DECISIONS.md` |

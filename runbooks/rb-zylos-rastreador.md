@@ -153,7 +153,7 @@ Riscos: o texto da web pode conter instruções forjadas; o marcador com nonce n
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| F39.98 | Biblioteca que copia um site próprio para arquivos locais; ainda sem comando nem ferramenta que a chame | `crates/zylos-rastreador/src/clonar.rs` |
+| F39.98 | Copia um site próprio, ou com permissão escrita do dono, para arquivos locais: `zylos-cli clonar <URL>` ou a ferramenta `web.clonar`, que sempre pede aprovação. Abre uma prévia no próprio PC, sem script. Como usar: `docs/rastreador.md` | `apps/zylos-cli/src/clonar.rs` e `crates/zylos-rastreador/src/ferramenta_clonar.rs` |
 | F39.99 | Aviso legal antes da cópia; logos e fontes licenciadas viram marcadores | `crates/zylos-rastreador/src/clonar.rs` |
 | F39.101 | Registro das marcas trocadas no `clone.json` | `crates/zylos-rastreador/src/clonar.rs` |
 | 25.1a | crawl4AI: login/sessões, XPath, rolagem/cliques, esquema JSON, filtro BM25+embedding, deep crawl; benchmark 50 páginas reais | `crates/zylos-rastreador` (XPath pelo `skyscraper`, `esquema` com conversão de tipos e validação, `sessao`, `acoes`, `filtro`, `orcamento`, `nota_minima_link`; traços `Credenciais` e `Embutidor`), `zylos-ferramentas::roteiro` + `navegador::Sessoes::{html_com_roteiro, entrar}` |
@@ -164,3 +164,63 @@ Riscos: o texto da web pode conter instruções forjadas; o marcador com nonce n
 | 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, página) | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`, `documentos.importar` e `apps/zylos-gateway/src/modelos_api.rs`; 6 testes |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 25.1a, 34.6 e 34.24.
+
+## Complemento de 2026-12-25: extrator por site e procedência do dado
+
+Este complemento acrescenta só o que o documento ainda não diz: como a ferramenta
+`web.extrair` escolhe o extrator de um site e como cada dado guarda a procedência.
+
+### Como usar (passo a passo simples)
+1. Peça ao bot para extrair um dado de uma página, por exemplo versão, downloads,
+  preço ou URL. O bot usa a ferramenta `web.extrair`.
+A ferramenta tenta primeiro a API oficial do site. Se a API oficial não existir
+ou falhar, ela usa o extrator genérico.
+3. Na busca, a ferramenta lê no máximo 2 páginas por site. Se o dado não aparecer
+nessas páginas, o bot diz que não achou. Não tente de novo sem ajuda.
+4. Confira a procedência que vem junto com o dado: de onde ele veio, se é local,
+nuvem ou plano B, e se há aviso de prova fraca.
+5. Se o caminho simples falhar, a ferramenta pode usar o render pago. O render
+pago só roda nesse caso. Se o bot pedir aprovação, confira e aprove só se
+estiver certo.
+
+### Comandos, variáveis e falhas
+
+| Ferramenta | Para que serve |
+|---|---|
+| `web.extrair` | Extrai dados de uma página com extrator por site. |
+| `web.buscar` | Busca na web. |
+| `web.ler` | Baixa uma página e devolve Markdown limpo. |
+
+| Item | O que entrega |
+|---|---|
+| Extrator por site | API oficial primeiro; depois o extrator genérico. |
+| Teto da busca | No máximo 2 páginas por site. |
+| Campos entregues | Fonte, versão, downloads, preço, URL e JSON-LD. |
+| Teto de tamanho | O resultado tem um teto de tamanho. |
+| Procedência | Cada dado diz de onde veio: local, nuvem ou plano B. |
+| Aviso de prova fraca | Avisa quando a prova do dado é fraca. |
+| Render pago | Só roda se o caminho simples falhar. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O bot não achou o dado | O dado não estava nas 2 páginas lidas do site | Peça ao bot para ler a página certa com `web.ler` |
+| O dado veio sem fonte | A extração não entregou a procedência | Peça ao bot para repetir a extração e conferir a fonte |
+| O render pago rodou | O caminho simples falhou | Confira se o dado veio certo; não é erro |
+| A prova veio marcada como fraca | O dado veio de fonte fraca | Confira a fonte antes de usar o dado |
+
+O código não oferece um comando de terminal para `web.extrair`. Ela é usada pelo bot.
+
+### Limites e riscos
+- A busca lê no máximo 2 páginas por site. Um dado fora dessas páginas não aparece.
+- O render pago só roda se o caminho simples falhar. Ele não roda sempre.
+- O resultado tem um teto de tamanho. Um dado muito grande pode ser cortado.
+- A procedência diz de onde o dado veio, mas não garante que o dado está certo.
+ Confira a fonte antes de usar.
+- Os itens 75.15 e 75.16 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico depois; no máximo 2 páginas por site na busca. | `crates/zylos-ferramentas/src/web.rs` |
+| 75.16 | Procedência de cada dado raspado e aviso de prova fraca; o render pago só roda se o caminho simples falhar. | `crates/zylos-ferramentas/src/web.rs` |

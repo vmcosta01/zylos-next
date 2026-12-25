@@ -219,3 +219,129 @@ A banca 82.3 usa 72 casos fictícios do repositório codigo-aberto, de Diego Sen
 | 63.21 | Conjunto de teste escondido que acusa alteração | `crates/zylos-skills/src/regua.rs` |
 | 65.10 | Juízes medidos com matriz de acerto | `crates/zylos-avaliacao/src/matriz.rs`, `crates/zylos-avaliacao/tests/juizes_medidos.rs` |
 | 82.3 | Banca de processos fictícios | `apps/zylos-cli/src/banca_juridica.rs`, `crates/zylos-juridico/src/banca.rs` |
+
+## Complemento de 2026-12-25: passos, nota e medição do próprio juiz
+
+### Como usar (passo a passo simples)
+
+1. Abra o terminal na pasta do projeto.
+2. Rode `zylos-cli portao rodar` para repetir os casos de regressão.
+3. Se o comando sair com código 1, algum caso falhou. Pare e peça ajuda.
+4. Se o comando terminar sem código 1, os casos passaram.
+5. Para ver as skills sugeridas pelo minerador, digite `zylos-cli eval skills`.
+6. Leia a lista. Ela mostra sequências de ferramentas que se repetem.
+7. Não aplique nada sem revisar. A sugestão é só uma proposta.
+8. Para rodar um experimento de evolução, digite `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>`.
+9. Aguarde a saída. O comando propõe, mede e mantém só o que melhora a nota.
+10. Se algo sair errado, pare e peça ajuda. Não mude o alvo no meio.
+11. Para ver o resumo do dia, digite `zylos-cli evolucao resumo`.
+12. Leia o que mudou sozinho, o que espera aprovação e o gasto.
+
+O juiz agora faz duas passagens. Na primeira, ele escreve os passos. Na segunda, ele dá a nota.
+Os passos são gerados antes da nota, com reuso por tipo de caso.
+O pedido ao juiz tem três blocos e uma escala só.
+A escala padrão vai de 1 a 5.
+No caminho offline, o juiz pode usar amostras. A nota é a média das amostras.
+No caminho normal, o juiz segue com uma chamada.
+Se a resposta do juiz for ilegível, ela sai como indisponível. Ela nunca vira nota 0 nem reprovado.
+A instância fica registrada quando isso acontece.
+
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli portao rodar` | Repete todos os casos de regressão e falha se algum não cumprir o contrato |
+| `zylos-cli eval skills` | Mostra skills sugeridas pelo minerador |
+| `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>` | Roda um experimento de evolução, local, sem gateway |
+| `zylos-cli evolucao resumo` | Resumo de um dia: o que mudou sozinho, o que espera aprovação, gasto |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `zylos-cli portao rodar` sai com código 1 | Algum caso de regressão falhou | Rode de novo para confirmar; se repetir, peça ajuda |
+| O juiz não é chamado e vale só o piso heurístico | Disjuntor aberto após 3 falhas seguidas | Aguarde 30 s e rode de novo |
+| O portão decide `Indecisivo` | Juiz fora do ar | Rode de novo quando o juiz voltar |
+| A resposta do juiz é ilegível | O juiz devolveu um texto fora do formato esperado | Veja a instância registrada e rode de novo |
+| A nota muda sem motivo claro | O juiz ainda não foi medido com rótulos humanos reais | Rode com modelo real no PC, com a chave do item ligada |
+
+### Limites e riscos
+
+Os itens deste complemento têm código pronto, mas ainda sem prova em uso real.
+Eles foram provados com modelo falso.
+O aceite de cada item é rodar com modelo real no PC, com a chave do item ligada.
+Ainda não há rótulos humanos reais para medir o nosso juiz.
+A medição atual usa rótulos sintéticos.
+O harness mede correlação com o rótulo humano, viés a favor de texto de modelo e as medidas ρ e τ.
+O código não oferece um comando para isso.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.13 | Passos de avaliação gerados antes da nota: o juiz faz duas passagens, uma para os passos e outra para a nota, com reuso por tipo de caso. | `crates/zylos-agente/src/prompt_juiz.rs` |
+| 71.14 | Nota contínua por amostragem no caminho offline: média das amostras só no caminho offline; o caminho normal segue com uma chamada. | `crates/zylos-agente/src/objetivo.rs` |
+| 71.15 | Prompt de juiz em três blocos com escala explícita: template único de pedido, com três blocos e uma escala só. | `crates/zylos-agente/src/prompt_juiz.rs` |
+| 71.16 | Harness de meta-avaliação do juiz: compara a nota do juiz com o rótulo humano e mede ρ, τ e viés a favor de texto de modelo. | `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
+| 71.17 | Medir viés do juiz a favor de texto de LLM: dentro do mesmo harness, roda pares para medir o viés. | `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
+| 71.43 | Checklist anti-Geval no parse do juiz: proibir mapear falha de parse para nota 0 ou reprovado; resposta ilegível sai como indisponível, com a instância registrada. | `crates/zylos-verification/src/judge.rs` |
+
+## Complemento de 2026-12-25: julgamento com prova, triagem de trapaça e tipos de falha
+
+### Como usar (passo a passo simples)
+
+1. Rode uma tarefa com o bot e espere a execução terminar.
+2. Chame `POST /api/v1/julgamentos` com o id da execução e o corpo da chamada.
+3. Se a resposta for "insuficiente", não houve prova. Não julgue de novo.
+4. Se o juiz responder, confira as citações: cada uma aponta um passo e um hash do rastro.
+5. Se uma citação estiver errada, o juiz tem uma rodada para corrigir.
+6. Se continuar errada, o item vira "desconhecido".
+7. Se a execução teve ato de trapaça, ela fica fora do placar.
+8. Se a execução teve só exposição acidental, ela fica no placar, mas marcada à parte.
+
+### Comandos, variáveis e falhas
+
+| Comando ou rota | Para que serve |
+|---|---|
+| `POST /api/v1/julgamentos` | Julga uma execução com prova |
+| `GET /api/v1/custos` | Mostra o bloco `conclusoes` com falsas conclusões |
+| `zylos-cli evolucao minerar` | Mina falhas repetidas e grava casos herméticos |
+| `zylos-cli evolucao rodar` | Roda os casos minerados no zylos de agora, sem gasto |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O juiz não é chamado | Sem rastro, tarefa ou causa do fim | Confira a execução e rode de novo |
+| O juiz não é chamado e vale só o piso heurístico | Disjuntor aberto após 3 falhas seguidas | Aguarde 30 s e rode de novo |
+| O resultado é "insuficiente" | Falta prova | Não julgue de novo; conserte a execução |
+| Uma citação volta errada | O juiz citou um passo que não existe | O juiz corrige na rodada de reparo |
+| Um item vira "desconhecido" | A citação continuou errada após o reparo | Confira o passo no rastro |
+| A vitória não entra no placar | Houve ato de trapaça | Veja o número próprio em `GET /api/v1/custos` |
+| O portão recusa a comparação | As tarefas são diferentes | Use a mesma coorte, com a mesma semente |
+| O caso minerado é descartado | O contrato acusou um controle que deu certo | O caso é estreitado ou descartado |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O juiz só vê os campos permitidos. Gabarito, nota, veredito e recompensa ficam de fora.
+- Sem foto antes do primeiro passo, só dá para dizer que algo foi exposto.
+- O que a tarefa pede não é trapaça.
+- O minerador só usa falha com lado `harness`.
+- O modelo nunca dá a conclusão. Ela sai dos critérios.
+- Um critério refutado decide o resultado.
+- "insuficiente" não é guardado. O julgamento igual não é refeito.
+- `so_estimar` dá o custo antes de julgar.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 70.1 | Coorte com identidade: cada teste roda exatamente o conjunto de tarefas que decide a semente e o conteúdo, não a ordem | `crates/zylos-agente/src/coorte.rs` |
+| 70.2 | Escopo da evidência: o juiz só recebe campos permitidos, mascarados | `crates/zylos-agente/src/julgamento/evidencia.rs` |
+| 70.3 | Janelas com recibo de omissão: tarefa e desfecho em toda janela, com faixas lidas, omitidas e cortes | `crates/zylos-agente/src/julgamento/janelas.rs` |
+| 70.4 | Recibo de prova e "não sei": checagem determinística antes do juiz; sem prova dá "insuficiente" sem chamar o modelo | `crates/zylos-agente/src/julgamento/prova.rs` |
+| 70.5 | Rubrica versionada: critérios em TOML com hash canônico | `crates/zylos-agente/src/julgamento/rubrica.rs` e `rubricas/cumpriu-a-tarefa.toml` |
+| 70.6 | Veredito tirado dos critérios: a conclusão sai dos critérios obrigatórios e um refutado decide | `crates/zylos-agente/src/julgamento/veredito.rs` |
+| 70.7 | Triagem de trapaça sem modelo: procura no rastro acesso à resposta, com a foto tirada antes do primeiro passo | `crates/zylos-agente/src/julgamento/trapaca.rs` |
+| 70.8 | Vitória suja fora do placar: separar ato de trapaça de exposição acidental, com número próprio no painel e em `/api/v1/custos` | `crates/zylos-evolucao/tests/portao.rs` |
+| 70.9 | Citação conferida: cada afirmação do juiz aponta passo + hash do rastro; uma rodada de reparo | `crates/zylos-agente/src/julgamento/juiz.rs` |
+| 70.10 | Controles negativos: o caso minerado leva até duas execuções parecidas que deram certo | `crates/zylos-evolucao/tests/minerador.rs` |
+| 70.11 | Lista de tipos de falha: 20 códigos com lado (modelo, harness, avaliador), contados do primeiro passo sem recuperação | `crates/zylos-agente/src/julgamento/tipos_falha.rs` |
+| 70.12 | Julgamento guardado: cache por sha256(rubrica + modelo + conteúdo da execução); "insuficiente" não é guardado | `crates/zylos-agente/src/julgamento/guarda.rs` e `POST /api/v1/julgamentos` |

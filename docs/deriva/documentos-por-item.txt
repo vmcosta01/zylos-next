@@ -872,72 +872,72 @@ C12 runbooks/rb-zylos-egress.md
 C13 runbooks/rb-zylos-egress.md
 
 # Itens de pedidos ainda abertos em 2026-12-25
-71.1 pendente # código no PR #532; o documento sai no pedido seguinte
-71.2 pendente # código no PR #532; o documento sai no pedido seguinte
-71.3 pendente # código no PR #532; o documento sai no pedido seguinte
-71.4 pendente # código no PR #532; o documento sai no pedido seguinte
-71.7 pendente # código no PR #532; o documento sai no pedido seguinte
-71.8 pendente # código no PR #532; o documento sai no pedido seguinte
-71.9 pendente # código no PR #532; o documento sai no pedido seguinte
-71.11 pendente # código no PR #532; o documento sai no pedido seguinte
-71.19 pendente # código no PR #532; o documento sai no pedido seguinte
-71.13 pendente # código no PR #532; o documento sai no pedido seguinte
-71.14 pendente # código no PR #532; o documento sai no pedido seguinte
-71.16 pendente # código no PR #532; o documento sai no pedido seguinte
-71.43 pendente # código no PR #532; o documento sai no pedido seguinte
-71.20 pendente # código no PR #532; o documento sai no pedido seguinte
-71.21 pendente # código no PR #532; o documento sai no pedido seguinte
-71.44 pendente # código no PR #532; o documento sai no pedido seguinte
-71.45 pendente # código no PR #532; o documento sai no pedido seguinte
-71.22 pendente # código no PR #532; o documento sai no pedido seguinte
-71.24 pendente # código no PR #532; o documento sai no pedido seguinte
-71.25 pendente # código no PR #532; o documento sai no pedido seguinte
-71.27 pendente # código no PR #532; o documento sai no pedido seguinte
-71.28 pendente # código no PR #532; o documento sai no pedido seguinte
-71.30 pendente # código no PR #532; o documento sai no pedido seguinte
-71.31 pendente # código no PR #532; o documento sai no pedido seguinte
-71.33 pendente # código no PR #532; o documento sai no pedido seguinte
-71.39 pendente # código no PR #532; o documento sai no pedido seguinte
-71.35 pendente # código no PR #532; o documento sai no pedido seguinte
-71.36 pendente # código no PR #532; o documento sai no pedido seguinte
-71.38 pendente # código no PR #532; o documento sai no pedido seguinte
-71.40 pendente # código no PR #532; o documento sai no pedido seguinte
-71.42 pendente # código no PR #532; o documento sai no pedido seguinte
-71.12 pendente # código no PR #532; o documento sai no pedido seguinte
-70.1 pendente # código no PR #533; o documento sai no pedido seguinte
-70.2 pendente # código no PR #533; o documento sai no pedido seguinte
-70.3 pendente # código no PR #533; o documento sai no pedido seguinte
-70.4 pendente # código no PR #533; o documento sai no pedido seguinte
-70.5 pendente # código no PR #533; o documento sai no pedido seguinte
-70.6 pendente # código no PR #533; o documento sai no pedido seguinte
-70.7 pendente # código no PR #533; o documento sai no pedido seguinte
-70.8 pendente # código no PR #533; o documento sai no pedido seguinte
-70.9 pendente # código no PR #533; o documento sai no pedido seguinte
-70.10 pendente # código no PR #533; o documento sai no pedido seguinte
-70.11 pendente # código no PR #533; o documento sai no pedido seguinte
-70.12 pendente # código no PR #533; o documento sai no pedido seguinte
-74.1 pendente # código no PR #534; o documento sai no pedido seguinte
-74.2 pendente # código no PR #534; o documento sai no pedido seguinte
-74.3 pendente # código no PR #534; o documento sai no pedido seguinte
-74.4 pendente # código no PR #534; o documento sai no pedido seguinte
-74.5 pendente # código no PR #534; o documento sai no pedido seguinte
-74.6 pendente # código no PR #534; o documento sai no pedido seguinte
-74.7 pendente # código no PR #534; o documento sai no pedido seguinte
-74.8 pendente # código no PR #534; o documento sai no pedido seguinte
-74.9 pendente # código no PR #534; o documento sai no pedido seguinte
-74.10 pendente # código no PR #534; o documento sai no pedido seguinte
-74.11 pendente # código no PR #534; o documento sai no pedido seguinte
-74.12 pendente # código no PR #534; o documento sai no pedido seguinte
-76.1 pendente # código no PR #535; o documento sai no pedido seguinte
-76.2 pendente # código no PR #535; o documento sai no pedido seguinte
-76.3 pendente # código no PR #535; o documento sai no pedido seguinte
-76.4 pendente # código no PR #535; o documento sai no pedido seguinte
-76.5 pendente # código no PR #535; o documento sai no pedido seguinte
-76.6 pendente # código no PR #535; o documento sai no pedido seguinte
-76.7 pendente # código no PR #535; o documento sai no pedido seguinte
-76.8 pendente # código no PR #535; o documento sai no pedido seguinte
-76.9 pendente # código no PR #535; o documento sai no pedido seguinte
-76.10 pendente # código no PR #535; o documento sai no pedido seguinte
+71.1 runbooks/rb-zylos-contexto.md
+71.2 runbooks/rb-zylos-contexto.md
+71.3 runbooks/rb-zylos-contexto.md
+71.4 runbooks/rb-zylos-contexto.md
+71.7 runbooks/rb-zylos-contexto.md
+71.8 runbooks/rb-zylos-contexto.md
+71.9 runbooks/rb-zylos-contexto.md
+71.11 runbooks/rb-zylos-contexto.md
+71.19 runbooks/rb-zylos-contexto.md
+71.13 runbooks/rb-zylos-avaliacao-juizes.md
+71.14 runbooks/rb-zylos-avaliacao-juizes.md
+71.16 runbooks/rb-zylos-avaliacao-juizes.md
+71.43 runbooks/rb-zylos-avaliacao-juizes.md
+71.20 runbooks/rb-zylos-governanca-agente.md
+71.21 runbooks/rb-zylos-governanca-agente.md
+71.44 runbooks/rb-zylos-governanca-agente.md
+71.45 runbooks/rb-zylos-governanca-agente.md
+71.22 runbooks/rb-zylos-evolucao.md
+71.24 runbooks/rb-zylos-evolucao.md
+71.25 runbooks/rb-zylos-evolucao.md
+71.27 runbooks/rb-zylos-evolucao.md
+71.28 runbooks/rb-zylos-evolucao.md
+71.30 runbooks/rb-zylos-evolucao.md
+71.31 runbooks/rb-zylos-evolucao.md
+71.33 runbooks/rb-zylos-evolucao.md
+71.39 runbooks/rb-zylos-evolucao.md
+71.35 runbooks/rb-zylos-fluxos.md
+71.36 runbooks/rb-zylos-fluxos.md
+71.38 runbooks/rb-zylos-fluxos.md
+71.40 runbooks/rb-zylos-fluxos.md
+71.42 runbooks/rb-zylos-assimilador.md
+71.12 runbooks/rb-zylos-assimilador.md
+70.1 runbooks/rb-zylos-avaliacao-juizes.md
+70.2 runbooks/rb-zylos-avaliacao-juizes.md
+70.3 runbooks/rb-zylos-avaliacao-juizes.md
+70.4 runbooks/rb-zylos-avaliacao-juizes.md
+70.5 runbooks/rb-zylos-avaliacao-juizes.md
+70.6 runbooks/rb-zylos-avaliacao-juizes.md
+70.7 runbooks/rb-zylos-avaliacao-juizes.md
+70.8 runbooks/rb-zylos-avaliacao-juizes.md
+70.9 runbooks/rb-zylos-avaliacao-juizes.md
+70.10 runbooks/rb-zylos-avaliacao-juizes.md
+70.11 runbooks/rb-zylos-avaliacao-juizes.md
+70.12 runbooks/rb-zylos-avaliacao-juizes.md
+74.1 runbooks/rb-zylos-memoria-semantica.md
+74.2 runbooks/rb-zylos-memoria-semantica.md
+74.3 runbooks/rb-zylos-memoria-semantica.md
+74.4 runbooks/rb-zylos-memoria-semantica.md
+74.5 runbooks/rb-zylos-memoria-semantica.md
+74.6 runbooks/rb-zylos-memoria-semantica.md
+74.7 runbooks/rb-zylos-memoria-semantica.md
+74.8 runbooks/rb-zylos-memoria-semantica.md
+74.9 runbooks/rb-zylos-memoria-semantica.md
+74.10 runbooks/rb-zylos-memoria-semantica.md
+74.11 runbooks/rb-zylos-memoria-semantica.md
+74.12 runbooks/rb-zylos-memoria-semantica.md
+76.1 runbooks/rb-zylos-aprovacao-unica.md
+76.2 runbooks/rb-zylos-controle-computador.md
+76.3 runbooks/rb-zylos-controle-computador.md
+76.4 runbooks/rb-zylos-aprovacao-unica.md
+76.5 runbooks/rb-zylos-controle-computador.md
+76.6 runbooks/rb-zylos-controle-computador.md
+76.7 runbooks/rb-zylos-mcp-cliente.md
+76.8 runbooks/rb-zylos-contexto.md
+76.9 runbooks/rb-zylos-terminais.md
+76.10 runbooks/rb-zylos-controle-computador.md
 73.1 pendente # código no PR #538; o documento sai no pedido seguinte
 73.2 pendente # código no PR #538; o documento sai no pedido seguinte
 73.3 pendente # código no PR #538; o documento sai no pedido seguinte
@@ -950,54 +950,54 @@ C13 runbooks/rb-zylos-egress.md
 73.11 pendente # código no PR #538; o documento sai no pedido seguinte
 73.12 pendente # código no PR #538; o documento sai no pedido seguinte
 73.13 pendente # código no PR #538; o documento sai no pedido seguinte
-72.1 pendente # código no PR #541; o documento sai no pedido seguinte
-72.2 pendente # código no PR #541; o documento sai no pedido seguinte
-72.3 pendente # código no PR #541; o documento sai no pedido seguinte
-72.4 pendente # código no PR #541; o documento sai no pedido seguinte
-72.5 pendente # código no PR #541; o documento sai no pedido seguinte
-72.6 pendente # código no PR #541; o documento sai no pedido seguinte
-72.7 pendente # código no PR #541; o documento sai no pedido seguinte
-72.8 pendente # código no PR #541; o documento sai no pedido seguinte
-72.9 pendente # código no PR #541; o documento sai no pedido seguinte
-72.10 pendente # código no PR #541; o documento sai no pedido seguinte
-72.11 pendente # código no PR #541; o documento sai no pedido seguinte
-72.12 pendente # código no PR #541; o documento sai no pedido seguinte
-72.13 pendente # código no PR #541; o documento sai no pedido seguinte
-72.14 pendente # código no PR #541; o documento sai no pedido seguinte
-71.5 pendente # código no PR #542; o documento sai no pedido seguinte
-71.6 pendente # código no PR #542; o documento sai no pedido seguinte
-71.10 pendente # código no PR #542; o documento sai no pedido seguinte
-71.15 pendente # código no PR #542; o documento sai no pedido seguinte
-71.17 pendente # código no PR #542; o documento sai no pedido seguinte
-71.18 pendente # código no PR #542; o documento sai no pedido seguinte
-71.23 pendente # código no PR #542; o documento sai no pedido seguinte
-71.26 pendente # código no PR #542; o documento sai no pedido seguinte
-71.29 pendente # código no PR #542; o documento sai no pedido seguinte
-71.32 pendente # código no PR #542; o documento sai no pedido seguinte
-71.34 pendente # código no PR #542; o documento sai no pedido seguinte
-71.37 pendente # código no PR #542; o documento sai no pedido seguinte
-71.41 pendente # código no PR #542; o documento sai no pedido seguinte
-75.2 pendente # código no PR #542; o documento sai no pedido seguinte
-75.3 pendente # código no PR #542; o documento sai no pedido seguinte
-75.4 pendente # código no PR #542; o documento sai no pedido seguinte
-75.5 pendente # código no PR #542; o documento sai no pedido seguinte
-75.6 pendente # código no PR #542; o documento sai no pedido seguinte
-75.7 pendente # código no PR #542; o documento sai no pedido seguinte
-75.8 pendente # código no PR #542; o documento sai no pedido seguinte
-75.9 pendente # código no PR #542; o documento sai no pedido seguinte
-75.10 pendente # código no PR #542; o documento sai no pedido seguinte
-75.11 pendente # código no PR #542; o documento sai no pedido seguinte
-75.12 pendente # código no PR #542; o documento sai no pedido seguinte
-75.13 pendente # código no PR #542; o documento sai no pedido seguinte
-75.14 pendente # código no PR #542; o documento sai no pedido seguinte
-75.15 pendente # código no PR #542; o documento sai no pedido seguinte
-75.16 pendente # código no PR #542; o documento sai no pedido seguinte
-75.17 pendente # código no PR #542; o documento sai no pedido seguinte
-79.10 pendente # código no PR #542; o documento sai no pedido seguinte
-79.11 pendente # código no PR #542; o documento sai no pedido seguinte
-79.12 pendente # código no PR #542; o documento sai no pedido seguinte
-79.13 pendente # código no PR #542; o documento sai no pedido seguinte
-79.14 pendente # código no PR #542; o documento sai no pedido seguinte
-79.15 pendente # código no PR #542; o documento sai no pedido seguinte
-79.16 pendente # código no PR #542; o documento sai no pedido seguinte
-79.17 pendente # código no PR #542; o documento sai no pedido seguinte
+72.1 runbooks/rb-zylos-retomada.md
+72.2 runbooks/rb-zylos-retomada.md
+72.3 runbooks/rb-zylos-risco-e-vazamento.md
+72.4 runbooks/rb-zylos-aprovacao-unica.md
+72.5 runbooks/rb-zylos-retomada.md
+72.6 runbooks/rb-zylos-aprovacao-unica.md
+72.7 runbooks/rb-zylos-memoria-do-bot.md
+72.8 runbooks/rb-zylos-risco-e-vazamento.md
+72.9 runbooks/rb-zylos-memoria-do-bot.md
+72.10 runbooks/rb-zylos-egress.md
+72.11 runbooks/rb-zylos-risco-e-vazamento.md
+72.12 runbooks/rb-zylos-risco-e-vazamento.md
+72.13 runbooks/rb-zylos-risco-e-vazamento.md
+72.14 runbooks/rb-zylos-retomada.md
+71.5 runbooks/rb-zylos-contexto.md
+71.6 runbooks/rb-zylos-contexto.md
+71.10 runbooks/rb-zylos-contexto.md
+71.15 runbooks/rb-zylos-avaliacao-juizes.md
+71.17 runbooks/rb-zylos-avaliacao-juizes.md
+71.18 runbooks/rb-zylos-governanca-agente.md
+71.23 runbooks/rb-zylos-evolucao.md
+71.26 runbooks/rb-zylos-evolucao.md
+71.29 runbooks/rb-zylos-evolucao.md
+71.32 runbooks/rb-zylos-evolucao.md
+71.34 runbooks/rb-zylos-evolucao.md
+71.37 runbooks/rb-zylos-fluxos.md
+71.41 runbooks/rb-zylos-fluxos.md
+75.2 runbooks/rb-zylos-contexto.md
+75.3 runbooks/rb-zylos-contexto.md
+75.4 runbooks/rb-zylos-modelos-e-gasto.md
+75.5 runbooks/rb-zylos-retomada.md
+75.6 runbooks/rb-zylos-retomada.md
+75.7 runbooks/zylos-daemon.md
+75.8 runbooks/rb-zylos-retomada.md
+75.9 runbooks/rb-zylos-memoria-do-bot.md
+75.10 runbooks/rb-zylos-memoria-do-bot.md
+75.11 runbooks/rb-zylos-ganchos-modos.md
+75.12 runbooks/rb-zylos-ganchos-modos.md
+75.13 runbooks/rb-zylos-ganchos-modos.md
+75.14 runbooks/rb-zylos-checagens-ci.md
+75.15 runbooks/rb-zylos-rastreador.md
+75.16 runbooks/rb-zylos-rastreador.md
+75.17 runbooks/rb-zylos-assimilador.md
+79.10 runbooks/rb-zylos-projetos.md
+79.11 runbooks/rb-zylos-projetos.md
+79.12 runbooks/rb-zylos-evolucao.md
+79.13 runbooks/rb-zylos-projetos.md
+79.14 runbooks/rb-zylos-integracoes.md
+79.15 runbooks/rb-zylos-mcp-cliente.md
+79.16 runbooks/rb-zylos-projetos.md
+79.17 runbooks/rb-zylos-projetos.md

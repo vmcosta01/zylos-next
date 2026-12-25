@@ -215,3 +215,45 @@ Campos de um `[[servidor]]`:
 | 82.7 | Rotinas jurídicas como ferramentas dos bots | `crates/zylos-juridico-ferramentas` |
 
 Itens 🟡 (47.6, 65.20, 82.7) têm código pronto, mas ainda sem prova em uso real.
+
+## Complemento de 2026-12-25: servidor conferido na abertura e eventos como gatilho
+
+### Como usar (passo a passo simples)
+
+1. Servidor local por stdio: o zylos lança o processo e passa `ZYLOS_LANCAMENTO=<id>` ao filho.
+2. O servidor que conhece o protocolo devolve o id em `_meta["zylos/lancamento"]` no `initialize`.
+3. Se o servidor não devolve o marcador, ele só é aceito quando a configuração não exige identidade.
+4. Servidor de terceiro continua aceito, salvo quando a configuração exige identidade.
+5. Para gatilho por evento de servidor MCP, o aviso acorda o bot uma vez.
+6. O que passa do limite por minuto do próprio gatilho é ignorado.
+7. Os itens 76.7 e 79.15 têm código pronto, mas ainda sem prova em uso real.
+
+### Comandos, variáveis e falhas
+
+| Item | O que faz |
+|---|---|
+| `ZYLOS_LANCAMENTO` | Id que o zylos passa ao processo filho e que o servidor devolve no `initialize` |
+| `ZYLOS_GATILHOS_DIR` | Variável citada no código de gatilhos |
+| `ZYLOS_PASTAS_APROVADAS` | Pastas aprovadas onde `.zylos/gatilhos.toml` vale |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Servidor local não é aceito | O processo não é o que o zylos lançou, ou o marcador não voltou | Confira se o servidor devolve o id em `_meta["zylos/lancamento"]` no `initialize` |
+| Servidor de terceiro não é aceito | A configuração exige identidade | Ajuste a configuração para não exigir identidade, ou use um servidor que conhece o protocolo |
+| Bot acorda mais de uma vez para o mesmo aviso | Repetição dentro do prazo de repetido | O aviso repetido é ignorado |
+| Aviso não acorda o bot | Passou do limite por minuto do gatilho | Espere o próximo minuto ou ajuste o limite do gatilho |
+
+### Limites e riscos
+
+- O código não oferece um comando para isso: conferir a identidade do servidor local.
+- O código não oferece um comando para isso: ver o limite por minuto de um gatilho.
+- Servidor de terceiro sem o protocolo só vale quando a configuração não exige identidade.
+- Eventos de servidor MCP ainda faltam prova com servidor real.
+- A conferência do servidor local ainda falta prova no Windows do PC.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 76.7 | Servidor MCP local só é aceito se for o processo que o zylos lançou | `crates/zylos-ferramentas/src/mcp_lancamento.rs` |
+| 79.15 | Eventos de servidores MCP como gatilho: o aviso acorda o bot uma vez e o que passa do limite por minuto é ignorado | `crates/zylos-fluxos/src/gatilhos.rs` e `apps/zylos-gateway/src/gatilhos_api.rs` |
