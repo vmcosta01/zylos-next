@@ -237,6 +237,9 @@ impl Trabalho {
     }
 }
 
+/// Enquanto o Android troca de tela, a janela nova aparece sem nome por um instante.
+const TROCA_DE_TELA: Duration = Duration::from_secs(1);
+
 /// Confere as travas imediatamente antes de executar.
 async fn cumprir(p: Pedido, exec: Arc<dyn Executor>, travas: Arc<Travas>) -> Desfecho {
     if p.vence <= Instant::now() {
@@ -249,13 +252,21 @@ async fn cumprir(p: Pedido, exec: Arc<dyn Executor>, travas: Arc<Travas>) -> Des
         return Desfecho::Falhou { erro };
     }
     let trabalho = async {
-        // Sem as janelas a lista fica vazia, e as travas recusam.
-        let janelas = exec.janelas().await.unwrap_or_default();
-        let titulo = exec.titulo_ativo().await;
-        if let Err((motivo, detalhe)) =
-            travas.checar(&p.acao, exec.servico_ligado(), &janelas, titulo.as_deref())
-        {
-            return Desfecho::Recusado { motivo, detalhe };
+        let desiste = Instant::now() + TROCA_DE_TELA;
+        loop {
+            // Sem as janelas a lista fica vazia, e as travas recusam.
+            let janelas = exec.janelas().await.unwrap_or_default();
+            let titulo = exec.titulo_ativo().await;
+            match travas.checar(&p.acao, exec.servico_ligado(), &janelas, titulo.as_deref()) {
+                Ok(()) => break,
+                // Só a leitura espera: um toque cairia numa tela que o bot ainda não viu.
+                Err((Motivo::SobreposicaoDesconhecida, _))
+                    if matches!(p.acao, Acao::Tela) && Instant::now() < desiste =>
+                {
+                    sleep(Duration::from_millis(100)).await;
+                }
+                Err((motivo, detalhe)) => return Desfecho::Recusado { motivo, detalhe },
+            }
         }
         match exec.executar(&p.acao).await {
             Ok(dados) => Desfecho::Feito { dados },
@@ -384,6 +395,8 @@ mod testes {
     struct Falso {
         chamadas: AtomicUsize,
         demora: Duration,
+        /// Quantas leituras das janelas ainda voltam sem saber de quem são.
+        sem_nome: AtomicUsize,
     }
 
     #[async_trait::async_trait]
@@ -392,8 +405,12 @@ mod testes {
             true
         }
         async fn janelas(&self) -> Result<Vec<Janela>, String> {
+            let falta = self.sem_nome.load(Ordering::SeqCst);
+            self.sem_nome
+                .store(falta.saturating_sub(1), Ordering::SeqCst);
+            let pacote = if falta > 0 { "" } else { "com.exemplo" };
             Ok(vec![Janela {
-                pacote: "com.exemplo".into(),
+                pacote: pacote.into(),
                 tipo: TipoJanela::App,
             }])
         }
@@ -549,6 +566,29 @@ mod testes {
         let r = rodar(exec.clone(), travas(false), vec![acao("a", 5000)], 1, || {}).await;
         assert!(matches!(r[0].1, Desfecho::Recusado { .. }), "{r:?}");
         assert_eq!(exec.chamadas.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn troca_de_tela_a_leitura_espera_e_o_toque_nao() {
+        let exec = Arc::new(Falso {
+            sem_nome: AtomicUsize::new(3),
+            ..Default::default()
+        });
+        let ler_tela = DoPc::Acao {
+            id: "b".into(),
+            prazo_ms: 5000,
+            acao: Acao::Tela,
+        };
+        let r = rodar(
+            exec.clone(),
+            travas(true),
+            vec![acao("a", 5000), ler_tela],
+            2,
+            || {},
+        )
+        .await;
+        assert!(matches!(r[0].1, Desfecho::Recusado { .. }), "{r:?}");
+        assert!(matches!(r[1].1, Desfecho::Feito { .. }), "{r:?}");
     }
 
     #[tokio::test]

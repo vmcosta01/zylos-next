@@ -288,7 +288,7 @@ impl Travas {
                 Some(t) => return Err((Motivo::AppProibido, t.to_string())),
                 None => {
                     return Err((
-                        Motivo::AppProibido,
+                        Motivo::SobreposicaoDesconhecida,
                         "tela de Configurações sem título".into(),
                     ))
                 }

@@ -85,7 +85,7 @@ class ServicoAcessibilidade : AccessibilityService() {
   override fun onInterrupt() {}
 
   fun janelas(responder: Resposta) = naFila(responder) {
-    esquecerCopia()
+    val titulo = tituloAtivo()
     val lista = JSONArray()
     for (janela in windows) {
       lista.put(
@@ -102,7 +102,7 @@ class ServicoAcessibilidade : AccessibilityService() {
           )
       )
     }
-    responder(Result.success(JSONObject().put("janelas", lista).put("titulo_ativo", tituloAtivo())))
+    responder(Result.success(JSONObject().put("janelas", lista).put("titulo_ativo", titulo)))
   }
 
   /**
@@ -112,6 +112,7 @@ class ServicoAcessibilidade : AccessibilityService() {
    */
   @Synchronized
   private fun tituloAtivo(): String? {
+    esquecerCopia()
     val ativa = windows.firstOrNull { it.isActive }
     val raiz = ativa?.root
     val pacote = raiz?.packageName
