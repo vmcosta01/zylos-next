@@ -2400,7 +2400,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 77.6 | Treinar um decisor pequeno de licença Apache (0,6B a 4B, por exemplo Kev ou Decider Flash) em placa de vídeo grátis (Kaggle ou Colab), com LoRA e calibração por temperatura. O treino em Python fica isolado, fora do sistema (oficina offline, por exemplo o Soup). | P1 | 5 |
 | 77.7 | Quantizar o decisor em Q8_0 e recalibrar; o portão (77.4) confere que acerto e calibração se mantêm. | P2 | 2 |
 | 77.8 | Rodar o decisor no processador dentro do zylos via llama.cpp em Rust (llama-cpp-2), depois de confirmar o suporte a modelos de decisão. Só anda com o sim do Victor para IA local no PC; a guarda de temperatura e energia é a da 68.10. | P2 | 3 |
-| 77.9 | Microsoft Decision 1.1 (só API) e Nemotron 3.5 Decision como provedores opcionais no encaixe, para comparar com o decisor da casa quando houver chave paga ou placa adequada. | P2 | 1 |
+| 77.9 | Microsoft Decision 1.1 (só API) como provedor opcional no encaixe, para comparar com o decisor da casa quando houver chave paga ou placa adequada. | P2 | 1 |
 | 77.10 | Laço noturno do decisor: o laço noturno (43.14/43.15) lê os erros do dia, um modelo forte da GhostCLI propõe exemplos contrafactuais ou edição pontual, a GPU grátis retreina e o portão (77.4) só aceita se melhorar sem piorar nada. O modelo forte nunca grava pesos direto. | P2 | 4 |
 | 77.11 | Decisor com especialistas: um adaptador LoRA por ponto de decisão sobre o mesmo modelo base, trocado conforme o ponto; medido no portão contra o decisor único. Roteador aprendido (MoLE) só se o ganho aparecer. | P2 | 3 |
 
