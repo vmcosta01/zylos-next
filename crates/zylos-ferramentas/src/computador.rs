@@ -254,13 +254,14 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     (
         "capturar_tela",
         "Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. \
-         As coordenadas de computador.clicar são as desta imagem. Com \"regiao\", devolve só \
+         Traz junto a lista de botões, links e campos da janela, com o \"elemento\" de cada um \
+         para computador.clicar. As coordenadas de computador.clicar são as desta imagem. Com \"regiao\", devolve só \
          aquele pedaço, na resolução real, para ler letras pequenas.",
         Efeito::Leitura,
     ),
     (
         "clicar",
-        "Clica na tela. Use o \"elemento\" de computador.ler_elementos sempre que o alvo \
+        "Clica na tela. Use o \"elemento\" que veio com o print (ou de computador.ler_elementos) sempre que o alvo \
          estiver na lista: acerta mesmo quando a leitura da imagem erra o lugar. Só sem ele use as \
          coordenadas x e y da imagem de computador.capturar_tela. Devolve um print \
          depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga \
