@@ -154,6 +154,9 @@ zylos-cli rag colecoes                                 # quem está com corte an
 zylos-cli rag reindexar contratos                      # corta de novo
 ```
 
+`--corte` com `modelo` também usa o bot de `ZYLOS_RAG_CORTE_BOT`; sem ele, o comando avisa que
+ignorou o `modelo`.
+
 ## Qualidade
 
 `evals/rag/` tem 200 perguntas escritas à mão sobre 25 documentos do próprio zylos

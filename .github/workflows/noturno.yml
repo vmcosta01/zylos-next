@@ -370,8 +370,10 @@ jobs:
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       MODELO: ${{ matrix.modelo }}
-      # Cada ligação passa de 2 GB de RAM; sem limite, a memória do PC acaba (23/12/2026).
-      CARGO_BUILD_JOBS: "2"
+      # Com símbolos completos, cada ligação usa uns 5 GB de RAM, e duas juntas deixaram o PC com
+      # 0,5 GB livre: uma por vez, só com os números de linha.
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
       # A hora vale no começo de cada job: a agenda pode sair atrasada e a fila do runner demora.
       # À mão (workflow_dispatch) roda a qualquer hora.
@@ -462,12 +464,10 @@ jobs:
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
-          # Duas tarefas por vez (CARGO_BUILD_JOBS). A ligação dos exemplos em
-          # paralelo às vezes falha no PC com "crate X required to be
-          # available in rlib format" (o crate muda a cada vez; com -j 1 passa,
-          # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
-          cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
-          cargo build -q -p zylos-avaliacao --bin zylos-portao || cargo build -q -j 1 -p zylos-avaliacao --bin zylos-portao
+          # Uma tarefa por vez (CARGO_BUILD_JOBS): além da memória, em paralelo a ligação às vezes
+          # falha no PC com "crate X required to be available in rlib format".
+          cargo build -q -p zylos-exemplos --examples
+          cargo build -q -p zylos-avaliacao --bin zylos-portao
           # F39.8: os exemplos gravam as execuções aqui; o portão diz o motivo com nome
           # (custo alto, trabalho repetido, sem progresso, ferramentas falhando).
           execs="$RUNNER_TEMP/zylos-noturno/execucoes"
