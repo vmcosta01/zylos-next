@@ -92,11 +92,21 @@ pub(super) fn incorporar_djen(
                 concluido_em: None,
                 oab: Some(oab.to_string()),
             };
-            if interessa(&registro, hoje, calendario) {
+            let repetido = dados.registros.iter().any(|r| mesmo_ato(r, &registro));
+            if !repetido && interessa(&registro, hoje, calendario) {
                 dados.registros.push(registro);
             }
         }
     }
+}
+
+/// O tribunal publica o mesmo ato uma vez por advogado: uma linha basta. A cancelada não conta,
+/// para a cópia que vale não sumir com ela.
+fn mesmo_ato(a: &Registro, b: &Registro) -> bool {
+    let vale = |r: &Registro| !r.cancelada && r.texto.as_deref().is_some_and(|t| !t.is_empty());
+    vale(a)
+        && vale(b)
+        && (&a.processo, a.data, &a.titulo, &a.texto) == (&b.processo, b.data, &b.titulo, &b.texto)
 }
 
 /// Recente, ou com prazo ou audiência ainda por vir: 15 dias úteis atravessam o recesso inteiro.

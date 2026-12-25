@@ -24,6 +24,10 @@ pub struct Escrito {
     pub uteis: bool,
     /// A quem o prazo foi dado, quando é ente público ou auxiliar do juízo, e não a parte.
     pub terceiro: Option<String>,
+    /// A parte a quem a ordem foi dada, como está no teor ("executado").
+    pub parte: Option<String>,
+    /// "Após, intime-se o credor em 5 dias": só corre depois de outro ato.
+    pub depois: bool,
 }
 static HTML: OnceLock<Option<Regex>> = OnceLock::new();
 fn html() -> Option<&'static Regex> {
@@ -175,6 +179,30 @@ fn prazo_do_edital(antes: &str) -> bool {
             .any(|p| meio.contains(p))
         })
 }
+/// "Prisão civil pelo prazo de 30 dias" é pena; "sob pena de prisão, pague em 3 dias" é ordem.
+fn tempo_de_prisao(antes: &str) -> bool {
+    const ORDEM: [&str; 9] = [
+        "para ",
+        "pagu",
+        "pagar",
+        "pagamento",
+        "manifest",
+        "apresent",
+        "comprov",
+        "justifi",
+        "intim",
+    ];
+    [
+        "prisao",
+        "detencao",
+        "reclusao",
+        "encarceramento",
+        "recolhimento a prisao",
+    ]
+    .iter()
+    .filter_map(|p| fim_de(antes, 120).rsplit_once(p))
+    .any(|(_, meio)| !ORDEM.iter().any(|o| meio.contains(o)))
+}
 /// O que vem antes mostra que não é prazo para a parte (suspensão, edital, multa, pena).
 fn outro_assunto(antes: &str) -> bool {
     let perto = fim_de(antes, 60);
@@ -182,7 +210,8 @@ fn outro_assunto(antes: &str) -> bool {
         .iter()
         .any(|p| perto.contains(p))
         || prazo_do_edital(antes)
-        || ["multa ", "limitada ", "limitado ", "prisao ", "detencao "]
+        || tempo_de_prisao(antes)
+        || ["multa ", "limitada ", "limitado "]
             .iter()
             .any(|p| antes.ends_with(p))
 }
@@ -232,18 +261,23 @@ pub fn achar(limpo: &str) -> Vec<Escrito> {
                     frase: i,
                     uteis: modo == " uteis",
                     terceiro: dirigido_a_terceiro(antes),
+                    parte: parte_da_ordem(antes),
+                    depois: so_depois(antes),
                 });
             }
         }
         for cap in data.captures_iter(frase) {
             if let (Some(d), Some(m)) = (data_de(&cap), cap.get(0)) {
+                let antes = frase.get(..m.start()).unwrap_or_default();
                 por(Escrito {
                     quantidade: 0,
                     unidade: Unidade::Ate(d),
                     trecho: m.as_str().trim().to_owned(),
                     frase: i,
                     uteis: false,
-                    terceiro: dirigido_a_terceiro(frase.get(..m.start()).unwrap_or_default()),
+                    terceiro: dirigido_a_terceiro(antes),
+                    parte: parte_da_ordem(antes),
+                    depois: false,
                 });
             }
         }
@@ -283,6 +317,131 @@ fn dirigido_a_terceiro(antes: &str) -> Option<String> {
     let cap = ente.captures(resto)?;
     let depois = resto.get(cap.get(0)?.end()..)?;
     (!parte.is_match(depois)).then(|| cap.get(1).map(|m| m.as_str().to_owned()))?
+}
+/// A primeira parte citada depois da última ordem que vem antes do prazo.
+pub(crate) fn parte_da_ordem(antes: &str) -> Option<String> {
+    static R: OnceLock<Option<(Regex, Regex)>> = OnceLock::new();
+    let (ordem, parte) = R
+        .get_or_init(|| {
+            Some((
+                Regex::new(r"\b(?:intim(?:e|em|ar|o|ad[oa]s?)|cit(?:e|em|ar|ad[oa]s?)|manifestem?|digam?|pague|comprove|apresentem?|cumpra|notifique|determino)\b").ok()?,
+                Regex::new(r"\b(ambas as partes|as partes|autor(?:a|es)?|reus?|re|requer(?:entes?|id[oa]s?)|exequentes?|executad[oa]s?|credor(?:a|es)?|devedor(?:a|es)?|demandad[oa]s?|impetrantes?|impetrad[oa]s?|embargantes?|embargad[oa]s?|apelantes?|apelad[oa]s?|agravantes?|agravad[oa]s?|recorrentes?|recorrid[oa]s?|inventariante)\b").ok()?,
+            ))
+        })
+        .as_ref()?;
+    let fim = ordem.find_iter(antes).last().map(|m| m.end())?;
+    let cap = parte.captures(antes.get(fim..)?)?;
+    cap.get(1).map(|m| m.as_str().to_owned())
+}
+/// A ordem só vale depois de outro ato ("após,", "decorrido o prazo,", "em seguida").
+fn so_depois(antes: &str) -> bool {
+    [
+        "apos, ",
+        "apos o ",
+        "apos a ",
+        "decorrido",
+        "em seguida",
+        "na sequencia",
+        "findo ",
+        "com a resposta",
+        "com o deposito",
+        "efetuado o",
+        "nao havendo",
+        "nao efetuado",
+    ]
+    .iter()
+    .any(|p| antes.starts_with(p) || antes.contains(&format!(" {p}")))
+}
+/// A frase conta o que houve ou explica a lei, sem mandar nada agora.
+pub(crate) fn so_narra(f: &str) -> bool {
+    const NARRA: &[&str] = &[
+        " preve ",
+        " preveem ",
+        " dispoe ",
+        " dispoem ",
+        " estabelece ",
+        " estabelecem ",
+        "a teor do art",
+        "segundo o art",
+        "consoante o art",
+        "foi determinad",
+        "foi deferid",
+        "foi concedid",
+        "foi proferid",
+        "despacho determinando",
+        "decisao determinando",
+        "despacho que determin",
+        "decisao que determin",
+        "deixou de ",
+        "deixaram de ",
+        "quedou",
+        "transcorreu",
+        "decorreu",
+        "alega que",
+        "sustenta que",
+        "aduz que",
+        "requereu",
+        "narra que",
+    ];
+    // "podera", "sera de": a lei em tese, quando a frase cita o artigo antes.
+    let lei = ["art. ", "artigo "]
+        .iter()
+        .any(|p| f.starts_with(p) || f.starts_with(&format!("o {p}")));
+    (lei || NARRA.iter().any(|p| f.contains(p))) && !manda(f)
+}
+/// Verbo de ordem no presente, que o relatório e a citação da lei não usam.
+fn manda(f: &str) -> bool {
+    const ORDEM: &[&str] = &[
+        "intime-se",
+        "intimem-se",
+        "intimo ",
+        "cite-se",
+        "citem-se",
+        "manifeste",
+        "diga ",
+        "digam ",
+        "concedo",
+        "defiro",
+        "indefiro",
+        "determino",
+        "fixo ",
+        "assino ",
+        "assinalo",
+        "faculto",
+        "fica intimad",
+        "ficam intimad",
+        "fica a parte",
+        "ficam as partes",
+        "fica citad",
+        "cumpra-se",
+        "comprove ",
+        "apresente",
+        "junte ",
+        "juntem ",
+        "emende",
+        "promova",
+        "recolha",
+        "providencie",
+        "esclareca",
+        "requeira",
+        "notifique",
+        "oficie",
+        "pague ",
+        "proceda",
+        "regularize",
+        "informe",
+        "julgo ",
+        "de-se vista",
+        "vista a",
+        "vista ao",
+        "intimacao d",
+    ];
+    // "Decorrido o prazo, ao exequente para requerer em 5 dias": ordem sem verbo.
+    static R: OnceLock<Option<Regex>> = OnceLock::new();
+    let sem_verbo = R.get_or_init(|| {
+        Regex::new(r"\b(?:ao|aos|a|as) (?:parte |partes)?(?:autor|re\b|reu|requer|exequente|executad|credor|devedor|embarg|apel|agrav|recorr|inventariante)?[a-z]* ?para\b").ok()
+    });
+    ORDEM.iter().any(|p| f.contains(p)) || sem_verbo.as_ref().is_some_and(|r| r.is_match(f))
 }
 /// Uma audiência que o teor marca.
 #[derive(Debug, Clone, PartialEq, Eq)]

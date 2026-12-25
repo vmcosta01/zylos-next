@@ -181,6 +181,7 @@ pub fn ordem(frases: &[String], classe: &str) -> Ordem {
     let pedida = respostas(frases)
         .or_else(|| pagar_e_emendar(frases, &sem_acento(classe)))
         .or_else(|| manifestacoes(frases));
+    let pedida = com_perito(pedida, frases);
     match (pedida, decisao(frases)) {
         (Some(mut o), Some((d, final_))) => {
             // Sentença e acórdão abrem prazo de recurso mesmo com outra ordem no texto. Tutela
@@ -195,6 +196,54 @@ pub fn ordem(frases: &[String], classe: &str) -> Ordem {
         (None, Some((d, _))) => d,
         (None, None) => Ordem::default(),
     }
+}
+
+/// Junta ao que foi pedido o prazo que a nomeação do perito abre.
+fn com_perito(pedida: Option<Ordem>, frases: &[String]) -> Option<Ordem> {
+    let Some(i) = acha(frases, nomeia_perito) else {
+        return pedida;
+    };
+    const ARTIGO: &str = "art. 465, § 1º, do CPC";
+    let l = legal(
+        "impugnar o perito, indicar assistente e quesitos",
+        15,
+        ARTIGO,
+    );
+    let Some(mut o) = pedida else {
+        return Some(uma(l, i));
+    };
+    if !o.legais.iter().any(|x| x.artigo == ARTIGO) {
+        o.legais.push(l);
+    }
+    Some(o)
+}
+
+/// O teor é de sentença ou acórdão, e não só o julgamento de embargos.
+pub(crate) fn e_final(fr: &[String]) -> bool {
+    decisao(fr).is_some_and(|(o, final_)| final_ && !o.legais.is_empty())
+}
+
+/// Numa sentença, prazo para responder a recurso que ainda não existe não é prazo de agora.
+pub(crate) fn so_se_houver_recurso(f: &str) -> bool {
+    contrarrazoes(f)
+        || (tem(f, &["recurso", "apelacao", "embargos"])
+            && tem(
+                f,
+                &[
+                    "interpost",
+                    "opost",
+                    "havendo",
+                    "em caso de",
+                    "caso haja",
+                    "eventual",
+                    "sobrevindo",
+                ],
+            ))
+}
+
+/// O juiz nomeou perito: as partes têm 15 dias para impugnar, indicar assistente e dar quesitos.
+fn nomeia_perito(f: &str) -> bool {
+    palavra(f, &["nomeio", "designo"]) && palavra(f, &["perito", "perita"])
 }
 
 /// Respostas a ato da outra parte: embargos de declaração, recurso, contestação e inicial.
@@ -428,6 +477,23 @@ fn manifestacoes(fr: &[String]) -> Option<Ordem> {
     }) {
         let l = residual("manifestação");
         return Some(uma(l, i));
+    }
+    if let Some(i) = acha(fr, |f| {
+        f.contains("intim")
+            && tem(
+                f,
+                &[
+                    "para juntar",
+                    "para que junte",
+                    "para apresentar",
+                    "para que apresente",
+                    "para trazer",
+                    "para comprovar",
+                    "para que comprove",
+                ],
+            )
+    }) {
+        return Some(uma(residual("cumprir o que o juiz pediu"), i));
     }
     None
 }

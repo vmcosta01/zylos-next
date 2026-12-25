@@ -272,7 +272,7 @@ fn linha_sugerida(item: Item, hoje: NaiveDate, proximo_util: NaiveDate) -> Optio
     } else {
         "pode vencer"
     };
-    let (urgencia, mut motivo) = urgencia_e_motivo(data, hoje, proximo_util, verbo);
+    let (mut urgencia, mut motivo) = urgencia_e_motivo(data, hoje, proximo_util, verbo);
     if let Some(hora) = hora {
         motivo.push_str(&format!(" às {hora}"));
     }
@@ -290,6 +290,8 @@ fn linha_sugerida(item: Item, hoje: NaiveDate, proximo_util: NaiveDate) -> Optio
         motivo =
             format!("a data sugerida passou há {dias} dia{s}: confira se o ato já foi cumprido");
     } else if let Some(primeira) = primeira {
+        // Uma data já perdida não combina com o selo mais calmo.
+        urgencia = urgencia.min(Urgencia::Media);
         motivo.push_str(&format!(
             "; a primeira data sugerida ({}) já passou",
             formatar_data(primeira)

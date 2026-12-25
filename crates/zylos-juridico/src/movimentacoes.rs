@@ -9,7 +9,7 @@ use crate::hashes::sha256_hex;
 use crate::normas::sem_acento;
 use crate::ordem_teor::{regime, Regime};
 use crate::prazo_escrito;
-use crate::prazo_teor::{calcular, Conta, Origem};
+use crate::prazo_teor::{calcular, Conta, Origem, FORA};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,9 @@ pub struct ContaSugerida {
     pub como: String,
     pub base: String,
     pub terceiro: Option<String>,
+    /// A frase inteira do teor de onde o prazo saiu, para conferir sem procurar.
+    #[serde(default)]
+    pub frase: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +238,7 @@ fn conta_de(conta: &Conta, regime: Regime) -> ContaSugerida {
         como: conta.como.clone(),
         base: base_da_conta(conta.escrito, &conta.como, regime),
         terceiro: conta.terceiro.clone(),
+        frase: conta.frase.clone(),
     }
 }
 
@@ -250,6 +254,7 @@ fn conta_pelo_tipo(
         como: como.to_string(),
         base: base.to_string(),
         terceiro: None,
+        frase: None,
     }
 }
 
@@ -736,7 +741,13 @@ pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Suges
             }
         }
         let prazo = calcular(&origem, &datas, &cal);
-        if !prazo.contas.is_empty() {
+        // O calculador só lê prazo escrito no juizado: os recursos da sentença vêm do tipo.
+        let recursos = regime == Regime::Juizado && (tipo == Tipo::Sentenca || prazo.final_);
+        if recursos {
+            let (por_tipo, ..) = contas_por_tipo(Tipo::Sentenca, m, &datas, &cal, regime);
+            contas.extend(por_tipo);
+        }
+        if recursos || !prazo.contas.is_empty() {
             for conta in &prazo.contas {
                 contas.push(conta_de(conta, regime));
             }
@@ -745,9 +756,9 @@ pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Suges
         } else {
             let (por_tipo, motivo, avisos_tipo) = contas_por_tipo(tipo, m, &datas, &cal, regime);
             // O aviso do regime diz que só mostro prazo escrito: não vale quando a conta é a do tipo.
-            if por_tipo.is_empty() {
-                avisos.extend(prazo.avisos.iter().cloned());
-            }
+            let sem_conta = por_tipo.is_empty();
+            let mostra = |a: &&String| sem_conta || a.starts_with(FORA);
+            avisos.extend(prazo.avisos.iter().filter(mostra).cloned());
             contas = por_tipo;
             sem_sugestao = motivo;
             avisos.extend(avisos_tipo);

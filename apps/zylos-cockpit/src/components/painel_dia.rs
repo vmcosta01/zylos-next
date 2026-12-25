@@ -37,6 +37,8 @@ struct Conta {
     como: String,
     base: String,
     terceiro: Option<String>,
+    #[serde(default)]
+    frase: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -541,6 +543,15 @@ fn sugestao(s: Sugestao) -> impl IntoView {
                     {c.como}
                     {base}
                     {de_quem.map(|t| view! { <span class="painel-dia__apoio">" " {t}</span> })}
+                    {c
+                        .frase
+                        .map(|f| {
+                            view! {
+                                <p class="painel-dia__apoio">
+                                    {crate::t!("No texto: ", "In the text: ")} "«" {f} "»"
+                                </p>
+                            }
+                        })}
                 </li>
             }
         })
@@ -802,6 +813,7 @@ mod testes {
             como: "5 dias úteis".into(),
             base: "CPC, art. 1.023".into(),
             terceiro: terceiro.map(Into::into),
+            frase: None,
         };
         let mut s = Sugestao {
             contas: vec![

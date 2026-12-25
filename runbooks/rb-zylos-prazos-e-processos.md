@@ -59,7 +59,7 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 4. Leia de cima para baixo: prazos conferidos, prazos sugeridos, o que chegou e os processos parados. Cada linha diz por que está naquela posição.
 5. Prazo com o selo "Sugestão, confira" ainda não vale. Leia o ato, acerte a data em "Vence em" se for preciso e clique em "Conferi, gravar este prazo". Só então ele passa para os conferidos.
 6. Olhe "Fontes consultadas". Se uma fonte aparece como "não consultada", a lista pode estar incompleta. "Nada a fazer" só aparece quando todas responderam no dia.
-7. Para guardar a prova da publicação, clique em "Guardar a certidão". O PDF guardado nunca é trocado.
+7. Para guardar a prova da publicação, clique em "Guardar a certidão". O PDF guardado nunca é trocado. O tribunal gera o PDF na hora do pedido: o SHA-256 prova que o arquivo guardado não mudou, não que outro PDF do mesmo ato sai igual.
 
 ## 3. Nível Pleno: comandos, variáveis e falhas
 ### 3.1. Comandos

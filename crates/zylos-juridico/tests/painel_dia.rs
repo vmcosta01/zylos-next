@@ -45,6 +45,7 @@ fn sugestao_com_conta(tipo: Tipo, vencimento: NaiveDate) -> Sugestao {
         como: String::new(),
         base: String::new(),
         terceiro: None,
+        frase: None,
     });
     sugestao
 }
@@ -261,6 +262,7 @@ fn conta_de_terceiro_nao_vira_prazo() {
         como: String::new(),
         base: String::new(),
         terceiro: Some("outra parte".to_string()),
+        frase: None,
     });
     item.sugestao = sugestao;
     let painel = montar(agora(), PROXIMO_UTIL, vec![item], vec![], vec![]);

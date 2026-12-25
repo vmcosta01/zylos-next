@@ -28,7 +28,7 @@ const TEMPO_DA_CONSULTA: Duration = Duration::from_secs(600);
 /// Até onde a consulta volta: cabe um prazo de 15 dias úteis que atravessa o recesso.
 const JANELA_MAXIMA: i64 = 75;
 /// Do teor, para a tela.
-const TEOR_MAX: usize = 4000;
+const TEOR_MAX: usize = 30_000;
 
 #[cfg(test)]
 mod testes;
