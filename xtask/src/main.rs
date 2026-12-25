@@ -8,6 +8,7 @@
 mod aneis;
 mod capturas;
 mod casos;
+mod celular_android;
 mod cobertura;
 mod deriva;
 mod docs;
@@ -79,6 +80,10 @@ cargo xtask <comando>
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
       wasm32-unknown-unknown e grava o componente em crates/zylos-sandbox/tests/plugins/.
+
+  celular-android
+      Acerta o projeto Android gerado pelo `cargo tauri android init` (29.E1): sem backup, sem
+      tráfego em claro para fora do aparelho, filtros de compartilhar e de assistente.
 
   links
       Procura links relativos quebrados em todos os .md (também roda em `cargo test -p xtask`).
@@ -215,6 +220,7 @@ fn main() -> Result<()> {
         "documentos" => documentos_por_item::rodar(),
         "trackrecord" => trackrecord::rodar(args),
         "casos" => casos::rodar(args),
+        "celular-android" => celular_android::rodar(args),
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),

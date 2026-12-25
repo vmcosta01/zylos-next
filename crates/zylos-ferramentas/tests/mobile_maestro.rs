@@ -145,7 +145,9 @@ async fn grava_o_fluxo_pelos_toques_e_ele_roda() {
             Passo::Abrir(None),
             Passo::Digitar {
                 texto: "ana@x.com".into(),
-                em: Some(Alvo::Id("email".into()))
+                em: Some(Alvo::Id("email".into())),
+                limpar: false,
+                enter: false,
             },
             Passo::Tocar(Alvo::Texto("Entrar".into())),
             Passo::Tecla("voltar".into()),

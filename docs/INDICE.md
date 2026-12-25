@@ -247,6 +247,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Competitive Analysis: Zylos-Next vs. State-of-the-Art Agent Ecosystems](../evals/competitive-analysis-copilotkit-openmaus.md) · `evals/competitive-analysis-copilotkit-openmaus.md`
 - [Zylos-Next Competitive Analysis & Gap Report](../evals/competitive-analysis-report.md) · `evals/competitive-analysis-report.md`
 - [Exemplos do langflow](../evals/langflow/README.md) · `evals/langflow/README.md`
+- [android_world — ponte de avaliação](../evals/mobile/android_world/README.md) · `evals/mobile/android_world/README.md`
 - [Comparação com o Artemis (29.D4)](../evals/mobile/artemis-resultado.md) · `evals/mobile/artemis-resultado.md`
 - [Tarefas no emulador (29.D4)](../evals/mobile/tarefas-resultado.md) · `evals/mobile/tarefas-resultado.md`
 - [Auditoria Externa Comparativa — Zylos-Next v6.0 vs Ecossistema Open Source](../reports/EXTERNAL_AUDIT_2026-11-11.md) · `reports/EXTERNAL_AUDIT_2026-11-11.md`
@@ -492,6 +493,7 @@ Documentação de referência de cada área do produto.
 - [Agentes de código e ACP no zylos](acp.md) · `docs/acp.md`
 - [O agente do zylos](agente.md) · `docs/agente.md`
 - [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
+- [App do celular (Android)](celular.md) · `docs/celular.md`
 - [Inventário das abas do cockpit](cockpit-abas.md) · `docs/cockpit-abas.md`
 - [Code mode: o bot escreve um programa em vez de chamar ferramenta por ferramenta](codigo-modo.md) · `docs/codigo-modo.md`
 - [Coordenação de agentes e sessões longas (F34.3 e F34.19)](coordenacao-e-sessao-longa.md) · `docs/coordenacao-e-sessao-longa.md`
@@ -1301,6 +1303,7 @@ Documentos de fases antigas, mantidos para consulta.
 
 Arquivos que ainda não têm seção própria.
 
+- [Conhecimento do zylos](../.dados-dev/conhecimento/LEIA-ME.md) · `.dados-dev/conhecimento/LEIA-ME.md`
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`
@@ -1315,6 +1318,7 @@ Arquivos que ainda não têm seção própria.
 - [Segurança — F29 Celular (camada zero)](f29-celular/SEGURANCA.md) · `docs/f29-celular/SEGURANCA.md`
 - [F29 etapa D: lista de tarefas pequenas](f29-celular/TAREFAS-D.md) · `docs/f29-celular/TAREFAS-D.md`
 - [F29 29.D4: lista de tarefas pequenas](f29-celular/TAREFAS-D4.md) · `docs/f29-celular/TAREFAS-D4.md`
+- [F29 etapas E, F e G, F53 (resto) e 35.12: tarefas pequenas e contratos](f29-celular/TAREFAS-EFG.md) · `docs/f29-celular/TAREFAS-EFG.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`

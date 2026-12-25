@@ -60,6 +60,12 @@ escrito para elas, como `mobile.*`, dispensa. Ler a tela (`tela`, `captura`) nã
 serial, o Zylos olha o `adb devices`: só um emulador ligado conta como emulador; qualquer
 outra situação conta como celular de verdade.
 
+### Celular com o app do zylos
+
+O [app do celular](celular.md) dispensa cabo e `adb`: com o controle ligado nos dois lados, o aparelho
+aparece em `mobile.dispositivos` como `cel:<id>` e serve para as mesmas ferramentas. O que muda é que
+apagar os dados e encerrar outro app não funcionam por ele.
+
 ## Quando o alvo não está na árvore
 
 `mobile.tocar` e `mobile.digitar` acham o alvo em três passos, e o resultado diz qual
@@ -79,6 +85,10 @@ ocupado), `tocar` e `digitar` não param: acham o alvo só pelo OCR e conferem o
 comparando a captura de antes com a de depois. Se a conferência falhar, o toque continua
 valendo e o texto pede para olhar com `mobile.captura` antes de repetir. Quando `mobile.tela`
 falha, o erro diz o motivo (OCR desligado, captura que falhou ou OCR que falhou).
+
+Numa falha logo depois de uma leitura boa, `mobile.tela` devolve a árvore de instantes atrás com um
+aviso. Quando a árvore sai mas não mostra o conteúdo (WebView fechada, jogo), ela vem junto da captura
+com uma **grade numerada** por cima, e `mobile.tocar` aceita `celula: <número>`.
 
 O OCR roda no próprio computador (biblioteca `ocrs`, sem mandar a tela para fora). Ele
 vem no build com a feature `ocr` e precisa dos dois modelos, `text-detection.onnx` e
@@ -173,7 +183,7 @@ passos:
 | --- | --- |
 | `abrir`, `parar`, `limpar` | Abre, fecha ou apaga os dados do app. Sem valor, usa o `app` do fluxo. `abrir` aceita uma URL. |
 | `tocar: alvo` | Espera o alvo (até 10 s) e toca. |
-| `digitar: texto` ou `{em: alvo, texto}` | Digita, tocando antes no campo quando há `em`. |
+| `digitar: texto` ou `{em: alvo, texto, limpar, enter}` | Digita, tocando antes no campo quando há `em`. `limpar: true` apaga o que estava no campo e `enter: true` confirma no fim. |
 | `tecla: nome` | Uma tecla do sistema. |
 | `esperar: alvo` | Espera aparecer (10 s, ou `segundos`). |
 | `ver: alvo` / `nao_ver: alvo` | Confere que está (ou sumiu) em até 5 s. |
@@ -186,6 +196,23 @@ passos:
 
 O alvo é um texto, ou `{texto}`, `{id}`, `{elemento}` ou `{x, y}`. O fluxo para no primeiro
 passo que falha: o erro diz o que havia na tela, e a tela é gravada em `falha-N.png`.
+
+Depois de cada passo que mexe na tela, o fluxo espera ela parar de mudar antes do próximo.
+
+### Vários passos numa chamada só
+
+O bot também usa `mobile.fluxo` para trabalhar: em `passos` vai uma lista de 1 a 30 passos, com as
+mesmas chaves do YAML, e o modelo não é chamado entre eles. O resultado termina com a tela em que
+parou, tanto no fim quanto no erro, então não precisa de outra chamada para olhar. O relatório gravado
+não leva a tela.
+
+```json
+{"passos": [
+  {"abrir": "com.exemplo.app"},
+  {"digitar": {"em": "E-mail", "texto": "ana@exemplo.com", "limpar": true}},
+  {"tocar": "Entrar"}
+]}
+```
 
 ## Tarefas no emulador (29.D4)
 

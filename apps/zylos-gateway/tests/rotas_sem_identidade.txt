@@ -12,6 +12,8 @@ fluxos_api::get_esquemas  # esquemas fixos dos blocos
 relay_api::post_celular_parear  # F29: pareamento pelo código de 6 dígitos; ainda não há aparelho
 relay_api::get_celular_eu  # F29: lê só o próprio aparelho (AparelhoAtivo/Pendente da porta do celular)
 relay_api::delete_celular_eu  # F29: o aparelho revoga só o próprio token
+relay_api::post_celular_eu_travar  # F29: o aparelho trava só as próprias aprovações (AparelhoAtivo da porta do celular)
+relay_api::canal  # F29: canal do próprio aparelho; exige AparelhoAtivo da porta do celular; a permissão de controle é conferida em cada ação
 fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 mcp_servidor_api::get_mcp  # só responde 405 (sem fluxo SSE solto), não lê nada
 oauth_mcp::get_recurso  # metadados públicos do recurso (RFC 9728)
