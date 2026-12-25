@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.util.DisplayMetrics
@@ -51,6 +52,9 @@ class ServicoAcessibilidade : AccessibilityService() {
   // Uma ação por vez e fora da thread principal: a árvore da tela e o PNG demoram.
   private val fila = Executors.newSingleThreadScheduledExecutor()
 
+  /** Pacote e título da última tela com título, enquanto ela ou uma caixa dela está na frente. */
+  private var ultimaTela: Pair<CharSequence, String>? = null
+
   override fun onServiceConnected() {
     ativo = this
     aoMudar?.invoke(true)
@@ -74,11 +78,14 @@ class ServicoAcessibilidade : AccessibilityService() {
     }
   }
 
-  override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+  override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    tituloAtivo()
+  }
 
   override fun onInterrupt() {}
 
   fun janelas(responder: Resposta) = naFila(responder) {
+    esquecerCopia()
     val lista = JSONArray()
     for (janela in windows) {
       lista.put(
@@ -95,8 +102,36 @@ class ServicoAcessibilidade : AccessibilityService() {
           )
       )
     }
-    val titulo = windows.firstOrNull { it.isActive }?.title?.toString()
-    responder(Result.success(JSONObject().put("janelas", lista).put("titulo_ativo", titulo)))
+    responder(Result.success(JSONObject().put("janelas", lista).put("titulo_ativo", tituloAtivo())))
+  }
+
+  /**
+   * Caixas de diálogo não têm título, e o Android não mostra a tela de trás. Só a caixa que pede um
+   * texto herda o título dela: as de confirmação (dar controle total a um app) seguem sem título,
+   * e o núcleo as recusa nas Configurações.
+   */
+  @Synchronized
+  private fun tituloAtivo(): String? {
+    val ativa = windows.firstOrNull { it.isActive }
+    val raiz = ativa?.root
+    val pacote = raiz?.packageName
+    val titulo = ativa?.title?.toString()
+    if (pacote == null) {
+      ultimaTela = null
+    } else if (!titulo.isNullOrBlank()) {
+      ultimaTela = pacote to titulo
+    } else if (ultimaTela?.first?.toString() != pacote.toString()) {
+      ultimaTela = null
+    } else {
+      val campo = raiz.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+      return ultimaTela?.second?.takeIf { campo?.isEditable == true && !campo.isPassword }
+    }
+    return titulo
+  }
+
+  /** O Android guarda uma cópia da tela no processo, que pode ficar para trás. */
+  private fun esquecerCopia() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache()
   }
 
   /** `acao` no formato de `zylos_celular_canal::Acao`; a resposta são os `dados` dela. */
@@ -161,6 +196,7 @@ class ServicoAcessibilidade : AccessibilityService() {
   }
 
   private fun tela(): JSONObject {
+    esquecerCopia()
     val nos = JSONArray()
     // `windows` já vem da janela de cima para a de baixo.
     val raizes = windows.mapNotNull { it.root }

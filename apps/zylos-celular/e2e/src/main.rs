@@ -287,7 +287,10 @@ impl Pc {
         let nunca = CancellationToken::new();
         let r = rodar_fluxo(&self.aparelho()?, &fluxo, Some(saida), &nunca).await;
         println!("{}", r.texto());
-        ensure!(r.ok, "o fluxo falhou");
+        if !r.ok {
+            let t = self.aparelho()?.tela(&nunca).await?;
+            bail!("o fluxo falhou; na tela: {}", adb::textos(&t));
+        }
         Ok(())
     }
 
@@ -312,6 +315,7 @@ impl Pc {
     /// Com um gesto de 10 s em curso, o Parar da notificação devolve o controle em até 3 s.
     async fn parar(&self) -> Result<()> {
         adb::shell("cmd statusbar expand-notifications").await?;
+        // Sem abrir a notificação: o botão tem de estar à vista.
         let botao = na_tela(&self.aparelho()?, "o Parar da notificação", |t| {
             t.iter()
                 .find(|e| e.visivel() && e.texto.eq_ignore_ascii_case("Parar"))

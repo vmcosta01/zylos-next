@@ -30,13 +30,14 @@ const PADRAO_PROIBIDOS: &[&str] = &[
 
 // Lista fixa: ninguém edita, nem o usuário.
 const FIXOS: &[&str] = &[
-    "dev.zylos.celular",
+    PROPRIO,
     "com.android.packageinstaller",
     "com.google.android.packageinstaller",
     "com.google.android.permissioncontroller",
     "com.android.permissioncontroller",
 ];
 
+const PROPRIO: &str = "dev.zylos.celular";
 const CONFIGURACOES: &str = "com.android.settings";
 
 // Pacotes de sistema que não contam como sobreposição desconhecida.
@@ -241,6 +242,10 @@ impl Travas {
             ));
         }
         for j in janelas {
+            // O teclado do zylos aparece por baixo do campo em que o bot escreve.
+            if j.tipo == TipoJanela::Teclado && j.pacote == PROPRIO {
+                continue;
+            }
             if proibidos.contains(&j.pacote) {
                 return Err((Motivo::AppProibido, j.pacote.clone()));
             }
@@ -475,6 +480,19 @@ mod testes {
         assert!(t
             .checar(&Acao::Digitar { texto: "oi".into() }, true, &js, None)
             .is_ok());
+    }
+
+    #[test]
+    fn teclado_do_zylos_pode_e_o_app_nao() {
+        let (_c, t) = ligado();
+        let mut js = vec![
+            janela("com.exemplo", TipoJanela::App),
+            janela(PROPRIO, TipoJanela::Teclado),
+        ];
+        assert!(t.checar(&Acao::Tela, true, &js, None).is_ok());
+        js.push(janela(PROPRIO, TipoJanela::App));
+        let r = t.checar(&Acao::Tela, true, &js, None);
+        assert_eq!(r.unwrap_err().0, Motivo::AppProibido);
     }
 
     #[test]

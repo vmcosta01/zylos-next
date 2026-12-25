@@ -69,8 +69,10 @@ class ServicoPrimeiroPlano : Service() {
 
   private fun mostrar(titulo: String, texto: String) {
     val nome = getString(R.string.zylos_canal_controle)
-    servicoDoSistema<NotificationManager>()
-      .createNotificationChannel(NotificationChannel(CANAL, nome, NotificationManager.IMPORTANCE_LOW))
+    // Importância normal, mas muda: fica no alto da lista, já aberta com o botão Parar.
+    val canal = NotificationChannel(CANAL, nome, NotificationManager.IMPORTANCE_DEFAULT)
+    canal.setSound(null, null)
+    servicoDoSistema<NotificationManager>().createNotificationChannel(canal)
     val parar = PendingIntent.getService(
       this,
       0,
