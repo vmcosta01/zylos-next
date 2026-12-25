@@ -90,8 +90,14 @@ impl EstadoNo {
 
     /// A identidade do nó `n` neste estado, encadeada com a dos nós de que ele depende. O
     /// artefato local não entra: ele é o resultado, não a entrada.
-    pub fn identidade(&self, n: &DagNode, pais: &[(&str, &Identidade)]) -> Identidade {
-        let spec = serde_json::json!({"payload": n.payload, "ramo": n.ramo});
+    /// `executor` é o retrato de quem roda o nó, quando não é o próprio gateway.
+    pub fn identidade(
+        &self,
+        n: &DagNode,
+        executor: Option<&str>,
+        pais: &[(&str, &Identidade)],
+    ) -> Identidade {
+        let spec = serde_json::json!({"payload": n.payload, "ramo": n.ramo, "executor": executor});
         let entradas = Value::Object(self.upstream.clone());
         identidade(
             &n.subsystem,
@@ -334,9 +340,11 @@ mod testes {
         let upstream = upstream.as_object().unwrap();
         let com = |pedido: &str, saida: &str| {
             let mut e = EstadoNo::novo(json!({"tarefa": pedido}), upstream.clone());
-            let antes = e.identidade(&n, &[]);
+            let antes = e.identidade(&n, Some("bot a"), &[]);
             e.gravar_local(json!(saida));
-            assert_eq!(e.identidade(&n, &[]), antes);
+            assert_eq!(e.identidade(&n, Some("bot a"), &[]), antes);
+            // Mudou o bot que roda o nó: outra identidade.
+            assert_ne!(e.identidade(&n, Some("bot b"), &[]), antes);
             assert_eq!(e.upstream(), upstream);
             (antes, e.local())
         };

@@ -162,13 +162,26 @@ pub(crate) fn fim_de(s: &str, n: usize) -> &str {
         None => s,
     }
 }
+/// O prazo é o do próprio edital ("por edital, com prazo de 20 dias"), e não o da ordem que
+/// ele leva ("por edital para, no prazo de 15 dias, pagar").
+fn prazo_do_edital(antes: &str) -> bool {
+    fim_de(antes, 80)
+        .rsplit_once("edital")
+        .is_some_and(|(_, meio)| {
+            ![
+                "para, ", "para que", "pagar", "pague", "contest", "manifest", "apresent", "cumpr",
+            ]
+            .iter()
+            .any(|p| meio.contains(p))
+        })
+}
 /// O que vem antes mostra que não é prazo para a parte (suspensão, edital, multa, pena).
 fn outro_assunto(antes: &str) -> bool {
     let perto = fim_de(antes, 60);
     ["suspen", "sobrest", "arquiv", "aguard", "validade"]
         .iter()
         .any(|p| perto.contains(p))
-        || fim_de(antes, 30).contains("edital")
+        || prazo_do_edital(antes)
         || ["multa ", "limitada ", "limitado ", "prisao ", "detencao "]
             .iter()
             .any(|p| antes.ends_with(p))
@@ -251,13 +264,22 @@ fn dirigido_a_terceiro(antes: &str) -> Option<String> {
     let (ordem, ente, parte) = R
         .get_or_init(|| {
             Some((
-                Regex::new(r"\b(?:intim(?:e-se|em-se|ar|o)|notifi(?:que|quem)-se|notificar|oficie-se|requisite-se|determino|cumpra(?:-se)?|cit(?:e-se|em-se|ar))\b").ok()?,
-                Regex::new(r"^,? ?(?:pessoalmente )?(?:(?:a|ao|aos|o|os|as) )?(?:parte )?(?:(?:requerid|executad|demandad|impetrad)[oa] )?(municipio|estado|uniao|fazenda publica|inss|autarquia|ente publico|orgao|secretaria|autoridade|perit[oa]|cartorio|ministerio publico|delegad[oa]|delegacia)\b(?: (?:reu|re|requerid[oa]|executad[oa]|demandad[oa]|impetrad[oa])\b)?").ok()?,
+                Regex::new(r"\b(?:intim(?:e-se|em-se|ar|o)|notifi(?:que|quem)-se|notificar|oficie-se|requisite-se|determin(?:o|ar|ando)|cumpra(?:-se)?|cit(?:e-se|em-se|ar))\b").ok()?,
+                Regex::new(r"^,? ?(?:pessoalmente )?(?:que )?(?:(?:a|ao|aos|o|os|as) )?(?:parte )?(?:(?:requerid|executad|demandad|impetrad)[oa] )?(municipio|estado|uniao|fazenda publica|inss|autarquia|ente publico|orgao|secretaria|autoridade|departamento|prefeitura|procuradoria|detran|perit[oa]|cartorio|ministerio publico|delegad[oa]|delegacia)\b(?: (?:reu|re|requerid[oa]|executad[oa]|demandad[oa]|impetrad[oa])\b)?").ok()?,
                 Regex::new(r"\b(?:partes?|autor(?:a|es)?|reus?|res?|requer(?:entes?|id[oa]s?)|exequentes?|executad[oa]s?|demandad[oa]s?|impetrantes?|embargantes?|embargad[oa]s?|apelad[oa]s?|agravad[oa]s?|recorrid[oa]s?|advogad[oa]s?|patron[oa]s?|defesa|defensoria|interessad[oa]s?)\b").ok()?,
             ))
         })
         .as_ref()?;
-    let resto = antes.get(ordem.find_iter(antes).last()?.end()..)?;
+    let mut fim = None;
+    for m in ordem.find_iter(antes) {
+        // "Intime-se o Município para que cumpra": o verbo continua a ordem anterior.
+        let continua = m.as_str() == "cumpra"
+            && fim.is_some_and(|f| antes.get(f..m.start()).is_some_and(|t| t.contains(" que")));
+        if !continua {
+            fim = Some(m.end());
+        }
+    }
+    let resto = antes.get(fim?..)?;
     let cap = ente.captures(resto)?;
     let depois = resto.get(cap.get(0)?.end()..)?;
     (!parte.is_match(depois)).then(|| cap.get(1).map(|m| m.as_str().to_owned()))?

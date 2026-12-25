@@ -1520,6 +1520,22 @@ fn no_reusavel(motor: Option<&ExecucoesState>, n: &DagNode) -> bool {
     })
 }
 
+/// O retrato do bot que roda o nó `agente`; os outros nós não têm executor próprio.
+async fn executor_do_no(
+    motor: Option<&ExecucoesState>,
+    tenant: &str,
+    n: &DagNode,
+) -> Result<Option<String>, String> {
+    match motor {
+        Some(m) if n.subsystem == "agente" => {
+            crate::execucoes_api::retrato_do_bot(m, tenant, &n.action)
+                .await
+                .map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Um nó pronto para rodar na onda.
 struct Preparado {
     indice: usize,
@@ -1707,14 +1723,20 @@ async fn executar(
             }
             ctx.avisar(json!({"no": n.id, "estado": "rodando", "entrada": payload}));
             let estado = EstadoNo::novo(payload, deps);
-            let chave = (reuse && no_reusavel(motor, n)).then(|| {
+            let chave = if reuse && no_reusavel(motor, n) {
                 let pais: Vec<(&str, &Identidade)> = n
                     .depends_on
                     .iter()
                     .filter_map(|d| identidades.get(d).map(|k| (d.as_str(), k)))
                     .collect();
-                estado.identidade(n, &pais)
-            });
+                // Sem o retrato do bot não dá para saber se ele mudou: não reaproveita.
+                executor_do_no(motor, tenant, n)
+                    .await
+                    .ok()
+                    .map(|e| estado.identidade(n, e.as_deref(), &pais))
+            } else {
+                None
+            };
             preparados.push(Preparado {
                 indice: i,
                 estado,

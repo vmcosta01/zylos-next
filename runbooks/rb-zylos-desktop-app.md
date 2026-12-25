@@ -183,3 +183,112 @@ Apertar **`Esc`** ou o botão **"Parar"** da barra no topo. Detalhes e o desliga
 - Plano: [PLANO-100 §F19](../docs/PLANO-100.md#f19-app-desktop-completo-15-a-20-dias) (Bloco G: "controle do computador pelo agente") · Status: [TRACKRECORD §F19](../docs/TRACKRECORD.md#f19--app-desktop-completo)
 - POPs: [`pop-desktop-atualizacao.md`](../playbooks/pop-desktop-atualizacao.md), [`pop-desktop-controle-computador-emergencia.md`](../playbooks/pop-desktop-controle-computador-emergencia.md)
 - Relacionados: [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) (aprovações na bandeja e notificações), [`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md) (detector usado no mascaramento), [`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md) (executores no assistente)
+
+## Complemento de 2026-12-25: app desktop: instalar, bandeja, atalhos, atualização
+
+### Como usar (passo a passo simples)
+
+1. Instale o app desktop pelo instalador do release. No Windows, o instalador NSIS não pedeadministrador e instala em `%LOCALAPPDATA%\Zylos`. No Linux, use o `.deb` ou o AppImage.
+3. Para deixar o app na bandeja, feche a janela com o X. O app e o gateway continuam rodando. Para abrir de novo, clique com o botão esquerdo no ícone da bandeja.
+4. Para sair de verdade, clique com o botão direito no ícone da bandeja e escolha "Sair", ou aperte `Ctrl+Q` com a janela aberta.
+5. Para usar a pergunta rápida, aperte `CmdOrCtrl+Shift+Space`. Digite a pergunta e aperte Enter. Para esconder a janela, aperte `Esc` ou perca o foco dela.
+6. Para ligar o app com o sistema, abra as Preferências e ative "Iniciar com o sistema". O app abre minimizado, só na bandeja.
+7. Para atualizar, abra as Preferências e vá em Atualizações. Use "Procurar agora" e, se houver versão nova, "Reiniciar agora". No `.deb`, o atualizador fica desligado: atualize pelo gerenciador de pacotes.
+8. Se a tela de erro de partida aparecer, leia a causa e o fim do log na própria tela. Clique em "Tentar de novo". Se continuar, clique em "Abrir pasta de logs" e gere um diagnóstico em Preferências → Ajuda → "Gerar diagnóstico".
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli status` | Mostra se o gateway e os subsistemas estão saudáveis |
+| `zylos-cli servico estado` | Mostra se o serviço está instalado e rodando, e como está o gateway |
+| `zylos-cli servico iniciar` | Inicia o serviço já instalado |
+| `zylos-cli servico instalar` | Instala o zylos como serviço do sistema (no Windows, rode o terminal como administrador) |
+| `zylos-cli servico parar` | Para o serviço |
+| `zylos-cli servico remover` | Para e remove o serviço |
+| `zylos-cli doutor` | Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos |
+| `zylos-cli desinstalar` | Tira o zylos desta máquina: desliga o daemon depois da resposta em curso, tira só as entradas do zylos das configs de outros programas e, com `--apagar-dados`, apaga a pasta de dados se ela for prova |
+
+| Variável | Efeito |
+|---|---|
+| `ZYLOS_DESKTOP_DADOS` | Troca a pasta de dados do app desktop |
+| `ZYLOS_DESKTOP_GATEWAY_URL` | Usa um gateway já aberto em vez do embutido |
+| `ZYLOS_GATEWAY_BIN` | Caminho do binário do gateway (padrão: ao lado do executável) |
+| `ZYLOS_ATUALIZACAO_URL` | Troca o endereço do `latest.json` e liga o atualizador mesmo em dev ou `.deb` |
+| `ZYLOS_DESKTOP_PORTA_DEPURACAO` | Abre a porta de depuração da WebView2 (só para o E2E; sem ela nada muda) |
+| `ZYLOS_DADOS` | Pasta de dados do gateway embutido |
+| `ZYLOS_TOKEN_PROCESSO` | Token de 32 bytes novo a cada partida, só o app e o cockpit dele conhecem |
+| `ZYLOS_PASTAS_APROVADAS` | Pastas ligadas que o gateway confere antes de aceitar uma pasta fixa |
+| `ZYLOS_EMBEDDED` | Marca o gateway como embutido no app desktop |
+| `ZYLOS_LISTEN` | Endereço de escuta do gateway |
+| `ZYLOS_SHUTDOWN_TIMEOUT_SECS` | Tempo de espera no encerramento limpo antes de matar o gateway |
+| `ZYLOS_COCKPIT_DIR` | Pasta do cockpit servido pelo gateway |
+| `ZYLOS_AUTH_SECRET` | Segredo herdado; o desktop tira do processo filho do gateway embutido |
+| `ZYLOS_PRS_SEGREDO_JANELA` | Segredo da janela do app desktop |
+| `ZYLOS_IMPORTAR_ENV` | Importa o `.env` do Hermes para o cofre do sistema |
+| `ZYLOS_TESTE_COFRE_KEY` | Chave de teste do cofre do sistema |
+| `ZYLOS_TRAVA_TELA` | Pasta da trava de tela usada pelos testes que abrem janela |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Tela de erro de partida | Gateway não subiu em 3 tentativas | Ler o fim do log na própria tela; clicar em "Tentar de novo"; clicar em "Abrir pasta de logs"; gerar diagnóstico |
+| Tela de erro diz qual versão rodava antes | Versão nova não subiu; os bancos voltaram da cópia | Seguir o POP de atualização, seção Rollback |
+| `curl` no gateway do desktop dá 401 | Token por partida (19.D3) — esperado | Usar a interface; para scripts, rodar um gateway próprio |
+| "The signature verification failed" na atualização | Pacote não assinado pela chave do app | Não instalar; conferir o release |
+| Atualizador não aparece | `.deb`, versão de desenvolvimento, ou release sem `latest.json` (segredo de assinatura ausente) | Atualizar pelo gerenciador de pacotes ou baixar o instalador |
+| Provedor diz "Chave de API faltando" (424) | Nome da chave não está em `chaves_no_cofre` ou o valor sumiu do cofre | Preferências → Chaves no cofre: guardar de novo |
+| Linux: Secret Service falha na primeira vez | Chaveiro sem a coleção `login` | Criar ou destrancar o chaveiro e repetir |
+| Diagnóstico trava em "Gerando…" | (corrigido no #68: cofre lido fora do runtime async) | Se voltar, registrar com o log |
+| Ferramentas `computador.*` não aparecem | Controle desligado, bot sem app liberado ou sem `computador.*` no `bot.toml` | Ver a seção de controle do computador |
+| `computador.*` recusada com 403 | Regra (título bloqueado, app não liberado, campo de senha, janela do Zylos) ou execução parada pelo `Esc` | Esperado |
+| Gateway ficou rodando após sair | Bug de encerramento | Registrar; no Windows o Job Object deve matar o filho |
+| Segunda abertura abre outra janela | Instância única não pegou | Fechar uma das janelas e abrir de novo |
+| Atalho da pergunta rápida não abre | Atalho vazio desliga; atalho inválido é recusado ao salvar | Conferir o atalho em Preferências |
+| Notificação de alto risco não tem botão Aprovar | Alto risco só oferece Ver e Negar, nunca aprova sem abrir o cartão | Abrir "Ver detalhes" e ler antes de decidir |
+
+### Limites e riscos
+
+- O app desktop é pessoal e roda no PC da pessoa. O gateway embutido sobe só em `127.0.0.1`, numa porta livre a partir de 3917.
+- O gateway embutido espera a saúde por 20 s e reinicia sozinho em 1, 2, 4, 8 e 30 s quando cai. Depois de 3 quedas seguidas, o app avisa na bandeja e com notificação.
+- O encerramento pede o encerramento limpo e só mata o gateway depois de 10 s. No Windows, o processo nasce sem console e preso a um Job Object com `KILL_ON_JOB_CLOSE`. No Linux, usa `PR_SET_PDEATHSIG`.
+- O token local é novo a cada partida. Outro programa da máquina ou uma página aberta no navegador não lê execuções nem aprova nada sem ele.
+- O `.deb` não tem atualizador automático. O AppImage se atualiza sozinho (19.E1).
+- A assinatura de código no Windows está fora (19.D4). O Windows pode avisar que o app não é assinado.
+- A pergunta rápida é criada uma vez e só escondida, para a resposta que estava chegando continuar lá. Ela some ao perder o foco ou com `Esc`.
+- O diagnóstico não envia nada sozinho. O app só abre a pasta com o arquivo para a pessoa decidir o que fazer.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 19.D5, 31.8, 47.9 e 79.8.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 19.A1 | Remover a interface SolidJS e apontar para o cockpit | `crates/zylos-desktop` apagado; `frontendDist = ../../zylos-cockpit/dist`, `beforeBuildCommand` = `trunk build --release` |
+| 19.A3 | Ciclo de vida do sidecar | `apps/zylos-desktop/src-tauri/src/gateway.rs` |
+| 19.A4 | Usar gateway já em execução | `apps/zylos-desktop/src-tauri/src/gateway.rs` |
+| 19.A5 | Instância única | `tauri-plugin-single-instance` como primeiro plugin |
+| 19.A6 | Estado da janela | `tauri-plugin-window-state`; fechar esconde (configurável `fechar_esconde`) |
+| 19.A7 | Tela de erro de partida | `apps/zylos-cockpit/src/nativo.rs`: `PartidaDesktop` |
+| 19.B1 | Bandeja de verdade | `apps/zylos-desktop/src-tauri/src/bandeja.rs` |
+| 19.B2 | Ouvir o gateway | `apps/zylos-desktop/src-tauri/src/eventos.rs` |
+| 19.B3 | Notificação de aprovação com ação | `apps/zylos-desktop/src-tauri/src/notificacoes.rs` |
+| 19.B4 | Outras notificações | `apps/zylos-desktop/src-tauri/src/notificacoes.rs` |
+| 19.B5 | Deep links | `apps/zylos-desktop/src-tauri/src/deep_link.rs` |
+| 19.B6 | Pergunta rápida | `apps/zylos-desktop/src-tauri/src/atalhos.rs` |
+| 19.B7 | Arrastar e soltar arquivos | `apps/zylos-cockpit/src/components/anexos.rs` |
+| 19.B8 | Pasta de trabalho local | `apps/zylos-desktop/src-tauri/src/pastas.rs` |
+| 19.B9 | Chaves no cofre do sistema | `apps/zylos-desktop/src-tauri/src/segredos.rs` |
+| 19.B10 | Iniciar com o sistema | `apps/zylos-desktop/src-tauri/src/inicio.rs` |
+| 19.B11 | Menu da aplicação e atalhos | `apps/zylos-cockpit/src/tabs.rs` |
+| 19.C1 | Assistente inicial no cockpit | `apps/zylos-cockpit/src/components/assistente_inicial.rs` |
+| 19.C2 | Preferências | `apps/zylos-cockpit/src/components/preferencias.rs` |
+| 19.C3 | Importar configuração existente | `apps/zylos-desktop/src-tauri/src/importar.rs` |
+| 19.D1 | CSP real | `tauri.conf.json` |
+| 19.D2 | Capabilities mínimas | `apps/zylos-desktop/src-tauri/build.rs` |
+| 19.D3 | Token local | `apps/zylos-gateway/src/token_processo.rs` |
+| 19.D5 | macOS e Linux | `release.yml` (job `pacotes-linux`) |
+| 19.E3 | Diagnóstico | `apps/zylos-desktop/src-tauri/src/diagnostico.rs` |
+| 31.8 | Desktop: contador, link `zylos://projeto`, worktree por conversa | `crates/zylos-empresa/src/worktree.rs` |
+| 46.6 | Desktop recupera a conversa depois de reiniciar | `apps/zylos-cockpit/src/components/resposta_pendente.rs` |
+| 47.9 | Artefato instalável como app | `apps/zylos-desktop/src-tauri/src/apps_artefato.rs` |
+| 59.10 | Trava de tela no PC | `xtask/src/trava_tela.rs` |
+| 79.8 | Atualizar sem derrubar trabalho | `apps/zylos-desktop/src-tauri/src/andamento.rs` |

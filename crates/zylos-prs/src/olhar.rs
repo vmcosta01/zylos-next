@@ -133,17 +133,36 @@ pub fn conferir(corpo: &str, mudados: &[String], exigir_bloco: bool) -> Vec<Stri
 /// Bloco para PR aberto pelo zylos: um item por arquivo de superfície mudado, ou "nada de
 /// superfície". Termina com uma linha em branco, para ir no topo do corpo.
 pub fn gerar(mudados: &[String]) -> String {
+    gerar_com_tela(mudados, &[])
+}
+
+/// Como [`gerar`], dizendo também quais dos arquivos mudam o que a pessoa vê (`tela`).
+pub fn gerar_com_tela(mudados: &[String], tela: &[String]) -> String {
     let mut linhas = vec![
         INICIO.to_string(),
         "### O que o Victor precisa olhar".to_string(),
     ];
     let superficie: Vec<&String> = mudados.iter().filter(|m| e_superficie(m)).collect();
-    if superficie.is_empty() {
+    if superficie.is_empty() && tela.is_empty() {
         linhas.push("- nada de superfície: só código, conferido por testes e CI.".into());
     }
     for m in superficie {
         linhas.push(format!(
             "- `{m}`: arquivo de regra, política ou configuração mudou; leia o diff dele antes do sim."
+        ));
+    }
+    if !tela.is_empty() {
+        let mut nomes = tela
+            .iter()
+            .take(3)
+            .map(|t| format!("`{t}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if tela.len() > 3 {
+            nomes.push_str(&format!(" e mais {}", tela.len() - 3));
+        }
+        linhas.push(format!(
+            "- tela: muda o que você vê ({nomes}); olhe as fotos de antes e depois neste PR."
         ));
     }
     linhas.push(FIM.to_string());
@@ -244,6 +263,22 @@ mod testes {
     fn bloco_so_e_exigido_com_superficie_ou_quando_pedido() {
         assert!(conferir("PR", &v(&["src/main.rs"]), false).is_empty());
         assert_eq!(conferir("PR", &v(&["src/main.rs"]), true).len(), 1);
+    }
+
+    #[test]
+    fn mudanca_de_tela_aparece_no_bloco() {
+        let css = v(&["apps/zylos-cockpit/styles.css"]);
+        let g = gerar_com_tela(&css, &css);
+        assert!(!g.contains("nada de superfície"), "{g}");
+        assert!(g.contains("(`apps/zylos-cockpit/styles.css`)"), "{g}");
+        assert!(conferir(&g, &css, true).is_empty(), "{g}");
+        let muitos = v(&["AGENTS.md", "a.css", "b.css", "c.css", "d.css"]);
+        let g = gerar_com_tela(&muitos, &muitos[1..]);
+        assert!(
+            g.contains("- `AGENTS.md`") && g.contains("`c.css` e mais 1)"),
+            "{g}"
+        );
+        assert!(conferir(&g, &muitos, true).is_empty(), "{g}");
     }
 
     #[test]

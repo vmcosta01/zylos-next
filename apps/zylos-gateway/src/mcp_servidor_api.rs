@@ -678,6 +678,11 @@ impl Zylos {
     ) -> Option<Decisao> {
         let quem = Some(self.quem.dono.clone());
         let motivo = Some(format!("respondido em {cliente}"));
+        // Declaração da pessoa (de quem é o site, por exemplo) vale como aprovação: só responde
+        // por aqui o cliente que pode aprovar.
+        if e.declaracao.is_some() && !self.aprova_pelo_cliente() {
+            return None;
+        }
         if e.estado == EstadoExecucao::AguardandoResposta {
             let pergunta = e
                 .pendentes
@@ -864,6 +869,7 @@ impl Zylos {
         let cg = CtxGov {
             execucao_id: &execucao_id,
             bot: BOT_MCP,
+            custo_execucao_usd: None,
         };
         let gov = if evidencia {
             Some(self.governanca().await)
@@ -884,6 +890,7 @@ impl Zylos {
                     decisao: d,
                     injecao_suspeita: false,
                     aprovacao: None,
+                    detalhe: None,
                 };
                 let _ = g.depois(&chamada, &feito, &cg).await;
                 return Ok(Resultado::falha(format!("bloqueado pelo egress: {motivo}")));
@@ -909,6 +916,7 @@ impl Zylos {
                 decisao: d,
                 injecao_suspeita: false,
                 aprovacao: None,
+                detalhe: None,
             };
             if let Some(Err(e)) = g.depois(&chamada, &feito, &cg).await {
                 tracing::warn!(erro = %e, ferramenta = nome, "evidência da chamada MCP não gravada");

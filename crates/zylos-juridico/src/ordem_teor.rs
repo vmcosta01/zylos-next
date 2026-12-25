@@ -142,9 +142,42 @@ pub fn pode_ser_penal(orgao: &str, classe: &str) -> bool {
     let c = sem_acento(classe);
     tem_crime(&o) && !classe_civil(&c) && !tem(&c, CLASSE_PENAL) && !tem_crime(&c)
 }
+/// O teor fala em processo criminal e a classe não diz que ele é civil ("OUTROS" em vara única).
+pub fn teor_penal(limpo: &str, classe: &str) -> bool {
+    const SINAIS: &[&str] = &[
+        "reu preso",
+        "re presa",
+        "reus presos",
+        "acusado",
+        "acusada",
+        "resposta a acusacao",
+        "recebo a denuncia",
+        "recebimento da denuncia",
+        "acao penal",
+        "codigo penal",
+        "processo penal",
+        "prisao preventiva",
+        "prisao em flagrante",
+        "maria da penha",
+        "medida protetiva",
+        "medidas protetivas",
+    ];
+    !classe_civil(&sem_acento(classe)) && tem(limpo, SINAIS)
+}
 
 /// O que o teor pede e os prazos da lei. As frases vêm de [`crate::prazo_escrito::frases`].
 pub fn ordem(frases: &[String], classe: &str) -> Ordem {
+    // A lista de anexos do PJe traz nomes de peças que ninguém pediu.
+    let sem_anexos: Vec<String> = frases
+        .iter()
+        .map(
+            |f| match f.split_once("documentos associados ao processo") {
+                Some((antes, _)) => antes.to_owned(),
+                None => f.clone(),
+            },
+        )
+        .collect();
+    let frases = sem_anexos.as_slice();
     let pedida = respostas(frases)
         .or_else(|| pagar_e_emendar(frases, &sem_acento(classe)))
         .or_else(|| manifestacoes(frases));

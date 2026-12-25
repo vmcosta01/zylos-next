@@ -237,8 +237,7 @@ fn dados_completos() -> Dados {
         proximo_passo: Some("enviar para revisão".to_string()),
         erros: vec!["falhou a compilação".to_string()],
         pendencias: vec!["aguardar o retorno".to_string()],
-        memorias: vec![],
-        complemento: None,
+        ..Dados::default()
     }
 }
 

@@ -8,7 +8,7 @@ use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use zylos_empresa::projeto::{Aviso, EstadoConversa, FilaAvisos};
+use zylos_empresa::projeto::{Autor, Aviso, EstadoConversa, FilaAvisos};
 use zylos_empresa::Loja;
 use zylos_ferramentas::Registro;
 use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
@@ -87,6 +87,37 @@ async fn criar(app: &Router) -> u64 {
     v["id"].as_u64().unwrap()
 }
 
+#[tokio::test]
+async fn biblioteca_diz_de_que_conversa_veio_o_arquivo() {
+    let (d, app) = montar();
+    let id = criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    for caminho in ["relatorios/fim.md", "solto.md"] {
+        loja.guardar_na_biblioteca("site", caminho, b"# Fim\n")
+            .unwrap();
+    }
+    let m = loja
+        .postar_com_anexos(
+            "site",
+            Autor::Conversa { tarefa: id },
+            "Relatório pronto.",
+            Some(id),
+            vec!["relatorios/fim.md".into()],
+        )
+        .unwrap();
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/biblioteca", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let arquivos = v["arquivos"].as_array().unwrap();
+    assert_eq!(arquivos.len(), 2);
+    assert_eq!(
+        arquivos[0]["origem"],
+        json!({"mensagem": m.id, "conversa": id, "titulo": "Consertar o login", "em": m.em})
+    );
+    assert_eq!(arquivos[1]["caminho"], "solto.md");
+    assert!(arquivos[1]["origem"].is_null());
+}
+
 fn cartao(tarefa: u64, sem_volta: bool) -> Value {
     json!({
         "pergunta": "Trocar a biblioteca de login?",
@@ -99,6 +130,57 @@ fn cartao(tarefa: u64, sem_volta: bool) -> Value {
         "tarefa": tarefa,
         "sem_volta": sem_volta
     })
+}
+
+#[tokio::test]
+async fn arquivar_e_desarquivar_conversa() {
+    let (_d, app) = montar();
+    let id = criar(&app).await;
+    let uri = format!("/api/v1/projetos/site/conversas/{id}/arquivar");
+    let (status, _) = pedir(&app, Method::POST, &uri, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, corpo) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/conversas/{id}/concluir"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["estado"], "concluida");
+    let (status, corpo) = pedir(&app, Method::POST, &uri, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["estado"], "arquivada");
+    assert!(corpo["arquivada_em"].is_string());
+    let (status, corpo) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site?arquivadas=true",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["conversas"].as_array().map(Vec::len), Some(1));
+    assert_eq!(corpo["contagem"], json!({"arquivada": 1}));
+    let (status, corpo) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site?arquivadas=false",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["conversas"].as_array().map(Vec::len), Some(0));
+    let (status, corpo) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/conversas/{id}/desarquivar"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(corpo["estado"], "concluida");
+    assert!(corpo["arquivada_em"].is_null());
 }
 
 #[tokio::test]
@@ -428,6 +510,17 @@ async fn memoria_por_assunto() {
     )
     .await;
     assert_eq!(v["texto"], "# Tom\nFrases curtas.");
+
+    // 75.9: sem versão só cria; por cima de outro texto, precisa dizer a versão lida.
+    let versao = v["versao"].clone();
+    let estilo = "/api/v1/projetos/site/memoria/estilo";
+    let gravar = |corpo| pedir(&app, Method::PUT, estilo, Some(corpo));
+    let (s, v) = gravar(json!({"texto": "# Outro"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let (s, v) = gravar(json!({"texto": "# Tom\nFrases curtas."})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = gravar(json!({"texto": "# Tom\nFrases longas.", "versao": versao})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
     assert_eq!(v["memoria"].as_array().unwrap().len(), 1);
 

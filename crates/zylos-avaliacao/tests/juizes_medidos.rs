@@ -1,4 +1,4 @@
-//! F65.10: os juízes determinísticos medidos contra casos rotulados (≥50 cada).
+//! F65.10: os juízes medidos contra casos rotulados (≥50 cada).
 //!
 //! Cada teste imprime a matriz por classe e compara com o registro em
 //! `casos/juizes/<juiz>.registro.json`. Mudar casos, juiz ou limiar sem gravar o registro de novo
@@ -157,6 +157,63 @@ fn leitor_de_revisao_tem_matriz_registrada() {
 
     registrar_ou_conferir(&Registro {
         juiz: "revisao".into(),
+        hash_casos: matriz::hash_texto(&bruto),
+        limiar_em_vigor: String::new(),
+        matriz: m,
+        varredura: Vec::new(),
+    });
+}
+
+#[derive(Deserialize)]
+struct CasoRubrica {
+    rotulo: String,
+    /// O que o modelo respondeu, uma vez por repetição.
+    vereditos: Vec<String>,
+}
+
+/// Quem mediu o juiz da rubrica e com qual pedido.
+#[derive(Deserialize)]
+struct MedidaRubrica {
+    modelo: String,
+    hash_pedido: String,
+}
+
+/// Juiz da rubrica do laço de melhoria (166). Quem julga é um modelo, que o CI não chama: os
+/// vereditos ficam gravados com o hash do pedido, e mudar o pedido sem medir de novo reprova.
+#[test]
+fn juiz_da_rubrica_tem_matriz_registrada() {
+    use zylos_evolucao::proponente::{pedido_ao_juiz, SISTEMA_JUIZ};
+
+    let medida: MedidaRubrica =
+        serde_json::from_str(&ler("rubrica.medida.json")).expect("medida legível");
+    let pedido = format!(
+        "{SISTEMA_JUIZ}\n{}",
+        pedido_ao_juiz("P", "C", "R", &["passo".into()])
+    );
+    assert_eq!(
+        matriz::hash_texto(&pedido),
+        medida.hash_pedido,
+        "o pedido ao juiz da rubrica mudou: rode os casos de rubrica.jsonl num modelo e grave os \
+         vereditos novos e este hash"
+    );
+
+    let bruto = ler("rubrica.jsonl");
+    let casos: Vec<Caso<String>> = matriz::ler_jsonl::<CasoRubrica>(&bruto)
+        .expect("casos da rubrica")
+        .into_iter()
+        .flat_map(|c| {
+            c.vereditos.into_iter().map(move |v| Caso {
+                entrada: v,
+                rotulo: c.rotulo.clone(),
+            })
+        })
+        .collect();
+    assert!(casos.len() >= MINIMO_CASOS, "só {} casos", casos.len());
+    let m = matriz::medir(&casos, String::clone);
+    println!("juiz da rubrica (166), {}\n{}", medida.modelo, m.tabela());
+
+    registrar_ou_conferir(&Registro {
+        juiz: "rubrica".into(),
         hash_casos: matriz::hash_texto(&bruto),
         limiar_em_vigor: String::new(),
         matriz: m,

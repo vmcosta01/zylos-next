@@ -1,0 +1,21 @@
+{
+  "id": "soar-alerta-de-saude",
+  "nome": "Alerta de saúde do zylos",
+  "descricao": "Quando o Sentinel percebe algo grave na saúde do gateway (memória, erros, demora) e propõe uma ação: avisa no Telegram, para você decidir na caixa de aprovações mesmo longe do computador. Só avisa: não reinicia nem muda nada.",
+  "incidente": {
+    "filtro": "origem == \"sentinela\" && categoria == \"remediacao_sentinela\" && severidade >= \"alta\""
+  },
+  "nos": [
+    {"id": "incidente", "tipo": "entrada", "rotulo": "Incidente", "posicao": {"x": 0, "y": 0}},
+    {"id": "avisar", "tipo": "ferramenta", "rotulo": "Avisar no Telegram", "posicao": {"x": 260, "y": 0},
+     "config": {"ferramenta": "soar.avisar", "argumentos": {
+       "texto": "zylos SOAR ({{entrada.incidente.severidade}}): {{entrada.incidente.titulo}}\n{{entrada.incidente.descricao}}\nNada foi mudado. Se houver pedido de aprovação, decida na caixa do zylos."
+     }}},
+    {"id": "avisado", "tipo": "saida", "rotulo": "Avisado", "posicao": {"x": 520, "y": 0},
+     "config": {"valor": "{{entrada.incidente.titulo}}"}}
+  ],
+  "arestas": [
+    {"de": "incidente", "para": "avisar"},
+    {"de": "avisar", "para": "avisado"}
+  ]
+}

@@ -14,8 +14,10 @@ ZYLOS_DECISOR=sombra
 ```
 
 O gateway então procura um bot chamado `decisor` (ou o nome em
-`ZYLOS_DECISOR_BOT`). O bot deve usar o provedor `ghostcli` com o
-modelo `z-ai/glm-5.3-flash`. Se o bot não existir ou o provedor
+`ZYLOS_DECISOR_BOT`). O bot deve usar um modelo pequeno e
+barato do seu provedor. Os nomes mudam: veja os que existem hoje com
+`zylos-cli provedores modelos ghostcli` (ou o nome de outro provedor) e
+ponha um deles em `modelo` no `bot.toml`. Se o bot não existir ou o provedor
 falhar, o gateway segue normalmente, sem decisor.
 
 ## Onde ficam os registros

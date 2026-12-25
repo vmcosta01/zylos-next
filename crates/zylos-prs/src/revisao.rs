@@ -16,6 +16,18 @@ use crate::modelo::ArquivoMudado;
 pub enum Papel {
     Autor,
     Auditor,
+    /// D.10: a terceira opinião de um rascunho do próprio zylos.
+    Terceiro,
+}
+
+impl Papel {
+    pub fn nome(self) -> &'static str {
+        match self {
+            Papel::Autor => "autor",
+            Papel::Auditor => "auditor",
+            Papel::Terceiro => "terceiro revisor",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +227,10 @@ impl PedidoRevisao {
 pub trait Revisor: Send + Sync {
     /// Modelo que este revisor usa para o papel (para conferir que autor ≠ auditor ANTES de gastar).
     fn modelo(&self, papel: Papel) -> String;
+    /// D.10: há um terceiro modelo configurado?
+    fn tem_terceiro(&self) -> bool {
+        false
+    }
     fn custo_estimado(&self, papel: Papel) -> f64;
     /// F50.7: quantas cópias independentes de cada papel revisam o mesmo pedido (1 = uma só).
     fn copias(&self) -> u8 {
@@ -280,19 +296,13 @@ pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
         match &p.veredito {
             Veredito::Aprova => {}
             Veredito::Reprova { pontos, .. } => {
-                let nome = match p.papel {
-                    Papel::Autor => "autor",
-                    Papel::Auditor => "auditor",
-                };
+                let nome = p.papel.nome();
                 for ponto in pontos {
                     motivos.push(format!("{} reprovou: {}", nome, ponto));
                 }
             }
             Veredito::Pulado { motivo } => {
-                let nome = match p.papel {
-                    Papel::Autor => "autor",
-                    Papel::Auditor => "auditor",
-                };
+                let nome = p.papel.nome();
                 let texto = match motivo {
                     MotivoPulo::Orcamento { .. } => {
                         format!("revisão do {} pulada: limite de gasto do dia", nome)
@@ -573,6 +583,7 @@ fn pulado(papel: Papel, modelo: String, motivo: MotivoPulo) -> Parecer {
 /// → Pulado{Orcamento} sem chamar o revisor; senão chama e soma o gasto real (estado.somar_gasto).
 /// `revisor` None → os dois Pulado{SemRevisor}. Se `modelo(Autor)` == `modelo(Auditor)` → nem chama:
 /// os dois Pulado{Erro{"autor e auditor com o mesmo modelo"}}.
+/// Se a rodada libera e é a primeira limpa do PR, faz outra: só duas seguidas liberam (F50.4).
 /// Guarda o RegistroRevisao em `estado.revisoes` (chave [`PedidoRevisao::chave`]: número, head,
 /// base e merge-base) e devolve (decisão, registro). Se já existe registro para a chave,
 /// reaproveita (não gasta de novo). A decisão também conta os achados abertos de rodadas
@@ -593,6 +604,52 @@ pub async fn revisar(
         return (decisao, reg);
     }
 
+    let (mut decisao, mut registro) =
+        uma_rodada(revisor, pedido, estado, teto_dia_usd, hoje, agora).await;
+    // F50.4: uma rodada limpa pode ser sorte do revisor. O PR só entra com duas seguidas.
+    let limpas = |e: &Estado| e.lacos.get(&pedido.numero).map_or(0, |l| l.limpas_seguidas);
+    if matches!(decisao, DecisaoRevisao::Liberado)
+        && limpas(estado) < crate::laco::LIMPAS_PARA_PARAR
+    {
+        let primeira = registro;
+        (decisao, registro) = uma_rodada(revisor, pedido, estado, teto_dia_usd, hoje, agora).await;
+        registro.pergunta = registro.pergunta.or(primeira.pergunta);
+        registro.filtrados_por_licao = registro
+            .filtrados_por_licao
+            .max(primeira.filtrados_por_licao);
+        for a in primeira.achados {
+            if !registro
+                .achados
+                .iter()
+                .any(|b| achados::id(b) == achados::id(&a))
+            {
+                registro.achados.push(a);
+            }
+        }
+        // Faltou dinheiro para a segunda: não guarda, e ela é feita quando o teto deixar.
+        let sem_dinheiro = |p: &Parecer| {
+            let Veredito::Pulado { motivo } = &p.veredito else {
+                return false;
+            };
+            matches!(motivo, MotivoPulo::Orcamento { .. })
+        };
+        if sem_dinheiro(&registro.autor) || sem_dinheiro(&registro.auditor) {
+            return (decisao, registro);
+        }
+    }
+    estado.revisoes.insert(chave, registro.clone());
+    (decisao, registro)
+}
+
+/// Uma rodada da revisão dupla, sem reaproveitar registro.
+async fn uma_rodada(
+    revisor: Option<&dyn Revisor>,
+    pedido: &PedidoRevisao,
+    estado: &mut Estado,
+    teto_dia_usd: f64,
+    hoje: &str,
+    agora: &str,
+) -> (DecisaoRevisao, RegistroRevisao) {
     let (autor_parecer, auditor_parecer) = match revisor {
         None => (
             pulado(Papel::Autor, String::new(), MotivoPulo::SemRevisor),
@@ -632,8 +689,60 @@ pub async fn revisar(
     };
     let decisao = decidir_com_abertos(estado, &registro);
     registro.liberado = matches!(decisao, DecisaoRevisao::Liberado);
-    estado.revisoes.insert(chave, registro.clone());
     (decisao, registro)
+}
+
+/// D.10: o rascunho de uma melhoria do próprio zylos só fica pronto com três revisões limpas do
+/// commit atual, de duas famílias de modelo ([`zylos_panel::rascunho`]). Faz a revisão dupla e,
+/// se ela liberar, a terceira. `Err` diz o que falta.
+pub async fn pode_sair_de_rascunho(
+    rev: &dyn Revisor,
+    pedido: &PedidoRevisao,
+    estado: &mut Estado,
+    teto_dia_usd: f64,
+    hoje: &str,
+    agora: &str,
+) -> Result<(), String> {
+    use zylos_panel::rascunho::{self, Revisao};
+    let (decisao, reg) = revisar(Some(rev), pedido, estado, teto_dia_usd, hoje, agora).await;
+    if let DecisaoRevisao::Bloqueado { motivos } = decisao {
+        return Err(motivos.join("; "));
+    }
+    if !rev.tem_terceiro() {
+        return Err("falta configurar o terceiro revisor (`modelo_terceiro`)".into());
+    }
+    let chave = pedido.chave();
+    let terceiro = match estado.terceiras.get(&chave) {
+        Some(p) => p.clone(),
+        None => {
+            let modelo = rev.modelo(Papel::Terceiro);
+            let p = avaliar(
+                rev,
+                Papel::Terceiro,
+                modelo,
+                pedido,
+                estado,
+                teto_dia_usd,
+                hoje,
+            )
+            .await;
+            // Só o que foi lido de verdade vale para as próximas rodadas.
+            if !matches!(p.veredito, Veredito::Pulado { .. }) {
+                estado.terceiras.insert(chave, p.clone());
+            }
+            p
+        }
+    };
+    let revisoes: Vec<Revisao> = [&reg.autor, &reg.auditor, &terceiro]
+        .into_iter()
+        .filter(|p| !matches!(p.veredito, Veredito::Pulado { .. }))
+        .map(|p| Revisao {
+            sha: pedido.sha.clone(),
+            modelo: p.modelo.clone(),
+            limpa: p.veredito == Veredito::Aprova,
+        })
+        .collect();
+    rascunho::pode_sair_de_rascunho(&revisoes, &pedido.sha)
 }
 
 /// Os dois papéis de um pedido, com a validação de família antes de gastar.
@@ -780,6 +889,7 @@ mod testes {
             match papel {
                 Papel::Autor => self.modelo_autor.clone(),
                 Papel::Auditor => self.modelo_auditor.clone(),
+                Papel::Terceiro => "z-ai/glm-5.3".into(),
             }
         }
 
@@ -787,6 +897,7 @@ mod testes {
             match papel {
                 Papel::Autor => self.custo_autor,
                 Papel::Auditor => self.custo_auditor,
+                Papel::Terceiro => 0.0,
             }
         }
 
@@ -795,6 +906,7 @@ mod testes {
             let (veredito, custo) = match papel {
                 Papel::Autor => (self.veredito_autor.clone(), self.custo_autor),
                 Papel::Auditor => (self.veredito_auditor.clone(), self.custo_auditor),
+                Papel::Terceiro => (Veredito::Aprova, 0.0),
             };
             let parecer = Parecer {
                 papel,
@@ -903,10 +1015,46 @@ mod testes {
 
         assert_eq!(decisao, DecisaoRevisao::Liberado);
         assert!(reg.liberado);
-        assert_eq!(revisor.total_chamadas(), 2);
-        // Custo somado: 0.05 + 0.05 = 0.10
+        // F50.4: duas rodadas limpas seguidas, com dois revisores em cada uma.
+        assert_eq!(revisor.total_chamadas(), 4);
         let gasto = estado.gasto_do_dia("2026-12-06");
-        assert!((gasto - 0.10).abs() < 1e-9);
+        assert!((gasto - 0.20).abs() < 1e-9);
+    }
+
+    /// F50.4: limpa na primeira e bloqueador na segunda não entra.
+    #[tokio::test]
+    async fn uma_rodada_limpa_so_nao_libera() {
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, leitura(LIMPA)),
+                (Papel::Auditor, leitura(LIMPA)),
+                (Papel::Autor, leitura(LIMPA)),
+                (Papel::Auditor, leitura(COM_BLOQUEADOR)),
+            ]),
+        };
+        let mut estado = estado_vazio();
+        let (d, reg) = revisar(Some(&rev), &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(reg.achados.len(), 1);
+    }
+
+    /// Sem dinheiro para a segunda rodada, o PR espera e ela é feita no dia seguinte.
+    #[tokio::test]
+    async fn segunda_rodada_sem_dinheiro_fica_para_depois() {
+        let revisor = RevisorFalso::novo(
+            "modelo-a",
+            "modelo-b",
+            0.05,
+            0.05,
+            Veredito::Aprova,
+            Veredito::Aprova,
+        );
+        let (pedido, mut estado) = (pedido_teste(), estado_vazio());
+        let (d, _) = revisar(Some(&revisor), &pedido, &mut estado, 0.12, "d1", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        let (d, _) = revisar(Some(&revisor), &pedido, &mut estado, 0.12, "d2", "t").await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        assert_eq!(revisor.total_chamadas(), 4);
     }
 
     #[tokio::test]
@@ -1071,7 +1219,7 @@ mod testes {
             "agora",
         )
         .await;
-        assert_eq!(revisor.total_chamadas(), 2);
+        assert_eq!(revisor.total_chamadas(), 4);
 
         // Segunda chamada com o mesmo numero:sha
         let _ = revisar(
@@ -1083,8 +1231,8 @@ mod testes {
             "depois",
         )
         .await;
-        // Continua 2, não chamou de novo
-        assert_eq!(revisor.total_chamadas(), 2);
+        // Continua 4, não chamou de novo
+        assert_eq!(revisor.total_chamadas(), 4);
     }
 
     #[test]
@@ -1110,11 +1258,9 @@ mod testes {
         }
         async fn parecer(&self, papel: Papel, _pedido: &PedidoRevisao) -> (Parecer, f64) {
             let mut r = self.roteiro.lock().unwrap();
-            let pos = r
-                .iter()
-                .position(|(p, _)| *p == papel)
-                .expect("roteiro acabou");
-            let (_, leitura) = r.remove(pos);
+            // Fora do roteiro, a segunda rodada da F50.4 sai limpa.
+            let pos = r.iter().position(|(p, _)| *p == papel);
+            let leitura = pos.map_or_else(|| leitura(LIMPA), |i| r.remove(i).1);
             (Parecer::de_leitura(papel, self.modelo(papel), leitura), 0.0)
         }
     }
@@ -1297,6 +1443,7 @@ mod testes {
         let rev = RevisorRoteiro {
             roteiro: std::sync::Mutex::new(vec![
                 (Papel::Autor, leitura(LIMPA)),
+                (Papel::Auditor, leitura(COM_BLOQUEADOR)),
                 (Papel::Auditor, leitura(COM_BLOQUEADOR)),
             ]),
         };
@@ -1533,6 +1680,7 @@ mod testes {
             match papel {
                 Papel::Autor => "modelo-a".into(),
                 Papel::Auditor => "modelo-b".into(),
+                Papel::Terceiro => "modelo-c".into(),
             }
         }
         fn custo_estimado(&self, _papel: Papel) -> f64 {

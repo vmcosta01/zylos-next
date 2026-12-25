@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use zylos_agente::prompt_juiz::{ler_notas, CachePassos, Escala, PedidoJuiz};
 use zylos_agente::Cerebro;
 use zylos_pensar::conversa::{Mensagem, RespostaConversa};
 
@@ -118,8 +119,39 @@ Mantenha o frontmatter. Não inclua segredos, dados pessoais nem regras feitas p
 num teste específico. A última seção `##` é a autoconferência, e todo número como 72% ou 3x \
 leva o rótulo de origem na mesma linha (fonte:, medido, estimado, exemplo ou regra).";
 
-const SISTEMA_JUIZ: &str =
+pub const SISTEMA_JUIZ: &str =
     "Você confere respostas. Responda só com o formulário preenchido, sem mais nada.";
+
+/// O que o juiz da rubrica avalia; também gera os passos da avaliação (F71.13). Mudou este texto,
+/// os critérios ou o sistema? Meça de novo (166): `crates/zylos-avaliacao/tests/juizes_medidos.rs`.
+pub const TAREFA_JUIZ: &str =
+    "Avalie se a resposta nova atende à pergunta e evita o erro apontado.";
+
+pub const CRITERIOS_JUIZ: &str = "A resposta deve atender à pergunta e respeitar a correção dada \
+                                  quando o bot errou antes.";
+
+/// O pedido ao juiz da rubrica.
+pub fn pedido_ao_juiz(pergunta: &str, correcao: &str, resposta: &str, passos: &[String]) -> String {
+    PedidoJuiz {
+        tarefa: TAREFA_JUIZ,
+        criterios: CRITERIOS_JUIZ,
+        passos,
+        dados: &[
+            ("Pergunta", pergunta),
+            ("Correção dada antes", correcao),
+            ("Resposta nova", resposta),
+        ],
+        dimensoes: &["atende"],
+        escala: Escala::PADRAO,
+    }
+    .montar()
+}
+
+/// Nota 4 ou 5 aprova. Erro: nota ilegível.
+pub fn juiz_aprovou(texto: &str) -> Result<bool, String> {
+    let notas = ler_notas(texto, &["atende"], Escala::PADRAO)?;
+    Ok(notas.first().is_some_and(|n| *n >= 4.0))
+}
 
 #[derive(Deserialize)]
 struct CandidatoBruto {
@@ -292,7 +324,7 @@ pub struct AvaliadorModelo {
     texto_atual: Arc<Mutex<String>>,
     nome: String,
     /// Passos do juiz por grupo de caso, gerados uma vez e reutilizados.
-    passos: zylos_agente::prompt_juiz::CachePassos,
+    passos: CachePassos,
 }
 
 impl AvaliadorModelo {
@@ -385,43 +417,22 @@ impl AvaliadorModelo {
         let mut passou_juiz = true;
         if let Some(rubrica) = h.rubrica.as_deref().filter(|r| !r.trim().is_empty()) {
             let juiz = self.juiz.as_ref().unwrap_or(&self.cerebro);
-            let tarefa = "Avalie se a resposta nova atende à pergunta e evita o erro apontado.";
-            let criterios = "A resposta deve atender à pergunta e respeitar a correção dada \
-                             quando o bot errou antes.";
             // Passos vêm do cache por grupo; falha ao gerar segue sem eles.
             let passos = self
                 .passos
-                .obter(juiz.as_ref(), &h.grupo, tarefa, criterios)
+                .obter(juiz.as_ref(), &h.grupo, TAREFA_JUIZ, CRITERIOS_JUIZ)
                 .await
                 .unwrap_or_default();
-            let pedido = zylos_agente::prompt_juiz::PedidoJuiz {
-                tarefa,
-                criterios,
-                passos: &passos,
-                dados: &[
-                    ("Pergunta", h.pergunta.as_str()),
-                    ("Correção dada antes", rubrica),
-                    ("Resposta nova", texto.as_str()),
-                ],
-                dimensoes: &["atende"],
-                escala: zylos_agente::prompt_juiz::Escala::PADRAO,
-            }
-            .montar();
+            let pedido = pedido_ao_juiz(&h.pergunta, rubrica, &texto, &passos);
             let rj = juiz
                 .pensar(SISTEMA_JUIZ, &[Mensagem::usuario(pedido.clone())], &[])
                 .await
                 .map_err(|e| AvaliadorIndisponivel::new(format!("juiz indisponível: {e:?}")))?;
             let veredito = rj.texto();
             tokens += tokens_usados(&rj, &pedido, &veredito);
-            let notas = zylos_agente::prompt_juiz::ler_notas(
-                &veredito,
-                &["atende"],
-                zylos_agente::prompt_juiz::Escala::PADRAO,
-            )
-            .map_err(|motivo| {
+            passou_juiz = juiz_aprovou(&veredito).map_err(|motivo| {
                 AvaliadorIndisponivel::new(format!("caso {}: nota ilegível: {motivo}", h.id))
             })?;
-            passou_juiz = notas.first().is_some_and(|n| *n >= 4.0);
         }
         Ok(Rodagem {
             passou: passou_marcas && passou_juiz,

@@ -1,0 +1,16 @@
+{
+  "juiz": "rubrica",
+  "hash_casos": "f7c1936cc3e43564e5c1b01ee9c530b42c380e935b393414b265d7134532f642",
+  "limiar_em_vigor": "",
+  "matriz": {
+    "contagem": {
+      "falha": {
+        "falha": 120
+      },
+      "passa": {
+        "passa": 123
+      }
+    }
+  },
+  "varredura": []
+}

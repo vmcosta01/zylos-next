@@ -1044,7 +1044,7 @@ mod testes {
         bot(
             t.path(),
             "vigia",
-            "provedor = \"nvidia\"\nmodelo = \"m\"\n",
+            "provedor = \"groq\"\nmodelo = \"m\"\n",
             Some(b"a"),
         );
         bot(
@@ -1121,7 +1121,7 @@ mod testes {
         bot(
             t.path(),
             "vigia",
-            "provedor = \"nvidia\"\nnome_exibicao = \"  Vigia da Noite \"\n",
+            "provedor = \"groq\"\nnome_exibicao = \"  Vigia da Noite \"\n",
             Some(b"a"),
         );
         bot(t.path(), "arq", "provedor = \"openai\"\n", Some(b"a"));
@@ -1174,11 +1174,11 @@ mod testes {
         bot(
             t.path(),
             "vigia",
-            "\u{feff}provedor = \"nvidia\"\nmodelo = \"m\"\n",
+            "\u{feff}provedor = \"groq\"\nmodelo = \"m\"\n",
             Some(b"\xEF\xBB\xBFVoce vigia."),
         );
         let b = carregar(t.path(), "vigia").unwrap();
-        assert_eq!(b.provedor, "nvidia");
+        assert_eq!(b.provedor, "groq");
         assert_eq!(b.modelo.as_deref(), Some("m"));
         assert_eq!(b.alma, "Voce vigia.");
     }
@@ -1196,14 +1196,14 @@ mod testes {
     fn inexistente_e_mal_feito() {
         let t = tempfile::tempdir().unwrap();
         assert_eq!(carregar(t.path(), "nada"), Err(ErroBot::Inexistente));
-        bot(t.path(), "sem-alma", "provedor = \"nvidia\"\n", None);
+        bot(t.path(), "sem-alma", "provedor = \"groq\"\n", None);
         assert!(
             matches!(carregar(t.path(), "sem-alma"), Err(ErroBot::MalFeito(m)) if m.contains("ALMA.md"))
         );
         bot(
             t.path(),
             "campo",
-            "provedor = \"nvidia\"\nchave = \"sk\"\n",
+            "provedor = \"groq\"\nchave = \"sk\"\n",
             Some(b"a"),
         );
         assert!(matches!(
@@ -1213,7 +1213,7 @@ mod testes {
         bot(
             t.path(),
             "grande",
-            "provedor = \"nvidia\"\n",
+            "provedor = \"groq\"\n",
             Some(&vec![b'a'; LIMITE_ALMA + 1]),
         );
         assert!(
@@ -1222,7 +1222,7 @@ mod testes {
         bot(
             t.path(),
             "utf16",
-            "provedor = \"nvidia\"\n",
+            "provedor = \"groq\"\n",
             Some(b"\xFF\xFEa\0"),
         );
         assert!(
