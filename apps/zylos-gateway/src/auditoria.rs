@@ -142,6 +142,10 @@ pub fn acao(metodo: &Method, caminho: &str) -> Option<&'static str> {
         ("POST", ["approvals", "rules", "revoke"]) => "regra.revogar",
         ("PUT", ["cofre", _]) => "cofre.guardar",
         ("DELETE", ["cofre", _]) => "cofre.apagar",
+        // F85.1: quem liberou processo sigiloso e quem mandou repetir a senha recusada.
+        ("POST", ["pje", "tentar-de-novo"]) => "pje.tentar_de_novo",
+        ("PUT", ["pje", "liberacoes", _]) => "pje.liberar_sigiloso",
+        ("DELETE", ["pje", "liberacoes", _]) => "pje.revogar_sigiloso",
         ("PUT", ["cotas", _]) => "cota.definir",
         // F29: pareamento de celulares.
         ("POST", ["hermes", "desktop", "relay", "pair-code"]) => "celular.codigo",

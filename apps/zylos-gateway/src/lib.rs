@@ -102,6 +102,7 @@ pub mod otimizacoes_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod pje_api;
 pub mod planilhas_api;
 pub mod planos_api;
 pub mod podar_testes;

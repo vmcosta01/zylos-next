@@ -33,6 +33,7 @@ pub mod medidas_ganchos;
 pub mod meu_mes;
 pub mod pergunta_rapida;
 pub mod perguntas_mcp;
+pub mod pje_cartao;
 pub mod planilha_grade;
 pub mod preferencias;
 pub mod previa_app;

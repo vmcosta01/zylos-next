@@ -10,6 +10,7 @@ description = "As rotinas jurídicas com rede e disco (DJEN, DataJud, TJES, auto
 zylos-egress = { workspace = true }
 zylos-ferramentas = { workspace = true }
 zylos-juridico = { workspace = true }
+zylos-pensar = { workspace = true }
 anyhow = { workspace = true }
 async-trait = "0.1"
 chrono = { workspace = true }
@@ -17,10 +18,12 @@ clap = { version = "4", features = ["derive", "env"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
-zylos-pensar = { workspace = true }
+base64 = "0.22"
 tempfile = { workspace = true }
 
 [lints]
