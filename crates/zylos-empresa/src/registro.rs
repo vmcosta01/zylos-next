@@ -7,7 +7,6 @@
 //! projeto e nunca é reescrito: cada entrada é uma linha acrescentada. O id é a posição da
 //! linha, atribuído na leitura, então duas conversas gravando juntas não disputam id.
 
-use std::io::Write as _;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -39,18 +38,11 @@ pub(crate) fn origem(autor: &Autor) -> String {
 /// Acrescenta uma linha ao arquivo e devolve a posição dela (1, 2, 3...). Chame com
 /// [`GRAVANDO`] travada.
 pub(crate) fn acrescentar(caminho: &Path, linha: &str) -> Result<u64, String> {
-    let antes = std::fs::read(caminho).unwrap_or_default();
-    // Linha cortada por uma queda no meio: a nova entrada começa na linha seguinte.
-    let cortada = antes.last().is_some_and(|c| *c != b'\n');
-    let linhas = antes.iter().filter(|c| **c == b'\n').count() as u64 + u64::from(cortada);
-    let inicio = if cortada { "\n" } else { "" };
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(caminho)
-        .and_then(|mut f| f.write_all(format!("{inicio}{linha}\n").as_bytes()))
-        .map_err(|e| e.to_string())?;
-    Ok(linhas + 1)
+    // Linha cortada por uma queda no meio: o anexo põe uma marca no lugar dela, então ela
+    // continua contando uma linha e os ids não mudam.
+    zylos_egress::jsonl::anexar_linhas(caminho, &[linha.to_string()]).map_err(|e| e.to_string())?;
+    let tudo = std::fs::read(caminho).map_err(|e| e.to_string())?;
+    Ok(tudo.iter().filter(|c| **c == b'\n').count() as u64)
 }
 
 /// Minúsculas e sem acento, para comparar.
@@ -235,6 +227,7 @@ impl Loja {
 #[cfg(test)]
 mod testes {
     use super::*;
+    use std::io::Write as _;
 
     fn loja() -> (tempfile::TempDir, Loja) {
         let d = tempfile::tempdir().unwrap();

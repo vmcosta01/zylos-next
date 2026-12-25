@@ -93,7 +93,19 @@ Apresentações (muda o arquivo):
 Tarefas (apaga a tarefa):
 - delete_task
 
-## 8. E o Gmail antigo (`crates/zylos-integrations/specs/gmail.yaml`)?
+## 8. Resumo da manhã e código de verificação
+**Resumo da manhã.** Com `ZYLOS_RESUMO_MANHA=08:00` no ambiente do gateway, sai todo dia, nesse horário do computador, um resumo com a agenda do dia, os e-mails que pedem resposta e o que os bots fizeram à noite.
+Ele usa os servidores `agenda` e `gmail` e só lê. Fonte fora do ar aparece como "não consegui ler".
+`GET /api/v1/resumo-da-manha` mostra o de agora sem enviar.
+
+**Código de verificação.** Desligado até você autorizar: ponha `codigos = true` no servidor `gmail` do `mcp.toml`.
+Com isso, a ferramenta `navegador.preencher_codigo` procura o código que o site acabou de mandar e preenche o campo da página.
+- Antes de preencher, você vê o site e o remetente e diz sim. Nenhum modo de aprovação dispensa a pergunta.
+- Só vale e-mail dos últimos 10 minutos e de remetente do mesmo site da página.
+- O bot não recebe o código, e ele não fica gravado.
+- Se o bot também pode ler o seu e-mail (`mcp.gmail.*`), ele consegue abrir a mensagem por lá. Para ele nunca ver o código, tire essa permissão dele.
+
+## 9. E o Gmail antigo (`crates/zylos-integrations/specs/gmail.yaml`)?
 Ele fica como plano B, sem nenhuma mudança.
 É a integração antiga que envia com aprovação, lista e lê e-mail, e lê a agenda.
 Ele usa as variáveis GMAIL_CLIENT_ID e GMAIL_CLIENT_SECRET e não depende dos servidores MCP.
@@ -102,7 +114,7 @@ Use o Gmail antigo quando os servidores MCP do Google estiverem fora do ar ou re
 Os dois sistemas não se misturam.
 O MCP usa o login do grupo "google". O spec antigo usa o próprio login.
 
-## 9. Problemas comuns
+## 10. Problemas comuns
 - "o servidor de autorização recusou: access_denied": a conta não está como usuário de teste ou as permissões foram desmarcadas.
 - "redirect_uri_mismatch": o cliente criado não é do tipo App para computador.
 - Login pedido de novo depois de 7 dias: veja a seção 3 sobre o prazo em modo de teste.

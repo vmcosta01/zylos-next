@@ -147,6 +147,50 @@ pub enum Atualizacao {
     Conflito { arquivos: Vec<String> },
 }
 
+/// Troca cada pasta por seu apelido, em qualquer das escritas que aparecem numa saída: `\`, `/`,
+/// `\\` (dentro de JSON), `\\?\` na frente e a do Git Bash (`/c/Users`), com ou sem maiúsculas.
+fn sem_caminhos_locais(texto: &str, pastas: &[(PathBuf, &str)]) -> String {
+    let mut t = texto.to_string();
+    for (pasta, apelido) in pastas {
+        let pasta = pasta.to_string_lossy();
+        let pasta = pasta
+            .trim_start_matches(r"\\?\")
+            .trim_end_matches(['/', '\\']);
+        // A raiz do disco (ou nada) não identifica ninguém e estragaria o texto todo.
+        if pasta.len() < 4 {
+            continue;
+        }
+        let barra = pasta.replace('\\', "/");
+        let mut escritas = vec![pasta.to_string(), pasta.replace('\\', r"\\"), barra.clone()];
+        if let Some((disco, resto)) = barra.split_once(":/") {
+            escritas.push(format!("/{disco}/{resto}"));
+        }
+        for e in escritas {
+            t = trocar_pasta(&t, &e, apelido);
+        }
+    }
+    t.replace(r"\\?\.", ".").replace(r"\\?\~", "~")
+}
+
+/// Troca `pasta` por `apelido` sem olhar maiúsculas, só onde o nome da pasta acaba ali.
+fn trocar_pasta(texto: &str, pasta: &str, apelido: &str) -> String {
+    // Só ASCII muda de caixa: as posições continuam valendo no texto original.
+    let (baixo, alvo) = (texto.to_ascii_lowercase(), pasta.to_ascii_lowercase());
+    let mut saida = String::with_capacity(texto.len());
+    let mut desde = 0;
+    for (i, _) in baixo.match_indices(&alvo) {
+        let fim = i + alvo.len();
+        let continua = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        if texto[fim..].starts_with(continua) {
+            continue;
+        }
+        saida.push_str(&texto[desde..i]);
+        saida.push_str(apelido);
+        desde = fim;
+    }
+    saida + &texto[desde..]
+}
+
 impl GitLocal {
     pub fn novo(repo: impl Into<PathBuf>, comando_teste: Vec<String>) -> Self {
         GitLocal {
@@ -168,9 +212,22 @@ impl GitLocal {
         self.repo.join(".zylos-fila")
     }
 
+    /// `texto` pronto para um comentário no PR, que é público: sem as pastas desta máquina (que
+    /// levam o nome da pessoa), sem segredos e só o fim. Troca antes de cortar: um caminho ou um
+    /// segredo partido no corte escaparia.
+    fn publico(&self, texto: &str, teto: usize) -> String {
+        let casa = ["USERPROFILE", "HOME"]
+            .into_iter()
+            .filter_map(std::env::var_os);
+        let mut pastas = vec![(self.pasta_trabalho(), "."), (self.repo.clone(), ".")];
+        pastas.extend(casa.map(|c| (PathBuf::from(c), "~")));
+        let limpo = mascarar(&sem_caminhos_locais(texto.trim(), &pastas), &self.segredos);
+        cortar_fim(&limpo, teto)
+    }
+
     /// Comando git com a identidade e as opções da fila (sem prompt, sem editor).
     fn comando_git(&self, dir: &Path, args: &[&str]) -> Command {
-        let mut c = Command::new("git");
+        let mut c = Command::new(zylos_egress::programa_fixo::comando("git"));
         c.current_dir(dir)
             .args([
                 "-c",
@@ -202,7 +259,7 @@ impl GitLocal {
             saida.push_str(&String::from_utf8_lossy(&s.stderr));
             return Err(ErroGit::Falhou {
                 args: args.join(" "),
-                saida: mascarar(&cortar_fim(saida.trim(), 2000), &self.segredos),
+                saida: self.publico(&saida, 2000),
             });
         }
         Ok(saida)
@@ -218,6 +275,11 @@ impl GitLocal {
         const TETO_ARQUIVO: usize = 64 * 1024;
         if sha.is_empty() || sha.starts_with('-') || !caminho_relativo_seguro(caminho) {
             return None;
+        }
+        // O commit novo do PR pode ainda não ter chegado aqui (defeito 77): busca e tenta de novo.
+        let commit = format!("{sha}^{{commit}}");
+        if self.git(&["cat-file", "-e", &commit]).is_err() {
+            self.buscar().ok()?;
         }
         let bytes = self
             .git_bytes(&["show", &format!("{sha}:{caminho}")])
@@ -251,10 +313,7 @@ impl GitLocal {
         if !s.status.success() {
             return Err(ErroGit::Falhou {
                 args: args.join(" "),
-                saida: mascarar(
-                    &cortar_fim(String::from_utf8_lossy(&s.stderr).trim(), 2000),
-                    &self.segredos,
-                ),
+                saida: self.publico(&String::from_utf8_lossy(&s.stderr), 2000),
             });
         }
         Ok(s.stdout)
@@ -485,13 +544,10 @@ impl GitLocal {
             },
             Some(s) if s.success() => ResultadoTeste::Verde,
             Some(s) => {
-                let motivo = mascarar(
-                    &format!(
-                        "o teste saiu com {}:\n{}",
-                        s.code().map_or("sinal".into(), |c| c.to_string()),
-                        cortar_fim(saida.trim(), 1500)
-                    ),
-                    &self.segredos,
+                let motivo = format!(
+                    "o teste saiu com {}:\n{}",
+                    s.code().map_or("sinal".into(), |c| c.to_string()),
+                    self.publico(&saida, 1500)
                 );
                 let testes = testes_falhos(&saida);
                 if testes.is_empty() {
@@ -728,7 +784,10 @@ impl GitLocal {
     /// TRACKRECORD, o CHANGELOG e os registros `docs/trackrecord.d/<n>.md` dos PRs que
     /// entraram, junta tudo e apaga os registros copiados. `Ok(None)` quando não há nada a
     /// carimbar (nenhum arquivo mudaria).
-    pub fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+    pub fn carimbar(
+        &self,
+        prs: &[(u64, String)],
+    ) -> Result<Option<crate::carimbo::RamoDeCarimbo>, ErroGit> {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
         let ler = |caminho: &str| self.git(&["show", &format!("{principal}:{caminho}")]).ok();
@@ -767,7 +826,7 @@ impl GitLocal {
             &remover,
             &crate::carimbo::titulo(&numeros),
         )?;
-        Ok(Some(ramo))
+        Ok(Some((ramo, arquivos)))
     }
 
     /// Como `git_em` no clone, mas devolve (código de saída, stdout) sem tratar código
@@ -834,10 +893,7 @@ impl GitLocal {
             _ => {
                 return Err(ErroGit::Falhou {
                     args: args.join(" "),
-                    saida: format!(
-                        "código {codigo}: {}",
-                        mascarar(&cortar_fim(saida.trim(), 2000), &self.segredos)
-                    ),
+                    saida: format!("código {codigo}: {}", self.publico(&saida, 2000)),
                 })
             }
         }
@@ -867,9 +923,7 @@ impl GitLocal {
                 texto.push_str(&format!("### {caminho}\n{blocos}\n"));
             }
         }
-        // Mascara antes de cortar: um segredo partido no corte não escaparia da máscara.
-        let limpo = mascarar(&texto, &self.segredos);
-        Ok(mascarar(&cortar_fim(&limpo, TETO_TRECHOS), &self.segredos))
+        Ok(self.publico(&texto, TETO_TRECHOS))
     }
 }
 
@@ -1207,6 +1261,54 @@ mod testes_trechos {
         assert_eq!(gl.ler_no_commit("", "a.txt"), None);
     }
 
+    #[test]
+    fn ler_no_commit_busca_o_commit_que_ainda_nao_chegou() {
+        let dir = tempfile::tempdir().unwrap();
+        let (origem, copia) = (dir.path().join("origem"), dir.path().join("copia"));
+        std::fs::create_dir(&origem).unwrap();
+        let commit = |texto: &str| {
+            std::fs::write(origem.join("a.txt"), texto).unwrap();
+            assert_eq!(git_teste(&origem, &["add", "a.txt"]).0, 0);
+            assert_eq!(git_teste(&origem, &["commit", "-qm", "x"]).0, 0);
+            git_teste(&origem, &["rev-parse", "HEAD"])
+                .1
+                .trim()
+                .to_string()
+        };
+        assert_eq!(git_teste(&origem, &["init", "-q", "-b", "master"]).0, 0);
+        commit("velho");
+        assert_eq!(
+            git_teste(dir.path(), &["clone", "-q", "origem", "copia"]).0,
+            0
+        );
+        let novo = commit("novo");
+        let gl = GitLocal::novo(copia, vec![]);
+        assert_eq!(gl.ler_no_commit(&novo, "a.txt").as_deref(), Some("novo"));
+        assert_eq!(gl.ler_no_commit(&"0".repeat(40), "a.txt"), None);
+    }
+
+    #[test]
+    fn caminho_local_nao_sai_em_nenhuma_escrita() {
+        let pastas = [
+            (PathBuf::from(r"C:\Users\fulana\proj\.zylos-fila"), "."),
+            (PathBuf::from(r"C:\Users\fulana\proj"), "."),
+            (PathBuf::from(r"C:\Users\fulana"), "~"),
+        ];
+        let saida = r#"panicked at C:\Users\fulana\proj\.zylos-fila\src\a.rs:3
+c:/users/fulana/proj/src/b.rs {"p":"C:\\Users\\fulana\\x"} \\?\C:\Users\fulana\proj\c /c/Users/fulana/d é"#;
+        let limpo = sem_caminhos_locais(saida, &pastas);
+        assert!(!limpo.to_lowercase().contains("fulana"), "{limpo}");
+        assert!(
+            limpo.contains(r".\src\a.rs:3") && limpo.contains("./src/b.rs"),
+            "{limpo}"
+        );
+        let unix = [(PathBuf::from("/home/fulana"), "~")];
+        assert_eq!(
+            sem_caminhos_locais("/home/fulana/x /home/fulanao", &unix),
+            "~/x /home/fulanao"
+        );
+    }
+
     fn git_teste(dir: &Path, args: &[&str]) -> (i32, String) {
         let s = Command::new("git")
             .current_dir(dir)
@@ -1471,11 +1573,13 @@ mod testes_publicar {
         let (c, o) = git_t(&trabalho, &["push", "-q", "origin", "master"]);
         assert_eq!(c, 0, "push: {o}");
         let gl = GitLocal::novo(clone, vec![]);
-        let ramo = gl
+        let (ramo, arquivos) = gl
             .carimbar(&[(7, "Sete".into()), (8, "Oito".into())])
             .expect("carimbar")
             .expect("tinha o que carimbar");
         assert!(ramo.starts_with("zylos/carimbo/"));
+        let caminhos: Vec<&str> = arquivos.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(caminhos, ["docs/TRACKRECORD.md", "CHANGELOG.md"]);
         let (_, tr) = g(&bare, &["show", &format!("{ramo}:docs/TRACKRECORD.md")]);
         assert_eq!(tr, "# Registro\n\n### 7: feito\n");
         let (_, cl) = g(&bare, &["show", &format!("{ramo}:CHANGELOG.md")]);

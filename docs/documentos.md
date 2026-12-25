@@ -15,9 +15,11 @@ Cada busca roda duas listas e junta as duas:
 
 Markdown, texto, reStructuredText, HTML, DOCX e PDF. O PDF precisa do comando `pdftotext`
 (pacote `poppler-utils`). Os documentos são partidos em pedaços de até 800 caracteres
-(~200 tokens) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
+(~270 tokens do e5) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
 `# comentário` dentro de bloco de código não conta), parágrafos e páginas de PDF. Cada
 pedaço sabe a seção (`Instalação > Docker`) e a página de onde veio, para a citação.
+
+O jeito de cortar pode mudar: veja [Como os documentos são cortados](#como-os-documentos-são-cortados).
 
 A busca por palavras usa as raízes (stemmer Snowball do português): "cancelamento",
 "cancelar" e "cancelado" casam entre si.
@@ -95,7 +97,8 @@ Ative a família `memoria` no `[ferramentas]` do bot:
 | `POST /api/v1/documentos/colecoes/:col/documentos` | `{nome, texto}` ou `{nome, base64}`; o formato vem do nome. Texto igual não reindexa. |
 | `DELETE /api/v1/documentos/colecoes/:col/documentos?nome=...` | Tira um documento. |
 | `POST /api/v1/documentos/colecoes/:col/buscar` | `{consulta, limite}`. |
-| `POST /api/v1/documentos/colecoes/:col/reindexar` | Refaz os vetores. |
+| `GET /api/v1/documentos/colecoes/:col/pedacos?nome=...` | Como um documento foi cortado: texto, seção, tokens, contexto e quantos caracteres repetem o pedaço anterior. |
+| `POST /api/v1/documentos/colecoes/:col/reindexar` | Corta de novo os documentos feitos com outra receita; se não há nenhum, refaz os vetores. |
 | `POST /api/v1/documentos/colecoes/:col/importar-rastreio` | `{crawl_id}`: indexa as páginas de um rastreamento, uma por URL. |
 
 Exemplo: rastrear a documentação de um produto e perguntar a ela.
@@ -107,7 +110,49 @@ curl -X POST localhost:3000/api/v1/documentos/colecoes/produto/buscar -d '{"cons
 ```
 
 No cockpit, a aba **Documentos** faz o mesmo: escolher a coleção, colar um documento,
-importar um rastreamento, reindexar e buscar.
+importar um rastreamento, reindexar e buscar. Clicar no nome de um documento mostra os
+pedaços dele, uma cor para cada um.
+
+## Como os documentos são cortados
+
+A receita do corte é um texto curto em `ZYLOS_RAG_CORTE`: a unidade, o tamanho máximo e a
+sobreposição, e depois o que mais ligar, separado por `;`. Sem a variável vale
+`caracteres:800/120`.
+
+```bash
+ZYLOS_RAG_CORTE="tokens:270/40;tabelas;codigo"
+```
+
+| Parte | O que faz |
+| --- | --- |
+| `caracteres:800/120` | Pedaços de até 800 caracteres, repetindo até 120 do anterior. |
+| `tokens:270/40` | O mesmo em tokens do modelo de busca (de 32 a 480), só em frases inteiras. |
+| `frases=2` | O fim de uma seção não fica com menos de 2 frases sozinhas. |
+| `tabelas` | Tabela dividida repete a legenda e o cabeçalho em cada pedaço (Markdown, HTML, planilha). |
+| `codigo` | Código (Rust, Python, TypeScript, JavaScript, Go) cortado por função e classe; o pedaço do meio começa com a assinatura de onde saiu. |
+| `vizinho=ambos:40` | Cada pedaço é achado também pelo fim do anterior e pelo começo do próximo (`antes`, `depois` ou `ambos`, até 40 da unidade). O texto mostrado não muda. |
+| `semantico` | Fecha o pedaço onde o assunto muda, comparando os vetores das frases. Indexar custa um vetor a mais por frase. |
+| `tardio` | O vetor de cada pedaço sai da leitura da seção inteira (*late chunking*). Só com o modelo local. |
+| `modelo` | Um modelo de linguagem diz onde o assunto muda. **O texto vai para o provedor do bot** de `ZYLOS_RAG_CORTE_BOT`, com teto de US$ 0,05 por documento. |
+
+Nas 200 perguntas de avaliação nenhum destes cortes venceu o padrão com o reordenador ligado;
+os números estão em [`evals/rag/CORTES.md`](../evals/rag/CORTES.md).
+
+Frase maior que o tamanho é cortada em pausas e palavras; nada passa do limite.
+`ZYLOS_RAG_REGRAS` aponta um TOML com outras abreviações e delimitadores (o padrão, em
+português, é `crates/zylos-rag/src/regras_pt_br.toml`).
+
+Cada documento guarda a receita com que foi cortado e o texto original (comprimido). Depois
+de trocar a receita, os antigos continuam na busca e o zylos avisa no log e na tela; refazer é
+com você, porque custa vetores. Documento indexado antes desta versão não tem o original
+guardado: importe o arquivo de novo.
+
+```bash
+zylos-cli rag pedacos manual.pdf                       # como o arquivo seria cortado
+zylos-cli rag pedacos manual.pdf --corte "tokens:200/30;tabelas" --ver pedacos.html
+zylos-cli rag colecoes                                 # quem está com corte antigo
+zylos-cli rag reindexar contratos                      # corta de novo
+```
 
 ## Qualidade
 

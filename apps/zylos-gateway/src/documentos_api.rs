@@ -7,7 +7,9 @@
 //!   (Markdown, texto, HTML, DOCX ou PDF, pelo nome do arquivo).
 //! - `DELETE /api/v1/documentos/colecoes/:col/documentos?nome=...`: tira um documento.
 //! - `POST /api/v1/documentos/colecoes/:col/buscar` `{consulta, limite}`.
-//! - `POST /api/v1/documentos/colecoes/:col/reindexar`: refaz os vetores com o modelo atual.
+//! - `GET /api/v1/documentos/colecoes/:col/pedacos?nome=...`: como um documento foi cortado.
+//! - `POST /api/v1/documentos/colecoes/:col/reindexar`: corta de novo os documentos feitos com
+//!   outra receita ou, se não há nenhum, refaz os vetores com o modelo atual.
 //! - `POST /api/v1/documentos/colecoes/:col/importar-rastreio` `{crawl_id}`: indexa as
 //!   páginas de um rastreamento (F7), uma por URL.
 //!
@@ -26,6 +28,7 @@ use axum::{Json, Router};
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use zylos_rag::corte::{Corte, Receita};
 use zylos_rag::Indice;
 
 use crate::execucoes_api::{problema_simples, Areas, ExecucoesState};
@@ -44,6 +47,7 @@ pub struct Documentos {
     pasta: PathBuf,
     emb: Arc<dyn zylos_rag::Embeddings>,
     reordenador: Option<Arc<dyn zylos_rag::Reordenar>>,
+    receita: Receita,
     indices: Mutex<HashMap<String, Arc<Indice>>>,
 }
 
@@ -53,6 +57,7 @@ impl Documentos {
             pasta: pasta.into(),
             emb,
             reordenador: None,
+            receita: Corte::padrao().into(),
             indices: Mutex::new(HashMap::new()),
         }
     }
@@ -65,6 +70,12 @@ impl Documentos {
     /// Passa os primeiros achados de cada busca pelo reordenador (F22.3).
     pub fn com_reordenador(mut self, r: Option<Arc<dyn zylos_rag::Reordenar>>) -> Self {
         self.reordenador = r;
+        self
+    }
+
+    /// A receita do corte dos documentos novos (F74).
+    pub fn com_receita(mut self, r: Receita) -> Self {
+        self.receita = r;
         self
     }
 
@@ -81,7 +92,8 @@ impl Documentos {
         }
         let pasta = self.pasta_do_tenant(tenant);
         std::fs::create_dir_all(&pasta).map_err(|e| e.to_string())?;
-        let i = Indice::abrir(&pasta.join("indice.db"), self.emb.clone())?;
+        let i = Indice::abrir(&pasta.join("indice.db"), self.emb.clone())?
+            .com_receita(self.receita.clone());
         let i = Arc::new(match self.reordenador.clone() {
             Some(r) => i.com_reordenador(r),
             None => i,
@@ -100,7 +112,8 @@ pub fn padrao() -> Arc<Documentos> {
             zylos_ferramentas::pasta_documentos(amb),
             zylos_rag::do_ambiente(amb),
         )
-        .com_reordenador(zylos_rag::reordenador_do_ambiente(amb)),
+        .com_reordenador(zylos_rag::reordenador_do_ambiente(amb))
+        .com_receita(zylos_ferramentas::corte_por_bot::receita_do_ambiente(amb)),
     )
 }
 
@@ -116,6 +129,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             post(post_documento).delete(delete_documento),
         )
         .route("/documentos/colecoes/:col/buscar", post(post_buscar))
+        .route("/documentos/colecoes/:col/pedacos", get(get_pedacos))
         .route("/documentos/colecoes/:col/reindexar", post(post_reindexar))
         .route(
             "/documentos/colecoes/:col/importar-rastreio",
@@ -314,14 +328,52 @@ async fn delete_documento(
     let i = indice!(st, quem);
     match i.remover(&col, &q.nome) {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => problema_simples(
-            StatusCode::NOT_FOUND,
-            "documento-inexistente",
-            "Documento não encontrado",
-            format!("não há o documento {} em {col}", q.nome),
-        ),
+        Ok(false) => sem_documento(&col, &q.nome),
         Err(e) => do_indice(e),
     }
+}
+
+fn sem_documento(col: &str, nome: &str) -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "documento-inexistente",
+        "Documento não encontrado",
+        format!("não há o documento {nome} em {col}"),
+    )
+}
+
+/// F74.11: os pedaços de um documento, com os tokens de cada um e quantos caracteres do começo
+/// repetem o anterior.
+async fn get_pedacos(
+    State(st): State<Areas>,
+    quem: Identidade,
+    Path(col): Path<String>,
+    Query(q): Query<QualDocumento>,
+) -> Response {
+    let i = indice!(st, quem);
+    let ps = match i.pedacos_de(&col, &q.nome) {
+        Ok(ps) if ps.is_empty() => return sem_documento(&col, &q.nome),
+        Ok(ps) => ps,
+        Err(e) => return do_indice(e),
+    };
+    let contador = &i.receita().contador;
+    let mut anterior = "";
+    let mut pedacos = Vec::with_capacity(ps.len());
+    for p in &ps {
+        let repete = zylos_rag::ver::sobreposicao(anterior, &p.texto);
+        pedacos.push(json!({
+            "posicao": p.posicao,
+            "secao": p.secao,
+            "pagina": p.pagina,
+            "texto": p.texto,
+            "contexto": p.contexto,
+            "tokens": contador.contar(&p.texto),
+            "repete": p.texto[..repete].chars().count(),
+        }));
+        anterior = &p.texto;
+    }
+    Json(json!({"documento": q.nome, "contador": contador.nome(), "pedacos": pedacos}))
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -373,12 +425,24 @@ async fn post_reindexar(
         Err(e) => return do_indice(e),
         Ok(true) => {}
     }
-    match i.reindexar(&col).await {
-        Ok(n) => {
-            Json(json!({"colecao": col, "documentos": n, "modelo": i.modelo()})).into_response()
+    let r = match i.reindexar_corte(&col).await {
+        Ok(r) => r,
+        Err(e) => return do_indice(e),
+    };
+    // Quem foi cortado de novo já ganhou vetores do modelo atual.
+    if r.refeitos == 0 {
+        if let Err(e) = i.reindexar(&col).await {
+            return do_indice(e);
         }
-        Err(e) => do_indice(e),
     }
+    Json(json!({
+        "colecao": col,
+        "documentos": r.refeitos + r.em_dia + r.sem_texto.len(),
+        "modelo": i.modelo(),
+        "refeitos": r.refeitos,
+        "sem_texto": r.sem_texto,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]

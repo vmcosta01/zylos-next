@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_rag::Indice;
 
+use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Coleção quando o agente não diz qual.
@@ -55,25 +56,31 @@ impl Ferramenta for Importar {
         let meta = std::fs::metadata(&alvo)
             .map_err(|e| ErroFerramenta::falhou(format!("{caminho}: {e}")))?;
         let arquivos: Vec<std::path::PathBuf> = if meta.is_dir() {
-            walkdir::WalkDir::new(&alvo)
-                .max_depth(6)
-                .into_iter()
-                .flatten()
-                .filter(|e| e.file_type().is_file())
-                .map(|e| e.into_path())
-                .filter(|p| {
-                    let n = p.to_string_lossy().to_ascii_lowercase();
-                    [
-                        ".md", ".txt", ".html", ".htm", ".docx", ".pdf", ".rst", ".csv", ".tsv",
-                        ".xlsx", ".xlsm", ".pptx",
-                    ]
-                    .iter()
-                    .any(|x| n.ends_with(x))
-                })
-                .take(500)
-                .collect()
+            fora_do_laco(&ctx.cancelar, move |cancelar| {
+                let v = walkdir::WalkDir::new(&alvo)
+                    .max_depth(6)
+                    .into_iter()
+                    .take_while(|_| !cancelar.is_cancelled())
+                    .flatten()
+                    .filter(|e| e.file_type().is_file())
+                    .map(|e| e.into_path())
+                    .filter(|p| {
+                        let n = p.to_string_lossy().to_ascii_lowercase();
+                        [
+                            ".md", ".txt", ".html", ".htm", ".docx", ".pdf", ".rst", ".csv",
+                            ".tsv", ".xlsx", ".xlsm", ".pptx",
+                        ]
+                        .iter()
+                        .any(|x| n.ends_with(x))
+                    })
+                    .take(500)
+                    .collect();
+                conferir(cancelar)?;
+                Ok(v)
+            })
+            .await?
         } else {
-            vec![alvo.clone()]
+            vec![alvo]
         };
         let col = colecao_de(&a);
         let mut feitos = Vec::new();
@@ -96,9 +103,14 @@ impl Ferramenta for Importar {
             let importado = self
                 .em_voo
                 .obter((col.clone(), p.clone()), || async {
-                    let lido = std::fs::read(&p)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| zylos_rag::formatos::ler(&rel, &b));
+                    let (nome, arquivo) = (rel.clone(), p.clone());
+                    let lido = fora_do_laco(&ctx.cancelar, move |_| {
+                        Ok(std::fs::read(&arquivo)
+                            .map_err(|e| e.to_string())
+                            .and_then(|b| zylos_rag::formatos::ler(&nome, &b)))
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
                     Arc::new(match lido {
                         Ok(t) => self
                             .indice

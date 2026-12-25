@@ -135,7 +135,15 @@ ZYLOS_CODIGO_EXECUTORES=wasm zylos-gateway
 (no PowerShell: `$env:ZYLOS_CODIGO_EXECUTORES = 'wasm'; zylos-gateway`)
 **Esperado:** `GET /api/v1/sistema/executores` com `"escada": ["wasm"]`; tarefas de Python voltam `executor: wasm`.
 
-### 4.4 Quando escalar
+### 4.4 Programa continua aberto depois de cancelar
+
+Quem encerra o que um comando, um agente externo ou um servidor abriu é `crates/zylos-processos` (`arvore.rs`): Job Object no Windows, grupo de processos no Linux.
+
+1. Procure no log do gateway o aviso `comando sem árvore de processos`: ele diz que o programa não entrou no grupo.
+2. Confira se o que sobrou é mesmo filho do zylos (coluna do processo pai no Gerenciador de Tarefas ou `ps -o pid,ppid,pgid,comm`). Programa que se solta do grupo de propósito, como um serviço, não é encerrado.
+3. Encerre à mão só o que for filho do zylos e registre o defeito com o nome do programa.
+
+### 4.5 Quando escalar
 
 | Situação | Para quem |
 |---|---|

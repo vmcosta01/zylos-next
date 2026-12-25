@@ -1,5 +1,5 @@
 //! Navegador real como ferramentas: `navegador.abrir`, `.ler`, `.retrato`, `.clicar`, `.digitar`,
-//! `.tecla`, `.captura` e `.fechar`.
+//! `.tecla`, `.captura`, `.preencher_codigo` (`codigo`) e `.fechar`.
 //!
 //! Um Chrome (ou Edge, ou Chromium) sem janela é aberto na primeira chamada e reaproveitado;
 //! cada execução tem a sua aba. Use quando `web.ler` não basta: página que depende de
@@ -12,6 +12,8 @@
 //!   preenchimento já passou por aprovação.
 //! - Perfil persistente (logins guardados): `ZYLOS_NAVEGADOR_PERFIL`. Executável:
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
+
+mod codigo;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -66,6 +68,9 @@ pub struct Sessoes {
     perfis: Mutex<HashMap<PathBuf, Arc<Navegador>>>,
     /// Refs `@eN` do último retrato de cada execução (F34.24): duráveis entre retratos.
     refs: Mutex<HashMap<String, zylos_browser::snapshot::Refs>>,
+    /// Códigos de verificação preenchidos em cada execução (F79.14), para nenhuma leitura da
+    /// página os devolver ao modelo.
+    codigos: Mutex<HashMap<String, Vec<String>>>,
 }
 
 /// Navegadores de perfil abertos ao mesmo tempo; o mais antigo fecha quando passa disto.
@@ -80,6 +85,7 @@ impl Sessoes {
             abas: Mutex::new(HashMap::new()),
             perfis: Mutex::new(HashMap::new()),
             refs: Mutex::new(HashMap::new()),
+            codigos: Mutex::default(),
         });
         if let Ok(mut guarda) = TODAS.lock() {
             guarda.push(Arc::downgrade(&sessao));
@@ -462,6 +468,7 @@ enum Acao {
     Digitar,
     Tecla,
     Captura,
+    PreencherCodigo,
     Fechar,
 }
 
@@ -692,6 +699,14 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             ctx.id_execucao.as_str()
         };
+        let r = self.agir(id, a, ctx).await;
+        s.sem_codigos(id, r).await
+    }
+}
+
+impl FerramentaNavegador {
+    async fn agir(&self, id: &str, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let s = &self.sessoes;
         match self.acao {
             Acao::Abrir => {
                 let u = s.checar_url(a["url"].as_str().unwrap_or_default()).await?;
@@ -756,6 +771,11 @@ impl Ferramenta for FerramentaNavegador {
             }
             Acao::Captura => {
                 let aba = s.aba_existente(id).await?;
+                if s.codigo_na_tela(id, &aba).await? {
+                    return Err(ErroFerramenta::Negada(
+                        "a página mostra o código de verificação; use navegador.retrato".into(),
+                    ));
+                }
                 let png = aba.captura().await.map_err(falha)?;
                 Ok(Saida {
                     partes: vec![Parte::Imagem {
@@ -766,11 +786,13 @@ impl Ferramenta for FerramentaNavegador {
                     completa: None,
                 })
             }
+            Acao::PreencherCodigo => s.preencher_codigo(id, &a, ctx).await,
             Acao::Fechar => {
                 if let Some((aba, _)) = s.abas.lock().await.remove(id) {
                     let _ = aba.fechar().await;
                 }
                 s.refs.lock().await.remove(id);
+                s.codigos.lock().await.remove(id);
                 Ok(Saida::texto("Página fechada."))
             }
         }
@@ -891,6 +913,21 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::Leitura,
             Acao::Captura,
         ),
+        {
+            let mut p = Perfil::novo(
+                "navegador.preencher_codigo",
+                "Preenche um campo com o código de verificação que o site acabou de mandar por e-mail. Procura no e-mail autorizado e pergunta à pessoa antes; você não vê o código. Use no lugar de ler o código no e-mail.",
+                esquema_alvo(json!({}), &[]),
+                Efeito::Rede,
+            );
+            // A pergunta à pessoa tem prazo próprio.
+            p.tempo_limite = crate::mcp::TEMPO_PERGUNTA + std::time::Duration::from_secs(120);
+            Arc::new(FerramentaNavegador {
+                perfil: p,
+                sessoes: sessoes.clone(),
+                acao: Acao::PreencherCodigo,
+            })
+        },
         f(
             "navegador.fechar",
             "Fecha a página aberta desta execução.",

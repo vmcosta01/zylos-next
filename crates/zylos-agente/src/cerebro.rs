@@ -1,7 +1,7 @@
 //! O "cérebro": quem responde a cada volta. Um trait para os testes poderem usar um roteiro.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use zylos_pensar::chaves::Segredo;
@@ -9,6 +9,7 @@ use zylos_pensar::conversa::{
     conversar, DefinicaoFerramenta, EscolhaFerramenta, Mensagem, MotivoParada, PedidoConversa,
     RespostaConversa,
 };
+use zylos_pensar::governo;
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
 use zylos_pensar::raciocinio::NivelRaciocinio;
@@ -103,7 +104,7 @@ pub struct Capacidades {
     sem_rapido: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
     /// Sondagens de `suporta_ferramentas = "auto"`: a sondagem custa uma chamada e o modelo
     /// não muda de capacidade.
-    sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
+    sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, Sondagem>>,
     /// Provedores que recusaram por falta de saldo e desde quando (F43.13). A próxima
     /// resposta boa do mesmo provedor limpa.
     sem_saldo: std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
@@ -180,23 +181,75 @@ impl Capacidades {
     /// O que já se sabe sobre (endereço, modelo): `Some(true)` = nativo, `Some(false)` = por
     /// texto.
     pub fn sondagem(&self, endereco: &str, modelo: &str) -> Option<bool> {
-        trava(&self.sondagens).get(&par(endereco, modelo)).copied()
+        trava(&self.sondagens)
+            .get(&par(endereco, modelo))
+            .filter(|s| s.vale(Instant::now()))
+            .map(|s| s.nativo)
     }
 
-    /// Todas as sondagens feitas neste processo: (endereço, modelo, nativo?).
+    /// As sondagens deste processo que ainda valem: (endereço, modelo, nativo?).
     pub fn sondagens_feitas(&self) -> Vec<(String, String, bool)> {
+        let agora = Instant::now();
         let mut v: Vec<_> = trava(&self.sondagens)
             .iter()
-            .map(|((e, mo), b)| (e.clone(), mo.clone(), *b))
+            .filter(|(_, s)| s.vale(agora))
+            .map(|((e, mo), s)| (e.clone(), mo.clone(), s.nativo))
             .collect();
         v.sort();
         v
     }
 
     fn guardar_sondagem(&self, endereco: &str, modelo: &str, nativo: bool) {
-        trava(&self.sondagens).insert(par(endereco, modelo), nativo);
+        let s = Sondagem {
+            nativo,
+            vence: None,
+        };
+        trava(&self.sondagens).insert(par(endereco, modelo), s);
+    }
+
+    /// O modelo respondeu em texto nas tentativas da sondagem: vale por texto só por um tempo.
+    fn guardar_por_texto_provisorio(&self, endereco: &str, modelo: &str, agora: Instant) {
+        let s = Sondagem {
+            nativo: false,
+            vence: agora.checked_add(VALIDADE_POR_TEXTO),
+        };
+        trava(&self.sondagens).insert(par(endereco, modelo), s);
     }
 }
+
+/// O resultado guardado de uma sondagem de ferramentas.
+#[derive(Debug, Clone, Copy)]
+struct Sondagem {
+    nativo: bool,
+    /// `None` = vale até o processo acabar (chamou uma ferramenta, ou o provedor recusou).
+    vence: Option<Instant>,
+}
+
+impl Sondagem {
+    fn vale(&self, agora: Instant) -> bool {
+        self.vence.is_none_or(|v| agora < v)
+    }
+}
+
+/// O que uma tentativa de sondagem mostrou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Achado {
+    /// Chamou uma ferramenta.
+    Chamou,
+    /// Cortada no limite de tokens, sem chamada.
+    Cortada,
+    /// O provedor recusou o pedido por causa das ferramentas.
+    Recusou,
+    /// Respondeu sem chamar.
+    EmTexto,
+}
+
+/// Responder em texto não prova que o provedor não aceita ferramentas: o modelo pode só não ter
+/// chamado. Depois deste tempo a sondagem é refeita.
+const VALIDADE_POR_TEXTO: Duration = Duration::from_secs(10 * 60);
+
+/// Quantas vezes a sondagem insiste quando o modelo responde em texto.
+const TENTATIVAS_SONDAGEM: u32 = 3;
 
 /// Teto de saída da sondagem de ferramentas. Modelos que raciocinam gastam os primeiros tokens
 /// pensando; com 64 a resposta era cortada antes da chamada e o modelo caía no modo por texto.
@@ -298,6 +351,26 @@ fn limite_da_chave(e: &ErroProvedor) -> Option<Option<Duration>> {
         TipoRecusa::LimiteDeTaxa | TipoRecusa::CotaEsgotada
     )
     .then(|| espera_s.map(Duration::from_secs))
+}
+
+/// Desfecho do pedido para o governo por provedor: `Ok` = certo; recusa de
+/// taxa/cota/sobrecarga = cota; rede, tempo esgotado ou 5xx = transitória; o resto, outro.
+fn desfecho_governo(resposta: &Result<RespostaConversa, ErroProvedor>) -> governo::Desfecho {
+    use zylos_pensar::espera::{classificar, TipoRecusa};
+    match resposta {
+        Ok(_) => governo::Desfecho::Certo,
+        Err(ErroProvedor::Recusou { status, trecho, .. }) => match classificar(*status, trecho) {
+            TipoRecusa::LimiteDeTaxa | TipoRecusa::Sobrecarga | TipoRecusa::CotaEsgotada => {
+                governo::Desfecho::Cota
+            }
+            TipoRecusa::Outra if *status >= 500 => governo::Desfecho::Transitoria,
+            TipoRecusa::Outra => governo::Desfecho::Outro,
+        },
+        Err(ErroProvedor::Rede { .. } | ErroProvedor::TempoEsgotado { .. }) => {
+            governo::Desfecho::Transitoria
+        }
+        Err(_) => governo::Desfecho::Outro,
+    }
 }
 
 /// Erro que vale tentar de novo.
@@ -419,7 +492,6 @@ fn somar_uso(
             saida: a.saida + b.saida,
             cache_lido: a.cache_lido + b.cache_lido,
             cache_escrito: a.cache_escrito + b.cache_escrito,
-            cache_fora_da_entrada: a.cache_fora_da_entrada || b.cache_fora_da_entrada,
             rapido: a.rapido || b.rapido,
         }),
     }
@@ -588,7 +660,22 @@ impl CerebroProvedor {
                 raciocinio,
                 rapido,
             };
+            let vaga = governo::Governo::global()
+                .entrar(&self.provedor.nome, tentativa > 0)
+                .await;
             let resposta = conversar(&self.cliente, pedido).await;
+            drop(vaga);
+            // Com chaves reservas, o limite é da chave (rodízio) e não do provedor.
+            let so_da_chave = self.chaves.len() > 1
+                && resposta.as_ref().err().and_then(limite_da_chave).is_some();
+            if !so_da_chave {
+                governo::Governo::global().anotar(
+                    &self.provedor.nome,
+                    desfecho_governo(&resposta),
+                    std::time::Instant::now(),
+                    governo::sorteio(),
+                );
+            }
             // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
             if let Err(e) = &resposta {
                 if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
@@ -680,8 +767,9 @@ impl CerebroProvedor {
     }
 
     /// Sondagem barata de `"auto"`: uma ferramenta de eco e um pedido para chamá-la. Chamou =
-    /// nativo; respondeu em texto ou recusou por causa das ferramentas = por texto. Outros erros
-    /// (rede, chave) sobem e nada fica guardado.
+    /// nativo; recusou por causa das ferramentas = por texto; respondeu em texto em todas as
+    /// tentativas = por texto, por um tempo. Outros erros (rede, chave) sobem e nada fica
+    /// guardado.
     async fn sondar(&self) -> Result<bool, ErroProvedor> {
         if let Some(b) = capacidades().sondagem(&self.provedor.endereco, &self.modelo) {
             return Ok(b);
@@ -698,39 +786,50 @@ impl CerebroProvedor {
         let msgs = [Mensagem::usuario(
             "Chame a ferramenta eco com texto \"ok\". Não escreva mais nada.",
         )];
-        let (nativo, inconclusiva) = match self
-            .chamar(
-                "",
-                &msgs,
-                &eco,
-                EscolhaFerramenta::Auto,
-                Some(MAX_TOKENS_SONDAGEM),
-            )
-            .await
-        {
-            // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
-            // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
-            Ok(r) if !r.chamadas.is_empty() => (true, false),
-            // Cortada no limite sem chamada não prova nada (o modelo pode ter gastado tudo
-            // raciocinando): usa o nativo nesta execução e sonda de novo na próxima.
-            Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
-                (true, true)
+        let (endereco, modelo) = (&self.provedor.endereco, &self.modelo);
+        let mut achado = Achado::EmTexto;
+        for _ in 0..TENTATIVAS_SONDAGEM {
+            achado = match self
+                .chamar(
+                    "",
+                    &msgs,
+                    &eco,
+                    EscolhaFerramenta::Auto,
+                    Some(MAX_TOKENS_SONDAGEM),
+                )
+                .await
+            {
+                // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
+                // ferramenta.
+                Ok(r) if !r.chamadas.is_empty() => Achado::Chamou,
+                Ok(r) if r.motivo_parada == zylos_pensar::conversa::MotivoParada::LimiteTokens => {
+                    Achado::Cortada
+                }
+                Ok(_) => Achado::EmTexto,
+                Err(e) if recusa_por_ferramentas(&e) => Achado::Recusou,
+                Err(e) => return Err(e),
+            };
+            if achado != Achado::EmTexto {
+                break;
             }
-            Ok(_) => (false, false),
-            Err(e) if recusa_por_ferramentas(&e) => (false, false),
-            Err(e) => return Err(e),
-        };
+        }
         tracing::info!(
             provedor = %self.provedor.nome,
             modelo = %self.modelo,
-            nativo,
-            inconclusiva,
+            ?achado,
             "sondagem de chamada de ferramentas"
         );
-        if !inconclusiva {
-            capacidades().guardar_sondagem(&self.provedor.endereco, &self.modelo, nativo);
+        match achado {
+            Achado::Chamou => capacidades().guardar_sondagem(endereco, modelo, true),
+            Achado::Recusou => capacidades().guardar_sondagem(endereco, modelo, false),
+            Achado::EmTexto => {
+                capacidades().guardar_por_texto_provisorio(endereco, modelo, Instant::now());
+            }
+            // Não prova nada (o modelo pode ter gastado tudo raciocinando): usa o nativo nesta
+            // execução e sonda de novo na próxima.
+            Achado::Cortada => {}
         }
-        Ok(nativo)
+        Ok(matches!(achado, Achado::Chamou | Achado::Cortada))
     }
 
     /// Uma volta no modo por texto, com UMA nova tentativa explicando o erro quando o bloco de
@@ -1071,6 +1170,22 @@ impl Cerebro for CerebroComReserva {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn por_texto_por_acaso_vence_e_a_recusa_nao() {
+        let c = capacidades();
+        let end = "http://vence.teste/v1";
+        let antes = Instant::now()
+            .checked_sub(VALIDADE_POR_TEXTO)
+            .expect("relógio com mais de 10 minutos");
+        c.guardar_por_texto_provisorio(end, "novo", Instant::now());
+        assert_eq!(c.sondagem(end, "novo"), Some(false));
+        c.guardar_por_texto_provisorio(end, "velho", antes);
+        assert_eq!(c.sondagem(end, "velho"), None, "sonda de novo");
+        assert!(!c.sondagens_feitas().iter().any(|(_, m, _)| m == "velho"));
+        c.guardar_sondagem(end, "velho", false);
+        assert_eq!(c.sondagem(end, "velho"), Some(false));
+    }
     use zylos_pensar::conversa::{MotivoParada, Parte};
 
     struct Falso {

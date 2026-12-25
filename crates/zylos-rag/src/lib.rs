@@ -10,17 +10,38 @@
 
 #[cfg(feature = "local")]
 pub mod cache_modelos;
+pub mod codigo;
+pub mod corte;
+#[cfg(feature = "local")]
 pub mod embeddings_onnx;
 pub mod formatos;
 mod indice;
 pub mod multimodal;
+pub mod por_modelo;
+pub mod regras;
+pub mod semantico;
+pub mod tabela;
+pub mod ver;
 
-pub use indice::{nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Variante};
+pub use indice::{
+    nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Reindexacao, Variante,
+};
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+
+/// Partes vizinhas de uma seção, para [`Embeddings::vetores_tardios`].
+#[derive(Debug, Clone)]
+pub struct SecaoTardia {
+    /// Nome do documento e da seção, lidos antes das partes.
+    pub prefixo: String,
+    pub partes: Vec<String>,
+}
+
+/// Um vetor por parte de cada seção, ou `None` se o modelo não sabe fazer.
+pub type VetoresTardios = Result<Option<Vec<Vec<Vec<f32>>>>, String>;
 
 /// Transforma textos em vetores (um por texto, todos do mesmo tamanho).
 #[async_trait]
@@ -33,6 +54,11 @@ pub trait Embeddings: Send + Sync {
     /// diferentes (prefixos `query:`/`passage:`); os outros usam [`Embeddings::vetores`].
     async fn vetores_consulta(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
         self.vetores(textos).await
+    }
+    /// Vetores de partes vizinhas lidas juntas (F74.8, "late chunking"): cada parte sai com o
+    /// contexto da seção. `None` = este modelo não dá vetor por token.
+    async fn vetores_tardios(&self, _: &[SecaoTardia]) -> VetoresTardios {
+        Ok(None)
     }
     /// Similaridade (cosseno) a partir da qual dois textos "falam da mesma coisa" para
     /// este modelo. Cada modelo tem a sua escala: o e5 dá 0,75 a textos sem relação.
@@ -322,6 +348,29 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddi
     Arc::new(Hash::default())
 }
 
+/// O contador de tokens do modelo de busca do ambiente (F74.1): o tokenizador do modelo quando
+/// ele está na pasta de modelos; senão a conta aproximada por caracteres, com aviso no log.
+pub fn contador_do_ambiente(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> Arc<dyn zylos_tokens::Contador> {
+    #[cfg(feature = "local")]
+    {
+        let e = embeddings_onnx::especificacao_do_ambiente(ambiente);
+        let arquivo = embeddings_onnx::pasta_modelos(ambiente)
+            .join(e.id)
+            .join(e.tokenizador.nome);
+        if arquivo.is_file() {
+            match zylos_tokens::Tokenizador::abrir(&arquivo) {
+                Ok(t) => return Arc::new(t),
+                Err(e) => tracing::warn!("{e}; contando tokens por caracteres"),
+            }
+        }
+    }
+    #[cfg(not(feature = "local"))]
+    let _ = ambiente;
+    Arc::new(zylos_tokens::Aproximado)
+}
+
 /// `ZYLOS_MODELOS_URL/<id>`: um espelho com uma pasta por modelo.
 #[cfg(feature = "local")]
 fn espelho(ambiente: &dyn Fn(&str) -> Option<String>, id: &str) -> Option<String> {
@@ -419,6 +468,8 @@ pub struct Pedaco {
     pub texto: String,
     /// Página (começando em 1) quando o texto veio de um PDF (páginas separadas por `\x0c`).
     pub pagina: Option<usize>,
+    /// Texto dos vizinhos que entra no vetor e na busca, mas não no texto mostrado (F74.6).
+    pub contexto: String,
 }
 
 /// Corta um parágrafo longo em partes de até `max` caracteres, preferindo o fim de
@@ -726,6 +777,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
                 secao: sec_atual.clone(),
                 texto: atual.clone(),
                 pagina: pag_atual,
+                contexto: String::new(),
             });
             // A sobreposição só fica dentro da mesma seção e página (a citação aponta a página
             // certa) e longe de código (não abre nem fecha cerca pela metade).
@@ -749,6 +801,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
             secao: sec_atual,
             texto: atual,
             pagina: pag_atual,
+            contexto: String::new(),
         });
     }
     out

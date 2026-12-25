@@ -176,18 +176,33 @@ pub async fn executar(
                 }
                 return Ok(());
             }
-            "aguardando_aprovacao" => esperar_pessoa(base, &id, &e, true).await?,
+            // "travada" (F72.2): o livro não anotou uma ação; a pessoa manda tentar ou encerra.
+            "aguardando_aprovacao" | "travada" => esperar_pessoa(base, &id, &e, true).await?,
             "aguardando_resposta" => esperar_pessoa(base, &id, &e, false).await?,
             _ => tokio::time::sleep(INTERVALO).await,
         }
     }
 }
 
+/// As ações que a pessoa decide: as pendentes ou, numa execução travada (F72.2), a que ficou
+/// sem anotação.
+pub(crate) fn a_decidir(e: &Value) -> Vec<Value> {
+    if e["trava"]["chamada"].is_object() {
+        return vec![e["trava"]["chamada"].clone()];
+    }
+    e["pendentes"].as_array().cloned().unwrap_or_default()
+}
+
 /// Pergunta no terminal (ou explica como seguir, se não há terminal) e manda a decisão.
 async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Result<()> {
-    let pend = e["pendentes"].as_array().cloned().unwrap_or_default();
+    let pend = a_decidir(e);
     let terminal = crate::pergunta::ha_tela();
     if aprovacao {
+        if e["trava"].is_object() {
+            if let Some(por_que) = e["pedido"]["detalhe"].as_str() {
+                eprintln!("\n{}", tela::limpar(por_que));
+            }
+        }
         for c in &pend {
             eprintln!(
                 "\nO agente quer usar {} com {}",

@@ -459,6 +459,19 @@ impl EvidenceLedger {
         Ok(rows.iter().map(row_to_entry).collect())
     }
 
+    /// Compara dois textos em tempo constante: o tempo não depende de onde
+    /// as diferenças estão, então não vaza informação pelo relógio.
+    fn iguais(a: &str, b: &str) -> bool {
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (x, y) in a.bytes().zip(b.bytes()) {
+            diff |= x ^ y;
+        }
+        diff == 0
+    }
+
     /// Verifies a single entry's signature and chain link.
     pub async fn verify_entry(&self, id: &str) -> Result<VerificationResult, LedgerError> {
         let entry = self
@@ -470,8 +483,7 @@ impl EvidenceLedger {
 
         // Check 1: payload hash matches
         let expected_payload_hash = LedgerEntry::compute_payload_hash(&entry.payload);
-        let payload_hash_ok =
-            LedgerEntry::payload_hash_confere(&entry.payload, &entry.payload_hash);
+        let payload_hash_ok = Self::iguais(&expected_payload_hash, &entry.payload_hash);
         checks.push(VerificationCheck {
             name: "payload_hash".into(),
             passed: payload_hash_ok,
@@ -491,7 +503,7 @@ impl EvidenceLedger {
             &entry.previous_hash,
             entry.sequence,
         );
-        let entry_hash_ok = expected_entry_hash == entry.entry_hash;
+        let entry_hash_ok = Self::iguais(&expected_entry_hash, &entry.entry_hash);
         checks.push(VerificationCheck {
             name: "entry_hash".into(),
             passed: entry_hash_ok,
@@ -524,10 +536,10 @@ impl EvidenceLedger {
 
         // Check 4: chain link (previous_hash matches predecessor's entry_hash)
         let chain_ok = if entry.sequence == 0 {
-            entry.previous_hash == "0".repeat(64)
+            Self::iguais(&entry.previous_hash, &"0".repeat(64))
         } else {
             match self.get_by_sequence(entry.sequence - 1).await? {
-                Some(prev) => prev.entry_hash == entry.previous_hash,
+                Some(prev) => Self::iguais(&prev.entry_hash, &entry.previous_hash),
                 None => false,
             }
         };

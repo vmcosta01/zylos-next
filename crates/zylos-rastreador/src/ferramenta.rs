@@ -4,9 +4,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use zylos_ferramentas::procedencia::Procedencia;
 use zylos_ferramentas::web::OpcoesWeb;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
+use crate::catalogo::{escolher, ler, EXTRATORES};
 use crate::rastrear::{Pedido, Rastreador};
 
 /// Limites da ferramenta (o serviço por API aceita rastreamentos maiores).
@@ -47,6 +49,92 @@ impl Rastrear {
             .com_tempo_limite(Duration::from_secs(600)),
             op,
         }
+    }
+}
+
+/// Ferramenta `web.extrair`: uma página pela API oficial do site ou pelo JSON-LD (75.15).
+pub struct ExtrairSite {
+    perfil: Perfil,
+    op: OpcoesWeb,
+}
+
+impl ExtrairSite {
+    pub fn novo(op: OpcoesWeb) -> Self {
+        ExtrairSite {
+            perfil: Perfil::novo(
+                "web.extrair",
+                "Lê uma página pela API oficial do site quando houver (GitHub, crates.io, PyPI, npm, \
+                Wikipédia, Hacker News) ou pelo JSON-LD do HTML. Devolve um objeto enxuto com título, \
+                texto, URL e campos do site. Use para uma página só; para um site inteiro, use web.rastrear.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string", "format": "uri"},
+                        "extrator": {"type": "string", "enum": EXTRATORES.iter().map(|e| e.nome).collect::<Vec<_>>()}
+                    },
+                    "required": ["url"],
+                    "additionalProperties": false
+                }),
+                Efeito::Rede,
+            ),
+            op,
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for ExtrairSite {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, _ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let url = a["url"].as_str().unwrap_or_default();
+        let url = url::Url::parse(url)
+            .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("URL inválida: {e}")))?;
+        let escolhido = escolher(&url, a["extrator"].as_str())
+            .map_err(|e| ErroFerramenta::ArgumentosInvalidos(e.to_string()))?;
+        // O genérico lê a página do site; os outros, a API oficial.
+        let da_pagina = escolhido.extrator.generico;
+        if da_pagina && !zylos_ferramentas::web::robots_permite(&url, &self.op).await {
+            return Err(ErroFerramenta::falhou(format!(
+                "robots.txt não permite {url}"
+            )));
+        }
+        let pagina =
+            zylos_ferramentas::web::baixar(&escolhido.url_api, &self.op, 2 * 1024 * 1024).await?;
+        if !(200..300).contains(&pagina.status) {
+            return Err(ErroFerramenta::falhou(format!(
+                "{} respondeu {}",
+                escolhido.url_api, pagina.status
+            )));
+        }
+        let corpo = String::from_utf8_lossy(&pagina.corpo).into_owned();
+        let dados = ler(&escolhido, &corpo).map_err(ErroFerramenta::falhou)?;
+        let procedencia = if da_pagina {
+            Procedencia::Local
+        } else {
+            Procedencia::ApiOficial
+        };
+        let texto: String = format!(
+            "{}\n\n{}",
+            dados
+                .get("titulo")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            dados
+                .get("texto")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        )
+        .chars()
+        .take(2_000)
+        .collect();
+        Ok(Saida::texto(texto).com_dados(json!({
+            "procedencia": procedencia,
+            "extrator": escolhido.extrator.nome,
+            "objeto": dados,
+        })))
     }
 }
 
@@ -145,8 +233,14 @@ impl Ferramenta for Rastrear {
         let mut arquivos = Vec::new();
         for p in &paginas {
             let nome = nome_arquivo(p.n, &p.url);
+            // 75.16: quem lê (o modelo, o juiz) sabe quando a prova é fraca.
+            let prova = if p.procedencia.prova_fraca() {
+                format!(" [prova fraca: {}]", p.procedencia.rotulo())
+            } else {
+                String::new()
+            };
             let conteudo = format!(
-                "# {}\n\nFonte: {}\n\n{}\n",
+                "# {}\n\nFonte: {}{prova}\n\n{}\n",
                 p.documento.titulo, p.url, p.documento.markdown
             );
             std::fs::write(pasta.join(&nome), conteudo)
@@ -155,11 +249,11 @@ impl Ferramenta for Rastrear {
             arquivos.push(format!("{pasta_rel}/{nome}"));
             let linha = match &p.ajustado {
                 Some(t) if !t.is_empty() => {
-                    format!("## {} ({})\n{}\n\n", p.documento.titulo, p.url, t)
+                    format!("## {} ({}){prova}\n{}\n\n", p.documento.titulo, p.url, t)
                 }
                 Some(_) => String::new(),
                 None => format!(
-                    "- {} ({}) → {pasta_rel}/{nome}\n",
+                    "- {} ({}){prova} → {pasta_rel}/{nome}\n",
                     p.documento.titulo, p.url
                 ),
             };

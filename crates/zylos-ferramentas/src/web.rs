@@ -5,7 +5,7 @@
 //! metadados de nuvem (proteção contra SSRF), inclusive depois de cada redirecionamento, e
 //! fixa o IP resolvido na conexão (sem troca de DNS no meio). Respeita `robots.txt`.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use url::Url;
 use zylos_search_mcp::engine::{SearchEngine, SearchEngineConfig};
 use zylos_search_mcp::SearchProvider;
+
+use zylos_pensar::governo::{self, Desfecho, Governo};
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -58,36 +60,9 @@ impl OpcoesWeb {
 }
 
 /// Endereço que não deve ser alcançado a partir de conteúdo vindo do modelo.
+/// A lista é uma só: a do proxy de saída.
 pub fn endereco_proibido(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4_proibido(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return v4_proibido(v4);
-            }
-            let s = v6.segments();
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // fc00::/7 local único
-                || (s[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
-                || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254) // metadados AWS IPv6
-        }
-    }
-}
-
-fn v4_proibido(v4: Ipv4Addr) -> bool {
-    let o = v4.octets();
-    v4.is_private()
-        || v4.is_loopback()
-        || v4.is_link_local() // inclui 169.254.169.254
-        || v4.is_unspecified()
-        || v4.is_broadcast()
-        || v4.is_documentation()
-        || v4.is_multicast()
-        || o[0] == 0
-        || (o[0] == 100 && (64..128).contains(&o[1])) // 100.64/10 (CGNAT)
-        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // 198.18/15
+    zylos_egress::proxy_saida::ip_interno(ip)
 }
 
 /// Uma resposta HTTP já baixada.
@@ -423,7 +398,77 @@ impl Ferramenta for Ler {
             "titulo": titulo,
             "tipo": p.tipo,
             "bytes": p.corpo.len(),
+            "procedencia": crate::procedencia::Procedencia::Local,
         })))
+    }
+}
+
+/// Fonte de busca com castigo (75.4): 3 falhas passageiras seguidas tiram a fonte por um
+/// tempo. Fora, ela responde erro na hora, sem rede, se alguma irmã ainda está dentro; com
+/// todas fora, tenta assim mesmo.
+struct ComCastigo {
+    fonte: Arc<dyn SearchProvider>,
+    irmas: Vec<String>,
+}
+
+fn nome_no_governo(fonte: &str) -> String {
+    format!("busca:{fonte}")
+}
+
+fn de_castigo(fonte: &str) -> bool {
+    Governo::global()
+        .fora_ate(&nome_no_governo(fonte), std::time::Instant::now())
+        .is_some()
+}
+
+#[async_trait]
+impl SearchProvider for ComCastigo {
+    fn name(&self) -> &str {
+        self.fonte.name()
+    }
+
+    async fn search(
+        &self,
+        consulta: &str,
+        max_resultados: usize,
+    ) -> zylos_search_mcp::error::Result<Vec<zylos_search_mcp::SearchResult>> {
+        use zylos_search_mcp::error::SearchError;
+        let fonte = self.fonte.name();
+        if de_castigo(fonte) && self.irmas.iter().any(|irma| !de_castigo(irma)) {
+            return Err(SearchError::ProviderFailed(
+                fonte.to_string(),
+                "de castigo depois de falhas seguidas".to_string(),
+            ));
+        }
+        let mut anotacao = Anotacao {
+            nome: nome_no_governo(fonte),
+            desfecho: Desfecho::Transitoria,
+        };
+        let r = self.fonte.search(consulta, max_resultados).await;
+        anotacao.desfecho = match &r {
+            Ok(_) => Desfecho::Certo,
+            Err(SearchError::InvalidQuery(_)) => Desfecho::Outro,
+            Err(_) => Desfecho::Transitoria,
+        };
+        r
+    }
+}
+
+/// Anota o desfecho no `Drop`: o motor corta a fonte lenta largando a futura, e isso também
+/// é uma falha passageira.
+struct Anotacao {
+    nome: String,
+    desfecho: Desfecho,
+}
+
+impl Drop for Anotacao {
+    fn drop(&mut self) {
+        Governo::global().anotar(
+            &self.nome,
+            self.desfecho,
+            std::time::Instant::now(),
+            governo::sorteio(),
+        );
     }
 }
 
@@ -436,15 +481,20 @@ pub struct Buscar {
 
 impl Buscar {
     pub fn com_provedores(provedores: Vec<Arc<dyn SearchProvider>>) -> Self {
-        let nomes = provedores.iter().map(|p| p.name().to_string()).collect();
+        let nomes: Vec<String> = provedores.iter().map(|p| p.name().to_string()).collect();
         let mut motor = SearchEngine::new(SearchEngineConfig {
             provider_timeout_ms: 12_000,
             global_timeout_ms: 20_000,
             max_results: 10,
             ..Default::default()
         });
-        for p in provedores {
-            motor.add_provider(p);
+        for fonte in provedores {
+            let irmas: Vec<String> = nomes
+                .iter()
+                .filter(|n| *n != fonte.name())
+                .cloned()
+                .collect();
+            motor.add_provider(Arc::new(ComCastigo { fonte, irmas }));
         }
         Buscar {
             perfil: Perfil::novo(
@@ -563,6 +613,49 @@ mod tests {
             crate::Parte::Texto { texto } => texto.clone(),
             _ => unreachable!(),
         })
+    }
+
+    /// Fonte que sempre falha e conta as chamadas.
+    struct Fora(&'static str, std::sync::atomic::AtomicUsize);
+
+    #[async_trait]
+    impl SearchProvider for Fora {
+        fn name(&self) -> &str {
+            self.0
+        }
+        async fn search(
+            &self,
+            _: &str,
+            _: usize,
+        ) -> zylos_search_mcp::error::Result<Vec<zylos_search_mcp::SearchResult>> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(zylos_search_mcp::error::SearchError::ProviderFailed(
+                self.0.into(),
+                "fora do ar".into(),
+            ))
+        }
+    }
+
+    async fn chamadas_em_quatro_buscas(nome: &'static str, irmas: Vec<String>) -> usize {
+        let fonte = Arc::new(Fora(nome, Default::default()));
+        let com_castigo = ComCastigo {
+            fonte: fonte.clone(),
+            irmas,
+        };
+        for _ in 0..4 {
+            let _ = com_castigo.search("x", 1).await;
+        }
+        fonte.1.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn fonte_que_falha_tres_vezes_fica_de_castigo_se_ha_outra() {
+        let irma = vec!["boa-75".to_string()];
+        assert_eq!(chamadas_em_quatro_buscas("fora-com-irma-75", irma).await, 3);
+        assert_eq!(
+            chamadas_em_quatro_buscas("fora-sozinha-75", vec![]).await,
+            4
+        );
     }
 
     fn servidor() -> Router {

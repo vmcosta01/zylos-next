@@ -47,7 +47,10 @@ pub fn coletar(
 
 /// Os segredos deste processo: ambiente + `.env` do Hermes da configuração.
 pub fn do_processo(cfg: &zylos_pensar::Config) -> Segredos {
-    let s = coletar(std::env::vars(), Some(&cfg.arquivo_chaves));
+    // O acesso da fila de PRs já saiu do ambiente, mas também não pode sair pela rede.
+    let da_fila = crate::prs_api::acesso_proprio()
+        .map(|t| (zylos_prs::arquivo::VAR_ACESSO_PROPRIO.into(), t.into()));
+    let s = coletar(std::env::vars().chain(da_fila), Some(&cfg.arquivo_chaves));
     tracing::info!(
         segredos = s.len(),
         "egress: segredos do operador carregados (só hash)"

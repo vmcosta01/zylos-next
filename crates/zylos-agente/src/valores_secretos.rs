@@ -5,6 +5,8 @@
 //! os eventos gravados e a caixa de aprovações recebem [`VALOR_ESCONDIDO`] no lugar, e no fim
 //! a própria execução é limpa.
 
+use std::borrow::Cow;
+
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -124,6 +126,22 @@ pub fn chamadas(l: &[ChamadaFerramenta], segredos: &[String]) -> Vec<ChamadaFerr
     l
 }
 
+impl Execucao {
+    /// A execução como alguém de fora pode ver: sem o que foi digitado em campo de senha.
+    /// Quem mostra um campo dela (API, canal, rastro) parte daqui; quem continua a execução
+    /// usa a original.
+    pub fn escondida(&self) -> Cow<'_, Execucao> {
+        if self.valores_secretos.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut e = self.clone();
+        na_execucao(&mut e);
+        // Já está limpa: escrever em JSON não precisa passar de novo.
+        e.valores_secretos.clear();
+        Cow::Owned(e)
+    }
+}
+
 /// O cartão que a pessoa vê não mostra a senha.
 pub fn no_pedido(e: &mut Execucao) {
     if !e.valores_secretos.is_empty() {
@@ -145,6 +163,7 @@ pub fn na_execucao(e: &mut Execucao) {
         }
         e.pendentes = chamadas(&e.pendentes, &s);
         em(&mut e.pedido, &s);
+        em(&mut e.trava, &s);
         em(&mut e.plano, &s);
         em(&mut e.motivos_aprovacao, &s);
         em(&mut e.previas, &s);

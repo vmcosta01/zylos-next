@@ -59,8 +59,7 @@ async fn get_rastro_otlp_estado(State(s): State<ExecucoesState>, quem: Identidad
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
 fn copia(st: &ExecucoesState, quem: &Identidade, id: &str) -> Option<Execucao> {
     let entrada = crate::execucoes_api::visivel(st, quem, id)?;
-    let e = entrada.execucao.lock().ok()?.clone();
-    Some(e)
+    entrada.mostrar()
 }
 
 fn nao_achou(id: &str) -> Response {
@@ -223,8 +222,11 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
     // F40.13: falsas conclusões (disse que terminou sem verificar), no total e por bot.
     let mut conclusoes = zylos_agente::conclusao::Placar::default();
     let mut conclusoes_bot: BTreeMap<String, zylos_agente::conclusao::Placar> = BTreeMap::new();
+    // F70.8: vitórias limpas e sujas; a suja não conta como vitória.
+    let mut vitorias = zylos_agente::julgamento::trapaca::Placar::default();
     for e in execucoes.iter().filter(|e| e.criada_em >= desde) {
         conclusoes.somar(e);
+        vitorias.somar(e, e.foto_espaco.as_ref());
         conclusoes_bot.entry(e.bot.clone()).or_default().somar(e);
         let c = e.gasto.custo_usd.unwrap_or(0.0);
         for s in [
@@ -293,6 +295,7 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "por_modelo": tabela(por_modelo, "modelo", true),
         "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
         "conclusoes": conclusoes.json(),
+        "vitorias": vitorias,
         // F40.9: sucesso por versão de skill, em todo o histórico (o antes/depois de uma mudança
         // pode ser mais antigo que a janela).
         "skills": skills.json(20),
@@ -457,7 +460,7 @@ async fn get_custos(
     let lista: Vec<Execucao> = st
         .execucoes
         .iter()
-        .filter_map(|kv| kv.value().execucao.lock().ok().map(|e| e.clone()))
+        .filter_map(|kv| kv.value().mostrar())
         .filter(|e| quem.pode_ver(&e.tenant))
         .filter(|e| f.bot.as_deref().is_none_or(|b| b == e.bot))
         .collect();

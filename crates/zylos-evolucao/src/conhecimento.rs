@@ -18,7 +18,7 @@
 //! As chamadas ao `git` são síncronas e rápidas (milissegundos); quem está num runtime
 //! assíncrono deve chamá-las dentro de `spawn_blocking`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -71,6 +71,10 @@ pub enum Conteudo {
     Acrescentar { texto: String },
     /// Move arquivo ou pasta (arquivar). Destino também tem de estar numa camada.
     Mover { para: String },
+    /// Aplica patches de edição mínima sobre o texto atual do arquivo.
+    Patch {
+        patches: Vec<crate::patch_wiki::Patch>,
+    },
 }
 
 /// Uma escrita num caminho relativo à raiz do conhecimento (`/` como separador).
@@ -106,6 +110,14 @@ impl Escrita {
         Self {
             caminho: de.into(),
             conteudo: Conteudo::Mover { para: para.into() },
+        }
+    }
+
+    /// Aplica `patches` de edição mínima sobre o texto atual de `caminho`.
+    pub fn remendar(caminho: impl Into<String>, patches: Vec<crate::patch_wiki::Patch>) -> Self {
+        Self {
+            caminho: caminho.into(),
+            conteudo: Conteudo::Patch { patches },
         }
     }
 }
@@ -243,6 +255,24 @@ impl Conhecimento {
                 validar(para)?;
             }
         }
+        // Os remendos saem antes de qualquer escrita: se um não casar, nada da mudança fica.
+        let mut remendados: BTreeMap<&str, String> = BTreeMap::new();
+        for e in &m.escritas {
+            if let Conteudo::Patch { patches } = &e.conteudo {
+                let atual = match remendados.remove(e.caminho.as_str()) {
+                    Some(t) => t,
+                    None => self.ler(&e.caminho)?.ok_or_else(|| {
+                        ErroEvolucao::CaminhoProibido(format!(
+                            "{} não existe para remendar",
+                            e.caminho
+                        ))
+                    })?,
+                };
+                let novo = crate::patch_wiki::aplicar(&atual, patches)
+                    .map_err(|x| ErroEvolucao::CaminhoProibido(format!("{}: {x}", e.caminho)))?;
+                remendados.insert(&e.caminho, novo);
+            }
+        }
         let mut tocados = Vec::new();
         for e in &m.escritas {
             let rel = validar(&e.caminho)?;
@@ -264,6 +294,12 @@ impl Conhecimento {
                     f.write_all(texto.as_bytes())
                         .map_err(|x| ErroEvolucao::io(&p, x))?;
                     tocados.push(e.caminho.clone());
+                }
+                Conteudo::Patch { .. } => {
+                    if let Some(novo) = remendados.get(e.caminho.as_str()) {
+                        std::fs::write(&p, novo).map_err(|x| ErroEvolucao::io(&p, x))?;
+                        tocados.push(e.caminho.clone());
+                    }
                 }
                 Conteudo::Mover { para } => {
                     let destino = self.raiz.join(validar(para)?);
@@ -406,6 +442,31 @@ impl Conhecimento {
 
     fn nada_para_commit(&self) -> Resultado<bool> {
         Ok(self.git(&["status", "--porcelain"])?.trim().is_empty())
+    }
+
+    /// Registra um padrão no índice de padrões da wiki, gravando só se mudou.
+    pub fn registrar_padrao(
+        &self,
+        p: &crate::indice_padroes::Padrao,
+        origem: Origem,
+    ) -> Resultado<Option<Commit>> {
+        let atual = self
+            .ler(crate::indice_padroes::CAMINHO)?
+            .unwrap_or_default();
+        let registro = crate::indice_padroes::registrar(&atual, p);
+        if registro.indice == atual {
+            return Ok(None);
+        }
+        let mudanca = Mudanca {
+            origem,
+            motivo: format!("Padrão registrado: {}", p.problema),
+            acao: None,
+            escritas: vec![Escrita::texto(
+                crate::indice_padroes::CAMINHO,
+                registro.indice,
+            )],
+        };
+        self.gravar(&mudanca)
     }
 
     /// Escreve sem validar camada (só para os arquivos da raiz no `abrir`).
@@ -560,6 +621,110 @@ mod testes {
         ] {
             assert!(validar(ruim).is_err(), "devia recusar {ruim}");
         }
+    }
+
+    #[test]
+    fn patch_grava_os_tres_tipos() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).expect("abrir");
+        let base = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "base".into(),
+            acao: None,
+            escritas: vec![Escrita::texto("wiki/pagina.md", "linha um\nlinha dois\n")],
+        };
+        c.gravar(&base).expect("gravar base");
+        let mudanca = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "remendar".into(),
+            acao: None,
+            escritas: vec![Escrita::remendar(
+                "wiki/pagina.md",
+                vec![
+                    crate::patch_wiki::Patch::Replace {
+                        alvo: "linha um".into(),
+                        texto: "linha um corrigida".into(),
+                    },
+                    crate::patch_wiki::Patch::InsertAfter {
+                        alvo: "linha dois".into(),
+                        texto: "\nlinha inserida".into(),
+                    },
+                    crate::patch_wiki::Patch::Append {
+                        texto: "linha final".into(),
+                    },
+                ],
+            )],
+        };
+        c.gravar(&mudanca).expect("gravar patch");
+        let texto = c.ler("wiki/pagina.md").expect("ler").expect("existe");
+        assert_eq!(
+            texto,
+            "linha um corrigida\nlinha dois\nlinha inserida\nlinha final"
+        );
+    }
+
+    #[test]
+    fn patch_inexato_rejeita_e_nao_grava_nada() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).expect("abrir");
+        let base = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "base".into(),
+            acao: None,
+            escritas: vec![Escrita::texto("wiki/pagina.md", "conteúdo original")],
+        };
+        c.gravar(&base).expect("gravar base");
+        let antes = c.historico(10).expect("histórico").len();
+        let mudanca = Mudanca {
+            origem: Origem::automatica("teste"),
+            motivo: "remendar".into(),
+            acao: None,
+            escritas: vec![
+                Escrita::texto("wiki/outra.md", "não deve aparecer"),
+                Escrita::remendar(
+                    "wiki/pagina.md",
+                    vec![crate::patch_wiki::Patch::Replace {
+                        alvo: "trecho que não existe".into(),
+                        texto: "novo".into(),
+                    }],
+                ),
+            ],
+        };
+        assert!(c.gravar(&mudanca).is_err());
+        assert_eq!(
+            c.ler("wiki/pagina.md").expect("ler").expect("existe"),
+            "conteúdo original"
+        );
+        assert!(c.ler("wiki/outra.md").expect("ler").is_none());
+        assert_eq!(c.historico(10).expect("histórico").len(), antes);
+    }
+
+    #[test]
+    fn registrar_padrao_duas_vezes_deixa_uma_linha() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let c = Conhecimento::abrir(dir.path().join("conhecimento")).expect("abrir");
+        let padrao = crate::indice_padroes::Padrao {
+            problema: "resumo errado".into(),
+            causa: "falta de contexto".into(),
+            correcao: "incluir contexto".into(),
+            pagina: "wiki/experiencia/resumo.md".into(),
+        };
+        let primeiro = c
+            .registrar_padrao(&padrao, Origem::automatica("teste"))
+            .expect("primeiro");
+        assert!(primeiro.is_some());
+        let segundo = c
+            .registrar_padrao(&padrao, Origem::automatica("teste"))
+            .expect("segundo");
+        assert!(segundo.is_none());
+        let indice = c
+            .ler(crate::indice_padroes::CAMINHO)
+            .expect("ler")
+            .expect("existe");
+        assert_eq!(
+            indice.lines().filter(|l| l.contains("PROBLEMA:")).count(),
+            1
+        );
     }
 
     #[test]

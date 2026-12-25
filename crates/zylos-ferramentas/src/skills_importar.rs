@@ -417,8 +417,15 @@ pub fn instalar(p: &Previa, fonte: &str, raiz: &Path) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&novo);
         return Err(e.to_string());
     }
+    // Sem o registro (lock ilegível) a instalação falhou: volta tudo a como estava.
+    crate::skills_lock::registrar(raiz, &p.destino).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&p.destino);
+        if tinha {
+            let _ = std::fs::rename(&antiga, &p.destino);
+        }
+    })?;
     let _ = std::fs::remove_dir_all(&antiga);
-    crate::skills_lock::registrar(raiz, &p.destino)
+    Ok(())
 }
 
 /// Teto padrão de um clone de catálogo (MB); `ZYLOS_SKILLS_CLONE_MAX_MB` muda.
@@ -534,6 +541,24 @@ mod testes {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, c).unwrap();
         }
+    }
+
+    #[test]
+    fn lock_ilegivel_nao_deixa_a_skill_pela_metade() {
+        let d = tempfile::tempdir().unwrap();
+        let (origem, raiz) = (d.path().join("nova"), d.path().join("skills"));
+        let skill = |t: &str| format!("---\nname: resumir\ndescription: Resume\n---\n{t}\n");
+        escrever(&origem, &skill("nova"), &[]);
+        std::fs::create_dir_all(&raiz).unwrap();
+        std::fs::write(raiz.join("skills.lock"), "{ quebrado").unwrap();
+        let p = previa(&origem, &raiz, &[]).unwrap();
+        assert!(instalar(&p, "x", &raiz).is_err());
+        assert!(!p.destino.exists());
+        // Com uma versão já instalada, ela volta.
+        escrever(&p.destino, &skill("antiga"), &[]);
+        assert!(instalar(&p, "x", &raiz).is_err());
+        let ficou = std::fs::read_to_string(p.destino.join("SKILL.md")).unwrap();
+        assert!(ficou.contains("antiga"), "{ficou}");
     }
 
     #[test]

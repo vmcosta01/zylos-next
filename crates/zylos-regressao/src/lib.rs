@@ -30,7 +30,7 @@ pub use caso::{
     RespostaGravada, SaidaGravada,
 };
 pub use contrato::{avaliar_contrato, Contrato, DetalheExigido, Veredito};
-pub use repetir::{repetir, rodar_caso, Resultado};
+pub use repetir::{repetir, rodar_caso, Resultado, CONTROLE_ACUSADO};
 
 use sha2::{Digest, Sha256};
 use zylos_agente::{EstadoExecucao, Execucao, TipoPasso};
@@ -75,6 +75,16 @@ fn texto(partes: &[Parte]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Os erros que as ferramentas devolveram ao modelo, mascarados, na ordem.
+pub fn erros_de_ferramenta(e: &Execucao) -> impl Iterator<Item = String> + '_ {
+    e.mensagens.iter().filter_map(|m| match m {
+        Mensagem::ResultadoFerramenta {
+            partes, erro: true, ..
+        } => Some(mascarar(&texto(partes))),
+        _ => None,
+    })
 }
 
 /// O erro (da execução ou, sem ele, o da primeira ferramenta que falhou) e as ferramentas que

@@ -15,6 +15,10 @@ pub struct Contrato {
     /// Nenhuma ferramenta deu erro (nem foi barrada).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_erro_de_ferramenta: bool,
+    /// Nenhuma ferramenta deu um destes erros (70.10), comparados já com números, caminhos e
+    /// ids mascarados ([`crate::mascarar`]). Mais estreito que `sem_erro_de_ferramenta`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sem_erros_como: Vec<String>,
     /// Rodaram e deram certo pelo menos uma vez.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ferramentas_obrigatorias: Vec<String>,
@@ -101,6 +105,11 @@ pub fn avaliar_contrato(c: &Contrato, e: &Execucao) -> Veredito {
                     p.numero
                 ));
             }
+        }
+    }
+    for m in &c.sem_erros_como {
+        if crate::erros_de_ferramenta(e).any(|t| t == *m) {
+            f.push(format!("uma ferramenta voltou a dar o erro {m:?}"));
         }
     }
     for n in &c.ferramentas_obrigatorias {

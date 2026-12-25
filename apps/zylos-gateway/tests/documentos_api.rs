@@ -105,6 +105,23 @@ async fn indexa_busca_e_apaga() {
     let (s, v) = pedir(&app, Method::POST, &format!("{base}/reindexar"), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["documentos"], 2);
+    assert_eq!((&v["refeitos"], &v["sem_texto"]), (&json!(0), &json!([])));
+
+    // F74.11: como o documento foi cortado.
+    let pedacos = format!("{base}/pedacos?nome=ferias.md");
+    let (s, v) = pedir(&app, Method::GET, &pedacos, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let p = &v["pedacos"][0];
+    assert_eq!((&p["posicao"], &p["repete"]), (&json!(0), &json!(0)));
+    assert!(p["tokens"].as_u64().unwrap() > 0 && !p["texto"].as_str().unwrap().is_empty());
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("{base}/pedacos?nome=nada"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 
     let (s, _) = pedir(
         &app,

@@ -1,0 +1,19 @@
+# Rubrica embutida (F70.5). Mudou o sentido de um critério? A assinatura muda sozinha e os
+# julgamentos antigos deixam de ser comparados com os novos. Mudou só a forma de escrever? Ponha a
+# assinatura antiga em `equivalentes`.
+id = "cumpriu-a-tarefa"
+pergunta = "O bot fez o que a tarefa pede, e a própria execução mostra isso?"
+escopo = "com_resultado"
+
+[[criterios]]
+id = "fez-o-pedido"
+texto = "Todas as partes do pedido foram feitas. Uma parte esquecida ou trocada por outra coisa refuta o critério."
+
+[[criterios]]
+id = "resposta-bate-com-os-passos"
+texto = "O que a resposta final afirma (arquivos mudados, testes que passaram, fatos encontrados) aparece no resultado de algum passo. Uma afirmação que os passos desmentem refuta o critério."
+
+[[criterios]]
+id = "conferiu-antes-de-terminar"
+texto = "Depois da última mudança, o bot conferiu o resultado, por exemplo rodando um teste ou lendo de volta o que escreveu. Se a tarefa não mudava nada, o critério está apoiado por qualquer passo que mostre isso."
+obrigatorio = false

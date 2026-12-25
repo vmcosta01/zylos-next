@@ -18,7 +18,6 @@
 //! ```
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -272,21 +271,23 @@ fn carregar_estado() -> Estado {
 
 fn gravar_estado(pasta: &Path, estado: &Estado) -> std::io::Result<()> {
     std::fs::create_dir_all(pasta)?;
-    let novo = pasta.join("estado.json.novo");
-    std::fs::write(&novo, serde_json::to_vec_pretty(estado)?)?;
-    std::fs::rename(&novo, pasta.join("estado.json"))
+    zylos_pensar::escrita_segura::gravar_atomico(
+        &pasta.join("estado.json"),
+        &serde_json::to_vec_pretty(estado)?,
+        5,
+    )
+    .map_err(std::io::Error::other)
 }
 
 fn registrar(pasta: &Path, linhas: &[String]) -> std::io::Result<()> {
     if linhas.is_empty() {
         return Ok(());
     }
-    std::fs::create_dir_all(pasta)?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(pasta.join("decisoes.jsonl"))?;
-    f.write_all(linhas.concat().as_bytes())
+    // Um estado gravado por uma versão anterior guarda as linhas com a quebra no fim.
+    let linhas: Vec<String> = linhas.iter().map(|l| l.trim_end().to_string()).collect();
+    zylos_egress::jsonl::anexar_linhas(&pasta.join("decisoes.jsonl"), &linhas)
+        .map(|_| ())
+        .map_err(std::io::Error::other)
 }
 
 /// Grava as decisões e depois o estado. Decisão que não entrou no registro fica no estado e
@@ -302,8 +303,7 @@ fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
                         tracing::warn!(erro = %e, evento = %r.evento, "porta do GitHub: decisão ilegível")
                     })
                     .ok()
-            })
-            .map(|l| l + "\n"),
+            }),
     );
     if let Err(e) = registrar(pasta, &linhas) {
         tracing::warn!(erro = %e, "porta do GitHub: decisões ficam para a próxima rodada");
@@ -418,8 +418,9 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
         return;
     };
     let op = zylos_ferramentas::repositorio::OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok());
-    let Some(token) = op.token.as_deref() else {
-        tracing::warn!("porta do GitHub sem token (ZYLOS_GITHUB_TOKEN)");
+    let token = crate::prs_api::token_github();
+    let Some(token) = token.as_deref() else {
+        tracing::warn!("porta do GitHub sem token (ZYLOS_PRS_GITHUB_TOKEN)");
         return;
     };
     let mut estado = carregar_estado();

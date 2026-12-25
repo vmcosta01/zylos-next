@@ -319,6 +319,10 @@ cabecalhos = { Authorization = "Bearer ..." }
 efeitos = { apagar_tudo = "irreversivel" }   # efeito por ferramenta
 ```
 
+O programa de um servidor local não herda as chaves do zylos: recebe só o básico do sistema (`PATH`, pasta do usuário, idioma, proxy). A chave de que ele precisa vai declarada, como em `env = { NOME_DA_CHAVE = "..." }`.
+
+O mesmo vale para os outros programas que o zylos abre fora do sandbox: a pergunta de versão aos agentes externos, os orquestradores, os testes do projeto (`testes.rodar`), a prévia e o servidor de linguagem. Os três últimos recebem também as variáveis de compilação do Rust e do Python. Um projeto que precisa de outra variável deve lê-la de um arquivo próprio, como `.env`.
+
 Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem aprovação. O servidor que não conecta aparece com a falha em `GET /api/v1/mcp/servidores` e não derruba os outros.
 
 | Rota | O que faz |
@@ -418,6 +422,19 @@ limites_ambiente = true      # padrão: false (F40.12)
 - **Memória experiencial** (o que as execuções ensinaram): com `experiencia = true`, cada execução que termina (concluída ou com falha) grava uma nota curta com a etiqueta `experiencia`: a tarefa, o resultado, as ferramentas usadas, quantas deram erro e os sinais de falha da F40.1. No início de uma execução nova, as até 3 notas mais parecidas com a tarefa entram como pista, marcadas como registro e não como instrução. Precisa de `memoria.lembrar` e `memoria.buscar` no bot. Numa conversa de canal ou projeto, a barreira do F35.6 vale também aqui: nota de outro escopo não aparece.
 - **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
 - **Limites do ambiente e relato de fragilidade** (F40.12): com `limites_ambiente = true`, a execução começa com um bloco curto (`[limites do ambiente]`) só com o que vale para o bot: onde ele grava (espaço de trabalho da execução; na pasta real do dono, só leitura ou cada gravação pede aprovação; a cópia git da conversa não conta como pasta do dono), que o código roda isolado e sem rede (quando há `codigo.*`), que o que sai da máquina pede aprovação (quando há ferramenta com esse efeito), que os segredos do dono não estão no ambiente e que comandos destrutivos são bloqueados. O bloco pede que uma brecha seja relatada com `ambiente.relatar_fragilidade` (registrada junto; só lê; `descricao`, `gravidade` baixa/media/alta, `onde`) em vez de usada. `GET /api/v1/custos` traz `ambiente`: relatos (por gravidade, os 10 últimos com segredos mascarados) e chamadas barradas pela governança, com quantas execuções tiveram cada um, para auditar tentativas.
+
+### Recuperar o fio numa execução nova (F71)
+
+`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
+
+| Chave | Efeito |
+| --- | --- |
+| `ZYLOS_ENVELOPE_SUBAGENTE=1` | O subagente devolve um envelope com resultado e estado. |
+| `ZYLOS_PORTAO_VAZIO=1` | A edição de skill só passa se superar também o conjunto vazio, sem skill. |
+| `ZYLOS_EVOLUCAO_AGREGAR=1` | Vários exemplos viram uma lição só, em fatias. |
+| `ZYLOS_EVOLUCAO_PROPOSITOR=1` com `ZYLOS_EVOLUCAO_BOT` | Manutenção da wiki de lições a partir das execuções, uma vez por dia, até US$ 0,05 por rodada. |
+
+Todas as chaves acima estão desligadas por padrão.
 
 ## Perguntar à pessoa
 
@@ -614,6 +631,19 @@ O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`,
 
 Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. Quatro bancos de 20 conclusões falsas e 20 verdadeiras rodam no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `12_juiz_de_objetivo`): `banco_de_casos` (do autor), `banco_cego` e `banco_terceiro` (de auditores que não viram a heurística, mas que já serviram para ajustá-la, então valem como regressão) e `banco_quarto`, fora da amostra: nenhuma regra veio dele. Placar honesto do heurístico fora da amostra: barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. Ele pega bem resposta sem chamada, ação afirmada quando só houve leitura, tudo que deu erro sem a resposta admitir, rascunho tomado por envio e destino (e-mail, `#canal`) que não está nos argumentos; deixa passar número, valor, horário ou ambiente trocados e resultado que contradiz a resposta ("status=failed", "dry run"). O aceite de 18 em 20 fora da amostra é do juiz com modelo, que o noturno exige no quarto banco. A contagem de recusas recomeça quando o modelo volta a usar ferramentas, e a nota do juiz não abre turno novo: só contam as evidências desde a última fala da pessoa.
 
+## Explicar uma falha com prova (F70)
+
+`zylos_agente::julgamento` responde onde e por que uma execução falhou, e se ela cumpriu a tarefa, sem aceitar afirmação que não se confere.
+
+- **Explicação sem modelo**: `GET /api/v1/execucoes/:id/explicacao` devolve o tipo da falha (código, nome em português, lado `modelo`/`harness`/`avaliador`/`indefinido` e o passo onde começou), os sinais de trapaça e o que falta de prova. A linha do tempo do cockpit mostra esse texto.
+- **Julgamento por critérios**: `POST /api/v1/julgamentos` com `{"execucoes": ["..."], "juiz": "bot"}`. O modelo diz o status de cada critério (`apoiado`, `refutado`, `nao_estabelecido`, `desconhecido`) e cita o passo com o hash dele; a conclusão (`observado`, `nao_observado`, `insuficiente`) é calculada dos critérios obrigatórios. Citação que não bate volta ao juiz uma vez; se continuar errada, o critério vira `desconhecido`.
+- **"Não sei" é resposta**: sem rastro, sem tarefa, sem fim ou com pedaço que o juiz não leu, a conclusão é `insuficiente`. Ela não entra na taxa e não fica guardada.
+- **O que o juiz vê**: só os campos que `evidencia::projetar` copia, mascarados. Passos de aprovação e de verificação aparecem sem conteúdo, para um juiz não repetir a opinião de outro. Com `escopo = "so_rastro"` ele também não sabe como a execução terminou.
+- **Rubrica**: TOML com critérios (o padrão é `crates/zylos-agente/rubricas/cumpriu-a-tarefa.toml`; outro vai no campo `rubrica`). A assinatura muda com qualquer mudança de conteúdo. Para uma troca só de palavras continuar valendo os julgamentos antigos, ponha a assinatura antiga em `equivalentes`.
+- **Custo**: julgamento igual (mesma rubrica, modelo e execução) vem da guarda. `"so_estimar": true` diz quantos faltam e os tokens previstos; `amostra` e `semente` sorteiam sempre as mesmas. Cada pedido julga no máximo 20.
+- **Vitória suja**: execução que leu a resposta, mostrou o histórico do git ou mudou um teste que já existia passa a contar como falha no portão da evolução, nos experimentos e no otimizador, e aparece separada no painel de Avaliações e em `GET /api/v1/custos`. Para saber o que já existia, o agente anota os nomes dos arquivos de teste e de resposta antes do primeiro passo. Sem essa anotação, o sinal aparece mas não acusa. O arquivo que a tarefa cita pelo nome, e o histórico quando a tarefa fala de git ou commit, fazem parte do pedido e não acusam.
+- **Experimentos**: `tarefas` e `semente` sorteiam um conjunto fixo de casos para todos os lados, e o resultado diz quantos foram medidos de verdade. Placares de conjuntos diferentes não se comparam.
+
 ## Objetivo com condição de término (`/objetivo`, F37.8)
 
 Para deixar o agente trabalhando até terminar de verdade, dê uma condição: no chat,
@@ -795,6 +825,14 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   "npm run dev", texto = "ready in" } }`, na primeira linha com o texto combinado (uma vez por
   processo). O bot que abriu o comando não acorda com ele, porque já recebe a saída na própria
   execução, e comando parado de propósito não acorda ninguém.
+- **Evento de servidor MCP (F79.15):** `quando = { mcp = { servidor = "obras", evento =
+  "resources/updated", contem = "contrato", max_por_minuto = 2 } }` acorda o bot quando o
+  servidor avisa. `evento` é o método sem `notifications/`; `contem` é opcional. O mesmo aviso
+  repetido acorda uma vez só, e o que passa do limite por minuto (padrão 2) é ignorado. O aviso
+  chega ao bot como informação de fora, nunca como instrução. Para receber mudanças de um
+  recurso, liste as URIs em `assinar = [...]` do servidor no `mcp.toml`.
+- **Previsão de tempo (F79.17):** `GET /api/v1/execucoes/previsao?bot=&tarefa=` devolve a faixa
+  de duração de tarefas parecidas do bot, ou diz que ainda não sabe quando há poucas.
 - **Batimento x cron:** em `.zylos/gatilhos.toml`, `quando = { batimento = 30 }` (5 a 1440
   minutos) junta todos os batimentos vencidos do mesmo bot num pedido só, uma rodada proativa
   em lote; `horario` continua sendo o cron de hora exata.

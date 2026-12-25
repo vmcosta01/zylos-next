@@ -2,10 +2,14 @@
 //!
 //! - **dias sem expediente**: sábados, domingos, feriados nacionais fixos, os móveis que o
 //!   foro costuma guardar (carnaval, Sexta-feira Santa e Corpus Christi, a partir da Páscoa
-//!   calculada) e o recesso de 20 de dezembro a 20 de janeiro (art. 220), em que os prazos
-//!   ficam suspensos;
+//!   calculada) e o recesso de 20 de dezembro a 6 de janeiro;
+//! - **suspensão dos prazos** até 20 de janeiro (art. 220): de 7 a 20 há expediente e a
+//!   publicação vale, mas o prazo só começa ou volta a correr depois. O STJ tem isso por pacífico
+//!   (AgInt no AREsp 1.955.924/AL, 2ª Turma, DJe 29/02/2024);
 //! - feriados locais, da UF ou do município, e suspensões do tribunal entram por configuração
 //!   ([`Calendario::com_datas`]): o calendário não conhece o que não lhe disseram;
+//! - o calendário próprio do tribunal, com o ato de cada dia, entra por
+//!   [`Calendario::do_tribunal`];
 //! - contagem: exclui o dia do começo e inclui o do vencimento, só em dias úteis, e o vencimento
 //!   que cai em dia sem expediente passa para o próximo dia útil (art. 224).
 //!
@@ -13,9 +17,11 @@
 //! há prazos em dobro (Fazenda, MP, Defensoria) e regras próprias (juizados) que este módulo
 //! não decide. Ele nunca devolve um prazo fatal confirmado.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
+
+use crate::calendario_tribunal::{embutido, vale_para, Dia, Tipo};
 
 /// O domingo de Páscoa do ano (algoritmo de Meeus/Jones/Butcher, calendário gregoriano).
 pub fn pascoa(ano: i32) -> Option<NaiveDate> {
@@ -55,6 +61,14 @@ const FIXOS: &[(u32, u32)] = &[
 #[derive(Debug, Clone, Default)]
 pub struct Calendario {
     extras: BTreeSet<NaiveDate>,
+    /// Os dias do TJES lidos da página dele, no lugar dos que vêm no programa.
+    tjes: Vec<Dia>,
+    /// Os dias do tribunal escolhido em [`Calendario::do_tribunal`].
+    dias: BTreeMap<NaiveDate, Dia>,
+    /// Se o tribunal escolhido tem calendário próprio; `None`: nenhum escolhido.
+    proprio: Option<bool>,
+    /// O processo em que o prazo corre mesmo de 7 a 20 de janeiro.
+    sem_suspensao: bool,
 }
 
 /// Por que um dia não conta.
@@ -64,6 +78,8 @@ pub enum SemExpediente {
     Feriado,
     Recesso,
     Informado,
+    /// Está no calendário próprio do tribunal.
+    Tribunal,
 }
 
 impl Calendario {
@@ -71,6 +87,36 @@ impl Calendario {
     pub fn com_datas(mut self, datas: impl IntoIterator<Item = NaiveDate>) -> Self {
         self.extras.extend(datas);
         self
+    }
+
+    /// Usa estes dias do TJES no lugar dos que vêm no programa.
+    pub fn com_tjes(mut self, dias: Vec<Dia>) -> Self {
+        self.tjes = dias;
+        self
+    }
+
+    /// O calendário com os dias próprios do tribunal que valem para o órgão.
+    pub fn do_tribunal(&self, tribunal: &str, orgao: &str) -> Self {
+        let mut cal = self.clone();
+        cal.dias.clear();
+        let mut dias = embutido(tribunal);
+        cal.proprio = (!tribunal.trim().is_empty()).then_some(!dias.is_empty());
+        if !dias.is_empty() && !self.tjes.is_empty() {
+            dias.clone_from(&self.tjes);
+        }
+        // Na mesma data, o dia sem expediente ganha da simples prorrogação.
+        dias.sort_by_key(|d| d.tipo != Tipo::Prorrogacao);
+        let valem = dias.into_iter().filter(|d| vale_para(d, orgao));
+        cal.dias.extend(valem.map(|d| (d.data, d)));
+        cal
+    }
+
+    /// O calendário do processo que não para até 20 de janeiro (CPP, art. 798-A, I a III).
+    pub fn sem_suspensao(&self) -> Self {
+        Self {
+            sem_suspensao: true,
+            ..self.clone()
+        }
     }
 
     /// Lê datas `AAAA-MM-DD`, uma por linha; `#` comenta. Linha inválida é erro.
@@ -86,14 +132,32 @@ impl Calendario {
             .collect()
     }
 
-    /// Se o dia não tem expediente forense, por quê.
+    /// Se o dia não conta prazo, por quê: sem expediente ou na suspensão até 20 de janeiro.
     pub fn sem_expediente(&self, d: NaiveDate) -> Option<SemExpediente> {
+        let suspenso = d.month() == 1 && (7..=20).contains(&d.day()) && !self.sem_suspensao;
+        match self.fechado(d) {
+            Some(SemExpediente::FimDeSemana) => Some(SemExpediente::FimDeSemana),
+            _ if suspenso => Some(SemExpediente::Recesso),
+            outro => outro,
+        }
+    }
+
+    /// Se o fórum não abre no dia, por quê.
+    fn fechado(&self, d: NaiveDate) -> Option<SemExpediente> {
         if matches!(d.weekday(), Weekday::Sat | Weekday::Sun) {
             return Some(SemExpediente::FimDeSemana);
         }
         let (dia, mes) = (d.day(), d.month());
-        if (mes == 12 && dia >= 20) || (mes == 1 && dia <= 20) {
+        if (mes == 12 && dia >= 20) || (mes == 1 && dia <= 6) {
             return Some(SemExpediente::Recesso);
+        }
+        // Antes do feriado nacional: aqui vem o ato que o justifica.
+        if self
+            .dias
+            .get(&d)
+            .is_some_and(|x| x.tipo != Tipo::Prorrogacao)
+        {
+            return Some(SemExpediente::Tribunal);
         }
         if FIXOS.contains(&(dia, mes)) {
             return Some(SemExpediente::Feriado);
@@ -112,8 +176,17 @@ impl Calendario {
         self.sem_expediente(d).is_none()
     }
 
-    /// O primeiro dia útil depois de `d`.
+    /// O primeiro dia em que corre prazo depois de `d`.
     pub fn proximo_util(&self, d: NaiveDate) -> NaiveDate {
+        Self::proximo(d, |p| self.util(p))
+    }
+
+    /// O primeiro dia com expediente depois de `d`, quando a publicação já vale.
+    pub fn proximo_expediente(&self, d: NaiveDate) -> NaiveDate {
+        Self::proximo(d, |p| self.fechado(p).is_none())
+    }
+
+    fn proximo(d: NaiveDate, serve: impl Fn(NaiveDate) -> bool) -> NaiveDate {
         let mut p = d;
         // Um ano inteiro sem dia útil não existe; o teto só impede laço infinito.
         for _ in 0..400 {
@@ -121,7 +194,7 @@ impl Calendario {
                 Some(s) => p = s,
                 None => return p,
             }
-            if self.util(p) {
+            if serve(p) {
                 return p;
             }
         }
@@ -139,7 +212,79 @@ impl Calendario {
         for _ in 1..dias {
             d = self.proximo_util(d);
         }
+        self.vence_em(d)
+    }
+
+    /// O dia em que vence um prazo que terminaria em `d` (art. 224, § 1º, do CPC).
+    pub fn vence_em(&self, d: NaiveDate) -> NaiveDate {
+        let mut d = d;
+        // O teto só impede laço infinito, como em `proximo_util`.
+        for _ in 0..400 {
+            let prorroga = self
+                .dias
+                .get(&d)
+                .is_some_and(|x| x.tipo == Tipo::Prorrogacao);
+            if self.util(d) && !prorroga {
+                break;
+            }
+            d = self.proximo_util(d);
+        }
         d
+    }
+
+    /// Por que o dia não conta e de onde isso saiu; o fim de semana e o recesso ficam de fora.
+    fn motivo(&self, d: NaiveDate) -> Option<String> {
+        let ato = |x: &Dia| format!("{} ({})", x.motivo, x.fonte);
+        match self.sem_expediente(d) {
+            Some(SemExpediente::FimDeSemana | SemExpediente::Recesso) => None,
+            Some(SemExpediente::Tribunal) => self.dias.get(&d).map(ato),
+            Some(SemExpediente::Feriado) => Some("feriado forense nacional".into()),
+            Some(SemExpediente::Informado) => Some("informado por você".into()),
+            None => self
+                .dias
+                .get(&d)
+                .map(|x| format!("só adia o prazo que vence no dia: {}", ato(x))),
+        }
+    }
+
+    /// Os dias de semana sem prazo entre as datas, com o motivo e a fonte de cada um.
+    pub fn sem_prazo(&self, inicio: NaiveDate, fim: NaiveDate) -> Vec<String> {
+        let mut grupos: Vec<(NaiveDate, NaiveDate, String)> = Vec::new();
+        for d in inicio.iter_days().take_while(|d| *d <= fim) {
+            let Some(motivo) = self.motivo(d) else {
+                continue;
+            };
+            match grupos.last_mut() {
+                Some((_, ate, m)) if ate.succ_opt() == Some(d) && *m == motivo => *ate = d,
+                _ => grupos.push((d, d, motivo)),
+            }
+        }
+        grupos
+            .into_iter()
+            .map(|(de, ate, motivo)| {
+                let de_txt = de.format("%d/%m");
+                if de == ate {
+                    format!("{de_txt} {motivo}")
+                } else {
+                    format!("{de_txt} a {} {motivo}", ate.format("%d/%m"))
+                }
+            })
+            .collect()
+    }
+
+    /// O que falta no calendário para o período, quando falta.
+    pub fn aviso(&self, inicio: NaiveDate, fim: NaiveDate) -> Option<String> {
+        if !self.proprio? {
+            return Some("não tenho o calendário próprio deste tribunal: só pulei os feriados nacionais, o recesso e o que você informou".into());
+        }
+        let tem = |ano: i32| {
+            self.dias
+                .values()
+                .any(|d| d.tipo == Tipo::Feriado && d.data.year() == ano)
+        };
+        (inicio.year()..=fim.year())
+            .find(|ano| !tem(*ano))
+            .map(|ano| format!("não tenho os feriados de {ano} deste tribunal"))
     }
 }
 
@@ -214,5 +359,42 @@ mod tests {
         let d = Calendario::ler_datas("# feriados locais\n2026-03-19\n\n2026-06-24 # São João\n");
         assert_eq!(d, Ok(vec![dia(2026, 3, 19), dia(2026, 6, 24)]));
         assert!(Calendario::ler_datas("19/03/2026").is_err());
+    }
+
+    #[test]
+    fn calendario_do_tribunal() {
+        let base = Calendario::default();
+        let tjes = base.do_tribunal("TJES", "Vara Cível de Linhares");
+        let trt = base.do_tribunal("TRT17", "");
+        assert_eq!(
+            tjes.sem_expediente(dia(2026, 4, 13)),
+            Some(SemExpediente::Tribunal)
+        );
+        assert!(trt.util(dia(2026, 4, 13)));
+        assert!(tjes.util(dia(2026, 9, 8)));
+        assert!(!base
+            .do_tribunal("TJES", "1ª Vara Cível de Vitória")
+            .util(dia(2026, 9, 8)));
+        // O Dia do Servidor foi transferido de 28 para 30/10.
+        assert!(tjes.util(dia(2026, 10, 28)) && !tjes.util(dia(2026, 10, 30)));
+        assert_eq!(
+            tjes.sem_prazo(dia(2026, 11, 9), dia(2026, 11, 20)),
+            [
+                "12/11 a 13/11 Instabilidade nacional (Portaria CNJ 551/2026) (Ato Normativo TJES 210/2026)",
+                "20/11 Dia da Consciência Negra (Ato Normativo TJES 176/2026)"
+            ]
+        );
+        assert!(tjes.aviso(dia(2026, 11, 9), dia(2026, 11, 20)).is_none());
+        assert!(tjes.aviso(dia(2027, 12, 9), dia(2028, 2, 1)).is_some());
+        assert!(trt.aviso(dia(2026, 11, 9), dia(2026, 11, 20)).is_some());
+        assert!(base.aviso(dia(2026, 11, 9), dia(2026, 11, 20)).is_none());
+    }
+
+    #[test]
+    fn prorrogacao_so_adia_o_que_vence_no_dia() {
+        let c = Calendario::default().do_tribunal("TJES", "");
+        assert_eq!(c.vencimento(dia(2026, 7, 6), 3), dia(2026, 7, 9));
+        assert_eq!(c.vencimento(dia(2026, 7, 6), 4), dia(2026, 7, 9));
+        assert_eq!(c.vencimento(dia(2026, 7, 6), 5), dia(2026, 7, 10));
     }
 }

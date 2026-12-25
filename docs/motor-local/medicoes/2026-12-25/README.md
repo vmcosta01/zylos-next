@@ -14,7 +14,7 @@ Medido em 25/12/2026, das 7h22 às 8h52 (Brasília), no mesmo PC de [24/12](../2
 4. **Dois agentes ao mesmo tempo funcionam**, cada um relendo 29 tokens, a cerca de 10 a 11 tokens/s por agente. A placa chega a 5.465 MB, perto do teto de 5.632.
 5. **`-t 8` continua a melhor escolha** entre 8, 6 e 5 threads.
 
-**As velocidades de hoje não se comparam com as de 24/12.** O servidor ficou com 9,5 a 10,1 GB de RAM nas duas primeiras etapas, contra cerca de 13,8 GB nas últimas rodadas de 24/12, e a escrita caiu de cerca de 23 para 7 a 14 tokens/s. A falta de RAM é a causa provável, não comprovada. A contagem de tokens relidos não depende disso.
+**As velocidades de hoje não se comparam com as de 24/12.** A RAM do servidor foi limitada a entre 9,5 e 11,4 GB, conforme a memória livre do momento, contra cerca de 13,8 GB nas últimas rodadas de 24/12, e a escrita caiu de cerca de 23 para 7 a 14 tokens/s. A falta de RAM é a causa provável, não comprovada. A contagem de tokens relidos não depende disso.
 
 ## Quanto a 2ª pergunta relê
 

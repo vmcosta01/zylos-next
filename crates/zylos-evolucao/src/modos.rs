@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::erro::Resultado;
 use crate::orcamento::{custo_usd, OrcamentoLaco};
 use crate::portao::{
-    decidir, placar, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras,
+    decidir_com_vazio, placar, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras,
 };
 
 /// Motivo da recusa quando o sub-teto do laço (36.5) acabou; compare por igualdade.
@@ -222,11 +222,12 @@ async fn rodar_paralelo(
     let recusados_antes: BTreeSet<String> = laco.recusados.clone();
     let mut melhor: Option<(&Candidato, f64, Placar)> = None;
     for (c, novo) in elegiveis.into_iter().zip(placares) {
-        let d = decidir(
+        let d = decidir_com_vazio(
             c,
             casos,
             &base,
             &novo,
+            laco.vazio.as_ref(),
             av.nome(),
             suporte_do_alvo,
             &recusados_antes,
@@ -311,11 +312,12 @@ async fn rodar_sequencial(
 
         let novo = placar(av, casos, Some(c), r).await;
         res.chamadas += 1;
-        let d = decidir(
+        let d = decidir_com_vazio(
             c,
             casos,
             &base,
             &novo,
+            laco.vazio.as_ref(),
             av.nome(),
             suporte_do_alvo,
             &laco.recusados,
@@ -383,6 +385,7 @@ mod testes {
                 passou: ok,
                 tokens: self.tokens_por_caso,
                 pronto_sem_prova: false,
+                contaminada: false,
             })
         }
     }

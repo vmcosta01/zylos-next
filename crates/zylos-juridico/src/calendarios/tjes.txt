@@ -1,0 +1,52 @@
+# Dias sem prazo no TJES. Fontes: https://www.tjes.jus.br/institucional/setores/sgp/feriados-do-ano/
+# e https://www.tjes.jus.br/publicacoes/atos-normativos-tjes/atos-normativos-2026/ (lidas em 24/12/2026).
+# Suspensões só de algumas varas ou processos (ex.: atos 177 e 230/2026) não entram.
+# data ou período | tipo | alcance | motivo | fonte
+2026-02-16..2026-02-17 | feriado | todos | Carnaval | Ato Normativo TJES 176/2026
+2026-02-18 | feriado | todos | Quarta-feira de Cinzas | Ato Normativo TJES 176/2026
+2026-04-02 | feriado | todos | Quinta-feira Santa | Ato Normativo TJES 176/2026
+2026-04-03 | feriado | todos | Sexta-feira Santa | Ato Normativo TJES 176/2026
+2026-04-13 | feriado | todos | Nossa Senhora da Penha | Ato Normativo TJES 176/2026
+2026-04-20 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 176/2026
+2026-04-21 | feriado | todos | Tiradentes | Ato Normativo TJES 176/2026
+2026-05-01 | feriado | todos | Dia do Trabalho | Ato Normativo TJES 176/2026
+2026-06-04 | facultativo | todos | Corpus Christi | Ato Normativo TJES 176/2026
+2026-06-05 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 176/2026
+2026-08-10 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 176/2026
+2026-08-11 | feriado | todos | Dia do Advogado | Ato Normativo TJES 176/2026
+2026-09-07 | feriado | todos | Independência do Brasil | Ato Normativo TJES 176/2026
+2026-09-08 | feriado | vitoria | Nossa Senhora da Vitória | Ato Normativo TJES 176/2026
+2026-10-12 | feriado | todos | Nossa Senhora Aparecida | Ato Normativo TJES 176/2026
+2026-10-30 | feriado | todos | Dia do Servidor Público (transferido de 28/10) | Ato Normativo TJES 176/2026
+2026-11-02 | feriado | todos | Finados | Ato Normativo TJES 176/2026
+2026-11-15 | feriado | todos | Proclamação da República | Ato Normativo TJES 176/2026
+2026-11-20 | feriado | todos | Dia da Consciência Negra | Ato Normativo TJES 176/2026
+2026-12-07 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 176/2026
+2026-12-08 | feriado | todos | Dia da Justiça | Ato Normativo TJES 176/2026
+2027-02-08..2027-02-09 | feriado | todos | Carnaval | Ato Normativo TJES 231/2026
+2027-02-10 | feriado | todos | Quarta-feira de Cinzas | Ato Normativo TJES 231/2026
+2027-03-25 | feriado | todos | Quinta-feira Santa | Ato Normativo TJES 231/2026
+2027-03-26 | feriado | todos | Sexta-feira Santa | Ato Normativo TJES 231/2026
+2027-04-05 | feriado | todos | Nossa Senhora da Penha | Ato Normativo TJES 231/2026
+2027-04-21 | feriado | todos | Tiradentes | Ato Normativo TJES 231/2026
+2027-05-01 | feriado | todos | Dia do Trabalho | Ato Normativo TJES 231/2026
+2027-05-23 | feriado | todos | Colonização do Solo Espírito-Santense | Ato Normativo TJES 231/2026
+2027-05-27 | facultativo | todos | Corpus Christi | Ato Normativo TJES 231/2026
+2027-05-28 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 231/2026
+2027-08-11 | feriado | todos | Dia do Advogado | Ato Normativo TJES 231/2026
+2027-09-06 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 231/2026
+2027-09-07 | feriado | todos | Independência do Brasil | Ato Normativo TJES 231/2026
+2027-09-08 | feriado | vitoria | Nossa Senhora da Vitória | Ato Normativo TJES 231/2026
+2027-10-11 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 231/2026
+2027-10-12 | feriado | todos | Nossa Senhora Aparecida | Ato Normativo TJES 231/2026
+2027-10-28 | feriado | todos | Dia do Servidor Público | Ato Normativo TJES 231/2026
+2027-10-29 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 231/2026
+2027-11-01 | facultativo | todos | Ponto facultativo | Ato Normativo TJES 231/2026
+2027-11-02 | feriado | todos | Finados | Ato Normativo TJES 231/2026
+2027-11-15 | feriado | todos | Proclamação da República | Ato Normativo TJES 231/2026
+2027-11-20 | feriado | todos | Dia da Consciência Negra | Ato Normativo TJES 231/2026
+2027-12-08 | feriado | todos | Dia da Justiça | Ato Normativo TJES 231/2026
+2026-07-08 | prorrogacao | todos | Indisponibilidade do PJe | Ato Normativo TJES 124/2026
+2026-07-31 | prorrogacao | todos | Indisponibilidade do PJe | Ato Normativo TJES 130/2026
+2026-10-20 | suspensao | todos | Instabilidade na conexão do Tribunal | Ato Normativo TJES 194/2026
+2026-11-12..2026-11-13 | suspensao | todos | Instabilidade nacional (Portaria CNJ 551/2026) | Ato Normativo TJES 210/2026

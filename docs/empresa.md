@@ -144,6 +144,7 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha); a cópia git sem mudança é apagada com o ramo |
 | `POST /api/v1/projetos/:nome/conversas/:id/ajustar` | `{modelo?, esforco?}`: modelo e esforço (`baixo`: 8 voltas e 3 min; `medio`: 15 voltas; `alto`: os limites do bot) da próxima execução; texto vazio volta ao do bot (422 se inválido) |
 | `POST /api/v1/projetos/:nome/conversas/:id/voltar` | `{passo, mensagem?}`: a conversa volta ao checkpoint daquele passo (o mais próximo abaixo) e continua dali numa execução nova, com a mensagem nova se houver (409 se ainda trabalha). Os arquivos não voltam |
+| `GET/PUT /api/v1/projetos/:nome/ordens` | As ordens permanentes (`manter`, `resumo`, `limite_usd`, `pausada`); PUT muda só o que veio |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
 | `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
@@ -162,6 +163,9 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | Ferramenta | O que faz |
 |---|---|
 | `projeto.abrir_conversa` | Cria a conversa (tarefa do quadro) com um cargo e põe para rodar, sem esperar |
+| `projeto.planejar` | Põe tarefas no plano sem abrir nenhuma; as ordens permanentes abrem as próximas |
+| `projeto.ordens` | Mostra ou muda as ordens permanentes |
+| `projeto.mandar_recado` | Pede para mandar um texto a outro projeto seu; só chega com o seu sim no cartão |
 | `projeto.mensagem_conversa` | Manda mensagem a uma conversa que já parou; ela volta com o histórico |
 | `projeto.listar_conversas`, `projeto.ler_conversa` | Estado, checklist, resultado e últimas mensagens |
 | `projeto.decidir` | Abre um cartão: 2 a 4 opções, uma recomendada; só você escolhe |
@@ -183,6 +187,30 @@ coordenador), `projeto.falar_com_conversa` (para outra conversa: se ela trabalha
 próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta),
 `projeto.acompanhar_pr`, `projeto.conectores` e `projeto.sugerir_conector`. Elas não abrem
 conversas, não decidem pelo projeto e não mexem na memória.
+
+**Ordens permanentes (F79.10).** Diga ao coordenador, por exemplo, "mantenha 3 conversas
+abertas e me avise só no fim". Quando uma conversa acaba, a próxima do plano começa sozinha, e
+sai um resumo só quando todas acabam. "Pare de abrir" pausa, e um limite de gasto também para.
+Se uma conversa não consegue começar, as ordens pausam e o chat diz por quê.
+
+**Modelo por papel (F79.11).** No `empresa.toml`, cada papel tem os modelos em ordem de
+preferência; se o primeiro cai, vale o seguinte. Quem escreveu na conversa nunca a revisa.
+
+```toml
+[modelos]
+escrever = ["modelo-a", "outro-provedor/modelo-b"]
+revisar = ["modelo-c", "modelo-d"]
+auditar = ["modelo-e"]
+simples = ["modelo-f"]
+```
+
+**Antes de desistir (F79.12).** A conversa que falha ou diz que não conseguiu procura nos
+relatórios da biblioteca, na memória e no registro do projeto. Se acha algo parecido, tenta mais
+uma vez, só uma, e cita a fonte. Cancelamento, falta de orçamento e provedor fora do ar não
+contam.
+
+**Recado entre projetos (F79.13).** Só o texto do cartão atravessa, e ele chega marcado como
+informação de fora. Os dois projetos são da mesma pessoa, então um sim vale para mandar e receber.
 
 **Regra de silêncio.** Quem volta ao projeto lê por cima, então cada mensagem do
 coordenador precisa valer a atenção. Depois de 2 mensagens dele no chat principal sem a

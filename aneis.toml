@@ -5,6 +5,7 @@
 
 anel0 = [
     "zylos-sandbox",
+    "zylos-processos",
     "zylos-approval",
     "zylos-agent-shield",
     "zylos-risco-comando",

@@ -2,6 +2,7 @@
 //! teclado, e o que cada sistema tem para focar uma janela e reconhecer campo de senha.
 //! Atrás de um trait para o servidor ser testado sem mexer no computador.
 
+use super::entrada::FalhaEntrada;
 use super::regras::Janela;
 
 /// Botão do mouse.
@@ -50,9 +51,9 @@ pub trait Maquina: Send + Sync {
     fn tela(&self) -> Result<Tela, String>;
     /// Largura e origem da área de trabalho inteira, sem capturar.
     fn geometria(&self) -> Result<(u32, (i32, i32)), String>;
-    fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String>;
-    fn digitar(&self, texto: &str) -> Result<(), String>;
-    fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), String>;
+    fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), FalhaEntrada>;
+    fn digitar(&self, texto: &str) -> Result<(), FalhaEntrada>;
+    fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), FalhaEntrada>;
     fn focar(&self, janela: &Janela) -> Result<(), String>;
     /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
     fn campo_senha_em_foco(&self) -> bool;
@@ -70,6 +71,13 @@ pub trait Maquina: Send + Sync {
     /// Solta Ctrl, Alt, Shift, Meta e os três botões do mouse, para nada ficar
     /// pressionado depois de parar.
     fn soltar_tudo(&self) -> Result<(), String>;
+    /// Elementos da janela (UIA); a geração identifica a execução do programa.
+    fn elementos(
+        &self,
+        _janela: &Janela,
+    ) -> Result<(super::elementos::Geracao, Vec<super::elementos::Elemento>), String> {
+        Err("a leitura de elementos não existe neste sistema".into())
+    }
 }
 
 /// Teclas que o modelo pode pedir.
@@ -156,10 +164,10 @@ pub struct Real {
 }
 
 impl Real {
-    fn com_enigo<T>(
+    fn com_enigo<T, E: From<String>>(
         &self,
-        f: impl FnOnce(&mut enigo::Enigo) -> Result<T, String>,
-    ) -> Result<T, String> {
+        f: impl FnOnce(&mut enigo::Enigo) -> Result<T, E>,
+    ) -> Result<T, E> {
         let _vez = self.fila.lock().unwrap_or_else(|e| e.into_inner());
         let mut e = enigo::Enigo::new(&enigo::Settings::default())
             .map_err(|e| format!("não deu para abrir o teclado e o mouse: {e}"))?;
@@ -221,7 +229,7 @@ impl Maquina for Real {
         Ok(((max_x - min_x).max(0) as u32, (min_x, min_y)))
     }
 
-    fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String> {
+    fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), FalhaEntrada> {
         use enigo::{Button, Direction, Mouse};
         let b = match botao {
             Botao::Esquerdo => Button::Left,
@@ -236,19 +244,25 @@ impl Maquina for Real {
             #[cfg(not(windows))]
             e.move_mouse(x, y, enigo::Coordinate::Abs)
                 .map_err(|e| e.to_string())?;
+            // Daqui em diante o botão pode ter saído mesmo com erro.
             for _ in 0..if duplo { 2 } else { 1 } {
-                e.button(b, Direction::Click).map_err(|e| e.to_string())?;
+                e.button(b, Direction::Click)
+                    .map_err(|e| FalhaEntrada::incerto(e.to_string()))?;
             }
             Ok(())
         })
     }
 
-    fn digitar(&self, texto: &str) -> Result<(), String> {
+    fn digitar(&self, texto: &str) -> Result<(), FalhaEntrada> {
         use enigo::Keyboard;
-        self.com_enigo(|e| e.text(texto).map_err(|e| e.to_string()))
+        // Com erro, uma parte do texto pode ter saído.
+        self.com_enigo(|e| {
+            e.text(texto)
+                .map_err(|e| FalhaEntrada::incerto(e.to_string()))
+        })
     }
 
-    fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), String> {
+    fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), FalhaEntrada> {
         use enigo::{Direction, Keyboard};
         let k = tecla_enigo(tecla)?;
         let ms = modificadores
@@ -256,12 +270,24 @@ impl Maquina for Real {
             .map(|m| modificador(m))
             .collect::<Result<Vec<_>, _>>()?;
         self.com_enigo(|e| {
+            let mut apertados = Vec::new();
+            let mut r = Ok(());
             for m in &ms {
-                e.key(*m, Direction::Press).map_err(|e| e.to_string())?;
+                // Entra na lista antes: mesmo com erro ele pode ter ficado apertado.
+                apertados.push(*m);
+                // Só modificador não faz nada no aplicativo: a tecla em si não saiu.
+                if let Err(erro) = e.key(*m, Direction::Press) {
+                    r = Err(FalhaEntrada::nao_enviado(erro.to_string()));
+                    break;
+                }
             }
-            let r = e.key(k, Direction::Click).map_err(|e| e.to_string());
-            // Solta os modificadores mesmo se a tecla falhou.
-            for m in ms.iter().rev() {
+            if r.is_ok() {
+                r = e
+                    .key(k, Direction::Click)
+                    .map_err(|e| FalhaEntrada::incerto(e.to_string()));
+            }
+            // Solta os modificadores mesmo se a tecla falhar.
+            for m in apertados.iter().rev() {
                 let _ = e.key(*m, Direction::Release);
             }
             r
@@ -291,6 +317,13 @@ impl Maquina for Real {
         use enigo::Mouse;
         self.com_enigo(|e| e.location().map_err(|e| e.to_string()))
             .ok()
+    }
+
+    fn elementos(
+        &self,
+        janela: &Janela,
+    ) -> Result<(super::elementos::Geracao, Vec<super::elementos::Elemento>), String> {
+        super::uia::ler(janela.id, janela.pid)
     }
 
     fn soltar_tudo(&self) -> Result<(), String> {

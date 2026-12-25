@@ -11,13 +11,18 @@
 //! Arquivos na pasta da empresa (ver [`Loja`]): `chat.jsonl`, `cartoes.json`,
 //! `avisos.json` e `memoria/<assunto>.md`.
 
-use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::versao::{self, ErroEscrita, Esperada};
 use crate::{agora, gravar, Loja, Situacao, Tarefa};
+
+/// Conferir a versão da memória e gravar são um passo só: duas conversas não se sobrescrevem
+/// sem aviso.
+static TRAVA_MEMORIA: Mutex<()> = Mutex::new(());
 
 // ---------------------------------------------------------------------------
 // Estado da conversa
@@ -1016,6 +1021,7 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
      - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e escreva na resposta qual foi, numa frase como \"Entendi que a data é a da entrega (era 10 de janeiro); se era outra, me diga\". Vale também quando você completou algo que faltava no pedido (qual item, qual data, qual lugar). Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
+     - Antes de dizer que falta um texto, um arquivo ou um dado, liste a pasta de trabalho e os anexos e abra o que tiver nome parecido. Achou um candidato, trabalhe nele e diga qual usou; só pergunte se não há nenhum, ou se dois servem igualmente.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -1065,6 +1071,21 @@ pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> 
 // Artefatos publicados (42.14)
 // ---------------------------------------------------------------------------
 
+/// O papel de uma publicação (F71.36): só a autoritativa vale para quem vem depois.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PapelArtefato {
+    /// Versão de trabalho.
+    Rascunho,
+    /// Crítica do próprio autor.
+    Autocritica,
+    /// Observação de ferramenta.
+    Observacao,
+    /// A saída que vale.
+    #[default]
+    Autoritativo,
+}
+
 /// Uma página HTML que uma conversa (ou o coordenador) publicou para a pessoa ver no cockpit.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Artefato {
@@ -1079,6 +1100,12 @@ pub struct Artefato {
     pub versao: u32,
     #[serde(default)]
     pub comentarios: Vec<Comentario>,
+    /// O papel desta publicação; artefato antigo vale como autoritativo (F71.36).
+    #[serde(default)]
+    pub papel: PapelArtefato,
+    /// O nó, papel ou tarefa que produziu (F71.36).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<String>,
 }
 
 /// Um comentário da pessoa num artefato.
@@ -1310,11 +1337,13 @@ pub fn comando_de_teste(ferramenta: &str, argumentos: &serde_json::Value) -> boo
         .any(|c| texto.contains(&format!(" {c} ")))
 }
 
+const RODOU_TESTES: &str = "já rodou os testes";
+
 /// Cartão que pergunta como seguir depois de vários testes seguidos (42.12).
 pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
     CartaoNovo {
         pergunta: format!(
-            "A conversa #{tarefa} já rodou os testes {vezes} vezes desde a sua última mensagem. Como seguir?"
+            "A conversa #{tarefa} {RODOU_TESTES} {vezes} vezes desde a sua última mensagem. Como seguir?"
         ),
         opcoes: vec![
             Opcao {
@@ -1326,7 +1355,7 @@ pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
                 consequencia: "Segue rodando todos os testes a cada tentativa.".to_string(),
             },
             Opcao {
-                rotulo: "Parar e mostrar o que falha".to_string(),
+                rotulo: PARAR_TESTES.to_string(),
                 consequencia: "Para e mostra quais testes ainda falham e por quê.".to_string(),
             },
         ],
@@ -1335,6 +1364,25 @@ pub fn cartao_de_testes(tarefa: u64, vezes: u32) -> CartaoNovo {
         tarefa: Some(tarefa),
         sem_volta: false,
     }
+}
+
+/// Assunto da memória que guarda a resposta ao [`cartao_de_testes`].
+pub const ASSUNTO_TESTES: &str = "testes-repetidos";
+const PARAR_TESTES: &str = "Parar e mostrar o que falha";
+
+/// O que lembrar da resposta a um [`cartao_de_testes`], para as próximas conversas (42.12).
+/// "Parar" vale só para aquela hora e não vira memória.
+pub fn memoria_do_cartao_de_testes(c: &Cartao) -> Option<String> {
+    if !c.pergunta.contains(RODOU_TESTES) || !c.opcoes.iter().any(|o| o.rotulo == PARAR_TESTES) {
+        return None;
+    }
+    let o = c.opcoes.get(c.opcao_em_vigor()?)?;
+    (o.rotulo != PARAR_TESTES).then(|| {
+        format!(
+            "Quando os testes se repetem muito, a pessoa escolheu \"{}\": {}",
+            o.rotulo, o.consequencia
+        )
+    })
 }
 
 /// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
@@ -1368,7 +1416,11 @@ impl Loja {
             .ok_or_else(|| "nome inválido".to_string())
     }
 
-    fn ler_json<T: Default + for<'de> Deserialize<'de>>(&self, nome: &str, f: &str) -> T {
+    pub(crate) fn ler_json<T: Default + for<'de> Deserialize<'de>>(
+        &self,
+        nome: &str,
+        f: &str,
+    ) -> T {
         self.arquivo(nome, f)
             .ok()
             .and_then(|p| std::fs::read(p).ok())
@@ -1376,7 +1428,12 @@ impl Loja {
             .unwrap_or_default()
     }
 
-    fn gravar_json<T: Serialize>(&self, nome: &str, f: &str, v: &T) -> Result<(), String> {
+    pub(crate) fn gravar_json<T: Serialize>(
+        &self,
+        nome: &str,
+        f: &str,
+        v: &T,
+    ) -> Result<(), String> {
         let p = self.arquivo(nome, f)?;
         let b = serde_json::to_vec_pretty(v).map_err(|x| x.to_string())?;
         gravar(&p, &b).map_err(|x| x.to_string())
@@ -1520,6 +1577,25 @@ impl Loja {
         tarefa: Option<u64>,
         html: &str,
     ) -> Result<Artefato, String> {
+        let papel = PapelArtefato::Autoritativo;
+        self.publicar_artefato_com(nome, slug, titulo, tarefa, html, papel, None)
+    }
+
+    /// Como [`Loja::publicar_artefato`], com o papel e o nó de origem (F71.36).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "os campos da publicação, já com nome em quem chama"
+    )]
+    pub fn publicar_artefato_com(
+        &self,
+        nome: &str,
+        slug: &str,
+        titulo: &str,
+        tarefa: Option<u64>,
+        html: &str,
+        papel: PapelArtefato,
+        no: Option<&str>,
+    ) -> Result<Artefato, String> {
         if !self.existe(nome) {
             return Err(format!("não há o projeto {nome}"));
         }
@@ -1539,6 +1615,8 @@ impl Loja {
         });
         a.titulo = titulo.to_string();
         a.tarefa = tarefa;
+        a.papel = papel;
+        a.no = no.map(str::to_string);
         a.publicado_em = agora();
         a.versao += 1;
         let p = self.arquivo(nome, &format!("artefatos/{slug}.html"))?;
@@ -1585,6 +1663,14 @@ impl Loja {
             .collect();
         v.sort_by(|a, b| b.publicado_em.cmp(&a.publicado_em));
         v
+    }
+
+    /// A saída do nó que vale para quem vem depois: a publicação autoritativa mais nova dele.
+    pub fn saida_do_no(&self, nome: &str, no: &str) -> Option<Artefato> {
+        self.artefatos(nome)
+            .into_iter()
+            .filter(|a| a.papel == PapelArtefato::Autoritativo && a.no.as_deref() == Some(no))
+            .max_by_key(|a| a.publicado_em.clone())
     }
 
     /// Guarda um comentário num artefato e devolve o artefato com ele. Lê e grava o `.json`
@@ -1858,12 +1944,7 @@ impl Loja {
     fn acrescentar(&self, nome: &str, m: &Mensagem) -> Result<(), String> {
         let p = self.arquivo(nome, "chat.jsonl")?;
         let linha = serde_json::to_string(m).map_err(|x| x.to_string())?;
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(p)
-            .map_err(|x| x.to_string())?;
-        writeln!(f, "{linha}").map_err(|x| x.to_string())?;
+        zylos_egress::jsonl::anexar_linhas(&p, &[linha]).map_err(|x| x.to_string())?;
         Ok(())
     }
 
@@ -2086,19 +2167,68 @@ impl Loja {
     /// Grava (substitui) o arquivo de um assunto. Um assunto por arquivo, até
     /// [`MAX_MEMORIA`] bytes.
     pub fn gravar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        self.gravar_memoria_se(nome, assunto, texto, &Esperada::Qualquer)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    /// Grava conferindo a versão lida. Devolve a versão nova do texto.
+    pub fn gravar_memoria_se(
+        &self,
+        nome: &str,
+        assunto: &str,
+        texto: &str,
+        esperada: &Esperada,
+    ) -> Result<String, ErroEscrita> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
         if !self.existe(nome) {
-            return Err(format!("não há o projeto {nome}"));
+            return Err(ErroEscrita::Outro(format!("não há o projeto {nome}")));
         }
         if texto.trim().is_empty() {
-            return Err("memória vazia: para apagar use apagar_memoria".into());
-        }
-        if texto.len() > MAX_MEMORIA {
-            return Err(format!(
-                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            return Err(ErroEscrita::Outro(
+                "memória vazia: para apagar use apagar_memoria".into(),
             ));
         }
-        let p = self.arquivo_memoria(nome, assunto)?;
-        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())
+        if texto.len() > MAX_MEMORIA {
+            return Err(ErroEscrita::Outro(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            )));
+        }
+        let atual = self.ler_memoria(nome, assunto);
+        versao::conferir(esperada, atual.as_deref())?;
+        let p = self
+            .arquivo_memoria(nome, assunto)
+            .map_err(ErroEscrita::Outro)?;
+        gravar(&p, texto.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
+        Ok(versao::de(texto))
+    }
+    /// Troca uma seção do assunto conferindo a versão da seção lida.
+    /// Devolve a versão nova do texto inteiro.
+    pub fn editar_secao_memoria(
+        &self,
+        nome: &str,
+        assunto: &str,
+        titulo: &str,
+        versao_da_secao: &str,
+        nova: &str,
+    ) -> Result<String, ErroEscrita> {
+        let _trava = TRAVA_MEMORIA.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.existe(nome) {
+            return Err(ErroEscrita::Outro(format!("não há o projeto {nome}")));
+        }
+        let atual = self
+            .ler_memoria(nome, assunto)
+            .ok_or_else(|| ErroEscrita::SecaoAusente(titulo.to_string()))?;
+        let novo = versao::trocar_secao(&atual, titulo, versao_da_secao, nova)?;
+        if novo.len() > MAX_MEMORIA {
+            return Err(ErroEscrita::Outro(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            )));
+        }
+        let p = self
+            .arquivo_memoria(nome, assunto)
+            .map_err(ErroEscrita::Outro)?;
+        gravar(&p, novo.as_bytes()).map_err(|x| ErroEscrita::Outro(x.to_string()))?;
+        Ok(versao::de(&novo))
     }
 
     pub fn apagar_memoria(&self, nome: &str, assunto: &str) -> bool {
@@ -2490,7 +2620,7 @@ pub fn aparelho_valido(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
 }
 
-/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (precisa ser diferente do da conversa); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
+/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (o primeiro candidato; ver `papeis::revisores`); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Revisao {
     pub modelo: String,
@@ -2499,8 +2629,11 @@ pub struct Revisao {
 }
 
 /// Título e texto da tarefa da revisora, ou None quando a conversa não cabe revisão (42.5).
+/// Quem decide o modelo é `papeis::revisores` (79.11).
 pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(String, String)> {
-    let rev = e.revisao.as_ref()?;
+    if e.revisao.is_none() && e.modelos.revisar.is_empty() {
+        return None;
+    }
     if t.revisa.is_some() {
         return None;
     }
@@ -2508,10 +2641,6 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
         return None;
     }
     if t.situacao != crate::Situacao::Feita {
-        return None;
-    }
-    let modelo = rev.modelo.trim();
-    if modelo.is_empty() || t.modelo.as_deref().map(str::trim) == Some(modelo) {
         return None;
     }
     let titulo = format!("Revisar a conversa #{}", t.id);
@@ -2789,6 +2918,22 @@ mod tests {
         let l = Loja::nova(d.path());
         l.gravar(&crate::tests::redacao()).unwrap();
         (d, l)
+    }
+
+    #[test]
+    fn segunda_gravacao_com_a_mesma_versao_da_conflito() {
+        let (_d, l) = loja();
+        l.gravar_memoria("redacao", "estilo", "primeira").unwrap();
+        let lida = l.ler_memoria("redacao", "estilo").unwrap();
+        let esperada = Esperada::Versao(versao::de(&lida));
+        l.gravar_memoria_se("redacao", "estilo", "segunda", &esperada)
+            .unwrap();
+        let r = l.gravar_memoria_se("redacao", "estilo", "terceira", &esperada);
+        assert!(matches!(r, Err(ErroEscrita::Conflito { .. })), "{r:?}");
+        assert_eq!(
+            l.ler_memoria("redacao", "estilo").as_deref(),
+            Some("segunda")
+        );
     }
 
     #[test]
@@ -3102,10 +3247,12 @@ mod tests {
         assert!(texto.contains("APROVADO"));
         assert!(texto.contains("https://github.com/a/b/pull/7"));
 
-        t.modelo = Some("claude-opus-5-5".into());
-        assert_eq!(pedido_de_revisao(&e, &t), None);
+        // Quem escreveu não revisa: sem outro modelo, não há revisor.
+        let autores = ["claude-opus-5-5".to_string()];
+        assert!(crate::papeis::revisores(&e, &autores).is_empty());
+        e.modelos.revisar = vec!["x/claude-opus-5-5".into(), "glm".into()];
+        assert_eq!(crate::papeis::revisores(&e, &autores), ["glm"]);
 
-        t.modelo = None;
         t.revisa = Some(3);
         assert_eq!(pedido_de_revisao(&e, &t), None);
 
@@ -3301,6 +3448,30 @@ mod tests {
         let cartao = cartao_de_testes(3, 5);
         assert!(validar_cartao(&cartao).is_ok());
         assert!(cartao.pergunta.contains("5 vezes"));
+    }
+
+    #[test]
+    fn a_escolha_do_cartao_de_testes_vira_memoria_menos_a_de_parar() {
+        let memoria = |pergunta: Option<&str>, opcao: usize| {
+            let n = cartao_de_testes(3, 5);
+            let mut c = serde_json::to_value(&n).unwrap();
+            c["id"] = 1.into();
+            c["criado_em"] = "2026-01-01T00:00:00Z".into();
+            c["escolha"] =
+                serde_json::json!({"opcao": opcao, "por": "ana", "em": "2026-01-01T00:00:00Z"});
+            if let Some(p) = pergunta {
+                c["pergunta"] = p.into();
+            }
+            memoria_do_cartao_de_testes(&serde_json::from_value(c).unwrap())
+        };
+        assert!(memoria(None, 1)
+            .unwrap()
+            .contains("Seguir com a suíte toda"));
+        assert!(memoria(None, 0)
+            .unwrap()
+            .contains("Só os testes que falham"));
+        assert_eq!(memoria(None, 2), None);
+        assert_eq!(memoria(Some("Qual cor usar?"), 1), None);
     }
 
     #[test]
@@ -3729,5 +3900,32 @@ mod tests {
         );
         assert_eq!(l.artefatos("redacao").len(), 1);
         assert!(l.html_do_artefato("redacao", "../redacao").is_none());
+    }
+
+    #[test]
+    fn quem_vem_depois_so_ve_a_saida_autoritativa_do_no() {
+        // F71.36
+        let (_d, l) = loja();
+        let publicar = |slug: &str, papel| {
+            l.publicar_artefato_com("redacao", slug, slug, None, "<p>x</p>", papel, Some("n1"))
+                .unwrap();
+        };
+        publicar("rascunho", PapelArtefato::Rascunho);
+        assert_eq!(l.saida_do_no("redacao", "n1"), None);
+        publicar("final", PapelArtefato::Autoritativo);
+        publicar("critica", PapelArtefato::Autocritica);
+        assert_eq!(l.saida_do_no("redacao", "n1").unwrap().slug, "final");
+        assert_eq!(l.saida_do_no("redacao", "outro"), None);
+    }
+
+    #[test]
+    fn artefato_antigo_sem_papel_le_como_autoritativo() {
+        // F71.36
+        let a: Artefato = serde_json::from_str(
+            r#"{"slug":"plano","titulo":"Plano","publicado_em":"2026-01-01T00:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(a.papel, PapelArtefato::Autoritativo);
+        assert_eq!(a.no, None);
     }
 }
