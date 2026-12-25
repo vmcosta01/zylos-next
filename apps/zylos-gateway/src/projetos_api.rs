@@ -3,7 +3,7 @@
 //! memória e resumo de quando a pessoa está fora. O núcleo fica em `zylos_empresa::projeto`.
 //!
 //! - `GET /api/v1/projetos`: os projetos do tenant, com as conversas por estado;
-//!   `POST` cria um pelo formulário ([`crate::projeto_novo`]).
+//!   `POST` cria um pelo formulário (`crate::projeto_novo`).
 //! - `GET /api/v1/projetos/:nome`: o projeto, as conversas (estado e checklist), os cartões
 //!   abertos e o índice da memória.
 //! - `GET /api/v1/projetos/:nome/chat?conversa=principal|todas|<id>`;
