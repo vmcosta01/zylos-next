@@ -19,14 +19,16 @@
 
 mod portao;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use zylos_rag::contexto;
 use zylos_rag::corte::{Corte, Receita};
-use zylos_rag::{Embeddings, Hash, Indice, OpcoesBusca, Reordenar, Variante};
+use zylos_rag::{Achado, Embeddings, Hash, Indice, OpcoesBusca, Reordenar, Variante};
+use zylos_tokens::fidelidade::palavras;
 
 fn raiz() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -88,6 +90,11 @@ struct Resultado {
     posicoes: Vec<Option<usize>>,
     /// Tokens dos 5 primeiros pedaços, em média: pedaço grande acerta mais, mas custa contexto.
     tokens_top5: f64,
+    /// F39.26: perguntas em que a evidência chegou inteira ao texto que o modelo recebe.
+    /// Menor que o acerto@5 = a resposta foi achada e se perdeu no caminho.
+    inteira: f64,
+    /// Quanto da evidência (palavras distintas) chegou, em média.
+    chegou: f64,
 }
 
 async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) -> Resultado {
@@ -141,6 +148,7 @@ async fn avaliar_corte(
     let mut tempos = Vec::new();
     let mut erros = Vec::new();
     let (mut posicoes, mut tokens) = (Vec::new(), 0);
+    let (mut inteiras, mut partes) = (0usize, 0f64);
     for (n, q) in qs.iter().enumerate() {
         let t = Instant::now();
         let r = ind.buscar("eval", &q.pergunta, 10).await.unwrap();
@@ -170,6 +178,9 @@ async fn avaliar_corte(
             .take(5)
             .map(|a| contador.contar(&a.texto))
             .sum::<usize>();
+        let (inteira, parte) = chegou(&q.trecho, &enviado(&r));
+        inteiras += usize::from(inteira);
+        partes += parte;
         match pos {
             Some(0) => {
                 a1 += 1;
@@ -207,6 +218,8 @@ async fn avaliar_corte(
         mrr_base: portao::mrr_documento(&pos_base),
         posicoes,
         tokens_top5: tokens as f64 / n,
+        inteira: inteiras as f64 / n,
+        chegou: partes / n,
     }
 }
 
@@ -239,6 +252,21 @@ fn portao_limiares(r: &Resultado) {
     );
 }
 
+/// O texto que `documentos.buscar` manda ao modelo com os 5 primeiros achados.
+fn enviado(r: &[Achado]) -> String {
+    let r = &r[..r.len().min(5)];
+    let textos: Vec<String> = r.iter().map(|a| a.texto.clone()).collect();
+    contexto::montar(r, &textos, contexto::MAX_ENVIADO).texto
+}
+
+/// F39.26: a evidência está inteira no texto enviado? E que parte das palavras dela chegou?
+fn chegou(evidencia: &str, enviado: &str) -> (bool, f64) {
+    let distintas = |t: &str| HashSet::<String>::from_iter(palavras(t));
+    let (e, v) = (distintas(evidencia), distintas(enviado));
+    let parte = e.intersection(&v).count() as f64 / e.len().max(1) as f64;
+    (normal(enviado).contains(&normal(evidencia)), parte)
+}
+
 fn relatar(r: &Resultado) -> Value {
     let v = json!({
         "modelo": r.modelo,
@@ -253,6 +281,8 @@ fn relatar(r: &Resultado) -> Value {
         "ms_por_consulta_medio": r.ms_medio,
         "ms_por_consulta_p95": r.ms_p95,
         "indexar_segundos": r.indexar_s,
+        "evidencia_inteira": r.inteira,
+        "evidencia_chegou": r.chegou,
         "erros_top5": r.erros,
     });
     let dir = raiz().join("target");
@@ -265,7 +295,7 @@ fn relatar(r: &Resultado) -> Value {
         serde_json::to_string_pretty(&v).unwrap(),
     );
     eprintln!(
-        "[avaliação RAG] {}: acerto@1 {:.1}%, acerto@5 {:.1}%, MRR@10 {:.3}, {:.1} ms/consulta (p95 {:.1}), {} pedaços indexados em {:.1} s",
+        "[avaliação RAG] {}: acerto@1 {:.1}%, acerto@5 {:.1}%, MRR@10 {:.3}, {:.1} ms/consulta (p95 {:.1}), {} pedaços indexados em {:.1} s, evidência inteira {:.1}%, chegou {:.1}%",
         r.modelo,
         r.acerto1 * 100.0,
         r.acerto5 * 100.0,
@@ -273,7 +303,9 @@ fn relatar(r: &Resultado) -> Value {
         r.ms_medio,
         r.ms_p95,
         r.pedacos,
-        r.indexar_s
+        r.indexar_s,
+        r.inteira * 100.0,
+        r.chegou * 100.0
     );
     v
 }
@@ -470,6 +502,70 @@ async fn variantes_contra_a_busca_simples() {
     }
 }
 
+/// F39.27: quanto da resposta sobrevive quando o contexto é enxugado, para cada fração de
+/// `ZYLOS_ENXUGAR`. É medição, não portão: roda à mão (`-- --ignored`) e grava
+/// `target/avaliacao-enxugar.md`.
+#[tokio::test]
+#[ignore = "medição à mão: precisa do modelo local"]
+async fn enxugar_contra_o_texto_inteiro() {
+    /// Somas de um modo: evidência inteira, 90% dela e tokens enviados.
+    #[derive(Default, Clone)]
+    struct Soma(usize, usize, usize);
+
+    let amb = |k: &str| std::env::var(k).ok();
+    let mut ind = Indice::em_memoria(zylos_rag::do_ambiente(&amb)).unwrap();
+    if let Some(r) = zylos_rag::reordenador_do_ambiente(&amb) {
+        ind = ind.com_reordenador(Arc::new(ComMemoria {
+            de: r,
+            notas: Mutex::default(),
+        }));
+    }
+    for (nome, texto) in corpus() {
+        ind.adicionar("eval", &nome, "corpus", &texto)
+            .await
+            .unwrap();
+    }
+    let pedidas = amb("ZYLOS_ENXUGAR").unwrap_or_else(|| "0.6,0.5,0.45,0.35".into());
+    let modos: Vec<Option<f64>> = std::iter::once(None)
+        .chain(pedidas.split(',').map(|f| Some(f.parse().unwrap())))
+        .collect();
+    let mut somas = vec![Soma::default(); modos.len()];
+    // Só a primeira fração paga as notas das frases; as outras usam as guardadas.
+    let mut ms = 0f64;
+    for (n, q) in perguntas().iter().enumerate() {
+        let r = ind.buscar("eval", &q.pergunta, 5).await.unwrap();
+        for (fracao, soma) in modos.iter().zip(&mut somas) {
+            let t = Instant::now();
+            let max = contexto::MAX_ENVIADO;
+            let e = contexto::para_o_modelo(&q.pergunta, &r, max, *fracao, ind.juiz()).await;
+            ms += t.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(e.fator.is_some(), fracao.is_some(), "enxugar falhou");
+            let (inteira, parte) = chegou(&q.trecho, &e.texto);
+            soma.0 += usize::from(inteira);
+            soma.1 += usize::from(parte >= 0.9);
+            soma.2 += zylos_tokens::estimar(&e.texto);
+        }
+        if (n + 1) % 50 != 0 {
+            continue;
+        }
+        // Regrava a cada 50: o processo pode ser cortado no meio.
+        let feitas = (n + 1) as f64;
+        let mut md = format!("{feitas} perguntas; enxugar em todas as frações custou {:.0} ms por pergunta.\n\n| Texto enviado | evidência inteira | 90% dela | tokens (média) | quantas vezes menor |\n|---|---|---|---|---|\n", ms / feitas);
+        for (fracao, s) in modos.iter().zip(&somas) {
+            md.push_str(&format!(
+                "| {} | {:.1}% | {:.1}% | {:.0} | {:.2} |\n",
+                fracao.map_or("inteiro".into(), |f| format!("enxugado a {f}")),
+                s.0 as f64 * 100.0 / feitas,
+                s.1 as f64 * 100.0 / feitas,
+                s.2 as f64 / feitas,
+                somas[0].2 as f64 / s.2 as f64,
+            ));
+        }
+        eprintln!("{md}");
+        std::fs::write(raiz().join("target/avaliacao-enxugar.md"), md).unwrap();
+    }
+}
+
 #[cfg(feature = "local")]
 #[tokio::test]
 async fn modelo_local_acerta_85_por_cento_no_top_5() {
@@ -495,9 +591,9 @@ async fn modelo_local_acerta_85_por_cento_no_top_5() {
             "# Avaliação da busca (F22.6)\n\n\
              Gerado por `ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-rag --test avaliacao` com o modelo em `ZYLOS_MODELOS_DIR`.\n\n\
              200 perguntas em português sobre {} documentos do zylos ({} pedaços). Acerto = o trecho anotado está num dos 5 primeiros pedaços.\n\n\
-             | Embeddings | acerto@1 | acerto@5 | MRR@10 | ms/consulta (média) | ms/consulta (p95) |\n|---|---|---|---|---|---|\n\
-             | `{}` (padrão) | {:.1}% | **{:.1}%** | {:.3} | {:.1} | {:.1} |\n\
-             | `{}` (sem modelo) | {:.1}% | {:.1}% | {:.3} | {:.1} | {:.1} |\n\n\
+             | Embeddings | acerto@1 | acerto@5 | MRR@10 | ms/consulta (média) | ms/consulta (p95) | evidência inteira no texto enviado | quanto da evidência chegou |\n|---|---|---|---|---|---|---|---|\n\
+             | `{}` (padrão) | {:.1}% | **{:.1}%** | {:.3} | {:.1} | {:.1} | {:.1}% | {:.1}% |\n\
+             | `{}` (sem modelo) | {:.1}% | {:.1}% | {:.3} | {:.1} | {:.1} | {:.1}% | {:.1}% |\n\n\
              Meta do plano: ≥ 85% no top 5 com o modelo local.\n\nPerguntas que ficaram fora do top 5 com o modelo local: {}.\n",
             corpus().len(),
             r.pedacos,
@@ -507,12 +603,16 @@ async fn modelo_local_acerta_85_por_cento_no_top_5() {
             r.mrr10,
             r.ms_medio,
             r.ms_p95,
+            r.inteira * 100.0,
+            r.chegou * 100.0,
             base.modelo,
             base.acerto1 * 100.0,
             base.acerto5 * 100.0,
             base.mrr10,
             base.ms_medio,
             base.ms_p95,
+            base.inteira * 100.0,
+            base.chegou * 100.0,
             r.erros
                 .iter()
                 .map(|e| e["id"].to_string())

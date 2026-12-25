@@ -140,7 +140,7 @@ Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. A poda
 | C5 | Só as 3 últimas imagens da conversa vão ao modelo | `crates/zylos-agente/src/imagens_pedido.rs` |
 | F39.17 | Estimador de relevância escolhe quais resultados antigos saem primeiro do contexto | `crates/zylos-agente/src/estimador.rs` |
 | F39.18 | O texto compactado fica guardado inteiro; dá para recuperar uma faixa ou buscar nele | `crates/zylos-agente/src/arquivo_contexto.rs` e `crates/zylos-agente/src/busca_contexto.rs` |
-| F39.24 | Mede quanto do conteúdo original sobreviveu ao resumo | `crates/zylos-agente/src/fidelidade.rs` |
+| F39.24 | Mede quanto do conteúdo original sobreviveu ao resumo | `crates/zylos-tokens/src/fidelidade.rs` |
 | F39.25 | Resumo que perdeu demais ganha uma segunda tentativa mais literal; se inventar, é recusado | `crates/zylos-agente/src/lib.rs` |
 | 25.2 | Eficiência de tokens: tokens por tarefa ≤ LangGraph | `crates/zylos-agente/src/economia.rs` |
 | 35.8 | Contexto em 3 camadas: poda de resultados, gravar na memória e só então compactar | PR merged no master |

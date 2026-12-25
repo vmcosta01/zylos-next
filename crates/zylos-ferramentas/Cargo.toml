@@ -19,6 +19,7 @@ zylos-a2a = { workspace = true }
 uuid = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-prs = { workspace = true }
+zylos-fatos = { workspace = true }
 zylos-grafo-codigo = { workspace = true }
 zylos-planilha = { workspace = true }
 zylos-assinatura = { workspace = true }
