@@ -64,6 +64,8 @@ pub static CANAL: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::n
 /// Ações que mexem na máquina: uma por vez, e contam na trava de repetição.
 const MEXEM: &[&str] = &[
     "clicar",
+    "rolar",
+    "arrastar",
     "digitar",
     "tecla",
     "focar_janela",
@@ -184,6 +186,8 @@ pub struct Controle {
     sessoes: Mutex<HashMap<String, Sessao>>,
     /// Até quando o Esc é do próprio agente (`computador.tecla` com esc), não da pessoa.
     injetando_ate: Mutex<Option<Instant>>,
+    /// Até quando o mouse é do arrastar do agente, não da pessoa.
+    mouse_injetado_ate: Mutex<Option<Instant>>,
     /// Onde o agente deixou o cursor no último clique.
     mouse_do_agente: Mutex<Option<(i32, i32)>>,
     /// Quando a pessoa mexeu no mouse por último (o agente pausa por [`PAUSA_MOUSE`]).
@@ -302,6 +306,7 @@ impl Controle {
             avisos,
             sessoes: Mutex::new(HashMap::new()),
             injetando_ate: Mutex::new(None),
+            mouse_injetado_ate: Mutex::new(None),
             mouse_do_agente: Mutex::new(None),
             pessoa_mexeu_em: Mutex::new(None),
             barra_visivel: Mutex::new(false),
@@ -334,6 +339,11 @@ impl Controle {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .is_some_and(|ate| Instant::now() < ate)
+            || self
+                .mouse_injetado_ate
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some_and(|ate| Instant::now() < ate)
         {
             return;
         }
@@ -489,16 +499,18 @@ impl Controle {
         }
     }
 
-    /// Confere, logo antes de agir, que a pessoa não parou a execução (Esc) nem pegou o
-    /// mouse ou o teclado enquanto o alvo estava na tela.
-    fn ainda_liberado(&self, execucao: &str) -> Result<(), Recusa> {
-        let parada = self
-            .sessoes
+    fn parou(&self, execucao: &str) -> bool {
+        self.sessoes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(execucao)
-            .is_some_and(|x| x.parada);
-        if parada {
+            .is_some_and(|x| x.parada)
+    }
+
+    /// Confere, logo antes de agir, que a pessoa não parou a execução (Esc) nem pegou o
+    /// mouse ou o teclado enquanto o alvo estava na tela.
+    fn ainda_liberado(&self, execucao: &str) -> Result<(), Recusa> {
+        if self.parou(execucao) {
             return Err(Recusa::negada(
                 "a pessoa parou o controle do computador (Esc) nesta execução",
             ));
@@ -1053,6 +1065,32 @@ impl Controle {
 
     /// Última conferência, colada no evento (76.3): a janela é a mesma, no mesmo lugar, e
     /// nada passou por cima do ponto (ou o foco segue nela); a pessoa não parou; há prazo.
+    /// Decide o ponto do pedido: elemento ou par {x, y} da imagem. O rótulo diz onde foi.
+    fn ponto_do_pedido(
+        &self,
+        execucao: &str,
+        a: &Value,
+        js: &[Janela],
+    ) -> Result<(i32, i32, String), Recusa> {
+        if let Some(token) = a["elemento"].as_str() {
+            if a.get("x").is_some() || a.get("y").is_some() {
+                return Err(Recusa::invalida("use x e y ou elemento, não os dois"));
+            }
+            return self.ponto_do_elemento(execucao, token, js);
+        }
+        self.conferir_tela(execucao)?;
+        self.ponto_da_imagem(a)
+    }
+
+    /// Par {x, y} da imagem vira ponto da tela. Sem conferir a tela: fica em `ponto_do_pedido`.
+    fn ponto_da_imagem(&self, v: &Value) -> Result<(i32, i32, String), Recusa> {
+        let x = v["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
+        let y = v["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
+        let (largura, origem) = self.maquina.geometria().map_err(Recusa::falhou)?;
+        let (tx, ty) = regras::ponto_na_tela(x, y, largura, origem);
+        Ok((tx, ty, format!("({x},{y})")))
+    }
+
     fn conferir_ao_vivo(
         &self,
         p: &Pedido,
@@ -1262,19 +1300,7 @@ impl Controle {
             "clicar" => {
                 self.sem_pessoa_no_teclado()?;
                 self.conferir_pedido(&p.execucao, a)?;
-                let (tx, ty, onde) = if let Some(token) = a["elemento"].as_str() {
-                    if a.get("x").is_some() || a.get("y").is_some() {
-                        return Err(Recusa::invalida("use x e y ou elemento, não os dois"));
-                    }
-                    self.ponto_do_elemento(&p.execucao, token, &js)?
-                } else {
-                    self.conferir_tela(&p.execucao)?;
-                    let x = a["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
-                    let y = a["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
-                    let (largura, origem) = m.geometria().map_err(Recusa::falhou)?;
-                    let (tx, ty) = regras::ponto_na_tela(x, y, largura, origem);
-                    (tx, ty, format!("({x},{y})"))
-                };
+                let (tx, ty, onde) = self.ponto_do_pedido(&p.execucao, a, &js)?;
                 let alvo = regras::janela_no_ponto(&js, tx, ty).ok_or_else(|| {
                     Recusa::negada(format!("não há janela em {onde}; capture a tela de novo"))
                 })?;
@@ -1318,6 +1344,134 @@ impl Controle {
                     p,
                     passo,
                     format!("Cliquei em {onde} em \"{}\".", alvo.titulo),
+                    antes.as_ref().map(|t| &t.imagem),
+                    &vista,
+                    prazo,
+                )
+            }
+            "rolar" => {
+                // Direção e quantidade antes de tudo: erro de forma não mexe em nada.
+                let direcao = a["direcao"].as_str().unwrap_or("");
+                let (vertical, horizontal) = match direcao {
+                    "baixo" => (1, 0),
+                    "cima" => (-1, 0),
+                    "direita" => (0, 1),
+                    "esquerda" => (0, -1),
+                    _ => {
+                        return Err(Recusa::invalida(
+                            "direcao deve ser cima, baixo, esquerda ou direita",
+                        ))
+                    }
+                };
+                let quantidade = match a.get("quantidade") {
+                    None => 3,
+                    Some(v) => v
+                        .as_i64()
+                        .and_then(|q| i32::try_from(q).ok())
+                        .filter(|q| (1..=20).contains(q))
+                        .ok_or_else(|| Recusa::invalida("quantidade deve ser de 1 a 20"))?,
+                };
+                self.sem_pessoa_no_teclado()?;
+                self.conferir_pedido(&p.execucao, a)?;
+                let (tx, ty, onde) = self.ponto_do_pedido(&p.execucao, a, &js)?;
+                let alvo = regras::janela_no_ponto(&js, tx, ty).ok_or_else(|| {
+                    Recusa::negada(format!("não há janela em {onde}; capture a tela de novo"))
+                })?;
+                regras
+                    .alvo(&p.bot, alvo, self.meu_pid)
+                    .map_err(Recusa::negada)?;
+                self.conferir_janela_vista(&p.execucao, alvo, Some((tx, ty)))?;
+                let antes = m.tela().ok();
+                let mostrado = AlvoNaTela(self.avisos.as_ref());
+                self.avisos
+                    .mostrar_alvo(tx, ty, &format!("rolar em \"{}\"", alvo.titulo));
+                std::thread::sleep(Duration::from_millis(250));
+                self.conferir_ao_vivo(p, alvo, Some((tx, ty)), prazo)?;
+                *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(800));
+                let inicio = Instant::now();
+                let rolou = self.enviar_entrada(p, "rolar", || {
+                    m.rolar(tx, ty, vertical * quantidade, horizontal * quantidade)
+                });
+                self.medir("rolar", inicio);
+                drop(mostrado);
+                rolou?;
+                *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(300));
+                *self
+                    .mouse_do_agente
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some((tx, ty));
+                std::thread::sleep(Duration::from_millis(400));
+                self.depois(
+                    p,
+                    passo,
+                    format!("Rolei para {direcao} em \"{}\".", alvo.titulo),
+                    antes.as_ref().map(|t| &t.imagem),
+                    &vista,
+                    prazo,
+                )
+            }
+            "arrastar" => {
+                self.sem_pessoa_no_teclado()?;
+                self.conferir_pedido(&p.execucao, a)?;
+                self.conferir_tela(&p.execucao)?;
+                let (dx, dy, de) = self.ponto_da_imagem(&a["de"])?;
+                let (ax, ay, ate) = self.ponto_da_imagem(&a["ate"])?;
+                let conferir_ponta = |x: i32, y: i32, onde: &str| -> Result<&Janela, Recusa> {
+                    let alvo = regras::janela_no_ponto(&js, x, y).ok_or_else(|| {
+                        Recusa::negada(format!("não há janela em {onde}; capture a tela de novo"))
+                    })?;
+                    regras
+                        .alvo(&p.bot, alvo, self.meu_pid)
+                        .map_err(Recusa::negada)?;
+                    self.conferir_janela_vista(&p.execucao, alvo, Some((x, y)))?;
+                    Ok(alvo)
+                };
+                let origem = conferir_ponta(dx, dy, &de)?;
+                let destino = conferir_ponta(ax, ay, &ate)?;
+                let antes = m.tela().ok();
+                let mostrado = AlvoNaTela(self.avisos.as_ref());
+                self.avisos.mostrar_alvo(
+                    dx,
+                    dy,
+                    &format!(
+                        "arrastar de \"{}\" para \"{}\"",
+                        origem.titulo, destino.titulo
+                    ),
+                );
+                std::thread::sleep(Duration::from_millis(250));
+                self.conferir_ao_vivo(p, origem, Some((dx, dy)), prazo)?;
+                self.conferir_ao_vivo(p, destino, Some((ax, ay)), prazo)?;
+                // Só o mouse conta como do agente: o Esc da pessoa vale no meio do gesto.
+                *self
+                    .mouse_injetado_ate
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_secs(2));
+                let inicio = Instant::now();
+                let arrastou = self.enviar_entrada(p, "arrastar", || {
+                    m.arrastar((dx, dy), (ax, ay), &|| {
+                        !self.parou(&p.execucao) && no_prazo(prazo).is_ok()
+                    })
+                });
+                self.medir("arrastar", inicio);
+                drop(mostrado);
+                *self
+                    .mouse_injetado_ate
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(300));
+                arrastou?;
+                *self
+                    .mouse_do_agente
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some((ax, ay));
+                std::thread::sleep(Duration::from_millis(400));
+                self.depois(
+                    p,
+                    passo,
+                    format!("Arrastei de {de} para {ate}."),
                     antes.as_ref().map(|t| &t.imagem),
                     &vista,
                     prazo,
@@ -2129,6 +2283,8 @@ mod tests {
         /// Área de transferência: o texto, a seleção que o Ctrl+C copia e o contador.
         area: Mutex<Option<String>>,
         area_com_imagem: std::sync::atomic::AtomicBool,
+        /// O que acontece no meio do gesto de arrastar.
+        no_arrastar: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         selecao: Mutex<Option<String>>,
         area_numero: std::sync::atomic::AtomicU64,
         /// O que foi colado, para saber o que estava na área na hora do Ctrl+V.
@@ -2216,6 +2372,37 @@ mod tests {
                     estado,
                 })
             })
+        }
+        fn rolar(&self, x: i32, y: i32, v: i32, h: i32) -> Result<(), FalhaEntrada> {
+            self.feitos
+                .lock()
+                .unwrap()
+                .push(format!("rolar {x},{y} {v},{h}"));
+            self.falha.lock().unwrap().take().map_or(Ok(()), |estado| {
+                Err(FalhaEntrada {
+                    erro: "falha de teste".into(),
+                    estado,
+                })
+            })
+        }
+        fn arrastar(
+            &self,
+            de: (i32, i32),
+            ate: (i32, i32),
+            seguir: &dyn Fn() -> bool,
+        ) -> Result<(), FalhaEntrada> {
+            self.feitos
+                .lock()
+                .unwrap()
+                .push(format!("arrastar {},{} {},{}", de.0, de.1, ate.0, ate.1));
+            if let Some(f) = self.no_arrastar.lock().unwrap().take() {
+                f();
+            }
+            if seguir() {
+                Ok(())
+            } else {
+                Err(FalhaEntrada::incerto("parou"))
+            }
         }
         fn digitar(&self, t: &str) -> Result<(), FalhaEntrada> {
             self.feitos.lock().unwrap().push(format!("digitar {t}"));
@@ -2999,6 +3186,87 @@ mod tests {
             .unwrap_err();
         assert!(e.negada && e.erro.contains("chrome"), "{e:?}");
         assert_eq!(m.feitos.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn rolar_usa_padrao_e_sinal_da_direcao() {
+        let (c, m, _, _d) = montar(false, true);
+        c.atender(
+            Some(&aut(&c)),
+            pedido("rolar", json!({"x": 100, "y": 100, "direcao": "baixo"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m.feitos.lock().unwrap()[0], "rolar 102,102 3,0");
+        c.atender(
+            Some(&aut(&c)),
+            pedido(
+                "rolar",
+                json!({"x": 100, "y": 100, "direcao": "cima", "quantidade": 2}),
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m.feitos.lock().unwrap()[1], "rolar 102,102 -2,0");
+    }
+
+    #[tokio::test]
+    async fn rolar_recusa_quantidade_e_direcao_erradas() {
+        let (c, m, _, _d) = montar(false, true);
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido(
+                    "rolar",
+                    json!({"x": 100, "y": 100, "direcao": "baixo", "quantidade": 21}),
+                ),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("quantidade"), "{e:?}");
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("rolar", json!({"x": 100, "y": 100, "direcao": "lateral"})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("direcao"), "{e:?}");
+        assert!(m.feitos.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn arrastar_so_entre_janelas_liberadas() {
+        let (c, m, _, _d) = montar(false, true);
+        let fora = json!({"de": {"x": 100, "y": 100}, "ate": {"x": 1000, "y": 100}});
+        let e = c
+            .atender(Some(&aut(&c)), pedido("arrastar", fora))
+            .await
+            .unwrap_err();
+        assert!(e.negada, "{e:?}");
+        assert!(m.feitos.lock().unwrap().is_empty());
+        let dentro = json!({"de": {"x": 100, "y": 100}, "ate": {"x": 200, "y": 200}});
+        c.atender(Some(&aut(&c)), pedido("arrastar", dentro))
+            .await
+            .unwrap();
+        assert_eq!(m.feitos.lock().unwrap()[0], "arrastar 102,102 204,204");
+    }
+
+    /// O Esc da pessoa no meio do gesto para e solta o botão.
+    #[tokio::test]
+    async fn esc_no_meio_do_arrastar_para() {
+        let (c, m, _, _d) = montar(false, true);
+        let esc = c.clone();
+        *m.no_arrastar.lock().unwrap() = Some(Box::new(move || {
+            assert_eq!(esc.parar_tudo("esc"), ["exec-1"]);
+        }));
+        let gesto = json!({"de": {"x": 100, "y": 100}, "ate": {"x": 200, "y": 200}});
+        let e = c
+            .atender(Some(&aut(&c)), pedido("arrastar", gesto))
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("INCERTO"), "{e:?}");
+        assert!(m.feitos.lock().unwrap().contains(&"soltar".to_string()));
     }
 
     #[tokio::test]

@@ -52,6 +52,13 @@ pub trait Maquina: Send + Sync {
     /// Largura e origem da área de trabalho inteira, sem capturar.
     fn geometria(&self) -> Result<(u32, (i32, i32)), String>;
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), FalhaEntrada>;
+    fn rolar(&self, x: i32, y: i32, vertical: i32, horizontal: i32) -> Result<(), FalhaEntrada>;
+    fn arrastar(
+        &self,
+        de: (i32, i32),
+        ate: (i32, i32),
+        seguir: &dyn Fn() -> bool,
+    ) -> Result<(), FalhaEntrada>;
     fn digitar(&self, texto: &str) -> Result<(), FalhaEntrada>;
     fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), FalhaEntrada>;
     fn focar(&self, janela: &Janela) -> Result<(), String>;
@@ -269,19 +276,68 @@ impl Maquina for Real {
             Botao::Meio => Button::Middle,
         };
         self.com_enigo(|e| {
-            // No Windows o enigo mapeia a posição absoluta só no monitor principal; o
-            // SetCursorPos aceita a área de trabalho virtual inteira (outros monitores).
-            #[cfg(windows)]
-            sistema::mover_mouse(x, y)?;
-            #[cfg(not(windows))]
-            e.move_mouse(x, y, enigo::Coordinate::Abs)
-                .map_err(|e| e.to_string())?;
+            mover(e, x, y)?;
             // Daqui em diante o botão pode ter saído mesmo com erro.
             for _ in 0..if duplo { 2 } else { 1 } {
                 e.button(b, Direction::Click)
                     .map_err(|e| FalhaEntrada::incerto(e.to_string()))?;
             }
             Ok(())
+        })
+    }
+
+    fn rolar(&self, x: i32, y: i32, vertical: i32, horizontal: i32) -> Result<(), FalhaEntrada> {
+        use enigo::Mouse;
+        self.com_enigo(|e| {
+            mover(e, x, y)?;
+            if vertical != 0 {
+                e.scroll(vertical, enigo::Axis::Vertical)
+                    .map_err(|e| FalhaEntrada::incerto(e.to_string()))?;
+            }
+            if horizontal != 0 {
+                e.scroll(horizontal, enigo::Axis::Horizontal)
+                    .map_err(|e| FalhaEntrada::incerto(e.to_string()))?;
+            }
+            Ok(())
+        })
+    }
+
+    fn arrastar(
+        &self,
+        de: (i32, i32),
+        ate: (i32, i32),
+        seguir: &dyn Fn() -> bool,
+    ) -> Result<(), FalhaEntrada> {
+        use enigo::{Button, Direction, Mouse};
+        use std::time::Duration;
+        self.com_enigo(|e| {
+            mover(e, de.0, de.1)?;
+            if !seguir() {
+                return Err("o arrastar parou antes de começar".to_string().into());
+            }
+            // O botão é sempre solto depois da tentativa de apertar, e daqui em diante toda
+            // falha é incerta.
+            let resultado = (|| -> Result<(), FalhaEntrada> {
+                e.button(Button::Left, Direction::Press)
+                    .map_err(|e| FalhaEntrada::incerto(e.to_string()))?;
+                std::thread::sleep(Duration::from_millis(60));
+                for (x, y) in caminho(de, ate) {
+                    if !seguir() {
+                        return Err(FalhaEntrada::incerto("o arrastar parou no meio"));
+                    }
+                    mover(e, x, y).map_err(FalhaEntrada::incerto)?;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                if !seguir() {
+                    return Err(FalhaEntrada::incerto("o arrastar parou no meio"));
+                }
+                std::thread::sleep(Duration::from_millis(60));
+                Ok(())
+            })();
+            let solto = e
+                .button(Button::Left, Direction::Release)
+                .map_err(|e| FalhaEntrada::incerto(e.to_string()));
+            resultado.and(solto)
         })
     }
 
@@ -907,6 +963,31 @@ mod sistema {
     }
 }
 
+/// Põe o mouse no ponto. No Windows o enigo mapeia a posição absoluta só no monitor
+/// principal; o `SetCursorPos` aceita a área de trabalho virtual inteira.
+fn mover(e: &mut enigo::Enigo, x: i32, y: i32) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let _ = e;
+        sistema::mover_mouse(x, y)
+    }
+    #[cfg(not(windows))]
+    enigo::Mouse::move_mouse(e, x, y, enigo::Coordinate::Abs).map_err(|e| e.to_string())
+}
+
+/// Os 20 pontos do caminho reto de `de` até `ate`, terminando exatamente em `ate`.
+fn caminho(de: (i32, i32), ate: (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+    let dx = ate.0 as i64 - de.0 as i64;
+    let dy = ate.1 as i64 - de.1 as i64;
+    (1..=20).map(move |passo| {
+        let p = passo as i64;
+        (
+            (de.0 as i64 + dx * p / 20) as i32,
+            (de.1 as i64 + dy * p / 20) as i32,
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -922,6 +1003,14 @@ mod tests {
         assert!(combinacao_proibida("delete", &v(&["ctrl", "alt"])).is_some());
         assert!(combinacao_proibida("s", &v(&["ctrl"])).is_none());
         assert!(combinacao_proibida("enter", &[]).is_none());
+    }
+
+    #[test]
+    fn caminho_termina_em_ate_com_20_pontos() {
+        let pontos: Vec<_> = caminho((-10, -5), (30, 15)).collect();
+        assert_eq!(pontos.len(), 20);
+        assert_eq!(*pontos.last().unwrap(), (30, 15));
+        assert_eq!(pontos[0], (-8, -4));
     }
 
     #[test]

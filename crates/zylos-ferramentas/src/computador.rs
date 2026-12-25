@@ -269,6 +269,19 @@ const ACOES: &[(&str, &str, Efeito)] = &[
         Efeito::EscritaLocal,
     ),
     (
+        "rolar",
+        "Rola a janela no ponto (x, y) do último print ou no \"elemento\" de \
+         computador.ler_elementos. \"direcao\" é cima, baixo, esquerda ou direita; \
+         \"quantidade\" é o número de passos da roda (1 a 20, padrão 3). Devolve um print.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "arrastar",
+        "Arrasta com o botão esquerdo de \"de\" para \"ate\", nas coordenadas do último print. \
+         As duas pontas precisam estar em janelas liberadas. Devolve um print depois.",
+        Efeito::EscritaLocal,
+    ),
+    (
         "digitar",
         "Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois.",
         Efeito::EscritaLocal,
@@ -499,6 +512,48 @@ fn esquema(acao: &str) -> Value {
                 "intencao": intencao
             },
             "required": ["espera", "intencao"],
+            "additionalProperties": false
+        }),
+        "rolar" => json!({
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "minimum": 0},
+                "y": {"type": "integer", "minimum": 0},
+                "elemento": {"type": "string", "maxLength": 40},
+                "direcao": {"type": "string", "enum": ["cima", "baixo", "esquerda", "direita"]},
+                "quantidade": {"type": "integer", "minimum": 1, "maximum": 20},
+                "print": {"type": "integer", "minimum": 1},
+                "espera": espera
+            },
+            "required": ["direcao"],
+            "additionalProperties": false
+        }),
+        "arrastar" => json!({
+            "type": "object",
+            "properties": {
+                "de": {
+                    "type": "object",
+                    "properties": {
+                        "x": {"type": "integer", "minimum": 0},
+                        "y": {"type": "integer", "minimum": 0}
+                    },
+                    "required": ["x", "y"],
+                    "additionalProperties": false
+                },
+                "ate": {
+                    "type": "object",
+                    "properties": {
+                        "x": {"type": "integer", "minimum": 0},
+                        "y": {"type": "integer", "minimum": 0}
+                    },
+                    "required": ["x", "y"],
+                    "additionalProperties": false
+                },
+                "print": {"type": "integer", "minimum": 1},
+                "espera": espera,
+                "intencao": intencao
+            },
+            "required": ["de", "ate", "espera", "intencao"],
             "additionalProperties": false
         }),
         "ler_elementos" => json!({
@@ -923,6 +978,15 @@ mod tests {
                 p.assinatura(&json!({"x": 300, "y": 9, "intencao": "pagar"}))
             );
         }
+    }
+
+    #[test]
+    fn rolar_pede_so_a_direcao_e_arrastar_as_duas_pontas() {
+        assert_eq!(esquema("rolar")["required"], json!(["direcao"]));
+        assert_eq!(
+            esquema("arrastar")["required"],
+            json!(["de", "ate", "espera", "intencao"])
+        );
     }
 
     /// 88.4: arquivo, site e programa não herdam o sim dado para outro.
