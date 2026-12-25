@@ -27,13 +27,13 @@ São antigos, e não achei o ato que os fixa. Por isso os limites ficam numa con
 - **Assinatura pelo zylos.** O Victor escolheu, em 25/12/2026, que o zylos assine e envie com o sim dele para cada petição (86.8). O ato continua sendo do advogado, que responde por ele (Resolução CNJ 185, arts. 4º e 4º-B), e não achei norma que autorize nem que proíba. Por isso o sim é por petição, vale só para os arquivos conferidos e fica registrado com o recibo.
 - **Resposta a intimação.** No PJe da Justiça do Trabalho, a opção "Responder" vem marcada e fecha o expediente quando se assina. Pode haver algo parecido no TJES. O zylos avisa e deixa essa escolha com a pessoa.
 
-## Se a extensão do navegador (F87) for aprovada
+## Com a extensão do navegador (F87), aprovada em 25/12/2026
 
 - **Não mudam:** 86.1 a 86.5. Podem começar já.
-- **Mudam o 86.6 e o 86.8:** o preenchimento e a assinatura com o sim aconteceriam no navegador que a pessoa já usa, sem a janela própria e sem apagar a sessão. As travas continuam iguais, e a extensão só agiria na tela de juntar petição.
+- **Mudam o 86.6 e o 86.8:** o preenchimento e a assinatura com o sim acontecem no navegador que a pessoa já usa, sem a janela própria e sem apagar a sessão. As travas continuam iguais, e a extensão só age na tela de juntar petição.
 - **O 86.7 é aproveitado:** o PJe simulado serve para testar os dois caminhos.
 
-Por isso a etapa 2 só começa depois da decisão sobre a F87, para não construir a mesma coisa duas vezes.
+Por isso a etapa 2 espera a etapa 1 da F87, para não construir a mesma coisa duas vezes. O PJe simulado do 86.7 pode vir antes.
 
 ## O que fica fora
 
