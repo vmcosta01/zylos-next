@@ -127,3 +127,38 @@ fn drift_ve_quando_o_original_muda() {
     let d = zylos_assimilator::record::drift(&mudado, &rec).unwrap();
     assert!(!d.is_empty());
 }
+
+/// 75.17: teste gravado não prova o que exige o app rodando.
+#[test]
+fn livro_de_provas_segura_o_porte_ate_ter_a_prova_certa() {
+    use zylos_assimilator::{Evidencia, Livro, NivelProva};
+
+    let rec = zylos_assimilator::selftest::gravacao_de_referencia();
+    let mut livro = Livro::default();
+    livro.exigir("abre no app", NivelProva::AppRodando);
+    let com = |livro: &Livro| GateOpts {
+        livro: Some(livro.clone()),
+        ..Default::default()
+    };
+
+    let g = gate(&rec, &referencia, &com(&livro));
+    assert_eq!(g.resumo(), "recusado: forca_da_prova");
+    let depois = g.livro.unwrap();
+    assert_eq!(depois.pendentes(), ["abre no app"]);
+    assert_eq!(depois.resumo(), "5 provados, 0 refutados, 1 incertos");
+
+    livro
+        .anotar(
+            "abre no app",
+            Evidencia {
+                nivel: NivelProva::AppRodando,
+                favoravel: true,
+                fonte: "rodada no app".into(),
+                porte: Some("a".repeat(64)),
+            },
+        )
+        .unwrap();
+    assert!(gate(&rec, &referencia, &com(&livro)).aprovado());
+    livro.so_do_porte(&"b".repeat(64));
+    assert!(!gate(&rec, &referencia, &com(&livro)).aprovado());
+}
