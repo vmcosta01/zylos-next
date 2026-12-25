@@ -344,7 +344,10 @@ async fn modelo_que_nao_enxerga_recebe_o_aviso() {
     assert_eq!(corpos.len(), 3, "a imagem recusada é refeita sem ela");
     let texto = corpos[2].to_string();
     assert!(!texto.contains("image_url"));
-    assert!(texto.contains("imagem que você não consegue ver"), "{texto}");
+    assert!(
+        texto.contains("imagem que você não consegue ver"),
+        "{texto}"
+    );
 }
 
 fn pedido() -> PedidoExecucao {

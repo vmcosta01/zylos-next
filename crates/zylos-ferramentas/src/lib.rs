@@ -1056,7 +1056,12 @@ impl Registro {
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
-        validar_chamada(nome, &e.validador, &e.ferramenta.perfil().esquema, argumentos)
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            argumentos,
+        )
     }
 
     /// Valida, executa com tempo-limite e respeita o cancelamento.
@@ -1071,7 +1076,12 @@ impl Registro {
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
         booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
-        validar_chamada(nome, &e.validador, &e.ferramenta.perfil().esquema, &argumentos)?;
+        validar_chamada(
+            nome,
+            &e.validador,
+            &e.ferramenta.perfil().esquema,
+            &argumentos,
+        )?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
         }
