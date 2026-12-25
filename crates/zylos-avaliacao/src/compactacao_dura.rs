@@ -535,8 +535,12 @@ mod testes {
         let juntos = format!("{um}{dois}");
         assert!(regs.iter().all(|r| juntos.matches(&r.valor).count() == 1));
         assert!(um.contains("registro r149: ") && dois.contains("registro r150: "));
-        assert!(relato.parte1.iter().all(|f| um.contains(f)));
-        assert!(relato.parte2.iter().all(|f| dois.contains(f)));
+        for (parte, frases) in [(&um, &relato.parte1), (&dois, &relato.parte2)] {
+            for frase in frases {
+                assert!(parte.contains(frase), "{frase}");
+                assert_eq!(juntos.matches(frase).count(), 1, "{frase}");
+            }
+        }
     }
 
     #[test]

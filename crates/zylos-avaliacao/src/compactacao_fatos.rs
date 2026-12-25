@@ -598,10 +598,17 @@ mod testes {
             assert_eq!(mudaram, 2);
 
             for p in r.perguntas(Tipo::Prosa) {
-                let certas = frases
-                    .iter()
-                    .filter(|f| nota(f, &p.gabarito) == Nota::Certa);
-                assert!(certas.count() >= 1, "{}", p.texto);
+                // O que a pergunta traz do fato: o nome da pessoa ou o objeto levado.
+                let assunto = p
+                    .texto
+                    .trim_start_matches("Por que ")
+                    .trim_start_matches("Quem foi ao cartório levar ")
+                    .trim_start_matches("Em que dia da semana o vizinho viajou, segundo ")
+                    .trim_end_matches(" faltou à reunião?")
+                    .trim_end_matches("? Responda com nome e sobrenome.")
+                    .trim_end_matches('?');
+                let escrita = achar(assunto).expect("fato escrito");
+                assert_eq!(nota(escrita, &p.gabarito), Nota::Certa, "{escrita}");
             }
         }
     }
