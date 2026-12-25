@@ -75,3 +75,4 @@ apps/zylos-gateway/src/terminais_api.rs  # F32.13: repassa /api/v1/terminais só
 crates/zylos-bancada/src/medicao.rs  # F68.1: bancada manda só as 36 tarefas sintéticas do corpus dourado ao modelo que está sendo medido (em geral llama-server local); nenhum dado da pessoa.
 crates/zylos-bancada/src/bin/zylos-bancada.rs  # F68.1: só monta o cliente HTTP da medição acima; nenhum dado da pessoa sai.
 crates/zylos-ferramentas/src/servico.rs  # F80.5: só abre e fecha uma conexão em 127.0.0.1 para saber se o serviço do bot subiu; não manda nada.
+crates/zylos-bancos-locais/src/servidores.rs  # F73.9: só lê o servidor de banco do programa da própria pessoa, no endereço que ela autorizou; não envia dados a nenhum serviço de fora.

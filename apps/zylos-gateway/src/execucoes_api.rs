@@ -4909,7 +4909,8 @@ fn publica(e: &Execucao) -> Value {
             }
         }
     }
-    v
+    // A pessoa vê o dado, não a etiqueta que o esconde do provedor (F73.6).
+    zylos_egress::pessoal::revelar_json(&v)
 }
 
 fn resumo(e: &Execucao) -> Value {
