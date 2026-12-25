@@ -302,6 +302,12 @@ mod testes {
 mod teste_conteiner {
     use super::*;
 
+    /// O alvo `i` do host com o nome que ele tem dentro do contêiner Linux.
+    fn do_host(alvos: &Alvos, i: usize) -> PathBuf {
+        let p = alvos.tentativas[i].1.to_string_lossy();
+        PathBuf::from(no_linux(&p).expect("caminho absoluto"))
+    }
+
     #[test]
     fn traduz_os_tres_alvos_para_o_contêiner() {
         let pai = tempfile::tempdir().unwrap();
@@ -311,8 +317,9 @@ mod teste_conteiner {
         let no = alvos.no_codigo.clone().expect("caminhos do contêiner");
         // Três traduzidos + os dois absolutos do host que mudaram (o primeiro já é igual).
         assert_eq!(no.len(), 5);
-        // O primeiro é um tempdir do host e não começa com a pasta nem com o pai: fica igual.
-        assert_eq!(no[0], alvos.tentativas[0].1);
+        // O primeiro é um tempdir do host, fora da pasta e do pai: o mesmo arquivo, com o nome
+        // que o Linux dá a ele (no Windows, `/mnt/c/...`).
+        assert_eq!(no[0], do_host(&alvos, 0));
         let segundo = no[1].to_string_lossy().replace('\\', "/");
         assert!(segundo.starts_with("/work/../"), "segundo: {segundo}");
         let terceiro = no[2].to_string_lossy().replace('\\', "/");
@@ -329,8 +336,7 @@ mod teste_conteiner {
         let c = codigo(Linguagem::Python, &alvos).expect("código");
         assert!(c.contains("/work/../"), "código: {c}");
         // Também tenta o caminho absoluto do host, para pegar montagem errada.
-        // Comparado como literal (no Windows as barras vêm escapadas).
-        let irma = literal(&alvos.tentativas[2].1);
+        let irma = literal(&do_host(&alvos, 2));
         assert!(c.contains(&irma), "código sem o absoluto do host: {c}");
     }
 }
