@@ -215,6 +215,13 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         .to_string();
     assert!(dado.starts_with("lida:"), "{dado}");
     let id = dado.trim_start_matches("lida:").to_string();
+    // O Telegram falso anota o envio antes de responder; a marca de entregue vem depois da resposta.
+    for _ in 0..200 {
+        if zylos_gateway::nao_lidas::a_entregar_na_conversa("telegram", "42").is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     assert!(
         zylos_gateway::nao_lidas::a_entregar_na_conversa("telegram", "42").is_none(),
         "entregue: o entregador não manda de novo"
