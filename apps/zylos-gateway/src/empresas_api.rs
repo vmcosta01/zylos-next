@@ -476,7 +476,7 @@ fn ler_empresa(corpo: Value) -> Result<Empresa, Box<Response>> {
     })
 }
 
-fn invalida(p: Vec<String>) -> Response {
+pub(crate) fn invalida(p: Vec<String>) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(json!({
@@ -506,7 +506,7 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
     Json(json!({"empresas": v})).into_response()
 }
 
-async fn gravar_empresa(
+pub(crate) async fn gravar_empresa(
     st: &ExecucoesState,
     quem: &Identidade,
     e: Empresa,

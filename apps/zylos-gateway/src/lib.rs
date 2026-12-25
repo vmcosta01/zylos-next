@@ -113,6 +113,8 @@ pub mod podar_testes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
+pub mod projeto_agenda;
+mod projeto_novo;
 pub mod projetos_api;
 pub mod prs_api;
 pub mod prs_investigador;
