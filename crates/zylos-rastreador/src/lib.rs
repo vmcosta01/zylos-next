@@ -11,14 +11,16 @@
 
 pub mod ajuste;
 pub mod ancoragem;
+pub mod catalogo;
 pub mod clonar;
 pub mod extrair;
 pub mod ferramenta;
 pub mod operacoes;
 pub mod rastrear;
 
+pub use catalogo::{escolher, ler, ErroCatalogo, Escolhido, Extrator};
 pub use extrair::{analisar, Documento, EsquemaSeletores};
-pub use ferramenta::Rastrear;
+pub use ferramenta::{ExtrairSite, Rastrear};
 pub use rastrear::{
     Credenciais, Embutidor, Estado, Extracao, ExtratorLlm, FiltroRelevancia, Modo, Orcamento,
     Pedido, Rastreador, Renderizador, ResultadoPagina, Sessao, SessaoPronta, Situacao,

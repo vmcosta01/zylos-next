@@ -40,6 +40,9 @@ pub enum ErroEvolucao {
     /// O manifesto da superfície editável (36.7) é inválido.
     #[error("manifesto da superfície inválido: {0}")]
     Manifesto(String),
+    /// O propositor da wiki (71.31) não devolveu uma proposta que se possa usar.
+    #[error("propositor: {0}")]
+    Propositor(String),
     /// Nada para gravar.
     #[error("mudança vazia")]
     MudancaVazia,

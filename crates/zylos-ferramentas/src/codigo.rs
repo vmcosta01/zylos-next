@@ -305,16 +305,19 @@ const MAX_TESTES: usize = 12_000;
 /// F80.1: o resultado com o começo e o fim de cada fluxo; `None` se já cabe inteiro. O fluxo
 /// que usa menos da metade do espaço cede a sobra ao outro, e o fim dos dois sempre aparece.
 fn encurtado(r: &ResultadoExecucao, max: usize) -> Option<ResultadoExecucao> {
-    let (saida, erros) = (r.saida.chars().count(), r.erros.chars().count());
-    if saida + erros <= max {
+    if r.saida.chars().count() + r.erros.chars().count() <= max {
         return None;
     }
+    // Diagnóstico repetido ocupa espaço sem dizer nada novo: junta antes de cortar.
+    let juntar = |t: &str| crate::diagnosticos::juntar(t).unwrap_or_else(|| t.to_string());
+    let (texto_saida, texto_erros) = (juntar(&r.saida), juntar(&r.erros));
+    let (saida, erros) = (texto_saida.chars().count(), texto_erros.chars().count());
     let cortar = |t: &str, outro: usize| {
         corte::meio(t, max - outro.min(max / 2)).unwrap_or_else(|| t.to_string())
     };
     Some(ResultadoExecucao {
-        saida: cortar(&r.saida, erros),
-        erros: cortar(&r.erros, saida),
+        saida: cortar(&texto_saida, erros),
+        erros: cortar(&texto_erros, saida),
         ..r.clone()
     })
 }

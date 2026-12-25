@@ -9,6 +9,58 @@ use super::regras::Janela;
 
 const PRETO: image::Rgba<u8> = image::Rgba([0, 0, 0, 255]);
 
+/// Pedaço da tela pedido pelo modelo, nas coordenadas da imagem inteira que ele vê (as de
+/// `computador.clicar`), para ler de perto o que encolheu (76.6).
+pub struct Regiao {
+    pub x: u32,
+    pub y: u32,
+    largura: u32,
+    /// O mesmo pedaço em pontos da tela: x, y, largura e altura.
+    na_tela: (u32, u32, u32, u32),
+}
+
+impl Regiao {
+    const MINIMO: u32 = 8;
+
+    pub fn ler(v: &serde_json::Value, (w, h): (u32, u32)) -> Result<Self, String> {
+        let campo = |nome: &str| {
+            v[nome]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| format!("regiao: falta {nome} (inteiro, a partir de 0)"))
+        };
+        let (x, y) = (campo("x")?, campo("y")?);
+        let (largura, altura) = (campo("largura")?, campo("altura")?);
+        let e = super::regras::escala(w);
+        let tela = |n: u32| (f64::from(n) / e).round() as u32;
+        let na_tela = (tela(x), tela(y), tela(largura), tela(altura));
+        let cabe = |ini: u32, tam: u32, max: u32| ini.checked_add(tam).is_some_and(|f| f <= max);
+        if largura < Self::MINIMO
+            || altura < Self::MINIMO
+            || !cabe(na_tela.0, na_tela.2, w)
+            || !cabe(na_tela.1, na_tela.3, h)
+        {
+            return Err("regiao pequena demais ou fora da imagem".into());
+        }
+        Ok(Self {
+            x,
+            y,
+            largura,
+            na_tela,
+        })
+    }
+
+    pub fn cortar(&self, img: &image::RgbaImage) -> image::RgbaImage {
+        let (x, y, l, a) = self.na_tela;
+        image::imageops::crop_imm(img, x, y, l, a).to_image()
+    }
+
+    /// Quanto cada ponto do pedaço enviado, com `enviada` de largura, vale na imagem inteira.
+    pub fn escala(&self, enviada: u32) -> f64 {
+        f64::from(self.largura) / f64::from(enviada.max(1))
+    }
+}
+
 /// Retângulo [x0, x1) × [y0, y1) em coordenadas da imagem, já cortado nas bordas.
 fn na_imagem(j: &Janela, origem: (i32, i32), w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
     let corta = |v: i64, max: u32| v.clamp(0, i64::from(max)) as u32;

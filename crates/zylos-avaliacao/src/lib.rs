@@ -10,6 +10,7 @@ use zylos_agente::{Execucao, TipoPasso};
 
 pub mod compactacao_dura;
 pub mod matriz;
+pub mod meta_avaliacao;
 pub mod nota_economia;
 pub mod receita_ab;
 

@@ -45,6 +45,8 @@ enigo = { version = "0.3", default-features = false, features = ["x11rb"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 axum = { workspace = true }
 base64 = "0.22"
+# F76: hash do plano aceito e cursor assinado dos elementos da tela.
+sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -57,6 +59,13 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
+] }
+# F76.6: elementos da tela pela acessibilidade (UI Automation é COM, fora do windows-sys).
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Threading",
+  "Win32_UI_Accessibility",
 ] }
 
 [dev-dependencies]

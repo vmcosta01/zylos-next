@@ -46,7 +46,8 @@ pub struct Limites {
 
 impl Limites {
     /// `ZYLOS_DISCO_MIN_PCT` (padrão 10), `ZYLOS_MEMORIA_MIN_PCT` (padrão 15), 0 a 90,
-    /// 0 = não olha; `ZYLOS_RECURSOS_ESPERA_S` (padrão 600). Valor inválido = padrão.
+    /// 0 = não olha; `ZYLOS_RECURSOS_ESPERA_S` (padrão 100, menos que os 120 s de folga das
+    /// ferramentas pesadas, senão o motivo se perdia em "tempo esgotado"). Inválido = padrão.
     pub fn do_ambiente() -> Self {
         Self {
             disco_pct: pct("ZYLOS_DISCO_MIN_PCT", 10),
@@ -55,7 +56,7 @@ impl Limites {
                 std::env::var("ZYLOS_RECURSOS_ESPERA_S")
                     .ok()
                     .and_then(|v| v.trim().parse::<u64>().ok())
-                    .unwrap_or(600),
+                    .unwrap_or(100),
             ),
         }
     }

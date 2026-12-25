@@ -112,6 +112,7 @@ impl Default for SecaoEncerrar {
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
 /// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
+/// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros e pendências do trabalho anterior
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +123,8 @@ pub struct SecaoContexto {
     pub experiencia: bool,
     #[serde(default)]
     pub catalogo_memoria: bool,
+    #[serde(default)]
+    pub recuperacao: bool,
     /// F40.12: descreve ao agente os limites do ambiente no começo e liga
     /// `ambiente.relatar_fragilidade` (relatar uma brecha em vez de usá-la).
     #[serde(default)]
@@ -637,6 +640,8 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// F71.44: tokens que uma execução do bot pode gastar, com os dos subagentes.
+    pub max_tokens: Option<u64>,
     /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
     /// (padrão 10; 0 desliga a delegação).
     pub max_subagentes: Option<u32>,
@@ -1409,13 +1414,14 @@ mod testes_agente {
         assert_eq!(bot.agente.contexto, SecaoContexto::default());
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\n",
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\nrecuperacao = true\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "cx").unwrap();
         assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
         assert!(bot.agente.contexto.experiencia);
         assert!(bot.agente.contexto.catalogo_memoria);
+        assert!(bot.agente.contexto.recuperacao);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[contexto]\nturnos = 1\n",

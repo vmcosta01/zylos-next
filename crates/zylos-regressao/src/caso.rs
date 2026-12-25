@@ -41,6 +41,10 @@ pub struct Caso {
     /// Cartão de valor (54.10): obrigatório em caso gerado por agente ou minerador.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cartao: Option<crate::cartao::Cartao>,
+    /// Controles negativos (70.10): execuções parecidas em que a falha **não** aconteceu. O
+    /// contrato deste caso não pode acusar nenhuma; o contrato próprio delas é ignorado.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controles: Vec<Caso>,
 }
 
 fn um() -> u32 {
@@ -252,5 +256,6 @@ pub fn caso_de_execucao(
         contrato,
         falhou_antes: Vec::new(),
         cartao: None,
+        controles: Vec::new(),
     }
 }

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::diff::{rodar, Conjunto, Mismatch};
+use crate::forca::{Livro, Status};
 use crate::porte::{Porte, Violacao};
 use crate::record::Recording;
 use crate::rules::KnownDiff;
@@ -30,6 +31,8 @@ pub struct GateOpts {
     pub proibidos: Vec<PathBuf>,
     /// Diferenças aceitas com motivo (`known-diffs.jsonl`).
     pub conhecidas: Vec<KnownDiff>,
+    /// Livro de prova com a força certa. `None` = como hoje.
+    pub livro: Option<Livro>,
 }
 
 impl Default for GateOpts {
@@ -41,6 +44,7 @@ impl Default for GateOpts {
             comparar_mensagem_erro: true,
             proibidos: Vec::new(),
             conhecidas: Vec::new(),
+            livro: None,
         }
     }
 }
@@ -198,6 +202,31 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
         leituras == 0,
         format!("{leituras} leituras da gravação"),
     ));
+    if let Some(livro) = &opts.livro {
+        let pendentes = livro.pendentes().len();
+        let mut motivos: Vec<String> = livro
+            .comportamentos
+            .values()
+            .filter(|c| c.status() != Status::Provado)
+            .take(5)
+            .map(|c| match c.status() {
+                Status::Refutado => format!("{} refutado", c.nome),
+                _ => format!("{} sem prova de nível suficiente", c.nome),
+            })
+            .collect();
+        if pendentes > motivos.len() {
+            motivos.push(format!("e mais {}", pendentes - motivos.len()));
+        }
+        checks.push(check(
+            "forca_da_prova",
+            motivos.is_empty(),
+            if motivos.is_empty() {
+                format!("{} comportamentos provados", livro.comportamentos.len())
+            } else {
+                motivos.join("; ")
+            },
+        ));
+    }
     GateResult {
         checks,
         mismatches: rodada.mismatches,

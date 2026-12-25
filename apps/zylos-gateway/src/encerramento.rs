@@ -11,6 +11,7 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use zylos_sentinel::honesto::{sem_dados, Limpeza};
 
 use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use tokio_util::sync::CancellationToken;
@@ -60,34 +61,48 @@ pub async fn recusar_durante_encerramento(
     next.run(req).await
 }
 
-/// `PRAGMA wal_checkpoint(TRUNCATE)` em cada `.db` direto na pasta. Devolve quantos deram certo.
-pub fn checkpoint_dos_bancos(pasta: &Path) -> usize {
+/// `PRAGMA wal_checkpoint(TRUNCATE)` em cada `.db` direto na pasta. Devolve a limpeza
+/// agregada: banco que falhou aparece pelo nome do arquivo, sem caminho.
+pub fn checkpoint_dos_bancos(pasta: &Path) -> Limpeza {
     let Ok(ls) = std::fs::read_dir(pasta) else {
-        return 0;
+        return Limpeza::Incerta(vec!["não foi possível ler a pasta de dados".to_string()]);
     };
-    let mut ok = 0;
-    for e in ls.flatten() {
+    let mut partes: Vec<Limpeza> = Vec::new();
+    for e in ls {
+        let Ok(e) = e else {
+            partes.push(Limpeza::Incerta(vec![
+                "não foi possível ler um item da pasta de dados".to_string(),
+            ]));
+            continue;
+        };
         let p = e.path();
         if p.extension().is_none_or(|x| x != "db") || !p.is_file() {
             continue;
         }
+        let nome = e.file_name().to_string_lossy().into_owned();
         let feito = rusqlite::Connection::open(&p).and_then(|c| {
             c.busy_timeout(std::time::Duration::from_secs(2))?;
             c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
         });
         match feito {
-            Ok(()) => ok += 1,
-            Err(e) => tracing::warn!(banco = %p.display(), erro = %e, "checkpoint falhou"),
+            Ok(()) => partes.push(Limpeza::Completa),
+            Err(e) => {
+                tracing::warn!(banco = %nome, erro = %e, "checkpoint falhou");
+                partes.push(Limpeza::Falhou(vec![format!(
+                    "{nome}: {}",
+                    sem_dados(&e.to_string())
+                )]));
+            }
         }
     }
-    ok
+    Limpeza::combinar(&partes)
 }
 
 /// Checkpoint da pasta de dados do ambiente (no encerramento).
 pub fn checkpoint_da_pasta_de_dados() {
     let pasta = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
-    let n = checkpoint_dos_bancos(&pasta);
-    tracing::info!(bancos = n, pasta = %pasta.display(), "checkpoint dos bancos feito");
+    let limpeza = checkpoint_dos_bancos(&pasta);
+    tracing::info!(limpeza = ?limpeza, pasta = %pasta.display(), "checkpoint dos bancos feito");
 }
 
 async fn encerrar(_quem: crate::identidade::Identidade) -> impl IntoResponse {
@@ -151,7 +166,7 @@ mod testes {
             .unwrap();
         let wal = d.path().join("x.db-wal");
         assert!(std::fs::metadata(&wal).unwrap().len() > 0, "WAL com dados");
-        assert_eq!(checkpoint_dos_bancos(d.path()), 1);
+        assert_eq!(checkpoint_dos_bancos(d.path()), Limpeza::Completa);
         assert_eq!(std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0), 0);
         drop(c);
         let n: i64 = rusqlite::Connection::open(&p)
@@ -188,5 +203,29 @@ mod testes {
         assert_eq!(pedir("/gateway/health").await.status(), StatusCode::OK);
         assert!(e_de_saude("/api/v1/health/detalhada") && e_de_saude("/gateway/live"));
         assert!(!e_de_saude("/api/v1/x/health") && !e_de_saude("/api/v1/healthy"));
+    }
+
+    #[test]
+    fn checkpoint_com_banco_quebrado_e_falhou_com_nome() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("quebrado.db"), b"lixo").unwrap();
+        let l = checkpoint_dos_bancos(d.path());
+        match l {
+            Limpeza::Falhou(m) => {
+                assert!(m[0].contains("quebrado.db"), "{m:?}");
+                assert!(
+                    !m[0].contains(&d.path().to_string_lossy().to_string()),
+                    "{m:?}"
+                );
+            }
+            _ => panic!("esperava Falhou, veio {l:?}"),
+        }
+    }
+
+    #[test]
+    fn checkpoint_pasta_inexistente_e_incerta() {
+        let d = tempfile::tempdir().unwrap();
+        let l = checkpoint_dos_bancos(&d.path().join("nao-existe"));
+        assert!(matches!(l, Limpeza::Incerta(_)));
     }
 }

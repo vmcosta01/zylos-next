@@ -2,7 +2,7 @@
 
 use futures::future::join_all;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -20,6 +20,8 @@ pub struct SearchEngineConfig {
     pub global_timeout_ms: u64,
     /// Maximum results to return after merging.
     pub max_results: usize,
+    /// Maximum results per site after sorting; 0 disables the limit.
+    pub max_por_site: usize,
 }
 
 impl Default for SearchEngineConfig {
@@ -29,6 +31,7 @@ impl Default for SearchEngineConfig {
             provider_timeout_ms: 5000,
             global_timeout_ms: 10000,
             max_results: 50,
+            max_por_site: 2,
         }
     }
 }
@@ -130,6 +133,11 @@ impl SearchEngine {
             return Err(SearchError::AllProvidersFailed(query.to_string()));
         }
 
+        // Clean tracking parameters before deduplication
+        for result in &mut all_results {
+            result.url = limpar_url(&result.url);
+        }
+
         // Deduplicate by URL
         let deduped = deduplicate_results(all_results);
 
@@ -140,6 +148,9 @@ impl SearchEngine {
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
+
+        // Diversify: keep at most `max_por_site` results per site
+        let mut sorted = diversificar(sorted, self.config.max_por_site);
 
         // Truncate to max_results
         sorted.truncate(self.config.max_results);
@@ -186,10 +197,124 @@ fn deduplicate_results(results: Vec<SearchResult>) -> Vec<SearchResult> {
 
 /// Compute a normalized hash of a URL for deduplication.
 fn url_hash(url: &str) -> String {
-    let normalized = url.trim_end_matches('/').to_lowercase();
+    let normalized = normalizar_url(url);
     let mut hasher = Sha256::new();
     hasher.update(normalized.as_bytes());
     hex::encode(hasher.finalize())
+}
+
+/// Normalize scheme and host for deduplication, keeping the path case-sensitive.
+fn normalizar_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.trim_end_matches('/').to_string();
+    };
+    let Some((host, tail)) = rest.split_once('/') else {
+        return format!("{}://{}", scheme.to_lowercase(), host_sem_www(rest));
+    };
+    let host = host_sem_www(host);
+    format!("{}://{host}/{tail}", scheme.to_lowercase())
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// Host without the `www.` prefix, lowercased.
+fn host_sem_www(host: &str) -> String {
+    let host = host.to_lowercase();
+    host.strip_prefix("www.").unwrap_or(&host).to_string()
+}
+
+/// Remove tracking parameters and the fragment from an http/https URL.
+pub fn limpar_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return url.to_string();
+    }
+
+    let (base, fragment) = rest
+        .split_once('#')
+        .map_or((rest, None), |(base, fragment)| (base, Some(fragment)));
+    let (sem_query, query) = base
+        .split_once('?')
+        .map_or((base, None), |(sem_query, query)| (sem_query, Some(query)));
+
+    let mut out = format!("{scheme}://{sem_query}");
+    if let Some(query) = query {
+        let kept: Vec<&str> = query
+            .split('&')
+            .filter(|param| !eh_rastreador(param))
+            .collect();
+        if !kept.is_empty() {
+            out.push('?');
+            out.push_str(&kept.join("&"));
+        }
+    }
+
+    if let Some(fragment) = fragment {
+        if fragment.starts_with('/') || fragment.starts_with('!') {
+            out.push('#');
+            out.push_str(fragment);
+        }
+    }
+
+    out
+}
+
+fn eh_rastreador(param: &str) -> bool {
+    let nome = param
+        .split_once('=')
+        .map_or(param, |(nome, _)| nome)
+        .to_ascii_lowercase();
+    nome.starts_with("utm_")
+        || matches!(
+            nome.as_str(),
+            "fbclid"
+                | "gclid"
+                | "dclid"
+                | "msclkid"
+                | "yclid"
+                | "igshid"
+                | "mc_cid"
+                | "mc_eid"
+                | "_hsenc"
+                | "_hsmi"
+                | "ref_src"
+        )
+}
+
+/// Keep at most `max_por_site` results per site, moving the excess to the end.
+fn diversificar(results: Vec<SearchResult>, max_por_site: usize) -> Vec<SearchResult> {
+    if max_por_site == 0 {
+        return results;
+    }
+
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut kept: Vec<SearchResult> = Vec::with_capacity(results.len());
+    let mut excess: Vec<SearchResult> = Vec::new();
+
+    for result in results {
+        let site = site_de(&result.url);
+        let count = counts.entry(site).or_insert(0);
+        if *count < max_por_site {
+            *count += 1;
+            kept.push(result);
+        } else {
+            excess.push(result);
+        }
+    }
+
+    kept.extend(excess);
+    kept
+}
+
+/// Site key for diversification: host without the `www.` prefix.
+fn site_de(url: &str) -> String {
+    let Some((_, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    host_sem_www(host)
 }
 
 #[cfg(test)]
@@ -310,6 +435,142 @@ mod tests {
         let engine = SearchEngine::new(SearchEngineConfig::default());
         let result = engine.search("").await;
         assert!(matches!(result, Err(SearchError::InvalidQuery(_))));
+    }
+
+    #[test]
+    fn test_limpar_url_remove_rastreadores() {
+        assert_eq!(
+            limpar_url("https://exemplo.com/pagina?utm_source=news&id=2&fbclid=abc&q=a"),
+            "https://exemplo.com/pagina?id=2&q=a"
+        );
+        assert_eq!(
+            limpar_url("https://exemplo.com/pagina?q=a&id=2"),
+            "https://exemplo.com/pagina?q=a&id=2"
+        );
+        assert_eq!(
+            limpar_url("https://exemplo.com/pagina?q=a#secao"),
+            "https://exemplo.com/pagina?q=a"
+        );
+        assert_eq!(
+            limpar_url("https://exemplo.com/pagina?q=a#/rota"),
+            "https://exemplo.com/pagina?q=a#/rota"
+        );
+        assert_eq!(
+            limpar_url("https://exemplo.com/pagina?q=a#!rota"),
+            "https://exemplo.com/pagina?q=a#!rota"
+        );
+        assert_eq!(
+            limpar_url("https://exemplo.com/pagina?utm_source=x&gclid=1&dclid=2&msclkid=3&yclid=4&igshid=5&mc_cid=6&mc_eid=7&_hsenc=8&_hsmi=9&ref_src=10"),
+            "https://exemplo.com/pagina"
+        );
+        assert_eq!(
+            limpar_url("ftp://exemplo.com/pagina?utm_source=x"),
+            "ftp://exemplo.com/pagina?utm_source=x"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_mesmo_artigo_com_e_sem_utm_vira_um() {
+        let mut engine = SearchEngine::new(SearchEngineConfig::default());
+
+        let p1 = Arc::new(MockProvider::new(
+            "provider-a",
+            vec![make_result(
+                "Artigo",
+                "https://exemplo.com/artigo?utm_source=news",
+                0.9,
+                "provider-a",
+            )],
+            0,
+        ));
+        let p2 = Arc::new(MockProvider::new(
+            "provider-b",
+            vec![make_result(
+                "Artigo",
+                "https://exemplo.com/artigo",
+                0.5,
+                "provider-b",
+            )],
+            0,
+        ));
+
+        engine.add_provider(p1);
+        engine.add_provider(p2);
+
+        let response = engine.search("artigo").await.unwrap();
+        assert_eq!(response.results.len(), 1);
+        assert_eq!(response.results[0].url, "https://exemplo.com/artigo");
+    }
+
+    #[tokio::test]
+    async fn test_diversificar_cinco_de_um_site_e_dois_de_outros() {
+        let config = SearchEngineConfig {
+            max_results: 4,
+            max_por_site: 2,
+            ..Default::default()
+        };
+        let mut engine = SearchEngine::new(config);
+
+        let p1 = Arc::new(MockProvider::new(
+            "provider-a",
+            vec![
+                make_result("A1", "https://a.com/1", 0.9, "provider-a"),
+                make_result("A2", "https://a.com/2", 0.8, "provider-a"),
+                make_result("A3", "https://a.com/3", 0.7, "provider-a"),
+                make_result("A4", "https://a.com/4", 0.6, "provider-a"),
+                make_result("A5", "https://a.com/5", 0.5, "provider-a"),
+            ],
+            0,
+        ));
+        let p2 = Arc::new(MockProvider::new(
+            "provider-b",
+            vec![
+                make_result("B1", "https://b.com/1", 0.4, "provider-b"),
+                make_result("C1", "https://c.com/1", 0.3, "provider-b"),
+            ],
+            0,
+        ));
+
+        engine.add_provider(p1);
+        engine.add_provider(p2);
+
+        let response = engine.search("diversificar").await.unwrap();
+        assert_eq!(response.results.len(), 4);
+        assert_eq!(response.results[0].url, "https://a.com/1");
+        assert_eq!(response.results[1].url, "https://a.com/2");
+        assert_eq!(response.results[2].url, "https://b.com/1");
+        assert_eq!(response.results[3].url, "https://c.com/1");
+    }
+
+    #[tokio::test]
+    async fn test_diversificar_so_um_site_completa_ate_o_maximo() {
+        let config = SearchEngineConfig {
+            max_results: 4,
+            max_por_site: 2,
+            ..Default::default()
+        };
+        let mut engine = SearchEngine::new(config);
+
+        let p1 = Arc::new(MockProvider::new(
+            "provider-a",
+            vec![
+                make_result("A1", "https://a.com/1", 0.9, "provider-a"),
+                make_result("A2", "https://a.com/2", 0.8, "provider-a"),
+                make_result("A3", "https://a.com/3", 0.7, "provider-a"),
+                make_result("A4", "https://a.com/4", 0.6, "provider-a"),
+                make_result("A5", "https://a.com/5", 0.5, "provider-a"),
+            ],
+            0,
+        ));
+
+        engine.add_provider(p1);
+
+        let response = engine.search("so um site").await.unwrap();
+        assert_eq!(response.results.len(), 4);
+        assert_eq!(response.results[0].url, "https://a.com/1");
+        assert_eq!(response.results[1].url, "https://a.com/2");
+        assert_eq!(response.results[2].url, "https://a.com/3");
+        assert_eq!(response.results[3].url, "https://a.com/4");
     }
 
     #[tokio::test]

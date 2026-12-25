@@ -55,6 +55,67 @@ pub fn meio(t: &str, max: usize) -> Option<String> {
     Some(format!("{comeco}{quebra}{nota}\n{fim}"))
 }
 
+/// Uma linha de busca: `caminho:número:`. O caminho não pode ser só dígitos (um relógio
+/// `12:30:45` não conta) nem URL, e a letra de unidade do Windows (`C:\x.rs:3:`) faz parte dele.
+fn linha_de_busca(l: &str) -> bool {
+    let b = l.as_bytes();
+    let unidade = b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    let inicio = if unidade { 2 } else { 0 };
+    let Some(fim) = l[inicio..].find(':').map(|i| i + inicio) else {
+        return false;
+    };
+    let (caminho, resto) = (&l[..fim], &l[fim + 1..]);
+    let Some((numero, achado)) = resto.split_once(':') else {
+        return false;
+    };
+    if diagnostico(achado) {
+        return false;
+    }
+    let so_digitos = |t: &str| t.bytes().all(|c| c.is_ascii_digit());
+    !so_digitos(caminho) && !numero.is_empty() && so_digitos(numero)
+}
+
+/// O gcc e outros compiladores escrevem `arquivo:linha:coluna: error: ...`: tem cara de busca,
+/// mas o erro que importa costuma estar no fim, e a amostra o esconderia.
+fn diagnostico(achado: &str) -> bool {
+    let sem_coluna = achado.trim_start_matches(|c: char| c.is_ascii_digit() || c == ':');
+    let t = sem_coluna.trim_start();
+    ["error:", "fatal error:", "warning:", "note:"]
+        .iter()
+        .any(|p| t.starts_with(p))
+}
+
+/// Amostra de uma lista de resultados de busca: só linhas inteiras do começo, até `max`
+/// caracteres, e no fim a linha dizendo quantos de quantos vieram. `None` se `t` cabe em
+/// `max` ou se não tem forma de busca (pelo menos 5 linhas não vazias, 90% delas de busca).
+pub fn busca(t: &str, max: usize) -> Option<String> {
+    if t.chars().count() <= max {
+        return None;
+    }
+    let linhas: Vec<&str> = t.lines().filter(|l| !l.is_empty()).collect();
+    let de_busca = linhas.iter().filter(|l| linha_de_busca(l)).count();
+    if linhas.len() < 5 || de_busca * 10 < linhas.len() * 9 {
+        return None;
+    }
+    let mut usados = 0;
+    let n = linhas
+        .iter()
+        .take_while(|l| {
+            usados += l.chars().count() + 1;
+            usados <= max
+        })
+        .count();
+    let amostra = match n {
+        0 => linhas[0].chars().take(max).collect(),
+        _ => linhas[..n].join("\n"),
+    };
+    Some(format!(
+        "{amostra}\n[AMOSTRA: os primeiros {} de {} resultados; a lista foi cortada no fim]",
+        n.max(1),
+        linhas.len()
+    ))
+}
+
 /// Corta `s` em no máximo `max` bytes, recuando até uma fronteira de caractere; `true` se cortou.
 pub(crate) fn truncar_bytes(s: &mut String, max: usize) -> bool {
     if s.len() <= max {
@@ -71,6 +132,16 @@ pub(crate) fn truncar_bytes(s: &mut String, max: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saida_de_compilador_nao_vira_amostra() {
+        let mut t: String = (1..50)
+            .map(|i| format!("src/a.c:{i}:5: warning: variável sem uso\n"))
+            .collect();
+        t.push_str("src/a.c:99:1: error: falta ponto e vírgula\n");
+        assert!(busca(&t, 500).is_none());
+        assert!(meio(&t, 500).unwrap().contains("falta ponto e vírgula"));
+    }
 
     #[test]
     fn meio_guarda_as_linhas_do_comeco_e_do_fim() {
@@ -93,6 +164,53 @@ mod tests {
             meio(&"ç".repeat(10), 6).unwrap(),
             "çç\n[… 4 caracteres omitidos do meio …]\nçççç"
         );
+    }
+
+    #[test]
+    fn busca_corta_no_fim_em_linha_inteira() {
+        let mut t = String::new();
+        for i in 1..=20 {
+            t.push_str(&format!("src/arquivo.rs:{i}: achado {i}\n"));
+        }
+        let s = busca(&t, 100).unwrap();
+        let linhas: Vec<&str> = s.lines().collect();
+        assert_eq!(
+            linhas[3],
+            "[AMOSTRA: os primeiros 3 de 20 resultados; a lista foi cortada no fim]"
+        );
+        assert_eq!(linhas[0], "src/arquivo.rs:1: achado 1");
+        assert_eq!(linhas[2], "src/arquivo.rs:3: achado 3");
+        assert!(linhas[..3].iter().all(|l| linha_de_busca(l)));
+    }
+
+    #[test]
+    fn linha_de_busca_com_dois_pontos_no_conteudo() {
+        assert!(linha_de_busca("src/a.rs:12: fn f(a: u32) -> Vec<x::Y>"));
+        assert!(!linha_de_busca("http://host:80:x"));
+        assert!(!linha_de_busca("nota: 3: x"));
+    }
+
+    #[test]
+    fn busca_conta_caminho_do_windows() {
+        let mut t = String::new();
+        for i in 1..=10 {
+            t.push_str(&format!("C:\\projeto\\src\\y.rs:{i}: achado {i}\n"));
+        }
+        assert!(busca(&t, 50).is_some());
+    }
+
+    #[test]
+    fn busca_nao_confunde_relogio_nem_log_comum() {
+        let mut t = String::new();
+        for i in 1..=10 {
+            t.push_str(&format!("12:30:45: mensagem {i}\n"));
+        }
+        assert_eq!(busca(&t, 10), None);
+        let mut t = String::new();
+        for i in 1..=10 {
+            t.push_str(&format!("linha {i} comum\n"));
+        }
+        assert_eq!(busca(&t, 10), None);
     }
 
     #[test]

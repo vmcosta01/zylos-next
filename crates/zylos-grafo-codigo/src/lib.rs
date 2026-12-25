@@ -12,6 +12,7 @@ pub mod impacto;
 pub mod impacto_docs;
 pub mod lote;
 pub mod manual;
+pub mod partes;
 pub mod ranking;
 pub mod reversa;
 pub use impacto::*;
