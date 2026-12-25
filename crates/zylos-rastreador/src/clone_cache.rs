@@ -116,11 +116,17 @@ impl CacheClone {
         url: &str,
         largura: u32,
     ) -> Option<(T, Vec<u8>)> {
-        let mut bytes = fs::read(self.caminho(tipo, url, largura)).ok()?;
+        let caminho = self.caminho(tipo, url, largura);
+        let mut bytes = fs::read(&caminho).ok()?;
         let quebra = bytes.iter().position(|b| *b == b'\n')?;
         let corpo = bytes.split_off(quebra + 1);
         let c: Cabecalho<T> = serde_json::from_slice(&bytes).ok()?;
-        if c.tamanho != corpo.len() as u64 || c.quando < self.desde || c.quando > agora_ms() {
+        if c.quando < self.desde {
+            // Sai já: se o novo não puder ser guardado, o velho não pode voltar na próxima vez.
+            let _ = fs::remove_file(&caminho);
+            return None;
+        }
+        if c.tamanho != corpo.len() as u64 || c.quando > agora_ms() {
             return None;
         }
         if c.quando < self.aberto {
@@ -660,6 +666,27 @@ mod tests {
             .await
             .expect("depois de vazio");
         assert_eq!(duble.chamadas(), 4, "foto com png vazio não fica guardada");
+    }
+
+    #[tokio::test]
+    async fn atualizar_sem_poder_guardar_nao_deixa_o_velho_voltar() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let duble = FotografoDuble::novo();
+        for (atualizar, mudando, chamadas) in
+            [(false, false, 1), (true, true, 2), (false, false, 3)]
+        {
+            duble.com_mudando(mudando);
+            let c = cache_em(tmp.path(), "dono", atualizar);
+            let f = FotografoComCache {
+                cache: &c,
+                dentro: &duble,
+            };
+            f.fotografar("https://exemplo.com", None, 800)
+                .await
+                .expect("foto");
+            assert_eq!(duble.chamadas(), chamadas);
+            assert_eq!(c.aviso(), None);
+        }
     }
 
     #[tokio::test]
