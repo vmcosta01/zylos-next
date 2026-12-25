@@ -31,6 +31,10 @@ impl<'a> Arvore<'a> {
             Linguagem::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Linguagem::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
             Linguagem::Go => tree_sitter_go::LANGUAGE.into(),
+            Linguagem::Java => tree_sitter_java::LANGUAGE.into(),
+            Linguagem::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
+            Linguagem::Kotlin => tree_sitter_kotlin_ng::LANGUAGE.into(),
+            Linguagem::Php => tree_sitter_php::LANGUAGE_PHP.into(),
         };
         let mut parser = Parser::new();
         parser.set_language(&lingua).ok()?;
