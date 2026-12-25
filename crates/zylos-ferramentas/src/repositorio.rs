@@ -631,7 +631,7 @@ impl Ferramenta for Ramo {
                 "nome de ramo {nome:?} inválido"
             )));
         }
-        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+        if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             return Err(ErroFerramenta::falhou("a pasta não é um repositório git"));
         }
         git_ok(&pasta, &raiz, &["check-ref-format", "--branch", nome], ctx).await?;

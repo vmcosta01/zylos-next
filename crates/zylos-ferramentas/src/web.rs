@@ -29,6 +29,9 @@ pub struct OpcoesWeb {
     pub max_redirecionamentos: u8,
     pub tempo_limite: Duration,
     pub agente_usuario: String,
+    /// Porta local que o teste faz passar por site público.
+    #[cfg(test)]
+    pub(crate) porta_publica: Option<u16>,
 }
 
 impl Default for OpcoesWeb {
@@ -45,6 +48,8 @@ impl Default for OpcoesWeb {
                 " (+https://github.com/vmcosta01/zylos-next)"
             )
             .to_string(),
+            #[cfg(test)]
+            porta_publica: None,
         }
     }
 }
@@ -97,6 +102,10 @@ pub(crate) async fn resolver_seguro(
     let primeiro = *enderecos
         .first()
         .ok_or_else(|| falhou(format!("{host} não tem endereço")))?;
+    #[cfg(test)]
+    if op.porta_publica == Some(porta) {
+        return Ok(primeiro);
+    }
     if !op.permitir_privados && enderecos.iter().any(|a| endereco_proibido(a.ip())) {
         return Err(ErroFerramenta::Negada(format!(
             "{host} aponta para um endereço interno ({}); bloqueado para evitar SSRF",
@@ -726,6 +735,22 @@ mod tests {
         assert!(endereco_proibido("fd00::1".parse().unwrap()));
         assert!(endereco_proibido("100.64.0.1".parse().unwrap()));
         assert!(!endereco_proibido("93.184.216.34".parse().unwrap()));
+    }
+
+    /// F72.10: o site é público, mas manda para dentro; o segundo salto é barrado.
+    #[tokio::test]
+    async fn redirecionamento_para_dentro_e_barrado() {
+        let end = subir(servidor()).await;
+        let op = OpcoesWeb {
+            porta_publica: Url::parse(&end).unwrap().port(),
+            ..Default::default()
+        };
+        assert!(ler(op.clone(), &format!("{end}/volta")).await.is_ok());
+        let e = ler(op, &format!("{end}/para-dentro")).await.unwrap_err();
+        assert!(
+            matches!(&e, ErroFerramenta::Negada(m) if m.contains("169.254.169.254")),
+            "{e:?}"
+        );
     }
 
     #[tokio::test]

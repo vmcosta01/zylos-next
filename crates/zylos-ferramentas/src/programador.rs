@@ -301,16 +301,22 @@ async fn recusar_juncoes(
     )))
 }
 
-/// Raiz do repositório que contém `pasta`, se houver (sem sair do espaço).
-pub(crate) async fn repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> Option<PathBuf> {
+/// Raiz do repositório que contém `pasta`, se houver (sem sair do espaço). Git trocado, ausente
+/// ou que passou do tempo é erro: dizer "não é um repositório" esconderia o motivo e faria o
+/// `git.commit` tentar criar outro (defeito 202).
+pub(crate) async fn repositorio(
+    pasta: &Path,
+    raiz: &Path,
+    ctx: &Contexto,
+) -> Result<Option<PathBuf>, ErroFerramenta> {
+    zylos_egress::programa_fixo::conferido("git").map_err(ErroFerramenta::falhou)?;
     let r = rodar(
         git(pasta, raiz, &["rev-parse", "--show-toplevel"]),
         ctx,
         Duration::from_secs(30),
     )
-    .await
-    .ok()?;
-    (r.codigo == Some(0)).then(|| PathBuf::from(r.saida.trim()))
+    .await?;
+    Ok((r.codigo == Some(0)).then(|| PathBuf::from(r.saida.trim())))
 }
 
 pub(crate) fn pasta_arg(a: &Value, ctx: &Contexto) -> Result<(PathBuf, PathBuf), ErroFerramenta> {
@@ -380,7 +386,7 @@ impl Ferramenta for Status {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let (raiz, pasta) = pasta_arg(&a, ctx)?;
-        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+        if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             return Ok(Saida::texto(
                 "Esta pasta não é um repositório git. git.commit cria um no primeiro commit.",
             )
@@ -459,7 +465,7 @@ impl Ferramenta for Diff {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let (raiz, pasta) = pasta_arg(&a, ctx)?;
-        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+        if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             return Err(ErroFerramenta::falhou(
                 "esta pasta não é um repositório git",
             ));
@@ -521,7 +527,7 @@ impl Ferramenta for Commit {
         // CÓRTEX C22: todo commit do agente leva o id da execução.
         let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);
         let arquivos = arquivos_arg(&a, &raiz, &pasta)?;
-        let criou = if repositorio(&pasta, &raiz, ctx).await.is_none() {
+        let criou = if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             git_ok(&pasta, &raiz, &["init", "-q"], ctx).await?;
             true
         } else {

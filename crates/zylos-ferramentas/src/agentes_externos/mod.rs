@@ -738,7 +738,7 @@ impl Ferramenta for DelegarCodigo {
         let id = novo_id(agente.nome());
         let mut arvore: Option<(Arvore, PathBuf, String)> = None;
         let pasta_agente = if permissoes.edita() {
-            let repo = repositorio(&pasta, &raiz, ctx).await.ok_or_else(|| {
+            let repo = repositorio(&pasta, &raiz, ctx).await?.ok_or_else(|| {
                 ErroFerramenta::falhou(
                     "para editar, a pasta precisa estar num repositório git (é assim que o diff \
                      é mostrado antes de mudar a pasta real); use permissoes = so_leitura para \
