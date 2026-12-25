@@ -1,7 +1,7 @@
 //! O app do celular sem o Tauri e sem o Android (29.E1 a 29.E4, 53.1, 35.12): pareamento,
 //! PIN, controle e rascunho. A casca só traduz cada comando da tela numa chamada daqui.
 //!
-//! Um vínculo tem uma tarefa só ([`Celular::acompanhar`]), que espera o PC confirmar e mantém
+//! Um vínculo tem uma tarefa só (`Celular::acompanhar`), que espera o PC confirmar e mantém
 //! o canal e o vigia. Só o "não conheço este aparelho" do próprio PC apaga o vínculo.
 
 use std::net::SocketAddr;

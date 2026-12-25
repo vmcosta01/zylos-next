@@ -1,6 +1,6 @@
 //! Os celulares ligados agora, em memória, e a ponte deles para as ferramentas `mobile.*`.
 //!
-//! Tudo o que pertence a uma conexão mora em [`Conexao`]: tirá-la do mapa fecha o canal de
+//! Tudo o que pertence a uma conexão mora em `Conexao`: tirá-la do mapa fecha o canal de
 //! saída e solta quem esperava resposta. A trava do mapa nunca atravessa um `await`.
 
 use std::collections::{HashMap, VecDeque};
