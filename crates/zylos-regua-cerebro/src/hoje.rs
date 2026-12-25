@@ -145,8 +145,8 @@ impl Buscador for Memoria {
             .await?;
         dados["itens"]
             .as_array()
-            .into_iter()
-            .flatten()
+            .ok_or("memoria.buscar não devolveu itens")?
+            .iter()
             .map(|item| {
                 let fonte = item["id"].as_str().and_then(|id| self.fonte_de.get(id));
                 let (Some(fonte), Some(texto)) = (fonte, item["texto"].as_str()) else {

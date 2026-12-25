@@ -156,8 +156,7 @@ async fn embaralhar_a_entrada_nao_muda_a_nota() {
     let antes = nota_crua(&fontes, &base).await.geral;
     fontes.reverse();
     let depois = nota_crua(&fontes, &base).await.geral;
-    assert_eq!(antes.acerto_5, depois.acerto_5);
-    assert_eq!(antes.mrr_10, depois.mrr_10);
+    assert_eq!(antes, depois);
 }
 
 /// A mesma fonte importada quatro vezes ocupa o lugar das outras: a nota tem de cair.

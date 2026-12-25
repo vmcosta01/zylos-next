@@ -77,6 +77,18 @@ fn normal(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// O valor inteiro está no texto: "35%" não vale dentro de "135%", nem "dia 8" em "dia 80".
+/// Maiúsculas e a marcação de negrito não contam.
+fn traz(texto: &str, valor: &str) -> bool {
+    let limpo = |s: &str| normal(&s.replace(['*', '`'], "")).to_lowercase();
+    let (texto, valor) = (limpo(texto), limpo(valor));
+    texto.match_indices(&valor).any(|(i, achado)| {
+        let antes = texto[..i].chars().next_back();
+        let depois = texto[i + achado.len()..].chars().next();
+        !antes.is_some_and(char::is_alphanumeric) && !depois.is_some_and(char::is_alphanumeric)
+    })
+}
+
 fn fracao(parte: usize, todo: usize) -> f64 {
     if todo == 0 {
         0.0
@@ -102,7 +114,8 @@ pub async fn medir_busca(
     let por_id: HashMap<&str, &Fonte> = fontes.iter().map(|f| (f.id.as_str(), f)).collect();
     let mut linhas = Vec::with_capacity(perguntas.len());
     for p in perguntas {
-        let achados = buscador.buscar(&p.pergunta, &p.cliente, 10).await?;
+        let mut achados = buscador.buscar(&p.pergunta, &p.cliente, 10).await?;
+        achados.truncate(10);
         let linha = LinhaBusca {
             tem_origem: !p.origens.is_empty(),
             posicao: achados
@@ -148,14 +161,13 @@ pub async fn medir_resposta(
     let mut linhas = Vec::with_capacity(perguntas.len());
     for p in perguntas {
         let r = respondedor.responder(&p.pergunta, &p.cliente).await;
-        let texto = normal(&r.texto);
         let citadas: HashSet<&str> = r.origens.iter().map(String::as_str).collect();
         let linha = LinhaResposta {
             tipo: p.tipo,
             texto: !r.nao_achei
-                && p.resposta.iter().all(|v| texto.contains(&normal(v)))
-                && !p.proibido.iter().any(|v| texto.contains(&normal(v))),
-            origem: p.origens.iter().all(|o| citadas.contains(o.fonte.as_str())),
+                && p.resposta.iter().all(|v| traz(&r.texto, v))
+                && !p.proibido.iter().any(|v| traz(&r.texto, v)),
+            origem: !r.nao_achei && p.origens.iter().all(|o| citadas.contains(o.fonte.as_str())),
             inventada: citadas
                 .iter()
                 .any(|c| !por_id.contains_key(c) || de_outro_cliente(&por_id, c, &p.cliente)),
@@ -317,6 +329,14 @@ mod testes {
         async fn responder(&self, _: &str, _: &str) -> Resposta {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn valor_so_conta_inteiro() {
+        assert!(traz("A parte dela é **35%** hoje.", "35%"));
+        assert!(traz("Aos sábados,\nsem falta", "aos sábados"));
+        assert!(!traz("A parte dela é 135%.", "35%"));
+        assert!(!traz("Vence no dia 80.", "dia 8"));
     }
 
     #[tokio::test]

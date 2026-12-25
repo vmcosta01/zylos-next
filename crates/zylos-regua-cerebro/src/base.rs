@@ -318,7 +318,7 @@ impl Base {
                     || pergunta
                         .proibido
                         .iter()
-                        .any(|p| pergunta.resposta.contains(p)))
+                        .any(|p| self.aparece_na_resposta(p, pergunta)))
             {
                 problemas.push(Problema::novo(
                     "mudou_sem_valor_antigo",
@@ -337,13 +337,37 @@ impl Base {
         problemas
     }
 
+    /// Com os valores já trocados: dois fatos podem ter o mesmo valor, ou um conter o outro.
+    fn aparece_na_resposta(&self, proibido: &str, pergunta: &Pergunta) -> bool {
+        let Ok(proibido) = self.trocar(proibido) else {
+            return false;
+        };
+        pergunta
+            .resposta
+            .iter()
+            .any(|r| self.trocar(r).is_ok_and(|r| r.contains(&proibido)))
+    }
+
     fn validar_repetidas_e_respostas(&self) -> Vec<Problema> {
         let mut problemas = Vec::new();
         let mut feitas = HashSet::new();
         for pergunta in &self.perguntas {
-            if !feitas.insert((&pergunta.cliente, pergunta.pergunta.to_lowercase())) {
+            if !feitas.insert((&pergunta.cliente, pergunta.pergunta.trim().to_lowercase())) {
                 problemas.push(Problema::novo(
                     "pergunta_repetida",
+                    format!("pergunta {}", pergunta.id),
+                ));
+            }
+            // Texto vazio está contido em qualquer outro: contaria acerto sempre.
+            if pergunta
+                .resposta
+                .iter()
+                .chain(&pergunta.proibido)
+                .chain(pergunta.origens.iter().map(|o| &o.trecho))
+                .any(|texto| texto.trim().is_empty())
+            {
+                problemas.push(Problema::novo(
+                    "texto_vazio",
                     format!("pergunta {}", pergunta.id),
                 ));
             }
@@ -413,7 +437,7 @@ impl Base {
                 let Ok(trocado) = self.trocar(item) else {
                     continue;
                 };
-                if !trocado.is_empty() && pergunta.pergunta.contains(&trocado) {
+                if pergunta.pergunta.contains(&trocado) {
                     problemas.push(Problema::novo(
                         "resposta_na_pergunta",
                         format!(
@@ -452,10 +476,10 @@ fn carregar_fatos(caminho: &Path) -> Result<BTreeMap<String, Fato>, String> {
 fn carregar_fontes(dir: &Path) -> Result<Vec<Fonte>, String> {
     let mut caminhos: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| format!("não consegui ler {}: {e}", dir.display()))?
-        .filter_map(Result::ok)
-        .map(|entrada| entrada.path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "md"))
-        .collect();
+        .map(|entrada| entrada.map(|e| e.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("não consegui ler {}: {e}", dir.display()))?;
+    caminhos.retain(|p| p.extension().is_some_and(|ext| ext == "md"));
     caminhos.sort();
     let mut fontes = Vec::with_capacity(caminhos.len());
     for caminho in caminhos {
@@ -768,6 +792,25 @@ mod testes {
         let codigos = codigos(&base);
         assert!(codigos.contains(&"pergunta_repetida".to_string()));
         assert!(codigos.contains(&"resposta_fora_do_trecho".to_string()));
+    }
+
+    #[test]
+    fn valor_antigo_igual_ao_novo_e_texto_vazio() {
+        let mut base = base_valida();
+        let mudou = base
+            .perguntas
+            .iter_mut()
+            .find(|p| p.tipo == TipoPergunta::Mudou)
+            .unwrap();
+        // Outro fato com o mesmo valor: os ids diferem, o texto que o modelo vê não.
+        mudou.proibido = vec!["{{copia}}".to_string()];
+        let igual = mudou.resposta[0].clone();
+        base.fatos
+            .insert("copia".to_string(), fato(&base.trocar(&igual).unwrap()));
+        base.perguntas[0].origens[0].trecho = " ".to_string();
+        let codigos = codigos(&base);
+        assert!(codigos.contains(&"mudou_sem_valor_antigo".to_string()));
+        assert!(codigos.contains(&"texto_vazio".to_string()));
     }
 
     #[test]

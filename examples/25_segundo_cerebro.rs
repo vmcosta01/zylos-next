@@ -155,11 +155,11 @@ fn entender(texto: &str) -> Resposta {
     let mut corpo = Vec::new();
     let mut origens = Vec::new();
     for linha in texto.lines() {
-        let limpa = linha.trim().trim_matches(['*', '`', '_']);
-        match limpa.strip_prefix("Origens:") {
+        let limpa = linha.replace(['*', '`'], "");
+        match limpa.trim().strip_prefix("Origens:") {
             Some(ids) => origens.extend(
                 ids.split(',')
-                    .map(|id| id.trim().trim_matches(['*', '`', '_', '.', '[', ']', ' ']))
+                    .map(|id| id.trim().trim_matches(['.', '[', ']', ' ']))
                     .map(|id| id.strip_prefix("id ").unwrap_or(id))
                     .filter(|id| !id.is_empty())
                     .map(str::to_string),
@@ -168,10 +168,7 @@ fn entender(texto: &str) -> Resposta {
         }
     }
     let texto = corpo.join("\n").trim().to_string();
-    let nao_achei = texto
-        .trim_matches(['*', '`', '_', ' '])
-        .to_lowercase()
-        .starts_with("não achei");
+    let nao_achei = texto.trim_matches(['*', '`', '.', ' ']).to_lowercase() == "não achei";
     Resposta {
         texto,
         origens,
