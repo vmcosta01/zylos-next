@@ -332,6 +332,25 @@ impl Base {
             }
         }
 
+        // Pergunta repetida no mesmo cliente, e resposta que nenhum trecho citado mostra.
+        let mut feitas = HashSet::new();
+        for pergunta in &self.perguntas {
+            if !feitas.insert((&pergunta.cliente, pergunta.pergunta.to_lowercase())) {
+                problemas.push(Problema::novo(
+                    "pergunta_repetida",
+                    format!("pergunta {}", pergunta.id),
+                ));
+            }
+            for valor in &pergunta.resposta {
+                if !pergunta.origens.iter().any(|o| o.trecho.contains(valor)) {
+                    problemas.push(Problema::novo(
+                        "resposta_fora_do_trecho",
+                        format!("pergunta {}: {valor}", pergunta.id),
+                    ));
+                }
+            }
+        }
+
         // `varios` com menos de 2 origens.
         for pergunta in &self.perguntas {
             if pergunta.tipo == TipoPergunta::Varios && pergunta.origens.len() < 2 {
@@ -731,6 +750,18 @@ mod testes {
         let mut base = base_valida();
         base.perguntas[0].origens[0].trecho = "trecho que não está na fonte".to_string();
         assert!(codigos(&base).contains(&"trecho_nao_existe".to_string()));
+    }
+
+    #[test]
+    fn pergunta_repetida_e_resposta_fora_do_trecho() {
+        let mut base = base_valida();
+        let mut copia = base.perguntas[0].clone();
+        copia.id = "copia".to_string();
+        copia.origens[0].trecho = "honorários".to_string();
+        base.perguntas.push(copia);
+        let codigos = codigos(&base);
+        assert!(codigos.contains(&"pergunta_repetida".to_string()));
+        assert!(codigos.contains(&"resposta_fora_do_trecho".to_string()));
     }
 
     #[test]
