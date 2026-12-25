@@ -372,6 +372,17 @@ mod testes {
         assert_eq!(achar("em /casa/projeto2/a.rs"), None);
         assert_eq!(achar("em /work/b.py"), Some("b.py".into()));
         assert_eq!(achar("abrir som.mp3:"), Some("som.mp3".into()));
+        // Windows: barra invertida, e a raiz canônica com `\\?\` que a saída não mostra.
+        assert_eq!(
+            achar(r#"File "scripts\soma.py", line 3"#),
+            Some("scripts/soma.py".into())
+        );
+        let raiz = Path::new(r"\\?\C:\projeto");
+        let achar = |t: &str| candidatos(t).filter_map(|c| normalizar(c, raiz)).next();
+        assert_eq!(
+            achar(r#"File "C:\projeto\scripts\soma.py", line 3"#),
+            Some("scripts/soma.py".into())
+        );
     }
 
     #[test]
