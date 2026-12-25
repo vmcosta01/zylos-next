@@ -2,8 +2,10 @@
 //!
 //! - **dias sem expediente**: sábados, domingos, feriados nacionais fixos, os móveis que o
 //!   foro costuma guardar (carnaval, Sexta-feira Santa e Corpus Christi, a partir da Páscoa
-//!   calculada) e o recesso de 20 de dezembro a 20 de janeiro (art. 220), em que os prazos
-//!   ficam suspensos;
+//!   calculada) e o recesso de 20 de dezembro a 6 de janeiro;
+//! - **suspensão dos prazos** até 20 de janeiro (art. 220): de 7 a 20 há expediente e a
+//!   publicação vale, mas o prazo só começa ou volta a correr depois. O STJ tem isso por pacífico
+//!   (AgInt no AREsp 1.955.924/AL, 2ª Turma, DJe 29/02/2024);
 //! - feriados locais, da UF ou do município, e suspensões do tribunal entram por configuração
 //!   ([`Calendario::com_datas`]): o calendário não conhece o que não lhe disseram;
 //! - o calendário próprio do tribunal, com o ato de cada dia, entra por
@@ -65,6 +67,8 @@ pub struct Calendario {
     dias: BTreeMap<NaiveDate, Dia>,
     /// Se o tribunal escolhido tem calendário próprio; `None`: nenhum escolhido.
     proprio: Option<bool>,
+    /// O processo em que o prazo corre mesmo de 7 a 20 de janeiro.
+    sem_suspensao: bool,
 }
 
 /// Por que um dia não conta.
@@ -107,6 +111,14 @@ impl Calendario {
         cal
     }
 
+    /// O calendário do processo que não para até 20 de janeiro (CPP, art. 798-A, I a III).
+    pub fn sem_suspensao(&self) -> Self {
+        Self {
+            sem_suspensao: true,
+            ..self.clone()
+        }
+    }
+
     /// Lê datas `AAAA-MM-DD`, uma por linha; `#` comenta. Linha inválida é erro.
     pub fn ler_datas(texto: &str) -> Result<Vec<NaiveDate>, String> {
         texto
@@ -120,13 +132,23 @@ impl Calendario {
             .collect()
     }
 
-    /// Se o dia não tem expediente forense, por quê.
+    /// Se o dia não conta prazo, por quê: sem expediente ou na suspensão até 20 de janeiro.
     pub fn sem_expediente(&self, d: NaiveDate) -> Option<SemExpediente> {
+        let suspenso = d.month() == 1 && (7..=20).contains(&d.day()) && !self.sem_suspensao;
+        match self.fechado(d) {
+            Some(SemExpediente::FimDeSemana) => Some(SemExpediente::FimDeSemana),
+            _ if suspenso => Some(SemExpediente::Recesso),
+            outro => outro,
+        }
+    }
+
+    /// Se o fórum não abre no dia, por quê.
+    fn fechado(&self, d: NaiveDate) -> Option<SemExpediente> {
         if matches!(d.weekday(), Weekday::Sat | Weekday::Sun) {
             return Some(SemExpediente::FimDeSemana);
         }
         let (dia, mes) = (d.day(), d.month());
-        if (mes == 12 && dia >= 20) || (mes == 1 && dia <= 20) {
+        if (mes == 12 && dia >= 20) || (mes == 1 && dia <= 6) {
             return Some(SemExpediente::Recesso);
         }
         // Antes do feriado nacional: aqui vem o ato que o justifica.
@@ -154,8 +176,17 @@ impl Calendario {
         self.sem_expediente(d).is_none()
     }
 
-    /// O primeiro dia útil depois de `d`.
+    /// O primeiro dia em que corre prazo depois de `d`.
     pub fn proximo_util(&self, d: NaiveDate) -> NaiveDate {
+        Self::proximo(d, |p| self.util(p))
+    }
+
+    /// O primeiro dia com expediente depois de `d`, quando a publicação já vale.
+    pub fn proximo_expediente(&self, d: NaiveDate) -> NaiveDate {
+        Self::proximo(d, |p| self.fechado(p).is_none())
+    }
+
+    fn proximo(d: NaiveDate, serve: impl Fn(NaiveDate) -> bool) -> NaiveDate {
         let mut p = d;
         // Um ano inteiro sem dia útil não existe; o teto só impede laço infinito.
         for _ in 0..400 {
@@ -163,7 +194,7 @@ impl Calendario {
                 Some(s) => p = s,
                 None => return p,
             }
-            if self.util(p) {
+            if serve(p) {
                 return p;
             }
         }
