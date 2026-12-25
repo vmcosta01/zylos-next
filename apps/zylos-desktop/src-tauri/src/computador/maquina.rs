@@ -569,13 +569,15 @@ mod sistema {
             .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
     }
 
-    /// Nome do arquivo executável do processo, ou vazio se o Windows não deixar ver.
+    /// Nome do arquivo executável do processo (`EXCEL.EXE`), sem a pasta; vazio se o Windows não
+    /// deixar ver.
     pub fn executavel(pid: u32) -> String {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{
             OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
         };
-        let mut nome = [0u16; 1024];
+        // O maior caminho que o Windows aceita.
+        let mut nome = vec![0u16; 32_768];
         let mut n = nome.len() as u32;
         // SAFETY: o buffer e o tamanho dele vão juntos, e o processo aberto é fechado aqui.
         let ok = unsafe {
