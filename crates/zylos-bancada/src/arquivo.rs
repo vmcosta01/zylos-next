@@ -17,7 +17,20 @@ pub(crate) fn gravar_atomico(caminho: &Path, texto: &str) -> Result<(), String> 
             arquivo.sync_all()
         })
         .and_then(|()| std::fs::rename(&temporario, caminho))
+        .and_then(|()| firmar_pasta(caminho))
         .map_err(|e| format!("não consegui gravar {}: {e}", caminho.display()))
+}
+
+/// No Linux, a troca de nome só resiste a uma queda de energia depois de gravar a pasta.
+#[cfg(unix)]
+fn firmar_pasta(caminho: &Path) -> std::io::Result<()> {
+    let pasta = caminho.parent().filter(|p| !p.as_os_str().is_empty());
+    File::open(pasta.unwrap_or(Path::new(".")))?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn firmar_pasta(_caminho: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 pub(crate) fn gravar_json<T: Serialize>(caminho: &Path, valor: &T) -> Result<(), String> {

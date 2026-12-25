@@ -98,7 +98,7 @@ target/release/zylos-bancada segredo espalhar --semente 2026 --aulas aulas.jsonl
 target/release/zylos-bancada segredo conferir --gabarito gabarito.json --perdas perdas.jsonl
 ```
 
-- `perdas.jsonl` tem uma linha `{"id": "p1", "perda": 3.2}` por frase. Quem mede é o treinador ou o motor; a bancada só julga.
+- `perdas.jsonl` tem uma linha `{"id": "p1", "perda": 3.2174}` por frase, sem arredondar. Quem mede é o treinador ou o motor; a bancada só julga.
 - Recusa a versão em que as frases plantadas ficaram mais familiares do que o acaso explica. "Suspeito" passa, mas pede repetir com mais frases.
 - Não substitui tirar os dados pessoais das aulas antes do treino.
 

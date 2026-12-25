@@ -265,17 +265,17 @@ fn ultima_pergunta(r: &Resposta) -> String {
         .unwrap_or_default()
 }
 
-/// Reescritas que servem de prova: diferentes da pergunta da aula e sem entregar a resposta.
+/// Reescritas que servem de prova: diferentes entre si e da pergunta da aula, sem entregar a resposta.
 fn reescritas_validas(r: &Resposta) -> Vec<(String, String)> {
     let Some(criterio) = Criterio::da(r) else {
         return Vec::new();
     };
-    let original = palavras(&ultima_pergunta(r));
+    let mut usadas = HashSet::from([palavras(&ultima_pergunta(r))]);
     r.reescritas
         .iter()
         .filter(|reescrita| {
             let ditas = palavras(reescrita);
-            !ditas.is_empty() && ditas != original && !criterio.acerta(reescrita)
+            !ditas.is_empty() && !criterio.acerta(reescrita) && usadas.insert(ditas)
         })
         .enumerate()
         .map(|(i, reescrita)| (format!("r{}", i + 1), reescrita.clone()))
@@ -640,6 +640,7 @@ mod testes {
             vec![
                 "gatos dormem muito e gostam de carinho",
                 "como os gatos se comportam",
+                "Como os gatos se comportam?",
             ],
         );
         let plano = plano(vec!["x"], vec![]);

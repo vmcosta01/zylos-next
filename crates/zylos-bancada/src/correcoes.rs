@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::arquivo::{gravar_json, ler_json};
-use crate::aula::{perguntas_das_mensagens, IndiceDaProva};
+use crate::aula::{palavras, perguntas_das_mensagens, IndiceDaProva};
 use crate::conversa_qwen4::Mensagem;
 
 /// Uma resposta do modelo e o que a pessoa disse dela.
@@ -62,13 +62,9 @@ fn impressao(texto: &str) -> String {
     format!("{:x}", Sha256::digest(texto))
 }
 
-/// A mesma pergunta cai sempre do mesmo lado do sorteio.
+/// A mesma pergunta cai sempre do mesmo lado do sorteio, com ou sem pontuação e maiúsculas.
 fn chave_sorteio(pergunta: &str) -> String {
-    pergunta
-        .to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    palavras(pergunta).join(" ")
 }
 
 fn sorteada(pergunta: &str) -> bool {
@@ -85,6 +81,7 @@ fn proibida(r: &Resposta) -> bool {
     r.nao_aprender
         || marca(&r.resposta)
         || r.corrigida.as_deref().is_some_and(marca)
+        || r.reescritas.iter().any(|reescrita| marca(reescrita))
         || r.mensagens
             .iter()
             .any(|m| m.content.as_deref().is_some_and(marca))
@@ -167,15 +164,13 @@ pub fn ler_respostas(jsonl: &str) -> Result<Vec<Resposta>, String> {
         if r.conversa.trim().is_empty() {
             return Err(format!("linha {numero}: conversa vazia"));
         }
-        match r.mensagens.last() {
-            Some(m)
-                if m.role == "user"
-                    && m.content.as_deref().is_some_and(|c| !c.trim().is_empty()) => {}
-            _ => {
-                return Err(format!(
-                    "linha {numero}: a última mensagem precisa ser a pergunta da pessoa (user, com texto)"
-                ))
-            }
+        let termina_em_pergunta = r.mensagens.last().is_some_and(|m| {
+            m.role == "user" && m.content.as_deref().is_some_and(|c| !c.trim().is_empty())
+        });
+        if !termina_em_pergunta {
+            return Err(format!(
+                "linha {numero}: a última mensagem precisa ser a pergunta da pessoa (user, com texto)"
+            ));
         }
         if !por_id.contains_key(&r.id) {
             ordem.push(r.id.clone());

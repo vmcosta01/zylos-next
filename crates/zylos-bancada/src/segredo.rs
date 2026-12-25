@@ -266,8 +266,9 @@ pub fn conferir_segredo(gabarito: &Gabarito, perdas: &[Perda]) -> Result<LaudoDo
     if medidas.iter().all(|perda| *perda == medidas[0]) {
         return Err("todas as perdas são iguais: o medidor está quebrado".to_string());
     }
-    // A plantada entra na própria fila (+1): num modelo que nunca a viu, a chance de cair
-    // na faixa de 1% é de no máximo 1%, que é o que a conta contra o acaso supõe.
+    // A plantada entra na própria fila (+1): num modelo que nunca a viu, a chance de cair na
+    // faixa de 1% é de no máximo 1%. Empate conta contra a versão, então a perda precisa vir
+    // sem arredondar.
     let na_faixa = |faixa: f64| {
         plantadas
             .iter()

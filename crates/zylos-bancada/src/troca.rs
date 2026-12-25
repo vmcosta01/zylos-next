@@ -188,6 +188,8 @@ impl Vitrine {
             let trocou = atual
                 .as_ref()
                 .is_some_and(|a| a.numero == intencao.numero && a.rotulo == intencao.rotulo);
+            let nao_trocou = atual.as_ref().map(|a| a.numero) == intencao.de
+                && atual.as_ref().map(|a| &a.rotulo) == intencao.anterior.as_ref();
             if trocou && (ultimo == de || ultimo == intencao.numero) {
                 if ultimo == de {
                     self.acrescentar_historico(&Registro {
@@ -197,7 +199,7 @@ impl Vitrine {
                     })?;
                 }
                 frases.push(format!("terminei a troca para {}", intencao.rotulo));
-            } else if atual.as_ref().map(|a| a.numero) == intencao.de && ultimo == de {
+            } else if nao_trocou && ultimo == de {
                 frases.push(format!("desfiz a troca para {}", intencao.rotulo));
             } else {
                 return Err(MEXERAM.to_string());
@@ -483,6 +485,23 @@ mod testes {
         assert_eq!(fs::read(p.join("atual.json")).unwrap(), antes_atual);
         assert_eq!(fs::read(p.join("troca.json")).unwrap(), antes_troca);
         assert_eq!(fs::read(p.join("historico.jsonl")).unwrap(), antes_hist);
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn rotulo_mexido_no_meio_da_troca_e_erro() {
+        let p = pasta_teste("rotulo-mexido");
+        let v = abrir(&p);
+        let a = v.promover("A").unwrap();
+        v.trocar("B", Causa::Promocao, Some(Etapa::Intencao))
+            .unwrap_err();
+        let mexido = Atual {
+            rotulo: "Z".to_string(),
+            ..a
+        };
+        gravar_json(&p.join(ATUAL), &mexido).unwrap();
+        assert_eq!(Vitrine::abrir(&p).unwrap_err(), MEXERAM);
+        assert!(p.join(TROCA).exists());
         let _ = fs::remove_dir_all(&p);
     }
 
