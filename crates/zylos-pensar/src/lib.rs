@@ -172,6 +172,8 @@ pub enum ErroPensar {
         provedor: String,
         existentes: String,
     },
+    #[error("o provedor \"{0}\" é da NVIDIA, que saiu do zylos; escolha outro no bot.toml ou em Preferências → Modelo padrão")]
+    ProvedorRetirado(String),
     #[error("o bot não diz o modelo e o provedor \"{0}\" não tem modelo padrão; ponha modelo = \"...\" no bot.toml")]
     SemModelo(String),
     #[error("o bot usa o modelo padrão, mas nenhum foi escolhido (Preferências → Modelo padrão, ou padrao = \"provedor/modelo\" no provedores.toml)")]
@@ -224,6 +226,14 @@ pub fn provedores_com_chave(
         .collect()
 }
 
+/// Recusa, dizendo o que fazer, um provedor que saiu do zylos.
+fn conferir_retirado(catalogo: &Catalogo, nome: &str) -> Result<(), ErroPensar> {
+    match catalogo.retirado(nome) {
+        Some(p) => Err(ErroPensar::ProvedorRetirado(p.to_string())),
+        None => Ok(()),
+    }
+}
+
 /// A ficha e o modelo de `nome` (com `"padrao"`, os do modelo padrão global): o modelo dado
 /// vence o do padrão, que vence o da ficha.
 fn resolver<'a>(
@@ -231,6 +241,7 @@ fn resolver<'a>(
     nome: &str,
     modelo: Option<&str>,
 ) -> Result<(&'a Provedor, String), ErroPensar> {
+    conferir_retirado(catalogo, nome)?;
     let (provedor, modelo) = match catalogo.resolver(nome, modelo) {
         Some(r) => r,
         None if nome == provedores::PADRAO => return Err(ErroPensar::SemModeloPadrao),
@@ -493,6 +504,7 @@ pub async fn listar_modelos(
     nome_provedor: &str,
 ) -> Result<Vec<String>, ErroPensar> {
     let catalogo = carregar_catalogo(cfg)?;
+    conferir_retirado(&catalogo, nome_provedor)?;
     let provedor = catalogo
         .achar(nome_provedor)
         .ok_or_else(|| ErroPensar::ProvedorNaoExiste {

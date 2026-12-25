@@ -172,6 +172,8 @@ pub struct Feito<'a> {
     pub injecao_suspeita: bool,
     /// O passo de aprovação que liberou esta chamada e quem aprovou.
     pub aprovacao: Option<(u32, Option<&'a str>)>,
+    /// O que a ferramenta pede para guardar no livro ([`Perfil::evidencia`]).
+    pub detalhe: Option<serde_json::Value>,
 }
 
 /// Onde a evidência ficou: o id da entrada e o hash dela.
@@ -207,6 +209,10 @@ pub struct RegistroChamada {
     /// para saber o que revogar (F21.7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub segredos: Vec<String>,
+    /// Texto que a própria ferramenta pede para guardar ([`Perfil::evidencia`]), como as marcas
+    /// trocadas num clone de site.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detalhe: Option<serde_json::Value>,
     /// Quanto a execução já tinha gastado nesta chamada (F39.34).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custo_execucao_usd: Option<f64>,
@@ -552,6 +558,7 @@ impl Governanca for GovernancaEgress {
             } else {
                 Vec::new()
             },
+            detalhe: feito.detalhe.clone(),
             custo_execucao_usd: ctx.custo_execucao_usd,
         };
         Some(livro.registrar(r).await)

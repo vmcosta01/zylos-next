@@ -64,6 +64,8 @@ use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::orcamento::Reserva;
 use zylos_evolucao::pesquisador::{Buscador, Pesquisador, ResultadoBusca, Rodada};
+use zylos_evolucao::regras_com_prova::Ocorrencia;
+use zylos_evolucao::regras_vigor;
 use zylos_evolucao::{
     Conversa, ErroEvolucao, LivroEmMemoria, LivroEvolucao, Motor, Nivel, Pastas, RegistroEvolucao,
     ResumoDiario, Revisor, TIPO_EVIDENCIA,
@@ -145,6 +147,86 @@ pub fn trecho_de_memoria(evo: &EvolucaoGateway, tenant: &str) -> Option<String> 
             None
         }
     }
+}
+
+/// 63.12: as regras com prova deste robô para o fim da mensagem de sistema, e as causas
+/// servidas. Só o tenant da instalação: as falhas gravadas são só dele.
+pub fn trecho_de_regras(
+    evo: &EvolucaoGateway,
+    tenant: &str,
+    bot: &str,
+) -> Option<(String, Vec<String>)> {
+    if tenant != zylos_agente::TENANT_LOCAL {
+        return None;
+    }
+    match regras_vigor::para_prompt(evo.evolucao(), tenant, bot, Utc::now()) {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!(erro = %e, "regras com prova ilegíveis");
+            None
+        }
+    }
+}
+
+/// 63.13: a execução recebeu estas regras.
+pub fn anotar_regras_servidas(evo: &EvolucaoGateway, execucao: &str, causas: Vec<String>) {
+    let estado = &evo.evolucao().pastas().estado;
+    if let Err(e) = regras_vigor::anotar_servida(estado, execucao, causas, Utc::now()) {
+        tracing::warn!(erro = %e, execucao, "regra servida não anotada");
+    }
+}
+
+/// 63.12: as falhas com prova de uma execução terminada (só do tenant da instalação).
+/// `pasta` é onde ela trabalhou; a leitura do disco sai da thread do tokio.
+pub async fn licoes_da(
+    e: &zylos_agente::tipos::Execucao,
+    pasta: Option<PathBuf>,
+) -> Vec<Ocorrencia> {
+    if e.tenant != zylos_agente::TENANT_LOCAL {
+        return Vec::new();
+    }
+    let e = e.clone();
+    tokio::task::spawn_blocking(move || zylos_evolucao::licoes::extrair(&e, pasta.as_deref()))
+        .await
+        .unwrap_or_default()
+}
+
+/// Grava as falhas e promove a regra a que se repetiu, sem segurar quem chamou. Com modelo e
+/// orçamento, pergunta antes o porquê (sem porquê, a falha é gravada mas não vira regra).
+pub fn registrar_licoes(
+    evo: Arc<EvolucaoGateway>,
+    cerebro: Option<Arc<dyn zylos_agente::Cerebro>>,
+    precos: Arc<crate::precos::Precos>,
+    mut licoes: Vec<Ocorrencia>,
+    e: &zylos_agente::tipos::Execucao,
+) {
+    if licoes.is_empty() {
+        return;
+    }
+    let Ok(h) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let conversa = conversa_da(e);
+    h.spawn(async move {
+        if let Some(cerebro) = cerebro {
+            let revisor = Revisor {
+                cerebro,
+                tarifa: Arc::new(move |p, m, e, s| precos.custo_usd(p, m, e, s)),
+            };
+            let contexto = conversa
+                .falas
+                .iter()
+                .map(|f| format!("[{}] {}", f.papel, f.texto))
+                .collect::<Vec<_>>()
+                .join("\n");
+            regras_vigor::explicar(&revisor, evo.evolucao(), &mut licoes, &contexto).await;
+        }
+        if let Err(x) =
+            regras_vigor::registrar(evo.evolucao(), &conversa.tenant, licoes, Utc::now()).await
+        {
+            tracing::warn!(erro = %x, execucao = %conversa.execucao_id, "falhas não gravadas");
+        }
+    });
 }
 
 /// Revisa uma execução terminada sem segurar quem chamou.

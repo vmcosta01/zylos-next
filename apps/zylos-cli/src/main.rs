@@ -29,6 +29,7 @@ mod banca_juridica;
 mod canais;
 mod caso;
 mod citacoes;
+mod clonar;
 mod contexto;
 mod contrato;
 mod decisor;
@@ -44,6 +45,7 @@ mod executar;
 mod exner;
 mod experimento;
 mod exportar;
+mod furtivo;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -212,6 +214,13 @@ enum Commands {
     },
     /// Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
     Crawl(rastrear::ArgsCrawl),
+    /// Domínios em que a leitura de páginas usa o modo furtivo (desligado por padrão)
+    Furtivo {
+        #[command(subcommand)]
+        action: furtivo::FurtivoAcao,
+    },
+    /// Copia um site seu, abre a prévia e compara com o original (roda nesta máquina)
+    Clonar(clonar::ArgsClonar),
     /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
     Mobile(mobile::ArgsMobile),
     /// Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
@@ -630,6 +639,8 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Rag(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
+            | Commands::Furtivo { .. }
+            | Commands::Clonar(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
@@ -907,7 +918,9 @@ async fn principal() -> Result<()> {
             let token = cli.token.clone().or_else(login::token_guardado);
             mcp::mcp(a, &gateway_url, explicito, token).await?
         }
+        Commands::Clonar(a) => clonar::executar(cli.format == "json", a).await?,
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
+        Commands::Furtivo { action } => furtivo::rodar(cli.format == "json", action)?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
         Commands::Rotina { action } => rotina::rotina(action).await?,
         Commands::Modelos { action } => {
@@ -1879,16 +1892,16 @@ mod tests {
                 action: ProvedoresAction::Listar
             }
         ));
-        let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "nvidia"]).unwrap();
+        let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "groq"]).unwrap();
         assert!(
-            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
+            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "groq")
         );
     }
 
     #[test]
     fn texto_de_provedores_e_modelos() {
         let v = serde_json::json!({"provedores": [
-            {"nome": "nvidia", "lingua": "openai_chat", "chave_pronta": true},
+            {"nome": "groq", "lingua": "openai_chat", "chave_pronta": true},
             {"nome": "openai-api", "lingua": "openai_chat", "chave_pronta": false, "problema_da_chave": "OPENAI_API_KEY não está"}
         ]});
         let t = texto_dos_provedores(&v);
@@ -1898,9 +1911,8 @@ mod tests {
             .nth(1)
             .unwrap()
             .contains("sem chave: OPENAI_API_KEY não está"));
-        let m =
-            texto_dos_modelos(&serde_json::json!({"provedor": "nvidia", "modelos": ["a", "b"]}));
-        assert_eq!(m, "a\nb\n(2 modelos em nvidia)");
+        let m = texto_dos_modelos(&serde_json::json!({"provedor": "groq", "modelos": ["a", "b"]}));
+        assert_eq!(m, "a\nb\n(2 modelos em groq)");
     }
 
     #[test]
@@ -1959,9 +1971,9 @@ mod tests {
         assert_eq!(
             texto_do_bot(
                 false,
-                r#"{"status":424,"detail":"NVIDIA_API_KEY não está no arquivo"}"#
+                r#"{"status":424,"detail":"GROQ_API_KEY não está no arquivo"}"#
             ),
-            Err("NVIDIA_API_KEY não está no arquivo".to_string())
+            Err("GROQ_API_KEY não está no arquivo".to_string())
         );
         assert_eq!(
             texto_do_bot(false, "Failed to parse the request body\n"),

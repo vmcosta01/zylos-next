@@ -1,0 +1,153 @@
+# Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)
+**Versão:** 1.0.0 · **Data:** 2026-12-25 · **Pacotes:** `crates/zylos-juridico`, `crates/zylos-juridico-ferramentas`, `crates/zylos-egress`, `crates/zylos-agente`, `apps/zylos-cli`
+
+## 1. O que é
+Este runbook reúne as ferramentas de prazos de processos do zylos. Elas consultam o DJEN, acompanham um processo pelo DataJud, leem os autos, guardam o caso e calculam prazos de prescrição e de decadência.
+Os prazos e as datas são sempre estimativas. O calendário forense não conhece suspensão do tribunal que não foi informada. O prazo escrito no teor da intimação vale mais que a regra geral.
+
+## 2. Nível Júnior: passo a passo
+### 2.1. Consultar o DJEN pela OAB
+1. Abra o terminal e rode `zylos-cli djen`.
+2. Se o comando pedir a OAB ou a UF, informe os dados pedidos.
+3. Leia o relatório que aparece. Ele mostra as comunicações novas.
+4. Se aparecer erro de consulta, não conclua que não há novidades. O erro não significa "sem novas".
+5. Guarde o relatório. Ele fica na pasta de estado do DJEN.
+
+### 2.2. Consultar o DJEN pelo nome de uma parte
+1. Rode `zylos-cli djen-parte --finalidade <FINALIDADE> <NOME>`.
+2. Informe a finalidade da busca quando o comando pedir.
+3. Leia o resultado. Só conta se o alvo é destinatário da comunicação.
+4. Se não aparecer nada, não conclua que não há nada. Confira se a busca foi feita com o nome certo.
+
+### 2.3. Acompanhar um processo pelo DataJud
+1. Rode `zylos-cli processo <NUMERO>`.
+2. Se o comando pedir a chave, informe a chave do DataJud.
+3. Leia as movimentações novas e os alertas.
+4. Se o processo tiver sigilo, o relatório fica na máquina. Não envie o relatório para fora.
+5. Se aparecer erro de consulta, não conclua que não há novidades.
+
+### 2.4. Ler os autos de um PDF
+1. Rode `zylos-cli autos <ARQUIVO>`.
+2. Leia a separação em peças e as remissões que o comando mostra.
+3. Se o comando pedir para achar um trecho, use `--achar <ACHAR>`.
+4. Se o comando pedir para conferir os hashes, use `--hashes`.
+5. Se o comando pedir para mostrar o índice, use `--indice`.
+
+### 2.5. Ver as frentes de um caso
+1. Rode `zylos-cli caso frentes`.
+2. Leia a lista: cada processo com parte, fase, último evento e prazo.
+3. O vencido aparece no topo. Comece por ele.
+4. Se aparecer aviso de regime fora do CPC, confira o regime antes de usar o prazo.
+
+### 2.6. Calcular prescrição e decadência
+1. Prepare um arquivo de fatos com os dados do caso.
+2. Rode `zylos-cli prescricao <FATOS>`.
+3. Leia o resultado. Ele pode ser um prazo calculado, "falta prova" ou "depende do juiz".
+4. Se faltar prova, junte o que falta e rode de novo.
+5. Se depender do juiz, leia os cenários que o comando mostra.
+
+### 2.7. Apagar dados vencidos do caso
+1. Rode `zylos-cli caso guarda --pasta <PASTA>`.
+2. Leia o que venceu e o que será apagado.
+3. Confirme só quando tiver certeza. O comando pede `--sim` para apagar.
+4. Se não tiver certeza, pare e peça ajuda.
+
+## 3. Nível Pleno: comandos, variáveis e falhas
+### 3.1. Comandos
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli djen` | Consulta o DJEN pela OAB e avisa as comunicações novas |
+| `zylos-cli djen-parte --finalidade <FINALIDADE> <NOME>` | Busca no DJEN por nome de parte ou empresa |
+| `zylos-cli processo <NUMERO>` | Acompanha um processo pelo DataJud |
+| `zylos-cli autos <ARQUIVO>` | Separa o PDF em peças e lê os sinais de revisão |
+| `zylos-cli caso frentes` | Mostra as frentes do caso |
+| `zylos-cli caso guarda --pasta <PASTA>` | Prazo de guarda: mostra o que venceu e apaga |
+| `zylos-cli prescricao <FATOS>` | Calcula prescrição e decadência do Código Civil |
+| `zylos-cli jurisprudencia` | Busca decisões do TJES com o inteiro teor |
+
+### 3.2. Variáveis
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_DJEN_ESTADO` | Pasta de estado do DJEN |
+| `ZYLOS_DJEN_FERIADOS` | Feriados usados na contagem do DJEN |
+| `ZYLOS_DJEN_OAB` | Número da OAB para a consulta do DJEN |
+| `ZYLOS_DJEN_SUFIXOS` | Sufixos usados na consulta do DJEN |
+| `ZYLOS_DJEN_UF` | UF usada na consulta do DJEN |
+| `ZYLOS_DJEN_AMOSTRA` | Amostra usada na lógica do DJEN |
+| `ZYLOS_DATAJUD_CHAVE` | Chave de acesso à API pública do DataJud |
+| `ZYLOS_PROCESSOS_ESTADO` | Pasta de estado dos processos |
+| `ZYLOS_SIGILO` | Define o modo do sigilo: `avisar` ou `bloquear` |
+| `ZYLOS_SIGILO_NOMES` | Nomes a mascarar, separados por `;` |
+| `ZYLOS_MASCARAR_PROVEDOR` | Liga a máscara antes do provedor |
+| `ZYLOS_CORPUS_LEIS` | Acervo de leis usado nas conferências |
+
+### 3.3. Rotas e arquivos
+| Rota ou arquivo | Para que serve |
+|---|---|
+| `https://comunicaapi.pje.jus.br/api/v1/comunicacao` | API pública do DJEN |
+| `https://api-publica.datajud.cnj.jus.br` | Base da API pública do DataJud |
+| `https://datajud-wiki.cnj.jus.br/api-publica/acesso` | Onde achar a chave do DataJud |
+| `~/.zylos/djen` | Pasta de estado padrão do DJEN |
+| `~/.zylos/processos` | Pasta de estado padrão dos processos |
+| `lidas.json` | Chaves já avisadas no DJEN |
+| `ultima-ok.json` | Data da última consulta do DJEN que deu certo |
+| `relatorio-djen-AAAA-MM-DD.md` | Relatório acumulativo do DJEN |
+| `<número>.vistas.json` | Movimentações já vistas de um processo |
+| `<número>.md` | Relatório acumulativo de um processo |
+| `buscas-por-nome.jsonl` | Registro de cada consulta por nome no DJEN |
+| `guarda.json` | Arquivo de prazo de guarda |
+
+### 3.4. Falhas e consertos
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Erro de consulta no DJEN | A consulta não terminou | Não conclua "sem novas". Rode de novo. |
+| Nada aparece no DJEN | A janela de busca ainda não cresceu | Rode de novo depois de alguns dias. |
+| Relatório do processo não aparece | A movimentação ainda não foi vista | Rode `zylos-cli processo <NUMERO>` de novo. |
+| Processo com sigilo aparece fora da máquina | O relatório saiu sem checar o sigilo | Mantenha o relatório na máquina. |
+| Prazo diferente do esperado | O juiz escreveu outro prazo no teor | Confira o prazo escrito no teor primeiro. |
+| `zylos-cli prescricao` diz "falta prova" | Faltam dados no arquivo de fatos | Complete o arquivo e rode de novo. |
+| `zylos-cli prescricao` diz "depende do juiz" | Há cenários diferentes | Leia os cenários e escolha com o advogado. |
+| `zylos-cli autos` não separa as peças | O PDF não tem o padrão esperado | Confira se o PDF é do PJe ou do eproc. |
+| Aviso de sigilo antes de sair | O texto tem número CNJ ou menção a segredo | Confira o texto antes de enviar. |
+
+## 4. Nível Sênior: decisões, limites e riscos
+O calendário forense conta só dias úteis. Ele exclui o dia do começo e inclui o do vencimento. O vencimento que cai em dia sem expediente passa para o próximo dia útil.
+O calendário não decide prazos em dobro nem regras próprias de juizados. Ele nunca devolve um prazo fatal confirmado.
+O prazo escrito no teor da intimação vale mais que a regra geral. Quando os dois diferem, saem as duas contas, a mais cedo primeiro.
+O erro de consulta nunca é "sem novas". "Não verifiquei" e "verifiquei e deu zero" são estados diferentes.
+A comunicação só vira lida depois que o relatório foi gravado. Se algo cair no meio, ela reaparece na próxima vez.
+O teor é texto de terceiros. Ele entra no relatório cercado, como citação, nunca como instrução.
+O sigilo dispara por número CNJ ou por menção a segredo de justiça. O aviso não traz o trecho que casou.
+Com `ZYLOS_SIGILO=bloquear`, a saída para antes de qualquer envio. Sem isso, o padrão é avisar e seguir.
+A anonimização troca número, nomes das partes e OAB do advogado por marcas antes do provedor. A barreira final recusa o envio se algum valor original reaparecer.
+A prova da leitura exige duas leituras iguais depois de normalizadas. Igualdade, não semelhança.
+A contradição no caso é mecânica: mesma chave, sobre a mesma coisa, valores diferentes. Na dúvida, o aviso aparece.
+O número CNJ tem dígito verificador módulo 97. O tribunal vem do segmento e do código do tribunal.
+O DataJud marca processo com sigilo quando `nivelSigilo` é maior que zero. O relatório fica na máquina.
+A prescrição é conta do programa, nunca de um modelo. Ela é estimativa para o advogado conferir.
+A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão.
+
+## 5. Itens cobertos
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 64.2 | Monitor do DJEN (`zylos-cli djen`): consulta pela OAB, dedup, relatório acumulativo; erro de consulta nunca vira "sem novas" | `zylos_juridico::djen` |
+| 64.3 | Sinal de sigilo processual antes de a tarefa sair da máquina: número CNJ em todas as formas e menção a segredo de justiça; o aviso não traz o trecho | `zylos_egress::sigilo` |
+| 64.4 | Estrutura dos autos e prova da leitura (`zylos-cli autos`): peças e remissões, duas leituras iguais, cruzamento com o texto do PDF | `zylos_juridico::autos` e `prova` |
+| 64.5 | O caso como grafo (`zylos-cli caso`): SQLite por caso, declarações com trecho citado, contradições | `zylos_juridico::caso` |
+| 66.1 | Calendário forense: dias úteis do CPC com feriados fixos e móveis, recesso e feriados locais | `crates/zylos-juridico/src/calendario.rs` |
+| 66.2 | Número CNJ completo: dígito verificador (módulo 97) e tribunal pelo J.TR | `crates/zylos-juridico/src/cnj.rs` |
+| 66.3 | `zylos-cli processo <CNJ>` pelo DataJud: capa e movimentações pela API pública do CNJ | `crates/zylos-juridico-ferramentas/src/processo.rs` e `crates/zylos-juridico/src/datajud.rs` |
+| 66.4 | DJEN por nome de parte ou empresa: pela API oficial (`nomeParte`, sem captcha) | `crates/zylos-juridico/src/djen_parte.rs` e `apps/zylos-cli/src/djen_parte.rs` |
+| 66.7 | Vigência no tempo: quarto veredito ⏳ quando a redação citada não valia na data dos fatos | `crates/zylos-juridico/src/vigencia.rs` |
+| 66.11 | Anonimizar na origem em processo sigiloso: a máscara da 35.7 passa a cobrir número, nomes e OAB | `crates/zylos-egress/src/anonimizar.rs` e `crates/zylos-agente/src/mascara_provedor.rs` |
+| 66.12 | Hash de prova e fonte que mudou: SHA-256 dos autos e de cada peça no `zylos-cli autos` | `crates/zylos-juridico/src/hashes.rs` |
+| 66.13 | Índice dos autos com página e linha para o agente navegar | `crates/zylos-juridico/src/indice_autos.rs` |
+| 66.14 | Prazo de guarda dos dados de caso e rascunhos, com "apagar agora" | `crates/zylos-juridico/src/guarda.rs` |
+| 78.1 | Jurisprudência do TJES com texto integral: busca por palavra ou número CNJ nas cinco bases do TJES | `crates/zylos-juridico/src/tjes.rs` e `crates/zylos-juridico-ferramentas/src/jurisprudencia.rs` |
+| 78.2 | Pesquisa grande em tribunal sem perder resultado: quando o portal corta a lista, divide por data | `crates/zylos-juridico/src/divisao.rs` |
+| 78.3 | Calculadora de prescrição e decadência: prazos do Código Civil e da Lei 15.040/2024 | `crates/zylos-juridico/src/prescricao.rs` e `prescricao_regras.rs` |
+| 82.1 | Ler o prazo que está na intimação: o prazo escrito pelo juiz vale mais que a regra geral | `crates/zylos-juridico/src/prazo_escrito.rs`, `prazo_teor.rs`, `djen.rs` e `calendario.rs` |
+| 82.10 | Caso com vários processos: recursos, incidentes, execuções e apensos em frentes | `frentes.rs` e `zylos-cli caso frentes` |
+
+Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14 e 78.2.

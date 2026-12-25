@@ -30,12 +30,18 @@ pub struct Evidencia {
     pub nivel: NivelProva,
     pub favoravel: bool,
     pub fonte: String,
+    /// SHA-256 do plugin que gerou a prova.
+    #[serde(default)]
+    pub porte: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Comportamento {
     pub nome: String,
     pub exigido: NivelProva,
+    /// Casos da gravação que exercitam o comportamento: é por eles que o portão prova `Teste`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casos: Vec<String>,
     #[serde(default)]
     pub evidencias: Vec<Evidencia>,
 }
@@ -62,6 +68,9 @@ impl Comportamento {
     }
 }
 
+/// Nome do arquivo do livro de provas na pasta de dados.
+pub const ARQ_PROVAS: &str = "provas.json";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Livro {
     pub comportamentos: BTreeMap<String, Comportamento>,
@@ -78,6 +87,7 @@ impl Livro {
                     Comportamento {
                         nome: nome.to_string(),
                         exigido: nivel,
+                        casos: Vec::new(),
                         evidencias: Vec::new(),
                     },
                 );
@@ -95,6 +105,15 @@ impl Livro {
             None => Err(crate::ErroAssimilador::Gravacao(format!(
                 "comportamento não declarado: {nome}"
             ))),
+        }
+    }
+
+    /// Descarta evidência cujo `porte` não é esse sha: prova de um porte não vale para outro.
+    pub fn so_do_porte(&mut self, sha: &str) {
+        for comportamento in self.comportamentos.values_mut() {
+            comportamento
+                .evidencias
+                .retain(|e| e.porte.as_deref() == Some(sha));
         }
     }
 
@@ -149,6 +168,7 @@ mod testes {
         Comportamento {
             nome: "x".into(),
             exigido,
+            casos: Vec::new(),
             evidencias: Vec::new(),
         }
     }
@@ -158,6 +178,7 @@ mod testes {
             nivel,
             favoravel,
             fonte: "teste".into(),
+            porte: None,
         }
     }
 

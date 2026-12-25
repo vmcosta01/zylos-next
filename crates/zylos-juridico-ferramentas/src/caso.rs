@@ -1,8 +1,9 @@
-//! `juridico.autos` e `juridico.caso` (F82.7): o PDF dos autos e o grafo do caso, sempre dentro do
-//! espaço de trabalho do bot.
+//! `juridico.autos` e `juridico.caso` (F82.7): o PDF dos autos e o grafo do caso, dentro do espaço
+//! de trabalho do bot. Com `processo`, os autos são os que o `juridico.pje` guardou (F85.2).
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 use zylos_ferramentas::arquivos::{raiz, resolver};
@@ -23,7 +24,15 @@ fn erro(e: impl std::fmt::Display) -> ErroFerramenta {
     ErroFerramenta::falhou(e.to_string())
 }
 /// `juridico.autos`.
-pub struct Autos;
+pub struct Autos {
+    casa: PathBuf,
+}
+impl Autos {
+    /// `casa` é a pasta de dados do zylos, onde ficam os processos lidos do PJe.
+    pub fn novo(casa: PathBuf) -> Self {
+        Self { casa }
+    }
+}
 #[async_trait]
 impl Ferramenta for Autos {
     fn perfil(&self) -> &Perfil {
@@ -31,15 +40,15 @@ impl Ferramenta for Autos {
         P.get_or_init(|| {
  Perfil::novo(
 "juridico.autos",
- "Lê um PDF de autos no espaço de trabalho: lista as peças e as remissões quebradas, ou acha um trecho por texto.",
+ "Lê os autos: um PDF do espaço de trabalho (arquivo) ou um processo já lido do PJe (processo). Lista as peças, ou acha um trecho por texto e diz a página.",
  json!({
  "type": "object",
  "properties": {
  "arquivo": {"type": "string", "description": "caminho relativo do PDF no espaço de trabalho"},
+ "processo": {"type": "string", "description": "número do CNJ de um processo já lido pelo juridico.pje; use no lugar de arquivo"},
   "achar": {"type": "string", "description": "trecho a procurar; omitido, lista as peças"}
  },
- "required": ["arquivo"],
-"additionalProperties": false
+ "additionalProperties": false
 }),
  Efeito::Leitura,
 )
@@ -47,6 +56,29 @@ impl Ferramenta for Autos {
  })
     }
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        if argumentos.get("processo").is_some_and(|p| !p.is_null()) {
+            let numero = texto(&argumentos, "processo")?;
+            if argumentos.get("arquivo").is_some() {
+                return Err(ErroFerramenta::ArgumentosInvalidos(
+                    "informe só um: arquivo ou processo".into(),
+                ));
+            }
+            let casa = self.casa.clone();
+            let tenant = crate::pje::tenant(ctx);
+            let numero = numero.to_string();
+            let trecho = match argumentos.get("achar") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(texto(&argumentos, "achar")?.to_string()),
+            };
+            let saida = tokio::task::spawn_blocking(move || {
+                crate::pje::autos(&casa, &tenant, &numero, trecho.as_deref())
+            })
+            .await
+            .map_err(erro)?;
+            return saida
+                .map(Saida::texto)
+                .map_err(|e| ErroFerramenta::falhou(format!("{e:#}")));
+        }
         let arquivo = texto(&argumentos, "arquivo")?;
         let r = raiz(ctx)?;
         let caminho = resolver(&r, arquivo)?;

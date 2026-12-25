@@ -5,14 +5,13 @@
 //! externas) por marcadores genéricos e salvar o resultado como um conjunto de
 //! arquivos estáticos seguros para análise ou arquivamento.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
-#[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::LazyLock;
 
-use dom_query::Document;
-use regex::Regex;
-use sha2::Sha256;
+use dom_query::{Document, NodeRef};
+use futures::StreamExt;
+use regex::{Captures, Regex};
 use url::Url;
 
 /// Aviso legal obrigatório exibido ao usuário antes da clonagem.
@@ -75,40 +74,22 @@ pub enum TipoRecurso {
     Icone,
 }
 
-/// Representa um recurso externo mapeado para um caminho local.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct Recurso {
-    pub url: String,
-    pub tipo: TipoRecurso,
-    pub local: String,
-}
-
 /// Registro de uma marca substituída por marcador.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct MarcaTrocada {
     pub tipo: String,
-    /// Valor original do atributo src/href no HTML (relativo ou absoluto conforme escrito).
-    /// Usado para selecionar o elemento exato durante a reescrita.
+    /// O endereço como estava no site (ou "svg embutido").
     pub original: String,
     pub marcador: String,
     pub motivo: String,
-    /// Dimensões detectadas (largura, altura). Padrão 160x48 para logos, 64x64 para ícones.
+    /// Tamanho do marcador (largura, altura).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dimensoes: Option<(u32, u32)>,
-}
-
-/// Plano de execução da clonagem (puro, sem efeitos colaterais).
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct Plano {
-    pub recursos: Vec<Recurso>,
-    pub marcas: Vec<MarcaTrocada>,
-    pub scripts_removidos: usize,
 }
 
 /// Relatório final da clonagem, salvo como clone.json.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Relatorio {
-    pub destino: String,
     pub url: String,
     pub declaracao: Declaracao,
     pub quando: String,
@@ -119,10 +100,19 @@ pub struct Relatorio {
     pub sha256_original: String,
 }
 
+/// Uma resposta baixada.
+#[derive(Debug, Clone)]
+pub struct Baixado {
+    /// Endereço final, depois dos redirecionamentos.
+    pub url: Url,
+    pub tipo: String,
+    pub corpo: Vec<u8>,
+}
+
 /// Trait para abstrair o download de recursos (permite testes sem rede).
 #[async_trait::async_trait]
 pub trait Baixador: Send + Sync {
-    async fn baixar(&self, url: &Url) -> Result<(String, Vec<u8>), String>;
+    async fn baixar(&self, url: &Url) -> Result<Baixado, String>;
 }
 
 /// Implementação real usando zylos_ferramentas::web.
@@ -132,465 +122,705 @@ pub struct BaixadorWeb {
 
 #[async_trait::async_trait]
 impl Baixador for BaixadorWeb {
-    async fn baixar(&self, url: &Url) -> Result<(String, Vec<u8>), String> {
+    async fn baixar(&self, url: &Url) -> Result<Baixado, String> {
         const MAX_BYTES: usize = 10 * 1024 * 1024; // 10 MiB
-        let pagina = zylos_ferramentas::web::baixar(url.as_str(), &self.op, MAX_BYTES)
+        let p = zylos_ferramentas::web::baixar(url.as_str(), &self.op, MAX_BYTES)
             .await
-            .map_err(|e| format!("falha ao baixar {}: {}", url, e))?;
-        Ok((pagina.tipo, pagina.corpo))
+            .map_err(|e| format!("falha ao baixar {url}: {e}"))?;
+        if !(200..300).contains(&p.status) {
+            return Err(format!("{url} respondeu HTTP {}", p.status));
+        }
+        Ok(Baixado {
+            url: p.url,
+            tipo: p.tipo,
+            corpo: p.corpo,
+        })
     }
 }
 
 // ---------------------------------------------------------------------------
-// Funções puras de planejamento e reescrita
+// Percurso: uma passada só acha os endereços (coleta) ou os troca (reescrita)
 // ---------------------------------------------------------------------------
 
-/// Analisa o HTML e constrói um plano de recursos e marcas.
-pub fn planejar(html: &str, base: &Url, manter_marcas: bool, max_recursos: usize) -> Plano {
-    let mut plano = Plano {
-        recursos: Vec::new(),
-        marcas: Vec::new(),
-        scripts_removidos: 0,
+fn regex(r: &str) -> Regex {
+    Regex::new(r).expect("regex constante")
+}
+
+/// `url(...)` com aspas duplas, simples ou sem aspas.
+static RE_URL: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"(?i)url\(\s*(?:"([^"]*)"|'([^']*)'|([^'"()\s]+))\s*\)"#));
+/// O que o CSS tem de endereço, na ordem: `@import`, bloco `@font-face`, `url()` solta.
+static RE_CSS: LazyLock<Regex> = LazyLock::new(|| {
+    regex(concat!(
+        r#"(?is)@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^'"()\s;]+))\s*\)?([^;]*)(?:;|$)"#,
+        r#"|(@font-face\s*\{[^}]*\})"#,
+        r#"|(url\(\s*(?:"[^"]*"|'[^']*'|[^'"()\s]+)\s*\))"#
+    ))
+});
+static RE_COMENTARIO: LazyLock<Regex> = LazyLock::new(|| regex(r"(?s)/\*.*?\*/"));
+/// "logo" como palavra ("site-logo", "siteLogo", "logotipo"), não dentro de "catalogo".
+static RE_LOGO: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?:^|[^A-Za-z])(?i:logo(?:tipo|marca|type)?s?)(?:[^a-z]|$)|[a-z]Logo(?:tipo)?(?:[^a-z]|$)",
+    )
+});
+static RE_CHARSET: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"(?i)charset\s*=\s*["']?\s*([a-z0-9_:-]+)"#));
+
+const SERVICOS_FONTE: [&str; 5] = [
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "use.typekit.net",
+    "fonts.adobe.com",
+    "cloud.typography.com",
+];
+
+fn eh_servico_de_fonte(url: &Url) -> bool {
+    url.host_str().is_some_and(|h| {
+        SERVICOS_FONTE
+            .iter()
+            .any(|s| h == *s || h.ends_with(&format!(".{s}")))
+    })
+}
+
+/// Recebe cada endereço achado e o tipo; devolve o texto que fica no lugar.
+type Troca<'a> = dyn FnMut(&Url, TipoRecurso) -> String + 'a;
+
+/// Aplica a troca a um endereço escrito na página. `None` = deixa como está (`data:`, `#x`).
+fn trocar(bruto: &str, base: &Url, tipo: TipoRecurso, f: &mut Troca) -> Option<String> {
+    let bruto = bruto.trim();
+    if bruto.is_empty() || bruto.starts_with('#') {
+        return None;
+    }
+    let mut url = base.join(bruto).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    // O fragmento (`icones.svg#seta`) não vai no download, mas continua no endereço.
+    let fragmento = url.fragment().map(str::to_string);
+    url.set_fragment(None);
+    let novo = f(&url, tipo);
+    Some(match fragmento {
+        Some(x) => format!("{novo}#{x}"),
+        None => novo,
+    })
+}
+
+fn grupo<'a>(c: &'a Captures, de: usize) -> &'a str {
+    (de..de + 3)
+        .find_map(|i| c.get(i))
+        .map_or("", |m| m.as_str())
+}
+
+/// Percorre um CSS trocando endereços. Sem `manter_marcas`, fonte e `@import` de outro site
+/// saem (e vão para `marcas`).
+fn percorrer_css(
+    css: &str,
+    base: &Url,
+    manter_marcas: bool,
+    marcas: &mut Vec<MarcaTrocada>,
+    f: &mut Troca,
+) -> String {
+    let css = RE_COMENTARIO.replace_all(css, "");
+    let trocar_urls = |texto: &str, tipo: TipoRecurso, f: &mut Troca| {
+        RE_URL
+            .replace_all(texto, |c: &Captures| {
+                match trocar(grupo(c, 1), base, tipo, f) {
+                    Some(novo) => format!("url('{}')", novo.replace('\'', "%27")),
+                    None => c[0].to_string(),
+                }
+            })
+            .into_owned()
     };
-    let mut vistos: HashSet<String> = HashSet::new();
-    let doc = Document::from(html);
-
-    // Contar scripts removidos
-    plano.scripts_removidos = doc.select("script").length();
-    plano.scripts_removidos += doc
-        .select("[onclick], [onload], [onerror], [onmouseover], [onfocus], [onblur]")
-        .length();
-    plano.scripts_removidos += doc.select("iframe").length();
-
-    if !manter_marcas {
-        detectar_marcas_html(&doc, base, &mut plano);
-    }
-
-    // CSS externo
-    for link in doc.select("link[rel='stylesheet']").iter() {
-        if let Some(href) = link.attr("href") {
-            if let Ok(abs) = base.join(&href) {
-                let chave = abs.to_string();
-                if !vistos.contains(&chave) && plano.recursos.len() < max_recursos {
-                    vistos.insert(chave.clone());
-                    plano.recursos.push(Recurso {
-                        url: chave,
-                        tipo: TipoRecurso::Css,
-                        local: format!("recursos/css-{}.css", plano.recursos.len() + 1),
-                    });
-                }
-            }
-        }
-    }
-
-    // Imagens via srcset (apenas primeiro candidato)
-    for img in doc.select("img[srcset]").iter() {
-        if let Some(srcset) = img.attr("srcset") {
-            if let Some(primeiro) = extrair_primeiro_srcset(&srcset) {
-                if let Ok(abs) = base.join(&primeiro) {
-                    let chave = abs.to_string();
-                    if !vistos.contains(&chave) && plano.recursos.len() < max_recursos {
-                        let ja_e_marca = plano
-                            .marcas
-                            .iter()
-                            .any(|m| m.original == primeiro || m.original == chave);
-                        if !ja_e_marca {
-                            vistos.insert(chave.clone());
-                            let ext = extrair_extensao(&abs, None);
-                            plano.recursos.push(Recurso {
-                                url: chave,
-                                tipo: TipoRecurso::Imagem,
-                                local: format!("recursos/img-{}.{}", plano.recursos.len() + 1, ext),
-                            });
-                        }
+    RE_CSS
+        .replace_all(&css, |c: &Captures| {
+            if let Some(bloco) = c.get(5) {
+                let bloco = bloco.as_str();
+                let de_fora = RE_URL.captures_iter(bloco).find_map(|u| {
+                    let abs = base.join(grupo(&u, 1).trim()).ok()?;
+                    (matches!(abs.scheme(), "http" | "https")
+                        && (eh_servico_de_fonte(&abs) || abs.host() != base.host()))
+                    .then_some(abs)
+                });
+                return match de_fora {
+                    Some(abs) if !manter_marcas => {
+                        marca_de_fonte(marcas, abs.as_str());
+                        String::new()
                     }
-                }
+                    _ => trocar_urls(bloco, TipoRecurso::Fonte, f),
+                };
             }
-        }
-    }
-
-    // Imagens via src (exceto as já marcadas como logo)
-    for img in doc.select("img[src]").iter() {
-        if let Some(src) = img.attr("src") {
-            if let Ok(abs) = base.join(&src) {
-                let chave = abs.to_string();
-                if !vistos.contains(&chave) && plano.recursos.len() < max_recursos {
-                    // Verificar se já foi marcada como logo (usando src original)
-                    let ja_e_marca = plano
-                        .marcas
-                        .iter()
-                        .any(|m| m.original == src.to_string() || m.original == chave);
-                    if !ja_e_marca {
-                        vistos.insert(chave.clone());
-                        let ext = extrair_extensao(&abs, None);
-                        plano.recursos.push(Recurso {
-                            url: chave,
-                            tipo: TipoRecurso::Imagem,
-                            local: format!("recursos/img-{}.{}", plano.recursos.len() + 1, ext),
-                        });
-                    }
-                }
+            if let Some(solta) = c.get(6) {
+                return trocar_urls(solta.as_str(), TipoRecurso::Imagem, f);
             }
-        }
-    }
-
-    // Imagens em background inline style="background:url(...)"
-    let re_url_inline = Regex::new(r#"url\(\s*['"]?([^'"\)]+)['"]?\s*\)"#).unwrap();
-    for el in doc.select("[style]").iter() {
-        if let Some(style) = el.attr("style") {
-            for cap in re_url_inline.captures_iter(&style) {
-                let url_str = cap.get(1).unwrap().as_str().trim();
-                if url_str.starts_with("data:") || url_str.starts_with("#") {
-                    continue;
+            let Ok(abs) = base.join(grupo(c, 1).trim()) else {
+                return String::new();
+            };
+            if !manter_marcas && abs.host() != base.host() {
+                if eh_servico_de_fonte(&abs) {
+                    marca_de_fonte(marcas, abs.as_str());
                 }
-                if let Ok(abs) = base.join(url_str) {
-                    let chave = abs.to_string();
-                    if !vistos.contains(&chave) && plano.recursos.len() < max_recursos {
-                        let ja_e_marca = plano
-                            .marcas
-                            .iter()
-                            .any(|m| m.original == url_str || m.original == chave);
-                        if !ja_e_marca {
-                            vistos.insert(chave.clone());
-                            let ext = extrair_extensao(&abs, None);
-                            plano.recursos.push(Recurso {
-                                url: chave,
-                                tipo: TipoRecurso::Imagem,
-                                local: format!("recursos/img-{}.{}", plano.recursos.len() + 1, ext),
-                            });
-                        }
-                    }
-                }
+                return String::new();
             }
-        }
-    }
-
-    plano
+            let condicao = c.get(4).map_or("", |m| m.as_str()).trim();
+            match trocar(abs.as_str(), base, TipoRecurso::Css, f) {
+                Some(novo) => format!("@import '{}' {condicao};", novo.replace('\'', "%27")),
+                None => String::new(),
+            }
+        })
+        .into_owned()
 }
 
-/// Reescreve o HTML conforme o plano, removendo perigos e aplicando substituições.
-pub fn reescrever_html(html: &str, base: &Url, plano: &Plano) -> String {
-    let doc = Document::from(html);
-
-    // Remover scripts, iframes, meta refresh, base, preload/prefetch
-    doc.select("script, iframe, base, meta[http-equiv='refresh'], link[rel='preload'], link[rel='prefetch'], link[rel='modulepreload'], link[rel='manifest']").remove();
-
-    // Remover atributos on*
-    let attrs_on = [
-        "onclick",
-        "onload",
-        "onerror",
-        "onmouseover",
-        "onmouseout",
-        "onfocus",
-        "onblur",
-        "onchange",
-        "onsubmit",
-        "onkeydown",
-        "onkeyup",
-    ];
-    for sel in doc.select("*").iter() {
-        for attr in &attrs_on {
-            sel.remove_attr(attr);
+/// Os candidatos de um `srcset`: (endereço, descritor).
+fn candidatos_srcset(srcset: &str) -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    let mut resto = srcset;
+    loop {
+        resto = resto.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        if resto.is_empty() {
+            return v;
         }
-    }
-
-    // Substituir marcas (apenas se não estiver em modo manter_marcas)
-    // Nota: plano.marcas já vem vazio se manter_marcas=true no planejar(),
-    // mas esta verificação é redundante e segura contra chamadas diretas.
-    // A lógica real está em não popular marcas, mas aqui garantimos que
-    // mesmo se populado, não reescrevemos se o contexto exigir preservação.
-    // Contudo, como reescrever_html não recebe manter_marcas, confiamos no plano.
-    // O bug era que SVGs eram substituídos incondicionalmente abaixo.
-    // Correção: mover bloco SVG para dentro do match "logo" E verificar
-    // se a marca tem marcador não-vazio (indicando que foi processada).
-    for marca in &plano.marcas {
-        if marca.marcador.is_empty() {
+        let fim = resto.find(char::is_whitespace).unwrap_or(resto.len());
+        let (url, depois) = resto.split_at(fim);
+        if let Some(u) = url.strip_suffix(',') {
+            v.push((u.to_string(), String::new()));
+            resto = depois;
             continue;
         }
-        match marca.tipo.as_str() {
-            "logo" => {
-                // Buscar pelo valor ORIGINAL do atributo src (relativo ou absoluto conforme escrito)
-                // Escapar aspas simples para evitar quebra do seletor CSS
-                let src_escapado = marca.original.replace('\'', "\\'");
-                let selector = format!("img[src='{}']", src_escapado);
-                let sel = doc.select(&selector);
+        let fim = depois.find(',').unwrap_or(depois.len());
+        v.push((url.to_string(), depois[..fim].trim().to_string()));
+        resto = &depois[fim..];
+    }
+}
 
-                if sel.length() > 0 {
-                    sel.set_attr("src", &marca.marcador);
-                    sel.remove_attr("srcset");
-                    // Aplicar dimensões se detectadas
-                    if let Some((w, h)) = marca.dimensoes {
-                        sel.set_attr("width", &w.to_string());
-                        sel.set_attr("height", &h.to_string());
-                    }
-                } else {
-                    // Fallback: tentar URL absoluta caso o original tenha sido relativo diferente
-                    if let Ok(abs) = base.join(&marca.original) {
-                        let selector_abs =
-                            format!("img[src='{}']", abs.as_str().replace('\'', "\\'"));
-                        let sel_abs = doc.select(&selector_abs);
-                        if sel_abs.length() > 0 {
-                            sel_abs.set_attr("src", &marca.marcador);
-                            sel_abs.remove_attr("srcset");
-                            if let Some((w, h)) = marca.dimensoes {
-                                sel_abs.set_attr("width", &w.to_string());
-                                sel_abs.set_attr("height", &h.to_string());
-                            }
-                        }
-                    }
-                }
+fn rel_tem(no: &NodeRef, valores: &[&str]) -> bool {
+    no.attr("rel").is_some_and(|r| {
+        r.split_ascii_whitespace()
+            .any(|x| valores.iter().any(|v| x.eq_ignore_ascii_case(v)))
+    })
+}
 
-                if marca.original.starts_with("svg-inline-") && !marca.marcador.is_empty() {
-                    let svg_selector = "header a[href='/'] svg, nav a[href='/'] svg";
-                    let svgs = doc.select(svg_selector);
-                    if let Some(svg_node) = svgs.iter().next() {
-                        let (w, h) = marca.dimensoes.unwrap_or((160, 48));
-                        let marcador_esc = marca.marcador.replace('"', "&quot;");
-                        let img_tag = format!(
-                            r#"<img src="{}" width="{}" height="{}" alt="Logo">"#,
-                            marcador_esc, w, h
-                        );
-                        svg_node.replace_with_html(img_tag);
-                    }
-                }
+/// Percorre os endereços de recurso do HTML (já limpo) trocando-os por `f`.
+fn percorrer_html(
+    doc: &Document,
+    base: &Url,
+    manter_marcas: bool,
+    marcas: &mut Vec<MarcaTrocada>,
+    f: &mut Troca,
+) {
+    let atributo = |no: &NodeRef, nome: &str, tipo: TipoRecurso, f: &mut Troca| {
+        if let Some(v) = no.attr(nome) {
+            // O marcador do logo já é local.
+            if v.starts_with("marcas/") {
+                return;
             }
-            "favicon" => {
-                doc.select("link[rel='icon'], link[rel='apple-touch-icon'], link[rel='mask-icon']")
-                    .set_attr("href", &marca.marcador);
+            if let Some(novo) = trocar(&v, base, tipo, f) {
+                no.set_attr(nome, &novo);
+            }
+        }
+    };
+    for no in doc.select("*").nodes() {
+        match no.node_name().as_deref().unwrap_or_default() {
+            "link" if rel_tem(no, &["stylesheet"]) => atributo(no, "href", TipoRecurso::Css, f),
+            "link" if rel_tem(no, &["icon", "apple-touch-icon", "mask-icon"]) => {
+                atributo(no, "href", TipoRecurso::Icone, f)
+            }
+            "img" | "input" => atributo(no, "src", TipoRecurso::Imagem, f),
+            "video" => atributo(no, "poster", TipoRecurso::Imagem, f),
+            "image" | "use" => {
+                atributo(no, "href", TipoRecurso::Imagem, f);
+                atributo(no, "xlink:href", TipoRecurso::Imagem, f);
+            }
+            "style" => {
+                let css = percorrer_css(&no.text(), base, manter_marcas, marcas, f);
+                no.set_text(css);
             }
             _ => {}
         }
-    }
-
-    // Trocar URLs de recursos conhecidos
-    for rec in &plano.recursos {
-        if rec.tipo == TipoRecurso::Css {
-            if let Ok(url_rec) = Url::parse(&rec.url) {
-                let path_rel = url_rec.path();
-
-                let selector_abs = format!("link[href='{}']", rec.url.replace('\'', "\\'"));
-                doc.select(&selector_abs).set_attr("href", &rec.local);
-
-                let selector_path = format!("link[href='{}']", path_rel.replace('\'', "\\'"));
-                doc.select(&selector_path).set_attr("href", &rec.local);
-            }
-        } else if rec.tipo == TipoRecurso::Imagem {
-            if let Ok(url_rec) = Url::parse(&rec.url) {
-                let path_rel = url_rec.path();
-
-                let selector_abs = format!("img[src='{}']", rec.url.replace('\'', "\\'"));
-                doc.select(&selector_abs).set_attr("src", &rec.local);
-
-                let selector_path = format!("img[src='{}']", path_rel.replace('\'', "\\'"));
-                doc.select(&selector_path).set_attr("src", &rec.local);
-
-                let selector_srcset_abs =
-                    format!("img[srcset*='{}']", rec.url.replace('\'', "\\'"));
-                for el in doc.select(&selector_srcset_abs).iter() {
-                    if let Some(srcset) = el.attr("srcset") {
-                        let novo = srcset.replace(&rec.url, &rec.local);
-                        el.set_attr("srcset", &novo);
-                    }
-                }
-
-                let selector_srcset_path =
-                    format!("img[srcset*='{}']", path_rel.replace('\'', "\\'"));
-                for el in doc.select(&selector_srcset_path).iter() {
-                    if let Some(srcset) = el.attr("srcset") {
-                        let novo = srcset.replace(path_rel, &rec.local);
-                        el.set_attr("srcset", &novo);
-                    }
-                }
-            }
+        if let Some(srcset) = no.attr("srcset") {
+            let novo: Vec<String> = candidatos_srcset(&srcset)
+                .into_iter()
+                .map(|(u, d)| {
+                    let u = trocar(&u, base, TipoRecurso::Imagem, f).unwrap_or(u);
+                    format!("{u} {d}").trim_end().to_string()
+                })
+                .collect();
+            no.set_attr("srcset", &novo.join(", "));
+        }
+        if let Some(estilo) = no.attr("style").filter(|e| RE_URL.is_match(e)) {
+            no.set_attr(
+                "style",
+                &percorrer_css(&estilo, base, manter_marcas, marcas, f),
+            );
         }
     }
-
-    // Links <a href> viram absolutos para o site original
-    for a in doc.select("a[href]").iter() {
-        if let Some(href) = a.attr("href") {
-            if let Ok(abs) = base.join(&href) {
-                a.set_attr("href", abs.as_str());
-            }
-        }
-    }
-
-    // Adicionar meta e comentário no head
-    let data = chrono::Utc::now().to_rfc3339();
-    let meta_content = format!("{} {}", base, data);
-    let comentario = format!("<!-- {} -->", AVISO);
-    let meta_tag = format!(r#"<meta name="zylos-clone" content="{}">"#, meta_content);
-
-    // Inserir meta e comentário no início do head usando a API de Selection
-    doc.select("head")
-        .prepend_html(format!("{}{}", meta_tag, comentario));
-
-    doc.html().to_string()
 }
 
-/// Planeja recursos CSS e detecta fontes externas/licenciadas.
-pub fn planejar_css(
-    css: &str,
-    base_css: &Url,
-    plano: &mut Plano,
-    manter_marcas: bool,
-    max_recursos: usize,
-) {
-    let mut vistos: HashSet<String> = HashSet::new();
-    for rec in &plano.recursos {
-        vistos.insert(rec.url.clone());
+// ---------------------------------------------------------------------------
+// Limpeza e marcas
+// ---------------------------------------------------------------------------
+
+/// Tira o que executa ou manda dados para fora e devolve quantos pedaços de script saíram.
+fn limpar(doc: &Document, base: &Url) -> usize {
+    let executa = doc.select("script, iframe, object, embed, applet, frame");
+    let mut removidos = executa.length();
+    executa.remove();
+    doc.select("noscript, base, meta[http-equiv]").remove();
+    for no in doc.select("link").nodes() {
+        if rel_tem(
+            no,
+            &[
+                "preload",
+                "prefetch",
+                "modulepreload",
+                "manifest",
+                "canonical",
+                "preconnect",
+                "dns-prefetch",
+            ],
+        ) {
+            no.remove_from_parent();
+        }
     }
-
-    // Detectar @font-face com src externa ou de serviços conhecidos
-    let servicos_fonte = [
-        "fonts.googleapis.com",
-        "fonts.gstatic.com",
-        "use.typekit.net",
-        "fonts.adobe.com",
-        "cloud.typography.com",
-    ];
-
-    let re_font_face = Regex::new(r"(?si)@font-face\s*\{([^}]*)\}").unwrap();
-    let re_url = Regex::new(r#"url\(\s*['"]?([^'"\)]+)['"]?\s*\)"#).unwrap();
-
-    for cap in re_font_face.captures_iter(css) {
-        let bloco = cap.get(1).unwrap().as_str();
-        if let Some(url_cap) = re_url.captures(bloco).and_then(|c| c.get(1)) {
-            let url_str = url_cap.as_str().trim();
-            // Ignorar data: e fontes locais relativas simples
-            if url_str.starts_with("data:") {
-                continue;
+    for no in doc.select("*").nodes() {
+        for a in no.attrs() {
+            let nome = a.name.local.to_string();
+            let codigo = a
+                .value
+                .chars()
+                .filter(|c| !c.is_whitespace() && !c.is_control())
+                .take(11)
+                .collect::<String>()
+                .eq_ignore_ascii_case("javascript:");
+            if nome.to_ascii_lowercase().starts_with("on") || codigo || nome == "srcdoc" {
+                no.remove_attr(&nome);
+                removidos += 1;
             }
-            if let Ok(abs) = base_css.join(url_str) {
-                let host = abs.host_str().unwrap_or("");
-                let eh_servico = servicos_fonte.iter().any(|s| host.ends_with(s));
-                let eh_externo = abs.host() != base_css.host();
-
-                if !manter_marcas && (eh_servico || eh_externo) {
-                    let chave = abs.to_string();
-                    if !plano.marcas.iter().any(|m| m.original == chave) {
-                        plano.marcas.push(MarcaTrocada {
-                            tipo: "fonte".into(),
-                            original: chave,
-                            marcador: String::new(), // Fontes não têm marcador visual
-                            motivo: "fonte possivelmente licenciada; troque por uma fonte livre ou pela sua".into(),
-                            dimensoes: None,
-                        });
-                    }
-                } else if !eh_servico && plano.recursos.len() < max_recursos {
-                    let chave = abs.to_string();
-                    if !vistos.contains(&chave) {
-                        vistos.insert(chave.clone());
-                        let ext = extrair_extensao(&abs, None);
-                        plano.recursos.push(Recurso {
-                            url: chave,
-                            tipo: TipoRecurso::Fonte,
-                            local: format!("recursos/fonte-{}.{}", plano.recursos.len() + 1, ext),
-                        });
+        }
+        // O clone não manda formulário a ninguém.
+        for nome in ["action", "formaction"] {
+            if no.attr(nome).is_some() {
+                no.set_attr(nome, "#");
+            }
+        }
+        match no.node_name().as_deref().unwrap_or_default() {
+            // Imagem que só o JavaScript do site carregaria.
+            "img" | "source" => {
+                let vazio =
+                    |v: Option<&str>| v.is_none_or(|s| s.is_empty() || s.starts_with("data:"));
+                if vazio(no.attr("src").as_deref()) {
+                    if let Some(v) = no.attr("data-src").or_else(|| no.attr("data-lazy-src")) {
+                        no.set_attr("src", &v);
                     }
                 }
+                if vazio(no.attr("srcset").as_deref()) {
+                    if let Some(v) = no.attr("data-srcset") {
+                        no.set_attr("srcset", &v);
+                    }
+                }
+                no.remove_attr("integrity");
+            }
+            // O CSS muda (os endereços viram locais): a conferência de integridade o barraria.
+            "link" => {
+                no.remove_attr("integrity");
+                no.remove_attr("crossorigin");
+            }
+            _ => {}
+        }
+        // Vídeo e áudio não são copiados: seguem apontando para o site.
+        if no.is("video, audio, source") {
+            if let Some(abs) = no.attr("src").and_then(|v| base.join(&v).ok()) {
+                no.set_attr("src", abs.as_str());
+            }
+        }
+        if no.is("a, area") {
+            let href = no.attr("href").filter(|h| !h.starts_with('#'));
+            if let Some(abs) = href.and_then(|h| base.join(&h).ok()) {
+                no.set_attr("href", abs.as_str());
             }
         }
     }
+    removidos
+}
 
-    // url() em propriedades normais (background-image, etc.)
-    for cap in re_url.captures_iter(css) {
-        let url_str = cap.get(1).unwrap().as_str().trim();
-        if url_str.starts_with("data:") || url_str.starts_with("#") {
+fn marca_de_fonte(marcas: &mut Vec<MarcaTrocada>, original: &str) {
+    if marcas.iter().any(|m| m.original == original) {
+        return;
+    }
+    marcas.push(MarcaTrocada {
+        tipo: "fonte".into(),
+        original: original.to_string(),
+        marcador: String::new(),
+        motivo: "fonte possivelmente licenciada; troque por uma fonte livre ou pela sua".into(),
+        dimensoes: None,
+    });
+}
+
+/// Troca logos, ícone do site e fontes de serviço por marcadores. O elemento trocado fica com
+/// `data-zylos-marca`, para a comparação com o original saber que ali a diferença é de propósito.
+fn trocar_marcas(doc: &Document, base: &Url) -> Vec<MarcaTrocada> {
+    let mut marcas: Vec<MarcaTrocada> = Vec::new();
+    let mut logos = 0usize;
+    for no in doc.select("img, svg").nodes() {
+        let texto = |a: &str| no.attr(a).map(|v| v.to_string()).unwrap_or_default();
+        let eh_img = no.node_name().as_deref() == Some("img");
+        let nomeado = ["src", "alt", "class", "id", "aria-label"]
+            .iter()
+            .any(|a| !texto(a).starts_with("data:") && RE_LOGO.is_match(&texto(a)));
+        if !nomeado && !leva_ao_inicio(no, base) {
             continue;
         }
-        if let Ok(abs) = base_css.join(url_str) {
-            let chave = abs.to_string();
-            if !vistos.contains(&chave) && plano.recursos.len() < max_recursos {
-                // Não adicionar se for fonte de serviço (já tratada acima)
-                let host = abs.host_str().unwrap_or("");
-                let eh_servico = servicos_fonte.iter().any(|s| host.ends_with(s));
-                if !eh_servico {
-                    vistos.insert(chave.clone());
-                    let ext = extrair_extensao(&abs, None);
-                    plano.recursos.push(Recurso {
-                        url: chave,
-                        tipo: TipoRecurso::Imagem,
-                        local: format!("recursos/img-{}.{}", plano.recursos.len() + 1, ext),
-                    });
+        let medida = |a: &str, padrao: u32| {
+            texto(a)
+                .trim_end_matches("px")
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (1..=4000).contains(n))
+                .unwrap_or(padrao)
+        };
+        let (l, a) = (medida("width", 160), medida("height", 48));
+        logos += 1;
+        let marcador = format!("marcas/logo-{logos}.svg");
+        marcas.push(MarcaTrocada {
+            tipo: "logo".into(),
+            original: if eh_img {
+                texto("src")
+            } else {
+                "svg embutido".into()
+            },
+            marcador: marcador.clone(),
+            motivo: if nomeado {
+                "o nome diz que é logo".into()
+            } else {
+                "imagem do cabeçalho que leva à página inicial".into()
+            },
+            dimensoes: Some((l, a)),
+        });
+        if eh_img {
+            no.set_attr("src", &marcador);
+            no.set_attr("data-zylos-marca", "logo");
+            no.remove_attr("srcset");
+            if let Some(pai) = no.parent().filter(|p| p.is("picture")) {
+                for irmao in pai.children().iter().filter(|x| x.is("source")) {
+                    irmao.remove_from_parent();
                 }
             }
+        } else {
+            let nova = Document::fragment("<img alt=\"Logo\">");
+            let img = nova.select("img");
+            img.set_attr("src", &marcador);
+            img.set_attr("data-zylos-marca", "logo");
+            for a in ["class", "id", "style", "width", "height"] {
+                if no.attr(a).is_some() {
+                    img.set_attr(a, &texto(a));
+                }
+            }
+            no.replace_with_html(img.html());
         }
+    }
+    for no in doc.select("link[href]").nodes() {
+        let href = no.attr("href").unwrap_or_default();
+        if rel_tem(no, &["icon", "apple-touch-icon", "mask-icon"]) {
+            marcas.push(MarcaTrocada {
+                tipo: "favicon".into(),
+                original: href.to_string(),
+                marcador: "marcas/icone.svg".into(),
+                motivo: "ícone do site trocado por marcador genérico".into(),
+                dimensoes: Some((64, 64)),
+            });
+            no.set_attr("href", "marcas/icone.svg");
+            no.remove_attr("type");
+        } else if let Some(abs) = base.join(&href).ok().filter(eh_servico_de_fonte) {
+            marca_de_fonte(&mut marcas, abs.as_str());
+            no.remove_from_parent();
+        }
+    }
+    marcas
+}
+
+/// Está num link do cabeçalho ou menu que leva à página inicial?
+fn leva_ao_inicio(no: &NodeRef, base: &Url) -> bool {
+    let (mut link, mut topo) = (false, false);
+    let mut atual = no.parent();
+    while let Some(p) = atual {
+        match p.node_name().as_deref() {
+            Some("a") => {
+                link = p
+                    .attr("href")
+                    .and_then(|h| base.join(&h).ok())
+                    .is_some_and(|u| {
+                        u.host() == base.host()
+                            && u.path() == "/"
+                            && u.query().is_none()
+                            && u.fragment().is_none()
+                    })
+            }
+            Some("header" | "nav") => topo = true,
+            _ => {}
+        }
+        atual = p.parent();
+    }
+    link && topo
+}
+
+// ---------------------------------------------------------------------------
+// Função principal assíncrona
+// ---------------------------------------------------------------------------
+
+/// Downloads ao mesmo tempo.
+const PARALELO: usize = 6;
+/// Até onde seguir `@import` dentro de `@import` (e as imagens deles).
+const NIVEIS: usize = 6;
+
+/// O recurso na fila: o endereço, o tipo e, baixado, o nome local e o conteúdo.
+struct Recurso {
+    url: Url,
+    tipo: TipoRecurso,
+    baixado: Option<(String, Baixado)>,
+}
+
+fn juntar(recursos: &mut Vec<Recurso>, max: usize, url: &Url, tipo: TipoRecurso) {
+    if recursos.len() < max && !recursos.iter().any(|r| r.url == *url) {
+        recursos.push(Recurso {
+            url: url.clone(),
+            tipo,
+            baixado: None,
+        });
     }
 }
 
-/// Reescreve CSS substituindo URLs e removendo @font-face externos e @import absolutos.
-pub fn reescrever_css(css: &str, base_css: &Url, plano: &Plano) -> String {
-    let mut resultado = css.to_string();
+/// Texto da página ou do CSS na codificação certa (cabeçalho, depois `<meta>`/`@charset`).
+fn decodificar(tipo: &str, corpo: &[u8]) -> String {
+    let nome = |t: &str| {
+        RE_CHARSET
+            .captures(t)
+            .and_then(|c| encoding_rs::Encoding::for_label(c[1].as_bytes()))
+    };
+    let inicio = String::from_utf8_lossy(&corpo[..corpo.len().min(2048)]);
+    let codificacao = nome(tipo)
+        .or_else(|| nome(&inicio))
+        .unwrap_or(encoding_rs::UTF_8);
+    codificacao.decode(corpo).0.into_owned()
+}
 
-    // 1. Remover @import absolutos
-    let re_import =
-        Regex::new(r#"(?i)@import\s+(?:url\(\s*['"]?|['"])([^'"\)]+)['"]?\)?[^;]*;"#).unwrap();
-    resultado = re_import
-        .replace_all(&resultado, |caps: &regex::Captures| {
-            let url_str = caps.get(1).unwrap().as_str().trim();
-            // Só o @import com endereço absoluto (outro site) sai; o relativo fica.
-            let minusculo = url_str.to_ascii_lowercase();
-            if minusculo.starts_with("http://")
-                || minusculo.starts_with("https://")
-                || minusculo.starts_with("//")
-            {
-                return String::new();
+fn conferir_pedido(pedido: &PedidoClone) -> Result<Declaracao, ErroClone> {
+    let declaracao = pedido
+        .declaracao
+        .ok_or_else(|| ErroClone::PrecisaDeclaracao(AVISO.to_string()))?;
+    if pedido.manter_marcas && declaracao != Declaracao::SouDono {
+        return Err(ErroClone::PrecisaDeclaracao(
+            "manter logos e fontes só vale para quem declara ser o dono do site".into(),
+        ));
+    }
+    Ok(declaracao)
+}
+
+/// Executa a clonagem completa: valida declaração, baixa página e recursos,
+/// reescreve HTML/CSS, grava arquivos e gera relatório.
+pub async fn clonar(
+    pedido: &PedidoClone,
+    destino: &Path,
+    baixador: &dyn Baixador,
+) -> Result<Relatorio, ErroClone> {
+    // A declaração vem antes de qualquer rede.
+    conferir_pedido(pedido)?;
+    let url = Url::parse(&pedido.url).map_err(|e| ErroClone::Url(e.to_string()))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(ErroClone::Url("apenas http/https são permitidos".into()));
+    }
+    let pagina = baixador.baixar(&url).await.map_err(ErroClone::Baixar)?;
+    if !pagina.tipo.is_empty() && !pagina.tipo.contains("html") {
+        return Err(ErroClone::Baixar(format!(
+            "{url} não é uma página ({})",
+            pagina.tipo
+        )));
+    }
+    let html = decodificar(&pagina.tipo, &pagina.corpo);
+    clonar_de_html(pedido, &html, &pagina.url, destino, baixador).await
+}
+
+/// Como [`clonar`], com o HTML já pronto: o que o navegador desenhou, quando o site é feito em
+/// JavaScript.
+pub async fn clonar_de_html(
+    pedido: &PedidoClone,
+    html: &str,
+    url: &Url,
+    destino: &Path,
+    baixador: &dyn Baixador,
+) -> Result<Relatorio, ErroClone> {
+    let declaracao = conferir_pedido(pedido)?;
+    let manter = pedido.manter_marcas;
+    let mut recursos: Vec<Recurso> = Vec::new();
+    // O `Document` não atravessa `await` (não é `Send`): cada passo abre o seu.
+    let (limpo, base, mut marcas, scripts_removidos) = {
+        let doc = Document::from(html);
+        let base = doc
+            .select("base[href]")
+            .attr("href")
+            .and_then(|h| url.join(&h).ok())
+            .filter(|b| matches!(b.scheme(), "http" | "https"))
+            .unwrap_or_else(|| url.clone());
+        let scripts = limpar(&doc, &base);
+        let mut marcas = if manter {
+            Vec::new()
+        } else {
+            trocar_marcas(&doc, &base)
+        };
+        let limpo = doc.html().to_string();
+        percorrer_html(&doc, &base, manter, &mut marcas, &mut |u, t| {
+            juntar(&mut recursos, pedido.max_recursos, u, t);
+            u.to_string()
+        });
+        (limpo, base, marcas, scripts)
+    };
+
+    let mut feitos = 0;
+    for _ in 0..NIVEIS {
+        let fila: Vec<(usize, Url)> = recursos
+            .iter()
+            .enumerate()
+            .skip(feitos)
+            .map(|(i, r)| (i, r.url.clone()))
+            .collect();
+        if fila.is_empty() {
+            break;
+        }
+        feitos = recursos.len();
+        let chegadas: Vec<(usize, Result<Baixado, String>)> = futures::stream::iter(fila)
+            .map(|(i, u)| async move { (i, baixador.baixar(&u).await) })
+            .buffered(PARALELO)
+            .collect()
+            .await;
+        for (i, chegada) in chegadas {
+            let Ok(b) = chegada else { continue };
+            // Página de erro ou de login no lugar do arquivo.
+            if b.tipo.contains("text/html") {
+                continue;
             }
-            caps.get(0).unwrap().as_str().to_string()
-        })
-        .to_string();
-
-    // 2. Remover @font-face de serviços externos
-    let servicos_fonte = [
-        "fonts.googleapis.com",
-        "fonts.gstatic.com",
-        "use.typekit.net",
-        "fonts.adobe.com",
-        "cloud.typography.com",
-    ];
-    let re_font_face = Regex::new(r"(?si)@font-face\s*\{[^}]*\}").unwrap();
-    resultado = re_font_face
-        .replace_all(&resultado, |caps: &regex::Captures| {
-            let bloco = caps.get(0).unwrap().as_str();
-            let re_url = Regex::new(r#"url\(\s*['"]?([^'"\)]+)['"]?\s*\)"#).unwrap();
-            if let Some(url_cap) = re_url.captures(bloco).and_then(|c| c.get(1)) {
-                let url_str = url_cap.as_str().trim();
-                if let Ok(abs) = base_css.join(url_str) {
-                    let host = abs.host_str().unwrap_or("");
-                    // Remove se for serviço OU se for externo (diferente host)
-                    // A spec diz "fonte vem de outro host OU de serviços de fonte"
-                    let eh_servico = servicos_fonte.iter().any(|s| host.ends_with(s));
-                    let eh_externo = abs.host() != base_css.host();
-
-                    if eh_servico || eh_externo {
-                        return "".to_string();
-                    }
-                }
+            let (prefixo, ext) = match recursos[i].tipo {
+                TipoRecurso::Css => ("css", "css".to_string()),
+                TipoRecurso::Imagem => ("img", extrair_extensao(&recursos[i].url, &b.tipo)),
+                TipoRecurso::Fonte => ("fonte", extrair_extensao(&recursos[i].url, &b.tipo)),
+                TipoRecurso::Icone => ("icone", extrair_extensao(&recursos[i].url, &b.tipo)),
+            };
+            if recursos[i].tipo == TipoRecurso::Css {
+                percorrer_css(
+                    &decodificar(&b.tipo, &b.corpo),
+                    &b.url,
+                    manter,
+                    &mut marcas,
+                    &mut |u, t| {
+                        juntar(&mut recursos, pedido.max_recursos, u, t);
+                        u.to_string()
+                    },
+                );
             }
-            bloco.to_string()
-        })
-        .to_string();
+            recursos[i].baixado = Some((format!("{prefixo}-{}.{ext}", i + 1), b));
+        }
+    }
 
-    // 3. Substituir url() por caminhos locais
-    let re_url = Regex::new(r#"url\(\s*['"]?([^'"\)]+)['"]?\s*\)"#).unwrap();
-    resultado = re_url
-        .replace_all(&resultado, |caps: &regex::Captures| {
-            let url_str = caps.get(1).unwrap().as_str().trim();
-            if url_str.starts_with("data:") || url_str.starts_with("#") {
-                return caps.get(0).unwrap().as_str().to_string();
-            }
-            if let Ok(abs) = base_css.join(url_str) {
-                let chave = abs.to_string();
-                if let Some(rec) = plano.recursos.iter().find(|r| r.url == chave) {
-                    return format!("url('{}')", rec.local);
-                }
-            }
-            caps.get(0).unwrap().as_str().to_string()
-        })
-        .to_string();
+    // O que baixou vira arquivo local; o que não baixou aponta para o site original.
+    let nomes: HashMap<&Url, &str> = recursos
+        .iter()
+        .filter_map(|r| r.baixado.as_ref().map(|(nome, _)| (&r.url, nome.as_str())))
+        .collect();
+    let disco = |e: std::io::Error| ErroClone::Disco(e.to_string());
+    std::fs::create_dir_all(destino.join("recursos")).map_err(disco)?;
+    std::fs::create_dir_all(destino.join("marcas")).map_err(disco)?;
+    for m in marcas.iter().filter(|m| !m.marcador.is_empty()) {
+        let (l, a) = m.dimensoes.unwrap_or((160, 48));
+        let rotulo = if m.tipo == "logo" { "LOGO" } else { "ÍCONE" };
+        std::fs::write(destino.join(&m.marcador), svg_marcador(rotulo, l, a)).map_err(disco)?;
+    }
+    for r in &recursos {
+        let Some((nome, b)) = &r.baixado else {
+            continue;
+        };
+        let conteudo = if r.tipo == TipoRecurso::Css {
+            // Dentro do CSS o endereço é relativo ao próprio CSS, que mora em recursos/.
+            percorrer_css(
+                &decodificar(&b.tipo, &b.corpo),
+                &b.url,
+                manter,
+                &mut Vec::new(),
+                &mut |u, _| {
+                    nomes
+                        .get(u)
+                        .map_or_else(|| u.to_string(), |n| n.to_string())
+                },
+            )
+            .into_bytes()
+        } else if nome.ends_with(".svg") {
+            limpar_svg(&String::from_utf8_lossy(&b.corpo)).into_bytes()
+        } else {
+            b.corpo.clone()
+        };
+        std::fs::write(destino.join("recursos").join(nome), conteudo).map_err(disco)?;
+    }
+    std::fs::write(
+        destino.join("recursos/ajustes.css"),
+        "/* ajustes da comparação com o original */\n",
+    )
+    .map_err(disco)?;
 
-    resultado
+    let final_ = {
+        let doc = Document::from(limpo);
+        percorrer_html(&doc, &base, manter, &mut Vec::new(), &mut |u, _| {
+            nomes
+                .get(u)
+                .map_or_else(|| u.to_string(), |n| format!("recursos/{n}"))
+        });
+        // O arquivo gravado é UTF-8, seja qual for a codificação do site.
+        doc.select("meta[charset]").remove();
+        let meta = Document::fragment("<meta name=\"zylos-clone\">");
+        let meta = meta.select("meta");
+        meta.set_attr(
+            "content",
+            &format!("{url} {}", chrono::Utc::now().to_rfc3339()),
+        );
+        let cabeca = doc.select("head");
+        cabeca.prepend_html(format!(
+            "<meta charset=\"utf-8\">{}<!-- {AVISO} -->",
+            meta.html()
+        ));
+        cabeca.append_html("<link rel=\"stylesheet\" href=\"recursos/ajustes.css\">");
+        doc.html().to_string()
+    };
+    std::fs::write(destino.join("index.html"), final_).map_err(disco)?;
+
+    let relatorio = Relatorio {
+        url: url.to_string(),
+        declaracao,
+        quando: chrono::Utc::now().to_rfc3339(),
+        recursos_baixados: nomes.len(),
+        recursos_falhos: recursos
+            .iter()
+            .filter(|r| r.baixado.is_none())
+            .map(|r| r.url.to_string())
+            .collect(),
+        marcas,
+        scripts_removidos,
+        sha256_original: hex_sha256(html.as_bytes()),
+    };
+    let json =
+        serde_json::to_string_pretty(&relatorio).map_err(|e| ErroClone::Disco(e.to_string()))?;
+    std::fs::write(destino.join("clone.json"), json).map_err(disco)?;
+    Ok(relatorio)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers internos
+// ---------------------------------------------------------------------------
+
+/// Tira script e atributos de evento de um SVG baixado (texto, para não mexer no resto).
+fn limpar_svg(svg: &str) -> String {
+    static SCRIPT: LazyLock<Regex> =
+        LazyLock::new(|| regex(r"(?is)<script\b[^>]*/>|<script\b.*?</script\s*>"));
+    static EVENTO: LazyLock<Regex> =
+        LazyLock::new(|| regex(r#"(?i)\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*')"#));
+    EVENTO
+        .replace_all(&SCRIPT.replace_all(svg, ""), "")
+        .into_owned()
 }
 
 /// Gera SVG marcador genérico.
@@ -616,459 +846,51 @@ pub fn svg_marcador(rotulo: &str, largura: u32, altura: u32) -> String {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Função principal assíncrona
-// ---------------------------------------------------------------------------
-
-/// Executa a clonagem completa: valida declaração, baixa página e recursos,
-/// reescreve HTML/CSS, grava arquivos e gera relatório.
-pub async fn clonar(
-    pedido: &PedidoClone,
-    destino: &Path,
-    baixador: &dyn Baixador,
-) -> Result<Relatorio, ErroClone> {
-    // Validar declaração ANTES de qualquer rede
-    let declaracao = pedido
-        .declaracao
-        .ok_or_else(|| ErroClone::PrecisaDeclaracao(AVISO.to_string()))?;
-
-    // Validar URL
-    let url_base = Url::parse(&pedido.url).map_err(|e| ErroClone::Url(e.to_string()))?;
-    if url_base.scheme() != "http" && url_base.scheme() != "https" {
-        return Err(ErroClone::Url("apenas http/https são permitidos".into()));
-    }
-
-    // Baixar página principal
-    let (_content_type, corpo) = baixador
-        .baixar(&url_base)
-        .await
-        .map_err(ErroClone::Baixar)?;
-
-    let html_original = String::from_utf8_lossy(&corpo).to_string();
-    let sha256_original = hex_sha256(&corpo);
-
-    // Planejar
-    let mut plano = planejar(
-        &html_original,
-        &url_base,
-        pedido.manter_marcas,
-        pedido.max_recursos,
-    );
-
-    // Criar diretórios
-    std::fs::create_dir_all(destino.join("recursos"))
-        .map_err(|e| ErroClone::Disco(e.to_string()))?;
-    std::fs::create_dir_all(destino.join("marcas")).map_err(|e| ErroClone::Disco(e.to_string()))?;
-
-    // Gerar marcadores para logos e favicons
-    let mut contador_logo = 0usize;
-    let mut icone_gerado = false;
-    for marca in &mut plano.marcas {
-        match marca.tipo.as_str() {
-            "logo" => {
-                contador_logo += 1;
-                let nome = format!("marcas/logo-{}.svg", contador_logo);
-                marca.marcador = nome.clone();
-                let (w, h) = marca.dimensoes.unwrap_or((160, 48));
-                let svg = svg_marcador("LOGO", w, h);
-                std::fs::write(destino.join(&nome), svg.as_bytes())
-                    .map_err(|e| ErroClone::Disco(e.to_string()))?;
-            }
-            "favicon" => {
-                if !icone_gerado {
-                    let nome = "marcas/icone.svg";
-                    marca.marcador = nome.to_string();
-                    let svg = svg_marcador("ÍCONE", 64, 64);
-                    std::fs::write(destino.join(nome), svg.as_bytes())
-                        .map_err(|e| ErroClone::Disco(e.to_string()))?;
-                    icone_gerado = true;
-                } else {
-                    marca.marcador = "marcas/icone.svg".to_string();
-                }
-            }
-            _ => {}
-        }
-    }
-
-    // Baixar recursos e processar CSS inline
-    let mut recursos_falhos: Vec<String> = Vec::new();
-    let mut recursos_baixados = 0usize;
-
-    // Precisamos coletar índices de CSS para processar após download
-    let indices_css: Vec<usize> = plano
-        .recursos
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| {
-            if r.tipo == TipoRecurso::Css {
-                Some(i)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    // Baixar todos os recursos
-    let mut corpos: HashMap<usize, (String, Vec<u8>)> = HashMap::new();
-    for (idx, rec) in plano.recursos.iter().enumerate() {
-        if let Ok(url) = Url::parse(&rec.url) {
-            match baixador.baixar(&url).await {
-                Ok((ct, dados)) => {
-                    corpos.insert(idx, (ct, dados));
-                }
-                Err(_) => {
-                    recursos_falhos.push(rec.url.clone());
-                }
-            }
-        } else {
-            recursos_falhos.push(rec.url.clone());
-        }
-    }
-
-    // Processar CSS: planejar sub-recursos e reescrever
-    for idx in &indices_css {
-        if let Some((_ct, dados)) = corpos.get(idx) {
-            let css_str = String::from_utf8_lossy(dados);
-            let rec = &plano.recursos[*idx];
-            let base_css = Url::parse(&rec.url).unwrap_or_else(|_| url_base.clone());
-            planejar_css(
-                &css_str,
-                &base_css,
-                &mut plano,
-                pedido.manter_marcas,
-                pedido.max_recursos,
-            );
-        }
-    }
-
-    // Baixar novos recursos descobertos no CSS
-    for (idx, rec) in plano.recursos.iter().enumerate() {
-        if corpos.contains_key(&idx) {
-            continue;
-        }
-        if let Ok(url) = Url::parse(&rec.url) {
-            match baixador.baixar(&url).await {
-                Ok((ct, dados)) => {
-                    corpos.insert(idx, (ct, dados));
-                }
-                Err(_) => {
-                    recursos_falhos.push(rec.url.clone());
-                }
-            }
-        } else {
-            recursos_falhos.push(rec.url.clone());
-        }
-    }
-
-    // Gravar recursos e reescrever CSS
-    for (idx, rec) in plano.recursos.iter().enumerate() {
-        if let Some((_ct, dados)) = corpos.get(&idx) {
-            if rec.tipo == TipoRecurso::Css {
-                let css_str = String::from_utf8_lossy(dados);
-                let base_css = Url::parse(&rec.url).unwrap_or_else(|_| url_base.clone());
-                let css_final = reescrever_css(&css_str, &base_css, &plano);
-                std::fs::write(destino.join(&rec.local), css_final.as_bytes())
-                    .map_err(|e| ErroClone::Disco(e.to_string()))?;
-                recursos_baixados += 1;
-            } else {
-                // O nome já foi fixado no plano (HTML e CSS apontam para ele).
-                std::fs::write(destino.join(&rec.local), dados)
-                    .map_err(|e| ErroClone::Disco(e.to_string()))?;
-                recursos_baixados += 1;
-            }
-        }
-    }
-
-    // Reescrever e gravar HTML
-    let html_final = reescrever_html(&html_original, &url_base, &plano);
-    std::fs::write(destino.join("index.html"), html_final.as_bytes())
-        .map_err(|e| ErroClone::Disco(e.to_string()))?;
-
-    // Gerar relatório
-    let relatorio = Relatorio {
-        destino: destino.display().to_string(),
-        url: url_base.to_string(),
-        declaracao,
-        quando: chrono::Utc::now().to_rfc3339(),
-        recursos_baixados,
-        recursos_falhos,
-        marcas: plano.marcas.clone(),
-        scripts_removidos: plano.scripts_removidos,
-        sha256_original,
+/// A extensão do arquivo baixado: pelo tipo que o servidor declarou (`/logo.php` pode ser SVG)
+/// e, se ele não diz, pelo endereço.
+fn extrair_extensao(url: &Url, tipo: &str) -> String {
+    let base = tipo.split(';').next().unwrap_or_default().trim();
+    let conhecida = match base.to_ascii_lowercase().as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/svg+xml" => "svg",
+        "image/webp" => "webp",
+        "image/avif" => "avif",
+        "image/x-icon" | "image/vnd.microsoft.icon" => "ico",
+        "font/woff2" | "application/font-woff2" => "woff2",
+        "font/woff" | "application/font-woff" | "application/x-font-woff" => "woff",
+        "font/ttf" | "application/x-font-ttf" => "ttf",
+        "font/otf" | "application/x-font-otf" => "otf",
+        _ => "",
     };
-
-    let json =
-        serde_json::to_string_pretty(&relatorio).map_err(|e| ErroClone::Disco(e.to_string()))?;
-    std::fs::write(destino.join("clone.json"), json.as_bytes())
-        .map_err(|e| ErroClone::Disco(e.to_string()))?;
-
-    Ok(relatorio)
-}
-
-// ---------------------------------------------------------------------------
-// Helpers internos
-// ---------------------------------------------------------------------------
-
-fn detectar_marcas_html(doc: &Document, base: &Url, plano: &mut Plano) {
-    let mut vistos: HashSet<String> = HashSet::new();
-
-    // Logo por class/id/alt/src contendo "logo"
-    for img in doc.select("img").iter() {
-        let src = img.attr("src").unwrap_or_default().to_string();
-        let alt = img.attr("alt").unwrap_or_default();
-        let class = img.attr("class").unwrap_or_default();
-        let id = img.attr("id").unwrap_or_default();
-
-        let combinado = format!("{} {} {} {}", src, alt, class, id).to_lowercase();
-        if combinado.contains("logo") {
-            // Guardar o src ORIGINAL para seleção posterior
-            if !src.is_empty() {
-                let chave_identidade = src.clone();
-                if !vistos.contains(&chave_identidade) {
-                    vistos.insert(chave_identidade.clone());
-
-                    // Extrair dimensões
-                    let w = img
-                        .attr("width")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .unwrap_or(160);
-                    let h = img
-                        .attr("height")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .unwrap_or(48);
-
-                    plano.marcas.push(MarcaTrocada {
-                        tipo: "logo".into(),
-                        original: src, // Mantém o valor exato do atributo src
-                        marcador: String::new(),
-                        motivo: "logo detectado por atributo; substituído por marcador genérico"
-                            .into(),
-                        dimensoes: Some((w, h)),
-                    });
-                }
-            }
-        }
+    if !conhecida.is_empty() {
+        return conhecida.into();
     }
-
-    // Logo em header/nav > a[href='/'] > img ou svg
-    let seletores_header = [
-        "header a[href='/'] img",
-        "header a[href='/'] svg",
-        "nav a[href='/'] img",
-        "nav a[href='/'] svg",
-    ];
-    for sel in &seletores_header {
-        for node in doc.select(sel).iter() {
-            let eh_img = node.is("img");
-            let eh_svg = node.is("svg");
-
-            if eh_img {
-                if let Some(src) = node.attr("src") {
-                    let src_str = src.to_string();
-                    if !vistos.contains(&src_str) {
-                        vistos.insert(src_str.clone());
-
-                        let w = node
-                            .attr("width")
-                            .and_then(|v| v.parse::<u32>().ok())
-                            .unwrap_or(160);
-                        let h = node
-                            .attr("height")
-                            .and_then(|v| v.parse::<u32>().ok())
-                            .unwrap_or(48);
-
-                        plano.marcas.push(MarcaTrocada {
-                            tipo: "logo".into(),
-                            original: src_str,
-                            marcador: String::new(),
-                            motivo:
-                                "logo em header/nav apontando para raiz; substituído por marcador"
-                                    .into(),
-                            dimensoes: Some((w, h)),
-                        });
-                    }
-                }
-            } else if eh_svg {
-                // SVG inline: usamos um marcador especial baseado na posição para identificar
-                let marcador_id = format!("svg-inline-{}", vistos.len() + 1);
-                if !vistos.contains(&marcador_id) {
-                    vistos.insert(marcador_id.clone());
-
-                    // Tentar extrair width/height do SVG
-                    let w = node
-                        .attr("width")
-                        .and_then(|v| v.trim_end_matches("px").parse::<u32>().ok())
-                        .unwrap_or(160);
-                    let h = node
-                        .attr("height")
-                        .and_then(|v| v.trim_end_matches("px").parse::<u32>().ok())
-                        .unwrap_or(48);
-
-                    plano.marcas.push(MarcaTrocada {
-                        tipo: "logo".into(),
-                        original: marcador_id,
-                        marcador: String::new(),
-                        motivo: "SVG inline em header/nav; substituído por marcador".into(),
-                        dimensoes: Some((w, h)),
-                    });
-                }
-            }
-        }
-    }
-
-    // Favicon
-    for link in doc
-        .select("link[rel='icon'], link[rel='apple-touch-icon'], link[rel='mask-icon']")
-        .iter()
-    {
-        if let Some(href) = link.attr("href") {
-            let href_str = href.to_string();
-            if !vistos.contains(&href_str) {
-                vistos.insert(href_str.clone());
-                plano.marcas.push(MarcaTrocada {
-                    tipo: "favicon".into(),
-                    original: href_str,
-                    marcador: String::new(),
-                    motivo: "favicon substituído por marcador genérico".into(),
-                    dimensoes: Some((64, 64)),
-                });
-            }
-        }
-    }
-
-    // Links para serviços de fonte
-    let servicos_fonte = [
-        "fonts.googleapis.com",
-        "fonts.gstatic.com",
-        "use.typekit.net",
-        "fonts.adobe.com",
-        "cloud.typography.com",
-    ];
-    for link in doc.select("link[href]").iter() {
-        if let Some(href) = link.attr("href") {
-            if let Ok(abs) = base.join(&href) {
-                let host = abs.host_str().unwrap_or("");
-                if servicos_fonte.iter().any(|s| host.ends_with(s)) {
-                    let chave = abs.to_string();
-                    if !vistos.contains(&chave) {
-                        vistos.insert(chave.clone());
-                        plano.marcas.push(MarcaTrocada {
-                            tipo: "fonte".into(),
-                            original: chave,
-                            marcador: String::new(),
-                            motivo: "fonte possivelmente licenciada; troque por uma fonte livre ou pela sua".into(),
-                            dimensoes: None,
-                        });
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Extrai extensão do caminho da URL ou do content-type.
-/// Se nenhum for válido, retorna "bin".
-fn extrair_extensao(url: &Url, content_type: Option<&str>) -> String {
-    // 1. Tentar pelo caminho
-    let path = url.path();
-    if let Some(ext) = path.rsplit('.').next() {
-        let ext_lower = ext.to_lowercase();
-        // Validação básica: alfanumérico, tamanho razoável
-        if !ext_lower.is_empty()
-            && ext_lower.len() <= 5
-            && ext_lower.chars().all(|c| c.is_ascii_alphanumeric())
+    match url.path().rsplit_once('.') {
+        Some((_, e))
+            if (1..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()) =>
         {
-            return ext_lower;
+            e.to_ascii_lowercase()
         }
-    }
-
-    // 2. Tentar pelo content-type
-    if let Some(ct) = content_type {
-        let ct_lower = ct.to_lowercase();
-        // Mapeamento simples de MIME types comuns
-        if ct_lower.contains("png") {
-            return "png".into();
-        }
-        if ct_lower.contains("jpeg") || ct_lower.contains("jpg") {
-            return "jpg".into();
-        }
-        if ct_lower.contains("gif") {
-            return "gif".into();
-        }
-        if ct_lower.contains("svg") {
-            return "svg".into();
-        }
-        if ct_lower.contains("webp") {
-            return "webp".into();
-        }
-        if ct_lower.contains("woff2") {
-            return "woff2".into();
-        }
-        if ct_lower.contains("woff") {
-            return "woff".into();
-        }
-        if ct_lower.contains("ttf") {
-            return "ttf".into();
-        }
-        if ct_lower.contains("otf") {
-            return "otf".into();
-        }
-        if ct_lower.contains("css") {
-            return "css".into();
-        }
-        if ct_lower.contains("javascript") {
-            return "js".into();
-        }
-        if ct_lower.contains("json") {
-            return "json".into();
-        }
-        if ct_lower.contains("xml") {
-            return "xml".into();
-        }
-        if ct_lower.contains("html") {
-            return "html".into();
-        }
-    }
-
-    "bin".into()
-}
-
-/// Extrai a primeira URL de um atributo srcset.
-/// Formato: "url1 1x, url2 2x" ou "url1 100w, url2 200w"
-fn extrair_primeiro_srcset(srcset: &str) -> Option<String> {
-    let entrada = srcset.trim();
-    if entrada.is_empty() {
-        return None;
-    }
-    // Split por vírgula para pegar o primeiro candidato
-    let primeiro = entrada.split(',').next()?.trim();
-    // O candidato pode ser "url descriptor" ou apenas "url"
-    // Separa por espaço em branco
-    let partes: Vec<&str> = primeiro.split_whitespace().collect();
-    if partes.is_empty() {
-        None
-    } else {
-        Some(partes[0].to_string())
+        _ => "bin".into(),
     }
 }
 
 fn hex_sha256(dados: &[u8]) -> String {
     use sha2::Digest;
-    let mut hasher = Sha256::new();
+    let mut hasher = sha2::Sha256::new();
     hasher.update(dados);
     let resultado = hasher.finalize();
     // Codificação hex manual para evitar dependência do crate `hex`
     resultado.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-// ---------------------------------------------------------------------------
-// Testes
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     struct BaixadorFalso {
@@ -1091,11 +913,15 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Baixador for BaixadorFalso {
-        async fn baixar(&self, url: &Url) -> Result<(String, Vec<u8>), String> {
+        async fn baixar(&self, url: &Url) -> Result<Baixado, String> {
             self.chamadas.fetch_add(1, Ordering::SeqCst);
             self.dados
                 .get(url.as_str())
-                .cloned()
+                .map(|(tipo, corpo)| Baixado {
+                    url: url.clone(),
+                    tipo: tipo.clone(),
+                    corpo: corpo.clone(),
+                })
                 .ok_or_else(|| format!("não encontrado: {}", url))
         }
     }
@@ -1236,18 +1062,17 @@ body { background: url('/bg.png'); }
             "@import absoluto deve ser removido"
         );
         assert!(
-            css_final.contains("recursos/img-"),
+            css_final.contains("url('img-") && !css_final.contains("recursos/"),
             "Background image deve ser localizado"
         );
         assert!(
-            css_final.contains("recursos/fonte-"),
+            css_final.contains("url('fonte-"),
             "Fonte local deve ser mantida"
         );
         // @import local deve ser preservado (não é absoluto)
         assert!(
-            css_final.contains("@import '/local.css'")
-                || css_final.contains("@import \"/local.css\""),
-            "@import local deve ser preservado"
+            css_final.contains("@import 'https://exemplo.test/local.css'"),
+            "@import que não baixou aponta para o site: {css_final}"
         );
 
         // Verificar arquivos existem
@@ -1262,7 +1087,7 @@ body { background: url('/bg.png'); }
         let (baixador, _chamadas) = BaixadorFalso::novo(dados);
         let pedido = PedidoClone {
             url: "https://exemplo.test/".into(),
-            declaracao: Some(Declaracao::TenhoPermissao),
+            declaracao: Some(Declaracao::SouDono),
             manter_marcas: true,
             max_recursos: 200,
         };
@@ -1273,7 +1098,7 @@ body { background: url('/bg.png'); }
         // Com as marcas mantidas o logo é baixado como imagem comum, nunca trocado por marcador.
         assert!(html_final.contains("site-logo"));
         assert!(!html_final.contains("marcas/"));
-        assert!(html_final.contains("/favicon.ico"));
+        assert!(html_final.contains("recursos/icone-"));
     }
 
     #[tokio::test]
@@ -1372,6 +1197,177 @@ body { background: url('/bg.png'); }
         assert!(
             css_final.contains("/local.css"),
             "@import relativo/local deve ser mantido"
+        );
+    }
+
+    /// Clona `html` com estes recursos e devolve a pasta, o HTML final e o relatório.
+    async fn rodar(
+        html: &str,
+        extras: &[(&str, &str, &str)],
+    ) -> (tempfile::TempDir, String, Relatorio) {
+        let mut dados: HashMap<String, (String, Vec<u8>)> = extras
+            .iter()
+            .map(|(u, t, c)| (u.to_string(), (t.to_string(), c.as_bytes().to_vec())))
+            .collect();
+        dados.insert(
+            "https://exemplo.test/p/".into(),
+            ("text/html".into(), html.as_bytes().to_vec()),
+        );
+        let (b, _) = BaixadorFalso::novo(dados);
+        let pedido = PedidoClone {
+            url: "https://exemplo.test/p/".into(),
+            declaracao: Some(Declaracao::SouDono),
+            manter_marcas: false,
+            max_recursos: 200,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let rel = clonar(&pedido, tmp.path(), &b).await.unwrap();
+        let html = std::fs::read_to_string(tmp.path().join("index.html")).unwrap();
+        (tmp, html, rel)
+    }
+
+    #[tokio::test]
+    async fn endereco_relativo_vira_local_e_o_que_faltou_vira_absoluto() {
+        let (tmp, html, rel) = rodar(
+            r#"<img src="img/a.png?v=2"><img src="../b.png"><img src="falta.png">
+               <img src="data:image/gif;base64,AA" data-src="c"><div style="background:url(d.svg#x)"></div>
+               <style>/* url(nao.png) */ p{background:url("e.png")}</style>"#,
+            &[
+                ("https://exemplo.test/p/img/a.png?v=2", "image/png", "a"),
+                ("https://exemplo.test/b.png", "image/png", "b"),
+                ("https://exemplo.test/p/c", "image/webp", "c"),
+                (
+                    "https://exemplo.test/p/d.svg",
+                    "image/svg+xml",
+                    "<svg onload='x()'><script>1</script><g/></svg>",
+                ),
+                ("https://exemplo.test/p/e.png", "image/png", "e"),
+            ],
+        )
+        .await;
+        for esperado in [
+            "recursos/img-1.png",
+            "recursos/img-2.png",
+            "https://exemplo.test/p/falta.png",
+            "recursos/img-4.webp",
+            "recursos/img-5.svg#x",
+            "url('recursos/img-6.png')",
+        ] {
+            assert!(html.contains(esperado), "{esperado}: {html}");
+        }
+        assert_eq!(rel.recursos_falhos, ["https://exemplo.test/p/falta.png"]);
+        let svg = std::fs::read_to_string(tmp.path().join("recursos/img-5.svg")).unwrap();
+        assert_eq!(svg, "<svg><g/></svg>");
+    }
+
+    #[tokio::test]
+    async fn import_do_mesmo_site_e_seguido() {
+        let (tmp, _, _) = rodar(
+            r#"<link rel="stylesheet" href="a.css">"#,
+            &[
+                (
+                    "https://exemplo.test/p/a.css",
+                    "text/css",
+                    "@import 'css/b.css' screen;p{color:red}",
+                ),
+                (
+                    "https://exemplo.test/p/css/b.css",
+                    "text/css",
+                    "i{background:url(../x.png)}",
+                ),
+                ("https://exemplo.test/p/x.png", "image/png", "x"),
+            ],
+        )
+        .await;
+        let ler = |n: &str| std::fs::read_to_string(tmp.path().join("recursos").join(n)).unwrap();
+        assert_eq!(ler("css-1.css"), "@import 'css-2.css' screen;p{color:red}");
+        assert_eq!(ler("css-2.css"), "i{background:url('img-3.png')}");
+    }
+
+    #[tokio::test]
+    async fn nada_executa_nem_envia() {
+        let (_tmp, html, rel) = rodar(
+            r#"<a href=" java&#10;script:x()">a</a><p onpointerdown="x()">p</p>
+               <form action="/enviar"><button formaction="/b">b</button></form><a href="&#35;fim">c</a>"#,
+            &[],
+        )
+        .await;
+        assert!(
+            !html.contains("script:") && !html.contains("onpointer"),
+            "{html}"
+        );
+        assert!(
+            !html.contains("enviar") && !html.contains("\"/b\""),
+            "{html}"
+        );
+        assert!(html.contains("href=\"#fim\""), "{html}");
+        assert_eq!(rel.scripts_removidos, 2);
+    }
+
+    #[tokio::test]
+    async fn logo_e_palavra_inteira_e_fica_marcado() {
+        let (_tmp, html, rel) = rodar(
+            r#"<img src="catalogo.png"><picture><source srcset="l.webp"><img src="x.png" class="siteLogo"></picture>"#,
+            &[],
+        )
+        .await;
+        let logos: Vec<_> = rel.marcas.iter().filter(|m| m.tipo == "logo").collect();
+        assert_eq!(logos.len(), 1, "{logos:?}");
+        assert_eq!(logos[0].original, "x.png");
+        assert!(html.contains("data-zylos-marca=\"logo\""), "{html}");
+        assert!(
+            !html.contains("l.webp") && !html.contains("width=\"160\""),
+            "{html}"
+        );
+    }
+
+    #[tokio::test]
+    async fn manter_marcas_e_so_para_o_dono() {
+        let (b, chamadas) = BaixadorFalso::novo(HashMap::new());
+        let pedido = PedidoClone {
+            url: "https://exemplo.test/".into(),
+            declaracao: Some(Declaracao::TenhoPermissao),
+            manter_marcas: true,
+            max_recursos: 200,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            clonar(&pedido, tmp.path(), &b).await,
+            Err(ErroClone::PrecisaDeclaracao(_))
+        ));
+        assert_eq!(chamadas.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn pagina_antiga_em_latin1() {
+        let corpo = b"<meta charset=iso-8859-1><p>a\xe7\xe3o</p>";
+        assert!(decodificar("text/html", corpo).contains("ação"));
+    }
+
+    #[test]
+    fn extensao_vem_do_tipo_e_depois_do_endereco() {
+        let ext = |u: &str, t: &str| extrair_extensao(&Url::parse(u).unwrap(), t);
+        assert_eq!(
+            ext("https://a.test/logo.php", "image/svg+xml; charset=utf-8"),
+            "svg"
+        );
+        assert_eq!(ext("https://a.test/img/logo", "image/png"), "png");
+        assert_eq!(
+            ext("https://a.test/f.WOFF2?v=1", "application/octet-stream"),
+            "woff2"
+        );
+        assert_eq!(ext("https://a.test/v1.2/logo", ""), "bin");
+    }
+
+    #[test]
+    fn srcset_com_virgula_no_endereco() {
+        assert_eq!(
+            candidatos_srcset("data:image/png,A 1x, b.png 2x,c.png"),
+            [
+                ("data:image/png,A".to_string(), "1x".to_string()),
+                ("b.png".into(), "2x".into()),
+                ("c.png".into(), String::new())
+            ]
         );
     }
 }

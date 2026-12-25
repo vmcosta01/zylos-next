@@ -319,7 +319,10 @@ pub fn ler_veredito(texto: &str) -> Result<(f64, String), String> {
         .or_else(|| v["nota"].as_str().and_then(|s| s.trim().parse().ok()))
         .ok_or("o juiz não deu nota")?;
     let motivo = v["motivo"].as_str().unwrap_or_default().to_string();
-    Ok(((n / 10.0).clamp(0.0, 1.0), motivo))
+    if !(0.0..=10.0).contains(&n) {
+        return Err(format!("o juiz deu nota {n}, fora da escala de 0 a 10"));
+    }
+    Ok((n / 10.0, motivo))
 }
 
 #[async_trait]
@@ -465,6 +468,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn nota_fora_da_escala_e_indisponivel_e_nao_cem_por_cento() {
+        let c = caso_com_juiz("a8");
+        let juiz = JuizModelo::novo(cerebro(&["1. Confira.", r#"{"nota": 57, "motivo": "x"}"#]));
+        let (_, notas) = avaliar(&c, "4", Some(&juiz)).await;
+        assert!(notas.iter().any(|n| n.indisponivel), "{notas:?}");
+        assert!(notas.iter().all(|n| !n.indisponivel || n.nota == 0.0));
+    }
+
+    #[tokio::test]
     async fn nota_ilegivel_e_indisponivel_e_nao_zero() {
         let juiz = JuizModelo::novo(cerebro(&["1. Confira", "achei ótimo"]));
         let mut c = caso_com_juiz("a7");
@@ -588,6 +600,15 @@ mod tests {
         );
         assert_eq!(ler_veredito("Claro! {\"nota\": \"10\"}").unwrap().0, 1.0);
         assert!(ler_veredito("sem json").is_err());
+        assert_eq!(ler_veredito(r#"{"nota": 0}"#).unwrap().0, 0.0);
+        for fora in [
+            r#"{"nota": 57}"#,
+            r#"{"nota": -1}"#,
+            r#"{"nota": "10.5"}"#,
+            r#"{"nota": "NaN"}"#,
+        ] {
+            assert!(ler_veredito(fora).is_err(), "{fora}");
+        }
     }
 
     #[test]

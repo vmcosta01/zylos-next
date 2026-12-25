@@ -14,6 +14,7 @@
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
 
 mod codigo;
+mod furtivo;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,13 +22,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use base64::Engine;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
+use crate::furtivo::Uso;
 use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
+use crate::trava_navegador::TravaNavegador;
 use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
 use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -58,6 +62,22 @@ pub fn todas() -> Vec<Arc<Sessoes>> {
     vivas
 }
 
+/// Fecha os navegadores abertos, para um programa que vai terminar.
+pub async fn encerrar_todos() {
+    for s in todas() {
+        s.fechar_navegador_se(|| true).await;
+        let perfis = std::mem::take(&mut *s.perfis.lock().await);
+        for nav in perfis.into_values().filter_map(Arc::into_inner) {
+            nav.encerrar().await;
+        }
+    }
+}
+
+/// Testes com navegador de verdade, um por vez: vários abrindo juntos numa máquina fria (CI do
+/// Windows) passam do tempo-limite dos comandos.
+#[cfg(test)]
+pub(crate) static UM_CHROME: Mutex<()> = Mutex::const_new(());
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
@@ -71,13 +91,61 @@ pub struct Sessoes {
     /// Códigos de verificação preenchidos em cada execução (F79.14), para nenhuma leitura da
     /// página os devolver ao modelo.
     codigos: Mutex<HashMap<String, Vec<String>>>,
+    /// Toda conexão do navegador passa por uma trava que confere e fixa o IP (F69.1).
+    travado: bool,
+    trava: Mutex<Option<TravaNavegador>>,
 }
+
+/// O que [`Sessoes::foto_da_pagina`] traz.
+pub struct FotoPagina {
+    /// A página inteira, em PNG, até [`ALTURA_MAXIMA_FOTO`].
+    pub png: Vec<u8>,
+    /// A página era mais alta que a foto?
+    pub cortada: bool,
+    /// O conteúdo ainda mudava sozinho, ou havia busca em aberto, quando a espera acabou?
+    pub mudando: bool,
+    /// O que o script pedido devolveu.
+    pub dados: Value,
+    /// O HTML já desenhado pelo JavaScript da página.
+    pub html: String,
+    /// Endereço final.
+    pub url: String,
+}
+
+/// Altura máxima, em pixels, da foto da página inteira.
+pub const ALTURA_MAXIMA_FOTO: u32 = 8000;
+
+/// Desce a página aos poucos, para acordar imagem que só carrega ao aparecer, e volta ao topo.
+const ROLAR_TUDO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
+    for (let i = 0; i < 40 && scrollY + innerHeight < document.documentElement.scrollHeight - 1; i++) { \
+    scrollBy({top: innerHeight, behavior: 'instant'}); await dorme(80); } \
+    scrollTo({top: 0, behavior: 'instant'}); })()";
+/// Conta o que muda no conteúdo da página, para [`esperar_montar`] saber quando ela parou.
+const CONTAR_MUDANCAS: &str = "(() => { window.__zylosMudou = 0; \
+    new MutationObserver((l) => { window.__zylosMudou += l.length; }) \
+    .observe(document, {childList: true, characterData: true, subtree: true}); })()";
+/// Página que se monta depois de carregar: o mínimo que se olha (ela pode parecer pronta e
+/// completar por temporizador), quanto tempo parada conta como pronta, e o máximo.
+const MONTAR_NO_MINIMO: Duration = Duration::from_secs(8);
+const PARADA: Duration = Duration::from_millis(2500);
+const PARADA_DEPOIS_DE_ROLAR: Duration = Duration::from_millis(800);
+const MONTAR_NO_MAXIMO: Duration = Duration::from_secs(15);
+/// Espera imagens e fontes (até 5 s) e o próximo desenho da tela.
+const ESPERAR_DESENHO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
+    const fim = Date.now() + 5000; \
+    while (Date.now() < fim && (document.fonts.status !== 'loaded' || \
+    [...document.images].some((i) => !i.complete))) await dorme(100); \
+    await Promise.race([dorme(500), new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))]); })()";
 
 /// Navegadores de perfil abertos ao mesmo tempo; o mais antigo fecha quando passa disto.
 const MAX_PERFIS: usize = 3;
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
+        Self::montar(opcoes, web, false)
+    }
+
+    fn montar(opcoes: OpcoesNavegador, web: OpcoesWeb, travado: bool) -> Arc<Self> {
         let sessao = Arc::new(Sessoes {
             opcoes,
             web,
@@ -86,6 +154,8 @@ impl Sessoes {
             perfis: Mutex::new(HashMap::new()),
             refs: Mutex::new(HashMap::new()),
             codigos: Mutex::default(),
+            travado,
+            trava: Mutex::default(),
         });
         if let Ok(mut guarda) = TODAS.lock() {
             guarda.push(Arc::downgrade(&sessao));
@@ -99,16 +169,51 @@ impl Sessoes {
 
     /// Navegador do ambiente com outras regras de rede (por exemplo, rede local liberada).
     pub fn do_ambiente_com(ambiente: &dyn Fn(&str) -> Option<String>, web: OpcoesWeb) -> Arc<Self> {
+        Self::nova(Self::opcoes_do_ambiente(ambiente), web)
+    }
+
+    /// Como [`Self::do_ambiente_com`], com a rede inteira do navegador (imagens, scripts,
+    /// redirecionamentos) presa às regras de `web`, sem troca de DNS no meio.
+    pub fn travadas_do_ambiente(
+        ambiente: &dyn Fn(&str) -> Option<String>,
+        web: OpcoesWeb,
+    ) -> Arc<Self> {
+        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true)
+    }
+
+    fn opcoes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> OpcoesNavegador {
         let v = |n: &str| ambiente(n).filter(|s| !s.trim().is_empty());
-        Self::nova(
-            OpcoesNavegador {
-                executavel: v("ZYLOS_CHROME").map(Into::into),
-                perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
-                sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
-                ..Default::default()
-            },
-            web,
-        )
+        OpcoesNavegador {
+            executavel: v("ZYLOS_CHROME").map(Into::into),
+            perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
+            sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
+            ..Default::default()
+        }
+    }
+
+    async fn abrir(&self, mut op: OpcoesNavegador) -> Result<Navegador, ErroFerramenta> {
+        if self.travado {
+            let mut trava = self.trava.lock().await;
+            if trava.is_none() {
+                *trava = Some(
+                    TravaNavegador::iniciar(self.web.clone(), None)
+                        .await
+                        .map_err(|e| ErroFerramenta::falhou(format!("trava de rede: {e}")))?,
+                );
+            }
+            op.argumentos = trava.iter().flat_map(TravaNavegador::argumentos).collect();
+        }
+        Navegador::abrir(&op).await.map_err(falha)
+    }
+
+    /// Fecha o navegador compartilhado se `ocioso` ainda valer com ele travado.
+    pub(crate) async fn fechar_navegador_se(&self, ocioso: impl Fn() -> bool) {
+        let mut nav = self.navegador.lock().await;
+        if ocioso() {
+            if let Some(n) = nav.take() {
+                n.encerrar().await;
+            }
+        }
     }
 
     async fn aba(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
@@ -125,7 +230,7 @@ impl Sessoes {
         };
         if !vivo {
             abas.clear();
-            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+            *nav = Some(self.abrir(self.opcoes.clone()).await?);
         }
         let n = nav.as_ref().expect("acabou de abrir");
         if abas.len() >= MAX_ABAS {
@@ -204,7 +309,7 @@ impl Sessoes {
             perfil: Some(perfil.to_path_buf()),
             ..self.opcoes.clone()
         };
-        let n = Arc::new(Navegador::abrir(&op).await.map_err(falha)?);
+        let n = Arc::new(self.abrir(op).await?);
         m.insert(perfil.to_path_buf(), n.clone());
         Ok(n)
     }
@@ -218,7 +323,7 @@ impl Sessoes {
         };
         if !vivo {
             self.abas.lock().await.clear();
-            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+            *nav = Some(self.abrir(self.opcoes.clone()).await?);
         }
         nav.as_ref()
             .expect("acabou de abrir")
@@ -232,6 +337,15 @@ impl Sessoes {
     /// URL pedida e a final passam pela mesma proteção contra endereços internos.
     pub async fn html_com_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, ErroFerramenta> {
         let u = self.checar_url(url).await?;
+        // Nunca com login (perfil ou cookies) nem com ações na página.
+        if r.vazio() {
+            let uso =
+                Uso::para(self.web.casa_furtivo.as_deref(), &u).map_err(ErroFerramenta::falhou)?;
+            if let Some(uso) = uso {
+                uso.registrar(&u, "navegador");
+                return furtivo::html_furtivo(&self.opcoes, &self.web, &uso.rodizio, &u).await;
+            }
+        }
         let aba = match &r.perfil {
             Some(p) => self.do_perfil(p).await?.nova_aba().await.map_err(falha)?,
             None => self.aba_isolada().await?,
@@ -243,6 +357,7 @@ impl Sessoes {
             aba.navegar(u.as_str()).await.map_err(falha)?;
             self.conferir_final(&aba).await?;
             fazer_acoes(&aba, &r.acoes).await?;
+            assentar(&aba).await;
             self.conferir_final(&aba).await?;
             aba.html().await.map_err(falha)
         }
@@ -309,6 +424,93 @@ impl Sessoes {
         Ok(final_)
     }
 
+    /// Foto da página inteira na largura pedida e o valor de `script`, avaliado na mesma
+    /// página depois de `preparar`. `local` é a única origem do próprio computador aceita (a
+    /// prévia do clone, `http://127.0.0.1:PORTA`), e com ela a página não pode ir para outro
+    /// lugar; sem ela vale a proteção contra endereços internos.
+    pub async fn foto_da_pagina(
+        &self,
+        url: &str,
+        local: Option<&str>,
+        largura: u32,
+        preparar: &str,
+        script: &str,
+    ) -> Result<FotoPagina, ErroFerramenta> {
+        let origem = |t: &str| Url::parse(t).ok().map(|u| u.origin());
+        let conferir = |u: String| async move {
+            match local {
+                Some(l) if origem(l).is_some() && origem(l) == origem(&u) => Ok(()),
+                Some(_) => Err(ErroFerramenta::falhou("a página saiu da prévia local")),
+                None => self.checar_url(&u).await.map(|_| ()),
+            }
+        };
+        conferir(url.to_string()).await?;
+        let aba = self.aba_isolada().await?;
+        let resultado = async {
+            aba.comando(
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width": largura, "height": 900, "deviceScaleFactor": 1, "mobile": false}),
+            )
+            .await
+            .map_err(falha)?;
+            // A prévia não roda script: o que ela mostra já veio pronto.
+            let mut rede = None;
+            if local.is_none() {
+                rede = Some(aba.eventos());
+                aba.comando("Network.enable", json!({}))
+                    .await
+                    .map_err(falha)?;
+            }
+            conferir(aba.navegar(url).await.map_err(falha)?).await?;
+            let mut mudando = false;
+            if let Some(rede) = &mut rede {
+                aba.avaliar(CONTAR_MUDANCAS).await.map_err(falha)?;
+                mudando = !esperar_montar(&aba, rede, MONTAR_NO_MINIMO, PARADA).await?;
+            }
+            aba.avaliar(ROLAR_TUDO).await.map_err(falha)?;
+            if let Some(rede) = &mut rede {
+                mudando |=
+                    !esperar_montar(&aba, rede, Duration::ZERO, PARADA_DEPOIS_DE_ROLAR).await?;
+            }
+            aba.avaliar(preparar).await.map_err(falha)?;
+            aba.avaliar(ESPERAR_DESENHO).await.map_err(falha)?;
+            // De novo: a página pode ter ido a outro endereço enquanto rolava.
+            let final_ = aba.url().await.map_err(falha)?;
+            conferir(final_.clone()).await?;
+            let html = aba.html().await.map_err(falha)?;
+            let dados = aba.avaliar(script).await.map_err(falha)?;
+            let inteira = aba.altura().await.map_err(falha)?.max(1.0);
+            let altura = inteira.min(f64::from(ALTURA_MAXIMA_FOTO));
+            let r = aba
+                .comando(
+                    "Page.captureScreenshot",
+                    json!({
+                        "format": "png",
+                        "captureBeyondViewport": true,
+                        "clip": {"x": 0, "y": 0, "width": largura, "height": altura, "scale": 1}
+                    }),
+                )
+                .await
+                .map_err(falha)?;
+            let png = base64::engine::general_purpose::STANDARD
+                .decode(r["data"].as_str().unwrap_or_default())
+                .ok()
+                .filter(|b| !b.is_empty())
+                .ok_or_else(|| ErroFerramenta::falhou("o navegador não devolveu a foto"))?;
+            Ok(FotoPagina {
+                png,
+                cortada: inteira > altura,
+                mudando,
+                dados,
+                html,
+                url: final_,
+            })
+        }
+        .await;
+        let _ = aba.fechar().await;
+        resultado
+    }
+
     /// Título e Markdown da página atual, conferindo a URL final.
     async fn ler(&self, aba: &Aba) -> Result<Saida, ErroFerramenta> {
         let url = aba.url().await.map_err(falha)?;
@@ -332,6 +534,61 @@ impl Sessoes {
         Ok(Saida::texto(format!("# {titulo}\n{url}\n\n{md}"))
             .com_dados(json!({"url": url, "titulo": titulo})))
     }
+}
+
+/// Espera a página ficar `parada` tempo sem mudar o conteúdo e sem pedido de rede em aberto,
+/// por pelo menos `minimo` e até [`MONTAR_NO_MAXIMO`]: site que busca os dados depois de
+/// carregar ainda está vazio no `load`. `false` = o tempo acabou e ela ainda mudava.
+async fn esperar_montar(
+    aba: &Aba,
+    rede: &mut tokio::sync::broadcast::Receiver<zylos_browser::cdp::Evento>,
+    minimo: Duration,
+    parada: Duration,
+) -> Result<bool, ErroFerramenta> {
+    use tokio::sync::broadcast::error::TryRecvError;
+    let inicio = Instant::now();
+    let mut desde = inicio;
+    let mut antes = Value::Null;
+    let mut abertos = std::collections::HashSet::new();
+    while inicio.elapsed() < MONTAR_NO_MAXIMO {
+        loop {
+            let (sessao, metodo, p) = match rede.try_recv() {
+                Ok(e) => e,
+                // Perdeu eventos: a conta de pedidos em aberto não vale mais.
+                Err(TryRecvError::Lagged(_)) => {
+                    abertos.clear();
+                    desde = Instant::now();
+                    continue;
+                }
+                Err(_) => break,
+            };
+            if sessao.as_deref() != Some(aba.sessao()) {
+                continue;
+            }
+            let id = p["requestId"].as_str().unwrap_or_default().to_string();
+            match metodo.as_str() {
+                // Só o que traz conteúdo: conexão que fica aberta de propósito não conta.
+                "Network.requestWillBeSent"
+                    if matches!(p["type"].as_str(), Some("Fetch" | "XHR" | "Script")) =>
+                {
+                    abertos.insert(id);
+                }
+                "Network.loadingFinished" | "Network.loadingFailed" => {
+                    abertos.remove(&id);
+                }
+                _ => {}
+            }
+        }
+        let agora = aba.avaliar("window.__zylosMudou").await.map_err(falha)?;
+        if agora != antes || !abertos.is_empty() {
+            antes = agora;
+            desde = Instant::now();
+        } else if desde.elapsed() >= parada && inicio.elapsed() >= minimo {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(false)
 }
 
 /// Cookies simples no formato do `Network.setCookies`.
@@ -361,6 +618,26 @@ fn cookies_simples(cs: &[Value]) -> Vec<CookieSimples> {
             })
         })
         .collect()
+}
+
+/// Espera a página parar de se montar: depois do `load`, muito site ainda busca os dados.
+/// Pronta = texto e pedidos de rede parados por 1 s (3 s se quase não há texto), até 10 s.
+async fn assentar(aba: &Aba) {
+    const OLHAR: &str = "[document.body ? document.body.innerText.length : 0, \
+                         performance.getEntriesByType('resource').length]";
+    let inicio = Instant::now();
+    let mut ultima = (Value::Null, Instant::now());
+    while inicio.elapsed() < Duration::from_secs(10) {
+        // Página que trocou de endereço no meio só não responde a este olhar.
+        let agora = aba.avaliar(OLHAR).await.unwrap_or_default();
+        let parada = if agora[0].as_u64() >= Some(300) { 1 } else { 3 };
+        if agora != ultima.0 {
+            ultima = (agora, Instant::now());
+        } else if ultima.1.elapsed() >= Duration::from_secs(parada) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 async fn esperar_seletor(aba: &Aba, sel: &str, limite: Duration) -> Result<bool, ErroFerramenta> {
@@ -1008,6 +1285,7 @@ mod tests {
             eprintln!("sem navegador; pulando");
             return;
         }
+        let _um = crate::navegador::UM_CHROME.lock().await;
         use axum::routing::get;
         let app = axum::Router::new()
             .route(

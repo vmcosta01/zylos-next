@@ -186,3 +186,124 @@ zylos-verificar evidencias.jsonl --chave <chave pública guardada>
 - POP: [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md)
 - Aprovação disparada pelo egress: [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md)
 - Mascaramento no diagnóstico do desktop: [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)
+
+## Complemento de 2026-12-25: governança no laço, evidências
+
+### Como usar (passo a passo simples)
+1. Deixe o gateway rodando em 127.0.0.1:3000.
+2. Dê uma tarefa a um bot com `zylos-cli bot executar <NOME> <TAREFA>`.
+3. Se a governança pedir, decida na aprovação que aparece.
+7. Para conferir sem confiar no gateway, exporte com `zylos-cli evidencias exportar --saida evidencias.jsonl`.
+5. Para conferir sem confiar no gateway, exporte com `zylos-cli evidencias exportar --saida evidencias.jsonl`.
+6. Guarde a chave pública fora do gateway, com `zylos-cli evidencias verificar --chave <CHAVE>`.
+7. Confira a cadeia com `zylos-verificar evidencias.jsonl --chave <CHAVE>`.
+8. Se o juiz de risco estiver ligado, a chamada arriscada passa por ele antes de chegar a você.
+
+### Comandos, variáveis e falhas
+| Comando | O que faz |
+|---|---|
+| `zylos-cli bot executar <NOME> <TAREFA>` | Dá uma tarefa ao bot |
+| `zylos-cli evidencias listar --execucao <ID>` | Lista as evidências de uma execução |
+| `zylos-cli evidencias verificar --chave <CHAVE>` | Confere a cadeia nesta máquina |
+| `zylos-cli evidencias exportar --saida evidencias.jsonl` | Grava o livro em JSONL |
+| `zylos-verificar evidencias.jsonl --chave <CHAVE>` | Confere o livro sem o gateway |
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `ZYLOS_EVIDENCIAS_DB` | `~/.zylos/evidencias.db` | Banco do livro de evidências |
+| `ZYLOS_COFRE_DB` | `~/.zylos/cofre.db` | Cofre com a chave de assinatura |
+| `ZYLOS_COFRE_SENHA` | lida de `~/.zylos/cofre.senha` | Senha do cofre |
+| `ZYLOS_LIVRO_CABECAS` | `evidencias.cabecas.jsonl` | Cabeças assinadas fora do banco |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Ferramenta recusada sem aprovação | Veredito `Bloquear` | Tire o segredo da tarefa |
+| Pedido de aprovação em ferramenta marcada `nunca` | Veredito `ExigirAprovacao` | Decida na aprovação |
+| `zylos-verificar` sai com 1 | Entrada adulterada ou apagada | Confira a cadeia e escale |
+| `zylos-verificar` sai com 2 | Uso errado ou arquivo ilegível | Corrija o comando |
+| `zylos-cli evidencias listar` vazio | Execução sem ferramenta ou filtro errado | Confira o id da execução |
+| Gateway não sobe por erro de cofre | Senha diferente da criação | Restaure a senha original |
+
+### Limites e riscos
+- O livro prova ordem, assinatura e que nada mudou depois.
+- O livro não prova o texto original, só o hash dele.
+- A chave pública guardada fora do gateway é a base da confiança.
+- `Bloquear` não aceita aprovação.
+- `ExigirAprovacao` vale mesmo com `[aprovacao] nunca`.
+- O juiz nunca libera: só nega ou manda para você.
+- O juiz tem 60 segundos e no máximo 4 julgamentos por volta.
+- Na dúvida, falha ou demora, a chamada vai para você.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 14.1 | Trait de governança no agente | `crates/zylos-agente/src/governanca.rs` |
+| 14.2 | Perfil da ferramenta diz o que sai | `crates/zylos-agente/src/governanca.rs` |
+| 14.4 | Livro de evidências persistente | `apps/zylos-gateway/src/livro.rs` |
+| 14.5 | Uma entrada por chamada | `apps/zylos-gateway/src/livro.rs` |
+| 14.6 | Rastro liga evidência | `crates/zylos-agente/src/governanca.rs` |
+| 14.8 | API e cockpit do livro | `apps/zylos-gateway/src/evidence_api.rs` |
+| 14.10 | Verificador independente | `crates/zylos-independent-verifier/src/bin/zylos-verificar.rs` |
+| F40.7 | Atributo `risky: true` obrigatório em chamadas sensíveis + juiz por spawn | `crates/zylos-agente/src/arriscada.rs` |
+
+## Complemento de 2026-12-25: ajudantes: material grande por referência, lote de chamadas, orçamento e fim estruturado
+
+Este complemento descreve os ajudantes do agente. São quatro itens novos e uma
+atribuição de licença. Os itens marcados 🟡 têm código pronto, mas ainda sem prova
+em uso real. A prova com modelo real, no PC, com a chave do item ligada, ainda falta.
+
+### Como usar (passo a passo simples)
+
+1. Material grande por referência (71.20): o pedido leva só a ficha do material, com
+tamanho, tipo e fatiamento. O conteúdo fica num arquivo da filha, na pasta `.zylos/material`.
+A filha lê o conteúdo por ferramenta, com `arquivos.ler`, em fatias de 200 linhas.
+O código não oferece um comando para isso.
+
+2. Lote de chamadas de modelo (71.21): o lote manda vários pedaços ao modelo de uma
+vez, pela `modelo.perguntar`. A ordem das respostas é mantida. O limite de
+paralelismo padrão é 5. Uma falha não derruba as outras. O código não oferece um
+comando para isso.
+
+3. Orçamento por subagente (71.44): cada filha tem teto de `max_tokens` e teto de
+custo `max_budget_usd`. Quando ela chega ao teto, a delegação para e diz o motivo. O pai não abre
+outra filha depois disso. O código não oferece um comando para isso.
+
+4. Fim estruturado do subagente (71.45): o pai lê o último objeto JSON da resposta,
+com `content` e `ready`. Só conclui quando `ready` é verdadeiro. Com a chave ligada,
+sem `ready` não conta como concluído. O código não oferece um comando para isso.
+
+### Comandos, variáveis e falhas
+
+| Item | Onde está | O que usa |
+|---|---|---|
+| 71.20 | `crates/zylos-agente/src/material_delegado.rs` | Pasta `.zylos/material`, fatias de 200 linhas, no máximo 20 arquivos |
+| 71.21 | `crates/zylos-agente/src/lote_modelo.rs` | `modelo.perguntar`, paralelismo padrão 5 |
+| 71.44 | `crates/zylos-agente/tests/f71.rs` | `max_tokens` e teto de custo por filha |
+| 71.45 | `crates/zylos-agente/src/envelope_final.rs` | Último objeto JSON com `content` e `ready` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A filha não lê o material | O pedido levou só a ficha | Ler o conteúdo por ferramenta, com `arquivos.ler` |
+| Uma chamada do lote falhou | Falha de um pedaço do lote | As outras continuam; só o pedaço falhou |
+| A delegação parou sem resposta | A filha chegou ao teto de tokens ou de custo | Ver o motivo da parada; o pai não abre outra filha |
+| O subagente não foi concluído | `ready` ausente ou falso | Enviar o fim com `ready` verdadeiro |
+
+### Limites e riscos
+
+- O material fica num arquivo da filha. Se o arquivo sumir, a ficha não tem o conteúdo.
+- O lote repete só o que vale repetir. Uma falha de um pedaço não derruba os outros.
+- O teto de custo e o teto de tokens valem por filha. O pai não abre outra filha
+depois que a delegação para no teto.
+- Com a chave ligada, sem `ready` verdadeiro o fim não conta como concluído.
+- Os itens 🟡 foram provados com modelo falso. Falta a prova com modelo real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.20 | Delegar contexto grande por metadados: o pedido leva só a ficha e a filha lê o conteúdo por ferramenta. | `crates/zylos-agente/src/material_delegado.rs` |
+| 71.21 | Lote de chamadas de modelo dentro do agente: ordem mantida, limite de paralelismo e uma falha não derruba as outras. | `crates/zylos-agente/src/lote_modelo.rs` |
+| 71.44 | Orçamento por subagente (guard-rails): `max_tokens` e teto de custo por filha; para no teto e diz o motivo. | `crates/zylos-agente/tests/f71.rs` |
+| 71.45 | Protocolo de finalização estruturado do subagente: com a chave ligada, sem `ready` não conta como concluído. | `crates/zylos-agente/src/envelope_final.rs` |
+| 71.18 | Atribuição ao reaproveitar o rlm: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | `DECISIONS.md` (ADR-064) |

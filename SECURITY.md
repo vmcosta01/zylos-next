@@ -201,6 +201,8 @@ executado]
 - Veredito `Bloquear` da governança não pode ser aprovado por ninguém, nem `admin`.
 - O agente não age nas janelas do próprio Zylos nem digita em campo de senha ou janela com cara
   de login (19.G3); bot sem lista de aplicativos liberados não usa o computador.
+  A lista compara nomes (o do executável e o que o sistema mostra), não a assinatura: ela limita o
+  que o bot alcança, mas não reconhece um programa malicioso que use o nome de um liberado.
 - Sem `ZYLOS_AUTH_SECRET` válido, `/auth/login` responde 503 (sem segredo de reserva).
 
 ### 3.4 Enforcement server-side

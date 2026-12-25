@@ -49,6 +49,13 @@ pub struct Ocorrencia {
     pub artefato: Artefato,
     /// Arquivo do repositório que a ocorrência cita.
     pub arquivo: Option<String>,
+    /// Execução em que a falha aconteceu, quando foi o próprio zylos que a gravou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execucao: Option<String>,
+    /// O arquivo já foi conferido na pasta da execução, na hora da falha (a pasta pode ser
+    /// descartável). Só [`crate::licoes`] liga isto; evento vindo de fora nunca.
+    #[serde(default)]
+    pub arquivo_conferido: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -57,6 +64,8 @@ pub struct RegraCandidata {
     pub vezes: usize,
     pub arquivos: Vec<String>,
     pub porques: Vec<String>,
+    /// De onde vieram as ocorrências (os robôs que erraram), sem repetir.
+    pub origens: Vec<String>,
 }
 
 /// Por que cada ocorrência ficou de fora (contagens).
@@ -116,7 +125,7 @@ pub fn causa_normalizada(texto: &str) -> String {
 }
 
 /// O arquivo citado existe dentro do repositório (sem sair dele)?
-fn arquivo_existe(raiz: &Path, rel: &str) -> bool {
+pub(crate) fn arquivo_existe(raiz: &Path, rel: &str) -> bool {
     let p = Path::new(rel);
     !rel.is_empty()
         && p.components()
@@ -148,7 +157,7 @@ pub fn filtrar(
         } else if !o
             .arquivo
             .as_deref()
-            .is_some_and(|a| arquivo_existe(raiz, a))
+            .is_some_and(|a| o.arquivo_conferido || arquivo_existe(raiz, a))
         {
             d.sem_arquivo += 1;
         } else if o.quando < desde || o.quando > agora {
@@ -169,11 +178,15 @@ pub fn filtrar(
         let mut arquivos: Vec<String> = v.iter().filter_map(|o| o.arquivo.clone()).collect();
         arquivos.sort();
         arquivos.dedup();
+        let mut origens: Vec<String> = v.iter().map(|o| o.origem.clone()).collect();
+        origens.sort();
+        origens.dedup();
         regras.push(RegraCandidata {
             causa,
             vezes: v.len(),
             arquivos,
             porques: v.iter().map(|o| o.porque.trim().to_string()).collect(),
+            origens,
         });
     }
     (regras, d)
@@ -240,7 +253,9 @@ pub fn efeito(servida: &[DateTime<Utc>], erros: &[DateTime<Utc>], agora: DateTim
     }
     let d = dias.max(1) as f64;
     let (a, b) = (antes.len() as f64 / d, depois.len() as f64 / d);
-    if b < a {
+    // Erro que não voltou nenhuma vez é regra que funcionou, mesmo quando as falhas que a
+    // criaram já saíram da janela de comparação (e `antes` ficou em zero).
+    if depois.is_empty() || b < a {
         Efeito::Funcionou {
             antes_por_dia: a,
             depois_por_dia: b,
@@ -265,7 +280,36 @@ mod testes {
             porque: "o teste lê o relógio da máquina".into(),
             artefato: Artefato::TesteVermelho { nome: "t".into() },
             arquivo: Some(arq.into()),
+            execucao: None,
+            arquivo_conferido: false,
         }
+    }
+
+    #[test]
+    fn arquivo_conferido_na_hora_da_falha_vale_sem_a_pasta() {
+        let agora = Utc::now();
+        let mut v: Vec<_> = (1..4).map(|d| oc(d, "falta a coluna x", "a.py")).collect();
+        let vazia = Path::new("");
+        assert!(filtrar(&v, vazia, agora).0.is_empty());
+        for o in &mut v {
+            o.arquivo_conferido = true;
+        }
+        let regras = filtrar(&v, vazia, agora).0;
+        assert_eq!(regras.len(), 1);
+        assert_eq!(regras[0].origens, ["laco"]);
+    }
+
+    #[test]
+    fn erro_que_nao_voltou_nao_mata_a_regra() {
+        let agora = Utc::now();
+        let dia = |n: i64| agora - Duration::days(n);
+        let servida: Vec<_> = (0..15).map(dia).collect();
+        // As falhas que criaram a regra ficaram fora da janela de comparação.
+        let erros = [dia(40), dia(41), dia(42)];
+        assert!(matches!(
+            efeito(&servida, &erros, agora),
+            Efeito::Funcionou { .. }
+        ));
     }
 
     #[cfg(unix)]

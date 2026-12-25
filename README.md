@@ -75,7 +75,7 @@ O gateway escuta em `127.0.0.1:3000` e só aceita pedidos desta máquina. Para e
 Um bot é uma pasta em `~/.zylos/bots/<nome>/` (ou `ZYLOS_BOTS_DIR`) com um `bot.toml` e um `ALMA.md`:
 
 ```toml
-provedor = "anthropic"          # ou "openai-api", "nvidia", ou um de ~/.zylos/provedores.toml
+provedor = "anthropic"          # ou "openai-api", "openrouter", ou um de ~/.zylos/provedores.toml
 modelo = "escolha-um-modelo"
 
 [ferramentas]

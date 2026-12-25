@@ -1,7 +1,7 @@
 # Primeiro agente em 5 minutos
 
 Este guia sobe o gateway, cria um bot que usa ferramentas e acompanha a execução ao vivo.
-Precisa de Rust estável e de uma chave de um provedor (Anthropic, OpenAI, NVIDIA ou qualquer
+Precisa de Rust estável e de uma chave de um provedor (Anthropic, OpenAI, OpenRouter ou qualquer
 serviço no formato OpenAI, como Ollama ou LM Studio).
 
 ## 1. Subir o gateway (1 minuto)
@@ -22,7 +22,7 @@ Sem Rust, use Docker: `docker compose up zylos-gateway` (veja [DEPLOYMENT.md](DE
 O Zylos procura a chave no ambiente ou no `.env` da pasta do Hermes (`HERMES_HOME`):
 
 ```bash
-export ANTHROPIC_API_KEY=...     # ou OPENAI_API_KEY, NVIDIA_API_KEY
+export ANTHROPIC_API_KEY=...     # ou OPENAI_API_KEY, OPENROUTER_API_KEY
 ```
 
 Para um modelo local não precisa de chave nem de arquivo: as fichas `ollama`
@@ -44,7 +44,7 @@ Um bot é uma pasta em `~/.zylos/bots/<nome>/` com `bot.toml` e `ALMA.md`:
 ```bash
 mkdir -p ~/.zylos/bots/pesquisador
 cat > ~/.zylos/bots/pesquisador/bot.toml <<'TOML'
-provedor = "anthropic"            # ou "openai-api", "nvidia", "local"
+provedor = "anthropic"            # ou "openai-api", "openrouter", "ollama"
 modelo = "escolha-um-modelo"      # o nome do modelo no provedor
 
 [ferramentas]

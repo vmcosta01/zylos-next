@@ -137,3 +137,65 @@ Aprovar exige papel `admin`. `roles` aceitos: `admin`, `editor`, `viewer`, `serv
 - Manifesto de documentos do projeto: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 - Playbook pai e workflow SOAR correspondente: não existe ainda para este runbook
 - Índice geral de documentos: `docs/INDICE.md` (atualizado por `cargo xtask indice`)
+
+## Complemento de 2026-12-25: comandos da CLI, doutor, sem tela
+
+### Como usar (passo a passo simples)
+
+1. Confira o gateway com `zylos-cli status`. Se o gateway não responder, confira com `curl http://127.0.0.1:3000/api/v1/health`. A CLI sobe o gateway sozinha só no primeiro uso sem setup (F39.54, ainda 🟡), a menos que `ZYLOS_SEM_AUTOINICIO` esteja definida.
+2. Para ver o estado do serviço, rode `zylos-cli servico estado`. Para instalar, iniciar, parar ou remover o serviço, use `zylos-cli servico instalar`, `zylos-cli servico iniciar`, `zylos-cli servico parar` e `zylos-cli servico remover`. No Windows, rode o terminal como administrador para instalar.
+3. Para conferir o livro de evidências, rode `zylos-cli evidencias listar` e depois `zylos-cli evidencias verificar`. Para guardar uma cópia, rode `zylos-cli evidencias exportar --saida <ARQUIVO>`.
+4. Para usar a CLI sem tela, rode `zylos-cli -p "pedido" --bot <NOME>`. A saída pode ser texto, json ou fluxo. Sem terminal, ou com `ZYLOS_SEM_TELA=1`, perguntas sim/não não esperam resposta: o comando para e aponta a opção da linha de comando.
+5. Para diagnosticar a máquina, rode `zylos-cli doutor`. Ele mostra executores de código, agentes de código externos, a integridade dos bancos do zylos, ganchos, restos de instalações e versão atrasada.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli evidencias listar [--execucao <EXECUCAO>] [--limite <LIMITE>]` | Lista as entradas do livro de evidências |
+| `zylos-cli evidencias verificar [--chave <CHAVE>]` | Confere a cadeia do livro nesta máquina |
+| `zylos-cli evidencias exportar --saida <SAIDA>` | Grava o livro em JSONL |
+| `zylos-cli servico estado [--json]` | Mostra se o serviço está instalado e rodando, e como está o gateway |
+| `zylos-cli servico instalar` | Instala o zylos como serviço do sistema |
+| `zylos-cli servico iniciar` | Inicia o serviço já instalado |
+| `zylos-cli servico parar` | Para o serviço |
+| `zylos-cli servico remover` | Para e remove o serviço |
+| `zylos-cli doutor` | Diagnóstico desta máquina |
+
+| Variável | Papel |
+|---|---|
+| `ZYLOS_DAEMON_BIN` | Caminho do binário `zylos-daemon` quando ele não está ao lado da CLI nem no PATH |
+| `ZYLOS_SEM_TELA` | Com valor `1`, as perguntas sim/não não esperam resposta |
+| `ZYLOS_BOT` | Bot padrão do modo sem tela |
+| `ZYLOS_DADOS` | Pasta de dados usada pelos testes do modo sem tela |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `zylos-cli evidencias verificar` avisa que a chave veio do gateway | Nenhuma `--chave` foi dada | Rode de novo com `--chave <CHAVE>` usando a chave pública guardada |
+| `zylos-cli servico estado` não acha o daemon | O binário não está ao lado da CLI nem no PATH | Defina `ZYLOS_DAEMON_BIN` com o caminho do binário |
+| `zylos-cli ganchos aprovar` ou `zylos-cli mods aprovar` para sem perguntar | Sem terminal ou com `ZYLOS_SEM_TELA=1` | Rode de novo com `--sim` |
+| `zylos-cli bot executar` sai com código 2 | A execução parou à espera de uma pessoa | Rode `zylos-cli bot decidir <EXECUCAO>` ou `zylos-cli bot responder <EXECUCAO> "<RESPOSTA>"` |
+| `zylos-cli -p` sai com código 3 | Bateu num limite de passos, tempo ou dólar | Ajuste o limite e rode de novo |
+| `zylos-cli -p` sai com código 4 | A tarefa foi cancelada | Rode de novo |
+| `zylos-cli -p` sai com código 5 | Erro de uso ou de conexão | Confira o pedido e a conexão com o gateway |
+
+### Limites e riscos
+
+- O modo sem tela não pergunta nada no terminal. Se a execução precisar de uma pessoa, ela para e sai com código 2.
+- `zylos-cli evidencias verificar` confere a cadeia nesta máquina, sem confiar na resposta do gateway. Sem `--chave`, a chave pública vem do gateway e a CLI avisa.
+- O atalho `zylos-cli servico` repassa o comando ao `zylos-daemon` e não reimplementa nada. Se o daemon não for achado, o comando não roda.
+- A CLI usa o `gateway.json` do serviço como endereço padrão do gateway quando nem `--gateway-url` nem `ZYLOS_GATEWAY_URL` foram dados.
+- `zylos-cli doutor` só diagnostica. Ele não conserta nada sozinho.
+- Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| F39.30 | Estado real do servidor de modelo local (carregando, pronto, dormindo ou erro) | `crates/zylos-pensar/src/ciclo_local.rs` e `apps/zylos-gateway/src/modelo_local_api.rs` |
+| 14.9 | `zylos-cli evidencias listar`, `verificar` e `exportar` | `apps/zylos-cli/src/evidencias.rs` |
+| 20.7 | `zylos-daemon instalar/remover/iniciar/parar/estado` e o atalho `zylos-cli servico` | `apps/zylos-cli/src/servico.rs` |
+| 37.20 | Modo sem tela `zylos -p` e guia de uso do `zylos-agente` como biblioteca | `apps/zylos-cli/src/sem_tela.rs` e `docs/sem-tela-e-biblioteca.md` |
+| F39.53 | `zylos-cli stop` e atualização do daemon nunca sinalizam PID de processo alheio | `apps/zylos-cli/src/sem_tela.rs` |
+| F39.54 | Primeiro uso sem setup: cliente inicia o daemon sozinho e mostra o erro real do log de startup | `apps/zylos-cli/src/sem_tela.rs` |
+| 60.14 | Nada trava sem tela: perguntas sim/não não esperam resposta | `apps/zylos-cli/src/pergunta.rs` e `apps/zylos-cli/tests/sem_tela.rs` |

@@ -8,7 +8,8 @@
 //!   (outro projeto, outro canal, ou notas do dono feitas no cockpit) fica **retido**: sai do
 //!   texto que vai ao modelo, que recebe só um aviso com os ids. Para usar, o modelo chama
 //!   `memoria.liberar`, que sempre pede aprovação de uma pessoa.
-//! - Sem escopo (o dono no cockpit), tudo passa: o dono tem acesso a todos os projetos.
+//! - Sem escopo (o dono no cockpit ou a conversa da tela), tudo passa: o dono tem
+//!   acesso a todos os projetos.
 //!
 //! `ZYLOS_BARREIRA_MEMORIA=0` desliga.
 
@@ -17,6 +18,9 @@ use zylos_ferramentas::{ErroFerramenta, Saida};
 
 pub const LEMBRAR: &str = "memoria.lembrar";
 pub const BUSCAR: &str = "memoria.buscar";
+
+/// Prefixo da conversa da tela: a conversa da tela não é um escopo, é o dono.
+pub const PREFIXO_TELA: &str = "tela:";
 
 fn ligada() -> bool {
     !matches!(
@@ -47,7 +51,7 @@ pub fn etiqueta(escopo: &str) -> String {
 }
 
 fn escopo_ativo(escopo: Option<&str>) -> Option<&str> {
-    escopo.filter(|e| !e.trim().is_empty() && ligada())
+    escopo.filter(|e| !e.trim().is_empty() && ligada() && !e.trim_start().starts_with(PREFIXO_TELA))
 }
 
 /// Antes de rodar: `memoria.lembrar` ganha a etiqueta do escopo.
@@ -162,7 +166,13 @@ mod testes {
         assert_eq!(a["etiquetas"], json!(["cliente", "escopo:telegram:42"]));
         // Sem escopo (cockpit): nada muda.
         let b = antes(LEMBRAR, &json!({"texto": "x"}), None);
-        assert_eq!(b, json!({"texto": "x"}));
+        assert_eq!(b, json!({"texto": "x"})); // A conversa da tela também não é um escopo.
+        let c = antes(
+            LEMBRAR,
+            &json!({"texto": "x", "etiquetas": ["cliente"]}),
+            Some("tela:abc"),
+        );
+        assert_eq!(c, json!({"texto": "x", "etiquetas": ["cliente"]}));
     }
 
     #[test]
@@ -180,7 +190,10 @@ mod testes {
         assert!(t.contains("memoria.liberar"));
         assert_eq!(s.dados.unwrap()["retidos"], json!(["1", "3"]));
         // O dono no cockpit vê tudo.
-        let s = depois(BUSCAR, busca(itens), None).unwrap();
+        let s = depois(BUSCAR, busca(itens.clone()), None).unwrap();
+        assert_eq!(texto(&s), "bruto");
+        // A conversa da tela também vê tudo.
+        let s = depois(BUSCAR, busca(itens), Some("tela:abc")).unwrap();
         assert_eq!(texto(&s), "bruto");
     }
 

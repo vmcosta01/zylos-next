@@ -447,13 +447,17 @@ impl Evolucao {
     /// um veto dito na conversa parecido com o motivo.
     fn vetada_por(&self, m: &Mudanca) -> Resultado<Option<String>> {
         let alvo = assinatura(m);
+        // Cada regra com prova tem o arquivo da sua causa: os textos se parecem todos, e recusar
+        // uma não pode calar as outras.
+        let regra = Origem::automatica(crate::regras_vigor::COMPONENTE);
         // Recusas de propostas.
         for p in self.propostas()? {
             if p.estado != EstadoProposta::Rejeitada {
                 continue;
             }
             let mesma_forma = p.mudanca.acao == m.acao && caminhos(&p.mudanca) == caminhos(m);
-            if mesma_forma || parecida(&assinatura(&p.mudanca), &alvo) {
+            let duas_regras = m.origem == regra && p.mudanca.origem == regra;
+            if mesma_forma || (!duas_regras && parecida(&assinatura(&p.mudanca), &alvo)) {
                 return Ok(Some(motivo_veto(p.criada_em, &p.mudanca.motivo)));
             }
         }

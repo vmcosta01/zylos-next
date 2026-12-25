@@ -913,6 +913,14 @@ pub fn definir_controle_computador(
         !bot.trim().is_empty() && !apps.is_empty()
     });
     controle.titulos_bloqueados.retain(|t| !t.trim().is_empty());
+    // Desligar passa sempre, mesmo com um nome desses na lista.
+    let amplos = controle.nomes_amplos();
+    if controle.ligado && !amplos.is_empty() {
+        return Err(format!(
+            "não salvei: \"{}\" é só o fabricante e não libera nada. Escreva o nome do programa, como excel ou word",
+            amplos.join("\", \"")
+        ));
+    }
     cfg.controle_computador = controle;
     if mudou_ligado {
         aplicar_ao_gateway(&state, cfg)

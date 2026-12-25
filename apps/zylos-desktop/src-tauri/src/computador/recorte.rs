@@ -144,6 +144,7 @@ mod testes {
             id,
             pid: id,
             app: format!("app{id}"),
+            programa: String::new(),
             titulo: format!("janela {id}"),
             x,
             y,

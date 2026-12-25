@@ -6,6 +6,7 @@ ambiente apps/zylos-cli/src/aprovacoes.rs
 ambiente apps/zylos-cli/src/audiencia.rs
 ambiente apps/zylos-cli/src/autoinicio.rs
 pasta apps/zylos-cli/src/autoinicio.rs
+ambiente apps/zylos-cli/src/clonar.rs
 ambiente apps/zylos-cli/src/decisor.rs
 ambiente apps/zylos-cli/src/desinstalar.rs
 pasta apps/zylos-cli/src/desinstalar.rs
@@ -16,6 +17,7 @@ ambiente apps/zylos-cli/src/evolucao.rs
 pasta apps/zylos-cli/src/evolucao.rs
 ambiente apps/zylos-cli/src/execucao.rs
 ambiente apps/zylos-cli/src/experimento.rs
+ambiente apps/zylos-cli/src/furtivo.rs
 ambiente apps/zylos-cli/src/ganchos.rs
 ambiente apps/zylos-cli/src/instrucoes.rs
 ambiente apps/zylos-cli/src/login.rs
@@ -172,6 +174,7 @@ pasta crates/zylos-ferramentas/src/agentes_externos/mod.rs
 ambiente crates/zylos-ferramentas/src/bin/zylos-agente-falso.rs
 ambiente crates/zylos-ferramentas/src/corte_por_bot.rs
 ambiente crates/zylos-ferramentas/src/dados.rs
+ambiente crates/zylos-ferramentas/src/furtivo/uso.rs
 ambiente crates/zylos-ferramentas/src/gh.rs
 pasta crates/zylos-ferramentas/src/gh.rs
 ambiente crates/zylos-ferramentas/src/grafo.rs
@@ -188,6 +191,7 @@ ambiente crates/zylos-ferramentas/src/pastas_protegidas.rs
 ambiente crates/zylos-ferramentas/src/politica_mcp.rs
 ambiente crates/zylos-ferramentas/src/previa.rs
 ambiente crates/zylos-ferramentas/src/programador.rs
+ambiente crates/zylos-ferramentas/src/renderizar.rs
 ambiente crates/zylos-ferramentas/src/skills.rs
 ambiente crates/zylos-ferramentas/src/skills_lock.rs
 ambiente crates/zylos-ferramentas/src/video.rs

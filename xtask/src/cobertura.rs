@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 const EXCECOES: &str = "docs/deriva/sem-runbook.txt";
-const PASTAS_DOCS: [&str; 3] = ["runbooks", "playbooks", "docs/soar"];
+pub(crate) const PASTAS_DOCS: [&str; 3] = ["runbooks", "playbooks", "docs/soar"];
 const CABECALHO: &str =
     "# Pacotes sem documento operacional (cargo xtask cobertura; --base regrava).\n\
 # Formato: nome-do-pacote # motivo (obrigatório). A lista é uma catraca: só encolhe.\n\
