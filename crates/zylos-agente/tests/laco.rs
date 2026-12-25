@@ -5857,6 +5857,38 @@ async fn tarefa_grande_comeca_no_modo_plano_e_teste_rapido_passa_registrado() {
         .any(|p| p.detalhe["teste_rapido"] == true && p.detalhe["resumo_antes"] == false));
 }
 
+#[tokio::test]
+async fn resumo_antes_so_para_quem_programa() {
+    let grande = format!("Refaça o módulo inteiro. {}", "detalhe ".repeat(200));
+    let cfg = porte::Config {
+        so_quem_programa: true,
+        ..Default::default()
+    };
+    let programa = com_escrita_e_testes(Some(vec![]));
+    let sem_testes = com_escrita_e_testes(None);
+    let sem_escrita = com_escrita_e_testes(Some(vec![])).filtrar(|n| n != "arquivos.escrever");
+    for (registro, exige) in [(programa, true), (sem_testes, false), (sem_escrita, false)] {
+        // Nenhum dos registros tem `plano.*`: quem programa precisa ganhar as ferramentas, ou
+        // ficaria preso no modo plano.
+        let a = Agente::novo(
+            Roteiro::com(vec![
+                chamadas(&[("p", "plano.apresentar", json!({"plano": "trocar a soma"}))]),
+                texto("Certo."),
+            ]),
+            registro,
+        )
+        .com_porte(cfg.clone());
+        let mut e = Execucao::nova(pedido(&grande));
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado == EstadoExecucao::AguardandoAprovacao, exige);
+        assert_eq!(e.aprovacao.modo == ModoPermissao::Plano, exige);
+        assert_eq!(
+            e.passos.iter().any(|p| p.detalhe["porte"].is_string()),
+            exige
+        );
+    }
+}
+
 #[test]
 fn entrega_recusada_no_objetivo_nao_deixa_meio_objetivo_e_nao_declara_duas_vezes() {
     let mut e = Execucao::nova(pedido("x"));

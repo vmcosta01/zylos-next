@@ -52,6 +52,7 @@ login do zylos, ou com a linha `Execucao:` que o programa põe nos commits dos b
 | Registro novo em `docs/trackrecord.d/` | `github.abrir_pr` recusa; a fila deixa o PR fora |
 | Revisão por outro modelo | a fila revisa todo PR de bot, também o que precisa do sim. Se um revisor é o modelo que escreveu (linha `Modelo:` do commit), o PR é bloqueado. Sem `revisao_codigo` configurado, nada entra por regra, e o pedido do sim diz que ninguém revisou |
 | Código novo em Rust | a fila pede o sim e diz o motivo |
+| Resumo aprovado antes de tarefa grande | o bot que programa começa no modo plano e não muda nada até a pessoa aprovar (`ZYLOS_RESUMO_ANTES=0` desliga, `1` vale para todos os bots; "teste rápido" na tarefa passa direto) |
 | Saber que modelo escreveu | sem a linha `Modelo:` nos commits, a fila pede o sim e diz o motivo |
 
 O sim dado antes de a pessoa saber que não houve revisão, ou que ela bloqueou, não vale; o que vem

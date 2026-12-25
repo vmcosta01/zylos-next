@@ -1439,7 +1439,20 @@ impl Agente {
 
     /// Liga a regra F38.10: tarefa grande (sem "teste rápido") começa no modo plano e nada
     /// muda até a pessoa aprovar o resumo apresentado com `plano.apresentar`.
+    /// Bot que não lista `plano.*` nas ferramentas ganha as três: sem elas ficaria preso no modo
+    /// plano, sem ter como mostrar o resumo.
     pub fn com_porte(mut self, cfg: porte::Config) -> Self {
+        use zylos_ferramentas::embutidas::Interna;
+        if !cfg.so_quem_programa || self.programa() {
+            for f in [
+                Interna::plano_escrever(),
+                Interna::plano_atualizar(),
+                Interna::plano_apresentar(),
+            ] {
+                // `Err` aqui é só "já registrada".
+                let _ = self.ferramentas.registrar(f);
+            }
+        }
         self.porte = Some(cfg);
         self
     }
@@ -2303,12 +2316,21 @@ impl Agente {
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
     }
 
+    /// Bot que programa: mexe em arquivos e tem `testes.rodar`.
+    fn programa(&self) -> bool {
+        let tem = |n: &str| self.ferramentas.perfil(n).is_some();
+        (tem("arquivos.editar") || tem("arquivos.escrever")) && tem(pre_parada::TESTES)
+    }
+
     /// F38.10: uma vez por execução principal, mede a tarefa. Grande e sem "teste rápido":
     /// começa no modo plano (nada muda até a pessoa aprovar o resumo). Grande com "teste
     /// rápido": segue, e o motivo fica num passo. Sem pessoa para aprovar (`sem_perguntar`)
     /// ou já no modo plano, só registra.
     fn conferir_porte(&self, e: &mut Execucao) {
         let Some(cfg) = &self.porte else { return };
+        if cfg.so_quem_programa && !self.programa() {
+            return;
+        }
         if e.porte_conferido || e.pai_id.is_some() {
             return;
         }
