@@ -447,7 +447,7 @@ fn recusa_por_ferramentas(e: &ErroProvedor) -> bool {
     }
 }
 
-/// O modelo sem visão que recebia só "[imagem]" inventava o que havia nela.
+/// O modelo sem visão que recebia só `[imagem]` inventava o que havia nela.
 const IMAGEM_NAO_VISTA: &str = "[imagem que você não consegue ver. Diga isso à pessoa e não \
 descreva o que não viu]";
 
