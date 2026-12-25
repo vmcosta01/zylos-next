@@ -92,9 +92,17 @@ static REVOGADO_NO_FIM: LazyLock<Option<Regex>> =
 
 /// O texto da lei sem a marcação do Markdown: o acervo traz links, negrito e "a\)".
 fn sem_marcacao(texto: &str) -> String {
+    // "IV-A [–](url) garantir": o link pode ser só o traço do rótulo.
+    let sem_link = |c: &regex::Captures| {
+        if c[1].contains(char::is_alphanumeric) {
+            format!("({})", &c[1])
+        } else {
+            c[1].to_string()
+        }
+    };
     let sem_links = LINK
         .as_ref()
-        .map_or(texto.into(), |r| r.replace_all(texto, "($1)"));
+        .map_or(texto.into(), |r| r.replace_all(texto, sem_link));
     sem_links.replace("&gt;", " ").replace(['*', '\\'], "")
 }
 
@@ -155,6 +163,10 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
             Achado::SemVigor => return Parte::SemVigor(alvo.nome()),
             Achado::Duvida => return Parte::NaoLida,
             Achado::Falta if alvo.aparece_solta(artigo, &linhas) => return Parte::NaoLida,
+            // Sem ler o § 1º, os incisos dele parecem ser do caput: não dá para negá-los.
+            Achado::Falta if alvo.dentro_de_parte_nao_lida(artigo, &linhas) => {
+                return Parte::NaoLida
+            }
             Achado::Falta => return Parte::NaoExiste(alvo.nome()),
         };
         inteiro.extend(contexto(&linhas, &alvo));
@@ -337,6 +349,23 @@ impl Endereco {
                 _ => e.paragrafo == self.paragrafo && e.inciso.is_none() && e.alinea.is_none(),
             });
         regex(&rotulo).is_none_or(|r| r.find_iter(artigo).count() > separadas.count())
+    }
+
+    /// Se o parágrafo ou o inciso em que esta parte fica está no artigo, mas não foi separado.
+    fn dentro_de_parte_nao_lida(&self, artigo: &str, linhas: &[(Endereco, String)]) -> bool {
+        let paragrafo = Endereco {
+            paragrafo: self.paragrafo.clone(),
+            ..Default::default()
+        };
+        let inciso = Endereco {
+            alinea: None,
+            ..self.clone()
+        };
+        [paragrafo, inciso].iter().any(|acima| {
+            acima != self
+                && linhas.iter().all(|(e, _)| e != acima)
+                && acima.aparece_solta(artigo, linhas)
+        })
     }
 
     /// Se `outro` é este endereço ou fica dentro dele.
@@ -720,6 +749,27 @@ mod testes {
         let revogado = Parte::SemVigor("§ 8º".into());
         assert_eq!(parte_citada("art. 11, § 8º", "", lc_214), revogado);
         assert!(citado("art. 11, § 9º", "", lc_214).starts_with("§ 9º Nas aquisições"));
+    }
+
+    #[test]
+    fn rotulo_com_defeito_no_acervo_nao_vira_inexistente() {
+        // Lei 9.394/1996: o traço do inciso está dentro de um link.
+        let ldb = "Art. 9º A União incumbir-se-á de: IV - estabelecer competências; IV-A [-](Lei13234.htm#art1) estabelecer diretrizes; V - coletar informações;";
+        assert_eq!(
+            citado("art. 9º, IV-A", "", ldb),
+            "IV-A - estabelecer diretrizes;"
+        );
+        // Lei 4.591/1964: "lncorrem", com L minúsculo, esconde o começo do § 1º.
+        let incorporacao = "Art. 65. É crime contra a economia popular. § 1º lncorrem na mesma pena: I - o incorporador; II - o corretor. § 2º O julgamento é do júri.";
+        for parte in ["§ 1º", "§ 1º, I", "§ 1º, II", "§ 1º, III"] {
+            let lida = parte_citada(&format!("art. 65, {parte}"), "", incorporacao);
+            assert_eq!(lida, Parte::NaoLida, "{parte}");
+        }
+        for (parte, nome) in [("§ 2º, I", "§ 2º, inciso I"), ("§ 3º, I", "§ 3º, inciso I")]
+        {
+            let lida = parte_citada(&format!("art. 65, {parte}"), "", incorporacao);
+            assert_eq!(lida, Parte::NaoExiste(nome.into()), "{parte}");
+        }
     }
 
     #[test]
