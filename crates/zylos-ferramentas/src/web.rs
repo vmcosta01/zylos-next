@@ -1222,7 +1222,6 @@ mod tests {
         ] {
             assert_eq!(endereco_proibido(ip.parse().unwrap()), esperado, "{ip}");
         }
-        }
     }
 
     /// F72.10: o site é público, mas manda para dentro; o segundo salto é barrado.

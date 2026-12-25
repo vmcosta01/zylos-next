@@ -127,6 +127,7 @@ ambiente apps/zylos-gateway/src/soar_api.rs
 ambiente apps/zylos-gateway/src/terminais_api.rs
 ambiente apps/zylos-gateway/src/token_processo.rs
 ambiente apps/zylos-gateway/src/tokens_pessoais.rs
+ambiente apps/zylos-gateway/src/tus_api.rs
 ambiente apps/zylos-gateway/src/webrtc_relay.rs
 pasta crates/zylos-acp/src/fichas.rs
 ambiente crates/zylos-acp/src/lib.rs
@@ -136,6 +137,7 @@ ambiente crates/zylos-agent-shield/src/host_allocator.rs
 ambiente crates/zylos-agente/src/barreira_memoria.rs
 ambiente crates/zylos-agente/src/briefing.rs
 pasta crates/zylos-agente/src/briefing.rs
+ambiente crates/zylos-agente/src/degradacao.rs
 ambiente crates/zylos-agente/src/diario_recusas.rs
 ambiente crates/zylos-agente/src/dobras.rs
 ambiente crates/zylos-agente/src/economia.rs
@@ -215,6 +217,7 @@ ambiente crates/zylos-mods/src/gerente.rs
 pasta crates/zylos-pensar/src/chaves.rs
 ambiente crates/zylos-pensar/src/conversa.rs
 ambiente crates/zylos-pensar/src/corpo.rs
+pasta crates/zylos-ponte/src/autorizacao.rs
 ambiente crates/zylos-processos/src/console.rs
 ambiente crates/zylos-processos/src/saida.rs
 ambiente crates/zylos-prs/src/git.rs

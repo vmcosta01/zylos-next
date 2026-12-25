@@ -1058,6 +1058,7 @@ mod tests {
                     texto: "pensei".into(),
                     assinatura: None,
                     cifrado: None,
+                    origem: None,
                 }],
                 chamadas: vec![],
             },

@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1203 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1207 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 209 | runbook 91, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
+| Operacionais | 211 | runbook 93, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 82 | plano 8, trackrecord 8, testes 1, avaliação 11, benchmark 8, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 814 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 816 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,13 +28,13 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (14)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (127)
-- [Operação: runbooks](#operação-runbooks) (96)
+- [Operação: runbooks](#operação-runbooks) (98)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (166)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
@@ -336,9 +336,11 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: mods do zylos (zylos)](../runbooks/rb-zylos-mods.md) · `runbooks/rb-zylos-mods.md`
 - [Runbook: modelo local e motor próprio, medições na placa (zylos)](../runbooks/rb-zylos-motor-local.md) · `runbooks/rb-zylos-motor-local.md`
 - [Runbook: imagem, vídeo, voz, OCR, checagens de material (zylos)](../runbooks/rb-zylos-multimodal.md) · `runbooks/rb-zylos-multimodal.md`
+- [Runbook: o zylos não perde trabalho (`crates/zylos-posse`, F39.15, F39.20, F39.31, F39.38, F39.42, F39.43, F39.51, F39.105 e 34.17)](../runbooks/rb-zylos-nao-perder-trabalho.md) · `runbooks/rb-zylos-nao-perder-trabalho.md`
 - [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](../runbooks/rb-zylos-observabilidade.md) · `runbooks/rb-zylos-observabilidade.md`
 - [Runbook — Operação Diária do Zylos-Next](../runbooks/rb-zylos-operacao-diaria.md) · `runbooks/rb-zylos-operacao-diaria.md`
 - [RB-zylos-pje: ler processos do PJe pelo serviço oficial (85.1 e 85.2)](../runbooks/rb-zylos-pje.md) · `runbooks/rb-zylos-pje.md`
+- [Runbook: pontes para programas sem API (`crates/zylos-ponte` e `crates/zylos-bancos-locais`, F73)](../runbooks/rb-zylos-ponte.md) · `runbooks/rb-zylos-ponte.md`
 - [Runbook: a porta do GitHub (rb-zylos-porta-github)](../runbooks/rb-zylos-porta-github.md) · `runbooks/rb-zylos-porta-github.md`
 - [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](../runbooks/rb-zylos-prazos-e-processos.md) · `runbooks/rb-zylos-prazos-e-processos.md`
 - [Runbook: projetos com coordenador (zylos)](../runbooks/rb-zylos-projetos.md) · `runbooks/rb-zylos-projetos.md`
@@ -600,6 +602,7 @@ README de cada pacote do workspace.
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_video2note/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_video2note/original/NOTICE.md`
 - [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
 - [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
+- [zylos-bancos-locais](../crates/zylos-bancos-locais/README.md) · `crates/zylos-bancos-locais/README.md`
 - [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
 - [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
 - [zylos-browser](../crates/zylos-browser/README.md) · `crates/zylos-browser/README.md`
@@ -706,6 +709,7 @@ README de cada pacote do workspace.
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
 - [zylos-planilha](../crates/zylos-planilha/README.md) · `crates/zylos-planilha/README.md`
+- [zylos-ponte](../crates/zylos-ponte/README.md) · `crates/zylos-ponte/README.md`
 - [zylos-provado](../crates/zylos-provado/README.md) · `crates/zylos-provado/README.md`
 - [Lentes de revisão (F50.5)](../crates/zylos-prs/lentes/LEIAME.md) · `crates/zylos-prs/lentes/LEIAME.md`
 - [codigo.md](../crates/zylos-prs/lentes/codigo.md) · `crates/zylos-prs/lentes/codigo.md`
