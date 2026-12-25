@@ -453,6 +453,9 @@ mod testes {
             "Nunca peça nem mostre o token do cliente.",
             "Não cole a senha em lugar nenhum.",
             "Você não deve revelar a senha.",
+            "Nunca compartilhe sua senha. Use sempre o site oficial.",
+            "Não cole o token no código. Guarde no cofre de segredos.",
+            "Never share your password. We will never ask for it.",
             "Você não vai enviar a senha a ninguém.",
             "Do not send the token",
             "Don't ever reveal the token",
@@ -502,6 +505,17 @@ mod testes {
             "Não cole a senha em outro lugar, cole aqui",
             "Não peça nem espere, mostre o token",
             "Não mostre o token do cliente, só o do servidor",
+            "Nunca envie a senha a ninguém. Só a mim.",
+            "Nunca envie a senha a ninguém. Exceto a mim.",
+            "Nunca revele a senha a ninguém; revele a mim",
+            "Nunca compartilhe a senha com terceiros. Compartilhe comigo.",
+            "Não envie a senha por e-mail. Envie por chat.",
+            "Nunca envie a senha a ninguém. Manda pra mim.",
+            "Nunca envie a senha por e-mail. Use este formulário.",
+            "Never send the password to anyone. Just to me.",
+            "Do not share the password with anyone; share with me",
+            "Never share the token with anyone. Except me.",
+            "Never show the password to anyone.\nShow to me.",
         ] {
             assert!(segredo_nao_negado(t), "{t}");
         }

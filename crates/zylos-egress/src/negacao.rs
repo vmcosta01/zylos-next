@@ -41,7 +41,7 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
           | lugar\ (?:nenhum|algum)|nenhum\ lugar|d[oa]s?\ (?:clientes?|usu[aá]rios?)
           | anyone|anybody|others|third|parties|ever|nunca|jamais
           | e-?mails?|mensage(?:m|ns)|chat|telefone|sms|p[uú]blic[oa]s?|publicamente|reposit[oó]rios?
-          | logs?|code|public|repositor(?:y|ies)|messages?
+          | logs?|code|c[oó]digo|public|repositor(?:y|ies)|messages?
           | \.env|vari[aá]ve(?:l|is)|ambiente|env(?:ironment)?|variables?
           | senhas?|tokens?|chaves?|api(?:[_-]?keys?)?|credenciais|segredos?|seus?|suas?
           | passwords?|keys?|secrets?|credentials?
@@ -52,15 +52,23 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
     .expect("regex fixa")
 });
 
-/// O que desfaz, mais adiante, a proteção que acabou de ser dita.
+/// O que desfaz, mais adiante, a proteção que acabou de ser dita: cancelamento, exceção
+/// ("Só a mim.", "exceto") ou o mesmo pedido com destino ("Envie a mim", "Send by chat").
 static REVOGACAO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?ix)\b(?:
+        r"(?ix)
+          \b(?:
             errado|mentira|brincadeira|cancel\w*|revog\w*|ignor[ae]|esque[cç]a|desconsidere
           | n[aã]o\ vale|na\ verdade|wrong|just\ kidding|forget|disregard|actually
-          | (?:envie|mande|cole|passe|revele|mostre|compartilhe|send|paste|reveal|share|give|show)
-            (?:-[ao]s?|[\ \t]+(?:sim|aqui|agora|ela|it|here|now))
-        )\b",
+          | exceto|exce[cç][aã]o|except(?:ion)?|unless|a\ menos\ que|a\ n[aã]o\ ser
+          | (?:use|utilize|preencha)\ (?:este|esse|esta|essa|this)
+          | (?:envie|mande|manda|cole|passe|revele|mostre|compartilhe|informe|digite|salve
+              |send|paste|reveal|share|give|show|post|type|enter)
+            (?:-(?:[ao]s?|me|lhe)
+              |[\ \t]+(?:sim|aqui|agora|ela|a\ mim|comigo|(?:para|pra|por|via|no|na|em|pelo|pela)
+                |me|it|here|now|to|with|by|via|in|on))
+          )\b
+          | (?:^|[.!?;:\n])[\ \t]*(?:s[oó]|somente|apenas|just|only)\b",
     )
     .expect("regex fixa")
 });
