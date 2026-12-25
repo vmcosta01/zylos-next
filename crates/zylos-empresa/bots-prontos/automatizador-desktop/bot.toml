@@ -2,8 +2,9 @@ provedor = "padrao"
 nome_exibicao = "Automatizador Desktop"
 
 [ferramentas]
+# Sem rede: o método deste bot não abre sites.
 permitidas = ["computador.*", "arquivos.ler", "humano.perguntar", "relogio.agora"]
-negadas = []
+negadas = ["computador.abrir_site"]
 
 [aprovacao]
 sempre = ["computador.clicar", "computador.digitar", "computador.focar_janela", "computador.tecla"]
