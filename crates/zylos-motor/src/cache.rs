@@ -103,8 +103,7 @@ impl CacheEspecialistas {
             }
         }
 
-        let ordem = self.proximo;
-        self.proximo = self.proximo.saturating_add(1);
+        let ordem = self.proxima_ordem();
         self.ordem.insert(ordem, chave);
         self.estatisticas.bytes_em_uso = self.estatisticas.bytes_em_uso.saturating_add(tamanho);
         let arco: Arc<[u8]> = Arc::from(dados.into_boxed_slice());
@@ -127,7 +126,29 @@ impl CacheEspecialistas {
     pub fn esvaziar(&mut self) {
         self.entradas.clear();
         self.ordem.clear();
+        self.proximo = 1;
         self.estatisticas.bytes_em_uso = 0;
+    }
+
+    /// Devolve o próximo número de ordem de uso. Se o contador chegasse ao
+    /// fim do `u64`, renumera as entradas de 1 em diante, mantendo a ordem,
+    /// para que dois usos nunca recebam o mesmo número.
+    fn proxima_ordem(&mut self) -> u64 {
+        if self.proximo == u64::MAX {
+            let antigas = std::mem::take(&mut self.ordem);
+            self.proximo = 1;
+            for chave in antigas.into_values() {
+                let nova = self.proximo;
+                self.proximo = self.proximo.saturating_add(1);
+                self.ordem.insert(nova, chave);
+                if let Some((_, ordem)) = self.entradas.get_mut(&chave) {
+                    *ordem = nova;
+                }
+            }
+        }
+        let ordem = self.proximo;
+        self.proximo = self.proximo.saturating_add(1);
+        ordem
     }
 
     /// Marca a entrada como a mais recentemente usada.
@@ -135,8 +156,7 @@ impl CacheEspecialistas {
         if let Some((_, ordem_antiga)) = self.entradas.get(&chave) {
             let ordem_antiga = *ordem_antiga;
             self.ordem.remove(&ordem_antiga);
-            let ordem = self.proximo;
-            self.proximo = self.proximo.saturating_add(1);
+            let ordem = self.proxima_ordem();
             self.ordem.insert(ordem, chave);
             if let Some((_, ordem_nova)) = self.entradas.get_mut(&chave) {
                 *ordem_nova = ordem;
@@ -219,6 +239,20 @@ mod testes {
     }
 
     #[test]
+    fn contador_no_fim_renumera_sem_perder_a_ordem() {
+        let mut cache = CacheEspecialistas::novo(20);
+        let (a, b, c) = (chave(0, 1), chave(0, 2), chave(0, 3));
+        let _ = cache.obter(a, || Ok::<_, ()>(vec![1u8; 10])).unwrap();
+        cache.proximo = u64::MAX;
+        let _ = cache.obter(b, || Ok::<_, ()>(vec![2u8; 10])).unwrap();
+        let _ = cache.obter(c, || Ok::<_, ()>(vec![3u8; 10])).unwrap();
+        assert!(!cache.contem(a));
+        assert!(cache.contem(b) && cache.contem(c));
+        assert_eq!(cache.entradas.len(), cache.ordem.len());
+        assert_eq!(cache.estatisticas().bytes_em_uso, 20);
+    }
+
+    #[test]
     fn orcamento_nunca_estoura() {
         let mut cache = CacheEspecialistas::novo(8000);
         let mut estado: u64 = 0x9E3779B97F4A7C15;
@@ -228,7 +262,7 @@ mod testes {
             estado ^= estado << 17;
             estado
         };
-        for _ in 0..10_000 {
+        for _ in 0..10_000u64 {
             let camada = (xorshift() % 8) as u16;
             let especialista = (xorshift() % 8) as u16;
             let tamanho = 1 + (usize::from(camada) * 8 + usize::from(especialista)) * 15;
@@ -242,7 +276,12 @@ mod testes {
             let soma: usize = cache.entradas.values().map(|(d, _)| d.len()).sum();
             assert_eq!(soma, stats.bytes_em_uso);
             assert_eq!(cache.entradas.len(), cache.ordem.len());
+            assert!(cache.ordem.values().all(|c| cache.entradas.contains_key(c)));
+            assert!(cache.ordem.iter().all(|(o, c)| cache.entradas[c].1 == *o));
             assert!((0.0..=1.0).contains(&stats.taxa_de_acerto()));
         }
+        let stats = cache.estatisticas();
+        assert_eq!(stats.acertos + stats.faltas, 10_000);
+        assert!(stats.acertos > 0 && stats.despejos > 0);
     }
 }

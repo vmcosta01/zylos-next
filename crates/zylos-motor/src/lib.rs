@@ -9,5 +9,7 @@
 pub mod armario;
 pub mod cache;
 pub mod gguf;
+pub mod placa;
 pub mod produto;
 pub mod quant;
+pub mod trava;
