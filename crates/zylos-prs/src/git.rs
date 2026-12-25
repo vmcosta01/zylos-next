@@ -875,7 +875,7 @@ impl GitLocal {
 
     /// 85.7: roda os testes novos do PR com o conserto e sem ele. Tudo na worktree da fila, que
     /// volta ao commit do PR no fim. Se o processo morrer no meio, a próxima
-    /// [`GitLocal::preparar`] a limpa antes de usar.
+    /// `GitLocal::preparar` a limpa antes de usar.
     pub fn provar_teste(&self, pr: &Pr) -> Prova {
         self.tentar_prova(pr)
             .unwrap_or_else(|motivo| Prova::NaoRodou { motivo })
