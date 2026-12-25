@@ -15,6 +15,7 @@ apps/zylos-cli/src/http.rs  # Constrói cliente HTTP e lida com tokens locais, s
 apps/zylos-cli/src/login.rs  # Obtém token de autenticação no gateway local.
 apps/zylos-cli/src/mcp.rs  # Checa saúde e fala com servidores MCP configurados localmente ou via gateway.
 apps/zylos-cli/src/sessao.rs  # Exporta e importa threads de sessão via API do gateway local.
+crates/zylos-rastreador/src/clone_previa.rs  # F39.101: só escuta em 127.0.0.1 e entrega os arquivos do clone ao navegador deste computador; não envia nada para fora.
 apps/zylos-daemon/src/main.rs  # Daemon que escuta localmente e faz checagens internas de versão.
 apps/zylos-daemon/src/supervisor.rs  # Supervisiona processos locais e faz backup via socket interno.
 apps/zylos-gateway/src/bots_api.rs  # Define rotas locais da API para gerenciamento de bots.
