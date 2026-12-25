@@ -2543,4 +2543,4 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 88.1, 88.2 e 88.3; 88.5 e 88.6; 88.4; 88.7.
 
-**Limite conhecido.** Pelo Explorador de Arquivos dá para digitar um comando na barra de endereço. A janela do terminal que abrir continua recusada, mas o comando em si roda com o sim que a pessoa deu para digitar.
+**Explorador de Arquivos.** Na barra de endereço dele dá para digitar um comando. Por isso, no modo inteiro, o bot clica no Explorador mas não digita nem cola nele. Quem escreve "explorer" na lista do bot aceita esse risco: a janela do terminal que abrir continua recusada, mas o comando roda com o sim dado para digitar.
