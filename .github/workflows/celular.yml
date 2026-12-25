@@ -77,7 +77,20 @@ jobs:
           cargo xtask celular-android
       - name: Compilar
         working-directory: apps/zylos-celular/src-tauri
-        run: cargo tauri android build --ci --debug --apk --target ${{ matrix.alvo }}
+        shell: bash
+        # O Maven às vezes recusa por excesso de pedidos (429). Só essa recusa é tentada de novo;
+        # o que já baixou fica guardado, e qualquer outro erro para na hora.
+        run: |
+          for espera in 60 120 240 0; do
+            if cargo tauri android build --ci --debug --apk --target ${{ matrix.alvo }} 2>&1 | tee "$RUNNER_TEMP/compilar.txt"; then
+              exit 0
+            fi
+            if [ "$espera" = 0 ] || ! grep -q "Received status code 429" "$RUNNER_TEMP/compilar.txt"; then
+              exit 1
+            fi
+            echo "O Maven recusou por excesso de pedidos; nova tentativa em ${espera}s"
+            sleep "$espera"
+          done
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: github.ref == 'refs/heads/master' && matrix.alvo == 'x86_64'
         with:
