@@ -3,7 +3,7 @@
 **Versão:** 1.0
 **Data:** 2026-12-01
 **Fase:** F22 — Memória semântica local (ONNX) (PR #62, merge `19ceadc`)
-**Componentes:** `crates/zylos-rag` (`embeddings_onnx.rs`, `indice.rs`, `formatos.rs`, `lib.rs`), `crates/zylos-ferramentas` (`documentos.*`, `memoria.*`), `apps/zylos-gateway/src/documentos_api.rs`, `apps/zylos-cli` (`modelos`), cockpit (aba Documentos, fontes no chat)
+**Componentes:** `crates/zylos-rag` (`embeddings_onnx.rs`, `indice.rs`, `formatos.rs`, `lib.rs`), `crates/zylos-tokens` (contagem de tokens pelo tokenizador do modelo de busca, com estimativa de 3 caracteres por token quando ele falta), `crates/zylos-ferramentas` (`documentos.*`, `memoria.*`), `apps/zylos-gateway/src/documentos_api.rs`, `apps/zylos-cli` (`modelos`), cockpit (aba Documentos, fontes no chat)
 **Playbook Relacionado:** [`onboarding-devs.md`](../arquivo/operacao/playbooks/onboarding-devs.md) [VERIFICAR: não há playbook estratégico de memória/RAG; este é o mais próximo]
 **POP Relacionado:** [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md)
 **SOAR:** nenhum

@@ -646,7 +646,9 @@ ferramenta!(
         "additionalProperties": false
     }),
     Efeito::EscritaExterna,
-    que_roda_codigo()
+    que_roda_codigo(),
+    // O maior `esperar_s` mais a espera por uma vaga; o padrão de 30 s cortava teste longo.
+    com_tempo_limite(Duration::from_secs(1800 + 120))
 );
 
 #[async_trait]

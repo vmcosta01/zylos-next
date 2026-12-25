@@ -24,6 +24,9 @@ pub struct Limites {
     pub max_caracteres_resultado: usize,
     /// Sem juiz de objetivo (F32.3): só quando quem chama pede (`LimitesPedidos`).
     pub sem_juiz_objetivo: bool,
+    /// F71.44: tokens (entrada com cache, saída e os dos subagentes) que a execução pode gastar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u64>,
     /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
     pub max_subagentes: u32,
     /// F45.2: padrões absolutos (com `/`) que nenhuma ferramenta pode ler nesta execução.
@@ -45,6 +48,7 @@ impl Default for Limites {
             max_chamadas_paralelas: 4,
             max_caracteres_resultado: 20_000,
             sem_juiz_objetivo: false,
+            max_tokens: None,
             max_subagentes: MAX_SUBAGENTES_PADRAO,
             nao_carregar: Vec::new(),
         }
@@ -63,6 +67,9 @@ impl Limites {
         if s.max_custo_usd.is_some() {
             self.max_custo_usd = s.max_custo_usd;
         }
+        if s.max_tokens.is_some() {
+            self.max_tokens = s.max_tokens;
+        }
         if let Some(n) = s.max_subagentes {
             self.max_subagentes = n;
         }
@@ -80,6 +87,9 @@ impl Limites {
         if let Some(c) = pedido.max_custo_usd {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
+        if let Some(t) = pedido.max_tokens {
+            self.max_tokens = Some(self.max_tokens.map_or(t, |a| a.min(t)));
+        }
         self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
         self.nao_carregar
             .extend(pedido.nao_carregar.iter().cloned());
@@ -94,6 +104,9 @@ pub struct LimitesPedidos {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// F71.44: teto de tokens da execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u64>,
     /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
     /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
     /// bot forte revisar contra o "pronto quando".
@@ -391,6 +404,9 @@ pub struct Gasto {
     /// Subagentes que esta execução já criou (conta para `max_subagentes`).
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub subagentes: u32,
+    /// Tokens que os subagentes gastaram (F71.44): contam no teto, não nas contas do pai.
+    #[serde(default, skip_serializing_if = "zero_u64")]
+    pub tokens_subagentes: u64,
     /// Chamadas ao modelo que saíram no modo rápido (F37.25), que custa mais.
     #[serde(default, skip_serializing_if = "e_zero_u32")]
     pub chamadas_rapidas: u32,
@@ -408,6 +424,10 @@ fn zero_u32(v: &u32) -> bool {
     *v == 0
 }
 
+fn zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 impl Gasto {
     pub fn somar_uso(&mut self, u: &UsoConversa) {
         self.tokens_entrada += u.entrada;
@@ -418,6 +438,11 @@ impl Gasto {
         self.tokens_cache_lido += u.cache_lido;
         self.tokens_cache_escrito += u.cache_escrito;
         self.tokens_entrada_total += u.entrada_total();
+    }
+
+    /// Todos os tokens que contam no teto (F71.44), com os dos subagentes.
+    pub fn tokens(&self) -> u64 {
+        self.tokens_entrada_total + self.tokens_saida + self.tokens_subagentes
     }
 
     /// Fração da entrada que veio do cache de prompt (F37.7); `None` sem entrada.
@@ -584,6 +609,10 @@ pub struct Execucao {
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,
+    /// F71.1: o que foi recuperado do trabalho anterior no arranque (o mesmo texto que o
+    /// modelo recebeu) ou por que não deu. `None` = recuperação desligada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recuperacao: Option<crate::recuperacao::Envelope>,
     /// F30: o code mode sob demanda já ligou nesta execução. Fica ligado mesmo depois de a
     /// compactação apagar o resultado grande ou o aviso que o ligaram.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -625,6 +654,10 @@ pub struct Execucao {
     /// F58.2: afrouxamentos que estiveram ligados nesta execução (só cresce). Vazio = selo verde.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
+    /// F70.7: os testes e os arquivos de resposta que já estavam na pasta antes do primeiro
+    /// passo. Sem isto não dá para saber se o bot mexeu num teste alheio ou num que ele criou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foto_espaco: Option<crate::julgamento::trapaca::Foto>,
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,
@@ -662,6 +695,10 @@ pub struct Execucao {
     /// por id da chamada.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub alvos_aprovacao: std::collections::BTreeMap<String, String>,
+    /// Provedor, modelo e poder das ferramentas na primeira volta (76.1). Depois de uma
+    /// queda, a retomada só continua se a configuração atual for a mesma.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_fixada: Option<crate::retomada_fixa::ConfigFixada>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,

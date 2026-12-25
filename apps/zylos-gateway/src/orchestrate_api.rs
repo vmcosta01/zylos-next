@@ -33,6 +33,7 @@ use zylos_agente::{EstadoExecucao, LimitesPedidos};
 
 use crate::execucoes_api::{esperar_fim, iniciar, ExecucoesState, Inicio};
 use crate::identidade::IdentidadeAdmin;
+use crate::linhagem_nos::{reusavel, EstadoNo, Identidade, Saidas};
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,12 @@ pub struct OrchestrateRequest {
     /// pedido inteiro com 422 e o diagnóstico; `true` executa só a parte válida.
     #[serde(default)]
     pub allow_partial: bool,
+    /// Aproveita a saída guardada de cada nó cuja identidade (pedido, entradas e nós de que
+    /// depende) não mudou desde outra corrida do tenant: só o que mudou e o que vem depois
+    /// dele roda (F71.38). Nó que age fora do fluxo nunca é aproveitado; o que um agente ou
+    /// uma busca veria de novo hoje também não é visto. `false` (padrão) roda tudo.
+    #[serde(default)]
+    pub reuse: bool,
 }
 
 fn default_dag_label() -> String {
@@ -93,6 +100,9 @@ pub struct NodeResult {
     /// Não rodou porque a condição de que depende levou para o outro ramo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
+    /// Não rodou porque a saída de uma execução anterior foi reusada.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reused: bool,
 }
 
 /// Top-level orchestration response.
@@ -181,6 +191,27 @@ async fn dispatch_verification(
                 .filter(|v| !v.is_empty())
                 .ok_or("panel_deliberate precisa de \"verdicts\": uma lista não vazia")?;
             let mut juizes = std::collections::HashSet::new();
+            // 71.21: `indisponiveis` é opcional; juiz sem veredito legível não vota.
+            let indisponiveis = payload
+                .get("indisponiveis")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            for (i, v) in indisponiveis.iter().enumerate() {
+                let judge_id = v
+                    .get("judge_id")
+                    .and_then(|j| j.as_str())
+                    .filter(|j| !j.trim().is_empty())
+                    .ok_or_else(|| format!("indisponivel {i}: falta o campo judge_id"))?;
+                if !juizes.insert(judge_id.to_string()) {
+                    return Err(format!("indisponivel {i}: juiz \"{judge_id}\" já votou"));
+                }
+                let motivo = v
+                    .get("motivo")
+                    .and_then(|m| m.as_str())
+                    .unwrap_or("sem veredito legível");
+                panel.add_indisponivel(judge_id, motivo);
+            }
             // F24.2a: o `zylos-panel` tira o voto de quem julga o próprio trabalho
             // (`gerador_id` igual ao `judge_id`) e acusa falso sucesso (aprovação sem
             // nenhum vestígio). Com `exigir_vestigios: true`, falso sucesso veta.
@@ -277,7 +308,7 @@ async fn dispatch_verification(
             }
 
             let result = panel.deliberate();
-            Ok(serde_json::json!({
+            let mut resposta = serde_json::json!({
                 "agreed": result.agreed && !(exigir_vestigios && falso_sucesso) && !revisao_humana,
                 "revisao_humana": revisao_humana,
                 "familias": familias,
@@ -287,7 +318,15 @@ async fn dispatch_verification(
                 "valid_count": result.valid_count,
                 "filtrados_auto_julgamento": auto_julgados,
                 "falso_sucesso_detectado": falso_sucesso,
-            }))
+            });
+            if !result.indisponiveis.is_empty() {
+                resposta["indisponiveis"] = serde_json::json!(result
+                    .indisponiveis
+                    .iter()
+                    .map(|i| serde_json::json!({ "juiz": i.juiz, "motivo": i.motivo }))
+                    .collect::<Vec<_>>());
+            }
+            Ok(resposta)
         }
         _ => Err(format!("unknown verification action: {}", action)),
     }
@@ -442,6 +481,17 @@ pub async fn execute_dag(
     nodes: &[DagNode],
     rollback_on_failure: bool,
 ) -> OrchestrateResponse {
+    execute_dag_com_reuso(state, motor, nodes, rollback_on_failure, false).await
+}
+
+/// Como [`execute_dag`]; com `reuse`, aproveita a saída de nó que não mudou (F71.38).
+pub async fn execute_dag_com_reuso(
+    state: &AppState,
+    motor: Option<&ExecucoesState>,
+    nodes: &[DagNode],
+    rollback_on_failure: bool,
+    reuse: bool,
+) -> OrchestrateResponse {
     // O pedido pode listar os nós fora de ordem: executa na ordem das dependências.
     // DAG que não dá para ordenar (id repetido, dependência inexistente, ciclo)
     // segue na ordem recebida, e o nó sem dependência cumprida falha.
@@ -454,6 +504,7 @@ pub async fn execute_dag(
         &[],
         rollback_on_failure,
         &Contexto::default(),
+        reuse,
     )
     .await
 }
@@ -467,6 +518,7 @@ pub async fn execute_dag_parcial(
     nodes: &[DagNode],
     diag: &Diagnostico,
     rollback_on_failure: bool,
+    reuse: bool,
 ) -> OrchestrateResponse {
     executar(
         Some(state),
@@ -476,6 +528,7 @@ pub async fn execute_dag_parcial(
         &diag.fora,
         rollback_on_failure,
         &Contexto::default(),
+        reuse,
     )
     .await
 }
@@ -1376,6 +1429,13 @@ async fn rodar_no(
             let motor = motor.ok_or_else(sem_motor)?;
             crate::fluxos_api::chamar(motor, &payload, ctx).await
         }
+        // Só nos testes: mede o tempo de ramos independentes (71.38).
+        #[cfg(test)]
+        "espera" => {
+            let ms = payload["ms"].as_u64().unwrap_or(0);
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            Ok(Value::Null)
+        }
         "humano" => simples(
             rodar_humano(
                 motor.ok_or_else(sem_motor)?,
@@ -1434,10 +1494,46 @@ pub async fn executar_fluxo_com(
         &[],
         rollback_on_failure,
         ctx,
+        false,
     )
     .await)
 }
 
+/// Saídas que um pedido com `reuse` pode reaproveitar, separadas por tenant (F71.38).
+static SAIDAS: std::sync::LazyLock<Saidas> = std::sync::LazyLock::new(Saidas::default);
+
+/// Se a saída do nó pode ser reaproveitada: só o que não muda nada fora do fluxo. Ferramenta,
+/// só as de leitura ou de rede; ação do SOAR, nunca.
+fn no_reusavel(motor: Option<&ExecucoesState>, n: &DagNode) -> bool {
+    if n.subsystem != "ferramenta" {
+        return reusavel(&n.subsystem);
+    }
+    if crate::soar_api::e_acao(&n.action) {
+        return false;
+    }
+    let Some(registro) = motor.and_then(|m| m.ferramentas.read().ok()) else {
+        return false;
+    };
+    registro.perfil(&n.action).is_some_and(|p| {
+        use zylos_ferramentas::Efeito;
+        matches!(p.efeito, Efeito::Leitura | Efeito::Rede)
+    })
+}
+
+/// Um nó pronto para rodar na onda.
+struct Preparado {
+    indice: usize,
+    /// Pedido já preenchido, artefatos de quem veio antes e a saída deste nó.
+    estado: EstadoNo,
+    humanos: Vec<Value>,
+    /// A identidade, quando a saída pode ser reaproveitada.
+    chave: Option<Identidade>,
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "o motor recebe o contexto inteiro da execução"
+)]
 async fn executar(
     state: Option<&AppState>,
     motor: Option<&ExecucoesState>,
@@ -1446,6 +1542,7 @@ async fn executar(
     fora: &[(usize, String)],
     rollback_on_failure: bool,
     ctx: &Contexto,
+    reuse: bool,
 ) -> OrchestrateResponse {
     let mut ctx = ctx.clone();
     if ctx.rotulo.is_none() {
@@ -1467,6 +1564,11 @@ async fn executar(
     let mut condicao: HashMap<String, bool> = HashMap::new();
     let mut pendentes: Vec<usize> = ordem.to_vec();
     let mut any_failed = false;
+    let mut identidades: HashMap<String, Identidade> = HashMap::new();
+    let tenant = ctx
+        .quem
+        .as_ref()
+        .map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str());
     let resultado = |node: &DagNode, success, output, error, ms, skipped| NodeResult {
         node_id: node.id.clone(),
         subsystem: node.subsystem.clone(),
@@ -1475,6 +1577,7 @@ async fn executar(
         error,
         duration_ms: ms,
         skipped,
+        reused: false,
     };
 
     while !pendentes.is_empty() {
@@ -1603,14 +1706,35 @@ async fn executar(
                 }
             }
             ctx.avisar(json!({"no": n.id, "estado": "rodando", "entrada": payload}));
-            preparados.push((i, payload, deps, humanos));
+            let estado = EstadoNo::novo(payload, deps);
+            let chave = (reuse && no_reusavel(motor, n)).then(|| {
+                let pais: Vec<(&str, &Identidade)> = n
+                    .depends_on
+                    .iter()
+                    .filter_map(|d| identidades.get(d).map(|k| (d.as_str(), k)))
+                    .collect();
+                estado.identidade(n, &pais)
+            });
+            preparados.push(Preparado {
+                indice: i,
+                estado,
+                humanos,
+                chave,
+            });
         }
-        let feitos = futures_util::future::join_all(preparados.into_iter().map(|(i, payload, deps, humanos)| {
-            let n = &nodes[i];
-            async move {
+        let feitos =
+            futures_util::future::join_all(preparados.into_iter().map(|mut p| async move {
+                let n = &nodes[p.indice];
+                let guardada = p.chave.as_ref().and_then(|k| SAIDAS.pegar(tenant, k));
+                if let Some(saida) = guardada {
+                    p.estado.gravar_local(saida);
+                    return (p, Ok(()), 0, true);
+                }
                 let t = std::time::Instant::now();
+                let (payload, deps) = (p.estado.contexto().clone(), p.estado.upstream().clone());
+                let deps = Value::Object(deps);
                 let r = tokio::select! {
-                    r = rodar_no(state, motor, n, payload, Value::Object(deps), saidas_agora, &humanos, ctx) => r,
+                    r = rodar_no(state, motor, n, payload, deps, saidas_agora, &p.humanos, ctx) => r,
                     _ = async {
                         match &ctx.cancelar {
                             Some(c) => c.cancelled().await,
@@ -1618,15 +1742,32 @@ async fn executar(
                         }
                     } => Err(("cancelado".to_string(), Value::Null)),
                 };
-                (i, r, t.elapsed().as_millis() as u64)
-            }
-        }))
-        .await;
+                let r = match r {
+                    Ok(saida) => {
+                        if let Some(k) = &p.chave {
+                            SAIDAS.guardar(tenant, k, &saida);
+                        }
+                        p.estado.gravar_local(saida);
+                        Ok(())
+                    }
+                    Err((erro, saida)) => {
+                        p.estado.gravar_local(saida);
+                        Err(erro)
+                    }
+                };
+                (p, r, t.elapsed().as_millis() as u64, false)
+            }))
+            .await;
         let mut parar = false;
-        for (i, r, ms) in feitos {
+        for (p, r, ms, reusada) in feitos {
+            let i = p.indice;
             let n = &nodes[i];
+            if let Some(k) = p.chave {
+                identidades.insert(n.id.clone(), k);
+            }
+            let output = p.estado.local();
             match r {
-                Ok(output) => {
+                Ok(()) => {
                     if n.subsystem == "condicao" {
                         let c = output
                             .get("resultado")
@@ -1637,9 +1778,12 @@ async fn executar(
                     ctx.avisar(json!({"no": n.id, "estado": "ok", "ms": ms, "saida": output}));
                     saidas.insert(n.id.clone(), output.clone());
                     fim.insert(n.id.clone(), Fim::Ok);
-                    por_no[i] = Some(resultado(n, true, output, None, ms, false));
+                    por_no[i] = Some(NodeResult {
+                        reused: reusada,
+                        ..resultado(n, true, output, None, ms, false)
+                    });
                 }
-                Err((err, output)) => {
+                Err(err) => {
                     ctx.avisar(json!({"no": n.id, "estado": "falhou", "ms": ms, "erro": err}));
                     any_failed = true;
                     parar |= rollback_on_failure;
@@ -1734,7 +1878,14 @@ async fn post_orchestrate(
 
     let motor = motor.as_ref().map(|Extension(m)| m);
     let mut response = if diag.fora.is_empty() {
-        execute_dag(&state, motor, &request.nodes, request.rollback_on_failure).await
+        execute_dag_com_reuso(
+            &state,
+            motor,
+            &request.nodes,
+            request.rollback_on_failure,
+            request.reuse,
+        )
+        .await
     } else {
         execute_dag_parcial(
             &state,
@@ -1742,6 +1893,7 @@ async fn post_orchestrate(
             &request.nodes,
             &diag,
             request.rollback_on_failure,
+            request.reuse,
         )
         .await
     };
@@ -1773,6 +1925,82 @@ mod tests {
             payload: serde_json::Value::Null,
             depends_on: deps.iter().map(|d| d.to_string()).collect(),
             ramo: None,
+        }
+    }
+
+    /// Um nó de verificação, que só calcula: `voto` entra no pedido e muda a identidade.
+    fn no_que_calcula(id: &str, deps: &[&str], voto: &str) -> DagNode {
+        DagNode {
+            id: id.into(),
+            subsystem: "memory".into(),
+            action: "contradiction_detect".into(),
+            payload: json!({"nodes": [], "voto": voto}),
+            depends_on: deps.iter().map(|d| d.to_string()).collect(),
+            ramo: None,
+        }
+    }
+
+    fn busca_analise_sintese(busca: &str, sintese: &str) -> Vec<DagNode> {
+        vec![
+            no_que_calcula("busca", &[], busca),
+            no_que_calcula("analise", &["busca"], "a"),
+            no_que_calcula("sintese", &["analise"], sintese),
+        ]
+    }
+
+    /// Os nós que rodaram de verdade, na ordem.
+    async fn quem_rodou(nodes: &[DagNode], tenant: &str, reuse: bool) -> Vec<String> {
+        let ctx = Contexto {
+            quem: Some(crate::identidade::Identidade {
+                tenant: tenant.into(),
+                ..crate::identidade::Identidade::local()
+            }),
+            ..Default::default()
+        };
+        let ordem = ordem_de_execucao(nodes).unwrap();
+        let r = executar(None, None, nodes, &ordem, &[], false, &ctx, reuse).await;
+        assert_eq!((r.succeeded, r.failed), (nodes.len(), 0), "{:?}", r.results);
+        r.results
+            .into_iter()
+            .filter(|n| !n.reused)
+            .map(|n| n.node_id)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn mudar_so_a_sintese_nao_refaz_busca_nem_analise() {
+        let base = busca_analise_sintese("b", "s1");
+        let todos = ["busca", "analise", "sintese"];
+        assert_eq!(quem_rodou(&base, "f71-a", true).await, todos);
+        assert!(quem_rodou(&base, "f71-a", true).await.is_empty());
+        let nova_sintese = busca_analise_sintese("b", "s2");
+        assert_eq!(quem_rodou(&nova_sintese, "f71-a", true).await, ["sintese"]);
+        // Mudou a raiz: todos os descendentes rodam de novo, mesmo com a mesma saída dela.
+        let nova_busca = busca_analise_sintese("b2", "s2");
+        assert_eq!(quem_rodou(&nova_busca, "f71-a", true).await, todos);
+        // Sem `reuse`, e em outro tenant, nada se aproveita.
+        assert_eq!(quem_rodou(&base, "f71-a", false).await, todos);
+        assert_eq!(quem_rodou(&base, "f71-b", true).await, todos);
+    }
+
+    #[test]
+    fn o_que_mexe_fora_do_fluxo_nunca_e_reaproveitado() {
+        let no = |subsystem: &str, action: &str| DagNode {
+            subsystem: subsystem.into(),
+            action: action.into(),
+            ..no_que_calcula("n", &[], "v")
+        };
+        assert!(no_reusavel(None, &no("agente", "pesquisador")));
+        for (s, a) in [
+            ("ferramenta", "soar.avisar"),
+            ("ferramenta", "email.enviar"),
+            ("humano", "perguntar"),
+            ("condicao", ""),
+            ("soar", "x"),
+            ("live-comm", "x"),
+            ("skills", "list"),
+        ] {
+            assert!(!no_reusavel(None, &no(s, a)), "{s} {a}");
         }
     }
 
@@ -1957,7 +2185,7 @@ mod tests {
 
         let com = json!([
             {"ground": "confirmed", "modelo": "claude-opus-5-5",
-             "vestigios": ["teste passou: cargo test -p x"]},
+                "vestigios": ["teste passou: cargo test -p x"]},
             {"ground": "observed", "modelo": "z-ai/glm-5.3"}
         ]);
         let r = dispatch_verification(
@@ -2023,6 +2251,80 @@ mod tests {
         .unwrap();
         assert_eq!(r["agreed"], false, "{r}");
         assert_eq!(r["consensus_ground"], "Crido", "{r}");
+    }
+
+    #[tokio::test]
+    async fn painel_indisponivel_nao_vota() {
+        let r = deliberar(json!([
+            {"ground": "confirmed", "modelo": "claude-opus-5-5"},
+            {"ground": "observed", "modelo": "XiaomiMiMo/MiMo-V2.6-Pro"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], true, "{r}");
+        assert_eq!(r["valid_count"], 2, "{r}");
+        assert!(r.get("indisponiveis").is_none(), "{r}");
+        let r = dispatch_verification(
+            "panel_deliberate",
+            &json!({
+                "verdicts": [
+                    {"ground": "confirmed", "modelo": "claude-opus-5-5"},
+                    {"ground": "observed", "modelo": "XiaomiMiMo/MiMo-V2.6-Pro"}
+                ],
+                "indisponiveis": [{"judge_id": "juiz-3", "motivo": "saída ilegível"}]
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], true, "{r}");
+        assert_eq!(r["valid_count"], 2, "{r}");
+        assert_eq!(
+            r["indisponiveis"],
+            json!([{"juiz": "juiz-3", "motivo": "saída ilegível"}]),
+            "{r}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ramos_independentes_rodam_em_paralelo() {
+        let no_espera = |id: &str, deps: &[&str]| DagNode {
+            id: id.into(),
+            subsystem: "espera".into(),
+            action: "espera".into(),
+            payload: json!({"ms": 100}),
+            depends_on: deps.iter().map(|d| d.to_string()).collect(),
+            ramo: None,
+        };
+        let paralelo = vec![
+            no_espera("raiz", &[]),
+            no_espera("a", &["raiz"]),
+            no_espera("b", &["raiz"]),
+            no_espera("c", &["raiz"]),
+            no_espera("juncao", &["a", "b", "c"]),
+        ];
+        let sequencial = vec![
+            no_espera("raiz", &[]),
+            no_espera("a", &["raiz"]),
+            no_espera("b", &["a"]),
+            no_espera("c", &["b"]),
+            no_espera("juncao", &["c"]),
+        ];
+        let ctx = Contexto::default();
+        let inicio = tokio::time::Instant::now();
+        let ordem = ordem_de_execucao(&paralelo).unwrap();
+        let r = executar(None, None, &paralelo, &ordem, &[], false, &ctx, false).await;
+        assert_eq!((r.succeeded, r.failed), (5, 0), "{:?}", r.results);
+        let tempo_paralelo = inicio.elapsed();
+        let inicio = tokio::time::Instant::now();
+        let ordem = ordem_de_execucao(&sequencial).unwrap();
+        let r = executar(None, None, &sequencial, &ordem, &[], false, &ctx, false).await;
+        assert_eq!((r.succeeded, r.failed), (5, 0), "{:?}", r.results);
+        let tempo_sequencial = inicio.elapsed();
+        // Virtual: raiz, ramos juntos e junção (300 ms) contra cinco em fila (500 ms).
+        assert!(
+            tempo_paralelo < tempo_sequencial * 7 / 10,
+            "paralelo {tempo_paralelo:?}, sequencial {tempo_sequencial:?}"
+        );
     }
 
     #[tokio::test]

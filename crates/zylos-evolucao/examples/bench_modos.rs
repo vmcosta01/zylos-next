@@ -100,6 +100,7 @@ impl Avaliador for Sim {
             passou: self.passam(extra).contains(&idx),
             tokens: 10,
             pronto_sem_prova: false,
+            contaminada: false,
         })
     }
 }

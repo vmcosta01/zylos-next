@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, Mutex};
 use tokio_util::sync::CancellationToken;
 use url::Url;
+use zylos_ferramentas::procedencia::Procedencia;
 use zylos_ferramentas::roteiro::{AcaoPagina, CookieSimples, Roteiro};
 use zylos_ferramentas::web::{baixar, baixar_com_cookies, OpcoesWeb};
 
@@ -280,6 +281,8 @@ pub struct ResultadoPagina {
     pub status: u16,
     pub do_cache: bool,
     pub renderizada: bool,
+    #[serde(default)]
+    pub procedencia: Procedencia,
     pub documento: Documento,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ajustado: Option<String>,
@@ -298,6 +301,14 @@ pub struct ResultadoPagina {
 #[async_trait]
 pub trait Renderizador: Send + Sync {
     async fn renderizar(&self, url: &str) -> Result<String, String>;
+    /// Procedência do que o navegador devolve.
+    fn procedencia(&self) -> Procedencia {
+        Procedencia::NavegadorLocal
+    }
+    /// Se o navegador é pago: só roda depois do caminho simples.
+    fn pago(&self) -> bool {
+        false
+    }
     /// Abre com sessão (perfil ou cookies) e faz as ações antes de devolver o HTML.
     async fn renderizar_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, String> {
         if r.vazio() {
@@ -709,7 +720,7 @@ impl Rastreador {
         p: &Pedido,
         url: &Url,
         sessao: &SessaoPronta,
-    ) -> Result<(u16, String, bool, bool), String> {
+    ) -> Result<(u16, String, bool, bool, Procedencia), String> {
         let host = url.host_str().unwrap_or("").to_string();
         let robot = if p.respeitar_robots {
             self.robot(url).await
@@ -728,6 +739,9 @@ impl Rastreador {
                 .renderizador
                 .as_ref()
                 .ok_or("ações e perfil precisam de navegador")?;
+            if r.pago() {
+                return Err("ações e perfil não usam o navegador pago".into());
+            }
             let roteiro = Roteiro {
                 perfil: sessao.perfil.clone(),
                 cookies: sessao.cookies.clone(),
@@ -737,7 +751,7 @@ impl Rastreador {
             if desafio_anti_robo(200, &html) {
                 return Err(ERRO_DESAFIO.to_string());
             }
-            return Ok((200, html, false, true));
+            return Ok((200, html, false, true, r.procedencia()));
         }
         let com_sessao = !sessao.cookies.is_empty();
         let cache_p = self.dir.join("cache").join(format!(
@@ -763,7 +777,8 @@ impl Rastreador {
         .map_err(|e| e.to_string())?;
         if pag.status == 304 {
             if let Some(c) = cache {
-                return Ok((200, c.html, true, false));
+                // 304: o site confirmou agora que a cópia ainda vale.
+                return Ok((200, c.html, true, false, Procedencia::Local));
             }
         }
         if (pag.status >= 400 || pag.status < 300)
@@ -790,7 +805,7 @@ impl Rastreador {
                 },
             );
         }
-        Ok((pag.status, html, false, false))
+        Ok((pag.status, html, false, false, Procedencia::Local))
     }
 
     /// Perfil e cookies da sessão do pedido, resolvidos na hora (os do cofre nunca vão ao
@@ -995,7 +1010,7 @@ impl Rastreador {
             .await;
             let mut novos: Vec<Item> = Vec::new();
             for (it, r) in lote.into_iter().zip(buscas) {
-                let (u, (status, mut html, do_cache, ja_renderizada)) = match r {
+                let (u, (status, mut html, do_cache, ja_renderizada, mut procedencia)) = match r {
                     Ok(x) => x,
                     Err(erro) if erro == "cancelado" => {
                         // Volta para a fila: a retomada busca de novo.
@@ -1027,6 +1042,7 @@ impl Rastreador {
                             html = h;
                             doc = analisar(&html, &u);
                             renderizada = true;
+                            procedencia = r.procedencia();
                         }
                     }
                 }
@@ -1107,6 +1123,7 @@ impl Rastreador {
                     status,
                     do_cache,
                     renderizada,
+                    procedencia,
                     documento: doc,
                     ajustado: ajuste,
                     extraido,

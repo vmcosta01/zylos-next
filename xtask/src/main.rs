@@ -15,6 +15,7 @@ mod dubles;
 mod guardas;
 mod icones;
 mod imagem_diff;
+mod leituras;
 mod manifesto;
 mod olhar;
 mod orcamento;
@@ -138,10 +139,16 @@ cargo xtask <comando>
       trocados por marcas (`<sid:1>` pela ordem).
 
   travas [--corpo ARQ]
-  provas --base REF    a especificação formal de zylos-provado não fica mais fraca (F58.14)
       Bug em duas fases (F58.10): marcas trava, trava-teste e raiz-teste (prefixo zylos:,
       com o número da issue). Toda trava tem issue e teste; com o corpo do PR, «Mitiga» exige
       a trava e o teste, e «Corrige» exige que a trava saia e o teste vire raiz-teste.
+
+  provas --base REF    a especificação formal de zylos-provado não fica mais fraca (F58.14)
+
+  leituras [--gravar]
+      Varre os .rs do git fora de tests/, examples/, benches/, arquivo/ e xtask/ e confere as
+      leituras de ambiente e de pasta pessoal contra .github/leituras.txt (75.14). Com
+      --gravar, reescreve a lista com o que há hoje.
 
   origem [--diff ARQ]
       Tabelas de porte do assimilador (F59.9): confere os PORTE.toml dos plugins e mostra o
@@ -206,6 +213,7 @@ fn main() -> Result<()> {
         "olhar" => olhar::rodar(args),
         "proibidos" => proibidos::rodar(args),
         "travas" => travas::rodar(args),
+        "leituras" => leituras::rodar(args),
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),

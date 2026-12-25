@@ -109,6 +109,7 @@ mod testes {
             sem_ganho: 2,
             recusados: BTreeSet::from(["r1".to_string(), "r2".to_string(), "r3".to_string()]),
             auditoria: vec!["- recusado r1".into(), "- recusado r2".into()],
+            vazio: None,
         }
     }
 

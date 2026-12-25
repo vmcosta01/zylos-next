@@ -16,19 +16,25 @@
 
 #![forbid(unsafe_code)]
 
+pub mod antes_de_desistir;
 pub mod bots_prontos;
 pub mod checkins;
 pub mod conselho;
 pub mod conselho_formato;
 pub mod duplicado;
 pub mod enxame;
+pub mod estagnacao;
+pub mod ordens;
+pub mod papeis;
 pub mod pendencias;
 pub mod personas;
 pub mod precisa_de_mim;
 pub mod projeto;
 pub mod questionario;
+pub mod recados;
 pub mod registro;
 pub mod relatorio;
+pub mod versao;
 pub mod worktree;
 
 use std::collections::{HashMap, HashSet};
@@ -80,6 +86,9 @@ pub struct Empresa {
     /// Revisão por outro modelo depois de cada conversa de código (42.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisao: Option<projeto::Revisao>,
+    /// Modelos por papel, em ordem de preferência (79.11).
+    #[serde(default, skip_serializing_if = "papeis::Modelos::vazio")]
+    pub modelos: papeis::Modelos,
     /// Fuso horário da pessoa, nome IANA como `America/Sao_Paulo` (F42 42.16). Os pedidos
     /// do coordenador e das conversas dizem a hora local nele.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,6 +172,20 @@ impl Empresa {
             .is_some_and(|v| v.is_nan() || v < 0.0)
         {
             p.push("orçamento negativo".into());
+        }
+        for (papel, lista) in [
+            ("escrever", &self.modelos.escrever),
+            ("revisar", &self.modelos.revisar),
+            ("auditar", &self.modelos.auditar),
+            ("simples", &self.modelos.simples),
+        ] {
+            for m in lista {
+                if !projeto::modelo_valido(m) {
+                    p.push(format!(
+                        "modelo de {papel}: \"{m}\" não é um nome de modelo"
+                    ));
+                }
+            }
         }
         let topos = self.cargos.iter().filter(|c| c.chefe.is_none()).count();
         if !self.cargos.is_empty() && topos != 1 {
@@ -303,6 +326,12 @@ pub struct Tarefa {
     /// Comandos de teste rodados desde a última mensagem da pessoa nesta conversa (42.12).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub testes_seguidos: u32,
+    /// O papel da conversa (79.11); decide de que lista saem o modelo e as reservas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub papel: Option<papeis::Papel>,
+    /// 79.12: a conversa já tentou de novo com o que o projeto tinha guardado.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub consultou_antigas: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -409,9 +438,11 @@ impl Quadro {
             modelo: None,
             esforco: None,
             revisa: None,
+            papel: None,
             pedido_por: None,
             recados: Vec::new(),
             testes_seguidos: 0,
+            consultou_antigas: false,
         });
         Ok(id)
     }
@@ -629,9 +660,7 @@ fn gravar(p: &Path, conteudo: &[u8]) -> std::io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, conteudo)?;
-    std::fs::rename(tmp, p)
+    zylos_pensar::escrita_segura::gravar_atomico(p, conteudo, 5).map_err(std::io::Error::other)
 }
 
 impl Loja {

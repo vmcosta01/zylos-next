@@ -567,25 +567,35 @@ fn situacao(
     if !matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel) {
         return ("sem_livro", true);
     }
-    // Pedia aprovação e ninguém aprovou (a queda veio antes da pausa): a pessoa decide.
-    if crate::precisa_aprovacao_no(p, &e.aprovacao, ferramentas)
-        && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
-    {
-        return ("aguardando_aprovacao", true);
-    }
+    let falta_aprovar = crate::precisa_aprovacao_no(p, &e.aprovacao, ferramentas)
+        && !e.aprovadas.contains(&p.assinatura(&c.argumentos));
+    // O que vai (re)começar sem aprovação válida volta para a pessoa.
+    let comecar = |nome| {
+        if falta_aprovar {
+            ("aguardando_aprovacao", true)
+        } else {
+            (nome, false)
+        }
+    };
+    // O livro vem antes da aprovação: efeito já concluído não pede de novo, mesmo com as
+    // aprovações descartadas pela queda (76.1).
     let Some(l) = livro else {
-        return ("sem_livro", true);
+        return if falta_aprovar {
+            ("aguardando_aprovacao", true)
+        } else {
+            ("sem_livro", true)
+        };
     };
     let k = efeitos::chave(&e.id, c);
     match l.consultar(&k) {
         // A reivindicação vem antes da ferramenta: sem linha, ela nem começou.
-        Ok(None) => ("nao_comecou", false),
+        Ok(None) => comecar("nao_comecou"),
         Ok(Some(r)) if r.estado == EstadoEfeito::Concluido => ("concluido", false),
         // Liberada (uma pessoa confirmou) e ainda não reivindicada: também não começou.
-        Ok(Some(r)) if r.estado == EstadoEfeito::Liberado => ("liberado", false),
+        Ok(Some(r)) if r.estado == EstadoEfeito::Liberado => comecar("liberado"),
         Ok(Some(_)) if p.idempotente => {
             if l.liberar(&k).is_ok() {
-                ("repetir_com_a_mesma_chave", false)
+                comecar("repetir_com_a_mesma_chave")
             } else {
                 ("resultado_desconhecido", true)
             }
@@ -823,6 +833,48 @@ mod tests {
         assert_eq!(b.checkpoint(&e.id, 0).unwrap().unwrap().passos.len(), 0);
         assert_eq!(b.checkpoint(&e.id, 9).unwrap().unwrap().passos.len(), 1);
         assert!(b.checkpoint("nada", 1).unwrap().is_none());
+    }
+
+    struct Enviar(zylos_ferramentas::Perfil);
+
+    #[async_trait::async_trait]
+    impl zylos_ferramentas::Ferramenta for Enviar {
+        fn perfil(&self) -> &zylos_ferramentas::Perfil {
+            &self.0
+        }
+        async fn executar(
+            &self,
+            _: serde_json::Value,
+            _: &zylos_ferramentas::Contexto,
+        ) -> Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta> {
+            unreachable!()
+        }
+    }
+
+    /// 76.1: sem as aprovações (a queda as descartou), o que já concluiu no livro não pede de
+    /// novo, e o que ainda vai começar pede.
+    #[test]
+    fn situacao_sem_aprovacao_segue_o_livro() {
+        let mut reg = Registro::com_embutidas();
+        reg.registrar(Enviar(zylos_ferramentas::Perfil::novo(
+            "email.enviar",
+            "e",
+            json!({"type": "object"}),
+            zylos_ferramentas::Efeito::EscritaExterna,
+        )))
+        .unwrap();
+        let e = execucao();
+        let c = chamada("x", "email.enviar");
+        let livro = Banco::em_memoria().unwrap();
+        let ver = || situacao(&e, &c, &reg, Some(&livro));
+        assert_eq!(ver(), ("aguardando_aprovacao", true));
+
+        let k = efeitos::chave(&e.id, &c);
+        livro.reivindicar(&k, &e.id, "x", "email.enviar").unwrap();
+        livro
+            .concluir(&k, &Ok(zylos_ferramentas::Saida::texto("ok")))
+            .unwrap();
+        assert_eq!(ver(), ("concluido", false));
     }
 
     #[test]

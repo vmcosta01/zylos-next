@@ -2,8 +2,8 @@
 //!
 //! Quem entra pelo convite do dono já entra aprovado; qualquer outro convite deixa a pessoa
 //! na sala de espera até um dono aprovar. Oferta, resposta e candidatos ICE só circulam
-//! entre participantes aprovados, e todo SDP passa por [`exigir_dtls_srtp`](crate::sala::exigir_dtls_srtp): quem espera
-//! não recebe mídia de ninguém. Sem I/O: o gateway entrega os [`Envios`](crate::salas::Envios) pelos WebSockets.
+//! entre participantes aprovados, e todo SDP passa por [`exigir_dtls_srtp`]: quem espera
+//! não recebe mídia de ninguém. Sem I/O: o gateway entrega os [`Envios`] pelos WebSockets.
 
 use std::collections::HashMap;
 

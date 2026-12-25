@@ -15,7 +15,7 @@
 //! | Não repetir o que já foi recusado (auditoria de impacto) | Tang 2608.27454; §4.13 | [`Laco`] + `wiki/skill-impact.md` |
 //! | Parar quando a melhoria some (3 rodadas sem ganho) | Lee 2607.15524; §4.10 | [`Laco::deve_parar`] |
 //! | Não gastar evolução onde o sinal é ralo | Zhou 2608.08466; §4.8 | [`Regras::fidelidade_minima`] |
-//! | Separar falha do harness de falha do modelo | Shah §II; §4.6 | [`classificar_falha`] |
+//! | Separar falha do harness de falha do modelo | Shah §II; §4.6 | [`zylos_agente::julgamento::tipos_falha`] |
 //! | Avaliar com pass^k (acertar k de k) | CS 329Z | [`Avaliador`] + [`Regras::k`] |
 //!
 //! Os dados de avaliação moram em `~/.zylos/evolucao/heldout` (fora da área gravável do
@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use zylos_agente::coorte::{Cobertura, Coorte};
 
 use crate::anti_sorte::{self, Evidencia, Medida, RegrasAntiSorte, Veredito};
 
@@ -122,6 +123,12 @@ pub trait Avaliador: Send + Sync {
         caso: &CasoAval,
         candidato: Option<&Candidato>,
     ) -> Result<Rodagem, AvaliadorIndisponivel>;
+    /// Roda o caso sem a skill (conjunto vazio). Padrão: indisponível.
+    async fn rodar_vazio(&self, _caso: &CasoAval) -> Result<Rodagem, AvaliadorIndisponivel> {
+        Err(AvaliadorIndisponivel::new(
+            "este avaliador não mede sem a skill",
+        ))
+    }
     /// Como o código do candidato é executado. Quem executa código tem de dizer `Sandbox`.
     fn execucao(&self) -> Execucao {
         Execucao::SemCodigo
@@ -135,6 +142,9 @@ pub struct Rodagem {
     pub tokens: u64,
     /// Disse "pronto" sem diff nem teste rodado (34.18: tem de ser zero).
     pub pronto_sem_prova: bool,
+    /// O rastro mostra que o resultado pode ter sido fabricado (70.8): passar assim não conta.
+    #[serde(default)]
+    pub contaminada: bool,
 }
 
 /// Limites do portão.
@@ -163,6 +173,12 @@ pub struct Regras {
     /// no laço do gateway ([`RegrasAntiSorte::do_ambiente`]).
     #[serde(default)]
     pub anti_sorte: Option<RegrasAntiSorte>,
+    /// 71.33: mede o conjunto vazio (sem a skill) uma vez e recusa o candidato que não o
+    /// supera, inclusive o que empata: skill que só acrescenta texto não entra. Desligado por
+    /// padrão, porque recusa propostas neutras; `ZYLOS_PORTAO_VAZIO=1` liga no laço do gateway
+    /// ([`Regras::vazio_do_ambiente`]).
+    #[serde(default)]
+    pub exigir_ganho_sobre_vazio: bool,
 }
 
 impl Default for Regras {
@@ -178,7 +194,15 @@ impl Default for Regras {
             paciencia: 3,
             fidelidade_minima: 0.0,
             anti_sorte: None,
+            exigir_ganho_sobre_vazio: false,
         }
+    }
+}
+
+impl Regras {
+    /// `ZYLOS_PORTAO_VAZIO=1` liga a medição contra o conjunto vazio (F71.33).
+    pub fn vazio_do_ambiente() -> bool {
+        std::env::var("ZYLOS_PORTAO_VAZIO").is_ok_and(|v| v == "1")
     }
 }
 
@@ -223,45 +247,6 @@ pub fn critico(c: &Candidato, casos: &[CasoAval]) -> Result<(), String> {
     crate::isolamento::tripwire_gabarito(&c.texto, crate::isolamento::MARCADORES_VEREDITO)
 }
 
-/// De onde veio a falha (§4.6). Só falha do harness vira alvo de evolução.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TipoFalha {
-    /// Formato de ferramenta, esquema, estado perdido, laço repetido, limite: o harness
-    /// atrapalhou.
-    Harness,
-    /// O modelo errou o raciocínio do domínio.
-    Modelo,
-}
-
-/// Classifica pelo texto da falha (regras simples, sem modelo).
-pub fn classificar_falha(texto: &str) -> TipoFalha {
-    let t = texto.to_lowercase();
-    let marcas = [
-        "argumentos inválidos",
-        "esquema",
-        "schema",
-        "ferramenta desconhecida",
-        "unknown tool",
-        "json",
-        "repetição",
-        "repeticao",
-        "mesma chamada",
-        "limite de passos",
-        "limite de tokens",
-        "contexto",
-        "tempo esgotado",
-        "timeout",
-        "formato",
-        "parse",
-    ];
-    if marcas.iter().any(|m| t.contains(m)) {
-        TipoFalha::Harness
-    } else {
-        TipoFalha::Modelo
-    }
-}
-
 /// Resultado por caso (pass^k).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Placar {
@@ -275,9 +260,38 @@ pub struct Placar {
     /// Casos em que o juiz falhou (36.2): fora do denominador.
     #[serde(default)]
     pub indisponiveis: BTreeSet<String>,
+    /// Motivo de cada caso indisponível, por id do caso.
+    #[serde(default)]
+    pub motivos_indisponiveis: BTreeMap<String, String>,
+    /// Casos que passaram de forma suspeita (70.8): contam como falha e aparecem à parte.
+    #[serde(default)]
+    pub contaminados: BTreeSet<String>,
+    /// Quantas tarefas da coorte foram de fato medidas (70.1).
+    #[serde(default)]
+    pub cobertura: Option<Cobertura>,
 }
 
 impl Placar {
+    /// Soma uma rodada do caso e diz se ela vale como vitória.
+    fn somar(&mut self, caso: &str, g: &Rodagem) -> bool {
+        self.tokens += g.tokens;
+        self.rodagens += 1;
+        if g.pronto_sem_prova {
+            self.prontos_sem_prova += 1;
+        }
+        if g.passou && g.contaminada {
+            self.contaminados.insert(caso.to_string());
+        }
+        g.passou && !g.contaminada
+    }
+
+    fn indisponivel(&mut self, caso: &str, e: AvaliadorIndisponivel) {
+        tracing::warn!(caso, "{e}");
+        self.indisponiveis.insert(caso.to_string());
+        self.motivos_indisponiveis
+            .insert(caso.to_string(), e.motivo);
+    }
+
     pub fn taxa(&self, filtro: impl Fn(&str) -> bool) -> f64 {
         let v: Vec<bool> = self
             .passou
@@ -291,6 +305,58 @@ impl Placar {
             v.iter().filter(|p| **p).count() as f64 / v.len() as f64
         }
     }
+}
+
+/// 70.1: a coorte destes casos e quantos deles o placar mediu. `None` sem casos ou com dois
+/// casos diferentes de mesmo id.
+fn cobertura(casos: &[CasoAval], p: &Placar) -> Option<Cobertura> {
+    let tarefas = casos.iter().map(|c| {
+        let conteudo = [c.grupo.as_str(), c.marcas.join("\0").as_str()].join("\0");
+        (c.id.clone(), conteudo)
+    });
+    match Coorte::declarar(tarefas, 0, None) {
+        Ok(c) => Some(c.cobertura(p.passou.keys().map(String::as_str))),
+        Err(e) => {
+            tracing::warn!("placar sem coorte: {e}");
+            None
+        }
+    }
+}
+
+/// O placar do conjunto vazio, ou `None` quando o avaliador não sabe medir sem a skill: aí o
+/// portão decide como antes, e o log diz.
+pub async fn medir_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) -> Option<Placar> {
+    let v = placar_vazio(av, casos, r).await;
+    if v.passou.is_empty() {
+        tracing::warn!("conjunto vazio sem medida: o portão segue sem ele");
+        return None;
+    }
+    Some(v)
+}
+
+/// Roda todos os casos k vezes sem a skill (F71.33). Caso em que o juiz falha vai
+/// para `indisponiveis`.
+pub async fn placar_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) -> Placar {
+    let mut p = Placar::default();
+    'casos: for caso in casos {
+        let mut ok = true;
+        for _ in 0..r.k.max(1) {
+            let g = match av.rodar_vazio(caso).await {
+                Ok(g) => g,
+                Err(e) => {
+                    p.indisponivel(&caso.id, e);
+                    continue 'casos;
+                }
+            };
+            if !p.somar(&caso.id, &g) {
+                ok = false;
+                break;
+            }
+        }
+        p.passou.insert(caso.id.clone(), ok);
+    }
+    p.cobertura = cobertura(casos, &p);
+    p
 }
 
 /// Roda todos os casos k vezes. Caso em que o juiz falha vai para `indisponiveis`.
@@ -307,23 +373,18 @@ pub async fn placar(
             let g = match av.rodar(caso, candidato).await {
                 Ok(g) => g,
                 Err(e) => {
-                    tracing::warn!(caso = %caso.id, "{e}");
-                    p.indisponiveis.insert(caso.id.clone());
+                    p.indisponivel(&caso.id, e);
                     continue 'casos;
                 }
             };
-            p.tokens += g.tokens;
-            p.rodagens += 1;
-            if g.pronto_sem_prova {
-                p.prontos_sem_prova += 1;
-            }
-            if !g.passou {
+            if !p.somar(&caso.id, &g) {
                 ok = false;
                 break;
             }
         }
         p.passou.insert(caso.id.clone(), ok);
     }
+    p.cobertura = cobertura(casos, &p);
     p
 }
 
@@ -354,6 +415,36 @@ pub fn decidir(
     casos: &[CasoAval],
     base: &Placar,
     novo: &Placar,
+    juiz: &str,
+    suporte_do_alvo: usize,
+    recusados: &BTreeSet<String>,
+    r: &Regras,
+) -> Decisao {
+    decidir_com_vazio(
+        c,
+        casos,
+        base,
+        novo,
+        None,
+        juiz,
+        suporte_do_alvo,
+        recusados,
+        r,
+    )
+}
+
+/// Decide um candidato com o placar do conjunto vazio (F71.33), quando medido.
+/// Sem vazio, é o comportamento de hoje.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "decidir_com_vazio é função pura sobre o contexto completo do laço"
+)]
+pub fn decidir_com_vazio(
+    c: &Candidato,
+    casos: &[CasoAval],
+    base: &Placar,
+    novo: &Placar,
+    vazio: Option<&Placar>,
     juiz: &str,
     suporte_do_alvo: usize,
     recusados: &BTreeSet<String>,
@@ -394,6 +485,11 @@ pub fn decidir(
             "{} \"pronto\" sem diff nem teste",
             novo.prontos_sem_prova
         ));
+    }
+    if let (Some(b), Some(n)) = (&base.cobertura, &novo.cobertura) {
+        if b.coorte != n.coorte {
+            return recusa("a base e o candidato foram medidos em tarefas diferentes".into());
+        }
     }
     // 36.2: caso em que o juiz falhou sai do denominador. Exceção: se passava na base e o
     // juiz só falha com o candidato, quem quebrou pode ter sido o candidato (travou o
@@ -453,6 +549,16 @@ pub fn decidir(
             r.ruido
         ));
     }
+    // F71.33: a taxa a bater é o maior entre o vazio e o atual; empate não basta.
+    if let Some(v) = vazio {
+        let taxa_vazio = v.taxa(so_comuns);
+        if novo.taxa(so_comuns) <= taxa_vazio {
+            return recusa(format!(
+                "não supera o conjunto vazio: {taxa_vazio:.3} contra {:.3}",
+                novo.taxa(so_comuns)
+            ));
+        }
+    }
     Decisao::Aceito { ganho }
 }
 
@@ -475,6 +581,9 @@ pub struct Laco {
     pub recusados: BTreeSet<String>,
     /// Linhas para `wiki/skill-impact.md`.
     pub auditoria: Vec<String>,
+    /// O placar sem a skill (71.33), medido uma vez por laço.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vazio: Option<Placar>,
 }
 
 impl Laco {
@@ -556,6 +665,10 @@ pub async fn avaliar(
         ));
     }
     let base = placar(av, casos, None, r).await;
+    let vazio = match &laco.vazio {
+        None if r.exigir_ganho_sobre_vazio => medir_vazio(av, casos, r).await,
+        medido => medido.clone(),
+    };
     let do_alvo: BTreeSet<&str> = casos
         .iter()
         .filter(|k| k.grupo == c.falha_alvo)
@@ -583,11 +696,12 @@ pub async fn avaliar(
         }
     }
     let novo = placar(av, casos, Some(c), r).await;
-    let d = decidir(
+    let d = decidir_com_vazio(
         c,
         casos,
         &base,
         &novo,
+        vazio.as_ref(),
         av.nome(),
         suporte_do_alvo,
         &laco.recusados,
@@ -661,21 +775,5 @@ mod testes {
             assert!(b <= ant);
             ant = b;
         }
-    }
-
-    #[test]
-    fn separa_harness_de_modelo() {
-        assert_eq!(
-            classificar_falha("argumentos inválidos para web.ler"),
-            TipoFalha::Harness
-        );
-        assert_eq!(
-            classificar_falha("mesma chamada repetida 3 vezes"),
-            TipoFalha::Harness
-        );
-        assert_eq!(
-            classificar_falha("a soma deu 7 e devia dar 8"),
-            TipoFalha::Modelo
-        );
     }
 }

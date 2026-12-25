@@ -19,9 +19,13 @@ pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub mod copiar;
 pub mod corte;
+#[cfg(feature = "memoria")]
+pub mod corte_por_bot;
 pub mod dados;
 pub mod design;
+pub mod diagnosticos;
 mod diagrama;
 pub mod diff;
 pub mod em_voo;
@@ -36,6 +40,7 @@ pub mod orcamento_imagem;
 pub mod orquestradores;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
+pub mod procedencia;
 pub mod retomada;
 pub mod video;
 pub use embutidas::{
@@ -47,6 +52,7 @@ pub use embutidas::{
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
+pub mod mcp_lancamento;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
 pub mod mcp_skills;
@@ -229,6 +235,10 @@ pub struct Perfil {
     /// O que a ferramenta faz de fato (ver [`Capacidades`]).
     #[serde(default, skip_serializing_if = "capacidades_vazias")]
     pub capacidades: Capacidades,
+    /// Impressão da configuração do servidor MCP de origem (F76.4): muda quando o que
+    /// recebe a chamada ou o poder dela muda. `None` fora de servidor MCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impressao_config: Option<String>,
 }
 
 fn capacidades_vazias(c: &Capacidades) -> bool {
@@ -265,6 +275,7 @@ impl Perfil {
             idempotente: false,
             aprovacao_obrigatoria: false,
             capacidades: Capacidades::default(),
+            impressao_config: None,
         }
     }
 
@@ -356,7 +367,7 @@ impl Perfil {
     pub fn assinatura(&self, argumentos: &Value) -> String {
         // Enviar, pagar ou apagar pela tela não fica lembrado: cada um pede o seu sim (F78.6).
         let grave = computador::intencao_grave(&self.nome, argumentos).is_some();
-        if self.campos_equivalencia.is_empty() || grave {
+        let base = if self.campos_equivalencia.is_empty() || grave {
             format!("{}|{}", self.nome, argumentos)
         } else {
             let vals: Vec<String> = self
@@ -365,7 +376,18 @@ impl Perfil {
                 .map(|c| argumentos.get(c).map(|v| v.to_string()).unwrap_or_default())
                 .collect();
             format!("{}|{}", self.nome, vals.join("|"))
+        };
+        // A aprovação vale para a configuração que a deu: se o servidor mudou, não vale (F76.4).
+        match &self.impressao_config {
+            Some(cfg) => format!("{base}|cfg:{cfg}"),
+            None => base,
         }
+    }
+
+    /// Liga a impressão da configuração do servidor MCP de origem (F76.4).
+    pub fn com_impressao_config(mut self, h: impl Into<String>) -> Self {
+        self.impressao_config = Some(h.into());
+        self
     }
 
     pub fn com_tempo_limite(mut self, t: Duration) -> Self {
@@ -481,6 +503,23 @@ impl Saida {
         self
     }
 
+    /// O objeto JSON que a ferramenta devolveu: o estruturado ou o texto lido como JSON.
+    pub fn json(&self) -> Option<Value> {
+        let texto = || -> String {
+            self.partes
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect()
+        };
+        self.dados
+            .clone()
+            .or_else(|| serde_json::from_str(&texto()).ok())
+            .filter(Value::is_object)
+    }
+
     pub fn com_dados(mut self, d: Value) -> Self {
         self.dados = Some(d);
         self
@@ -513,6 +552,8 @@ pub struct Comuns {
     pub fontes_lidas: Vec<String>,
     /// Segundos que um subagente ficou parado esperando uma pessoa.
     pub segundos_parado: Option<f64>,
+    /// Tokens que um subagente gastou (F71.44).
+    pub tokens: Option<u64>,
     /// Execução filha que a chamada abriu.
     pub execucao_id: Option<String>,
     /// Nome e versão da skill usada (`skills.*`).
@@ -538,6 +579,7 @@ impl Comuns {
                 })
                 .unwrap_or_default(),
             segundos_parado: d["segundos_parado"].as_f64(),
+            tokens: d["tokens"].as_u64(),
             execucao_id: texto("execucao_id"),
             skill: texto("nome").zip(texto("versao")),
         }
@@ -781,6 +823,7 @@ impl Registro {
             let caminho = pasta_documentos(ambiente).join("indice.db");
             match zylos_rag::Indice::abrir(&caminho, emb) {
                 Ok(i) => {
+                    let i = i.com_receita(corte_por_bot::receita_do_ambiente(ambiente));
                     let i = match zylos_rag::reordenador_do_ambiente(ambiente) {
                         Some(r) => i.com_reordenador(r),
                         None => i,

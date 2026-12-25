@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 zylos-agente = { path = "../zylos-agente" }
+async-trait = "0.1"
+tokio = { workspace = true }
 zylos-pensar = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
