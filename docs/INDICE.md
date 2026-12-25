@@ -128,7 +128,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F86)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F85)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -1231,7 +1231,7 @@ Arquivos que ainda não têm seção própria.
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [561.md](trackrecord.d/561.md) · `docs/trackrecord.d/561.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
 - [claude-project-thread-3no10c.md](trackrecord.d/claude-project-thread-3no10c.md) · `docs/trackrecord.d/claude-project-thread-3no10c.md`
-- [claude-project-thread-427szr.md](trackrecord.d/claude-project-thread-427szr.md) · `docs/trackrecord.d/claude-project-thread-427szr.md`
 - [claude-project-thread-7vj4u0.md](trackrecord.d/claude-project-thread-7vj4u0.md) · `docs/trackrecord.d/claude-project-thread-7vj4u0.md`
