@@ -48,6 +48,7 @@ zylos-documentos = { workspace = true }
 zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-processos = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-minutas = { workspace = true }

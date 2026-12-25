@@ -135,6 +135,63 @@ fn nota(peso: u32, idade: u32, n: u32) -> u32 {
     decaida + 50 * log2n
 }
 
+/// As decisões reconhecidas pela forma (F57.10), com a posição da mensagem que decidiu.
+pub(crate) fn decisoes(msgs: &[Mensagem]) -> Vec<(usize, Escolha)> {
+    let mut v = Vec::new();
+    // A oferta pendente e, se veio de `humano.perguntar`, o id da chamada cuja resposta vale.
+    let mut oferta: Option<(Oferta, Option<String>)> = None;
+    for (i, m) in msgs.iter().enumerate() {
+        match m {
+            Mensagem::Assistente { partes, chamadas } => {
+                // Mais de uma pergunta na mesma resposta: vale a última.
+                let pergunta = chamadas
+                    .iter()
+                    .rev()
+                    .filter(|c| c.nome == "humano.perguntar")
+                    .find_map(|c| {
+                        Oferta::de_pergunta(&c.argumentos, &c.id).map(|o| (o, Some(c.id.clone())))
+                    });
+                oferta = pergunta.or_else(|| {
+                    Oferta::de_texto(&texto_de(partes), &format!("msg{i}")).map(|o| (o, None))
+                });
+            }
+            Mensagem::ResultadoFerramenta {
+                id_chamada, partes, ..
+            } => {
+                if matches!(&oferta, Some((_, Some(id))) if id == id_chamada) {
+                    let e = oferta
+                        .take()
+                        .and_then(|(o, _)| o.reconhecer(&texto_de(partes)));
+                    v.extend(e.map(|e| (i, e)));
+                }
+            }
+            Mensagem::Usuario { partes } => {
+                let t = texto_de(partes);
+                if t.trim_start().starts_with('[') {
+                    continue;
+                }
+                let e = oferta.take().and_then(|(o, _)| o.reconhecer(&t));
+                v.extend(e.map(|e| (i, e)));
+            }
+        }
+    }
+    v
+}
+
+pub(crate) fn texto_decisao(e: &Escolha) -> String {
+    match &e.pergunta {
+        Some(p) => format!("decidido: {} (pergunta: {p}, origem {})", e.opcao, e.origem),
+        None => format!("decidido: {} (origem {})", e.opcao, e.origem),
+    }
+}
+
+/// Posição da última mensagem que a pessoa escreveu (as que começam com `[` são do zylos).
+pub(crate) fn inicio_do_turno(msgs: &[Mensagem]) -> Option<usize> {
+    msgs.iter().rposition(|m| {
+        matches!(m, Mensagem::Usuario { partes } if !texto_de(partes).trim_start().starts_with('['))
+    })
+}
+
 fn texto_de(partes: &[Parte]) -> String {
     partes
         .iter()
@@ -256,68 +313,24 @@ pub fn candidatos(msgs: &[Mensagem], arquivo: &ArquivoContexto) -> Vec<Candidato
     }
 
     // Decisões (F57.10): a última vence por chave.
-    let mut decisoes: BTreeMap<String, Candidato> = BTreeMap::new();
-    let mut guardar = |i: usize, e: Escolha| {
+    let mut por_chave: BTreeMap<String, Candidato> = BTreeMap::new();
+    for (i, e) in decisoes(msgs) {
         let chave = format!(
             "decisao:{}",
             e.pergunta.clone().unwrap_or_else(|| e.origem.clone())
         );
-        let texto = match &e.pergunta {
-            Some(p) => format!("decidido: {} (pergunta: {p}, origem {})", e.opcao, e.origem),
-            None => format!("decidido: {} (origem {})", e.opcao, e.origem),
-        };
-        decisoes.insert(
+        por_chave.insert(
             chave.clone(),
             Candidato {
                 secao: Secao::Decisao,
                 chave,
-                texto,
+                texto: texto_decisao(&e),
                 nota: nota(400, idade(i), 1),
                 ordem: i,
             },
         );
-    };
-    // A oferta pendente e, se veio de `humano.perguntar`, o id da chamada cuja resposta vale.
-    let mut oferta: Option<(Oferta, Option<String>)> = None;
-    for (i, m) in msgs.iter().enumerate() {
-        match m {
-            Mensagem::Assistente { partes, chamadas } => {
-                // Mais de uma pergunta na mesma resposta: vale a última.
-                let pergunta = chamadas
-                    .iter()
-                    .rev()
-                    .filter(|c| c.nome == "humano.perguntar")
-                    .find_map(|c| {
-                        Oferta::de_pergunta(&c.argumentos, &c.id).map(|o| (o, Some(c.id.clone())))
-                    });
-                oferta = pergunta.or_else(|| {
-                    Oferta::de_texto(&texto_de(partes), &format!("msg{i}")).map(|o| (o, None))
-                });
-            }
-            Mensagem::ResultadoFerramenta {
-                id_chamada, partes, ..
-            } => {
-                if matches!(&oferta, Some((_, Some(id))) if id == id_chamada) {
-                    if let Some(e) = oferta
-                        .take()
-                        .and_then(|(o, _)| o.reconhecer(&texto_de(partes)))
-                    {
-                        guardar(i, e);
-                    }
-                }
-            }
-            Mensagem::Usuario { partes } => {
-                let t = texto_de(partes);
-                if t.trim_start().starts_with('[') {
-                    continue;
-                }
-                if let Some(e) = oferta.take().and_then(|(o, _)| o.reconhecer(&t)) {
-                    guardar(i, e);
-                }
-            }
-        }
     }
-    v.extend(decisoes.into_values());
+    v.extend(por_chave.into_values());
 
     // Fontes: o que a compactação arquivou (F39.18).
     for item in &arquivo.itens {

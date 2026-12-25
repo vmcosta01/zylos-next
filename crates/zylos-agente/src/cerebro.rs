@@ -447,13 +447,32 @@ fn recusa_por_ferramentas(e: &ErroProvedor) -> bool {
     }
 }
 
-/// Imagens viram a palavra `[imagem]` (para modelo sem visão).
+/// O modelo sem visão que recebia só "[imagem]" inventava o que havia nela.
+const IMAGEM_NAO_VISTA: &str = "[imagem que você não consegue ver. Diga isso à pessoa e não \
+descreva o que não viu]";
+
+/// O provedor recusou o pedido por causa de uma imagem.
+fn recusa_por_imagem(e: &ErroProvedor) -> bool {
+    match e {
+        ErroProvedor::Recusou { status, trecho, .. }
+            if matches!(*status, 400 | 404 | 415 | 422) =>
+        {
+            let t = trecho.to_ascii_lowercase();
+            ["image", "vision", "multimodal"]
+                .iter()
+                .any(|k| t.contains(k))
+        }
+        _ => false,
+    }
+}
+
+/// Imagens viram [`IMAGEM_NAO_VISTA`] (para modelo sem visão).
 fn sem_imagens(mensagens: &[Mensagem]) -> Vec<Mensagem> {
     use zylos_pensar::conversa::Parte;
     let tirar = |ps: &[Parte]| -> Vec<Parte> {
         ps.iter()
             .map(|p| match p {
-                Parte::Imagem { .. } => Parte::texto("[imagem]"),
+                Parte::Imagem { .. } => Parte::texto(IMAGEM_NAO_VISTA),
                 outra => outra.clone(),
             })
             .collect()
@@ -1008,18 +1027,38 @@ impl CerebroProvedor {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
-        let limpas;
-        let mensagens = if self.provedor.suporta_visao == Some(false) {
-            if let Some(ref l) = self.legendas {
-                limpas = l.aplicar(mensagens).await;
-                &limpas[..]
-            } else {
-                limpas = sem_imagens(mensagens);
-                &limpas[..]
+        if self.provedor.suporta_visao == Some(false) {
+            let limpas = self.descrever_imagens(mensagens).await;
+            return self.pensar_com(sistema, &limpas, ferramentas).await;
+        }
+        let resposta = self.pensar_com(sistema, mensagens, ferramentas).await;
+        // Sem `suporta_visao` no cadastro, só a recusa conta que o modelo não lê imagens.
+        match &resposta {
+            Err(e)
+                if recusa_por_imagem(e) && crate::imagens_pedido::contar_imagens(mensagens) > 0 =>
+            {
+                tracing::warn!(modelo = %self.modelo, erro = ?e, "o provedor recusou a imagem; seguindo sem ela");
+                let limpas = self.descrever_imagens(mensagens).await;
+                self.pensar_com(sistema, &limpas, ferramentas).await
             }
-        } else {
-            mensagens
-        };
+            _ => resposta,
+        }
+    }
+
+    /// As mensagens para um modelo sem visão: com legenda, se houver quem legende.
+    async fn descrever_imagens(&self, mensagens: &[Mensagem]) -> Vec<Mensagem> {
+        match &self.legendas {
+            Some(l) => l.aplicar(mensagens).await,
+            None => sem_imagens(mensagens),
+        }
+    }
+
+    async fn pensar_com(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
         if ferramentas.is_empty() {
             return self
                 .chamar(

@@ -864,6 +864,7 @@ impl Zylos {
         let cg = CtxGov {
             execucao_id: &execucao_id,
             bot: BOT_MCP,
+            custo_execucao_usd: None,
         };
         let gov = if evidencia {
             Some(self.governanca().await)

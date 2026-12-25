@@ -7,7 +7,7 @@ Um modelo pequeno ("decisor") observa seis pontos de decisão do zylos (roteador
 ## Configuração
 
 - `ZYLOS_DECISOR=sombra` no gateway liga a observação. Sem isso, nada roda e nada é gravado.
-- `ZYLOS_DECISOR_BOT` escolhe o bot cujo cérebro responde (padrão `decisor`); o primeiro modelo previsto é o GLM-5.3-Flash pela GhostCLI.
+- `ZYLOS_DECISOR_BOT` escolhe o bot cujo cérebro responde (padrão `decisor`); o modelo é o do `bot.toml` dele. Os nomes mudam: `zylos-cli provedores modelos ghostcli` mostra os que o provedor oferece hoje; escolha um pequeno e barato.
 - Registros: arquivos `decisor-AAAA-MM-DD.jsonl` na pasta de dados `decisor`. O estado de cada caso passa pela máscara de segredos e dados pessoais antes de sair da máquina.
 
 ## Comandos

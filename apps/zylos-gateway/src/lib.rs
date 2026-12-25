@@ -94,12 +94,14 @@ pub mod meu_mes;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;
+pub mod moldura_app;
 pub mod nao_lidas;
 pub mod notification_router;
 pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
+mod padroes;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
@@ -896,6 +898,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     }
     let _ = abas_que_faltam.set(faltam);
     let base = rotas
+        .merge(moldura_app::rotas())
         // F18.5: o cockpit na própria origem, quando há uma pasta com ele (reserva: só o que
         // nenhuma rota acima atende).
         .merge(

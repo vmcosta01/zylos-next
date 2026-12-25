@@ -311,12 +311,9 @@ pub fn importar_bots_antigos(
     let origem = achado
         .pasta_bots_antiga
         .ok_or("nenhuma pasta de bots do desktop antigo encontrada")?;
-    crate::importar::copiar_bots(
-        std::path::Path::new(&origem),
-        &casa.join(".zylos").join("bots"),
-        &nomes,
-    )
-    .map_err(|e| format!("não deu para copiar os bots: {e}"))
+    let destino = crate::pastas::pasta_bots().ok_or("pasta de bots não encontrada")?;
+    crate::importar::copiar_bots(std::path::Path::new(&origem), &destino, &nomes)
+        .map_err(|e| format!("não deu para copiar os bots: {e}"))
 }
 
 /// Abre o seletor de pasta do sistema (19.B8). `None` = a pessoa cancelou.

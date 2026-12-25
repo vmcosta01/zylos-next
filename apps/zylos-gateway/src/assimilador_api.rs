@@ -320,12 +320,22 @@ pub fn julgar_porte(pasta_dados: &Path, p: &PedidoPorte) -> (StatusCode, Value) 
     if g.aprovado() {
         // Candidato a instalar: fica guardado pelo SHA até a pessoa aprovar (33.12).
         let dir = pasta_dados.join("candidatos");
+        // Entradas que funcionaram na gravação: é por elas que o robô sabe o que passar (154).
+        let mut evidencia = corpo.clone();
+        evidencia["exemplos"] = rec
+            .cases
+            .iter()
+            .filter(|c| matches!(c.resultado, zylos_assimilator::record::Resultado::Ok { .. }))
+            .map(|c| c.entrada.clone())
+            .filter(|e| e.to_string().len() <= 1000)
+            .take(3)
+            .collect();
         let salvo = std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::write(dir.join(format!("{}.wasm", porte.sha256)), &bytes))
             .and_then(|_| {
                 std::fs::write(
                     dir.join(format!("{}.json", porte.sha256)),
-                    serde_json::to_string_pretty(&corpo).unwrap_or_default(),
+                    serde_json::to_string_pretty(&evidencia).unwrap_or_default(),
                 )
             });
         if let Err(e) = salvo {
@@ -401,6 +411,7 @@ pub fn instalar(
         "plugin_sha256": sha,
         "mundo": "zylos:skill/skill@0.1.0",
         "gravacao_fingerprint": evidencia["gravacao_fingerprint"],
+        "exemplos": evidencia["exemplos"],
         "aprovacao_id": aprovacao_id,
         "instalado_em": chrono::Utc::now().to_rfc3339(),
         "nucleo": false,
@@ -719,6 +730,25 @@ mod testes {
             serde_json::from_str(&std::fs::read_to_string(pasta.join("plugin.json")).unwrap())
                 .unwrap();
         assert_eq!(m["nucleo"], false);
+        assert_eq!(m["exemplos"][0], json!({"a": 10, "b": 3}));
+
+        // 154: o robô acha e usa o plugin sem reiniciar o gateway.
+        let f = zylos_ferramentas::plugins_instalados::PluginsInstalados::novo(vec![skills
+            .path()
+            .to_path_buf()]);
+        let ctx = zylos_ferramentas::Contexto::default();
+        let rodar = |a: Value| {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(zylos_ferramentas::Ferramenta::executar(&f, a, &ctx))
+        };
+        let lista = rodar(json!({})).unwrap().dados.unwrap();
+        assert_eq!(lista["plugins"][0]["nome"], "divisao");
+        let r = rodar(json!({"nome": "divisao", "entrada": {"a": 10, "b": 3}})).unwrap();
+        assert_eq!(r.dados.unwrap(), json!({"quociente": 3, "resto": 1}));
+        // Arquivo trocado depois da aprovação não roda.
+        std::fs::write(pasta.join("plugin.wasm"), b"outro").unwrap();
+        assert!(rodar(json!({"nome": "divisao", "entrada": {}})).is_err());
         assert!(std::fs::read_to_string(pasta.join("PROMOCAO.md"))
             .unwrap()
             .contains("casos_gravados"));

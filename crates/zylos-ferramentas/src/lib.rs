@@ -41,6 +41,8 @@ pub mod orcamento_imagem;
 pub mod orquestradores;
 pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
+pub mod plugins_instalados;
+#[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod procedencia;
 pub mod retomada;
@@ -800,6 +802,11 @@ impl Registro {
         for f in plugins_wasm::ferramentas() {
             r.registrar_arc(f).expect("plugins wasm são válidos");
         }
+        #[cfg(feature = "codigo")]
+        r.registrar(plugins_instalados::PluginsInstalados::novo(
+            skills::raizes_do_ambiente(ambiente),
+        ))
+        .expect("skills.plugin é válida");
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");

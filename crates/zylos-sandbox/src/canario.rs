@@ -96,9 +96,44 @@ impl Alvos {
                 caminhos.push(p.clone());
             }
         }
-        alvos.no_codigo = Some(caminhos);
+        // No Windows, o caminho do host não é caminho dentro do contêiner Linux: vira
+        // nome de arquivo e o canário cria arquivos estranhos na pasta montada. Traduz
+        // os absolutos do host para o que o Linux vê (ex.: /mnt/c/...).
+        let mut no_codigo: Vec<PathBuf> = Vec::new();
+        for c in &caminhos {
+            if let Some(linux) = no_linux(&c.to_string_lossy()) {
+                let p = PathBuf::from(linux);
+                if !no_codigo.contains(&p) {
+                    no_codigo.push(p);
+                }
+            }
+        }
+        alvos.no_codigo = Some(no_codigo);
         Ok(alvos)
     }
+}
+
+/// Traduz um caminho do host para o que o código vê dentro do contêiner Linux.
+/// Caminho que já começa com `/` fica igual; `C:\a\b` e `\\?\C:\a\b` viram
+/// `/mnt/c/a/b` (onde a máquina do Podman monta o disco); qualquer outro vira `None`.
+pub fn no_linux(caminho: &str) -> Option<String> {
+    if caminho.starts_with('/') {
+        return Some(caminho.to_string());
+    }
+    let resto = caminho.strip_prefix("\\\\?\\").unwrap_or(caminho);
+    let bytes = resto.as_bytes();
+    if bytes.len() >= 3 && bytes[1] == b':' && (bytes[0].is_ascii_alphabetic()) {
+        let letra = (bytes[0] as char).to_ascii_lowercase();
+        let mut s = format!("/mnt/{letra}");
+        for parte in resto[2..].split(['\\', '/']) {
+            if !parte.is_empty() {
+                s.push('/');
+                s.push_str(parte);
+            }
+        }
+        return Some(s);
+    }
+    None
 }
 
 /// Traduz um caminho do host para o que o código vê dentro do contêiner.
@@ -121,6 +156,27 @@ fn traduzir(p: &Path, pasta: &Path, pai: Option<&Path>, montada_em: &str) -> Pat
         )),
         // Alvo fora da área é um tempdir do host: dentro do contêiner esse absoluto não chega.
         None => p.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod teste_no_linux {
+    use super::no_linux;
+
+    #[test]
+    fn traduz_windows_e_deixa_linux() {
+        assert_eq!(no_linux("/work/a.txt").as_deref(), Some("/work/a.txt"));
+        assert_eq!(
+            no_linux("C:\\Users\\ana\\a.txt").as_deref(),
+            Some("/mnt/c/Users/ana/a.txt")
+        );
+        assert_eq!(
+            no_linux("\\\\?\\C:\\Users\\ana\\a.txt").as_deref(),
+            Some("/mnt/c/Users/ana/a.txt")
+        );
+        assert_eq!(no_linux("D:\\x").as_deref(), Some("/mnt/d/x"));
+        assert_eq!(no_linux("relativo\\a.txt"), None);
+        assert_eq!(no_linux("C:"), None);
     }
 }
 

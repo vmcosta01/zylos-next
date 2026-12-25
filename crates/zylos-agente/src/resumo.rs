@@ -14,7 +14,10 @@ use crate::Execucao;
 /// Tamanho máximo do trecho do último resultado.
 const TRECHO: usize = 600;
 
-fn texto_de(partes: &[Parte]) -> String {
+/// Tamanho máximo do relatório que o modelo já tinha escrito.
+const RELATORIO: usize = 6000;
+
+pub(crate) fn texto_de(partes: &[Parte]) -> String {
     partes
         .iter()
         .filter_map(|p| match p {
@@ -45,21 +48,24 @@ pub fn parcial(e: &Execucao) -> String {
         .mensagens
         .iter()
         .rposition(|m| {
-            matches!(m, Mensagem::Usuario { partes } if {
-                let t = texto_de(partes);
-                !t.starts_with("[aviso do zylos]") && !t.starts_with(crate::objetivo::NOTA_VERIFICACAO)
-            })
+            matches!(m, Mensagem::Usuario { partes }
+                if !crate::objetivo::nota_do_laco(&texto_de(partes)))
         })
         .unwrap_or(0);
     let mut nomes: BTreeMap<String, String> = BTreeMap::new();
     let mut usos: BTreeMap<String, (u32, u32)> = BTreeMap::new();
     let mut ultimo_texto: Option<String> = None;
+    // O modelo já tinha escrito a resposta final e o zylos a devolveu: é o relatório da tarefa.
+    let mut resposta_devolvida: Option<String> = None;
     let mut ultimo_ok: Option<(String, String)> = None;
     for m in &e.mensagens[inicio..] {
         match m {
             Mensagem::Assistente { partes, chamadas } => {
                 let t = texto_de(partes);
                 if !t.trim().is_empty() && t.trim() != "(sem resposta)" {
+                    if chamadas.is_empty() {
+                        resposta_devolvida = Some(t.clone());
+                    }
                     ultimo_texto = Some(t);
                 }
                 for c in chamadas {
@@ -95,7 +101,12 @@ pub fn parcial(e: &Execucao) -> String {
         return s;
     }
     s.push_str(" O que deu para fazer até aqui:");
-    if let Some(t) = ultimo_texto {
+    if let Some(t) = resposta_devolvida {
+        s.push_str(&format!(
+            "\n\nO que o modelo relatou (ainda sem a conferência final):\n{}",
+            cortar(&t, RELATORIO)
+        ));
+    } else if let Some(t) = ultimo_texto {
         s.push_str(&format!(
             "\n\nÚltimo texto do modelo:\n{}",
             cortar(&t, TRECHO)
@@ -133,4 +144,40 @@ pub fn parcial(e: &Execucao) -> String {
         ));
     }
     s
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    /// Defeito 134: a nota da catraca apagava do resumo o relatório que ela devolveu.
+    #[test]
+    fn relatorio_devolvido_pela_catraca_aparece_quando_o_teto_acaba() {
+        let mut e = Execucao::nova(crate::PedidoExecucao {
+            bot: "b".into(),
+            sistema: String::new(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        let fala = |t: &str| Mensagem::Assistente {
+            partes: vec![Parte::texto(t)],
+            chamadas: vec![],
+        };
+        e.mensagens = vec![
+            Mensagem::usuario("Pode os testes"),
+            fala("| teste | ação |\n| vazio | apagado |"),
+            Mensagem::usuario(format!(
+                "{} Ainda não pode terminar",
+                crate::catraca::NOTA_CATRACA
+            )),
+        ];
+        e.erro = Some("gastou US$ 1.01, acima do limite de US$ 1.00".into());
+        let r = parcial(&e);
+        assert!(r.contains("Não terminei: gastou US$ 1.01"), "{r}");
+        assert!(r.contains("| vazio | apagado |"), "{r}");
+    }
 }

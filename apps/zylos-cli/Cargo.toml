@@ -30,6 +30,7 @@ zylos-word = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria"] }
 zylos-rag = { workspace = true }
 zylos-sandbox = { workspace = true }
+zylos-processos = { workspace = true }
 tokio-util = "0.7"
 rand = { workspace = true }
 zylos-evidence-ledger = { workspace = true }

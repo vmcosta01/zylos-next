@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod familia;
+pub mod rascunho;
 
 use serde::{Deserialize, Serialize};
 

@@ -343,3 +343,36 @@ async fn o_agente_nao_grava_a_lista_de_funcionalidades_por_fora() {
     assert_eq!(l.funcionalidades.len(), 1);
     assert!(!l.funcionalidades[0].passa);
 }
+
+/// 146: a execução que acaba sem `sessao.encerrar` não segura a próxima sessão.
+#[tokio::test]
+async fn execucao_que_acaba_solta_a_trava_da_sessao_longa() {
+    let d = tempfile::tempdir().unwrap();
+    sessao_longa::inicializar(
+        d.path(),
+        vec![sessao_longa::Funcionalidade {
+            id: "f1".into(),
+            categoria: "x".into(),
+            descricao: "y".into(),
+            passos: vec![],
+            passa: false,
+        }],
+        "true",
+    )
+    .unwrap();
+    let c = Arc::new(Reativo::novo(|volta, _| match volta {
+        0 => chamar("sessao.iniciar", json!({})),
+        _ => fim(),
+    }));
+    let mut r = Registro::com_nativas();
+    for f in sessao_longa::ferramentas() {
+        r.registrar_arc(f).unwrap();
+    }
+    let e = Agente::novo(c, r)
+        .com_pasta_fixa(d.path())
+        .executar(pedido("bot"), CancellationToken::new())
+        .await;
+    let texto = todo_texto(&e.mensagens);
+    assert!(texto.contains("começou"), "{texto}");
+    sessao_longa::iniciar_sessao(d.path(), "outra").unwrap();
+}

@@ -270,9 +270,30 @@ pub fn html_para_markdown(html: &str, url: &str) -> (String, String) {
     let md = htmd::HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style", "noscript", "iframe", "svg", "form"])
         .build()
-        .convert(&conteudo)
+        .convert(ficha_sem_cabecalho(&conteudo))
         .unwrap_or_default();
     (titulo.trim().to_string(), numerar_links(&md))
+}
+
+/// Numa tabela de ficha (`<tr><th>Código</th><td>X1</td></tr>`), o conversor toma a primeira
+/// linha por cabeçalho e joga fora as células `td` dela: a linha que mistura as duas vira só `td`.
+fn ficha_sem_cabecalho(html: &str) -> String {
+    use std::sync::LazyLock;
+    static LINHA: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?is)<tr\b.*?</tr>").expect("regex fixa"));
+    static TITULO: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)<(/?)th\b").expect("regex fixa"));
+    static CELULA: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)<td\b").expect("regex fixa"));
+    LINHA
+        .replace_all(html, |c: &regex::Captures| {
+            if CELULA.is_match(&c[0]) {
+                TITULO.replace_all(&c[0], "<${1}td").into_owned()
+            } else {
+                c[0].to_string()
+            }
+        })
+        .into_owned()
 }
 
 /// `[texto](url)` vira `texto [n]`, com a lista de links no fim.
@@ -597,6 +618,20 @@ mod tests {
         recomenda que todos os projetos atualizem com cuidado, lendo o guia de migração.</p>
         <p>Mais informações estão disponíveis na <a href="https://docs.rs/tokio">documentação</a>.</p>
         </article><footer>rodapé</footer></body></html>"#;
+
+    /// 145: a ficha do produto perdia a primeira linha, e o código saía nulo na extração.
+    #[test]
+    fn tabela_de_ficha_mantem_todas_as_celulas() {
+        let html = "<html><body><main><h1>Caneca</h1><table>\
+            <tr><th>Código</th><td>CNC-881</td></tr>\
+            <tr><th>Preço</th><td>30 reais</td></tr></table>\
+            <table><tr><th>Cor</th><th>Estoque</th></tr><tr><td>azul</td><td>7</td></tr></table>\
+            </main></body></html>";
+        let (_, md) = html_para_markdown(html, "https://loja.example/p/1");
+        for t in ["Código", "CNC-881", "Preço", "30 reais", "| Cor", "azul"] {
+            assert!(md.contains(t), "{t}: {md}");
+        }
+    }
 
     fn liberado() -> OpcoesWeb {
         OpcoesWeb {

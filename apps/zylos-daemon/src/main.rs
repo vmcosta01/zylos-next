@@ -575,6 +575,10 @@ async fn rodar_em_primeiro_plano(cli: &Cli) -> Result<()> {
     let _guarda = configurar_log(&dados, cfg.dias_de_log, true)?;
 
     info!("zylos-daemon iniciando em primeiro plano");
+    // 133: no Windows, sem console próprio, cada programa aberto daqui deixaria o dele para trás.
+    if let Err(e) = zylos_processos::console::garantir_invisivel() {
+        warn!("sem console invisível: {e}");
+    }
     info!(pasta_dados = ?dados, "pasta de dados");
 
     let cfg_sup = montar_supervisor(&cfg, &dados)?;
