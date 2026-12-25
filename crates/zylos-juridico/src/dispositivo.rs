@@ -71,6 +71,7 @@ static ROTULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|§\s*(?P<par>\d+)(?:\s*[º°](?P<colada>[A-Z])\b|\s*[ºo°]?",
         r"(?:\s*-(?P<letra>[A-Z])\b|\s*[-–—]?\s*(?P<ponto>[A-Z])\.|\s*[-–—]\s*(?P<talvez>[A-Z])\b)?)",
         r"|\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\s*[-–—]\s",
+        r"|\b(?P<inciso_ponto>[IVXLC]+-[A-Z])\.\s",
         r"|\b(?P<alinea>[a-z])\)\s",
     ))
 });
@@ -167,6 +168,8 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
             Achado::Falta if alvo.dentro_de_parte_nao_lida(artigo, &linhas) => {
                 return Parte::NaoLida
             }
+            // Com outro artigo colado ou duas redações, a parte pode ter ficado do lado errado.
+            Achado::Falta if tem_mais_de_um_artigo(artigo) => return Parte::NaoLida,
             Achado::Falta => return Parte::NaoExiste(alvo.nome()),
         };
         inteiro.extend(contexto(&linhas, &alvo));
@@ -213,6 +216,25 @@ fn outro_artigo(artigo: &str) -> Option<(usize, bool)> {
         }
     }
     None
+}
+
+/// Se o registro traz outro artigo junto, ou o mesmo artigo mais de uma vez.
+fn tem_mais_de_um_artigo(artigo: &str) -> bool {
+    let comecos = OUTRO_ARTIGO.iter().flat_map(|r| r.captures_iter(artigo));
+    let comecos = comecos.filter(|c| c.get(0).is_some_and(|m| !remete(&artigo[..m.start()])));
+    outro_artigo(artigo).is_some() || comecos.count() > 1
+}
+
+/// O número no rótulo do começo do texto: "Art. 17-O. As pessoas" é o "17-O".
+pub(crate) fn rotulo_do_artigo(texto: &str) -> Option<String> {
+    static NUMERO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"^\P{Alphabetic}*(?i:art)\b\.?\s*(\d[\d.]*)\s*[ºo°]?\.?(-[A-Z]{1,2}\b)?")
+    });
+    let comeco: String = texto.chars().take(200).collect();
+    let comeco = sem_marcacao(&comeco);
+    let c = NUMERO.as_ref()?.captures(&comeco)?;
+    let letra = c.get(2).map_or("", |m| m.as_str());
+    Some(format!("{}{letra}", c[1].replace('.', "")))
 }
 
 fn altera_outra_lei(artigo: &str) -> bool {
@@ -436,7 +458,7 @@ fn proximo(atual: &Endereco, c: &regex::Captures, antes: &str, depois: &str) -> 
     let abre = linha.is_empty() || linha.ends_with(['.', ';', ':', ')', '”', '"']);
     // Depois de vírgula só vem inciso ou alínea: "art. 212, § 2º" é remissão.
     let abre_item = abre || linha.ends_with(',');
-    if let Some(inciso) = c.name("inciso") {
+    if let Some(inciso) = c.name("inciso").or_else(|| c.name("inciso_ponto")) {
         let cresce = ordem_do_inciso(inciso.as_str())
             > atual.inciso.as_deref().map_or((0, ""), ordem_do_inciso);
         let repete = atual.inciso.as_deref() == Some(inciso.as_str()) && abre && !entre_aspas;
@@ -765,6 +787,9 @@ mod testes {
             let lida = parte_citada(&format!("art. 65, {parte}"), "", incorporacao);
             assert_eq!(lida, Parte::NaoLida, "{parte}");
         }
+        // Lei 6.880/1980: "II-A." com ponto.
+        let militares = "Art. 106. A reforma será aplicada ao militar que: I - atingir a idade; II - for julgado incapaz; II-A. se temporário: a) for julgado inválido; b) for julgado incapaz; III - estiver agregado.";
+        assert!(citado("art. 106, II-A, b", "", militares).starts_with("b) for julgado incapaz"));
         for (parte, nome) in [("§ 2º, I", "§ 2º, inciso I"), ("§ 3º, I", "§ 3º, inciso I")]
         {
             let lida = parte_citada(&format!("art. 65, {parte}"), "", incorporacao);
@@ -790,6 +815,36 @@ mod testes {
         let altera = "Art. 1º A Lei nº 1 passa a vigorar assim: “Art. 2º A empresa responde. § 2º O grupo também responde.” (NR) “Art. 4º Conta-se o tempo. § 2º Não se conta a pausa.” (NR)";
         assert_eq!(parte_citada("art. 1º, § 2º", "", altera), Parte::NaoLida);
         assert_eq!(texto_vigente(altera), altera);
+    }
+
+    #[test]
+    fn registro_com_mais_de_um_artigo_nao_nega() {
+        let colado = "Art. 42-A. O plano diretor conterá: I - parâmetros; II - mapeamento. Art. 42-B. Os Municípios deverão: I - demarcar.";
+        assert_eq!(parte_citada("art. 42-A, VII", "", colado), Parte::NaoLida);
+        assert!(citado("art. 42-A, II", "", colado).starts_with("II - mapeamento"));
+        let duas = "Art. 365. O fornecedor recolherá: I - o imposto. Art. 365. O fornecedor e a plataforma recolherão: I - o imposto.";
+        assert_eq!(parte_citada("art. 365, II", "", duas), Parte::NaoLida);
+        // A remissão a outro artigo não é outro artigo.
+        let remissao = "Art. 99. A substituição se dá na forma do Art. 94. § 1º O partido decide.";
+        assert_eq!(
+            parte_citada("art. 99, § 2º", "", remissao),
+            Parte::NaoExiste("§ 2º".into())
+        );
+    }
+
+    #[test]
+    fn rotulo_do_comeco_do_texto() {
+        for (texto, rotulo) in [
+            ("**Art. 17-O.** Os proprietários", Some("17-O")),
+            ("Art. 6º-A. A União", Some("6-A")),
+            ("Art. 1.358-O. O condomínio", Some("1358-O")),
+            ("&gt; Art. 1o A lei", Some("1")),
+            ("Art. 5º - A União", Some("5")),
+            ("Seção II Art. 5º Todos", None),
+            ("Todos são iguais", None),
+        ] {
+            assert_eq!(rotulo_do_artigo(texto).as_deref(), rotulo, "{texto}");
+        }
     }
 
     #[test]

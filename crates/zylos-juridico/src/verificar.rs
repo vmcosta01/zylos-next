@@ -19,7 +19,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::dispositivo::{maior_paragrafo, parte_citada, Parte};
+use crate::dispositivo::{maior_paragrafo, parte_citada, rotulo_do_artigo, Parte};
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
     antecessora, eh_edicao_datada, mesmo_ano, nomes_por_extenso, normalizar_artigo,
@@ -103,6 +103,17 @@ struct LinhaDeBase {
     normas: HashMap<String, usize>,
 }
 
+/// O número que o texto traz no rótulo, quando não é o da chave: "Art. 17-O." gravado como "17".
+fn rotulo_trocado(chave: &str, texto: &str) -> Option<String> {
+    let chave = normalizar_artigo(chave).replace('.', "");
+    let (numero, letra) = chave.split_once('-').unwrap_or((&chave, ""));
+    let de_artigo = !numero.is_empty()
+        && numero.chars().all(|c| c.is_ascii_digit())
+        && letra.chars().all(|c| c.is_ascii_uppercase());
+    let rotulo = de_artigo.then(|| rotulo_do_artigo(texto)).flatten()?;
+    (rotulo != chave).then_some(rotulo)
+}
+
 fn chave_do_acervo(artigo: &serde_json::Value) -> String {
     match artigo {
         serde_json::Value::String(s) => s.to_uppercase(),
@@ -184,10 +195,27 @@ impl Acervo {
                         sha256,
                     } = linha;
                     nome_da_norma = nome_da_norma.or(nome);
-                    let chave = chave_do_acervo(&artigo);
-                    if let Some(t) = t {
-                        mapa.insert(chave.clone(), t);
+                    let mut chave = chave_do_acervo(&artigo);
+                    let texto = t.unwrap_or_default();
+                    match (rotulo_trocado(&chave, &texto), mapa.get(&chave)) {
+                        // O 17-O gravado como "17" não toma o lugar do 17 de verdade.
+                        (Some(rotulo), Some(_)) if mapa.contains_key(&rotulo) => continue,
+                        (Some(rotulo), Some(_)) => chave = rotulo,
+                        // Nem fica nele quando o 17 vem depois.
+                        (None, Some(antes)) => {
+                            let livre = rotulo_trocado(&chave, antes)
+                                .filter(|rotulo| !mapa.contains_key(rotulo));
+                            let referencia = self.refs.remove(&(id.clone(), chave.clone()));
+                            if let (Some(rotulo), Some(antes)) = (livre, mapa.remove(&chave)) {
+                                mapa.insert(rotulo.clone(), antes);
+                                if let Some(r) = referencia {
+                                    self.refs.insert((id.clone(), rotulo), r);
+                                }
+                            }
+                        }
+                        (_, None) => {}
                     }
+                    mapa.insert(chave.clone(), texto);
                     // A primeira linha que traz os campos guarda a meta da norma.
                     if !self.meta.contains_key(&id)
                         && (revogada || versao_texto.is_some() || fonte.is_some())
@@ -489,6 +517,13 @@ fn veredito_do_artigo(
     };
     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
     if let Some(t) = variantes_milhar(&chave).iter().find_map(|v| mapa.get(v)) {
+        if let Some(rotulo) = rotulo_trocado(&chave, t) {
+            let motivo = format!(
+                "o acervo guarda o texto do art. {rotulo} de {id} no lugar do art. {chave}; \
+                 conferir na fonte"
+            );
+            return (Some(id), fora(motivo));
+        }
         if let Some(motivo) = ano_fatos.and_then(|a| crate::vigencia::fora_da_vigencia(t, a)) {
             return (Some(id), Veredito::ForaDaVigencia { motivo });
         }
@@ -498,7 +533,16 @@ fn veredito_do_artigo(
         });
         return (Some(id), veredito);
     }
-    let motivo = if eh_edicao_datada(&id) {
+    let sem_milhar = chave.replace('.', "");
+    let sob_outro_numero = mapa
+        .iter()
+        .find(|(k, t)| rotulo_trocado(k, t).is_some_and(|r| r == sem_milhar));
+    let motivo = if let Some((outra, _)) = sob_outro_numero {
+        Some(format!(
+            "o acervo guarda o texto do art. {chave} de {id} no lugar do art. {outra}; conferir \
+             na fonte"
+        ))
+    } else if eh_edicao_datada(&id) {
         Some(format!(
             "art. {chave} não consta na edição coletada de {id} (edição datada: pode ser emenda \
              recente ou trecho fora do PDF); conferir na fonte"
@@ -1013,6 +1057,59 @@ mod tests {
         let t = relatorio_texto(&r);
         assert!(t.ends_with("◻ fim-da-conferencia\n"), "{t}");
         assert!(!t.contains("A SOMA NÃO FECHA"));
+    }
+
+    #[test]
+    fn artigo_gravado_sob_outro_numero() -> Result<(), Box<dyn std::error::Error>> {
+        let linha = |artigo: &str, texto: &str, n: usize| {
+            format!(
+                "{{\"artigo\":\"{artigo}\",\"texto\":\"{texto}\",\"caminho\":\"a.md\",\"linhas\":[{n},{n}],\"sha256\":\"ab\"}}\n"
+            )
+        };
+        let com_letra = linha(
+            "17",
+            "Art. 17-O. Os proprietários pagarão a taxa. § 1º A taxa é anual.",
+            2,
+        );
+        let sem_letra = linha("17", "Art. 17. Fica instituído o cadastro: I - técnico.", 1);
+        let resto: String = (100..220).map(|n| linha(&n.to_string(), "x", n)).collect();
+        let vereditos = |linhas: &str| -> Result<Vec<Item>, Box<dyn std::error::Error>> {
+            let dir = tempfile::tempdir()?;
+            fs::create_dir_all(dir.path().join("jsonl"))?;
+            fs::write(
+                dir.path().join("jsonl/lei-6938.jsonl"),
+                format!("{linhas}{resto}"),
+            )?;
+            let acervo = Acervo::carregar(dir.path())?;
+            let texto = "art. 17, I, da Lei 6.938/1981; art. 17-O, § 1º, da Lei 6.938/1981; art. 17, § 1º, da Lei 6.938/1981; art. 18 da Lei 6.938/1981.";
+            Ok(verificar(texto, &acervo).itens)
+        };
+        // Só o 17-O, no lugar do 17: nem confirma nem nega nenhum dos dois.
+        let itens = vereditos(&com_letra)?;
+        assert_eq!(itens.len(), 4);
+        for item in &itens[..3] {
+            assert!(
+                matches!(item.veredito, Veredito::ForaDoCorpus { .. }),
+                "{item:?}"
+            );
+        }
+        assert!(matches!(itens[3].veredito, Veredito::Inexistente { .. }));
+        // Com os dois sob o mesmo número, em qualquer ordem, cada um fica no seu lugar.
+        for linhas in [
+            format!("{sem_letra}{com_letra}"),
+            format!("{com_letra}{sem_letra}"),
+        ] {
+            let itens = vereditos(&linhas)?;
+            for (item, linha) in itens.iter().zip([1, 2]) {
+                assert!(
+                    matches!(item.veredito, Veredito::Confirmada { .. }),
+                    "{item:?}"
+                );
+                assert_eq!(item.referencia.as_ref().map(|r| r.linhas.0), Some(linha));
+            }
+            assert!(matches!(itens[2].veredito, Veredito::Inexistente { .. }));
+        }
+        Ok(())
     }
 
     #[test]
