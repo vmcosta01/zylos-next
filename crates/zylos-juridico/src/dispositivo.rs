@@ -290,16 +290,42 @@ pub(crate) fn ano_da_redacao(texto: &str) -> Option<u32> {
     notas.filter_map(|c| c[1].parse().ok()).max()
 }
 
-/// O número no rótulo do começo do texto: "Art. 17-O. As pessoas" é o "17-O".
+/// O número no rótulo do começo do texto: "Art. 17-O. As pessoas" é o "17-O". Roda em cada
+/// registro ao abrir o acervo; à mão, porque com expressão regular a abertura demorava o dobro.
 pub(crate) fn rotulo_do_artigo(texto: &str) -> Option<String> {
-    static NUMERO: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        regex(r"^\P{Alphabetic}*(?i:art)\b\.?\s*(\d[\d.]*)\s*[ºo°]?\.?(-[A-Z]{1,2}\b)?")
+    let comeco: String = texto
+        .chars()
+        .take(80)
+        .filter(|c| !matches!(c, '*' | '\\'))
+        .collect();
+    let comeco = comeco.replace("&gt;", " ");
+    let rotulo = comeco.trim_start_matches(|c: char| !c.is_alphabetic());
+    let depois = rotulo
+        .get(..3)
+        .filter(|p| p.eq_ignore_ascii_case("art"))
+        .and_then(|_| rotulo.get(3..))?;
+    let numero = depois.strip_prefix('.').unwrap_or(depois).trim_start();
+    let fim = numero
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(numero.len());
+    let (numero, resto) = numero.split_at(fim);
+    if !numero.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let resto = resto.trim_start();
+    let resto = resto.strip_prefix(['º', 'o', '°']).unwrap_or(resto);
+    let resto = resto.strip_prefix('.').unwrap_or(resto);
+    let letras = resto.strip_prefix('-').map_or("", |r| {
+        let fim = r.find(|c: char| !c.is_alphanumeric()).unwrap_or(r.len());
+        &r[..fim]
     });
-    let comeco: String = texto.chars().take(200).collect();
-    let comeco = sem_marcacao(&comeco);
-    let c = NUMERO.as_ref()?.captures(&comeco)?;
-    let letra = c.get(2).map_or("", |m| m.as_str());
-    Some(format!("{}{letra}", c[1].replace('.', "")))
+    let numero = numero.replace('.', "");
+    let com_letra = matches!(letras.len(), 1 | 2) && letras.chars().all(|c| c.is_ascii_uppercase());
+    Some(if com_letra {
+        format!("{numero}-{letras}")
+    } else {
+        numero
+    })
 }
 
 fn altera_outra_lei(artigo: &str) -> bool {
@@ -971,7 +997,12 @@ mod testes {
             ("Art. 1.358-O. O condomínio", Some("1358-O")),
             ("&gt; Art. 1o A lei", Some("1")),
             ("Art. 5º - A União", Some("5")),
+            ("[Art. 22-B](L1.htm#art22b) As contribuições", Some("22-B")),
+            ("ART. 10-A.", Some("10-A")),
+            ("Art. 5º-União", Some("5")),
             ("Seção II Art. 5º Todos", None),
+            ("Artigo sem número", None),
+            ("Art", None),
             ("Todos são iguais", None),
         ] {
             assert_eq!(rotulo_do_artigo(texto).as_deref(), rotulo, "{texto}");
