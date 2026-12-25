@@ -10,7 +10,8 @@ use serde_json::{json, Value};
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinhaResumo {
     pub rotulo: String,
-    pub nota: f64,
+    /// De 0 a 100; `None` quando nada foi medido.
+    pub nota: Option<f64>,
     pub custo_usd: f64,
     pub segundos: f64,
     pub falhas: u64,
@@ -29,7 +30,7 @@ pub fn linhas_do_resumo(x: &Value) -> Vec<LinhaResumo> {
         .flatten()
         .map(|l| LinhaResumo {
             rotulo: l["rotulo"].as_str().unwrap_or_default().to_string(),
-            nota: l["nota_media"].as_f64().unwrap_or(0.0) * 100.0,
+            nota: l["nota_media"].as_f64().map(|n| n * 100.0),
             custo_usd: l["custo_usd"].as_f64().unwrap_or(0.0),
             segundos: l["segundos_medio"].as_f64().unwrap_or(0.0),
             falhas: l["falhas"].as_u64().unwrap_or(0),
@@ -40,10 +41,10 @@ pub fn linhas_do_resumo(x: &Value) -> Vec<LinhaResumo> {
             melhor: false,
         })
         .collect();
-    let max = v.iter().map(|l| l.nota).fold(f64::MIN, f64::max);
+    let max = v.iter().filter_map(|l| l.nota).fold(f64::MIN, f64::max);
     if v.len() > 1 {
         for l in &mut v {
-            l.melhor = (l.nota - max).abs() < 1e-9;
+            l.melhor = l.nota.is_some_and(|n| (n - max).abs() < 1e-9);
         }
     }
     v
@@ -228,7 +229,7 @@ pub fn PainelAvaliacoes() -> impl IntoView {
                     let linhas = linhas_do_resumo(&x).into_iter().map(|l| view! {
                         <tr class:best=l.melhor>
                             <td>{l.rotulo}</td>
-                            <td>{format!("{:.0}%", l.nota)}</td>
+                            <td>{l.nota.map_or_else(|| "—".to_string(), |n| format!("{n:.0}%"))}</td>
                             <td>{format!("US$ {:.4}", l.custo_usd)}</td>
                             <td>{format!("{:.1}s", l.segundos)}</td>
                             <td>{l.falhas}</td>
@@ -281,7 +282,7 @@ mod tests {
         assert!(l[1].melhor);
         assert_eq!((l[1].sujas, l[1].medidas.as_deref()), (2, Some("8/10")));
         assert_eq!((l[0].sujas, l[0].medidas.as_deref()), (0, None));
-        assert!((l[1].nota - 90.0).abs() < 1e-9);
+        assert!((l[1].nota.unwrap() - 90.0).abs() < 1e-9);
         assert!(linhas_do_resumo(&json!({})).is_empty());
     }
 

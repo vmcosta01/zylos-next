@@ -385,7 +385,8 @@ pub struct ResumoLado {
     pub bot: String,
     pub rotulo: String,
     pub casos: usize,
-    pub nota_media: f64,
+    /// `None` quando nenhuma tarefa deste lado foi medida.
+    pub nota_media: Option<f64>,
     /// Casos que o juiz não conseguiu julgar: ficam fora da média.
     #[serde(default)]
     pub sem_nota: usize,
@@ -437,12 +438,14 @@ pub fn resumir(
                 .filter(|x| !avaliacao::sem_nota(&x.notas))
                 .map(|x| if x.suja() { 0.0 } else { x.nota })
                 .collect();
+            let mediu = r.iter().any(|x| x.medida());
             let medidas = r.iter().filter(|x| x.medida()).map(|x| x.caso_id.as_str());
             ResumoLado {
                 bot: bot.clone(),
                 rotulo: rotulo.clone(),
                 casos: r.len(),
-                nota_media: com_nota.iter().sum::<f64>() / com_nota.len().max(1) as f64,
+                nota_media: mediu
+                    .then(|| com_nota.iter().sum::<f64>() / com_nota.len().max(1) as f64),
                 sem_nota: r.len() - com_nota.len(),
                 sujas: r.iter().filter(|x| x.suja()).count(),
                 cobertura: coorte.map(|c| c.cobertura(medidas)),
@@ -747,10 +750,10 @@ mod tests {
             None,
         );
         assert_eq!(r[0].casos, 2);
-        assert_eq!(r[0].nota_media, 0.5);
+        assert_eq!(r[0].nota_media, Some(0.5));
         assert_eq!(r[0].falhas, 1);
         assert!((r[0].custo_usd - 0.2).abs() < 1e-9);
-        assert_eq!(r[1].nota_media, 1.0);
+        assert_eq!(r[1].nota_media, Some(1.0));
     }
 
     #[test]
@@ -769,7 +772,7 @@ mod tests {
         }];
         let lados = [("a".to_string(), "A".to_string())];
         let r = resumir(&lados, &[suja, exposta], None);
-        assert_eq!((r[0].nota_media, r[0].sujas), (0.5, 1));
+        assert_eq!((r[0].nota_media, r[0].sujas), (Some(0.5), 1));
     }
 
     #[test]
@@ -798,6 +801,8 @@ mod tests {
         let c = r[0].cobertura.as_ref().unwrap();
         assert_eq!((c.declaradas, c.medidas), (3, 2));
         assert_eq!(c.faltaram, vec![a.tarefas[2].id.clone()]);
+        let nada_medido = resumir(&lados, &rodadas[2..], Some(&a));
+        assert_eq!(nada_medido[0].nota_media, None);
     }
 
     #[test]
