@@ -14,7 +14,7 @@ pub struct Fato {
     pub ate: String,
 }
 
-/// Uma fonte de `fontes/*.md`: cabeçalho + corpo já com `{{fato}}` trocado.
+/// Uma fonte de `fontes/*.txt`: cabeçalho + corpo já com `{{fato}}` trocado.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fonte {
     pub id: String,
@@ -115,7 +115,7 @@ pub const CONTAGEM: [(TipoPergunta, usize); 5] = [
 ];
 
 impl Base {
-    /// Carrega `fatos.json`, `fontes/*.md` e `perguntas.jsonl` de `dir`.
+    /// Carrega `fatos.json`, `fontes/*.txt` e `perguntas.jsonl` de `dir`.
     pub fn carregar(dir: impl AsRef<Path>) -> Result<Self, String> {
         let dir = dir.as_ref();
         let fatos = carregar_fatos(&dir.join("fatos.json"))?;
@@ -479,7 +479,7 @@ fn carregar_fontes(dir: &Path) -> Result<Vec<Fonte>, String> {
         .map(|entrada| entrada.map(|e| e.path()))
         .collect::<Result<_, _>>()
         .map_err(|e| format!("não consegui ler {}: {e}", dir.display()))?;
-    caminhos.retain(|p| p.extension().is_some_and(|ext| ext == "md"));
+    caminhos.retain(|p| p.extension().is_some_and(|ext| ext == "txt"));
     caminhos.sort();
     let mut fontes = Vec::with_capacity(caminhos.len());
     for caminho in caminhos {

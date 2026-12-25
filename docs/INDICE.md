@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1108 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1110 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,10 +10,10 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 161 | runbook 65, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
+| Operacionais | 162 | runbook 66, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
+| Plano e prova | 72 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 37 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
 | Referência (fora das famílias) | 812 | guias, README de pacote, pesquisa, histórico |
 
@@ -27,8 +27,8 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (70)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (83)
+- [Operação: runbooks](#operação-runbooks) (71)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
 - [Operação: SOAR](#operação-soar) (13)
@@ -201,6 +201,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria v2: higiene do manifesto (verificação pós-correção)](../evals/audits/higiene-manifesto-audit-v2.md) · `evals/audits/higiene-manifesto-audit-v2.md`
 - [Auditoria v3: higiene do manifesto (verificação pós-correção da v2)](../evals/audits/higiene-manifesto-audit-v3.md) · `evals/audits/higiene-manifesto-audit-v3.md`
 - [Auditoria: higiene do manifesto (commit 4e472ba)](../evals/audits/higiene-manifesto-audit.md) · `evals/audits/higiene-manifesto-audit.md`
+- [O zylos de hoje na prova do segundo cérebro (F89.1)](../evals/cerebro/RESULTADO.md) · `evals/cerebro/RESULTADO.md`
 - [Competitive Analysis: Zylos-Next vs. State-of-the-Art Agent Ecosystems](../evals/competitive-analysis-copilotkit-openmaus.md) · `evals/competitive-analysis-copilotkit-openmaus.md`
 - [Zylos-Next Competitive Analysis & Gap Report](../evals/competitive-analysis-report.md) · `evals/competitive-analysis-report.md`
 - [Exemplos do langflow](../evals/langflow/README.md) · `evals/langflow/README.md`
@@ -250,6 +251,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [POP — WASM Build Troubleshoot (Procedimento Operacional Padrão)](../runbooks/pop-wasm-build-troubleshoot.md) · `runbooks/pop-wasm-build-troubleshoot.md`
 - [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md) · `runbooks/pop-wasm-source-maps.md`
 - [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md) · `runbooks/rb-accessibility-audit.md`
+- [Runbook: prova do segundo cérebro (F89.1)](../runbooks/rb-segundo-cerebro.md) · `runbooks/rb-segundo-cerebro.md`
 - [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../runbooks/rb-sentinel-threshold-tuning.md) · `runbooks/rb-sentinel-threshold-tuning.md`
 - [RB-012: WebRTC Relay — Diagnóstico e Monitoramento](../runbooks/rb-webrtc-relay.md) · `runbooks/rb-webrtc-relay.md`
 - [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md) · `runbooks/rb-zylos-approval.md`
