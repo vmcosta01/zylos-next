@@ -6,6 +6,7 @@ ambiente apps/zylos-cli/src/aprovacoes.rs
 ambiente apps/zylos-cli/src/audiencia.rs
 ambiente apps/zylos-cli/src/autoinicio.rs
 pasta apps/zylos-cli/src/autoinicio.rs
+ambiente apps/zylos-cli/src/clonar.rs
 ambiente apps/zylos-cli/src/decisor.rs
 ambiente apps/zylos-cli/src/desinstalar.rs
 pasta apps/zylos-cli/src/desinstalar.rs
