@@ -1891,7 +1891,11 @@ impl Controle {
         pode()?;
         self.conferir_janela_vista(&p.execucao, &foco, None)?;
         let antes = m.tela().ok();
-        let da_pessoa = DevolverArea::guardar(m).map_err(Recusa::negada)?;
+        let da_pessoa = DevolverArea::guardar(m).map_err(|e| {
+            Recusa::negada(format!(
+                "{e}; para escrever assim mesmo, use computador.digitar"
+            ))
+        })?;
         m.area_escrever(texto).map_err(Recusa::falhou)?;
         self.conferir_ao_vivo(p, &foco, None, prazo)?;
         // De novo: o foco pode ter ido para um campo de senha da mesma janela.
@@ -2987,6 +2991,11 @@ mod tests {
                     .await
                     .unwrap_err();
                 assert!(e.negada, "{acao}: {e:?}");
+                assert_eq!(
+                    e.erro.contains("computador.digitar"),
+                    imagem && acao == "colar",
+                    "{e:?}"
+                );
             }
             assert_eq!(m.area_numero(), 0, "a área não pode mudar");
             assert!(m.feitos.lock().unwrap().is_empty());
