@@ -120,6 +120,9 @@ pub async fn atualizar(
 
     let caminho_do_indice = pasta.join("indice.json");
     let mut indice: Indice = ler_json(&caminho_do_indice)?.unwrap_or_default();
+    if reler_sem_paginas(&pasta, &mut indice).await? {
+        gravar_json(&caminho_do_indice, &indice)?;
+    }
     let mut novidades = Novidades::default();
     let mut fila = Vec::new();
     for d in &processo.documentos {
@@ -211,10 +214,7 @@ async fn guardar(
     let caminho = pasta.join(&arquivo);
     gravar(&caminho, &conteudo)?;
     let paginas = match extensao {
-        // PDF que o pdftotext não lê entra sem texto, e o índice mostra isso.
-        "pdf" => tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
-            .await?
-            .unwrap_or_default(),
+        "pdf" => paginas_do_pdf(caminho).await?,
         "html" => vec![super::html::texto(&String::from_utf8_lossy(&conteudo))],
         "txt" => vec![String::from_utf8_lossy(&conteudo).into_owned()],
         _ => Vec::new(),
@@ -227,11 +227,44 @@ async fn guardar(
         arquivo,
         sha256,
         paginas: paginas.len(),
-        sem_texto: paginas.iter().filter(|p| p.trim().is_empty()).count(),
+        sem_texto: sem_texto(&paginas),
         paginado,
         iguais: Vec::new(),
     });
     Ok(Guardou::Novo)
+}
+
+/// PDF que o pdftotext não lê fica sem página nenhuma, e o índice mostra isso.
+async fn paginas_do_pdf(caminho: PathBuf) -> Result<Vec<String>> {
+    Ok(
+        tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
+            .await?
+            .unwrap_or_default(),
+    )
+}
+
+/// Tenta de novo, do arquivo guardado, o PDF que ficou sem página (o pdftotext podia não estar
+/// instalado). Diz se algum mudou.
+async fn reler_sem_paginas(pasta: &Path, indice: &mut Indice) -> Result<bool> {
+    let mut mudou = false;
+    for e in &mut indice.entradas {
+        if !e.paginado || e.paginas > 0 {
+            continue;
+        }
+        let paginas = paginas_do_pdf(pasta.join(&e.arquivo)).await?;
+        if paginas.is_empty() {
+            continue;
+        }
+        gravar_json(&pasta.join(format!("{}.paginas.json", e.id)), &paginas)?;
+        e.paginas = paginas.len();
+        e.sem_texto = sem_texto(&paginas);
+        mudou = true;
+    }
+    Ok(mudou)
+}
+
+fn sem_texto(paginas: &[String]) -> usize {
+    paginas.iter().filter(|p| p.trim().is_empty()).count()
 }
 
 pub fn guardado(estado: &Estado, numero20: &str) -> Result<Vec<Guardado>> {

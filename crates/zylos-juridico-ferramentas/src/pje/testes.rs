@@ -160,6 +160,37 @@ async fn consultar_de_novo_so_traz_o_documento_novo_com_a_pagina_certa() {
         t.contains("1g-1001 | Petição inicial | 2026-03-05 | 3 página(s) | 0 sem texto"),
         "{t}"
     );
+    assert!(t.contains("mesmo conteúdo: 1003"), "{t}");
+}
+
+/// O pdftotext podia não estar instalado na primeira leitura.
+#[tokio::test]
+async fn pdf_que_ficou_sem_paginas_e_relido_do_disco() {
+    let lista = doc("1001", "Petição", None);
+    let b = bancada(vec![
+        resposta(PUBLICO, &lista),
+        resposta(
+            PUBLICO,
+            &doc("1001", "Petição", Some(&pdf(&["a multa contratual"]))),
+        ),
+        resposta(PUBLICO, &lista),
+    ])
+    .await;
+    b.ler().await.unwrap();
+    let numero = numero20(&conferir_numero(NUMERO).unwrap());
+    let pasta = b.estado().pasta_do_processo(&numero).join("1g");
+    let indice = pasta.join("indice.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&indice).unwrap()).unwrap();
+    v["entradas"][0]["paginas"] = json!(0);
+    std::fs::write(&indice, v.to_string()).unwrap();
+    std::fs::write(pasta.join("1001.paginas.json"), "[]").unwrap();
+    assert!(b.autos(Some("multa")).unwrap().contains("ATENÇÃO: 1"));
+
+    b.ler().await.unwrap();
+    let t = b.autos(Some("multa")).unwrap();
+    assert!(t.contains("documento 1g-1001 (Petição), página 1"), "{t}");
+    assert!(!t.contains("ATENÇÃO"), "{t}");
+    assert_eq!(b.tribunal.pedidos().len(), 3);
 }
 
 #[tokio::test]

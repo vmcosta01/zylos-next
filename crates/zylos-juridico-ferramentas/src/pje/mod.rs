@@ -172,8 +172,13 @@ pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Re
             }
         } else {
             for e in &g.entradas {
+                let iguais = if e.iguais.is_empty() {
+                    String::new()
+                } else {
+                    format!(" | mesmo conteúdo: {}", e.iguais.join(", "))
+                };
                 texto.push_str(&format!(
-                    "{}g-{} | {} | {} | {} página(s) | {} sem texto\n",
+                    "{}g-{} | {} | {} | {} página(s) | {} sem texto{iguais}\n",
                     g.grau,
                     e.id,
                     e.descricao.as_deref().unwrap_or("sem descrição"),

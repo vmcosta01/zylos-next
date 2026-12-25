@@ -509,20 +509,16 @@ fn ler_documento(nos: &[No], indice: usize, anexos: &[Anexo]) -> Option<Document
         conteudo: None,
     };
     if let Some(conteudo_no) = primeiro(nos, indice, "conteudo") {
-        if let Some(include) = primeiro(nos, conteudo_no, "Include") {
-            if let Some(href) = atributo(&nos[include], "href") {
-                if let Some(cid) = href.strip_prefix("cid:") {
-                    let cid = decodificar_cid(cid);
-                    documento.conteudo = anexos
-                        .iter()
-                        .find(|(id, _)| *id == cid)
-                        .map(|(_, bytes)| bytes.clone());
-                }
-            }
+        let conteudo = if let Some(include) = primeiro(nos, conteudo_no, "Include") {
+            atributo(&nos[include], "href")
+                .and_then(|href| href.strip_prefix("cid:"))
+                .map(decodificar_cid)
+                .and_then(|cid| anexos.iter().find(|(id, _)| *id == cid))
+                .map(|(_, bytes)| bytes.clone())
         } else {
-            documento.conteudo =
-                de_base64(nos[conteudo_no].texto.as_bytes()).filter(|c| !c.is_empty());
-        }
+            de_base64(nos[conteudo_no].texto.as_bytes())
+        };
+        documento.conteudo = conteudo.filter(|c| !c.is_empty());
     }
     Some(documento)
 }
@@ -584,16 +580,18 @@ fn ler_movimentos(nos: &[No], indice: usize) -> Vec<Movimento> {
 }
 
 fn ler_documentos(nos: &[No], indice: usize, anexos: &[Anexo]) -> Vec<Documento> {
-    let mut documentos = Vec::new();
+    let mut documentos: Vec<Documento> = Vec::new();
     for documento in filhos(nos, indice, "documento") {
-        if let Some(lerido) = ler_documento(nos, documento, anexos) {
-            documentos.push(lerido);
-        }
-        for vinculado in filhos(nos, documento, "documentoVinculado") {
-            if let Some(lerido) = ler_documento(nos, vinculado, anexos) {
-                if !documentos.iter().any(|d| d.id == lerido.id) {
-                    documentos.push(lerido);
-                }
+        let vinculados = filhos(nos, documento, "documentoVinculado");
+        for no in std::iter::once(documento).chain(vinculados) {
+            let Some(lido) = ler_documento(nos, no, anexos) else {
+                continue;
+            };
+            // O mesmo id pode vir duas vezes, e só uma delas com o conteúdo.
+            match documentos.iter_mut().find(|d| d.id == lido.id) {
+                Some(d) if d.conteudo.is_none() => d.conteudo = lido.conteudo,
+                Some(_) => {}
+                None => documentos.push(lido),
             }
         }
     }
@@ -792,6 +790,19 @@ mod testes {
                 "{modo}"
             );
         }
+    }
+
+    #[test]
+    fn id_repetido_vira_um_documento_e_anexo_vazio_nao_e_conteudo() {
+        let xml = r#"<e:Envelope xmlns:e="x"><e:Body><consultarProcessoResposta><sucesso>true</sucesso><processo><dadosBasicos numero="1"/><documento idDocumento="1"/><documento idDocumento="1"><conteudo>YWJj</conteudo></documento><documento idDocumento="2"><conteudo><Include href="cid:v"/></conteudo></documento></processo></consultarProcessoResposta></e:Body></e:Envelope>"#;
+        let corpo = format!("--f\r\n\r\n{xml}\r\n--f\r\nContent-ID: <v>\r\n\r\n\r\n--f--\r\n");
+        let p = ler_resposta(corpo.as_bytes(), "multipart/related; boundary=f", &[]).unwrap();
+        let lidos: Vec<_> = p
+            .documentos
+            .iter()
+            .map(|d| (d.id.as_str(), d.conteudo.as_deref()))
+            .collect();
+        assert_eq!(lidos, [("1", Some(b"abc".as_slice())), ("2", None)]);
     }
 
     #[test]

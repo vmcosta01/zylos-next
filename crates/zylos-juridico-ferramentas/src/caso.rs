@@ -56,7 +56,8 @@ impl Ferramenta for Autos {
  })
     }
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        if let Some(numero) = argumentos.get("processo").and_then(Value::as_str) {
+        if argumentos.get("processo").is_some_and(|p| !p.is_null()) {
+            let numero = texto(&argumentos, "processo")?;
             if argumentos.get("arquivo").is_some() {
                 return Err(ErroFerramenta::ArgumentosInvalidos(
                     "informe só um: arquivo ou processo".into(),
@@ -65,7 +66,10 @@ impl Ferramenta for Autos {
             let casa = self.casa.clone();
             let tenant = crate::pje::tenant(ctx);
             let numero = numero.to_string();
-            let trecho = argumentos["achar"].as_str().map(str::to_string);
+            let trecho = match argumentos.get("achar") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(texto(&argumentos, "achar")?.to_string()),
+            };
             let saida = tokio::task::spawn_blocking(move || {
                 crate::pje::autos(&casa, &tenant, &numero, trecho.as_deref())
             })

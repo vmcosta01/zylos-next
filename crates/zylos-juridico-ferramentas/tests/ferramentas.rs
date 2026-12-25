@@ -191,4 +191,12 @@ async fn pje_sem_cofre_e_autos_sem_leitura_dizem_o_que_falta() {
     .await
     .unwrap_err();
     assert!(e.contains("só um"), "{e}");
+    // Tipo errado é recusado, e não vira a lista de peças.
+    for (campo, a) in [
+        ("processo", json!({ "processo": 1 })),
+        ("achar", json!({ "processo": numero, "achar": 1 })),
+    ] {
+        let e = chamar(&r, &ctx, "juridico.autos", a).await.unwrap_err();
+        assert!(e.contains(campo), "{e}");
+    }
 }
