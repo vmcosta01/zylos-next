@@ -307,7 +307,7 @@ fn abrir(raiz: &Path, tamanho: u64, pasta: &str, nome: &str) -> Result<String, F
     };
     // A ficha vem antes: uma queda aqui deixa um envio que vence, nunca uma parte sem dono.
     lugar.gravar(&envio)?;
-    std::fs::File::create_new(lugar.parte())?;
+    std::fs::File::create_new(lugar.parte()).inspect_err(|_| lugar.apagar())?;
     if tamanho == 0 {
         lugar.publicar(&mut envio)?;
     }
