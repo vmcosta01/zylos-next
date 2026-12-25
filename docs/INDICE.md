@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1102 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1109 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -13,7 +13,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Operacionais | 161 | runbook 65, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 43, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 72 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 37 |
+| Plano e prova | 79 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 44 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
 | Referência (fora das famílias) | 805 | guias, README de pacote, pesquisa, histórico |
 
@@ -27,7 +27,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (14)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (82)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (89)
 - [Operação: runbooks](#operação-runbooks) (70)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (46)
@@ -171,13 +171,20 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria da proposta "Como o CÓRTEX auditava e orquestrava" (v1)](../evals/audits/cortex-orquestracao-audit.md) · `evals/audits/cortex-orquestracao-audit.md`
 - [Auditoria 2: verificação pós-correção (índice, links e skills)](../evals/audits/docs-indice-audit-v2.md) · `evals/audits/docs-indice-audit-v2.md`
 - [Auditoria 1: índice, checagem de links e skills documentais](../evals/audits/docs-indice-audit.md) · `evals/audits/docs-indice-audit.md`
+- [Auditoria isolada da F13 "Fundação contínua"](../evals/audits/f13-audit.md) · `evals/audits/f13-audit.md`
+- [Auditoria isolada da F14 "Governança no laço"](../evals/audits/f14-audit.md) · `evals/audits/f14-audit.md`
+- [Auditoria isolada da F15 "Aprovações"](../evals/audits/f15-audit.md) · `evals/audits/f15-audit.md`
+- [Auditoria isolada da F16 "Isolamento por tenant"](../evals/audits/f16-audit.md) · `evals/audits/f16-audit.md`
 - [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
+- [Auditoria isolada da F18 "Estado persistente"](../evals/audits/f18-audit.md) · `evals/audits/f18-audit.md`
 - [Auditoria isolada da F21 (SOAR real de ponta a ponta), segunda rodada](../evals/audits/f21-audit-v2.md) · `evals/audits/f21-audit-v2.md`
 - [Auditoria F21 v3 (juiz isolado, sem ter escrito o código)](../evals/audits/f21-audit-v3.md) · `evals/audits/f21-audit-v3.md`
 - [Auditoria adversarial da F21 (SOAR real de ponta a ponta)](../evals/audits/f21-audit.md) · `evals/audits/f21-audit.md`
 - [Auditoria adversarial — F22 Memória semântica local (ONNX)](../evals/audits/f22-audit.md) · `evals/audits/f22-audit.md`
 - [Auditoria F23 "Cockpit sem casca", segunda auditoria independente (v2)](../evals/audits/f23-audit-v2.md) · `evals/audits/f23-audit-v2.md`
 - [Auditoria F23 "Cockpit sem casca" (juiz independente)](../evals/audits/f23-audit.md) · `evals/audits/f23-audit.md`
+- [Auditoria isolada da F28 "Provedores e integrações"](../evals/audits/f28-audit.md) · `evals/audits/f28-audit.md`
+- [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
 - [Auditoria Adversarial v3 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v3-minimax.md) · `evals/audits/fase0-fase1-audit-v3-minimax.md`
