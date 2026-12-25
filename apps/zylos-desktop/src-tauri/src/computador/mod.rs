@@ -1089,8 +1089,15 @@ impl Controle {
     fn ponto_da_imagem(&self, v: &Value) -> Result<(i32, i32, String), Recusa> {
         let x = v["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
         let y = v["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
-        let (largura, origem) = self.maquina.geometria().map_err(Recusa::falhou)?;
-        let (tx, ty) = regras::ponto_na_tela(x, y, largura, origem);
+        let (tamanho, origem) = self.maquina.geometria().map_err(Recusa::falhou)?;
+        // O preenchimento preto fica fora da imagem útil.
+        let (w, h) = regras::tamanho_da_imagem(tamanho.0, tamanho.1);
+        if x >= w || y >= h {
+            return Err(Recusa::invalida(format!(
+                "ponto ({x},{y}) fora da imagem, que tem {w}x{h}"
+            )));
+        }
+        let (tx, ty) = regras::ponto_na_tela(x, y, tamanho, origem);
         Ok((tx, ty, format!("({x},{y})")))
     }
 
@@ -1133,6 +1140,36 @@ impl Controle {
         let mut js = self.maquina.janelas()?;
         js.retain(|j| !(j.pid == self.meu_pid && j.titulo == alvo::TITULO));
         Ok(js)
+    }
+
+    /// A janela em foco e as donas dela: com um "Localizar" em foco, o que a busca achou está
+    /// na página atrás. Só entra dona do mesmo processo, à mostra e liberada para o bot; na
+    /// primeira que não passa, para (198).
+    fn com_as_donas(
+        &self,
+        foco: &Janela,
+        js: &[Janela],
+        regras: &ControleComputador,
+        bot: &str,
+    ) -> Vec<Janela> {
+        let mut alvos = vec![foco.clone()];
+        let mut atual = foco.clone();
+        for _ in 0..4 {
+            let Some(id) = atual.dono else { break };
+            let Some(dona) = js.iter().find(|j| j.id == id) else {
+                break;
+            };
+            if dona.pid != foco.pid
+                || dona.minimizada
+                || alvos.iter().any(|a| a.id == dona.id)
+                || regras.alvo(bot, dona, self.meu_pid).is_err()
+            {
+                break;
+            }
+            alvos.push(dona.clone());
+            atual = dona.clone();
+        }
+        alvos
     }
 
     /// As janelas que aparecem na captura. A barra do zylos some dela (`content_protected`,
@@ -1272,7 +1309,8 @@ impl Controle {
                     ));
                 }
                 let mut imagem = tela.imagem;
-                recorte::so_a_janela(&mut imagem, tela.origem, &foco, &js_captura)
+                let alvos = self.com_as_donas(&foco, &js, regras, &p.bot);
+                recorte::so_a_janela(&mut imagem, tela.origem, &alvos, &js_captura)
                     .map_err(|e| Recusa::falhou(format!("print não enviado: {e}")))?;
                 let regiao = a
                     .get("regiao")
@@ -1861,8 +1899,9 @@ impl Controle {
                 let parado =
                     recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default());
                 let js_captura = self.na_captura(&js, &regras, &p.bot);
+                let alvos = self.com_as_donas(alvo, &js, &regras, &p.bot);
                 let recortada = parado
-                    && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js_captura)
+                    && recorte::so_a_janela(&mut tela.imagem, tela.origem, &alvos, &js_captura)
                         .is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
                     let n = self.marcar_visto(&p.execucao, h, &js);
@@ -1967,21 +2006,34 @@ fn impressao(img: &image::RgbaImage) -> u64 {
     h
 }
 
-/// A imagem que o modelo vê: encolhida para [`regras::LARGURA_MAXIMA`], em PNG.
+/// A imagem que o modelo vê: encolhida pela escala de [`regras::escala`] e completada
+/// com preto opaco até múltiplos de 28, só embaixo e à direita. Devolve a largura e a
+/// altura SEM a parte completada: são as que o texto diz ao modelo e as que
+/// `Regiao::escala` usa.
 fn png_da_tela(img: &image::RgbaImage) -> Result<(Vec<u8>, u32, u32), Recusa> {
-    let e = regras::escala(img.width());
-    let img = if e < 1.0 {
-        let w = (img.width() as f64 * e).round() as u32;
-        let h = (img.height() as f64 * e).round() as u32;
+    let (w, h) = regras::tamanho_da_imagem(img.width(), img.height());
+    let img = if (w, h) != img.dimensions() {
         image::imageops::resize(img, w, h, image::imageops::FilterType::Triangle)
     } else {
         img.clone()
     };
+    // Completa só embaixo e à direita, sem mudar a escala nem a origem.
+    let (cw, ch) = (
+        w.div_ceil(regras::BLOCO) * regras::BLOCO,
+        h.div_ceil(regras::BLOCO) * regras::BLOCO,
+    );
+    let img = if (cw, ch) != (w, h) {
+        let mut completa = image::RgbaImage::from_pixel(cw, ch, image::Rgba([0, 0, 0, 255]));
+        image::imageops::replace(&mut completa, &img, 0, 0);
+        completa
+    } else {
+        img
+    };
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(img.clone())
+    image::DynamicImage::ImageRgba8(img)
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .map_err(|e| Recusa::falhou(format!("PNG: {e}")))?;
-    Ok((png, img.width(), img.height()))
+    Ok((png, w, h))
 }
 
 /// Sobe o servidor em `127.0.0.1` (porta livre). Devolve a URL para o gateway.
@@ -2290,7 +2342,7 @@ pub mod alvo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maquina::Tela;
+    use maquina::{Geometria, Tela};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -2330,6 +2382,7 @@ mod tests {
             let por_cima = self.por_cima.load(Ordering::SeqCst);
             let mut js = vec![
                 Janela {
+                    dono: None,
                     id: 1,
                     pid: 50,
                     app: "notepad".into(),
@@ -2345,6 +2398,7 @@ mod tests {
                     z: 2,
                 },
                 Janela {
+                    dono: None,
                     id: 2,
                     pid: 51,
                     app: "chrome".into(),
@@ -2392,8 +2446,8 @@ mod tests {
                 origem: (0, 0),
             })
         }
-        fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
-            Ok((1600, (0, 0)))
+        fn geometria(&self) -> Result<Geometria, String> {
+            Ok(((1600, 600), (0, 0)))
         }
         fn clicar(&self, x: i32, y: i32, _b: Botao, _d: bool) -> Result<(), FalhaEntrada> {
             self.feitos.lock().unwrap().push(format!("clicar {x},{y}"));
@@ -3047,8 +3101,8 @@ mod tests {
         let png = base64::engine::general_purpose::STANDARD
             .decode(v["imagem_png"].as_str().unwrap())
             .unwrap();
-        // A tela de 1600 chega ao modelo com 1568: 196 da imagem são 200 da tela.
-        assert_eq!(image::load_from_memory(&png).unwrap().width(), 200);
+        // A tela de 1600 chega ao modelo com 1568: 196 da imagem são 200 da tela (e 24 de preto).
+        assert_eq!(image::load_from_memory(&png).unwrap().width(), 224);
         assert_eq!(v["dados"]["recorte"]["escala"], json!(0.98));
     }
 
@@ -3196,6 +3250,33 @@ mod tests {
     }
 
     #[test]
+    fn dona_de_outro_pid_ou_com_titulo_bloqueado_nao_entra() {
+        let (c, m, _, _d) = montar(false, true);
+        let regras = (c.regras)();
+        let mut foco = m
+            .janelas()
+            .unwrap()
+            .into_iter()
+            .find(|j| j.id == 1)
+            .unwrap();
+        foco.dono = Some(2);
+        let mut dona = foco.clone();
+        dona.id = 2;
+        dona.dono = None;
+        dona.z = 1;
+        let mut outra = dona.clone();
+        outra.pid = 99;
+        let mut bloqueada = dona.clone();
+        bloqueada.titulo = "Senhas".into();
+        let alvos = c.com_as_donas(&foco, &[dona.clone()], &regras, "escritor");
+        assert_eq!(alvos.iter().map(|j| j.id).collect::<Vec<_>>(), [1, 2]);
+        let alvos = c.com_as_donas(&foco, &[outra], &regras, "escritor");
+        assert_eq!(alvos.iter().map(|j| j.id).collect::<Vec<_>>(), [1]);
+        let alvos = c.com_as_donas(&foco, &[bloqueada], &regras, "escritor");
+        assert_eq!(alvos.iter().map(|j| j.id).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
     fn janela_que_atravessa_so_mancha_se_nao_for_liberada() {
         let (c, m, _, _d) = montar(false, true);
         let regras = (c.regras)();
@@ -3245,7 +3326,7 @@ mod tests {
             let branco = image::Rgba([255, 255, 255, 255]);
             let mut img = image::RgbaImage::from_pixel(1600, 600, branco);
             let js = sem_barra(&[alvo.clone(), outra], 7);
-            recorte::so_a_janela(&mut img, (0, 0), &alvo, &js).unwrap();
+            recorte::so_a_janela(&mut img, (0, 0), std::slice::from_ref(&alvo), &js).unwrap();
             *img.get_pixel(alvo.x as u32 + 5, alvo.y as u32 + 5) != branco
         };
         assert!(!pinta(por_cima(barra::TITULO)));
@@ -3273,6 +3354,25 @@ mod tests {
         assert_eq!(
             img.get_pixel(img.width() - 1, img.height() - 1).0,
             [0, 0, 0, 255]
+        );
+    }
+
+    #[test]
+    fn png_da_tela_completa_com_preto_ate_multiplo_de_28() {
+        let img = image::RgbaImage::from_pixel(1920, 1080, image::Rgba([255, 255, 255, 255]));
+        let (png, w, h) = png_da_tela(&img).unwrap();
+        assert_eq!((w, h), (1456, 819));
+        let decodificada = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!(decodificada.width() % 28, 0);
+        assert_eq!(decodificada.height() % 28, 0);
+        // A parte completada é preta opaca; a imagem útil segue branca.
+        assert_eq!(
+            decodificada.get_pixel(1455, 819),
+            &image::Rgba([0, 0, 0, 255])
+        );
+        assert_eq!(
+            decodificada.get_pixel(1455, 818),
+            &image::Rgba([255, 255, 255, 255])
         );
     }
 

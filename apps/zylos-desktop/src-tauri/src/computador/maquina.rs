@@ -46,11 +46,14 @@ pub fn compor(partes: Vec<((i32, i32), image::RgbaImage)>) -> Option<Tela> {
     })
 }
 
+/// Tamanho (largura, altura) e origem da área de trabalho inteira.
+pub type Geometria = ((u32, u32), (i32, i32));
+
 pub trait Maquina: Send + Sync {
     fn janelas(&self) -> Result<Vec<Janela>, String>;
     fn tela(&self) -> Result<Tela, String>;
-    /// Largura e origem da área de trabalho inteira, sem capturar.
-    fn geometria(&self) -> Result<(u32, (i32, i32)), String>;
+    /// Largura, altura e origem da área de trabalho inteira, sem capturar.
+    fn geometria(&self) -> Result<Geometria, String>;
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), FalhaEntrada>;
     fn rolar(&self, x: i32, y: i32, vertical: i32, horizontal: i32) -> Result<(), FalhaEntrada>;
     fn arrastar(
@@ -203,6 +206,16 @@ fn atravessa(w: &xcap::Window) -> bool {
     }
 }
 
+fn dono(w: &xcap::Window) -> Option<u32> {
+    #[cfg(windows)]
+    return w.id().ok().and_then(sistema::dono);
+    #[cfg(not(windows))]
+    {
+        let _ = w;
+        None
+    }
+}
+
 /// A implementação de verdade.
 ///
 /// O `Enigo` é aberto a cada ação: no macOS ele não é `Send` (guarda um `CGEventSource`) e
@@ -243,6 +256,7 @@ impl Maquina for Real {
                     foco: w.is_focused().unwrap_or(false),
                     minimizada: w.is_minimized().unwrap_or(false),
                     atravessa: atravessa(w),
+                    dono: dono(w),
                     z: w.z().unwrap_or(0),
                 })
             })
@@ -263,21 +277,27 @@ impl Maquina for Real {
         compor(partes).ok_or_else(|| falha.unwrap_or_else(|| "nenhuma tela encontrada".to_string()))
     }
 
-    fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
+    fn geometria(&self) -> Result<Geometria, String> {
         let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
         let mut min: Option<(i32, i32)> = None;
         let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
         for m in &ms {
             let (x, y) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
             let w = m.width().map_err(|e| e.to_string())? as i32;
+            let h = m.height().map_err(|e| e.to_string())? as i32;
             min = Some(match min {
                 Some((a, b)) => (a.min(x), b.min(y)),
                 None => (x, y),
             });
             max_x = max_x.max(x + w);
+            max_y = max_y.max(y + h);
         }
         let (min_x, min_y) = min.ok_or_else(|| "nenhuma tela encontrada".to_string())?;
-        Ok(((max_x - min_x).max(0) as u32, (min_x, min_y)))
+        Ok((
+            ((max_x - min_x).max(0) as u32, (max_y - min_y).max(0) as u32),
+            (min_x, min_y),
+        ))
     }
 
     fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), FalhaEntrada> {
@@ -447,15 +467,15 @@ impl Maquina for Real {
     reason = "API Win32 de janelas e teclado por FFI; cada bloco tem SAFETY"
 )]
 mod sistema {
-    use super::super::regras::normalizar;
+    use super::super::regras::{id_da_loja, normalizar};
     use super::{FalhaEntrada, Janela};
     use std::path::PathBuf;
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
-        GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, SW_MINIMIZE, SW_RESTORE, WS_EX_LAYERED,
-        WS_EX_TRANSPARENT,
+        BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongW,
+        GetWindowTextW, GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow,
+        SwitchToThisWindow, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, SW_MINIMIZE,
+        SW_RESTORE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
 
     /// `ES_PASSWORD` dos controles de edição do Win32.
@@ -468,6 +488,14 @@ mod sistema {
         // SAFETY: só lê o estilo; com um HWND velho devolve 0.
         let estilo = unsafe { GetWindowLongW(id as usize as HWND, GWL_EXSTYLE) } as u32;
         estilo & os_dois == os_dois
+    }
+
+    /// A janela dona, se houver: a página de onde saiu um "Localizar" ou um
+    /// "Salvar como". Nulo quando não tem dona.
+    pub fn dono(id: u32) -> Option<u32> {
+        // SAFETY: só lê o dono; com um HWND velho devolve nulo.
+        let dono = unsafe { GetWindow(id as usize as HWND, GW_OWNER) };
+        (!dono.is_null()).then_some(dono as usize as u32)
     }
 
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -714,10 +742,73 @@ mod sistema {
             .find(|p| p.is_file())
             .or_else(|| registrado(programa))
             .or_else(|| no_menu_iniciar(programa))
+            .or_else(|| na_lista_de_apps(programa))
     }
 
     pub fn instalado(programa: &str) -> bool {
         achar(programa).is_some()
+    }
+
+    /// O aplicativo da Loja que a pessoa vê com este nome (a Calculadora não tem .exe nem
+    /// atalho .lnk), como `shell:AppsFolder\{id}`. Só ids com `!`: os programas comuns têm
+    /// outros caminhos.
+    fn na_lista_de_apps(programa: &str) -> Option<PathBuf> {
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let programa = programa.to_string();
+        std::thread::spawn(move || {
+            // SAFETY: thread própria; `buscar_na_lista` solta os objetos COM antes de voltar.
+            let iniciou = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+            let achado = buscar_na_lista(&programa);
+            if iniciou {
+                // SAFETY: par do CoInitializeEx que deu certo nesta thread.
+                unsafe { CoUninitialize() };
+            }
+            let _ = tx.send(achado);
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .ok()
+            .flatten()
+    }
+
+    fn buscar_na_lista(programa: &str) -> Option<PathBuf> {
+        use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+        use windows::Win32::UI::Shell::{
+            BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, SHGetKnownFolderItem,
+            KF_FLAG_DEFAULT, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+        };
+        let nome = |item: &IShellItem, qual: SIGDN| {
+            // SAFETY: o texto é do shell, terminado em zero, e liberado uma vez só.
+            unsafe {
+                let p = item.GetDisplayName(qual).ok()?;
+                let texto = p.to_string().ok();
+                CoTaskMemFree(Some(p.0 as *const _));
+                texto
+            }
+        };
+        // SAFETY: os argumentos são constantes do Windows; as interfaces se soltam sozinhas.
+        let lista: IEnumShellItems = unsafe {
+            let pasta: IShellItem =
+                SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None).ok()?;
+            pasta
+                .BindToHandler(None::<&IBindCtx>, &BHID_EnumItems)
+                .ok()?
+        };
+        loop {
+            let mut item = [None];
+            // SAFETY: a fatia tem lugar para um item, o que se pede.
+            unsafe { lista.Next(&mut item, None) }.ok()?;
+            // No fim da lista não vem erro, vem vazio.
+            let item = item[0].take()?;
+            if nome(&item, SIGDN_NORMALDISPLAY).is_none_or(|n| normalizar(&n) != programa) {
+                continue;
+            }
+            if let Some(id) = nome(&item, SIGDN_PARENTRELATIVEPARSING).filter(|id| id_da_loja(id)) {
+                return Some(PathBuf::from(format!(r"shell:AppsFolder\{id}")));
+            }
+        }
     }
 
     pub fn abrir(programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {

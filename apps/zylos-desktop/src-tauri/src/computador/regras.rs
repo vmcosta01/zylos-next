@@ -197,6 +197,8 @@ pub struct Janela {
     pub minimizada: bool,
     /// Os cliques passam para a janela de baixo.
     pub atravessa: bool,
+    /// Janela dona desta (a página de onde saiu um "Localizar").
+    pub dono: Option<u32>,
     /// Maior = mais na frente.
     pub z: i32,
 }
@@ -222,6 +224,12 @@ impl Janela {
 }
 
 /// Minúsculas, sem acento e sem `.exe`.
+/// Id de aplicativo da Loja (`Familia_abc!App`) que pode virar `shell:AppsFolder\id`.
+#[cfg(any(windows, test))]
+pub fn id_da_loja(id: &str) -> bool {
+    id.contains('!') && !id.contains(['\\', '/', '"']) && !id.contains(char::is_control)
+}
+
 pub fn normalizar(s: &str) -> String {
     let t: String = s
         .trim()
@@ -450,21 +458,53 @@ pub fn mudanca_na_tela(antes: &image::RgbaImage, depois: &image::RgbaImage) -> f
     f64::from(mudados) / f64::from(pontos)
 }
 
-/// Escala da imagem que o modelo vê: telas largas encolhem para no máximo 1568 px de largura
-/// (o tamanho que os modelos de visão aproveitam). A mesma conta volta as coordenadas.
-pub const LARGURA_MAXIMA: u32 = 1568;
+/// Lado máximo da imagem que o modelo vê, em px.
+pub const LADO_MAXIMO: u32 = 1568;
+/// Bloco de 28×28 px: a imagem é contada em blocos, não em px.
+pub const BLOCO: u32 = 28;
+/// Máximo de blocos que o modelo aceita na imagem inteira.
+pub const BLOCOS_MAXIMOS: u32 = 1568;
 
-pub fn escala(largura_tela: u32) -> f64 {
-    if largura_tela > LARGURA_MAXIMA {
-        LARGURA_MAXIMA as f64 / largura_tela as f64
-    } else {
-        1.0
+/// Escala da imagem que o modelo vê: encolhe até caber no lado máximo e nos blocos
+/// máximos. A mesma conta volta as coordenadas.
+pub fn escala(largura: u32, altura: u32) -> f64 {
+    if largura == 0 || altura == 0 || cabe(largura, altura) {
+        return 1.0;
     }
+    // Maior largura inteira que cabe, mantendo a proporção; a altura é arredondada
+    // na mesma proporção, no mínimo 1.
+    let mut lo = 1u32;
+    let mut hi = largura;
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let h = ((altura as f64 * mid as f64 / largura as f64).round() as u32).max(1);
+        if cabe(mid, h) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo as f64 / largura as f64
+}
+
+/// O tamanho com que a tela chega ao modelo, sem o preenchimento preto.
+pub fn tamanho_da_imagem(largura: u32, altura: u32) -> (u32, u32) {
+    let e = escala(largura, altura);
+    let lado = |n: u32| (n as f64 * e).round() as u32;
+    (lado(largura), lado(altura))
+}
+
+/// Cabe = cada lado arredondado para cima a múltiplos de 28 não passa do lado máximo,
+/// e o total de blocos não passa do máximo.
+fn cabe(largura: u32, altura: u32) -> bool {
+    let blocos = |n: u32| n.div_ceil(BLOCO);
+    let (bl, ba) = (blocos(largura), blocos(altura));
+    bl * BLOCO <= LADO_MAXIMO && ba * BLOCO <= LADO_MAXIMO && bl * ba <= BLOCOS_MAXIMOS
 }
 
 /// Ponto da imagem → ponto da tela (somando a origem do monitor).
-pub fn ponto_na_tela(x: u32, y: u32, largura_tela: u32, origem: (i32, i32)) -> (i32, i32) {
-    let e = escala(largura_tela);
+pub fn ponto_na_tela(x: u32, y: u32, tamanho: (u32, u32), origem: (i32, i32)) -> (i32, i32) {
+    let e = escala(tamanho.0, tamanho.1);
     (
         origem.0 + (x as f64 / e).round() as i32,
         origem.1 + (y as f64 / e).round() as i32,
@@ -500,14 +540,18 @@ mod tests {
     /// imagem só; os pontos das pontas da imagem caem nas pontas da área de trabalho.
     #[test]
     fn dois_monitores_com_origem_negativa_acertam_as_pontas() {
-        let (largura, origem) = (2560 + 1920, (-2560, -200));
-        assert_eq!(ponto_na_tela(0, 0, largura, origem), (-2560, -200));
-        let e = escala(largura);
+        let (largura, altura) = (2560 + 1920, 1080);
+        let origem = (-2560, -200);
+        assert_eq!(
+            ponto_na_tela(0, 0, (largura, altura), origem),
+            (-2560, -200)
+        );
+        let e = escala(largura, altura);
         let ultimo = ((largura - 1) as f64 * e).round() as u32;
-        let (x, _) = ponto_na_tela(ultimo, 0, largura, origem);
+        let (x, _) = ponto_na_tela(ultimo, 0, (largura, altura), origem);
         assert!((x - 1919).abs() <= 1, "x={x}");
         // O começo do monitor principal (x = 0 na área de trabalho).
-        let (x0, _) = ponto_na_tela((2560.0 * e).round() as u32, 0, largura, origem);
+        let (x0, _) = ponto_na_tela((2560.0 * e).round() as u32, 0, (largura, altura), origem);
         assert!(x0.abs() <= 1, "x0={x0}");
     }
 
@@ -520,6 +564,7 @@ mod tests {
 
     fn janela(app: &str, titulo: &str) -> Janela {
         Janela {
+            dono: None,
             id: 1,
             pid: 100,
             app: app.into(),
@@ -778,12 +823,50 @@ mod tests {
 
     #[test]
     fn coordenadas_da_imagem_voltam_para_a_tela() {
-        assert_eq!(escala(1280), 1.0);
-        assert_eq!(ponto_na_tela(10, 20, 1280, (0, 0)), (10, 20));
-        // 4K encolhe para 1568: o ponto 784 da imagem é o 1920 da tela.
-        assert_eq!(ponto_na_tela(784, 100, 3840, (0, 0)), (1920, 245));
+        assert_eq!(escala(1280, 720), 1.0);
+        assert_eq!(ponto_na_tela(10, 20, (1280, 720), (0, 0)), (10, 20));
+        // 4K encolhe para 1456×819: o ponto 728 da imagem é o 1920 da tela.
+        assert_eq!(ponto_na_tela(728, 100, (3840, 2160), (0, 0)), (1920, 264));
         // Monitor à direita.
-        assert_eq!(ponto_na_tela(0, 0, 1280, (1920, 0)), (1920, 0));
+        assert_eq!(ponto_na_tela(0, 0, (1280, 720), (1920, 0)), (1920, 0));
+    }
+
+    #[test]
+    fn so_id_da_loja_vira_atalho() {
+        assert!(id_da_loja("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        for ruim in ["C:\\x!.exe", "a/b!c", "a\"!b", "a!\nb", "sem-marca"] {
+            assert!(!id_da_loja(ruim), "{ruim}");
+        }
+    }
+
+    #[test]
+    fn escala_1920x1080_da_1456x819() {
+        let e = escala(1920, 1080);
+        assert_eq!((1920.0 * e).round() as u32, 1456);
+        assert_eq!((1080.0 * e).round() as u32, 819);
+        // Os quatro cantos voltam para a tela, com erro de no máximo 1 px.
+        for (x, y, esperado) in [
+            (0, 0, (0, 0)),
+            (1455, 0, (1919, 0)),
+            (0, 818, (0, 1079)),
+            (1455, 818, (1919, 1079)),
+        ] {
+            let (tx, ty) = ponto_na_tela(x, y, (1920, 1080), (0, 0));
+            assert!(
+                (tx - esperado.0).abs() <= 1 && (ty - esperado.1).abs() <= 1,
+                "{x},{y} -> {tx},{ty}"
+            );
+        }
+    }
+
+    #[test]
+    fn escala_3840x2160_e_tela_em_pe() {
+        let e = escala(3840, 2160);
+        assert_eq!((3840.0 * e).round() as u32, 1456);
+        assert_eq!((2160.0 * e).round() as u32, 819);
+        let e = escala(1080, 1920);
+        assert_eq!((1080.0 * e).round() as u32, 819);
+        assert_eq!((1920.0 * e).round() as u32, 1456);
     }
 
     #[test]

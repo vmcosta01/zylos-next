@@ -31,8 +31,13 @@ pub fn programa(regras: &ControleComputador, bot: &str, pedido: &str) -> Result<
         return Ok(nome);
     }
     if !regras.inteiro(bot) {
+        let liberados = regras.apps_do_bot(bot);
+        let lista = match liberados {
+            [] => String::new(),
+            nomes => format!("; liberados: {}", nomes[..nomes.len().min(20)].join(", ")),
+        };
         return Err(format!(
-            "o programa \"{pedido}\" não está liberado para o bot {bot} (Preferências → Controle do computador)"
+            "o programa \"{pedido}\" não está liberado para o bot {bot}{lista} (Preferências → Controle do computador)"
         ));
     }
     if regras::fora_do_inteiro(&nome) || regras.bloqueio(&nome).is_some() {
@@ -125,6 +130,16 @@ mod tests {
             assert!(programa(&r, "bot", p).is_err(), "{p}");
         }
         assert!(programa(&r, "outro", "notepad").is_err());
+    }
+
+    #[test]
+    fn recusa_lista_os_liberados() {
+        let r = regras(&["Calculadora", "Bloco de Notas"], false);
+        let e = programa(&r, "bot", "Paint").unwrap_err();
+        assert!(e.contains("liberados: Calculadora, Bloco de Notas"), "{e}");
+        let r = regras(&[], false);
+        let e = programa(&r, "bot", "Paint").unwrap_err();
+        assert!(!e.contains("liberados:"), "{e}");
     }
 
     #[test]

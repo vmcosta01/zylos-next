@@ -260,7 +260,8 @@ const ACOES: &[(&str, &str, Efeito)] = &[
     ),
     (
         "clicar",
-        "Clica na tela: num \"elemento\" de computador.ler_elementos (de preferência) ou nas \
+        "Clica na tela. Use o \"elemento\" de computador.ler_elementos sempre que o alvo \
+         estiver na lista: acerta mesmo quando a leitura da imagem erra o lugar. Só sem ele use as \
          coordenadas x e y da imagem de computador.capturar_tela. Devolve um print \
          depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga \
          em \"espera\" o que deve acontecer (\"texto\" é parte do título, em abre_janela e \

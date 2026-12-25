@@ -31,7 +31,7 @@ impl Regiao {
         };
         let (x, y) = (campo("x")?, campo("y")?);
         let (largura, altura) = (campo("largura")?, campo("altura")?);
-        let e = super::regras::escala(w);
+        let e = super::regras::escala(w, h);
         let tela = |n: u32| (f64::from(n) / e).round() as u32;
         let na_tela = (tela(x), tela(y), tela(largura), tela(altura));
         let cabe = |ini: u32, tam: u32, max: u32| ini.checked_add(tam).is_some_and(|f| f <= max);
@@ -119,54 +119,78 @@ pub fn a_vista(j: &Janela, origem: (i32, i32), tamanho: (u32, u32), janelas: &[J
     !restos.is_empty()
 }
 
-/// Deixa visível só a parte de `alvo` que não está coberta por outra janela. `origem` é a
-/// posição da imagem na área de trabalho virtual (a mesma de [`Janela::x`]/[`Janela::y`]).
-/// Erro = não dá para garantir o recorte; quem chama não manda o print.
+/// Deixa visível só a parte dos `alvos` que não está coberta por outra janela. O primeiro
+/// alvo é a janela principal; os outros são donas dela. `origem` é a posição da imagem na
+/// área de trabalho virtual (a mesma de [`Janela::x`]/[`Janela::y`]). Erro = não dá para
+/// garantir o recorte; quem chama não manda o print.
 pub fn so_a_janela(
     img: &mut image::RgbaImage,
     origem: (i32, i32),
-    alvo: &Janela,
+    alvos: &[Janela],
     janelas: &[Janela],
 ) -> Result<(), String> {
     let (w, h) = img.dimensions();
+    let Some(alvo) = alvos.first() else {
+        return Err("sem janela para recortar".into());
+    };
     if alvo.minimizada {
         return Err(format!("\"{}\" está minimizada", alvo.titulo));
     }
-    let Some(r) = na_imagem(alvo, origem, w, h) else {
+    if na_imagem(alvo, origem, w, h).is_none() {
         return Err(format!("\"{}\" está fora da tela capturada", alvo.titulo));
+    }
+    // De quem é cada pixel: a janela mais alta ali. No empate de altura, o alvo ganha.
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum Dono {
+        Outra,
+        Extra,
+        Principal,
+    }
+    let de_quem = |j: &Janela| match alvos.iter().position(|a| a.id == j.id) {
+        Some(0) => Dono::Principal,
+        Some(_) => Dono::Extra,
+        None => Dono::Outra,
     };
-    let mut visivel = vec![false; (w as usize) * (h as usize)];
-    let marcar = |v: &mut [bool], (x0, y0, x1, y1): (u32, u32, u32, u32), sim: bool| {
+    let mut ordem: Vec<(&Janela, Dono)> = janelas
+        .iter()
+        .map(|j| (j, de_quem(j)))
+        .filter(|(_, d)| *d == Dono::Outra)
+        .chain(alvos.iter().map(|a| (a, de_quem(a))))
+        .filter(|(j, _)| !j.minimizada)
+        .collect();
+    ordem.sort_by_key(|(j, d)| (j.z, *d));
+    let mut dono = vec![Dono::Outra; (w as usize) * (h as usize)];
+    for (j, d) in ordem {
+        let Some((x0, y0, x1, y1)) = na_imagem(j, origem, w, h) else {
+            continue;
+        };
         for y in y0..y1 {
             let linha = (y as usize) * (w as usize);
-            v[linha + x0 as usize..linha + x1 as usize].fill(sim);
-        }
-    };
-    marcar(&mut visivel, r, true);
-    for j in janelas {
-        if j.id == alvo.id || j.minimizada || j.z <= alvo.z {
-            continue;
-        }
-        if let Some(c) = na_imagem(j, origem, w, h) {
-            marcar(&mut visivel, c, false);
+            dono[linha + x0 as usize..linha + x1 as usize].fill(d);
         }
     }
-    if !visivel.iter().any(|&v| v) {
+    if !dono.contains(&Dono::Principal) {
         return Err(format!(
             "\"{}\" está toda coberta por outras janelas",
             alvo.titulo
         ));
     }
-    for (i, px) in img.pixels_mut().enumerate() {
-        if !visivel[i] {
+    for (px, d) in img.pixels_mut().zip(&dono) {
+        if *d == Dono::Outra {
             *px = PRETO;
         }
     }
-    // Conferência: nenhum pixel fora da janela-alvo sobrou.
-    let (x0, y0, x1, y1) = r;
-    let vazou = img
-        .enumerate_pixels()
-        .any(|(x, y, px)| (x < x0 || x >= x1 || y < y0 || y >= y1) && *px != PRETO);
+    // Conferência: nenhum pixel fora da união dos retângulos dos alvos sobrou.
+    let lugares: Vec<_> = alvos
+        .iter()
+        .filter_map(|a| na_imagem(a, origem, w, h))
+        .collect();
+    let vazou = img.enumerate_pixels().any(|(x, y, px)| {
+        *px != PRETO
+            && !lugares
+                .iter()
+                .any(|&(x0, y0, x1, y1)| (x0..x1).contains(&x) && (y0..y1).contains(&y))
+    });
     if vazou {
         return Err("o recorte deixou pixel fora da janela".into());
     }
@@ -199,6 +223,7 @@ mod testes {
             foco: id == 1,
             minimizada: false,
             atravessa: false,
+            dono: None,
             z,
         }
     }
@@ -241,12 +266,47 @@ mod testes {
     }
 
     #[test]
+    fn dona_atras_da_janelinha_aparece_e_outro_programa_continua_preto() {
+        let janelinha = janela(1, 100, 50, 300, 200, 10);
+        let mut dono = janela(2, 0, 0, 1000, 600, 1);
+        dono.pid = 1;
+        let mut outro = janela(3, 200, 100, 200, 200, 5);
+        outro.pid = 99;
+        let mut img = branca(800, 500);
+        so_a_janela(
+            &mut img,
+            (0, 0),
+            &[janelinha.clone(), dono.clone()],
+            &[janelinha, dono, outro],
+        )
+        .unwrap();
+        // Dentro da janelinha: visível.
+        assert_eq!(img.get_pixel(150, 100).0[0], 255);
+        // Dentro da dona, fora da janelinha e fora do outro programa: visível.
+        assert_eq!(img.get_pixel(50, 50).0[0], 255);
+        // Dentro do outro programa, fora da janelinha: preto.
+        assert_eq!(img.get_pixel(250, 270).0[0], 0);
+        // A janelinha toda coberta: sem print, mesmo com a dona à vista.
+        let janelinha = janela(1, 100, 50, 300, 200, 10);
+        let dona = janela(2, 0, 0, 1000, 600, 1);
+        let tampa = janela(3, 100, 50, 300, 200, 11);
+        let erro = so_a_janela(&mut img, (0, 0), &[janelinha, dona], &[tampa]).unwrap_err();
+        assert!(erro.contains("coberta"), "{erro}");
+    }
+
+    #[test]
     fn nada_fora_da_janela_alvo_sobra_no_print() {
         let alvo = janela(1, 100, 50, 300, 200, 1);
         let por_cima = janela(2, 350, 100, 200, 100, 5);
         let atras = janela(3, 0, 0, 1000, 600, 0);
         let mut img = branca(800, 500);
-        so_a_janela(&mut img, (0, 0), &alvo, &[alvo.clone(), por_cima, atras]).unwrap();
+        so_a_janela(
+            &mut img,
+            (0, 0),
+            std::slice::from_ref(&alvo),
+            &[alvo.clone(), por_cima, atras],
+        )
+        .unwrap();
         for (x, y, px) in img.enumerate_pixels() {
             let dentro = (100..400).contains(&x) && (50..250).contains(&y);
             let coberto = (350..550).contains(&x) && (100..200).contains(&y);
@@ -259,7 +319,7 @@ mod testes {
     fn origem_negativa_de_segundo_monitor_conta() {
         let alvo = janela(1, -1900, 10, 100, 100, 1);
         let mut img = branca(1920, 1080);
-        so_a_janela(&mut img, (-1920, 0), &alvo, &[]).unwrap();
+        so_a_janela(&mut img, (-1920, 0), std::slice::from_ref(&alvo), &[]).unwrap();
         assert_eq!(img.get_pixel(20, 10).0[0], 255);
         assert_eq!(img.get_pixel(19, 10).0[0], 0);
         assert_eq!(img.get_pixel(120, 10).0[0], 0);
@@ -269,13 +329,14 @@ mod testes {
     fn sem_recorte_possivel_o_print_nao_sai() {
         let mut img = branca(800, 600);
         let fora = janela(1, 5000, 5000, 100, 100, 1);
-        assert!(so_a_janela(&mut img, (0, 0), &fora, &[]).is_err());
+        assert!(so_a_janela(&mut img, (0, 0), std::slice::from_ref(&fora), &[]).is_err());
         let mut min = janela(1, 0, 0, 100, 100, 1);
         min.minimizada = true;
-        assert!(so_a_janela(&mut img, (0, 0), &min, &[]).is_err());
+        assert!(so_a_janela(&mut img, (0, 0), std::slice::from_ref(&min), &[]).is_err());
         let alvo = janela(1, 0, 0, 100, 100, 1);
         let tampa = janela(2, 0, 0, 200, 200, 9);
-        let erro = so_a_janela(&mut img, (0, 0), &alvo, &[tampa]).unwrap_err();
+        let erro =
+            so_a_janela(&mut img, (0, 0), std::slice::from_ref(&alvo), &[tampa]).unwrap_err();
         assert!(erro.contains("coberta"), "{erro}");
     }
 
