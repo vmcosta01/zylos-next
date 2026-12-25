@@ -361,8 +361,9 @@ pub fn listas_do_precisa(listas: &Value) -> Vec<ListaPrecisa> {
 fn ler_destino(id: &str) -> (String, Option<u64>, Option<u64>) {
     let mut partes = id.split('/');
     let nome = partes.next().unwrap_or_default().to_string();
-    let mut numero = || partes.next().and_then(|n| n.parse().ok());
-    (nome, numero(), numero())
+    let conversa = partes.next().and_then(|n| n.parse().ok());
+    let mensagem = partes.next().and_then(|n| n.parse().ok());
+    (nome, conversa, mensagem)
 }
 
 fn filtro_do_chat(f: Option<u64>) -> String {
@@ -677,7 +678,8 @@ pub fn PainelProjetos() -> impl IntoView {
                 .unwrap_or_default(),
         );
         let quantas = |estado: &str| todas.iter().filter(|c| c["estado"] == estado).count();
-        let (concluidas, arquivadas) = (quantas("concluida"), quantas("arquivada"));
+        let concluidas = quantas("concluida");
+        let arquivadas = quantas("arquivada");
         let cs = filtrar_conversas(
             todas,
             &filtro_estado.get(),

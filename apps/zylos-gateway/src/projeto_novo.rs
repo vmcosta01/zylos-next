@@ -152,12 +152,13 @@ fn montar(
     if !problemas.is_empty() {
         return Err(problemas);
     }
-    for (i, c) in cargos.iter_mut().enumerate() {
-        if i == 0 {
-            c.id = CARGO_COORDENADOR.to_string();
-            c.titulo = "Coordenador".to_string();
-            c.chefe = None;
-        } else if c.id == CARGO_COORDENADOR {
+    if let Some(primeiro) = cargos.first_mut() {
+        primeiro.id = CARGO_COORDENADOR.to_string();
+        primeiro.titulo = "Coordenador".to_string();
+        primeiro.chefe = None;
+    }
+    for c in cargos.iter_mut().skip(1) {
+        if c.id == CARGO_COORDENADOR {
             c.id = format!("{CARGO_COORDENADOR}-2");
         }
     }
