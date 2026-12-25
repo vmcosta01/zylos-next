@@ -39,9 +39,11 @@ pub fn e_conserto(pr: &Pr) -> bool {
     ["fix/", "conserto/", "zylos/fix-", "zylos/conserto-"]
         .iter()
         .any(|p| ramo.starts_with(p))
-        || ["fix:", "fix(", "fix ", "consert", "corrig", "correç"]
-            .iter()
-            .any(|p| titulo.starts_with(p))
+        || [
+            "fix:", "fix(", "fix ", "consert", "corrig", "correç", "correc",
+        ]
+        .iter()
+        .any(|p| titulo.starts_with(p))
 }
 
 /// Onde o PR grava a reprodução.

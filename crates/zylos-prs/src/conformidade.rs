@@ -10,7 +10,8 @@ const PASTA_REGISTRO: &str = "docs/trackrecord.d/";
 
 /// Extensões de código que não é Rust.
 const FORA_DO_RUST: &[&str] = &[
-    ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".java", ".rb", ".php",
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".java", ".rb", ".php", ".kt",
+    ".swift", ".cs", ".c", ".cpp", ".lua",
 ];
 
 /// Pastas em que código de outra linguagem é exemplo ou material de teste, não o produto.
@@ -36,7 +37,7 @@ fn e_registro(a: &ArquivoMudado) -> bool {
         && a.caminho.ends_with(".md")
         && a.caminho
             .strip_prefix(PASTA_REGISTRO)
-            .is_some_and(|nome| nome != "README.md")
+            .is_some_and(|nome| !nome.eq_ignore_ascii_case("README.md"))
 }
 
 /// Motivos que pedem o sim da pessoa mesmo quando uma regra deixaria entrar.

@@ -1119,6 +1119,7 @@ async fn rodar_dentro(
             }
         };
         let de_bot = cfg.de_bot(pr, &mensagens);
+        let escreveram = conformidade::modelos_dos_commits(&mensagens);
         let segue_documento = tem_documento && de_bot && !estado.reversoes.contains(&pr.numero);
         if de_bot {
             let falta = match falta_ao_bot(forja, &*repo, cfg, pr, segue_documento).await {
@@ -1261,14 +1262,17 @@ async fn rodar_dentro(
             decisao = com_motivos(decisao, motivos);
         }
         if segue_documento {
-            let fora_do_rust = conformidade::motivos_para_o_sim(&arquivos);
-            decisao = com_motivos(decisao, fora_do_rust);
+            let mut motivos = conformidade::motivos_para_o_sim(&arquivos);
+            if escreveram.is_empty() {
+                motivos.push("os commits não dizem que modelo escreveu o PR, então não sei se outro o revisou".into());
+            }
+            decisao = com_motivos(decisao, motivos);
         }
         let por_regra = matches!(decisao, Decisao::PorRegra { .. });
-        let revisado = match revisor_codigo {
-            Some(rev) if por_regra || segue_documento => {
-                let escreveram = conformidade::modelos_dos_commits(&mensagens);
-                match quem_se_revisaria(rev, &escreveram) {
+        let revisado =
+            match revisor_codigo {
+                Some(rev) if por_regra || segue_documento => {
+                    match quem_se_revisaria(rev, &escreveram) {
                     Some(m) => Some(revisao::DecisaoRevisao::Bloqueado {
                         motivos: vec![format!(
                             "o modelo que revisaria ({m}) é o mesmo que escreveu o PR; configure outro em `revisao_codigo`"
@@ -1281,9 +1285,9 @@ async fn rodar_dentro(
                         .await,
                     ),
                 }
-            }
-            _ => None,
-        };
+                }
+                _ => None,
+            };
         if let Some(revisao::DecisaoRevisao::Bloqueado { motivos }) = revisado {
             estado.sims.remove(&pr.numero);
             let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
@@ -2930,6 +2934,23 @@ mod testes_trem {
         )
         .await;
         assert_eq!(r.bloqueados_na_revisao, [1], "{r:?}");
+
+        // Sem saber quem escreveu, a revisão limpa não basta.
+        let anonimo = RepoComRegras {
+            modelo: "",
+            ..LIMPO
+        };
+        let r = rodada_com_regras(
+            &forja_de_bot(),
+            anonimo,
+            Some(&revisores),
+            &mut Estado::default(),
+        )
+        .await;
+        assert!(
+            r.esperando_sim[0].1[0].contains("que modelo escreveu"),
+            "{r:?}"
+        );
     }
 
     /// Sem revisor configurado nada entra por regra, e o sim dado antes de a pessoa saber disso
