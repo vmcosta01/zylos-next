@@ -570,6 +570,9 @@ pub fn ChatPanel() -> impl IntoView {
     let editando = RwSignal::new(None::<(usize, String)>);
     // Conversa temporária (F37.26): nada é salvo nem cortado, e o pedido leva "temporaria".
     let temporaria = RwSignal::new(false);
+    // 👍, 👎 e correções da conversa aberta (84.8).
+    let avaliacoes = super::avaliar_resposta::Avaliacoes::nova();
+    Effect::new(move |_| avaliacoes.carregar(thread_id.get()));
     // Muda a cada edição e a cada troca de Temporária: resposta de antes da mudança não entra
     // na tela nem na thread.
     let geracao = RwSignal::new(0u64);
@@ -1372,6 +1375,7 @@ pub fn ChatPanel() -> impl IntoView {
                         if temporaria.get_untracked() { desligar_temp() } else { ligar_temp() }
                     }
                 >{crate::t!("Temporária", "Temporary")}</button>
+                <super::avaliar_resposta::NaoUsarParaEnsinar avaliacoes=avaliacoes />
             </div>
 
             <div node_ref=scroll_ref class="chat-messages chat2-rolagem" on:scroll=move |_| ao_rolar()>
@@ -1473,6 +1477,10 @@ pub fn ChatPanel() -> impl IntoView {
                                     let refazer = msg_user.map(|j| (msgs[j].content.clone(), super::versoes::historico_ate(&msgs, j)));
                                     let manter_i = super::versoes::guardadas_antes(&msgs, i);
                                     let ultima = !loading && i + 1 == total;
+                                    // Só a versão mais nova está na conversa guardada.
+                                    let avaliavel = !loading
+                                        && msg.versao + 1 >= msg.versoes.len()
+                                        && thread_id.with(Option::is_some);
                                     view! {
                                         <div class="chat2-msg chat2-agente" id=ancora_dom>
                                             <div class="chat2-autor">
@@ -1496,18 +1504,25 @@ pub fn ChatPanel() -> impl IntoView {
                                             </div>
                                             {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
                                             <div class="chat2-md" inner_html=html></div>
-                                            {(ultima && refazer.is_some()).then(|| view! {
-                                                <div class="message-actions">
-                                                    <button
-                                                        class="btn btn-ghost btn-xs"
-                                                        on:click=move |_| {
-                                                            if let Some((texto, hist)) = &refazer {
-                                                                responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
+                                            <div class="chat2-resposta-acoes">
+                                                {(ultima && refazer.is_some()).then(|| view! {
+                                                    <div class="message-actions refazer">
+                                                        <button
+                                                            class="btn btn-ghost btn-xs"
+                                                            on:click=move |_| {
+                                                                if let Some((texto, hist)) = &refazer {
+                                                                    responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
+                                                                }
                                                             }
-                                                        }
-                                                    >{crate::t!("Refazer", "Redo")}</button>
-                                                </div>
-                                            })}
+                                                        >{crate::t!("Refazer", "Redo")}</button>
+                                                    </div>
+                                                })}
+                                                {avaliavel.then(|| view! {
+                                                    <super::avaliar_resposta::BotoesDaResposta
+                                                        avaliacoes=avaliacoes posicao=manter_i texto=content.clone()
+                                                    />
+                                                })}
+                                            </div>
                                         </div>
                                     }.into_any()
                                 }

@@ -32,6 +32,7 @@ mod citacoes;
 mod clonar;
 mod contexto;
 mod contrato;
+mod correcoes;
 mod decisor;
 mod desinstalar;
 mod djen_parte;
@@ -155,6 +156,11 @@ enum Commands {
     Sessao {
         #[command(subcommand)]
         action: sessao::SessaoAcao,
+    },
+    /// Avaliações e correções feitas no chat: exportar para ensinar o nosso modelo
+    Correcoes {
+        #[command(subcommand)]
+        action: correcoes::CorrecoesAcao,
     },
     /// Telegram e links de aprovação: vincular a conta do canal a você
     Canais {
@@ -795,6 +801,7 @@ async fn principal() -> Result<()> {
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
+        Commands::Correcoes { action } => correcoes::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
             AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,
