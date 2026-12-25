@@ -357,7 +357,10 @@ mod testes {
             Codigo::LimiteDePassos
         );
         assert_eq!(do_texto("limite de 30 segundos"), Codigo::TempoEsgotado);
-        assert_eq!(do_texto("parou no limite de 1 passo."), Codigo::LimiteDePassos);
+        assert_eq!(
+            do_texto("parou no limite de 1 passo."),
+            Codigo::LimiteDePassos
+        );
         assert_eq!(
             do_texto("passou do limite de crédito do cliente"),
             Codigo::Desconhecida
