@@ -1010,6 +1010,9 @@ C13 runbooks/rb-zylos-egress.md
 79.15 runbooks/rb-zylos-mcp-cliente.md
 79.16 runbooks/rb-zylos-projetos.md
 79.17 runbooks/rb-zylos-projetos.md
+84.1 runbooks/rb-zylos-bancada.md
+84.2 runbooks/rb-zylos-bancada.md
+84.3 runbooks/rb-zylos-bancada.md
 85.1 runbooks/rb-zylos-pje.md
 85.2 runbooks/rb-zylos-pje.md
 85.3 runbooks/rb-zylos-juridico.md
