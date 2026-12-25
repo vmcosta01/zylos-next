@@ -200,7 +200,11 @@ fn normalizar(texto: &str, tmp: &Path) -> String {
             .unwrap();
     s = re_data.replace_all(&s, "<DATA>").to_string();
 
-    // 8. Erros de conexão variáveis por SO
+    // 8. Conexão recusada: vale o código do sistema, porque o texto muda com o idioma (173)
+    let re_conn = Regex::new(r"(?m)(: |^)[^\n:]+ \(os error (?:111|61|10061)\)").unwrap();
+    s = re_conn
+        .replace_all(&s, "${1}<CONEXÃO RECUSADA> (<CONEXÃO RECUSADA>)")
+        .to_string();
     let re_conn = Regex::new(r"(?i)(Connection refused|No connection could be made because the target machine actively refused it\.?|os error \d+)").unwrap();
     s = re_conn.replace_all(&s, "<CONEXÃO RECUSADA>").to_string();
 
@@ -674,4 +678,19 @@ fn sem_espera_fixa() {
         "O arquivo tests/telas.rs NÃO deve conter '{}' — use timeout com recv_timeout ou wait em thread com canal.",
         agulha
     );
+}
+
+/// 173: a mesma tela em qualquer sistema e idioma; outro erro não some atrás da máscara.
+#[test]
+fn conexao_recusada_e_mascarada_pelo_codigo() {
+    let n = |s: &str| normalizar(&format!("    3: {s}\n"), Path::new(""));
+    let certa = "    3: <CONEXÃO RECUSADA> (<CONEXÃO RECUSADA>)\n";
+    for s in [
+        "Connection refused (os error 111)",
+        "No connection could be made because the target machine actively refused it. (os error 10061)",
+        "Nenhuma conexão pôde ser feita porque a máquina de destino as recusou ativamente. (os error 10061)",
+    ] {
+        assert_eq!(n(s), certa);
+    }
+    assert!(n("Permission denied (os error 13)").contains("Permission denied"));
 }
