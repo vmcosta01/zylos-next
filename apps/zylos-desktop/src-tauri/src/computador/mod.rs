@@ -962,10 +962,12 @@ impl Controle {
             None => {
                 let (geracao, mut lidos) =
                     self.maquina.elementos(&janela).map_err(Recusa::falhou)?;
-                // Coberto por outra janela não dá para clicar.
+                // Coberto por outra janela não dá para clicar. Um nome bloqueado (senha, banco)
+                // some daqui como some do print.
                 lidos.retain(|e| {
                     let (x, y) = e.centro();
                     regras::janela_no_ponto(js, x, y).is_some_and(|j| j.id == janela.id)
+                        && regras.bloqueio(&e.nome).is_none()
                 });
                 let mut t = self.tabela();
                 t.guardar(&p.execucao, janela.id, geracao, lidos);
@@ -1378,10 +1380,10 @@ impl Controle {
                     .alvo(&p.bot, &foco, self.meu_pid)
                     .map_err(Recusa::negada)?;
                 // Uma letra solta também digita; atalho (Ctrl+C) não.
+                let tem_ctrl = mods.iter().any(|m| m == "ctrl");
                 let escreve = tecla.trim().chars().count() == 1
                     && !mods.iter().any(|m| m == "ctrl" || m == "alt");
-                if escreve || (tecla.eq_ignore_ascii_case("v") && mods.iter().any(|m| m == "ctrl"))
-                {
+                if escreve || (tecla.eq_ignore_ascii_case("v") && tem_ctrl) {
                     regras
                         .aceita_letras(&p.bot, &foco)
                         .map_err(Recusa::negada)?;
@@ -2713,8 +2715,13 @@ mod tests {
     #[tokio::test]
     async fn elemento_e_clicado_onde_esta_agora() {
         let (c, m, _, _d) = montar(false, true);
-        // O segundo está debaixo da janela do Gmail: não é lido.
-        *m.elementos.lock().unwrap() = vec![botao("Salvar", 100, 100), botao("Oculto", 900, 100)];
+        // O segundo está debaixo da janela do Gmail e o terceiro tem nome bloqueado: não são
+        // lidos.
+        *m.elementos.lock().unwrap() = vec![
+            botao("Salvar", 100, 100),
+            botao("Oculto", 900, 100),
+            botao("Conta no Banco", 200, 100),
+        ];
         let token = token_do_primeiro(&c).await;
         assert_eq!(c.tabela().pagina("exec-1", None).unwrap().total, 1);
         m.elementos.lock().unwrap()[0].x = 300;

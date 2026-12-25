@@ -851,8 +851,12 @@ mod tests {
                 ),
             ),
             Some("trazer_arquivo") => {
-                let inteiro = v["argumentos"]["caminho"] != "/docs/cortado.txt";
-                let sha = hex::encode(Sha256::digest(if inteiro { "conteudo" } else { "outro" }));
+                let conteudo = if v["argumentos"]["caminho"] == "/docs/cortado.txt" {
+                    "outro"
+                } else {
+                    "conteudo"
+                };
+                let sha = hex::encode(Sha256::digest(conteudo));
                 (
                     axum::http::StatusCode::OK,
                     Json(json!({"texto": "nota.txt, 8 bytes", "dados": {
@@ -900,8 +904,7 @@ mod tests {
         assert_eq!(c.url, "http://127.0.0.1:9000");
         assert!(!format!("{c:?}").contains("token-de-teste"));
         let fs = ferramentas(Some(c));
-        let nomes: Vec<_> = fs.iter().map(|f| f.perfil().nome.clone()).collect();
-        assert_eq!(nomes.len(), ACOES.len());
+        assert_eq!(fs.len(), ACOES.len());
         for f in &fs {
             let p = f.perfil();
             assert!(p.pede_aprovacao_por_padrao(), "{}", p.nome);
@@ -928,8 +931,11 @@ mod tests {
         let fs = ferramentas(Some(Canal::novo("http://127.0.0.1:1", "t")));
         let perfil = |n: &str| {
             let nome = format!("computador.{n}");
-            let f = fs.iter().find(|f| f.perfil().nome == nome);
-            f.unwrap().perfil().clone()
+            fs.iter()
+                .find(|f| f.perfil().nome == nome)
+                .unwrap()
+                .perfil()
+                .clone()
         };
         for (acao, campo) in [
             ("apagar_arquivo", "caminho"),

@@ -190,22 +190,24 @@ fn AlcanceDoBot(
     };
     let liberar = move |_| {
         leptos::task::spawn_local(async move {
-            if let Ok(Some(caminho)) = invocar::<Option<String>>("escolher_pasta", json!({})).await
-            {
-                let nova = PastaLigada {
-                    bot: bot.get_value(),
-                    caminho,
-                    escrita: false,
-                };
-                let repetida = pastas.with_untracked(|l| {
-                    l.iter()
-                        .any(|p| p.bot == nova.bot && p.caminho == nova.caminho)
-                });
-                if !repetida {
-                    pastas.update(|l| l.push(nova));
-                    salvar.run(());
-                }
+            let Ok(Some(caminho)) = invocar::<Option<String>>("escolher_pasta", json!({})).await
+            else {
+                return;
+            };
+            let nova = PastaLigada {
+                bot: bot.get_value(),
+                caminho,
+                escrita: false,
+            };
+            let repetida = pastas.with_untracked(|l| {
+                l.iter()
+                    .any(|p| p.bot == nova.bot && p.caminho == nova.caminho)
+            });
+            if repetida {
+                return;
             }
+            pastas.update(|l| l.push(nova));
+            salvar.run(());
         });
     };
     view! {
@@ -242,13 +244,18 @@ fn AlcanceDoBot(
                     <label style="display:flex;gap:4px;align-items:center">
                         <input type="checkbox" prop:checked=p.escrita
                             on:change=move |ev| {
-                                pastas.update(|l| if let Some(p) = l.get_mut(i) { p.escrita = event_target_checked(&ev); });
+                                let escrita = event_target_checked(&ev);
+                                pastas.update(|l| {
+                                    if let Some(p) = l.get_mut(i) {
+                                        p.escrita = escrita;
+                                    }
+                                });
                                 salvar.run(());
                             } />
                         {crate::t!("pode escrever", "can write")}
                     </label>
                     <button class="btn btn-sm" on:click=move |_| {
-                        pastas.update(|l| { l.remove(i); });
+                        pastas.update(|l| l.remove(i));
                         salvar.run(());
                     }>{crate::t!("Tirar", "Remove")}</button>
                 </div>
@@ -314,8 +321,11 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                 .collect(),
         );
         // O bot que só tem pasta ou o modo inteiro também aparece.
-        let so_com = inteiros.get_untracked().into_iter();
-        for b in so_com.chain(pastas.get_untracked().into_iter().map(|p| p.bot)) {
+        let bots_sem_apps = inteiros
+            .get_untracked()
+            .into_iter()
+            .chain(pastas.get_untracked().into_iter().map(|p| p.bot));
+        for b in bots_sem_apps {
             if !lista.iter().any(|(x, _)| *x == b) {
                 lista.push((b, String::new()));
             }

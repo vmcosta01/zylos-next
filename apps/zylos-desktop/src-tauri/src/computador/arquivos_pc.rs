@@ -266,15 +266,15 @@ fn resolver(alcance: &Alcance, caminho: &str, escrita: bool) -> Result<PathBuf, 
     if alcance.inteiro {
         return Ok(achado);
     }
-    let mut da_pessoa = alcance
+    let da_pessoa: Vec<_> = alcance
         .pastas
         .iter()
         .filter(|l| real(&l.caminho).is_ok_and(|base| dentro_de(&achado, &base)))
-        .peekable();
-    if da_pessoa.peek().is_none() {
+        .collect();
+    if da_pessoa.is_empty() {
         return Err(Recusa::negada(NAO_LIBERADA));
     }
-    if escrita && !da_pessoa.any(|l| l.escrita) {
+    if escrita && !da_pessoa.iter().any(|l| l.escrita) {
         return Err(Recusa::negada(
             "essa pasta está liberada só para leitura para este bot",
         ));
@@ -833,10 +833,14 @@ mod sistema {
     pub fn lixeira(p: &Path) -> Result<(), String> {
         let casa = dirs::home_dir().ok_or("não achei a pasta pessoal")?;
         let nome = super::nome_de(p);
+        let lixeira = casa.join(".Trash");
         let destino = (1..1000)
-            .map(|n| match n {
-                1 => casa.join(".Trash").join(&nome),
-                _ => casa.join(".Trash").join(format!("{nome} {n}")),
+            .map(|n| {
+                if n == 1 {
+                    lixeira.join(&nome)
+                } else {
+                    lixeira.join(format!("{nome} {n}"))
+                }
             })
             .find(|d| d.symlink_metadata().is_err())
             .ok_or("a lixeira já tem muitos com esse nome")?;
@@ -845,13 +849,12 @@ mod sistema {
 
     #[cfg(not(target_os = "macos"))]
     pub fn lixeira(p: &Path) -> Result<(), String> {
-        let ok = std::process::Command::new("gio")
+        let status = std::process::Command::new("gio")
             .args(["trash", "--"])
             .arg(p)
             .status()
-            .map_err(|e| format!("este sistema não tem lixeira (gio): {e}"))?
-            .success();
-        if ok {
+            .map_err(|e| format!("este sistema não tem lixeira (gio): {e}"))?;
+        if status.success() {
             Ok(())
         } else {
             Err("o sistema não mandou para a lixeira; nada foi apagado".into())
