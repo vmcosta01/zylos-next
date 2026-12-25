@@ -58,6 +58,7 @@ async fn main() -> Result<(), String> {
         }
         match responder(&agente, &p.pergunta).await {
             Ok(texto) => {
+                let texto = memoria.com_fontes(&texto);
                 println!("{}/{} {}\n{texto}\n", i + 1, perguntas.len(), p.id);
                 if let Some(a) = &arquivo {
                     guardar(a, &p.pergunta, &texto)?;
@@ -79,7 +80,7 @@ async fn main() -> Result<(), String> {
     let respostas = Respostas(
         guardadas
             .into_iter()
-            .map(|(pergunta, texto)| (pergunta, entender(&texto, &memoria)))
+            .map(|(pergunta, texto)| (pergunta, entender(&texto)))
             .collect(),
     );
     let nota = medir_resposta(&respostas, &fontes, &perguntas).await;
@@ -149,8 +150,8 @@ async fn responder(agente: &Agente, pergunta: &str) -> Result<String, String> {
     }
 }
 
-/// Separa o texto da linha `Origens:` e troca o id de cada lembrança pela fonte dela.
-fn entender(texto: &str, memoria: &Memoria) -> Resposta {
+/// Separa o texto da linha `Origens:`.
+fn entender(texto: &str) -> Resposta {
     let mut corpo = Vec::new();
     let mut origens = Vec::new();
     for linha in texto.lines() {
@@ -161,7 +162,7 @@ fn entender(texto: &str, memoria: &Memoria) -> Resposta {
                     .map(|id| id.trim().trim_matches(['*', '`', '_', '.', '[', ']', ' ']))
                     .map(|id| id.strip_prefix("id ").unwrap_or(id))
                     .filter(|id| !id.is_empty())
-                    .map(|id| memoria.fonte_de(id).unwrap_or(id).to_string()),
+                    .map(str::to_string),
             ),
             None => corpo.push(linha),
         }

@@ -104,9 +104,12 @@ impl Memoria {
         self.ferramentas.clone()
     }
 
-    /// A fonte de onde veio a lembrança com este id.
-    pub fn fonte_de(&self, id: &str) -> Option<&str> {
-        self.fonte_de.get(id).map(String::as_str)
+    /// Troca os ids de lembrança citados em `texto` pelo id da fonte. Os ids mudam a cada
+    /// montagem; os das fontes, não.
+    pub fn com_fontes(&self, texto: &str) -> String {
+        self.fonte_de
+            .iter()
+            .fold(texto.to_string(), |t, (id, fonte)| t.replace(id, fonte))
     }
 
     async fn chamar(
@@ -145,12 +148,12 @@ impl Buscador for Memoria {
             .into_iter()
             .flatten()
             .map(|item| {
-                let fonte = item["id"].as_str().and_then(|id| self.fonte_de(id));
+                let fonte = item["id"].as_str().and_then(|id| self.fonte_de.get(id));
                 let (Some(fonte), Some(texto)) = (fonte, item["texto"].as_str()) else {
                     return Err(format!("lembrança fora da prova: {item}"));
                 };
                 Ok(Achado {
-                    fonte: fonte.to_string(),
+                    fonte: fonte.clone(),
                     texto: texto.to_string(),
                 })
             })
