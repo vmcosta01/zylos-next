@@ -19,6 +19,7 @@ ambiente apps/zylos-cli/src/execucao.rs
 ambiente apps/zylos-cli/src/experimento.rs
 ambiente apps/zylos-cli/src/furtivo.rs
 ambiente apps/zylos-cli/src/ganchos.rs
+ambiente apps/zylos-cli/src/honorarios.rs
 ambiente apps/zylos-cli/src/instrucoes.rs
 ambiente apps/zylos-cli/src/login.rs
 pasta apps/zylos-cli/src/login.rs
@@ -175,8 +176,8 @@ pasta crates/zylos-ferramentas/src/agentes_externos/mod.rs
 ambiente crates/zylos-ferramentas/src/bin/zylos-agente-falso.rs
 ambiente crates/zylos-ferramentas/src/corte_por_bot.rs
 ambiente crates/zylos-ferramentas/src/dados.rs
-ambiente crates/zylos-ferramentas/src/furtivo/uso.rs
 ambiente crates/zylos-ferramentas/src/documentos.rs
+ambiente crates/zylos-ferramentas/src/furtivo/uso.rs
 ambiente crates/zylos-ferramentas/src/gh.rs
 pasta crates/zylos-ferramentas/src/gh.rs
 ambiente crates/zylos-ferramentas/src/grafo.rs

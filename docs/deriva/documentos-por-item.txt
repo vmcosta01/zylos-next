@@ -1010,3 +1010,7 @@ C13 runbooks/rb-zylos-egress.md
 79.15 runbooks/rb-zylos-mcp-cliente.md
 79.16 runbooks/rb-zylos-projetos.md
 79.17 runbooks/rb-zylos-projetos.md
+85.8 pendente # documento pronto em runbooks/rb-zylos-chat.md; citar aqui quando o item entrar no TRACKRECORD (plano no PR 556)
+85.9 pendente # documento pronto em runbooks/rb-zylos-juridico.md, playbooks/pb-uso-juridico.md; citar aqui quando o item entrar no TRACKRECORD (plano no PR 556)
+85.10 pendente # documento pronto em runbooks/rb-zylos-mapa-codigo.md; citar aqui quando o item entrar no TRACKRECORD (plano no PR 556)
+85.12 pendente # documento pronto em runbooks/zylos-cockpit.md; citar aqui quando o item entrar no TRACKRECORD (plano no PR 556)
