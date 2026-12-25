@@ -183,8 +183,13 @@ impl Ferramenta for ExtrairSite {
 }
 
 /// Cada tenant e usuário só reencontra o que ele mesmo já leu.
+/// De quem é o que fica guardado entre execuções.
+pub(crate) fn dono_do_contexto(ctx: &Contexto) -> String {
+    json!([ctx.tenant, ctx.dono]).to_string()
+}
+
 fn dono_das_impressoes(ctx: &Contexto) -> DonoDe {
-    let dono = json!([ctx.tenant, ctx.dono]).to_string();
+    let dono = dono_do_contexto(ctx);
     Arc::new(move |_| dono.clone())
 }
 

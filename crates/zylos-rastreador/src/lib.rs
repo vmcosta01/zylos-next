@@ -18,6 +18,7 @@ pub mod ajuste;
 pub mod ancoragem;
 pub mod catalogo;
 pub mod clonar;
+pub mod clone_cache;
 pub mod clone_fotos;
 pub mod clone_igual;
 pub mod clone_pasta;

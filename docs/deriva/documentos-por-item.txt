@@ -864,6 +864,11 @@ F39.99 runbooks/rb-zylos-rastreador.md
 F39.101 runbooks/rb-zylos-rastreador.md
 F39.100 runbooks/rb-zylos-verificacao-visual.md
 F39.102 runbooks/rb-zylos-verificacao-visual.md
+F39.103 runbooks/rb-zylos-rastreador.md
+69.1 runbooks/rb-zylos-rastreador.md
+69.2 runbooks/rb-zylos-rastreador.md
+69.3 runbooks/rb-zylos-rastreador.md
+69.4 runbooks/rb-zylos-rastreador.md
 C1 runbooks/rb-zylos-provado.md
 C6 runbooks/rb-zylos-provado.md
 C3 runbooks/rb-zylos-avaliacao-juizes.md

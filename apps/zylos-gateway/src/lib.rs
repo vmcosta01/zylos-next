@@ -430,10 +430,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     )) {
         tracing::warn!(erro = %e, "web.extrair recusada");
     }
-    // F39.98 a F39.102: copiar um site da própria pessoa, com prévia e comparação.
+    // F39.98 a F39.103: copiar um site da própria pessoa, com prévia e comparação.
     if let Err(e) = registro.registrar(zylos_rastreador::Clonar::novo(
         zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
         zylos_ferramentas::navegador::Sessoes::do_ambiente(&bots_api::ambiente),
+        zylos_rastreador::clone_cache::pasta_do_ambiente(&bots_api::ambiente),
     )) {
         tracing::warn!(erro = %e, "web.clonar recusada");
     }

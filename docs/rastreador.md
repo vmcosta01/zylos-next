@@ -49,7 +49,7 @@ Crate `zylos-rastreador`, usado de três jeitos:
 - **Retomada**: o estado (fila e URLs vistas) e cada página vão para o disco antes da próxima. Se o gateway cair no meio, o rastreamento continua sozinho quando ele sobe, sem buscar de novo o que já leu. Na CLI, use `--retomar <id>`.
 - **Segurança**: os mesmos bloqueios de SSRF do `web.ler` valem aqui (endereços internos e metadados de nuvem), verificados a cada redirecionamento.
 
-## Copiar um site seu (F39.98 a F39.102)
+## Copiar um site seu (F39.98 a F39.103)
 
 Copia **uma página** de um site da própria pessoa para uma pasta, abre a cópia no próprio
 computador e compara com o original.
@@ -81,6 +81,12 @@ O que acontece:
    JavaScript; copiar os estilos diferentes; copiar também os tamanhos. O que não melhora a nota
    é desfeito, a não ser que traga conteúdo que faltava. Sem Chrome no computador, a
    cópia fica pronta e a resposta diz que não comparou.
+
+**Clonar de novo é mais barato** (F39.103): a foto do original e os arquivos baixados ficam
+guardados por 2 dias em `cache-clone/`, na pasta de dados (até 500 MB, separados por pessoa).
+Uma nova cópia da mesma página só carrega o clone, e a resposta diz há quanto tempo o original
+foi guardado. Se o site mudou, peça para atualizar (`atualizar: true` na ferramenta,
+`--atualizar` no comando). Página fotografada enquanto ainda mudava não fica guardada.
 
 Na pasta ficam `index.html`, `recursos/` (com `ajustes.css`), `marcas/`, `clone.json` (o que foi
 copiado, trocado e o que faltou) e `igualdade.json` (notas, ajustes e diferenças que sobraram). Na
