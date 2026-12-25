@@ -307,11 +307,20 @@ async fn get_projeto(
     }))
 }
 
+/// Mais mensagens que uma página do chat traz.
+const LIMITE_CHAT: usize = 500;
+
 #[derive(Deserialize, Default)]
 struct FiltroChat {
     /// `principal` (padrão), `todas` ou o id de uma conversa.
     #[serde(default)]
     conversa: Option<String>,
+    /// Quantas mensagens devolver (1 a 500). Sem ele, devolve tudo.
+    #[serde(default)]
+    limite: Option<usize>,
+    /// Só mensagens que vêm antes da mensagem com esse id na ordem.
+    #[serde(default)]
+    antes: Option<u64>,
 }
 
 fn qual_conversa(c: Option<&str>) -> Result<Option<Option<u64>>, Erro> {
@@ -336,10 +345,31 @@ async fn get_chat(
 ) -> Response {
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         let filtro = qual_conversa(f.conversa.as_deref())?;
-        Ok(loja.chat(&nome, filtro))
+        if f.limite.is_some_and(|n| !(1..=LIMITE_CHAT).contains(&n)) {
+            return Err(erro(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "limite-invalido",
+                format!("limite deve ser de 1 a {LIMITE_CHAT}"),
+            ));
+        }
+        // Uma a mais que o pedido, só para saber se há mais antigas.
+        let pagina = zylos_empresa::indice_chat::Pagina {
+            limite: f.limite.map(|n| n + 1),
+            antes: f.antes,
+        };
+        Ok(loja.chat_pagina(&nome, filtro, pagina))
     });
     match r {
-        Ok(m) => ok(json!({"mensagens": m})),
+        Ok(mut m) => {
+            let Some(limite) = f.limite else {
+                return ok(json!({"mensagens": m}));
+            };
+            let ha_mais = m.len() > limite;
+            if ha_mais {
+                m.remove(0);
+            }
+            ok(json!({"mensagens": m, "ha_mais": ha_mais}))
+        }
         Err(e) => resposta_erro(e),
     }
 }

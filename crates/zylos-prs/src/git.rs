@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use zylos_posse::dono;
 use zylos_repo_armadilha::diff::{auditar, ler_diff_tree, ler_ls_tree, resumo, Politica};
 
 /// Erro de git ou do comando de teste.
@@ -102,10 +103,17 @@ pub fn ambiente_do_teste(
 
 /// Apaga a pasta pessoal da fila (se existir) e a recria vazia. Só mexe nessa pasta.
 fn preparar_casa(casa: &Path) -> std::io::Result<()> {
-    if casa.exists() {
-        std::fs::remove_dir_all(casa)?;
+    if let Some(guardado) =
+        dono::abrir_espaco(casa, "fila-casa", "fila-casa").map_err(std::io::Error::other)?
+    {
+        tracing::warn!(
+            "a pasta {} não era nossa; guardada em {}",
+            casa.display(),
+            guardado.display()
+        );
     }
-    std::fs::create_dir_all(casa)
+    std::fs::create_dir_all(casa)?;
+    dono::marcar(casa, "fila-casa", "fila-casa").map_err(std::io::Error::other)
 }
 
 /// Configuração do clone da fila.
@@ -389,7 +397,18 @@ impl GitLocal {
             return Err(erro);
         }
         let wt = self.pasta_trabalho();
-        let _ = std::fs::remove_dir_all(&wt);
+        if let Some(guardado) = dono::abrir_espaco(&wt, "fila", "fila").map_err(|e| {
+            ErroGit::Io(
+                format!("não deu para abrir o espaço de {}", wt.display()),
+                std::io::Error::other(e),
+            )
+        })? {
+            tracing::warn!(
+                "a worktree {} não era nossa; guardada em {}",
+                wt.display(),
+                guardado.display()
+            );
+        }
         let _ = self.git(&["worktree", "prune"]);
         self.preparar_uma_vez(em)
     }
@@ -407,6 +426,13 @@ impl GitLocal {
         self.wt(&["reset", "--quiet", "--hard", em])?;
         // Sem -x: arquivos ignorados (target/) ficam, para o build ser incremental.
         self.wt(&["clean", "-fdq"])?;
+        // Também a worktree feita antes de existir a marca.
+        dono::marcar(&wt, "fila", "fila").map_err(|e| {
+            ErroGit::Io(
+                format!("não deu para marcar {}", wt.display()),
+                std::io::Error::other(e),
+            )
+        })?;
         Ok(())
     }
 

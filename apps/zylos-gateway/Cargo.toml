@@ -18,6 +18,7 @@ path = "src/main.rs"
 input-injection = ["dep:enigo"]
 
 [dependencies]
+zylos-posse = { workspace = true }
 zylos-contrato = { workspace = true }
 zylos-relogio = { workspace = true, features = ["tokio"] }
 zylos-migracoes = { workspace = true, features = ["sqlx"] }

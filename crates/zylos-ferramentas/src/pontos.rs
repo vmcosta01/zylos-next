@@ -159,12 +159,7 @@ pub fn guardar_em(base: &Path, id: &str, raiz: &Path, caminho: &Path) {
     let Ok(linha) = serde_json::to_string(&entrada) else {
         return;
     };
-    use std::io::Write;
-    let r = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(manifesto(base, id))
-        .and_then(|mut f| writeln!(f, "{linha}"));
+    let r = zylos_egress::jsonl::anexar_linhas(&manifesto(base, id), &[linha]);
     if let Err(e) = r {
         eprintln!("pontos: não gravou o manifesto: {e}");
     }

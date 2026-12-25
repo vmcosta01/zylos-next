@@ -8,7 +8,6 @@
 //! O relatório da manhã ([`relatorio_manha`]) lista primeiro o que foi palpite (tentativa sem
 //! porquê ou sem previsão), para a pessoa ver o que não tinha hipótese antes do que tinha.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -84,12 +83,9 @@ pub fn tirar_notas_de_outra_medicao(memoria: &mut [Tentativa], selo: &str) {
 /// Acrescenta uma tentativa (uma linha JSON).
 pub fn anotar(pasta: &Path, t: &Tentativa) -> Result<(), String> {
     let linha = serde_json::to_string(t).map_err(|e| e.to_string())?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(arquivo(pasta))
-        .map_err(|e| format!("não deu para abrir a memória: {e}"))?;
-    writeln!(f, "{linha}").map_err(|e| format!("não deu para gravar a memória: {e}"))
+    zylos_egress::jsonl::anexar_linhas(&arquivo(pasta), &[linha])
+        .map(|_| ())
+        .map_err(|e| format!("não deu para gravar a memória: {e}"))
 }
 
 fn numero(v: Option<f64>) -> String {
@@ -191,6 +187,7 @@ mod testes {
 
     #[test]
     fn grava_le_e_pula_linha_estragada() {
+        use std::io::Write;
         let d = tempfile::tempdir().unwrap();
         anotar(d.path(), &t(1, "cache quente", Some(8.0))).unwrap();
         std::fs::OpenOptions::new()

@@ -643,10 +643,15 @@ impl Catalogo {
     /// A ficha com a janela de contexto já aprendida para `modelo`, se for menor que a dita.
     pub fn com_janela_aprendida(&self, ficha: &Provedor, modelo: &str) -> Provedor {
         let mut ficha = ficha.clone();
-        if let Some(&aprendida) = self.janelas.get(&format!("{}/{modelo}", ficha.nome)) {
-            let dita = ficha.janela_contexto.unwrap_or(aprendida);
-            ficha.janela_contexto = Some(dita.min(aprendida));
-        }
+        let aprendida = self
+            .janelas
+            .get(&format!("{}/{}", ficha.nome, modelo))
+            .copied()
+            .filter(|&aprendida| aprendida > 0);
+        let dita = ficha
+            .janela_contexto
+            .or_else(|| crate::ficha_modelo::do_provedor(&ficha, modelo).map(|f| f.janela));
+        ficha.janela_contexto = dita.into_iter().chain(aprendida).min();
         ficha
     }
 

@@ -152,6 +152,7 @@ pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
 pub mod trajetorias_api;
+pub mod tus_api;
 pub mod vinculos;
 pub mod visitante_api;
 pub mod webrtc_relay;
@@ -395,6 +396,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
     // Arquivos do cockpit: pasta `ZYLOS_FILES_DIR` (padrão `data/files`).
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
+    let tus = tus_api::create_tus_router(files_api::FilesState::do_ambiente());
     // F16: `/events`, `/ws` e o catálogo de skills do zylos-live-comm, com as travas.
     let sse = rotas_do_barramento(state.event_bus.clone(), state.skills_state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
@@ -880,6 +882,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
+                .merge(tus)
                 .merge(agents_api::create_agents_router(state.swarm.clone()))
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
                 .merge(conversas)

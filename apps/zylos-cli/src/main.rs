@@ -328,6 +328,9 @@ enum Commands {
         /// Apaga também a pasta de dados (nunca a apontada por ZYLOS_DADOS)
         #[arg(long)]
         apagar_dados: bool,
+        /// Apaga a pasta de dados de verdade, sem guardar uma cópia renomeada
+        #[arg(long)]
+        sem_copia: bool,
     },
     /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
     Contexto {
@@ -980,9 +983,11 @@ async fn principal() -> Result<()> {
             )
             .await?
         }
-        Commands::Desinstalar { sim, apagar_dados } => {
-            desinstalar::desinstalar(sim, apagar_dados, cli.format == "json").await?
-        }
+        Commands::Desinstalar {
+            sim,
+            apagar_dados,
+            sem_copia,
+        } => desinstalar::desinstalar(sim, apagar_dados, sem_copia, cli.format == "json").await?,
         Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
             comando,

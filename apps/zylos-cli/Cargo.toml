@@ -10,6 +10,7 @@ name = "zylos-cli"
 path = "src/main.rs"
 
 [dependencies]
+zylos-posse = { workspace = true }
 zylos-documentos = { workspace = true }
 zylos-grafo-codigo = { workspace = true }
 zylos-egress = { workspace = true }

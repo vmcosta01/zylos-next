@@ -348,12 +348,27 @@ fn filtro_do_chat(f: Option<u64>) -> String {
         .unwrap_or_else(|| "principal".into())
 }
 
+/// Quantas mensagens a conversa pede de cada vez (F39.43).
+const MENSAGENS_POR_PAGINA: usize = 200;
+
+/// `antigas` seguidas das `novas`; a mensagem que está nas duas fica só uma vez, na versão nova.
+fn juntar(mut antigas: Vec<Value>, novas: Vec<Value>) -> Vec<Value> {
+    let repetidas: std::collections::HashSet<u64> =
+        novas.iter().filter_map(|m| m["id"].as_u64()).collect();
+    antigas.retain(|m| m["id"].as_u64().is_none_or(|id| !repetidas.contains(&id)));
+    antigas.extend(novas);
+    antigas
+}
+
 #[component]
 pub fn PainelProjetos() -> impl IntoView {
     let lista = RwSignal::new(Vec::<Value>::new());
     let aberto = RwSignal::new(None::<String>);
     let detalhe = RwSignal::new(None::<Value>);
     let mensagens = RwSignal::new(Vec::<Value>::new());
+    // F39.43: páginas anteriores à última, na ordem; ficam enquanto a conversa estiver aberta.
+    let antigas = RwSignal::new(Vec::<Value>::new());
+    let ha_mais = RwSignal::new(false);
     let conversa = RwSignal::new(None::<u64>);
     let filtro_estado = RwSignal::new(String::new());
     let artefatos = RwSignal::new(Vec::<Value>::new());
@@ -415,9 +430,16 @@ pub fn PainelProjetos() -> impl IntoView {
                     precisa.set(listas_do_precisa(&v["listas"]));
                 }
             }
-            match crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await {
+            match crate::gateway_http::get_json::<Value>(&format!(
+                "{b}/chat?conversa={f}&limite={MENSAGENS_POR_PAGINA}"
+            ))
+            .await
+            {
                 Ok(v) if ainda(&b, &f) => {
-                    mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default())
+                    mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default());
+                    if antigas.with_untracked(Vec::is_empty) {
+                        ha_mais.set(v["ha_mais"].as_bool().unwrap_or(false));
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => falha.set(Some(msg(e))),
@@ -442,6 +464,8 @@ pub fn PainelProjetos() -> impl IntoView {
         resumo.set(None);
         detalhe.set(None);
         mensagens.set(Vec::new());
+        antigas.set(Vec::new());
+        ha_mais.set(false);
         artefatos.set(Vec::new());
         pendencias.set(None);
         falha.set(None);
@@ -527,6 +551,8 @@ pub fn PainelProjetos() -> impl IntoView {
     let escolher_conversa = move |c: Option<u64>| {
         conversa.set(c);
         mensagens.set(Vec::new());
+        antigas.set(Vec::new());
+        ha_mais.set(false);
         carregar_projeto();
     };
 
@@ -879,9 +905,39 @@ pub fn PainelProjetos() -> impl IntoView {
         })
     };
 
+    let carregar_mais_antigas = move || {
+        let Some(b) = base() else { return };
+        let f = filtro_do_chat(conversa.get_untracked());
+        let vistas = juntar(antigas.get_untracked(), mensagens.get_untracked());
+        let Some(id) = vistas.first().and_then(|m| m["id"].as_u64()) else {
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let pagina = crate::gateway_http::get_json::<Value>(&format!(
+                "{b}/chat?conversa={f}&limite={MENSAGENS_POR_PAGINA}&antes={id}"
+            ))
+            .await;
+            // A conversa pode ter mudado enquanto a página vinha.
+            if base().as_deref() != Some(b.as_str())
+                || filtro_do_chat(conversa.get_untracked()) != f
+            {
+                return;
+            }
+            match pagina {
+                Ok(v) => {
+                    ha_mais.set(v["ha_mais"].as_bool().unwrap_or(false));
+                    let pagina = v["mensagens"].as_array().cloned().unwrap_or_default();
+                    // A lista de agora entra junto: o que sair da última página não some.
+                    let vistas = juntar(antigas.get_untracked(), mensagens.get_untracked());
+                    antigas.set(juntar(pagina, vistas));
+                }
+                Err(e) => falha.set(Some(msg(e))),
+            }
+        });
+    };
+
     let chat = move || {
-        mensagens
-            .get()
+        juntar(antigas.get(), mensagens.get())
             .into_iter()
             .map(|m| {
                 let classe = if m["autor"]["tipo"] == "pessoa" {
@@ -1086,6 +1142,11 @@ pub fn PainelProjetos() -> impl IntoView {
                     </details>
                 })}
                 {move || aberto.get().is_some().then(|| view! {
+                    {move || ha_mais.get().then(|| view! {
+                        <button class="btn btn-sm btn-ghost" on:click=move |_| carregar_mais_antigas()>
+                            {crate::t!("Ver mensagens mais antigas", "Show older messages")}
+                        </button>
+                    })}
                     <div class="projeto-chat" aria-live="polite">{chat}</div>
                     <div class="timeline-row">
                         <textarea class="input" rows="2"
@@ -1116,6 +1177,22 @@ pub fn PainelProjetos() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn juntar_poe_as_antigas_na_frente_e_fica_com_a_versao_nova() {
+        let juntas = juntar(
+            vec![json!({"id": 1}), json!({"id": 2, "texto": "velha"})],
+            vec![json!({"id": 2, "texto": "nova"}), json!({"id": 3})],
+        );
+        assert_eq!(
+            juntas,
+            [
+                json!({"id": 1}),
+                json!({"id": 2, "texto": "nova"}),
+                json!({"id": 3})
+            ]
+        );
+    }
 
     #[test]
     fn precisa_de_voce_em_tres_listas_com_a_conversa_da_fonte() {
