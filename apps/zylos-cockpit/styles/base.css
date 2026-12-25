@@ -2493,7 +2493,7 @@ body {
 }
 .cel-campo .cel-pin { letter-spacing: 0.4em; }
 .cel-tela .btn, .cel-folha .btn, .cel-controle .btn { min-height: 44px; justify-content: center; }
-.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+:is(.cel-tela, .cel-folha, .cel-controle) .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
 .cel-codigo {
   font-size: var(--text-2xl); font-weight: 600; text-align: center;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
