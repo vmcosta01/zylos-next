@@ -405,9 +405,11 @@ pub fn PainelProjetos() -> impl IntoView {
     let ocupado = RwSignal::new(false);
 
     let msg = |e: String| crate::ui_error::user_message(&e);
+    // `try_`: também roda depois de um pedido, quando a pessoa já pode ter saído da tela.
     let base = move || {
         aberto
-            .get_untracked()
+            .try_get_untracked()
+            .flatten()
             .map(|n| format!("/api/v1/projetos/{}", crate::auth::url_encode(&n)))
     };
 
@@ -426,8 +428,9 @@ pub fn PainelProjetos() -> impl IntoView {
         wasm_bindgen_futures::spawn_local(async move {
             // A pessoa pode ter trocado de projeto ou de conversa enquanto o pedido ia: a
             // resposta velha não cobre a tela nova.
-            let ainda = |b: &str, f: &str| {
-                base().as_deref() == Some(b) && filtro_do_chat(conversa.get_untracked()) == f
+            let ainda = |b: &str, f: &String| {
+                base().as_deref() == Some(b)
+                    && conversa.try_get_untracked().map(filtro_do_chat).as_ref() == Some(f)
             };
             match crate::gateway_http::get_json::<Value>(&b).await {
                 Ok(v) if ainda(&b, &f) => detalhe.set(Some(v)),
@@ -485,7 +488,7 @@ pub fn PainelProjetos() -> impl IntoView {
                     .await
             {
                 if let Some(r) = v["resumo"].as_str() {
-                    if aberto.get_untracked().as_deref() == Some(nome.as_str()) {
+                    if aberto.try_get_untracked().flatten().as_ref() == Some(&nome) {
                         resumo.set(Some(r.to_string()));
                     }
                 }
@@ -549,7 +552,7 @@ pub fn PainelProjetos() -> impl IntoView {
             {
                 falha.set(Some(msg(e)));
                 // A mensagem não chegou: volta para o campo para não ter de digitar de novo.
-                if texto.get_untracked().is_empty() {
+                if texto.try_get_untracked().is_some_and(|t| t.is_empty()) {
                     texto.set(t);
                 }
             }

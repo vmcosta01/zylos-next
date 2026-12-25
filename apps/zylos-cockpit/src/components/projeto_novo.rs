@@ -144,8 +144,10 @@ pub fn NovoProjeto() -> impl IntoView {
     let falha = RwSignal::new(None::<String>);
     let enviando = RwSignal::new(false);
 
+    // `try_`: roda depois de um pedido, quando a pessoa já pode ter saído da tela.
     let marcar_padrao = move || {
-        if opcoes.with_untracked(|v| v.iter().any(|i| i.id == EQUIPE_PADRAO)) {
+        let existe = opcoes.try_with_untracked(|v| v.iter().any(|i| i.id == EQUIPE_PADRAO));
+        if existe == Some(true) {
             campos.update(|c| {
                 c.equipe.insert(EQUIPE_PADRAO.to_string());
             });

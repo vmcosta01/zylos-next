@@ -98,14 +98,18 @@ pub fn AgendadasDoProjeto(projeto: String) -> impl IntoView {
     // O item que a pessoa pediu para cancelar e ainda não confirmou.
     let confirmando = RwSignal::new(None::<u64>);
 
-    let carregar = move || async move {
-        match get_json::<Value>(&rota()).await {
-            Ok(v) => {
-                deslocamento.set(v["deslocamento_min"].as_i64().unwrap_or(0));
-                itens.set(Some(v["itens"].as_array().cloned().unwrap_or_default()));
-                falha.set(None);
+    let carregar = move || {
+        // Lido já: se a pessoa trocar de aba no meio do pedido, `projeto` não existe mais.
+        let rota = rota();
+        async move {
+            match get_json::<Value>(&rota).await {
+                Ok(v) => {
+                    deslocamento.set(v["deslocamento_min"].as_i64().unwrap_or(0));
+                    itens.set(Some(v["itens"].as_array().cloned().unwrap_or_default()));
+                    falha.set(None);
+                }
+                Err(e) => falha.set(Some(user_message(&e))),
             }
-            Err(e) => falha.set(Some(user_message(&e))),
         }
     };
     wasm_bindgen_futures::spawn_local(carregar());
@@ -117,9 +121,10 @@ pub fn AgendadasDoProjeto(projeto: String) -> impl IntoView {
             return;
         }
         confirmando.set(None);
+        let (item, recarregar) = (format!("{}/{id}", rota()), carregar());
         wasm_bindgen_futures::spawn_local(async move {
-            let r = delete_json::<Value, Value>(&format!("{}/{id}", rota()), &json!({})).await;
-            carregar().await;
+            let r = delete_json::<Value, Value>(&item, &json!({})).await;
+            recarregar.await;
             if let Err(e) = r {
                 falha.set(Some(user_message(&e)));
             }

@@ -85,15 +85,17 @@ pub fn BibliotecaDoProjeto(projeto: String) -> impl IntoView {
 
     let carregar = move || {
         falha.set(None);
+        // Lido já: se a pessoa trocar de aba no meio do pedido, `projeto` não existe mais.
+        let base = base();
         wasm_bindgen_futures::spawn_local(async move {
-            match get_json::<Value>(&format!("{}/biblioteca", base())).await {
+            match get_json::<Value>(&format!("{base}/biblioteca")).await {
                 Ok(v) => {
                     deslocamento.set(v["deslocamento_min"].as_i64().unwrap_or(0));
                     arquivos.set(Some(v["arquivos"].as_array().cloned().unwrap_or_default()));
                 }
                 Err(e) => falha.set(Some(user_message(&e))),
             }
-            match get_json::<Value>(&format!("{}/artefatos", base())).await {
+            match get_json::<Value>(&format!("{base}/artefatos")).await {
                 Ok(v) => paginas.set(v["artefatos"].as_array().cloned().unwrap_or_default()),
                 Err(e) => falha.set(Some(user_message(&e))),
             }
