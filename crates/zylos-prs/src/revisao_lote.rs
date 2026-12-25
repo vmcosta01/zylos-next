@@ -91,6 +91,7 @@ pub fn montar_pedido(
     }
     diff.truncate(diff.floor_char_boundary(revisao::TETO_DIFF));
     PedidoRevisao {
+        proibidos: String::new(),
         numero: 0,
         titulo,
         sha,

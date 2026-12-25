@@ -22,6 +22,7 @@ url = "2.5"
 zylos-egress = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
+jiff = "0.2"
 
 [dev-dependencies]
 axum = { workspace = true }

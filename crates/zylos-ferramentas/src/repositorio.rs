@@ -23,6 +23,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::arquivos::{raiz, resolver};
+use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::programador::{git, git_ok, pasta_arg, repositorio, rodar};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -215,64 +216,67 @@ impl Ferramenta for Mapa {
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty());
         let max = a.get("max").and_then(Value::as_u64).unwrap_or(600) as usize;
-        let mut por_arquivo: BTreeMap<String, (usize, Vec<Simbolo>)> = BTreeMap::new();
-        let mut arquivos = 0usize;
-        let mut total = 0usize;
-        let mut cortado = false;
-        let andar = walkdir::WalkDir::new(&pasta)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !ignorada(&e.file_name().to_string_lossy()));
-        for e in andar.flatten() {
-            if ctx.cancelar.is_cancelled() {
-                break;
-            }
-            if !e.file_type().is_file() {
-                continue;
-            }
-            let Some(ext) = e.path().extension().and_then(|x| x.to_str()) else {
-                continue;
-            };
-            let ext = ext.to_ascii_lowercase();
-            if padroes(&ext).is_none() {
-                continue;
-            }
-            arquivos += 1;
-            if arquivos > MAX_ARQUIVOS {
-                cortado = true;
-                break;
-            }
-            if e.metadata().map(|m| m.len()).unwrap_or(0) > MAX_BYTES_ARQUIVO {
-                continue;
-            }
-            let Ok(texto) = std::fs::read_to_string(e.path()) else {
-                continue;
-            };
-            let mut ss = simbolos(&ext, &texto).unwrap_or_default();
-            if let Some(q) = &consulta {
-                ss.retain(|s| s.nome.to_lowercase().contains(q.as_str()));
-                if ss.is_empty() {
+        let filtro = consulta.clone();
+        let (por_arquivo, total, cortado) = fora_do_laco(&ctx.cancelar, move |cancelar| {
+            let mut por_arquivo: BTreeMap<String, (usize, Vec<Simbolo>)> = BTreeMap::new();
+            let mut arquivos = 0usize;
+            let mut total = 0usize;
+            let mut cortado = false;
+            let andar = walkdir::WalkDir::new(&pasta)
+                .follow_links(false)
+                .sort_by_file_name()
+                .into_iter()
+                .filter_entry(|e| e.depth() == 0 || !ignorada(&e.file_name().to_string_lossy()));
+            for e in andar.flatten() {
+                conferir(cancelar)?;
+                if !e.file_type().is_file() {
                     continue;
                 }
+                let Some(ext) = e.path().extension().and_then(|x| x.to_str()) else {
+                    continue;
+                };
+                let ext = ext.to_ascii_lowercase();
+                if padroes(&ext).is_none() {
+                    continue;
+                }
+                arquivos += 1;
+                if arquivos > MAX_ARQUIVOS {
+                    cortado = true;
+                    break;
+                }
+                if e.metadata().map(|m| m.len()).unwrap_or(0) > MAX_BYTES_ARQUIVO {
+                    continue;
+                }
+                let Ok(texto) = std::fs::read_to_string(e.path()) else {
+                    continue;
+                };
+                let mut ss = simbolos(&ext, &texto).unwrap_or_default();
+                if let Some(q) = &filtro {
+                    ss.retain(|s| s.nome.to_lowercase().contains(q.as_str()));
+                    if ss.is_empty() {
+                        continue;
+                    }
+                }
+                let rel = e
+                    .path()
+                    .strip_prefix(&raiz)
+                    .unwrap_or(e.path())
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if total + ss.len() > max {
+                    ss.truncate(max.saturating_sub(total));
+                    cortado = true;
+                }
+                total += ss.len();
+                por_arquivo.insert(rel, (texto.lines().count(), ss));
+                if total >= max {
+                    cortado = true;
+                    break;
+                }
             }
-            let rel = e
-                .path()
-                .strip_prefix(&raiz)
-                .unwrap_or(e.path())
-                .to_string_lossy()
-                .replace('\\', "/");
-            if total + ss.len() > max {
-                ss.truncate(max.saturating_sub(total));
-                cortado = true;
-            }
-            total += ss.len();
-            por_arquivo.insert(rel, (texto.lines().count(), ss));
-            if total >= max {
-                cortado = true;
-                break;
-            }
-        }
+            Ok((por_arquivo, total, cortado))
+        })
+        .await?;
         let mut t = String::new();
         let mut dados = Vec::new();
         for (arq, (linhas, ss)) in &por_arquivo {

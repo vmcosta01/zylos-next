@@ -121,12 +121,17 @@ pub fn para_jsonl(c: &Cabeca) -> String {
     serde_json::to_string(c).expect("falha ao serializar cabeca para json")
 }
 
+/// A marca que o anexo seguro (F72.1) deixa no lugar de uma linha cortada por uma queda.
+fn e_marca_truncada(linha: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(linha).is_ok_and(|v| v["truncada"] == true)
+}
+
 /// Lê múltiplas cabeças de um texto JSONL (uma por linha).
 pub fn ler_jsonl(texto: &str) -> Result<Vec<Cabeca>, String> {
     let mut saida = Vec::new();
     for (i, linha) in texto.lines().enumerate() {
         let linha = linha.trim();
-        if linha.is_empty() {
+        if linha.is_empty() || e_marca_truncada(linha) {
             continue;
         }
         let cabeca: Cabeca =
@@ -139,6 +144,14 @@ pub fn ler_jsonl(texto: &str) -> Result<Vec<Cabeca>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_marca_de_linha_cortada_nao_estraga_a_leitura() {
+        let marca = r#"{"truncada":true,"bytes":7,"sha256":"ab"}"#;
+        assert!(ler_jsonl(marca).unwrap().is_empty());
+        assert!(ler_jsonl(r#"{"truncada":false}"#).is_err());
+    }
+
     use crate::{LedgerEntry, LedgerKeys};
     use chrono::Utc;
 

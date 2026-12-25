@@ -336,3 +336,40 @@ async fn mod_recarregado_no_meio_nao_muda_a_execucao() {
         .await
         .is_err());
 }
+
+/// Rodada 6 (91): a v2 do mod num projeto não faz a v1 geral ser recusada nos outros lugares.
+#[test]
+fn versao_nova_num_projeto_nao_derruba_a_geral() {
+    let dir = tempdir().unwrap();
+    let casa = dir.path().join("casa");
+    preparar_casa(&casa);
+    let projeto = dir.path().join("projeto");
+    let pasta = projeto.join(".zylos/mods/guarda");
+    fs::create_dir_all(&pasta).unwrap();
+    let publicar = |versao: u64| {
+        let toml = MOD_TOML.replace("versao = 1", &format!("versao = {versao}"));
+        fs::write(pasta.join("mod.toml"), toml).unwrap();
+        fs::write(pasta.join("mod.wasm"), WASM_BYTES).unwrap();
+        let chave = Chave::gerar();
+        zylos_assinatura::assinar_pasta(&pasta, "guarda", versao, &chave).unwrap();
+        let chaves = fs::read_to_string(casa.join("mods-chaves.txt")).unwrap();
+        fs::write(
+            casa.join("mods-chaves.txt"),
+            format!("{chaves}{}\n", chave.publica_hex()),
+        )
+        .unwrap();
+    };
+    let no_projeto = || Opcoes {
+        projeto: Some(projeto.clone()),
+        ..opcoes_padrao(&casa)
+    };
+    publicar(2);
+    assert_eq!(Gerente::carregar(no_projeto()).0.lista()[0].versao, 2);
+    let (geral, avisos) = Gerente::carregar(opcoes_padrao(&casa));
+    assert_eq!(geral.lista()[0].versao, 1, "{avisos:?}");
+    // Na mesma pasta, voltar atrás continua recusado.
+    publicar(1);
+    let (g, avisos) = Gerente::carregar(no_projeto());
+    assert!(g.lista().is_empty());
+    assert!(avisos.iter().any(|a| a.contains("anterior")), "{avisos:?}");
+}

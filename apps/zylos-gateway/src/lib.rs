@@ -60,6 +60,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+mod filtro_eventos;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
@@ -521,6 +522,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let apis = apis_api::carregar(&estado_execucoes);
     if apis > 0 {
         tracing::info!(apis, "APIs importadas ligadas");
+    }
+    for aviso in execucoes_api::avisos_dos_ganchos(&estado_execucoes.cfg.pasta_bots) {
+        tracing::warn!("{aviso}");
     }
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();

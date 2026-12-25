@@ -189,30 +189,55 @@ impl AgenteExterno for AgenteAcp {
     }
 
     async fn disponivel(&self) -> Disponibilidade {
-        match versao(&self.ficha.comando).await {
-            Ok(v) => Disponibilidade {
-                nome: format!("acp:{}", self.ficha.nome),
-                programa: format!("{} {}", self.ficha.comando, self.ficha.args.join(" ")),
-                instalado: true,
-                versao: Some(v),
-                // O login é do agente; só aparece na primeira sessão.
-                logado: None,
-                detalhe: "comando encontrado (o adaptador é baixado ou aberto na primeira tarefa)"
-                    .into(),
-                como_resolver: None,
-            },
-            Err(e) => Disponibilidade {
-                nome: format!("acp:{}", self.ficha.nome),
-                programa: self.ficha.comando.clone(),
-                instalado: false,
-                versao: None,
-                logado: None,
-                detalhe: format!("{} não encontrado ({e})", self.ficha.comando),
-                como_resolver: Some(format!(
-                    "instale {} ou ajuste a ficha \"{}\" em ~/.zylos/agentes_acp.toml",
-                    self.ficha.comando, self.ficha.nome
+        let f = &self.ficha;
+        let achado = match f.pacote_npx() {
+            // O `npx` existir não diz se o adaptador está na máquina: abre o node com ele.
+            Some((pacote, false)) => {
+                let args = ["--no", "--package", pacote, "--", "node", "--version"];
+                match versao(&f.comando, &args).await {
+                    Ok(_) => Ok((None, "adaptador instalado".to_string())),
+                    Err(e) => Err((
+                        format!(
+                            "o adaptador {pacote} não está instalado, e o zylos não baixa \
+                             programa da internet sozinho ({e})"
+                        ),
+                        format!("rode `npm install -g {pacote}` se quiser usar este agente"),
+                    )),
+                }
+            }
+            pacote => match versao(&f.comando, &["--version"]).await {
+                Ok(v) => Ok((
+                    Some(v),
+                    match pacote {
+                        Some((p, _)) => {
+                            format!("esta ficha baixa {p} da internet na primeira tarefa")
+                        }
+                        None => "comando encontrado".to_string(),
+                    },
+                )),
+                Err(e) => Err((
+                    format!("{} não encontrado ({e})", f.comando),
+                    format!(
+                        "instale {} ou ajuste a ficha \"{}\" em ~/.zylos/agentes_acp.toml",
+                        f.comando, f.nome
+                    ),
                 )),
             },
+        };
+        let instalado = achado.is_ok();
+        let (versao, detalhe, como_resolver) = match achado {
+            Ok((v, d)) => (v, d, None),
+            Err((d, como)) => (None, d, Some(como)),
+        };
+        Disponibilidade {
+            nome: format!("acp:{}", f.nome),
+            programa: format!("{} {}", f.comando, f.args.join(" ")),
+            instalado,
+            versao,
+            // O login é do agente; só aparece na primeira sessão.
+            logado: None,
+            detalhe,
+            como_resolver,
         }
     }
 

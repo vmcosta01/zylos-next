@@ -285,12 +285,25 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
     let v = esperar_envio(&falso, 3).await;
     assert_eq!(v[2]["chat_id"], 43);
     assert_eq!(v[2]["text"], "Dá 403.");
-    let id = dado.strip_prefix("sim:").unwrap();
+    // O botão leva o id do pedido (72.14); a execução é a única que este bot tem.
     let app = Router::new()
         .nest("/api/v1", create_execucoes_router(st.clone()))
         .layer(axum::middleware::from_fn(
             zylos_gateway::identidade::modo_local,
         ));
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/execucoes?bot=cuidadoso")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let b = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    let lista: Value = serde_json::from_slice(&b).unwrap();
+    let id = lista["execucoes"][0]["id"].as_str().unwrap();
     let r = app
         .oneshot(
             Request::builder()
@@ -312,7 +325,7 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         v[3]["text"]
             .as_str()
             .unwrap()
-            .contains("já não está pendente"),
+            .contains("pedido que já passou"),
         "{v:?}"
     );
 }

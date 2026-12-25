@@ -2,7 +2,7 @@
 //! chave real só nos hosts que a política manda injetar, o resto é negado ou passa sem chave,
 //! e cada pedido fica no log com a versão da política.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -90,10 +90,14 @@ impl ProxySaida {
             }
         }
 
+        let politica_arc = Arc::new(RwLock::new(cfg.politica));
+        let construtor = construtor.dns_resolver(Arc::new(Resolvedor {
+            politica: Arc::clone(&politica_arc),
+        }));
         let cliente = construtor.build().map_err(std::io::Error::other)?;
 
         let estado = Estado {
-            politica: Arc::new(RwLock::new(cfg.politica)),
+            politica: politica_arc,
             injetor: cfg.injetor,
             log: Arc::new(Mutex::new(cfg.log)),
             cliente,
@@ -222,46 +226,146 @@ async fn tratar_pedido(
 
 /// IP que não é da internet pública: loopback, rede privada, link-local, CGNAT, sem
 /// endereço, e os mesmos escondidos em IPv6 (mapeado `::ffff:a.b.c.d`, ULA, link-local).
-pub fn ip_interno(ip: std::net::IpAddr) -> bool {
+pub fn ip_interno(ip: IpAddr) -> bool {
     match ip {
-        std::net::IpAddr::V4(v) => {
+        IpAddr::V4(v) => {
+            let o = v.octets();
             v.is_loopback()
                 || v.is_private()
                 || v.is_link_local()
                 || v.is_unspecified()
                 || v.is_broadcast()
-                || (v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64)
+                || v.is_multicast()
+                || v.is_documentation()
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                || o[0] >= 240
         }
-        std::net::IpAddr::V6(v) => {
+        IpAddr::V6(v) => {
             if let Some(v4) = v.to_ipv4_mapped() {
-                return ip_interno(std::net::IpAddr::V4(v4));
+                return ip_interno(IpAddr::V4(v4));
             }
-            let s0 = v.segments()[0];
+            let s = v.segments();
+            if s[0] == 0x0064 && s[1] == 0xff9b {
+                if s[2] == 0x0001 {
+                    return true;
+                }
+                if s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
+                    let v4 = Ipv4Addr::new(
+                        (s[6] >> 8) as u8,
+                        (s[6] & 0xff) as u8,
+                        (s[7] >> 8) as u8,
+                        (s[7] & 0xff) as u8,
+                    );
+                    return ip_interno(IpAddr::V4(v4));
+                }
+            }
+            if s[0] == 0x2002 {
+                let v4 = Ipv4Addr::new(
+                    (s[1] >> 8) as u8,
+                    (s[1] & 0xff) as u8,
+                    (s[2] >> 8) as u8,
+                    (s[2] & 0xff) as u8,
+                );
+                return ip_interno(IpAddr::V4(v4));
+            }
+            // `::ffff:0:a.b.c.d` (traduzido) e `::a.b.c.d` (antigo) também levam um IPv4 dentro.
+            if s[..4] == [0; 4] && matches!((s[4], s[5]), (0xffff, 0) | (0, 0)) {
+                let [a, b] = s[6].to_be_bytes();
+                let [c, d] = s[7].to_be_bytes();
+                return ip_interno(IpAddr::V4(Ipv4Addr::new(a, b, c, d)));
+            }
+            let s0 = s[0];
             v.is_loopback()
                 || v.is_unspecified()
+                || v.is_multicast()
                 || (s0 & 0xfe00) == 0xfc00
                 || (s0 & 0xffc0) == 0xfe80
                 || (s0 & 0xffc0) == 0xfec0
+                || (s0 == 0x2001 && s[1] == 0x0db8)
+                // Teredo: túnel que leva um IPv4 escondido.
+                || (s0 == 0x2001 && s[1] == 0)
         }
     }
 }
 
+fn tem_regra_exata(pol: &Politica, host: &str) -> bool {
+    pol.regras.iter().any(|r| r.host.eq_ignore_ascii_case(host))
+}
+
 /// Destino interno só sai com regra exata para ele: um curinga ou o padrão da política não
-/// abrem o computador nem a rede da casa. Nome é resolvido aqui (algum IP interno = interno);
-/// sobra a janela de uma troca de DNS entre esta consulta e a conexão.
+/// abrem o computador nem a rede da casa. Só serve para negar cedo com mensagem clara;
+/// a conexão em si usa os endereços conferidos por `enderecos`.
 async fn interno_sem_regra(pol: &Politica, host: &str, porta: u16) -> bool {
-    if pol.regras.iter().any(|r| r.host.eq_ignore_ascii_case(host)) {
+    if tem_regra_exata(pol, host) {
         return false;
     }
     if host == "localhost" || host.ends_with(".localhost") {
         return true;
     }
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+    if let Ok(ip) = host.parse::<IpAddr>() {
         return ip_interno(ip);
     }
     match tokio::net::lookup_host((host, porta)).await {
         Ok(enderecos) => enderecos.into_iter().any(|a| ip_interno(a.ip())),
         Err(_) => false, // não resolve: o envio falha sozinho
+    }
+}
+
+/// Resolve uma vez e confere os IPs: sem regra exata, qualquer IP interno (ou localhost)
+/// nega a conexão. O chamador só conecta nos endereços devolvidos, sem resolver de novo.
+async fn enderecos(
+    politica: &Arc<RwLock<GerentePolitica>>,
+    host: &str,
+    porta: u16,
+) -> std::io::Result<Vec<SocketAddr>> {
+    let pol = politica.read().await;
+    let exata = tem_regra_exata(pol.ativa(), host);
+    drop(pol);
+    if !exata && (host == "localhost" || host.ends_with(".localhost")) {
+        return Err(negado(host));
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if !exata && ip_interno(ip) {
+            return Err(negado(host));
+        }
+        return Ok(vec![SocketAddr::new(ip, porta)]);
+    }
+    let lista: Vec<SocketAddr> = tokio::net::lookup_host((host, porta)).await?.collect();
+    if lista.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("o nome {host} não resolveu"),
+        ));
+    }
+    if !exata && lista.iter().any(|a| ip_interno(a.ip())) {
+        return Err(negado(host));
+    }
+    Ok(lista)
+}
+
+fn negado(host: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!("o nome {host} aponta para um endereço interno"),
+    )
+}
+
+/// Resolve o nome uma vez e devolve só os endereços conferidos; o reqwest conecta neles.
+struct Resolvedor {
+    politica: Arc<RwLock<GerentePolitica>>,
+}
+
+impl reqwest::dns::Resolve for Resolvedor {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let politica = Arc::clone(&self.politica);
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let lista = enderecos(&politica, &host, 0).await?;
+            Ok(Box::new(lista.into_iter()) as reqwest::dns::Addrs)
+        })
     }
 }
 
@@ -455,8 +559,12 @@ async fn tratar_connect(
                 match hyper::upgrade::on(req).await {
                     Ok(cliente_io) => {
                         let mut cliente_io = TokioIo::new(cliente_io);
-                        let addr = format!("{}:{}", host, porta);
-                        match tokio::net::TcpStream::connect(&addr).await {
+                        // Conecta só nos endereços conferidos, sem resolver o nome de novo.
+                        let conexao = match enderecos(&est.politica, &host, porta).await {
+                            Ok(lista) => tokio::net::TcpStream::connect(&*lista).await,
+                            Err(e) => Err(e),
+                        };
+                        match conexao {
                             Ok(mut destino) => {
                                 let _ =
                                     tokio::io::copy_bidirectional(&mut cliente_io, &mut destino)
@@ -569,5 +677,53 @@ mod tests {
             padrao: Acao::Negar,
         };
         assert!(!interno_sem_regra(&com_regra, "localhost", 80).await);
+    }
+
+    #[test]
+    fn ip_interno_cobre_os_novos_blocos() {
+        for ip in [
+            "::ffff:0:7f00:1",
+            "::7f00:1",
+            "2001:0:1::7f00:1",
+            "::1",
+            "::",
+        ] {
+            assert!(ip_interno(ip.parse::<IpAddr>().unwrap()), "{ip}");
+        }
+        assert!(ip_interno("64:ff9b::7f00:1".parse::<IpAddr>().unwrap()));
+        assert!(ip_interno("2002:7f00:1::".parse::<IpAddr>().unwrap()));
+        assert!(ip_interno("224.0.0.1".parse::<IpAddr>().unwrap()));
+        assert!(ip_interno("240.0.0.1".parse::<IpAddr>().unwrap()));
+        assert!(!ip_interno("64:ff9b::808:808".parse::<IpAddr>().unwrap()));
+    }
+
+    fn com_politica(p: Politica) -> GerentePolitica {
+        let caso = crate::saida::Caso {
+            host: "localhost".into(),
+            esperado: p.decidir("localhost"),
+        };
+        GerentePolitica::nova(p, &[caso]).unwrap()
+    }
+
+    #[tokio::test]
+    async fn enderecos_nega_localhost_sem_regra_e_aceita_com_regra() {
+        let pol = Politica {
+            regras: vec![],
+            padrao: Acao::Permitir,
+        };
+        let gerente = Arc::new(RwLock::new(com_politica(pol)));
+        assert!(enderecos(&gerente, "localhost", 80).await.is_err());
+        let com_regra = Politica {
+            regras: vec![crate::saida::Regra {
+                host: "localhost".into(),
+                acao: Acao::Permitir,
+            }],
+            padrao: Acao::Negar,
+        };
+        let gerente = Arc::new(RwLock::new(com_politica(com_regra)));
+        assert!(!enderecos(&gerente, "localhost", 80)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }
