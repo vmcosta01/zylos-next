@@ -920,6 +920,7 @@ pub fn ChatPanel() -> impl IntoView {
             Acao::NovaConversa => crate::nativo::pedir_abertura("nova-conversa", ""),
             Acao::Buscar => crate::nativo::pedir_abertura("paleta", ""),
             Acao::Atalhos => crate::nativo::pedir_abertura("atalhos", ""),
+            Acao::Escrever => input_text.set(format!("/{} ", cmd.nome)),
         }
     };
 

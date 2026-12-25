@@ -222,8 +222,23 @@ const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Esc
 
 /// O aviso quando a resposta vem cortada no limite de tokens de saída (F39.3).
 const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada no limite de \
-     tamanho de saída. Não repita o que já escreveu: continue de onde parou de forma mais \
-     curta, ou use uma ferramenta para fazer o trabalho em partes.";
+     tamanho de saída. Não repita o que já escreveu, menos a última linha, que ficou pela metade: \
+     recomece por ela, inteira, e siga de onde parou de forma mais curta, sem título de \
+     continuação. Ou use uma ferramenta para fazer o trabalho em partes.";
+
+/// Emenda a continuação de uma resposta cortada. A linha que ficou pela metade sai quando a
+/// continuação recomeça por ela inteira (164); linha só parecida fica, para não perder texto.
+fn emendar(antes: &str, depois: &str) -> String {
+    let (antes, depois) = (antes.trim_end(), depois.trim_start());
+    let (inicio, metade) = antes.rsplit_once('\n').unwrap_or(("", antes));
+    if metade.is_empty() || !depois.starts_with(metade.trim()) {
+        return format!("{antes}\n\n{depois}");
+    }
+    if inicio.is_empty() {
+        return depois.to_string();
+    }
+    format!("{inicio}\n{depois}")
+}
 
 /// A ferramenta precisa de aprovação humana? `aprovacao_obrigatoria` ignora `[aprovacao] nunca`;
 /// depois, `sempre` vence `nunca`; sem regra, vale o efeito.
@@ -1048,7 +1063,9 @@ impl Agente {
             return Vec::new();
         }
         match self.raiz_canonica(e) {
-            Some(raiz) => catraca::conferir_editados(&raiz, &e.pre_parada.editados),
+            Some(raiz) => {
+                catraca::conferir_editados(&raiz, &e.pre_parada.editados, e.pre_parada.podados)
+            }
             None => Vec::new(),
         }
     }
@@ -2172,6 +2189,7 @@ impl Agente {
                 let ctx = governanca::CtxGov {
                     execucao_id: &e.id,
                     bot: &e.bot,
+                    custo_execucao_usd: e.gasto.custo_usd,
                 };
                 let gov = self.governanca_de(e);
                 // F47.6: o arquivo por referência é varrido como se viesse escrito na chamada.
@@ -2951,6 +2969,13 @@ impl Agente {
         }
     }
 
+    /// Solta a trava de sessão longa que esta execução pegou na pasta dela, se pegou.
+    pub fn soltar_sessao(&self, e: &Execucao) {
+        if let Some(raiz) = self.pasta_da(e) {
+            sessao_longa::soltar_trava(&raiz, &e.id);
+        }
+    }
+
     /// F72.2: para a execução porque o livro de efeitos não gravou. Só uma pessoa destrava:
     /// seguir sem o registro poderia repetir um e-mail ou um pagamento.
     async fn travar(&self, e: &mut Execucao, t: Trava) {
@@ -3068,6 +3093,7 @@ impl Agente {
     }
 
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
+        self.soltar_sessao(e);
         if let Some(q) = &self.coordenacao {
             q.sair(&e.id);
         }
@@ -3177,6 +3203,7 @@ impl Agente {
         // F78.7: depois dos recibos, que conferem a chamada como o modelo a fez.
         valores_secretos::na_execucao(e);
         self.guardar_experiencia(e).await;
+        self.guardar_decisoes(e).await;
         self.aprender_fatos_projeto(e).await;
         self.emitir(
             &EventoAgente::Terminou {
@@ -3669,10 +3696,11 @@ impl Agente {
                     }
                 }
                 if !texto.trim().is_empty() {
-                    if !cortado.is_empty() {
-                        cortado.push_str("\n\n");
-                    }
-                    cortado.push_str(&texto);
+                    cortado = if cortado.is_empty() {
+                        texto
+                    } else {
+                        emendar(&cortado, &texto)
+                    };
                 }
                 if truncadas < LIMITE_TRUNCADAS {
                     truncadas += 1;
@@ -3710,6 +3738,12 @@ impl Agente {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::RespostaVazia)
                     .await;
+            }
+            // F39.3: o que veio antes de um corte faz parte da resposta. Junta aqui para as
+            // conferências abaixo lerem a resposta inteira, não só o último pedaço (164).
+            if resposta.chamadas.is_empty() && !cortado.is_empty() {
+                texto = emendar(&std::mem::take(&mut cortado), &texto);
+                truncadas = 0;
             }
             if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
                 // F25.1l: antes de aceitar "terminei", roda os testes se houve edição.
@@ -3971,7 +4005,8 @@ impl Agente {
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
                         && self.delegador.is_some()
-                        && self.ferramentas.perfil("agente.delegar").is_some();
+                        && self.ferramentas.perfil("agente.delegar").is_some()
+                        && pre_parada::ha_folga(&e.gasto, &e.limites);
                     let d = pre_parada::decidir(
                         &self.pre_parada,
                         &mut e.pre_parada,
@@ -4232,12 +4267,7 @@ impl Agente {
                         }
                     }
                 }
-                // F39.3: o que veio antes de um corte faz parte da resposta.
-                e.resposta = Some(if cortado.is_empty() {
-                    texto
-                } else {
-                    format!("{}\n\n{texto}", std::mem::take(&mut cortado))
-                });
+                e.resposta = Some(texto);
                 let motivo = if recusa {
                     MotivoFim::Recusa
                 } else {
@@ -5597,6 +5627,10 @@ impl Agente {
                 if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {
                     e.pre_parada.simplificou = true;
                 }
+                if rodou && !erro && pre_parada::delegou_poda(&c.nome, &c.argumentos) {
+                    e.pre_parada.podados +=
+                        catraca::aprovados_para_podar(&resumo::texto_de(&partes));
+                }
             }
             let antes_dos_ganchos = completa.is_some().then(|| partes.clone());
             let (contexto_ganchos, rastro_ganchos) = if rodou {
@@ -5984,6 +6018,7 @@ impl Agente {
             let ctx_gov = governanca::CtxGov {
                 execucao_id: &e.id,
                 bot: &e.bot,
+                custo_execucao_usd: e.gasto.custo_usd,
             };
             if let Some(r) = self.governanca.depois(&c, &feito, &ctx_gov).await {
                 e.passos[i].detalhe["evidencia"] = match r {
@@ -6403,6 +6438,7 @@ impl Agente {
             let ctx_gov = governanca::CtxGov {
                 execucao_id: &id,
                 bot: &bot,
+                custo_execucao_usd: e.gasto.custo_usd,
             };
             if let Some(r) = self.governanca.depois(&f.chamada, &feito, &ctx_gov).await {
                 e.passos[j].detalhe["evidencia"] = match r {
@@ -6827,6 +6863,34 @@ impl Agente {
             json!({ "f52": linhas, "economia_liquida": p.balanco.liquida() }),
         );
         e.fechar_passo(i);
+    }
+
+    /// F57.10: ao terminar, grava na memória o que a pessoa decidiu neste turno.
+    async fn guardar_decisoes(&self, e: &Execucao) {
+        const LEMBRAR: &str = barreira_memoria::LEMBRAR;
+        if self.ferramentas.perfil(LEMBRAR).is_none() {
+            return;
+        }
+        let Some(turno) = estado_compacto::inicio_do_turno(&e.mensagens) else {
+            return;
+        };
+        let ctx = Self::contexto_memoria(e);
+        for (_, escolha) in estado_compacto::decisoes(&e.mensagens)
+            .into_iter()
+            .filter(|(i, _)| *i >= turno)
+        {
+            let args = barreira_memoria::antes(
+                LEMBRAR,
+                &json!({
+                    "texto": estado_compacto::texto_decisao(&escolha),
+                    "etiquetas": ["decisao"],
+                }),
+                e.conversa_id.as_deref(),
+            );
+            if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+                tracing::warn!(erro = %err, "não gravou a decisão");
+            }
+        }
     }
 
     /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.

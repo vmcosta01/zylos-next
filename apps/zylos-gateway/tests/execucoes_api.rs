@@ -1616,6 +1616,68 @@ fn pasta_fixa_so_dentro_das_aprovadas() {
     assert!(pasta_aprovada(&d.path().join("nada"), &aprovadas).is_err());
 }
 
+/// A imagem anexada chega ao modelo como imagem; se o provedor a recusa, o modelo fica sabendo
+/// que não a vê, em vez de inventar (135, 136 e 139).
+#[tokio::test]
+async fn imagem_anexada_chega_ao_modelo_ou_ele_sabe_que_nao_ve() {
+    type Corpos = Arc<std::sync::Mutex<Vec<String>>>;
+    let corpos = Corpos::default();
+    let falso = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|State(corpos): State<Corpos>, c: String| async move {
+                let tem_imagem = c.contains("image_url");
+                corpos.lock().unwrap().push(c);
+                if tem_imagem {
+                    let erro = json!({"error": {"message": "this model does not support image input"}});
+                    return (StatusCode::BAD_REQUEST, Json(erro));
+                }
+                let resposta = json!({
+                    "choices": [{"message": {"content": "Não consigo ver a imagem."}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 1}
+                });
+                (StatusCode::OK, Json(resposta))
+            }),
+        )
+        .with_state(corpos.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, falso).await.unwrap() });
+
+    let d = pasta().await;
+    std::fs::write(
+        d.path().join("provedores.toml"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"http://{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
+    )
+    .unwrap();
+    let arquivos = d.path().join("files");
+    std::fs::create_dir_all(arquivos.join("anexos")).unwrap();
+    std::fs::write(arquivos.join("anexos/foto.png"), b"\x89PNG\r\n\x1a\nresto").unwrap();
+    let st = estado(d.path()).com_arquivos(&arquivos);
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/mudo/executar",
+        Some(json!({
+            "tarefa": "o que há na foto?",
+            "anexos": [{"folder": "anexos", "name": "foto.png"}]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let fim = esperar(&app, v["execucao_id"].as_str().unwrap(), |e| {
+        e == "concluida" || e == "falhou"
+    })
+    .await;
+    assert_eq!(fim["estado"], "concluida", "{fim}");
+    let corpos = corpos.lock().unwrap();
+    // "iVBORw0KGgpyZXN0bw==" é o PNG acima em base64.
+    assert!(corpos[0].contains("data:image/png;base64,iVBORw0KGgpyZXN0bw=="));
+    assert!(!corpos[1].contains("image_url"));
+    assert!(corpos[1].contains("você não consegue ver"), "{}", corpos[1]);
+}
+
 #[tokio::test]
 async fn anexos_vao_para_o_espaco_da_execucao() {
     let d = pasta().await;

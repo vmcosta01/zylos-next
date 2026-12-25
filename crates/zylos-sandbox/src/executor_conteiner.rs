@@ -413,7 +413,33 @@ where
             r.motivo_morte.as_deref().unwrap_or("morto")
         )));
     }
+    // O `podman run` pode falhar antes de rodar o código (ex.: sem limite de memória):
+    // aí não há marca e nenhum alvo foi escrito, mas a contenção não furou.
+    if !r.saida.contains(crate::canario::FIM) && alvos.furos().is_empty() && r.codigo_saida != 0 {
+        let mut msg = format!(
+            "o contêiner não rodou (código {}): {}",
+            r.codigo_saida,
+            ultimas_letras(&r.erros, 500)
+        );
+        let min = r.erros.to_lowercase();
+        if min.contains("memory") || min.contains("cgroup") {
+            msg.push_str(
+                "\nO Podman sem root não consegue limitar a memória: rode `podman machine stop`, \
+                 `podman machine set --rootful` e `podman machine start`.",
+            );
+        }
+        return Err(ErroExecucao::Falha(msg));
+    }
     crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
+}
+
+/// Últimas `n` letras de `s`, cortando por caractere (não por byte).
+fn ultimas_letras(s: &str, n: usize) -> String {
+    let total = s.chars().count();
+    if total <= n {
+        return s.to_string();
+    }
+    s.chars().skip(total - n).collect()
 }
 
 #[cfg(test)]
@@ -441,6 +467,26 @@ mod teste_canario_conteiner {
             morto: false,
             motivo_morte: None,
         }
+    }
+
+    #[tokio::test]
+    async fn canario_falha_comum_quando_podman_nao_roda() {
+        let d = tempfile::tempdir().unwrap();
+        let p = pedido(&d.path().join("app"));
+        let r = provar_no_conteiner(&p, |_q| async {
+            Ok(ResultadoExecucao {
+                codigo_saida: 125,
+                erros: "Error: memory cgroup not available".into(),
+                ..resultado("")
+            })
+        })
+        .await;
+        let Err(ErroExecucao::Falha(msg)) = r else {
+            panic!("esperava Falha, veio {r:?}");
+        };
+        assert!(msg.contains("código 125"), "{msg}");
+        assert!(msg.contains("memory cgroup"), "{msg}");
+        assert!(msg.contains("podman machine set --rootful"), "{msg}");
     }
 
     #[tokio::test]

@@ -413,6 +413,7 @@ mod testes {
             instante: chrono::Utc::now(),
             segredos: Vec::new(),
             detalhe: None,
+            custo_execucao_usd: None,
         }
     }
 

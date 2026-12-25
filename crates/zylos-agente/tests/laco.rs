@@ -3370,6 +3370,65 @@ async fn resposta_cortada_avisa_e_continua() {
     );
 }
 
+/// 164: a linha que ficou pela metade não aparece duas vezes nem partida ao meio.
+#[tokio::test]
+async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
+    let c = Roteiro::com(vec![
+        cortada("# Café\n\nO país exporta cerca de **3"),
+        cortada("O país exporta cerca de **30 mil** sacas.\n- item"),
+        texto("- item um\n- item dois"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(
+        e.resposta.as_deref(),
+        Some("# Café\n\nO país exporta cerca de **30 mil** sacas.\n- item um\n- item dois")
+    );
+
+    // Linha inteira que só começa parecida não some.
+    let c = Roteiro::com(vec![
+        cortada("- Relatório anual do setor: 2025"),
+        texto("- Relatório anual do setor: 2026"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert!(e.resposta.unwrap().contains("2025\n\n- Relatório"));
+}
+
+/// 164: relatório que sai em dois pedaços é conferido inteiro, e o que volta para corrigir não
+/// deixa o pedaço velho grudado na resposta nova.
+#[tokio::test]
+async fn relatorio_cortado_e_conferido_inteiro() {
+    let rodar = |falas: Vec<RespostaConversa>| async {
+        let a = Agente::novo(Roteiro::com(falas), Registro::com_embutidas());
+        let mut e = Execucao::nova(pedido("pesquise"));
+        e.pesquisa = Some(zylos_pensar::bots::SecaoPesquisa {
+            min_fontes: Some(2),
+            max_rodadas: Some(1),
+        });
+        e.fontes_lidas = ["a.com/x".into(), "b.com/y".into()].into();
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+        e
+    };
+    let fim = "Mais um fato [2].\n\n## Fontes\n[1] A — https://a.com/x\n[2] B — https://b.com/y";
+    let e = rodar(vec![cortada("Um fato [1]."), texto(fim)]).await;
+    let c = e.citacoes.unwrap();
+    assert!(c.ok && c.nao_citadas.is_empty(), "{c:?}");
+    assert_eq!((c.fontes_validas, c.rodadas), (2, 0));
+    assert_eq!(e.resposta, Some(format!("Um fato [1].\n\n{fim}")));
+
+    let inteiro = format!("Um fato [1]. {fim}");
+    let e = rodar(vec![
+        cortada("Um fato sem fonte."),
+        texto(fim),
+        texto(&inteiro),
+    ])
+    .await;
+    assert_eq!(e.citacoes.unwrap().rodadas, 1);
+    assert_eq!(e.resposta, Some(inteiro));
+}
+
 #[tokio::test]
 async fn resposta_cortada_tres_vezes_falha_como_truncada() {
     let c = Roteiro::com(vec![cortada("a"), cortada("b"), cortada("c")]);
@@ -4315,6 +4374,40 @@ async fn memoria_experiencial_grava_ao_fim_e_lembra_no_inicio() {
     assert!(!tem_bloco(&rodar(false, None).await));
     // Outra conversa (escopo): a nota do cockpit fica retida pela barreira.
     assert!(!tem_bloco(&rodar(true, Some("telegram:1")).await));
+}
+
+/// F57.10 (defeito 116): a escolha da pessoa numa lista vai para a memória, uma vez, com a pergunta.
+#[tokio::test]
+async fn decisao_da_pessoa_vai_para_a_memoria() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut r = Registro::novo();
+    for f in zylos_ferramentas::memoria::do_arquivo_com(pasta.path(), None, None).unwrap() {
+        r.registrar_arc(f).unwrap();
+    }
+    let mut p = pedido("2");
+    p.historico = vec![
+        Mensagem::usuario("qual banco usar?"),
+        Mensagem::Assistente {
+            partes: vec![Parte::Texto {
+                texto: "Qual banco?\n1. Postgres\n2. SQLite".into(),
+            }],
+            chamadas: vec![],
+        },
+    ];
+    let e = Agente::novo(Roteiro::com(vec![texto("Feito.")]), r)
+        .executar(p, CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let guardado: String = std::fs::read_dir(pasta.path())
+        .unwrap()
+        .filter_map(|a| std::fs::read(a.unwrap().path()).ok())
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .collect();
+    assert_eq!(
+        guardado.matches("decidido: SQLite").count(),
+        1,
+        "{guardado}"
+    );
 }
 
 /// F40.9: `skills.ler` grava no passo a versão (hash do conteúdo) da skill usada.

@@ -1527,6 +1527,49 @@ async fn saude(
     }
 }
 
+/// Põe as fotos do PR `ramo` num ramo só delas, para não engordarem o master, e devolve o nome e
+/// o link de cada uma.
+async fn publicar_fotos(
+    forja: &zylos_prs::forja::Github,
+    git: &zylos_prs::git::GitLocal,
+    ramo: &str,
+    prontas: &[(String, std::path::PathBuf)],
+) -> Result<Vec<(String, String)>, String> {
+    if prontas.is_empty() {
+        return Ok(vec![]);
+    }
+    let pasta = format!("docs/fotos-de-pr/{}", ramo.replace('/', "-"));
+    let mut fotos = vec![];
+    for (nome, arquivo) in prontas {
+        let dados = tokio::fs::read(arquivo)
+            .await
+            .map_err(|e| format!("ler a foto {nome}: {e}"))?;
+        fotos.push((format!("{pasta}/{nome}"), dados));
+    }
+    // O resumo das fotos no nome: foto trocada depois de uma tentativa que falhou vai de novo.
+    use sha2::Digest;
+    let mut resumo = sha2::Sha256::new();
+    for (nome, dados) in &fotos {
+        resumo.update(nome);
+        resumo.update(dados);
+    }
+    let resumo = hex::encode(resumo.finalize());
+    let (git, ramo_fotos) = (git.clone(), format!("{ramo}-fotos-{}", &resumo[..8]));
+    let sha = tokio::task::spawn_blocking(move || {
+        git.publicar_fotos(&ramo_fotos, &fotos, "fotos de antes e depois da tela")
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("publicar as fotos do PR: {e}"))?;
+    Ok(prontas
+        .iter()
+        .map(|(nome, _)| {
+            let link = forja.link_do_arquivo(&sha, &format!("{pasta}/{nome}"));
+            (nome.clone(), link)
+        })
+        .collect())
+}
+
 /// Trilha D (D.7-D.10): põe no backlog os achados confirmados do caçador e abre no máximo um
 /// PR rascunho por chamada, se a fila de PRs estiver configurada e as travas deixarem.
 /// Devolve o número do PR aberto.
@@ -1579,9 +1622,22 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
         Some(i) => format!("{} — {}", m.descricao, i.o_que),
         None => m.descricao.clone(),
     };
-    let corpo = zylos_prs::olhar::gerar(&caminhos)
+    let tela: Vec<String> = caminhos
+        .iter()
+        .filter(|c| melhorias::e_tela(c))
+        .cloned()
+        .collect();
+    // Antes do ramo do código: sem as fotos, o PR de tela nem abre.
+    let fotos = publicar_fotos(
+        &forja,
+        &git,
+        &ramo,
+        &melhorias::capturas_prontas(&caminhos, &pasta_capturas),
+    )
+    .await?;
+    let corpo = zylos_prs::olhar::gerar_com_tela(&caminhos, &tela)
         + &zylos_prs::auditavel::gerar_para(&plano, &m.arquivos)
-        + &melhorias::corpo_do_pr(&m, isolada, &faltam);
+        + &melhorias::corpo_do_pr(&m, isolada, &faltam, &fotos);
     let git2 = git.clone();
     let ramo2 = ramo.clone();
     let arquivos = m.arquivos.clone();
