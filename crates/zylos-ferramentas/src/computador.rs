@@ -1129,6 +1129,36 @@ mod tests {
 /// F67.10: achar um elemento da tela por descrição (recorte, leitura do ponto do modelo de visão).
 pub mod achar {
     use base64::Engine;
+
+    /// Palavras que só dizem o tipo do elemento, não o nome dele.
+    const GENERICAS: &[&str] = &[
+        "o", "a", "os", "as", "um", "uma", "botao", "link", "icone", "arquivo", "pasta", "menu",
+        "campo", "item", "aba", "opcao", "caixa", "chamado", "chamada", "de", "do", "da", "the",
+        "button", "file", "folder", "icon",
+    ];
+
+    /// O nome é a descrição inteira, ou o que sobra dela tirando do começo, uma a uma, as
+    /// palavras genéricas? Nunca casa por pedaço: "o botão Salvar" não é "Salvar como".
+    pub fn nome_casa(descricao: &str, nome: &str) -> bool {
+        let limpar = |s: &str| {
+            let s = crate::normaliza::normalizar(s).replace(['"', '\'', '“', '”'], "");
+            s.trim().trim_end_matches('.').to_string()
+        };
+        let (descricao, nome) = (limpar(descricao), limpar(nome));
+        if nome.is_empty() {
+            return false;
+        }
+        let mut resto = descricao.as_str();
+        while resto != nome {
+            match resto.split_once(' ') {
+                Some((palavra, depois)) if GENERICAS.contains(&palavra) => {
+                    resto = depois.trim_start()
+                }
+                _ => return false,
+            }
+        }
+        true
+    }
     #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
     pub struct Regiao {
         pub x: u32,
@@ -1247,6 +1277,21 @@ pub mod achar {
     #[cfg(test)]
     mod testes {
         use super::*;
+        #[test]
+        fn nome_casa_so_por_inteiro() {
+            for (descricao, nome, casa) in [
+                ("o botão Salvar", "Salvar", true),
+                ("o botão Salvar", "Salvar como", false),
+                ("o menu Arquivo", "Arquivo", true),
+                ("o arquivo \"relatório.txt\".", "Relatorio.txt", true),
+                ("a pasta Pasta de teste", "Pasta de teste", true),
+                ("o botão Fechar da aba X", "Fechar", false),
+                ("o botão Fechar da aba X", "X", false),
+                ("o botão", "", false),
+            ] {
+                assert_eq!(nome_casa(descricao, nome), casa, "{descricao} / {nome}");
+            }
+        }
         fn png_4x3() -> String {
             let mut img = image::RgbImage::new(4, 3);
             for (x, y, pixel) in img.enumerate_pixels_mut() {

@@ -1,7 +1,8 @@
 //! F67.10: `computador.achar`, achar um elemento da tela pela descrição ("o botão Salvar").
 //!
-//! Tira um print pelo app desktop, recorta a região quando pedida, pergunta o ponto ao modelo
-//! de visão do próprio bot e confere que caiu dentro da imagem. Sem achar, diz que não achou
+//! Procura primeiro pelo nome na lista de elementos da janela (207): um só resultado é o alvo.
+//! Senão, olha o print do app desktop: recorta a região quando pedida, pergunta o ponto ao
+//! modelo de visão do próprio bot e confere que caiu dentro da imagem. Sem achar, diz que não achou
 //! em vez de chutar. Não clica: devolve o ponto para `computador.clicar`, que continua com
 //! as regras e a aprovação do desktop.
 
@@ -54,9 +55,10 @@ impl AcharNaTela {
             perfil: Perfil::novo(
                 ACHAR,
                 "Acha um elemento da tela pela descrição (ex.: \"o botão Salvar\") e devolve o \
-                 ponto para computador.clicar. Tira um print, pede o ponto ao modelo de visão e \
-                 confere que caiu dentro da tela; se não achar, diz que não achou em vez de \
-                 chutar. `regiao` (opcional, em pixels do print) limita a busca a um pedaço da tela.",
+                 \"elemento\" ou o ponto para computador.clicar. Procura primeiro pelo nome na lista de elementos \
+                 da janela; só sem um resultado único tira o ponto do print pelo modelo de visão \
+                 e confere que caiu dentro da tela. Se não achar, diz que não achou em vez de chutar. `regiao` (opcional, em pixels \
+                 do print) limita a busca a um pedaço da tela.",
                 esquema,
                 Efeito::Leitura,
             )
@@ -68,6 +70,39 @@ impl AcharNaTela {
             canal,
             cerebro,
             precificador,
+        }
+    }
+}
+
+impl AcharNaTela {
+    /// O elemento da janela em foco com o nome da descrição, quando é um só. Nenhum, mais de um
+    /// ou qualquer erro devolve `None`, e quem procura é o modelo de visão.
+    async fn na_lista(&self, descricao: &str, ctx: &Contexto) -> Option<Value> {
+        let mut pedido = json!({});
+        let mut achados = Vec::new();
+        // O desktop guarda até 512 elementos, 60 por página.
+        for _ in 0..9 {
+            let resposta = self.canal.pedir("ler_elementos", pedido, ctx).await.ok()?;
+            let dados = resposta.dados?;
+            achados.extend(
+                dados["elementos"]
+                    .as_array()?
+                    .iter()
+                    .filter(|e| {
+                        e["token"].is_string()
+                            && e["habilitado"] != false
+                            && achar::nome_casa(descricao, e["nome"].as_str().unwrap_or(""))
+                    })
+                    .cloned(),
+            );
+            if !dados["cursor"].is_string() {
+                break;
+            }
+            pedido = json!({"cursor": dados["cursor"]});
+        }
+        match achados.len() {
+            1 => achados.pop(),
+            _ => None,
         }
     }
 }
@@ -92,6 +127,19 @@ impl Ferramenta for AcharNaTela {
         };
         let resposta = self.canal.pedir("capturar_tela", json!({}), ctx).await?;
         let print = resposta.dados.as_ref().and_then(|d| d["print"].as_u64());
+        if let Some(e) = self.na_lista(descricao, ctx).await {
+            let p = print
+                .map(|n| format!(" e \"print\": {n}"))
+                .unwrap_or_default();
+            return Ok(Saida::texto(format!(
+                "Achei \"{descricao}\" na lista da janela: {} \"{}\". Para clicar, use \
+                 computador.clicar com \"elemento\": {}{p}.",
+                e["papel"].as_str().unwrap_or("elemento"),
+                e["nome"].as_str().unwrap_or(""),
+                e["token"]
+            ))
+            .com_dados(json!({"achado": true, "elemento": e["token"], "print": print})));
+        }
         let b64 = resposta
             .imagem_png
             .ok_or_else(|| ErroFerramenta::falhou("o desktop não devolveu o print"))?;
@@ -166,13 +214,25 @@ mod testes {
         base64::engine::general_purpose::STANDARD.encode(buf.into_inner())
     }
 
-    async fn desktop() -> String {
+    /// Desktop falso: uma página de elementos por item de `paginas`.
+    async fn desktop(paginas: Vec<Value>) -> String {
         let png = print();
         let app = Router::new().route(
             "/acao",
             post(move |Json(v): Json<Value>| {
                 let png = png.clone();
+                let paginas = paginas.clone();
                 async move {
+                    if v["acao"] == "ler_elementos" {
+                        let n: usize = v["argumentos"]["cursor"]
+                            .as_str()
+                            .map_or(0, |c| c.parse().unwrap());
+                        let cursor = (n + 1 < paginas.len()).then(|| (n + 1).to_string());
+                        return Json(json!({
+                            "texto": "Elementos",
+                            "dados": {"elementos": paginas.get(n).unwrap_or(&json!([])), "cursor": cursor}
+                        }));
+                    }
                     assert_eq!(v["acao"], "capturar_tela");
                     Json(json!({"texto": "Tela", "imagem_png": png, "dados": {"print": 7}}))
                 }
@@ -224,7 +284,15 @@ mod testes {
         resposta: &str,
         a: Value,
     ) -> (Result<Saida, ErroFerramenta>, Option<(u32, u32)>) {
-        let canal = Canal::novo(desktop().await, "token-de-teste-0123456789");
+        achar_entre(vec![], resposta, a).await
+    }
+
+    async fn achar_entre(
+        paginas: Vec<Value>,
+        resposta: &str,
+        a: Value,
+    ) -> (Result<Saida, ErroFerramenta>, Option<(u32, u32)>) {
+        let canal = Canal::novo(desktop(paginas).await, "token-de-teste-0123456789");
         let visao = Arc::new(Visao {
             resposta: resposta.into(),
             visto: Mutex::new(None),
@@ -274,6 +342,30 @@ mod testes {
             );
             assert_eq!(d["print"], 7);
         }
+    }
+
+    #[tokio::test]
+    async fn nome_unico_na_lista_dispensa_a_visao() {
+        let item = |token: &str, nome: &str| json!({"token": token, "papel": "item", "nome": nome, "habilitado": true});
+        let a = json!({"descricao": "o arquivo relatorio.txt"});
+        let paginas = vec![
+            json!([item("e-1", "Arquivo")]),
+            json!([item("e-2", "relatorio.txt")]),
+        ];
+        let (r, visto) = achar_entre(paginas, "", a.clone()).await;
+        let s = r.unwrap();
+        let texto = format!("{:?}", s.partes);
+        assert!(texto.contains("Achei") && texto.contains("e-2"), "{texto}");
+        assert_eq!(s.dados.unwrap()["elemento"], "e-2");
+        assert_eq!(visto, None);
+        // Dois iguais: quem escolhe é a visão.
+        let dois = vec![json!([
+            item("e-1", "relatorio.txt"),
+            item("e-2", "relatorio.txt")
+        ])];
+        let (r, visto) = achar_entre(dois, r#"{"x": 50, "y": 200}"#, a).await;
+        assert_eq!(r.unwrap().dados.unwrap()["x"], 10);
+        assert!(visto.is_some());
     }
 
     #[tokio::test]
