@@ -65,6 +65,9 @@ impl Pje {
         let (processo, novidades) =
             acervo::atualizar(&estado, &endereco, &credencial, grau, numero).await?;
         let mut texto = cabecalho(&processo, grau);
+        if novidades.sem_paginas > 0 {
+            texto.push_str(aviso_do_leitor(crate::pdf::instalado()));
+        }
         texto.push_str(&novidades_em_texto(&processo, &novidades));
         Ok(cortar(texto))
     }
@@ -152,6 +155,13 @@ pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Re
     if sem_texto > 0 {
         texto.push_str(&format!("ATENÇÃO: {sem_texto} página(s) ou documento(s) sem texto (imagem ou digitalização); o que está neles não foi lido.\n"));
     }
+    if guardados
+        .iter()
+        .flat_map(|g| &g.entradas)
+        .any(|e| e.sem_paginas())
+    {
+        texto.push_str(aviso_do_leitor(crate::pdf::instalado()));
+    }
     let mut achou = false;
     for g in &guardados {
         if let Some(trecho) = trecho {
@@ -193,6 +203,15 @@ pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Re
         texto.push_str("trecho não encontrado nos documentos guardados\n");
     }
     Ok(cortar(texto))
+}
+
+/// Sem o programa, todo PDF pareceria digitalização.
+fn aviso_do_leitor(instalado: bool) -> &'static str {
+    if instalado {
+        ""
+    } else {
+        "ATENÇÃO: falta o programa pdftotext (poppler) neste computador, e sem ele nenhum PDF é lido. Depois de instalar, chame juridico.pje de novo: os PDFs guardados são relidos sem baixar outra vez.\n"
+    }
 }
 
 fn dia(data: &str) -> &str {

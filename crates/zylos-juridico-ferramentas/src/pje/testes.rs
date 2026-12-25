@@ -193,6 +193,12 @@ async fn pdf_que_ficou_sem_paginas_e_relido_do_disco() {
     assert_eq!(b.tribunal.pedidos().len(), 3);
 }
 
+#[test]
+fn sem_o_pdftotext_o_aviso_diz_o_que_instalar() {
+    assert!(aviso_do_leitor(false).contains("pdftotext (poppler)"));
+    assert_eq!(aviso_do_leitor(true), "");
+}
+
 #[tokio::test]
 async fn intimacao_e_documento_sigiloso_nao_sao_pedidos() {
     let sigiloso = r#"<documento idDocumento="3" descricao="Laudo" nivelSigilo="2"/>"#;

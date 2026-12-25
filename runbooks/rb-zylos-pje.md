@@ -53,6 +53,8 @@ Dê ao bot as ferramentas `juridico.pje` e `juridico.autos`.
 5. **"O tribunal não listou documento nenhum."** Há versões do PJe que não mandam a lista. Não conclua que
    o processo não tem documentos.
 6. **Documento sem texto.** É imagem ou digitalização: foi guardado, mas a busca não o alcança.
+   Se o aviso disser que falta o `pdftotext`, instale o poppler e leia o processo de novo: os PDFs já
+   guardados são relidos, sem baixar outra vez.
 7. **"63.10" ao mandar o texto ao modelo.** Regra que já existia: número de processo que não corre em
    segredo só vai a modelo que roda no computador. No sigiloso liberado, o número, as partes e a OAB
    vão trocados por marcas. Nome de uma palavra só (algumas empresas) a máscara não reconhece.

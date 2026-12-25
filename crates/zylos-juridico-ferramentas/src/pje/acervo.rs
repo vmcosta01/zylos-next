@@ -34,6 +34,13 @@ pub struct Entrada {
     pub iguais: Vec<String>,
 }
 
+impl Entrada {
+    /// PDF que o pdftotext não leu.
+    pub fn sem_paginas(&self) -> bool {
+        self.paginado && self.paginas == 0
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Indice {
     entradas: Vec<Entrada>,
@@ -57,6 +64,8 @@ pub struct Novidades {
     pub ja_tinha: usize,
     pub pulados: Vec<(String, &'static str)>,
     pub faltam: usize,
+    /// PDF guardado que ainda está sem página nenhuma.
+    pub sem_paginas: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +183,7 @@ pub async fn atualizar(
             Guardou::Vazio => novidades.pulados.push((d.id.clone(), SEM_CONTEUDO)),
         }
     }
+    novidades.sem_paginas = indice.entradas.iter().filter(|e| e.sem_paginas()).count();
     Ok((processo, novidades))
 }
 
@@ -248,7 +258,7 @@ async fn paginas_do_pdf(caminho: PathBuf) -> Result<Vec<String>> {
 async fn reler_sem_paginas(pasta: &Path, indice: &mut Indice) -> Result<bool> {
     let mut mudou = false;
     for e in &mut indice.entradas {
-        if !e.paginado || e.paginas > 0 {
+        if !e.sem_paginas() {
             continue;
         }
         let paginas = paginas_do_pdf(pasta.join(&e.arquivo)).await?;
