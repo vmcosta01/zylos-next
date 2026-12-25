@@ -42,10 +42,13 @@ pub fn precisa_js(html: &str, palavras: usize) -> bool {
     let raiz_spa = doc
         .select("#root, #app, #__next, #__nuxt, [data-reactroot], [ng-app]")
         .exists();
+    let sem_js = doc.select("noscript").exists();
+    let muitos_scripts = doc.select("script[src]").length() >= 3;
+    // O código dentro da página não é texto dela.
+    doc.select("body script, body style, body noscript")
+        .remove();
     let corpo = doc.select("body").text();
-    raiz_spa
-        || doc.select("noscript").exists()
-        || (doc.select("script[src]").length() >= 3 && corpo.split_whitespace().count() < 50)
+    raiz_spa || sem_js || (muitos_scripts && corpo.split_whitespace().count() < 50)
 }
 
 pub const ERRO_DESAFIO: &str = "página de desafio anti-robô: o site bloqueou a leitura automática";
@@ -250,6 +253,12 @@ mod testes {
         assert!(precisa_js(spa, 0));
         assert!(!precisa_js(spa, 80));
         assert!(!precisa_js("<html><body><p>curta</p></body></html>", 1));
+        let codigo = format!(
+            "<body><p>curta</p>{}<script>{}</script></body>",
+            "<script src='a.js'></script>".repeat(3),
+            "var a = 1; ".repeat(50)
+        );
+        assert!(precisa_js(&codigo, 1));
     }
 
     /// Muito site só busca os dados depois do `load`.

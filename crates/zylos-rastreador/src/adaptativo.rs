@@ -326,7 +326,7 @@ fn texto(no: &NodeRef, max: usize) -> String {
             if !s.is_empty() {
                 s.push(' ');
             }
-            s.extend(palavra.chars().take(max));
+            s.extend(palavra.chars().take(max.saturating_sub(s.len())));
         }
     }
     s
@@ -526,8 +526,10 @@ fn escapar(classe: &str) -> String {
     let mut s = String::new();
     for (i, c) in classe.chars().enumerate() {
         match c {
-            // No começo, um número só vale pelo código.
-            '0'..='9' if i == 0 => s.push_str(&format!("\\{:x} ", c as u32)),
+            // No começo, também depois de um hífen, um número só vale pelo código.
+            '0'..='9' if i == 0 || (i == 1 && classe.starts_with('-')) => {
+                s.push_str(&format!("\\{:x} ", c as u32))
+            }
             c if c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii() => s.push(c),
             c => s.extend(['\\', c]),
         }
@@ -706,5 +708,6 @@ mod testes {
     fn classe_vira_identificador() {
         assert_eq!(escapar("md:w-1/2"), "md\\:w-1\\/2");
         assert_eq!(escapar("2col"), "\\32 col");
+        assert_eq!(escapar("-2col"), "-\\32 col");
     }
 }

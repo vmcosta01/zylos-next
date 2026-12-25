@@ -197,7 +197,7 @@ fn entender(cabecalho: &str) -> Option<Pedido> {
     let mut conexao = "close";
     for linha in linhas.filter(|l| !l.is_empty()) {
         let (nome, valor) = linha.split_once(':')?;
-        match nome.to_ascii_lowercase().as_str() {
+        match nome.trim().to_ascii_lowercase().as_str() {
             "host" | "connection" | "proxy-connection" | "proxy-authorization" => {}
             outro => {
                 if outro == "upgrade" && valor.trim().eq_ignore_ascii_case("websocket") {

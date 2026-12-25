@@ -65,6 +65,10 @@ pub fn todas() -> Vec<Arc<Sessoes>> {
 pub async fn encerrar_todos() {
     for s in todas() {
         s.fechar_navegador_se(|| true).await;
+        let perfis = std::mem::take(&mut *s.perfis.lock().await);
+        for nav in perfis.into_values().filter_map(Arc::into_inner) {
+            nav.encerrar().await;
+        }
     }
 }
 
