@@ -5905,7 +5905,8 @@ mod tests {
         let delta =
             serde_json::json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "a"});
         let cheio = vec![delta.clone(); MAX_EVENTOS];
-        let ent = Entrada::nova(e, None, None, cheio);
+        // Sem os segredos do processo: os de outro teste segurariam o texto e trocariam a ordem.
+        let ent = Entrada::nova(e, None, None, cheio).com_segredos(Default::default());
         let aprovacao =
             serde_json::json!({"type": "CUSTOM", "name": "zylos.aprovacao_pendente", "value": {}});
         let fim = serde_json::json!({"type": "RUN_FINISHED"});
