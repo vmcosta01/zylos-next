@@ -11,7 +11,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
 | [`codigo`](#codigo) | 14 |
-| [`computador`](#computador) | 20 |
+| [`computador`](#computador) | 22 |
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
@@ -85,6 +85,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.abrir_programa` | escrita local, pede aprovação | `espera`, `nome`* | Abre um programa do computador pelo nome (ex.: "notepad", "excel") e espera a janela dele. Só os programas que a pessoa liberou para este bot. Devolve um print. |
 | `computador.abrir_site` | escrita externa, sai (egress) | `espera`, `url`* | Abre um endereço http ou https num navegador que a pessoa liberou para este bot. Cada endereço pede um sim. Devolve um print. |
 | `computador.apagar_arquivo` | escrita local, aprovação obrigatória | `caminho`* | Manda um arquivo ou uma pasta do computador para a lixeira. Cada um pede um sim. |
+| `computador.arrastar` | escrita local, pede aprovação | `ate`*, `de`*, `espera`*, `intencao`*, `print` | Arrasta com o botão esquerdo de "de" para "ate", nas coordenadas do último print. As duas pontas precisam estar em janelas liberadas. Devolve um print depois. |
 | `computador.capturar_tela` | leitura, pede aprovação | `regiao` | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. Com "regiao", devolve só aquele pedaço, na resolução real, para ler letras pequenas. |
 | `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `elemento`, `espera`*, `intencao`*, `print`, `x`, `y` | Clica na tela: num "elemento" de computador.ler_elementos (de preferência) ou nas coordenadas x e y da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga em "espera" o que deve acontecer ("texto" é parte do título, em abre_janela e titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. Diga em "intencao" para que serve: enviar, pagar e apagar pedem um sim a cada vez. |
 | `computador.colar` | escrita local, pede aprovação | `espera`, `print`, `texto`* | Cola um texto na janela em foco (nunca em campo de senha): mais rápido que computador.digitar para textos longos. Devolve um print. |
@@ -100,6 +101,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.mover_arquivo` | escrita local, pede aprovação | `de`*, `para`* | Move ou renomeia um arquivo ou uma pasta do computador, sem substituir o que já existe. |
 | `computador.pastas_liberadas` | leitura, pede aprovação | — | Lista as pastas do computador que a pessoa liberou para este bot e se dá para escrever nelas. Comece por aqui: as outras ferramentas de arquivo pedem o caminho completo. |
 | `computador.procurar_arquivo` | leitura, pede aprovação | `caminho`*, `nome`* | Procura, dentro da pasta "caminho" do computador e das pastas dela, arquivos com um pedaço do "nome", sem diferença de maiúsculas e acentos. |
+| `computador.rolar` | escrita local, pede aprovação | `direcao`*, `elemento`, `espera`, `print`, `quantidade`, `x`, `y` | Rola a janela no ponto (x, y) do último print ou no "elemento" de computador.ler_elementos. "direcao" é cima, baixo, esquerda ou direita; "quantidade" é o número de passos da roda (1 a 20, padrão 3). Devolve um print. |
 | `computador.tecla` | escrita local, pede aprovação | `espera`, `intencao`*, `modificadores`, `print`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
 | `computador.trazer_arquivo` | leitura, pede aprovação | `caminho`* | Copia um arquivo do computador (até 20 MB) para a pasta do-computador/ do espaço de trabalho, onde as outras ferramentas leem. |
 
