@@ -11,7 +11,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 9 |
 | [`codigo`](#codigo) | 14 |
-| [`computador`](#computador) | 7 |
+| [`computador`](#computador) | 20 |
 | [`contexto`](#contexto) | 3 |
 | [`dados`](#dados) | 1 |
 | [`design`](#design) | 1 |
@@ -82,13 +82,26 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `computador.abrir_programa` | escrita local, pede aprovação | `espera`, `nome`* | Abre um programa do computador pelo nome (ex.: "notepad", "excel") e espera a janela dele. Só os programas que a pessoa liberou para este bot. Devolve um print. |
+| `computador.abrir_site` | escrita externa, sai (egress) | `espera`, `url`* | Abre um endereço http ou https num navegador que a pessoa liberou para este bot. Cada endereço pede um sim. Devolve um print. |
+| `computador.apagar_arquivo` | escrita local, aprovação obrigatória | `caminho`* | Manda um arquivo ou uma pasta do computador para a lixeira. Cada um pede um sim. |
 | `computador.capturar_tela` | leitura, pede aprovação | `regiao` | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. Com "regiao", devolve só aquele pedaço, na resolução real, para ler letras pequenas. |
 | `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `elemento`, `espera`*, `intencao`*, `print`, `x`, `y` | Clica na tela: num "elemento" de computador.ler_elementos (de preferência) ou nas coordenadas x e y da imagem de computador.capturar_tela. Devolve um print depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga em "espera" o que deve acontecer ("texto" é parte do título, em abre_janela e titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. Diga em "intencao" para que serve: enviar, pagar e apagar pedem um sim a cada vez. |
+| `computador.colar` | escrita local, pede aprovação | `espera`, `print`, `texto`* | Cola um texto na janela em foco (nunca em campo de senha): mais rápido que computador.digitar para textos longos. Devolve um print. |
+| `computador.copiar` | escrita local, pede aprovação | `print` | Copia o que está selecionado na janela em foco (Ctrl+C) e devolve o texto. Selecione antes. O que a pessoa já tinha copiado não aparece e volta no fim. |
 | `computador.digitar` | escrita local, pede aprovação | `print`, `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
+| `computador.editar_arquivo` | escrita local, pede aprovação | `antes`*, `caminho`*, `depois`* | Troca, num arquivo de texto do computador, o trecho "antes" (que tem de aparecer uma vez só) por "depois". A versão antiga fica guardada ao lado. |
+| `computador.escrever_arquivo` | escrita local, pede aprovação | `caminho`*, `do_espaco`, `texto` | Cria um arquivo no computador, em "caminho": com o "texto", ou copiando de "do_espaco" (caminho no espaço de trabalho). Nunca substitui um que já existe. |
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
+| `computador.ler_arquivo` | leitura, pede aprovação | `caminho`* | Lê um arquivo de texto do computador (até 1 MB). Para PDF, Word, planilha ou imagem, use computador.trazer_arquivo. |
 | `computador.ler_elementos` | leitura, pede aprovação | `cursor`, `janela` | Lê os botões, links e campos de uma janela (a em foco, ou "janela" com o id) pela acessibilidade do Windows. Cada um vem com um token que computador.clicar aceita em "elemento", sem depender de coordenadas. O valor dos campos não é lido. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
+| `computador.listar_pasta` | leitura, pede aprovação | `caminho`* | Lista os arquivos e as pastas de "caminho", no computador da pessoa. |
+| `computador.mover_arquivo` | escrita local, pede aprovação | `de`*, `para`* | Move ou renomeia um arquivo ou uma pasta do computador, sem substituir o que já existe. |
+| `computador.pastas_liberadas` | leitura, pede aprovação | — | Lista as pastas do computador que a pessoa liberou para este bot e se dá para escrever nelas. Comece por aqui: as outras ferramentas de arquivo pedem o caminho completo. |
+| `computador.procurar_arquivo` | leitura, pede aprovação | `caminho`*, `nome`* | Procura, dentro da pasta "caminho" do computador e das pastas dela, arquivos com um pedaço do "nome", sem diferença de maiúsculas e acentos. |
 | `computador.tecla` | escrita local, pede aprovação | `espera`, `intencao`*, `modificadores`, `print`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
+| `computador.trazer_arquivo` | leitura, pede aprovação | `caminho`* | Copia um arquivo do computador (até 20 MB) para a pasta do-computador/ do espaço de trabalho, onde as outras ferramentas leem. |
 
 ## contexto
 

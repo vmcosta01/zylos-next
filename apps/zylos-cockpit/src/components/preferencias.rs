@@ -168,6 +168,100 @@ struct PastaLigada {
     escrita: bool,
 }
 
+/// O modo "computador inteiro" e as pastas do computador de um bot (F88).
+#[component]
+fn AlcanceDoBot(
+    bot: String,
+    inteiros: RwSignal<Vec<String>>,
+    pastas: RwSignal<Vec<PastaLigada>>,
+    salvar: Callback<()>,
+) -> impl IntoView {
+    let bot = StoredValue::new(bot);
+    let confirmando = RwSignal::new(false);
+    let ligado = move || inteiros.with(|l| bot.with_value(|b| l.contains(b)));
+    let desligar = move || {
+        inteiros.update(|l| l.retain(|b| *b != bot.get_value()));
+        salvar.run(());
+    };
+    let ligar = move |_| {
+        confirmando.set(false);
+        inteiros.update(|l| l.push(bot.get_value()));
+        salvar.run(());
+    };
+    let liberar = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Ok(Some(caminho)) = invocar::<Option<String>>("escolher_pasta", json!({})).await
+            {
+                let nova = PastaLigada {
+                    bot: bot.get_value(),
+                    caminho,
+                    escrita: false,
+                };
+                let repetida = pastas.with_untracked(|l| {
+                    l.iter()
+                        .any(|p| p.bot == nova.bot && p.caminho == nova.caminho)
+                });
+                if !repetida {
+                    pastas.update(|l| l.push(nova));
+                    salvar.run(());
+                }
+            }
+        });
+    };
+    view! {
+        <div style="display:flex;flex-direction:column;gap:4px;margin:0 0 8px 16px">
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox" data-teste=format!("inteiro-{}", bot.get_value())
+                    prop:checked=ligado
+                    on:change=move |ev| {
+                        if event_target_checked(&ev) {
+                            // Só liga depois do segundo botão.
+                            event_target::<web_sys::HtmlInputElement>(&ev).set_checked(false);
+                            confirmando.set(true);
+                        } else {
+                            desligar();
+                        }
+                    } />
+                {crate::t!("Computador inteiro", "Whole computer")}
+            </label>
+            <small style="color:var(--ink-2)">
+                {crate::t!("Pode usar qualquer programa e as pastas dos discos, menos senhas, bancos, terminais e pastas do Windows. O Esc para tudo, e apagar pede seu sim.", "Can use any program and the folders on the disks, except passwords, banks, terminals and Windows folders. Esc stops everything, and deleting asks for your yes.")}
+            </small>
+            {move || confirmando.get().then(|| view! {
+                <div role="alert" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <span>{crate::t!("Ligar para este bot?", "Turn it on for this bot?")}</span>
+                    <button class="btn btn-sm" data-teste=format!("inteiro-ligar-{}", bot.get_value()) on:click=ligar>
+                        {crate::t!("Ligar mesmo assim", "Turn on anyway")}
+                    </button>
+                    <button class="btn btn-sm" on:click=move |_| confirmando.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
+                </div>
+            })}
+            {move || pastas.get().into_iter().enumerate().filter(|(_, p)| p.bot == bot.get_value()).map(|(i, p)| view! {
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <code style="word-break:break-all">{p.caminho}</code>
+                    <label style="display:flex;gap:4px;align-items:center">
+                        <input type="checkbox" prop:checked=p.escrita
+                            on:change=move |ev| {
+                                pastas.update(|l| if let Some(p) = l.get_mut(i) { p.escrita = event_target_checked(&ev); });
+                                salvar.run(());
+                            } />
+                        {crate::t!("pode escrever", "can write")}
+                    </label>
+                    <button class="btn btn-sm" on:click=move |_| {
+                        pastas.update(|l| { l.remove(i); });
+                        salvar.run(());
+                    }>{crate::t!("Tirar", "Remove")}</button>
+                </div>
+            }).collect_view()}
+            <div>
+                <button class="btn btn-sm" data-teste=format!("pasta-{}", bot.get_value()) on:click=liberar>
+                    {crate::t!("Liberar pasta", "Allow folder")}
+                </button>
+            </div>
+        </div>
+    }
+}
+
 /// Controle do computador pelo agente (19.G): ligar, apps por bot e títulos bloqueados.
 /// Ligar ou desligar reinicia o gateway; o resto vale na hora.
 #[component]
@@ -175,6 +269,9 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
     let ligado = RwSignal::new(false);
     let apps = RwSignal::new(Vec::<(String, String)>::new());
     let bloqueados = RwSignal::new(String::new());
+    let prazo_min = RwSignal::new(30u64);
+    let inteiros = RwSignal::new(Vec::<String>::new());
+    let pastas = RwSignal::new(Vec::<PastaLigada>::new());
     let bots = RwSignal::new(Vec::<String>::new());
     let novo_bot = RwSignal::new(String::new());
     let msg = RwSignal::new(None::<(bool, String)>);
@@ -201,8 +298,31 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     .collect()
             })
             .unwrap_or_default();
+        inteiros.set(serde_json::from_value(v["computador_inteiro"].clone()).unwrap_or_default());
+        pastas.set(
+            v["pastas_por_bot"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(bot, l)| {
+                    l.as_array().into_iter().flatten().map(|p| PastaLigada {
+                        bot: bot.clone(),
+                        caminho: p["caminho"].as_str().unwrap_or_default().to_string(),
+                        escrita: p["escrita"].as_bool().unwrap_or(false),
+                    })
+                })
+                .collect(),
+        );
+        // O bot que só tem pasta ou o modo inteiro também aparece.
+        let so_com = inteiros.get_untracked().into_iter();
+        for b in so_com.chain(pastas.get_untracked().into_iter().map(|p| p.bot)) {
+            if !lista.iter().any(|(x, _)| *x == b) {
+                lista.push((b, String::new()));
+            }
+        }
         lista.sort();
         apps.set(lista);
+        prazo_min.set(v["prazo_min"].as_u64().unwrap_or(30));
         let t: Vec<&str> = v["titulos_bloqueados"]
             .as_array()
             .map(|x| x.iter().filter_map(Value::as_str).collect())
@@ -224,9 +344,19 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
             .into_iter()
             .map(|(b, a)| (b, json!(configuracao::separar_lista(&a))))
             .collect();
+        let mut pastas_por_bot = std::collections::BTreeMap::<String, Vec<Value>>::new();
+        for p in pastas.get_untracked() {
+            pastas_por_bot
+                .entry(p.bot)
+                .or_default()
+                .push(json!({ "caminho": p.caminho, "escrita": p.escrita }));
+        }
         let corpo = json!({ "controle": {
             "ligado": ligado.get_untracked(),
             "apps_por_bot": por_bot,
+            "prazo_min": prazo_min.get_untracked(),
+            "computador_inteiro": inteiros.get_untracked(),
+            "pastas_por_bot": pastas_por_bot,
             "titulos_bloqueados": configuracao::separar_lista(&bloqueados.get_untracked()),
         }});
         ocupado.set(true);
@@ -247,7 +377,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
     };
     view! {
         <p style="margin:4px 0 8px;color:var(--ink-2)">
-            {crate::t!("Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos liberados para ele. ", "Lets a bot use this computer's mouse, keyboard and screen (computador.* tools), only in the apps allowed for it. ")}
+            {crate::t!("Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos e nas pastas liberados para ele. ", "Lets a bot use this computer's mouse, keyboard and screen (computador.* tools), only in the apps and folders allowed for it. ")}
             {crate::t!("Cada ferramenta pede sua aprovação na primeira vez em cada execução, uma barra vermelha fica à vista enquanto o agente controla e ", "Each tool asks for your approval the first time in each run, a red bar stays visible while the agent is in control and ")}
             <kbd>"Esc"</kbd>{crate::t!(" para tudo. Janelas de senha e banco nunca são tocadas.", " stops everything. Password and banking windows are never touched.")}
         </p>
@@ -262,6 +392,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     let bot = item.0.clone();
                     let bot_tirar = bot.clone();
                     let bot_campo = bot.clone();
+                    let do_bot = bot.clone();
                     view! {
                         <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                             <strong style="min-width:120px">{bot.clone()}</strong>
@@ -275,9 +406,12 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                                 } />
                             <button class="btn btn-sm" on:click=move |_| {
                                 apps.update(|l| l.retain(|(b, _)| *b != bot_tirar));
+                                inteiros.update(|l| l.retain(|b| *b != bot_tirar));
+                                pastas.update(|l| l.retain(|p| p.bot != bot_tirar));
                                 salvar();
                             }>{crate::t!("Tirar", "Remove")}</button>
                         </label>
+                        <AlcanceDoBot bot=do_bot inteiros pastas salvar=Callback::new(move |()| salvar()) />
                     }
                 }
             </For>
@@ -286,7 +420,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     prop:value=move || novo_bot.get() on:change=move |ev| novo_bot.set(event_target_value(&ev))>
                     {move || bots.get().into_iter().map(|b| view! { <option value=b.clone()>{b.clone()}</option> }).collect_view()}
                 </select>
-                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>{crate::t!("Liberar apps para este bot", "Allow apps for this bot")}</button>
+                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>{crate::t!("Liberar o computador para este bot", "Allow the computer for this bot")}</button>
             </div>
         </div>
         <label style="display:flex;flex-direction:column;gap:4px;margin-top:8px">

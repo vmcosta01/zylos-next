@@ -57,6 +57,29 @@ pub trait Maquina: Send + Sync {
     fn focar(&self, janela: &Janela) -> Result<(), String>;
     /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
     fn campo_senha_em_foco(&self) -> bool;
+    /// O texto da área de transferência (`None` = vazia; erro = o que há lá não é texto).
+    fn area_ler(&self) -> Result<Option<String>, String> {
+        super::area::ler()
+    }
+    fn area_escrever(&self, texto: &str) -> Result<(), String> {
+        super::area::escrever(texto)
+    }
+    fn area_limpar(&self) -> Result<(), String> {
+        super::area::limpar()
+    }
+    /// Contador que muda a cada escrita na área de transferência.
+    fn area_numero(&self) -> u64 {
+        super::area::numero()
+    }
+    /// Abre um programa (e nele um site), sem interpretador de comandos. O nome já vem
+    /// conferido e normalizado de [`super::abrir`], e o endereço, do `Url`.
+    fn abrir(&self, programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {
+        sistema::abrir(programa, site)
+    }
+    /// Este programa existe neste computador?
+    fn instalado(&self, programa: &str) -> bool {
+        sistema::instalado(programa)
+    }
     /// A pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema agora?
     fn modificador_apertado(&self) -> bool {
         false
@@ -154,6 +177,14 @@ pub fn combinacao_proibida(tecla: &str, modificadores: &[String]) -> Option<&'st
     None
 }
 
+/// O nome do executável da janela; fora do Windows o `app_name` já é o do programa.
+fn programa_da_janela(w: &xcap::Window) -> String {
+    #[cfg(windows)]
+    return w.pid().map(sistema::executavel).unwrap_or_default();
+    #[cfg(not(windows))]
+    w.app_name().unwrap_or_default()
+}
+
 /// A implementação de verdade.
 ///
 /// O `Enigo` é aberto a cada ação: no macOS ele não é `Send` (guarda um `CGEventSource`) e
@@ -185,6 +216,7 @@ impl Maquina for Real {
                     id: w.id().ok()?,
                     pid: w.pid().unwrap_or(0),
                     app: w.app_name().unwrap_or_default(),
+                    programa: programa_da_janela(w),
                     titulo: w.title().unwrap_or_default(),
                     x: w.x().unwrap_or(0),
                     y: w.y().unwrap_or(0),
@@ -347,7 +379,9 @@ impl Maquina for Real {
     reason = "API Win32 de janelas e teclado por FFI; cada bloco tem SAFETY"
 )]
 mod sistema {
-    use super::Janela;
+    use super::super::regras::normalizar;
+    use super::{FalhaEntrada, Janela};
+    use std::path::PathBuf;
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowTextW,
@@ -479,6 +513,181 @@ mod sistema {
             .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
     }
 
+    /// Nome do arquivo executável do processo, ou vazio se o Windows não deixar ver.
+    pub fn executavel(pid: u32) -> String {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        let mut nome = [0u16; 1024];
+        let mut n = nome.len() as u32;
+        // SAFETY: o buffer e o tamanho dele vão juntos, e o processo aberto é fechado aqui.
+        let ok = unsafe {
+            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if p.is_null() {
+                return String::new();
+            }
+            let ok = QueryFullProcessImageNameW(p, 0, nome.as_mut_ptr(), &mut n);
+            CloseHandle(p);
+            ok
+        };
+        if ok == 0 {
+            return String::new();
+        }
+        let caminho = String::from_utf16_lossy(&nome[..n as usize]);
+        caminho.rsplit('\\').next().unwrap_or_default().to_string()
+    }
+
+    fn largo(t: &std::ffi::OsStr) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        t.encode_wide().chain(Some(0)).collect()
+    }
+
+    /// `C:\Windows\System32` e `C:\Windows`, perguntados ao sistema (não ao ambiente).
+    fn pastas_do_windows() -> Vec<PathBuf> {
+        use windows_sys::Win32::System::SystemInformation::{
+            GetSystemDirectoryW, GetWindowsDirectoryW,
+        };
+        let ler = |f: unsafe extern "system" fn(*mut u16, u32) -> u32| {
+            let mut buf = [0u16; 512];
+            // SAFETY: o buffer e o tamanho dele vão juntos.
+            let n = unsafe { f(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+            (n > 0 && n < buf.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+        };
+        [ler(GetSystemDirectoryW), ler(GetWindowsDirectoryW)]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// Onde o instalador do programa registrou o executável (`App Paths`).
+    fn registrado(programa: &str) -> Option<PathBuf> {
+        use windows_sys::Win32::System::Registry::{
+            RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ,
+            RRF_RT_REG_SZ,
+        };
+        let chave = largo(std::ffi::OsStr::new(&format!(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{programa}.exe"
+        )));
+        [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
+            .into_iter()
+            .find_map(|raiz| {
+                let mut buf = [0u16; 1024];
+                let mut bytes = (buf.len() * 2) as u32;
+                // SAFETY: a chave termina em zero; o buffer e o tamanho dele vão juntos.
+                let r = unsafe {
+                    RegGetValueW(
+                        raiz,
+                        chave.as_ptr(),
+                        std::ptr::null(),
+                        RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                        std::ptr::null_mut(),
+                        buf.as_mut_ptr().cast(),
+                        &mut bytes,
+                    )
+                };
+                if r != 0 {
+                    return None;
+                }
+                let t = String::from_utf16_lossy(&buf[..bytes as usize / 2]);
+                let p = PathBuf::from(t.trim_end_matches('\0').trim().trim_matches('"'));
+                (p.is_absolute() && p.is_file()).then_some(p)
+            })
+    }
+
+    /// O atalho do menu Iniciar com este nome.
+    fn no_menu_iniciar(programa: &str) -> Option<PathBuf> {
+        let mut pastas: Vec<(PathBuf, u8)> = ["ProgramData", "APPDATA"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(|p| {
+                let menu = PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs");
+                (menu, 0)
+            })
+            .collect();
+        while let Some((pasta, nivel)) = pastas.pop() {
+            for e in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if nivel < 4 {
+                        pastas.push((p, nivel + 1));
+                    }
+                    continue;
+                }
+                let atalho = p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk"));
+                let nome = p.file_stem().unwrap_or_default().to_string_lossy();
+                if atalho && normalizar(&nome) == programa {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    /// O caminho completo do programa. Procurar só pelo nome (como o `PATH`) poderia achar um
+    /// executável plantado numa pasta qualquer.
+    fn achar(programa: &str) -> Option<PathBuf> {
+        pastas_do_windows()
+            .into_iter()
+            .map(|p| p.join(format!("{programa}.exe")))
+            .find(|p| p.is_file())
+            .or_else(|| registrado(programa))
+            .or_else(|| no_menu_iniciar(programa))
+    }
+
+    pub fn instalado(programa: &str) -> bool {
+        achar(programa).is_some()
+    }
+
+    pub fn abrir(programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {
+        let caminho = achar(programa).ok_or_else(|| {
+            FalhaEntrada::nao_enviado(format!("não achei \"{programa}\" neste computador"))
+        })?;
+        let caminho = largo(caminho.as_os_str());
+        let site = site.map(|s| largo(std::ffi::OsStr::new(s)));
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Thread própria: o ShellExecute pede COM de uma thread só.
+        std::thread::spawn(move || {
+            let _ = tx.send(executar(&caminho, site.as_deref()));
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(codigo) if codigo > 32 => Ok(()),
+            Ok(codigo) => Err(FalhaEntrada::nao_enviado(format!(
+                "o Windows não abriu \"{programa}\" (código {codigo})"
+            ))),
+            Err(_) => Err(FalhaEntrada::incerto(format!(
+                "o Windows não respondeu ao abrir \"{programa}\""
+            ))),
+        }
+    }
+
+    /// `ShellExecuteW`; acima de 32 deu certo.
+    fn executar(caminho: &[u16], site: Option<&[u16]>) -> isize {
+        use windows_sys::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        };
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        // SAFETY: a thread é nova; os textos terminam em zero e vivem até a chamada acabar. O
+        // COM só é desfeito se foi iniciado aqui.
+        unsafe {
+            let modo = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+            let iniciou = CoInitializeEx(std::ptr::null(), modo) >= 0;
+            let r = ShellExecuteW(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                caminho.as_ptr(),
+                site.map_or(std::ptr::null(), <[u16]>::as_ptr),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            ) as isize;
+            if iniciou {
+                CoUninitialize();
+            }
+            r
+        }
+    }
+
     /// Põe o cursor em `(x, y)` da área de trabalho virtual (qualquer monitor).
     pub fn mover_mouse(x: i32, y: i32) -> Result<(), String> {
         // SAFETY: SetCursorPos só recebe dois inteiros; o sistema limita o ponto às telas.
@@ -576,9 +785,39 @@ mod sistema {
     }
 }
 
+/// Começa o programa fora do Windows, sem esperar ele acabar.
+#[cfg(not(windows))]
+fn comecar(mut comando: std::process::Command, programa: &str) -> Result<(), FalhaEntrada> {
+    use std::process::Stdio;
+    let mut filho = comando
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            FalhaEntrada::nao_enviado(format!("não deu para abrir \"{programa}\": {e}"))
+        })?;
+    // Alguém precisa recolher o processo quando ele acabar.
+    std::thread::spawn(move || filho.wait());
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 mod sistema {
-    use super::Janela;
+    use super::{FalhaEntrada, Janela};
+
+    pub fn instalado(programa: &str) -> bool {
+        std::process::Command::new("open")
+            .args(["-R", "-a", programa])
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    pub fn abrir(programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {
+        let mut c = std::process::Command::new("open");
+        c.args(["-a", programa]).args(site);
+        super::comecar(c, programa)
+    }
 
     pub fn focar(j: &Janela) -> Result<(), String> {
         let script = format!(
@@ -613,7 +852,28 @@ mod sistema {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod sistema {
-    use super::Janela;
+    use super::{FalhaEntrada, Janela};
+
+    /// O programa numa das pastas de programas do sistema.
+    fn achar(programa: &str) -> Option<std::path::PathBuf> {
+        ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"]
+            .into_iter()
+            .map(|p| std::path::Path::new(p).join(programa))
+            .find(|p| p.is_file())
+    }
+
+    pub fn instalado(programa: &str) -> bool {
+        achar(programa).is_some()
+    }
+
+    pub fn abrir(programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {
+        let caminho = achar(programa).ok_or_else(|| {
+            FalhaEntrada::nao_enviado(format!("não achei \"{programa}\" neste computador"))
+        })?;
+        let mut c = std::process::Command::new(caminho);
+        c.args(site);
+        super::comecar(c, programa)
+    }
 
     pub fn focar(j: &Janela) -> Result<(), String> {
         let id = j.id.to_string();

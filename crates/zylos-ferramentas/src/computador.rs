@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -104,9 +105,12 @@ impl Canal {
             .timeout(limite)
             .json(&corpo)
             .send();
-        // Ação que mexe na máquina: depois de abrir a conexão, o erro pode ser
-        // "já aconteceu" — repetir duplicaria o clique, a tecla ou o texto.
-        let mexe = matches!(acao, "clicar" | "digitar" | "tecla" | "focar_janela");
+        let mexe = mexe(acao);
+        let confira = if ARQUIVOS.contains(&acao) {
+            "computador.listar_pasta"
+        } else {
+            "computador.capturar_tela"
+        };
         let r = tokio::select! {
             r = envio => r,
             _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
@@ -115,7 +119,7 @@ impl Canal {
             if mexe && !e.is_connect() {
                 ErroFerramenta::falhou(format!(
                     "INCERTO: a ação pode ter acontecido e o desktop não confirmou ({e}); \
-                     use computador.capturar_tela antes de repetir"
+                     use {confira} antes de repetir"
                 ))
             } else {
                 ErroFerramenta::passageiro(format!("o app desktop não respondeu: {e}"))
@@ -126,7 +130,7 @@ impl Canal {
             if mexe {
                 ErroFerramenta::falhou(format!(
                     "INCERTO: a ação pode ter acontecido e a resposta ficou ilegível ({e}); \
-                     use computador.capturar_tela antes de repetir"
+                     use {confira} antes de repetir"
                 ))
             } else {
                 ErroFerramenta::falhou(format!("resposta inválida do desktop: {e}"))
@@ -169,7 +173,44 @@ struct Pedido<'a> {
 }
 
 fn tempo_limite(acao: &str) -> Duration {
-    Duration::from_secs(if acao == "digitar" { 60 } else { 30 })
+    Duration::from_secs(match acao {
+        "digitar" | "colar" | "procurar_arquivo" | "trazer_arquivo" | "escrever_arquivo" => 60,
+        _ => 30,
+    })
+}
+
+/// Ações nos arquivos do PC (88.5 e 88.6): não passam pela tela.
+const ARQUIVOS: &[&str] = &[
+    "pastas_liberadas",
+    "listar_pasta",
+    "procurar_arquivo",
+    "ler_arquivo",
+    "trazer_arquivo",
+    "escrever_arquivo",
+    "editar_arquivo",
+    "mover_arquivo",
+    "apagar_arquivo",
+];
+
+/// Ação que mexe na máquina ou nos arquivos: depois de abrir a conexão, o erro pode ser "já
+/// aconteceu", e repetir duplicaria o clique, o texto ou o arquivo.
+fn mexe(acao: &str) -> bool {
+    ACOES
+        .iter()
+        .any(|(a, _, efeito)| *a == acao && *efeito != Efeito::Leitura)
+}
+
+/// Os argumentos que uma aprovação deixa lembrados na execução; vazio = cada chamada pede.
+fn equivalencia(acao: &str) -> &'static [&'static str] {
+    match acao {
+        "abrir_programa" => &["nome"],
+        "listar_pasta" | "procurar_arquivo" | "ler_arquivo" | "trazer_arquivo" => &["caminho"],
+        "abrir_site" | "escrever_arquivo" | "editar_arquivo" | "mover_arquivo"
+        | "apagar_arquivo" => &[],
+        // Mouse, teclado e tela: aprovada uma vez, vale para as próximas chamadas da mesma
+        // ferramenta (nenhum argumento entra na assinatura, fora a intenção grave).
+        _ => &["__execucao"],
+    }
 }
 
 /// Hash do plano: sha256 hex do pedido com as chaves em ordem alfabética em todos os níveis.
@@ -208,7 +249,7 @@ pub struct Resposta {
     pub dados: Option<Value>,
 }
 
-/// As seis ações, com nome, descrição, esquema e efeito.
+/// As ações, com nome, descrição, esquema e efeito.
 const ACOES: &[(&str, &str, Efeito)] = &[
     (
         "capturar_tela",
@@ -257,6 +298,81 @@ const ACOES: &[(&str, &str, Efeito)] = &[
          \"elemento\", sem depender de coordenadas. O valor dos campos não é lido.",
         Efeito::Leitura,
     ),
+    (
+        "abrir_programa",
+        "Abre um programa do computador pelo nome (ex.: \"notepad\", \"excel\") e espera a \
+         janela dele. Só os programas que a pessoa liberou para este bot. Devolve um print.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "abrir_site",
+        "Abre um endereço http ou https num navegador que a pessoa liberou para este bot. Cada \
+         endereço pede um sim. Devolve um print.",
+        Efeito::EscritaExterna,
+    ),
+    (
+        "copiar",
+        "Copia o que está selecionado na janela em foco (Ctrl+C) e devolve o texto. Selecione \
+         antes. O que a pessoa já tinha copiado não aparece e volta no fim.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "colar",
+        "Cola um texto na janela em foco (nunca em campo de senha): mais rápido que \
+         computador.digitar para textos longos. Devolve um print.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "pastas_liberadas",
+        "Lista as pastas do computador que a pessoa liberou para este bot e se dá para escrever \
+         nelas. Comece por aqui: as outras ferramentas de arquivo pedem o caminho completo.",
+        Efeito::Leitura,
+    ),
+    (
+        "listar_pasta",
+        "Lista os arquivos e as pastas de \"caminho\", no computador da pessoa.",
+        Efeito::Leitura,
+    ),
+    (
+        "procurar_arquivo",
+        "Procura, dentro da pasta \"caminho\" do computador e das pastas dela, arquivos com um \
+         pedaço do \"nome\", sem diferença de maiúsculas e acentos.",
+        Efeito::Leitura,
+    ),
+    (
+        "ler_arquivo",
+        "Lê um arquivo de texto do computador (até 1 MB). Para PDF, Word, planilha ou imagem, \
+         use computador.trazer_arquivo.",
+        Efeito::Leitura,
+    ),
+    (
+        "trazer_arquivo",
+        "Copia um arquivo do computador (até 20 MB) para a pasta do-computador/ do espaço de \
+         trabalho, onde as outras ferramentas leem.",
+        Efeito::Leitura,
+    ),
+    (
+        "escrever_arquivo",
+        "Cria um arquivo no computador, em \"caminho\": com o \"texto\", ou copiando de \
+         \"do_espaco\" (caminho no espaço de trabalho). Nunca substitui um que já existe.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "editar_arquivo",
+        "Troca, num arquivo de texto do computador, o trecho \"antes\" (que tem de aparecer uma \
+         vez só) por \"depois\". A versão antiga fica guardada ao lado.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "mover_arquivo",
+        "Move ou renomeia um arquivo ou uma pasta do computador, sem substituir o que já existe.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "apagar_arquivo",
+        "Manda um arquivo ou uma pasta do computador para a lixeira. Cada um pede um sim.",
+        Efeito::EscritaLocal,
+    ),
 ];
 
 /// Intenções que a pessoa aprova uma a uma (F78.6).
@@ -288,7 +404,88 @@ fn esquema(acao: &str) -> Value {
         "type": "string",
         "enum": ["navegar", "preencher", "enviar", "pagar", "apagar"]
     });
+    let caminho = json!({
+        "type": "string", "minLength": 1, "maxLength": 1000,
+        "description": "Caminho completo no computador."
+    });
     match acao {
+        "abrir_programa" => json!({
+            "type": "object",
+            "properties": {
+                "nome": {"type": "string", "minLength": 1, "maxLength": 80},
+                "espera": espera
+            },
+            "required": ["nome"],
+            "additionalProperties": false
+        }),
+        "abrir_site" => json!({
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "minLength": 8, "maxLength": 2000},
+                "espera": espera
+            },
+            "required": ["url"],
+            "additionalProperties": false
+        }),
+        "copiar" => json!({
+            "type": "object",
+            "properties": {"print": {"type": "integer", "minimum": 1}},
+            "additionalProperties": false
+        }),
+        "colar" => json!({
+            "type": "object",
+            "properties": {
+                "texto": {"type": "string", "minLength": 1, "maxLength": 100_000},
+                "print": {"type": "integer", "minimum": 1},
+                "espera": espera
+            },
+            "required": ["texto"],
+            "additionalProperties": false
+        }),
+        "listar_pasta" | "ler_arquivo" | "trazer_arquivo" | "apagar_arquivo" => json!({
+            "type": "object",
+            "properties": {"caminho": caminho},
+            "required": ["caminho"],
+            "additionalProperties": false
+        }),
+        "procurar_arquivo" => json!({
+            "type": "object",
+            "properties": {
+                "caminho": caminho,
+                "nome": {"type": "string", "minLength": 1, "maxLength": 200}
+            },
+            "required": ["caminho", "nome"],
+            "additionalProperties": false
+        }),
+        "escrever_arquivo" => json!({
+            "type": "object",
+            "properties": {
+                "caminho": caminho,
+                "texto": {"type": "string", "maxLength": 500_000},
+                "do_espaco": {
+                    "type": "string", "minLength": 1, "maxLength": 1000,
+                    "description": "Arquivo do espaço de trabalho, no lugar do texto."
+                }
+            },
+            "required": ["caminho"],
+            "additionalProperties": false
+        }),
+        "editar_arquivo" => json!({
+            "type": "object",
+            "properties": {
+                "caminho": caminho,
+                "antes": {"type": "string", "minLength": 1, "maxLength": 100_000},
+                "depois": {"type": "string", "maxLength": 100_000}
+            },
+            "required": ["caminho", "antes", "depois"],
+            "additionalProperties": false
+        }),
+        "mover_arquivo" => json!({
+            "type": "object",
+            "properties": {"de": caminho, "para": caminho},
+            "required": ["de", "para"],
+            "additionalProperties": false
+        }),
         "clicar" => json!({
             "type": "object",
             "properties": {
@@ -380,11 +577,22 @@ impl Ferramenta for Acao {
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         // F72.8: só as ações que mexem no computador podem alterar as pastas protegidas.
         let protegidas = match self.acao {
-            "clicar" | "digitar" | "tecla" => crate::pastas_protegidas::configuradas(),
+            // Focar só troca de janela.
+            acao if mexe(acao) && acao != "focar_janela" => {
+                crate::pastas_protegidas::configuradas()
+            }
             _ => Vec::new(),
         };
+        let argumentos = if self.acao == "escrever_arquivo" {
+            levar_do_espaco(argumentos, ctx).await?
+        } else {
+            argumentos
+        };
         let antes = fotografar(protegidas.clone()).await;
-        let r = self.canal.pedir(self.acao, argumentos, ctx).await?;
+        let mut r = self.canal.pedir(self.acao, argumentos, ctx).await?;
+        if self.acao == "trazer_arquivo" {
+            r = guardar_no_espaco(r, ctx).await?;
+        }
         let mut partes = vec![Parte::texto(r.texto.clone())];
         if let Some(png) = &r.imagem_png {
             if self.acao == "capturar_tela" {
@@ -439,6 +647,107 @@ impl Ferramenta for Acao {
     }
 }
 
+/// O maior arquivo que vai ou volta entre o PC e o espaço de trabalho.
+const MAX_ARQUIVO: usize = 20 * 1024 * 1024;
+
+/// Troca `do_espaco` pelo conteúdo do arquivo do espaço de trabalho.
+async fn levar_do_espaco(mut a: Value, ctx: &Contexto) -> Result<Value, ErroFerramenta> {
+    let invalido = |m: &str| ErroFerramenta::ArgumentosInvalidos(m.into());
+    let Some(campos) = a.as_object_mut() else {
+        return Err(invalido("os argumentos precisam ser um objeto"));
+    };
+    // O nome interno do canal não é argumento do modelo.
+    campos.remove("conteudo_base64");
+    let origem = match (campos.contains_key("texto"), campos.remove("do_espaco")) {
+        (true, None) => return Ok(a),
+        (false, Some(Value::String(o))) => o,
+        _ => return Err(invalido("mande \"texto\" ou \"do_espaco\", um dos dois")),
+    };
+    let ctx2 = ctx.clone();
+    let bytes = crate::fora_do_laco::fora_do_laco(&ctx.cancelar, move |_| {
+        let grande = |n: u64| n > MAX_ARQUIVO as u64;
+        let muito = || ErroFerramenta::falhou("o arquivo passa de 20 MB");
+        if let Some(arm) = &ctx2.armazem {
+            let bytes = arm.ler(&origem)?;
+            return if grande(bytes.len() as u64) {
+                Err(muito())
+            } else {
+                Ok(bytes)
+            };
+        }
+        let p = crate::arquivos::resolver(&crate::arquivos::raiz(&ctx2)?, &origem)?;
+        let falha = |e: std::io::Error| ErroFerramenta::falhou(format!("{origem}: {e}"));
+        let meta = std::fs::metadata(&p).map_err(falha)?;
+        if !meta.is_file() {
+            return Err(ErroFerramenta::falhou(format!("{origem} não é um arquivo")));
+        }
+        if grande(meta.len()) {
+            return Err(muito());
+        }
+        std::fs::read(&p).map_err(falha)
+    })
+    .await?;
+    a["conteudo_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(bytes));
+    Ok(a)
+}
+
+/// Grava em `do-computador/` o arquivo que veio do PC. O conteúdo sai da resposta: nem o
+/// modelo nem o rastro o recebem.
+async fn guardar_no_espaco(r: Resposta, ctx: &Contexto) -> Result<Resposta, ErroFerramenta> {
+    let invalida =
+        || ErroFerramenta::falhou("o arquivo chegou incompleto do desktop; tente de novo");
+    let dados = r.dados.unwrap_or_default();
+    let bytes = dados["conteudo_base64"]
+        .as_str()
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        .filter(|b| dados["sha256"] == hex::encode(Sha256::digest(b)))
+        .ok_or_else(invalida)?;
+    let nome = dados["nome"].as_str().ok_or_else(invalida)?.to_string();
+    crate::arquivos::nome_ok(&nome).map_err(ErroFerramenta::falhou)?;
+    if nome.contains(['/', '\\']) {
+        return Err(invalida());
+    }
+    let tamanho = bytes.len();
+    let ctx2 = ctx.clone();
+    let destino = crate::fora_do_laco::fora_do_laco(&ctx.cancelar, move |_| {
+        let (base, ext) = match nome.rsplit_once('.') {
+            Some((b, e)) if !b.is_empty() => (b.to_string(), format!(".{e}")),
+            _ => (nome.clone(), String::new()),
+        };
+        for n in 1..1000 {
+            let rel = match n {
+                1 => format!("do-computador/{nome}"),
+                _ => format!("do-computador/{base} ({n}){ext}"),
+            };
+            if let Some(arm) = &ctx2.armazem {
+                if arm.metadados(&rel)?.is_none() {
+                    arm.escrever(&rel, &bytes)?;
+                    return Ok(rel);
+                }
+                continue;
+            }
+            let p = crate::arquivos::resolver(&crate::arquivos::raiz(&ctx2)?, &rel)?;
+            if !p.exists() {
+                let falha = |e: std::io::Error| ErroFerramenta::falhou(format!("{rel}: {e}"));
+                if let Some(pai) = p.parent() {
+                    std::fs::create_dir_all(pai).map_err(falha)?;
+                }
+                crate::arquivos::gravar(&p, &bytes).map_err(falha)?;
+                return Ok(rel);
+            }
+        }
+        Err(ErroFerramenta::falhou(
+            "há cópias demais desse arquivo em do-computador/",
+        ))
+    })
+    .await?;
+    Ok(Resposta {
+        texto: format!("Trouxe para {destino} ({tamanho} bytes)."),
+        imagem_png: None,
+        dados: Some(json!({ "caminho": destino, "tamanho": tamanho })),
+    })
+}
+
 /// A impressão das pastas protegidas, ou `None` se não há nenhuma.
 async fn fotografar(
     pastas: Vec<std::path::PathBuf>,
@@ -464,21 +773,27 @@ pub fn ferramentas(canal: Option<Canal>) -> Vec<Arc<dyn Ferramenta>> {
     ACOES
         .iter()
         .map(|(acao, descricao, efeito)| {
+            let mut perfil = Perfil::novo(
+                format!("computador.{acao}"),
+                *descricao,
+                esquema(acao),
+                *efeito,
+            )
+            // Os argumentos só vão ao desktop local; o print vai ao modelo como qualquer
+            // resultado. Só o endereço de um site sai para a internet.
+            .com_envio_para_fora(*acao == "abrir_site")
+            .com_aprovacao_por_padrao(true)
+            .com_equivalencia(equivalencia(acao))
+            .com_tempo_limite(tempo_limite(acao));
+            if *acao == "apagar_arquivo" {
+                // Nem a configuração do bot dispensa o sim para apagar.
+                perfil = perfil.com_aprovacao_obrigatoria(true);
+            }
+            if matches!(*acao, "copiar" | "ler_arquivo") {
+                perfil = perfil.com_conteudo_externo();
+            }
             Arc::new(Acao {
-                perfil: Perfil::novo(
-                    format!("computador.{acao}"),
-                    *descricao,
-                    esquema(acao),
-                    *efeito,
-                )
-                // Os argumentos só vão ao desktop local; o print vai ao modelo como qualquer
-                // resultado.
-                .com_envio_para_fora(false)
-                .com_aprovacao_por_padrao(true)
-                // Aprovada uma vez na execução, vale para as próximas chamadas da mesma
-                // ferramenta (nenhum argumento entra na assinatura, fora a intenção grave).
-                .com_equivalencia(&["__execucao"])
-                .com_tempo_limite(tempo_limite(acao)),
+                perfil,
                 acao,
                 canal: canal.clone(),
             }) as Arc<dyn Ferramenta>
@@ -535,6 +850,16 @@ mod tests {
                     json!({"texto": "Tela 1600x900; em foco: Bloco de Notas", "imagem_png": "iVBORw0KGgo="}),
                 ),
             ),
+            Some("trazer_arquivo") => {
+                let inteiro = v["argumentos"]["caminho"] != "/docs/cortado.txt";
+                let sha = hex::encode(Sha256::digest(if inteiro { "conteudo" } else { "outro" }));
+                (
+                    axum::http::StatusCode::OK,
+                    Json(json!({"texto": "nota.txt, 8 bytes", "dados": {
+                        "nome": "nota.txt", "sha256": sha, "conteudo_base64": "Y29udGV1ZG8="
+                    }})),
+                )
+            }
             _ => (axum::http::StatusCode::OK, Json(json!({"texto": "feito"}))),
         }
     }
@@ -576,11 +901,14 @@ mod tests {
         assert!(!format!("{c:?}").contains("token-de-teste"));
         let fs = ferramentas(Some(c));
         let nomes: Vec<_> = fs.iter().map(|f| f.perfil().nome.clone()).collect();
-        assert_eq!(nomes.len(), 7);
+        assert_eq!(nomes.len(), ACOES.len());
         for f in &fs {
             let p = f.perfil();
             assert!(p.pede_aprovacao_por_padrao(), "{}", p.nome);
-            assert!(!p.envia_para_fora, "{}", p.nome);
+            assert_eq!(p.envia_para_fora, p.nome == "computador.abrir_site");
+            if p.campos_equivalencia != ["__execucao"] {
+                continue;
+            }
             // Uma aprovação vale para a ferramenta na execução inteira.
             assert_eq!(
                 p.assinatura(&json!({"x": 1, "y": 2})),
@@ -590,6 +918,92 @@ mod tests {
             assert_ne!(
                 p.assinatura(&json!({"x": 1, "y": 2, "intencao": "pagar"})),
                 p.assinatura(&json!({"x": 300, "y": 9, "intencao": "pagar"}))
+            );
+        }
+    }
+
+    /// 88.4: arquivo, site e programa não herdam o sim dado para outro.
+    #[test]
+    fn cada_arquivo_site_e_programa_pede_o_seu_sim() {
+        let fs = ferramentas(Some(Canal::novo("http://127.0.0.1:1", "t")));
+        let perfil = |n: &str| {
+            let nome = format!("computador.{n}");
+            let f = fs.iter().find(|f| f.perfil().nome == nome);
+            f.unwrap().perfil().clone()
+        };
+        for (acao, campo) in [
+            ("apagar_arquivo", "caminho"),
+            ("escrever_arquivo", "caminho"),
+            ("editar_arquivo", "caminho"),
+            ("mover_arquivo", "de"),
+            ("ler_arquivo", "caminho"),
+            ("abrir_site", "url"),
+            ("abrir_programa", "nome"),
+        ] {
+            let p = perfil(acao);
+            assert_ne!(
+                p.assinatura(&json!({ campo: "a" })),
+                p.assinatura(&json!({ campo: "b" })),
+                "{acao}"
+            );
+        }
+        assert!(perfil("apagar_arquivo").aprovacao_obrigatoria);
+        assert!(mexe("apagar_arquivo") && mexe("colar") && mexe("abrir_site"));
+        assert!(!mexe("ler_arquivo") && !mexe("capturar_tela"));
+    }
+
+    #[tokio::test]
+    async fn arquivo_vai_e_volta_pelo_espaco_sem_passar_pelo_modelo() {
+        let (url, visto) = subir().await;
+        let fs = ferramentas(Some(Canal::novo(url, "token-de-teste-123456")));
+        let pegar = |n: &str| {
+            let nome = format!("computador.{n}");
+            fs.iter().find(|f| f.perfil().nome == nome).unwrap().clone()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let ctx = Contexto {
+            id_execucao: "e1".into(),
+            bot: Some("assistente".into()),
+            pasta_trabalho: Some(d.path().to_path_buf()),
+            ..Contexto::default()
+        };
+        // Duas vezes o mesmo nome: a segunda não substitui a primeira.
+        for esperado in ["do-computador/nota.txt", "do-computador/nota (2).txt"] {
+            let s = pegar("trazer_arquivo")
+                .executar(json!({"caminho": "/docs/nota.txt"}), &ctx)
+                .await
+                .unwrap();
+            assert_eq!(s.dados.as_ref().unwrap()["caminho"], esperado);
+            assert!(!format!("{s:?}").contains("Y29udGV1ZG8="), "{s:?}");
+            let gravado = std::fs::read(d.path().join(esperado)).unwrap();
+            assert_eq!(gravado, b"conteudo");
+        }
+        let e = pegar("trazer_arquivo")
+            .executar(json!({"caminho": "/docs/cortado.txt"}), &ctx)
+            .await;
+        assert!(e.is_err(), "hash errado não grava");
+
+        let escrever = pegar("escrever_arquivo");
+        escrever
+            .executar(
+                json!({"caminho": "/docs/b.txt", "do_espaco": "do-computador/nota.txt"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let mandado = visto.lock().unwrap().last().unwrap()["argumentos"].clone();
+        assert_eq!(
+            mandado,
+            json!({"caminho": "/docs/b.txt", "conteudo_base64": "Y29udGV1ZG8="})
+        );
+        for ruim in [
+            json!({"caminho": "/docs/b.txt"}),
+            json!({"caminho": "/docs/b.txt", "texto": "x", "do_espaco": "a"}),
+            json!({"caminho": "/docs/b.txt", "do_espaco": "../fora.txt"}),
+        ] {
+            assert!(
+                escrever.executar(ruim.clone(), &ctx).await.is_err(),
+                "{ruim}"
             );
         }
     }

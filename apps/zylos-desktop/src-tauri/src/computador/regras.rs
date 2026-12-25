@@ -1,7 +1,9 @@
 //! Regras do controle do computador (19.G3), sem nada de sistema: dá para testar tudo.
 //!
 //! - Cada bot só age em janelas dos aplicativos liberados para ele (`apps_por_bot`).
-//!   Bot sem lista não usa o computador.
+//!   Bot sem lista, sem pasta e sem o modo inteiro não usa o computador.
+//! - No modo "computador inteiro" (88.7), que a pessoa liga bot por bot, vale qualquer
+//!   aplicativo, menos terminais, ferramentas de administração e gerenciadores de senha.
 //! - Janelas cujo título casa com `titulos_bloqueados` (senha, banco, gerenciador de senhas)
 //!   nunca recebem clique, tecla nem texto, e com uma delas em foco não há captura.
 //! - Texto nunca vai para campo de senha (o sistema diz quando dá para saber) nem para uma
@@ -11,6 +13,8 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+use super::arquivos_pc::PastaDoPc;
 
 /// Preferências do controle do computador, em `desktop.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +31,10 @@ pub struct ControleComputador {
     /// depois disso só uma execução nova, que a pessoa começa ou aprova, volta a controlar.
     /// 0 = sem prazo.
     pub prazo_min: u32,
+    /// Bots no modo "computador inteiro" (88.7). Vazio de fábrica.
+    pub computador_inteiro: Vec<String>,
+    /// Bot → pastas do computador que ele pode usar (88.5).
+    pub pastas_por_bot: BTreeMap<String, Vec<PastaDoPc>>,
 }
 
 /// Bloqueados de fábrica: senhas e bancos mais comuns no Brasil e fora.
@@ -72,6 +80,91 @@ const SEM_DIGITAR: &[&str] = &[
     "codigo de verificacao",
 ];
 
+/// O que o modo inteiro não libera: por um terminal ou uma ferramenta de administração o bot
+/// passaria por cima das outras regras. Vale como palavra no nome do executável e no nome que
+/// o aplicativo mostra; só entra se a pessoa escrever o nome na lista do bot.
+const FORA_DO_INTEIRO: &[&str] = &[
+    "cmd",
+    "powershell",
+    "pwsh",
+    "windowsterminal",
+    "wt",
+    "terminal",
+    "conhost",
+    "openconsole",
+    "console",
+    "bash",
+    "wsl",
+    "ubuntu",
+    "debian",
+    "mintty",
+    "iterm2",
+    "konsole",
+    "xterm",
+    "prompt de comando",
+    "command prompt",
+    "command processor",
+    "processador de comandos",
+    "regedit",
+    "editor do registro",
+    "registry editor",
+    "mmc",
+    "microsoft management console",
+    "taskmgr",
+    "gerenciador de tarefas",
+    "task manager",
+    "msconfig",
+    "configuracao do sistema",
+    "system configuration",
+    "gpedit",
+    "secpol",
+    "control",
+    "painel de controle",
+    "control panel",
+    "systemsettings",
+    "sechealthui",
+    "seguranca do windows",
+    "windows security",
+    "credwiz",
+    "credentialuibroker",
+    "consent",
+    "lockapp",
+    "logonui",
+    "searchhost",
+    "searchapp",
+    "startmenuexperiencehost",
+    "wscript",
+    "cscript",
+    "mshta",
+    "rundll32",
+    "uninstall",
+    "desinstalar",
+    "senha",
+    "password",
+    "1password",
+    "bitwarden",
+    "keepass",
+    "keepassxc",
+    "lastpass",
+    "dashlane",
+];
+
+/// Janelas do sistema que vêm dentro de um programa comum (o Explorador e a moldura dos apps
+/// da loja): só o título diz o que são.
+const MOLDURAS: &[&str] = &["explorer", "applicationframehost"];
+const TITULOS_DO_SISTEMA: &[&str] = &["executar", "run", "configuracoes", "settings"];
+
+/// O nome (de executável ou de aplicativo, já normalizado) fica fora do modo inteiro?
+pub fn fora_do_inteiro(nome: &str) -> bool {
+    FORA_DO_INTEIRO.iter().any(|f| contem_palavra(nome, f))
+}
+
+pub fn recusa_fora_do_inteiro(nome: &str) -> String {
+    format!(
+        "\"{nome}\" fica fora do modo computador inteiro: terminais, ferramentas de administração e gerenciadores de senha só entram se a pessoa escrever o nome na lista do bot"
+    )
+}
+
 impl Default for ControleComputador {
     fn default() -> Self {
         Self {
@@ -79,6 +172,8 @@ impl Default for ControleComputador {
             apps_por_bot: BTreeMap::new(),
             titulos_bloqueados: BLOQUEADOS_PADRAO.iter().map(|s| s.to_string()).collect(),
             prazo_min: 30,
+            computador_inteiro: Vec::new(),
+            pastas_por_bot: BTreeMap::new(),
         }
     }
 }
@@ -88,7 +183,10 @@ impl Default for ControleComputador {
 pub struct Janela {
     pub id: u32,
     pub pid: u32,
+    /// O nome que o aplicativo mostra (no Windows, a descrição do executável).
     pub app: String,
+    /// Nome do executável; vazio quando o sistema não deixa saber.
+    pub programa: String,
     pub titulo: String,
     pub x: i32,
     pub y: i32,
@@ -131,7 +229,7 @@ pub fn normalizar(s: &str) -> String {
 
 /// `texto` contém `pedaco` como palavra inteira (sem letra ou número colado dos lados):
 /// "pix" casa "Pagar com Pix" mas não "pixel".
-fn contem_palavra(texto: &str, pedaco: &str) -> bool {
+pub fn contem_palavra(texto: &str, pedaco: &str) -> bool {
     let colado = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     texto.match_indices(pedaco).any(|(i, _)| {
         !colado(texto[..i].chars().next_back()) && !colado(texto[i + pedaco.len()..].chars().next())
@@ -154,6 +252,41 @@ impl ControleComputador {
         self.apps_por_bot.get(bot).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    pub fn pastas_do_bot(&self, bot: &str) -> &[PastaDoPc] {
+        self.pastas_por_bot
+            .get(bot)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// O bot está no modo "computador inteiro"?
+    pub fn inteiro(&self, bot: &str) -> bool {
+        self.computador_inteiro.iter().any(|b| b == bot)
+    }
+
+    /// A pessoa liberou alguma coisa do computador para este bot?
+    pub fn pode_usar(&self, bot: &str) -> bool {
+        self.inteiro(bot)
+            || !self.apps_do_bot(bot).is_empty()
+            || !self.pastas_do_bot(bot).is_empty()
+    }
+
+    /// O aplicativo da janela está escrito na lista do bot?
+    fn na_lista(&self, bot: &str, j: &Janela) -> bool {
+        let lista = self.apps_do_bot(bot);
+        app_casa(&j.app, lista) || app_casa(&j.programa, lista)
+    }
+
+    /// A janela que não está na lista vale pelo modo inteiro?
+    fn vale_no_inteiro(j: &Janela) -> bool {
+        let (app, programa) = (normalizar(&j.app), normalizar(&j.programa));
+        let titulo = normalizar(&j.titulo);
+        let do_sistema = MOLDURAS.contains(&programa.as_str())
+            && (TITULOS_DO_SISTEMA.contains(&titulo.as_str()) || fora_do_inteiro(&titulo));
+        // Sem o nome do executável não dá para saber se é um terminal.
+        !programa.is_empty() && !fora_do_inteiro(&app) && !fora_do_inteiro(&programa) && !do_sistema
+    }
+
     /// O título é de uma janela bloqueada? Devolve o pedaço que casou.
     pub fn bloqueio(&self, titulo: &str) -> Option<String> {
         let t = normalizar(titulo);
@@ -174,11 +307,28 @@ impl ControleComputador {
                 j.titulo
             ));
         }
-        if !app_casa(&j.app, self.apps_do_bot(bot)) {
+        if self.na_lista(bot, j) {
+            return Ok(());
+        }
+        if !self.inteiro(bot) {
             return Err(format!(
                 "o aplicativo \"{}\" não está liberado para o bot {bot} (Preferências → Controle do computador)",
                 j.app
             ));
+        }
+        if !Self::vale_no_inteiro(j) {
+            return Err(recusa_fora_do_inteiro(&j.app));
+        }
+        Ok(())
+    }
+
+    /// Dá para mandar letras a esta janela? No modo inteiro, o Explorador de Arquivos não
+    /// recebe texto: a barra de endereço dele roda comandos.
+    pub fn aceita_letras(&self, bot: &str, j: &Janela) -> Result<(), String> {
+        if normalizar(&j.programa) == "explorer" && !self.na_lista(bot, j) {
+            return Err(
+                "no Explorador de Arquivos o agente não digita: para abrir, renomear ou mover, use computador.abrir_programa e as ferramentas de arquivo".into(),
+            );
         }
         Ok(())
     }
@@ -192,6 +342,7 @@ impl ControleComputador {
         campo_senha: bool,
     ) -> Result<(), String> {
         self.alvo(bot, j, meu_pid)?;
+        self.aceita_letras(bot, j)?;
         if campo_senha {
             return Err("o campo em foco é de senha: o agente nunca digita senha".into());
         }
@@ -318,6 +469,7 @@ mod tests {
             id: 1,
             pid: 100,
             app: app.into(),
+            programa: app.into(),
             titulo: titulo.into(),
             x: 0,
             y: 0,
@@ -481,5 +633,86 @@ mod tests {
         assert_eq!(ControleComputador::default().prazo_min, 30);
         let lido: ControleComputador = serde_json::from_str("{}").unwrap();
         assert_eq!(lido.prazo_min, 30);
+    }
+
+    fn com_inteiro(apps: &[&str]) -> ControleComputador {
+        let mut r = ControleComputador::default();
+        r.computador_inteiro.push("bot".into());
+        r.apps_por_bot
+            .insert("bot".into(), apps.iter().map(|s| s.to_string()).collect());
+        r
+    }
+
+    #[test]
+    fn modo_inteiro_desligado_nao_muda_nada() {
+        let r = ControleComputador::default();
+        assert!(!r.inteiro("bot") && !r.pode_usar("bot"));
+        assert!(r.alvo("bot", &janela("notepad", "Notas"), 1).is_err());
+        // Ligado para um bot, o outro segue como estava.
+        assert!(com_inteiro(&[])
+            .alvo("outro", &janela("notepad", "Notas"), 1)
+            .is_err());
+    }
+
+    #[test]
+    fn modo_inteiro_libera_programa_fora_da_lista_menos_senha_banco_e_zylos() {
+        let r = com_inteiro(&[]);
+        assert!(r.pode_usar("bot"));
+        assert!(r.alvo("bot", &janela("excel", "Planilha"), 1).is_ok());
+        assert!(r
+            .alvo("bot", &janela("chrome", "Banco do Brasil"), 1)
+            .is_err());
+        assert!(r.alvo("bot", &janela("chrome", "Minha senha"), 1).is_err());
+        assert!(r.alvo("bot", &janela("zylos", "Zylos"), 100).is_err());
+    }
+
+    #[test]
+    fn modo_inteiro_reconhece_terminal_pelo_executavel_e_pelo_nome_mostrado() {
+        let r = com_inteiro(&[]);
+        // No Windows o app é a descrição do executável, na língua da pessoa.
+        for (app, programa) in [
+            ("Windows PowerShell", "powershell"),
+            ("Processador de Comandos do Windows", "cmd"),
+            ("Nome trocado", "cmd"),
+            ("Prompt de Comando", "outro"),
+            ("KeePass Password Safe", "KeePass"),
+            ("", ""),
+        ] {
+            let mut j = janela(app, "Trabalho");
+            j.programa = programa.into();
+            assert!(r.alvo("bot", &j, 1).is_err(), "{app} / {programa}");
+        }
+        let mut j = janela("Windows PowerShell", "Trabalho");
+        j.programa = "powershell".into();
+        assert!(com_inteiro(&["powershell"]).alvo("bot", &j, 1).is_ok());
+    }
+
+    #[test]
+    fn modo_inteiro_nao_usa_o_executar_nem_digita_no_explorador() {
+        let r = com_inteiro(&[]);
+        assert!(r.alvo("bot", &janela("explorer", "Executar"), 1).is_err());
+        assert!(r
+            .alvo(
+                "bot",
+                &janela("ApplicationFrameHost", "Segurança do Windows"),
+                1
+            )
+            .is_err());
+        let pasta = janela("explorer", "Documentos");
+        assert!(r.alvo("bot", &pasta, 1).is_ok());
+        assert!(r.pode_digitar("bot", &pasta, 1, false).is_err());
+        assert!(com_inteiro(&["explorer"])
+            .pode_digitar("bot", &pasta, 1, false)
+            .is_ok());
+    }
+
+    #[test]
+    fn configuracao_antiga_sem_os_campos_novos_continua_abrindo() {
+        let c: ControleComputador = serde_json::from_str(
+            r#"{"ligado":true,"apps_por_bot":{"bot":["notepad"]},"prazo_min":15}"#,
+        )
+        .unwrap();
+        assert!(c.computador_inteiro.is_empty() && c.pastas_por_bot.is_empty());
+        assert_eq!(c.prazo_min, 15);
     }
 }
