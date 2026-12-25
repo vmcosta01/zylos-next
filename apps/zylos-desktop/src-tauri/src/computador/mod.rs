@@ -3361,17 +3361,17 @@ mod tests {
     fn png_da_tela_completa_com_preto_ate_multiplo_de_28() {
         let img = image::RgbaImage::from_pixel(1920, 1080, image::Rgba([255, 255, 255, 255]));
         let (png, w, h) = png_da_tela(&img).unwrap();
-        assert_eq!((w, h), (1456, 819));
+        assert_eq!((w, h), (1288, 725));
         let decodificada = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!(decodificada.width() % 28, 0);
         assert_eq!(decodificada.height() % 28, 0);
         // A parte completada é preta opaca; a imagem útil segue branca.
         assert_eq!(
-            decodificada.get_pixel(1455, 819),
+            decodificada.get_pixel(1287, 725),
             &image::Rgba([0, 0, 0, 255])
         );
         assert_eq!(
-            decodificada.get_pixel(1455, 818),
+            decodificada.get_pixel(1287, 724),
             &image::Rgba([255, 255, 255, 255])
         );
     }

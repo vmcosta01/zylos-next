@@ -462,8 +462,9 @@ pub fn mudanca_na_tela(antes: &image::RgbaImage, depois: &image::RgbaImage) -> f
 pub const LADO_MAXIMO: u32 = 1568;
 /// Bloco de 28×28 px: a imagem é contada em blocos, não em px.
 pub const BLOCO: u32 = 28;
-/// Máximo de blocos que o modelo aceita na imagem inteira.
-pub const BLOCOS_MAXIMOS: u32 = 1568;
+/// Máximo de blocos na imagem inteira. Os modelos aceitam 1568, mas nas medidas de 25/12 o
+/// Sonnet errou menos o ponto com 1280x720 (46x26 blocos) do que com 1456x819.
+pub const BLOCOS_MAXIMOS: u32 = 46 * 26;
 
 /// Escala da imagem que o modelo vê: encolhe até caber no lado máximo e nos blocos
 /// máximos. A mesma conta volta as coordenadas.
@@ -825,8 +826,8 @@ mod tests {
     fn coordenadas_da_imagem_voltam_para_a_tela() {
         assert_eq!(escala(1280, 720), 1.0);
         assert_eq!(ponto_na_tela(10, 20, (1280, 720), (0, 0)), (10, 20));
-        // 4K encolhe para 1456×819: o ponto 728 da imagem é o 1920 da tela.
-        assert_eq!(ponto_na_tela(728, 100, (3840, 2160), (0, 0)), (1920, 264));
+        // 4K encolhe para 1288×725: o ponto 644 da imagem é o 1920 da tela.
+        assert_eq!(ponto_na_tela(644, 100, (3840, 2160), (0, 0)), (1920, 298));
         // Monitor à direita.
         assert_eq!(ponto_na_tela(0, 0, (1280, 720), (1920, 0)), (1920, 0));
     }
@@ -840,16 +841,16 @@ mod tests {
     }
 
     #[test]
-    fn escala_1920x1080_da_1456x819() {
+    fn escala_1920x1080_da_1288x725() {
         let e = escala(1920, 1080);
-        assert_eq!((1920.0 * e).round() as u32, 1456);
-        assert_eq!((1080.0 * e).round() as u32, 819);
+        assert_eq!((1920.0 * e).round() as u32, 1288);
+        assert_eq!((1080.0 * e).round() as u32, 725);
         // Os quatro cantos voltam para a tela, com erro de no máximo 1 px.
         for (x, y, esperado) in [
             (0, 0, (0, 0)),
-            (1455, 0, (1919, 0)),
-            (0, 818, (0, 1079)),
-            (1455, 818, (1919, 1079)),
+            (1287, 0, (1919, 0)),
+            (0, 724, (0, 1079)),
+            (1287, 724, (1919, 1079)),
         ] {
             let (tx, ty) = ponto_na_tela(x, y, (1920, 1080), (0, 0));
             assert!(
@@ -862,11 +863,11 @@ mod tests {
     #[test]
     fn escala_3840x2160_e_tela_em_pe() {
         let e = escala(3840, 2160);
-        assert_eq!((3840.0 * e).round() as u32, 1456);
-        assert_eq!((2160.0 * e).round() as u32, 819);
+        assert_eq!((3840.0 * e).round() as u32, 1288);
+        assert_eq!((2160.0 * e).round() as u32, 725);
         let e = escala(1080, 1920);
-        assert_eq!((1080.0 * e).round() as u32, 819);
-        assert_eq!((1920.0 * e).round() as u32, 1456);
+        assert_eq!((1080.0 * e).round() as u32, 724);
+        assert_eq!((1920.0 * e).round() as u32, 1287);
     }
 
     #[test]
