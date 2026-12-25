@@ -154,6 +154,20 @@ pub fn combinacao_proibida(tecla: &str, modificadores: &[String]) -> Option<&'st
     None
 }
 
+/// O nome do arquivo do executável do processo, sem a pasta. Só o Windows precisa: lá o nome do
+/// app que o `xcap` devolve é a descrição do arquivo. Vazio quando não dá para saber.
+fn programa_do_processo(pid: u32) -> String {
+    #[cfg(windows)]
+    {
+        sistema::programa(pid).unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        String::new()
+    }
+}
+
 /// A implementação de verdade.
 ///
 /// O `Enigo` é aberto a cada ação: no macOS ele não é `Send` (guarda um `CGEventSource`) e
@@ -181,10 +195,12 @@ impl Maquina for Real {
         Ok(ws
             .iter()
             .filter_map(|w| {
+                let pid = w.pid().unwrap_or(0);
                 Some(Janela {
                     id: w.id().ok()?,
-                    pid: w.pid().unwrap_or(0),
+                    pid,
                     app: w.app_name().unwrap_or_default(),
+                    programa: programa_do_processo(pid),
                     titulo: w.title().unwrap_or_default(),
                     x: w.x().unwrap_or(0),
                     y: w.y().unwrap_or(0),
@@ -477,6 +493,33 @@ mod sistema {
         [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
             .into_iter()
             .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
+    }
+
+    /// O nome do arquivo do executável do processo (`EXCEL.EXE`), sem a pasta.
+    pub fn programa(pid: u32) -> Option<String> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: só pede leitura limitada; o handle nulo, que indica falha, é conferido abaixo.
+        let processo = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if processo.is_null() {
+            return None;
+        }
+        // O maior caminho que o Windows aceita.
+        let mut letras = vec![0u16; 32_768];
+        let mut tamanho = letras.len() as u32;
+        // SAFETY: handle válido; `tamanho` diz quantas letras cabem e volta com as escritas.
+        let deu =
+            unsafe { QueryFullProcessImageNameW(processo, 0, letras.as_mut_ptr(), &mut tamanho) }
+                != 0;
+        // SAFETY: o handle foi aberto acima e não é usado depois.
+        unsafe { CloseHandle(processo) };
+        if !deu {
+            return None;
+        }
+        let caminho = String::from_utf16_lossy(letras.get(..tamanho as usize)?);
+        caminho.rsplit('\\').next().map(str::to_string)
     }
 
     /// Põe o cursor em `(x, y)` da área de trabalho virtual (qualquer monitor).
