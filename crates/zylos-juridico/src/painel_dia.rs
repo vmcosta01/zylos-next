@@ -133,10 +133,15 @@ fn motivo_por_dias(dias: i64, data: NaiveDate, proximo_util: NaiveDate, verbo: &
     if dias == 1 {
         return format!("{verbo} amanhã");
     }
-    if data <= proximo_util {
+    if data == proximo_util {
         return format!("{verbo} no próximo dia útil ({})", formatar_data(data));
     }
-    format!("{verbo} em {dias} dias ({})", formatar_data(data))
+    let antes = if data < proximo_util {
+        ", antes do próximo dia útil"
+    } else {
+        ""
+    };
+    format!("{verbo} em {dias} dias ({}){antes}", formatar_data(data))
 }
 
 fn urgencia_e_motivo(
@@ -146,7 +151,7 @@ fn urgencia_e_motivo(
     verbo: &str,
 ) -> (Urgencia, String) {
     let dias = dias_para(data, hoje);
-    let urgencia = if dias < 0 || dias == 0 {
+    let urgencia = if dias <= 0 {
         Urgencia::Critica
     } else if dias == 1 || data <= proximo_util {
         Urgencia::Alta
@@ -199,7 +204,7 @@ fn motivo_novo(tipo: &crate::movimentacoes::Tipo) -> String {
     format!("{} {}", nome_tipo(tipo), genero_tipo(tipo))
 }
 
-fn ordenar_linhas(linhas: &mut Vec<Linha>) {
+fn ordenar_linhas(linhas: &mut [Linha]) {
     linhas.sort_by(|a, b| {
         a.urgencia
             .cmp(&b.urgencia)
@@ -209,7 +214,7 @@ fn ordenar_linhas(linhas: &mut Vec<Linha>) {
     });
 }
 
-fn ordenar_chegou(linhas: &mut Vec<Linha>) {
+fn ordenar_chegou(linhas: &mut [Linha]) {
     linhas.sort_by(|a, b| {
         a.urgencia
             .cmp(&b.urgencia)
@@ -220,7 +225,7 @@ fn ordenar_chegou(linhas: &mut Vec<Linha>) {
     });
 }
 
-fn ordenar_concluidos(linhas: &mut Vec<Linha>) {
+fn ordenar_concluidos(linhas: &mut [Linha]) {
     linhas.sort_by(|a, b| {
         b.item
             .concluido_em
@@ -230,7 +235,7 @@ fn ordenar_concluidos(linhas: &mut Vec<Linha>) {
     });
 }
 
-fn ordenar_parados(parados: &mut Vec<Parado>) {
+fn ordenar_parados(parados: &mut [Parado]) {
     parados.sort_by(|a, b| {
         a.urgencia
             .cmp(&b.urgencia)
@@ -253,7 +258,7 @@ fn data_sugerida(item: &Item, hoje: NaiveDate) -> Option<(NaiveDate, bool, Optio
             datas.push((audiencia.data, true, audiencia.hora.clone()));
         }
     }
-    datas.sort_by(|a, b| a.0.cmp(&b.0));
+    datas.sort_by_key(|d| d.0);
     datas.iter().find(|d| d.0 >= hoje).or(datas.last()).cloned()
 }
 
@@ -361,14 +366,9 @@ fn montar_fontes(fontes: Vec<Fonte>, agora: DateTime<FixedOffset>) -> Vec<FonteV
     for fonte in fontes {
         let respondeu = fonte.configurada
             && fonte.erro.is_none()
-            && fonte
-                .ultima_boa
-                .map(|ultima| {
-                    let local = agora.offset().clone();
-                    let ultima_local = ultima.with_timezone(&local);
-                    ultima_local.date_naive() == agora.date_naive()
-                })
-                .unwrap_or(false);
+            && fonte.ultima_boa.is_some_and(|u| {
+                u.with_timezone(agora.offset()).date_naive() == agora.date_naive()
+            });
         let situacao = if !fonte.configurada {
             "não configurada".to_string()
         } else if let Some(erro) = &fonte.erro {

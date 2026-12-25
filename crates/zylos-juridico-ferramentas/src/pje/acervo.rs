@@ -286,9 +286,9 @@ pub fn guardado(estado: &Estado, numero20: &str) -> Result<Vec<Guardado>> {
         let pasta = pasta_do_grau(estado, numero20, grau);
         if let Some(processo) = ler_json(&pasta.join("processo.json"))? {
             let indice: Indice = ler_json(&pasta.join("indice.json"))?.unwrap_or_default();
-            let lido_em = fs::metadata(&pasta.join("processo.json"))
+            let lido_em = fs::metadata(pasta.join("processo.json"))
                 .and_then(|m| m.modified())
-                .map(|t| chrono::DateTime::<chrono::Utc>::from(t))
+                .map(chrono::DateTime::<chrono::Utc>::from)
                 .context("não consegui saber quando o processo foi lido")?;
             v.push(Guardado {
                 grau,

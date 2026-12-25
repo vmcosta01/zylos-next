@@ -320,7 +320,7 @@ fn pje_velho_so_conta_para_parado_e_a_baixa_tira_da_lista() {
     ];
     for _ in 0..2 {
         guarda::mudar(&dia.pasta, |d| {
-            entrada::incorporar_pje(d, &lidos, Utc::now(), hoje);
+            entrada::incorporar_pje(d, &lidos, Utc::now(), hoje, &dia.calendario());
             Ok(())
         })
         .unwrap();
@@ -364,4 +364,24 @@ async fn prazo_conferido_e_aberto_nao_sai_do_arquivo_por_idade() {
     let ficaram = guarda::ler(&dia.pasta).unwrap().registros;
     assert_eq!(ficaram.len(), 1);
     assert_eq!(ficaram[0].id, ids[0]);
+}
+
+#[tokio::test]
+async fn publicacao_antiga_so_entra_com_prazo_pela_frente() {
+    let casa = tempfile::tempdir().unwrap();
+    let antiga = |id, texto: &str| {
+        let mut p = publicacao(id);
+        let data = Local::now().date_naive() - chrono::Duration::days(40);
+        p["data_disponibilizacao"] = json!(data.to_string());
+        p["texto"] = json!(texto);
+        p
+    };
+    let itens = [
+        antiga(1, "Manifeste-se o autor no prazo de 60 (sessenta) dias."),
+        antiga(2, "Ciência às partes."),
+    ];
+    let dia = com_publicacoes(casa.path(), &itens).await;
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert_eq!(p.sugeridos.len(), 1);
+    assert!(p.chegou.is_empty());
 }

@@ -52,11 +52,21 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 3. Confirme só quando tiver certeza. O comando pede `--sim` para apagar.
 4. Se não tiver certeza, pare e peça ajuda.
 
+### 2.8. Usar o painel do dia
+1. No cockpit, abra a área Trabalho e clique em "Painel do dia".
+2. Na primeira vez, preencha o número da OAB e a UF em "OAB consultada no Diário" e clique em "Guardar".
+3. Clique em "Atualizar agora". A consulta roda sozinha e a tela se atualiza.
+4. Leia de cima para baixo: prazos conferidos, prazos sugeridos, o que chegou e os processos parados. Cada linha diz por que está naquela posição.
+5. Prazo com o selo "Sugestão, confira" ainda não vale. Leia o ato, acerte a data em "Vence em" se for preciso e clique em "Conferi, gravar este prazo". Só então ele passa para os conferidos.
+6. Olhe "Fontes consultadas". Se uma fonte aparece como "não consultada", a lista pode estar incompleta. "Nada a fazer" só aparece quando todas responderam no dia.
+7. Para guardar a prova da publicação, clique em "Guardar a certidão". O PDF guardado nunca é trocado.
+
 ## 3. Nível Pleno: comandos, variáveis e falhas
 ### 3.1. Comandos
 | Comando | Para que serve |
 |---|---|
 | `zylos-cli djen` | Consulta o DJEN pela OAB e avisa as comunicações novas |
+| `zylos-cli djen --certidoes` | O mesmo, e guarda a certidão em PDF de cada comunicação nova |
 | `zylos-cli djen-parte --finalidade <FINALIDADE> <NOME>` | Busca no DJEN por nome de parte ou empresa |
 | `zylos-cli processo <NUMERO>` | Acompanha um processo pelo DataJud |
 | `zylos-cli autos <ARQUIVO>` | Separa o PDF em peças e lê os sinais de revisão |
@@ -96,6 +106,9 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 | `<número>.md` | Relatório acumulativo de um processo |
 | `buscas-por-nome.jsonl` | Registro de cada consulta por nome no DJEN |
 | `guarda.json` | Arquivo de prazo de guarda |
+| `GET /api/v1/painel-dia` | O painel do dia, só para dono e admin |
+| `POST /api/v1/painel-dia/atualizar` | Consulta o DJEN e relê o PJe já lido, em segundo plano |
+| `~/.zylos/painel-dia/<cliente>` | Itens, processos, fontes, certidões e o registro de quem conferiu (`acoes.log.jsonl`) |
 
 ### 3.4. Falhas e consertos
 | Sintoma | Causa provável | Conserto |
@@ -108,6 +121,9 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 | `zylos-cli prescricao` diz "falta prova" | Faltam dados no arquivo de fatos | Complete o arquivo e rode de novo. |
 | `zylos-cli prescricao` diz "depende do juiz" | Há cenários diferentes | Leia os cenários e escolha com o advogado. |
 | `zylos-cli autos` não separa as peças | O PDF não tem o padrão esperado | Confira se o PDF é do PJe ou do eproc. |
+| "o dia ... tem mais publicações do que a API entrega" | Um único dia passou do teto da API; período maior já é dividido sozinho | Consulte por processo ou no site do DJEN. Nada foi dado como lido. |
+| Certidão: "não confere com o registro" | O PDF guardado foi alterado depois | Não use o arquivo. Tire o PDF da pasta de certidões e guarde de novo. |
+| Painel: "não consultada" | A fonte falhou, demorou ou ainda não foi consultada hoje | Clique em "Atualizar agora". A tela mostra a hora da última consulta boa. |
 | Aviso de sigilo antes de sair | O texto tem número CNJ ou menção a segredo | Confira o texto antes de enviar. |
 
 ## 4. Nível Sênior: decisões, limites e riscos
@@ -148,6 +164,9 @@ A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão
 | 78.3 | Calculadora de prescrição e decadência: prazos do Código Civil e da Lei 15.040/2024 | `crates/zylos-juridico/src/prescricao.rs` e `prescricao_regras.rs` |
 | 82.1 | Ler o prazo que está na intimação: o prazo escrito pelo juiz vale mais que a regra geral | `crates/zylos-juridico/src/prazo_escrito.rs`, `prazo_teor.rs`, `djen.rs` e `calendario.rs` |
 | 82.10 | Caso com vários processos: recursos, incidentes, execuções e apensos em frentes | `frentes.rs` e `zylos-cli caso frentes` |
+| 85.4 | Certidão do DJEN em PDF com SHA-256, nunca trocada; período acima do teto dividido em partes | `consulta_djen.rs` e `certidao_djen.rs` em `zylos-juridico-ferramentas` |
+| 85.5 | Tipo e prazo sugerido de cada movimentação, com artigo, calendário e aviso de conferir | `zylos_juridico::movimentacoes` |
+| 85.6 | Painel do dia: conferidos, sugeridos, chegou e parados, com o motivo de cada posição | `zylos_juridico::painel_dia`, `dia/` em `zylos-juridico-ferramentas` e `painel_dia_api.rs` no gateway |
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
-Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14 e 78.2.
+Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 64.2, 64.3, 64.4, 64.5, 66.1, 66.2, 66.3, 66.7, 66.11, 66.12, 66.13, 66.14, 78.2, 85.4, 85.5 e 85.6.

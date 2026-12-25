@@ -4,6 +4,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::pje::Lido;
+use zylos_juridico::calendario::Calendario;
 use zylos_juridico::cnj;
 use zylos_juridico::djen::Comunicacao;
 use zylos_juridico::movimentacoes::{self, Tipo};
@@ -12,8 +13,8 @@ use zylos_juridico::painel_dia::Origem;
 use super::guarda::Dados;
 use super::{ProcessoGuardado, Registro};
 
-/// Movimentação mais velha que isto só serve para saber se o processo está parado.
-const DIAS_DO_PJE: i64 = 30;
+/// O que é mais velho que isto só entra se ainda há prazo ou audiência pela frente.
+const DIAS_RECENTES: i64 = 30;
 const TEXTO_MAX: usize = 200_000;
 
 pub(super) fn incorporar_djen(
@@ -21,6 +22,7 @@ pub(super) fn incorporar_djen(
     comunicacoes: &[Comunicacao],
     agora: DateTime<Utc>,
     hoje: NaiveDate,
+    calendario: &Calendario,
 ) {
     for c in comunicacoes {
         let id = zylos_juridico::djen::chave(c);
@@ -67,7 +69,7 @@ pub(super) fn incorporar_djen(
         if let Some(registro) = dados.registros.iter_mut().find(|r| r.id == id) {
             registro.cancelada = registro.cancelada || c.cancelada();
         } else {
-            dados.registros.push(Registro {
+            let registro = Registro {
                 id,
                 origem: Origem::Djen,
                 processo,
@@ -86,9 +88,22 @@ pub(super) fn incorporar_djen(
                 visto: false,
                 conferido: None,
                 concluido_em: None,
-            });
+            };
+            if interessa(&registro, hoje, calendario) {
+                dados.registros.push(registro);
+            }
         }
     }
+}
+
+/// Recente, ou com prazo ou audiência ainda por vir: 15 dias úteis atravessam o recesso inteiro.
+fn interessa(r: &Registro, hoje: NaiveDate, calendario: &Calendario) -> bool {
+    if (hoje - r.data).num_days() <= DIAS_RECENTES {
+        return true;
+    }
+    let s = r.sugestao(calendario);
+    let mut prazos = s.contas.iter().filter(|c| c.terceiro.is_none());
+    prazos.any(|c| c.vencimento >= hoje) || s.audiencias.iter().any(|a| a.data >= hoje)
 }
 
 pub(super) fn formatado(numero: &str) -> String {
@@ -125,6 +140,7 @@ pub(super) fn incorporar_pje(
     lidos: &[Lido],
     agora: DateTime<Utc>,
     hoje: NaiveDate,
+    calendario: &Calendario,
 ) {
     for lido in lidos {
         let numero = &lido.processo.numero;
@@ -136,9 +152,6 @@ pub(super) fn incorporar_pje(
             };
             let baixa = movimentacoes::classificar(&movimento.descricao) == Tipo::Baixa;
             marcar_processo(dados, &processo, &tribunal, data, baixa);
-            if (hoje - data).num_days() > DIAS_DO_PJE {
-                continue;
-            }
             let id = format!(
                 "pje:{}",
                 movimentacoes::impressao(
@@ -152,7 +165,7 @@ pub(super) fn incorporar_pje(
             if dados.registros.iter().any(|r| r.id == id) {
                 continue;
             }
-            dados.registros.push(Registro {
+            let registro = Registro {
                 id,
                 origem: Origem::Pje,
                 processo: processo.clone(),
@@ -171,7 +184,10 @@ pub(super) fn incorporar_pje(
                 visto: false,
                 conferido: None,
                 concluido_em: None,
-            });
+            };
+            if interessa(&registro, hoje, calendario) {
+                dados.registros.push(registro);
+            }
         }
     }
 }

@@ -3,6 +3,7 @@
 use anyhow::Context;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use zylos_juridico::djen;
 use zylos_juridico::djen_parte::{self, ItemParte, TipoAlvo};
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -65,14 +66,6 @@ fn gravar_registro(pasta: &Path, linha: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A chave da comunicação: o id quando houver, senão a serialização JSON do item.
-fn chave(item: &ItemParte) -> String {
-    match &item.id {
-        Some(id) => id.to_string(),
-        None => serde_json::to_string(item).unwrap_or_default(),
-    }
-}
-
 /// Roda a busca e devolve o código de saída (0 ok, 1 erro).
 pub async fn rodar(a: ArgsDjenParte, json: bool) -> anyhow::Result<i32> {
     let tipo = TipoAlvo::from(a.tipo);
@@ -99,7 +92,9 @@ pub async fn rodar(a: ArgsDjenParte, json: bool) -> anyhow::Result<i32> {
         filtro.push(("siglaTribunal", t.clone()));
     }
     let itens = match zylos_juridico_ferramentas::consulta_djen::Api::oficial()?
-        .periodo(&filtro, inicio, fim, "zylos djen-parte", chave)
+        .periodo(&filtro, inicio, fim, "zylos djen-parte", |i: &ItemParte| {
+            djen::chave(&i.comunicacao)
+        })
         .await
     {
         Ok(itens) => itens,

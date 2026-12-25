@@ -488,7 +488,10 @@ fn contas_por_tipo(
             if !feita {
                 return (
                     Vec::new(),
-                    Some("citação só expedida: o prazo começa quando ela for cumprida".to_string()),
+                    Some(
+                        "citação ainda não cumprida: o prazo começa quando ela for cumprida"
+                            .to_string(),
+                    ),
                     Vec::new(),
                 );
             }
@@ -553,7 +556,7 @@ fn nome_regime(regime: Regime) -> &'static str {
     }
 }
 
-fn ordenar(contas: &mut Vec<ContaSugerida>) {
+fn ordenar(contas: &mut [ContaSugerida]) {
     contas.sort_by(|a, b| {
         a.terceiro
             .is_some()

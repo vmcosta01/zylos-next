@@ -57,8 +57,7 @@
 
 .painel-dia__lista,
 .painel-dia__fontes,
-.painel-dia__contas,
-.painel-dia__avisos {
+.painel-dia__contas {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -108,6 +107,10 @@
   align-items: baseline;
 }
 
+.painel-dia__avisos {
+  padding-left: 1.25rem;
+}
+
 .painel-dia__teor {
   max-height: 20rem;
   overflow-y: auto;
@@ -122,9 +125,11 @@
   margin-top: 0.5rem;
 }
 
-.painel-dia__data {
+.painel-dia .painel-dia__data {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
   gap: 0.25rem;
   font-size: 0.875em;
 }

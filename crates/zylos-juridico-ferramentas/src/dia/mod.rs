@@ -14,7 +14,7 @@ use crate::pje::{self, estado, Lido};
 use crate::{calendario_tjes, certidao_djen, djen};
 use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::Comunicacao;
-use zylos_juridico::movimentacoes::{self, Movimentacao};
+use zylos_juridico::movimentacoes::{self, Movimentacao, Sugestao};
 use zylos_juridico::painel_dia::{self, Conferido, Fonte, Item, Origem, Painel, ProcessoVisto};
 
 use crate::certidao_djen::Certidao;
@@ -25,6 +25,8 @@ mod entrada;
 mod guarda;
 
 const TEMPO_DA_CONSULTA: Duration = Duration::from_secs(600);
+/// Até onde a consulta volta: cabe um prazo de 15 dias úteis que atravessa o recesso.
+const JANELA_MAXIMA: i64 = 75;
 /// Do teor, para a tela.
 const TEOR_MAX: usize = 4000;
 
@@ -104,6 +106,28 @@ pub enum Acao {
     Reabrir,
 }
 
+impl Registro {
+    fn sugestao(&self, calendario: &Calendario) -> Sugestao {
+        let movimentacao = Movimentacao {
+            nome: &self.nome,
+            teor: self.texto.as_deref(),
+            tribunal: &self.tribunal,
+            orgao: &self.orgao,
+            classe: &self.classe,
+        };
+        movimentacoes::sugerir(&movimentacao, self.data, calendario)
+    }
+
+    /// O que a certidão precisa saber da publicação.
+    fn comunicacao(&self) -> Comunicacao {
+        Comunicacao {
+            id: self.id_djen,
+            hash: self.hash.clone(),
+            ..Default::default()
+        }
+    }
+}
+
 impl Config {
     /// Sem espaços e com a UF em maiúsculas; erro se não é uma inscrição da OAB.
     pub fn conferida(&self) -> Result<Self> {
@@ -178,8 +202,10 @@ impl Dia {
         }
         // O erro de leitura não se perde: `painel` lê de novo e o mostra na fonte.
         if let Ok(lidos) = pje::lidos(&self.casa, &self.tenant) {
+            let calendario = self.calendario();
+            let hoje = Local::now().date_naive();
             guarda::mudar(&self.pasta, |dados| {
-                entrada::incorporar_pje(dados, &lidos, Utc::now(), Local::now().date_naive());
+                entrada::incorporar_pje(dados, &lidos, Utc::now(), hoje, &calendario);
                 Ok(())
             })?;
         }
@@ -189,18 +215,21 @@ impl Dia {
     async fn atualizar_djen(&self, api: &Api, c: &Config) -> Result<()> {
         let hoje = Local::now().date_naive();
         let ultima_boa = guarda::ler(&self.pasta)?.fontes.da_oab(c).djen_ultima_boa;
-        let ultima_boa = ultima_boa.map(|d| d.with_timezone(&Local).date_naive());
-        let janela = zylos_juridico::djen::janela_efetiva(2, hoje, ultima_boa);
-        let inicio = hoje - chrono::Duration::days(i64::from(janela));
+        let desde_a_boa = ultima_boa.map(|d| hoje - d.with_timezone(&Local).date_naive());
+        let janela = desde_a_boa.map_or(JANELA_MAXIMA, |d| {
+            (d.num_days() + 1).clamp(2, JANELA_MAXIMA)
+        });
+        let inicio = hoje - chrono::Duration::days(janela);
         let consulta = djen::consultar(api, &c.sufixos, &c.oab, &c.uf, inicio, hoje);
         let comunicacoes = match tokio::time::timeout(TEMPO_DA_CONSULTA, consulta).await {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => return self.djen_falhou(c, format!("{e:#}")),
             Err(_) => return self.djen_falhou(c, "tempo esgotado".into()),
         };
+        let calendario = self.calendario();
         guarda::mudar(&self.pasta, |dados| {
             let agora = Utc::now();
-            entrada::incorporar_djen(dados, &comunicacoes, agora, hoje);
+            entrada::incorporar_djen(dados, &comunicacoes, agora, hoje, &calendario);
             dados.fontes = FontesGuardadas {
                 djen_config: Some(c.clone()),
                 djen_ultima_boa: Some(agora),
@@ -227,13 +256,17 @@ impl Dia {
         })
     }
 
+    fn calendario(&self) -> Calendario {
+        Calendario::default().com_tjes(calendario_tjes::salvo(&self.pasta))
+    }
+
     /// `config`: a OAB em uso, ou `None` se não há nenhuma.
     pub fn painel(&self, agora: DateTime<FixedOffset>, config: Option<&Config>) -> Result<Painel> {
         let mut dados = guarda::ler(&self.pasta)?;
         if let Some(c) = config {
             dados.fontes = dados.fontes.da_oab(c);
         }
-        let calendario = Calendario::default().com_tjes(calendario_tjes::salvo(&self.pasta));
+        let calendario = self.calendario();
         let itens = dados
             .registros
             .iter()
@@ -268,14 +301,7 @@ impl Dia {
     }
 
     fn item(&self, r: &Registro, calendario: &Calendario) -> Item {
-        let movimentacao = Movimentacao {
-            nome: &r.nome,
-            teor: r.texto.as_deref(),
-            tribunal: &r.tribunal,
-            orgao: &r.orgao,
-            classe: &r.classe,
-        };
-        let mut sugestao = movimentacoes::sugerir(&movimentacao, r.data, calendario);
+        let mut sugestao = r.sugestao(calendario);
         if r.cancelada {
             sugestao.contas.clear();
             sugestao.audiencias.clear();
@@ -405,17 +431,6 @@ impl Dia {
         };
         let guardada = certidao_djen::guardada(&self.certidoes(), &r.comunicacao())?;
         Ok(guardada.map(|g| g.caminho))
-    }
-}
-
-impl Registro {
-    /// O que a certidão precisa saber da publicação.
-    fn comunicacao(&self) -> Comunicacao {
-        Comunicacao {
-            id: self.id_djen,
-            hash: self.hash.clone(),
-            ..Default::default()
-        }
     }
 }
 

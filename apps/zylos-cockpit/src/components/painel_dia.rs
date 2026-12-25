@@ -328,6 +328,10 @@ fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
     let vazio = frase_vazio(&p);
     let sem_oab = d.config.is_none();
     view! {
+        <section class="painel-dia__secao">
+            <h3>{crate::t!("Fontes consultadas", "Sources checked")}</h3>
+            <ul class="painel-dia__fontes">{p.fontes.into_iter().map(fonte).collect_view()}</ul>
+        </section>
         {vazio.map(|t| view! { <p class="painel-dia__vazio" role="status">{t}</p> })}
         {bloco(
             crate::t!("Prazos conferidos", "Checked deadlines"),
@@ -356,10 +360,6 @@ fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
                     </section>
                 }
             })}
-        <section class="painel-dia__secao">
-            <h3>{crate::t!("Fontes consultadas", "Sources checked")}</h3>
-            <ul class="painel-dia__fontes">{p.fontes.into_iter().map(fonte).collect_view()}</ul>
-        </section>
         {(!p.concluidos.is_empty())
             .then(|| {
                 view! {
@@ -509,10 +509,13 @@ fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
 }
 
 fn sugestao(s: Sugestao) -> impl IntoView {
+    let mostra_calendario = !s.contas.is_empty() && !s.calendario.is_empty();
     let contas = s
         .contas
         .into_iter()
         .map(|c| {
+            // A conta pelo tipo já traz o artigo no texto.
+            let base = (!c.como.contains(&c.base)).then(|| format!(" ({})", c.base));
             let de_quem = c.terceiro.map(|t| {
                 crate::tf!(
                     "prazo de outra pessoa: {t}",
@@ -525,9 +528,7 @@ fn sugestao(s: Sugestao) -> impl IntoView {
                     <strong>{dia(&c.vencimento)}</strong>
                     " "
                     {c.como}
-                    " ("
-                    {c.base}
-                    ")"
+                    {base}
                     {de_quem.map(|t| view! { <span class="painel-dia__apoio">" " {t}</span> })}
                 </li>
             }
@@ -554,7 +555,7 @@ fn sugestao(s: Sugestao) -> impl IntoView {
         {s.sem_sugestao
             .map(|m| view! { <p>{crate::t!("Sem sugestão: ", "No suggestion: ")} {m}</p> })}
         <ul class="painel-dia__avisos">{avisos}</ul>
-        {(!s.calendario.is_empty())
+        {mostra_calendario
             .then(|| {
                 view! {
                     <p class="painel-dia__apoio">
@@ -634,7 +635,7 @@ fn botoes(item: Item, bloco: Bloco, tela: Tela) -> impl IntoView {
             </button>
         }
     });
-    let conferir = matches!(bloco, Bloco::Sugerido | Bloco::Chegou).then(|| {
+    let conferir = (matches!(bloco, Bloco::Sugerido | Bloco::Chegou) && !item.cancelada).then(|| {
         let data = RwSignal::new(data_sugerida(&item.sugestao));
         let caminho = caminho.clone();
         view! {

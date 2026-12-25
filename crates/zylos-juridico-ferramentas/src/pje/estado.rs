@@ -74,14 +74,14 @@ impl Estado {
     pub fn processos(&self) -> Result<Vec<String>> {
         let pasta = self.pasta.join("processos");
         let mut nomes = Vec::new();
-        let mut entradas = match fs::read_dir(&pasta) {
+        let entradas = match fs::read_dir(&pasta) {
             Ok(e) => e,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(nomes),
             Err(e) => {
                 return Err(e).with_context(|| format!("não consegui ler {}", pasta.display()))
             }
         };
-        while let Some(entrada) = entradas.next() {
+        for entrada in entradas {
             let entrada = entrada?;
             let nome = entrada.file_name().to_string_lossy().into_owned();
             if nome.len() == 20 && nome.bytes().all(|b| b.is_ascii_digit()) {

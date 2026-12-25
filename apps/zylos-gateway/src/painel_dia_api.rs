@@ -8,6 +8,11 @@
 //! - `POST` e `GET /api/v1/painel-dia/itens/:id/certidao`: guarda e baixa o PDF.
 //! - `POST /api/v1/painel-dia/processos/ignorar` `{ "processo", "ignorar" }`.
 
+#![allow(
+    clippy::result_large_err,
+    reason = "o erro é a própria resposta HTTP, montada uma vez por pedido"
+)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -25,10 +30,12 @@ use zylos_juridico_ferramentas::dia::{Acao, Config, Dia};
 
 use crate::identidade::Identidade;
 
+type Ambiente = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 #[derive(Clone)]
 struct Base {
     casa: PathBuf,
-    ambiente: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    ambiente: Ambiente,
 }
 
 pub fn rotas<S: Clone + Send + Sync + 'static>() -> Router<S> {
@@ -73,7 +80,6 @@ fn feito_ou_404(feito: bool) -> Response {
 }
 
 /// O painel do tenant de quem pede; 403 para quem não é dono nem admin.
-#[allow(clippy::result_large_err)]
 fn dia_de(quem: &Identidade, base: &Base) -> Result<Dia, Response> {
     if !quem.papel_amplo() {
         return Err(erro(
@@ -85,7 +91,6 @@ fn dia_de(quem: &Identidade, base: &Base) -> Result<Dia, Response> {
 }
 
 /// Faz `f` no disco, fora das tarefas do servidor.
-#[allow(clippy::result_large_err)]
 async fn no_disco<T: Send + 'static>(
     f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, Response> {

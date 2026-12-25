@@ -261,9 +261,9 @@ mod testes {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
-    async fn servidor(
-        responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync>,
-    ) -> String {
+    type Responder = Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync>;
+
+    async fn servidor(responder: Responder) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endereco = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -336,44 +336,43 @@ mod testes {
             id: "2026-01-01-0".to_string(),
         };
         let todos = Arc::new(todos);
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new({
-                let todos = Arc::clone(&todos);
-                move |p: &HashMap<String, String>| {
-                    let inicio = p
-                        .get("dataDisponibilizacaoInicio")
-                        .map(|s| data(s))
-                        .unwrap_or(data("2026-01-01"));
-                    let fim = p
-                        .get("dataDisponibilizacaoFim")
-                        .map(|s| data(s))
-                        .unwrap_or(data("2026-01-05"));
-                    let pagina: u32 = p.get("pagina").and_then(|s| s.parse().ok()).unwrap_or(1);
-                    let por_pagina: u32 = p
-                        .get("itensPorPagina")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(100);
-                    let mut filtrados: Vec<Item> = todos
-                        .iter()
-                        .filter(|i| {
-                            let dia = data(&i.id[..10]);
-                            dia >= inicio && dia <= fim
-                        })
-                        .cloned()
-                        .collect();
-                    if inicio == data("2026-01-01") && fim == data("2026-01-01") && pagina == 1 {
-                        filtrados.push(repetido.clone());
-                    }
-                    let inicio_lista = ((pagina - 1) * por_pagina) as usize;
-                    let fim_lista = ((pagina * por_pagina) as usize).min(filtrados.len());
-                    let pagina_itens: Vec<Item> = if inicio_lista < filtrados.len() {
-                        filtrados[inicio_lista..fim_lista].to_vec()
-                    } else {
-                        Vec::new()
-                    };
-                    (200, pagina_de_itens(&pagina_itens, filtrados.len() as u64))
+        let responder: Responder = Arc::new({
+            let todos = Arc::clone(&todos);
+            move |p: &HashMap<String, String>| {
+                let inicio = p
+                    .get("dataDisponibilizacaoInicio")
+                    .map(|s| data(s))
+                    .unwrap_or(data("2026-01-01"));
+                let fim = p
+                    .get("dataDisponibilizacaoFim")
+                    .map(|s| data(s))
+                    .unwrap_or(data("2026-01-05"));
+                let pagina: u32 = p.get("pagina").and_then(|s| s.parse().ok()).unwrap_or(1);
+                let por_pagina: u32 = p
+                    .get("itensPorPagina")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(100);
+                let mut filtrados: Vec<Item> = todos
+                    .iter()
+                    .filter(|i| {
+                        let dia = data(&i.id[..10]);
+                        dia >= inicio && dia <= fim
+                    })
+                    .cloned()
+                    .collect();
+                if inicio == data("2026-01-01") && fim == data("2026-01-01") && pagina == 1 {
+                    filtrados.push(repetido.clone());
                 }
-            });
+                let inicio_lista = ((pagina - 1) * por_pagina) as usize;
+                let fim_lista = ((pagina * por_pagina) as usize).min(filtrados.len());
+                let pagina_itens: Vec<Item> = if inicio_lista < filtrados.len() {
+                    filtrados[inicio_lista..fim_lista].to_vec()
+                } else {
+                    Vec::new()
+                };
+                (200, pagina_de_itens(&pagina_itens, filtrados.len() as u64))
+            }
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let resultado = api
@@ -395,10 +394,9 @@ mod testes {
 
     #[tokio::test]
     async fn um_dia_acima_do_teto_da_erro_que_cita_o_dia() {
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new(|_p: &HashMap<String, String>| {
-                (200, r#"{"count":201,"items":[]}"#.to_string())
-            });
+        let responder: Responder = Arc::new(|_p: &HashMap<String, String>| {
+            (200, r#"{"count":201,"items":[]}"#.to_string())
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let erro = api
@@ -416,20 +414,19 @@ mod testes {
 
     #[tokio::test]
     async fn pagina_cheia_com_count_mentindo_nao_encerra() {
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new(|p: &HashMap<String, String>| {
-                let pagina: u32 = p.get("pagina").and_then(|s| s.parse().ok()).unwrap_or(1);
-                if pagina == 1 {
-                    let itens: Vec<Item> = (0..100)
-                        .map(|n| Item {
-                            id: format!("p1-{n}"),
-                        })
-                        .collect();
-                    (200, pagina_de_itens(&itens, 50))
-                } else {
-                    (200, r#"{"count":50,"items":[]}"#.to_string())
-                }
-            });
+        let responder: Responder = Arc::new(|p: &HashMap<String, String>| {
+            let pagina: u32 = p.get("pagina").and_then(|s| s.parse().ok()).unwrap_or(1);
+            if pagina == 1 {
+                let itens: Vec<Item> = (0..100)
+                    .map(|n| Item {
+                        id: format!("p1-{n}"),
+                    })
+                    .collect();
+                (200, pagina_de_itens(&itens, 50))
+            } else {
+                (200, r#"{"count":50,"items":[]}"#.to_string())
+            }
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let resultado = api
@@ -447,10 +444,9 @@ mod testes {
 
     #[tokio::test]
     async fn count_maior_que_o_entregue_e_erro() {
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new(|_p: &HashMap<String, String>| {
-                (200, r#"{"count":5,"items":[{"id":"a"}]}"#.to_string())
-            });
+        let responder: Responder = Arc::new(|_p: &HashMap<String, String>| {
+            (200, r#"{"count":5,"items":[{"id":"a"}]}"#.to_string())
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let erro = api
@@ -469,19 +465,18 @@ mod testes {
     #[tokio::test]
     async fn recusa_uma_vez_passa_duas_vezes_erra() {
         let chamadas = Arc::new(Mutex::new(0u32));
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new({
-                let chamadas = Arc::clone(&chamadas);
-                move |_p: &HashMap<String, String>| {
-                    let mut n = chamadas.lock().unwrap();
-                    *n += 1;
-                    if *n == 1 {
-                        (429, String::new())
-                    } else {
-                        (200, r#"{"count":0,"items":[]}"#.to_string())
-                    }
+        let responder: Responder = Arc::new({
+            let chamadas = Arc::clone(&chamadas);
+            move |_p: &HashMap<String, String>| {
+                let mut n = chamadas.lock().unwrap();
+                *n += 1;
+                if *n == 1 {
+                    (429, String::new())
+                } else {
+                    (200, r#"{"count":0,"items":[]}"#.to_string())
                 }
-            });
+            }
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let resultado = api
@@ -497,15 +492,14 @@ mod testes {
         assert_eq!(resultado.len(), 0);
 
         let chamadas2 = Arc::new(Mutex::new(0u32));
-        let responder2: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new({
-                let chamadas2 = Arc::clone(&chamadas2);
-                move |_p: &HashMap<String, String>| {
-                    let mut n = chamadas2.lock().unwrap();
-                    *n += 1;
-                    (429, String::new())
-                }
-            });
+        let responder2: Responder = Arc::new({
+            let chamadas2 = Arc::clone(&chamadas2);
+            move |_p: &HashMap<String, String>| {
+                let mut n = chamadas2.lock().unwrap();
+                *n += 1;
+                (429, String::new())
+            }
+        });
         let url2 = servidor(responder2).await;
         let api2 = Api::simulada(&url2, 2).unwrap();
         let erro = api2
@@ -524,15 +518,14 @@ mod testes {
     #[tokio::test]
     async fn certidao_baixa_duas_vezes_um_pedido_so() {
         let chamadas = Arc::new(Mutex::new(0u32));
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new({
-                let chamadas = Arc::clone(&chamadas);
-                move |_p: &HashMap<String, String>| {
-                    let mut n = chamadas.lock().unwrap();
-                    *n += 1;
-                    (200, "%PDF-1.4 primeiro".to_string())
-                }
-            });
+        let responder: Responder = Arc::new({
+            let chamadas = Arc::clone(&chamadas);
+            move |_p: &HashMap<String, String>| {
+                let mut n = chamadas.lock().unwrap();
+                *n += 1;
+                (200, "%PDF-1.4 primeiro".to_string())
+            }
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let bytes = api.certidao("abc123").await.unwrap();
@@ -542,7 +535,7 @@ mod testes {
 
     #[tokio::test]
     async fn certidao_pagina_de_erro_nao_e_guardada() {
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
+        let responder: Responder =
             Arc::new(|_p: &HashMap<String, String>| (200, "<html>erro</html>".to_string()));
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
@@ -553,14 +546,13 @@ mod testes {
     #[tokio::test]
     async fn certidao_hash_invalido_nao_gera_pedido() {
         let chamadas = Arc::new(Mutex::new(0u32));
-        let responder: Arc<dyn Fn(&HashMap<String, String>) -> (u16, String) + Send + Sync> =
-            Arc::new({
-                let chamadas = Arc::clone(&chamadas);
-                move |_p: &HashMap<String, String>| {
-                    *chamadas.lock().unwrap() += 1;
-                    (200, "%PDF-1.4".to_string())
-                }
-            });
+        let responder: Responder = Arc::new({
+            let chamadas = Arc::clone(&chamadas);
+            move |_p: &HashMap<String, String>| {
+                *chamadas.lock().unwrap() += 1;
+                (200, "%PDF-1.4".to_string())
+            }
+        });
         let url = servidor(responder).await;
         let api = Api::simulada(&url, 2).unwrap();
         let erro = api.certidao("../x").await.unwrap_err();
