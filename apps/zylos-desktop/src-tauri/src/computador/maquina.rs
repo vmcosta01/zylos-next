@@ -187,12 +187,27 @@ pub fn combinacao_proibida(tecla: &str, modificadores: &[String]) -> Option<&'st
     None
 }
 
-/// O nome do executável da janela; fora do Windows o `app_name` já é o do programa.
-fn programa_da_janela(w: &xcap::Window) -> String {
+/// `(app, programa, loja)` da janela. A moldura dos aplicativos da Loja não diz qual é o
+/// aplicativo: quem diz é o processo de dentro dela (199). Fora do Windows o `app_name` já é o
+/// do programa.
+fn nomes_da_janela(w: &xcap::Window) -> (String, String, String) {
+    let app = w.app_name().unwrap_or_default();
     #[cfg(windows)]
-    return w.pid().map(sistema::executavel).unwrap_or_default();
+    {
+        let (id, pid) = (w.id().unwrap_or(0), w.pid().unwrap_or(0));
+        let programa = sistema::executavel(pid);
+        if !programa.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+            return (app, programa, sistema::nome_na_loja(pid));
+        }
+        let Some(dentro) = sistema::processo_de_dentro(id, pid) else {
+            return (app, programa, String::new());
+        };
+        let loja = sistema::nome_na_loja(dentro);
+        let app = if loja.is_empty() { app } else { loja.clone() };
+        (app, sistema::executavel(dentro), loja)
+    }
     #[cfg(not(windows))]
-    w.app_name().unwrap_or_default()
+    (app.clone(), app, String::new())
 }
 
 /// Os cliques passam para a janela de baixo? Fora do Windows o sistema não diz.
@@ -243,11 +258,13 @@ impl Maquina for Real {
         Ok(ws
             .iter()
             .filter_map(|w| {
+                let (app, programa, loja) = nomes_da_janela(w);
                 Some(Janela {
                     id: w.id().ok()?,
                     pid: w.pid().unwrap_or(0),
-                    app: w.app_name().unwrap_or_default(),
-                    programa: programa_da_janela(w),
+                    app,
+                    programa,
+                    loja,
                     titulo: w.title().unwrap_or_default(),
                     x: w.x().unwrap_or(0),
                     y: w.y().unwrap_or(0),
@@ -469,7 +486,9 @@ impl Maquina for Real {
 mod sistema {
     use super::super::regras::{id_da_loja, normalizar};
     use super::{FalhaEntrada, Janela};
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
+    use std::sync::Mutex;
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongW,
@@ -619,6 +638,101 @@ mod sistema {
             .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
     }
 
+    /// O processo do aplicativo dentro da moldura `janela`, que é do processo `moldura`: o dono
+    /// da `CoreWindow` filha. `None` quando ela não está lá (aplicativo minimizado).
+    pub fn processo_de_dentro(janela: u32, moldura: u32) -> Option<u32> {
+        use windows_sys::Win32::Foundation::{BOOL, LPARAM};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+        struct Busca {
+            moldura: u32,
+            achado: Option<u32>,
+        }
+        // SAFETY: `EnumChildWindows` chama só durante a chamada abaixo, com o `Busca` dela.
+        unsafe extern "system" fn ver(filha: HWND, busca: LPARAM) -> BOOL {
+            let busca = &mut *(busca as *mut Busca);
+            let mut classe = [0u16; 64];
+            let n = GetClassNameW(filha, classe.as_mut_ptr(), classe.len() as i32).max(0);
+            if String::from_utf16_lossy(&classe[..n as usize]) != "Windows.UI.Core.CoreWindow" {
+                return 1;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(filha, &mut pid);
+            if pid == 0 || pid == busca.moldura {
+                return 1;
+            }
+            busca.achado = Some(pid);
+            0
+        }
+        let mut busca = Busca {
+            moldura,
+            achado: None,
+        };
+        // SAFETY: `busca` vive até a enumeração acabar, e só ela o usa enquanto isso.
+        unsafe {
+            EnumChildWindows(
+                janela as usize as HWND,
+                Some(ver),
+                &mut busca as *mut Busca as LPARAM,
+            );
+        }
+        busca.achado
+    }
+
+    /// O id de aplicativo da Loja do processo, dito pelo Windows. `None` = não é da Loja.
+    fn id_do_processo(pid: u32) -> Option<String> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        let mut id = [0u16; 512];
+        let mut n = id.len() as u32;
+        // SAFETY: o buffer e o tamanho dele vão juntos, e o processo aberto é fechado aqui.
+        let erro = unsafe {
+            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if p.is_null() {
+                return None;
+            }
+            let erro = GetApplicationUserModelId(p, &mut n, id.as_mut_ptr());
+            CloseHandle(p);
+            erro
+        };
+        // O tamanho devolvido conta o zero do fim.
+        let id = String::from_utf16_lossy(id.get(..(n as usize).checked_sub(1)?)?);
+        (erro == 0 && id_da_loja(&id)).then_some(id)
+    }
+
+    /// Nome mostrado do aplicativo da Loja deste processo ("Calculadora"); vazio se não é um.
+    pub fn nome_na_loja(pid: u32) -> String {
+        static NOMES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+        let Some(id) = id_do_processo(pid) else {
+            return String::new();
+        };
+        let guardados = || NOMES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(nome) = guardados().get(&id) {
+            return nome.clone();
+        }
+        let caminho = format!(r"shell:AppsFolder\{id}");
+        let Some(nome) = com_shell(move || nome_do_caminho(&caminho)) else {
+            return String::new();
+        };
+        guardados().insert(id, nome.clone());
+        nome
+    }
+
+    fn nome_do_caminho(caminho: &str) -> Option<String> {
+        use windows::Win32::System::Com::IBindCtx;
+        use windows::Win32::UI::Shell::{
+            IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
+        };
+        // SAFETY: o texto termina em zero e vive até a chamada acabar.
+        let item: IShellItem = unsafe {
+            SHCreateItemFromParsingName(&windows::core::HSTRING::from(caminho), None::<&IBindCtx>)
+        }
+        .ok()?;
+        nome_do_item(&item, SIGDN_NORMALDISPLAY)
+    }
+
     /// Nome do arquivo executável do processo (`EXCEL.EXE`), sem a pasta; vazio se o Windows não
     /// deixar ver.
     pub fn executavel(pid: u32) -> String {
@@ -753,40 +867,51 @@ mod sistema {
     /// atalho .lnk), como `shell:AppsFolder\{id}`. Só ids com `!`: os programas comuns têm
     /// outros caminhos.
     fn na_lista_de_apps(programa: &str) -> Option<PathBuf> {
+        let programa = programa.to_string();
+        com_shell(move || buscar_na_lista(&programa))
+    }
+
+    /// Roda uma pergunta ao shell numa thread própria, com COM iniciado, e espera até 5 s.
+    fn com_shell<T: Send + 'static>(
+        pergunta: impl FnOnce() -> Option<T> + Send + 'static,
+    ) -> Option<T> {
         use windows::Win32::System::Com::{
             CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let programa = programa.to_string();
         std::thread::spawn(move || {
-            // SAFETY: thread própria; `buscar_na_lista` solta os objetos COM antes de voltar.
+            // SAFETY: thread própria; a pergunta solta os objetos COM antes de voltar.
             let iniciou = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-            let achado = buscar_na_lista(&programa);
+            let resposta = pergunta();
             if iniciou {
                 // SAFETY: par do CoInitializeEx que deu certo nesta thread.
                 unsafe { CoUninitialize() };
             }
-            let _ = tx.send(achado);
+            let _ = tx.send(resposta);
         });
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .ok()
             .flatten()
     }
 
+    fn nome_do_item(
+        item: &windows::Win32::UI::Shell::IShellItem,
+        qual: windows::Win32::UI::Shell::SIGDN,
+    ) -> Option<String> {
+        // SAFETY: o texto é do shell, terminado em zero, e liberado uma vez só.
+        unsafe {
+            let p = item.GetDisplayName(qual).ok()?;
+            let texto = p.to_string().ok();
+            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+            texto
+        }
+    }
+
     fn buscar_na_lista(programa: &str) -> Option<PathBuf> {
-        use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
+        use windows::Win32::System::Com::IBindCtx;
         use windows::Win32::UI::Shell::{
             BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, SHGetKnownFolderItem,
-            KF_FLAG_DEFAULT, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
-        };
-        let nome = |item: &IShellItem, qual: SIGDN| {
-            // SAFETY: o texto é do shell, terminado em zero, e liberado uma vez só.
-            unsafe {
-                let p = item.GetDisplayName(qual).ok()?;
-                let texto = p.to_string().ok();
-                CoTaskMemFree(Some(p.0 as *const _));
-                texto
-            }
+            KF_FLAG_DEFAULT, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
         };
         // SAFETY: os argumentos são constantes do Windows; as interfaces se soltam sozinhas.
         let lista: IEnumShellItems = unsafe {
@@ -802,10 +927,12 @@ mod sistema {
             unsafe { lista.Next(&mut item, None) }.ok()?;
             // No fim da lista não vem erro, vem vazio.
             let item = item[0].take()?;
-            if nome(&item, SIGDN_NORMALDISPLAY).is_none_or(|n| normalizar(&n) != programa) {
+            if nome_do_item(&item, SIGDN_NORMALDISPLAY).is_none_or(|n| normalizar(&n) != programa) {
                 continue;
             }
-            if let Some(id) = nome(&item, SIGDN_PARENTRELATIVEPARSING).filter(|id| id_da_loja(id)) {
+            if let Some(id) =
+                nome_do_item(&item, SIGDN_PARENTRELATIVEPARSING).filter(|id| id_da_loja(id))
+            {
                 return Some(PathBuf::from(format!(r"shell:AppsFolder\{id}")));
             }
         }

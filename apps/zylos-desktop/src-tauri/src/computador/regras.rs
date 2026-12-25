@@ -188,6 +188,9 @@ pub struct Janela {
     pub app: String,
     /// Nome do arquivo do executável, sem a pasta (`EXCEL.EXE`). Vazio quando o sistema não diz.
     pub programa: String,
+    /// Nome do aplicativo da Loja no menu Iniciar ("Calculadora"), dito pelo Windows a partir
+    /// do processo. Vazio nos outros.
+    pub loja: String,
     pub titulo: String,
     pub x: i32,
     pub y: i32,
@@ -293,6 +296,7 @@ fn so_fabricante(nome: &str) -> bool {
 fn app_casa(j: &Janela, lista: &[String]) -> bool {
     let programa = normalizar(&j.programa);
     let app = normalizar(&j.app);
+    let loja = normalizar(&j.loja);
     let sem_fabricante = FABRICANTES
         .iter()
         .find_map(|f| app.strip_prefix(f)?.strip_prefix(' '))
@@ -300,7 +304,10 @@ fn app_casa(j: &Janela, lista: &[String]) -> bool {
     lista.iter().map(|l| normalizar(l)).any(|l| {
         !l.is_empty()
             && !so_fabricante(&l)
-            && (programa == l || comeca_com(&app, &l) || comeca_com(sem_fabricante, &l))
+            && (programa == l
+                || comeca_com(&app, &l)
+                || comeca_com(sem_fabricante, &l)
+                || (!loja.is_empty() && loja == l))
     })
 }
 
@@ -346,11 +353,16 @@ impl ControleComputador {
     /// A janela que não está na lista vale pelo modo inteiro?
     fn vale_no_inteiro(j: &Janela) -> bool {
         let (app, programa) = (normalizar(&j.app), normalizar(&j.programa));
+        let loja = normalizar(&j.loja);
         let titulo = normalizar(&j.titulo);
         let do_sistema = MOLDURAS.contains(&programa.as_str())
             && (TITULOS_DO_SISTEMA.contains(&titulo.as_str()) || fora_do_inteiro(&titulo));
         // Sem o nome do executável não dá para saber se é um terminal.
-        !programa.is_empty() && !fora_do_inteiro(&app) && !fora_do_inteiro(&programa) && !do_sistema
+        !programa.is_empty()
+            && !fora_do_inteiro(&app)
+            && !fora_do_inteiro(&programa)
+            && !fora_do_inteiro(&loja)
+            && !do_sistema
     }
 
     /// O título é de uma janela bloqueada? Devolve o pedaço que casou.
@@ -563,6 +575,30 @@ mod tests {
         assert_eq!(efeito(0.5), Efeito::Mudou);
     }
 
+    #[test]
+    fn hospedeiro_da_loja_casa_pelo_nome_da_loja() {
+        let mut j = janela("Application Frame Host", "Calculadora");
+        j.programa = "ApplicationFrameHost.exe".into();
+        j.loja = "Calculadora".into();
+        assert!(app_casa(&j, &["Calculadora".to_string()]));
+        assert!(!app_casa(&j, &["Calc".to_string()]));
+    }
+
+    #[test]
+    fn hospedeiro_sem_loja_nao_casa() {
+        let mut j = janela("Application Frame Host", "Calculadora");
+        j.programa = "ApplicationFrameHost.exe".into();
+        assert!(!app_casa(&j, &["Calculadora".to_string()]));
+    }
+
+    #[test]
+    fn loja_de_terminal_e_recusada_no_inteiro() {
+        let mut j = janela("Windows Terminal", "powershell");
+        j.programa = "WindowsTerminal.exe".into();
+        j.loja = "Windows Terminal".into();
+        assert!(!ControleComputador::vale_no_inteiro(&j));
+    }
+
     fn janela(app: &str, titulo: &str) -> Janela {
         Janela {
             dono: None,
@@ -570,6 +606,7 @@ mod tests {
             pid: 100,
             app: app.into(),
             programa: app.into(),
+            loja: String::new(),
             titulo: titulo.into(),
             x: 0,
             y: 0,

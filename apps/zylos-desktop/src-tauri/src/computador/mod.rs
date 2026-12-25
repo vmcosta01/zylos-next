@@ -1303,7 +1303,8 @@ impl Controle {
                 }
                 // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print. Se uma
                 // janela mexeu entre a lista e a captura, o recorte usaria lugares velhos.
-                if !recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default()) {
+                let agora = self.janelas_sem_alvo().unwrap_or_default();
+                if !recorte::mesmo_lugar(&js_captura, &self.na_captura(&agora, regras, &p.bot)) {
                     return Err(Recusa::falhou(
                         "print não enviado: as janelas mudaram durante a captura; capture de novo",
                     ));
@@ -1896,9 +1897,10 @@ impl Controle {
                 // anunciado quando a imagem sai de fato, para o modelo nunca receber um print
                 // que não viu.
                 let h = impressao(&tela.imagem);
-                let parado =
-                    recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default());
+                let agora = self.janelas_sem_alvo().unwrap_or_default();
                 let js_captura = self.na_captura(&js, &regras, &p.bot);
+                let parado =
+                    recorte::mesmo_lugar(&js_captura, &self.na_captura(&agora, &regras, &p.bot));
                 let alvos = self.com_as_donas(alvo, &js, &regras, &p.bot);
                 let recortada = parado
                     && recorte::so_a_janela(&mut tela.imagem, tela.origem, &alvos, &js_captura)
@@ -2383,6 +2385,7 @@ mod tests {
             let mut js = vec![
                 Janela {
                     dono: None,
+                    loja: String::new(),
                     id: 1,
                     pid: 50,
                     app: "notepad".into(),
@@ -2399,6 +2402,7 @@ mod tests {
                 },
                 Janela {
                     dono: None,
+                    loja: String::new(),
                     id: 2,
                     pid: 51,
                     app: "chrome".into(),
@@ -3331,6 +3335,26 @@ mod tests {
         };
         assert!(!pinta(por_cima(barra::TITULO)));
         assert!(pinta(por_cima("outra janela")));
+    }
+
+    #[test]
+    fn a_barra_nascendo_nao_conta_como_janela_que_mudou() {
+        let (_c, m, _, _d) = montar(false, true);
+        let antes = m.janelas().unwrap();
+        let com_mais_uma = |titulo: &str| {
+            let mut js = antes.clone();
+            js.iter_mut().for_each(|j| j.z += 1);
+            let nova = Janela {
+                id: 99,
+                pid: 7,
+                titulo: titulo.into(),
+                ..antes[0].clone()
+            };
+            js.insert(0, nova);
+            sem_barra(&js, 7)
+        };
+        assert!(recorte::mesmo_lugar(&antes, &com_mais_uma(barra::TITULO)));
+        assert!(!recorte::mesmo_lugar(&antes, &com_mais_uma("outra")));
     }
 
     #[tokio::test]

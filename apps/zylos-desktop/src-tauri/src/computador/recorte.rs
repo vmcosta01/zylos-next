@@ -198,10 +198,11 @@ pub fn so_a_janela(
 }
 
 /// As duas listas têm as mesmas janelas nos mesmos lugares e na mesma ordem de cima para
-/// baixo (o título pode mudar). Lida antes e depois da captura: se algo mexeu no meio, o
-/// recorte com a lista velha poderia mostrar outra janela.
+/// baixo (o título pode mudar). O `z` não entra: a ordem da lista já diz quem está por
+/// cima, e uma janela a mais muda o `z` de todas. Lida antes e depois da captura: se algo
+/// mexeu no meio, o recorte com a lista velha poderia mostrar outra janela.
 pub fn mesmo_lugar(antes: &[Janela], depois: &[Janela]) -> bool {
-    let lugar = |j: &Janela| (j.id, j.x, j.y, j.largura, j.altura, j.z, j.minimizada);
+    let lugar = |j: &Janela| (j.id, j.x, j.y, j.largura, j.altura, j.minimizada);
     antes.len() == depois.len() && antes.iter().zip(depois).all(|(a, d)| lugar(a) == lugar(d))
 }
 
@@ -224,6 +225,7 @@ mod testes {
             minimizada: false,
             atravessa: false,
             dono: None,
+            loja: String::new(),
             z,
         }
     }
