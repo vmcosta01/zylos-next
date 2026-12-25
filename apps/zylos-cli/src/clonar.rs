@@ -26,7 +26,7 @@ pub struct ArgsClonar {
     /// Declaro que tenho permissão escrita do dono
     #[arg(long)]
     pub tenho_permissao: bool,
-    /// Pasta do clone, nova ou vazia (padrão: clone/<site>)
+    /// Pasta do clone, nova ou vazia (padrão: `clone/<site>`)
     #[arg(long)]
     pub saida: Option<PathBuf>,
     /// Mantém logo, ícone e fontes (só com --sou-dono)
