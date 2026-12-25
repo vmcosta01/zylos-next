@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F85)
+# TRACKRECORD — Plano zylos 100% (F13 a F86)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 544 de 1112 tarefas auditadas; 297 com código no master esperando teste real; 265 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
+**Status geral:** 🟡 EM ANDAMENTO — 544 de 1119 tarefas auditadas; 297 com código no master esperando teste real; 272 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -137,7 +137,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 4 | 3 | 0 | ⬜ | (plano) |
 | F84 Aprender sem se enganar (ideias do Soup) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
 | F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| **Total** | **1112** | **544** | **297** | **265** | | |
+| F86 Protocolo assistido no PJe | 7 | 0 | 0 | 7 | ⬜ | (plano) |
+| **Total** | **1119** | **544** | **297** | **272** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1846,6 +1847,19 @@ Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 85.10 | Mapa do código com mais linguagens e caminhos. Java, C#, Kotlin e PHP entram no… | ⬜ | — | — | — |
 | 85.11 | Conectores escolhidos, com o tipo de cada ação. Toda ação de conector diz se lê… | ⬜ | — | — | — |
 | 85.12 | Janelas e menus nativos no cockpit. Trocar janelas e menus feitos à mão pelos n… | ⬜ | — | — | — |
+
+### F86 — Protocolo assistido no PJe
+Aprovada pelo Victor em 2026-12-25 (7 itens). Plano: `docs/PLANO-100.md`, seção F86. Análise: `docs/reverse-engineering/protocolo-pje-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 86.1 | Pasta do protocolo. Junta a petição aprovada e os anexos, na ordem, cada um com… | ⬜ | — | — | — |
+| 86.2 | Arquivos no formato do tribunal. Converte Word em PDF, reduz, divide entre pági… | ⬜ | — | — | — |
+| 86.3 | Conferência final. Compara número do processo, partes, grau e prazo com a petiç… | ⬜ | — | — | — |
+| 86.4 | Roteiro do protocolo. Uma tela mostra o que pôr em cada campo, com botão de cop… | ⬜ | — | — | — |
+| 86.5 | Recibo e prova. Depois que a pessoa assina, o zylos lê o recibo que ela baixou,… | ⬜ | — | — | — |
+| 86.6 | Preenchimento assistido. Abre uma janela do navegador, a pessoa entra e chega à… | ⬜ | — | — | — |
+| 86.7 | Ensaio e manual. PJe simulado com as falhas comuns (sessão caída, anexo recusad… | ⬜ | — | — | — |
 
 ## Log cronológico
 

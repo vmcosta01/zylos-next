@@ -2566,4 +2566,22 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 85.3, 85.4 e 85.7 não dependem de nada e começam logo. 85.1 antes de 85.2. 85.5 e 85.6 começam com as publicações do DJEN e ganham as movimentações do PJe quando o 85.1 estiver pronto. Depois os P2: 85.8, 85.9, 85.10, 85.11 e 85.12. A leitura real no TJES, que depende da senha do dono, fica para o fim do projeto.
 
-**Fora da fase.** Protocolar petições: só vale propor depois que a leitura estiver provada, com aprovação em cada envio. Triagem de WhatsApp e respostas no Instagram: esperam a F29 e a parte da Meta.
+**Fora da fase.** Protocolar petições: virou a F86, em que a pessoa assina e envia. Triagem de WhatsApp e respostas no Instagram: esperam a F29 e a parte da Meta.
+
+## F86. Protocolo assistido no PJe (aprovada pelo Victor em 2026-12-25, 7 itens, ~28 dias)
+
+**Objetivo.** O zylos prepara tudo que vem antes da assinatura; a pessoa entra no PJe, confere, assina e envia. Senha do token, código do autenticador e verificação de imagem nunca passam pelo zylos. Regras do CNJ e do TJES, limites de arquivo e o que ficou de fora em `docs/reverse-engineering/protocolo-pje-2026-12-25.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 86.1 | **Pasta do protocolo.** Junta a petição aprovada e os anexos, na ordem, cada um com tipo, descrição e impressão digital do arquivo. Aceite: mudar um arquivo depois da conferência derruba o "conferido". | P1 | 3 |
+| 86.2 | **Arquivos no formato do tribunal.** Converte Word em PDF, reduz, divide entre páginas o que passar do limite e dá nomes curtos sem acento. Recusa PDF com senha, cortado ou ilegível. Aceite: num conjunto de exemplo, toda parte cabe no limite e o conteúdo de cada página, comparado uma a uma e na ordem, é o do original. Página que sozinha passa do limite gera aviso, não corte. | P1 | 5 |
+| 86.3 | **Conferência final.** Compara número do processo, partes, grau e prazo com a petição; procura procuração, guia de custas, anexo citado que falta e documento de outro cliente. Reúne as conferências de peça que o zylos já faz. Aceite: 20 casos inventados, escritos antes do código, com pelo menos um de cada defeito citado aqui, inclusive documento de outro cliente: todos são apontados, e os casos certos passam. | P1 | 3 |
+| 86.4 | **Roteiro do protocolo.** Uma tela mostra o que pôr em cada campo, com botão de copiar, e os arquivos na ordem para arrastar ao PJe. Aceite: cada passo mostra o campo, o valor e o arquivo iguais aos da pasta do 86.1, e a pessoa protocola sem procurar nada em outro lugar. | P1 | 2 |
+| 86.5 | **Recibo e prova.** Depois que a pessoa assina, o zylos lê o recibo que ela baixou, confere número, data e hora com o prazo e guarda tudo. Aceite: sem recibo legível, o estado é "não confirmado": o zylos avisa na hora, mostra quanto falta para o prazo e pede que a pessoa olhe o processo. Só ela marca "está lá" ou "protocolar de novo", e a escolha fica registrada. | P1 | 3 |
+| 86.6 | **Preenchimento assistido.** Abre uma janela do navegador, a pessoa entra e chega à tela de juntar petição. Só quando ela clica em "Preencher", o zylos põe tipo, descrição e arquivos, compara com a pasta e para. Aceite: num PJe simulado: o registro de acessos à página fica vazio durante a entrada, e um teste falha se houver leitura; não há clique em assinar, enviar, intimação ou expediente; fora da lista de telas conhecidas, o zylos para, avisa e não clica em mais nada; os dados da sessão são apagados ao fechar. | P1 | 9 |
+| 86.7 | **Ensaio e manual.** PJe simulado com as falhas comuns (sessão caída, anexo recusado, tela mudada) e o passo a passo para quem usa. O teste real é feito com o dono, no fim do projeto. Aceite: em toda falha simulada, o zylos para e diz o que já foi anexado e o que falta. | P1 | 3 |
+
+**Ordem.** Etapa 1 (16 dias), sem o zylos abrir o PJe: 86.1, 86.2, 86.3, 86.4 e 86.5. Etapa 2 (12 dias): o PJe simulado do 86.7 junto com o 86.6, depois da decisão sobre a extensão do navegador (F87), que pode trocar a janela própria do 86.6. No PJe verdadeiro, o 86.6 só é usado depois da resposta do TJES à consulta que está na análise.
+
+**Fora da fase.** Resolver verificação de imagem, digitar senha ou código, assinar, enviar, abrir intimação ou dar ciência, peticionar pelo MNI e ajuizar ação nova.
