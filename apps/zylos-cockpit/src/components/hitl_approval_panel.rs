@@ -35,6 +35,12 @@ struct PedidoNaTela {
     /// Pedidos com o mesmo hash são iguais e podem ser aprovados juntos (F15.7).
     #[serde(default)]
     hash_equivalencia: Option<String>,
+    /// Por que o pedido precisa de aprovação (motivos em texto simples).
+    #[serde(default)]
+    por_que: Vec<String>,
+    /// Canal de onde o pedido veio ("telegram", "cockpit", ...), se conhecido.
+    #[serde(default)]
+    canal_origem: Option<String>,
 }
 
 /// Junta os pedidos iguais (mesmo `hash_equivalencia`) mantendo a ordem em que o
@@ -430,6 +436,28 @@ fn InlineApprovalCard(
                 </details>
                 <p class="approval-time" title={approval.created_at.clone()}>{crate::tf!("Criado: {}", "Created: {}", data_local(&approval.created_at))}</p>
             </div>
+
+            {move || {
+                if approval.por_que.is_empty() {
+                    return None;
+                }
+                Some(view! {
+                    <div class="approval-por-que">
+                        <p class="approval-por-que-titulo">{crate::t!("Por que estou perguntando:", "Why I'm asking:")}</p>
+                        <ul>
+                            {approval.por_que.iter().map(|m| view! { <li>{m.clone()}</li> }).collect::<Vec<_>>()}
+                        </ul>
+                    </div>
+                })
+            }}
+
+            {move || {
+                approval.canal_origem.as_ref().map(|canal| {
+                    view! {
+                        <p class="approval-canal">{crate::tf!("Pedido feito pelo {}", "Request made via {}", canal)}</p>
+                    }
+                })
+            }}
 
             {move || {
                 if show_reason_input.get() && state.get() == CardState::Pending {

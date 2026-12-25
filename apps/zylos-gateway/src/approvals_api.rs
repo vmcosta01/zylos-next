@@ -355,10 +355,12 @@ struct ApprovalResponse {
     created_at: String,
     decided_at: Option<String>,
     expires_at: Option<String>,
+    por_que: Vec<String>,
 }
 
 impl From<ApprovalRequest> for ApprovalResponse {
     fn from(req: ApprovalRequest) -> Self {
+        let por_que = req.por_que();
         Self {
             id: req.id,
             bot_id: req.bot_id,
@@ -372,6 +374,7 @@ impl From<ApprovalRequest> for ApprovalResponse {
             created_at: req.created_at,
             decided_at: req.decided_at,
             expires_at: req.expires_at,
+            por_que,
         }
     }
 }
@@ -844,6 +847,15 @@ struct FiltroAprovacoes {
     limite: Option<i64>,
 }
 
+/// O pedido como a tela e a linha de comando o leem: os campos do banco e o `por_que` em
+/// linguagem simples (defeito 176).
+fn com_por_que(p: ApprovalRequest) -> serde_json::Value {
+    let por_que = p.por_que();
+    let mut v = serde_json::json!(p);
+    v["por_que"] = serde_json::json!(por_que);
+    v
+}
+
 /// `GET /aprovacoes?estado=pendente` — a lista única de aprovações, no tipo canônico.
 async fn listar_aprovacoes(
     State(state): State<ApprovalsState>,
@@ -865,7 +877,10 @@ async fn listar_aprovacoes(
         .listar(status, f.limite.unwrap_or(100).clamp(1, 500))
         .await
     {
-        Ok(itens) => Json(serde_json::json!({ "aprovacoes": itens })).into_response(),
+        Ok(itens) => {
+            let itens: Vec<_> = itens.into_iter().map(com_por_que).collect();
+            Json(serde_json::json!({ "aprovacoes": itens })).into_response()
+        }
         Err(e) => {
             tracing::error!(error = %e, "failed to list approvals");
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -882,7 +897,7 @@ async fn obter_aprovacao(
     let state = state.do_tenant(&identidade.tenant);
 
     match state.store.get(&id).await {
-        Ok(p) => Json(p).into_response(),
+        Ok(p) => Json(com_por_que(p)).into_response(),
         Err(zylos_approval::ApprovalError::NotFound(_)) => {
             axum::http::StatusCode::NOT_FOUND.into_response()
         }
@@ -1995,6 +2010,7 @@ mod tests {
                 action_category: "send_message".into(),
                 summary: "Abrir PR".into(),
                 arguments_json: "{\"repo\":\"z\"}".into(),
+                motivos: vec![zylos_approval::MotivoAprovacao::Risco { nivel: 3 }],
                 ..Default::default()
             })
             .await
@@ -2185,6 +2201,7 @@ mod tests {
         let (st, _, v) = pedir_json(&app, "GET", "/aprovacoes?estado=pendente", None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["aprovacoes"][0]["id"], id);
+        assert_eq!(v["aprovacoes"][0]["por_que"][0], "manda algo para fora");
         assert_eq!(
             v["aprovacoes"][0]["hash_equivalencia"]
                 .as_str()
@@ -2196,6 +2213,7 @@ mod tests {
         let (st, _, v) = pedir_json(&app, "GET", &format!("/aprovacoes/{id}"), None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["bot_id"], "bot-a");
+        assert_eq!(v["por_que"][0], "manda algo para fora");
         let (st, _, _) = pedir_json(&app, "GET", "/aprovacoes/nao-existe", None).await;
         assert_eq!(st, StatusCode::NOT_FOUND);
 

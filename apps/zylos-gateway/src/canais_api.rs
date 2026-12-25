@@ -32,6 +32,7 @@ use axum::{Json, Router};
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use zylos_agente::{Decisao, EstadoExecucao};
+use zylos_ferramentas::retomada::{com_linha_de_retomada, Resolvedor};
 use zylos_pensar::conversa::{Mensagem, Parte};
 
 use crate::execucoes_api::{
@@ -444,6 +445,8 @@ pub async fn receber(
     let respostas = match e.estado {
         EstadoExecucao::Concluida => {
             let r = e.resposta.clone().unwrap_or_default();
+            let direta = crate::ajustes::ler_ou_padrao().resposta_direta;
+            let r = if direta { sem_cerimonia(r) } else { r };
             c.historico.push(Mensagem::Assistente {
                 partes: vec![Parte::texto(r.clone())],
                 chamadas: vec![],
@@ -452,6 +455,13 @@ pub async fn receber(
             if n > MAX_HISTORICO {
                 c.historico.drain(..n - MAX_HISTORICO);
             }
+            let r = if r.trim().is_empty() || Resolvedor::padrao().extrair(&r).is_some() {
+                r
+            } else if let Some(linha) = linha_de_retomada(&e.passos) {
+                com_linha_de_retomada(&r, &linha)
+            } else {
+                r
+            };
             vec![texto(if r.trim().is_empty() {
                 "(sem resposta)".into()
             } else {
@@ -1145,7 +1155,7 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     (
                         m["chat"]["id"].as_i64(),
                         m["from"]["id"].to_string(),
-                        m["text"].as_str().unwrap_or("").to_string(),
+                        com_retomada(m),
                         None,
                     )
                 };
@@ -1642,6 +1652,61 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
     }
 }
 
+/// 65.18: a resposta sem abertura nem despedida; se só havia isso, fica a original.
+fn sem_cerimonia(r: String) -> String {
+    let aparada = zylos_agente::modo_direto::aparar(&r);
+    if aparada.is_empty() {
+        r
+    } else {
+        aparada
+    }
+}
+
+/// Texto da mensagem do Telegram, com a linha de retomada da mensagem
+/// respondida quando ela é do bot e o texto da pessoa não traz linha própria.
+fn com_retomada(m: &Value) -> String {
+    let texto = m["text"].as_str().unwrap_or("");
+    if texto.is_empty() || texto.starts_with('/') {
+        return texto.to_string();
+    }
+    let respondida = &m["reply_to_message"];
+    let do_bot = respondida["from"]["is_bot"].as_bool() == Some(true);
+    let resolvedor = Resolvedor::padrao();
+    let linha = respondida["text"]
+        .as_str()
+        .filter(|_| do_bot && resolvedor.extrair(texto).is_none())
+        .and_then(|r| resolvedor.extrair(r))
+        .and_then(|t| resolvedor.formatar(&t));
+    match linha {
+        Some(l) => format!("{texto}\n\n{l}"),
+        None => texto.to_string(),
+    }
+}
+
+/// Última linha de retomada reconhecida, de baixo para cima, nos passos de
+/// ferramenta; `detalhe` é JSON livre, então a busca visita as strings.
+fn linha_de_retomada(passos: &[zylos_agente::Passo]) -> Option<String> {
+    let resolvedor = Resolvedor::padrao();
+    for passo in passos.iter().rev() {
+        if passo.tipo != zylos_agente::TipoPasso::Ferramenta {
+            continue;
+        }
+        if let Some(linha) = buscar_linha(&resolvedor, &passo.detalhe) {
+            return Some(linha);
+        }
+    }
+    None
+}
+
+fn buscar_linha(resolvedor: &Resolvedor, valor: &Value) -> Option<String> {
+    match valor {
+        Value::String(s) => resolvedor.extrair(s).and_then(|t| resolvedor.formatar(&t)),
+        Value::Array(itens) => itens.iter().find_map(|v| buscar_linha(resolvedor, v)),
+        Value::Object(mapa) => mapa.values().find_map(|v| buscar_linha(resolvedor, v)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1658,6 +1723,129 @@ mod tests {
     fn telegram_recebe_texto_limpo() {
         // F58.5: ANSI, retorno de carro e bidi não chegam ao Telegram.
         assert_eq!(partir("ok\x1b[31m\r\u{202E}x"), vec!["ok\nx".to_string()]);
+    }
+
+    #[test]
+    fn sem_cerimonia_tira_a_abertura_mas_nunca_esvazia() {
+        assert_eq!(
+            sem_cerimonia("Claro! O prazo é dia 7.".into()),
+            "O prazo é dia 7."
+        );
+        assert_eq!(sem_cerimonia("Claro!".into()), "Claro!");
+    }
+
+    #[test]
+    fn com_retomada_responde_a_bot_sem_linha_propria() {
+        let m = json!({
+            "text": "e agora?",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "feito\n`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?\n\n`claude --resume abc123`");
+    }
+
+    #[test]
+    fn com_retomada_ignora_resposta_a_pessoa() {
+        let m = json!({
+            "text": "e agora?",
+            "reply_to_message": {
+                "from": {"is_bot": false},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?");
+    }
+
+    #[test]
+    fn com_retomada_ignora_comando() {
+        let m = json!({
+            "text": "/ajuda",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "/ajuda");
+    }
+
+    #[test]
+    fn com_retomada_ignora_sem_linha_na_respondida() {
+        let m = json!({
+            "text": "e agora?",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "feito"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?");
+    }
+
+    #[test]
+    fn com_retomada_ignora_quando_texto_tem_linha_propria() {
+        let m = json!({
+            "text": "e agora?\n`codex resume xyz789`",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "e agora?\n`codex resume xyz789`");
+    }
+
+    #[test]
+    fn com_retomada_texto_vazio_continua_vazio() {
+        let m = json!({
+            "text": "",
+            "reply_to_message": {
+                "from": {"is_bot": true},
+                "text": "`claude --resume abc123`"
+            }
+        });
+        assert_eq!(com_retomada(&m), "");
+    }
+
+    #[test]
+    fn linha_de_retomada_sem_linha() {
+        let passos = vec![zylos_agente::Passo {
+            numero: 1,
+            tipo: zylos_agente::TipoPasso::Ferramenta,
+            inicio: chrono::Utc::now(),
+            fim: None,
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"saida": "feito"}),
+        }];
+        assert_eq!(linha_de_retomada(&passos), None);
+    }
+
+    #[test]
+    fn linha_de_retomada_a_mais_nova_ganha() {
+        let passos = vec![
+            zylos_agente::Passo {
+                numero: 1,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: chrono::Utc::now(),
+                fim: None,
+                uso: None,
+                custo_usd: None,
+                detalhe: json!({"saida": "`claude --resume velha12`"}),
+            },
+            zylos_agente::Passo {
+                numero: 2,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: chrono::Utc::now(),
+                fim: None,
+                uso: None,
+                custo_usd: None,
+                detalhe: json!({"saida": "`codex resume nova12`"}),
+            },
+        ];
+        assert_eq!(
+            linha_de_retomada(&passos),
+            Some("`codex resume nova12`".to_string())
+        );
     }
 
     #[test]

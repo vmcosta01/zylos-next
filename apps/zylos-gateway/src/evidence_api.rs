@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
@@ -44,6 +44,7 @@ pub fn create_evidence_router(handle: EvidenceHandle) -> Router {
         .route("/evidence/verificar", get(evidence_verificar))
         .route("/evidence/exportar", get(evidence_exportar))
         .route("/evidence/chave", get(evidence_chave))
+        .route("/evidence/rotacionar", post(evidence_rotacionar))
         .with_state(handle)
 }
 
@@ -144,6 +145,17 @@ async fn evidence_chave(State(l): State<EvidenceHandle>, _quem: Identidade) -> R
     Json(json!({ "chave_publica": l.chave_publica(), "algoritmo": "ed25519" })).into_response()
 }
 
+async fn evidence_rotacionar(State(l): State<EvidenceHandle>, _quem: IdentidadeAdmin) -> Response {
+    match l.rotacionar().await {
+        Ok(e) => Json(json!({
+            "chave_publica": l.chave_publica(),
+            "entrada": e.id,
+        }))
+        .into_response(),
+        Err(e) => erro(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -195,6 +207,34 @@ mod testes {
             .await
             .unwrap();
         (s, String::from_utf8_lossy(&b).into_owned())
+    }
+
+    #[tokio::test]
+    async fn rotacionar_troca_a_chave_e_a_cadeia_continua_valida() {
+        let (l, _) = com_duas().await;
+        let chave_antes = l.chave_publica();
+        let r = create_evidence_router(l.clone())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+        let resp = r
+            .clone()
+            .oneshot(
+                Request::post("/evidence/rotacionar")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let b = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v["chave_publica"], l.chave_publica());
+        assert_ne!(v["chave_publica"], chave_antes);
+        let todas = l.ledger.list_entries(0, u64::MAX).await.unwrap();
+        assert!(verificar_cadeia(&todas, &l.chave_publica())
+            .iter()
+            .all(|v| v.valid));
     }
 
     #[tokio::test]

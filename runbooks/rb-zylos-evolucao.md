@@ -27,7 +27,7 @@ Peças envolvidas:
 
 ## Nível Senior
 
-**Decisões de arquitetura.** Toda mudança passa por uma porta única (`Evolucao::propor`): consulta a política de autonomia, consulta os vetos (propostas rejeitadas e vetos ditos na conversa não voltam), grava no conhecimento ou guarda como proposta pendente. Ação da pessoa (`Origem::Pessoa`) nunca é barrada.
+**Decisões de arquitetura.** Toda mudança passa por uma porta única (`Evolucao::propor`): consulta a política de autonomia, consulta os vetos (propostas rejeitadas e vetos ditos na conversa não voltam), grava no conhecimento ou guarda como proposta pendente. Ação da pessoa (`Origem::Pessoa`) nunca é barrada. Dizer na conversa "não proponha de novo X", "não quero mais essa ideia de X", "descarte a ideia de X" ou "/vetar X" (o assunto precisa de 8 letras ou mais) guarda a ideia como recusada: as propostas automáticas parecidas são barradas. Na tela Evolução, a lista "Ideias recusadas" tem "Pode propor de novo" e um campo para recusar outra. Rotas: GET e POST `/api/v1/evolucao/vetos`, DELETE `/api/v1/evolucao/vetos/:id`. Só para quem administra a instalação.
 
 **Níveis de autonomia.** Nível 1 é o padrão aprovado: memória e skills próprias e arquivar acontecem sozinhos e aparecem no resumo diário. Nível 2 (`ALMA.md`, skills de fora, plugins, permissões, PRs) sempre pede aprovação. O piso (cofre, políticas, orçamentos, apagar) nunca passa pela evolução. Não é configurável para mais.
 
@@ -35,7 +35,7 @@ Peças envolvidas:
 
 **Isolamento.** O laço roda com lista de permissão de variáveis de ambiente (chaves de provedor e segredos do zylos são descartados) e tripwire de gabarito: texto que contém marcadores como `pass_rate` ou `rubrica` é recusado, para o proponente não ver o gabarito dos casos. Metade dos casos fica "separada" e nunca aparece como exemplo.
 
-**Trade-offs aceitos.** Conhecimento é texto versionado em git (auditorável, revertível), não banco. Estado vivo (orçamento, contadores, propostas, heldout) fica fora do git em `~/.zylos/evolucao/`; o heldout fica fora de propósito, para não ser gravável. O git é chamado sincronamente (milissegundos), o que simplifica sem custar latência relevante.
+**Trade-offs aceitos.** Conhecimento é texto versionado em git (auditorável, revertível), não banco. Estado vivo (orçamento, contadores, propostas, heldout) fica fora do git em `~/.zylos/evolucao/`; o heldout fica fora de propósito, para não ser gravável. O git é chamado sincronamente (milissegundos), o que simplifica sem custar latência relevante. O gasto da nota de qualidade da mudança e da agregação de exemplos entra no teto do dia da evolução: reserva antes, cobra o real depois; se não couber, a chamada não é feita. `GET /api/v1/evolucao/proveniencia` mostra de onde veio cada skill.
 
 ## Nível Pleno
 
@@ -81,7 +81,7 @@ Peças envolvidas:
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | "orçamento do dia esgotado" | teto de US$ 0,30 batido | esperar o dia virar; mudar teto é ação do piso, sempre pela pessoa |
-| proposta não aparece | ela foi barrada por veto parecido | `zylos evolucao propostas` mostra; vetos ficam em `~/.zylos/evolucao` |
+| proposta não aparece | ela foi barrada por veto parecido | `zylos evolucao propostas` mostra; vetos ficam em `~/.zylos/evolucao`; na tela Evolução, "Ideias recusadas" tem "Pode propor de novo" e um campo para recusar outra |
 | laço pausado | checkpoint gravado (36.9) | retoma sozinho; `lacos --descartar <id>` se preferir recomeçar |
 | caçada não rodou | juiz da mesma família do caçador (regra O1) | escolher juiz de outra família em `ZYLOS_CACADOR_JUIZ` |
 | laço terminou com "contabilidade" | conferência contábil (36.6) falhou | nada da rodada vale; rodar de novo |

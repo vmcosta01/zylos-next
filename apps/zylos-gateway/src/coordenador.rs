@@ -39,6 +39,7 @@ use zylos_empresa::projeto::{
     Prioridade, MEMORIA_DO_COORDENADOR,
 };
 use zylos_empresa::projeto::{foto_pr, PrConversa};
+use zylos_empresa::questionario::{Questionario, PERGUNTAS};
 use zylos_empresa::versao::{self, ErroEscrita, Esperada};
 use zylos_empresa::worktree::WorktreeConversa;
 use zylos_empresa::{Empresa, Loja, Situacao, Tarefa, TarefaNova};
@@ -674,7 +675,8 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     } else {
         format!("{memoria}\n\n{perfil}")
     };
-    let tarefa = pedido_do_coordenador(&e, motivos, &conversas, &chat, &memoria);
+    let questionario = questionario_de(p);
+    let tarefa = pedido_do_coordenador(&e, motivos, &conversas, &chat, &memoria, &questionario);
     let limites = LimitesPedidos {
         max_custo_usd: resta,
         ..Default::default()
@@ -730,6 +732,9 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         (EstadoExecucao::Concluida, resposta) => {
             if let Some(r) = resposta.filter(|r| !r.is_empty() && *r != SEM_RESPOSTA) {
                 let _ = p.postar(Autor::Coordenador, r, None, None);
+                if questionario.foi_perguntado(r) {
+                    marcar_perguntado(p).await;
+                }
             }
             tirar_recebi(p).await;
             Ok(())
@@ -741,6 +746,31 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
             let _ = p.postar(Autor::Sistema, &m, None, None);
             Err(m)
         }
+    }
+}
+
+/// F45.14: o questionário do projeto. Ilegível conta como já perguntado: insistir nas
+/// perguntas gravaria por cima do arquivo que não se leu.
+fn questionario_de(p: &Projeto) -> Questionario {
+    p.loja().questionario(&p.nome).unwrap_or_else(|m| {
+        tracing::warn!(projeto = %p.nome, erro = %m, "questionário não lido");
+        Questionario {
+            perguntado_em: Some(String::new()),
+            ..Default::default()
+        }
+    })
+}
+
+/// As perguntas foram ao chat: não voltam na próxima volta.
+async fn marcar_perguntado(p: &Projeto) {
+    let _g = p.st.areas.empresas.trava.lock().await;
+    let loja = p.loja();
+    let gravado = loja.questionario(&p.nome).and_then(|mut q| {
+        q.perguntado_em = Some(chrono::Utc::now().to_rfc3339());
+        loja.gravar_questionario(&p.nome, &q)
+    });
+    if let Err(m) = gravado {
+        tracing::warn!(projeto = %p.nome, erro = %m, "questionário não marcado como perguntado");
     }
 }
 
@@ -884,7 +914,7 @@ async fn por_para_trabalhar(p: &Arc<Projeto>, id: u64) -> Result<Tarefa, String>
         }
         let t = q.tarefa(id).cloned().ok_or("a tarefa sumiu")?;
         let resta = e.pode_gastar(&loja.gastos(&p.nome), &t.cargo, &mes())?;
-        let mut pedido = pedido_da_conversa(&e, &q, &t);
+        let mut pedido = pedido_da_conversa(&e, &q, &t, &questionario_de(p));
         // F40.6: os caminhos que já falharam no projeto, para a conversa não gastar de novo.
         let regs = loja.registros(&p.nome);
         let falhas = zylos_empresa::registro::buscar(
@@ -2860,6 +2890,7 @@ enum Acao {
     Aparelhos,
     Conectores,
     SugerirConector,
+    Combinar,
     Registrar,
     BuscarRegistro,
     PedirAPessoa,
@@ -3085,6 +3116,26 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
         v.extend(zylos_ferramentas::mobile::ferramentas(d));
     }
     v
+}
+
+/// F45.14: gravar uma resposta do questionário do projeto (só o coordenador).
+fn def_combinar() -> DefFerramenta {
+    let chaves = PERGUNTAS.map(|(chave, _)| chave);
+    (
+        Acao::Combinar,
+        "projeto.combinar",
+        "Grava a resposta da pessoa a uma pergunta do questionário do projeto. Use só com o que ela respondeu, nunca com um palpite seu. Vale para o projeto inteiro: você e todas as conversas passam a receber.",
+        json!({
+            "type": "object",
+            "properties": {
+                "chave": {"type": "string", "enum": chaves},
+                "resposta": {"type": "string", "minLength": 1, "maxLength": 2000}
+            },
+            "required": ["chave", "resposta"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
 }
 
 /// F40.6: anotar no registro tipado do projeto (coordenador e conversas).
@@ -3515,6 +3566,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_pedir_a_pessoa(),
         def_pendencias(),
         def_concluir_pendencia(),
+        def_combinar(),
         (
             Acao::Planejar,
             "projeto.planejar",
@@ -4353,6 +4405,17 @@ impl FerramentaProjeto {
                 editar(&p.st, &p.quem.tenant, &p.nome, id, &autor, texto, nota)
                     .map_err(ErroFerramenta::falhou)
                     .map(|_| Saida::texto("Mensagem corrigida."))
+            }
+            Acao::Combinar => {
+                let chave = texto_arg(&a, "chave");
+                let _g = p.st.areas.empresas.trava.lock().await;
+                let loja = p.loja();
+                let mut q = loja.questionario(&p.nome).map_err(ErroFerramenta::falhou)?;
+                q.responder(chave, texto_arg(&a, "resposta"))
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+                loja.gravar_questionario(&p.nome, &q)
+                    .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!("Combinado: {chave}.")))
             }
             Acao::Registrar => {
                 let tipo = zylos_empresa::registro::TipoRegistro::de_texto(texto_arg(&a, "tipo"))
@@ -5493,6 +5556,23 @@ mod tests {
         let regs = p.loja().registros("site");
         assert_eq!(regs[1].autor, Autor::Coordenador);
         assert_eq!(regs[1].refs, [1]);
+
+        // F45.14: só o coordenador grava o questionário, e só com pergunta conhecida.
+        assert!(!ferramentas_da_conversa(&p, 2)
+            .iter()
+            .any(|f| f.perfil().nome == "projeto.combinar"));
+        assert!(achar(ferramentas(&p), "projeto.combinar")
+            .executar(json!({"chave": "cor", "resposta": "azul"}), &ctx)
+            .await
+            .is_err());
+        achar(ferramentas(&p), "projeto.combinar")
+            .executar(json!({"chave": "voz", "resposta": "Direta."}), &ctx)
+            .await
+            .unwrap();
+        marcar_perguntado(&p).await;
+        let q = questionario_de(&p);
+        assert_eq!(q.respostas["voz"], "Direta.");
+        assert!(!q.a_perguntar());
     }
 
     #[tokio::test]

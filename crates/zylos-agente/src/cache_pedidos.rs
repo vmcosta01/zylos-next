@@ -2,7 +2,12 @@
 //! do provedor). Pedidos determinísticos iguais (curadoria, agrupamento, classificação)
 //! não pagam o modelo duas vezes.
 //!
-//! ATENÇÃO: opt-in, só para quem embrulha o cérebro com [`CerebroComCache`].
+//! Ligado no laço de melhoria (`evolucao_api.rs`): só o cérebro do JUIZ da rubrica
+//! (`juiz_rubrica`), que julga a mesma correção com o mesmo texto. O cérebro que
+//! responde a prova e o proponente não passam por aqui — a variação entre rodadas é o
+//! que se mede. `ZYLOS_CACHE_PEDIDOS=0` desliga.
+//!
+//! ATENÇÃO: só para quem embrulha o cérebro com [`CerebroComCache`].
 //! NÃO usar para conversa com ferramentas nem pedido com tempo/aleatoriedade:
 //! a chave é o hash exato da entrada, e a resposta guardada seria repetida igual.
 
@@ -144,6 +149,12 @@ impl CachePedidos {
         .unwrap_or(0)
     }
 
+    /// Apaga o que tem mais de `dias` dias. Quantas linhas sumiram.
+    pub fn podar(&self, dias: i64) -> usize {
+        let limite = chrono::Utc::now().timestamp() - dias * 86_400;
+        self.limpar_antigos(limite)
+    }
+
     /// (acertos, faltas) desde que abriu.
     pub fn estatisticas(&self) -> (u64, u64) {
         (
@@ -251,6 +262,34 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicU32;
     use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
+
+    #[test]
+    fn podar_apaga_so_o_velho() {
+        let cache = CachePedidos::em_memoria().unwrap();
+        let agora = chrono::Utc::now().timestamp();
+        let velho = agora - 31 * 86_400;
+        let recente = agora - 86_400;
+        let con = cache.con.lock().unwrap();
+        for (chave, criado_em) in [("velho", velho), ("recente", recente)] {
+            con.execute(
+                "INSERT INTO cache_pedidos (chave, rotulo, resposta, criado_em, usos)
+                 VALUES (?1, 'teste', '\"ok\"', ?2, 0)",
+                rusqlite::params![chave, criado_em],
+            )
+            .unwrap();
+        }
+        drop(con);
+        assert_eq!(cache.podar(30), 1);
+        let con = cache.con.lock().unwrap();
+        let restantes: Vec<String> = con
+            .prepare("SELECT chave FROM cache_pedidos ORDER BY chave")
+            .unwrap()
+            .query_map([], |l| l.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(restantes, vec!["recente".to_string()]);
+    }
 
     /// Cérebro falso que conta chamadas e devolve sempre o mesmo texto.
     struct Falso {

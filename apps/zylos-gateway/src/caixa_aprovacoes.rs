@@ -111,6 +111,14 @@ fn risco(c: &str) -> u8 {
     }
 }
 
+/// Canal de origem a partir da conversa ("telegram:123" -> `Telegram`).
+/// Sem prefixo conhecido, `None`: não chutar.
+fn canal_da_conversa(conversa_id: Option<&str>) -> Option<zylos_approval::CanalAprovacao> {
+    let id = conversa_id?;
+    let (prefixo, _) = id.split_once(':')?;
+    zylos_approval::CanalAprovacao::parse(prefixo)
+}
+
 fn resumo_args(c: &ChamadaFerramenta) -> String {
     let s = c.argumentos.to_string();
     if s.chars().count() > 160 {
@@ -174,6 +182,13 @@ impl Ponte {
             "motivo": c.motivo,
             "sem_volta": c.sem_volta,
         });
+        let motivos = if c.motivo.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![zylos_approval::MotivoAprovacao::Regra {
+                regra: c.motivo.clone(),
+            }]
+        };
         self.store
             .do_tenant(tenant)
             .create(CreateApprovalRequest {
@@ -189,6 +204,8 @@ impl Ponte {
                 arguments_json: args.to_string(),
                 tenant: Some(tenant.to_string()),
                 dono: Some(dono.to_string()),
+                motivos,
+                nivel: Some(zylos_approval::politica::Nivel::Padrao.as_str().to_string()),
                 ..Default::default()
             })
             .await
@@ -334,6 +351,25 @@ impl Ponte {
         if let Some(p) = &e.pedido {
             resumo = format!("{}. {}", p.titulo, p.detalhe);
         }
+        let mut motivos = vec![zylos_approval::MotivoAprovacao::Risco { nivel: risco(cat) }];
+        let mut regras_vistas: Vec<&str> = Vec::new();
+        for c in chamadas {
+            for texto in e.motivos_aprovacao.get(&c.id).into_iter().flatten() {
+                if !regras_vistas.contains(&texto.as_str()) {
+                    regras_vistas.push(texto.as_str());
+                    motivos.push(zylos_approval::MotivoAprovacao::Regra {
+                        regra: texto.clone(),
+                    });
+                }
+            }
+        }
+        if let Some(p) = &e.pedido {
+            if p.tipo == zylos_agente::pedidos::TipoPedido::Gasto {
+                if let Some(usd) = p.dados.get("falta_usd").and_then(serde_json::Value::as_f64) {
+                    motivos.push(zylos_approval::MotivoAprovacao::Custo { usd });
+                }
+            }
+        }
         let args = json!({
             "execucao_id": e.id,
             "tarefa": e.tarefa,
@@ -370,6 +406,9 @@ impl Ponte {
                         .collect::<Vec<_>>())
                     .to_string(),
                 )),
+                motivos,
+                nivel: Some(zylos_approval::politica::Nivel::Padrao.as_str().to_string()),
+                canal_origem: canal_da_conversa(e.conversa_id.as_deref()),
                 ..Default::default()
             })
             .await
@@ -628,6 +667,85 @@ mod tests {
         assert_eq!(categoria(Efeito::Irreversivel), "delete_resource");
         assert_eq!(categoria(Efeito::EscritaExterna), "send_message");
         assert_eq!(categoria(Efeito::Leitura), "read_sensitive");
+    }
+
+    #[test]
+    fn canal_da_conversa_pelo_prefixo() {
+        assert_eq!(
+            canal_da_conversa(Some("telegram:123")),
+            Some(zylos_approval::CanalAprovacao::Telegram)
+        );
+        assert_eq!(canal_da_conversa(Some("123")), None);
+        assert_eq!(canal_da_conversa(Some("desconhecido:1")), None);
+        assert_eq!(canal_da_conversa(None), None);
+    }
+
+    #[tokio::test]
+    async fn pedido_de_bot_guarda_risco_regra_e_canal() {
+        let p = Ponte::nova(store().await);
+        let mut e = execucao();
+        e.conversa_id = Some("telegram:123".into());
+        let c = chamada("email.enviar");
+        e.motivos_aprovacao.insert(
+            c.id.clone(),
+            vec!["só para o dono".into(), "só para o dono".into()],
+        );
+        p.abrir(&e, &[c], |_| Some(Efeito::EscritaExterna))
+            .await
+            .unwrap();
+        let lista = p.store.list_pending().await.unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(
+            lista[0].motivos(),
+            vec![
+                zylos_approval::MotivoAprovacao::Risco { nivel: 3 },
+                zylos_approval::MotivoAprovacao::Regra {
+                    regra: "só para o dono".into()
+                },
+            ]
+        );
+        assert_eq!(lista[0].nivel.as_deref(), Some("padrao"));
+        assert_eq!(
+            lista[0].canal_origem_enum(),
+            Some(zylos_approval::CanalAprovacao::Telegram)
+        );
+    }
+
+    #[tokio::test]
+    async fn conversa_sem_canal_guarda_sem_canal() {
+        let p = Ponte::nova(store().await);
+        let e = execucao();
+        p.abrir(&e, &[chamada("email.enviar")], |_| {
+            Some(Efeito::EscritaExterna)
+        })
+        .await
+        .unwrap();
+        let lista = p.store.list_pending().await.unwrap();
+        assert_eq!(lista[0].canal_origem, None);
+    }
+
+    #[tokio::test]
+    async fn gasto_guarda_custo_do_pedido() {
+        let p = Ponte::nova(store().await);
+        let mut e = execucao();
+        let mut pedido = zylos_agente::pedidos::PedidoHumano::novo(
+            zylos_agente::pedidos::TipoPedido::Gasto,
+            "O bot quer gastar até US$ 0,40",
+            "compra de créditos",
+        );
+        pedido.dados = serde_json::json!({"falta_usd": 0.4});
+        e.pedido = Some(pedido);
+        p.abrir(&e, &[chamada("pagamento")], |_| None)
+            .await
+            .unwrap();
+        let lista = p.store.list_pending().await.unwrap();
+        assert_eq!(
+            lista[0].motivos(),
+            vec![
+                zylos_approval::MotivoAprovacao::Risco { nivel: 1 },
+                zylos_approval::MotivoAprovacao::Custo { usd: 0.4 },
+            ]
+        );
     }
 
     #[tokio::test]

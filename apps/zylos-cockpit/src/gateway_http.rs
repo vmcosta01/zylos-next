@@ -55,10 +55,11 @@ pub fn texto_do_problema(status: u16, corpo: &str) -> String {
         .get("title")
         .and_then(|t| t.as_str())
         .filter(|t| !t.is_empty());
-    let detalhe = v
-        .get("detail")
-        .and_then(|t| t.as_str())
-        .filter(|t| !t.is_empty());
+    // Rotas antigas respondem `error` ou `erro` em vez do problem+json.
+    let detalhe = ["detail", "erro", "error"]
+        .into_iter()
+        .filter_map(|k| v.get(k).and_then(|t| t.as_str()))
+        .find(|t| !t.is_empty());
     match (titulo, detalhe) {
         (Some(t), Some(d)) => format!("{t}: {d}"),
         (Some(t), None) => t.to_string(),

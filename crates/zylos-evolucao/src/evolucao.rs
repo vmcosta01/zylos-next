@@ -69,6 +69,11 @@ impl Pastas {
     pub fn lacos(&self) -> PathBuf {
         self.estado.join("laco")
     }
+
+    /// Manifesto da superfície editável (36.7): `evolucao/estado/superficie.toml`.
+    pub fn superficie(&self) -> PathBuf {
+        self.estado.join("superficie.toml")
+    }
 }
 
 /// O que vai para o livro de evidências a cada mudança aplicada.

@@ -239,7 +239,9 @@ impl LivroGateway {
         let anterior = self.chaves_atuais();
         let nova = LedgerKeys::generate();
         let prova = anterior.sign(&mensagem_rotacao(&nova.public_hex()));
-        if let (Some(cofre), Some(senha)) = (&self.cofre, &self.senha) {
+        let cofre = self.cofre.clone();
+        let senha = self.senha.clone();
+        if let (Some(cofre), Some(senha)) = (&cofre, &senha) {
             let v = zylos_vault::Vault::open(cofre, senha).map_err(|e| format!("cofre: {e}"))?;
             v.store_secret(
                 CHAVE_NO_COFRE,
@@ -260,11 +262,34 @@ impl LivroGateway {
             }),
             tags: vec![],
         };
-        let e = self
-            .ledger
-            .append(&pedido, &nova)
-            .await
-            .map_err(|e| e.to_string())?;
+        let e = match self.ledger.append(&pedido, &nova).await {
+            Ok(e) => e,
+            Err(e) => {
+                // O cofre já tem a nova; sem a entrada no livro, a próxima subida
+                // abriria com a chave errada. Devolve a anterior e avisa se falhar.
+                let erro = match (&cofre, &senha) {
+                    (Some(cofre), Some(senha)) => {
+                        let v = zylos_vault::Vault::open(cofre, senha);
+                        match v {
+                            Ok(v) => v.store_secret(
+                                CHAVE_NO_COFRE,
+                                anterior.secret_hex().as_bytes(),
+                                &["livro"],
+                                "gateway",
+                            ),
+                            Err(e) => Err(e),
+                        }
+                    }
+                    _ => Ok(()),
+                };
+                return Err(match erro {
+                    Ok(()) => e.to_string(),
+                    Err(e2) => format!(
+                        "{e}; e não deu para regravá-la no cofre: {e2} — o livro pode não abrir com a chave certa na próxima subida"
+                    ),
+                });
+            }
+        };
         self.gravar_cabeca(&nova, &e);
         *self.chaves.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(nova);
         Ok(e)

@@ -194,6 +194,38 @@ async fn codex_so_leitura_roda_na_pasta_sem_diff() {
     assert!(d.get("mexeu_em_so_leitura").is_none());
 }
 
+#[tokio::test]
+async fn so_leitura_recusa_linha_de_outra_marca() {
+    let c = cena(false);
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_codex",
+            json!({"tarefa": "claude --resume abcdef12", "caminho": "repo", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    let e = e.to_string();
+    assert!(e.contains("claude") && e.contains("codex"), "{e}");
+}
+
+#[tokio::test]
+async fn delegar_normal_traz_linha_retomada() {
+    let c = cena(false);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_codex",
+            json!({"tarefa": "leia o README", "caminho": "repo", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    assert_eq!(d["linha_retomada"], "`codex resume th-falso`");
+}
+
 /// 63.1: com permissão de editar, "terminei" sem mudar nenhum arquivo é entrega recusada.
 #[tokio::test]
 async fn sucesso_sem_mudar_nada_e_recusado() {
