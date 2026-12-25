@@ -27,10 +27,12 @@ use crate::Execucao;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Começo da parte de texto que leva o recibo, no fim de cada resultado.
+/// Começo da parte de texto que leva o recibo, nofim de cada resultado.
 pub const MARCA: &str = "recibo zylos: ";
 /// Versão do formato assinado.
 const VERSAO: &str = "zylos-recibo-v1";
+/// Versão canônica: campos em JSON ordenado, sem ambiguidade de separador.
+const VERSAO_CANONICA: u8 = 2;
 
 /// A chave da instalação (32 bytes). Nunca sai do processo nem vai para o banco.
 #[derive(Clone)]
@@ -81,6 +83,13 @@ pub struct Recibo {
     pub em: DateTime<Utc>,
     /// HMAC-SHA256 em hexadecimal.
     pub mac: String,
+    /// 1 = formato antigo com `|`; 2 = canônico. Recibos antigos não têm o campo.
+    #[serde(default = "versao_antiga")]
+    pub versao: u8,
+}
+
+fn versao_antiga() -> u8 {
+    1
 }
 
 impl Recibo {
@@ -94,25 +103,50 @@ fn sha256_hex(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
 
-fn hash_argumentos(args: &Value) -> String {
-    sha256_hex(args.to_string().as_bytes())
+fn hash_argumentos(versao: u8, args: &Value) -> String {
+    match versao {
+        2 => crate::governanca::hash_canonico(args),
+        _ => sha256_hex(args.to_string().as_bytes()),
+    }
 }
 
 fn hash_resultado(partes: &[Parte]) -> String {
     sha256_hex(&serde_json::to_vec(partes).unwrap_or_default())
 }
 
-fn mensagem(execucao_id: &str, r: &Recibo) -> String {
-    format!(
-        "{}|{}|{}|{}|{}|{}|{}",
-        execucao_id,
-        r.id_chamada,
-        r.nome,
-        r.argumentos_sha256,
-        r.resultado_sha256,
-        r.erro,
-        r.em.to_rfc3339()
-    )
+fn mensagem(execucao_id: &str, r: &Recibo) -> Option<String> {
+    match r.versao {
+        1 => Some(format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            execucao_id,
+            r.id_chamada,
+            r.nome,
+            r.argumentos_sha256,
+            r.resultado_sha256,
+            r.erro,
+            r.em.to_rfc3339()
+        )),
+        2 => {
+            let campos = serde_json::json!({
+            "versao": r.versao,
+            "execucao": execucao_id,
+            "id_chamada": r.id_chamada,
+            "nome": r.nome,
+            "argumentos_sha256": r.argumentos_sha256,
+            "resultado_sha256": r.resultado_sha256,
+            "erro": r.erro,
+            "em": r.em.to_rfc3339(),
+            });
+            Some(crate::governanca::hash_canonico(&campos))
+        }
+        _ => None,
+    }
+}
+
+fn campos_limpos(execucao_id: &str, r: &Recibo) -> bool {
+    [execucao_id, r.id_chamada.as_str(), r.nome.as_str()]
+        .iter()
+        .all(|s| !s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0))
 }
 
 /// Assina o resultado (`partes`, sem a parte do recibo) de uma chamada.
@@ -131,18 +165,28 @@ pub fn assinar(
         Recibo {
             id_chamada: id_chamada.into(),
             nome: nome.into(),
-            argumentos_sha256: hash_argumentos(argumentos),
+            argumentos_sha256: hash_argumentos(VERSAO_CANONICA, argumentos),
             resultado_sha256: hash_resultado(partes),
             erro,
             em: Utc::now(),
             mac: String::new(),
+            versao: VERSAO_CANONICA,
         },
     )
 }
 
 fn com_mac(chave: &ChaveRecibos, execucao_id: &str, mut r: Recibo) -> Recibo {
+    if r.versao == VERSAO_CANONICA && !campos_limpos(execucao_id, &r) {
+        tracing::warn!("recibo com campo sujo: mac vazio");
+        r.mac = String::new();
+        return r;
+    }
+    let Some(texto) = mensagem(execucao_id, &r) else {
+        r.mac = String::new();
+        return r;
+    };
     let mut m = chave.da_execucao(execucao_id);
-    m.update(mensagem(execucao_id, &r).as_bytes());
+    m.update(texto.as_bytes());
     r.mac = hex::encode(m.finalize().into_bytes());
     r
 }
@@ -179,11 +223,17 @@ pub fn com_aviso(
 
 /// O HMAC do recibo confere (comparação em tempo constante)?
 pub fn mac_valido(chave: &ChaveRecibos, execucao_id: &str, r: &Recibo) -> bool {
+    if r.versao == VERSAO_CANONICA && !campos_limpos(execucao_id, r) {
+        return false;
+    }
+    let Some(texto) = mensagem(execucao_id, r) else {
+        return false;
+    };
     let Ok(esperado) = hex::decode(&r.mac) else {
         return false;
     };
     let mut m = chave.da_execucao(execucao_id);
-    m.update(mensagem(execucao_id, r).as_bytes());
+    m.update(texto.as_bytes());
     m.verify_slice(&esperado).is_ok()
 }
 
@@ -425,7 +475,7 @@ pub fn verificar<'a>(
                     && r.id_chamada == *id_chamada
                     && args
                         .get(id_chamada.as_str())
-                        .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256)
+                        .is_some_and(|a| hash_argumentos(r.versao, a) == r.argumentos_sha256)
             });
             if let Some(r) = recibo {
                 rel.compactados += 1;
@@ -456,7 +506,7 @@ pub fn verificar<'a>(
             && r.resultado_sha256 == hash_resultado(corpo)
             && args
                 .get(id_chamada.as_str())
-                .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256);
+                .is_some_and(|a| hash_argumentos(r.versao, a) == r.argumentos_sha256);
         if ok {
             rel.validos += 1;
             let texto: String = corpo

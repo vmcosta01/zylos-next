@@ -7,6 +7,9 @@
 //!   cache condicional e o checkpoint que permite retomar.
 //! - [`adaptativo`]: seletores que se reencontram quando o site muda.
 //! - [`ferramenta`]: `web.rastrear` para o agente.
+//! - [`clonar`]: cópia estática de um site da própria pessoa; [`clone_pasta`] grava sem estragar
+//!   a pasta, [`clone_previa`] serve no próprio computador, [`clone_fotos`] e [`clone_igual`]
+//!   comparam com o original e ajustam, e [`ferramenta_clonar`] é o `web.clonar` do agente.
 
 #![forbid(unsafe_code)]
 
@@ -15,14 +18,20 @@ pub mod ajuste;
 pub mod ancoragem;
 pub mod catalogo;
 pub mod clonar;
+pub mod clone_fotos;
+pub mod clone_igual;
+pub mod clone_pasta;
+pub mod clone_previa;
 pub mod extrair;
 pub mod ferramenta;
+pub mod ferramenta_clonar;
 pub mod operacoes;
 pub mod rastrear;
 
 pub use catalogo::{escolher, ler, ErroCatalogo, Escolhido, Extrator};
 pub use extrair::{analisar, Documento, EsquemaSeletores};
 pub use ferramenta::{ExtrairSite, Rastrear};
+pub use ferramenta_clonar::Clonar;
 pub use rastrear::{
     Credenciais, Embutidor, Estado, Extracao, ExtratorLlm, FiltroRelevancia, Modo, Orcamento,
     Pedido, Rastreador, Renderizador, ResultadoPagina, Sessao, SessaoPronta, Situacao,

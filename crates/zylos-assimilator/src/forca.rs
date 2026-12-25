@@ -30,6 +30,9 @@ pub struct Evidencia {
     pub nivel: NivelProva,
     pub favoravel: bool,
     pub fonte: String,
+    /// SHA-256 do plugin que gerou a prova.
+    #[serde(default)]
+    pub porte: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +64,9 @@ impl Comportamento {
         Status::Incerto
     }
 }
+
+/// Nome do arquivo do livro de provas na pasta de dados.
+pub const ARQ_PROVAS: &str = "provas.json";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Livro {
@@ -95,6 +101,15 @@ impl Livro {
             None => Err(crate::ErroAssimilador::Gravacao(format!(
                 "comportamento não declarado: {nome}"
             ))),
+        }
+    }
+
+    /// Descarta evidência cujo `porte` não é esse sha: prova de um porte não vale para outro.
+    pub fn so_do_porte(&mut self, sha: &str) {
+        for comportamento in self.comportamentos.values_mut() {
+            comportamento
+                .evidencias
+                .retain(|e| e.porte.as_deref() == Some(sha));
         }
     }
 
@@ -158,6 +173,7 @@ mod testes {
             nivel,
             favoravel,
             fonte: "teste".into(),
+            porte: None,
         }
     }
 

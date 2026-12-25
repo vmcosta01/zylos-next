@@ -60,6 +60,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+mod filtro_eventos;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
@@ -429,6 +430,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     )) {
         tracing::warn!(erro = %e, "web.extrair recusada");
     }
+    // F39.98 a F39.102: copiar um site da própria pessoa, com prévia e comparação.
+    if let Err(e) = registro.registrar(zylos_rastreador::Clonar::novo(
+        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
+        zylos_ferramentas::navegador::Sessoes::do_ambiente(&bots_api::ambiente),
+    )) {
+        tracing::warn!(erro = %e, "web.clonar recusada");
+    }
     // F83: ler, comparar, marcar e montar contratos em Word.
     for f in zylos_minutas::ferramentas::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {
@@ -521,6 +529,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     if apis > 0 {
         tracing::info!(apis, "APIs importadas ligadas");
     }
+    for aviso in execucoes_api::avisos_dos_ganchos(&estado_execucoes.cfg.pasta_bots) {
+        tracing::warn!("{aviso}");
+    }
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {
@@ -542,7 +553,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let hermes = hermes.layer(axum::Extension(estado_execucoes.clone()));
     // F33 33.5: o minerador de erros lê as execuções terminadas.
     let evolucao_rotas =
-        evolucao_api::router(evolucao).layer(axum::Extension(estado_execucoes.clone()));
+        evolucao_api::router(evolucao.clone()).layer(axum::Extension(estado_execucoes.clone()));
     // F7: rastreamentos que pararam no meio continuam.
     if tokio::runtime::Handle::try_current().is_ok() {
         let n = crawl_api::retomar(&estado_execucoes.areas);
@@ -795,6 +806,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     let analytics =
         analytics_api::create_analytics_router(analytics_api::AnalyticsHandle::from_env());
+    // 63.12: as regras com prova juntam as falhas que a evolução gravou das execuções.
+    let analytics = match &evolucao {
+        Some(evo) => analytics.layer(axum::Extension(evo.clone())),
+        None => analytics,
+    };
     let crdt_state = crdt_sync::CrdtSyncState::with_store_path(std::path::Path::new(
         &dados::caminho_ou("ZYLOS_CRDT_DB", "crdt.db"),
     ))

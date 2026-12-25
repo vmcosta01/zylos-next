@@ -20,6 +20,7 @@ Commands:
   eval              Datasets e experimentos A/B de bots
   crawl             Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
   furtivo           Domínios em que a leitura de páginas usa o modo furtivo (desligado por padrão)
+  clonar            Copia um site seu, abre a prévia e compara com o original (roda nesta máquina)
   mobile            Roda fluxos de teste YAML num Android pelo adb (sem modelo)
   rotina            Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
   custo             Quanto as execuções do agente gastaram

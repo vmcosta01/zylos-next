@@ -2,7 +2,7 @@
 //!
 //! Este módulo oferece acesso **somente leitura** ao banco SQLite WAL produzido
 //! por `crate::duravel`. Nenhuma operação de escrita, migração ou criação de
-//! tabela é executada; bancos com `user_version` diferente de 2 resultam em
+//! tabela é executada; bancos com `user_version` fora de `VERSOES_LIDAS` resultam em
 //! erro explícito. O objetivo é permitir inspeção segura de execuções "estranhas"
 //! sem risco de corromper o estado ou disparar retomadas acidentais.
 
@@ -12,10 +12,13 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 use zylos_egress::varredura::{mascarar, Segredos};
 
+/// Versões do banco que este leitor entende. A 3 só acrescentou a coluna `ficha` (F72.5).
+const VERSOES_LIDAS: [i64; 2] = [2, 3];
+
 /// Leitor só de leitura. Não tem nenhum método que escreva; a conexão abre com
 /// `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_URI` e
 /// `PRAGMA query_only = ON`. Não roda migração nem cria tabela: banco de versão
-/// desconhecida (`user_version != 2`) dá erro claro.
+/// desconhecida dá erro claro.
 #[derive(Debug)]
 pub struct LeitorOffline {
     conn: Connection,
@@ -27,7 +30,7 @@ pub enum ErroLeitor {
     #[error("não consegui abrir {caminho} só para leitura: {erro}")]
     Abrir { caminho: String, erro: String },
 
-    #[error("versão do banco {0} não é a que este leitor conhece (2)")]
+    #[error("versão do banco {0} não é uma das que este leitor conhece (2 e 3)")]
     Versao(i64),
 
     #[error("execução {0} não existe neste banco")]
@@ -80,7 +83,7 @@ pub struct EfeitoDescrito {
 impl LeitorOffline {
     /// Abre o banco no caminho informado em modo somente leitura.
     /// Falha se o arquivo não existir, se não for legível ou se a versão do
-    /// esquema não for exatamente 2.
+    /// esquema não estiver em `VERSOES_LIDAS`.
     pub fn abrir(caminho: &Path) -> Result<LeitorOffline, ErroLeitor> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -95,7 +98,7 @@ impl LeitorOffline {
         conn.pragma_update(None, "query_only", true)?;
 
         let versao: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if versao != 2 {
+        if !VERSOES_LIDAS.contains(&versao) {
             return Err(ErroLeitor::Versao(versao));
         }
 
@@ -293,9 +296,9 @@ impl LeitorOffline {
             inconsistencias.push("estado terminal com efeito ainda em_andamento".to_string());
         }
 
-        // 5. resultado_desconhecido fora de aguardando_aprovacao.
+        // 5. resultado_desconhecido fora de aguardando_aprovacao (ou de travada, F72.2).
         if efeitos.iter().any(|e| e.estado == "resultado_desconhecido")
-            && estado_corpo != "aguardando_aprovacao"
+            && !matches!(estado_corpo.as_str(), "aguardando_aprovacao" | "travada")
         {
             inconsistencias.push(
                 "efeito com resultado_desconhecido mas estado não é aguardando_aprovacao"
@@ -806,7 +809,19 @@ mod tests {
     }
 
     #[test]
-    fn versao_diferente_de_dois_retorna_erro() {
+    fn abre_o_banco_que_o_zylos_grava_hoje() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("execucoes.db");
+        drop(crate::duravel::Banco::abrir(&caminho).unwrap());
+        assert!(LeitorOffline::abrir(&caminho)
+            .unwrap()
+            .ids(5)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn versao_desconhecida_retorna_erro() {
         let tmp = NamedTempFile::new().unwrap();
         {
             let conn = Connection::open(tmp.path()).unwrap();

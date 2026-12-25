@@ -25,7 +25,6 @@
 29.D2 amarelo-sem-local-ou-aceite
 29.D3 amarelo-sem-local-ou-aceite
 30.10 amarelo-sem-local-ou-aceite
-31.1 amarelo-sem-local-ou-aceite
 31.2 amarelo-sem-local-ou-aceite
 31.7 amarelo-sem-local-ou-aceite
 31.8 amarelo-sem-local-ou-aceite
@@ -51,14 +50,10 @@
 35.5 amarelo-sem-local-ou-aceite
 35.8 amarelo-sem-local-ou-aceite
 35.9 amarelo-sem-local-ou-aceite
-37.1 amarelo-sem-local-ou-aceite
 37.25 amarelo-sem-local-ou-aceite
-37.3 amarelo-sem-local-ou-aceite
 37.4 (seletor) amarelo-sem-local-ou-aceite
 37.7 amarelo-sem-local-ou-aceite
-38.2 amarelo-sem-local-ou-aceite
 38.3 amarelo-sem-local-ou-aceite
-38.4 amarelo-sem-local-ou-aceite
 41.11 amarelo-sem-local-ou-aceite
 41.13 amarelo-sem-local-ou-aceite
 41.14 amarelo-sem-local-ou-aceite
@@ -75,22 +70,11 @@
 44.12 amarelo-sem-local-ou-aceite
 54.1 amarelo-sem-local-ou-aceite
 54.11 amarelo-sem-local-ou-aceite
-54.12 amarelo-sem-local-ou-aceite
-54.13 amarelo-sem-local-ou-aceite
-54.14 amarelo-sem-local-ou-aceite
 55.6 amarelo-sem-local-ou-aceite
 56.13 amarelo-sem-local-ou-aceite
 56.6 verde-sem-evidencia
-57.11 amarelo-sem-local-ou-aceite
 58.1 amarelo-sem-local-ou-aceite
-F13 fase-fechada-sem-prova
-F14 fase-fechada-sem-prova
-F15 fase-fechada-sem-prova
-F16 fase-fechada-sem-prova
-F18 fase-fechada-sem-prova
-F28 fase-fechada-sem-prova
-F36 fase-fechada-sem-prova
-F39.100 + F39.102 amarelo-sem-local-ou-aceite
+F48 fase-fechada-sem-prova
 F39.109 amarelo-sem-local-ou-aceite
 F39.2 amarelo-sem-local-ou-aceite
 F39.28 + F39.30 amarelo-sem-local-ou-aceite
@@ -100,12 +84,10 @@ F39.39 + F39.40 amarelo-sem-local-ou-aceite
 F39.54 amarelo-sem-local-ou-aceite
 F39.58 + F39.59 amarelo-sem-local-ou-aceite
 F39.68 amarelo-sem-local-ou-aceite
-F39.73 amarelo-sem-local-ou-aceite
 F39.77 + F39.79 amarelo-sem-local-ou-aceite
 F39.80 amarelo-sem-local-ou-aceite
 F39.81 amarelo-sem-local-ou-aceite
 F39.91 amarelo-sem-local-ou-aceite
 F39.93 + F39.96 amarelo-sem-local-ou-aceite
-F39.98 + F39.99 + F39.101 amarelo-sem-local-ou-aceite
 F40.11 amarelo-sem-local-ou-aceite
 F40.8 amarelo-sem-local-ou-aceite

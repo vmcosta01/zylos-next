@@ -125,6 +125,8 @@ pub enum EstadoExecucao {
     AguardandoAprovacao,
     /// O modelo chamou `humano.perguntar` e espera a resposta.
     AguardandoResposta,
+    /// 72.2: parou porque o livro de efeitos não gravou; espera o sim de uma pessoa.
+    Travada,
     Concluida,
     Falhou,
     Cancelada,
@@ -135,7 +137,9 @@ impl EstadoExecucao {
     pub fn aguardando(self) -> bool {
         matches!(
             self,
-            EstadoExecucao::AguardandoAprovacao | EstadoExecucao::AguardandoResposta
+            EstadoExecucao::AguardandoAprovacao
+                | EstadoExecucao::AguardandoResposta
+                | EstadoExecucao::Travada
         )
     }
 
@@ -145,6 +149,27 @@ impl EstadoExecucao {
             EstadoExecucao::Concluida | EstadoExecucao::Falhou | EstadoExecucao::Cancelada
         )
     }
+}
+
+/// 72.2: a execução parou porque o livro de efeitos não gravou.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trava {
+    pub chave: String,
+    pub chamada: ChamadaFerramenta,
+    pub fase: FaseTrava,
+    pub erro: String,
+    /// O resultado que não foi gravado (`efeitos::resultado_para_json`), para gravar quando o
+    /// livro voltar. Só na fase `Resultado`, e só quando dá certeza sobre o efeito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resultado: Option<Value>,
+}
+
+/// `Reivindicacao`: a ferramenta não rodou. `Resultado`: rodou e o resultado não foi gravado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FaseTrava {
+    Reivindicacao,
+    Resultado,
 }
 
 /// Por que a execução terminou (ou parou).
@@ -486,6 +511,17 @@ pub struct Decisao {
     /// estimativa do pedido.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valor_usd: Option<f64>,
+    /// Id do `PedidoHumano` que a pessoa viu. Sem ele, vale como antes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<String>,
+}
+
+/// Ver [`Execucao::declaracao`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeclaracaoPendente {
+    pub id_chamada: String,
+    /// Todas as chamadas da volta.
+    pub chamadas: Vec<ChamadaFerramenta>,
 }
 
 /// O que pedir ao agente.
@@ -531,8 +567,24 @@ fn dono_local() -> String {
     DONO_LOCAL.into()
 }
 
+impl Serialize for Execucao {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        Execucao::serialize(&self.escondida(), s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Execucao {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Execucao::deserialize(d)
+    }
+}
+
 /// Uma execução do agente, do pedido ao fim.
+///
+/// Escrita em JSON, sai sempre sem o que foi digitado em campo de senha (F78.7): `remote`
+/// deixa o serde gerar só as funções, e o `Serialize` de verdade, abaixo, esconde antes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Execucao {
     pub id: String,
     pub bot: String,
@@ -638,6 +690,14 @@ pub struct Execucao {
     /// `aprovadas`, não vai para o checkpoint e some quando a pessoa decide.
     #[serde(skip)]
     pub liberadas_revisor: std::collections::HashMap<String, u32>,
+    /// Chamadas já aprovadas que esperam a pessoa declarar algo. `pendentes` traz só a pergunta,
+    /// no formato de `humano.perguntar`, que toda tela já sabe mostrar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaracao: Option<DeclaracaoPendente>,
+    /// O que a pessoa declarou nesta volta, por id da chamada (vazio = não declarou). Some
+    /// quando as chamadas rodam: o modelo pode repetir um id na volta seguinte.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub declaracoes: std::collections::BTreeMap<String, String>,
     /// O que foi digitado em campo de senha, cartão ou código (F78.7). Só na memória: serve
     /// para esconder o valor em tudo o que se grava (ver `crate::valores_secretos`).
     #[serde(skip)]
@@ -699,6 +759,10 @@ pub struct Execucao {
     /// queda, a retomada só continua se a configuração atual for a mesma.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_fixada: Option<crate::retomada_fixa::ConfigFixada>,
+    /// Selo (sha256) dos argumentos de cada chamada pendente de aprovação (72.4),
+    /// por id da chamada: recalculado antes de executar; diferente, nega.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub selos_aprovacao: std::collections::BTreeMap<String, String>,
     /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
@@ -720,6 +784,12 @@ pub struct Execucao {
     /// Arquivos de regras do repositório já lidos nesta execução (F25.1i), relativos ao espaço.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regras_lidas: Vec<String>,
+    /// 72.5: a ficha de quem é dono da execução no banco; a coluna manda, não o JSON.
+    #[serde(skip)]
+    pub ficha: i64,
+    /// 72.2: a trava do livro de efeitos, quando a execução parou esperando uma pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trava: Option<Trava>,
     /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedido: Option<crate::pedidos::PedidoHumano>,
@@ -743,6 +813,9 @@ pub struct Execucao {
     /// rodam nem com aprovação; ficam no checkpoint.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// Chamadas cujos argumentos um gancho trocou; o modelo é avisado junto do resultado.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub trocadas_gancho: std::collections::BTreeSet<String>,
     /// F40.7: chamadas sensíveis negadas pela declaração de risco (faltou ou veio inválida) ou
     /// pelo juiz limpo (id → texto para o modelo). Não rodam nem com aprovação.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

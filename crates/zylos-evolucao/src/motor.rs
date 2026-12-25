@@ -90,11 +90,6 @@ impl Motor {
         }
     }
 
-    /// Nota do verificador para uma skill (54.6); só nota acima de zero ajuda a sair da quarentena.
-    pub fn anotar_skill(&self, nome: &str, nota: f64, quando: DateTime<Utc>) {
-        self.mexer_contadores(|g| g.nota(nome, nota, quando));
-    }
-
     /// Um guarda viu algo errado numa execução que usou a skill (54.6).
     pub fn alertar_skill(&self, nome: &str, quando: DateTime<Utc>) {
         self.mexer_contadores(|g| g.alerta(nome, quando));

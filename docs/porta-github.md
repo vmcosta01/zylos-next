@@ -6,7 +6,8 @@ coordenador de um projeto e recebe uma resposta só, na própria issue/PR.
 ## Ligar
 
 Sem `<dados>/porta-github.toml` a porta fica desligada. O gateway precisa de
-`ZYLOS_GITHUB_TOKEN` (o token próprio do zylos; nunca o login da pessoa).
+`ZYLOS_PRS_GITHUB_TOKEN` (o token próprio do zylos, que os agentes não veem; sem ele vale
+`ZYLOS_GITHUB_TOKEN`; nunca o login da pessoa).
 
 ```toml
 # <dados>/porta-github.toml

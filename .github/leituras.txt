@@ -6,6 +6,7 @@ ambiente apps/zylos-cli/src/aprovacoes.rs
 ambiente apps/zylos-cli/src/audiencia.rs
 ambiente apps/zylos-cli/src/autoinicio.rs
 pasta apps/zylos-cli/src/autoinicio.rs
+ambiente apps/zylos-cli/src/clonar.rs
 ambiente apps/zylos-cli/src/decisor.rs
 ambiente apps/zylos-cli/src/desinstalar.rs
 pasta apps/zylos-cli/src/desinstalar.rs
@@ -130,6 +131,7 @@ ambiente apps/zylos-gateway/src/tokens_pessoais.rs
 ambiente apps/zylos-gateway/src/webrtc_relay.rs
 pasta crates/zylos-acp/src/fichas.rs
 ambiente crates/zylos-acp/src/lib.rs
+pasta crates/zylos-acp/src/lib.rs
 ambiente crates/zylos-acp/src/rastro.rs
 ambiente crates/zylos-agent-shield/src/host_allocator.rs
 ambiente crates/zylos-agente/src/barreira_memoria.rs
@@ -156,7 +158,9 @@ ambiente crates/zylos-bancada/src/bin/zylos-bancada.rs
 ambiente crates/zylos-browser/src/cdp.rs
 ambiente crates/zylos-cli-skill-gen/src/parser.rs
 pasta crates/zylos-cli-skill-gen/src/parser.rs
+ambiente crates/zylos-egress/src/ambiente_filho.rs
 ambiente crates/zylos-egress/src/anonimizar.rs
+ambiente crates/zylos-egress/src/programa_fixo.rs
 ambiente crates/zylos-egress/src/relatorio.rs
 ambiente crates/zylos-egress/src/sigilo.rs
 pasta crates/zylos-egress/src/sistema.rs
@@ -183,6 +187,7 @@ pasta crates/zylos-ferramentas/src/mcp_oauth.rs
 ambiente crates/zylos-ferramentas/src/mcp_projeto.rs
 ambiente crates/zylos-ferramentas/src/mobile/ocr.rs
 ambiente crates/zylos-ferramentas/src/navegador/codigo.rs
+ambiente crates/zylos-ferramentas/src/pastas_protegidas.rs
 ambiente crates/zylos-ferramentas/src/politica_mcp.rs
 ambiente crates/zylos-ferramentas/src/previa.rs
 ambiente crates/zylos-ferramentas/src/programador.rs

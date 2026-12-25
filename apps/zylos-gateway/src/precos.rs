@@ -594,7 +594,6 @@ mod tests {
             cache_lido: lido,
             cache_escrito: escrito,
             rapido,
-            ..Default::default()
         }
     }
 

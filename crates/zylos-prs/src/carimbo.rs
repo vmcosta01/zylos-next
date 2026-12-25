@@ -8,6 +8,8 @@
 
 /// Seção do CHANGELOG que recebe as entradas até a próxima versão.
 const NAO_LANCADO: &str = "## [Não lançado]";
+/// O ramo publicado e os arquivos que ele escreve (caminho e conteúdo novo).
+pub type RamoDeCarimbo = (String, Vec<(String, String)>);
 
 /// Prefixo dos ramos de carimbo.
 const PREFIXO_RAMO: &str = "zylos/carimbo/";

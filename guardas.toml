@@ -236,6 +236,13 @@ depois = "            if false && !mudaram.is_empty() {"
 porque = "Aprovação valeria para um arquivo que mudou depois do pedido (CÓRTEX C2)."
 
 [[guarda]]
+nome = "argumento-trocado-derruba-aprovacao"
+arquivo = "crates/zylos-agente/src/lib.rs"
+antes = "            if !trocados.is_empty() {"
+depois = "            if false && !trocados.is_empty() {"
+porque = "Aprovação valeria para argumentos diferentes dos que a pessoa viu (F72.4)."
+
+[[guarda]]
 nome = "catraca-de-assercoes"
 arquivo = "crates/zylos-agente/src/catraca.rs"
 antes = "        if let Some(m) = piorou(rel, contar(rel, &antes), contar(rel, &depois)) {"

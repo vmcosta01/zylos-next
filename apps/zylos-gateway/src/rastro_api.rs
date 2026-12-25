@@ -59,8 +59,7 @@ async fn get_rastro_otlp_estado(State(s): State<ExecucoesState>, quem: Identidad
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
 fn copia(st: &ExecucoesState, quem: &Identidade, id: &str) -> Option<Execucao> {
     let entrada = crate::execucoes_api::visivel(st, quem, id)?;
-    let e = entrada.execucao.lock().ok()?.clone();
-    Some(e)
+    entrada.mostrar()
 }
 
 fn nao_achou(id: &str) -> Response {
@@ -461,7 +460,7 @@ async fn get_custos(
     let lista: Vec<Execucao> = st
         .execucoes
         .iter()
-        .filter_map(|kv| kv.value().execucao.lock().ok().map(|e| e.clone()))
+        .filter_map(|kv| kv.value().mostrar())
         .filter(|e| quem.pode_ver(&e.tenant))
         .filter(|e| f.bot.as_deref().is_none_or(|b| b == e.bot))
         .collect();

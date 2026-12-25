@@ -47,8 +47,9 @@ const ESPERA: Duration = Duration::from_secs(600);
 /// O que fica pendente numa conversa.
 #[derive(Debug, Clone, PartialEq)]
 enum Pendente {
-    Aprovacao(String),
-    Pergunta(String),
+    /// Id da execução e do pedido que a pessoa viu (F72.14).
+    Aprovacao(String, Option<String>),
+    Pergunta(String, Option<String>),
 }
 
 #[derive(Default)]
@@ -138,6 +139,7 @@ pub enum Resposta {
     Aprovacao {
         texto: String,
         execucao_id: String,
+        pedido: Option<String>,
     },
     /// Pergunta do agente, com as opções (se houver).
     Pergunta {
@@ -150,6 +152,13 @@ pub enum Resposta {
         numero: u64,
         sha: String,
     },
+}
+
+/// O que o botão de aprovar leva: o começo do id do pedido, para um botão velho não responder a
+/// um pedido novo (72.14). Sem pedido, o da execução.
+pub(crate) fn id_do_botao<'a>(execucao_id: &'a str, pedido: Option<&'a str>) -> &'a str {
+    let id = pedido.unwrap_or(execucao_id);
+    id.get(..40).unwrap_or(id)
 }
 
 fn texto(t: impl Into<String>) -> Resposta {
@@ -255,7 +264,7 @@ pub async fn receber(
         }
     }
     let entrada = match c.pendente.clone() {
-        Some(Pendente::Aprovacao(id)) => {
+        Some(Pendente::Aprovacao(id, pedido)) => {
             let Some(aprovar) = sim(msg) else {
                 return vec![texto(
                     "Responda \"sim\" para aprovar ou \"não\" para recusar.",
@@ -281,6 +290,7 @@ pub async fn receber(
                 quem: Some(eu.dono.clone()),
                 resposta: None,
                 valor_usd: None,
+                pedido,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -288,7 +298,7 @@ pub async fn receber(
             }
             st.execucoes.get(&id).map(|e| e.value().clone())
         }
-        Some(Pendente::Pergunta(id)) => {
+        Some(Pendente::Pergunta(id, pedido)) => {
             if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
                 return vec![texto(format!(
                     "{} não pode responder por esta execução.",
@@ -301,6 +311,7 @@ pub async fn receber(
                 quem: Some(eu.dono.clone()),
                 resposta: Some(msg.to_string()),
                 valor_usd: None,
+                pedido,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -388,7 +399,7 @@ pub async fn receber(
     {
         crate::nao_lidas::anotar_canal(&e.id, canal, conversa);
     }
-    match e.estado {
+    let respostas = match e.estado {
         EstadoExecucao::Concluida => {
             let r = e.resposta.clone().unwrap_or_default();
             c.historico.push(Mensagem::Assistente {
@@ -405,11 +416,17 @@ pub async fn receber(
                 r
             })]
         }
-        EstadoExecucao::AguardandoAprovacao => {
-            c.pendente = Some(Pendente::Aprovacao(e.id.clone()));
+        EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => {
+            let pedido = e.pedido.as_ref().map(|p| p.id.clone());
+            c.pendente = Some(Pendente::Aprovacao(e.id.clone(), pedido.clone()));
+            let texto = match (&e.trava, &e.pedido) {
+                (Some(_), Some(p)) => format!("{}. {}", p.titulo, p.detalhe),
+                _ => format!("Posso fazer isto?\n{}", resumo_chamadas(&e)),
+            };
             vec![Resposta::Aprovacao {
-                texto: format!("Posso fazer isto?\n{}", resumo_chamadas(&e)),
+                texto,
                 execucao_id: e.id.clone(),
+                pedido,
             }]
         }
         EstadoExecucao::AguardandoResposta => {
@@ -450,7 +467,10 @@ pub async fn receber(
                     )
                 }
             };
-            c.pendente = Some(Pendente::Pergunta(e.id.clone()));
+            c.pendente = Some(Pendente::Pergunta(
+                e.id.clone(),
+                e.pedido.as_ref().map(|p| p.id.clone()),
+            ));
             vec![Resposta::Pergunta {
                 texto: pergunta,
                 opcoes,
@@ -469,7 +489,28 @@ pub async fn receber(
         EstadoExecucao::Rodando | EstadoExecucao::Pendente => vec![texto(
             "Ainda estou trabalhando nisso; acompanhe pelo cockpit.",
         )],
+    };
+    sem_segredos(st, &e.id, respostas)
+}
+
+/// F72.3: o canal também não mostra os segredos que esta execução conhece (os do processo e os
+/// do cofre do tenant).
+fn sem_segredos(st: &ExecucoesState, id: &str, mut respostas: Vec<Resposta>) -> Vec<Resposta> {
+    let Some(segredos) = st.execucoes.get(id).map(|e| e.value().segredos()) else {
+        return respostas;
+    };
+    for r in &mut respostas {
+        let texto = match r {
+            Resposta::Texto { texto }
+            | Resposta::Aprovacao { texto, .. }
+            | Resposta::Pergunta { texto, .. }
+            | Resposta::PedidoPr { texto, .. } => texto,
+        };
+        if let Some(limpo) = zylos_egress::redator_fluxo::esconder(texto, &segredos) {
+            *texto = limpo;
+        }
     }
+    respostas
 }
 
 const SEM_VINCULO: &str = "Esta conta ainda não está ligada a ninguém no zylos. No cockpit ou no \
@@ -579,7 +620,11 @@ pub async fn receber_botao(
         None => None,
     };
     match atual {
-        Some(Pendente::Aprovacao(id)) if !execucao.is_empty() && id.starts_with(execucao) => {
+        Some(Pendente::Aprovacao(id, pedido))
+            // O botão leva o começo do id do pedido; sem pedido, o da execução.
+            if !execucao.is_empty()
+                && pedido.as_deref().unwrap_or(&id).starts_with(execucao) =>
+        {
             receber(
                 st,
                 canal,
@@ -591,7 +636,7 @@ pub async fn receber_botao(
             .await
         }
         _ => vec![texto(
-            "Esse botão é de uma aprovação que já não está pendente.",
+            "Esse botão é de um pedido que já passou. Responda ao pedido mais recente.",
         )],
     }
 }
@@ -848,13 +893,20 @@ async fn enviar_com(
                 ]]})
             }),
         ),
-        Resposta::Aprovacao { texto, execucao_id } => (
-            texto.clone(),
-            Some(json!({"inline_keyboard": [[
-                {"text": "Aprovar", "callback_data": format!("sim:{}", &execucao_id[..execucao_id.len().min(40)])},
-                {"text": "Recusar", "callback_data": format!("nao:{}", &execucao_id[..execucao_id.len().min(40)])}
-            ]]})),
-        ),
+        Resposta::Aprovacao {
+            texto,
+            execucao_id,
+            pedido,
+        } => {
+            let id = id_do_botao(execucao_id, pedido.as_deref());
+            (
+                texto.clone(),
+                Some(json!({"inline_keyboard": [[
+                    {"text": "Aprovar", "callback_data": format!("sim:{id}")},
+                    {"text": "Recusar", "callback_data": format!("nao:{id}")}
+                ]]})),
+            )
+        }
         Resposta::PedidoPr { texto, numero, sha } => (
             texto.clone(),
             Some(json!({"inline_keyboard": [[

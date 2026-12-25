@@ -14,6 +14,7 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-acp = { workspace = true }
+zylos-processos = { workspace = true }
 zylos-a2a = { workspace = true }
 uuid = { workspace = true }
 zylos-egress = { workspace = true }

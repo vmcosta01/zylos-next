@@ -135,6 +135,7 @@ fn pedido(modo: ModoPermissao) -> PedidoExecucao {
 fn decisao(aprovar: bool) -> Decisao {
     Decisao {
         valor_usd: None,
+        pedido: None,
         aprovar,
         motivo: (!aprovar).then(|| "faltou o teste".into()),
         quem: Some("victor".into()),

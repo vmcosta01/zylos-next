@@ -117,9 +117,13 @@ fn pico(contagem: &[usize]) -> Option<usize> {
         .flatten()
 }
 
+fn inicio_do_periodo<Tz: chrono::TimeZone>(agora: DateTime<Tz>, meses: u32) -> DateTime<Tz> {
+    agora - chrono::Duration::days(i64::from(meses) * 30)
+}
+
 /// O resumo dos `meses` (de 30 dias) que terminam em `agora`.
 pub fn resumir(registros: &[Registro], agora: DateTime<FixedOffset>, meses: u32) -> Resumo {
-    let inicio = agora - chrono::Duration::days(i64::from(meses) * 30);
+    let inicio = inicio_do_periodo(agora, meses);
     let r: Vec<&Registro> = registros
         .iter()
         .filter(|r| r.quando > inicio && r.quando <= agora)
@@ -209,13 +213,21 @@ pub(crate) async fn get_resumo(
         );
     }
     let fuso = *chrono::Local::now().offset();
-    let registros = st.registros_para_resumo(&quem, &fuso);
-    Json(resumir(
-        &registros,
-        chrono::Utc::now().with_timezone(&fuso),
-        meses,
-    ))
-    .into_response()
+    let agora = chrono::Utc::now();
+    let desde = inicio_do_periodo(agora, meses);
+    let resumo = tokio::task::spawn_blocking(move || {
+        let registros = st.registros_para_resumo(&quem, &fuso, desde);
+        resumir(&registros, agora.with_timezone(&fuso), meses)
+    });
+    match resumo.await {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => crate::execucoes_api::problema_simples(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "resumo-falhou",
+            "O resumo falhou",
+            e.to_string(),
+        ),
+    }
 }
 
 /// Máximo de tarefas num mapa de automação.

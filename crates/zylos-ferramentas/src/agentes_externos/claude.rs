@@ -146,7 +146,7 @@ impl AgenteExterno for ClaudeCode {
     }
 
     async fn disponivel(&self) -> Disponibilidade {
-        match versao(&self.programa).await {
+        match versao(&self.programa, &["--version"]).await {
             Ok(v) => {
                 // Sinal de login sem ler o conteúdo: o arquivo de credenciais existe (Linux e
                 // Windows) ou há chave de API no ambiente. No macOS fica no Keychain: não dá

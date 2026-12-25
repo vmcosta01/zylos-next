@@ -374,7 +374,8 @@ impl Ponte {
             })
             .await
             .map_err(|err| err.to_string())?;
-        if nomes.len() == 1 && !gasto && !escondido {
+        // F72.2: destravar é decisão da pessoa (o livro não gravou), nunca de uma regra.
+        if nomes.len() == 1 && !gasto && !escondido && e.trava.is_none() {
             if let Ok(Some(regra)) = store
                 .regra_que_cobre(
                     &e.bot,

@@ -9,8 +9,6 @@
 //! - Troca de chave: a entrada `rotacao_chave` traz a chave anterior, a nova e a assinatura
 //!   da anterior sobre a nova; a verificação aceita as duas.
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -278,24 +276,17 @@ impl LivroGateway {
             return;
         };
         let cabeca = emitir(chaves_usadas, entrada, Utc::now());
-        let linha = format!("{}\n", para_jsonl(&cabeca));
+        // O arquivo nasce só para o dono; o anexo não muda a permissão de um que já existe.
         #[cfg(unix)]
-        let res = {
+        {
             use std::os::unix::fs::OpenOptionsExt;
-            OpenOptions::new()
+            let _ = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .mode(0o600)
-                .open(caminho)
-                .and_then(|mut f| f.write_all(linha.as_bytes()))
-        };
-        #[cfg(not(unix))]
-        let res = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(caminho)
-            .and_then(|mut f| f.write_all(linha.as_bytes()));
-        if let Err(e) = res {
+                .open(caminho);
+        }
+        if let Err(e) = zylos_egress::jsonl::anexar_linhas(caminho, &[para_jsonl(&cabeca)]) {
             tracing::error!(erro = %e, "falha ao gravar cabeça de evidência: o livro segue, mas sem recibo externo deste ponto");
         }
     }
@@ -421,6 +412,7 @@ mod testes {
             dono: None,
             instante: chrono::Utc::now(),
             segredos: Vec::new(),
+            detalhe: None,
         }
     }
 

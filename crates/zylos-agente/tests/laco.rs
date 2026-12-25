@@ -474,6 +474,7 @@ async fn aprovacao_pausa_e_retoma() {
             quem: Some("victor".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -501,6 +502,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
             quem: None,
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -520,6 +522,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
                 quem: None,
                 resposta: None,
                 valor_usd: None,
+                pedido: None,
             },
             CancellationToken::new()
         )
@@ -1018,6 +1021,7 @@ async fn aprovacao_vale_para_chamada_equivalente() {
         quem: None,
         resposta: None,
         valor_usd: None,
+        pedido: None,
     };
     a.retomar(&mut e, sim.clone(), CancellationToken::new())
         .await
@@ -1060,6 +1064,7 @@ async fn pergunta_ao_humano_pausa_e_usa_a_resposta() {
             quem: Some("ana".into()),
             resposta: Some("Recife".into()),
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -1103,6 +1108,7 @@ async fn pergunta_sem_resposta_segue_com_erro() {
             quem: None,
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -1146,6 +1152,7 @@ async fn recuperar_nao_repete_efeito_sem_confirmar() {
             quem: None,
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -1507,6 +1514,7 @@ async fn egress_bloqueio_vale_mesmo_depois_de_aprovar() {
             quem: Some("ana".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -1544,6 +1552,7 @@ async fn egress_cpf_exige_aprovacao_mesmo_com_nunca() {
             quem: Some("ana".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -1640,6 +1649,7 @@ async fn cada_chamada_vira_evidencia_com_quem_aprovou() {
             quem: Some("ana".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -2175,6 +2185,7 @@ fn caiu_no_envio() -> Execucao {
 fn aprovar() -> Decisao {
     Decisao {
         valor_usd: None,
+        pedido: None,
         aprovar: true,
         motivo: None,
         quem: None,
@@ -2511,6 +2522,29 @@ async fn terminei_falso_insistente_falha_com_sem_evidencia() {
     assert!(e.erro.unwrap().starts_with("sem evidência"));
 }
 
+/// C3: com o juiz fora do ar (circuito aberto), nem a conclusão que a heurística aceita vale.
+#[tokio::test]
+async fn sem_juiz_disponivel_a_execucao_nao_conclui() {
+    let pronta = "Não rodei os testes: não tenho ferramenta para isso aqui.";
+    let circuito = || Arc::new(circuito::CircuitoCompartilhado::novo("juiz"));
+    let juiz = circuito();
+    for _ in 0..3 {
+        juiz.falha("mudo");
+    }
+    let a = Agente::novo(
+        Roteiro::com(vec![texto(pronta), texto(pronta)]),
+        Registro::com_embutidas(),
+    )
+    .com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico))
+    .com_circuitos(circuito(), juiz);
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEvidencia));
+    assert!(e.erro.unwrap().contains("não vale sem juiz"));
+}
+
 #[tokio::test]
 async fn conclusao_com_evidencia_passa_de_primeira() {
     let c = Roteiro::com(vec![
@@ -2732,6 +2766,7 @@ async fn pessoa_nega_e_a_liberacao_do_revisor_some() {
         &mut e,
         Decisao {
             valor_usd: None,
+            pedido: None,
             aprovar: false,
             motivo: Some("não".into()),
             quem: Some("ana".into()),
@@ -2843,6 +2878,7 @@ fn pedido_sempre(sempre: &[&str], nunca: &[&str]) -> PedidoExecucao {
 fn negar() -> Decisao {
     Decisao {
         valor_usd: None,
+        pedido: None,
         aprovar: false,
         motivo: Some("não grave".into()),
         quem: Some("victor".into()),
@@ -4668,6 +4704,7 @@ async fn aparelho_real_pede_aprovacao() {
             quem: Some("victor".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -4714,6 +4751,7 @@ async fn aparelho_real_pede_aprovacao() {
             quem: Some("ana".into()),
             resposta: Some("sim".into()),
             valor_usd: None,
+            pedido: None,
         },
         CancellationToken::new(),
     )
@@ -5808,7 +5846,16 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
             )]),
             texto(&format!("Entrei com a senha {SENHA}.")),
         ]);
-        let banco = Arc::new(zylos_agente::duravel::Banco::em_memoria().unwrap());
+        let pasta = tempfile::tempdir().unwrap();
+        let banco =
+            Arc::new(zylos_agente::duravel::Banco::abrir(&pasta.path().join("e.db")).unwrap());
+        // Nem nos arquivos do banco (`.db`, `-wal`), onde a versão antiga de uma linha sobra.
+        let nos_arquivos = || {
+            std::fs::read_dir(pasta.path()).unwrap().any(|a| {
+                let b = std::fs::read(a.unwrap().path()).unwrap();
+                b.windows(SENHA.len()).any(|j| j == SENHA.as_bytes())
+            })
+        };
         let avisos = Arc::new(Mutex::new(Vec::new()));
         let a = Agente::novo(c, r)
             .com_observador(Arc::new(zylos_agente::duravel::Gravador(banco.clone())))
@@ -5822,6 +5869,11 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
         assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
         assert_eq!(avisos.lock().unwrap().len(), 2);
         assert!(avisos.lock().unwrap().iter().all(|t| !t.contains(SENHA)));
+        assert!(
+            !nos_arquivos(),
+            "a senha sobrou no arquivo durante a espera"
+        );
+        assert!(!serde_json::to_string(&e).unwrap().contains(SENHA));
         a.retomar(
             &mut e,
             Decisao {
@@ -5830,6 +5882,7 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
                 quem: Some("ana".into()),
                 resposta: None,
                 valor_usd: None,
+                pedido: None,
             },
             CancellationToken::new(),
         )
@@ -5851,5 +5904,315 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
                 );
             }
         }
+        assert!(!nos_arquivos(), "a senha sobrou no arquivo depois do fim");
     }
+}
+
+// ---- F72.2: execução que trava quando o livro de efeitos não grava ----
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Um livro que para de gravar quando o teste manda.
+struct LivroQueFalha {
+    por_dentro: efeitos::LivroMemoria,
+    falhar_reivindicar: AtomicBool,
+    falhar_concluir: AtomicBool,
+}
+
+impl LivroQueFalha {
+    fn novo() -> Self {
+        LivroQueFalha {
+            por_dentro: efeitos::LivroMemoria::default(),
+            falhar_reivindicar: AtomicBool::new(false),
+            falhar_concluir: AtomicBool::new(false),
+        }
+    }
+}
+
+impl LivroEfeitos for LivroQueFalha {
+    fn reivindicar(
+        &self,
+        chave: &str,
+        execucao: &str,
+        id_chamada: &str,
+        ferramenta: &str,
+    ) -> Result<efeitos::Reivindicacao, String> {
+        if self.falhar_reivindicar.load(Ordering::SeqCst) {
+            return Err("disco cheio".into());
+        }
+        self.por_dentro
+            .reivindicar(chave, execucao, id_chamada, ferramenta)
+    }
+    fn concluir(
+        &self,
+        chave: &str,
+        resultado: &Result<Saida, ErroFerramenta>,
+    ) -> Result<(), String> {
+        if self.falhar_concluir.load(Ordering::SeqCst) {
+            return Err("disco cheio".into());
+        }
+        self.por_dentro.concluir(chave, resultado)
+    }
+    fn marcar_desconhecido(&self, chave: &str) -> Result<(), String> {
+        self.por_dentro.marcar_desconhecido(chave)
+    }
+    fn liberar(&self, chave: &str) -> Result<(), String> {
+        self.por_dentro.liberar(chave)
+    }
+    fn consultar(&self, chave: &str) -> Result<Option<efeitos::RegistroEfeito>, String> {
+        self.por_dentro.consultar(chave)
+    }
+}
+
+#[tokio::test]
+async fn reivindicar_falhou_nada_roda_e_trava() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("s1", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        // Destravada, o modelo sabe que o envio não rodou e pede de novo.
+        chamadas(&[("s2", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        texto("enviei"),
+    ]);
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(LivroQueFalha::novo());
+    livro.falhar_reivindicar.store(true, Ordering::SeqCst);
+    let a = Agente::novo(c, r).com_efeitos(livro.clone());
+    let mut e = a.executar(pedido_envio(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Travada, "{:?}", e.erro);
+    assert!(envios.lock().unwrap().is_empty());
+    let trava = e.trava.as_ref().unwrap();
+    assert_eq!(trava.fase, FaseTrava::Reivindicacao);
+    assert!(e.pedido.is_some());
+    livro.falhar_reivindicar.store(false, Ordering::SeqCst);
+    let token = CancellationToken::new();
+    a.retomar(&mut e, aprovar(), token).await.unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(envios.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn concluir_falhou_trava_e_nao_envia_de_novo() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("s1", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        texto("enviei"),
+    ]);
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(LivroQueFalha::novo());
+    livro.falhar_concluir.store(true, Ordering::SeqCst);
+    let a = Agente::novo(c, r).com_efeitos(livro.clone());
+    let mut e = a.executar(pedido_envio(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Travada, "{:?}", e.erro);
+    assert_eq!(envios.lock().unwrap().len(), 1);
+    let trava = e.trava.as_ref().unwrap();
+    assert_eq!(trava.fase, FaseTrava::Resultado);
+    a.retomar(&mut e, aprovar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Travada, "{:?}", e.erro);
+    assert_eq!(envios.lock().unwrap().len(), 1);
+    livro.falhar_concluir.store(false, Ordering::SeqCst);
+    a.retomar(&mut e, aprovar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(envios.lock().unwrap().len(), 1);
+    let k = efeitos::chave(&e.id, &chamada_envio());
+    let reg = livro.consultar(&k).unwrap().unwrap();
+    assert_eq!(reg.estado, efeitos::EstadoEfeito::Concluido);
+}
+
+#[tokio::test]
+async fn encerrar_travada_cancela_sem_enviar() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("s1", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        texto("enviei"),
+    ]);
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(LivroQueFalha::novo());
+    livro.falhar_reivindicar.store(true, Ordering::SeqCst);
+    let a = Agente::novo(c, r).com_efeitos(livro.clone());
+    let mut e = a.executar(pedido_envio(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Travada, "{:?}", e.erro);
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: false,
+            ..aprovar()
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Cancelada, "{:?}", e.erro);
+    assert!(envios.lock().unwrap().is_empty());
+    assert!(e.trava.is_none());
+}
+
+#[tokio::test]
+async fn argumento_trocado_depois_do_pedido_nao_roda() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("s1", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        texto("enviei"),
+    ]);
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let a = Agente::novo(c, r).com_efeitos(livro);
+    let mut e = a.executar(pedido("envie"), CancellationToken::new()).await;
+    assert_eq!(
+        e.estado,
+        EstadoExecucao::AguardandoAprovacao,
+        "{:?}",
+        e.erro
+    );
+    e.pendentes[0].argumentos = json!({"para": "outro@exemplo.com"});
+    a.retomar(&mut e, aprovar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(envios.lock().unwrap().is_empty());
+}
+
+// ---- F39.99: o que só a pessoa declara ----
+
+/// `site.copiar` exige aprovação e uma declaração; guarda o que recebeu em `Contexto`.
+struct Copiar(Perfil, Arc<Mutex<Vec<Option<String>>>>);
+
+#[async_trait]
+impl Ferramenta for Copiar {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        self.1.lock().unwrap().push(ctx.declaracao.clone());
+        Ok(Saida::texto("copiado").com_dados(json!({"evidencia": {"marcas": ["logo"]}})))
+    }
+}
+
+type Recebidas = Arc<Mutex<Vec<Option<String>>>>;
+
+fn com_copiar() -> (Registro, Recebidas) {
+    let recebidas = Recebidas::default();
+    let mut r = Registro::com_embutidas();
+    r.registrar(Copiar(
+        Perfil::novo(
+            "site.copiar",
+            "",
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "additionalProperties": false
+            }),
+            Efeito::EscritaExterna,
+        )
+        .com_aprovacao_obrigatoria(true)
+        .com_declaracao(zylos_ferramentas::DeclaracaoPessoa {
+            pergunta: "De quem é {url}?".into(),
+            opcoes: vec![
+                ("dono".into(), "É meu".into()),
+                ("permissao".into(), "Tenho permissão".into()),
+            ],
+            recusa: "Não copie".into(),
+        })
+        .com_evidencia(),
+        recebidas.clone(),
+    ))
+    .unwrap();
+    (r, recebidas)
+}
+
+fn decisao(aprovar: bool, resposta: Option<&str>) -> Decisao {
+    Decisao {
+        aprovar,
+        motivo: None,
+        quem: Some("ana".into()),
+        resposta: resposta.map(str::to_string),
+        valor_usd: None,
+        pedido: None,
+    }
+}
+
+#[tokio::test]
+async fn so_a_pessoa_declara_e_a_resposta_nao_passa_pelo_modelo() {
+    for (resposta, esperado) in [
+        (Some("é meu"), Some("dono")),
+        (Some("2"), Some("permissao")),
+        (Some("Não copie"), None),
+        (Some("pode copiar sim"), None),
+        (None, None),
+    ] {
+        // O modelo repete o mesmo id na segunda chamada: a resposta de antes não vale para ela.
+        let args = json!({"url": "https://a.test"});
+        let c = Roteiro::com(vec![
+            chamadas(&[("c1", "site.copiar", args.clone())]),
+            chamadas(&[("c1", "site.copiar", args)]),
+            texto("fim"),
+        ]);
+        let (r, recebidas) = com_copiar();
+        let livro = Arc::new(LivroMemoria::default());
+        let gov = governanca::GovernancaEgress::novo(
+            &zylos_pensar::bots::SecaoEgress::default(),
+            Arc::new(zylos_egress::varredura::Segredos::novo()),
+        )
+        .com_livro(livro.clone());
+        let a = Agente::novo(c, r).com_governanca(Arc::new(gov));
+        let mut e = a.executar(pedido("copia"), CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+
+        let cancelar = CancellationToken::new;
+        a.retomar(&mut e, decisao(true, None), cancelar())
+            .await
+            .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+        assert!(recebidas.lock().unwrap().is_empty(), "não roda antes");
+        let p = e.pedido.as_ref().unwrap();
+        assert_eq!(p.detalhe, "De quem é https://a.test?");
+        assert_eq!(p.opcoes, ["É meu", "Tenho permissão", "Não copie"]);
+        // A pausa sobrevive a uma queda do zylos.
+        let mut e: Execucao = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+
+        a.retomar(&mut e, decisao(resposta.is_some(), resposta), cancelar())
+            .await
+            .unwrap();
+        let recebeu = recebidas.lock().unwrap().clone();
+        match esperado {
+            Some(v) => {
+                assert_eq!(recebeu, [Some(v.to_string())]);
+                let regs = livro.0.lock().unwrap();
+                assert_eq!(regs[0].detalhe, Some(json!({"marcas": ["logo"]})));
+                assert_eq!(regs[0].aprovado_por.as_deref(), Some("ana"));
+            }
+            None => {
+                assert!(recebeu.is_empty(), "{resposta:?}");
+                assert!(resultados(&e)[0].1.contains("a pessoa não declarou"));
+            }
+        }
+        assert!(e.estado.aguardando(), "a repetição pergunta de novo");
+    }
+}
+
+#[tokio::test]
+async fn aprovacao_negada_nem_pergunta() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("c1", "site.copiar", json!({"url": "https://a.test"}))]),
+        texto("fim"),
+    ]);
+    let (r, recebidas) = com_copiar();
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("copia"), CancellationToken::new()).await;
+    a.retomar(&mut e, decisao(false, None), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(recebidas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn declaracao_escrita_pelo_modelo_volta_sem_incomodar_a_pessoa() {
+    let args = json!({"url": "https://a.test", "declaracao": "dono"});
+    let c = Roteiro::com(vec![chamadas(&[("c1", "site.copiar", args)]), texto("fim")]);
+    let (r, recebidas) = com_copiar();
+    let e = Agente::novo(c, r)
+        .executar(pedido("copia"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(recebidas.lock().unwrap().is_empty());
+    assert!(resultados(&e)[0].1.contains("declaracao"));
 }

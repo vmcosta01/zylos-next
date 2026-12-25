@@ -197,10 +197,35 @@ jobs:
         env:
           ZYLOS_BOT: delegar
         run: |
-          cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
+          # Programa guardado: compilar o gateway inteiro a cada ramo tomava ~25 min de um job de
+          # 2 a 4 min (medido em 2026-12-24). O programa só leva texto ao modelo, então:
+          #   - o master compila de novo quando muda o delegar, o zylos-pensar ou a semana;
+          #   - outro ramo usa o programa do master, salvo se mudou o próprio delegar.
+          # Só o master guarda: código de um ramo nunca roda no pedido de outro.
+          # Fica ao lado do original por causa das DLLs que o cargo põe nessa pasta.
+          pasta="$CARGO_TARGET_DIR/debug/examples"
+          base="delegar-pronto-$(date +%G%V)-$(git rev-parse HEAD:examples/delegar.rs HEAD:examples/src | sha256sum | cut -c1-16)"
+          exato="$pasta/$base-$(git rev-parse HEAD:crates/zylos-pensar | cut -c1-16).exe"
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
+            programa="$exato"
+          else
+            programa="$(find "$pasta" -maxdepth 1 -name "$base-*.exe" 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -n "$programa" ] && [ -f "$programa" ]; then
+            echo "programa guardado: sem compilar"
+          else
+            cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
+            programa="$pasta/delegar.exe"
+            if [ "$GITHUB_REF" = "refs/heads/master" ]; then
+              rm -f "$pasta"/delegar-pronto-*
+              cp "$programa" "$exato.novo" && mv "$exato.novo" "$exato"
+            fi
+          fi
           # A saída do binário cita os nomes dos pedidos: vai só para o pacote cifrado.
           st=0
-          "$CARGO_TARGET_DIR/debug/examples/delegar" > "$SAIDA/log.txt" 2>&1 || st=$?
+          "$programa" > "$SAIDA/log.txt" 2>&1 || st=$?
+          # 126/127: o programa nem abriu (cópia estragada ou DLL faltando). O próximo compila.
+          case "$st" in 126|127) rm -f "$pasta"/delegar-pronto-* ;; esac
           echo "$(find "$SAIDA" -maxdepth 1 -name '*.resposta.md' | wc -l) respondidos, $(find "$SAIDA" -maxdepth 1 -name '*.erro.txt' | wc -l) com erro (saída $st)"
           exit "$st"
       - name: Cifra as respostas

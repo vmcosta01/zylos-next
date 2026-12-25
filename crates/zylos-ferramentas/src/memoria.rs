@@ -15,8 +15,9 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_egress::varredura::{self, Segredos, Tipo};
 use zylos_memory_system::{
-    forca, origem, ContextGraph, ContextNode, ContextQuery, ContradictionDetector, MemoryScope,
-    NodeId,
+    forca, origem,
+    tempo::{self, Veredito},
+    ContextGraph, ContextNode, ContextQuery, ContradictionDetector, MemoryScope, NodeId,
 };
 use zylos_rag::Indice;
 
@@ -160,6 +161,19 @@ impl Ferramenta for Lembrar {
                     .collect()
             })
             .unwrap_or_default();
+        let vale_de = match a.get("vale_de").and_then(Value::as_str) {
+            None => None,
+            Some(txt) => match tempo::data(txt) {
+                // Só o dia: vale desde o começo dele (`tempo::data` devolve o fim).
+                Some(d) if !txt.contains(':') => Some(d - chrono::Duration::seconds(86_399)),
+                Some(d) => Some(d),
+                None => {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "vale_de: use AAAA-MM-DD (veio {txt})"
+                    )))
+                }
+            },
+        };
         let dono = dono(ctx);
         let existentes = self
             .grafo
@@ -192,10 +206,18 @@ impl Ferramenta for Lembrar {
             .unwrap_or_default();
         if let Some(n) = existentes.iter().filter(|_| substitui.is_none()).find(|n| {
             mesma_chave(n)
-                && (texto_de(n) == texto || (chave.is_none() && quase_iguais(texto_de(n), &texto)))
+                && (texto_de(n) == texto
+                    || (chave.is_none()
+                        && (quase_iguais(texto_de(n), &texto)
+                            || contem_o_fato(&texto, texto_de(n))
+                            || contem_o_fato(texto_de(n), &texto))))
         }) {
             let mut n = n.clone();
             forca::repetir(&mut n.content, agora);
+            // O mesmo fato com algo a mais: fica o texto mais completo, numa lembrança só.
+            if texto_de(&n) != texto && contem_o_fato(&texto, texto_de(&n)) {
+                n.content["texto"] = json!(texto);
+            }
             // A repetição ensina a chave e soma as fontes que vieram junto.
             if let (Some(c), None) = (&chave, n.content.get("claim_key")) {
                 n.content["claim_key"] = json!(c);
@@ -220,6 +242,7 @@ impl Ferramenta for Lembrar {
         let mut conteudo = json!({"texto": texto, "execucao": ctx.id_execucao});
         let (o, prazo) = origem_pedida(&a);
         origem::marcar(&mut conteudo, o, prazo);
+        tempo::anotar(&mut conteudo, agora, vale_de);
         if let Some(c) = &chave {
             conteudo["claim_key"] = json!(c);
         }
@@ -260,6 +283,8 @@ impl Ferramenta for Lembrar {
                 campos.remove(origem::CAMPO_VALIDA_ATE);
                 campos.remove(origem::CAMPO_DESATUALIZADO);
                 campos.remove(origem::CAMPO_FONTES);
+                campos.remove(tempo::CAMPO_VALE_DE);
+                campos.remove(tempo::CAMPO_INVALIDADA_EM);
                 for (k, v) in no.content.as_object().into_iter().flatten() {
                     if k != "texto" {
                         campos.insert(k.clone(), v.clone());
@@ -328,6 +353,29 @@ fn quase_iguais(a: &str, b: &str) -> bool {
     !muda_sentido && comuns as f64 >= 0.8 * total as f64
 }
 
+/// `maior` traz `menor` inteiro, palavra por palavra e em sequência, e diz algo a mais. Fato
+/// curto demais ("deploy às 22h") não conta: aparece dentro de frase que fala de outra coisa.
+fn contem_o_fato(maior: &str, menor: &str) -> bool {
+    let palavras = |s: &str| -> Vec<String> {
+        normalizar(s)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (maior, menor) = (palavras(maior), palavras(menor));
+    if menor.len() < 5 {
+        return false;
+    }
+    let Some(inicio) = maior.windows(menor.len()).position(|j| j == menor) else {
+        return false;
+    };
+    // "Não é verdade que ..." e "..., mas nunca mais" mudam o fato em vez de completá-lo.
+    let (antes, depois) = (&maior[..inicio], &maior[inicio + menor.len()..]);
+    let muda = |p: &String| VIRA_SENTIDO.contains(&p.as_str());
+    !antes.iter().any(muda) && !depois.iter().take(3).any(muda)
+}
+
 struct Buscar {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
@@ -351,6 +399,20 @@ impl Ferramenta for Buscar {
             .get("etiqueta")
             .and_then(Value::as_str)
             .map(|s| normalizar(s.trim()));
+        let agora = chrono::Utc::now();
+        // F72.9: "o que você sabia em tal dia?".
+        let em = match a.get("em").and_then(Value::as_str) {
+            None => None,
+            Some(txt) => match tempo::data(txt) {
+                // Pelo dia, porque a data sem hora vale até o fim dele: hoje pode.
+                Some(d) if d.date_naive() <= agora.date_naive() => Some(d),
+                _ => {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "em: use AAAA-MM-DD, sem data futura (veio {txt})"
+                    )))
+                }
+            },
+        };
         let todos = self
             .grafo
             .query(ContextQuery {
@@ -361,21 +423,19 @@ impl Ferramenta for Buscar {
             })
             .await
             .map_err(falha)?;
+        if let Some(em) = em {
+            return Ok(como_era(&todos, &consulta, em, limite));
+        }
         let mut por_palavras: Vec<(usize, usize)> = todos
             .iter()
             .enumerate()
             .filter_map(|(i, n)| {
-                let p = palavras(texto_de(n));
-                let pontos = consulta
-                    .iter()
-                    .filter(|q| p.iter().any(|w| w.starts_with(q.as_str())))
-                    .count();
+                let pontos = pontos(texto_de(n), &consulta);
                 (consulta.is_empty() || pontos > 0).then_some((pontos, i))
             })
             .collect();
         // F61.4: no empate, a lembrança mais forte (mais usada e repetida, usada há menos
         // tempo) vem antes; depois, a mais recente.
-        let agora = chrono::Utc::now();
         let forcas: Vec<f64> = todos
             .iter()
             .map(|n| forca::forca(&n.content, &n.created_at, agora))
@@ -611,7 +671,7 @@ pub fn ferramentas_com(
         Arc::new(Lembrar {
             perfil: Perfil::novo(
                 "memoria.lembrar",
-                "Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico (\"antes X, agora Y\"). Num resumo, `fontes` lista os ids resumidos.",
+"Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido. Repetir um fato já guardado conta mais uma prova. Quando o fato muda (ex.: o horário do deploy), use a mesma `chave` curta do assunto, ou `substitui` com o id do antigo: o antigo fica no histórico (\"antes X, agora Y\"). Num resumo, `fontes` lista os ids resumidos. Se o fato só passa a valer numa data, `vale_de` (AAAA-MM-DD).",
                 json!({
                     "type": "object",
                     "properties": {
@@ -620,8 +680,9 @@ pub fn ferramentas_com(
                         "origem": {"enum": origem::Origem::TODAS},
                         "validade_horas": {"type": "integer", "minimum": 1, "maximum": origem::MAX_VALIDADE_HORAS},
                         "chave": {"type": "string", "minLength": 1, "maxLength": 80},
-                        "substitui": {"type": "string"},
-                        "fontes": {"type": "array", "items": {"type": "string"}, "maxItems": 50}
+  "substitui": {"type": "string"},
+ "fontes": {"type": "array", "items": {"type": "string"}, "maxItems": 50},
+  "vale_de": {"type": "string", "maxLength": 40}
                     },
                     "required": ["texto"],
                     "additionalProperties": false
@@ -634,14 +695,15 @@ pub fn ferramentas_com(
         Arc::new(Buscar {
             perfil: Perfil::novo(
                 "memoria.buscar",
-                "Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`.",
+"Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia.",
                 json!({
                     "type": "object",
                     "properties": {
                         "consulta": {"type": "string", "maxLength": 500},
                         "etiqueta": {"type": "string"},
                         "limite": {"type": "integer", "minimum": 1, "maximum": 20},
-                        "incluir_arquivadas": {"type": "boolean"}
+"incluir_arquivadas": {"type": "boolean"},
+"em": {"type": "string", "maxLength": 40}
                     },
                     "required": ["consulta"],
                     "additionalProperties": false
@@ -712,6 +774,70 @@ pub fn do_arquivo(pasta: &std::path::Path) -> Result<Vec<Arc<dyn Ferramenta>>, S
     do_arquivo_com(pasta, Some(Arc::new(zylos_rag::Hash::default())), None)
 }
 
+/// O que estava guardado em `em`: só os fatos visíveis naquele dia, com o texto que valia
+/// então. Não conta como uso: é uma pergunta sobre o passado.
+fn como_era(
+    todos: &[ContextNode],
+    consulta: &[String],
+    em: chrono::DateTime<chrono::Utc>,
+    limite: usize,
+) -> Saida {
+    let mut achados: Vec<(usize, &ContextNode, String, bool)> = Vec::new();
+    for n in todos {
+        let Veredito::Visivel {
+            texto,
+            versao_antiga,
+        } = tempo::visivel(&n.content, &n.created_at, em)
+        else {
+            continue;
+        };
+        let pontos = pontos(&texto, consulta);
+        if consulta.is_empty() || pontos > 0 {
+            achados.push((pontos, n, mascarar_texto(&texto), versao_antiga));
+        }
+    }
+    achados.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.created_at.cmp(&a.1.created_at))
+    });
+    achados.truncate(limite);
+    let dia = em.format("%Y-%m-%d").to_string();
+    let linhas: Vec<String> = achados
+        .iter()
+        .map(|(_, n, texto, antiga)| {
+            let data = n.created_at.get(..10).unwrap_or(&n.created_at);
+            let mudou = if *antiga { " [depois mudou]" } else { "" };
+            format!("- {texto} ({data}, id {}){mudou}", n.id)
+        })
+        .collect();
+    let itens: Vec<Value> = achados
+        .iter()
+        .map(|(_, n, texto, antiga)| {
+            json!({
+                "id": n.id.as_str(),
+                "texto": texto,
+                "criada_em": n.created_at,
+                "versao_antiga": antiga,
+            })
+        })
+        .collect();
+    let texto = if linhas.is_empty() {
+        format!("Em {dia} não havia nada guardado sobre isso.")
+    } else {
+        linhas.join("\n")
+    };
+    Saida::texto(texto).com_dados(json!({ "em": dia, "itens": itens }))
+}
+
+/// Quantas palavras da consulta começam alguma palavra do texto.
+fn pontos(texto: &str, consulta: &[String]) -> usize {
+    let p = palavras(texto);
+    consulta
+        .iter()
+        .filter(|q| p.iter().any(|w| w.starts_with(q.as_str())))
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -780,6 +906,18 @@ mod tests {
             .await
             .unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
+        // Rodada 6 (93): o mesmo fato com uma frase a mais não vira outra lembrança.
+        let s = lembrar(
+            "O deploy do projeto B roda toda noite depois do backup completo. Quem cuida é a Bia.",
+        )
+        .await
+        .unwrap();
+        assert!(texto(&s).contains("2 ao todo"), "{}", texto(&s));
+        let b = fs[1]
+            .executar(json!({"consulta": "deploy projeto B Bia"}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&b).contains("Quem cuida é a Bia"), "{}", texto(&b));
         lembrar("Deploy às 22h").await.unwrap();
         let s = lembrar("Deploy às 23h").await.unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
@@ -1305,5 +1443,28 @@ mod tests {
         let (t, _d, _fs) = significado(l, None, "partida de bola no fim da semana").await;
         assert!(t.contains("futebol"), "{t}");
         assert!(!t.contains("aluguel"), "{t}");
+    }
+
+    /// F72.9: a pergunta sobre o passado devolve o texto que valia naquele dia.
+    #[test]
+    fn como_era_devolve_a_versao_do_dia() {
+        let dia = |s: &str| tempo::data(s).unwrap();
+        let mut n = ContextNode::new(
+            json!({"texto": "O deploy é na sexta"}),
+            MemoryScope::Agent,
+            "ana",
+        );
+        n.created_at = "2026-03-01T10:00:00Z".into();
+        forca::trocar(&mut n.content, "O deploy é na segunda", dia("2026-03-20"));
+        let todos = [n];
+        let busca = |q: &str, em: &str| como_era(&todos, &palavras(q), dia(em), 5);
+
+        let antes = busca("deploy", "2026-03-12");
+        assert!(texto(&antes).contains("sexta"), "{}", texto(&antes));
+        assert!(texto(&antes).contains("depois mudou"));
+        assert!(texto(&busca("deploy", "2026-03-25")).contains("segunda"));
+        // A palavra só existe na versão nova: naquele dia ele não sabia.
+        assert!(texto(&busca("segunda", "2026-03-12")).contains("não havia nada"));
+        assert!(texto(&busca("", "2026-02-01")).contains("não havia nada"));
     }
 }

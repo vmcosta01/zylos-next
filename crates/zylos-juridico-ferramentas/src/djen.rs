@@ -4,7 +4,8 @@
 //!
 //! Estado (pasta `--estado`, padrão `~/.zylos/djen`): `lidas.json` (chaves já avisadas),
 //! `ultima-ok.json` (data da última consulta que deu certo) e `relatorio-djen-AAAA-MM-DD.md`
-//! (acumulativo: cada consulta acrescenta, nada é sobrescrito). A comunicação só vira lida
+//! (acumulativo: cada consulta acrescenta, nada é sobrescrito). O calendário do TJES fica na
+//! mesma pasta ([`crate::calendario_tjes`]). A comunicação só vira lida
 //! depois que o relatório foi gravado: se algo cair no meio, ela reaparece na próxima vez.
 
 use std::collections::HashSet;
@@ -17,7 +18,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use clap::Args;
 
-use crate::Resultado;
+use crate::{calendario_tjes, Resultado};
 use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::{self, Comunicacao, Estado, Resposta};
 
@@ -51,7 +52,7 @@ pub struct ArgsDjen {
     pub feriados: Option<PathBuf>,
 }
 
-fn pasta_padrao() -> Result<PathBuf> {
+pub(crate) fn pasta_padrao() -> Result<PathBuf> {
     let casa = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .context("não sei onde fica a pasta do usuário; use --estado")?;
@@ -59,7 +60,7 @@ fn pasta_padrao() -> Result<PathBuf> {
 }
 
 /// Grava inteiro ou não grava: escreve ao lado e troca.
-fn gravar_atomico(caminho: &Path, conteudo: &[u8]) -> Result<()> {
+pub(crate) fn gravar_atomico(caminho: &Path, conteudo: &[u8]) -> Result<()> {
     let tmp = caminho.with_extension("tmp");
     let mut f = fs::File::create(&tmp).with_context(|| format!("gravando {}", tmp.display()))?;
     f.write_all(conteudo)?;
@@ -228,6 +229,19 @@ async fn consultar(
     Ok(todas)
 }
 
+/// Os atos do TJES que a conta não considerou, para quem lê conferir.
+fn atos_do_tjes(pasta: &Path) -> String {
+    let atos = calendario_tjes::atos_a_conferir(pasta);
+    if atos.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n**Atos do TJES que mexem em prazo e NÃO entraram nas contas** (em geral valem só para \
+         uma comarca ou um tipo de processo; veja se algum é o seu caso):\n\n- {}\n",
+        atos.join("\n- ")
+    )
+}
+
 /// Consulta, grava o relatório e devolve o que mostrar (código 0 ok, 1 sem OAB ou consulta que
 /// falhou).
 pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
@@ -280,14 +294,31 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         Estado::SemNovas if !novas.is_empty() => Estado::Novas(novas.len()),
         e => e,
     };
-    let cal = match &a.feriados {
-        Some(p) => {
-            let t = fs::read_to_string(p).with_context(|| format!("lendo {}", p.display()))?;
-            Calendario::default().com_datas(Calendario::ler_datas(&t).map_err(anyhow::Error::msg)?)
-        }
-        None => Calendario::default(),
+    let mut informados = Vec::new();
+    if let Some(p) = &a.feriados {
+        let t = fs::read_to_string(p).with_context(|| format!("lendo {}", p.display()))?;
+        informados = Calendario::ler_datas(&t).map_err(anyhow::Error::msg)?;
+    }
+    // O calendário do TJES só importa quando há intimação dele para contar.
+    let do_tjes = novas
+        .iter()
+        .filter_map(|c| c.sigla_tribunal.as_deref())
+        .any(|s| s.trim().eq_ignore_ascii_case("TJES"));
+    let aviso = if do_tjes {
+        calendario_tjes::renovar(&pasta, hoje).await
+    } else {
+        None
     };
-    let texto = djen::relatorio(&estado, hoje, &novas, &cal);
+    let cal = Calendario::default()
+        .com_datas(informados)
+        .com_tjes(calendario_tjes::salvo(&pasta));
+    let mut texto = djen::relatorio(&estado, hoje, &novas, &cal);
+    if let Some(a) = aviso {
+        texto.push_str(&format!("\n**Atenção:** {a}.\n"));
+    }
+    if do_tjes {
+        texto.push_str(&atos_do_tjes(&pasta));
+    }
     let arquivo = pasta.join(format!("relatorio-djen-{}.md", hoje.format("%Y-%m-%d")));
     let mut f = fs::OpenOptions::new()
         .create(true)

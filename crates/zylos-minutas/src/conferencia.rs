@@ -5,12 +5,13 @@ use std::collections::HashSet;
 
 use regex::Regex;
 use serde::Serialize;
-use zylos_juridico::normas::sem_acento;
+use zylos_juridico::dispositivo::{parte_citada, texto_vigente, Parte};
+use zylos_juridico::normas::{resolver_alias, sem_acento};
 use zylos_juridico::vencidas::procurar;
-use zylos_juridico::verificar::{verificar, Acervo, Veredito};
+use zylos_juridico::verificar::{verificar, Acervo, Item, Veredito};
 use zylos_word::edicao::{Acao, Pedido};
 
-use crate::revisao::{Ponto, Revisao};
+use crate::revisao::{Ponto, Revisao, Tipo};
 
 /// A revisão depois da conferência, com o que uma pessoa ainda precisa olhar.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -92,8 +93,8 @@ fn padrao_da_palavra(palavra: &str) -> String {
         .collect()
 }
 
-/// Só fica na base, e vai escrito no contrato em nome do advogado, o artigo que existe no acervo e
-/// diz o que o modelo falou que ele diz. O resto vira aviso, com o texto da lei.
+/// Só fica na base, e vai escrito no contrato em nome do advogado, a citação que existe no acervo,
+/// até o parágrafo, o inciso e a alínea, e diz o que o modelo falou que ela diz. O resto vira aviso.
 fn conferir_base(
     ponto: &mut Ponto,
     acervo: &Acervo,
@@ -101,49 +102,152 @@ fn conferir_base(
     leis: &mut Vec<String>,
 ) {
     let mut confirmadas = Vec::new();
-    let mut caiu = false;
-    let itens = verificar(&ponto.base, acervo).itens;
-    let tem_artigo = itens.iter().any(|i| i.citacao.artigo.is_some());
-    for item in itens {
-        // "Código Civil, art. 412" traz também a menção solta ao Código, que não diz nada a mais.
-        if tem_artigo && item.citacao.artigo.is_none() {
-            continue;
-        }
-        let sustenta = acervo
-            .texto(&item)
-            .is_some_and(|lei| diz(lei, &ponto.base_diz));
-        let citado = item.citacao.texto;
-        let motivo = match item.veredito {
-            Veredito::Confirmada { trecho } => {
-                let trecho = trecho.split_whitespace().collect::<Vec<_>>().join(" ");
-                if sustenta {
-                    leis.push(format!("cláusula {}, {citado}: {trecho}", ponto.clausula));
+    for pedaco in ponto.base.split([';', '\n']) {
+        let pedaco = com_o_nome_do_codigo(pedaco.trim());
+        for (citado, resultado) in conferir_citacoes(&pedaco, &ponto.base_diz, acervo) {
+            match resultado {
+                Ok(lei) => {
+                    leis.push(format!("cláusula {}, {citado}: {lei}", ponto.clausula));
                     confirmadas.push(citado);
-                    continue;
                 }
-                format!("a base {citado:?} parece tratar de outra coisa (a lei diz: {trecho})")
+                Err(motivo) => avisos.push(format!(
+                    "cláusula {}: {motivo}; ficou fora do contrato",
+                    ponto.clausula
+                )),
             }
-            Veredito::Inexistente { motivo } => format!("a base {citado:?} não existe ({motivo})"),
-            Veredito::ForaDoCorpus { motivo } | Veredito::ForaDaVigencia { motivo } => {
-                format!("não confirmei a base {citado:?} ({motivo})")
+        }
+    }
+    ponto.base = confirmadas.join("; ");
+    for texto in [&ponto.problema, &ponto.sugestao, &ponto.alternativa] {
+        for item in verificar(texto, acervo).itens {
+            if let Veredito::Inexistente { motivo } = item.veredito {
+                avisos.push(format!(
+                    "cláusula {}: o ponto cita lei que não existe ({motivo})",
+                    ponto.clausula
+                ));
             }
-        };
-        caiu = true;
-        avisos.push(format!(
-            "cláusula {}: {motivo}; ficou fora do contrato",
-            ponto.clausula
+        }
+    }
+}
+
+/// "Lei 10.406/2002 (Código Civil), art. 421" vira "Código Civil, art. 421", que a conferência lê.
+fn com_o_nome_do_codigo(base: &str) -> String {
+    let Some((antes, resto)) = base.split_once('(') else {
+        return base.to_string();
+    };
+    match resto.split_once(')') {
+        Some((nome, depois)) if depois.trim_start().to_lowercase().starts_with(", art") => {
+            let lei = if resolver_alias(nome).is_some() {
+                nome
+            } else {
+                antes.trim_end()
+            };
+            format!("{lei}{depois}")
+        }
+        _ => base.to_string(),
+    }
+}
+
+/// Cada citação do texto, com o trecho da lei ou o motivo de não servir. Uma citação de vários
+/// artigos vale ou cai inteira.
+fn conferir_citacoes(
+    texto: &str,
+    dito: &str,
+    acervo: &Acervo,
+) -> Vec<(String, Result<String, String>)> {
+    if texto.is_empty() {
+        return Vec::new();
+    }
+    let mut itens = verificar(texto, acervo).itens;
+    // "Código Civil, art. 412" traz também a menção solta ao Código, que não diz nada a mais.
+    if itens.iter().any(|i| i.citacao.artigo.is_some()) {
+        itens.retain(|i| i.citacao.artigo.is_some());
+    }
+    itens.sort_by_key(|i| i.citacao.inicio);
+    let grupos: Vec<&[Item]> = itens
+        .chunk_by(|a, b| a.citacao.inicio == b.citacao.inicio)
+        .collect();
+    if grupos.is_empty() {
+        let motivo = format!("não reconheci a base {texto:?}");
+        return vec![(texto.to_string(), Err(motivo))];
+    }
+    let mut lidas = Vec::new();
+    let mut inicio = 0;
+    for (indice, grupo) in grupos.iter().enumerate() {
+        // Cada citação vai até a próxima: o "§ 1º" de "art. 22, § 1º" fica depois do artigo.
+        let fim = grupos
+            .get(indice + 1)
+            .map_or(texto.len(), |g| g[0].citacao.inicio);
+        let citado = texto.get(inicio..fim).unwrap_or(texto);
+        let pontas = [' ', ',', '.'];
+        let citado = citado.trim_matches(pontas);
+        let citado = citado.strip_suffix(" e").unwrap_or(citado);
+        let citado = citado.trim_end_matches(pontas).to_string();
+        inicio = fim;
+        let trechos: Result<Vec<String>, String> = grupo
+            .iter()
+            .map(|item| conferir_item(item, &citado, dito, acervo))
+            .collect();
+        lidas.push((citado, trechos.map(|t| t.join(" | "))));
+    }
+    lidas
+}
+
+fn conferir_item(item: &Item, citado: &str, dito: &str, acervo: &Acervo) -> Result<String, String> {
+    let confirmada = match &item.veredito {
+        Veredito::Confirmada { trecho } => trecho,
+        Veredito::Inexistente { motivo } => {
+            return Err(format!("a base {citado:?} não existe ({motivo})"));
+        }
+        Veredito::ForaDoCorpus { motivo } | Veredito::ForaDaVigencia { motivo } => {
+            return Err(format!("não confirmei a base {citado:?} ({motivo})"));
+        }
+    };
+    let norma = item.citacao.norma.as_deref().unwrap_or_default();
+    let artigo = acervo.texto(item);
+    // Súmula não tem artigo: vale o que a conferência já trouxe.
+    if artigo.is_none() && item.citacao.tipo == zylos_juridico::Tipo::Artigo {
+        return Err(format!(
+            "não confirmei a base {citado:?} (não achei o texto do artigo)"
         ));
     }
-    if caiu {
-        ponto.base = confirmadas.join("; ");
-    }
-    for item in verificar(&ponto.problema, acervo).itens {
-        if let Veredito::Inexistente { motivo } = item.veredito {
-            avisos.push(format!(
-                "cláusula {}: o problema cita lei que não existe ({motivo})",
-                ponto.clausula
+    let parte = artigo.map_or(Parte::Artigo, |a| parte_citada(citado, norma, a));
+    let (trecho, inteiro) = match parte {
+        Parte::Artigo => {
+            let texto = artigo.map_or_else(|| confirmada.clone(), texto_vigente);
+            (texto.clone(), texto)
+        }
+        Parte::Texto { citado, inteiro } => (citado, inteiro),
+        Parte::NaoExiste(parte) => {
+            return Err(format!(
+                "a base {citado:?} não existe (o artigo existe, mas não tem {parte} em vigor)"
             ));
         }
+        Parte::NaoLida => {
+            return Err(format!(
+                "não confirmei a base {citado:?} (não deu para ter certeza dessa parte do artigo; confira na lei)"
+            ));
+        }
+    };
+    let trecho = comeco(&trecho);
+    if diz(&inteiro, dito) {
+        Ok(trecho)
+    } else {
+        Err(format!(
+            "a base {citado:?} parece tratar de outra coisa (a lei diz: {trecho})"
+        ))
+    }
+}
+
+/// O começo do texto da lei, numa linha só.
+fn comeco(lei: &str) -> String {
+    let lei = lei.replace('*', "");
+    let lei = lei.split_whitespace().collect::<Vec<_>>().join(" ");
+    let curto: String = lei.chars().take(220).collect();
+    if curto.len() < lei.len() {
+        format!("{curto}…")
+    } else {
+        curto
     }
 }
 
@@ -191,13 +295,13 @@ fn ajustar_acao(ponto: &mut Ponto) {
 }
 
 /// As mudanças para marcar no Word. Dois pontos no mesmo trecho: só o primeiro muda o texto, o
-/// segundo comenta.
+/// segundo comenta. A cláusula válida fica só no relatório.
 pub fn pedidos(revisao: &Revisao) -> Vec<Pedido> {
     let mut vistos = HashSet::new();
     revisao
         .pontos
         .iter()
-        .filter(|p| !p.trecho.is_empty())
+        .filter(|p| p.tipo != Tipo::Negociar && !p.trecho.is_empty())
         .map(|p| {
             let acao = if vistos.insert(p.trecho.as_str()) {
                 p.acao
@@ -225,6 +329,22 @@ fn comentario(ponto: &Ponto) -> String {
     texto
 }
 
+const NEGOCIAVEIS: &str = "Cláusulas válidas que dá para negociar (não foram marcadas no Word)";
+
+fn escrever_ponto(saida: &mut String, ponto: &Ponto) {
+    saida.push_str(&format!("{}\n", ponto.problema));
+    for (rotulo, texto) in [
+        ("Hoje diz", &ponto.trecho),
+        ("Sugestão", &ponto.sugestao),
+        ("Segunda opção", &ponto.alternativa),
+        ("Base", &ponto.base),
+    ] {
+        if !texto.trim().is_empty() {
+            saida.push_str(&format!("- {rotulo}: {texto}\n"));
+        }
+    }
+}
+
 /// O relatório para uma pessoa ler, em Markdown.
 pub fn relatorio(c: &Conferida) -> String {
     let mut saida = String::new();
@@ -235,23 +355,25 @@ pub fn relatorio(c: &Conferida) -> String {
     if !c.revisao.resumo.is_empty() {
         saida.push_str(&format!("{}\n", c.revisao.resumo));
     }
-    for (indice, ponto) in c.revisao.pontos.iter().enumerate() {
+    let (negociaveis, problemas): (Vec<&Ponto>, Vec<&Ponto>) = c
+        .revisao
+        .pontos
+        .iter()
+        .partition(|p| p.tipo == Tipo::Negociar);
+    for (indice, ponto) in problemas.into_iter().enumerate() {
         saida.push_str(&format!(
             "\n### {}. Cláusula {}: risco {}\n",
             indice + 1,
             ponto.clausula,
             ponto.risco.nome()
         ));
-        saida.push_str(&format!("{}\n", ponto.problema));
-        for (rotulo, texto) in [
-            ("Hoje diz", &ponto.trecho),
-            ("Sugestão", &ponto.sugestao),
-            ("Segunda opção", &ponto.alternativa),
-            ("Base", &ponto.base),
-        ] {
-            if !texto.trim().is_empty() {
-                saida.push_str(&format!("- {rotulo}: {texto}\n"));
-            }
+        escrever_ponto(&mut saida, ponto);
+    }
+    if !negociaveis.is_empty() {
+        saida.push_str(&format!("\n## {NEGOCIAVEIS}\n"));
+        for ponto in negociaveis {
+            saida.push_str(&format!("\n### Cláusula {}\n", ponto.clausula));
+            escrever_ponto(&mut saida, ponto);
         }
     }
     for (titulo, itens) in [
@@ -279,6 +401,7 @@ mod testes {
         Ponto {
             clausula: "1".into(),
             trecho: trecho.into(),
+            tipo: Tipo::Ilegal,
             risco,
             problema: "pesa.".into(),
             base: String::new(),
@@ -340,6 +463,35 @@ mod testes {
     }
 
     #[test]
+    fn a_base_e_conferida_ate_o_paragrafo() {
+        let artigo = "O locador é obrigado a:\n\nX - pagar as despesas extraordinárias de condomínio.\n\n**Parágrafo único.** Por despesas extraordinárias se entendem os gastos fora da manutenção.";
+        let acervo = Acervo::de_memoria(vec![("lei-inquilinato", vec![("22", artigo)])]);
+        let dito = "o locador deve pagar as despesas extraordinárias de condomínio";
+        let casos = [
+            ("Lei 8.245/1991, art. 22, X", "Lei 8.245/1991, art. 22, X"),
+            ("Lei 8.245/1991, art. 22, § 1º", ""),
+            ("Lei 8.245/1991 (Lei do Inquilinato), art. 22, § 1º", ""),
+            (
+                "Lei 8.245/1991, art. 22, § 1º; art. 22, X, da Lei 8.245/1991",
+                "art. 22, X, da Lei 8.245/1991",
+            ),
+            ("Lei do Locador, artigo vinte e dois", ""),
+        ];
+        for (base, esperada) in casos {
+            let mut um = ponto("dez anos", Risco::Alto, Acao::Trocar, "quatro anos");
+            um.base = base.into();
+            um.base_diz = dito.into();
+            let c = conferida(vec![um], Some(&acervo));
+            assert_eq!(c.revisao.pontos[0].base, esperada, "{base}: {:?}", c.avisos);
+            let avisou = c
+                .avisos
+                .iter()
+                .any(|a| a.contains("ficou fora do contrato"));
+            assert_eq!(avisou, base != esperada, "{base}: {:?}", c.avisos);
+        }
+    }
+
+    #[test]
     fn so_fica_a_base_que_existe_e_diz_isso() {
         let artigos: Vec<(String, String)> = (1..=2_046)
             .map(|n| {
@@ -396,6 +548,23 @@ mod testes {
             "{:?}",
             c.avisos
         );
+    }
+
+    #[test]
+    fn clausula_valida_fica_so_no_relatorio() {
+        let mut valida = ponto("vinte por cento", Risco::Alto, Acao::Trocar, "2%");
+        valida.tipo = Tipo::Negociar;
+        let problema = ponto("dez anos", Risco::Baixo, Acao::Trocar, "um ano");
+        let c = conferida(vec![valida, problema], None);
+        let trechos: Vec<_> = pedidos(&c.revisao).into_iter().map(|p| p.trecho).collect();
+        assert_eq!(trechos, ["dez anos"]);
+        let texto = relatorio(&c);
+        let (problemas, negociaveis) = texto.split_once(NEGOCIAVEIS).unwrap();
+        assert!(
+            problemas.contains("### 1. Cláusula 1: risco baixo"),
+            "{texto}"
+        );
+        assert!(negociaveis.contains("Sugestão: 2%"), "{texto}");
     }
 
     #[test]

@@ -168,20 +168,12 @@ impl Ferramenta for ExtrairSite {
         } else {
             Procedencia::ApiOficial
         };
-        let texto: String = format!(
-            "{}\n\n{}",
-            dados
-                .get("titulo")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            dados
-                .get("texto")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-        )
-        .chars()
-        .take(2_000)
-        .collect();
+        let texto = texto_para_modelo(
+            &dados,
+            escolhido.extrator.nome,
+            &escolhido.url_api,
+            da_pagina,
+        );
         Ok(Saida::texto(texto).com_dados(json!({
             "procedencia": procedencia,
             "extrator": escolhido.extrator.nome,
@@ -194,6 +186,49 @@ impl Ferramenta for ExtrairSite {
 fn dono_das_impressoes(ctx: &Contexto) -> DonoDe {
     let dono = json!([ctx.tenant, ctx.dono]).to_string();
     Arc::new(move |_| dono.clone())
+}
+
+/// O que o modelo lê: título, de onde veio, os campos do site, o JSON-LD e o texto (75.15, 75.16).
+fn texto_para_modelo(dados: &Value, extrator: &str, url_api: &str, da_pagina: bool) -> String {
+    let mut linhas: Vec<String> = Vec::new();
+    if let Some(titulo) = dados.get("titulo").and_then(Value::as_str) {
+        if !titulo.is_empty() {
+            linhas.push(titulo.to_string());
+        }
+    }
+    if da_pagina {
+        linhas.push(format!("Fonte: página lida {url_api}"));
+    } else {
+        linhas.push(format!("Fonte: API oficial ({extrator}) {url_api}"));
+    }
+    for (chave, valor) in dados.as_object().into_iter().flatten() {
+        if matches!(chave.as_str(), "titulo" | "texto" | "json_ld") {
+            continue;
+        }
+        match valor {
+            Value::Null => {}
+            Value::String(s) if s.is_empty() => {}
+            Value::String(s) => linhas.push(format!("{chave}: {s}")),
+            outro => linhas.push(format!("{chave}: {outro}")),
+        }
+    }
+    let json_ld = &dados["json_ld"];
+    let vazio = json_ld.is_null() || json_ld.as_array().is_some_and(Vec::is_empty);
+    if !vazio {
+        linhas.push("Dados estruturados (JSON-LD):".to_string());
+        linhas.push(cortar(&json_ld.to_string(), 4_000));
+    }
+    linhas.push(String::new());
+    linhas.push(cortar(dados["texto"].as_str().unwrap_or_default(), 2_000));
+    linhas.join("\n")
+}
+
+/// Os primeiros `limite` caracteres, com a marca de corte se passou.
+fn cortar(s: &str, limite: usize) -> String {
+    match s.char_indices().nth(limite) {
+        Some((fim, _)) => format!("{} [… cortado]", &s[..fim]),
+        None => s.to_string(),
+    }
 }
 
 /// Nome de arquivo `NNN-caminho.md` de uma página.
@@ -365,5 +400,46 @@ impl Ferramenta for Rastrear {
             "arquivos": arquivos,
             "erros": e.erros.len(),
         })))
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn api_oficial_leva_os_campos_ao_modelo() {
+        let dados = json!({
+            "titulo": "serde", "texto": "Serialização", "url": "https://crates.io/crates/serde",
+            "versao": "1.0.0", "downloads": 42, "licenca": null, "dono": ""
+        });
+        let t = texto_para_modelo(&dados, "crates_io", "https://crates.io/api/v1/x", false);
+        assert!(t.starts_with("serde\nFonte: API oficial (crates_io) https://crates.io/api/v1/x\n"));
+        assert!(
+            t.contains("\nversao: 1.0.0\n") && t.contains("\ndownloads: 42\n"),
+            "{t}"
+        );
+        assert!(!t.contains("licenca") && !t.contains("dono"), "{t}");
+        assert!(t.ends_with("\n\nSerialização"), "{t}");
+    }
+
+    #[test]
+    fn pagina_de_produto_mostra_o_preco_do_json_ld() {
+        let dados = json!({
+            "titulo": "T", "texto": "oi", "url": "https://loja.example/p",
+            "json_ld": [{"@type": "Product", "offers": {"price": "19.90"}}]
+        });
+        let t = texto_para_modelo(&dados, "json_ld", "https://loja.example/p", true);
+        assert!(
+            t.contains("Fonte: página lida https://loja.example/p"),
+            "{t}"
+        );
+        assert!(t.contains("19.90") && t.ends_with("\n\noi"), "{t}");
+    }
+
+    #[test]
+    fn corte_conta_caracteres() {
+        assert_eq!(cortar("ação", 4), "ação");
+        assert_eq!(cortar("ação", 3), "açã [… cortado]");
     }
 }

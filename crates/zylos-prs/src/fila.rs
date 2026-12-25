@@ -121,11 +121,11 @@ fn resolver(mut lote: Vec<Pr>, op: Opcoes, bancada: &mut dyn Bancada, s: &mut Sa
                     }
                 }
             }
-            ResultadoTeste::Falharam { testes, .. } if lote.len() > 1 => {
+            ResultadoTeste::Falharam { testes, .. } => {
                 trem_vermelho(lote, testes, op, bancada, s);
                 return;
             }
-            ResultadoTeste::Vermelho { motivo } | ResultadoTeste::Falharam { motivo, .. } => {
+            ResultadoTeste::Vermelho { motivo } => {
                 if lote.len() == 1 {
                     let pr = lote.remove(0);
                     s.culpados.push((pr, motivo));
@@ -173,6 +173,12 @@ fn trem_vermelho(
             return;
         }
         ResultadoTeste::Falharam { motivo, .. } => motivo,
+        // Um PR só (defeito 80): não há o que dividir.
+        ResultadoTeste::Vermelho { motivo } if lote.len() == 1 => motivo,
+        ResultadoTeste::Conflito { arquivos, .. } if lote.len() == 1 => {
+            s.conflitos.extend(lote.pop().map(|pr| (pr, arquivos)));
+            return;
+        }
         // Sem os nomes (ou montagem diferente da primeira vez): volta para a divisão ao meio.
         ResultadoTeste::Vermelho { .. } | ResultadoTeste::Conflito { .. } => {
             let direita = lote.split_off(lote.len() / 2);
@@ -480,6 +486,21 @@ mod tests {
         assert_eq!(s.instaveis, vec!["t_x".to_string()]);
         assert_eq!(s.testes, 2);
         assert_eq!(b.so.len(), 1);
+    }
+
+    /// Defeito 80: com um PR só na fila, o teste instável também ganha a nova tentativa.
+    #[test]
+    fn um_pr_sozinho_tambem_ganha_a_nova_tentativa() {
+        let mut b = falsa(&[], &[]);
+        b.instavel = Some("t_x");
+        let s = processar(&[pr(1)], trem(), &mut b);
+        assert_eq!(numeros(&s.aprovados), vec![1]);
+        assert_eq!(s.instaveis, vec!["t_x".to_string()]);
+        let mut b = falsa(&[], &[]);
+        b.quebra_teste = vec![(1, "t_z")];
+        let s = processar(&[pr(1)], trem(), &mut b);
+        assert!(s.aprovados.is_empty());
+        assert_eq!((s.culpados[0].0.numero, s.testes), (1, 2));
     }
 
     #[test]

@@ -52,7 +52,11 @@ pub const EVIDENCIA_EXECUCAO: &str = "soar_execucao";
 pub const EVIDENCIA_ACAO: &str = "soar_acao";
 
 /// Os playbooks de exemplo (21.7), embutidos no binário.
-pub const MODELOS: [(&str, &str); 3] = [
+pub const MODELOS: [(&str, &str); 4] = [
+    (
+        "soar-alerta-de-saude",
+        include_str!("../../../playbooks/soar/alerta-de-saude.json"),
+    ),
     (
         "soar-ci-falhou",
         include_str!("../../../playbooks/soar/ci-falhou.json"),

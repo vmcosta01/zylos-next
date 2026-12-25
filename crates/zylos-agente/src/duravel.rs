@@ -12,6 +12,7 @@
 //! confirmar. Isso evita mandar o mesmo e-mail duas vezes.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -36,10 +37,28 @@ pub enum ErroBanco {
     /// Já existe uma execução com este id em outro tenant: nada é gravado (F16).
     #[error("a execução {0} é de outro tenant")]
     OutroTenant(String),
+    /// A ficha mudou desde a leitura: outro processo assumiu a execução (72.5).
+    #[error("a execução {0} foi assumida por outro processo")]
+    PerdeuPosse(String),
+}
+
+/// O que o resumo do mês precisa de uma execução gravada.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contadores {
+    pub id: String,
+    pub bot: String,
+    pub conversa: Option<String>,
+    /// RFC 3339.
+    pub criada_em: String,
+    pub tarefa: String,
+    pub custo_usd: f64,
 }
 
 pub struct Banco {
     conn: Mutex<Connection>,
+    /// Há versão antiga com senha no `-wal`, e o último [`Banco::apagar_rastros`] não
+    /// conseguiu (outro programa lia o banco). A próxima gravação tenta de novo.
+    rastros: AtomicBool,
 }
 
 const ESQUEMA: &str = "
@@ -82,7 +101,8 @@ CREATE TABLE IF NOT EXISTS eventos (
 ";
 
 /// Versão do esquema. A 2 (fase F16) põe `tenant` e `dono` em cada execução.
-const VERSAO: i64 = 2;
+/// A 3 (72.5) põe a `ficha` de posse: só quem tem a ficha atual grava.
+const VERSAO: i64 = 3;
 
 /// Leva um banco de qualquer versão anterior até [`VERSAO`]. Bancos antigos ficam com tudo
 /// no tenant `local` e no dono `local:dono`, que é quem usa o modo local sem login.
@@ -108,6 +128,9 @@ fn migrar(c: &Connection) -> Result<(), rusqlite::Error> {
             "ALTER TABLE execucoes ADD COLUMN dono TEXT NOT NULL DEFAULT 'local:dono';",
         )?;
     }
+    if !tem("ficha")? {
+        tx.execute_batch("ALTER TABLE execucoes ADD COLUMN ficha INTEGER NOT NULL DEFAULT 0;")?;
+    }
     tx.execute_batch(&format!(
         "CREATE INDEX IF NOT EXISTS execucoes_tenant ON execucoes(tenant, criada_em);
          PRAGMA user_version = {VERSAO};"
@@ -121,6 +144,24 @@ pub struct Gravada {
     pub eventos: Vec<Value>,
 }
 
+/// Volta ao `synchronous=NORMAL` ao soltar a trava.
+struct ConexaoFirme<'a>(std::sync::MutexGuard<'a, Connection>);
+
+impl std::ops::Deref for ConexaoFirme<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.0
+    }
+}
+
+impl Drop for ConexaoFirme<'_> {
+    fn drop(&mut self) {
+        if let Err(e) = self.0.pragma_update(None, "synchronous", "NORMAL") {
+            tracing::warn!(erro = %e, "o banco segue com synchronous=FULL");
+        }
+    }
+}
+
 impl Banco {
     pub fn abrir(caminho: &Path) -> Result<Banco, ErroBanco> {
         if let Some(p) = caminho.parent() {
@@ -128,12 +169,14 @@ impl Banco {
         }
         let c = Connection::open(caminho)?;
         c.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;",
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
+             PRAGMA secure_delete=ON;",
         )?;
         c.execute_batch(ESQUEMA)?;
         migrar(&c)?;
         Ok(Banco {
             conn: Mutex::new(c),
+            rastros: AtomicBool::new(false),
         })
     }
 
@@ -143,6 +186,7 @@ impl Banco {
         migrar(&c)?;
         Ok(Banco {
             conn: Mutex::new(c),
+            rastros: AtomicBool::new(false),
         })
     }
 
@@ -151,25 +195,44 @@ impl Banco {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// F78.7: trocar a senha na linha não a tira do arquivo: a versão antiga fica no `-wal`
+    /// até ele ser reaproveitado. Leva tudo para o banco e zera o `-wal`; o que sai do banco
+    /// é apagado de fato pelo `secure_delete`.
+    pub fn apagar_rastros(&self) {
+        let feito = self
+            .conn()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                r.get::<_, i64>(0)
+            });
+        let sobrou = !matches!(feito, Ok(0));
+        if sobrou {
+            tracing::warn!("o banco de execuções estava em uso: limpo o -wal na próxima gravação");
+        }
+        self.rastros.store(sobrou, Ordering::Relaxed);
+    }
+
     /// Grava a execução e o checkpoint do passo atual.
     pub fn salvar(&self, e: &Execucao) -> Result<(), ErroBanco> {
-        let limpa = (!e.valores_secretos.is_empty()).then(|| {
-            let mut c = e.clone();
-            crate::valores_secretos::na_execucao(&mut c);
-            c
-        });
-        let segredos = &e.valores_secretos;
-        let e = limpa.as_ref().unwrap_or(e);
+        let trocou = self.gravar(e)?;
+        if trocou || self.rastros.load(Ordering::Relaxed) {
+            self.apagar_rastros();
+        }
+        Ok(())
+    }
+
+    /// `true` quando uma versão já gravada tinha a senha e foi trocada.
+    fn gravar(&self, e: &Execucao) -> Result<bool, ErroBanco> {
+        // O JSON da execução já sai sem o que foi digitado em campo de senha.
         let corpo = serde_json::to_string(e)?;
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
         let mudou = tx.execute(
-            "INSERT INTO execucoes (id, bot, conversa_id, estado, origem_id, origem_passo, corpo_json, criada_em, atualizada_em, tenant, dono)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            "INSERT INTO execucoes (id, bot, conversa_id, estado, origem_id, origem_passo, corpo_json, criada_em, atualizada_em, tenant, dono, ficha)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(id) DO UPDATE SET estado = excluded.estado, corpo_json = excluded.corpo_json,
                atualizada_em = excluded.atualizada_em
-             WHERE execucoes.tenant = excluded.tenant",
+             WHERE execucoes.tenant = excluded.tenant AND execucoes.ficha = excluded.ficha",
             params![
                 e.id,
                 e.bot,
@@ -182,20 +245,78 @@ impl Banco {
                 e.atualizada_em.to_rfc3339(),
                 e.tenant,
                 e.dono,
+                e.ficha,
             ],
         )?;
-        // F16: o id já era de outro tenant (o UPDATE do conflito não casou). Nada de checkpoint
-        // nem de corpo trocado: a transação cai sem commit.
+        // F16/72.5: o UPDATE do conflito não casou. Se o tenant gravado difere, é outro tenant;
+        // se é o mesmo, a ficha mudou e outro processo assumiu a execução.
         if mudou == 0 {
-            return Err(ErroBanco::OutroTenant(e.id.clone()));
+            let gravado: Option<String> = tx
+                .query_row(
+                    "SELECT tenant FROM execucoes WHERE id = ?1",
+                    params![e.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            return Err(match gravado {
+                Some(t) if t != e.tenant => ErroBanco::OutroTenant(e.id.clone()),
+                _ => ErroBanco::PerdeuPosse(e.id.clone()),
+            });
         }
+        // Antes do checkpoint de agora, que pode ficar no lugar de um com a senha.
+        let trocou = esconder_nos_antigos(&tx, &e.id, &e.valores_secretos)?;
         tx.execute(
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
         )?;
-        esconder_nos_antigos(&tx, &e.id, segredos)?;
         tx.commit()?;
-        Ok(())
+        Ok(trocou)
+    }
+
+    /// A conexão com `synchronous=FULL` enquanto a trava está presa (72.2). No WAL o normal
+    /// perde as últimas gravações numa queda de energia: para um checkpoint tudo bem, para o
+    /// registro de um pagamento não.
+    fn conn_firme(&self) -> Result<ConexaoFirme<'_>, rusqlite::Error> {
+        let c = self.conn();
+        c.pragma_update(None, "synchronous", "FULL")?;
+        Ok(ConexaoFirme(c))
+    }
+
+    /// 72.5: assume a execução para continuar. Só um ganha: ela precisa estar num dos
+    /// `estados`, no mesmo ponto e com a ficha que quem chama leu. Devolve a ficha nova, ou
+    /// `None` se outro chegou antes.
+    pub fn assumir(
+        &self,
+        e: &Execucao,
+        estados: &[EstadoExecucao],
+    ) -> Result<Option<i64>, ErroBanco> {
+        let nomes: Vec<String> = estados
+            .iter()
+            .filter_map(|s| match serde_json::to_value(s) {
+                Ok(serde_json::Value::String(s)) => Some(s),
+                _ => None,
+            })
+            .collect();
+        let ficha = self
+            .conn()
+            .query_row(
+                "UPDATE execucoes SET ficha = ficha + 1
+                 WHERE id = ?1 AND tenant = ?2 AND ficha = ?3
+                   AND estado IN (SELECT value FROM json_each(?4))
+                   AND (SELECT COALESCE(MAX(passo), 0) FROM checkpoints
+                        WHERE execucao_id = execucoes.id) = ?5
+                 RETURNING ficha",
+                params![
+                    e.id,
+                    e.tenant,
+                    e.ficha,
+                    serde_json::to_string(&nomes)?,
+                    e.passos.len() as i64,
+                ],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(ficha)
     }
 
     /// Custo de cada execução do tenant criada desde `desde` (id e US$), lido do corpo gravado.
@@ -222,6 +343,33 @@ impl Banco {
             v.push((id, custo));
         }
         Ok(v)
+    }
+
+    /// Os contadores de cada execução do tenant criada desde `desde`, inclusive das que já
+    /// saíram da memória ("Meu mês", F47.7).
+    pub fn contadores_desde(
+        &self,
+        tenant: &str,
+        desde: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<Contadores>, ErroBanco> {
+        let c = self.conn();
+        let mut q = c.prepare(
+            "SELECT id, bot, conversa_id, criada_em, json_extract(corpo_json, '$.tarefa'),
+                    json_extract(corpo_json, '$.gasto.custo_usd')
+             FROM execucoes
+             WHERE tenant = ?1 AND criada_em >= ?2 AND json_valid(corpo_json)",
+        )?;
+        let linhas = q.query_map(params![tenant, desde.to_rfc3339()], |r| {
+            Ok(Contadores {
+                id: r.get(0)?,
+                bot: r.get(1)?,
+                conversa: r.get(2)?,
+                criada_em: r.get(3)?,
+                tarefa: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                custo_usd: r.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+            })
+        })?;
+        Ok(linhas.collect::<Result<_, _>>()?)
     }
 
     /// Já há uma execução gravada com este id (de qualquer tenant)?
@@ -269,18 +417,18 @@ impl Banco {
     ) -> Result<Vec<Gravada>, ErroBanco> {
         let c = self.conn();
         let mut q = c.prepare(
-            "SELECT corpo_json, tenant, dono FROM execucoes WHERE ?1 IS NULL OR tenant = ?1
+            "SELECT corpo_json, tenant, dono, ficha FROM execucoes WHERE ?1 IS NULL OR tenant = ?1
              ORDER BY atualizada_em DESC LIMIT ?2",
         )?;
-        let corpos: Vec<(String, String, String)> = q
+        let corpos: Vec<(String, String, String, i64)> = q
             .query_map(params![tenant, limite as i64], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?
             .collect::<Result<_, _>>()?;
         let mut ev =
             c.prepare("SELECT corpo_json FROM eventos WHERE execucao_id = ?1 ORDER BY seq")?;
         let mut v = Vec::new();
-        for (corpo, tenant, dono) in corpos {
+        for (corpo, tenant, dono, ficha) in corpos {
             let Ok(mut execucao) = serde_json::from_str::<Execucao>(&corpo) else {
                 tracing::warn!("execução gravada ilegível; ignorada");
                 continue;
@@ -288,6 +436,7 @@ impl Banco {
             // As colunas mandam: uma execução gravada antes da v2 não traz os campos no JSON.
             execucao.tenant = tenant;
             execucao.dono = dono;
+            execucao.ficha = ficha;
             let eventos = ev
                 .query_map(params![execucao.id], |r| r.get::<_, String>(0))?
                 .filter_map(|s| s.ok().and_then(|s| serde_json::from_str(&s).ok()))
@@ -310,7 +459,12 @@ impl Banco {
             )
             .optional()?;
         Ok(match corpo {
-            Some(c) => Some(serde_json::from_str(&c)?),
+            Some(c) => {
+                let mut execucao: Execucao = serde_json::from_str(&c)?;
+                // O checkpoint serve para bifurcar: nasce sem posse, a ficha é 0.
+                execucao.ficha = 0;
+                Some(execucao)
+            }
             None => None,
         })
     }
@@ -341,7 +495,7 @@ impl crate::efeitos::LivroEfeitos for Banco {
     ) -> Result<crate::efeitos::Reivindicacao, String> {
         use crate::efeitos::{resultado_de_json, EstadoEfeito, Reivindicacao};
         let agora = chrono::Utc::now().to_rfc3339();
-        let c = self.conn();
+        let c = self.conn_firme().map_err(|x| x.to_string())?;
         let e = |x: rusqlite::Error| x.to_string();
         // Atômico: INSERT que não sobrescreve, ou UPDATE condicionado a `liberado`.
         let inseriu = c
@@ -391,7 +545,8 @@ impl crate::efeitos::LivroEfeitos for Banco {
         r: &Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta>,
     ) -> Result<(), String> {
         let corpo = crate::efeitos::resultado_para_json(r).to_string();
-        self.conn()
+        self.conn_firme()
+            .map_err(|x| x.to_string())?
             .execute(
                 "UPDATE efeitos SET estado = 'concluido', resultado_json = ?2, atualizado_em = ?3 WHERE chave = ?1",
                 params![chave, corpo, chrono::Utc::now().to_rfc3339()],
@@ -401,7 +556,8 @@ impl crate::efeitos::LivroEfeitos for Banco {
     }
 
     fn marcar_desconhecido(&self, chave: &str) -> Result<(), String> {
-        self.conn()
+        self.conn_firme()
+            .map_err(|x| x.to_string())?
             .execute(
                 "UPDATE efeitos SET estado = 'resultado_desconhecido', atualizado_em = ?2
                  WHERE chave = ?1 AND estado <> 'concluido'",
@@ -412,7 +568,8 @@ impl crate::efeitos::LivroEfeitos for Banco {
     }
 
     fn liberar(&self, chave: &str) -> Result<(), String> {
-        self.conn()
+        self.conn_firme()
+            .map_err(|x| x.to_string())?
             .execute(
                 "UPDATE efeitos SET estado = 'liberado', atualizado_em = ?2
                  WHERE chave = ?1 AND estado <> 'concluido'",
@@ -446,7 +603,9 @@ impl crate::efeitos::LivroEfeitos for Banco {
 }
 
 /// F78.7: os checkpoints de antes de o zylos ver que o campo era de senha.
-fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result<(), ErroBanco> {
+/// Devolve se algum foi trocado.
+fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result<bool, ErroBanco> {
+    let mut trocou = false;
     for s in segredos {
         // Como o valor aparece dentro do JSON; se o pedaço não está lá, nem lê a linha.
         let escrito = serde_json::to_string(s)?;
@@ -461,36 +620,63 @@ fn esconder_nos_antigos(c: &Connection, id: &str, segredos: &[String]) -> Result
         for (passo, corpo) in achados {
             let mut antiga: Execucao = serde_json::from_str(&corpo)?;
             antiga.valores_secretos = segredos.to_vec();
-            crate::valores_secretos::na_execucao(&mut antiga);
+            let limpo = serde_json::to_string(&antiga)?;
+            // "12" dentro de "2012" é achado, mas não é a senha.
+            if limpo == corpo {
+                continue;
+            }
+            trocou = true;
             c.execute(
                 "UPDATE checkpoints SET corpo_json = ?3 WHERE execucao_id = ?1 AND passo = ?2",
-                params![id, passo, serde_json::to_string(&antiga)?],
+                params![id, passo, limpo],
             )?;
         }
     }
-    Ok(())
+    Ok(trocou)
 }
 
 /// Grava a execução a cada evento que muda o histórico.
 pub struct Gravador(pub Arc<Banco>);
 
+/// Como o `Gravador`, mas avisa `ao_perder` quando outro processo assume a execução.
+pub struct GravadorComPosse {
+    pub banco: Arc<Banco>,
+    pub ao_perder: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// Grava e devolve `false` se outro processo assumiu a execução.
+async fn gravar(banco: Arc<Banco>, ev: &EventoAgente, e: &Execucao) -> bool {
+    // Texto e início de passo não mudam nada que precise voltar depois.
+    if matches!(
+        ev,
+        EventoAgente::Texto { .. }
+            | EventoAgente::Raciocinio { .. }
+            | EventoAgente::PassoIniciado { .. }
+    ) {
+        return true;
+    }
+    let copia = e.clone();
+    match tokio::task::spawn_blocking(move || banco.salvar(&copia)).await {
+        Ok(Err(err)) => {
+            tracing::warn!(erro = %err, execucao = %e.id, "não gravou o checkpoint");
+            !matches!(err, ErroBanco::PerdeuPosse(_))
+        }
+        _ => true,
+    }
+}
+
 #[async_trait]
 impl Observador for Gravador {
     async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
-        // Texto e início de passo não mudam nada que precise voltar depois.
-        if matches!(
-            ev,
-            EventoAgente::Texto { .. }
-                | EventoAgente::Raciocinio { .. }
-                | EventoAgente::PassoIniciado { .. }
-        ) {
-            return;
-        }
-        let banco = self.0.clone();
-        let copia = e.clone();
-        let r = tokio::task::spawn_blocking(move || banco.salvar(&copia)).await;
-        if let Ok(Err(err)) = r {
-            tracing::warn!(erro = %err, execucao = %e.id, "não gravou o checkpoint");
+        gravar(self.0.clone(), ev, e).await;
+    }
+}
+
+#[async_trait]
+impl Observador for GravadorComPosse {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        if !gravar(self.banco.clone(), ev, e).await {
+            (self.ao_perder)(&e.id);
         }
     }
 }
@@ -508,6 +694,25 @@ pub fn anotar_retomada(e: &mut Execucao) {
     }
 }
 
+/// 72.5: o que fazer com uma execução interrompida, tirado só do diário e do livro de efeitos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rumo {
+    Iniciar,
+    Retomar,
+    Reiniciar,
+    PrecisaCompensar,
+    PrecisaRevisar,
+    Terminal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanoVolta {
+    pub rumo: Rumo,
+    /// Sem horários: a mesma queda dá sempre o mesmo id.
+    pub plano_id: String,
+}
+
 /// O que fazer com uma execução que estava rodando quando o processo caiu.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Retomada {
@@ -519,6 +724,54 @@ pub enum Retomada {
     Repetir(Vec<ChamadaFerramenta>),
     /// Havia chamada com efeito de resultado desconhecido: parou para uma pessoa confirmar.
     Confirmar,
+}
+
+/// 72.5: plano de volta tirado só do diário e do livro de efeitos.
+pub fn plano_de_volta(
+    e: &Execucao,
+    faltam: &[ChamadaFerramenta],
+    situacoes: &[(&'static str, bool)],
+) -> PlanoVolta {
+    // As tentativas de volta e a nota não são avanço: sem isso, cada queda daria um id novo.
+    let passos = e.passos.iter().filter(|p| !de_recuperacao(p)).count();
+    let rumo = if e.estado == EstadoExecucao::Concluida || e.estado == EstadoExecucao::Falhou {
+        Rumo::Terminal
+    } else if passos == 0 && faltam.is_empty() {
+        Rumo::Iniciar
+    } else if faltam.is_empty() {
+        Rumo::Retomar
+    } else if situacoes
+        .iter()
+        .any(|(s, _)| *s == "resultado_desconhecido")
+    {
+        Rumo::PrecisaCompensar
+    } else if situacoes.iter().any(|(_, confirmar)| *confirmar) {
+        Rumo::PrecisaRevisar
+    } else {
+        Rumo::Reiniciar
+    };
+    let nota = Mensagem::usuario(NOTA_RETOMADA);
+    let mensagens = e.mensagens.iter().filter(|m| **m != nota).count();
+    let lista: Vec<serde_json::Value> = faltam
+        .iter()
+        .zip(situacoes.iter())
+        .map(|(c, (s, _))| json!({"id": c.id, "nome": c.nome, "situacao": s}))
+        .collect();
+    let plano_id = crate::governanca::hash_canonico(
+        &json!({"execucao": e.id, "rumo": rumo, "passos": passos, "mensagens": mensagens, "faltam": lista}),
+    );
+    PlanoVolta { rumo, plano_id }
+}
+
+fn de_recuperacao(p: &crate::Passo) -> bool {
+    p.detalhe["recuperacao"] == true
+}
+
+/// 72.5: já tentou este plano de volta? Evita o laço de cair e voltar no mesmo ponto.
+pub fn ja_tentado(e: &Execucao, plano_id: &str) -> bool {
+    e.passos
+        .iter()
+        .any(|p| de_recuperacao(p) && p.detalhe["plano_id"] == plano_id)
 }
 
 /// Chamadas da última resposta do modelo que não têm resultado no histórico.
@@ -621,7 +874,10 @@ pub fn preparar_retomada(
         let nota = "Retomada em modo sobreposição: as mudanças não aplicadas na execução \
                     anterior se perderam (a sobreposição vive só em memória).";
         tracing::warn!(execucao = %e.id, %nota);
-        let i = e.novo_passo(TipoPasso::Coordenacao, json!({"texto": nota}));
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({"texto": nota, "recuperacao": true}),
+        );
         e.fechar_passo(i);
     }
     let faltam = sem_resultado(e);
@@ -629,18 +885,36 @@ pub fn preparar_retomada(
         .iter()
         .map(|c| situacao(e, c, ferramentas, livro))
         .collect();
+    let mut plano = plano_de_volta(e, &faltam, &situacoes);
+    let repetido = ja_tentado(e, &plano.plano_id)
+        && matches!(plano.rumo, Rumo::Iniciar | Rumo::Retomar | Rumo::Reiniciar);
+    if repetido {
+        plano.rumo = Rumo::PrecisaRevisar;
+    }
     let i = e.novo_passo(
         TipoPasso::Aprovacao,
         json!({
             "recuperacao": true,
+            "rumo": plano.rumo,
+            "plano_id": plano.plano_id,
             "sem_resultado": faltam.iter().map(|c| &c.nome).collect::<Vec<_>>(),
-            "efeitos": faltam.iter().zip(&situacoes)
+            "efeitos": faltam
+                .iter()
+                .zip(&situacoes)
                 .filter(|(_, (s, _))| *s != "leitura")
                 .map(|(c, (s, _))| json!({"nome": c.nome, "situacao": s}))
                 .collect::<Vec<_>>(),
         }),
     );
     e.fechar_passo(i);
+    if repetido {
+        e.pendentes = faltam;
+        e.selos_aprovacao = crate::selo_aprovacao::da_execucao(e);
+        e.estado = EstadoExecucao::AguardandoAprovacao;
+        e.erro = Some("recuperacao_repetida: o zylos já tentou continuar deste mesmo ponto e caiu de novo; confirme se ele deve tentar outra vez".into());
+        e.pedido = Some(crate::pedidos::PedidoHumano::novo(crate::pedidos::TipoPedido::Aprovar, "Confirme a retomada", "O zylos já tentou continuar deste mesmo ponto e caiu de novo. Confirme se ele deve tentar outra vez."));
+        return Retomada::Confirmar;
+    }
     if faltam.is_empty() {
         return Retomada::Continuar;
     }
@@ -649,6 +923,7 @@ pub fn preparar_retomada(
             .iter()
             .any(|(s, _)| *s == "resultado_desconhecido");
         e.pendentes = faltam;
+        e.selos_aprovacao = crate::selo_aprovacao::da_execucao(e);
         e.estado = EstadoExecucao::AguardandoAprovacao;
         e.erro = Some(if desconhecido {
             "resultado_desconhecido: o zylos reiniciou no meio de uma chamada com efeito e não \
@@ -878,6 +1153,25 @@ mod tests {
     }
 
     #[test]
+    fn contadores_leem_o_corpo_do_tenant_no_periodo() {
+        let b = Banco::em_memoria().unwrap();
+        for (tenant, custo) in [("t1", Some(1.5)), ("t1", None), ("t2", Some(9.0))] {
+            let mut e = execucao();
+            e.tenant = tenant.into();
+            e.gasto.custo_usd = custo;
+            b.salvar(&e).unwrap();
+        }
+        let agora = chrono::Utc::now();
+        let ontem = agora - chrono::Duration::days(1);
+        let v = b.contadores_desde("t1", ontem).unwrap();
+        assert_eq!(v.len(), 2);
+        assert!(v.iter().all(|c| c.bot == "b" && c.tarefa == "t"));
+        assert_eq!(v.iter().map(|c| c.custo_usd).sum::<f64>(), 1.5);
+        let amanha = agora + chrono::Duration::days(1);
+        assert!(b.contadores_desde("t1", amanha).unwrap().is_empty());
+    }
+
+    #[test]
     fn retomada_nao_repete_efeito() {
         let reg = Registro::com_embutidas();
         // Só leitura sem resultado: repete.
@@ -948,5 +1242,108 @@ mod tests {
         anotar_retomada(&mut e);
         assert_eq!(e.mensagens.last(), Some(&Mensagem::usuario(NOTA_RETOMADA)));
         assert_eq!(e.mensagens.len(), 2);
+    }
+
+    #[test]
+    fn so_um_assume_a_execucao() {
+        let d = tempfile::tempdir().unwrap();
+        let caminho = d.path().join("execucoes.db");
+        let b1 = Banco::abrir(&caminho).unwrap();
+        let b2 = Banco::abrir(&caminho).unwrap();
+        let mut e = execucao();
+        e.estado = EstadoExecucao::Rodando;
+        b1.salvar(&e).unwrap();
+        let lidas = b1.carregar(10).unwrap();
+        assert_eq!(lidas.len(), 1);
+        let e1 = lidas[0].execucao.clone();
+        let e2 = lidas[0].execucao.clone();
+        assert_eq!(
+            b1.assumir(&e1, &[EstadoExecucao::Rodando]).unwrap(),
+            Some(1)
+        );
+        assert_eq!(b2.assumir(&e2, &[EstadoExecucao::Rodando]).unwrap(), None);
+        let mut perdedora = e2.clone();
+        perdedora.resposta = Some("do perdedor".into());
+        assert!(matches!(
+            b2.salvar(&perdedora),
+            Err(ErroBanco::PerdeuPosse(_))
+        ));
+        let gravada = b1.carregar(10).unwrap();
+        assert_eq!(gravada.len(), 1);
+        assert_eq!(gravada[0].execucao.resposta, None);
+        let mut vencedora = e1.clone();
+        vencedora.ficha = 1;
+        b1.salvar(&vencedora).unwrap();
+        let b3 = Banco::abrir(&caminho).unwrap();
+        let relida = b3.carregar(10).unwrap();
+        assert_eq!(relida.len(), 1);
+        assert_eq!(relida[0].execucao.ficha, 1);
+    }
+
+    #[test]
+    fn assumir_exige_estado_e_ponto() {
+        let b = Banco::em_memoria().unwrap();
+        let mut e = execucao();
+        e.estado = EstadoExecucao::Rodando;
+        b.salvar(&e).unwrap();
+        let lida = b.carregar(10).unwrap();
+        assert_eq!(lida.len(), 1);
+        let e1 = lida[0].execucao.clone();
+        assert_eq!(b.assumir(&e1, &[EstadoExecucao::Pendente]).unwrap(), None);
+        let mut outra = e1.clone();
+        outra.novo_passo(TipoPasso::Aprovacao, serde_json::json!({}));
+        b.salvar(&outra).unwrap();
+        assert_eq!(b.assumir(&e1, &[EstadoExecucao::Rodando]).unwrap(), None);
+    }
+
+    #[test]
+    fn outro_tenant_nao_assume() {
+        let b = Banco::em_memoria().unwrap();
+        let mut e = execucao();
+        e.estado = EstadoExecucao::Rodando;
+        b.salvar(&e).unwrap();
+        let lida = b.carregar(10).unwrap();
+        assert_eq!(lida.len(), 1);
+        let mut copia = lida[0].execucao.clone();
+        copia.tenant = "acme".into();
+        assert_eq!(b.assumir(&copia, &[EstadoExecucao::Rodando]).unwrap(), None);
+    }
+
+    #[test]
+    fn mesma_queda_duas_vezes_da_o_mesmo_plano() {
+        let mut e = execucao();
+        e.estado = EstadoExecucao::Rodando;
+        let faltam = vec![chamada("c1", "ler")];
+        let situacoes = vec![("leitura", false)];
+        let primeiro = plano_de_volta(&e, &faltam, &situacoes);
+        let segundo = plano_de_volta(&e, &faltam, &situacoes);
+        assert_eq!(primeiro.plano_id, segundo.plano_id);
+        assert_eq!(primeiro.rumo, segundo.rumo);
+        let faltam_nova = vec![chamada("c1", "ler"), chamada("c2", "ler")];
+        let situacoes_nova = vec![("leitura", false), ("leitura", false)];
+        let outro = plano_de_volta(&e, &faltam_nova, &situacoes_nova);
+        assert_ne!(outro.plano_id, primeiro.plano_id);
+    }
+
+    #[test]
+    fn segunda_queda_no_mesmo_ponto_pergunta_a_pessoa() {
+        for modo in [
+            zylos_pensar::bots::ModoEspaco::default(),
+            zylos_pensar::bots::ModoEspaco::Sobreposicao,
+        ] {
+            let mut e = execucao();
+            e.espaco_modo = modo;
+            e.estado = EstadoExecucao::Rodando;
+            let r = Registro::novo();
+            assert!(matches!(
+                preparar_retomada(&mut e, &r, None),
+                Retomada::Continuar
+            ));
+            assert!(
+                matches!(preparar_retomada(&mut e, &r, None), Retomada::Confirmar),
+                "{modo:?}"
+            );
+            assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+        }
     }
 }

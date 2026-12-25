@@ -572,9 +572,9 @@ impl Zylos {
         // Pendência já perguntada (a mesma pausa não vira duas perguntas).
         let mut perguntada: Option<usize> = None;
         loop {
-            let e = match entrada.execucao.lock() {
-                Ok(e) => e.clone(),
-                Err(_) => return Err(ErroMcp::interno("execução indisponível")),
+            let e = match entrada.mostrar() {
+                Some(e) => e,
+                None => return Err(ErroMcp::interno("execução indisponível")),
             };
             if e.estado.terminou() {
                 let custo = e.gasto.custo_usd;
@@ -605,7 +605,7 @@ impl Zylos {
             if ultimo != Some(e.estado) {
                 ultimo = Some(e.estado);
                 let msg = match e.estado {
-                    EstadoExecucao::AguardandoAprovacao => format!(
+                    EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => format!(
                         "a execução {id} espera aprovação no zylos{}",
                         self.st
                             .seguranca
@@ -678,6 +678,11 @@ impl Zylos {
     ) -> Option<Decisao> {
         let quem = Some(self.quem.dono.clone());
         let motivo = Some(format!("respondido em {cliente}"));
+        // Declaração da pessoa (de quem é o site, por exemplo) vale como aprovação: só responde
+        // por aqui o cliente que pode aprovar.
+        if e.declaracao.is_some() && !self.aprova_pelo_cliente() {
+            return None;
+        }
         if e.estado == EstadoExecucao::AguardandoResposta {
             let pergunta = e
                 .pendentes
@@ -710,6 +715,7 @@ impl Zylos {
                 quem,
                 resposta: Some(resposta),
                 valor_usd: None,
+                pedido: None,
             });
         }
         // Aprovar pelo cliente segue a mesma regra das ferramentas diretas.
@@ -737,6 +743,7 @@ impl Zylos {
             quem,
             resposta: None,
             valor_usd: None,
+            pedido: None,
         })
     }
 
@@ -882,6 +889,7 @@ impl Zylos {
                     decisao: d,
                     injecao_suspeita: false,
                     aprovacao: None,
+                    detalhe: None,
                 };
                 let _ = g.depois(&chamada, &feito, &cg).await;
                 return Ok(Resultado::falha(format!("bloqueado pelo egress: {motivo}")));
@@ -907,6 +915,7 @@ impl Zylos {
                 decisao: d,
                 injecao_suspeita: false,
                 aprovacao: None,
+                detalhe: None,
             };
             if let Some(Err(e)) = g.depois(&chamada, &feito, &cg).await {
                 tracing::warn!(erro = %e, ferramenta = nome, "evidência da chamada MCP não gravada");
@@ -1079,7 +1088,7 @@ impl Zylos {
     fn ler_rastro(&self, id: &str) -> Result<Vec<ConteudoRecurso>, ErroMcp> {
         let uri = format!("zylos://execucoes/{id}/rastro");
         let e = crate::execucoes_api::visivel(&self.st, &self.quem, id)
-            .and_then(|x| x.execucao.lock().ok().map(|g| g.clone()))
+            .and_then(|x| x.mostrar())
             .ok_or_else(|| ErroMcp::recurso_inexistente(&uri))?;
         let v = json!({
             "execucao_id": e.id,
@@ -1297,7 +1306,7 @@ impl Backend for Zylos {
             .st
             .execucoes
             .iter()
-            .filter_map(|e| e.value().execucao.lock().ok().map(|g| g.clone()))
+            .filter_map(|e| e.value().mostrar())
             .filter(|e| self.quem.pode_ver(&e.tenant))
             .collect();
         execucoes.sort_by_key(|a| std::cmp::Reverse(a.atualizada_em));

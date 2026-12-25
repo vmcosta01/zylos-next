@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::diff::{rodar, Conjunto, Mismatch};
-use crate::forca::{Livro, Status};
+use crate::forca::{Evidencia, Livro, NivelProva, Status};
 use crate::porte::{Porte, Violacao};
 use crate::record::Recording;
 use crate::rules::KnownDiff;
@@ -61,6 +61,8 @@ pub struct GateResult {
     pub checks: Vec<Check>,
     pub mismatches: Vec<Mismatch>,
     pub violacoes: Vec<Violacao>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub livro: Option<Livro>,
 }
 
 impl GateResult {
@@ -138,6 +140,7 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
             checks,
             mismatches: Vec::new(),
             violacoes: Vec::new(),
+            livro: None,
         };
     }
 
@@ -157,6 +160,7 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
             .collect::<std::collections::BTreeSet<_>>()
             .len()
     };
+    let inicio_da_rodada = checks.len();
     let (g, f) = (conta(Conjunto::Gravado, None), conta(Conjunto::Fuzz, None));
     checks.push(check(
         "casos_gravados",
@@ -202,7 +206,19 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
         leituras == 0,
         format!("{leituras} leituras da gravação"),
     ));
-    if let Some(livro) = &opts.livro {
+    let mut livro = opts.livro.clone();
+    if let Some(livro) = &mut livro {
+        for c in &checks[inicio_da_rodada..] {
+            livro.exigir(&c.nome, NivelProva::Teste);
+            if let Some(comportamento) = livro.comportamentos.get_mut(&c.nome) {
+                comportamento.evidencias.push(Evidencia {
+                    nivel: NivelProva::Teste,
+                    favoravel: c.passou,
+                    fonte: c.detalhe.clone(),
+                    porte: None,
+                });
+            }
+        }
         let pendentes = livro.pendentes().len();
         let mut motivos: Vec<String> = livro
             .comportamentos
@@ -231,5 +247,6 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
         checks,
         mismatches: rodada.mismatches,
         violacoes: rodada.violacoes,
+        livro,
     }
 }

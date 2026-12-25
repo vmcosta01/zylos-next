@@ -156,3 +156,70 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/documentos/colecoes/<colecao>/busca
 - Plano: [PLANO-100 §F22](../docs/PLANO-100.md#f22-memória-semântica-local-de-verdade-5-a-6-dias) · Status: [TRACKRECORD §F22](../docs/TRACKRECORD.md#f22--memória-semântica-local-onnx)
 - POP: [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md)
 - Desktop (pasta solta como coleção ainda pendente, 19.B7): [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)
+
+## Complemento de 2026-12-25: busca semântica (RAG): modelos, índice, pedaços
+
+### Como usar (passo a passo simples)
+
+1. Baixe os modelos locais com `zylos-cli modelos baixar`.
+2. Confira o que está instalado com `zylos-cli modelos estado`.
+3. Se o estado disser que o modelo não está instalado, baixe de novo e reinicie o gateway.
+4. Para testar uma busca, use `POST /api/v1/documentos/colecoes/<colecao>/buscar` com `{"consulta": "...", "limite": 5}` numa coleção já existente.
+5. Se a busca ficar lenta, desligue o reordenador ou use o modelo leve. `ZYLOS_REORDENADOR` e `ZYLOS_MODELO_EMBEDDINGS` são lidos ao iniciar o gateway: defina-os antes de subir o gateway.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli modelos baixar` | Baixa o modelo de `ZYLOS_MODELO_EMBEDDINGS` e o reordenador, conferindo o SHA-256; o gateway passa a usá-lo na próxima subida |
+| `zylos-cli modelos estado` | Mostra se o modelo local está instalado e qual embedder o gateway vai usar |
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `ZYLOS_MODELOS_DIR` | `~/.zylos/modelos` | Pasta dos modelos |
+| `ZYLOS_MODELO_EMBEDDINGS` | `e5-large` | `e5-small` para o modelo leve |
+| `ZYLOS_REORDENADOR` | ligado se o modelo estiver presente | `nenhum` desliga o reordenador |
+| `ZYLOS_RAG_PESOS_U8` | desligado | `1` converte os pesos u8 para i8 na carga |
+| `ZYLOS_EXIGIR_MODELO` | desligado | `1` faz os testes falharem sem modelo |
+| `ZYLOS_ATUALIZAR_DOCS` | desligado | `1` reescreve `evals/rag/RESULTADO.md` |
+| `ZYLOS_CONFERIR_CACHE_MODELOS` | desligado | Liga a conferência do cache de modelos |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `zylos-cli modelos estado` diz "não instalado" | Sem modelo; caiu para hashing | `zylos-cli modelos baixar` e reiniciar o gateway |
+| Modelo "não carrega" após cópia manual | SHA-256 diferente | Apagar a pasta do modelo e baixar de novo |
+| Primeira busca depois de trocar o modelo demora | Reindexação automática da coleção | Esperado; aguarde |
+| Busca lenta | Reordenador em CPU fraca | `ZYLOS_REORDENADOR=nenhum` ou `ZYLOS_MODELO_EMBEDDINGS=e5-small` (defina antes de subir o gateway) |
+| Cache volta como esqueleto | Pasta e nomes existem, arquivos vazios ou truncados | Apagar os arquivos ruins e baixar de novo |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O e5-large int8 no `tract` levou 1970 s no primeiro documento da avaliação (47 pedaços) num runner AMD EPYC 7763 (Zen 3, só AVX2), contra 33 s num EPYC 9V74 com AVX-512.
+- O cache de modelos confere só o tamanho dos arquivos; o SHA-256 é conferido ao carregar.
+- O reordenador `jina-reranker-v2-base-multilingual` é CC-BY-NC-4.0 (uso não comercial).
+- Pedaços de 800 caracteres com 120 de sobreposição, por título, parágrafo e página.
+- A avaliação de 200 perguntas falha abaixo de 85% no top 5.
+- O código não oferece um comando para isso: ligar o multimodal.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 22.1 | Embeddings ONNX locais: `tract` + tokenizers, e5-large (padrão) e e5-small, SHA-256 conferido | `crates/zylos-rag/src/embeddings_onnx.rs` |
+| 22.2 | Índice vetorial `sqlite-vec` (`vec0`, cosseno, por coleção) dentro do SQLite do índice | `crates/zylos-rag/src/indice.rs` |
+| 22.3 | Busca híbrida FTS5/BM25 com raízes (Snowball PT) + vetor, RRF ponderado (0,7/1, k=10) e reordenador jina-v2 nos 20 primeiros | `crates/zylos-rag/src/indice.rs` |
+| 22.4 | Fatiamento melhor: pedaços de 800/120 por título, parágrafo e página | `crates/zylos-rag/src/indice.rs` |
+| 22.5 | Memória do agente usa o mesmo motor | `crates/zylos-ferramentas/src/memoria.rs` |
+| 22.6 | Conjunto de avaliação de 200 perguntas | `evals/rag/` |
+| 22.7 | Citações no chat | `crates/zylos-ferramentas/src/documentos.rs` |
+| 22.8 | Reindexação incremental: hash por pedaço | `crates/zylos-rag/src/indice.rs` |
+| 22.9 | Modelo local rápido em CPU sem AVX-512 | `crates/zylos-rag/examples/perfil_modelo.rs` |
+| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção | `zylos-rag/src/multimodal.rs` |
+| F39.65 | Menos falha intermitente na instalação/local do RAG local (ONNX) | `crates/zylos-rag/src/cache_modelos.rs` |
+| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | `crates/zylos-rag/src/formatos.rs` |
+| 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | `crates/zylos-ferramentas/src/dados.rs` |
+| 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | `crates/zylos-rag/src/indice.rs` |
+| 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | `crates/zylos-rag/src/indice.rs` |
+| 66.6 | Busca por texto no acervo e referência auditável. Índice SQLite FTS5 por artigo… | `crates/zylos-juridico/src/indice.rs` |
+| 78.11 | Busca nos documentos com mais de uma forma da pergunta em crates/zylos-rag: vari… | `crates/zylos-rag/src/indice.rs` |

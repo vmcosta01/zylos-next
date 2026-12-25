@@ -30,6 +30,7 @@ mod diagrama;
 pub mod diff;
 pub mod em_voo;
 pub mod embutidas;
+mod fora_do_laco;
 pub mod fundo;
 pub mod furtivo;
 pub mod gh;
@@ -39,6 +40,7 @@ pub mod idempotencia;
 pub mod lsp;
 pub mod orcamento_imagem;
 pub mod orquestradores;
+pub mod pastas_protegidas;
 #[cfg(feature = "codigo")]
 pub mod plugins_wasm;
 pub mod procedencia;
@@ -244,6 +246,57 @@ pub struct Perfil {
     /// recebe a chamada ou o poder dela muda. `None` fora de servidor MCP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impressao_config: Option<String>,
+    /// O que só a pessoa pode declarar antes de a chamada rodar (ver [`DeclaracaoPessoa`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaracao: Option<DeclaracaoPessoa>,
+    /// `dados.evidencia` do resultado vai inteiro para o livro de evidências, junto dos
+    /// hashes da chamada. Só para ferramenta do zylos: o texto fica guardado para sempre.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub evidencia: bool,
+}
+
+/// Uma pergunta que o laço do agente faz à pessoa depois da aprovação e antes de rodar a
+/// chamada. O modelo não responde por ela: a resposta não é argumento, chega à ferramenta em
+/// [`Contexto::declaracao`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaracaoPessoa {
+    /// `{campo}` vira o valor desse argumento da chamada.
+    pub pergunta: String,
+    /// (valor entregue à ferramenta, texto do botão).
+    pub opcoes: Vec<(String, String)>,
+    /// O botão de quem não declara; a chamada não roda.
+    pub recusa: String,
+}
+
+impl DeclaracaoPessoa {
+    pub fn pergunta_de(&self, argumentos: &Value) -> String {
+        let mut t = self.pergunta.clone();
+        for (k, v) in argumentos.as_object().into_iter().flatten() {
+            if let Some(v) = v.as_str() {
+                t = t.replace(&format!("{{{k}}}"), v);
+            }
+        }
+        t
+    }
+
+    pub fn rotulos(&self) -> Vec<String> {
+        let mut r: Vec<String> = self.opcoes.iter().map(|(_, r)| r.clone()).collect();
+        r.push(self.recusa.clone());
+        r
+    }
+
+    /// O valor da opção escolhida, pelo texto do botão ou pelo número dela. Qualquer outra
+    /// resposta não declara nada.
+    pub fn valor(&self, resposta: &str) -> Option<&str> {
+        let r = resposta.trim();
+        self.opcoes
+            .iter()
+            .enumerate()
+            .find(|(i, (_, rotulo))| {
+                rotulo.to_lowercase() == r.to_lowercase() || (i + 1).to_string() == r
+            })
+            .map(|(_, (valor, _))| valor.as_str())
+    }
 }
 
 fn capacidades_vazias(c: &Capacidades) -> bool {
@@ -252,6 +305,24 @@ fn capacidades_vazias(c: &Capacidades) -> bool {
 
 fn verdadeiro() -> bool {
     true
+}
+
+/// O que o código de um projeto recebe do ambiente quando roda fora do sandbox (testes, prévia,
+/// servidor de linguagem): o básico do sistema e o que o Rust e o Python usam para
+/// compilar e testar. As chaves do zylos ficam de fora (defeito 121).
+pub(crate) fn ambiente_de_projeto(c: &mut tokio::process::Command) {
+    let manter = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_",
+        "CARGO_PROFILE_",
+        "CARGO_INCREMENTAL",
+        "RUSTFLAGS",
+        "RUSTC",
+        "RUSTUP_TOOLCHAIN",
+        "VIRTUAL_ENV",
+        "PYTHON",
+    ];
+    zylos_acp::limpar_ambiente(c, &manter.map(String::from));
 }
 
 /// O grupo de um nome de ferramenta: até o primeiro ponto (`git` em `git.status`).
@@ -279,6 +350,8 @@ impl Perfil {
             custo_por_chamada_usd: None,
             idempotente: false,
             aprovacao_obrigatoria: false,
+            declaracao: None,
+            evidencia: false,
             capacidades: Capacidades::default(),
             impressao_config: None,
         }
@@ -340,6 +413,17 @@ impl Perfil {
     }
 
     /// Marca a aprovação como obrigatória: `[aprovacao] nunca` do bot é ignorado.
+    pub fn com_declaracao(mut self, d: DeclaracaoPessoa) -> Self {
+        self.declaracao = Some(d);
+        self
+    }
+
+    /// Ver [`Perfil::evidencia`].
+    pub fn com_evidencia(mut self) -> Self {
+        self.evidencia = true;
+        self
+    }
+
     pub fn com_aprovacao_obrigatoria(mut self, obriga: bool) -> Self {
         self.aprovacao_obrigatoria = obriga;
         self
@@ -451,6 +535,9 @@ pub struct Contexto {
     /// Armazém virtual de arquivos. Quando presente, as ferramentas `arquivos.*` usam
     /// esta camada em vez de tocar o disco direto. `None` = disco direto (padrão).
     pub armazem: Option<std::sync::Arc<dyn armazem::Armazem>>,
+    /// O que a pessoa declarou para esta chamada ([`Perfil::declaracao`]). Só o laço do
+    /// agente preenche; `None` = ninguém declarou.
+    pub declaracao: Option<String>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -1218,6 +1305,20 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn o_codigo_do_projeto_nao_recebe_o_resto_do_ambiente() {
+        // O próprio cargo põe `CARGO_PKG_NAME` no ambiente do teste.
+        let mut c = tokio::process::Command::new("true");
+        ambiente_de_projeto(&mut c);
+        let nomes: Vec<_> = c
+            .as_std()
+            .get_envs()
+            .map(|(n, _)| n.to_string_lossy().to_ascii_uppercase())
+            .collect();
+        assert!(nomes.iter().any(|n| n == "PATH"));
+        assert!(!nomes.iter().any(|n| n == "CARGO_PKG_NAME"), "{nomes:?}");
+    }
 
     #[test]
     fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
