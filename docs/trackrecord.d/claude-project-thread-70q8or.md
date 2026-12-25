@@ -2,6 +2,8 @@
 
 - ✅ 7 extensões abertas lidas no código e regras atuais do Chrome e do Edge conferidas na documentação; teste em Chromium 159 com extensão descartável.
 - ✅ Proposta escrita por Opus 5.6 e revisada por Fable 5.2 via GhostCLI, a partir de uma versão resumida; critérios, travas e prazos corrigidos.
+- ✅ Texto final do plano revisado por Fable 5.2 via GhostCLI: somas conferidas; dois aceites completados (87.3 e 87.5); os demais apontamentos já estavam nas regras da fase ou não eram defeito.
+- 32.14 (cookies importados) segue no plano ao lado da F87, com a pessoa escolhendo os sites (decisão do Victor em 2026-12-25).
 - Aprovada pelo Victor em 2026-12-25 (9 itens, as duas etapas e a exceção do JavaScript). Plano em `docs/PLANO-100.md` (F87).
 
 **Para a fila de merge:** no título do TRACKRECORD, F13 a F87; no resumo e no total, mais 9 tarefas não começadas. Na regra 7, "Tudo em Rust", acrescentar à exceção (b): "e a que o navegador exige para iniciar a extensão da F87: até 150 linhas escritas à mão, mais o arquivo de ligação gerado". Na tabela de fases, depois da F86:
