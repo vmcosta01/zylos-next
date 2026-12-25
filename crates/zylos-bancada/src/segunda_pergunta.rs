@@ -135,12 +135,16 @@ pub struct Passo {
 }
 
 /// Constrói o histórico da primeira pergunta de uma conversa.
+///
+/// A semente vem na primeira linha: assim duas conversas diferentes não têm
+/// começo em comum e o servidor não reaproveita nada de uma na outra
+/// (medição de 25/12: com a semente no fim, o cenário C parecia barato).
 fn primeira(contexto_tokens: usize, semente: &str) -> Vec<Mensagem> {
     vec![
         Mensagem::sistema(&format!(
-            "{}\n\nConversa {}",
-            contexto_de_agente(contexto_tokens),
-            semente
+            "Conversa {}\n\n{}",
+            semente,
+            contexto_de_agente(contexto_tokens)
         )),
         Mensagem::usuario("Resuma em duas frases o que a ferramenta_001 faz."),
     ]
@@ -810,6 +814,20 @@ mod testes {
         assert_eq!(Cenario::de_texto("C"), Some(Cenario::C));
         assert_eq!(Cenario::de_texto("D-salvar"), Some(Cenario::DSalvar));
         assert_eq!(Cenario::de_texto("D-restaurar"), Some(Cenario::DRestaurar));
+    }
+
+    #[test]
+    fn conversas_diferentes_divergem_ja_na_primeira_linha() {
+        let x = primeira(1000, "X");
+        let y = primeira(1000, "Y");
+        let linha = |m: &[Mensagem]| serde_json::to_string(&m[0]).unwrap_or_default();
+        let (lx, ly) = (linha(&x), linha(&y));
+        let comum = lx
+            .bytes()
+            .zip(ly.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        assert!(comum < 64, "prefixo comum de {comum} bytes");
     }
 
     #[test]
