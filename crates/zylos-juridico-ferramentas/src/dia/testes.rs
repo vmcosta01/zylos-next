@@ -384,4 +384,7 @@ async fn publicacao_antiga_so_entra_com_prazo_pela_frente() {
     let p = dia.painel(agora(), Some(&config())).unwrap();
     assert_eq!(p.sugeridos.len(), 1);
     assert!(p.chegou.is_empty());
+    let c = config();
+    let oab = format!("{} {}", c.uf, c.oab);
+    assert_eq!(p.sugeridos[0].item.oab.as_deref(), Some(oab.as_str()));
 }

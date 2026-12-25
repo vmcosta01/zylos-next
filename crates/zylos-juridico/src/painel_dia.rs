@@ -45,6 +45,9 @@ pub struct Item {
     pub concluido_em: Option<DateTime<Utc>>,
     pub tem_certidao: bool,
     pub pode_certidao: bool,
+    /// A inscrição da consulta que trouxe a publicação; `None` no PJe.
+    #[serde(default)]
+    pub oab: Option<String>,
     /// O começo do texto publicado, para a pessoa ler antes de conferir.
     #[serde(default)]
     pub teor: Option<String>,

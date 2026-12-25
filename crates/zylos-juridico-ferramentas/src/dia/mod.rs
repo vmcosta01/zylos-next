@@ -68,6 +68,9 @@ pub struct Registro {
     pub visto: bool,
     pub conferido: Option<Conferido>,
     pub concluido_em: Option<DateTime<Utc>>,
+    /// A OAB da consulta que trouxe a publicação, como "ES 12345".
+    #[serde(default)]
+    pub oab: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +154,13 @@ impl Config {
     }
 }
 
+impl Config {
+    /// "ES 12345", para dizer de qual inscrição veio cada publicação.
+    fn rotulo(&self) -> String {
+        format!("{} {}", self.uf, self.oab)
+    }
+}
+
 impl FontesGuardadas {
     /// O que se sabe do DJEN para esta OAB; se a última consulta foi de outra, nada.
     fn da_oab(self, c: &Config) -> Self {
@@ -229,7 +239,7 @@ impl Dia {
         let calendario = self.calendario();
         guarda::mudar(&self.pasta, |dados| {
             let agora = Utc::now();
-            entrada::incorporar_djen(dados, &comunicacoes, agora, hoje, &calendario);
+            entrada::incorporar_djen(dados, &comunicacoes, &c.rotulo(), agora, hoje, &calendario);
             dados.fontes = FontesGuardadas {
                 djen_config: Some(c.clone()),
                 djen_ultima_boa: Some(agora),
@@ -329,6 +339,7 @@ impl Dia {
             concluido_em: r.concluido_em,
             tem_certidao,
             pode_certidao: r.hash.is_some(),
+            oab: r.oab.clone(),
             teor: r
                 .texto
                 .as_deref()

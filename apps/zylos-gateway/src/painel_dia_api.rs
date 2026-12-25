@@ -187,12 +187,21 @@ async fn agir(
     Ok(feito_ou_404(feito))
 }
 
+/// A certidão já guardada. A alterada no disco é conflito: tentar de novo não resolve.
+async fn certidao_guardada(dia: &Dia, id: &str) -> Result<Option<std::path::PathBuf>, Response> {
+    let (dia, id) = (dia.clone(), id.to_string());
+    no_disco(move || Ok(dia.certidao(&id)))
+        .await?
+        .map_err(|e| erro(StatusCode::CONFLICT, format!("{e:#}")))
+}
+
 async fn guardar_certidao(
     quem: Identidade,
     Extension(base): Extension<Base>,
     Path(id): Path<String>,
 ) -> Result<Response, Response> {
     let dia = dia_de(&quem, &base)?;
+    certidao_guardada(&dia, &id).await?;
     let api = Api::oficial().map_err(falha)?;
     match dia.guardar_certidao(&api, &id).await {
         Ok(Some(c)) => Ok(Json(c).into_response()),
@@ -207,7 +216,8 @@ async fn baixar_certidao(
     Path(id): Path<String>,
 ) -> Result<Response, Response> {
     let dia = dia_de(&quem, &base)?;
-    let pdf = no_disco(move || Ok(dia.certidao(&id)?.map(std::fs::read).transpose()?)).await?;
+    let caminho = certidao_guardada(&dia, &id).await?;
+    let pdf = no_disco(move || Ok(caminho.map(std::fs::read).transpose()?)).await?;
     let pdf = pdf.ok_or_else(|| feito_ou_404(false))?;
     let cabecalhos = [
         (header::CONTENT_TYPE, "application/pdf"),

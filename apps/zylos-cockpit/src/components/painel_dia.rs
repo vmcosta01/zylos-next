@@ -70,6 +70,8 @@ struct Item {
     conferido: Option<Conferido>,
     tem_certidao: bool,
     pode_certidao: bool,
+    #[serde(default)]
+    oab: Option<String>,
     teor: Option<String>,
 }
 
@@ -424,6 +426,11 @@ fn topo(urgencia: Urgencia, motivo: String) -> impl IntoView {
     }
 }
 
+/// O gateway grava "origem:nome" ("local:dono"); a pessoa só precisa do nome.
+fn pessoa(por: &str) -> &str {
+    por.rsplit_once(':').map_or(por, |(_, nome)| nome)
+}
+
 fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
     let item = l.item;
     let origem = match item.origem.as_str() {
@@ -434,6 +441,10 @@ fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
         item.tribunal.clone(),
         item.orgao.clone(),
         origem.to_string(),
+        item.oab
+            .as_ref()
+            .map(|o| format!("OAB {o}"))
+            .unwrap_or_default(),
     ]
     .into_iter()
     .filter(|t| !t.is_empty())
@@ -445,7 +456,7 @@ fn linha(l: Linha, bloco: Bloco, tela: Tela) -> impl IntoView {
             "Prazo de {data}, conferido por {por} em {em}",
             "Deadline {data}, checked by {por} on {em}",
             data = dia(&c.vencimento),
-            por = c.por,
+            por = pessoa(&c.por),
             em = dia_e_hora(&c.em)
         )
     });

@@ -20,6 +20,7 @@ const TEXTO_MAX: usize = 200_000;
 pub(super) fn incorporar_djen(
     dados: &mut Dados,
     comunicacoes: &[Comunicacao],
+    oab: &str,
     agora: DateTime<Utc>,
     hoje: NaiveDate,
     calendario: &Calendario,
@@ -68,6 +69,7 @@ pub(super) fn incorporar_djen(
             .map(|t| t.chars().take(TEXTO_MAX).collect::<String>());
         if let Some(registro) = dados.registros.iter_mut().find(|r| r.id == id) {
             registro.cancelada = registro.cancelada || c.cancelada();
+            registro.oab = Some(oab.to_string());
         } else {
             let registro = Registro {
                 id,
@@ -88,6 +90,7 @@ pub(super) fn incorporar_djen(
                 visto: false,
                 conferido: None,
                 concluido_em: None,
+                oab: Some(oab.to_string()),
             };
             if interessa(&registro, hoje, calendario) {
                 dados.registros.push(registro);
@@ -184,6 +187,7 @@ pub(super) fn incorporar_pje(
                 visto: false,
                 conferido: None,
                 concluido_em: None,
+                oab: None,
             };
             if interessa(&registro, hoje, calendario) {
                 dados.registros.push(registro);

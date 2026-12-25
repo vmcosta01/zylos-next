@@ -262,8 +262,19 @@ fn citacao_eletronica(nome: &str) -> bool {
             .any(|meio| nome.contains(meio))
 }
 
-/// O dia do começo é o quinto dia útil depois da confirmação (art. 231, IX, do
-/// CPC); os 15 dias da contestação contam do dia útil seguinte a ele.
+/// `depois` é o primeiro dia útil depois da confirmação. O dia do começo é o quinto (art. 231, IX,
+/// do CPC); os 15 dias da contestação contam do dia útil seguinte a ele.
+fn conta_da_citacao_eletronica(depois: NaiveDate, cal: &Calendario) -> ContaSugerida {
+    let comeco = cal.vencimento(depois, 5);
+    conta_pelo_tipo(
+        cal.proximo_util(comeco),
+        cal,
+        15,
+        "contestação, pela citação eletrônica",
+        "arts. 231, IX, e 335 do CPC",
+    )
+}
+
 fn citacao_eletronica_por_data(
     nome: &str,
     inicio: NaiveDate,
@@ -279,15 +290,8 @@ fn citacao_eletronica_por_data(
             Vec::new(),
         );
     }
-    let comeco = cal.vencimento(inicio, 5);
     (
-        vec![conta_pelo_tipo(
-            cal.proximo_util(comeco),
-            cal,
-            15,
-            "contestação",
-            "arts. 231, IX, e 335 do CPC",
-        )],
+        vec![conta_da_citacao_eletronica(inicio, cal)],
         None,
         vec![
             "confira se a data é a da confirmação do recebimento".to_string(),
@@ -434,7 +438,8 @@ fn contas_por_tipo(
             ),
         },
         Tipo::Decisao => {
-            if embargos_declaracao_julgados(m.nome) {
+            if embargos_declaracao_julgados(m.nome) || m.teor.is_some_and(julga_embargos_declaracao)
+            {
                 match regime {
                     Regime::Comum => (
                         vec![
@@ -592,6 +597,59 @@ fn embargos_declaracao_julgados(nome: &str) -> bool {
         && (n.contains("acolhid") || n.contains("rejeitad") || n.contains("provid"))
 }
 
+/// O teor que julga embargos de declaração, sem confundir com os à execução ou de terceiro.
+fn julga_embargos_declaracao(teor: &str) -> bool {
+    const JULGA: [&str; 6] = [
+        "acolho",
+        "rejeito",
+        "nego",
+        "dou",
+        "desacolho",
+        "desprovejo",
+    ];
+    let n = sem_acento(teor);
+    n.split(['.', ';']).any(|frase| {
+        frase.contains("embargos de declaracao") && JULGA.iter().any(|v| tem_palavra(frase, v))
+    })
+}
+
+/// O dia em que o teor diz que a citação eletrônica foi confirmada, quando ele fala em contestar.
+fn citacao_confirmada_em(teor: &str) -> Option<NaiveDate> {
+    let n = sem_acento(teor);
+    if !n.contains("contest") {
+        return None;
+    }
+    n.split(". ").find_map(|frase| {
+        let eletronica = frase.contains("eletronic")
+            && frase
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|p| matches!(p, "citacao" | "citado" | "citada"));
+        let depois = &frase[frase.find("confirma")?..];
+        if !eletronica || tem_palavra(frase, "nao") {
+            return None;
+        }
+        data_no_texto(depois)
+    })
+}
+
+/// Os 15 dias da contestação pela confirmação escrita no teor. Só entra se vencer depois do que
+/// já há: confirmação antiga é história do processo, não prazo aberto.
+fn conta_da_confirmacao(
+    teor: &str,
+    datas: &djen::Datas,
+    cal: &Calendario,
+) -> Option<(ContaSugerida, String)> {
+    let confirmada = citacao_confirmada_em(teor).filter(|d| *d <= datas.publicacao)?;
+    let conta = conta_da_citacao_eletronica(cal.proximo_util(confirmada), cal);
+    (conta.vencimento > cal.vencimento(datas.inicio_prazo, 15)).then(|| {
+        let aviso = format!(
+            "o teor fala em citação eletrônica confirmada em {}: para contestar, conta-se do quinto dia útil depois dela (art. 231, IX, do CPC)",
+            confirmada.format("%d/%m/%Y")
+        );
+        (conta, aviso)
+    })
+}
+
 fn nome_regime(regime: Regime) -> &'static str {
     match regime {
         Regime::Comum => "comum",
@@ -694,6 +752,14 @@ pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Suges
             sem_sugestao = motivo;
             avisos.extend(avisos_tipo);
             sem_prazo.extend(prazo.sem_prazo.iter().cloned());
+        }
+        if regime == Regime::Comum {
+            if let Some((conta, aviso)) = conta_da_confirmacao(teor, &datas, &cal) {
+                // Os dias pulados mudam com o prazo maior: são refeitos lá embaixo.
+                sem_prazo.clear();
+                contas.push(conta);
+                avisos.push(aviso);
+            }
         }
     } else {
         let (por_tipo, motivo, avisos_tipo) = contas_por_tipo(tipo, m, &datas, &cal, regime);

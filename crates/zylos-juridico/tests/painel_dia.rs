@@ -67,6 +67,7 @@ fn item_base(id: &str, processo: &str, tipo: Tipo) -> Item {
         concluido_em: None,
         tem_certidao: false,
         pode_certidao: false,
+        oab: None,
         teor: None,
     }
 }
