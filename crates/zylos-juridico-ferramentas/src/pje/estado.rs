@@ -47,21 +47,24 @@ pub fn conferir_numero(texto: &str) -> Result<Numero> {
         .context("número de processo inválido: confira os 20 dígitos")
 }
 
+/// O nome da pasta de um tenant.
+pub fn nome_da_pasta(tenant: &str) -> String {
+    let simples = (1..=64).contains(&tenant.len())
+        && tenant
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    // O ponto não cabe num nome simples, então um tenant não cai na pasta de outro.
+    if simples {
+        return tenant.to_owned();
+    }
+    let hex: String = tenant.bytes().map(|b| format!("{b:02x}")).collect();
+    format!("x.{hex}")
+}
+
 impl Estado {
     pub fn novo(casa: &Path, tenant: &str) -> Self {
-        let simples = (1..=64).contains(&tenant.len())
-            && tenant
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        // O ponto não cabe num nome simples, então um tenant não cai na pasta de outro.
-        let nome = if simples {
-            tenant.to_owned()
-        } else {
-            let hex: String = tenant.bytes().map(|b| format!("{b:02x}")).collect();
-            format!("x.{hex}")
-        };
         Self {
-            pasta: casa.join("pje").join(nome),
+            pasta: casa.join("pje").join(nome_da_pasta(tenant)),
         }
     }
 

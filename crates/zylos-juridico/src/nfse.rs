@@ -43,7 +43,7 @@ pub struct Emitente {
 }
 
 /// Tomador do serviço.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tomador {
     pub documento: String,
     pub nome: String,
