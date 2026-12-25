@@ -247,6 +247,16 @@ pub fn contem_palavra(texto: &str, pedaco: &str) -> bool {
     })
 }
 
+/// O item da lista que casa com o texto já normalizado: a palavra inteira ou o plural em "s"
+/// ("senha" pega "Senhas - Google Chrome").
+pub fn palavra_bloqueada(texto_normalizado: &str, lista: &[String]) -> Option<String> {
+    lista.iter().map(|b| normalizar(b)).find(|b| {
+        !b.is_empty()
+            && (contem_palavra(texto_normalizado, b)
+                || contem_palavra(texto_normalizado, &format!("{b}s")))
+    })
+}
+
 /// `app` é `nome` ou começa com ele como palavra inteira: "firefox" casa "firefox-esr", mas
 /// "notepad" não casa "notepad++".
 fn comeca_com(app: &str, nome: &str) -> bool {
@@ -335,11 +345,7 @@ impl ControleComputador {
 
     /// O título é de uma janela bloqueada? Devolve o pedaço que casou.
     pub fn bloqueio(&self, titulo: &str) -> Option<String> {
-        let t = normalizar(titulo);
-        self.titulos_bloqueados
-            .iter()
-            .map(|b| normalizar(b))
-            .find(|b| !b.is_empty() && contem_palavra(&t, b))
+        palavra_bloqueada(&normalizar(titulo), &self.titulos_bloqueados)
     }
 
     /// A janela pode ser alvo deste bot? `Err` diz por quê, para o modelo.
@@ -347,11 +353,8 @@ impl ControleComputador {
         if j.pid == meu_pid {
             return Err("as janelas do próprio Zylos não podem ser controladas".into());
         }
-        if let Some(b) = self.bloqueio(&j.titulo) {
-            return Err(format!(
-                "a janela \"{}\" está bloqueada (título com \"{b}\")",
-                j.titulo
-            ));
+        if self.bloqueio(&j.titulo).is_some() {
+            return Err("a janela está bloqueada".into());
         }
         if self.na_lista(bot, j) {
             return Ok(());
@@ -627,6 +630,34 @@ mod tests {
         let mut b = com("Microsoft Excel", "EXCEL.EXE");
         b.titulo = "senhas - senha.xlsx".into();
         assert!(r.alvo("escritor", &b, 1).unwrap_err().contains("bloqueada"));
+    }
+
+    #[test]
+    fn recusa_sem_titulo_nem_palavra() {
+        let mut r = regras();
+        r.titulos_bloqueados = vec!["senha".into()];
+        let mut j = janela("chrome", "Senhas - Google Chrome");
+        j.pid = 100;
+        let e = r.alvo("escritor", &j, 1).unwrap_err();
+        assert!(e.contains("bloqueada"), "{e}");
+        assert!(!e.contains("Senhas"), "{e}");
+        assert!(!e.contains("senha"), "{e}");
+    }
+
+    #[test]
+    fn plural_casa_com_a_palavra_bloqueada() {
+        let lista = vec!["senha".into()];
+        assert_eq!(
+            palavra_bloqueada("senhas - google chrome", &lista).as_deref(),
+            Some("senha")
+        );
+        assert_eq!(
+            palavra_bloqueada("senhas.txt", &lista).as_deref(),
+            Some("senha")
+        );
+        assert_eq!(palavra_bloqueada("senha", &lista).as_deref(), Some("senha"));
+        assert_eq!(palavra_bloqueada("senhasx", &lista), None);
+        assert_eq!(palavra_bloqueada("senhas", &[]), None);
     }
 
     #[test]

@@ -818,7 +818,8 @@ impl Controle {
     /// 156: a ação só vale na janela que o modelo viu no último print. Entre o print e a
     /// aprovação outra pode ter aberto por cima, e em telas lisas o hash quase não muda.
     /// Com `ponto` (clique), compara a janela que estava ali, no mesmo lugar; sem ele
-    /// (teclado), a que estava em foco. Sem print nesta execução não há o que comparar.
+    /// (teclado), a que estava em foco. Sem print nesta execução não há o que comparar, e
+    /// a ação é recusada: o modelo precisa capturar a tela antes da primeira ação.
     fn conferir_janela_vista(
         &self,
         execucao: &str,
@@ -827,7 +828,9 @@ impl Controle {
     ) -> Result<(), Recusa> {
         let s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
         let Some(x) = s.get(execucao).filter(|x| x.visto.is_some()) else {
-            return Ok(());
+            return Err(Recusa::negada(
+                "nenhum print aceito nesta execução: use computador.capturar_tela antes da primeira ação",
+            ));
         };
         let lugar = |j: &Janela| (j.x, j.y, j.largura, j.altura);
         let igual = match ponto {
@@ -1235,18 +1238,13 @@ impl Controle {
                 let tela = tela.map_err(Recusa::falhou)?;
                 let hash = impressao(&tela.imagem);
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
-                if let Some(b) = js.iter().find(|j| {
-                    !j.minimizada
-                        && regras.bloqueio(&j.titulo).is_some()
-                        && j.x < tela.origem.0 + lt
-                        && j.y < tela.origem.1 + at
-                        && j.x + j.largura as i32 > tela.origem.0
-                        && j.y + j.altura as i32 > tela.origem.1
+                if js.iter().any(|j| {
+                    regras.bloqueio(&j.titulo).is_some()
+                        && recorte::a_vista(j, tela.origem, (lt as u32, at as u32), &js)
                 }) {
-                    return Err(Recusa::negada(format!(
-                        "há uma janela bloqueada à vista (\"{}\"); minimize-a antes",
-                        b.titulo
-                    )));
+                    return Err(Recusa::negada(
+                        "há uma janela bloqueada à vista; minimize-a antes",
+                    ));
                 }
                 // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print. Se uma
                 // janela mexeu entre a lista e a captura, o recorte usaria lugares velhos.
@@ -2572,6 +2570,15 @@ mod tests {
         );
         // Os testes não escrevem o estado na pasta pessoal.
         c.arquivo_estado = None;
+        // Sem print nenhuma ação vale (188): a "exec-1" já começa com um.
+        let tela = m.tela().unwrap();
+        c.tocar_sessao("exec-1", 0).unwrap();
+        c.marcar_visto("exec-1", impressao(&tela.imagem), &m.janelas().unwrap());
+        // Esse print é só do preparo: as contas de cada teste começam do zero.
+        if let Some(x) = c.sessoes.lock().unwrap().get_mut("exec-1") {
+            x.passos = 0;
+            x.print = 0;
+        }
         (Arc::new(c), m, av, d)
     }
 
@@ -2588,6 +2595,26 @@ mod tests {
 
     fn aut(c: &Controle) -> String {
         format!("Bearer {}", c.token)
+    }
+
+    /// 188: outra janela abriu na frente e recebeu o texto de uma execução sem print.
+    #[tokio::test]
+    async fn sem_print_nenhuma_acao_de_tela_vale() {
+        let (c, m, _, _d) = montar(false, true);
+        for (acao, args) in [
+            ("clicar", json!({"x": 100, "y": 100})),
+            ("rolar", json!({"x": 100, "y": 100, "direcao": "baixo"})),
+            ("digitar", json!({"texto": "oi"})),
+            ("tecla", json!({"tecla": "enter"})),
+            ("copiar", json!({})),
+            ("colar", json!({"texto": "oi"})),
+        ] {
+            let mut p = pedido(acao, args);
+            p.execucao = "exec-sem-print".into();
+            let e = c.atender(Some(&aut(&c)), p).await.unwrap_err();
+            assert!(e.erro.contains("capturar_tela"), "{acao}: {e:?}");
+        }
+        assert!(m.feitos.lock().unwrap().is_empty());
     }
 
     /// F78.6: o que o agente esperava não aconteceu, então ele não segue às cegas.
@@ -2692,6 +2719,7 @@ mod tests {
     async fn reabrir_com_enviando_sem_desfecho_bloqueia() {
         let (c, _m, _av, d) = montar(false, true);
         // Simula crash no meio da ação: só o "enviando" ficou gravado.
+        c.sessoes.lock().unwrap().clear();
         let pasta = d.path().join("exec-1");
         std::fs::create_dir_all(&pasta).unwrap();
         std::fs::write(

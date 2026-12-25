@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Digest;
 
-use super::regras::{contem_palavra, normalizar};
+use super::regras::{normalizar, palavra_bloqueada};
 use super::Recusa;
 
 const MAX_LISTA: usize = 500;
@@ -204,11 +204,7 @@ fn proibido(p: &Path, bloqueados: &[String]) -> Option<String> {
             return Some(format!("\"{nome}\" é arquivo de credencial"));
         }
         let limpo = normalizar(&nome);
-        if let Some(b) = bloqueados
-            .iter()
-            .map(|b| normalizar(b))
-            .find(|b| !b.is_empty() && contem_palavra(&limpo, b))
-        {
+        if let Some(b) = palavra_bloqueada(&limpo, bloqueados) {
             return Some(format!("o nome \"{nome}\" tem a palavra bloqueada \"{b}\""));
         }
     }

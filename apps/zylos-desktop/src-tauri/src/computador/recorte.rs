@@ -73,6 +73,52 @@ fn na_imagem(j: &Janela, origem: (i32, i32), w: u32, h: u32) -> Option<(u32, u32
     (x0 < x1 && y0 < y1).then_some((x0, y0, x1, y1))
 }
 
+/// Algum pedaço de `j` está à vista na imagem? Falso se minimizada, fora da imagem ou
+/// toda coberta pela união das janelas não minimizadas com `z` maior. Subtrai os
+/// retângulos um a um (cada corte gera até quatro restos), sem máscara de pixels.
+pub fn a_vista(j: &Janela, origem: (i32, i32), tamanho: (u32, u32), janelas: &[Janela]) -> bool {
+    if j.minimizada {
+        return false;
+    }
+    let Some(inicial) = na_imagem(j, origem, tamanho.0, tamanho.1) else {
+        return false;
+    };
+    let mut restos: Vec<(u32, u32, u32, u32)> = vec![inicial];
+    for outro in janelas {
+        if outro.minimizada || outro.z <= j.z {
+            continue;
+        }
+        let Some(cobertura) = na_imagem(outro, origem, tamanho.0, tamanho.1) else {
+            continue;
+        };
+        let mut novos = Vec::new();
+        for (x0, y0, x1, y1) in restos {
+            let (cx0, cy0, cx1, cy1) = cobertura;
+            if cx1 <= x0 || cx0 >= x1 || cy1 <= y0 || cy0 >= y1 {
+                novos.push((x0, y0, x1, y1));
+                continue;
+            }
+            if cx0 > x0 {
+                novos.push((x0, y0, cx0, y1));
+            }
+            if cx1 < x1 {
+                novos.push((cx1, y0, x1, y1));
+            }
+            if cy0 > y0 {
+                novos.push((x0.max(cx0), y0, x1.min(cx1), cy0));
+            }
+            if cy1 < y1 {
+                novos.push((x0.max(cx0), cy1, x1.min(cx1), y1));
+            }
+        }
+        restos = novos;
+        if restos.is_empty() {
+            return false;
+        }
+    }
+    !restos.is_empty()
+}
+
 /// Deixa visível só a parte de `alvo` que não está coberta por outra janela. `origem` é a
 /// posição da imagem na área de trabalho virtual (a mesma de [`Janela::x`]/[`Janela::y`]).
 /// Erro = não dá para garantir o recorte; quem chama não manda o print.
@@ -154,6 +200,35 @@ mod testes {
             minimizada: false,
             z,
         }
+    }
+
+    #[test]
+    fn a_vista_detecta_cobertura_parcial_e_total() {
+        let alvo = janela(1, 0, 0, 100, 100, 1);
+        let origem = (0, 0);
+        let tamanho = (200, 200);
+        // À vista, sem nada por cima.
+        assert!(a_vista(&alvo, origem, tamanho, std::slice::from_ref(&alvo)));
+        // Parte coberta por duas janelas: sobra um pedaço.
+        let c1 = janela(2, 0, 0, 50, 100, 2);
+        let c2 = janela(3, 50, 0, 25, 100, 3);
+        assert!(a_vista(&alvo, origem, tamanho, &[alvo.clone(), c1, c2]));
+        // Toda coberta por duas janelas lado a lado.
+        let c1 = janela(2, 0, 0, 50, 100, 2);
+        let c2 = janela(3, 50, 0, 50, 100, 3);
+        assert!(!a_vista(&alvo, origem, tamanho, &[alvo.clone(), c1, c2]));
+        // Minimizada não está à vista.
+        let mut m = alvo.clone();
+        m.minimizada = true;
+        assert!(!a_vista(&m, origem, tamanho, std::slice::from_ref(&m)));
+        // Fora da imagem.
+        let fora = janela(4, 300, 300, 50, 50, 1);
+        assert!(!a_vista(
+            &fora,
+            origem,
+            tamanho,
+            std::slice::from_ref(&fora)
+        ));
     }
 
     fn branca(w: u32, h: u32) -> image::RgbaImage {

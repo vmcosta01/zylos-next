@@ -48,13 +48,17 @@ pub fn navegador(
     bot: &str,
     instalado: impl Fn(&str) -> bool,
 ) -> Result<String, String> {
-    let da_lista = regras
+    let da_lista: Vec<String> = regras
         .apps_do_bot(bot)
         .iter()
         .map(|l| regras::normalizar(l))
-        .find(|n| NAVEGADORES.contains(&n.as_str()));
-    if let Some(n) = da_lista {
-        return Ok(n);
+        .filter(|n| NAVEGADORES.contains(&n.as_str()))
+        .collect();
+    if let Some(n) = da_lista.iter().find(|n| instalado(n)) {
+        return Ok(n.clone());
+    }
+    if let Some(n) = da_lista.first() {
+        return Ok(n.clone());
     }
     if regras.inteiro(bot) {
         if let Some(n) = NAVEGADORES.iter().find(|n| instalado(n)) {
@@ -163,6 +167,13 @@ mod tests {
         let r = regras(&[], true);
         assert_eq!(navegador(&r, "bot", |n| n == "msedge").unwrap(), "msedge");
         assert!(navegador(&r, "bot", |_| false).is_err());
+    }
+
+    #[test]
+    fn navegador_prefere_o_primeiro_instalado_da_lista() {
+        let r = regras(&["Firefox", "chrome"], false);
+        assert_eq!(navegador(&r, "bot", |n| n == "chrome").unwrap(), "chrome");
+        assert_eq!(navegador(&r, "bot", |_| false).unwrap(), "firefox");
     }
 
     #[test]
