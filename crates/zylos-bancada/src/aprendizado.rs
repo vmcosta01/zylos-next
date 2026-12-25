@@ -4,6 +4,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
 use crate::aula::{palavras, perguntas_das_mensagens};
 use crate::conversa_qwen4::Mensagem;
 use crate::corpus::{Tarefa, Verificador};
@@ -24,6 +27,8 @@ pub struct Aprendizado {
     pub reescritas: Placar,
     pub guardadas: Placar,
     pub conclusao: Conclusao,
+    /// Sem vereditos de um juiz, a conta é só pelas palavras da correção.
+    pub pelas_palavras: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,6 +76,12 @@ impl Aprendizado {
         }
         s.push('\n');
         s.push_str(&frase_final(&self.conclusao));
+        if self.pelas_palavras {
+            s.push_str(
+                "\n\nJulgado só pelas palavras, que recusa respostas certas e curtas. Para decidir, \
+                 use um juiz: `correcoes para-o-juiz` e depois `julgar --vereditos`.",
+            );
+        }
         s
     }
 }
@@ -200,6 +211,7 @@ enum Tipo {
 struct Questao {
     tipo: Tipo,
     criterio: Criterio,
+    corrigida: String,
     tarefas: Vec<Tarefa>,
 }
 
@@ -233,7 +245,7 @@ fn montar_questoes(plano: &Plano, respostas: &[Resposta]) -> Result<Vec<Questao>
                 sistema: sistema(&r.mensagens),
                 pedido: montar_pedido(&r.mensagens, &pergunta),
                 max_tokens: 512,
-                // o corpus exige um verificador; quem julga de verdade é o `Criterio`
+                // o corpus exige um verificador; quem julga de verdade é o juiz ou o `Criterio`
                 verificador: Verificador::Contem {
                     termos: vec![corrigida.to_string()],
                 },
@@ -242,6 +254,7 @@ fn montar_questoes(plano: &Plano, respostas: &[Resposta]) -> Result<Vec<Questao>
         questoes.push(Questao {
             tipo,
             criterio,
+            corrigida: corrigida.to_string(),
             tarefas,
         });
     };
@@ -303,33 +316,74 @@ fn agrupar<'a>(medidas: &'a [Medida], prova: &HashSet<&str>) -> PorTarefa<'a> {
     grupos
 }
 
-/// Fração das rodadas certas, em média, nas tarefas da questão.
-fn acerto(questao: &Questao, medidas: &PorTarefa) -> f64 {
-    let fracoes = questao.tarefas.iter().map(|tarefa| {
-        let rodadas = &medidas[tarefa.id.as_str()];
-        let certas = rodadas
-            .values()
-            .filter(|m| questao.criterio.acerta(&m.tempos.texto))
-            .count();
-        certas as f64 / rodadas.len() as f64
-    });
-    fracoes.sum::<f64>() / questao.tarefas.len() as f64
+/// Uma resposta para o juiz. Nenhum campo diz se ela é da versão de antes ou da nova.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParaJulgar {
+    pub id: String,
+    pub pergunta: String,
+    pub corrigida: String,
+    pub resposta: String,
 }
 
-fn placar(questoes: &[Questao], tipo: Tipo, antes: &PorTarefa, depois: &PorTarefa) -> Placar {
-    let pares: Vec<(f64, f64)> = questoes
-        .iter()
-        .filter(|questao| questao.tipo == tipo)
-        .map(|questao| (acerto(questao, antes), acerto(questao, depois)))
-        .collect();
-    let total = pares.len().max(1) as f64;
-    Placar {
-        correcoes: pares.len(),
-        antes: pares.iter().map(|p| p.0).sum::<f64>() / total,
-        depois: pares.iter().map(|p| p.1).sum::<f64>() / total,
-        melhoraram: pares.iter().filter(|p| p.1 > p.0 + 1e-9).count(),
-        pioraram: pares.iter().filter(|p| p.0 > p.1 + 1e-9).count(),
+/// O que o juiz disse de cada resposta, por `ParaJulgar::id`.
+pub type Vereditos = HashMap<String, bool>;
+
+#[derive(Deserialize)]
+struct Veredito {
+    id: String,
+    acertou: bool,
+}
+
+pub fn ler_vereditos(jsonl: &str) -> Result<Vereditos, String> {
+    let mut vereditos = Vereditos::new();
+    for (indice, linha) in jsonl.lines().enumerate() {
+        if linha.trim().is_empty() {
+            continue;
+        }
+        let numero = indice + 1;
+        let Veredito { id, acertou } =
+            serde_json::from_str(linha).map_err(|e| format!("linha {numero} inválida: {e}"))?;
+        if vereditos.get(&id).is_some_and(|&antes| antes != acertou) {
+            return Err(format!(
+                "linha {numero}: {id} tem dois vereditos contrários"
+            ));
+        }
+        vereditos.insert(id, acertou);
     }
+    Ok(vereditos)
+}
+
+/// A mesma resposta à mesma pergunta tem o mesmo id nas duas versões.
+fn id_para_juiz(tarefa: &str, resposta: &str) -> String {
+    // 16 letras bastam para não repetir, e o juiz tem de copiar o id sem errar
+    let resumo = format!("{:x}", Sha256::digest(format!("{tarefa}\0{resposta}")));
+    resumo[..16].to_string()
+}
+
+/// Fração das rodadas certas, em média, nas tarefas da questão.
+fn acerto(
+    questao: &Questao,
+    medidas: &PorTarefa,
+    vereditos: Option<&Vereditos>,
+) -> Result<f64, String> {
+    let mut soma = 0.0;
+    for tarefa in &questao.tarefas {
+        let rodadas = &medidas[tarefa.id.as_str()];
+        let mut certas = 0;
+        for m in rodadas.values() {
+            let certa = match vereditos {
+                None => questao.criterio.acerta(&m.tempos.texto),
+                Some(v) => {
+                    let id = id_para_juiz(&tarefa.id, &sem_pensamento(&m.tempos.texto));
+                    *v.get(&id)
+                        .ok_or_else(|| format!("falta o veredito de {id} ({})", tarefa.id))?
+                }
+            };
+            certas += usize::from(certa);
+        }
+        soma += certas as f64 / rodadas.len() as f64;
+    }
+    Ok(soma / questao.tarefas.len() as f64)
 }
 
 /// Os dois lados fizeram a mesma prova: mesmas tarefas, rodadas e temperatura, sem erro.
@@ -358,33 +412,107 @@ fn conferir_medidas(
     Ok(())
 }
 
-/// Compara o modelo de antes com o treinado, na prova da rodada.
+/// As duas versões na mesma prova, já conferidas.
+struct Comparacao<'a> {
+    questoes: Vec<Questao>,
+    antes: PorTarefa<'a>,
+    depois: PorTarefa<'a>,
+}
+
+impl<'a> Comparacao<'a> {
+    fn nova(
+        plano: &Plano,
+        respostas: &[Resposta],
+        antes: &'a [Medida],
+        depois: &'a [Medida],
+    ) -> Result<Self, String> {
+        let questoes = montar_questoes(plano, respostas)?;
+        let prova: HashSet<&str> = questoes
+            .iter()
+            .flat_map(|questao| &questao.tarefas)
+            .map(|tarefa| tarefa.id.as_str())
+            .collect();
+        let (antes, depois) = (agrupar(antes, &prova), agrupar(depois, &prova));
+        conferir_medidas(&prova, &antes, &depois)?;
+        Ok(Self {
+            questoes,
+            antes,
+            depois,
+        })
+    }
+
+    fn placar(&self, tipo: Tipo, vereditos: Option<&Vereditos>) -> Result<Placar, String> {
+        let pares = self
+            .questoes
+            .iter()
+            .filter(|questao| questao.tipo == tipo)
+            .map(|questao| {
+                Ok((
+                    acerto(questao, &self.antes, vereditos)?,
+                    acerto(questao, &self.depois, vereditos)?,
+                ))
+            })
+            .collect::<Result<Vec<(f64, f64)>, String>>()?;
+        let total = pares.len().max(1) as f64;
+        Ok(Placar {
+            correcoes: pares.len(),
+            antes: pares.iter().map(|p| p.0).sum::<f64>() / total,
+            depois: pares.iter().map(|p| p.1).sum::<f64>() / total,
+            melhoraram: pares.iter().filter(|p| p.1 > p.0 + 1e-9).count(),
+            pioraram: pares.iter().filter(|p| p.0 > p.1 + 1e-9).count(),
+        })
+    }
+}
+
+/// As respostas das duas versões para outro modelo julgar, sem repetição. A ordem é a do
+/// id, que mistura as versões.
+pub fn para_o_juiz(
+    plano: &Plano,
+    respostas: &[Resposta],
+    antes: &[Medida],
+    depois: &[Medida],
+) -> Result<Vec<ParaJulgar>, String> {
+    let comparacao = Comparacao::nova(plano, respostas, antes, depois)?;
+    let mut fila = BTreeMap::new();
+    for questao in &comparacao.questoes {
+        for tarefa in &questao.tarefas {
+            let id = tarefa.id.as_str();
+            let rodadas = comparacao.antes[id].values();
+            for m in rodadas.chain(comparacao.depois[id].values()) {
+                let resposta = sem_pensamento(&m.tempos.texto);
+                let item = ParaJulgar {
+                    id: id_para_juiz(id, &resposta),
+                    pergunta: tarefa.pedido.clone(),
+                    corrigida: questao.corrigida.clone(),
+                    resposta,
+                };
+                fila.insert(item.id.clone(), item);
+            }
+        }
+    }
+    Ok(fila.into_values().collect())
+}
+
+/// Compara o modelo de antes com o treinado, na prova da rodada. Sem `vereditos`, a
+/// resposta é julgada pelas palavras da correção.
 pub fn julgar_aprendizado(
     plano: &Plano,
     respostas: &[Resposta],
     antes: &[Medida],
     depois: &[Medida],
+    vereditos: Option<&Vereditos>,
 ) -> Result<Aprendizado, String> {
-    let questoes = montar_questoes(plano, respostas)?;
-    let prova: HashSet<&str> = questoes
-        .iter()
-        .flat_map(|questao| &questao.tarefas)
-        .map(|tarefa| tarefa.id.as_str())
-        .collect();
-    let (antes, depois) = (agrupar(antes, &prova), agrupar(depois, &prova));
-    conferir_medidas(&prova, &antes, &depois)?;
-    let placar = |tipo| placar(&questoes, tipo, &antes, &depois);
-    let (iguais, reescritas, guardadas) = (
-        placar(Tipo::Igual),
-        placar(Tipo::Reescrita),
-        placar(Tipo::Guardada),
-    );
+    let comparacao = Comparacao::nova(plano, respostas, antes, depois)?;
+    let iguais = comparacao.placar(Tipo::Igual, vereditos)?;
+    let reescritas = comparacao.placar(Tipo::Reescrita, vereditos)?;
+    let guardadas = comparacao.placar(Tipo::Guardada, vereditos)?;
     let conclusao = concluir(&iguais, &reescritas, &guardadas);
     Ok(Aprendizado {
         iguais,
         reescritas,
         guardadas,
         conclusao,
+        pelas_palavras: vereditos.is_none(),
     })
 }
 
@@ -517,6 +645,91 @@ mod testes {
     }
 
     #[test]
+    fn resposta_curta_e_certa_passa_com_o_juiz() {
+        let (plano, respostas) = cenario();
+        let prova = prova_das_correcoes(&plano, &respostas).unwrap();
+        let antes = medidas_para(&prova, "nada");
+        let depois: Vec<Medida> = prova
+            .iter()
+            .map(|t| {
+                let texto = if t.id.ends_with("#igual") {
+                    "gatos dormem muito e gostam de carinho"
+                } else {
+                    "<think>hum</think>é isso"
+                };
+                medida(&t.id, 1, texto)
+            })
+            .collect();
+        let julgar = |v| julgar_aprendizado(&plano, &respostas, &antes, &depois, v).unwrap();
+        let sem_juiz = julgar(None);
+        assert_eq!(sem_juiz.conclusao, Conclusao::Decorou);
+        assert!(sem_juiz.em_markdown().contains("--vereditos"));
+
+        let vereditos: Vereditos = para_o_juiz(&plano, &respostas, &antes, &depois)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                (
+                    p.id,
+                    p.resposta == "é isso" || p.resposta.starts_with("gatos"),
+                )
+            })
+            .collect();
+        let com_juiz = julgar(Some(&vereditos));
+        assert_eq!(com_juiz.conclusao, Conclusao::Aprendeu);
+        assert!(!com_juiz.em_markdown().contains("--vereditos"));
+    }
+
+    #[test]
+    fn veredito_que_falta_e_erro() {
+        let (plano, respostas) = cenario();
+        let prova = prova_das_correcoes(&plano, &respostas).unwrap();
+        let medidas = medidas_para(&prova, "nada");
+        let mut vereditos: Vereditos = para_o_juiz(&plano, &respostas, &medidas, &medidas)
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.id, false))
+            .collect();
+        let um = vereditos.keys().next().unwrap().clone();
+        vereditos.remove(&um);
+        let erro = julgar_aprendizado(&plano, &respostas, &medidas, &medidas, Some(&vereditos))
+            .unwrap_err();
+        assert!(erro.contains(&um), "{erro}");
+    }
+
+    #[test]
+    fn juiz_ve_todas_as_respostas_sem_saber_a_versao() {
+        let (plano, respostas) = cenario();
+        let prova = prova_das_correcoes(&plano, &respostas).unwrap();
+        let antes = medidas_para(&prova, "nada");
+        let mut depois = antes.clone();
+        depois[0].tempos.texto = "outra".to_string();
+        let ida = para_o_juiz(&plano, &respostas, &antes, &depois).unwrap();
+        // repetida nas duas versões, a resposta é julgada uma vez só
+        assert_eq!(ida.len(), prova.len() + 1);
+        assert!(ida
+            .iter()
+            .all(|p| p.corrigida.contains("devagar") || p.corrigida.contains("dormem")));
+        // trocar as versões de lado não muda nada do que o juiz vê
+        assert_eq!(
+            ida,
+            para_o_juiz(&plano, &respostas, &depois, &antes).unwrap()
+        );
+    }
+
+    #[test]
+    fn vereditos_contrarios_sao_erro() {
+        let bom = "{\"id\":\"a\",\"acertou\":true}\n\n{\"id\":\"a\",\"acertou\":true}\n";
+        assert_eq!(
+            ler_vereditos(bom).unwrap(),
+            Vereditos::from([("a".into(), true)])
+        );
+        let ruim = format!("{bom}{{\"id\":\"a\",\"acertou\":false}}");
+        assert!(ler_vereditos(&ruim).unwrap_err().contains("linha 4"));
+        assert!(ler_vereditos("{\"id\":\"a\"}").is_err());
+    }
+
+    #[test]
     fn so_decorou() {
         let (plano, respostas) = cenario();
         let prova = prova_das_correcoes(&plano, &respostas).unwrap();
@@ -532,7 +745,7 @@ mod testes {
                 medida(&t.id, 1, texto)
             })
             .collect();
-        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois, None).unwrap();
         assert_eq!(r.conclusao, Conclusao::Decorou);
         assert!(!r.aprovado());
     }
@@ -553,7 +766,7 @@ mod testes {
                 medida(&t.id, 1, texto)
             })
             .collect();
-        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois, None).unwrap();
         assert_eq!(r.conclusao, Conclusao::Aprendeu);
         assert!(r.aprovado());
     }
@@ -574,7 +787,7 @@ mod testes {
             })
             .collect();
         let depois = medidas_para(&prova, "nada");
-        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois, None).unwrap();
         assert_eq!(r.conclusao, Conclusao::PiorouNasGuardadas);
     }
 
@@ -584,7 +797,7 @@ mod testes {
         let prova = prova_das_correcoes(&plano, &respostas).unwrap();
         let antes = medidas_para(&prova, "nada");
         let depois = medidas_para(&prova, "nada");
-        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois, None).unwrap();
         assert_eq!(r.conclusao, Conclusao::NaoAprendeu);
     }
 
@@ -595,7 +808,7 @@ mod testes {
         respostas.retain(|r| r.id != "g4");
         let prova = prova_das_correcoes(&plano, &respostas).unwrap();
         let medidas = medidas_para(&prova, "nada");
-        let r = julgar_aprendizado(&plano, &respostas, &medidas, &medidas).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &medidas, &medidas, None).unwrap();
         assert!(matches!(r.conclusao, Conclusao::NaoMedido { .. }));
     }
 
@@ -605,7 +818,7 @@ mod testes {
         plano.treino.pop();
         let prova = prova_das_correcoes(&plano, &respostas).unwrap();
         let medidas = medidas_para(&prova, "nada");
-        let r = julgar_aprendizado(&plano, &respostas, &medidas, &medidas).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &medidas, &medidas, None).unwrap();
         assert!(matches!(r.conclusao, Conclusao::NaoMedido { .. }));
     }
 
@@ -616,10 +829,10 @@ mod testes {
         let antes = medidas_para(&prova, "nada");
         let mut depois = medidas_para(&prova, "nada");
         depois.remove(0);
-        assert!(julgar_aprendizado(&plano, &respostas, &antes, &depois).is_err());
+        assert!(julgar_aprendizado(&plano, &respostas, &antes, &depois, None).is_err());
         let mut depois = medidas_para(&prova, "nada");
         depois[0].erro = Some(String::from("falhou"));
-        assert!(julgar_aprendizado(&plano, &respostas, &antes, &depois).is_err());
+        assert!(julgar_aprendizado(&plano, &respostas, &antes, &depois, None).is_err());
     }
 
     #[test]
@@ -676,7 +889,7 @@ mod testes {
         let prova = prova_das_correcoes(&plano, &respostas).unwrap();
         let antes = medidas_para(&prova, "nada");
         let depois = medidas_para(&prova, "nada");
-        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois).unwrap();
+        let r = julgar_aprendizado(&plano, &respostas, &antes, &depois, None).unwrap();
         let md = r.em_markdown();
         assert!(md.contains("perguntas iguais às da aula"));
         assert!(md.contains("com outras palavras"));
@@ -714,9 +927,9 @@ mod testes {
         let antes = medidas_para(&prova, "nada");
         let mut quente = antes.clone();
         quente[0].temperatura = 1.0;
-        assert!(julgar_aprendizado(&plano, &respostas, &antes, &quente).is_err());
+        assert!(julgar_aprendizado(&plano, &respostas, &antes, &quente, None).is_err());
         let mut outra_rodada = antes.clone();
         outra_rodada.push(medida(&prova[0].id, 2, "nada"));
-        assert!(julgar_aprendizado(&plano, &respostas, &antes, &outra_rodada).is_err());
+        assert!(julgar_aprendizado(&plano, &respostas, &antes, &outra_rodada, None).is_err());
     }
 }

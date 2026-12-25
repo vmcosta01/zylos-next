@@ -177,10 +177,33 @@ pub fn ler_respostas(jsonl: &str) -> Result<Vec<Resposta>, String> {
         }
         por_id.insert(r.id.clone(), r);
     }
-    Ok(ordem
+    let respostas: Vec<Resposta> = ordem
         .into_iter()
         .filter_map(|id| por_id.remove(&id))
-        .collect())
+        .collect();
+    recusar_reescrita_trocada(&respostas)?;
+    Ok(respostas)
+}
+
+/// A mesma reescrita em perguntas diferentes não pergunta a coisa certa em pelo menos uma.
+fn recusar_reescrita_trocada(respostas: &[Resposta]) -> Result<(), String> {
+    let mut donas: HashMap<Vec<String>, (&str, Vec<String>)> = HashMap::new();
+    for r in respostas {
+        let pergunta = r.mensagens.last().and_then(|m| m.content.as_deref());
+        let pergunta = palavras(pergunta.unwrap_or_default());
+        for reescrita in &r.reescritas {
+            let (dona, original) = donas
+                .entry(palavras(reescrita))
+                .or_insert_with(|| (&r.id, pergunta.clone()));
+            if *original != pergunta {
+                return Err(format!(
+                    "{dona} e {} têm perguntas diferentes e a mesma reescrita: {reescrita}",
+                    r.id
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Caderno {
@@ -409,6 +432,30 @@ mod testes {
 
     fn caderno_vazio() -> Caderno {
         Caderno::default()
+    }
+
+    #[test]
+    fn mesma_reescrita_em_perguntas_diferentes_e_erro() {
+        let linha = |id: &str, pergunta: &str| {
+            serde_json::json!({
+                "id": id, "conversa": id, "resposta": "x", "corrigida": "y",
+                "mensagens": [{"role": "user", "content": pergunta}],
+                "reescritas": ["Que horas abre a piscina?"],
+            })
+            .to_string()
+        };
+        let trocada = format!(
+            "{}\n{}",
+            linha("a", "quando abre?"),
+            linha("b", "posso levar o cão?")
+        );
+        assert!(ler_respostas(&trocada).unwrap_err().contains("a e b"));
+        let repetida = format!(
+            "{}\n{}",
+            linha("a", "quando abre?"),
+            linha("b", "Quando abre")
+        );
+        assert_eq!(ler_respostas(&repetida).unwrap().len(), 2);
     }
 
     #[test]

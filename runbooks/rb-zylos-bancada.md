@@ -78,13 +78,19 @@ RODADA="--respostas respostas.jsonl --caderno caderno.json"
 target/release/zylos-bancada correcoes planejar $RODADA --aulas aulas.jsonl --prova prova.jsonl
 # meça a prova no modelo atual (antes.jsonl), treine com aulas.jsonl e meça o novo (depois.jsonl),
 # com o comando `medir --enchimentos 0` e as mesmas rodadas nos dois
-target/release/zylos-bancada correcoes julgar $RODADA --antes antes.jsonl --depois depois.jsonl
+MEDIDAS="$RODADA --antes antes.jsonl --depois depois.jsonl"
+target/release/zylos-bancada correcoes para-o-juiz $MEDIDAS --saida juiz.jsonl
+# outro modelo lê juiz.jsonl e devolve {"id": "...", "acertou": true} por linha
+target/release/zylos-bancada correcoes julgar $MEDIDAS --vereditos vereditos.jsonl
 target/release/zylos-bancada correcoes fechar --caderno caderno.json --versao aprovada
 ```
 
 - Cerca de 30% das correções novas ficam fora do treino por uma rodada e servem de prova. Na rodada seguinte viram aula.
 - `#nolearn` em qualquer ponto da conversa, ou `nao_aprender`, tira a conversa inteira.
 - A versão só passa se acertar as perguntas feitas com outras palavras. Quem acerta só a pergunta igual decorou, e é recusado.
+- O juiz é outro modelo, nunca o que está sendo treinado. O arquivo não conta qual resposta é da versão nova. Peça: "a resposta traz a informação principal da correção, sem contradizê-la? Detalhe que não foi perguntado pode faltar". Mande umas 50 respostas por pedido. Num teste com 191 respostas, o juiz pulou uma: `julgar` diz qual falta, e basta pedir essa de novo.
+- Sem `--vereditos` a conta é pelas palavras da correção. Com respostas inventadas, ela recusou 37 de 90 certas (curtas) e nenhuma errada passou: serve para um teste rápido, não para decidir.
+- `reescritas` vêm de um modelo professor e precisam de conferência por outro: num lote de 50, um grupo inteiro de 10 veio com a mesma pergunta repetida. A bancada recusa a mesma reescrita em perguntas diferentes.
 - Com menos de 5 correções guardadas, ou menos de 5 com `reescritas`, o resultado é "não medido", que não aprova.
 - Uma rodada só com correções antigas não tem parte guardada, então sai como "não medido". Espere juntar correções novas.
 - Feche a rodada só depois de todas as conferências (boletim, ganho e segredo). Com `--versao recusada`, as aulas voltam na próxima.

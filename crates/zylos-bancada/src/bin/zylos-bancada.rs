@@ -4,12 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use zylos_bancada::aprendizado::{julgar_aprendizado, prova_das_correcoes};
+use zylos_bancada::aprendizado::{
+    julgar_aprendizado, ler_vereditos, para_o_juiz, prova_das_correcoes,
+};
 use zylos_bancada::aula;
 use zylos_bancada::boletim::{Boletim, Versao, LIMITE_DE_QUEDA};
 use zylos_bancada::conversa_qwen4::Trecho;
 use zylos_bancada::corpus::{ler_corpus, Tarefa};
-use zylos_bancada::correcoes::{aulas_em_jsonl, ler_respostas, Caderno, Resposta};
+use zylos_bancada::correcoes::{aulas_em_jsonl, ler_respostas, Caderno, Plano, Resposta};
 use zylos_bancada::freio::{impressao_do_treino, Decisao, Freio, Receita};
 use zylos_bancada::margem::{julgar_ganho, medir_margem, Margem};
 use zylos_bancada::medicao::{Alvo, Medida};
@@ -129,13 +131,17 @@ enum ComandoCorrecoes {
     /// Diz se a versão nova aprendeu a ideia das correções ou só decorou
     Julgar {
         #[command(flatten)]
-        rodada: ArgsRodada,
-        /// Medidas do modelo de antes do treino, na prova da rodada
+        medidas: ArgsMedidas,
+        /// JSONL com o que o juiz disse de cada resposta: `{"id": "...", "acertou": true}`
         #[arg(long)]
-        antes: PathBuf,
-        /// Medidas do modelo treinado, na mesma prova
+        vereditos: Option<PathBuf>,
+    },
+    /// Junta as respostas das duas versões, sem dizer qual é qual, para outro modelo julgar
+    ParaOJuiz {
+        #[command(flatten)]
+        medidas: ArgsMedidas,
         #[arg(long)]
-        depois: PathBuf,
+        saida: PathBuf,
     },
     /// Encerra a rodada depois de decidir se a versão nova fica
     Fechar {
@@ -168,6 +174,41 @@ impl ArgsRodada {
     fn abrir(&self) -> Result<(Vec<Resposta>, Caderno), String> {
         let respostas = ler_respostas(&ler_arquivo(&self.respostas)?)?;
         Ok((respostas, Caderno::abrir(&self.caderno)?))
+    }
+}
+
+#[derive(clap::Args)]
+struct ArgsMedidas {
+    #[command(flatten)]
+    rodada: ArgsRodada,
+    /// Medidas do modelo de antes do treino, na prova da rodada
+    #[arg(long)]
+    antes: PathBuf,
+    /// Medidas do modelo treinado, na mesma prova
+    #[arg(long)]
+    depois: PathBuf,
+}
+
+struct RodadaMedida {
+    respostas: Vec<Resposta>,
+    plano: Plano,
+    antes: Vec<Medida>,
+    depois: Vec<Medida>,
+}
+
+impl ArgsMedidas {
+    fn abrir(&self) -> Result<RodadaMedida, String> {
+        let (respostas, caderno) = self.rodada.abrir()?;
+        let aberta = caderno
+            .aberta
+            .ok_or("não há rodada aberta: rode `correcoes planejar` antes")?;
+        let ler = |caminho: &Path| ler_medidas(&ler_arquivo(caminho)?);
+        Ok(RodadaMedida {
+            respostas,
+            plano: aberta.plano,
+            antes: ler(&self.antes)?,
+            depois: ler(&self.depois)?,
+        })
     }
 }
 
@@ -547,6 +588,15 @@ fn gravar_arquivo(caminho: &Path, texto: &str) -> Result<(), String> {
     std::fs::write(caminho, texto).map_err(|e| format!("não gravei {}: {e}", caminho.display()))
 }
 
+fn em_jsonl<T: serde::Serialize>(itens: &[T]) -> Result<String, String> {
+    let mut texto = String::new();
+    for item in itens {
+        texto += &serde_json::to_string(item).map_err(|e| e.to_string())?;
+        texto.push('\n');
+    }
+    Ok(texto)
+}
+
 fn cmd_correcoes(comando: ComandoCorrecoes) -> Result<bool, String> {
     match comando {
         ComandoCorrecoes::Planejar {
@@ -557,11 +607,7 @@ fn cmd_correcoes(comando: ComandoCorrecoes) -> Result<bool, String> {
             let (respostas, mut caderno) = rodada.abrir()?;
             let plano = caderno.planejar(&respostas)?;
             let tarefas = prova_das_correcoes(&plano, &respostas)?;
-            let mut corpus = String::new();
-            for tarefa in &tarefas {
-                corpus += &serde_json::to_string(tarefa).map_err(|e| e.to_string())?;
-                corpus.push('\n');
-            }
+            let corpus = em_jsonl(&tarefas)?;
             // o caderno vai primeiro: se cair no meio, repetir o comando refaz os outros dois
             caderno.gravar(&rodada.caderno)?;
             gravar_arquivo(&aulas, &aulas_em_jsonl(&plano, &respostas)?)?;
@@ -575,20 +621,27 @@ fn cmd_correcoes(comando: ComandoCorrecoes) -> Result<bool, String> {
             );
             Ok(!plano.treino.is_empty())
         }
-        ComandoCorrecoes::Julgar {
-            rodada,
-            antes,
-            depois,
-        } => {
-            let (respostas, caderno) = rodada.abrir()?;
-            let aberta = caderno
-                .aberta
-                .ok_or("não há rodada aberta: rode `correcoes planejar` antes")?;
-            let ler = |caminho: &Path| ler_medidas(&ler_arquivo(caminho)?);
-            let aprendizado =
-                julgar_aprendizado(&aberta.plano, &respostas, &ler(&antes)?, &ler(&depois)?)?;
+        ComandoCorrecoes::Julgar { medidas, vereditos } => {
+            let m = medidas.abrir()?;
+            let vereditos = vereditos
+                .map(|caminho| ler_vereditos(&ler_arquivo(&caminho)?))
+                .transpose()?;
+            let aprendizado = julgar_aprendizado(
+                &m.plano,
+                &m.respostas,
+                &m.antes,
+                &m.depois,
+                vereditos.as_ref(),
+            )?;
             println!("{}", aprendizado.em_markdown());
             Ok(aprendizado.aprovado())
+        }
+        ComandoCorrecoes::ParaOJuiz { medidas, saida } => {
+            let m = medidas.abrir()?;
+            let fila = para_o_juiz(&m.plano, &m.respostas, &m.antes, &m.depois)?;
+            gravar_arquivo(&saida, &em_jsonl(&fila)?)?;
+            println!("{} respostas para o juiz.", fila.len());
+            Ok(true)
         }
         ComandoCorrecoes::Fechar { caderno, versao } => {
             let mut aberto = Caderno::abrir(&caderno)?;
