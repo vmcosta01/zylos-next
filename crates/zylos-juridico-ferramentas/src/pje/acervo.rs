@@ -2,6 +2,7 @@
 //! página. Em `<pasta do processo>/<grau>g/`: `processo.json` (a última capa), `indice.json`, o
 //! arquivo de cada documento e o `<id>.paginas.json` dele.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -83,6 +84,8 @@ pub struct Guardado {
     pub grau: u8,
     pub processo: mni::Processo,
     pub entradas: Vec<Entrada>,
+    /// Quando o processo foi lido: a data de modificação de `processo.json`.
+    pub lido_em: chrono::DateTime<chrono::Utc>,
 }
 
 fn pasta_do_grau(estado: &Estado, numero20: &str, grau: u8) -> PathBuf {
@@ -283,10 +286,15 @@ pub fn guardado(estado: &Estado, numero20: &str) -> Result<Vec<Guardado>> {
         let pasta = pasta_do_grau(estado, numero20, grau);
         if let Some(processo) = ler_json(&pasta.join("processo.json"))? {
             let indice: Indice = ler_json(&pasta.join("indice.json"))?.unwrap_or_default();
+            let lido_em = fs::metadata(&pasta.join("processo.json"))
+                .and_then(|m| m.modified())
+                .map(|t| chrono::DateTime::<chrono::Utc>::from(t))
+                .context("não consegui saber quando o processo foi lido")?;
             v.push(Guardado {
                 grau,
                 processo,
                 entradas: indice.entradas,
+                lido_em,
             });
         }
     }

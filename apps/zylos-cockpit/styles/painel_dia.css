@@ -1,0 +1,141 @@
+.painel-dia {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+  color: var(--ink);
+}
+
+.painel-dia p,
+.painel-dia h2,
+.painel-dia h3 {
+  margin: 0;
+}
+
+.painel-dia ul {
+  margin: 0;
+}
+
+.painel-dia summary {
+  cursor: pointer;
+}
+
+.painel-dia__cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.painel-dia__apoio {
+  color: var(--ink-2);
+  font-size: 0.875em;
+}
+
+.painel-dia__secao,
+.painel-dia__vazio {
+  border: 1px solid var(--border-strong);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+}
+
+.painel-dia__secao--sugeridos {
+  border-style: dashed;
+  border-width: 2px;
+}
+
+.painel-dia__selo {
+  align-self: flex-start;
+  padding: 0.125rem 0.5rem;
+  border: 1px dashed currentColor;
+  border-radius: 0.25rem;
+  font-weight: 700;
+}
+
+.painel-dia__lista,
+.painel-dia__fontes,
+.painel-dia__contas,
+.painel-dia__avisos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.painel-dia__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+
+.painel-dia__item + .painel-dia__item {
+  border-top: 1px solid var(--border-strong);
+}
+
+.painel-dia__vencimento {
+  font-size: 1.25em;
+  font-weight: 700;
+}
+
+.painel-dia__urgencia {
+  padding: 0 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+.painel-dia__urgencia--critica,
+.painel-dia__alerta,
+.painel-dia__fonte--aviso > span:not(.painel-dia__apoio) {
+  color: var(--color-status-error);
+}
+
+.painel-dia__urgencia--critica {
+  border-width: 2px;
+}
+
+.painel-dia__fonte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+}
+
+.painel-dia__teor {
+  max-height: 20rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.painel-dia__acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  margin-top: 0.5rem;
+}
+
+.painel-dia__data {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875em;
+}
+
+@media (max-width: 480px) {
+  .painel-dia {
+    padding: 0.5rem;
+  }
+
+  .painel-dia__acoes {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

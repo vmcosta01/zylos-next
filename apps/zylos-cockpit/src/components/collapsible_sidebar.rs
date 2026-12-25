@@ -359,6 +359,7 @@ fn tab_icon(tab: Tab) -> &'static str {
     match tab {
         Tab::Agents => "robot",
         Tab::Tasks => "check-square",
+        Tab::PainelDia => "sun",
         Tab::Memory => "brain",
         Tab::Goals => "target",
         Tab::Personalities => "user-circle",

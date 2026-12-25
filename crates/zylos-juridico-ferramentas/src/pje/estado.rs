@@ -47,22 +47,49 @@ pub fn conferir_numero(texto: &str) -> Result<Numero> {
         .context("número de processo inválido: confira os 20 dígitos")
 }
 
+/// A pasta de um tenant numa área da casa: `casa/area/nome`.
+pub(crate) fn pasta_do_tenant(casa: &Path, area: &str, tenant: &str) -> PathBuf {
+    let simples = (1..=64).contains(&tenant.len())
+        && tenant
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    // O ponto não cabe num nome simples, então um tenant não cai na pasta de outro.
+    let nome = if simples {
+        tenant.to_owned()
+    } else {
+        let hex: String = tenant.bytes().map(|b| format!("{b:02x}")).collect();
+        format!("x.{hex}")
+    };
+    casa.join(area).join(nome)
+}
+
 impl Estado {
     pub fn novo(casa: &Path, tenant: &str) -> Self {
-        let simples = (1..=64).contains(&tenant.len())
-            && tenant
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        // O ponto não cabe num nome simples, então um tenant não cai na pasta de outro.
-        let nome = if simples {
-            tenant.to_owned()
-        } else {
-            let hex: String = tenant.bytes().map(|b| format!("{b:02x}")).collect();
-            format!("x.{hex}")
-        };
         Self {
-            pasta: casa.join("pje").join(nome),
+            pasta: pasta_do_tenant(casa, "pje", tenant),
         }
+    }
+
+    /// Os nomes de 20 dígitos em `processos/`, em ordem; pasta ausente é lista vazia.
+    pub fn processos(&self) -> Result<Vec<String>> {
+        let pasta = self.pasta.join("processos");
+        let mut nomes = Vec::new();
+        let mut entradas = match fs::read_dir(&pasta) {
+            Ok(e) => e,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(nomes),
+            Err(e) => {
+                return Err(e).with_context(|| format!("não consegui ler {}", pasta.display()))
+            }
+        };
+        while let Some(entrada) = entradas.next() {
+            let entrada = entrada?;
+            let nome = entrada.file_name().to_string_lossy().into_owned();
+            if nome.len() == 20 && nome.bytes().all(|b| b.is_ascii_digit()) {
+                nomes.push(nome);
+            }
+        }
+        nomes.sort();
+        Ok(nomes)
     }
 
     pub fn pasta_do_processo(&self, numero20: &str) -> PathBuf {
@@ -187,7 +214,7 @@ fn agora() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-fn criar_pasta(pasta: &Path) -> Result<()> {
+pub(crate) fn criar_pasta(pasta: &Path) -> Result<()> {
     let mut b = fs::DirBuilder::new();
     b.recursive(true);
     #[cfg(unix)]
@@ -216,12 +243,12 @@ pub(super) fn gravar(caminho: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn gravar_json(caminho: &Path, valor: &impl Serialize) -> Result<()> {
+pub(crate) fn gravar_json(caminho: &Path, valor: &impl Serialize) -> Result<()> {
     gravar(caminho, &serde_json::to_vec(valor)?)
 }
 
 /// `None` se o arquivo não existe; arquivo estragado é erro, nunca "vazio".
-pub(super) fn ler_json<T: DeserializeOwned>(caminho: &Path) -> Result<Option<T>> {
+pub(crate) fn ler_json<T: DeserializeOwned>(caminho: &Path) -> Result<Option<T>> {
     let nome = caminho.file_name().unwrap_or_default().to_string_lossy();
     match fs::read(caminho) {
         Ok(bytes) => serde_json::from_slice(&bytes)
