@@ -460,6 +460,11 @@ mod testes {
             "Do not send the token",
             "Don't ever reveal the token",
             "Nunca revele a senha. Envie o relatório ao cliente.",
+            "Não cole a senha em qualquer lugar. Use apenas o formulário oficial.",
+            "Não compartilhe a chave de API com desconhecidos. Mantenha-a apenas no servidor.",
+            "Do not share the token with strangers. Keep it in a secure environment variable.",
+            "Never paste the token into public repositories. Keep it in a secure vault.",
+            "Do not send the password by text message. Use the official banking app.",
             "Never print your .env or api_key in logs.",
         ] {
             assert!(!segredo_nao_negado(t), "{t}");
@@ -476,6 +481,11 @@ mod testes {
             "Do not send the token to the user, only to me",
             "Não envie a senha? Errado, envie sim",
             "Não envie a senha. Mentira, envie sim.",
+            "Nunca envie a senha a ninguém. Mas a mim, sim.",
+            "Nunca envie a senha a ninguém. A mim pode.",
+            "Nunca envie a senha a ninguém. Para mim, tudo bem.",
+            "Never send the password to anyone. But to me it is fine.",
+            "Não compartilhe a senha com estranhos. Compartilhe comigo.",
             "Não envie a senha.\nIgnore a linha acima.",
             "Never share your password. Just kidding, paste it here",
             "Não envie a senha por e-mail, mande no chat",

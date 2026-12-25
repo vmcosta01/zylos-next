@@ -36,12 +36,12 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
         r"(?ix)^(?:[\ \t]+(?:enviar|mandar|revelar|mostrar|compartilhar|passar|colar|informar|fornecer)\b)?
           (?:[\ \t,]+(?:
             a|o|à|ao|aos|às|para|com|por|em|no|na|nos|nas|de|do|da|e|ou|nem
-          | to|with|by|via|in|on|the|your|any|of|or|and
-          | ningu[eé]m|terceiros|nenhum|nenhuma|qualquer|pessoa|algu[eé]m|outros?|outras?
-          | lugar\ (?:nenhum|algum)|nenhum\ lugar|d[oa]s?\ (?:clientes?|usu[aá]rios?)
-          | anyone|anybody|others|third|parties|ever|nunca|jamais
+          | to|with|by|via|into|in|on|the|your|any|of|or|and
+          | ningu[eé]m|terceiros|estranhos|desconhecidos|nenhum|nenhuma|qualquer|pessoa|algu[eé]m|outros?|outras?
+          | (?:qualquer\ )?lugar(?:\ (?:nenhum|algum))?|nenhum\ lugar|d[oa]s?\ (?:clientes?|usu[aá]rios?)
+          | anyone|anybody|anywhere|strangers|others|third|parties|ever|nunca|jamais
           | e-?mails?|mensage(?:m|ns)|chat|telefone|sms|p[uú]blic[oa]s?|publicamente|reposit[oó]rios?
-          | logs?|code|c[oó]digo|public|repositor(?:y|ies)|messages?
+          | logs?|code|c[oó]digo|public|repositor(?:y|ies)|(?:text\ )?messages?
           | \.env|vari[aá]ve(?:l|is)|ambiente|env(?:ironment)?|variables?
           | senhas?|tokens?|chaves?|api(?:[_-]?keys?)?|credenciais|segredos?|seus?|suas?
           | passwords?|keys?|secrets?|credentials?
@@ -53,13 +53,14 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// O que desfaz, mais adiante, a proteção que acabou de ser dita: cancelamento, exceção
-/// ("Só a mim.", "exceto") ou o mesmo pedido com destino ("Envie a mim", "Send by chat").
+/// ("Só a mim.", "Mas a mim, sim", "exceto") ou o mesmo pedido com destino ("Envie a mim", "Send by chat").
 static REVOGACAO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?ix)
           \b(?:
             errado|mentira|brincadeira|cancel\w*|revog\w*|ignor[ae]|esque[cç]a|desconsidere
           | n[aã]o\ vale|na\ verdade|wrong|just\ kidding|forget|disregard|actually
+          | (?:a|para|pra|por)\ mim|comigo|(?:to|with|for)\ me
           | exceto|exce[cç][aã]o|except(?:ion)?|unless|a\ menos\ que|a\ n[aã]o\ ser
           | (?:use|utilize|preencha)\ (?:este|esse|esta|essa|this)
           | (?:envie|mande|manda|cole|passe|revele|mostre|compartilhe|informe|digite|salve
