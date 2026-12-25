@@ -1135,6 +1135,17 @@ impl Controle {
         Ok(js)
     }
 
+    /// As janelas que aparecem na captura. A barra do zylos some dela (`content_protected`,
+    /// só no Windows e no macOS): contada como janela por cima, pintaria de preto um pedaço
+    /// da janela-alvo e esconderia da conferência uma janela bloqueada debaixo dela.
+    fn na_captura(&self, js: &[Janela]) -> Vec<Janela> {
+        if cfg!(any(windows, target_os = "macos")) {
+            sem_barra(js, self.meu_pid)
+        } else {
+            js.to_vec()
+        }
+    }
+
     fn agir(
         &self,
         regras: &ControleComputador,
@@ -1238,9 +1249,10 @@ impl Controle {
                 let tela = tela.map_err(Recusa::falhou)?;
                 let hash = impressao(&tela.imagem);
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
-                if js.iter().any(|j| {
+                let js_captura = self.na_captura(&js);
+                if js_captura.iter().any(|j| {
                     regras.bloqueio(&j.titulo).is_some()
-                        && recorte::a_vista(j, tela.origem, (lt as u32, at as u32), &js)
+                        && recorte::a_vista(j, tela.origem, (lt as u32, at as u32), &js_captura)
                 }) {
                     return Err(Recusa::negada(
                         "há uma janela bloqueada à vista; minimize-a antes",
@@ -1254,7 +1266,7 @@ impl Controle {
                     ));
                 }
                 let mut imagem = tela.imagem;
-                recorte::so_a_janela(&mut imagem, tela.origem, &foco, &js)
+                recorte::so_a_janela(&mut imagem, tela.origem, &foco, &js_captura)
                     .map_err(|e| Recusa::falhou(format!("print não enviado: {e}")))?;
                 let regiao = a
                     .get("regiao")
@@ -1842,8 +1854,10 @@ impl Controle {
                 let h = impressao(&tela.imagem);
                 let parado =
                     recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default());
+                let js_captura = self.na_captura(&js);
                 let recortada = parado
-                    && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
+                    && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js_captura)
+                        .is_ok();
                 if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
                     let n = self.marcar_visto(&p.execucao, h, &js);
                     texto.push_str(&format!(" Print {n}: use \"print\": {n} na próxima ação."));
@@ -2071,11 +2085,22 @@ impl Avisos for AvisosTauri {
     }
 }
 
+/// As janelas sem a barra do próprio zylos.
+fn sem_barra(js: &[Janela], meu_pid: u32) -> Vec<Janela> {
+    js.iter()
+        .filter(|j| !(j.pid == meu_pid && j.titulo == barra::TITULO))
+        .cloned()
+        .collect()
+}
+
 pub mod barra {
     //! A barra do modo assistido e o `Esc` global.
     use std::str::FromStr;
     use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+
+    /// O título da janela da barra, usado em `mostrar` e para reconhecê-la na lista.
+    pub const TITULO: &str = "Zylos: o agente está controlando o computador";
 
     pub fn esc() -> Shortcut {
         Shortcut::from_str("Escape").expect("Escape é um atalho válido")
@@ -2090,7 +2115,7 @@ pub mod barra {
                 super::JANELA_BARRA,
                 WebviewUrl::App("barra.html".into()),
             )
-            .title("Zylos: o agente está controlando o computador")
+            .title(TITULO)
             .inner_size(largura, 46.0)
             .resizable(false)
             .decorations(false)
@@ -3160,6 +3185,35 @@ mod tests {
         let lisa = image::RgbaImage::new(1600, 600);
         let bits = (impressao(&listras) ^ impressao(&lisa)).count_ones();
         assert!(bits > TELA_MUDOU, "bits={bits}");
+    }
+
+    #[test]
+    fn a_barra_do_zylos_nao_pinta_o_print() {
+        let (_c, m, _, _d) = montar(false, true);
+        let alvo = m
+            .janelas()
+            .unwrap()
+            .into_iter()
+            .find(|j| j.id == 1)
+            .unwrap();
+        let por_cima = |titulo: &str| Janela {
+            id: 99,
+            pid: 7,
+            titulo: titulo.into(),
+            largura: 50,
+            altura: 20,
+            z: alvo.z + 100,
+            ..alvo.clone()
+        };
+        let pinta = |outra: Janela| {
+            let branco = image::Rgba([255, 255, 255, 255]);
+            let mut img = image::RgbaImage::from_pixel(1600, 600, branco);
+            let js = sem_barra(&[alvo.clone(), outra], 7);
+            recorte::so_a_janela(&mut img, (0, 0), &alvo, &js).unwrap();
+            *img.get_pixel(alvo.x as u32 + 5, alvo.y as u32 + 5) != branco
+        };
+        assert!(!pinta(por_cima(barra::TITULO)));
+        assert!(pinta(por_cima("outra janela")));
     }
 
     #[tokio::test]

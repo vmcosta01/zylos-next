@@ -749,8 +749,52 @@ mod sistema {
 
     /// Põe o cursor em `(x, y)` da área de trabalho virtual (qualquer monitor).
     pub fn mover_mouse(x: i32, y: i32) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE,
+            MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        };
+        // SAFETY: GetSystemMetrics só recebe um inteiro.
+        let (ox, oy, largura, altura) = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        let entrada = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: super::absoluto(x, ox, largura),
+                    dy: super::absoluto(y, oy, altura),
+                    mouseData: 0,
+                    dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                    time: 0,
+                    dwExtraInfo: enigo::EVENT_MARKER as usize,
+                },
+            },
+        };
+        // SAFETY: um INPUT válido, vivo durante a chamada, com o tamanho dele.
+        if unsafe { SendInput(1, &entrada, std::mem::size_of::<INPUT>() as i32) } != 1 {
+            return Err(format!("não deu para levar o mouse a ({x},{y})"));
+        }
+        // O Windows processa a entrada depois que a chamada volta: espera o cursor chegar.
+        for _ in 0..50 {
+            let mut p = POINT { x: 0, y: 0 };
+            // SAFETY: GetCursorPos escreve num POINT nosso.
+            if unsafe { GetCursorPos(&mut p) } != 0 && (p.x, p.y) == (x, y) {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         // SAFETY: SetCursorPos só recebe dois inteiros; o sistema limita o ponto às telas.
-        if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) } == 0 {
+        if unsafe { SetCursorPos(x, y) } == 0 {
             return Err(format!("não deu para levar o mouse a ({x},{y})"));
         }
         Ok(())
@@ -966,7 +1010,8 @@ mod sistema {
 }
 
 /// Põe o mouse no ponto. No Windows o enigo mapeia a posição absoluta só no monitor
-/// principal; o `SetCursorPos` aceita a área de trabalho virtual inteira.
+/// principal, e o `SetCursorPos` sozinho não chega aos programas que seguem a entrada de
+/// ponteiro: o Paint não desenhava (191).
 fn mover(e: &mut enigo::Enigo, x: i32, y: i32) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -975,6 +1020,18 @@ fn mover(e: &mut enigo::Enigo, x: i32, y: i32) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     enigo::Mouse::move_mouse(e, x, y, enigo::Coordinate::Abs).map_err(|e| e.to_string())
+}
+
+/// Pixel `p` na escala 0..=65535 do `SendInput`, arredondado para cima para o Windows voltar
+/// ao mesmo pixel quando faz `n * tamanho / 65536`.
+#[cfg(any(windows, test))]
+fn absoluto(p: i32, origem: i32, tamanho: i32) -> i32 {
+    if tamanho <= 0 {
+        return 0;
+    }
+    let t = i64::from(tamanho);
+    let p = (i64::from(p) - i64::from(origem)).clamp(0, t - 1);
+    ((p * 65536 + t - 1) / t) as i32
 }
 
 /// Os 20 pontos do caminho reto de `de` até `ate`, terminando exatamente em `ate`.
@@ -993,6 +1050,20 @@ fn caminho(de: (i32, i32), ate: (i32, i32)) -> impl Iterator<Item = (i32, i32)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absoluto_volta_ao_mesmo_pixel() {
+        for (origem, tamanho) in [(0, 1920), (-1920, 3840), (0, 1366)] {
+            for p in origem..origem + tamanho {
+                let n = absoluto(p, origem, tamanho);
+                assert_eq!(n as i64 * tamanho as i64 / 65536, p as i64 - origem as i64);
+            }
+        }
+        assert_eq!(absoluto(0, 0, 0), 0);
+        assert_eq!(absoluto(0, 0, -1), 0);
+        assert_eq!(absoluto(-1, 0, 1920), 0);
+        assert_eq!(absoluto(1920, 0, 1920), absoluto(1919, 0, 1920));
+    }
 
     #[test]
     fn teclas_e_combinacoes() {
