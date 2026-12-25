@@ -1535,6 +1535,9 @@ struct PedidoExecutar {
     /// Conversa temporária (F37.26): sem memória do tenant e sem as ferramentas de memória.
     #[serde(default)]
     temporaria: bool,
+    /// Mensagem editada ou refeita: não recupera a execução que ela substitui (F71.1).
+    #[serde(default)]
+    refeita: bool,
     tarefa: String,
     #[serde(default)]
     conversa_id: Option<String>,
@@ -1752,6 +1755,9 @@ pub(crate) struct FimPedido {
     pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
     /// Arquivos que o pai delegou ao subagente (F71.20).
     pub(crate) material: Vec<zylos_agente::material_delegado::Material>,
+    /// A pessoa editou ou refez a mensagem: a execução anterior saiu da conversa e não entra
+    /// na recuperação.
+    pub(crate) refeita: bool,
 }
 
 /// O que o cliente AG-UI (CopilotKit) manda além da conversa (F25.1j).
@@ -2794,12 +2800,12 @@ pub(crate) async fn resumidor_do_bot(
     cerebros_do_bot(st, &pronto, &cofre, None).1
 }
 
-/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
-pub(crate) async fn alma_do_bot(
+/// O bot pronto para rodar, como o tenant o vê.
+async fn bot_pronto(
     st: &ExecucoesState,
     tenant: &str,
     nome: &str,
-) -> Result<String, String> {
+) -> Result<zylos_pensar::BotPronto, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
     let cofres = st.seguranca.cofres.clone();
@@ -2812,11 +2818,33 @@ pub(crate) async fn alma_do_bot(
             &|k| cofre.get(k).cloned(),
             &n,
         )
-        .map(|p| p.bot.alma)
         .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
+pub(crate) async fn alma_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    Ok(bot_pronto(st, tenant, nome).await?.bot.alma)
+}
+
+/// Retrato do bot: SHA-256 do `Debug` do bot, do provedor e do modelo. Sem chave.
+pub(crate) async fn retrato_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    let p = bot_pronto(st, tenant, nome).await?;
+    let texto = format!("{:?}\n{}\n{}", p.bot, p.provedor.nome, p.modelo);
+    Ok(format!(
+        "{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(texto.as_bytes())
+    ))
 }
 
 /// As ferramentas chamadas em cada execução do tenant, para o minerador de skills (F25.1e).
@@ -3259,15 +3287,19 @@ fn conselheiro_do_bot(
     }
 }
 
-/// F71.1 e F71.2: a fonte de recuperação do próximo início, ou `None` quando não há
-/// execução terminada para recuperar. Só a mesma conversa, o mesmo tenant, o mesmo
-/// dono e o mesmo bot; a mais nova vence.
+/// F71.1 e F71.2: a fonte de recuperação do próximo início. Só a mesma conversa, o
+/// mesmo tenant, o mesmo dono e o mesmo bot; a mais nova vence. Sem conversa ou sem
+/// execução anterior, devolve uma fonte vazia, para o aviso de recuperação ficar
+/// registrado mesmo sem nada a recuperar; mensagem refeita também (`refeita`).
 fn fonte_recuperacao(
     st: &ExecucoesState,
     bot: &str,
     pedido: &Inicio,
-) -> Option<Arc<dyn zylos_agente::recuperacao::Fonte>> {
-    let conversa = pedido.conversa_id.as_deref()?;
+) -> Arc<dyn zylos_agente::recuperacao::Fonte> {
+    let conversa = pedido.conversa_id.as_deref();
+    let Some(conversa) = conversa.filter(|_| !pedido.fim.refeita) else {
+        return Arc::new(crate::recuperacao_fonte::UltimaExecucao::nenhuma());
+    };
     let mut melhor: Option<(
         chrono::DateTime<chrono::Utc>,
         crate::recuperacao_fonte::UltimaExecucao,
@@ -3294,7 +3326,10 @@ fn fonte_recuperacao(
             ));
         }
     }
-    melhor.map(|(_, fonte)| Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>)
+    match melhor {
+        Some((_, fonte)) => Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>,
+        None => Arc::new(crate::recuperacao_fonte::UltimaExecucao::nenhuma()),
+    }
 }
 
 pub(crate) async fn iniciar(
@@ -3373,7 +3408,7 @@ pub(crate) async fn iniciar_ajustado(
     // execução mais nova já terminada da mesma conversa, do mesmo tenant, dono e bot.
     // Subagente (`pai`) não recebe recuperação.
     if pedido.pai.is_none() {
-        ajustes.recuperacao = fonte_recuperacao(st, nome, &pedido);
+        ajustes.recuperacao = Some(fonte_recuperacao(st, nome, &pedido));
     }
     let mut m = montar(
         st,
@@ -4527,6 +4562,7 @@ async fn post_executar(
             negar: interruptores.negar(),
             worktree: None,
             material: Vec::new(),
+            refeita: pedido.refeita,
         },
     };
     match iniciar(&st, &nome, inicio).await {

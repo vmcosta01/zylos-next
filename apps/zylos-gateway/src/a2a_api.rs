@@ -311,6 +311,15 @@ async fn enviar(
             )),
         };
     }
+    if p.message.context_id.as_deref().is_some_and(|c| {
+        c.trim_start()
+            .starts_with(zylos_agente::barreira_memoria::PREFIXO_TELA)
+    }) {
+        return Err(erro(
+            codigos::PARAMETROS_INVALIDOS,
+            "contextId não pode começar com tela:",
+        ));
+    }
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
