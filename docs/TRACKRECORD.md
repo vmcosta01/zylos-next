@@ -1,4 +1,4 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F83)
+# TRACKRECORD — Plano zylos 100% (F13 a F86)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
@@ -135,7 +135,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 3 | 5 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 6 | 1 | 0 | ⬜ | (plano) |
-| **Total** | **1097** | **658** | **309** | **124** | | |
+| F84 Aprender sem se enganar (ideias do Soup) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
+| F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 0 | 2 | 10 | ⬜ | (plano) |
+| F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
+| **Total** | **1124** | **658** | **311** | **149** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1817,6 +1820,51 @@ Aprovada pelo Victor em 2026-12-23 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | ✅ | #514, #522 | `zylos citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste | — |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | ✅ | #522 | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos peca ficha` e `zylos peca conferir` | — |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | ✅ | #514 #543, #569 | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis | aceito no PC em 25/12 (#569): sete propostas fictícias viraram minuta que abre no Word, sem dado inventado; em 3, um trecho que existia virou lacuna, com aviso. |
+
+### F84 — Aprender sem se enganar
+Aprovada pelo Victor em 2026-12-24 (7 itens). Plano: `docs/PLANO-100.md`, seção F84. Análise: `docs/reverse-engineering/soup-2026-12-24.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 84.1 | Conferir a aula antes de ensinar. Recusar o treino quando os exemplos não mostr… | ⬜ | — | — | — |
+| 84.2 | Boletim com a melhor nota de cada matéria. Comparar cada versão com a melhor no… | ⬜ | — | — | — |
+| 84.3 | Medir a margem de erro da prova. Repetir a prova no mesmo modelo, guardar a var… | ⬜ | — | — | — |
+| 84.4 | Correções viram aula, com uma parte guardada para prova. O texto corrigido vale… | ⬜ | — | — | — |
+| 84.5 | Teste de segredo decorado. Espalhar frases inventadas entre os exemplos e, depo… | ⬜ | — | — | — |
+| 84.6 | Freio no treino que falha. Depois de uma falha com os mesmos dados e a mesma re… | ⬜ | — | — | — |
+| 84.7 | Teste curto de ensino do Qwen4. Rodar um único passo com o Soup isolado, só com… | ⬜ | — | — | — |
+
+### F85 — Processos do PJe e o dia do advogado
+Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seção F85. Análise: `docs/reverse-engineering/links-10-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 85.1 | Ler processos do PJe pelo serviço oficial do tribunal (MNI). Consulta só de lei… | 🟡 | #560 | Em `crates/zylos-juridico/src/mni.rs` e `crates/zylos-juridico-ferramentas/src/pje/`: ferramenta `juridico.pje`, só consulta, 1º e 2º grau, trava de senha recusada e liberação de sigiloso; cartão na aba Tokens e cofre; testes verdes contra um tribunal simulado | aceite: ler um processo no TJES com a senha do Victor |
+| 85.2 | Documentos do processo direto nos autos. As peças lidas pelo 85.1 entram no índ… | 🟡 | #560 | Em `crates/zylos-juridico-ferramentas/src/pje/acervo.rs`: documentos no índice dos autos com a página, sem repetir; `juridico.autos` aceita `processo`; testes verdes contra um tribunal simulado | aceite: buscar num documento baixado do TJES |
+| 85.3 | Tabela dos autos. A pessoa escreve as perguntas nas colunas, cada documento vir… | ⬜ | — | — | — |
+| 85.4 | Certidão do DJEN guardada e período dividido. A certidão oficial da comunicação… | ⬜ | — | — | — |
+| 85.5 | Movimentações com prazo sugerido. Cada movimentação é classificada (sentença, d… | ⬜ | — | — | — |
+| 85.6 | Painel do dia. Uma tela com o que vence, o que chegou e o que está parado, em o… | ⬜ | — | — | — |
+| 85.7 | Prova de que o teste pega o defeito. Num conserto, o zylos desfaz só os arquivo… | ⬜ | — | — | — |
+| 85.8 | Telas ao vivo no chat. O agente descreve a tela numa linguagem curta, e ela apa… | ⬜ | — | — | — |
+| 85.9 | Honorários, horas e cobranças. Contrato de honorários por processo (fixo, por h… | ⬜ | — | — | — |
+| 85.10 | Mapa do código com mais linguagens e caminhos. Java, C#, Kotlin e PHP entram no… | ⬜ | — | — | — |
+| 85.11 | Conectores escolhidos, com o tipo de cada ação. Toda ação de conector diz se lê… | ⬜ | — | — | — |
+| 85.12 | Janelas e menus nativos no cockpit. Trocar janelas e menus feitos à mão pelos n… | ⬜ | — | — | — |
+
+### F86 — Protocolo assistido no PJe
+Aprovada pelo Victor em 2026-12-25 (8 itens). Plano: `docs/PLANO-100.md`, seção F86. Análise: `docs/reverse-engineering/protocolo-pje-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 86.1 | Pasta do protocolo. Junta a petição aprovada e os anexos, na ordem, cada um com… | ⬜ | — | — | — |
+| 86.2 | Arquivos no formato do tribunal. Converte Word em PDF, reduz, divide entre pági… | ⬜ | — | — | — |
+| 86.3 | Conferência final. Compara número do processo, partes, grau e prazo com a petiç… | ⬜ | — | — | — |
+| 86.4 | Roteiro do protocolo. Uma tela mostra o que pôr em cada campo, com botão de cop… | ⬜ | — | — | — |
+| 86.5 | Recibo e prova. Depois que a pessoa assina, o zylos lê o recibo que ela baixou,… | ⬜ | — | — | — |
+| 86.6 | Preenchimento assistido. Abre uma janela do navegador, a pessoa entra e chega à… | ⬜ | — | — | — |
+| 86.7 | Ensaio e manual. PJe simulado com as falhas comuns (sessão caída, anexo recusad… | ⬜ | — | — | — |
+| 86.8 | Assinar e enviar com o sim da pessoa. A pessoa entra no PJe e digita as senha… | ⬜ | — | — | — |
 
 ## Log cronológico
 
@@ -7110,3 +7158,46 @@ Evidência: testes de `zylos-empresa`, `zylos-fluxos`, `zylos-contrato`, `zylos-
 ### 2026-12-25 — F75.17: defeito 193 do assimilador (#553)
 
 - 🟡 **75.17** O assimilador roda o arquivo em subpasta na subpasta dele e recusa gravação em que tudo falha (defeito 193), em `crates/zylos-assimilator/src/original.rs` e `selftest.rs`. Revisado pelo Opus 5.5 pela GhostCLI, sem defeito real. aceite: um porte correto com comportamento declarado passar no portão no PC.
+
+### 2026-12-24 — F84 (plano): aprender sem se enganar
+
+- ✅ MakazhanAlpamys/Soup (@2705fe9, Apache-2.0) lido em 18 blocos por dois modelos via GhostCLI e comparado com a F68, a F77 e a F81. O código deles foi lido, não executado; os números citados foram conferidos nos registros de medição do repositório.
+- ✅ Relatório revisado por Fable 5.2 via GhostCLI: ajustados o sorteio das correções reservadas, o começo do 84.7 com um único passo e o preço do aluguel.
+- Correção da leitura de 2026-12-17: só um dos modos do Soup exige Linux; o treino de modelo grande em placa pequena foi medido em Windows 11.
+- Aprovada pelo Victor em 2026-12-24 (7 itens). Plano em `docs/PLANO-100.md` (F84) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-25 — F85 (plano): processos do PJe e o dia do advogado
+
+- ✅ Nove repositórios e o matheusmongarde/rito lidos em 16 partes por modelos da GhostCLI e comparados com o código e o plano. O código deles foi lido, não executado.
+- ✅ Proposta revisada por Opus 5.6 e auditada por Fable 5.2 via GhostCLI; os pontos que decidem a proposta foram conferidos no código.
+- Ainda não testado: o acesso ao MNI do TJES e se a consulta de processo deixa de registrar ciência lá.
+- Aprovada pelo Victor em 2026-12-25 (12 itens). Plano em `docs/PLANO-100.md` (F85) e linhas ⬜ no TRACKRECORD.
+
+### 2026-12-25 — F86 (plano): protocolo assistido no PJe
+
+- ✅ Resolução CNJ 185, atos do TJES, FAQ, comunicados e o contrato público do MNI lidos nas páginas oficiais.
+- ✅ Proposta revisada por Fable 5.2 via GhostCLI; os defeitos apontados nos critérios de aceite, no recibo ausente e na estimativa do 86.6 foram corrigidos.
+- ✅ 86.8 revisado por Opus 5.5 via GhostCLI: 5 pontos, todos tratados nos critérios de aceite do 86.5, 86.6 e 86.8 (quem pode dar o sim, o que conta como arquivo trocado, prova de que nada é lido na entrada, aviso que não some, sessão na extensão).
+- Não achado: o ato do TJES que fixa o tamanho dos arquivos e norma sobre programa que preenche a tela. A consulta ao TJES está na análise.
+- Aprovada pelo Victor em 2026-12-25 (7 itens, as duas etapas). No mesmo dia ele escolheu que o zylos assine e envie com o sim dele para cada petição: entrou o 86.8, e são 8 itens. Plano em `docs/PLANO-100.md` (F86) e linhas ⬜ abaixo, para a fila juntar ao TRACKRECORD.
+
+**Para a fila de merge:** no título do TRACKRECORD, F13 a F86; no resumo e no total, mais 8 tarefas não começadas; na tabela de fases, depois da F85:
+
+| Fase | Tarefas | ✅ | 🟡 | ⬜ | Status | PR |
+|---|---|---|---|---|---|---|
+| F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
+
+Seção nova, depois da F85, com o título "F86 — Protocolo assistido no PJe":
+
+Aprovada pelo Victor em 2026-12-25 (8 itens). Plano: `docs/PLANO-100.md`, seção F86. Análise: `docs/reverse-engineering/protocolo-pje-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 86.1 | Pasta do protocolo. Junta a petição aprovada e os anexos, na ordem, cada um com… | ⬜ | — | — | — |
+| 86.2 | Arquivos no formato do tribunal. Converte Word em PDF, reduz, divide entre pági… | ⬜ | — | — | — |
+| 86.3 | Conferência final. Compara número do processo, partes, grau e prazo com a petiç… | ⬜ | — | — | — |
+| 86.4 | Roteiro do protocolo. Uma tela mostra o que pôr em cada campo, com botão de cop… | ⬜ | — | — | — |
+| 86.5 | Recibo e prova. Depois que a pessoa assina, o zylos lê o recibo que ela baixou,… | ⬜ | — | — | — |
+| 86.6 | Preenchimento assistido. Abre uma janela do navegador, a pessoa entra e chega à… | ⬜ | — | — | — |
+| 86.7 | Ensaio e manual. PJe simulado com as falhas comuns (sessão caída, anexo recusad… | ⬜ | — | — | — |
+| 86.8 | Assinar e enviar com o sim da pessoa. A pessoa entra no PJe e digita as senha… | ⬜ | — | — | — |
