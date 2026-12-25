@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alarme;
+mod arquivo;
 pub mod aula;
 pub mod boletim;
 pub mod conversa_limpa;

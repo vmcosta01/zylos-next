@@ -335,7 +335,7 @@ fn texto_sem_fim(texto: &str) -> bool {
     respostas.peek().is_none() || respostas.any(|(_, fechado)| !fechado)
 }
 
-fn perguntas_das_mensagens(mensagens: &[Mensagem]) -> Vec<String> {
+pub(crate) fn perguntas_das_mensagens(mensagens: &[Mensagem]) -> Vec<String> {
     mensagens
         .iter()
         .filter(|m| m.role == "user")
@@ -344,7 +344,7 @@ fn perguntas_das_mensagens(mensagens: &[Mensagem]) -> Vec<String> {
 }
 
 /// Minúsculas, só letras e números.
-fn palavras(texto: &str) -> Vec<String> {
+pub(crate) fn palavras(texto: &str) -> Vec<String> {
     texto
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -356,14 +356,14 @@ fn palavras(texto: &str) -> Vec<String> {
 /// Perguntas da prova, numeradas a partir de 1. As de 8 palavras ou mais também são achadas
 /// quando 80% dos seus grupos de 3 palavras aparecem; nas curtas, mudar um número já é outra
 /// pergunta, então só vale a cópia igual.
-struct IndiceDaProva {
+pub(crate) struct IndiceDaProva {
     iguais: HashMap<Vec<String>, usize>,
     grupos: HashMap<Vec<String>, Vec<usize>>,
     grupos_por_pergunta: HashMap<usize, usize>,
 }
 
 impl IndiceDaProva {
-    fn novo(perguntas: &[String]) -> Self {
+    pub(crate) fn novo(perguntas: &[String]) -> Self {
         let mut indice = IndiceDaProva {
             iguais: HashMap::new(),
             grupos: HashMap::new(),
@@ -391,7 +391,7 @@ impl IndiceDaProva {
         indice
     }
 
-    fn procurar(&self, texto: &str) -> Option<usize> {
+    pub(crate) fn procurar(&self, texto: &str) -> Option<usize> {
         let palavras = palavras(texto);
         if let Some(numero) = self.iguais.get(&palavras) {
             return Some(*numero);
