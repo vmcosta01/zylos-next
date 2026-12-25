@@ -14,7 +14,7 @@
 //! O documento citado precisa existir e citar o item, então apagar a explicação também falha.
 //! Vale para as linhas do TRACKRECORD (✅, 🟡, 🔵 e ❌) e para os itens entregues nos registros
 //! de `docs/trackrecord.d/`: o PR que entrega um item já traz a linha. Fase fechada não aceita
-//! `pendente`.
+//! `pendente`; um id que ainda não está no TRACKRECORD só é aceito como `pendente`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -79,6 +79,12 @@ fn sem_f(id: &str) -> &str {
 fn cita(texto: &str, id: &str) -> bool {
     let id = sem_f(id);
     let numerico = id.starts_with(|c: char| c.is_ascii_digit());
+    // Um ponto só separa quando não continua o número.
+    let livre = |vizinho: Option<char>, seguinte: Option<char>| match vizinho {
+        Some('.') => !seguinte.is_some_and(char::is_alphanumeric),
+        Some(c) => !c.is_alphanumeric(),
+        None => true,
+    };
     texto.match_indices(id).any(|(i, _)| {
         let mut antes = texto[..i].chars().rev();
         let mut depois = texto[i + id.len()..].chars();
@@ -86,17 +92,7 @@ fn cita(texto: &str, id: &str) -> bool {
         if numerico && anterior == Some('F') {
             anterior = antes.next();
         }
-        let livre_antes = match anterior {
-            Some('.') => !antes.next().is_some_and(char::is_alphanumeric),
-            Some(c) => !c.is_alphanumeric(),
-            None => true,
-        };
-        let livre_depois = match depois.next() {
-            Some('.') => !depois.next().is_some_and(char::is_alphanumeric),
-            Some(c) => !c.is_alphanumeric(),
-            None => true,
-        };
-        livre_antes && livre_depois
+        livre(anterior, antes.next()) && livre(depois.next(), depois.next())
     })
 }
 
@@ -105,7 +101,9 @@ fn entregue(linha: &str) -> Option<&str> {
     let linha = linha.trim_start_matches(['-', '*', ' ']);
     let fim = linha.find([' ', '*', ':'])?;
     let resto = linha[fim..].trim_start_matches(['*', ':', ' ']);
-    (resto.starts_with('✅') || resto.starts_with('🟡')).then_some(&linha[..fim])
+    resto
+        .starts_with(['✅', '🟡', '🔵', '❌'])
+        .then_some(&linha[..fim])
 }
 
 /// Um erro por problema, com o id e o que fazer.
@@ -133,6 +131,10 @@ pub(crate) fn conferir(
             continue;
         }
         let Some(item) = por_id.get(sem_f(id)) else {
+            // Item que ainda vem num PR aberto: a linha pode chegar antes dele.
+            if matches!(destino, Destino::Pendente) {
+                continue;
+            }
             erros.push(format!(
                 "{id}: não existe no TRACKRECORD; corrija o id ou tire a linha"
             ));
@@ -251,7 +253,8 @@ mod testes {
             item("76.5", true, false),
             item("76.9", false, false),
         ];
-        let lista = "# comentário\n76.2 runbooks/a.md\n24.3 - # só teste\n76.5 pendente # falta\n";
+        let lista = "# comentário\n76.2 runbooks/a.md\n24.3 - # só teste\n76.5 pendente # falta\n\
+                     90.1 pendente # vem num PR aberto\n";
         assert_eq!(um(lista, &itens, &[]), Vec::<String>::new());
     }
 
@@ -304,6 +307,7 @@ mod testes {
             "- 39.98 ✅ feito",
             "* **F39.98** 🟡 falta aceite",
             "- F39.98: ✅ x",
+            "- F39.98 🔵 falta auditoria",
         ] {
             let erros = um("", &itens, &[registro]);
             assert_eq!(erros.len(), 1, "{registro}: {erros:?}");

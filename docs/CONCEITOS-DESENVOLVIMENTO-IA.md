@@ -1,4 +1,4 @@
-# 🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.0)
+# 🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.1)
 
 > **Este arquivo é inviolável.** Todo agente, sessão, workflow ou orquestração que envolva escrita, modificação, revisão ou auditoria de código DEVE cumprir este documento. Violação faz o artefato voltar ao passo violado e ser refeito (camada 4).
 >
@@ -24,7 +24,7 @@
 | 2 | **Princípios Anti-Slop** | 7 filtros de qualidade; ✅ só com aceite real | `cargo xtask trackrecord` · revisão por outro modelo |
 | 3 | **Loop Profissional** | LER → ENTENDER → LISTA → ESCREVER → TESTAR/MORDIDA → SIMPLIFICAR → REVISAR → CONFERIR → CORRIGIR → COMMIT → DOCS → PR → LOTE → ACEITE | `cargo xtask travas` · `guardas` · revisão por outro modelo |
 | 4 | **Penalidade Proporcional** | Volta ao passo violado + registro em `docs/trackrecord.d/<PR>.md` | `docs/trackrecord.d/<PR>.md` + fechamento de fase |
-| 5 | **Arquivos Obrigatórios** | Nomes reais do repositório e quando atualizar cada um | `cargo xtask trackrecord` · `deriva` e `cobertura` (à mão) |
+| 5 | **Arquivos Obrigatórios** | Nomes reais do repositório e quando atualizar cada um | `cargo xtask trackrecord`, `deriva`, `cobertura` e `documentos` (CI) |
 | 6 | **Templates de Prompts** | Prompts de revisão de PRD, fluxo, fase, spec, handoff, benchmark e lote | Revisão por outro modelo |
 | 7 | **Matriz de Rastreabilidade** | Fonte → conceito → como se verifica no zylos | Revisão por outro modelo |
 | 8 | **Integração com o Zylos** | `cargo xtask`, workflows, `zylos-revisao`, `zylos prs`, `/simplificar` | CI automático |
@@ -118,7 +118,7 @@ Os 22 conceitos mantêm a numeração #1..#22. Cada um traz **Regra**, **Arquivo
 
 **Arquivo:** `docs/TRACKRECORD.md`, `docs/trackrecord.d/`, `MEMORY.md`, `TASKS.md`, `DECISIONS.md`
 **Fontes:** F2 Steps 13,16,33 · F4 · F5 · F7 src/memory
-**Como se verifica:** `cargo xtask trackrecord` (via `cargo test -p xtask`, no CI) confere o TRACKRECORD. `cargo xtask deriva` e `cargo xtask cobertura` rodam à mão — **LACUNA:** colocar no CI.
+**Como se verifica:** `cargo xtask trackrecord` confere o TRACKRECORD; `cargo xtask deriva`, `cobertura` e `documentos` conferem documento × código, documento por pacote e documento por item. Os quatro rodam no CI, no job "aneis", em todo PR.
 **Contra-exemplo:** Andamento copiado em três lugares = três verdades diferentes. Item marcado ✅ sem aceite real = falso.
 
 ### 8. Orquestração com Handoff Estruturado
@@ -305,7 +305,7 @@ Nomes reais do repositório. Documento não atualizado ao fechar fase = violaç�
 | `EVALUATION.md`, `docs/BENCHMARKS.md` | Métricas e benchmarks | Antes de promover; após rodadas | #22 |
 | `TASKS.md`, `MEMORY.md` | Ponteiros para o TRACKRECORD e o PLANO-100, mais lições | Ao fechar cada fase | #7, #17 |
 
-**Como se verifica:** `cargo xtask trackrecord` (CI) confere o andamento; `cargo xtask deriva` e `cargo xtask cobertura` conferem documento × código e documento por pacote, mas rodam à mão (**LACUNA**).
+**Como se verifica:** `cargo xtask trackrecord` (CI) confere o andamento; `cargo xtask deriva` e `cargo xtask cobertura` conferem documento × código e documento por pacote, e `cargo xtask documentos` confere documento por item (CI).
 
 ---
 
@@ -335,7 +335,7 @@ Colunas F1–F7 como na v3.1. A última coluna deixou de ser "Diferencial CÓRTE
 | #4 Regras do Agente | | ✓ | ✓ | | | | | CI: `manifesto`, `olhar` |
 | #5 Spec Antes de Código | ✓ | ✓ | | ✓ | ✓ | | | Revisão por outro modelo |
 | #6 TDD + Mordida | | ✓ | | ✓ | ✓ | | | CI: `travas`, `guardas`; linha `mordida:` |
-| #7 Documentos Vivos | | ✓ | | ✓ | ✓ | | | CI: `trackrecord`. À mão: `deriva`, `cobertura` |
+| #7 Documentos Vivos | | ✓ | | ✓ | ✓ | | | CI: `trackrecord`, `deriva`, `cobertura`, `documentos` |
 | #8 Orquestração + Handoff | | ✓ | | | | ✓ | ✓ | `cargo xtask trackrecord` (CI) |
 | #9 Review juiz ≠ gerador | | ✓ | | | | | | `revisao.yml` (LACUNA: só relatório) |
 | #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit` |
@@ -345,7 +345,7 @@ Colunas F1–F7 como na v3.1. A última coluna deixou de ser "Diferencial CÓRTE
 | #14 Cockpit vivo | | | | | | | | `desktop-e2e.yml`, `capturas`. LACUNA: frescor dos dados |
 | #15 Git | ✓ | ✓ | | | ✓ | | | CI em todo PR; `olhar` |
 | #16 Entrega em estágios | | ✓ | | | | | ✓ | `release.yml`, `deploy-*.yml`, aceite no PC |
-| #17 Documentação viva | | ✓ | ✓ | ✓ | ✓ | | | CI: `trackrecord`. À mão: `deriva`, `cobertura` |
+| #17 Documentação viva | | ✓ | ✓ | ✓ | ✓ | | | CI: `trackrecord`, `deriva`, `cobertura`, `documentos` |
 | #18 User Journey | ✓ | ✓ | | ✓ | ✓ | | | CI: `capturas`. À mão: `telas-mobile`, `casos` |
 | #19 Plano por fases | ✓ | ✓ | | ✓ | ✓ | | ✓ | CI: `trackrecord`; auditoria de fase |
 | #20 DoD + Out of Scope | ✓ | ✓ | | ✓ | ✓ | | | CI: `trackrecord` (🟡 exige "aceite:"); revisão |
@@ -370,10 +370,11 @@ Só existem aqui as ferramentas abaixo. As ferramentas do sistema antigo em Java
 - `cargo xtask quarentena` → #2, #21: regra de 72 h para crate nova.
 - `cargo xtask travas` → #6: bug em duas fases (teste vermelho antes do conserto).
 - `cargo xtask trackrecord` (via `cargo test -p xtask`) → #7, #19, #22: conferência do TRACKRECORD.
-
-**Existem e rodam só à mão (LACUNA: colocar no CI):**
 - `cargo xtask deriva` → #7, #17 (documento × código).
 - `cargo xtask cobertura` → #7, #17 (todo pacote tem documento operacional).
+- `cargo xtask documentos` → #7, #17 (todo item com código aponta o documento que o explica).
+
+**Existem e rodam só à mão (LACUNA: colocar no CI):**
 - `cargo xtask casos` → #18 (casos ao vivo tocados).
 - `cargo xtask origem` → tabelas de porte do assimilador.
 - `cargo xtask orcamento` → #22 (orçamento de desempenho).
@@ -541,7 +542,7 @@ Todo pacote e todo item com código têm documento de operação (runbook, playb
 | Revisor ≠ escritor (modelo diferente) | Cumprida, com exceções | Exceção nos dias de queda da GhostCLI | Registrar a exceção no `docs/trackrecord.d/<PR>.md` |
 | TRACKRECORD conferido | Cumprida | `cargo xtask trackrecord` no CI | Manter |
 | Auditoria de fim de fase (AGENTS.md exige duas) | Não cumprida | `cargo xtask trackrecord` já reprova fase fechada sem auditoria; as antigas que faltam são as linhas `fase-fechada-sem-prova` de `docs/deriva/trackrecord-base.txt` | Auditar essas fases com Fable e tirar as linhas da lista |
-| HANDOFF ao fechar fase | Cumprida em parte | O CI cobra desde o item 79.4; `docs/handoffs/` ainda para na F34 | Escrever o handoff das fases com todo o código entregue |
+| HANDOFF ao fechar fase | Cumprida em parte | O CI cobra desde o item 79.4; em 2026-12-25 entraram os 35 que faltavam entre as fases com código entregue | Escrever o handoff das fases que ainda têm item sem começar, quando fecharem |
 | `MEMORY.md`, `TASKS.md` e `docs/PLANO.md` vivos | Cumprida | Desde 2026-12-24 apontam para o TRACKRECORD e o PLANO-100; o conteúdo parado está em `docs/historico/` | Manter sem status dentro deles |
 | Mordida em todo conserto | Não cumprida | Nenhum dos 9 registros de PR lidos em 2026-12-24 tem a linha `mordida:`; `cargo xtask travas` confere o conserto em duas fases, mas não a linha | Exigir a linha no `docs/trackrecord.d/<PR>.md` de todo PR de conserto |
 | ✅ só com aceite real | Pendente | A contagem de 🟡 fica no resumo do `docs/TRACKRECORD.md` | Rodadas de aceitação no PC |

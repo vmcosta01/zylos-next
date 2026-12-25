@@ -153,3 +153,84 @@ ZYLOS_CODIGO_EXECUTORES=wasm zylos-gateway
 - POP: [`pop-executor-wsl-preparar.md`](../playbooks/pop-executor-wsl-preparar.md)
 - Runbook anterior de sandbox (Docker/WASM da Fase 4): [`fase4-sandbox-isolation.md`](./fase4-sandbox-isolation.md)
 - Desktop (executores nas Preferências e no assistente): [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)
+
+## Complemento de 2026-12-25: sandbox e execução de código
+
+### Como usar (passo a passo simples)
+1. Rode `zylos-cli doutor` para ver o que esta máquina consegue rodar.
+2. Se o Python ou o JavaScript em WASM ainda não estiverem prontos, rode `zylos-cli sandbox baixar-runtimes`.
+3. No Windows, se o WSL ainda não estiver pronto, rode `zylos-cli sandbox preparar-wsl`.
+4. Peça ao agente para rodar o código. Ele usa `codigo.executar` e escolhe o primeiro executor disponível da escada padrão `docker,podman,nativo,wasm`.
+5. Para um módulo `.wasm`, o agente usa `codigo.executar_wasm`.
+6. Para usar a distro WSL direto, o agente usa `codigo.executar_wsl` e pede aprovação.
+7. Para ver o estado pelo gateway, abra `GET /api/v1/sistema/executores`.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli doutor` | Mostra os executores e o que falta ligar. |
+| `zylos-cli sandbox baixar-runtimes` | Baixa Python e JavaScript em WASM e confere o hash. |
+| `zylos-cli sandbox preparar-wsl` | Cria a distro WSL `zylos-sandbox` no Windows. |
+| `zylos-cli prs jornada <NUMERO>` | Repete os passos da jornada do PR na sandbox e guarda a prova. |
+
+| Variável | O que muda |
+|---|---|
+| `ZYLOS_CODIGO_EXECUTORES` | Ordem da escada. Padrão: `docker,podman,nativo,wasm`. |
+| `ZYLOS_CODIGO_MEMORIA_MB` | Memória por execução. Padrão: 512. |
+| `ZYLOS_CODIGO_MAX_ARTEFATO_MB` | Tamanho máximo de artefato. Padrão: 50. |
+| `ZYLOS_RUNTIMES_DIR` | Onde ficam os runtimes WASM. Padrão: `~/.zylos/runtimes`. |
+| `ZYLOS_RUNTIMES_DOWNLOAD` | Liga ou desliga o download dos runtimes. Padrão: ligado. |
+| `ZYLOS_SANDBOX_MAX_POR_TENANT` | Máximo de sandboxes vivos por tenant. Padrão: 5. |
+| `ZYLOS_SANDBOX_API` | Liga ou desliga a API de sandboxes. Padrão: ligado. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `doutor` mostra `[--] docker` | Docker parado ou ausente | Ligar o Docker ou ficar no WASM. |
+| `doutor` mostra `[--] podman` | Máquina do Podman parada | Rodar `podman machine start` ou ficar no WASM. |
+| Docker recusado no Windows | Modo de contêineres Windows | Trocar para contêineres Linux ou ficar no WASM. |
+| Primeira execução WASM lenta | Download e compilação do runtime | Esperar. As seguintes usam o cache. |
+| `import numpy` falha | CPython WASM não tem extensões nativas | Usar Docker, Podman, WSL ou o executor nativo. |
+| `ModuleNotFoundError` | Biblioteca nativa ausente no WASM | Usar Docker, Podman, WSL ou o executor nativo. |
+| Hash do runtime errado | Arquivo corrompido ou espelho com outro binário | Apagar o arquivo em `ZYLOS_RUNTIMES_DIR` e baixar de novo. |
+| Sem internet e sem runtime | Download desligado ou rede bloqueada | Copiar os `.wasm` para `ZYLOS_RUNTIMES_DIR` de outra máquina. |
+| `a distro zylos-sandbox não existe` | WSL não preparado | Rodar `zylos-cli sandbox preparar-wsl`. |
+| Bash sem executor | Bash não roda no WASM | Ligar Docker, Podman, WSL ou o executor nativo. |
+| Laço infinito | Tempo esgotado | O código é cortado e volta `morto: true`. |
+| Código lê fora da pasta | Trava do executor nativo não valeu | O executor fica indisponível e a escada passa para o próximo. |
+
+### Limites e riscos
+
+- O código não tem rede e tem tempo e memória limitados.
+- O espaço de trabalho aparece como `/work` nos executores que montam pasta.
+- No executor nativo, a pasta de trabalho é a pasta atual e a variável `ZYLOS_WORK`.
+- O WSL tem isolamento mais fraco que o de um contêiner. Por isso `codigo.executar_wsl` pede aprovação.
+- O WASM só roda a biblioteca padrão do Python e o JavaScript do QuickJS-ng.
+- O executor nativo no Linux não usa `/proc` inteiro, porque ele vazaria o ambiente de outros processos.
+- O executor nativo no macOS mede a memória a cada 15 ms. Um pico mais rápido pode passar um pouco do limite.
+- O executor nativo no macOS pode perder um neto que nasce, sai do grupo e perde o pai na mesma janela de 15 ms.
+- A API de sandboxes só publica portas em `127.0.0.1`.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 17.1 | Trait `Executor` e escada que escolhe o primeiro disponível que entende a linguagem | `crates/zylos-sandbox/src/executor.rs` |
+| 17.2 | Docker e Podman com rede desligada e limites de CPU, memória e processos | `crates/zylos-sandbox/src/executor_conteiner.rs` |
+| 17.3 | Executor WASM com Python 3.12 e hash conferido | `crates/zylos-sandbox/src/executor_wasm.rs` |
+| 17.4 | Executor WASM com JavaScript pelo QuickJS-ng | `crates/zylos-sandbox/src/executor_wasm.rs` |
+| 17.5 | Ferramenta `codigo.executar_wasm` para programa WASI ou função exportada | `crates/zylos-ferramentas/src/codigo.rs` |
+| 17.6 | Executor WSL2 com distro `zylos-sandbox` e ferramenta `codigo.executar_wsl` | `crates/zylos-sandbox/src/executor_wsl.rs` |
+| 17.7 | Resultado diz `executor: …` e explica o que não roda no WASM | `crates/zylos-ferramentas/src/codigo.rs` |
+| 17.8 | Diagnóstico com `zylos-cli doutor` e `GET /api/v1/sistema/executores` | `apps/zylos-cli/src/doutor.rs` e `apps/zylos-gateway/src/ferramentas_api.rs` |
+| 17.9 | Arquivos de entrada e saída iguais para todos os executores | `crates/zylos-ferramentas/src/codigo.rs` |
+| 17.10 | Sandbox nativo no Windows com AppContainer e Job Object | `crates/zylos-sandbox/src/nativo_windows.rs` |
+| 17.11 | Sandbox nativo no Linux com Landlock, seccomp e rlimits | `crates/zylos-sandbox/src/nativo_linux.rs` |
+| 17.12 | Sandbox nativo no macOS com Seatbelt | `crates/zylos-sandbox/src/nativo_macos.rs` |
+| 25.1f | API pública `/sandboxes` e SDK Rust | `crates/zylos-sandbox/src/sandboxes.rs` e `apps/zylos-gateway/src/sandboxes_api.rs` |
+| 34.23 | Sandbox persistente com níveis e segredo só no proxy de saída | `crates/zylos-sandbox/src/niveis.rs` e `crates/zylos-sandbox/src/niveis_docker.rs` |
+| 32.5 | Sandbox nativo do SO | `crates/zylos-sandbox/src/executor_nativo.rs` |
+| F40.12 | Limites descritos ao agente e ferramenta `ambiente.relatar_fragilidade` | `crates/zylos-agente/src/limites_ambiente.rs` e `crates/zylos-ferramentas/src/ambiente.rs` |
+| 58.1 | Higiene estática antes de executar código de PR ou subagente | `crates/zylos-repo-armadilha/src/diff.rs` |
+| 78.7 | Conferir o que foi digitado no navegador e esconder valores de senha | `crates/zylos-browser/src/conferir_digitado.rs` e `crates/zylos-agente/src/valores_secretos.rs` |

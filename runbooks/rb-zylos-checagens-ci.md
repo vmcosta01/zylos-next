@@ -128,3 +128,93 @@ Cada problema vermelho e o que fazer, passo a passo. Entrada: o CI falhou. Saíd
 - Playbook pai: [arquivo/operacao/playbooks/onboarding-devs.md](../arquivo/operacao/playbooks/onboarding-devs.md). POP relacionado: [playbooks/pop-prs-fila-vermelha.md](../playbooks/pop-prs-fila-vermelha.md).
 - SOAR: orquestração de incidentes de CI em [playbooks/soar-workflows.md](../playbooks/soar-workflows.md).
 - Runbook companion em `.runbook.yaml`: não existe ainda.
+
+## Complemento de 2026-12-25: checagens do CI e do xtask
+
+### Como usar (passo a passo simples)
+1. Abra o terminal na pasta do repositório.
+2. Rode `cargo test -p xtask` para conferir links e deriva.
+3. Rode `cargo xtask --help` para ver todos os comandos do xtask.
+4. Se um teste falhar, leia a mensagem e corrija o documento ou o código.
+5. Rode `cargo xtask quarentena` para conferir dependências novas.
+6. Rode `cargo xtask guardas` para conferir o catálogo de guardas.
+7. Rode `cargo xtask trackrecord` para conferir o resumo do TRACKRECORD.
+8. Rode `cargo xtask orcamento` para medir o gateway e o daemon.
+9. Rode `cargo xtask casos --desde master` para ver os casos ao vivo afetados pelo diff.
+10. Rode `cargo xtask indice` depois de criar ou mover um documento.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+| --- | --- |
+| `cargo test -p xtask` | roda links e deriva como teste |
+| `cargo xtask --help` | lista todos os comandos do xtask |
+| `cargo xtask guardas --rodar` | aplica cada mutação e roda os testes do crate |
+| `cargo xtask guardas` | confere o catálogo de guardas |
+| `cargo xtask guardas --rodar` | aplica cada mutação e roda os testes do crate |
+| `cargo xtask trackrecord` | confere as tabelas do TRACKRECORD |
+| `cargo xtask trackrecord --gerar` | regrava o resumo a partir das linhas |
+| `cargo xtask orcamento` | mede o gateway e o daemon de fora do processo |
+| `cargo xtask casos --desde master` | lista os casos ao vivo tocados pelo diff |
+| `cargo xtask indice` | regera `docs/INDICE.md` |
+
+| Variável | Onde aparece | O que faz |
+| --- | --- | --- |
+| `ZYLOS_EXIGIR_DOCKER=1` | job `test-docker` | falta do Docker vira falha |
+| `ZYLOS_ATUALIZAR_DOCS=1` | `examples/tests/estado.rs` | regrava README e `docs/estado.md` |
+| `ZYLOS_CAOS_REPETICOES` | `apps/zylos-gateway/tests/caos.rs` | repete cada cenário; padrão 2, CI usa 10 |
+| `ZYLOS_TETO_CUSTO_USD` | `.github/workflows/noturno.yml` | teto de custo por execução noturna |
+| `ZYLOS_BOT` | `examples/` | modelo real nos exemplos |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| Teste de Docker pula sem mensagem | `ZYLOS_EXIGIR_DOCKER` não está ligado | ligar `ZYLOS_EXIGIR_DOCKER=1` no job `test-docker` |
+| `cargo test -p zylos-exemplos --test estado` falha | README ou `docs/estado.md` diferente de `docs/estado.toml` | rodar `ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-exemplos --test estado` |
+| `cargo xtask trackrecord` falha | linha quebrada, status fora da lista ou resumo diferente da soma | corrigir a linha ou rodar `cargo xtask trackrecord --gerar` |
+| `cargo xtask guardas` falha | trecho `antes` não existe uma vez só no arquivo | corrigir o catálogo em `guardas.toml` |
+| `cargo xtask orcamento` falha | métrica passou de alvo × (1 + margem) ou não foi medida | conferir `docs/orcamentos.toml` e rodar de novo |
+| `cargo xtask quarentena` falha | dependência nova com menos de 72 h sem exceção | esperar ou registrar exceção em `quarentena.toml` |
+
+### Limites e riscos
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O código não oferece um comando para isso: ligar ou desligar o job `test-windows` à mão.
+- O código não oferece um comando para isso: rodar o job `caos` com outro número de repetições fora de `ZYLOS_CAOS_REPETICOES`.
+- O orçamento noturno mede com binários de release e pode repetir a rodada se a máquina já estiver ocupada.
+- A quarentena só confere o que mudou em relação ao `Cargo.lock` de base.
+- A lista de base do trackrecord só encolhe; achado novo ou exceção vencida falha.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| C7 | Coberto pelo catálogo de guardas do repositório | `xtask/src/guardas.rs` |
+| C8 | Três guardas novas no catálogo, conferidas a cada mudança | `xtask/src/guardas.rs` |
+| F39.28 | Servidor de modelo falso: os testes do gateway rodam sem GPU e em qualquer máquina | `crates/zylos-modelo-falso/src/lib.rs` |
+| 13.1 | Job de CI no Windows com 7 crates e `--no-fail-fast` | `.github/workflows/ci.yml` |
+| 13.2 | Testes dependentes de ambiente pulam com mensagem | `crates/zylos-sandbox/src/testes.rs` |
+| 13.3 | Job Linux com Docker de verdade | `.github/workflows/ci.yml` |
+| 13.4 | Pasta `examples/` que compila com 8 exemplos | `examples/` |
+| 13.5 | Detector de simulação | `examples/tests/regras.rs` |
+| 13.6 | README "o que funciona / o que é experimental" | `docs/estado.toml` |
+| 13.7 | Testes ao vivo noturnos | `.github/workflows/noturno.yml` |
+| 13.8 | Testes de caos com `kill -9` | `apps/zylos-gateway/tests/caos.rs` |
+| 13.9 | `cargo deny` e auditoria de dependências | `deny.toml` |
+| 13.10 | Regra "tudo em Rust" | `examples/tests/regras.rs` |
+| 13.11 | Migrar `sqlx` 0.8 → 0.9 e `rusqlite` → 0.41+ | `deny.toml` |
+| 19.F1 | Desktop no CI | `.github/workflows/ci.yml` |
+| 19.F2 | E2E do app instalado | `apps/zylos-desktop/e2e` |
+| 19.F3 | Teste de atualização | `apps/zylos-desktop/e2e` |
+| 19.F4 | Teste de queda | `apps/zylos-desktop/e2e` |
+| 19.F5 | Medidas | `apps/zylos-desktop/e2e` |
+| 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | `quarentena.toml` |
+| F39.80 | Bugs da interface de linha de comando deixam de voltar em silêncio | `xtask/src/trackrecord.rs` |
+| 57.16 | Teste escolhido pelo que mudou | `.github/workflows/noturno.yml` |
+| 58.8 | Mutação das guardas no CI noturno | `guardas.toml` |
+| 58.12 | Auditoria do unsafe | `.github/workflows/noturno.yml` |
+| 59.1 | TRACKRECORD que se confere sozinho | `xtask/src/trackrecord.rs` |
+| 59.2 | Orçamento de desempenho que reprova | `xtask/src/orcamento.rs` |
+| 59.4 | Lints de segurança no workspace inteiro | `Cargo.toml` |
+| 61.13 | Orçamento de bytes por rota no CI | `apps/zylos-gateway/tests/execucoes_api.rs` |
+| 62.2 | CI que roda só o que mudou | `.github/workflows/ci.yml` |
+| 62.3 | Cache e ações do CI mais seguros | `.github/workflows/*.yml` |
+| 62.11 | Documentação que roda | `examples/tests/guias.rs` |

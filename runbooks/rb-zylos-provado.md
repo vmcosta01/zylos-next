@@ -209,3 +209,54 @@ são checados por `cargo xtask links`, também rodado por `cargo test -p xtask`)
 - Formato do `.runbook.yaml`: `crates/zylos-documentos/src/runbook.rs`
 - Automação noturna: `.github/workflows/noturno.yml`
 - Playbook pai e workflow SOAR correspondentes: não existe ainda no repositório.
+
+## Complemento de 2026-12-25: selo e verificação com prova
+
+### Como usar (passo a passo simples)
+
+1. Abra o repositório do zylos no seu PC.
+2. Rode `cargo xtask trackrecord` para conferir o resumo e as linhas.
+3. Se o comando reprovar, leia a mensagem e corrija a linha apontada.
+4. Rode de novo `cargo xtask trackrecord` até passar.
+5. Para regrav o resumo a partir das linhas, use `cargo xtask trackrecord --gerar`.
+6. Para regrav a lista de exceções antigas, use `cargo xtask trackrecord --base`.
+7. Rode `cargo test -p xtask` para conferir também como teste.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `cargo xtask trackrecord` | Confere as tabelas e o resumo de `docs/TRACKRECORD.md`. |
+| `cargo xtask trackrecord --gerar` | Regrava o resumo a partir das linhas. |
+| `cargo xtask trackrecord --base` | Regrava a lista de exceções antigas. |
+| `cargo test -p xtask` | Confere a checagem como teste. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Linha quebrada | Um `|` sem escape na linha. | Corrija a linha em `docs/TRACKRECORD.md`. |
+| Status fora da lista | Status fora de ✅, 🟡, ⬜, ❌, 🔵, ⏸️, ⏸, ➖. | Use um status da lista. |
+| 🟡 sem local do código | Falta o local do código na linha. | Acrescente o local do código. |
+| 🟡 sem "aceite:" | Falta o teste real que fecha o item. | Acrescente o "aceite:". |
+| ✅ sem teste ou evidência | Falta teste ou evidência na linha. | Acrescente teste ou evidência. |
+| ⬜ mexido sem dizer o que bloqueia | Falta o bloqueio na linha. | Diga o que bloqueia. |
+| ➖ ou ⏸️ sem motivo | Falta o motivo na linha. | Acrescente o motivo. |
+| Resumo diferente da soma das linhas | O resumo não bate com as linhas. | Rode `cargo xtask trackrecord --gerar`. |
+| Fase fechada sem auditoria | Falta a auditoria da fase. | Acrescente a auditoria. |
+| Fase fechada sem resumo de entrega | Falta o resumo de entrega da fase. | Acrescente o resumo de entrega. |
+| Achado novo falha | A lista de exceções só encolhe. | Corrija a linha ou mantenha a exceção. |
+
+### Limites e riscos
+
+- O código não oferece um comando para isso: fechar uma fase sem prova.
+- A lista de exceções antigas fica em `docs/deriva/trackrecord-base.txt`.
+- A lista é uma catraca: só encolhe.
+- Achado novo ou exceção vencida falha.
+- O resumo do topo era somado à mão e tinha linhas faltando e status errados.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| C1 | Teste enfraquecido (menos asserções) barra o "terminei" | `crates/zylos-agente/src/catraca.rs` |
+| C6 | Código em esboço barra o "terminei" | `crates/zylos-agente/src/esbocos.rs` |
+| 79.4 | Fechar fase só com prova: conferência em xtask que aponta fase dada como pronta… | `xtask/src/trackrecord.rs`: fase de exemplo sem auditoria reprova e com os dois documentos passa; fases antigas sem prova em `docs/deriva/trackrecord-base.txt` |

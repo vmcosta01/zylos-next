@@ -204,3 +204,72 @@ Um runbook executável deste componente existe em
 - Contrato gateway ↔ cockpit: `crates/zylos-contrato` e `GET /api/v1/contrato`.
 - Runbook executável: `runbooks/zylos-gateway.md`.
 - Playbook pai e workflow SOAR: não existe ainda.
+
+## Complemento de 2026-12-25: gateway, saúde, estado e backup
+
+### Como usar (passo a passo simples)
+
+1. Confira se o gateway responde: `curl http://127.0.0.1:3000/api/v1/health`. Se não responder, suba o gateway com `cargo run -p zylos-gateway` ou pelo daemon.
+2. Para ver o estado completo, use `GET /api/v1/health/detalhada`. Só quem administra a instalação pode ler. O comando `zylos-cli status` também mostra o estado do gateway e dos subsistemas.
+3. Para fazer um backup, chame `POST /api/v1/sistema/backup`. O `.zip` fica na pasta de dados. Guarde-o como se guarda a senha, porque ele leva o `cofre.senha`.
+4. Para restaurar, pare o gateway e use `zylos-gateway dados restaurar <arquivo.zip>`. A pasta atual fica guardada ao lado, como `<pasta>.antes-<data>`, e só então o backup é extraído.
+5. Para parar o gateway, use `POST /api/v1/sistema/encerrar` (só quem administra a instalação; com `ZYLOS_TOKEN_PROCESSO`, só o app chega). Ctrl+C e SIGTERM fazem o mesmo. O gateway para de aceitar conexões, espera as abertas até o prazo e faz `PRAGMA wal_checkpoint(TRUNCATE)` em cada banco.
+6. Se o daemon subir uma versão nova, ele faz backup antes, encerra limpo, guarda o atual como `.anterior` e sobe o novo. Se o novo não subir, ele volta o anterior sozinho.
+
+### Comandos, variáveis e falhas
+
+| Comando ou rota | Para quê |
+|---|---|
+| `GET /api/v1/health` | Saber se o gateway está de pé (público e curto) |
+| `GET /api/v1/health/detalhada` | Versão, uptime, pasta de dados, bancos, executores, provedores (só o nome), aprovações pendentes e `vigia` |
+| `POST /api/v1/sistema/backup` | Grava o `.zip` de backup na pasta de dados |
+| `POST /api/v1/sistema/encerrar` | Encerra limpo o gateway |
+| `zylos-gateway dados restaurar <arquivo.zip>` | Restaura um backup com o gateway parado |
+| `zylos-cli status` | Estado do gateway e dos subsistemas |
+| `zylos-cli doutor` | Diagnóstico desta máquina e integridade dos bancos |
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `ZYLOS_DADOS` | `~/.zylos` (no Windows, `%APPDATA%\Zylos`) | Pasta de dados única do gateway |
+| `ZYLOS_COCKPIT_DIR` | `cockpit/` ao lado do binário, senão `/usr/share/zylos/cockpit` | Pasta do cockpit servido pelo gateway; vazia desliga |
+| `ZYLOS_BACKUP_A_CADA_HORAS` | — | Intervalo do backup agendado |
+| `ZYLOS_BACKUP_MANTER` | — | Quantas cópias agendadas guardar |
+| `ZYLOS_COPIA_SEGURA_DESTINO` | — | Destino da cópia segura |
+| `ZYLOS_LISTEN` | `127.0.0.1:3000` | Endereço de escuta |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| `GET /api/v1/health/detalhada` dá 401 | Sem token de quem administra | Entrar de novo e chamar com o token |
+| `GET /api/v1/health/detalhada` dá 403 | Token sem papel de administrador | Usar um token de administrador |
+| Banco aparece como `erro:...` na saúde detalhada | Arquivo do banco corrompido ou inacessível | Conferir a pasta de dados e restaurar o backup mais recente |
+| Restauração recusa o arquivo | Formato errado ou versão do zylos mais nova que a atual | Usar um backup da versão atual ou atualizar o zylos antes |
+| Restauração recusa o caminho | Caminho para fora da pasta de dados | Usar um caminho dentro da pasta de dados |
+| Banco recusado ao abrir | Banco de versão mais nova que o programa | Atualizar o zylos ou restaurar um backup |
+| Cópia segura recusa a origem | Origem encolheu muito ou voltou no tempo | Conferir a origem antes de forçar a cópia |
+| Gateway não sobe após atualização | Versão nova falhou | O daemon volta o binário anterior sozinho |
+
+### Limites e riscos
+
+- O backup leva o `cofre.senha`. Quem tem o `.zip` abre o cofre. Guarde-o como senha.
+- O backup deixa fora `modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs e arquivos `-wal`/`-shm`. Esses itens não voltam com a restauração.
+- Restaurar é com o gateway parado. Restaurar com ele ligado pode deixar banco e pasta misturados.
+- O encerramento limpo espera as conexões abertas até o prazo. Se o prazo acabar, o gateway sai mesmo assim.
+- A saúde detalhada mostra só o nome dos provedores, não as chaves. Não use ela para conferir segredos.
+- A cópia segura (63.11) é 🟡: o código está pronto, mas ainda sem prova em uso real. Não confie nela como única cópia até rodar no PC.
+- O gateway abre na subida dois pacotes antigos: `crates/zylos-adapters` (registro de adaptadores para outros sistemas de agentes) e `crates/zylos-memory-sync` (loja de memória em SQLite, também usada pelas rotas de memória). `GET /phase2/status` mostra quantos adaptadores e quantas memórias há; se a loja de memória não responder, o campo `memory_sync` traz `error`.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 18.1 | Pasta de dados única; todos os padrões `data/...` viram arquivos na pasta de dados | `zylos_pensar::casa_zylos` lê `ZYLOS_DADOS` primeiro; `dados.rs` no gateway (`caminho`, `caminho_ou`, `sqlite_ou`) |
+| 18.2 | Bancos em arquivo, sem `:memory:` fora de testes | `dados::abrir_bancos()` abre swarm, metas, memória, personalidades, sentinela, takeover e o livro em arquivo |
+| 18.3 | Migrações versionadas por `PRAGMA user_version`, cada uma numa transação | Crate `zylos-migracoes`: `aplicar`/`aplicar_sqlx` e `aplicar_nomeado`/`aplicar_sqlx_nomeado` |
+| 18.4 | Backup em `.zip` com `manifesto.json` e restauração com conferência | `backup.rs`: `VACUUM INTO` de cada `.db`; rota `POST /api/v1/sistema/backup` |
+| 18.5 | Gateway serve o cockpit, com `mesma-origem` | `cockpit_servido.rs`: `ZYLOS_COCKPIT_DIR`, senão `cockpit/` ao lado do binário, senão `/usr/share/zylos/cockpit` |
+| 18.6 | Cabeçalhos de segurança do cockpit servido | `cockpit_servido.rs`: CSP só com a própria origem e `sha256` de cada script, `frame-ancestors 'none'`, cache por tipo de arquivo |
+| 18.7 | Encerramento limpo com checkpoint dos bancos | `encerramento.rs`: Ctrl+C, SIGTERM e `POST /api/v1/sistema/encerrar` |
+| 18.8 | Saúde detalhada com bancos, executores, provedores e pendências | `saude.rs`: `GET /api/v1/health/detalhada` |
+| 62.13 | Guarda contra dublê de teste em produção | `deny.toml` e `xtask/src/dubles.rs` (`dubles_so_em_teste`) |
+| 63.11 | Cópia de segurança que se recusa a encolher | `zylos-evolucao::copia_segura::espelhar`; `backup::manter_agendado` no gateway |
+| 65.5 | Bateria de testes de quem pode entrar, com o gateway de verdade | `apps/zylos-gateway/tests/quem_entra.rs` |
