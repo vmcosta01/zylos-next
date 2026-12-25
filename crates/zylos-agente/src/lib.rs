@@ -468,6 +468,8 @@ impl Execucao {
             aviso_circulo: None,
             aprovadas: Vec::new(),
             liberadas_revisor: Default::default(),
+            declaracao: None,
+            declaracoes: Default::default(),
             valores_secretos: Vec::new(),
             origem: None,
             pai_id: None,
@@ -2828,6 +2830,10 @@ impl Agente {
         pedido: Option<pedidos::PedidoHumano>,
         cancelar: CancellationToken,
     ) -> Result<(), ErroAgente> {
+        if let Some(espera) = e.declaracao.take() {
+            self.declarar(e, espera, decisao, cancelar).await;
+            return Ok(());
+        }
         let pendentes = std::mem::take(&mut e.pendentes);
         let tipo = pedido
             .as_ref()
@@ -3802,6 +3808,7 @@ impl Agente {
                     tenant: Some(e.tenant.clone()),
                     dono: Some(e.dono.clone()),
                     armazem: None,
+                    declaracao: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4310,6 +4317,16 @@ impl Agente {
                     }
                     _ => {}
                 }
+                // Não incomoda a pessoa com uma aprovação e uma pergunta que não dariam em nada.
+                if self
+                    .ferramentas
+                    .perfil(&c.nome)
+                    .is_some_and(|p| p.declaracao.is_some())
+                {
+                    if let Err(m) = self.ferramentas.validar(&c.nome, &c.argumentos) {
+                        e.negadas_risco.insert(c.id.clone(), m.to_string());
+                    }
+                }
                 if e.negadas_gancho.contains_key(&c.id) || e.negadas_risco.contains_key(&c.id) {
                     barradas.insert(c.id.clone());
                 }
@@ -4801,6 +4818,115 @@ impl Agente {
     }
 
     /// Executa as chamadas de uma volta e põe os resultados no histórico.
+    /// A ferramenta exige uma declaração da pessoa que ainda não veio?
+    fn falta_declarar(&self, e: &Execucao, c: &ChamadaFerramenta) -> bool {
+        let pede = self
+            .ferramentas
+            .perfil(&c.nome)
+            .is_some_and(|p| p.declaracao.is_some());
+        pede && !e.declaracoes.contains_key(&c.id)
+            && !e.negadas_gancho.contains_key(&c.id)
+            && !e.negadas_risco.contains_key(&c.id)
+            && !matches!(self.escolha(e, c, false), modos::Escolha::Negar(_))
+    }
+
+    /// Para e pergunta à pessoa o que a chamada `c` exige que ela declare.
+    async fn pedir_declaracao(
+        &self,
+        e: &mut Execucao,
+        c: &ChamadaFerramenta,
+        chamadas: Vec<ChamadaFerramenta>,
+    ) {
+        let Some(d) = self
+            .ferramentas
+            .perfil(&c.nome)
+            .and_then(|p| p.declaracao.clone())
+        else {
+            return;
+        };
+        let pergunta = ChamadaFerramenta {
+            id: format!("{}-declaracao", c.id),
+            nome: zylos_ferramentas::PERGUNTA.into(),
+            argumentos: json!({
+                "pergunta": d.pergunta_de(&c.argumentos),
+                "opcoes": d.rotulos(),
+                "sem_volta": true,
+            }),
+        };
+        e.pedido = pedidos::de_ferramenta(&e.bot, &pergunta);
+        e.pendentes = vec![pergunta];
+        e.declaracao = Some(DeclaracaoPendente {
+            id_chamada: c.id.clone(),
+            chamadas,
+        });
+        valores_secretos::no_pedido(e);
+        e.estado = EstadoExecucao::AguardandoResposta;
+        let (pergunta, opcoes) = e
+            .pedido
+            .as_ref()
+            .map(|p| (p.detalhe.clone(), p.opcoes.clone()))
+            .unwrap_or_default();
+        self.emitir(
+            &EventoAgente::AguardandoResposta {
+                pergunta,
+                opcoes,
+                campos: Vec::new(),
+            },
+            e,
+        )
+        .await;
+    }
+
+    /// A pessoa respondeu à declaração: as chamadas da volta seguem com a resposta dela.
+    async fn declarar(
+        &self,
+        e: &mut Execucao,
+        espera: DeclaracaoPendente,
+        decisao: Decisao,
+        cancelar: CancellationToken,
+    ) {
+        e.pendentes.clear();
+        let valor = espera
+            .chamadas
+            .iter()
+            .find(|c| c.id == espera.id_chamada)
+            .and_then(|c| self.ferramentas.perfil(&c.nome)?.declaracao.as_ref())
+            .and_then(|d| d.valor(decisao.resposta.as_deref()?))
+            .filter(|_| decisao.aprovar)
+            .map(str::to_string);
+        let i = e.novo_passo(
+            TipoPasso::Aprovacao,
+            json!({
+                "decisao": if valor.is_some() { "declarada" } else { "nao_declarada" },
+                "pedido": pedidos::TipoPedido::Perguntar,
+                "id_chamada": espera.id_chamada,
+                "declaracao": valor,
+                "resposta": decisao.resposta,
+                "motivo": decisao.motivo,
+                "quem": decisao.quem,
+            }),
+        );
+        e.fechar_passo(i);
+        e.estado = EstadoExecucao::Rodando;
+        self.emitir(
+            &EventoAgente::Decidido {
+                aprovado: valor.is_some(),
+            },
+            e,
+        )
+        .await;
+        e.declaracoes
+            .insert(espera.id_chamada, valor.unwrap_or_default());
+        let base = e.gasto.base_relogio();
+        if let Fim::Para = self
+            .executar_chamadas(e, espera.chamadas, &cancelar, Instant::now(), base)
+            .await
+        {
+            return;
+        }
+        self.continuar(e, &cancelar).await;
+    }
+
     async fn executar_chamadas(
         &self,
         e: &mut Execucao,
@@ -4809,6 +4935,12 @@ impl Agente {
         inicio: Instant,
         base: f64,
     ) -> Fim {
+        if let Some(c) = chamadas.iter().find(|c| self.falta_declarar(e, c)) {
+            let c = c.clone();
+            self.pedir_declaracao(e, &c, chamadas).await;
+            return Fim::Para;
+        }
+        let declaradas = std::mem::take(&mut e.declaracoes);
         // Repetição: a mesma chamada (nome + argumentos) várias vezes seguidas.
         let mut avisos = Vec::with_capacity(chamadas.len());
         for c in &chamadas {
@@ -4873,6 +5005,7 @@ impl Agente {
             tenant: Some(e.tenant.clone()),
             dono: Some(e.dono.clone()),
             armazem,
+            declaracao: None,
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -4935,6 +5068,16 @@ impl Agente {
                     modos::Escolha::Negar(m) => Some(m),
                     _ => None,
                 }
+            });
+            let negar = negar.or_else(|| {
+                (declaradas.get(&c.id).is_some_and(String::is_empty)).then(|| {
+                    format!(
+                        "Não executada ({}): a pessoa não declarou o que esta ação exige. Não \
+                         tente de novo, nem obter o mesmo efeito de outro jeito; diga que não foi \
+                         feito.",
+                        c.nome
+                    )
+                })
             });
             if let Some(m) = negar {
                 nao_rodam.insert(c.id.clone());
@@ -5161,6 +5304,7 @@ impl Agente {
         };
         let registro = &self.ferramentas;
         let ctx_ref = &ctx;
+        let declaradas_ref = &declaradas;
         let reaproveitadas = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
         let reaproveitadas_ref = &reaproveitadas;
         // A página pode ter sido aberta nesta mesma volta: só agora dá para ver o campo.
@@ -5213,6 +5357,7 @@ impl Agente {
                         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                         let ctx_c = Contexto {
                             progresso: Some(zylos_ferramentas::Progresso(tx)),
+                            declaracao: declaradas_ref.get(&c.id).cloned(),
                             ..ctx_ref.clone()
                         };
                         let chamar = self.chamar_com_livro(
@@ -5296,10 +5441,13 @@ impl Agente {
             // F80.1: a saída inteira de um comando encurtado pela ferramenta, e se ele falhou.
             let mut completa = None;
             let mut comando_falhou = None;
+            let mut falha_comando = None;
+            let mut detalhe_livro = None;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     let k = s.comuns();
                     comando_falhou = saida_comando::falhou(&k);
+                    falha_comando = saida_comando::prova(&s);
                     passou = k.passou;
                     lida = k.url;
                     filha = k.execucao_id;
@@ -5323,6 +5471,9 @@ impl Agente {
                                 serde_json::from_value(d["filhos"].clone()).unwrap_or_default();
                             externo_no_programa = d["externo"].as_bool().unwrap_or(false);
                         }
+                    }
+                    if perfil_c.is_some_and(|p| p.evidencia) {
+                        detalhe_livro = s.dados.as_ref().and_then(|d| d.get("evidencia").cloned());
                     }
                     extra_rastro = s
                         .dados
@@ -5726,6 +5877,9 @@ impl Agente {
             if let Some(t) = erro_texto {
                 detalhe["erro_texto"] = t;
             }
+            if let Some(p) = falha_comando {
+                detalhe["falha_comando"] = p;
+            }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
             }
@@ -5825,6 +5979,7 @@ impl Agente {
                 decisao: &decisao,
                 injecao_suspeita: suspeita,
                 aprovacao: aprovacao.as_ref().map(|(p, q)| (*p, q.as_deref())),
+                detalhe: detalhe_livro,
             };
             let ctx_gov = governanca::CtxGov {
                 execucao_id: &e.id,
@@ -6243,6 +6398,7 @@ impl Agente {
                 decisao: &f.decisao,
                 injecao_suspeita: false,
                 aprovacao: None,
+                detalhe: None,
             };
             let ctx_gov = governanca::CtxGov {
                 execucao_id: &id,

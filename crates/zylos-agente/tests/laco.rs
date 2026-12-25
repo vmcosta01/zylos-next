@@ -6069,3 +6069,150 @@ async fn argumento_trocado_depois_do_pedido_nao_roda() {
         .unwrap();
     assert!(envios.lock().unwrap().is_empty());
 }
+
+// ---- F39.99: o que só a pessoa declara ----
+
+/// `site.copiar` exige aprovação e uma declaração; guarda o que recebeu em `Contexto`.
+struct Copiar(Perfil, Arc<Mutex<Vec<Option<String>>>>);
+
+#[async_trait]
+impl Ferramenta for Copiar {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        self.1.lock().unwrap().push(ctx.declaracao.clone());
+        Ok(Saida::texto("copiado").com_dados(json!({"evidencia": {"marcas": ["logo"]}})))
+    }
+}
+
+type Recebidas = Arc<Mutex<Vec<Option<String>>>>;
+
+fn com_copiar() -> (Registro, Recebidas) {
+    let recebidas = Recebidas::default();
+    let mut r = Registro::com_embutidas();
+    r.registrar(Copiar(
+        Perfil::novo(
+            "site.copiar",
+            "",
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "additionalProperties": false
+            }),
+            Efeito::EscritaExterna,
+        )
+        .com_aprovacao_obrigatoria(true)
+        .com_declaracao(zylos_ferramentas::DeclaracaoPessoa {
+            pergunta: "De quem é {url}?".into(),
+            opcoes: vec![
+                ("dono".into(), "É meu".into()),
+                ("permissao".into(), "Tenho permissão".into()),
+            ],
+            recusa: "Não copie".into(),
+        })
+        .com_evidencia(),
+        recebidas.clone(),
+    ))
+    .unwrap();
+    (r, recebidas)
+}
+
+fn decisao(aprovar: bool, resposta: Option<&str>) -> Decisao {
+    Decisao {
+        aprovar,
+        motivo: None,
+        quem: Some("ana".into()),
+        resposta: resposta.map(str::to_string),
+        valor_usd: None,
+        pedido: None,
+    }
+}
+
+#[tokio::test]
+async fn so_a_pessoa_declara_e_a_resposta_nao_passa_pelo_modelo() {
+    for (resposta, esperado) in [
+        (Some("é meu"), Some("dono")),
+        (Some("2"), Some("permissao")),
+        (Some("Não copie"), None),
+        (Some("pode copiar sim"), None),
+        (None, None),
+    ] {
+        // O modelo repete o mesmo id na segunda chamada: a resposta de antes não vale para ela.
+        let args = json!({"url": "https://a.test"});
+        let c = Roteiro::com(vec![
+            chamadas(&[("c1", "site.copiar", args.clone())]),
+            chamadas(&[("c1", "site.copiar", args)]),
+            texto("fim"),
+        ]);
+        let (r, recebidas) = com_copiar();
+        let livro = Arc::new(LivroMemoria::default());
+        let gov = governanca::GovernancaEgress::novo(
+            &zylos_pensar::bots::SecaoEgress::default(),
+            Arc::new(zylos_egress::varredura::Segredos::novo()),
+        )
+        .com_livro(livro.clone());
+        let a = Agente::novo(c, r).com_governanca(Arc::new(gov));
+        let mut e = a.executar(pedido("copia"), CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+
+        let cancelar = CancellationToken::new;
+        a.retomar(&mut e, decisao(true, None), cancelar())
+            .await
+            .unwrap();
+        assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+        assert!(recebidas.lock().unwrap().is_empty(), "não roda antes");
+        let p = e.pedido.as_ref().unwrap();
+        assert_eq!(p.detalhe, "De quem é https://a.test?");
+        assert_eq!(p.opcoes, ["É meu", "Tenho permissão", "Não copie"]);
+        // A pausa sobrevive a uma queda do zylos.
+        let mut e: Execucao = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+
+        a.retomar(&mut e, decisao(resposta.is_some(), resposta), cancelar())
+            .await
+            .unwrap();
+        let recebeu = recebidas.lock().unwrap().clone();
+        match esperado {
+            Some(v) => {
+                assert_eq!(recebeu, [Some(v.to_string())]);
+                let regs = livro.0.lock().unwrap();
+                assert_eq!(regs[0].detalhe, Some(json!({"marcas": ["logo"]})));
+                assert_eq!(regs[0].aprovado_por.as_deref(), Some("ana"));
+            }
+            None => {
+                assert!(recebeu.is_empty(), "{resposta:?}");
+                assert!(resultados(&e)[0].1.contains("a pessoa não declarou"));
+            }
+        }
+        assert!(e.estado.aguardando(), "a repetição pergunta de novo");
+    }
+}
+
+#[tokio::test]
+async fn aprovacao_negada_nem_pergunta() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("c1", "site.copiar", json!({"url": "https://a.test"}))]),
+        texto("fim"),
+    ]);
+    let (r, recebidas) = com_copiar();
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("copia"), CancellationToken::new()).await;
+    a.retomar(&mut e, decisao(false, None), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(recebidas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn declaracao_escrita_pelo_modelo_volta_sem_incomodar_a_pessoa() {
+    let args = json!({"url": "https://a.test", "declaracao": "dono"});
+    let c = Roteiro::com(vec![chamadas(&[("c1", "site.copiar", args)]), texto("fim")]);
+    let (r, recebidas) = com_copiar();
+    let e = Agente::novo(c, r)
+        .executar(pedido("copia"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(recebidas.lock().unwrap().is_empty());
+    assert!(resultados(&e)[0].1.contains("declaracao"));
+}

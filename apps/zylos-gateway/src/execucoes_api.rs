@@ -2708,6 +2708,7 @@ where
         // Conta só depois de pegar a vez: esperando na fila não é trabalhando.
         let _acordado = zylos_sandbox::acordado::Pedido::novo();
         let t0 = std::time::Instant::now();
+        let pasta = agente.pasta_da(&execucao);
         let fim = tarefa(agente, execucao, cancelar).await;
         if let Some(r) = &rota {
             if fim.estado.terminou() {
@@ -2718,7 +2719,7 @@ where
         }
         // F61.3: o resultado fica não lido até a pessoa abrir.
         crate::nao_lidas::registrar(&fim);
-        revisar_se_terminou(&st2, &fim).await;
+        revisar_se_terminou(&st2, &fim, pasta).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim.clone();
         }
@@ -2795,7 +2796,14 @@ pub(crate) fn terminadas_recentes(st: &ExecucoesState, limite: usize) -> Vec<Exe
 /// F33: execução que terminou (concluída, com falha ou cancelada) conta os usos de skill; se é de
 /// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
 /// pessoa ficam de fora (voltam a rodar depois).
-async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
+///
+/// 63.12: as falhas com prova viram ocorrências aqui, também nas subexecuções (é nelas que o
+/// código costuma rodar). `pasta` é onde a execução trabalhou, para conferir o arquivo citado.
+async fn revisar_se_terminou(
+    st: &ExecucoesState,
+    fim: &Execucao,
+    pasta: Option<std::path::PathBuf>,
+) {
     let Some(evo) = st.memoria.evolucao.clone() else {
         return;
     };
@@ -2809,11 +2817,23 @@ async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
     }
     // Subexecuções contam uso de skill, mas a revisão é da conversa de primeiro nível.
     crate::evolucao_api::contar_usos(&evo, fim);
+    let licoes = crate::evolucao_api::licoes_da(fim, pasta).await;
+    if fim.pai_id.is_some() && licoes.is_empty() {
+        return;
+    }
+    let cerebro = cerebro_do_bot(st, &fim.tenant, &fim.bot).await;
+    crate::evolucao_api::registrar_licoes(
+        evo.clone(),
+        cerebro.as_ref().ok().cloned(),
+        st.precos.clone(),
+        licoes,
+        fim,
+    );
     if fim.pai_id.is_some() {
         return;
     }
     crate::evolucao_api::anotar_falhas(&evo, fim);
-    match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
+    match cerebro {
         Ok(cerebro) => crate::evolucao_api::revisar_em_segundo_plano(
             evo,
             cerebro,
@@ -3530,6 +3550,18 @@ pub(crate) async fn iniciar_ajustado(
             sistema.push_str(&t);
         }
     }
+    // 63.12: as falhas que este bot já repetiu, com prova, entram como regra.
+    let regras_servidas = st
+        .memoria
+        .evolucao
+        .as_ref()
+        .filter(|_| !pedido.escolha.temporaria)
+        .and_then(|evo| {
+            let (t, causas) =
+                crate::evolucao_api::trecho_de_regras(evo, &pedido.quem.tenant, nome)?;
+            sistema.push_str(&t);
+            Some((evo.clone(), causas))
+        });
     // F37.12: só nome e descrição das skills ficam no contexto; o corpo vem com skills.ler.
     // Um papel que não permite as skills não recebe o índice (não pode usá-las).
     let papel_nega_skills = pedido.fim.papel.as_ref().is_some_and(|p| {
@@ -3590,6 +3622,10 @@ pub(crate) async fn iniciar_ajustado(
     });
     if let Some(id) = pedido.id {
         execucao.id = id;
+    }
+    // 63.13: anota que a regra foi servida, para depois saber se o erro voltou.
+    if let Some((evo, causas)) = regras_servidas {
+        crate::evolucao_api::anotar_regras_servidas(&evo, &execucao.id, causas);
     }
     if let Some(n) = pedido.cliente.nota_sistema {
         execucao.sistema.push_str(&n);
@@ -5724,7 +5760,7 @@ pub(crate) async fn decidir(
             .await;
         // Terminou depois da decisão (aprovada ou recusada): rastro bruto e revisor também,
         // como no fim de uma execução que não parou.
-        revisar_se_terminou(&st2, &e).await;
+        revisar_se_terminou(&st2, &e, agente.pasta_da(&e)).await;
         if let Ok(mut g) = entrada.execucao.lock() {
             // Cancelada enquanto a resposta chegava: não escreve por cima do cancelamento.
             if g.estado == EstadoExecucao::Cancelada && e.estado != EstadoExecucao::Cancelada {

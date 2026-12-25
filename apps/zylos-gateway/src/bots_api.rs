@@ -219,10 +219,8 @@ pub fn create_bots_router_with_precos(
             allowed_hosts: vec![
                 "api.anthropic.com".into(),
                 "api.openai.com".into(),
-                "integrate.api.nvidia.com".into(),
                 "*.anthropic.com".into(),
                 "*.openai.com".into(),
-                "*.nvidia.com".into(),
             ],
             allowed_ports: vec![443],
             deny_all: false,
@@ -330,6 +328,11 @@ pub fn status_e_tipo(e: &ErroPensar) -> (StatusCode, &'static str, &'static str)
             StatusCode::UNPROCESSABLE_ENTITY,
             "provedor-desconhecido",
             "Provedor desconhecido",
+        ),
+        ProvedorRetirado(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "provedor-retirado",
+            "Provedor saiu do zylos",
         ),
         ProvedorNaoExiste { .. } => (
             StatusCode::NOT_FOUND,

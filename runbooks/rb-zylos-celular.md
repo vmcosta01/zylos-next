@@ -141,3 +141,106 @@ Para desligar tudo, desligar "Permitir acesso do celular" no desktop (a porta pa
 (rodar `cargo xtask indice` depois de criar este arquivo).
 - O arquivo `.runbook.yaml` deste runbook segue o formato de `crates/zylos-documentos/src/runbook.rs`
 (pares `.md` ↔ `.runbook.yaml` do índice de `crates/zylos-documentos/src/indice.rs`).
+
+## Complemento de 2026-12-25: celular pareado, leitura e controle
+
+### Como usar (passo a passo simples)
+
+1. Ligue a porta do celular no desktop, na chave "Permitir acesso do celular".
+   Isso liga `ZYLOS_CELULAR=1` e a porta passa a escutar em `0.0.0.0:3918`.
+   Se a porta estiver ocupada, ogateway continua de pé.
+2. No desktop, gere o QR de pareamento. O QR traz o código, os endereços da rede,
+a impressão digital do certificado do PC e o nome do PC.
+3. Leia o QR com o app do celular. O celular e o PC precisam estar na mesma rede privada.
+O código vale 5 minutos e o pedido pendente vale 2 minutos.
+4. No PC, confira o número de 4 dígitos que aparece no celular e confirme o aparelho.
+Se recusar, o pedido some e o celular precisa gerar um código novo.
+5. Depois da confirmação, o aparelho fica ativo. Por padrão, ele só lê.
+Para aprovar pedidos, o papel precisa ser aprovador.
+6. Para desligar o acesso, desligue a chave no desktop ou revogue o aparelho no PC.
+O aparelho revogado perde as conexões abertas em até 5 segundos.
+
+### Comandos, variáveis e falhas
+
+| Variável | Para quê | Padrão |
+|---|---|---|
+| `ZYLOS_CELULAR` | Liga a porta do celular | desligada |
+| `ZYLOS_CELULAR_ENDERECO` | Endereço de escuta da porta do celular | `0.0.0.0:3918` |
+| `ZYLOS_CELULAR_ENDERECOS` | Endereços que entram no QR, separados por vírgula | IP da LAN e do Tailscale |
+| `ZYLOS_CELULAR_DIR` | Pasta do certificado e da chave | `~/.zylos/celular` |
+| `ZYLOS_CELULAR_MAX_APARELHOS` | Teto de aparelhos pareados | 5 |
+| `ZYLOS_RELAY_DB` | Banco do pareamento | ver código |
+| `ZYLOS_ADB` | Caminho do `adb` para os testes de celular | `adb` |
+| `ZYLOS_ADB_SERIAL` | Serial do emulador ou do aparelho | detectado |
+| `ZYLOS_OCR_MODELOS` | Pasta dos modelos de OCR | ver código |
+
+| Rota | Método | Uso |
+|---|---|---|
+| `/api/v1/celular/parear` | `POST` | Consome o código do QR |
+| `/api/v1/celular/eu` | `GET` | Estado do próprio aparelho |
+| `/api/v1/celular/eu` | `DELETE` | O aparelho se desparea sozinho |
+| `/api/v1/hermes/desktop/relay/pair-code` | `POST` | Gera código e QR |
+| `/api/v1/hermes/desktop/relay/pair` | `POST` | O aparelho consome o código |
+| `/api/v1/hermes/desktop/relay/devices` | `GET` | Lista os aparelhos |
+| `/api/v1/hermes/desktop/relay/devices/:id/confirmar` | `POST` | Ativa o aparelho pendente |
+| `/api/v1/hermes/desktop/relay/devices/:id/recusar` | `POST` | Apaga o aparelho pendente |
+| `/api/v1/hermes/desktop/relay/devices/:id/papel` | `POST` | Troca o papel do aparelho |
+| `/api/v1/hermes/desktop/relay/tokens/revoke` | `DELETE` | Revoga o aparelho |
+| `/api/v1/hermes/desktop/relay/celular` | `GET` | Diz se a porta está ligada |
+| `/api/v1/hermes/desktop/relay/trocar-identidade` | `POST` | Certificado novo e aparelhos zerados |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O app não abre nada | A porta do celular está desligada | Ligar a chave no desktop |
+| O app recusa o certificado | O PC trocou de identidade ou o QR é velho | Gerar um QR novo |
+| O pareamento é recusado | Origem fora da rede privada ou mais de 5 pedidos por minuto | Entrar na mesma rede e esperar um minuto |
+| O pareamento fecha por 5 minutos | 10 códigos errados seguidos | Esperar e gerar um código novo |
+| O aparelho não aparece no PC | O pedido pendente venceu em 2 minutos | Gerar um QR novo |
+| O celular só lê e não aprova | O papel do aparelho é Leitor | Trocar o papel para aprovador no PC |
+| O celular perdeu a conexão | O aparelho foi revogado | Parear de novo |
+
+### Limites e riscos
+
+- O código de pareamento vale 5 minutos. O pedido pendente vale 2 minutos.
+- O token do aparelho vence depois de 30 dias sem uso.
+- O teto é de 5 aparelhos pareados.
+- O pareamento só aceita origem de rede privada e no máximo 5 pedidos por minuto por origem.
+- O aparelho pendente só consulta `/api/v1/celular/eu`.
+- O que sai para o celular é uma lista fechada de campos. Campo novo não sai até entrar na lista.
+- O certificado é próprio do PC, com TLS 1.3. O app fixa a impressão digital que veio no QR.
+- Trocar a identidade do PC gera um certificado novo e zera os aparelhos.
+- O código não oferece um comando para isso: o pareamento é feito pelo QR e pela tela do PC.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 25.3 | Pareamento por QR, papéis de leitor e aprovador e service worker do cockpit | `relay_api.rs`, `qr_svg`, `celular/acesso.rs`, `sw.js` |
+| 38.2 | Token conferido em toda rota, validade do aparelho, teto de aparelhos e queda das conexões ao revogar | `relay_api.rs`, `celular/acesso.rs` |
+| 38.3 | Celular só lê por padrão, com papel por aparelho | `celular/acesso.rs` |
+| 38.4 | Saída para o celular em lista fechada de campos | `celular/visao.rs` |
+| 29.A1 | Pacote de documentos F29 com revisão de juiz diferente do autor | `docs/f29-celular/` |
+| 29.B1 | Pareamento guarda a identidade de quem gerou e usa token `zyl_cel_` | `relay_api.rs` |
+| 29.B2 | Limite de tentativas do pareamento | `celular/acesso.rs`, `relay_api.rs` |
+| 29.B3 | Certificado próprio e QR com endereços e impressão digital | `celular/tls.rs` |
+| 29.B4 | Porta do celular, `so_celular`, `/celular/parear` e `/celular/eu` | `celular/porta.rs`, `celular/acesso.rs` |
+| 29.B6 | Desktop e cockpit com preferência Celular, QR e aparelhos online | `apps/zylos-desktop/e2e/src/celular.rs`, `apps/zylos-cockpit/src/components/phone_relay_panel.rs` |
+| 29.C1 | Trait `Aparelho` com `AparelhoAdb` | `mobile.rs` |
+| 29.C2 | `mobile.parear_wifi` e aparelhos por Wi-Fi | `mobile.rs` |
+| 29.C3 | Aprovação por alvo, com aparelho real pedindo aprovação | `mobile.rs` |
+| 29.D1 | 20 telas rotuladas e linha de base | `evals/mobile/telas/`, `xtask/src/telas_mobile.rs` |
+| 29.D2 | Localização por árvore, OCR e coordenada | `crates/zylos-ferramentas/src/mobile/localizar.rs`, `crates/zylos-ferramentas/src/mobile/ocr.rs` |
+| 29.D3 | Verificação depois da ação e modo cuidadoso | `crates/zylos-ferramentas/src/mobile.rs` |
+| 29.D4 | 10 tarefas no emulador, relatório e Artemis | `examples/src/tarefas_celular.rs`, `examples/tarefas_celular.rs` |
+| 53.2 | Dump repetido com XML validado, até 3 tentativas | `crates/zylos-ferramentas/src/mobile.rs` |
+| 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela | `crates/zylos-agente/src/lib.rs` |
+| 53.6 | Esperar a tela assentar antes de ler | `crates/zylos-ferramentas/src/mobile.rs` |
+| 53.7 | Responder pergunta pelo par rótulo-valor | `crates/zylos-ferramentas/src/mobile.rs` |
+| 53.10 | Gesto pronto para abrir o painel rápido | `crates/zylos-ferramentas/src/mobile.rs` |
+| 53.11 | Tocar interruptores pela borda direita | `crates/zylos-ferramentas/src/mobile.rs` |
+| 53.12 | Reler a tela depois de tocar OK, Salvar ou Confirmar | `crates/zylos-ferramentas/src/mobile.rs` |
+| 53.13 | Bloquear a mesma ação repetida | `crates/zylos-ferramentas/src/mobile.rs` |
+| 61.15 | Acordar o PC pela rede pelo celular | `crates/zylos-ferramentas/src/acordar.rs`, `apps/zylos-gateway/src/acordar_api.rs` |
+| 78.10 | Laboratório de internet ruim com sala e celular | `crates/zylos-live-comm/src/salas.rs`, `apps/zylos-cockpit/src/components/sala.rs`, `tests/zylos-rede-ruim` |
+
+Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.

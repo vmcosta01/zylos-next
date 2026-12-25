@@ -109,10 +109,14 @@ pub fn busca(t: &str, max: usize) -> Option<String> {
         0 => linhas[0].chars().take(max).collect(),
         _ => linhas[..n].join("\n"),
     };
+    let presentes = linhas[..n.max(1)]
+        .iter()
+        .filter(|l| linha_de_busca(l))
+        .count();
+    let total = linhas.iter().filter(|l| linha_de_busca(l)).count();
     Some(format!(
         "{amostra}\n[AMOSTRA: os primeiros {} de {} resultados; a lista foi cortada no fim]",
-        n.max(1),
-        linhas.len()
+        presentes, total
     ))
 }
 
@@ -132,6 +136,24 @@ pub(crate) fn truncar_bytes(s: &mut String, max: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn amostra_conta_so_resultados() {
+        let mut t = String::new();
+        for _ in 0..3 {
+            t.push_str("cabeçalho de busca\n");
+        }
+        for i in 1..=40 {
+            t.push_str(&format!("src/a.c:{i}:achado número {i}\n"));
+        }
+        let s = busca(&t, 500).unwrap();
+        let vieram = s.lines().filter(|l| l.starts_with("src/a.c:")).count();
+        assert!((1..40).contains(&vieram), "{s}");
+        assert!(
+            s.contains(&format!("os primeiros {vieram} de 40 resultados")),
+            "{s}"
+        );
+    }
 
     #[test]
     fn saida_de_compilador_nao_vira_amostra() {
