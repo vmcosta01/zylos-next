@@ -121,7 +121,7 @@ pub async fn vigiar(v: Arc<Vinculo>, a: Arc<dyn Avisador>, parar: CancellationTo
 | C2 | 29.E2 | Telas de primeira abertura e PIN | idem | 6 estados |
 | C3 | 29.F3 | Aba Celular | idem | 6 estados |
 | C4 | 29.F1 | Painel do PC: online, controle, destravar | `phone_relay_panel.rs` | testes do painel |
-| G1 | 29.G1, F4 | E2E no emulador | `tests/celular-e2e/`, `.github/workflows/celular.yml` | verde no CI |
+| G1 | 29.G1, F4 | E2E no emulador | `apps/zylos-celular/e2e/`, `.github/workflows/celular.yml` | verde no CI |
 | G2 | 29.G2 | APK no release | `release.yml` | job com `needs` e aviso sem segredo |
 | G4 | 29.G4 | Documentos | `docs/celular.md`, runbook, POPs, handoff | links conferidos |
 | G5 | 29.G5 | Auditoria isolada | `evals/audits/f29-audit.md` | Fable |

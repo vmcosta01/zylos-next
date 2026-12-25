@@ -14,7 +14,9 @@ A porta serve o mesmo roteador do gateway, mas com uma trava por fora (`so_celul
 só umas rotas listadas passam, e o resto dá 403; aparelho pendente só consulta `GET /api/v1/celular/eu`.
 No PC há um serviço de "visão remota" que retransmite a tela do computador para o app; os módulos estão
 em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`) e o app falando MCP é o
-crate `crates/zylos-mobile`. Para testes de interface no aparelho existe o subcomando `zylos mobile`.
+crate `crates/zylos-mobile`. As mensagens que o PC e o app trocam pelo canal estão no crate
+`crates/zylos-celular-canal`; quando o app e o PC têm versões diferentes do protocolo (`VERSAO`), atualize os dois.
+Para testes de interface no aparelho existe o subcomando `zylos mobile`.
 
 ## Nível Senior
 
@@ -51,7 +53,7 @@ Rotas relevantes (porta do celular, TLS):
 | `/api/v1/celular/parear` | `POST` | Única rota sem token: consome o código do QR |
 | `/api/v1/celular/eu` | `GET` | Estado do próprio aparelho (pendente ou ativo) |
 | `/api/v1/celular/eu` | `DELETE` | O aparelho se desparea sozinho |
-| `/api/v1/celular/canal` | `GET` (WebSocket) | Canal por onde o PC pede ações ao app; só abre com o controle permitido no PC |
+| `/api/v1/celular/canal` | `GET` (WebSocket) | Canal por onde o PC pede ações ao app; cada ação só sai com o controle permitido no PC |
 
 Checklist de operação:
 
