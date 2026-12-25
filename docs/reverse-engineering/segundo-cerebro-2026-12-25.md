@@ -48,4 +48,4 @@ Obstáculo achado: `mascara_provedor.rs` esconde o número do processo só quand
 
 12 achados, veredito "aprovar com consertos". 11 incorporados acima. Recusado: trocar a junção por posição por junção por nota. Notas de buscas diferentes não têm a mesma escala; posição (RRF) é o método já usado e medido na 22.3.
 
-O caderno (89.3) e a anotação sem conexão (89.12) entraram depois dessa revisão e ainda não passaram por outro modelo.
+O caderno (89.3) e a anotação sem conexão (89.12) entraram depois e passaram por uma segunda revisão do mesmo modelo, no mesmo dia. Ela deixou medíveis os aceites do 89.2 e do 89.3. Recusados: ligação por identificador no texto (a pasta deixaria de ser legível no Obsidian; em vez disso, o nome antigo vira nome alternativo) e guardar só 20 versões por 30 dias (apagaria trabalho da pessoa sem ela pedir).
