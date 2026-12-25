@@ -85,7 +85,7 @@ pub fn a_vista(j: &Janela, origem: (i32, i32), tamanho: (u32, u32), janelas: &[J
     };
     let mut restos: Vec<(u32, u32, u32, u32)> = vec![inicial];
     for outro in janelas {
-        if outro.minimizada || outro.z <= j.z {
+        if outro.minimizada || outro.atravessa || outro.z <= j.z {
             continue;
         }
         let Some(cobertura) = na_imagem(outro, origem, tamanho.0, tamanho.1) else {
@@ -198,6 +198,7 @@ mod testes {
             altura: a,
             foco: id == 1,
             minimizada: false,
+            atravessa: false,
             z,
         }
     }
@@ -217,6 +218,10 @@ mod testes {
         let c1 = janela(2, 0, 0, 50, 100, 2);
         let c2 = janela(3, 50, 0, 50, 100, 3);
         assert!(!a_vista(&alvo, origem, tamanho, &[alvo.clone(), c1, c2]));
+        // Toda coberta só por uma que atravessa: continua à vista.
+        let mut t = janela(2, 0, 0, 100, 100, 2);
+        t.atravessa = true;
+        assert!(a_vista(&alvo, origem, tamanho, &[alvo.clone(), t]));
         // Minimizada não está à vista.
         let mut m = alvo.clone();
         m.minimizada = true;

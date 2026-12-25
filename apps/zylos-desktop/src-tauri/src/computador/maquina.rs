@@ -192,6 +192,17 @@ fn programa_da_janela(w: &xcap::Window) -> String {
     w.app_name().unwrap_or_default()
 }
 
+/// Os cliques passam para a janela de baixo? Fora do Windows o sistema não diz.
+fn atravessa(w: &xcap::Window) -> bool {
+    #[cfg(windows)]
+    return w.id().is_ok_and(sistema::atravessa);
+    #[cfg(not(windows))]
+    {
+        let _ = w;
+        false
+    }
+}
+
 /// A implementação de verdade.
 ///
 /// O `Enigo` é aberto a cada ação: no macOS ele não é `Send` (guarda um `CGEventSource`) e
@@ -231,6 +242,7 @@ impl Maquina for Real {
                     altura: w.height().unwrap_or(0),
                     foco: w.is_focused().unwrap_or(false),
                     minimizada: w.is_minimized().unwrap_or(false),
+                    atravessa: atravessa(w),
                     z: w.z().unwrap_or(0),
                 })
             })
@@ -442,11 +454,21 @@ mod sistema {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowTextW,
         GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
-        GUITHREADINFO, GWL_STYLE, SW_MINIMIZE, SW_RESTORE,
+        GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, SW_MINIMIZE, SW_RESTORE, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT,
     };
 
     /// `ES_PASSWORD` dos controles de edição do Win32.
     const ES_PASSWORD: i32 = 0x0020;
+
+    /// Se os cliques passam para a janela de baixo: `WS_EX_LAYERED` e
+    /// `WS_EX_TRANSPARENT` juntos em `GWL_EXSTYLE`.
+    pub fn atravessa(id: u32) -> bool {
+        let os_dois = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        // SAFETY: só lê o estilo; com um HWND velho devolve 0.
+        let estilo = unsafe { GetWindowLongW(id as usize as HWND, GWL_EXSTYLE) } as u32;
+        estilo & os_dois == os_dois
+    }
 
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,

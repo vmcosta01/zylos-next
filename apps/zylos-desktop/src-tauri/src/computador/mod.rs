@@ -1138,12 +1138,18 @@ impl Controle {
     /// As janelas que aparecem na captura. A barra do zylos some dela (`content_protected`,
     /// só no Windows e no macOS): contada como janela por cima, pintaria de preto um pedaço
     /// da janela-alvo e esconderia da conferência uma janela bloqueada debaixo dela.
-    fn na_captura(&self, js: &[Janela]) -> Vec<Janela> {
-        if cfg!(any(windows, target_os = "macos")) {
+    ///
+    /// A que os cliques atravessam também sai, se o programa dela é liberado para o bot: o
+    /// que ela desenha pode aparecer. As outras continuam pintadas, porque o Windows não diz
+    /// se estão vazias (197).
+    fn na_captura(&self, js: &[Janela], regras: &ControleComputador, bot: &str) -> Vec<Janela> {
+        let mut js = if cfg!(any(windows, target_os = "macos")) {
             sem_barra(js, self.meu_pid)
         } else {
             js.to_vec()
-        }
+        };
+        js.retain(|j| !j.atravessa || regras.alvo(bot, j, self.meu_pid).is_err());
+        js
     }
 
     fn agir(
@@ -1249,7 +1255,7 @@ impl Controle {
                 let tela = tela.map_err(Recusa::falhou)?;
                 let hash = impressao(&tela.imagem);
                 let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
-                let js_captura = self.na_captura(&js);
+                let js_captura = self.na_captura(&js, regras, &p.bot);
                 if js_captura.iter().any(|j| {
                     regras.bloqueio(&j.titulo).is_some()
                         && recorte::a_vista(j, tela.origem, (lt as u32, at as u32), &js_captura)
@@ -1854,7 +1860,7 @@ impl Controle {
                 let h = impressao(&tela.imagem);
                 let parado =
                     recorte::mesmo_lugar(&js, &self.janelas_sem_alvo().unwrap_or_default());
-                let js_captura = self.na_captura(&js);
+                let js_captura = self.na_captura(&js, &regras, &p.bot);
                 let recortada = parado
                     && recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js_captura)
                         .is_ok();
@@ -2335,6 +2341,7 @@ mod tests {
                     altura: 600,
                     foco: f == 1 && !por_cima,
                     minimizada: false,
+                    atravessa: false,
                     z: 2,
                 },
                 Janela {
@@ -2349,6 +2356,7 @@ mod tests {
                     altura: 600,
                     foco: f == 2 && !por_cima,
                     minimizada: false,
+                    atravessa: false,
                     z: 1,
                 },
             ];
@@ -3185,6 +3193,34 @@ mod tests {
         let lisa = image::RgbaImage::new(1600, 600);
         let bits = (impressao(&listras) ^ impressao(&lisa)).count_ones();
         assert!(bits > TELA_MUDOU, "bits={bits}");
+    }
+
+    #[test]
+    fn janela_que_atravessa_so_mancha_se_nao_for_liberada() {
+        let (c, m, _, _d) = montar(false, true);
+        let regras = (c.regras)();
+        let mut liberada = m
+            .janelas()
+            .unwrap()
+            .into_iter()
+            .find(|j| j.id == 1)
+            .unwrap();
+        liberada.atravessa = true;
+        let nao_liberada = Janela {
+            id: 98,
+            app: "Acer Quick Access".into(),
+            programa: "AQAUserPS.exe".into(),
+            ..liberada.clone()
+        };
+        let bloqueada = Janela {
+            id: 99,
+            titulo: "Senhas".into(),
+            ..liberada.clone()
+        };
+        let js = [liberada, nao_liberada, bloqueada];
+        let na_captura = c.na_captura(&js, &regras, "escritor");
+        let ids: Vec<u32> = na_captura.iter().map(|j| j.id).collect();
+        assert_eq!(ids, [98, 99]);
     }
 
     #[test]

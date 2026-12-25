@@ -195,6 +195,8 @@ pub struct Janela {
     pub altura: u32,
     pub foco: bool,
     pub minimizada: bool,
+    /// Os cliques passam para a janela de baixo.
+    pub atravessa: bool,
     /// Maior = mais na frente.
     pub z: i32,
 }
@@ -414,8 +416,11 @@ impl ControleComputador {
 }
 
 /// A janela na frente que contém o ponto (para conferir o alvo de um clique).
+/// As que atravessam não recebem o clique: ele vai para a janela de baixo.
 pub fn janela_no_ponto(js: &[Janela], x: i32, y: i32) -> Option<&Janela> {
-    js.iter().filter(|j| j.contem(x, y)).max_by_key(|j| j.z)
+    js.iter()
+        .filter(|j| !j.atravessa && j.contem(x, y))
+        .max_by_key(|j| j.z)
 }
 
 /// F61.11: acima desta fração de pontos mudados, a tela "mudou" depois do clique.
@@ -526,8 +531,21 @@ mod tests {
             altura: 600,
             foco: true,
             minimizada: false,
+            atravessa: false,
             z: 1,
         }
+    }
+
+    #[test]
+    fn clique_passa_pela_janela_que_atravessa() {
+        let mut cima = janela("notepad", "doc.txt");
+        cima.z = 2;
+        cima.atravessa = true;
+        let baixo = janela("notepad", "doc.txt");
+        assert_eq!(
+            janela_no_ponto(&[cima, baixo], 10, 10).map(|j| j.z),
+            Some(1)
+        );
     }
 
     #[test]

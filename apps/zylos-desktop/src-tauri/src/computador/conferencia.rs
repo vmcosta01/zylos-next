@@ -147,6 +147,7 @@ mod testes {
             altura,
             foco,
             minimizada: false,
+            atravessa: false,
             z,
         }
     }
