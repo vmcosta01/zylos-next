@@ -8,13 +8,13 @@
 use async_trait::async_trait;
 use zylos_agente::estado_compacto::{candidatos, Secao};
 use zylos_agente::recuperacao::{Dados, Fonte};
-use zylos_agente::Execucao;
+use zylos_agente::{EstadoExecucao, Execucao};
 
 /// Máximo de erros que o envelope carrega (os mais novos).
 const MAX_ERROS: usize = 5;
 
 /// A fonte de recuperação de uma execução nova: os dados já montados da execução
-/// anterior.
+/// anterior, ou vazios quando não há execução anterior.
 pub(crate) struct UltimaExecucao {
     dados: Dados,
 }
@@ -24,6 +24,13 @@ impl UltimaExecucao {
     pub(crate) fn de(anterior: &Execucao) -> Self {
         Self {
             dados: dados_da(anterior),
+        }
+    }
+
+    /// Fonte vazia, sem execução anterior.
+    pub(crate) fn nenhuma() -> Self {
+        Self {
+            dados: Dados::default(),
         }
     }
 }
@@ -58,11 +65,33 @@ pub(crate) fn dados_da(e: &Execucao) -> Dados {
         .collect();
     Dados {
         pedido: Some(e.tarefa.clone()),
+        situacao: situacao_da(e, proximo_passo.is_some()),
+        resultado: e
+            .resposta
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(str::to_string),
         proximo_passo,
         erros,
         pendencias,
         memorias: Vec::new(),
         complemento: None,
+    }
+}
+
+/// Como o trabalho anterior acabou, a partir do estado e de haver item aberto no plano.
+fn situacao_da(e: &Execucao, tem_item_aberto: bool) -> Option<String> {
+    match e.estado {
+        EstadoExecucao::Concluida => Some(if tem_item_aberto {
+            "a execução terminou, mas o plano ficou com itens abertos".into()
+        } else {
+            "terminou, sem nada pendente no plano; não recomece, siga só com o que for pedido agora"
+                .into()
+        }),
+        EstadoExecucao::Falhou => Some("parou por erro antes de terminar".into()),
+        EstadoExecucao::Cancelada => Some("foi cancelada antes de terminar".into()),
+        _ => None,
     }
 }
 
@@ -90,6 +119,21 @@ fn proximo_e_pendencias(plano: &[zylos_agente::ItemPlano]) -> (Option<String>, V
 mod tests {
     use super::*;
     use zylos_agente::{ItemPlano, PedidoExecucao};
+
+    #[tokio::test]
+    async fn nenhuma_recupera_sem_dados_com_aviso() {
+        let dados = zylos_agente::recuperacao::recuperar(
+            &UltimaExecucao::nenhuma(),
+            zylos_agente::recuperacao::PRAZO,
+            Default::default(),
+        )
+        .await;
+        assert_eq!(
+            dados.situacao,
+            zylos_agente::recuperacao::Situacao::SemDados
+        );
+        assert!(dados.aviso.is_some());
+    }
 
     fn execucao_com_plano() -> Execucao {
         let mut e = Execucao::nova(PedidoExecucao {
@@ -134,6 +178,50 @@ mod tests {
         assert_eq!(d.complemento, None);
     }
 
+    #[test]
+    fn concluida_sem_plano_tem_situacao_e_resultado() {
+        let mut e = execucao_com_plano();
+        e.plano.clear();
+        e.erro = None;
+        e.estado = EstadoExecucao::Concluida;
+        e.resposta = Some("login reescrito".into());
+        let d = dados_da(&e);
+        assert_eq!( d.situacao.as_deref(), Some("terminou, sem nada pendente no plano; não recomece, siga só com o que for pedido agora") );
+        assert_eq!(d.resultado.as_deref(), Some("login reescrito"));
+    }
+    #[test]
+    fn concluida_com_plano_aberto_diz_que_ficou_aberto() {
+        let mut e = execucao_com_plano();
+        e.estado = EstadoExecucao::Concluida;
+        e.resposta = Some("login reescrito".into());
+        let d = dados_da(&e);
+        assert_eq!(
+            d.situacao.as_deref(),
+            Some("a execução terminou, mas o plano ficou com itens abertos")
+        );
+        assert_eq!(d.resultado.as_deref(), Some("login reescrito"));
+    }
+    #[test]
+    fn falhou_diz_que_parou_por_erro() {
+        let mut e = execucao_com_plano();
+        e.estado = EstadoExecucao::Falhou;
+        let d = dados_da(&e);
+        assert_eq!(
+            d.situacao.as_deref(),
+            Some("parou por erro antes de terminar")
+        );
+    }
+
+    #[test]
+    fn cancelada_diz_que_foi_cancelada() {
+        let mut e = execucao_com_plano();
+        e.estado = EstadoExecucao::Cancelada;
+        let d = dados_da(&e);
+        assert_eq!(
+            d.situacao.as_deref(),
+            Some("foi cancelada antes de terminar")
+        );
+    }
     #[test]
     fn sem_item_em_andamento_o_primeiro_pendente_e_o_proximo() {
         let mut e = execucao_com_plano();

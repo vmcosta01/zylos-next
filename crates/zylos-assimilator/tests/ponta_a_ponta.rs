@@ -162,3 +162,42 @@ fn livro_de_provas_segura_o_porte_ate_ter_a_prova_certa() {
     livro.so_do_porte(&"b".repeat(64));
     assert!(!gate(&rec, &referencia, &com(&livro)).aprovado());
 }
+
+/// 75.17: comportamento de nível teste é provado (ou refutado) pelos casos ligados a ele.
+#[test]
+fn comportamento_de_teste_e_provado_pelos_casos_dele() {
+    use zylos_assimilator::{Livro, NivelProva};
+
+    let rec = zylos_assimilator::selftest::gravacao_de_referencia();
+    let julgar = |casos: Vec<String>, porte: &dyn zylos_assimilator::porte::Porte| {
+        let mut livro = Livro::default();
+        livro.exigir("divide", NivelProva::Teste);
+        livro.comportamentos.get_mut("divide").unwrap().casos = casos;
+        gate(
+            &rec,
+            porte,
+            &GateOpts {
+                livro: Some(livro),
+                ..Default::default()
+            },
+        )
+    };
+    let caso = rec.cases[0].id.clone();
+
+    assert!(julgar(vec![caso.clone()], &referencia).aprovado());
+
+    let sem_caso = julgar(vec![], &referencia);
+    assert_eq!(sem_caso.resumo(), "recusado: forca_da_prova");
+    let sumiu = julgar(vec![caso.clone(), "nao-existe".into()], &referencia);
+    assert_eq!(sumiu.livro.unwrap().pendentes(), ["divide"]);
+
+    let vazio = |_: &serde_json::Value, _: &mut zylos_assimilator::porte::Ambiente| {
+        zylos_assimilator::Resultado::ok(serde_json::Value::Null)
+    };
+    let errado = julgar(vec![caso], &vazio);
+    let livro = errado.livro.unwrap();
+    assert_eq!(
+        livro.comportamentos["divide"].status(),
+        zylos_assimilator::forca::Status::Refutado
+    );
+}

@@ -55,6 +55,11 @@ async fn main() -> anyhow::Result<()> {
         .with(camada)
         .init();
 
+    // 133: no Windows, sem console próprio, cada programa aberto daqui deixaria o dele para trás.
+    if let Err(e) = zylos_processos::console::garantir_invisivel() {
+        warn!("sem console invisível, os programas abertos podem deixar janelas ocultas na memória: {e}");
+    }
+
     // F62.4: vigia de travamento do laço (aparece em /api/v1/health/detalhada).
     zylos_gateway::saude::iniciar_vigia();
 

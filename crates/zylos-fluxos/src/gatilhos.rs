@@ -627,6 +627,40 @@ fn fuso_do(arq: &ArquivoGatilhos, g: &Gatilho) -> Option<jiff::tz::TimeZone> {
     jiff::tz::TimeZone::get(g.fuso.as_deref().or(arq.fuso.as_deref())?).ok()
 }
 
+/// O instante `t` no fuso `tz`, como `DateTime<FixedOffset>`; `None` se o fuso não der offset.
+fn no_fuso(t: &DateTime<FixedOffset>, tz: jiff::tz::TimeZone) -> Option<DateTime<FixedOffset>> {
+    let off = jiff::Timestamp::from_second(t.timestamp())
+        .ok()
+        .and_then(|ts| chrono::FixedOffset::east_opt(tz.to_offset(ts).seconds()))?;
+    Some(t.with_timezone(&off))
+}
+
+/// Próximo horário de um gatilho `Quando::Horario` ligado, no fuso dele (sem fuso, no de `agora`).
+/// `None` para os outros tipos, gatilho desligado ou cron inválido.
+pub fn proximo_horario(
+    arq: &ArquivoGatilhos,
+    g: &Gatilho,
+    agora: DateTime<FixedOffset>,
+) -> Option<DateTime<FixedOffset>> {
+    if !g.ligado {
+        return None;
+    }
+    let Quando::Horario(cron) = &g.quando else {
+        return None;
+    };
+    let cron = Cron::ler(cron).ok()?;
+    let Some(tz) = fuso_do(arq, g) else {
+        return cron.proxima(agora);
+    };
+    let proxima = cron.proxima(no_fuso(&agora, tz.clone())?)?;
+    // Se o horário de verão muda até lá, vale a hora do relógio depois da mudança.
+    let depois = no_fuso(&proxima, tz)?;
+    if depois.offset() == proxima.offset() {
+        return Some(proxima);
+    }
+    cron.proxima(agora.with_timezone(depois.offset()))
+}
+
 /// Avalia gatilhos ligados contra um evento e produz disparos com prompts seguros.
 pub fn disparos(arq: &ArquivoGatilhos, ev: &Evento) -> Vec<Disparo> {
     let mut saida = Vec::new();
@@ -636,18 +670,13 @@ pub fn disparos(arq: &ArquivoGatilhos, ev: &Evento) -> Vec<Disparo> {
         }
         let ev_no_fuso;
         let ev = match (ev, fuso_do(arq, g)) {
-            (Evento::Minuto(t), Some(tz)) => {
-                let off = jiff::Timestamp::from_second(t.timestamp())
-                    .ok()
-                    .and_then(|ts| chrono::FixedOffset::east_opt(tz.to_offset(ts).seconds()));
-                match off {
-                    Some(off) => {
-                        ev_no_fuso = Evento::Minuto(t.with_timezone(&off));
-                        &ev_no_fuso
-                    }
-                    None => ev,
+            (Evento::Minuto(t), Some(tz)) => match no_fuso(t, tz) {
+                Some(t) => {
+                    ev_no_fuso = Evento::Minuto(t);
+                    &ev_no_fuso
                 }
-            }
+                None => ev,
+            },
             _ => ev,
         };
         let casa = match (&g.quando, ev) {
@@ -749,6 +778,35 @@ bot = "testador"
 prompt = "O construtor terminou com: {resultado}"
 ligado = true
 "#;
+
+    #[test]
+    fn proximo_horario_usa_o_fuso_do_gatilho() {
+        let mut arq = ler(
+            "[[gatilho]]\nid = \"g\"\nquando = { horario = \"0 8 * * *\" }\nbot = \"b\"\n\
+             prompt = \"p\"\nfuso = \"America/Sao_Paulo\"\n",
+        )
+        .unwrap();
+        let agora = DateTime::parse_from_rfc3339("2026-12-25T12:00:00Z").unwrap();
+        let espera = |t: &str| Some(DateTime::parse_from_rfc3339(t).unwrap());
+        assert_eq!(
+            proximo_horario(&arq, &arq.gatilhos[0], agora),
+            espera("2026-12-26T11:00:00Z")
+        );
+        // O horário de verão de Nova York acaba nessa madrugada: 8h passa de 12h para 13h UTC.
+        arq.gatilhos[0].fuso = Some("America/New_York".into());
+        let vespera = DateTime::parse_from_rfc3339("2026-10-31T13:00:00Z").unwrap();
+        assert_eq!(
+            proximo_horario(&arq, &arq.gatilhos[0], vespera),
+            espera("2026-11-01T13:00:00Z")
+        );
+        arq.gatilhos[0].fuso = None;
+        assert_eq!(
+            proximo_horario(&arq, &arq.gatilhos[0], agora),
+            espera("2026-12-26T08:00:00Z")
+        );
+        arq.gatilhos[0].ligado = false;
+        assert_eq!(proximo_horario(&arq, &arq.gatilhos[0], agora), None);
+    }
 
     #[test]
     fn aviso_de_servidor_mcp() {

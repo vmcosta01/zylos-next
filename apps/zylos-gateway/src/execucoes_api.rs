@@ -1461,6 +1461,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::catalogo_operacoes::rotas())
         .merge(crate::cofre_tenant::rotas())
+        .merge(crate::pje_api::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::presenca::rotas())
@@ -1479,6 +1480,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
+        .merge(crate::projeto_agenda::rotas())
         .merge(crate::planilhas_api::rotas())
         .merge(crate::documentos_api::rotas())
         .merge(crate::manifesto_api::rotas())
@@ -1495,7 +1497,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/bots/:nome/memorias", get(get_memorias))
         .route(
             "/configuracao",
-            get(crate::configuracao_api::get_configuracao),
+            get(crate::configuracao_api::get_configuracao).put(crate::configuracao_api::put_padrao),
         )
         .route("/execucoes", get(get_execucoes))
         .route("/resumo", get(crate::meu_mes::get_resumo))
@@ -1578,6 +1580,9 @@ struct PedidoExecutar {
     /// Conversa temporária (F37.26): sem memória do tenant e sem as ferramentas de memória.
     #[serde(default)]
     temporaria: bool,
+    /// Mensagem editada ou refeita: não recupera a execução que ela substitui (F71.1).
+    #[serde(default)]
+    refeita: bool,
     tarefa: String,
     #[serde(default)]
     conversa_id: Option<String>,
@@ -1691,8 +1696,70 @@ pub fn nota_colecoes(colecoes: &[(String, usize)]) -> Option<String> {
     ))
 }
 
-/// Linha que vai no fim da tarefa para o agente saber dos anexos.
-pub fn nota_anexos(anexos: &[crate::files_api::Guardado]) -> Option<String> {
+/// Maior imagem anexada que vai na mensagem: 5 MB em base64, o teto dos provedores.
+const MAX_IMAGEM_ANEXO: u64 = 3_750_000;
+
+fn inicio_de(caminho: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut b = Vec::new();
+    let arquivo = std::fs::File::open(caminho).ok()?;
+    arquivo.take(12).read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
+/// O tipo da imagem pelos primeiros bytes (a extensão pode mentir).
+fn mime_de_imagem(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// As imagens anexadas: as que vão na própria mensagem e o nome das que não couberam.
+#[derive(Default)]
+struct ImagensAnexadas {
+    na_mensagem: Vec<(String, zylos_pensar::conversa::Parte)>,
+    de_fora: Vec<String>,
+}
+
+fn imagens_dos_anexos(anexos: &[crate::files_api::Guardado]) -> ImagensAnexadas {
+    use base64::Engine as _;
+    let mut r = ImagensAnexadas::default();
+    for a in anexos {
+        let Some(mime) = inicio_de(&a.caminho).and_then(|b| mime_de_imagem(&b)) else {
+            continue;
+        };
+        let cabe = a.bytes <= MAX_IMAGEM_ANEXO
+            && r.na_mensagem.len() < zylos_agente::imagens_pedido::MAX_IMAGENS_NO_PEDIDO;
+        match cabe.then(|| std::fs::read(&a.caminho)) {
+            Some(Ok(conteudo)) => r.na_mensagem.push((
+                a.nome.clone(),
+                zylos_pensar::conversa::Parte::Imagem {
+                    mime: mime.into(),
+                    base64: base64::engine::general_purpose::STANDARD.encode(&conteudo),
+                },
+            )),
+            _ => r.de_fora.push(a.nome.clone()),
+        }
+    }
+    r
+}
+
+/// Linha que vai no fim da tarefa para o agente saber dos anexos. `na_mensagem`: as imagens que
+/// ele já recebe junto; `de_fora`: as que não couberam; `tem_ler`: o robô tem `arquivos.ler`.
+pub fn nota_anexos(
+    anexos: &[crate::files_api::Guardado],
+    na_mensagem: &[String],
+    de_fora: &[String],
+    tem_ler: bool,
+) -> Option<String> {
     if anexos.is_empty() {
         return None;
     }
@@ -1701,9 +1768,29 @@ pub fn nota_anexos(anexos: &[crate::files_api::Guardado]) -> Option<String> {
         .map(|a| format!("anexos/{} ({})", a.nome, tamanho_legivel(a.bytes)))
         .collect::<Vec<_>>()
         .join(", ");
-    Some(format!(
-        "\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: {lista}. Use arquivos.ler para abrir.]"
-    ))
+    let mut nota = format!("\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: {lista}.");
+    if !na_mensagem.is_empty() {
+        nota.push_str(&format!(
+            " Já vão nesta mensagem, sem precisar abrir: {}.",
+            na_mensagem.join(", ")
+        ));
+    }
+    if !de_fora.is_empty() {
+        nota.push_str(&format!(
+            " Imagens que não couberam na mensagem e você não vai ver (diga isso à pessoa): {}.",
+            de_fora.join(", ")
+        ));
+    }
+    if na_mensagem.len() + de_fora.len() < anexos.len() {
+        nota.push_str(if tem_ler {
+            " Use arquivos.ler para abrir."
+        } else {
+            " Você não tem arquivos.ler: se nenhuma ferramenta sua abre estes arquivos, diga isso \
+             à pessoa e não procure outro caminho."
+        });
+    }
+    nota.push(']');
+    Some(nota)
 }
 
 fn tamanho_legivel(b: u64) -> String {
@@ -1799,6 +1886,9 @@ pub(crate) struct FimPedido {
     pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
     /// Arquivos que o pai delegou ao subagente (F71.20).
     pub(crate) material: Vec<zylos_agente::material_delegado::Material>,
+    /// A pessoa editou ou refez a mensagem: a execução anterior saiu da conversa e não entra
+    /// na recuperação.
+    pub(crate) refeita: bool,
 }
 
 /// O que o cliente AG-UI (CopilotKit) manda além da conversa (F25.1j).
@@ -1987,7 +2077,7 @@ fn juntar_mods(
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
 /// o bot já usa ou deixa usar (o principal, as reservas, os ajudantes, `[modelos] permitidos`).
 /// Assim um tenant não gasta a chave da instalação num modelo caro que ninguém liberou.
-fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
+pub(crate) fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
     let alvo = alvo.trim();
     let principal = format!("{}/{}", base.provedor.nome, base.modelo);
     if alvo == principal || alvo == base.provedor.nome {
@@ -2018,6 +2108,8 @@ pub(crate) struct Ajustes {
     /// `[contexto] recuperacao = true`. Preenchida por `iniciar_ajustado` antes de
     /// `montar`; `None` = sem recuperação.
     pub(crate) recuperacao: Option<Arc<dyn zylos_agente::recuperacao::Fonte>>,
+    /// O projeto da conversa, que pode ter modelo e raciocínio padrão (F39.39).
+    pub(crate) projeto: Option<String>,
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
@@ -2041,6 +2133,7 @@ async fn montar(
         so_leitura,
         recuperacao,
         reservas,
+        projeto: _,
     } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -2898,12 +2991,12 @@ pub(crate) async fn resumidor_do_bot(
     cerebros_do_bot(st, &pronto, &cofre, None).1
 }
 
-/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
-pub(crate) async fn alma_do_bot(
+/// O bot pronto para rodar, como o tenant o vê.
+async fn bot_pronto(
     st: &ExecucoesState,
     tenant: &str,
     nome: &str,
-) -> Result<String, String> {
+) -> Result<zylos_pensar::BotPronto, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
     let cofres = st.seguranca.cofres.clone();
@@ -2916,11 +3009,33 @@ pub(crate) async fn alma_do_bot(
             &|k| cofre.get(k).cloned(),
             &n,
         )
-        .map(|p| p.bot.alma)
         .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
+pub(crate) async fn alma_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    Ok(bot_pronto(st, tenant, nome).await?.bot.alma)
+}
+
+/// Retrato do bot: SHA-256 do `Debug` do bot, do provedor e do modelo. Sem chave.
+pub(crate) async fn retrato_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    let p = bot_pronto(st, tenant, nome).await?;
+    let texto = format!("{:?}\n{}\n{}", p.bot, p.provedor.nome, p.modelo);
+    Ok(format!(
+        "{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(texto.as_bytes())
+    ))
 }
 
 /// As ferramentas chamadas em cada execução do tenant, para o minerador de skills (F25.1e).
@@ -3363,15 +3478,19 @@ fn conselheiro_do_bot(
     }
 }
 
-/// F71.1 e F71.2: a fonte de recuperação do próximo início, ou `None` quando não há
-/// execução terminada para recuperar. Só a mesma conversa, o mesmo tenant, o mesmo
-/// dono e o mesmo bot; a mais nova vence.
+/// F71.1 e F71.2: a fonte de recuperação do próximo início. Só a mesma conversa, o
+/// mesmo tenant, o mesmo dono e o mesmo bot; a mais nova vence. Sem conversa ou sem
+/// execução anterior, devolve uma fonte vazia, para o aviso de recuperação ficar
+/// registrado mesmo sem nada a recuperar; mensagem refeita também (`refeita`).
 fn fonte_recuperacao(
     st: &ExecucoesState,
     bot: &str,
     pedido: &Inicio,
-) -> Option<Arc<dyn zylos_agente::recuperacao::Fonte>> {
-    let conversa = pedido.conversa_id.as_deref()?;
+) -> Arc<dyn zylos_agente::recuperacao::Fonte> {
+    let conversa = pedido.conversa_id.as_deref();
+    let Some(conversa) = conversa.filter(|_| !pedido.fim.refeita) else {
+        return Arc::new(crate::recuperacao_fonte::UltimaExecucao::nenhuma());
+    };
     let mut melhor: Option<(
         chrono::DateTime<chrono::Utc>,
         crate::recuperacao_fonte::UltimaExecucao,
@@ -3398,7 +3517,10 @@ fn fonte_recuperacao(
             ));
         }
     }
-    melhor.map(|(_, fonte)| Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>)
+    match melhor {
+        Some((_, fonte)) => Arc::new(fonte) as Arc<dyn zylos_agente::recuperacao::Fonte>,
+        None => Arc::new(crate::recuperacao_fonte::UltimaExecucao::nenhuma()),
+    }
 }
 
 pub(crate) async fn iniciar(
@@ -3433,7 +3555,7 @@ pub(crate) async fn iniciar_com(
 pub(crate) async fn iniciar_ajustado(
     st: &ExecucoesState,
     nome: &str,
-    pedido: Inicio,
+    mut pedido: Inicio,
     mut ajustes: Ajustes,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
@@ -3472,12 +3594,29 @@ pub(crate) async fn iniciar_ajustado(
             )));
         }
     }
+    // F39.39: o que ninguém escolheu vem do padrão do canal, do projeto ou do global. Fica
+    // gravado na escolha, para a execução continuar igual depois de um reinício.
+    match crate::padroes::ler(&pedido.quem.tenant) {
+        Ok(p) => p.completar(
+            &mut pedido.escolha,
+            zylos_pensar::bots::carregar(&st.cfg.pasta_bots, nome)
+                .ok()
+                .as_ref(),
+            ajustes.projeto.as_deref(),
+            pedido.conversa_id.as_deref(),
+            ajustes
+                .modelo
+                .as_ref()
+                .is_some_and(|m| !m.trim().is_empty()),
+        ),
+        Err(e) => tracing::warn!("padrões de modelo ignorados: {e}"),
+    }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
     // F71.1 e F71.2: com `[contexto] recuperacao = true` e conversa, a fonte é a
     // execução mais nova já terminada da mesma conversa, do mesmo tenant, dono e bot.
     // Subagente (`pai`) não recebe recuperação.
     if pedido.pai.is_none() {
-        ajustes.recuperacao = fonte_recuperacao(st, nome, &pedido);
+        ajustes.recuperacao = Some(fonte_recuperacao(st, nome, &pedido));
     }
     let mut m = montar(
         st,
@@ -3498,7 +3637,19 @@ pub(crate) async fn iniciar_ajustado(
         limites.max_tokens_contexto = limites.max_tokens_contexto.min(j);
     }
     let mut tarefa = pedido.tarefa;
-    if let Some(nota) = nota_anexos(&pedido.anexos) {
+    // A imagem anexada vai na mensagem: só como arquivo, o modelo não teria como vê-la.
+    let anexadas = if pedido.anexos.is_empty() {
+        ImagensAnexadas::default()
+    } else {
+        let anexos = pedido.anexos.clone();
+        tokio::task::spawn_blocking(move || imagens_dos_anexos(&anexos))
+            .await
+            .unwrap_or_default()
+    };
+    let de_fora = anexadas.de_fora;
+    let (nomes, imagens): (Vec<_>, Vec<_>) = anexadas.na_mensagem.into_iter().unzip();
+    let tem_ler = m.agente.ferramentas().perfil("arquivos.ler").is_some();
+    if let Some(nota) = nota_anexos(&pedido.anexos, &nomes, &de_fora, tem_ler) {
         tarefa.push_str(&nota);
     }
     // Injeção de memória/perfil no prompt de sistema (`[memoria_prompt]`). Quando ativo e com
@@ -3626,6 +3777,11 @@ pub(crate) async fn iniciar_ajustado(
     // 63.13: anota que a regra foi servida, para depois saber se o erro voltou.
     if let Some((evo, causas)) = regras_servidas {
         crate::evolucao_api::anotar_regras_servidas(&evo, &execucao.id, causas);
+    }
+    if let Some(zylos_pensar::conversa::Mensagem::Usuario { partes }) =
+        execucao.mensagens.last_mut()
+    {
+        partes.extend(imagens);
     }
     if let Some(n) = pedido.cliente.nota_sistema {
         execucao.sistema.push_str(&n);
@@ -4704,6 +4860,7 @@ async fn post_executar(
             negar: interruptores.negar(),
             worktree: None,
             material: Vec::new(),
+            refeita: pedido.refeita,
         },
     };
     match iniciar(&st, &nome, inicio).await {
@@ -5369,9 +5526,15 @@ pub(crate) fn cancelar(st: &ExecucoesState, id: &str) -> Response {
                     .map(|mut t| t.traduzir(&fim, &e))
                     .unwrap_or_default();
                 entrada.registrar(novos);
-                if let Some(b) = st.banco.clone() {
-                    tokio::task::spawn_blocking(move || b.salvar(&e));
-                }
+                let (agente, banco) = (entrada.agente.clone(), st.banco.clone());
+                tokio::task::spawn_blocking(move || {
+                    if let Some(a) = agente {
+                        a.soltar_sessao(&e);
+                    }
+                    if let Some(erro) = banco.and_then(|b| b.salvar(&e).err()) {
+                        tracing::warn!(%erro, "o cancelamento não foi gravado");
+                    }
+                });
             }
             if let Some(p) = st.seguranca.caixa.clone() {
                 let i = id.clone();
@@ -5904,7 +6067,8 @@ mod tests {
         let delta =
             serde_json::json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "a"});
         let cheio = vec![delta.clone(); MAX_EVENTOS];
-        let ent = Entrada::nova(e, None, None, cheio);
+        // Sem os segredos do processo: os de outro teste segurariam o texto e trocariam a ordem.
+        let ent = Entrada::nova(e, None, None, cheio).com_segredos(Default::default());
         let aprovacao =
             serde_json::json!({"type": "CUSTOM", "name": "zylos.aprovacao_pendente", "value": {}});
         let fim = serde_json::json!({"type": "RUN_FINISHED"});
@@ -6598,5 +6762,65 @@ mod testes_historico {
         let t = vec![turno("usuario", "  "), turno("user", "oi")];
         let m = historico_do_pedido(&t).unwrap();
         assert_eq!(m.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod testes_de_anexos {
+    use super::*;
+    use crate::files_api::Guardado;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nresto";
+
+    fn guardado(pasta: &std::path::Path, nome: &str, conteudo: &[u8]) -> Guardado {
+        let caminho = pasta.join(nome);
+        std::fs::write(&caminho, conteudo).unwrap();
+        Guardado {
+            nome: nome.into(),
+            caminho,
+            bytes: conteudo.len() as u64,
+        }
+    }
+
+    #[test]
+    fn imagem_e_reconhecida_pelo_conteudo_e_so_tres_vao() {
+        let d = tempfile::tempdir().unwrap();
+        let mut anexos = vec![
+            guardado(d.path(), "foto.txt", PNG),
+            guardado(d.path(), "texto.png", b"nao sou imagem"),
+            guardado(d.path(), "som.webp", b"RIFF\0\0\0\0WAVE"),
+            guardado(d.path(), "b.webp", b"RIFF\0\0\0\0WEBP"),
+            guardado(d.path(), "c.jpg", b"\xff\xd8\xff\xe0"),
+            guardado(d.path(), "d.gif", b"GIF89a"),
+        ];
+        let nomes = |a: &[Guardado]| -> (Vec<String>, Vec<String>) {
+            let r = imagens_dos_anexos(a);
+            let vao = r.na_mensagem.into_iter().map(|(n, _)| n).collect();
+            (vao, r.de_fora)
+        };
+        let (vao, de_fora) = nomes(&anexos);
+        assert_eq!(vao, ["foto.txt", "b.webp", "c.jpg"]);
+        assert_eq!(de_fora, ["d.gif"]);
+        anexos[0].bytes = MAX_IMAGEM_ANEXO + 1;
+        let (vao, de_fora) = nomes(&anexos);
+        assert_eq!(vao, ["b.webp", "c.jpg", "d.gif"]);
+        assert_eq!(de_fora, ["foto.txt"]);
+    }
+
+    #[test]
+    fn a_nota_so_manda_ler_o_que_o_robo_consegue_ler() {
+        let d = tempfile::tempdir().unwrap();
+        let anexos = [
+            guardado(d.path(), "a.csv", b"1,2"),
+            guardado(d.path(), "f.png", PNG),
+        ];
+        let nota = |a: &[Guardado], vao: &[String], ler| nota_anexos(a, vao, &[], ler).unwrap();
+        let foto = ["f.png".to_string()];
+        assert!(nota(&anexos, &foto, true).contains("Use arquivos.ler para abrir."));
+        assert!(nota(&anexos, &foto, false).contains("Você não tem arquivos.ler"));
+        assert!(!nota(&anexos[1..], &foto, true).contains("arquivos.ler"));
+        let grande = nota_anexos(&anexos[1..], &[], &foto, true).unwrap();
+        assert!(grande.contains("não couberam na mensagem e você não vai ver"));
+        assert!(!grande.contains("arquivos.ler"));
     }
 }

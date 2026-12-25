@@ -492,19 +492,78 @@ fn palavras_sem(texto: &str, termos: &[&str]) -> usize {
     resto.split_whitespace().count()
 }
 
-/// Tira os achados Detalhe que são só elogio ou desculpa (sobram menos de
-/// `PALAVRAS_DE_ACHADO` palavras sem os termos); Maior e Bloqueador ficam sempre.
-/// Devolve os achados que ficaram e os termos achados nos que saíram.
+/// O texto sem as frases que são só elogio ou desculpa. O elogio que abre uma frase de verdade
+/// ("ótimo trabalho, mas falta...") sai até o "mas". Termo no meio de uma frase com conteúdo fica:
+/// pode ser o próprio assunto do achado.
+fn sem_bajulacao(texto: &str) -> String {
+    let mut partes: Vec<&str> = Vec::new();
+    let mut inicio = 0;
+    let mut letras = texto.char_indices().peekable();
+    while let Some((i, c)) = letras.next() {
+        let acaba = letras.peek().is_none_or(|(_, p)| p.is_whitespace());
+        if c == '\n' || (matches!(c, '.' | '!' | '?' | ';' | ',' | ':') && acaba) {
+            let fim = i + c.len_utf8();
+            partes.push(&texto[inicio..fim]);
+            inicio = fim;
+        }
+    }
+    partes.push(&texto[inicio..]);
+    let mut fica = String::new();
+    let mut tirou = false;
+    for parte in partes {
+        let termos = bajulacao(parte);
+        let mut parte = parte;
+        if !termos.is_empty() {
+            let abre = termos.iter().any(|t| {
+                format!("{} ", normalizar(parte)).starts_with(&format!("{} ", normalizar(t)))
+            });
+            let depois_do_mas = [" mas ", " porém ", " but "]
+                .iter()
+                .find_map(|m| parte.split_once(m).map(|(_, d)| d));
+            match depois_do_mas {
+                Some(d) if abre => parte = d,
+                _ if abre || palavras_sem(parte, &termos) < PALAVRAS_DE_ACHADO => {
+                    tirou = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if std::mem::take(&mut tirou) {
+            let p = parte.trim_start();
+            parte = ["mas ", "Mas ", "porém ", "but ", "But "]
+                .iter()
+                .find_map(|m| p.strip_prefix(m))
+                .unwrap_or(parte);
+        }
+        if !fica.is_empty()
+            && !fica.ends_with(char::is_whitespace)
+            && !parte.starts_with(char::is_whitespace)
+        {
+            fica.push(' ');
+        }
+        fica.push_str(parte);
+    }
+    fica.trim().to_string()
+}
+
+/// Tira o elogio e a desculpa do texto dos achados. O Detalhe em que não sobra nada sai; Maior e
+/// Bloqueador ficam sempre. Devolve os achados que ficaram e os termos achados nos que saíram.
 pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>) {
     let mut termos: Vec<&'static str> = Vec::new();
     let mut ficam = Vec::with_capacity(achados.len());
-    for a in achados {
-        let achou = if a.gravidade == Gravidade::Detalhe {
-            bajulacao(&a.texto)
-        } else {
-            Vec::new()
-        };
-        if achou.is_empty() || palavras_sem(&a.texto, &achou) >= PALAVRAS_DE_ACHADO {
+    for mut a in achados {
+        let achou = bajulacao(&a.texto);
+        if achou.is_empty() {
+            ficam.push(a);
+            continue;
+        }
+        let texto = sem_bajulacao(&a.texto);
+        if !texto.is_empty() {
+            a.texto = texto;
+            ficam.push(a);
+        } else if a.gravidade != Gravidade::Detalhe {
+            a.texto = "(o revisor não descreveu o problema)".into();
             ficam.push(a);
         } else {
             for t in achou {
@@ -1111,9 +1170,37 @@ mod testes {
             achado_texto(Gravidade::Detalhe, "renomear variável para clareza"),
         ]);
         assert_eq!(ficam.len(), 3);
-        assert!(ficam[0].texto.starts_with("Desculpe"));
+        assert_eq!(ficam[0].texto, "falta testar o caso vazio");
         assert_eq!(ficam[1].gravidade, Gravidade::Maior);
+        assert_eq!(ficam[1].texto, "o erro é real");
         assert_eq!(termos, vec!["ótimo trabalho", "parabéns"]);
+    }
+
+    #[test]
+    fn elogio_sai_do_texto_e_o_achado_fica() {
+        for (veio, fica) in [
+            (
+                "Excelente trabalho na organização geral do módulo! O laço em `a.rs` não termina.",
+                "O laço em `a.rs` não termina.",
+            ),
+            (
+                "O laço não termina quando a lista é vazia. De resto, muito bem feito.",
+                "O laço não termina quando a lista é vazia. De resto,",
+            ),
+            (
+                "Ótimo trabalho mas a senha vai para o log",
+                "a senha vai para o log",
+            ),
+            (
+                "O texto do botão diz \"parabéns\" mesmo quando o pagamento falha",
+                "O texto do botão diz \"parabéns\" mesmo quando o pagamento falha",
+            ),
+        ] {
+            assert_eq!(sem_bajulacao(veio), fica);
+        }
+        let (ficam, _) = tirar_bajulacao(vec![achado_texto(Gravidade::Bloqueador, "Parabéns!")]);
+        assert_eq!(ficam.len(), 1);
+        assert!(!ficam[0].texto.contains("Parabéns"));
     }
 
     #[test]

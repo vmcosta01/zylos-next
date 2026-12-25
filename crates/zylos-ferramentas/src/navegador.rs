@@ -14,6 +14,7 @@
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
 
 mod codigo;
+mod furtivo;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,9 @@ use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
+use crate::furtivo::Uso;
 use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
+use crate::trava_navegador::TravaNavegador;
 use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
 use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -59,6 +62,22 @@ pub fn todas() -> Vec<Arc<Sessoes>> {
     vivas
 }
 
+/// Fecha os navegadores abertos, para um programa que vai terminar.
+pub async fn encerrar_todos() {
+    for s in todas() {
+        s.fechar_navegador_se(|| true).await;
+        let perfis = std::mem::take(&mut *s.perfis.lock().await);
+        for nav in perfis.into_values().filter_map(Arc::into_inner) {
+            nav.encerrar().await;
+        }
+    }
+}
+
+/// Testes com navegador de verdade, um por vez: vários abrindo juntos numa máquina fria (CI do
+/// Windows) passam do tempo-limite dos comandos.
+#[cfg(test)]
+pub(crate) static UM_CHROME: Mutex<()> = Mutex::const_new(());
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
@@ -72,6 +91,9 @@ pub struct Sessoes {
     /// Códigos de verificação preenchidos em cada execução (F79.14), para nenhuma leitura da
     /// página os devolver ao modelo.
     codigos: Mutex<HashMap<String, Vec<String>>>,
+    /// Toda conexão do navegador passa por uma trava que confere e fixa o IP (F69.1).
+    travado: bool,
+    trava: Mutex<Option<TravaNavegador>>,
 }
 
 /// O que [`Sessoes::foto_da_pagina`] traz.
@@ -120,6 +142,10 @@ const MAX_PERFIS: usize = 3;
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
+        Self::montar(opcoes, web, false)
+    }
+
+    fn montar(opcoes: OpcoesNavegador, web: OpcoesWeb, travado: bool) -> Arc<Self> {
         let sessao = Arc::new(Sessoes {
             opcoes,
             web,
@@ -128,6 +154,8 @@ impl Sessoes {
             perfis: Mutex::new(HashMap::new()),
             refs: Mutex::new(HashMap::new()),
             codigos: Mutex::default(),
+            travado,
+            trava: Mutex::default(),
         });
         if let Ok(mut guarda) = TODAS.lock() {
             guarda.push(Arc::downgrade(&sessao));
@@ -141,16 +169,51 @@ impl Sessoes {
 
     /// Navegador do ambiente com outras regras de rede (por exemplo, rede local liberada).
     pub fn do_ambiente_com(ambiente: &dyn Fn(&str) -> Option<String>, web: OpcoesWeb) -> Arc<Self> {
+        Self::nova(Self::opcoes_do_ambiente(ambiente), web)
+    }
+
+    /// Como [`Self::do_ambiente_com`], com a rede inteira do navegador (imagens, scripts,
+    /// redirecionamentos) presa às regras de `web`, sem troca de DNS no meio.
+    pub fn travadas_do_ambiente(
+        ambiente: &dyn Fn(&str) -> Option<String>,
+        web: OpcoesWeb,
+    ) -> Arc<Self> {
+        Self::montar(Self::opcoes_do_ambiente(ambiente), web, true)
+    }
+
+    fn opcoes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> OpcoesNavegador {
         let v = |n: &str| ambiente(n).filter(|s| !s.trim().is_empty());
-        Self::nova(
-            OpcoesNavegador {
-                executavel: v("ZYLOS_CHROME").map(Into::into),
-                perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
-                sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
-                ..Default::default()
-            },
-            web,
-        )
+        OpcoesNavegador {
+            executavel: v("ZYLOS_CHROME").map(Into::into),
+            perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
+            sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
+            ..Default::default()
+        }
+    }
+
+    async fn abrir(&self, mut op: OpcoesNavegador) -> Result<Navegador, ErroFerramenta> {
+        if self.travado {
+            let mut trava = self.trava.lock().await;
+            if trava.is_none() {
+                *trava = Some(
+                    TravaNavegador::iniciar(self.web.clone(), None)
+                        .await
+                        .map_err(|e| ErroFerramenta::falhou(format!("trava de rede: {e}")))?,
+                );
+            }
+            op.argumentos = trava.iter().flat_map(TravaNavegador::argumentos).collect();
+        }
+        Navegador::abrir(&op).await.map_err(falha)
+    }
+
+    /// Fecha o navegador compartilhado se `ocioso` ainda valer com ele travado.
+    pub(crate) async fn fechar_navegador_se(&self, ocioso: impl Fn() -> bool) {
+        let mut nav = self.navegador.lock().await;
+        if ocioso() {
+            if let Some(n) = nav.take() {
+                n.encerrar().await;
+            }
+        }
     }
 
     async fn aba(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
@@ -167,7 +230,7 @@ impl Sessoes {
         };
         if !vivo {
             abas.clear();
-            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+            *nav = Some(self.abrir(self.opcoes.clone()).await?);
         }
         let n = nav.as_ref().expect("acabou de abrir");
         if abas.len() >= MAX_ABAS {
@@ -246,7 +309,7 @@ impl Sessoes {
             perfil: Some(perfil.to_path_buf()),
             ..self.opcoes.clone()
         };
-        let n = Arc::new(Navegador::abrir(&op).await.map_err(falha)?);
+        let n = Arc::new(self.abrir(op).await?);
         m.insert(perfil.to_path_buf(), n.clone());
         Ok(n)
     }
@@ -260,7 +323,7 @@ impl Sessoes {
         };
         if !vivo {
             self.abas.lock().await.clear();
-            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+            *nav = Some(self.abrir(self.opcoes.clone()).await?);
         }
         nav.as_ref()
             .expect("acabou de abrir")
@@ -274,6 +337,15 @@ impl Sessoes {
     /// URL pedida e a final passam pela mesma proteção contra endereços internos.
     pub async fn html_com_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, ErroFerramenta> {
         let u = self.checar_url(url).await?;
+        // Nunca com login (perfil ou cookies) nem com ações na página.
+        if r.vazio() {
+            let uso =
+                Uso::para(self.web.casa_furtivo.as_deref(), &u).map_err(ErroFerramenta::falhou)?;
+            if let Some(uso) = uso {
+                uso.registrar(&u, "navegador");
+                return furtivo::html_furtivo(&self.opcoes, &self.web, &uso.rodizio, &u).await;
+            }
+        }
         let aba = match &r.perfil {
             Some(p) => self.do_perfil(p).await?.nova_aba().await.map_err(falha)?,
             None => self.aba_isolada().await?,
@@ -285,6 +357,7 @@ impl Sessoes {
             aba.navegar(u.as_str()).await.map_err(falha)?;
             self.conferir_final(&aba).await?;
             fazer_acoes(&aba, &r.acoes).await?;
+            assentar(&aba).await;
             self.conferir_final(&aba).await?;
             aba.html().await.map_err(falha)
         }
@@ -545,6 +618,26 @@ fn cookies_simples(cs: &[Value]) -> Vec<CookieSimples> {
             })
         })
         .collect()
+}
+
+/// Espera a página parar de se montar: depois do `load`, muito site ainda busca os dados.
+/// Pronta = texto e pedidos de rede parados por 1 s (3 s se quase não há texto), até 10 s.
+async fn assentar(aba: &Aba) {
+    const OLHAR: &str = "[document.body ? document.body.innerText.length : 0, \
+                         performance.getEntriesByType('resource').length]";
+    let inicio = Instant::now();
+    let mut ultima = (Value::Null, Instant::now());
+    while inicio.elapsed() < Duration::from_secs(10) {
+        // Página que trocou de endereço no meio só não responde a este olhar.
+        let agora = aba.avaliar(OLHAR).await.unwrap_or_default();
+        let parada = if agora[0].as_u64() >= Some(300) { 1 } else { 3 };
+        if agora != ultima.0 {
+            ultima = (agora, Instant::now());
+        } else if ultima.1.elapsed() >= Duration::from_secs(parada) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 async fn esperar_seletor(aba: &Aba, sel: &str, limite: Duration) -> Result<bool, ErroFerramenta> {
@@ -1192,6 +1285,7 @@ mod tests {
             eprintln!("sem navegador; pulando");
             return;
         }
+        let _um = crate::navegador::UM_CHROME.lock().await;
         use axum::routing::get;
         let app = axum::Router::new()
             .route(

@@ -546,7 +546,7 @@ Todo pacote e todo item com código têm documento de operação (runbook, playb
 | `MEMORY.md`, `TASKS.md` e `docs/PLANO.md` vivos | Cumprida | Desde 2026-12-24 apontam para o TRACKRECORD e o PLANO-100; o conteúdo parado está em `docs/historico/` | Manter sem status dentro deles |
 | Mordida em todo conserto | Não cumprida | Nenhum dos 9 registros de PR lidos em 2026-12-24 tem a linha `mordida:`; `cargo xtask travas` confere o conserto em duas fases, mas não a linha | Exigir a linha no `docs/trackrecord.d/<PR>.md` de todo PR de conserto |
 | ✅ só com aceite real | Pendente | A contagem de 🟡 fica no resumo do `docs/TRACKRECORD.md` | Rodadas de aceitação no PC |
-| Documento de operação por item | Cumprida em parte | `cargo xtask documentos` no CI desde 2026-12-24; os itens `pendente` da lista ainda não têm documento | Zerar os `pendente` |
+| Documento de operação por item | Cumprida em parte | `cargo xtask documentos` no CI desde 2026-12-24; em 2026-12-25 só os 12 itens da F73 seguem `pendente`, porque o código deles ainda não entrou | Zerar os `pendente` |
 | Este documento atualizado | Cumprida em 2026-12-24 | Versão 4.1.0 | Camada 10: atualizar a cada regra nova e conferir todo mês |
 
 **Lacunas de ferramenta:**

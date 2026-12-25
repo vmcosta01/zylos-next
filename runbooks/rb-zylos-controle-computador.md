@@ -136,3 +136,68 @@ A janela "alvo" transparente mostra círculo e rótulo no ponto do clique 250 ms
 | 67.12 | Mostrar na tela o que o bot vai fazer | `apps/zylos-desktop/src-tauri/src/computador/mod.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 46.2, 65.12, 67.1, 67.3, 67.4, 67.6, 67.10 e 67.12.
+
+## Complemento de 2026-12-25: agir na tela e copiar arquivos sem susto
+
+### Como usar (passo a passo simples)
+
+1. Ligue o controle nas Preferências do app desktop, na tela "Controle do computador". O controle vem desligado por padrão; a chave é `controle_computador.ligado` no `desktop.json`.
+2. Peça ao bot para agir na tela. Ele pede aprovação antes de agir.
+3. Aprove uma vez na execução. A mesma ferramenta vale para as próximas chamadas dela na mesma execução.
+4. Se o resultado ficar incerto, olhe a tela antes de pedir para repetir. O agente trava a próxima ação até a conferência.
+5. Para copiar um arquivo ou uma pasta, peça ao bot para usar `arquivos.copiar`. Ele prepara ao lado do destino, confere o conteúdo e só então publica.
+6. Se o destino já existir, a cópia não sobrescreve. Peça um nome novo ou um lugar novo.
+7. Para clicar num botão, peça ao bot para ler os elementos da tela primeiro e clicar pelo token do elemento.
+8. Se algo travar, aperte `Esc`. O `Esc` para tudo e cancela a execução no gateway. O `Esc` que cai logo depois de uma tecla do próprio agente é ignorado.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli bot executar <NOME> <TAREFA>` | Dá uma tarefa ao bot e acompanha a aprovação |
+| `zylos-cli bot decidir <EXECUCAO>` | Aprova ou recusa o que uma execução está esperando |
+| `zylos-cli doutor` | Diagnóstico desta máquina; lê `~/.zylos/computador.json` |
+
+| Ferramenta | O que faz |
+|---|---|
+| `arquivos.copiar` | Copia arquivo ou pasta sem nunca sobrescrever escondido |
+| `computador.ler_elementos` | Lê botões e campos da tela pela acessibilidade do Windows |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A ação ficou com resultado incerto | A queda aconteceu no meio do envio | Olhe a tela e só então peça para continuar |
+| A próxima ação não sai | O diário ainda tem uma pendência incerta | Faça uma captura com sucesso para limpar a pendência |
+| O clique não cai no botão | A janela mudou de lugar ou outra janela passou por cima | Peça ao bot para ler os elementos de novo |
+| A cópia não publica | O destino já existe | Use um nome novo ou um lugar novo |
+| A cópia para no meio | A execução parou antes de terminar | Chame de novo com o mesmo id; o que já está certo não é copiado de novo |
+| O valor de um campo não aparece | O valor dos campos nunca é lido | Leia só o nome e o lugar do elemento |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O diário de entrada grava cada evento como `enviado`, `nao_enviado` ou `incerto`, com número de ordem, num arquivo JSONL `entradas.jsonl` dentro da pasta de prints da execução.
+- O diário não grava o texto digitado.
+- O `incerto` nunca é repetido sem o agente olhar a tela antes.
+- A queda da conexão não é tratada como "tente de novo".
+- Antes do clique, o código confere o hash do pedido aceito, se a janela está viva e no mesmo lugar, e o foco.
+- Um prazo só vale para fila, envio e print: 55 segundos no teto e 25 segundos no padrão.
+- A cópia prepara numa pasta `.stage-<id>` ao lado do destino e confere por sha256 relendo o preparado.
+- A cópia publica com `hard_link` ou, sem hard link, com `create_new` mais cópia e sincronização.
+- Uma pasta não leva escondido o que o piso de caminhos protege: `.git`, `.github` e `.husky`.
+- A cópia tem teto de 5.000 arquivos e de 2.147.483.648 bytes no total.
+- `computador.ler_elementos` lê só papel, nome e lugar. O valor dos campos nunca é lido.
+- Cada elemento tem um token preso ao programa que o mostrou. O clique usa o token no lugar em que o elemento está agora.
+- As páginas usam cursor assinado e o limite é de 60 elementos por página.
+- O print de um pedaço da tela traz origem e escala.
+- A limpeza vale o pior resultado. A saúde é dita por parte, e os erros saem sem caminhos nem valores.
+- O código não oferece um comando para isso: ligar ou desligar o controle é pela tela "Controle do computador".
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 76.2 | Tecla e clique em três estados: cada evento de entrada fica anotado como enviado, não enviado ou incerto, sem o texto digitado. Resultado incerto solta teclas e botões e trava a próxima ação até olhar a tela. | `apps/zylos-desktop/src-tauri/src/computador/entrada.rs` |
+| 76.3 | Três conferências antes do clique e um prazo só: hash do pedido aceito, janela viva e no mesmo lugar, foco, e um prazo só para fila, envio e print. | `apps/zylos-desktop/src-tauri/src/computador/conferencia.rs` |
+| 76.5 | Copiar arquivos sem nunca sobrescrever escondido: prepara ao lado, confere por sha256, publica sem nunca sobrescrever e continua de onde parou. | `crates/zylos-ferramentas/src/copiar.rs` |
+| 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA) tem token preso ao programa que o mostrou, clique pelo token no lugar atual, páginas com cursor assinado e print de um pedaço da tela com origem e escala. O valor dos campos nunca é lido. | `apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `apps/zylos-desktop/src-tauri/src/computador/elementos.rs` |
+| 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde dita por parte, e os erros saem sem caminhos nem valores. | `crates/zylos-sentinel/src/honesto.rs` |

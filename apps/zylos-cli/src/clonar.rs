@@ -10,6 +10,9 @@ use tokio_util::sync::CancellationToken;
 use zylos_ferramentas::navegador::Sessoes;
 use zylos_ferramentas::web::OpcoesWeb;
 use zylos_rastreador::clonar::{BaixadorWeb, Declaracao, PedidoClone, AVISO};
+use zylos_rastreador::clone_cache::{
+    pasta_do_ambiente, BaixadorComCache, CacheClone, FotografoComCache,
+};
 use zylos_rastreador::clone_fotos::FotografoNavegador;
 use zylos_rastreador::clone_igual::{igualar, texto};
 use zylos_rastreador::clone_pasta::{clonar_em, conferir, nome_do_site};
@@ -35,6 +38,9 @@ pub struct ArgsClonar {
     /// Não compara com o original nem ajusta
     #[arg(long)]
     pub sem_comparar: bool,
+    /// Carrega o site de novo, sem usar a cópia do original guardada por 2 dias
+    #[arg(long)]
+    pub atualizar: bool,
     /// Termina sem deixar a prévia aberta
     #[arg(long)]
     pub sem_previa: bool,
@@ -57,8 +63,13 @@ pub async fn executar(json: bool, a: ArgsClonar) -> anyhow::Result<()> {
         max_recursos: MAX_RECURSOS,
     };
     let ambiente = |n: &str| std::env::var(n).ok();
-    let baixador = BaixadorWeb {
+    let cache = CacheClone::abrir(pasta_do_ambiente(&ambiente), "cli", a.atualizar);
+    let web = BaixadorWeb {
         op: OpcoesWeb::do_ambiente(&ambiente),
+    };
+    let baixador = BaixadorComCache {
+        cache: &cache,
+        dentro: &web,
     };
     let cancelar = CancellationToken::new();
     let ctrl_c = cancelar.clone();
@@ -79,7 +90,11 @@ pub async fn executar(json: bool, a: ArgsClonar) -> anyhow::Result<()> {
     let igualdade = if a.sem_comparar {
         None
     } else {
-        let fotos = FotografoNavegador(Sessoes::do_ambiente(&ambiente));
+        let navegador = FotografoNavegador(Sessoes::do_ambiente(&ambiente));
+        let fotos = FotografoComCache {
+            cache: &cache,
+            dentro: &navegador,
+        };
         let r = igualar(
             &pedido,
             &destino,
@@ -100,6 +115,9 @@ pub async fn executar(json: bool, a: ArgsClonar) -> anyhow::Result<()> {
     };
     // Ctrl+C durante a comparação encerra tudo: não sobra prévia para esperar.
     let previa = (!a.sem_previa && !cancelar.is_cancelled()).then(|| servidor.url().to_string());
+    if let Some(aviso) = cache.aviso() {
+        eprintln!("{aviso}");
+    }
     if json {
         println!(
             "{}",

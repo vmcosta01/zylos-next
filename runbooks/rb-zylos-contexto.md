@@ -167,3 +167,126 @@ Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. A poda
 | 57.10 | Decisão reconhecida pela forma, não por palavras | `crates/zylos-agente/src/decisao_forma.rs` |
 | 57.12 | Nota de economia com travas | `crates/zylos-avaliacao/src/nota_economia.rs` |
 | 80.1 | Corrigir o corte da saída: 1/3 do começo e 2/3 do fim | `crates/zylos-sandbox/src/saida.rs` |
+
+## Complemento de 2026-12-25: recuperação do trabalho depois de compactar a conversa, limites e resumo de ajudantes
+
+### Como usar (passo a passo simples)
+
+1. Comece uma tarefa nova no chat do bot que já trabalhou antes.
+2. Na primeira volta, o zylos junta o trabalho anterior em um bloco chamado
+  `[recuperação do trabalho anterior]`.
+3. O bloco traz pedido, próximo passo, erros, pendências e memórias.
+4. O bloco vem da execução mais nova já terminada da mesma conversa, do
+  mesmo tenant, dono e bot.
+5. Se a memória estiver caída, vazia ou travada, a execução segue mesmo
+  assim. O zylos mostra um aviso para cada situação.
+6. Para ver o mesmo bloco no chat, digite `/estado` com o bot trabalhando.
+  trabalhando. Para dizer o que manter, digite `/compactar` seguido do
+  que importa.
+8. Se o bot não estiver trabalhando, o chat explica que não há execução em andamento. Comece uma tarefa e tente de novo.
+
+### Comandos, variáveis e falhas
+
+A recuperação entra sozinha na primeira volta de uma execução nova.
+
+| Item | O que faz |
+| --- | --- |
+| Envelope de recuperação | Entra na primeira volta e nunca derruba quem chama |
+| `/estado` no chat | Mostra a recuperação da execução em andamento |
+| `/compactar [foco]` | Compacta a execução em andamento, com foco opcional |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| A execução segue sem o bloco de recuperação | Memória caída, vazia ou travada, ou leitura que passou do prazo de 10 segundos | Confira a memória e comece uma execução nova |
+| O bloco de recuperação não aparece no `/estado` | Nenhuma execução em andamento | Comece uma tarefa e digite `/estado` de novo |
+| `/compactar` não compacta | A execução já terminou | Compacte antes do próximo passo, com o bot trabalhando |
+| O resumo não encolhe a conversa | O resumo não é menor que o original | O resumo é recusado; peça a compactação de novo com foco no que importa |
+| O resumo repete o mesmo erro | O erro é 429, 5xx ou timeout | Confira a causa do erro antes de repetir |
+| O resumo não tenta de novo | A execução foi cancelada no meio | Comece uma execução nova |
+
+### Limites e riscos
+
+- Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+  A prova de aceite é rodar com modelo real no PC, com a chave do item ligada.
+- A leitura de memória tem prazo de 10 segundos. Se passar do prazo, a
+  execução segue sem o bloco.
+- Cada erro do bloco é cortado em 160 caracteres.
+- O bloco aceita no máximo 5 erros.
+- O bloco corta em item inteiro e cita o limite usado.
+- O complemento nunca tira itens nem passa à frente dos itens essenciais.
+- Os dados essenciais, como memórias, vêm antes dos demais.
+- O resumidor só repete 429, 5xx e timeout. Erros diferentes não repetem.
+- Cancelar no meio do resumo não abre tentativa nova.
+- O resumo que não encolhe é recusado.
+- A compactação pode voltar ao texto igual, byte a byte, pelo marcador.
+- Sem modelo barato, a compactação só ensaia e não muda nada.
+- O daemon usa código estável no lugar de texto livre para o desfecho.
+- Três respostas de erro iguais escalam o problema.
+- Erro que muda tem o triplo da paciência.
+- Gateway lento não é morto.
+- A compactação do subagente usa a mesma compactação que já existia.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 71.1 | Envelope de recuperação no arranque | `crates/zylos-agente/src/recuperacao.rs` e `apps/zylos-gateway/src/recuperacao_fonte.rs` |
+| 71.2 | Mostrar recuperação no gateway e no cockpit | `apps/zylos-cockpit/src/components/comandos_contexto.rs` |
+| 71.3 | Recuperação nunca derruba o host | `crates/zylos-agente/tests/f71.rs` |
+| 71.4 | Orçamento de injeção com banner | `crates/zylos-agente/src/recuperacao.rs` |
+| 71.5 | Timeout na leitura de memória | `crates/zylos-agente/tests/f71.rs` |
+| 71.6 | Precedência fixa dos dados essenciais | `crates/zylos-agente/src/recuperacao.rs` |
+| 71.7 | Compactação reversível | `crates/zylos-agente/src/compactacao_reversivel.rs` |
+| 71.8 | Higiene na chamada do modelo | `crates/zylos-agente/tests/f71.rs` |
+| 71.9 | Desfecho como enum e código estável | `apps/zylos-daemon/src/desfecho.rs` |
+| 71.10 | Detector de travado versus ocupado | `apps/zylos-daemon/src/desfecho.rs` |
+| 71.11 | Teste duro de recuperação pós-compactação | `crates/zylos-avaliacao/src/compactacao_dura.rs` |
+| 71.19 | Compactar histórico do subagente | `crates/zylos-agente/tests/f71.rs` |
+
+## Complemento de 2026-12-25: saídas de busca e de compilação cortadas sem esconder erro; contexto por papel
+
+### Como usar (passo a passo simples)
+
+1. Quando uma busca devolve muitas linhas no formato `arquivo:linha:`, o zylos mostra só o começo.
+2. A visão traz o aviso "AMOSTRA" e o comando que devolve o resto.
+3. Para ver o resto, o agente usa a ferramenta `contexto.recuperar` com a chave do marcador `<<ccr:CHAVE>>`.
+4. Quando uma compilação repete o mesmo erro, o zylos junta as repetições com a contagem.
+5. O caminho e a linha de cada erro ficam como estão, sem mexer neles.
+6. Cada ajudante recebe só o contexto do seu papel, com a lista do que ficou de fora.
+7. Se algo ficou de fora sem aviso, pare e peça ajuda.
+
+### Comandos, variáveis e falhas
+
+| Ferramenta | Para que serve |
+| --- | --- |
+| `contexto.recuperar` | Pede trechos exatos de uma saída guardada no depósito |
+| `contexto.buscar` | Busca em tudo o que as ferramentas devolveram nesta execução |
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 75.2 | Resultado de busca `arquivo:linha:` cortado só no fim, com o aviso "AMOSTRA" e o comando que devolve o resto | `crates/zylos-ferramentas/src/corte.rs`, `crates/zylos-agente/src/ccr.rs` |
+| 75.3 | Erros de build repetidos juntados com contagem, sem mexer em caminho e linha | `crates/zylos-ferramentas/src/diagnosticos.rs` |
+| 76.8 | Cada ajudante recebe só o contexto de que precisa, com a lista do que ficou de fora | `crates/zylos-agente/src/pacote_papel.rs` |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| A busca mostra só o começo | O resultado foi cortado só no fim, com o aviso "AMOSTRA" | Use `contexto.recuperar` com a chave do marcador `<<ccr:CHAVE>>` |
+| O mesmo erro de build aparece várias vezes | Os erros repetidos ainda não foram juntados | Confira a contagem no resultado de `crates/zylos-ferramentas/src/diagnosticos.rs` |
+| O ajudante não vê um contexto esperado | A peça ficou de fora do pacote do papel | Confira a lista do que ficou de fora em `crates/zylos-agente/src/pacote_papel.rs` |
+
+### Limites e riscos
+
+- O corte de busca é só no fim. O começo fica inteiro.
+- O aviso "AMOSTRA" mostra que há mais resultado guardado.
+- O depósito guarda o texto inteiro por hash sha256 truncado.
+- O pacote de papel tem limite por peça: `DEPENDE_MAX` de 2.000 e `RESTO_MAX` de 240.
+- A lista do que ficou de fora tem no máximo 20 itens.
+- Os itens 75.2 e 75.3 têm código pronto, mas ainda sem prova em uso real. O item 76.8 está ✅.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 75.2 | Corte certo e reversível: resultado de busca no formato `arquivo:linha:` é cortado só no fim, com o aviso "AMOSTRA" e o comando que devolve o resto | `crates/zylos-ferramentas/src/corte.rs`, `crates/zylos-agente/src/ccr.rs` |
+| 75.3 | Juntar erros de build repetidos com chave normalizada e contagem, sem mexer em caminho e linha | `crates/zylos-ferramentas/src/diagnosticos.rs` |
+| 76.8 | Cada papel do bot recebe só o contexto de que precisa, com aviso do que ficou de fora | `crates/zylos-agente/src/pacote_papel.rs` |

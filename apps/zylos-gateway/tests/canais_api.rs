@@ -215,6 +215,13 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         .to_string();
     assert!(dado.starts_with("lida:"), "{dado}");
     let id = dado.trim_start_matches("lida:").to_string();
+    // O Telegram falso anota o envio antes de responder; a marca de entregue vem depois da resposta.
+    for _ in 0..200 {
+        if zylos_gateway::nao_lidas::a_entregar_na_conversa("telegram", "42").is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     assert!(
         zylos_gateway::nao_lidas::a_entregar_na_conversa("telegram", "42").is_none(),
         "entregue: o entregador não manda de novo"
@@ -592,7 +599,8 @@ async fn resumo_de_quem_esta_fora_vai_para_o_telegram() {
 }
 
 /// F35.10: a segunda mensagem chega 0,3 s depois da primeira, enquanto o modelo ainda pensa
-/// nela. A primeira é cancelada sem responder; a segunda responde já vendo as duas.
+/// nela. A primeira é cancelada sem responder; a segunda responde já vendo as duas. Com 5 ms, a
+/// primeira ainda está sendo preparada (defeito 117).
 #[tokio::test]
 async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
     std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
@@ -621,53 +629,60 @@ async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
     tokio::spawn(async move { axum::serve(l, modelo).await.unwrap() });
     let d = tempfile::tempdir().unwrap();
     let st = estado(d.path(), &end);
-    let c = codigo(&st);
     let app = Router::new()
-        .nest("/api/v1", create_execucoes_router(st))
+        .nest("/api/v1", create_execucoes_router(st.clone()))
         .layer(axum::middleware::from_fn(
             zylos_gateway::identidade::modo_local,
         ));
     let uri = "/api/v1/canais/webhook/calc";
     let seg = "segredo-de-teste-123";
-    pedir(
-        &app,
-        uri,
-        seg,
-        json!({"conversa": "p1", "texto": format!("/vincular {c}")}),
-    )
-    .await;
-    let inicio = std::time::Instant::now();
-    let app1 = app.clone();
-    let primeira = tokio::spawn(async move {
+    for (conversa, intervalo) in [("p1", 300), ("p2", 5)] {
+        let c = codigo(&st);
         pedir(
-            &app1,
+            &app,
             uri,
             seg,
-            json!({"conversa": "p1", "texto": "primeira: me ajude"}),
+            json!({"conversa": conversa, "texto": format!("/vincular {c}")}),
         )
-        .await
-    });
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let (_, v2) = pedir(
-        &app,
-        uri,
-        seg,
-        json!({"conversa": "p1", "texto": "segunda: na verdade, outra coisa"}),
-    )
-    .await;
-    let (_, v1) = primeira.await.unwrap();
-    assert_eq!(
-        v1["respostas"],
-        json!([]),
-        "a primeira não deve responder: {v1}"
-    );
-    assert_eq!(v2["respostas"].as_array().unwrap().len(), 1, "{v2}");
-    assert_eq!(v2["respostas"][0]["texto"], "vi 2 mensagens", "{v2}");
-    assert!(
-        inicio.elapsed() < Duration::from_secs(5),
-        "a segunda esperou a primeira terminar: {:?}",
-        inicio.elapsed()
-    );
+        .await;
+        let inicio = std::time::Instant::now();
+        let app1 = app.clone();
+        let primeira = tokio::spawn(async move {
+            pedir(
+                &app1,
+                uri,
+                seg,
+                json!({"conversa": conversa, "texto": "primeira: me ajude"}),
+            )
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(intervalo)).await;
+        let (_, v2) = pedir(
+            &app,
+            uri,
+            seg,
+            json!({"conversa": conversa, "texto": "segunda: na verdade, outra coisa"}),
+        )
+        .await;
+        let (_, v1) = primeira.await.unwrap();
+        assert_eq!(
+            v1["respostas"],
+            json!([]),
+            "a primeira não deve responder: {v1}"
+        );
+        assert_eq!(v2["respostas"].as_array().unwrap().len(), 1, "{v2}");
+        assert_eq!(v2["respostas"][0]["texto"], "vi 2 mensagens", "{v2}");
+        assert!(
+            inicio.elapsed() < Duration::from_secs(5),
+            "a segunda esperou a primeira terminar: {:?}",
+            inicio.elapsed()
+        );
+    }
+    // Um pedido com barra depois de uma mensagem comum não se cancela sozinho.
+    let barra = json!({"conversa": "p2", "texto": "/plano segunda etapa"});
+    let (_, v) = pedir(&app, uri, seg, barra).await;
+    let resposta = v["respostas"][0]["texto"].as_str().unwrap_or_default();
+    assert!(resposta.starts_with("vi "), "{v}");
 }
 
 /// F61.15: `/acordar pc` no canal e `POST /api/v1/acordar` mandam o pacote mágico ao
@@ -771,4 +786,90 @@ async fn acordar_o_pc_pelo_canal_e_pela_api() {
     let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
     let v: Value = serde_json::from_slice(&b).unwrap();
     assert_eq!(v["alvos"], json!(["pc"]));
+}
+
+/// F39.39/F39.40: o padrão de uma conversa de canal muda o modelo dela, o conflito é recusado ao
+/// salvar e a tela mostra de onde veio o valor.
+#[tokio::test]
+async fn padrao_do_canal_troca_o_modelo_e_conflito_nao_salva() {
+    std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
+    let modelo = Router::new().route(
+        "/v1/chat/completions",
+        post(|Json(c): Json<Value>| async move {
+            Json(json!({
+                "choices": [{"message": {"content": format!("sou {}", c["model"])}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2}
+            }))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, modelo).await.unwrap() });
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end);
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    // Só esta conversa: os outros testes dividem a pasta de dados.
+    let conversa = format!("padrao-{}", std::process::id());
+    let canal = format!("webhook:{conversa}");
+    let salvar = |modelo: Option<&str>, raciocinio: Option<&str>| {
+        let corpo =
+            json!({"camada": "canal", "nome": canal, "modelo": modelo, "raciocinio": raciocinio});
+        let pedido = Request::builder()
+            .method(Method::PUT)
+            .uri("/api/v1/configuracao")
+            .header("content-type", "application/json")
+            .body(Body::from(corpo.to_string()))
+            .unwrap();
+        let app = app.clone();
+        async move {
+            let r = app.oneshot(pedido).await.unwrap();
+            let s = r.status();
+            let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            (s, String::from_utf8_lossy(&b).into_owned())
+        }
+    };
+    for (modelo, raciocinio, motivo) in [
+        (Some("sumido/x"), None, "sumido/x não pode ser usado"),
+        (None, Some("turbo"), "muito_alto"),
+    ] {
+        let (s, corpo) = salvar(modelo, raciocinio).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{corpo}");
+        assert!(corpo.contains(motivo), "{corpo}");
+    }
+    let (s, corpo) = salvar(Some("falso/do-canal"), None).await;
+    assert_eq!(s, StatusCode::OK, "{corpo}");
+
+    let (uri, seg) = ("/api/v1/canais/webhook/calc", "segredo-de-teste-123");
+    let vincular = format!("/vincular {}", codigo(&st));
+    pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": conversa, "texto": vincular}),
+    )
+    .await;
+    let oi = json!({"conversa": conversa, "texto": "qual é o seu modelo?"});
+    let (_, v) = pedir(&app, uri, seg, oi.clone()).await;
+    assert_eq!(v["respostas"][0]["texto"], "sou \"do-canal\"", "{v}");
+
+    let pedido = Request::builder()
+        .uri(format!("/api/v1/configuracao?bot=calc&canal={canal}"))
+        .body(Body::empty())
+        .unwrap();
+    let r = app.clone().oneshot(pedido).await.unwrap();
+    let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    let origem = &v["bots"][0]["origem"]["modelo"];
+    assert_eq!(origem["valor"], "falso/do-canal", "{v}");
+    assert_eq!(origem["camada"], "canal", "{v}");
+
+    // Sem modelo nem raciocínio, o padrão sai e a conversa volta ao modelo do bot.
+    let (s, corpo) = salvar(None, None).await;
+    assert_eq!(s, StatusCode::OK, "{corpo}");
+    let (_, v) = pedir(&app, uri, seg, oi).await;
+    assert_eq!(v["respostas"][0]["texto"], "sou \"m\"", "{v}");
 }

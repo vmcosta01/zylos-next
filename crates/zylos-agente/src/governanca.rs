@@ -51,6 +51,8 @@ impl Veredito {
 pub struct CtxGov<'a> {
     pub execucao_id: &'a str,
     pub bot: &'a str,
+    /// Quanto a execução já tinha gastado nesta chamada.
+    pub custo_execucao_usd: Option<f64>,
 }
 
 /// O veredito e os achados (tipo e caminho, nunca o texto) que o justificam.
@@ -211,6 +213,9 @@ pub struct RegistroChamada {
     /// trocadas num clone de site.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detalhe: Option<serde_json::Value>,
+    /// Quanto a execução já tinha gastado nesta chamada (F39.34).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_execucao_usd: Option<f64>,
 }
 
 /// Quem guarda as evidências (o gateway liga o `zylos-evidence-ledger`).
@@ -545,6 +550,7 @@ impl Governanca for GovernancaEgress {
                 Vec::new()
             },
             detalhe: feito.detalhe.clone(),
+            custo_execucao_usd: ctx.custo_execucao_usd,
         };
         Some(livro.registrar(r).await)
     }

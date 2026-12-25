@@ -190,3 +190,41 @@ O decisor em modo sombra registra o que teria decidido, sem aplicar. Ele fica de
 | 63.3 | Provedor só está vivo depois de responder de verdade | `crates/zylos-pensar/src/prova_vida.rs`, `apps/zylos-gateway/src/bots_api.rs` |
 | 65.4 | Hora de liberação da cota lida no texto do erro | `crates/zylos-pensar/src/espera.rs` |
 | 77.2 | Primeiro decisor sem custo pela GhostCLI | `crates/zylos-decisor/src/chat.rs`, `apps/zylos-gateway/src/decisor_sombra.rs` |
+
+## Complemento de 2026-12-25: limite de pedidos por provedor
+
+### Como usar (passo a passo simples)
+1. Não há comando para mudar o limite. O limite é aprendido sozinho.
+2. O teto começa em 8 pedidos ao mesmo tempo por provedor.
+3. Se o provedor recusar por cota, o teto encolhe e volta aos poucos.
+4. Se uma fonte falhar 3 vezes, ela fica 90 s fora da busca.
+5. Se o pedido demorar, espere. Não mude o modelo agora.
+6. Se o provedor não voltar, rode `zylos-cli doutor --provar`.
+7. Se o doutor falhar, pare e peça ajuda.
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli doutor --provar` | Prova de vida dos provedores |
+| `zylos-cli provedores listar` | Provedores e se a chave está pronta |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O pedido demora ou é recusado | O teto encolheu por causa da cota | Espere e tente de novo |
+| Uma fonte some da busca | A fonte falhou 3 vezes | Espere 90 s e tente de novo |
+| O provedor não responde | O provedor caiu ou a chave falhou | Rode `zylos-cli doutor --provar` |
+
+### Limites e riscos
+- O teto inicial é 8 e o máximo é 32 pedidos ao mesmo tempo por provedor.
+- A espera máxima depois de uma recusa é 600 s.
+- O encolhimento acontece a cada 5 s.
+- Nos modelos, a cota só segura o ritmo.
+- O código não oferece um comando para mudar o teto.
+- O código não oferece uma variável para mudar o teto.
+- O código não oferece uma tela para ver o teto.
+- Este item tem código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 75.4 | Governo por provedor: teto de pedidos simultâneos que encolhe na cota e volta aos poucos. Nos modelos a cota só segura o ritmo; a fonte que falha 3 vezes fica 90 s fora na busca. | `crates/zylos-pensar/src/governo.rs` |

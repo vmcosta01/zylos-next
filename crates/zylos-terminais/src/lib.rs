@@ -8,6 +8,7 @@
 pub mod comando;
 pub mod estado;
 mod firme;
+pub mod marcas;
 mod saida;
 pub mod terminal;
 

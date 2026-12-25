@@ -41,7 +41,7 @@ Esses comandos não vão para o bot. `/plano` e `/modo` são os modos de permiss
 ```toml bot
 [modelos]
 raciocinio = "alto"   # padrão do bot; o chat pode trocar por mensagem
-permitidos = ["ghostcli/zai-org/GLM-5.3-Flash"]   # o que outros tenants podem escolher
+permitidos = ["ghostcli/claude-sonnet-5-5"]   # o que outros tenants podem escolher (nomes: zylos-cli provedores modelos ghostcli)
 ```
 
 Quem roda a instalação escolhe qualquer modelo configurado. Os outros tenants só escolhem o
@@ -120,3 +120,17 @@ pequenas e baratas.
 Na API: `POST /api/v1/bots/:nome/executar` aceita `historico` (`[{"papel": "usuario" | "assistente",
 "texto": "…"}]`) e `temporaria: true`. `POST /api/v1/threads/:id/messages/cortar {"manter": n}`
 deixa só as `n` primeiras mensagens do usuário e do assistente.
+
+## Padrão por canal, por projeto e geral (F39.39, F39.40)
+
+O que ninguém escolheu na conversa vem do padrão salvo, nesta ordem: conversa do canal
+(`telegram:123`), canal (`telegram`), projeto, bot e geral. O geral só vale para o bot que não diz
+o próprio modelo.
+
+- `zylos config padrao --canal telegram --modelo ... --raciocinio ...` grava; `--projeto` grava o do
+  projeto; sem os dois, o geral. Sem modelo nem raciocínio, o padrão sai. Só o administrador grava.
+- `zylos config show --canal telegram:123` mostra o que vale ali e de onde veio cada valor.
+- Não é salvo o que conflita: modelo que não existe ou está sem chave, modelo que os bots não
+  aceitam, ou o mesmo modelo que revisa o trabalho do projeto.
+
+Na API: `GET` e `PUT /api/v1/configuracao`.

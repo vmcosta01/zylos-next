@@ -2,7 +2,8 @@
 //!
 //! - `zylos rotina gravar <nome> <url>`: abre o navegador com janela, você faz o fluxo e
 //!   aperta Enter aqui no terminal. A skill vai para `~/.zylos/skills/<nome>` (sem senhas).
-//! - `zylos rotina repetir <nome>`: repete sozinho. Segredos vêm de variáveis
+//! - `zylos rotina repetir <nome> [--valor "Campo=texto"]`: repete sozinho; `--valor` digita
+//!   outro texto naquele campo só desta vez. Segredos vêm de variáveis
 //!   `ZYLOS_SEGREDO_<NOME>` (o nome em maiúsculas), nunca do arquivo.
 //! - F56.1: na gravação, as chamadas de API que o site fez viram conectores
 //!   (`conectores.json` na pasta da rotina). `zylos rotina conector <rotina> <conector>
@@ -21,8 +22,8 @@ use zylos_browser::conector::{
     Conector,
 };
 use zylos_browser::gravador::{
-    atualizar_passos, escrever_skill, ler_passos, reproduzir_aprendendo, segredos_da_rotina,
-    Gravador, ESPERA_CONDICAO,
+    atualizar_passos, campos_da_rotina, escrever_skill, ler_passos, reproduzir_aprendendo,
+    restaurar_valores, segredos_da_rotina, trocar_valor, Gravador, ESPERA_CONDICAO,
 };
 use zylos_browser::rede::{digitados_dos_passos, CapturaRede};
 
@@ -44,6 +45,9 @@ pub enum RotinaAcao {
         /// Sem janela
         #[arg(long)]
         sem_janela: bool,
+        /// Digita outro texto num campo, só desta vez: `Campo=texto` (repita para vários)
+        #[arg(long = "valor")]
+        valores: Vec<String>,
     },
     /// Chama um conector (API do site) gravado com a rotina, sem navegador
     Conector {
@@ -131,6 +135,13 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
                     );
                 }
             }
+            let campos = campos_da_rotina(&passos);
+            if !campos.is_empty() {
+                println!(
+                    "Campos que aceitam outro texto ao repetir (--valor \"Campo=texto\"): {}",
+                    campos.join(", ")
+                );
+            }
             let segs = segredos_da_rotina(&passos);
             if !segs.is_empty() {
                 println!("Segredos que a rotina vai pedir (não foram gravados):");
@@ -139,11 +150,18 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
                 }
             }
         }
-        RotinaAcao::Repetir { nome, sem_janela } => {
+        RotinaAcao::Repetir {
+            nome,
+            sem_janela,
+            valores,
+        } => {
             let origem = pasta(&nome)?;
             let mut passos =
                 ler_passos(&origem).with_context(|| format!("lendo {}", origem.display()))?;
             let antes = passos.clone();
+            for (campo, texto) in pares(&valores)? {
+                trocar_valor(&mut passos, &campo, &texto).map_err(anyhow::Error::msg)?;
+            }
             let op = OpcoesNavegador {
                 sem_janela,
                 ..Default::default()
@@ -158,6 +176,7 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
                 ESPERA_CONDICAO,
             )
             .await?;
+            restaurar_valores(&mut passos, &antes);
             if passos != antes {
                 atualizar_passos(&origem, &passos)
                     .with_context(|| format!("gravando {}", origem.display()))?;
@@ -193,15 +212,7 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
                     "o conector {conector} ainda não foi verificado e aprovado: rode com --verificar e depois --aprovar"
                 );
             }
-            let pares = args
-                .iter()
-                .map(|a| {
-                    a.split_once('=')
-                        .map(|(k, v)| (k.to_string(), v.to_string()))
-                        .with_context(|| format!("argumento sem '=': {a}"))
-                })
-                .collect::<anyhow::Result<Vec<_>>>()?;
-            let valores = argumentos_de_texto(c, &pares).map_err(anyhow::Error::msg)?;
+            let valores = argumentos_de_texto(c, &pares(&args)?).map_err(anyhow::Error::msg)?;
             let (status, corpo) = chamar(c, &valores).await?;
             if so_verificar {
                 let quando = chrono::Utc::now().to_rfc3339();
@@ -243,6 +254,17 @@ pub async fn rotina(acao: RotinaAcao) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// `nome=valor` de cada argumento.
+fn pares(args: &[String]) -> anyhow::Result<Vec<(String, String)>> {
+    args.iter()
+        .map(|a| {
+            a.split_once('=')
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .with_context(|| format!("argumento sem '=': {a}"))
+        })
+        .collect()
 }
 
 fn ler_conectores(pasta: &std::path::Path) -> anyhow::Result<Vec<Conector>> {

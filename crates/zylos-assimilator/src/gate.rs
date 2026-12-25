@@ -6,6 +6,7 @@
 //! 100% dos gravados, 100% do fuzz, os mesmos efeitos, nenhum processo e nenhuma leitura da
 //! gravação.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -157,7 +158,7 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
             .iter()
             .filter(|m| m.conjunto == conj && campo.is_none_or(|c| m.campo == c))
             .map(|m| m.caso.as_str())
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .len()
     };
     let inicio_da_rodada = checks.len();
@@ -218,6 +219,37 @@ pub fn gate(rec: &Recording, porte: &dyn Porte, opts: &GateOpts) -> GateResult {
                     porte: None,
                 });
             }
+        }
+        let existentes: BTreeSet<&str> = rec
+            .cases
+            .iter()
+            .chain(&rec.heldout)
+            .map(|c| c.id.as_str())
+            .collect();
+        let diferentes: BTreeSet<&str> =
+            rodada.mismatches.iter().map(|m| m.caso.as_str()).collect();
+        for c in livro.comportamentos.values_mut() {
+            // Caso que saiu da gravação não prova nada: o comportamento segue pendente.
+            if c.casos.is_empty() || c.casos.iter().any(|id| !existentes.contains(id.as_str())) {
+                continue;
+            }
+            let falhou: Vec<&str> = c
+                .casos
+                .iter()
+                .map(String::as_str)
+                .filter(|id| diferentes.contains(id))
+                .collect();
+            let fonte = if falhou.is_empty() {
+                format!("casos {} batem", c.casos.join(", "))
+            } else {
+                format!("casos {} não batem", falhou.join(", "))
+            };
+            c.evidencias.push(Evidencia {
+                nivel: NivelProva::Teste,
+                favoravel: falhou.is_empty(),
+                fonte,
+                porte: None,
+            });
         }
         let pendentes = livro.pendentes().len();
         let mut motivos: Vec<String> = livro

@@ -98,6 +98,22 @@ pub trait Forja: Send + Sync {
     async fn corpo(&self, _numero: u64) -> Result<Option<String>, ErroForja> {
         Ok(None)
     }
+    /// Issues abertas (PR não conta).
+    async fn issues_abertas(&self) -> Result<Vec<crate::conversa::Issue>, ErroForja> {
+        Ok(Vec::new())
+    }
+    /// Os últimos 300 commits do ramo principal, do mais antigo ao mais novo.
+    async fn commits_principal(&self) -> Result<Vec<crate::conversa::Commit>, ErroForja> {
+        Ok(Vec::new())
+    }
+    /// A versão mais antiga, das 10 tags `v*` mais novas, que contém o commit.
+    async fn versao_com(&self, _sha: &str) -> Result<Option<String>, ErroForja> {
+        Ok(None)
+    }
+    /// Fecha uma issue como concluída.
+    async fn fechar_issue(&self, _numero: u64) -> Result<(), ErroForja> {
+        Ok(())
+    }
 }
 
 /// GitHub pela API REST.
@@ -205,6 +221,14 @@ impl Github {
 
     fn url(&self, caminho: &str) -> String {
         format!("{}/repos/{}/{}/{}", self.api, self.dono, self.repo, caminho)
+    }
+
+    /// Endereço de um arquivo num commit, que serve de imagem no corpo do PR.
+    pub fn link_do_arquivo(&self, commit: &str, caminho: &str) -> String {
+        format!(
+            "https://github.com/{}/{}/blob/{commit}/{caminho}?raw=true",
+            self.dono, self.repo
+        )
     }
 
     fn esconder(&self, t: &str) -> String {
@@ -612,6 +636,73 @@ impl Forja for Github {
             reqwest::Method::PATCH,
             &self.url(&format!("issues/comments/{id}")),
             Some(json!({ "body": self.esconder(&zylos_egress::tela::limpar(texto)) })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn issues_abertas(&self) -> Result<Vec<crate::conversa::Issue>, ErroForja> {
+        let todos = self.paginas("issues?state=open", None).await?;
+        Ok(todos
+            .iter()
+            .filter(|v| v.get("pull_request").is_none())
+            .filter_map(|v| {
+                Some(crate::conversa::Issue {
+                    numero: v["number"].as_u64()?,
+                    titulo: v["title"].as_str().unwrap_or("").to_string(),
+                    corpo: v["body"].as_str().unwrap_or("").to_string(),
+                })
+            })
+            .collect())
+    }
+
+    async fn commits_principal(&self) -> Result<Vec<crate::conversa::Commit>, ErroForja> {
+        let mut commits = Vec::new();
+        for pagina in 1..=3 {
+            let v = self
+                .get(&format!(
+                    "commits?sha={}&per_page=100&page={pagina}",
+                    self.principal
+                ))
+                .await?;
+            let n = lista(&v).len();
+            commits.extend(lista(&v).iter().filter_map(|c| {
+                Some(crate::conversa::Commit {
+                    sha: c["sha"].as_str()?.to_string(),
+                    mensagem: c["commit"]["message"].as_str()?.to_string(),
+                })
+            }));
+            if n < 100 {
+                break;
+            }
+        }
+        commits.reverse();
+        Ok(commits)
+    }
+
+    async fn versao_com(&self, sha: &str) -> Result<Option<String>, ErroForja> {
+        let tags = self.get("tags?per_page=100").await?;
+        let tags = lista(&tags);
+        let versoes = tags
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .filter(|n| n.starts_with('v'));
+        let mut achada = None;
+        for nome in versoes.take(10) {
+            let v = self.get(&format!("compare/{sha}...{nome}")).await?;
+            if !matches!(v["status"].as_str(), Some("ahead" | "identical")) {
+                break;
+            }
+            achada = Some(nome.to_string());
+        }
+        Ok(achada)
+    }
+
+    async fn fechar_issue(&self, numero: u64) -> Result<(), ErroForja> {
+        self.pedir(
+            reqwest::Method::PATCH,
+            &self.url(&format!("issues/{numero}")),
+            Some(json!({ "state": "closed", "state_reason": "completed" })),
         )
         .await
         .map(|_| ())

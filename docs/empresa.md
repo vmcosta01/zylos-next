@@ -110,7 +110,8 @@ Desde a F31 toda empresa também é um projeto, no jeito dos projetos do Claude 
 geral é o **coordenador**: conversa com você no chat do projeto, responde sozinho o que é
 rápido e abre **conversas** (tarefas do quadro, cada uma com sua execução) para o que dá
 trabalho. Cada conversa mostra um estado: trabalhando, precisa de você, pronta para revisão,
-concluída, falhou ou parada.
+concluída, falhou, parada ou arquivada. Arquivar (31.12) só tira da vista a conversa que já
+parou; desarquivar devolve o estado que ela tinha.
 
 Arquivos novos na pasta da empresa (o núcleo está em `zylos-empresa::projeto`, a API em
 `/api/v1/projetos` e o coordenador em `zylos-gateway::coordenador`; a aba Projetos chega
@@ -133,7 +134,11 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | Rota | O que faz |
 |---|---|
 | `GET /api/v1/projetos` | Os projetos, com as conversas contadas por estado e os cartões abertos |
-| `GET /api/v1/projetos/:nome` | O projeto, as conversas (estado e checklist), os cartões abertos e o índice da memória |
+| `POST /api/v1/projetos` | O formulário (31.13): `{titulo, objetivo, coordenador?, equipe, orcamento_mensal_usd?, instrucoes?, pastas?, fuso?}`. Instala os bots que faltam e devolve `{nome, bots_criados}` (409 se o projeto existe, 422 com os problemas) |
+| `GET /api/v1/projetos/:nome` | O projeto, as conversas (estado e checklist), os cartões abertos e o índice da memória; `?estado=`, `?concluidas=false` e `?arquivadas=false` filtram as conversas |
+| `GET /api/v1/projetos/:nome/biblioteca` | Os arquivos do projeto, com a mensagem e a conversa de onde cada um veio (31.10) |
+| `GET /api/v1/projetos/:nome/agenda` | O que está agendado (31.11): retornos do coordenador, lembretes das conversas, pulso dos cargos, fluxos com agenda e gatilhos das pastas do projeto (estes só para quem administra) |
+| `DELETE /api/v1/projetos/:nome/agenda/:id` | Cancela um retorno do coordenador |
 | `GET/POST /api/v1/projetos/:nome/chat` | Mensagens; `?conversa=principal` (padrão), `todas` ou o número da conversa |
 | `GET/POST /api/v1/projetos/:nome/cartoes` | Cartões; `?abertos=true`; abrir pede papel que executa |
 | `POST /api/v1/projetos/:nome/cartoes/:id/escolher` | `{opcao}`; só a pessoa, com papel que aprova, e uma vez só |
@@ -142,6 +147,7 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
 | `POST /api/v1/projetos/:nome/conversas/:id/renomear` | `{titulo}` (1 a 80 caracteres) |
 | `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha); a cópia git sem mudança é apagada com o ramo |
+| `POST /api/v1/projetos/:nome/conversas/:id/arquivar`, `.../desarquivar` | Tira da vista a conversa que já parou (409 se ainda trabalha ou espera você) e a devolve como estava |
 | `POST /api/v1/projetos/:nome/conversas/:id/ajustar` | `{modelo?, esforco?}`: modelo e esforço (`baixo`: 8 voltas e 3 min; `medio`: 15 voltas; `alto`: os limites do bot) da próxima execução; texto vazio volta ao do bot (422 se inválido) |
 | `POST /api/v1/projetos/:nome/conversas/:id/voltar` | `{passo, mensagem?}`: a conversa volta ao checkpoint daquele passo (o mais próximo abaixo) e continua dali numa execução nova, com a mensagem nova se houver (409 se ainda trabalha). Os arquivos não voltam |
 | `GET/PUT /api/v1/projetos/:nome/ordens` | As ordens permanentes (`manter`, `resumo`, `limite_usd`, `pausada`); PUT muda só o que veio |

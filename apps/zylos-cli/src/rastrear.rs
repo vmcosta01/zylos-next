@@ -44,10 +44,13 @@ pub struct ArgsCrawl {
 
 pub async fn crawl(json: bool, a: ArgsCrawl) -> anyhow::Result<()> {
     let estado_dir = a.saida.join(".zylos-rastreio");
-    let r = Rastreador::novo(
-        &estado_dir,
-        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&|n| std::env::var(n).ok()),
-    );
+    let amb = |n: &str| std::env::var(n).ok();
+    let op = zylos_ferramentas::web::OpcoesWeb::do_ambiente(&amb);
+    let navegador = zylos_ferramentas::renderizar::do_ambiente(&amb, &op);
+    let mut r = Rastreador::novo(&estado_dir, op);
+    if let Some(n) = navegador {
+        r = r.com_renderizador(n);
+    }
     let id = match &a.retomar {
         Some(id) => {
             let mut e = r.estado(id).context("rastreamento não encontrado")?;
@@ -111,10 +114,9 @@ pub async fn crawl(json: bool, a: ArgsCrawl) -> anyhow::Result<()> {
             }
         }
     });
-    let e = r
-        .rodar(&id, cancelar, Some(tx))
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let e = r.rodar(&id, cancelar, Some(tx)).await;
+    zylos_ferramentas::navegador::encerrar_todos().await;
+    let e = e.map_err(anyhow::Error::msg)?;
     let _ = impressora.await;
     std::fs::create_dir_all(&a.saida)?;
     let mut indice = format!("# Rastreio de {}\n\n", e.pedido.url);

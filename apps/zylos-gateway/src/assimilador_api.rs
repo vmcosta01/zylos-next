@@ -9,7 +9,8 @@
 //!   risco). Sem consentimento para este SHA, devolve `409` com o que viu e não roda nada. Com
 //!   consentimento, grava o comportamento do original (dublês HTTP e SMTP), salva em
 //!   `<ZYLOS_SKILLS_DIR>/assimilador/<nome>/` e roda o self-test. Com `so_inspecionar`, só
-//!   devolve o que viu (para a tela pedir o consentimento).
+//!   devolve o que viu (para a tela pedir o consentimento). Cada item de `arquivos` mantém a
+//!   subpasta ao rodar. Se todos os casos dão erro, `422` e nada é guardado.
 //! - `POST /skills/:nome/assimilate/porte` `{ "wasm_base64": "..." }`: roda o portão contra o
 //!   plugin enviado e grava uma linha em `audit.jsonl`. Se passar, guarda o candidato pelo SHA e
 //!   abre um pedido na caixa única de aprovações (`skills.instalar_plugin`, categoria `deploy`,
@@ -34,6 +35,7 @@ use serde_json::{json, Value};
 use zylos_assimilator::entrada;
 use zylos_assimilator::forca::{self, Evidencia, Livro, NivelProva};
 use zylos_assimilator::inventario::{self, Item, Mudanca};
+use zylos_assimilator::original::caminho_interno;
 use zylos_assimilator::porte_wasm::PorteWasm;
 use zylos_assimilator::rules::{auditar, Regras};
 
@@ -210,17 +212,13 @@ pub fn gravar(
     original.args = p.args.clone();
     for a in &p.arquivos {
         let rel = Path::new(a);
-        if rel.is_absolute()
-            || rel
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
+        if !caminho_interno(rel) {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": format!("arquivo fora da skill: {a}")}),
             );
         }
-        original = original.com_arquivo(pasta_skill.join(rel));
+        original = original.com_arquivo_em(pasta_skill.join(rel), rel);
     }
     let mut op = OpcoesGravacao::nova(nome);
     op.regras_http = p.regras_http.clone();
@@ -235,6 +233,18 @@ pub fn gravar(
             )
         }
     };
+    if rec.tudo_falhou() {
+        // Não troca uma gravação boa por esta.
+        let erro = rec.cases.first().map(|c| json!(c.resultado));
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({
+                "error": "todos os casos deram erro, então a gravação não mostra o que a skill faz e não foi guardada; confira se `programa` e `args` estão certos e se `arquivos` tem o script e tudo o que ele importa",
+                "primeiro_erro": erro,
+                "entrada": vista,
+            }),
+        );
+    }
     if let Err(err) = rec.salvar(pasta_dados) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -353,12 +363,22 @@ pub fn julgar_porte(pasta_dados: &Path, p: &PedidoPorte) -> (StatusCode, Value) 
     if g.aprovado() {
         // Candidato a instalar: fica guardado pelo SHA até a pessoa aprovar (33.12).
         let dir = pasta_dados.join("candidatos");
+        // Entradas que funcionaram na gravação: é por elas que o robô sabe o que passar (154).
+        let mut evidencia = corpo.clone();
+        evidencia["exemplos"] = rec
+            .cases
+            .iter()
+            .filter(|c| matches!(c.resultado, zylos_assimilator::record::Resultado::Ok { .. }))
+            .map(|c| c.entrada.clone())
+            .filter(|e| e.to_string().len() <= 1000)
+            .take(3)
+            .collect();
         let salvo = std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::write(dir.join(format!("{}.wasm", porte.sha256)), &bytes))
             .and_then(|_| {
                 std::fs::write(
                     dir.join(format!("{}.json", porte.sha256)),
-                    serde_json::to_string_pretty(&corpo).unwrap_or_default(),
+                    serde_json::to_string_pretty(&evidencia).unwrap_or_default(),
                 )
             });
         if let Err(e) = salvo {
@@ -434,6 +454,7 @@ pub fn instalar(
         "plugin_sha256": sha,
         "mundo": "zylos:skill/skill@0.1.0",
         "gravacao_fingerprint": evidencia["gravacao_fingerprint"],
+        "exemplos": evidencia["exemplos"],
         "aprovacao_id": aprovacao_id,
         "instalado_em": chrono::Utc::now().to_rfc3339(),
         "nucleo": false,
@@ -634,6 +655,9 @@ pub struct PedidoProva {
     pub comportamento: String,
     #[serde(default)]
     pub exigido: Option<NivelProva>,
+    /// Casos da gravação que exercitam o comportamento (obrigatório no nível `Teste`).
+    #[serde(default)]
+    pub casos: Vec<String>,
     #[serde(default)]
     pub evidencia: Option<Evidencia>,
 }
@@ -650,10 +674,10 @@ pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) 
             json!({"error": "comportamento vazio ou maior que 200 caracteres"}),
         );
     }
-    if p.exigido.is_none() && p.evidencia.is_none() {
+    if p.exigido.is_none() && p.evidencia.is_none() && p.casos.is_empty() {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"error": "nenhum dos dois campos: exigido ou evidencia"}),
+            json!({"error": "faltou dizer exigido, casos ou evidencia"}),
         );
     }
     if let Some(e) = &p.evidencia {
@@ -691,6 +715,21 @@ pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) 
     if let Some(nivel) = p.exigido {
         livro.exigir(&p.comportamento, nivel);
     }
+    if !p.casos.is_empty() {
+        if let Err(erro) = ligar_casos(pasta_dados, &mut livro, p) {
+            return (StatusCode::UNPROCESSABLE_ENTITY, json!({"error": erro}));
+        }
+    }
+    let sem_quem_prove = livro
+        .comportamentos
+        .get(&p.comportamento)
+        .is_some_and(|c| c.exigido == NivelProva::Teste && c.casos.is_empty());
+    if p.exigido.is_some() && sem_quem_prove {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "nível Teste pede os casos da gravação que provam o comportamento (campo casos)"}),
+        );
+    }
     if let Some(e) = &p.evidencia {
         if !livro.comportamentos.contains_key(&p.comportamento) {
             return (
@@ -713,12 +752,31 @@ pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) 
     }
     auditar_ou_avisar(
         pasta_dados,
-        &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "prova", "comportamento": p.comportamento, "exigido": p.exigido, "evidencia": p.evidencia}),
+        &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "prova", "comportamento": p.comportamento, "exigido": p.exigido, "casos": p.casos, "evidencia": p.evidencia}),
     );
     (
         StatusCode::OK,
         json!({"livro": livro, "resumo": livro.resumo(), "pendentes": livro.pendentes()}),
     )
+}
+
+/// Liga o comportamento aos casos da gravação; caso que não existe é recusado.
+fn ligar_casos(pasta_dados: &Path, livro: &mut Livro, p: &PedidoProva) -> Result<(), String> {
+    let rec = Recording::carregar(pasta_dados)
+        .map_err(|e| format!("sem gravação para conferir os casos: {e}"))?;
+    if let Some(id) = p
+        .casos
+        .iter()
+        .find(|id| !rec.cases.iter().chain(&rec.heldout).any(|c| c.id == **id))
+    {
+        return Err(format!("o caso {id:?} não existe na gravação"));
+    }
+    let comportamento = livro
+        .comportamentos
+        .get_mut(&p.comportamento)
+        .ok_or("comportamento não declarado")?;
+    comportamento.casos = p.casos.clone();
+    Ok(())
 }
 
 /// Lê o livro de provas gravado. Devolve `(status, corpo)`.
@@ -953,9 +1011,50 @@ mod testes {
             serde_json::from_str(&std::fs::read_to_string(pasta.join("plugin.json")).unwrap())
                 .unwrap();
         assert_eq!(m["nucleo"], false);
+        assert_eq!(m["exemplos"][0], json!({"a": 10, "b": 3}));
+
+        // 154: o robô acha e usa o plugin sem reiniciar o gateway.
+        let f = zylos_ferramentas::plugins_instalados::PluginsInstalados::novo(vec![skills
+            .path()
+            .to_path_buf()]);
+        let ctx = zylos_ferramentas::Contexto::default();
+        let rodar = |a: Value| {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(zylos_ferramentas::Ferramenta::executar(&f, a, &ctx))
+        };
+        let lista = rodar(json!({})).unwrap().dados.unwrap();
+        assert_eq!(lista["plugins"][0]["nome"], "divisao");
+        let r = rodar(json!({"nome": "divisao", "entrada": {"a": 10, "b": 3}})).unwrap();
+        assert_eq!(r.dados.unwrap(), json!({"quociente": 3, "resto": 1}));
+        // Arquivo trocado depois da aprovação não roda.
+        std::fs::write(pasta.join("plugin.wasm"), b"outro").unwrap();
+        assert!(rodar(json!({"nome": "divisao", "entrada": {}})).is_err());
         assert!(std::fs::read_to_string(pasta.join("PROMOCAO.md"))
             .unwrap()
             .contains("casos_gravados"));
+
+        // 193: script em subpasta roda no mesmo lugar, e importa o vizinho dele.
+        let sub = skill.path().join("scripts");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::rename(skill.path().join("divisao.py"), sub.join("conta.py")).unwrap();
+        std::fs::write(sub.join("roda.py"), "import conta\n").unwrap();
+        p.args = vec!["scripts/roda.py".into()];
+        p.arquivos = vec!["scripts/roda.py".into(), "scripts/conta.py".into()];
+        let (s, c) = gravar(skill.path(), dados.path(), "divisao", &p);
+        assert_eq!(s, StatusCode::CREATED, "{c}");
+        assert_eq!(c["selftest"]["confiavel"], true, "{c}");
+
+        // Quando tudo falha, a gravação é recusada e a boa continua lá.
+        let boa = std::fs::read(dados.path().join("recording.json")).unwrap();
+        p.arquivos = vec!["scripts/conta.py".into()];
+        let (s, c) = gravar(skill.path(), dados.path(), "divisao", &p);
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+        assert!(c["primeiro_erro"]["erro"].is_string(), "{c}");
+        assert_eq!(
+            std::fs::read(dados.path().join("recording.json")).unwrap(),
+            boa
+        );
 
         // Arquivo fora da pasta da skill é recusado.
         p.arquivos = vec!["../segredo".into()];
@@ -972,6 +1071,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: Some(NivelProva::AppRodando),
+                casos: vec![],
                 evidencia: None,
             },
         );
@@ -984,6 +1084,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: None,
+                casos: vec![],
                 evidencia: Some(Evidencia {
                     nivel: NivelProva::Teste,
                     favoravel: true,
@@ -999,6 +1100,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: None,
+                casos: vec![],
                 evidencia: Some(Evidencia {
                     nivel: NivelProva::AppRodando,
                     favoravel: true,
@@ -1014,6 +1116,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: None,
+                casos: vec![],
                 evidencia: Some(Evidencia {
                     nivel: NivelProva::AppRodando,
                     favoravel: true,
@@ -1027,6 +1130,34 @@ mod testes {
         assert_eq!(c["pendentes"], json!([]));
         let lido = Livro::carregar(&caminho).unwrap();
         assert_eq!(lido.comportamentos["soma"].evidencias.len(), 1);
+    }
+
+    #[test]
+    fn nivel_teste_pede_casos_que_existem() {
+        let dados = tempfile::tempdir().unwrap();
+        let rec = zylos_assimilator::selftest::gravacao_de_referencia();
+        rec.salvar(dados.path()).unwrap();
+        let declarar = |casos: Vec<String>| {
+            anotar_prova(
+                dados.path(),
+                &PedidoProva {
+                    comportamento: "divide".into(),
+                    exigido: Some(NivelProva::Teste),
+                    casos,
+                    evidencia: None,
+                },
+            )
+        };
+        let (s, _) = declarar(vec![]);
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+        let (s, c) = declarar(vec!["nao-existe".into()]);
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+        assert!(!dados.path().join(forca::ARQ_PROVAS).exists());
+        let caso = rec.cases[0].id.clone();
+        let (s, c) = declarar(vec![caso.clone()]);
+        assert_eq!(s, StatusCode::OK, "{c}");
+        let lido = Livro::carregar(&dados.path().join(forca::ARQ_PROVAS)).unwrap();
+        assert_eq!(lido.comportamentos["divide"].casos, [caso]);
     }
 
     #[test]

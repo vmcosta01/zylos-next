@@ -3,7 +3,10 @@
 //! No desktop, a janela `app-<id>` abre o cockpit com `?app=<id>`, que monta só esta moldura.
 //! Ela busca a página do artefato no gateway (com a autenticação do cockpit) e mostra num
 //! `iframe` com `sandbox="allow-scripts"` e a mesma política de conteúdo do gateway: a página
-//! não alcança cookies, gateway, rede nem o IPC do Tauri. O único caminho para pedir algo ao
+//! não alcança cookies, gateway, rede nem o IPC do Tauri. O `iframe` abre a moldura vazia do
+//! gateway (`/moldura-de-app`), que avisa quando está pronta e recebe o HTML por `postMessage`;
+//! com `srcdoc` ele herdaria a política do app de mesa, que proíbe os scripts da página (159).
+//! Só com gateway em outra máquina, que o app não emoldura, continua o `srcdoc`. O único caminho para pedir algo ao
 //! desktop é `postMessage({zylos: "notificar", titulo, texto})`; a moldura só aceita mensagens
 //! do próprio `iframe`, repassa ao desktop e, quando o app ainda não tem a permissão, pergunta
 //! à pessoa (Permitir/Negar). A resposta volta à página como `{zylos: "resposta", resultado}`.
@@ -50,6 +53,15 @@ pub fn no_app() -> Option<String> {
     }
 }
 
+/// Endereço da moldura vazia, quando o gateway está nesta máquina (o que o `frame-src` do app
+/// de mesa aceita).
+pub fn moldura_do_gateway(base: &str) -> Option<String> {
+    ["http://127.0.0.1:", "http://localhost:"]
+        .iter()
+        .any(|p| base.starts_with(p))
+        .then(|| crate::gateway_config::join_url(base, "/moldura-de-app"))
+}
+
 /// Põe a política como `<meta>` logo no começo do documento (depois do `<!doctype>`, se houver),
 /// antes de qualquer script da página.
 pub fn pagina_isolada(html: &str) -> String {
@@ -89,6 +101,10 @@ pub fn AppArtefato() -> impl IntoView {
     // Pedido parado esperando a pessoa responder Permitir/Negar.
     let pendente = RwSignal::new(None::<Value>);
     let moldura = NodeRef::<leptos::html::Iframe>::new();
+    let endereco = crate::gateway_config::gateway_base().and_then(|b| moldura_do_gateway(&b));
+    let com_srcdoc = endereco.is_none();
+    // Quantas vezes a moldura vazia avisou que está pronta (de novo se a página recarregar).
+    let prontas = RwSignal::new(0u32);
 
     wasm_bindgen_futures::spawn_local(async move {
         let app: MeuApp = match crate::nativo::invocar("meu_app_artefato", json!({})).await {
@@ -107,19 +123,24 @@ pub fn AppArtefato() -> impl IntoView {
         }
     });
 
-    let responder_pagina = move |resultado: &str| {
+    let mandar = move |msg: Value| {
         #[cfg(target_arch = "wasm32")]
-        if let Some(f) = moldura.get_untracked() {
-            if let Some(w) = f.content_window() {
-                let msg = json!({"zylos": "resposta", "resultado": resultado}).to_string();
-                if let Ok(v) = js_sys::JSON::parse(&msg) {
-                    let _ = w.post_message(&v, "*");
-                }
+        if let Some(w) = moldura.get_untracked().and_then(|f| f.content_window()) {
+            if let Ok(v) = js_sys::JSON::parse(&msg.to_string()) {
+                let _ = w.post_message(&v, "*");
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = (moldura, resultado);
+        let _ = (moldura, msg);
     };
+    let responder_pagina =
+        move |resultado: &str| mandar(json!({"zylos": "resposta", "resultado": resultado}));
+
+    Effect::new(move |_| {
+        if let (Some(html), 1..) = (pagina.get(), prontas.get()) {
+            mandar(json!({ "pagina": html }));
+        }
+    });
 
     let enviar = move |pedido: Value| {
         wasm_bindgen_futures::spawn_local(async move {
@@ -155,6 +176,9 @@ pub fn AppArtefato() -> impl IntoView {
                     .unwrap_or_default();
                 if texto.len() > 4096 {
                     return responder_pagina("grande demais");
+                }
+                if texto == r#"{"moldura":"pronta"}"# {
+                    return prontas.update(|n| *n += 1);
                 }
                 // Um pedido por vez: enquanto a pessoa não responde, os outros voltam "ocupado".
                 if pendente.get_untracked().is_some() {
@@ -212,7 +236,8 @@ pub fn AppArtefato() -> impl IntoView {
                 title=move || titulo.get()
                 sandbox="allow-scripts"
                 referrerpolicy="no-referrer"
-                srcdoc=move || pagina.get().unwrap_or_default()
+                src=endereco
+                srcdoc=move || com_srcdoc.then(|| pagina.get().unwrap_or_default())
                 style="border:0;width:100%;height:100vh"
             ></iframe>
         </div>
@@ -230,6 +255,16 @@ mod tests {
         assert_eq!(id_da_busca("?app="), None);
         assert_eq!(id_da_busca("?app=../x"), None);
         assert_eq!(id_da_busca("?rapida=1"), None);
+    }
+
+    #[test]
+    fn moldura_so_de_gateway_desta_maquina() {
+        assert_eq!(
+            moldura_do_gateway("http://127.0.0.1:3917/").as_deref(),
+            Some("http://127.0.0.1:3917/moldura-de-app")
+        );
+        assert!(moldura_do_gateway("https://gw.exemplo.dev").is_none());
+        assert!(moldura_do_gateway("http://localhost.exemplo.dev").is_none());
     }
 
     #[test]

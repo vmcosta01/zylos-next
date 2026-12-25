@@ -152,10 +152,10 @@ fn linhas_do_prazo(p: &Prazo) -> String {
         s.push_str("- **Vencimento estimado:** [VERIFICAR] não sei o prazo: o teor não o escreve e a peça não tem prazo certo na lei\n");
     } else {
         for (i, c) in p.contas.iter().enumerate() {
-            let rotulo = if i == 0 {
-                "- **Vencimento estimado:**"
-            } else if c.terceiro.is_some() {
+            let rotulo = if c.terceiro.is_some() {
                 "- **Prazo dado a outro:**"
+            } else if i == 0 {
+                "- **Vencimento estimado:**"
             } else {
                 "- **Outra conta possível:**"
             };

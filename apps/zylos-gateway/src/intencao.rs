@@ -202,6 +202,12 @@ const TIRAR: &[&str] = &[
     "descarta",
     "descartar",
     "descarte",
+    "limpa",
+    "limpar",
+    "limpe",
+    "corta",
+    "cortar",
+    "corte",
 ];
 const ARTIGOS: &[&str] = &[
     "os", "uns", "esses", "estes", "aqueles", "todos", "meus", "nossos", "the", "all",
@@ -215,6 +221,10 @@ const SOBRAM: &[&str] = &[
     "obsolet",
     "trivia",
     "useless",
+    "sobrand",
+    "excess",
+    "atoa",
+    "lixo",
 ];
 /// "que não ...": o que um teste que sobra não faz.
 const NAO_FAZEM: &[&str] = &[
@@ -236,10 +246,14 @@ pub(crate) fn pede_poda(texto: &str) -> bool {
     let manda_rodar = palavras(texto).iter().any(|p| {
         RODAR.contains(&p.as_str()) || p.starts_with("execut") || p.starts_with("reexecut")
     });
-    if manda_rodar {
+    let ps = palavras(texto);
+    let proibe = ps
+        .windows(2)
+        .any(|j| ["nao", "nem"].contains(&j[0].as_str()) && TIRAR.contains(&j[1].as_str()));
+    if manda_rodar || proibe {
         return false;
     }
-    if pede_poda_depois(texto) {
+    if pede_poda_depois(texto) || pede_poda_direto(texto) {
         return true;
     }
     for frase in texto.split_inclusive(['.', '!', '?', ';', ':', '\n']) {
@@ -255,16 +269,11 @@ pub(crate) fn pede_poda(texto: &str) -> bool {
                 .any(|p| ["pode", "poderia", "can", "could"].contains(p));
         let (verbo, resto) = (ps[i], &ps[i + 1..]);
         let alvo = resto.iter().position(|p| !ARTIGOS.contains(p));
-        let Some(alvo) = alvo.filter(|a| ["testes", "tests"].contains(&resto[*a])) else {
+        if !alvo.is_some_and(|a| ["testes", "tests"].contains(&resto[a])) {
             return false;
-        };
-        let depois = &resto[alvo + 1..];
-        let comeca = |p: &str, com: &[&str]| com.iter().any(|c| p.starts_with(c));
-        let sobram = depois.iter().any(|p| comeca(p, SOBRAM))
-            || depois
-                .windows(3)
-                .any(|j| ["que", "e"].contains(&j[0]) && j[1] == "nao" && comeca(j[2], NAO_FAZEM));
-        return pedido && (PODAR.contains(&verbo) || (TIRAR.contains(&verbo) && sobram));
+        }
+        // Os outros verbos de tirar são de [`pede_poda_direto`].
+        return pedido && PODAR.contains(&verbo);
     }
     false
 }
@@ -287,7 +296,16 @@ fn pede_poda_depois(texto: &str) -> bool {
             let o: Vec<&str> = o.iter().map(String::as_str).collect();
             let pede = match o.as_slice() {
                 ["pode", "fazer" | "dar", resto @ ..] | ["faz" | "faca" | "da", resto @ ..]
-                    if matches!(resto, ["uma", "faxina" | "limpeza", "nos", "testes", ..]) =>
+                    if matches!(
+                        resto,
+                        [
+                            "uma" | "a",
+                            "faxina" | "limpeza" | "limpada" | "limpa" | "enxugada" | "poda",
+                            "nos",
+                            "testes",
+                            ..
+                        ]
+                    ) =>
                 {
                     true
                 }
@@ -310,6 +328,97 @@ fn pede_poda_depois(texto: &str) -> bool {
         }
     }
     false
+}
+
+/// Defeito 126: uma oração que, tirada a conversa do começo, abre com um verbo de tirar que cai
+/// em "teste(s)" e diz que eles sobram: "bora cortar o excesso de testes", "consegue apagar
+/// esses testes que não servem pra nada?".
+fn pede_poda_direto(texto: &str) -> bool {
+    const ABRE: &[&str] = &[
+        "oi",
+        "ola",
+        "bom",
+        "boa",
+        "dia",
+        "tarde",
+        "noite",
+        "ok",
+        "por",
+        "favor",
+        "pode",
+        "podem",
+        "poderia",
+        "voce",
+        "vc",
+        "eu",
+        "quero",
+        "queria",
+        "gostaria",
+        "preciso",
+        "que",
+        "de",
+        "agora",
+        "entao",
+        "vamos",
+        "bora",
+        "da",
+        "pra",
+        "para",
+        "tem",
+        "como",
+        "ai",
+        "gente",
+        "pessoal",
+        "aqui",
+        "tambem",
+        "consegue",
+        "aproveita",
+        "e",
+        "me",
+        "ajuda",
+        "a",
+        "please",
+        "can",
+        "could",
+        "you",
+    ];
+    const PEDE: &[&str] = &[
+        "pode", "podem", "poderia", "consegue", "da", "tem", "can", "could",
+    ];
+    // O que cabe entre o verbo e "testes".
+    const ENTRE: &[&str] = &[
+        "o", "a", "de", "do", "dos", "desses", "esse", "aquele", "aqueles", "tudo", "todo", "que",
+        "e", "fora", "monte", "parte", "ai", "um", "uns",
+    ];
+    let comeca = |p: &str, com: &[&str]| com.iter().any(|c| p.starts_with(c));
+    texto
+        .split_inclusive(['.', '!', '?', ';', ':', '\n'])
+        .flat_map(|frase| frase.split(',').map(move |o| (o, frase.ends_with('?'))))
+        .any(|(oracao, pergunta)| {
+            let ps = palavras(oracao);
+            let ps: Vec<&str> = ps.iter().map(String::as_str).collect();
+            let Some(i) = ps.iter().position(|p| !ABRE.contains(p)) else {
+                return false;
+            };
+            if !TIRAR.contains(&ps[i]) || (pergunta && !ps[..i].iter().any(|p| PEDE.contains(p))) {
+                return false;
+            }
+            let resto = &ps[i + 1..];
+            let Some(alvo) = resto
+                .iter()
+                .position(|p| ["teste", "testes", "tests"].contains(p))
+            else {
+                return false;
+            };
+            let livre = resto[..alvo]
+                .iter()
+                .all(|p| ENTRE.contains(p) || ARTIGOS.contains(p) || comeca(p, SOBRAM));
+            livre
+                && (resto.iter().any(|p| comeca(p, SOBRAM))
+                    || resto[alvo..]
+                        .windows(2)
+                        .any(|j| ["nao", "sem"].contains(&j[0]) && comeca(j[1], NAO_FAZEM)))
+        })
 }
 
 /// A frase fala de testes que sobram: "teste duplicado", "testes que não verificam nada",
@@ -467,6 +576,12 @@ mod tests {
             "Tem teste duplicado no projeto, pode olhar?",
             "Tem teste duplicado no projeto, pode apagar o módulo de login?",
             "sobraram testes que não verificam nada, mas não apaga ainda",
+            "limpa os testes inúteis da lista, mas não apaga nenhum arquivo",
+            "limpa a tela de testes",
+            "limpa o cache dos testes repetidos",
+            "corta o tempo dos testes, estão repetidos demais",
+            "tem como saber quais testes são inúteis?",
+            "remove os testes do login, o código repetido fica",
             "alguém tirou os testes inúteis do projeto",
             "remova os testes do login. O código repetido fica",
             "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
@@ -482,6 +597,14 @@ mod tests {
             "Oi! Pode tirar os testes inúteis, por favor?",
             "quero que você elimine todos os testes inúteis",
             "por favor, podar os testes",
+            // Defeito 126.
+            "Limpa os testes inúteis que não servem pra nada",
+            "bora cortar o excesso de testes desse projeto",
+            "consegue apagar esses testes que não servem pra nada?",
+            "dá pra remover aquele monte de teste repetido?",
+            "vamos eliminar tudo que é teste redundante",
+            "me ajuda a limpar os testes que estão sobrando",
+            "dá uma limpada nos testes, tá tudo duplicado",
             // Rodada 6 (64.0): pedidos comuns que nenhum virava poda.
             "Depois que refatorei aquele módulo, sobraram uns testes que não verificam nada de \
              verdade, dá pra limpar isso aí?",

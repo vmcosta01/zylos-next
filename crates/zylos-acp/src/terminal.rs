@@ -245,6 +245,13 @@ impl LeitorDeMarcas {
                 }
             }
             "P" if familia == "633" => {
+                // Script do próprio zylos: a pasta vem sem escape (`C:\xdados` não é o byte 0xda).
+                if let Some(pasta) = resto.strip_prefix("P;PastaCrua=") {
+                    return Some(TipoMarca::Propriedade {
+                        chave: "PastaCrua".into(),
+                        valor: pasta.into(),
+                    });
+                }
                 let (chave, valor) = partes.next()?.split_once('=')?;
                 TipoMarca::Propriedade {
                     chave: chave.into(),
@@ -418,5 +425,21 @@ mod testes {
         let r = l.ler(b"fim\x07depois");
         assert_eq!(r.texto, "depois");
         assert!(r.marcas.is_empty());
+    }
+
+    #[test]
+    fn pasta_crua_preserva_x_e_ponto_e_virgula() {
+        let mut l = LeitorDeMarcas::novo("");
+        let leitura = l.ler(b"\x1b]633;P;PastaCrua=C:\\xdados;a\x07");
+        assert_eq!(
+            leitura.marcas,
+            vec![Marca {
+                tipo: TipoMarca::Propriedade {
+                    chave: "PastaCrua".into(),
+                    valor: "C:\\xdados;a".into(),
+                },
+                posicao: 0,
+            }]
+        );
     }
 }

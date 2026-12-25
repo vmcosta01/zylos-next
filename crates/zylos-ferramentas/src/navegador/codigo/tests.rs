@@ -119,6 +119,7 @@ async fn preenche_so_com_o_sim_e_o_codigo_nao_aparece() {
         eprintln!("sem navegador; pulando");
         return;
     }
+    let _um = crate::navegador::UM_CHROME.lock().await;
     let app = axum::Router::new().route(
         "/",
         axum::routing::get(|| async {

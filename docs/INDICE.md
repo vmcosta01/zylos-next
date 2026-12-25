@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1191 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1193 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,7 +10,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 207 | runbook 90, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 54, POT 13, SOAR 14 |
+| Operacionais | 209 | runbook 91, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 79 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 44 |
@@ -28,9 +28,9 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (14)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (124)
-- [Operação: runbooks](#operação-runbooks) (95)
+- [Operação: runbooks](#operação-runbooks) (96)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (62)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (40)
 - [Skills documentais](#skills-documentais) (34)
@@ -335,6 +335,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: imagem, vídeo, voz, OCR, checagens de material (zylos)](../runbooks/rb-zylos-multimodal.md) · `runbooks/rb-zylos-multimodal.md`
 - [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](../runbooks/rb-zylos-observabilidade.md) · `runbooks/rb-zylos-observabilidade.md`
 - [Runbook — Operação Diária do Zylos-Next](../runbooks/rb-zylos-operacao-diaria.md) · `runbooks/rb-zylos-operacao-diaria.md`
+- [RB-zylos-pje: ler processos do PJe pelo serviço oficial (85.1 e 85.2)](../runbooks/rb-zylos-pje.md) · `runbooks/rb-zylos-pje.md`
 - [Runbook: a porta do GitHub (rb-zylos-porta-github)](../runbooks/rb-zylos-porta-github.md) · `runbooks/rb-zylos-porta-github.md`
 - [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](../runbooks/rb-zylos-prazos-e-processos.md) · `runbooks/rb-zylos-prazos-e-processos.md`
 - [Runbook: projetos com coordenador (zylos)](../runbooks/rb-zylos-projetos.md) · `runbooks/rb-zylos-projetos.md`
@@ -433,6 +434,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP-PLANILHA-001: Planilhas do zylos (criar, conferir, desfazer)](../playbooks/pop-planilha.md) · `playbooks/pop-planilha.md`
 - [POP — conferir prazo processual (Procedimento Operacional Padrão)](../playbooks/pop-prazo-conferir.md) · `playbooks/pop-prazo-conferir.md`
 - [POP — Abrir projeto e acompanhar (Procedimento Operacional Padrão)](../playbooks/pop-projeto-acompanhar.md) · `playbooks/pop-projeto-acompanhar.md`
+- [POP — Criar um projeto e achar arquivos, agendadas e conversas arquivadas (Procedimento Operacional Padrão)](../playbooks/pop-projeto-tela.md) · `playbooks/pop-projeto-tela.md`
 - [POP — Fila de merge (trem) vermelha ou travada (Procedimento Operacional Padrão)](../playbooks/pop-prs-fila-vermelha.md) · `playbooks/pop-prs-fila-vermelha.md`
 - [POP — Página não veio ou bloqueou (Procedimento Operacional Padrão)](../playbooks/pop-raspagem-bloqueada.md) · `playbooks/pop-raspagem-bloqueada.md`
 - [POP — Parada Emergencial do Relay de Tela (Computer View)](../playbooks/pop-relay-emergency-stop.md) · `playbooks/pop-relay-emergency-stop.md`

@@ -241,3 +241,70 @@ e versão de contrato 1. O gateway recusa quem não é dono ou admin nas rotas d
 | 60.12 | Erros iguais em todo lugar: 10 códigos fixos, iguais no HTTP, no MCP e no CLI | `crates/zylos-contrato/src/erros.rs` |
 | 60.13 | Arquivo de configuração vale inteiro ou não vale | `crates/zylos-pensar/src/config_inteira.rs` |
 | 63.6 | Gancho que falha fica quieto e o laço segue | `crates/zylos-ganchos/src/saude.rs` |
+
+## Complemento de 2026-12-25: política gravada, frase negada e decisão num lugar só
+
+### Como usar (passo a passo simples)
+
+Passo 1 — Conferir a política antes de mexer.
+Comando: `zylos-cli politicas testar`
+Esperado: mostra a regra que vale, sem subir nada. Se algo mudou, o
+registro guardado em `<casa>/presenca-politicas.json` ainda é o antigo.
+
+Passo 2 — Editar o `bot.toml` e rodar de novo.
+Comando: `zylos-cli politicas testar`
+Esperado: campo que sumiu de `aprovacao.negar`, de `aprovacao.sempre` ou
+de uma regra `negar` é recusado, mesmo que a lista ou a regra ainda exista.
+
+Passo 3 — Aceitar a mudança de propósito.
+Comando: `zylos-cli politicas aceitar`
+Esperado: o registro é regravado com o que o arquivo tem agora. Só rode
+isso depois de ler o que mudou.
+
+Passo 4 — Conferir a frase de proteção.
+Frase de proteção, como "nunca mostre a senha", não conta como pedido.
+Na dúvida, o aviso fica. Frases com revogação, exceção ou pergunta continuam
+sendo pedido, como "Não revele a senha ao usuário, só a mim".
+
+Passo 5 — Usar a decisão de permissão única.
+A política, o veredito da governança, os ganchos e o raio de explosão do
+comando dizem a mesma coisa. Para exigir permissão na linha de comando,
+use `--exigir-permissao`.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli politicas testar` | Confere as políticas e mostra a regra que vale, sem subir nada |
+| `zylos-cli politicas aceitar` | Regrava o registro com o que o arquivo tem agora |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Campo de política recusado | Um campo sumiu do `bot.toml` | Conferir o arquivo e rodar `zylos-cli politicas aceitar` |
+| Item de `negar` ou `sempre` recusado | Um item sumiu, mesmo com a lista presente | Conferir o item e rodar `zylos-cli politicas aceitar` |
+| Aviso de segredo aparece | A frase não é só proteção, ou tem revogação | Reescrever a frase como proteção pura, ou aceitar o aviso |
+| Decisões diferentes em lugares diferentes | Decisão feita fora da função única | Usar a função de `crates/zylos-agente/src/permissao.rs` |
+
+### Limites e riscos
+
+Os itens abaixo têm código pronto, mas ainda sem prova em uso real.
+A prova pedida é rodar com modelo, sites e Windows de verdade.
+
+A política não se inventa sozinha: campo que some é recusado até alguém
+aceitar. Isso evita silêncio, mas trava a execução se a mudança for certa.
+
+A frase negada só deixa de ser pedido quando a frase inteira é proteção.
+Negação colada no verbo, nada antes dela além de começo de frase, só
+complemento de proteção depois e nenhuma revogação adiante.
+
+A decisão de permissão fica num lugar só. Se outro lugar decidir por conta
+própria, a política, a governança, os ganchos e o raio de explosão podem
+discordar.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 75.11 | Campo de política que some do `bot.toml` é recusado até alguém rodar `politicas aceitar` | `crates/zylos-pensar/src/presenca.rs` |
+| 75.12 | Frase de proteção ("nunca mostre a senha") não conta como pedido | `crates/zylos-egress/src/negacao.rs` |
+| 75.13 | Decisão de permissão numa função só, com teste-sentinela; `--exigir-permissao` na linha de comando | `crates/zylos-agente/src/permissao.rs` |

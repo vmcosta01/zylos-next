@@ -244,3 +244,43 @@ A descoberta varre no máximo 254 hosts e 128 conexões simultâneas. A especifi
 | 47.11 | Planilha própria completa com motor IronCalc em Rust | `crates/zylos-planilha`, `crates/zylos-ferramentas/src/planilha.rs`, `apps/zylos-gateway/src/planilhas_api.rs` |
 
 Itens 🟡 com código pronto, mas ainda sem prova em uso real: 55.6, 61.9, 61.10, 65.15 e 65.17.
+
+## Complemento de 2026-12-25: código de verificação por e-mail com aprovação
+
+### Como usar (passo a passo simples)
+
+1. Deixe o servidor de e-mail no `mcp.toml` com `codigos = true`. Só esse servidor é usado.
+2. Peça ao agente para preencher o código de um site. O zylos procura só mensagens dos últimos 10 minutos.
+3. O zylos aceita só remetente do mesmo site da página. Site diferente do remetente é recusado.
+4. Antes de preencher, você vê o site e o remetente e diz sim. Sem ninguém para perguntar, não preenche.
+5. O código vai do e-mail ao campo da página sem passar pelo modelo. O modelo recebe só "preenchido" ou o motivo.
+6. O código fica só na memória do processo, para ser escondido do que as outras ferramentas leem da página.
+
+### Comandos, variáveis e falhas
+
+| Comando ou variável | Para que serve |
+|---|---|
+| `navegador.preencher_codigo` | Preenche o código de verificação que um site mandou por e-mail |
+| `mcp.toml` com `codigos = true` | Autoriza o servidor a ser procurado para o código |
+| `ZYLOS_TENANT_INSTALACAO` | Variável do código em `crates/zylos-ferramentas/src/navegador/codigo.rs` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Não preencheu | Ninguém para aprovar | Pergunte a você antes de preencher |
+| Não preencheu | Servidor sem `codigos = true` | Marque `codigos = true` no `mcp.toml` |
+| Não preencheu | E-mail com mais de 10 minutos | Peça um código novo ao site |
+| Não preencheu | Remetente de site diferente | Confira o remetente e o site da página |
+| Não preencheu | Prazo de 30 segundos passou | Tente de novo |
+
+### Limites e riscos
+
+- O item 79.14 tem código pronto, mas ainda sem prova em uso real com e-mail real.
+- Nenhum modo de aprovação dispensa a pergunta. Sem aprovação, não preenche.
+- O código não aparece em nenhuma saída. O modelo não vê o código.
+- Só procura no servidor autorizado, em mensagem recente e de remetente do mesmo site.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 79.14 | Código de verificação com aprovação: procura o código só no e-mail autorizado e… | `crates/zylos-ferramentas/src/navegador/codigo.rs` |

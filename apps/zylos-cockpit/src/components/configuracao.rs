@@ -683,7 +683,8 @@ pub fn ConfigBusca() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match get_json_detalhado::<EstadoBusca>("/api/v1/sistema/busca").await {
                 Ok(e) => {
-                    if url.get_untracked().is_empty() {
+                    // `try_`: a pessoa pode ter saído da tela no meio do pedido.
+                    if url.try_get_untracked().is_some_and(|u| u.is_empty()) {
                         url.set(e.searxng_url.clone().unwrap_or_default());
                     }
                     estado.set(Some(e));
