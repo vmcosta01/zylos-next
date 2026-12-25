@@ -59,6 +59,7 @@ pub mod documentos;
 pub mod interface;
 pub mod mcp;
 pub mod mcp_lancamento;
+pub mod mcp_laudo;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
 pub mod mcp_skills;

@@ -19439,6 +19439,7 @@ dependencies = [
  "image",
  "keyring",
  "libc",
+ "proptest",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "serde",
@@ -19544,6 +19545,7 @@ dependencies = [
  "hyper-util",
  "libc",
  "pem",
+ "proptest",
  "rand 0.8.8",
  "rcgen 0.13.2",
  "regex",
@@ -19679,9 +19681,11 @@ dependencies = [
  "chrono",
  "dom_query 0.22.0",
  "dom_smoothie",
+ "ed25519-dalek",
  "flate2",
  "futures",
  "hex",
+ "hmac 0.12.1",
  "htmd",
  "image",
  "jsonschema",
@@ -20139,6 +20143,7 @@ dependencies = [
 name = "zylos-migracoes"
 version = "1.0.0"
 dependencies = [
+ "proptest",
  "rusqlite",
  "sqlx",
  "tempfile",
