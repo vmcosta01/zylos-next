@@ -16,11 +16,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::dispositivo::{
-    artigos_colados, maior_paragrafo, mesmo_texto, parte_citada, rotulo_do_artigo, Parte,
+    ano_da_redacao, artigos_colados, maior_paragrafo, mesmo_texto, parte_citada, rotulo_do_artigo,
+    Parte,
 };
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
@@ -77,8 +79,8 @@ pub struct Acervo {
     /// Nome por extenso → id, ou `None` quando duas normas têm o mesmo nome.
     nomes: HashMap<String, Option<String>>,
     /// id → artigos que aparecem colados em outro registro, com texto diferente do próprio ou sem
-    /// registro próprio: não se sabe qual redação vale.
-    colados: HashMap<String, HashSet<String>>,
+    /// registro próprio: não se sabe qual redação vale. Procurados na primeira citação da norma.
+    colados: HashMap<String, OnceLock<HashSet<String>>>,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +119,25 @@ fn rotulo_trocado(chave: &str, texto: &str) -> Option<String> {
         && letra.chars().all(|c| c.is_ascii_uppercase());
     let rotulo = de_artigo.then(|| rotulo_do_artigo(texto)).flatten()?;
     (rotulo != chave).then_some(rotulo)
+}
+
+/// Os artigos colados em outro registro que deixam dúvida sobre a redação que vale. Não deixa o que
+/// é igual ao do registro próprio, nem o que é mais antigo que ele.
+fn colados_em_duvida(norma: &HashMap<String, String>) -> HashSet<String> {
+    let em_duvida = |numero: &str, colado: &str| {
+        let chaves = variantes_milhar(numero);
+        let Some((chave, proprio)) = chaves.iter().find_map(|v| norma.get_key_value(v)) else {
+            return true;
+        };
+        rotulo_trocado(chave, proprio).is_some()
+            || !(mesmo_texto(proprio, colado) || ano_da_redacao(proprio) > ano_da_redacao(colado))
+    };
+    norma
+        .values()
+        .flat_map(|t| artigos_colados(t))
+        .filter(|(numero, colado)| em_duvida(numero, colado))
+        .map(|(numero, _)| numero)
+        .collect()
 }
 
 fn chave_do_acervo(artigo: &serde_json::Value) -> String {
@@ -253,16 +274,7 @@ impl Acervo {
                 Err(_) => invalidas.push((nome.to_string(), i + 1)),
             }
         }
-        let colados: HashSet<String> = mapa
-            .values()
-            .flat_map(|t| artigos_colados(t))
-            .filter(|(numero, colado)| {
-                let proprio = variantes_milhar(numero).iter().find_map(|v| mapa.get(v));
-                proprio.is_none_or(|t| !mesmo_texto(t, colado))
-            })
-            .map(|(numero, _)| numero)
-            .collect();
-        self.colados.insert(id.clone(), colados);
+        self.colados.insert(id.clone(), OnceLock::new());
         self.linhas_invalidas.extend(invalidas);
         if let Some(nome) = nome_da_norma {
             self.registrar_nome(&id, &nome);
@@ -532,6 +544,7 @@ fn veredito_do_artigo(
     };
     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
     let colados = acervo.colados.get(&id);
+    let colados = colados.map(|c| c.get_or_init(|| colados_em_duvida(mapa)));
     if colados.is_some_and(|c| c.contains(&chave.replace('.', ""))) {
         let motivo = format!(
             "o acervo traz o art. {chave} de {id} junto do texto de outro artigo, e não dá para \
@@ -639,12 +652,12 @@ fn veredito_da_parte(c: &Citacao, id: &str, artigo: &str, acervo: &Acervo) -> Op
         }
         Parte::SemVigor(parte) if parte == "texto" => {
             return Some(fora(format!(
-                "o art. {numero} de {id} está revogado ou vetado; conferir na fonte"
+                "o art. {numero} de {id} está revogado, vetado ou com a vigência encerrada; conferir na fonte"
             )));
         }
         Parte::SemVigor(parte) => {
             return Some(fora(format!(
-                "no art. {numero} de {id}, {parte} está revogado ou vetado; conferir na fonte"
+                "no art. {numero} de {id}, {parte} está revogado, vetado ou com a vigência encerrada; conferir na fonte"
             )));
         }
         Parte::NaoExiste(parte) => parte,
@@ -1086,9 +1099,10 @@ mod tests {
     fn artigo_colado_em_outro_registro() -> Result<(), Box<dyn std::error::Error>> {
         // Lei 8.212/1991: o registro 21 guarda a redação antiga, e a vigente está no 20.
         let linhas = [
-            ("20", "Art. 20. A contribuição do empregado é esta. § 1º Os valores serão reajustados. Art. 21. A alíquota do contribuinte individual é de vinte por cento. § 3º O segurado complementa. Art. 22. A empresa paga."),
+            ("20", "Art. 20. A contribuição do empregado é esta. § 1º Os valores serão reajustados. Art. 21. A alíquota do contribuinte individual é de vinte por cento. § 3º O segurado complementa. Art. 22. A empresa paga. Art. 23. A receita é a bruta."),
             ("21", "Art. 21. A alíquota dos segurados empresários é de vinte por cento."),
             ("22", "Art. 22.  A empresa paga."),
+            ("23", "Art. 23. A receita é a líquida. (Redação dada pela Lei nº 1, de 2026)"),
         ];
         let linhas = linhas
             .into_iter()
@@ -1114,6 +1128,8 @@ mod tests {
         assert!(matches!(de("art. 20, § 1º,"), Veredito::Confirmada { .. }));
         // Colado com o mesmo texto do próprio registro: não há dúvida.
         assert!(matches!(de("art. 22"), Veredito::Confirmada { .. }));
+        // O próprio registro tem a redação mais nova.
+        assert!(matches!(de("art. 23"), Veredito::Confirmada { .. }));
         Ok(())
     }
 

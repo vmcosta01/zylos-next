@@ -15,7 +15,7 @@ pub enum Parte {
     Texto { citado: String, inteiro: String },
     /// O artigo não tem essa parte.
     NaoExiste(String),
-    /// A parte, ou o artigo inteiro ("texto"), foi revogada ou vetada.
+    /// A parte, ou o artigo inteiro ("texto"), foi revogada, vetada ou perdeu a vigência.
     SemVigor(String),
     /// A citação tem algo que não sabemos ler, ou o artigo fala dessa parte num lugar em que não a
     /// reconhecemos: não dá para afirmar nem negar.
@@ -88,8 +88,12 @@ static ALTERA: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)\bpassam?\s+a\s+(?:vigorar|viger|ter\s+a\s+seguinte)\b"));
 /// A nota no fim do texto: "§ 1º O prazo é de dez dias. (Revogado pela Lei nº 1)". O acervo às vezes
 /// perde o rótulo da parte seguinte, e a nota dela gruda nesta: por isso ela só põe em dúvida.
-static REVOGADO_NO_FIM: LazyLock<Option<Regex>> =
-    LazyLock::new(|| regex(r"\(\s*Revogad[oa]\b[^()]*\)[\s.;)]*(?:\(+Vig[êe]ncia\)[\s.;)]*)*$"));
+static REVOGADO_NO_FIM: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"\(\s*Revogad[oa]\b[^()]*\)[\s.;)]*(?:\(+Vig[êe]ncia\)[\s.;)]*)*$",
+        r"|\(\s*Vig[êe]ncia\s+encerrada[^()]*\)[\s.;)]*(?:\(+[^()]*\)[\s.;)]*)*$",
+    ))
+});
 
 /// O texto da lei sem a marcação do Markdown: o acervo traz links, negrito e "a\)".
 fn sem_marcacao(texto: &str) -> String {
@@ -256,17 +260,34 @@ pub(crate) fn artigos_colados(texto: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Se o artigo colado é igual ao do registro próprio. Depois dele só pode vir um título, como
-/// "Seção II Da Contribuição": um parágrafo a mais já é outra redação.
+/// Se os dois textos do artigo são o mesmo. Num deles pode sobrar um título, como "CAPÍTULO III -
+/// DAS ÁREAS"; um parágrafo a mais já é outra redação.
 pub(crate) fn mesmo_texto(proprio: &str, colado: &str) -> bool {
+    static TITULO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"^\W*(?i:cap[íi]tulo|t[íi]tulo|livro|(?:sub)?se[çc][ãa]o)\s[^§]*$")
+    });
     let limpo = |t: &str| {
         let t = sem_marcacao(t);
         t.split_whitespace().collect::<Vec<_>>().join(" ")
     };
-    let colado = limpo(colado);
-    colado
-        .strip_prefix(&limpo(proprio))
-        .is_some_and(|resto| !ROTULO.as_ref().is_none_or(|r| r.is_match(resto)))
+    let (proprio, colado) = (limpo(proprio), limpo(colado));
+    let sobra = colado
+        .strip_prefix(&proprio)
+        .or_else(|| proprio.strip_prefix(&colado));
+    sobra.is_some_and(|sobra| {
+        TITULO.as_ref().is_some_and(|r| r.is_match(sobra))
+            || !ROTULO.as_ref().is_none_or(|r| r.is_match(sobra))
+    })
+}
+
+/// O ano da última lei que mexeu no artigo, pelas notas: "(Redação dada pela Lei nº 1, de 2026)".
+pub(crate) fn ano_da_redacao(texto: &str) -> Option<u32> {
+    static NOTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"(?i)\((?:reda[çc][ãa]o dada|inclu[íi]d[oa]|acrescid[oa])[^()]*\b(\d{4})\)")
+    });
+    let texto = sem_marcacao(texto);
+    let notas = NOTA.as_ref()?.captures_iter(&texto);
+    notas.filter_map(|c| c[1].parse().ok()).max()
 }
 
 /// O número no rótulo do começo do texto: "Art. 17-O. As pessoas" é o "17-O".
@@ -584,7 +605,7 @@ fn ordem_do_inciso(inciso: &str) -> (u32, &str) {
 
 enum Achado {
     Vale(String),
-    /// Revogada ou vetada.
+    /// Revogada, vetada ou com a vigência encerrada.
     SemVigor,
     /// Só a nota no fim diz que foi revogada, e ela pode ser da parte seguinte.
     Duvida,
@@ -604,7 +625,13 @@ fn sem_vigor(texto: &str) -> bool {
     let texto = texto
         .trim_start_matches(|c: char| !c.is_alphabetic())
         .to_lowercase();
-    texto.starts_with("revogad") || texto.starts_with("vetad")
+    let comecos = [
+        "revogad",
+        "vetad",
+        "vigência encerrada",
+        "vigencia encerrada",
+    ];
+    comecos.iter().any(|c| texto.starts_with(c))
 }
 
 /// O texto da parte e do que está dentro dela.
@@ -906,10 +933,34 @@ mod testes {
                 "Art. 21. A alíquota é de vinte por cento. § 1º É de onze.",
                 false,
             ),
+            (
+                "Art. 21. A alíquota é de vinte por cento. CAPÍTULO III - DA EMPRESA",
+                true,
+            ),
             ("Art. 21. A alíquota é de dez por cento.", false),
         ] {
             assert_eq!(mesmo_texto(proprio, colado), igual, "{colado}");
         }
+    }
+
+    #[test]
+    fn ano_da_ultima_redacao() {
+        let texto = "Art. 365. As alíquotas: [(Redação dada pela Lei Complementar nº 227, de 2026)](Lcp227.htm#art174) I - a média. (Incluído pela Lei nº 1, de 2011)";
+        assert_eq!(ano_da_redacao(texto), Some(2026));
+        assert_eq!(ano_da_redacao("Art. 1º A Lei nº 1, de 2011, vale."), None);
+    }
+
+    #[test]
+    fn vigencia_encerrada_nao_e_confirmada() {
+        // Lei 8.213/1991, art. 60: a medida provisória não virou lei.
+        let artigo = "Art. 60. O auxílio será devido. § 1º O prazo é de um mês. (Redação dada pela Medida Provisória nº 1, de 2017) (Vigência encerrada) § 1º O prazo é de dois meses. (Redação dada pela Lei nº 2, de 2017) § 11-C. (Vigência encerrada). § 11-D. O segurado será convocado. (Incluído pela Medida Provisória nº 1, de 2017) [(Vigência encerrada)](Mpv1.htm) (Vide Lei nº 3, de 2018) § 12. O recurso é livre.";
+        assert!(citado("art. 60, § 1º", "", artigo).starts_with("§ 1º O prazo é de dois"));
+        assert_eq!(
+            parte_citada("art. 60, § 11-C", "", artigo),
+            Parte::SemVigor("§ 11-C".into())
+        );
+        assert_eq!(parte_citada("art. 60, § 11-D", "", artigo), Parte::NaoLida);
+        assert!(citado("art. 60, § 12", "", artigo).starts_with("§ 12. O recurso"));
     }
 
     #[test]
