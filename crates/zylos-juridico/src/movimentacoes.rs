@@ -749,7 +749,17 @@ pub fn sugerir(m: &Movimentacao<'_>, data: NaiveDate, cal: &Calendario) -> Suges
         }
         if recursos || !prazo.contas.is_empty() {
             for conta in &prazo.contas {
-                contas.push(conta_de(conta, regime));
+                let conta = conta_de(conta, regime);
+                let igual = |c: &&mut ContaSugerida| {
+                    recursos && c.vencimento == conta.vencimento && conta.terceiro.is_none()
+                };
+                match contas.iter_mut().find(igual) {
+                    Some(c) => {
+                        c.como.push_str(&format!(" · também {}", conta.como));
+                        c.frase = c.frase.take().or(conta.frase);
+                    }
+                    None => contas.push(conta),
+                }
             }
             avisos.extend(prazo.avisos.iter().cloned());
             sem_prazo.extend(prazo.sem_prazo.iter().cloned());

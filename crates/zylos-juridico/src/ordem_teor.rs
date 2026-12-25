@@ -223,22 +223,28 @@ pub(crate) fn e_final(fr: &[String]) -> bool {
     decisao(fr).is_some_and(|(o, final_)| final_ && !o.legais.is_empty())
 }
 
-/// Numa sentença, prazo para responder a recurso que ainda não existe não é prazo de agora.
-pub(crate) fn so_se_houver_recurso(f: &str) -> bool {
+/// A frase trata de responder a um recurso.
+pub(crate) fn responde_recurso(f: &str) -> bool {
     contrarrazoes(f)
         || (tem(f, &["recurso", "apelacao", "embargos"])
-            && tem(
-                f,
-                &[
-                    "interpost",
-                    "opost",
-                    "havendo",
-                    "em caso de",
-                    "caso haja",
-                    "eventual",
-                    "sobrevindo",
-                ],
-            ))
+            && tem(f, &["contrari", "recorrid", "apelad", "embargad"]))
+}
+
+/// O recurso é só uma hipótese. "Interposto" e "opostos" sozinhos são de recurso que já existe.
+pub(crate) fn se_vier_recurso(f: &str) -> bool {
+    tem(
+        f,
+        &[
+            "havendo",
+            "caso haja",
+            "caso seja",
+            "se houver",
+            "eventual",
+            "em caso de",
+            "na hipotese de",
+            "sobrevindo",
+        ],
+    )
 }
 
 /// O juiz nomeou perito: as partes têm 15 dias para impugnar, indicar assistente e dar quesitos.
@@ -542,7 +548,7 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
             true,
         ))
     } else if let Some(i) = acha(fr, |f| {
-        (f.contains("julgo") && tem(f, &["procedente", "extint"]))
+        (palavra(f, &["julgo"]) && tem(f, &["procedente", "extint"]))
             || tem(
                 f,
                 &[

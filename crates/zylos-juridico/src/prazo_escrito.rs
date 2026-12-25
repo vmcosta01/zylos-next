@@ -392,6 +392,10 @@ pub(crate) fn so_narra(f: &str) -> bool {
 /// Verbo de ordem no presente, que o relatório e a citação da lei não usam.
 fn manda(f: &str) -> bool {
     const ORDEM: &[&str] = &[
+        "devera",
+        "deverao",
+        "devendo",
+        "deve ",
         "intime-se",
         "intimem-se",
         "intimo ",

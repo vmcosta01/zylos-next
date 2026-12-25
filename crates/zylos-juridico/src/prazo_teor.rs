@@ -4,7 +4,8 @@
 use crate::calendario::{Calendario, SemExpediente};
 use crate::djen::{self, Datas};
 use crate::ordem_teor::{
-    e_final, ordem, pode_ser_penal, regime, so_se_houver_recurso, teor_penal, PrazoLegal, Regime,
+    e_final, ordem, pode_ser_penal, regime, responde_recurso, se_vier_recurso, teor_penal,
+    PrazoLegal, Regime,
 };
 use crate::prazo_escrito::{
     achar, audiencias, frases, limpar, outro_comeco, so_narra, Escrito, Unidade,
@@ -262,22 +263,29 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
     }
     let mut fr = frases(&limpo);
     let mut esc = achar(&limpo);
-    // Relatório, lei explicada e, na sentença, resposta a recurso que ainda não há: nada disso
-    // manda alguém fazer algo agora. A frase fica vazia para não mudar o índice das outras.
+    // Relatório, lei explicada e, na sentença, resposta a recurso que talvez venha: nada disso
+    // manda alguém fazer algo agora. A frase fica vazia para não mudar o índice das outras, e
+    // sai um aviso sempre que ela traria prazo.
     let final_ = e_final(&fr);
-    for f in &mut fr {
-        if so_narra(f) || (final_ && so_se_houver_recurso(f)) {
+    let mut fora = Vec::new();
+    for (i, f) in fr.iter_mut().enumerate() {
+        let resposta = final_ && responde_recurso(f);
+        if so_narra(f) || (resposta && se_vier_recurso(f)) {
+            let trazia_prazo = esc.iter().any(|e| e.frase == i)
+                || ordem(std::slice::from_ref(f), o.classe).peca.is_some();
+            if trazia_prazo {
+                let comeco: String = f.chars().take(200).collect();
+                fora.push(format!("{FORA} o prazo de «{comeco}»: parece relatório, lei citada ou resposta a recurso que ainda não há; confira no texto"));
+            }
             f.clear();
+        } else if resposta {
+            // "Interposto recurso, intime-se o recorrido", já dentro da sentença.
+            esc.iter_mut()
+                .filter(|e| e.frase == i)
+                .for_each(|e| e.depois = true);
         }
     }
-    let mut fora = Vec::new();
-    esc.retain(|e| {
-        let vale = fr.get(e.frase).is_some_and(|f| !f.is_empty());
-        if !vale {
-            fora.push(format!("{FORA} «{}»: parece relatório, lei citada ou resposta a recurso que ainda não há; confira no texto", e.trecho));
-        }
-        vale
-    });
+    esc.retain(|e| fr.get(e.frase).is_some_and(|f| !f.is_empty()));
     let ord = ordem(&fr, o.classe);
     let reg = regime(o.tribunal, o.orgao, o.classe);
     let pelo_orgao = pode_ser_penal(o.orgao, o.classe) && reg != Regime::Penal;
