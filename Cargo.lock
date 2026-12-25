@@ -18906,6 +18906,7 @@ dependencies = [
  "thiserror 2.0.21",
  "zylos-agente",
  "zylos-egress",
+ "zylos-evolucao",
  "zylos-pensar",
  "zylos-prs",
 ]
