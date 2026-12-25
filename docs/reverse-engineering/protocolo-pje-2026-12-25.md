@@ -24,19 +24,21 @@ São antigos, e não achei o ato que os fixa. Por isso os limites ficam numa con
 ## Dois cuidados
 
 - **Rascunho no PJe.** Pelos manuais de outros tribunais, a petição precisa ser salva como minuta antes de receber anexos. Ela não entra no processo sem a assinatura, mas fica gravada no PJe. Na etapa 2, o zylos salvaria essa minuta.
+- **Assinatura pelo zylos.** O Victor escolheu, em 25/12/2026, que o zylos assine e envie com o sim dele para cada petição (86.8). O ato continua sendo do advogado, que responde por ele (Resolução CNJ 185, arts. 4º e 4º-B), e não achei norma que autorize nem que proíba. Por isso o sim é por petição, vale só para os arquivos conferidos e fica registrado com o recibo.
 - **Resposta a intimação.** No PJe da Justiça do Trabalho, a opção "Responder" vem marcada e fecha o expediente quando se assina. Pode haver algo parecido no TJES. O zylos avisa e deixa essa escolha com a pessoa.
 
 ## Se a extensão do navegador (F87) for aprovada
 
 - **Não mudam:** 86.1 a 86.5. Podem começar já.
-- **Muda o 86.6:** o preenchimento aconteceria no navegador que a pessoa já usa, sem a janela própria e sem apagar a sessão. As travas continuam iguais, e a extensão só agiria na tela de juntar petição.
+- **Mudam o 86.6 e o 86.8:** o preenchimento e a assinatura com o sim aconteceriam no navegador que a pessoa já usa, sem a janela própria e sem apagar a sessão. As travas continuam iguais, e a extensão só agiria na tela de juntar petição.
 - **O 86.7 é aproveitado:** o PJe simulado serve para testar os dois caminhos.
 
 Por isso a etapa 2 só começa depois da decisão sobre a F87, para não construir a mesma coisa duas vezes.
 
 ## O que fica fora
 
-- Verificação de imagem, senha do token, código do Google, assinatura e envio.
+- Verificação de imagem, senha do token e código do Google: ficam com a pessoa.
+- Assinar ou enviar sem o sim da pessoa para aquela petição.
 - Abrir intimações ou dar ciência.
 - Enviar petição pelo MNI.
 - Ação nova: a primeira versão só atende processo em andamento.
@@ -47,9 +49,10 @@ Por isso a etapa 2 só começa depois da decisão sobre a F87, para não constru
 
 > Sou advogado e uso um programa próprio, no meu computador, para organizar petições. Consulto:
 >
-> 1. É permitido que o programa preencha a tela de juntada do PJe (tipo, descrição e anexos) na sessão que eu mesmo abri, parando antes da assinatura, que faço pessoalmente com meu certificado?
-> 2. A operação entregarManifestacaoProcessual do MNI está disponível para advogados? Com qual cadastro e credencial?
-> 3. Qual é o limite atual de tamanho por arquivo e qual ato o define?
+> 1. É permitido que o programa preencha a tela de juntada do PJe (tipo, descrição e anexos) na sessão que eu mesmo abri, com meu certificado e meu código?
+> 2. É permitido que, depois de eu conferir e confirmar cada petição, o mesmo programa acione a assinatura e o envio nessa sessão, com a senha do certificado digitada por mim?
+> 3. A operação entregarManifestacaoProcessual do MNI está disponível para advogados? Com qual cadastro e credencial?
+> 4. Qual é o limite atual de tamanho por arquivo e qual ato o define?
 
 A página do TJES sobre acesso automatizado não traz contato, então falta descobrir o canal certo. A etapa 1 não espera por isso.
 
