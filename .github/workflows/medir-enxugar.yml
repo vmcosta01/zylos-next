@@ -1,0 +1,31 @@
+name: Medir texto enxugado (temporário)
+on:
+  push:
+    branches: [claude/project-thread-i48cj9]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: "0"
+      ZYLOS_MODELOS_DIR: ${{ github.workspace }}/.modelos
+      ZYLOS_EXIGIR_MODELO: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+          key: rag-modelo
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .modelos
+          key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8
+      - run: cargo run --release -p zylos-rag --example baixar_modelo
+      - run: cargo test --release -p zylos-rag --test avaliacao -- --ignored --nocapture enxugar_contra_o_texto_inteiro
+      - if: always()
+        run: cat target/avaliacao-enxugar.md

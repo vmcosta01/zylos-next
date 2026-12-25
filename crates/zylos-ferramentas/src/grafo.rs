@@ -5,11 +5,16 @@
 //! - `codigo.impacto`: raio de impacto de uma mudança. Parte de nomes de símbolos, de um diff
 //!   ou de uma ref git (`desde`), e lista quem é afetado, com a distância em chamadas.
 //! - `codigo.empacotar_contexto` (F39.73): pacote de contexto de código que cabe num orçamento
-//!   de tokens, com os símbolos mais relevantes para a pergunta (ranking F39.72).
+//!   de tokens, com os símbolos mais relevantes para a pergunta (texto, importância no grafo e o que
+//!   mudou no git, F39.74).
 //!
-//! As três montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
-//! thread separada, e só leem: nada é escrito.
+//! - `codigo.simbolo` (F39.47, em [`crate::grafo_simbolo`]): definição, usos e testes numa chamada.
+//!
+//! Todas montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
+//! thread separada, e não escrevem nada no repositório; o que foi lido fica guardado como
+//! memória do código (ver [`crate::mapa_codigo`]).
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,40 +22,71 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_grafo_codigo::empacotar::{empacotar, Candidato, FonteDisco, NOME_FERRAMENTA};
-use zylos_grafo_codigo::ranking::ranquear;
+use zylos_grafo_codigo::relevancia::{mudancas_do_log, Pesos, Relevancia};
 use zylos_grafo_codigo::reversa::{comparar_retratos, Achado, Retrato};
-use zylos_grafo_codigo::{linhas_do_diff, ArestaEvidencia, GrafoCodigo, OpcoesGrafo, RaioImpacto};
+use zylos_grafo_codigo::{
+    linhas_do_diff, ArestaEvidencia, ErroGrafo, GrafoCodigo, OpcoesGrafo, RaioImpacto,
+};
 
-use crate::programador::{git, pasta_arg, rodar};
+use crate::mapa_codigo;
+use crate::programador::{git, git_ok, pasta_arg, rodar};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Ligações mostradas por lado (chamadores e chamados) em `codigo.ligacoes`.
 const MAX_POR_LADO: usize = 60;
 
-async fn montar(pasta: &Path) -> Result<GrafoCodigo, ErroFerramenta> {
+/// O grafo da pasta e o texto de cada arquivo lido.
+type Lido = (GrafoCodigo, Vec<(String, String)>);
+
+async fn ler_codigo(pasta: &Path) -> Result<Lido, ErroFerramenta> {
     let pasta = pasta.to_path_buf();
-    tokio::task::spawn_blocking(move || GrafoCodigo::construir(&pasta, &OpcoesGrafo::default()))
-        .await
-        .map_err(|e| ErroFerramenta::falhou(format!("montagem do grafo parou: {e}")))?
-        .map_err(|e| ErroFerramenta::falhou(format!("grafo: {e}")))
+    tokio::task::spawn_blocking(move || {
+        let lido = GrafoCodigo::construir_com_textos(&pasta, &OpcoesGrafo::default())?;
+        lembrar(&pasta, &lido);
+        Ok(lido)
+    })
+    .await
+    .map_err(|e| ErroFerramenta::falhou(format!("montagem do grafo parou: {e}")))?
+    .map_err(|e: ErroGrafo| ErroFerramenta::falhou(format!("grafo: {e}")))
+}
+
+pub(crate) async fn montar(pasta: &Path) -> Result<GrafoCodigo, ErroFerramenta> {
+    ler_codigo(pasta).await.map(|(g, _)| g)
+}
+
+/// F39.63: o que foi lido vira a memória do código, se a guardada ficou para trás. Falha aqui
+/// não atrapalha a ferramenta.
+fn lembrar(pasta: &Path, (g, textos): &Lido) {
+    let casa = casa();
+    if !mapa_codigo::ligado() || mapa_codigo::em_dia(&casa, pasta) {
+        return;
+    }
+    if let Err(e) = mapa_codigo::gravar(&casa, pasta, g, textos) {
+        tracing::warn!(%e, "não guardei o mapa do código");
+    }
+}
+
+fn casa() -> std::path::PathBuf {
+    zylos_pensar::casa_zylos(&|n| std::env::var(n).ok())
+}
+
+/// Nome curto e estável de uma pasta, para o que o zylos guarda sobre ela em `<casa>/grafo/`.
+pub(crate) fn chave_da_pasta(pasta: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let inteira = pasta.canonicalize().unwrap_or_else(|_| pasta.to_path_buf());
+    let mut chave = hex::encode(Sha256::digest(inteira.to_string_lossy().as_bytes()));
+    chave.truncate(16);
+    chave
 }
 
 /// 63.20: compara o mapa de agora com o retrato guardado da última leitura desta pasta
 /// (em `<casa>/grafo/`, fora do repositório) e guarda o novo. Falha aqui não atrapalha a
 /// ferramenta: só não há aviso.
 async fn desde_a_ultima_leitura(pasta: &Path, g: &GrafoCodigo) -> Vec<Achado> {
-    use sha2::{Digest, Sha256};
     let agora = Retrato::de(g);
-    let chave = hex::encode(Sha256::digest(
-        pasta
-            .canonicalize()
-            .unwrap_or_else(|_| pasta.to_path_buf())
-            .to_string_lossy()
-            .as_bytes(),
-    ));
-    let caminho = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok())
+    let caminho = casa()
         .join("grafo")
-        .join(format!("{}.json", &chave[..16]));
+        .join(format!("{}.json", chave_da_pasta(pasta)));
     tokio::task::spawn_blocking(move || {
         let achados = match Retrato::ler(&caminho) {
             Ok(Some(_)) if agora.arquivos.is_empty() => vec![],
@@ -93,7 +129,7 @@ fn texto_desde(achados: &[Achado]) -> String {
     t
 }
 
-fn confianca(c: &impl serde::Serialize) -> String {
+pub(crate) fn confianca(c: &impl serde::Serialize) -> String {
     serde_json::to_value(c)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
@@ -441,7 +477,7 @@ impl Ferramenta for EmpacotarContexto {
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let (_raiz, pasta) = pasta_arg(&a, ctx)?;
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
         let pergunta = a
             .get("pergunta")
             .and_then(Value::as_str)
@@ -464,9 +500,13 @@ impl Ferramenta for EmpacotarContexto {
                     .collect()
             })
             .unwrap_or_default();
-        let g = montar(&pasta).await?;
+        let mut mudancas = o_que_mudou(&pasta, &raiz, ctx).await;
+        mudancas.extend(recentes.into_iter().map(|a| (a, 1.0)));
+        let (g, textos) = ler_codigo(&pasta).await?;
         let pacote = tokio::task::spawn_blocking(move || {
-            let cands: Vec<Candidato> = ranquear(&g, &pergunta, &recentes, 80)
+            let r = Relevancia::nova(&g, &textos, &mudancas, &[&pergunta]);
+            let cands: Vec<Candidato> = r
+                .simbolos(&pergunta, &Pesos::default(), 80)
                 .into_iter()
                 .map(|s| Candidato {
                     nome: s.nome,
@@ -507,12 +547,33 @@ impl Ferramenta for EmpacotarContexto {
     }
 }
 
-/// `codigo.ligacoes`, `codigo.impacto` e `codigo.empacotar_contexto`.
+/// F39.74: quanto cada arquivo mudou nos últimos 60 dias, de 0 a 1; o que ainda não foi para um
+/// commit vale 1. Sem git, vazio: a busca segue sem esse sinal.
+async fn o_que_mudou(pasta: &Path, raiz: &Path, ctx: &Contexto) -> HashMap<String, f64> {
+    let log = [
+        "log",
+        "--since=60.days",
+        "--max-count=2000",
+        "--no-merges",
+        "--relative",
+        "--name-only",
+        "--format=@%ct",
+    ];
+    let log = git_ok(pasta, raiz, &log, ctx).await.unwrap_or_default();
+    let mut mudou = mudancas_do_log(&log, chrono::Utc::now().timestamp());
+    let abertos = ["diff", "--relative", "--name-only", "HEAD"];
+    let abertos = git_ok(pasta, raiz, &abertos, ctx).await.unwrap_or_default();
+    mudou.extend(abertos.lines().map(|a| (a.to_string(), 1.0)));
+    mudou
+}
+
+/// `codigo.ligacoes`, `codigo.impacto`, `codigo.empacotar_contexto` e `codigo.simbolo`.
 pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Ligacoes::default()),
         Arc::new(Impacto::default()),
         Arc::new(EmpacotarContexto::default()),
+        Arc::new(crate::grafo_simbolo::Simbolo::default()),
     ]
 }
 

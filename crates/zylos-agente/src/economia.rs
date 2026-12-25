@@ -11,7 +11,11 @@
 //!    ("exemplos só quando o modelo erra").
 //! 3. **Carregamento preguiçoso.** Com mais de [`LIMITE_PREGUICOSO`] ferramentas, o modelo
 //!    vê só as essenciais e a ferramenta [`ABRIR`], que lista as categorias e abre as que
-//!    ele pedir. As categorias abertas ficam na execução (sobrevivem a retomadas).
+//!    ele pedir. As categorias abertas ficam na execução (sobrevivem a retomadas). O índice
+//!    é só por nome: `abrir` abre uma categoria, uma ferramenta por nome inteiro ou procura
+//!    por palavra na descrição; o esquema só entra quando a ferramenta é aberta. Uma
+//!    categoria com mais de [`LIMITE_CATEGORIA`] ferramentas não abre de uma vez: o modelo
+//!    abre as que vai usar, uma a uma.
 //! 4. **Resultados antigos menores.** Resultado de ferramenta grande que já ficou duas
 //!    voltas para trás é encurtado para começo e fim (o modelo já usou o conteúdo).
 //!
@@ -33,6 +37,9 @@ pub const ABRIR: &str = "ferramentas.abrir";
 /// Acima deste número de ferramentas, liga o carregamento preguiçoso.
 pub const LIMITE_PREGUICOSO: usize = 16;
 
+/// Categoria com mais ferramentas que isto não abre de uma vez: abre por nome.
+pub const LIMITE_CATEGORIA: usize = 12;
+
 /// Categorias sempre abertas (são o esqueleto do agente). `projeto` são as ferramentas que o
 /// coordenador e as conversas de um projeto recebem por execução (F31): é o trabalho delas.
 /// `programa` é o code mode (F30): o dono decidiu em 2026-12-09 que ele aparece desde a
@@ -44,6 +51,15 @@ const SEMPRE: &[&str] = &[
     "matematica",
     "projeto",
     "programa",
+];
+
+/// Das categorias sempre abertas, as que quase nenhuma tarefa usa: ficam no índice, para a
+/// primeira volta caber em 1.000 tokens (34.21).
+const RARAS: &[&str] = &[
+    "agente.a2a",
+    "humano.passar_controle",
+    "humano.pedir_login",
+    "humano.pedir_segredo",
 ];
 
 /// Tamanho máximo da descrição curta.
@@ -141,12 +157,24 @@ pub fn compactar(d: &DefinicaoFerramenta) -> DefinicaoFerramenta {
 }
 
 /// Categoria de uma ferramenta: o que vem antes do primeiro ponto (`web.ler` → `web`).
+/// Ferramentas de MCP (`mcp.<servidor>.<ferramenta>`) agrupam por servidor
+/// (`mcp.github`), para abrir um servidor sem puxar os outros.
 pub fn categoria(nome: &str) -> &str {
-    nome.split_once('.').map_or(nome, |(c, _)| c)
+    let Some((primeira, resto)) = nome.split_once('.') else {
+        return nome;
+    };
+    if primeira == "mcp" {
+        if let Some((servidor, _)) = resto.split_once('.') {
+            return &nome[..primeira.len() + 1 + servidor.len()];
+        }
+    }
+    primeira
 }
 
 /// Ferramentas agrupadas por categoria, em ordem.
-pub fn categorias(defs: &[DefinicaoFerramenta]) -> BTreeMap<String, Vec<String>> {
+pub fn categorias<'a>(
+    defs: impl IntoIterator<Item = &'a DefinicaoFerramenta>,
+) -> BTreeMap<String, Vec<String>> {
     let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for d in defs {
         m.entry(categoria(&d.nome).to_string())
@@ -160,19 +188,28 @@ pub fn categorias(defs: &[DefinicaoFerramenta]) -> BTreeMap<String, Vec<String>>
 pub fn definicao_abrir(fechadas: &BTreeMap<String, Vec<String>>) -> DefinicaoFerramenta {
     let lista: Vec<String> = fechadas
         .iter()
-        .map(|(c, ns)| format!("{c} ({})", ns.len()))
+        .map(|(c, ns)| match ns.as_slice() {
+            // As raras não têm irmã à vista que as lembre: vão pelo nome.
+            [n, ..] if RARAS.contains(&n.as_str()) => ns.join(", "),
+            // O número avisa que a categoria não abre inteira.
+            _ if ns.len() > LIMITE_CATEGORIA => format!("{c} ({})", ns.len()),
+            _ => c.clone(),
+        })
         .collect();
-    let nomes: Vec<&String> = fechadas.keys().collect();
     DefinicaoFerramenta {
         nome: ABRIR.into(),
         descricao: format!(
-            "Abre categorias de ferramentas para usar depois. Fechadas: {}",
+            "Abre ferramentas fechadas, por categoria, por nome, ou procura por palavra na \
+            descrição. Fechadas: {}.",
             lista.join(", ")
         ),
         esquema: json!({
             "type": "object",
-            "properties": {"categorias": {"type": "array", "items": {"type": "string", "enum": nomes}}},
-            "required": ["categorias"],
+            "properties": {
+                "categorias": {"type": "array", "items": {"type": "string"}},
+                "ferramentas": {"type": "array", "items": {"type": "string"}},
+                "procurar": {"type": "string"},
+            },
         }),
     }
 }
@@ -201,14 +238,10 @@ pub fn definicoes_da_volta(
     if todas.len() <= LIMITE_PREGUICOSO {
         return todas.iter().map(compactar).collect();
     }
-    let aberta = |c: &str| SEMPRE.contains(&c) || abertas.iter().any(|a| a == c);
-    let mut fechadas = categorias(todas);
-    fechadas.retain(|c, _| !aberta(c));
-    let mut out: Vec<DefinicaoFerramenta> = todas
-        .iter()
-        .filter(|d| aberta(categoria(&d.nome)))
-        .map(compactar)
-        .collect();
+    let (visiveis, fechadas): (Vec<_>, Vec<_>) =
+        todas.iter().partition(|d| esta_aberta(&d.nome, abertas));
+    let mut out: Vec<DefinicaoFerramenta> = visiveis.into_iter().map(compactar).collect();
+    let fechadas = categorias(fechadas);
     if !fechadas.is_empty() {
         out.push(definicao_abrir(&fechadas));
     }
@@ -225,6 +258,16 @@ pub fn abrir_contexto_se_arquivado(abertas: &mut Vec<String>, arquivado: bool) {
     }
 }
 
+/// A ferramenta está aberta? Vale a categoria (`web`, `mcp.github`), o nome inteiro ou
+/// `mcp`, que abre todos os servidores (é como as execuções antigas guardavam).
+fn esta_aberta(nome: &str, abertas: &[String]) -> bool {
+    let c = categoria(nome);
+    (SEMPRE.contains(&c) && !RARAS.contains(&nome))
+        || abertas
+            .iter()
+            .any(|a| a == c || a == nome || (a == "mcp" && c.starts_with("mcp.")))
+}
+
 /// Executa [`ABRIR`]: soma as categorias pedidas às abertas e diz o que abriu.
 pub fn abrir(
     todas: &[DefinicaoFerramenta],
@@ -232,21 +275,36 @@ pub fn abrir(
     argumentos: &Value,
 ) -> Result<String, String> {
     let existentes = categorias(todas);
-    let pedidas: Vec<String> = argumentos["categorias"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    if pedidas.is_empty() {
-        return Err("informe `categorias` com pelo menos uma categoria".into());
+    let ler = |chave: &str| -> Vec<String> {
+        argumentos[chave]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let pedidas = ler("categorias");
+    let nomes = ler("ferramentas");
+    let achadas = argumentos["procurar"]
+        .as_str()
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| procurar(todas, t));
+    if pedidas.is_empty() && nomes.is_empty() {
+        return achadas.ok_or("informe `categorias`, `ferramentas` ou `procurar`".into());
     }
     let mut abriu = Vec::new();
     let mut desconhecidas = Vec::new();
     for c in pedidas {
         match existentes.get(&c) {
+            Some(ns) if ns.len() > LIMITE_CATEGORIA => {
+                abriu.push(format!(
+                    "{c} tem {} ferramentas e não abre inteira; abra por nome em `ferramentas` as que vai usar: {}",
+                    ns.len(),
+                    ns.join(", ")
+                ));
+            }
             Some(ns) => {
                 if !abertas.contains(&c) {
                     abertas.push(c.clone());
@@ -256,9 +314,19 @@ pub fn abrir(
             None => desconhecidas.push(c),
         }
     }
+    for nome in nomes {
+        if todas.iter().any(|d| d.nome == nome) {
+            if !abertas.contains(&nome) {
+                abertas.push(nome.clone());
+            }
+            abriu.push(nome);
+        } else {
+            desconhecidas.push(nome);
+        }
+    }
     if abriu.is_empty() {
         return Err(format!(
-            "categorias desconhecidas: {}. Existem: {}",
+            "não existem: {}. Categorias: {}",
             desconhecidas.join(", "),
             existentes.keys().cloned().collect::<Vec<_>>().join(", ")
         ));
@@ -267,7 +335,64 @@ pub fn abrir(
     if !desconhecidas.is_empty() {
         t.push_str(&format!(" (desconhecidas: {})", desconhecidas.join(", ")));
     }
+    if let Some(achadas) = achadas {
+        t.push_str(&format!("\n{achadas}"));
+    }
     Ok(t)
+}
+
+/// Procura por palavra: até 10 ferramentas, ordenadas por quantas palavras do texto
+/// aparecem no nome ou na descrição (minúsculas, sem acento, 3+ letras).
+fn procurar(todas: &[DefinicaoFerramenta], termo: &str) -> String {
+    let palavras: Vec<String> = termo
+        .split(|c: char| !c.is_alphanumeric())
+        .map(|p| sem_acento(&p.to_lowercase()))
+        .filter(|p| p.chars().count() >= 3)
+        .collect();
+    if palavras.is_empty() {
+        return "nenhuma palavra de 3+ letras para procurar".into();
+    }
+    let mut achados: Vec<(usize, usize, &DefinicaoFerramenta)> = Vec::new();
+    for (i, d) in todas.iter().enumerate() {
+        let texto = sem_acento(&format!("{} {}", d.nome, d.descricao).to_lowercase());
+        let pontos = palavras
+            .iter()
+            .filter(|p| {
+                texto
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|w| w.starts_with(p.as_str()))
+            })
+            .count();
+        if pontos > 0 {
+            achados.push((pontos, i, d));
+        }
+    }
+    achados.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut linhas: Vec<String> = achados
+        .into_iter()
+        .take(10)
+        .map(|(_, _, d)| format!("{}: {}", d.nome, descricao_curta(&d.descricao)))
+        .collect();
+    if linhas.is_empty() {
+        linhas.push("nenhuma ferramenta encontrada".into());
+    }
+    linhas.join("\n")
+}
+
+/// Minúsculas sem acento, para comparar palavras.
+fn sem_acento(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            outro => outro,
+        })
+        .collect()
 }
 
 /// Tradução entre o nome curto que o modelo vê e o nome interno.
@@ -509,10 +634,74 @@ mod tests {
         assert!(v[1].descricao.contains("web (20)"));
         let mut abertas = vec![];
         let r = abrir(&defs, &mut abertas, &json!({"categorias": ["web", "nada"]})).unwrap();
-        assert!(r.contains("web.f00") && r.contains("desconhecidas: nada"));
+        assert!(r.contains("web tem 20 ferramentas") && r.contains("desconhecidas: nada"));
+        assert!(abertas.is_empty());
+        let r = abrir(&defs, &mut abertas, &json!({"ferramentas": ["web.f00"]})).unwrap();
+        assert!(r.contains("web.f00"));
         let v = definicoes_da_volta(&defs, &abertas);
-        assert_eq!(v.len(), 22); // plano + 20 web + abrir (arquivos fechada)
+        assert_eq!(v.len(), 3); // plano + web.f00 + abrir (web fechada, com 19 faltando)
+        assert!(v[2].descricao.contains("web (19)"));
         assert!(abrir(&defs, &mut abertas, &json!({"categorias": ["nada"]})).is_err());
+    }
+
+    #[test]
+    fn indice_mcp_por_servidor_e_primeira_volta_barata() {
+        let mut defs: Vec<DefinicaoFerramenta> = Vec::new();
+        for servidor in ["github", "slack", "jira", "figma", "notion"] {
+            for i in 0..51 {
+                defs.push(def(&format!("mcp.{servidor}.f{i:02}")));
+            }
+        }
+        defs.push(def("plano.escrever"));
+        let v = definicoes_da_volta(&defs, &[]);
+        let json = serde_json::to_string(&v).unwrap();
+        assert!(zylos_tokens::estimar(&json) < 1_000);
+        let mut abertas = vec![];
+        let r = abrir(
+            &defs,
+            &mut abertas,
+            &json!({"ferramentas": ["mcp.github.f07"]}),
+        )
+        .unwrap();
+        assert!(r.contains("mcp.github.f07"));
+        let v = definicoes_da_volta(&defs, &abertas);
+        assert_eq!(v.len(), 3); // plano + a ferramenta + abrir
+        assert_eq!(v[0].nome, "mcp.github.f07");
+        let abertas = vec!["mcp".to_string()];
+        let v = definicoes_da_volta(&defs, &abertas);
+        assert_eq!(v.len(), 256); // plano + 255 mcp
+    }
+
+    /// O aceite do 34.21: as ferramentas de fábrica mais as de conectores, 255 ao todo.
+    #[test]
+    fn primeira_volta_com_255_ferramentas_cabe_em_mil_tokens() {
+        let mut defs = zylos_ferramentas::Registro::padrao_do_ambiente(&|_| None).definicoes();
+        for i in defs.len()..255 {
+            let servidor = ["github", "slack", "jira", "figma", "notion"][i % 5];
+            defs.push(def(&format!("mcp.{servidor}.f{i:03}")));
+        }
+        let v = definicoes_da_volta(&defs, &[]);
+        let tokens = zylos_tokens::estimar(&serde_json::to_string(&v).unwrap());
+        assert!(tokens < 1_000, "{tokens} tokens");
+        assert!(v.last().unwrap().descricao.contains("humano.pedir_login"));
+    }
+
+    #[test]
+    fn procurar_acha_por_palavra_da_descricao_sem_acento() {
+        let mut defs = vec![def("plano.escrever")];
+        defs.push(DefinicaoFerramenta {
+            nome: "web.ler".into(),
+            descricao: "Lê uma página da web e devolve o texto.".into(),
+            esquema: json!({"type": "object"}),
+        });
+        defs.push(DefinicaoFerramenta {
+            nome: "web.buscar".into(),
+            descricao: "Busca na web por um termo.".into(),
+            esquema: json!({"type": "object"}),
+        });
+        let r = abrir(&defs, &mut vec![], &json!({"procurar": "pagina"})).unwrap();
+        assert!(r.contains("web.ler"));
+        assert!(!r.contains("web.buscar"));
     }
 
     #[test]
