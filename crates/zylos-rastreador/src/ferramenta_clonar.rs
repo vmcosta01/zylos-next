@@ -1,6 +1,7 @@
 //! `web.clonar`: o agente copia um site da própria pessoa, abre a prévia no computador e
-//! compara a cópia com o original (F39.98 a F39.102).
+//! compara a cópia com o original (F39.98 a F39.103).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,10 +15,12 @@ use zylos_ferramentas::{
 };
 
 use crate::clonar::{BaixadorWeb, Declaracao, PedidoClone, Relatorio, AVISO};
+use crate::clone_cache::{BaixadorComCache, CacheClone, FotografoComCache};
 use crate::clone_fotos::FotografoNavegador;
 use crate::clone_igual::{igualar, texto};
 use crate::clone_pasta::{clonar_em, conferir, nome_do_site};
 use crate::clone_previa::ServidorClone;
+use crate::ferramenta::dono_do_contexto;
 
 /// Máximo de arquivos (imagens, estilos, fontes) baixados por clone.
 pub const MAX_RECURSOS: usize = 200;
@@ -26,10 +29,12 @@ pub struct Clonar {
     perfil: Perfil,
     op: OpcoesWeb,
     sessoes: Arc<Sessoes>,
+    pasta_cache: PathBuf,
 }
 
 impl Clonar {
-    pub fn novo(op: OpcoesWeb, sessoes: Arc<Sessoes>) -> Self {
+    /// `pasta_cache`: onde fica a cópia do original ([`crate::clone_cache::pasta_do_ambiente`]).
+    pub fn novo(op: OpcoesWeb, sessoes: Arc<Sessoes>, pasta_cache: PathBuf) -> Self {
         let descricao = format!(
             "Copia uma página de um site da própria pessoa para o espaço de trabalho, abre a \
              prévia no computador e compara com o original, ajustando até 3 vezes. {AVISO} \
@@ -45,7 +50,8 @@ impl Clonar {
                     "properties": {
                         "url": {"type": "string", "format": "uri"},
                         "pasta": {"type": "string", "description": "Pasta do clone, nova ou vazia. Padrão: clone/<site>."},
-                        "comparar": {"type": "boolean", "description": "Compara com o original e ajusta. Padrão: true."}
+                        "comparar": {"type": "boolean", "description": "Compara com o original e ajusta. Padrão: true."},
+                        "atualizar": {"type": "boolean", "description": "Carrega o site de novo em vez de usar a cópia do original guardada por 2 dias. Use quando o site mudou. Padrão: false."}
                     },
                     "required": ["url"],
                     "additionalProperties": false
@@ -60,6 +66,7 @@ impl Clonar {
             .com_tempo_limite(Duration::from_secs(900)),
             op,
             sessoes,
+            pasta_cache,
         }
     }
 }
@@ -151,8 +158,18 @@ impl Ferramenta for Clonar {
             manter_marcas,
             max_recursos: MAX_RECURSOS,
         };
-        let baixador = BaixadorWeb {
+        // Refazer o clone não carrega o original de novo (F39.103).
+        let cache = CacheClone::abrir(
+            self.pasta_cache.clone(),
+            &dono_do_contexto(ctx),
+            a["atualizar"].as_bool().unwrap_or(false),
+        );
+        let web = BaixadorWeb {
             op: self.op.clone(),
+        };
+        let baixador = BaixadorComCache {
+            cache: &cache,
+            dentro: &web,
         };
         ctx.avisar(format!("copiando {url}"));
         let relatorio = tokio::select! {
@@ -170,7 +187,11 @@ impl Ferramenta for Clonar {
 
         let mut igualdade = None;
         let comparacao = if a["comparar"].as_bool().unwrap_or(true) {
-            let fotos = FotografoNavegador(self.sessoes.clone());
+            let navegador = FotografoNavegador(self.sessoes.clone());
+            let fotos = FotografoComCache {
+                cache: &cache,
+                dentro: &navegador,
+            };
             let avisar = |t: String| ctx.avisar(t);
             match igualar(
                 &pedido,
@@ -208,8 +229,9 @@ impl Ferramenta for Clonar {
             "marcas_trocadas": relatorio.marcas,
         });
         Ok(Saida::texto(format!(
-            "Clone de {url} em {pasta}/. Prévia neste computador: {previa} ({fechar}).\n{}{comparacao}",
-            resumo(&relatorio)
+            "Clone de {url} em {pasta}/. Prévia neste computador: {previa} ({fechar}).\n{}{comparacao}{}",
+            resumo(&relatorio),
+            cache.aviso().unwrap_or_default()
         ))
         .com_dados(json!({
             "pasta": pasta,

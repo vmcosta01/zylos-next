@@ -45,6 +45,7 @@ mod executar;
 mod exner;
 mod experimento;
 mod exportar;
+mod furtivo;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -212,6 +213,11 @@ enum Commands {
     },
     /// Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
     Crawl(rastrear::ArgsCrawl),
+    /// Domínios em que a leitura de páginas usa o modo furtivo (desligado por padrão)
+    Furtivo {
+        #[command(subcommand)]
+        action: furtivo::FurtivoAcao,
+    },
     /// Copia um site seu, abre a prévia e compara com o original (roda nesta máquina)
     Clonar(clonar::ArgsClonar),
     /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
@@ -629,6 +635,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Rag(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
+            | Commands::Furtivo { .. }
             | Commands::Clonar(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
@@ -908,6 +915,7 @@ async fn principal() -> Result<()> {
         }
         Commands::Clonar(a) => clonar::executar(cli.format == "json", a).await?,
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
+        Commands::Furtivo { action } => furtivo::rodar(cli.format == "json", action)?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
         Commands::Rotina { action } => rotina::rotina(action).await?,
         Commands::Modelos { action } => {

@@ -142,7 +142,7 @@ fn faltam(original: &Foto, clone: &Foto) -> usize {
 }
 
 /// O original não mostrou texto nem figura? A nota alta de duas páginas vazias enganaria.
-fn vazia(f: &Foto) -> bool {
+pub(crate) fn vazia(f: &Foto) -> bool {
     !f.nos.iter().any(|n| {
         !n.texto.trim().is_empty()
             || matches!(

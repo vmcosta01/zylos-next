@@ -1,5 +1,6 @@
 //! `web.rastrear`: o agente rastreia um site e recebe os textos no espaço de trabalho.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -8,8 +9,9 @@ use zylos_ferramentas::procedencia::Procedencia;
 use zylos_ferramentas::web::OpcoesWeb;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
+use crate::adaptativo::Impressoes;
 use crate::catalogo::{escolher, ler, EXTRATORES};
-use crate::rastrear::{Pedido, Rastreador};
+use crate::rastrear::{DonoDe, Extracao, Pedido, Rastreador, Renderizador};
 
 /// Limites da ferramenta (o serviço por API aceita rastreamentos maiores).
 pub const MAX_PAGINAS_FERRAMENTA: usize = 50;
@@ -18,6 +20,8 @@ const MAX_RESPOSTA: usize = 12_000;
 pub struct Rastrear {
     perfil: Perfil,
     op: OpcoesWeb,
+    renderizador: Option<Arc<dyn Renderizador>>,
+    impressoes: Option<Arc<Impressoes>>,
 }
 
 impl Rastrear {
@@ -28,7 +32,9 @@ impl Rastrear {
                 "Rastreia um site a partir de uma URL, seguindo os links do mesmo domínio, e \
                  grava cada página em Markdown no espaço de trabalho (pasta rastreio/). Com \
                  'consulta', prioriza as páginas sobre o assunto e devolve só os trechos \
-                 relevantes. Use para ler documentação ou um site inteiro; para uma página só, \
+                 relevantes. Lê também PDF e DOCX. Com 'extrair', tira campos de cada página por \
+                 seletor CSS e grava em extraido.json; se o site mudou, reencontra o elemento \
+                 e avisa. Use para ler documentação ou um site inteiro; para uma página só, \
                  use web.ler.",
                 json!({
                     "type": "object",
@@ -39,7 +45,30 @@ impl Rastrear {
                         "profundidade": {"type": "integer", "minimum": 0, "maximum": 3},
                         "max_paginas": {"type": "integer", "minimum": 1, "maximum": MAX_PAGINAS_FERRAMENTA},
                         "incluir": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
-                        "excluir": {"type": "array", "items": {"type": "string"}, "maxItems": 20}
+                        "excluir": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+                        "extrair": {
+                            "type": "object",
+                            "properties": {
+                                "base": {"type": "string", "description": "Seletor de cada item de uma lista; os campos são lidos dentro dele."},
+                                "campos": {
+                                    "type": "object",
+                                    "minProperties": 1,
+                                    "maxProperties": 40,
+                                    "additionalProperties": {
+                                        "type": "object",
+                                        "properties": {
+                                            "seletor": {"type": "string"},
+                                            "atributo": {"type": "string"},
+                                            "varios": {"type": "boolean"}
+                                        },
+                                        "required": ["seletor"],
+                                        "additionalProperties": false
+                                    }
+                                }
+                            },
+                            "required": ["campos"],
+                            "additionalProperties": false
+                        }
                     },
                     "required": ["url"],
                     "additionalProperties": false
@@ -48,7 +77,30 @@ impl Rastrear {
             )
             .com_tempo_limite(Duration::from_secs(600)),
             op,
+            renderizador: None,
+            impressoes: None,
         }
+    }
+
+    /// Com o navegador e as impressões desta instalação.
+    pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
+        let op = OpcoesWeb::do_ambiente(ambiente);
+        let navegador = zylos_ferramentas::renderizar::do_ambiente(ambiente, &op);
+        Self::novo(op)
+            .com_renderizador(navegador)
+            .com_impressoes(Impressoes::do_ambiente(ambiente))
+    }
+
+    /// O navegador para as páginas que dependem de JavaScript.
+    pub fn com_renderizador(mut self, r: Option<Arc<dyn Renderizador>>) -> Self {
+        self.renderizador = r;
+        self
+    }
+
+    /// Onde ficam as impressões dos elementos entre uma execução e outra (69.4).
+    pub fn com_impressoes(mut self, i: Option<Arc<Impressoes>>) -> Self {
+        self.impressoes = i;
+        self
     }
 }
 
@@ -128,6 +180,17 @@ impl Ferramenta for ExtrairSite {
             "objeto": dados,
         })))
     }
+}
+
+/// Cada tenant e usuário só reencontra o que ele mesmo já leu.
+/// De quem é o que fica guardado entre execuções.
+pub(crate) fn dono_do_contexto(ctx: &Contexto) -> String {
+    json!([ctx.tenant, ctx.dono]).to_string()
+}
+
+fn dono_das_impressoes(ctx: &Contexto) -> DonoDe {
+    let dono = dono_do_contexto(ctx);
+    Arc::new(move |_| dono.clone())
 }
 
 /// O que o modelo lê: título, de onde veio, os campos do site, o JSON-LD e o texto (75.15, 75.16).
@@ -234,7 +297,18 @@ impl Ferramenta for Rastrear {
         };
         pedido.incluir = lista("incluir");
         pedido.excluir = lista("excluir");
-        let r = Rastreador::novo(raiz.join(".zylos").join("rastreios"), self.op.clone());
+        if let Some(x) = a.get("extrair") {
+            let esquema = serde_json::from_value(x.clone())
+                .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("extrair: {e}")))?;
+            pedido.extracao = Some(Extracao::Seletores(esquema));
+        }
+        let mut r = Rastreador::novo(raiz.join(".zylos").join("rastreios"), self.op.clone());
+        if let Some(n) = &self.renderizador {
+            r = r.com_renderizador(n.clone());
+        }
+        if let Some(i) = &self.impressoes {
+            r = r.com_impressoes(i.clone(), dono_das_impressoes(ctx));
+        }
         let e = r
             .criar(pedido)
             .map_err(ErroFerramenta::ArgumentosInvalidos)?;
@@ -295,6 +369,31 @@ impl Ferramenta for Rastrear {
             if resposta.len() + linha.len() <= MAX_RESPOSTA {
                 resposta.push_str(&linha);
             }
+        }
+        if e.pedido.extracao.is_some() {
+            let extraido: Vec<Value> = paginas
+                .iter()
+                .map(|p| {
+                    json!({
+                        "url": p.url,
+                        "dados": p.extraido,
+                        "erro": p.erro_extracao,
+                        "trocas": p.trocas,
+                    })
+                })
+                .collect();
+            let nome = format!("{pasta_rel}/extraido.json");
+            let corpo = serde_json::to_vec_pretty(&extraido)
+                .map_err(|x| ErroFerramenta::falhou(x.to_string()))?;
+            std::fs::write(raiz.join(&nome), corpo)
+                .map_err(|x| ErroFerramenta::falhou(x.to_string()))?;
+            resposta.push_str(&format!("\nCampos extraídos em {nome}.\n"));
+            for p in &paginas {
+                for t in &p.trocas {
+                    resposta.push_str(&format!("Aviso: {} em {}\n", t.aviso(), p.url));
+                }
+            }
+            arquivos.push(nome);
         }
         std::fs::write(pasta.join("INDICE.md"), indice)
             .map_err(|x| ErroFerramenta::falhou(x.to_string()))?;

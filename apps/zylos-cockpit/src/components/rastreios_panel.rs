@@ -48,6 +48,26 @@ fn txt(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
+/// Uma linha por seletor que o site quebrou e o zylos reencontrou.
+fn trocas_da_pagina(p: &Value) -> Vec<String> {
+    p["trocas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            format!(
+                "{}: {} → {}",
+                crate::t!(
+                    "O site mudou e o campo foi reencontrado",
+                    "The site changed and the field was found again"
+                ),
+                txt(&t["seletor"]),
+                txt(&t["novo"])
+            )
+        })
+        .collect()
+}
+
 #[component]
 pub fn PainelRastreios() -> impl IntoView {
     let lista = RwSignal::new(Vec::<Value>::new());
@@ -156,6 +176,7 @@ pub fn PainelRastreios() -> impl IntoView {
                         prop:value=move || excluir.get() on:input=move |ev| excluir.set(event_target_value(&ev)) />
                     <button class="btn btn-primary" on:click=comecar>{crate::t!("Rastrear", "Crawl")}</button>
                 </div>
+                <super::furtivo_painel::PainelFurtivo />
                 {move || aberto.get().map(|x| {
                     let id = txt(&x["id"]);
                     let id2 = id.clone();
@@ -169,6 +190,7 @@ pub fn PainelRastreios() -> impl IntoView {
                                     <strong>{txt(&p["documento"]["titulo"])}</strong>
                                     <code>{txt(&p["url"])}</code>
                                     {(p["do_cache"] == true).then(|| view! { <span class="muted">"cache"</span> })}
+                                    {(p["renderizada"] == true).then(|| view! { <span class="muted">{crate::t!("navegador", "browser")}</span> })}
                                 </button>
                             </li>
                         }
@@ -198,6 +220,7 @@ pub fn PainelRastreios() -> impl IntoView {
                         {p["ajustado"].as_str().filter(|t| !t.is_empty()).map(|t| view! {
                             <details open=true><summary>{crate::t!("Trecho sobre o assunto", "Excerpt about the topic")}</summary><pre class="tool-result">{t.to_string()}</pre></details>
                         })}
+                        {trocas_da_pagina(&p).into_iter().map(|t| view! { <p class="muted">{t}</p> }).collect_view()}
                         <pre class="tool-result">{txt(&p["documento"]["markdown"])}</pre>
                     </div>
                 })}
@@ -209,6 +232,15 @@ pub fn PainelRastreios() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trocas_viram_aviso() {
+        let p = json!({"trocas": [{"campo": "preco", "seletor": ".p", "novo": "span.valor"}]});
+        let t = trocas_da_pagina(&p);
+        assert_eq!(t.len(), 1);
+        assert!(t[0].ends_with(".p → span.valor"), "{}", t[0]);
+        assert!(trocas_da_pagina(&json!({})).is_empty());
+    }
 
     #[test]
     fn formulario_vira_pedido() {

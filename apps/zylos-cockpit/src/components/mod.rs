@@ -21,6 +21,7 @@ pub mod extra_host;
 pub mod f52_painel;
 pub mod fila_revisao;
 pub mod fluxos_panel;
+pub mod furtivo_painel;
 pub mod goals_panel;
 pub mod grafos_panel;
 pub mod hitl_approval_panel;

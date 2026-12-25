@@ -89,7 +89,7 @@ Depois, `POST /api/v1/crawl` com `"sessao": {"perfil": "nome"}`. As páginas abr
 
 Modos: `bfs` (padrão), `dfs` e `melhor` (os links mais parecidos com a `consulta` vão na frente).
 
-Filtros e limites: `profundidade` (até 20) e `max_paginas` (até 5000). `mesmo_dominio` (padrão: sim). `incluir`/`excluir` por glob de URL: `*` dentro de um segmento, `**` qualquer coisa. `regex`. Links para arquivos que não são página (imagens, pdf, zip, css, js) ficam de fora.
+Filtros e limites: `profundidade` (até 20) e `max_paginas` (até 5000). `mesmo_dominio` (padrão: sim). `incluir`/`excluir` por glob de URL: `*` dentro de um segmento, `**` qualquer coisa. `regex`. Links para arquivos que não são página (imagens, zip, css, js) ficam de fora; PDF e DOCX são lidos.
 
 Regras do site: respeita `robots.txt`, inclusive o `Crawl-delay`. `sitemap: true` lê `sitemap.xml` e os listados no `robots.txt`, incluindo índices de sitemap. `por_segundo` limita as requisições por domínio, e `paralelo` limita as buscas ao mesmo tempo.
 
@@ -108,6 +108,36 @@ Constantes do pesquisador: `TENTATIVAS_MAXIMAS: u32 = 5`, `RECUO_MAXIMO_HORAS: i
 ### Portão da busca no CI
 
 `cargo test -p zylos-rag --test avaliacao` com `evals/rag/limiares.json`. A avaliação de 200 perguntas confere as fixtures antes de tudo e lista todos os problemas (id repetido, documento que não existe, trecho que não aparece exatamente uma vez); mede também o MRR por documento e o de uma linha de base por palavras inteiras (como `rg -nw`); e compara com os limiares gravados (tolerância 0,01). Para regravar depois de uma melhora: `ZYLOS_GRAVAR_LIMIARES=1 cargo test -p zylos-rag --test avaliacao`. Limite honesto: o portão que roda em todo CI mede o hashing local (sem modelo); o do modelo e5 + jina só roda no job `rag-modelo`.
+
+### Ler qualquer página: JavaScript, PDF, modo furtivo e seletores
+
+**JavaScript (69.1).** `web.ler` e `web.rastrear` baixam a página por HTTP. Se ela depende de JavaScript, abrem no navegador do computador. A resposta diz o caminho usado, em `caminho`. Sem Chrome, Edge ou Chromium, vale o que o HTTP trouxe. `ZYLOS_CHROME` aponta o executável.
+
+**PDF e DOCX (69.2).** O zylos reconhece os dois pelo conteúdo, não pelo nome. PDF longo vem em partes de 100 páginas, e `pagina_inicial` continua de onde parou. PDF digitalizado não tem texto, e a mensagem diz isso. PDF com senha, ou que se expande demais, é recusado para não esgotar a memória.
+
+**Modo furtivo (69.3).** Vem desligado. Quem administra liga por domínio, com motivo e prazo de 90 dias, na tela Rastreamentos ou com `zylos-cli furtivo ligar <domínio> --motivo "..."`. `zylos-cli furtivo listar` mostra o que está ligado e até quando. Cada uso fica em `furtivo-uso.jsonl`, na pasta de dados. Nunca vale para Meta e WhatsApp, nem com login ou cookies, respeita o `robots.txt` e não resolve captcha.
+
+**Seletores que se reencontram (69.4).** Enquanto o seletor CSS acha o elemento, o zylos guarda uma impressão dele em `impressoes.db`, na pasta de dados, por 90 dias e separada por dono. Se o site muda e o seletor não acha mais nada, entra o elemento mais parecido, e a troca aparece em `trocas`. Sem um parecido o bastante, o campo fica vazio. `"adaptativo": false` desliga. Vale só para CSS, e nunca em página lida com login.
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Página com JavaScript vem quase vazia | Não há navegador no computador, ou `ZYLOS_CHROME` aponta para o lugar errado | Instale Chrome, Edge ou Chromium, ou corrija `ZYLOS_CHROME`. |
+| PDF sem texto | O PDF é digitalizado | Siga o que a mensagem indica para ler o arquivo com reconhecimento de texto. |
+| PDF recusado | Tem senha ou se expande demais | Peça uma versão sem senha ou menor. |
+| PDF parou no meio | Só vêm 100 páginas por vez | Peça de novo com `pagina_inicial` na página seguinte. |
+| "página de desafio anti-robô" ou HTTP 403 | O site barra robôs | Se a página é pública e há motivo, ligue o modo furtivo para o domínio. |
+| O modo furtivo parou de valer | O prazo de 90 dias acabou | Ligue de novo, com o motivo. |
+| Campo veio com aviso de troca | O site mudou de layout | Confira o valor e corrija o seletor. |
+
+### Refazer o clone sem carregar o original de novo
+
+`web.clonar` e `zylos-cli clonar` guardam por 2 dias a foto do original e os arquivos baixados (F39.103). Ficam em `cache-clone/`, na pasta de dados, até 500 MB, separados por dono. Clonar de novo só carrega a cópia, e a resposta diz há quanto tempo o original foi guardado. Página que ainda mudava ou veio vazia não tem a foto guardada.
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O clone mostra uma versão antiga do site | O original veio do que estava guardado | Peça para atualizar: `atualizar: true` na ferramenta ou `--atualizar` no comando. |
+| O original é carregado toda vez | A página nunca para de mudar, ou a pasta de dados não aceita gravação | No segundo caso, o registro mostra "cache do clone desligado"; corrija a permissão da pasta. |
+| Falta espaço em disco | Há cópias guardadas | Apague a pasta `cache-clone/`. Nada mais depende dela. |
 
 ### Uma busca por vez
 
@@ -153,9 +183,14 @@ Riscos: o texto da web pode conter instruções forjadas; o marcador com nonce n
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| F39.98 | Biblioteca que copia um site próprio para arquivos locais; ainda sem comando nem ferramenta que a chame | `crates/zylos-rastreador/src/clonar.rs` |
+| F39.98 | Copia um site próprio para arquivos locais, por `web.clonar` e `zylos-cli clonar` | `crates/zylos-rastreador/src/clonar.rs`, `ferramenta_clonar.rs` |
 | F39.99 | Aviso legal antes da cópia; logos e fontes licenciadas viram marcadores | `crates/zylos-rastreador/src/clonar.rs` |
 | F39.101 | Registro das marcas trocadas no `clone.json` | `crates/zylos-rastreador/src/clonar.rs` |
+| F39.103 | Clonar de novo só carrega a cópia; o original vem do que está guardado | `crates/zylos-rastreador/src/clone_cache.rs` |
+| 69.1 | Página com JavaScript abre no navegador do computador | `crates/zylos-ferramentas/src/renderizar.rs` |
+| 69.2 | Lê PDF com texto e DOCX | `crates/zylos-ferramentas/src/documento_web.rs` |
+| 69.3 | Modo furtivo por domínio, desligado de fábrica | `crates/zylos-ferramentas/src/furtivo.rs` |
+| 69.4 | Seletores que se reencontram quando o site muda | `crates/zylos-rastreador/src/adaptativo.rs` |
 | 25.1a | crawl4AI: login/sessões, XPath, rolagem/cliques, esquema JSON, filtro BM25+embedding, deep crawl; benchmark 50 páginas reais | `crates/zylos-rastreador` (XPath pelo `skyscraper`, `esquema` com conversão de tipos e validação, `sessao`, `acoes`, `filtro`, `orcamento`, `nota_minima_link`; traços `Credenciais` e `Embutidor`), `zylos-ferramentas::roteiro` + `navegador::Sessoes::{html_com_roteiro, entrar}` |
 | 34.6 | (P1) Operações de leitura aprendidas para sites sem API, no `zylos-rastreador`, com classificador de injeção por pedaços sobrepostos | `zylos-rastreador/src/operacoes.rs` (diff de duas execuções → slots Param/Cookie/Nonce, escada HTTP → fetch na página → navegador, reparo só com replay bom, injeção por janelas sobrepostas) |
 | 34.24 | (P1) Página como árvore de acessibilidade com refs (@e1), motor leve opcional e fase de exploração que gera o manual do app | `zylos-browser/src/snapshot.rs` (refs `@eN` duráveis) + `navegador.retrato` e `ref` em clicar/digitar |
@@ -163,4 +198,4 @@ Riscos: o texto da web pode conter instruções forjadas; o marcador com nonce n
 | F39.44 | Portão da busca no CI (fixtures, MRR doc, linha de base, limiares) | `cargo test -p zylos-rag --test avaliacao` com `evals/rag/limiares.json` |
 | 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, página) | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`, `documentos.importar` e `apps/zylos-gateway/src/modelos_api.rs`; 6 testes |
 
-Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 25.1a, 34.6 e 34.24.
+Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 25.1a, 34.6, 34.24, 69.3, 69.4 e F39.103.

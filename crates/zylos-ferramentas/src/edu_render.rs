@@ -212,6 +212,7 @@ pub async fn medir(check: Check, dir: &Path, exe: &Path) -> String {
         largura: 1920,
         altura: 1080,
         tempo_limite: Duration::from_secs(20),
+        argumentos: Vec::new(),
     })
     .await
     {
@@ -374,6 +375,7 @@ pub async fn medir_curvas(dir: &Path, exe: &Path, libs: &LibsCurvas, timing: &Va
         largura: 1920,
         altura: 1080,
         tempo_limite: Duration::from_secs(20),
+        argumentos: Vec::new(),
     })
     .await
     {

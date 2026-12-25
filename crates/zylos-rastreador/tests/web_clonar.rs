@@ -2,6 +2,8 @@
 //! verdade e é pulado (com aviso) onde não há Chrome.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use axum::http::header::CONTENT_TYPE;
 use axum::{routing::get, Router};
@@ -22,6 +24,11 @@ fn png(cor: [u8; 3]) -> Vec<u8> {
 /// Um site com estilo em subpasta, imagem de fundo relativa, logo e uma parte que só o
 /// JavaScript desenha (`/js`).
 async fn site() -> String {
+    site_contado().await.0
+}
+
+/// O site e quantos pedidos ele recebeu.
+async fn site_contado() -> (String, Arc<AtomicUsize>) {
     const PAGINA: &str = r#"<!doctype html><html lang="pt"><head><meta charset="utf-8">
 <title>Padaria de teste</title><link rel="stylesheet" href="/css/site.css"></head><body>
 <header><img class="logo" src="/img/logo.png" width="120" height="60" alt="logo da padaria"></header>
@@ -89,19 +96,31 @@ setTimeout(() => { for (let i = 0; i < 6; i++) { const li = document.createEleme
             "/img/fundo.png",
             get(|| async { ([(CONTENT_TYPE, "image/png")], png([0, 90, 200])) }),
         );
+    let pedidos = Arc::new(AtomicUsize::new(0));
+    let conta = pedidos.clone();
+    let app = app.layer(axum::middleware::map_request(
+        move |r: axum::extract::Request| {
+            conta.fetch_add(1, Ordering::SeqCst);
+            async move { r }
+        },
+    ));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-    url
+    (url, pedidos)
 }
 
-fn ferramenta() -> Clonar {
+fn ferramenta(cache: &Path) -> Clonar {
     let op = OpcoesWeb {
         permitir_privados: true,
         ..OpcoesWeb::do_ambiente(&|_| None)
     };
     let ambiente = |n: &str| std::env::var(n).ok();
-    Clonar::novo(op.clone(), Sessoes::do_ambiente_com(&ambiente, op))
+    Clonar::novo(
+        op.clone(),
+        Sessoes::do_ambiente_com(&ambiente, op),
+        cache.to_path_buf(),
+    )
 }
 
 fn contexto(pasta: &Path) -> Contexto {
@@ -117,7 +136,8 @@ fn contexto(pasta: &Path) -> Contexto {
 async fn so_clona_com_declaracao_e_em_pasta_segura() {
     let d = tempfile::tempdir().unwrap();
     let ctx = contexto(d.path());
-    let f = ferramenta();
+    let cache = tempfile::tempdir().unwrap();
+    let f = ferramenta(cache.path());
     assert!(f.perfil().aprovacao_obrigatoria);
     std::fs::create_dir(d.path().join("minha")).unwrap();
     std::fs::write(d.path().join("minha/nota.txt"), "x").unwrap();
@@ -155,8 +175,9 @@ async fn so_clona_com_declaracao_e_em_pasta_segura() {
 async fn sem_comparar_grava_e_abre_a_previa() {
     let d = tempfile::tempdir().unwrap();
     let ctx = contexto(d.path());
+    let cache = tempfile::tempdir().unwrap();
     let url = site().await;
-    let s = ferramenta()
+    let s = ferramenta(cache.path())
         .executar(json!({"url": url, "comparar": false}), &ctx)
         .await
         .unwrap();
@@ -189,8 +210,9 @@ async fn no_navegador_o_clone_fica_igual() {
         eprintln!("PULADO: sem Chrome neste computador");
         return;
     }
+    let cache = tempfile::tempdir().unwrap();
     let url = site().await;
-    let f = ferramenta();
+    let f = ferramenta(cache.path());
     let clonar = |rota: &'static str| {
         let (f, url) = (&f, &url);
         async move {
@@ -244,4 +266,49 @@ async fn no_navegador_o_clone_fica_igual() {
     assert!(igualdade(&dados).1 >= 99.0);
     let html = std::fs::read_to_string(d.path().join("clone/127.0.0.1/index.html")).unwrap();
     assert_eq!(html.matches("<li>").count(), 6, "{html}");
+}
+
+/// F39.103: clonar de novo não pede nada ao site, dá a mesma nota e avisa de onde veio o original.
+#[tokio::test(flavor = "multi_thread")]
+async fn clonar_de_novo_nao_carrega_o_original() {
+    if std::env::var("ZYLOS_CHROME").is_err() && zylos_browser::cdp::achar_executavel().is_none() {
+        eprintln!("PULADO: sem Chrome neste computador");
+        return;
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let f = ferramenta(cache.path());
+    let (url, pedidos) = site_contado().await;
+    let clonar = |url: String, atualizar: bool| {
+        let f = &f;
+        async move {
+            let d = tempfile::tempdir().unwrap();
+            let ctx = contexto(d.path());
+            let r = f
+                .executar(json!({"url": url, "atualizar": atualizar}), &ctx)
+                .await;
+            previa::fechar(&previa::chave(&ctx));
+            let s = r.unwrap();
+            (format!("{:?}", s.partes), s.dados.unwrap())
+        }
+    };
+    let ler = || pedidos.load(Ordering::SeqCst);
+
+    let (texto, primeira) = clonar(url.clone(), false).await;
+    assert!(!texto.contains("Usei a cópia"), "{texto}");
+    let carregados = ler();
+    assert!(carregados > 0);
+
+    let (texto, segunda) = clonar(url.clone(), false).await;
+    assert_eq!(ler(), carregados, "o original foi carregado de novo");
+    assert!(
+        texto.contains("Usei a cópia do original guardada há menos de 1 h"),
+        "{texto}"
+    );
+    assert_eq!(igualdade(&primeira), igualdade(&segunda));
+
+    let (texto, _) = clonar(url, true).await;
+    assert!(
+        ler() > carregados && !texto.contains("Usei a cópia"),
+        "{texto}"
+    );
 }

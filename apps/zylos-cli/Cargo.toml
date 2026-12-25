@@ -27,7 +27,7 @@ toml = "0.8"
 zylos-rastreador = { workspace = true }
 zylos-minutas = { workspace = true }
 zylos-word = { workspace = true }
-zylos-ferramentas = { workspace = true, features = ["codigo", "memoria"] }
+zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 zylos-rag = { workspace = true }
 zylos-sandbox = { workspace = true }
 zylos-processos = { workspace = true }
