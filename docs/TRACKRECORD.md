@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F84)
+# TRACKRECORD — Plano zylos 100% (F13 a F85)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 544 de 1100 tarefas auditadas; 297 com código no master esperando teste real; 253 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
+**Status geral:** 🟡 EM ANDAMENTO — 544 de 1112 tarefas auditadas; 297 com código no master esperando teste real; 265 não começaram; 3 em andamento; 2 fora do escopo; 1 medida e deixada de fora (82.5) (tabela conferida contra o master em 2026-12-22, `7c5295e0`, pela correção do #469; depois dela, os lotes 53 a 69 trouxeram a F77.1 a F77.4, a 68.1, itens da F39 (lote 1 e grupo D), a F67 inteira (lotes 3 a 5), a F65.1 a 65.14, a F66.4 a 66.16, o plano da F78 , o primeiro lote da F53, a F39.16 ligada ao coordenador e a planilha na memória (F47.11) , o plano da F79 , a F78 (14 de 15 itens) , o plano da F80, a 80.1 com a 75.1, a medição noturna da F39.45 , os nomes da barra lateral, as correções da rodada 5 de testes no PC, os planos da F81 e da F82, a busca real no TJES (78.1), a rolagem da planilha, os itens 7 a 9 da rodada 5, a 82.1 e a 82.2, o plano da F83, a rodada 5 de aceitação real no PC, com 73 itens fechados,, a rodada noturna só de madrugada os sete itens da F83 (contratos em Word) e a F82.3 a 82.10 menos a 82.5, que foi medida e não entrou (banca, fichas, estratégia, frentes e rotinas nos bots), as correções das partes 2 a 4 da rodada 5 as sobras da rodada 2 de aceite (#251), a F79.1 a 79.9 (lições da construção), os prazos do DJEN corrigidos, a grade leve da planilha , o gabarito do nosso Qwen4 (F81.1 a 81.3), cinco itens da F78 fechados (prescrição, AG-UI, revisor, internet ruim, busca com variantes) e a rodada 6 de aceitação real no PC, com 11 itens fechados)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -136,7 +136,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 4 | 3 | 0 | ⬜ | (plano) |
 | F84 Aprender sem se enganar (ideias do Soup) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
-| **Total** | **1100** | **544** | **297** | **253** | | |
+| F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| **Total** | **1112** | **544** | **297** | **265** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1827,6 +1828,24 @@ Aprovada pelo Victor em 2026-12-24 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | 84.5 | Teste de segredo decorado. Espalhar frases inventadas entre os exemplos e, depo… | ⬜ | — | — | — |
 | 84.6 | Freio no treino que falha. Depois de uma falha com os mesmos dados e a mesma re… | ⬜ | — | — | — |
 | 84.7 | Teste curto de ensino do Qwen4. Rodar um único passo com o Soup isolado, só com… | ⬜ | — | — | — |
+
+### F85 — Processos do PJe e o dia do advogado
+Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seção F85. Análise: `docs/reverse-engineering/links-10-2026-12-25.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 85.1 | Ler processos do PJe pelo serviço oficial do tribunal (MNI). Consulta só de lei… | ⬜ | — | — | — |
+| 85.2 | Documentos do processo direto nos autos. As peças lidas pelo 85.1 entram no índ… | ⬜ | — | — | — |
+| 85.3 | Tabela dos autos. A pessoa escreve as perguntas nas colunas, cada documento vir… | ⬜ | — | — | — |
+| 85.4 | Certidão do DJEN guardada e período dividido. A certidão oficial da comunicação… | ⬜ | — | — | — |
+| 85.5 | Movimentações com prazo sugerido. Cada movimentação é classificada (sentença, d… | ⬜ | — | — | — |
+| 85.6 | Painel do dia. Uma tela com o que vence, o que chegou e o que está parado, em o… | ⬜ | — | — | — |
+| 85.7 | Prova de que o teste pega o defeito. Num conserto, o zylos desfaz só os arquivo… | ⬜ | — | — | — |
+| 85.8 | Telas ao vivo no chat. O agente descreve a tela numa linguagem curta, e ela apa… | ⬜ | — | — | — |
+| 85.9 | Honorários, horas e cobranças. Contrato de honorários por processo (fixo, por h… | ⬜ | — | — | — |
+| 85.10 | Mapa do código com mais linguagens e caminhos. Java, C#, Kotlin e PHP entram no… | ⬜ | — | — | — |
+| 85.11 | Conectores escolhidos, com o tipo de cada ação. Toda ação de conector diz se lê… | ⬜ | — | — | — |
+| 85.12 | Janelas e menus nativos no cockpit. Trocar janelas e menus feitos à mão pelos n… | ⬜ | — | — | — |
 
 ## Log cronológico
 
