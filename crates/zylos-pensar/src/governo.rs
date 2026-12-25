@@ -310,6 +310,16 @@ mod testes {
         assert_eq!(g.teto("p"), TETO_INICIAL);
         assert_eq!(g.peso("p", t0), 1.0);
     }
+
+    /// Uma recusa isolada, mesmo no pior sorteio, cabe em 1 s: não faz ninguém trocar de modelo.
+    #[tokio::test]
+    async fn uma_recusa_so_nao_manda_para_a_reserva() {
+        let g = governo();
+        g.anotar("p", Desfecho::Cota, Instant::now(), 1.0);
+        let limite = Some(Duration::from_secs(1));
+        assert!(g.entrar_ou_desistir("p", false, limite).await.is_ok());
+    }
+
     #[tokio::test]
     async fn quem_tem_reserva_nao_espera_o_provedor_que_recusa() {
         let g = governo();
