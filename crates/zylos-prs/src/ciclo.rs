@@ -9,12 +9,14 @@ use crate::fila::{self, Bancada};
 use crate::forja::{ErroForja, Forja};
 use crate::git::{Atualizacao, ErroGit, GitLocal};
 use crate::modelo::{situacao, EstadoCheck, Origem, Pr, SituacaoCi};
+use crate::prova_do_teste::Prova;
 use crate::regras::{self, Decisao, RegraAutoMerge};
 use crate::revisao::{self, PedidoRevisao};
 use crate::revisao_lote::{self, PrDoLote, ResultadoLote};
 use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Operações de git que o ciclo usa além do teste do lote.
@@ -52,6 +54,13 @@ pub trait Repositorio: Bancada {
         let _ = sha;
         None
     }
+    /// 85.7: desfaz só o conserto e confere que o teste novo falha sem ele e passa com ele.
+    fn provar_teste(&self, pr: &Pr) -> Prova {
+        let _ = pr;
+        Prova::NaoRodou {
+            motivo: "este repositório não sabe rodar a prova".into(),
+        }
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -78,6 +87,9 @@ impl Repositorio for GitLocal {
     }
     fn arvore(&self, sha: &str) -> Option<String> {
         GitLocal::arvore(self, sha)
+    }
+    fn provar_teste(&self, pr: &Pr) -> Prova {
+        GitLocal::provar_teste(self, pr)
     }
 }
 
@@ -189,6 +201,9 @@ pub struct Config {
     /// 54.16: PR de conserto do próprio zylos precisa de `.zylos/reproducao/<ramo>.json`.
     #[serde(default = "padrao_sim")]
     pub exigir_reproducao: bool,
+    /// 85.7: o teste novo de um PR de conserto do próprio zylos tem de falhar sem o conserto.
+    #[serde(default = "padrao_sim")]
+    pub exigir_prova_do_teste: bool,
     /// 79.2: minutos que um CI pode ficar na fila sem começar antes de ser cancelado e rodado
     /// de novo uma vez; vencendo outra vez, vira aviso. 0 desliga.
     #[serde(default = "padrao_prazo_ci_fila")]
@@ -774,6 +789,10 @@ async fn rodar_dentro(
                 continue;
             }
         }
+        if let Some(motivo) = falta_a_prova_do_teste(forja, &*repo, estado, cfg, pr, agora).await {
+            r.ci_vermelho.push((pr.numero, motivo));
+            continue;
+        }
         // CI verde (ou herdado pela regra da árvore).
         estado.verdes.insert(pr.numero, pr.sha.clone());
         if pr.rascunho {
@@ -1268,6 +1287,59 @@ async fn zero_run(
         }
     }
     None
+}
+
+/// 85.7: num conserto do próprio zylos, o motivo de o PR não ter provado que o teste novo pega o
+/// defeito. O resultado vale para o commit; uma prova que não rodou é tentada de novo no dia
+/// seguinte, porque cada uma compila o projeto duas vezes.
+async fn falta_a_prova_do_teste(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    agora: &str,
+) -> Option<String> {
+    if !cfg.exigir_prova_do_teste
+        || !pr.autor.eq_ignore_ascii_case(&cfg.login_zylos)
+        || !crate::reproducao::e_conserto(pr)
+    {
+        return None;
+    }
+    let base = format!("{}:{}:prova", pr.numero, pr.sha);
+    let provado = format!("{base}:provado");
+    let recusado = format!("{base}:recusado");
+    let nao_rodou = format!("{base}:nao-rodou:{}", dia(agora));
+    if estado.avisados.contains(&provado) {
+        return None;
+    }
+    if estado.avisados.contains(&recusado) {
+        return Some(
+            "o teste novo não provou que pega o defeito; espera um commit novo (85.7)".into(),
+        );
+    }
+    if estado.avisados.contains(&nao_rodou) {
+        return Some("a prova do teste não rodou hoje; tento de novo amanhã (85.7)".into());
+    }
+    if cfg.simular {
+        return Some("falta rodar a prova do teste (85.7)".into());
+    }
+    let (marca, motivo) = match repo.provar_teste(pr) {
+        Prova::Provado { testes } => {
+            tracing::info!(numero = pr.numero, ?testes, "o teste pega o defeito");
+            estado.avisados.insert(provado);
+            return None;
+        }
+        Prova::Recusado { motivo } => (recusado, format!("{motivo} (85.7)")),
+        Prova::NaoRodou { motivo } => (
+            nao_rodou,
+            format!("a prova do teste não rodou, e isso não conta como aprovada: {motivo} (85.7)"),
+        ),
+    };
+    estado.avisados.insert(marca);
+    let texto = format!("{motivo}\n\nO PR fica fora da fila até o teste novo falhar sem o conserto e passar com ele.");
+    let _ = crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await;
+    Some(motivo)
 }
 
 /// 54.11: abre o PR de carimbo dos PRs que entraram nesta rodada (menos os próprios carimbos).
@@ -1787,6 +1859,7 @@ mod tests {
             carimbar_no_merge: false,
             triagem_diaria: false,
             exigir_reproducao: true,
+            exigir_prova_do_teste: true,
             prazo_ci_fila_min: 120,
         }
     }
@@ -2164,6 +2237,7 @@ mod testes_trem {
             carimbar_no_merge: false,
             triagem_diaria: false,
             exigir_reproducao: true,
+            exigir_prova_do_teste: true,
             prazo_ci_fila_min: 120,
         }
     }
@@ -2444,8 +2518,8 @@ mod testes_trem {
         assert!(r.congelada.is_none());
     }
 
-    /// Repositório verde que devolve a reprodução gravada (54.16).
-    struct RepoComReproducao(Option<String>);
+    /// Repositório verde que devolve a reprodução gravada (54.16) e a prova do teste (85.7).
+    struct RepoComReproducao(Option<String>, Prova, std::cell::Cell<u32>);
     impl Bancada for RepoComReproducao {
         fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
             fila::ResultadoTeste::Verde
@@ -2466,6 +2540,10 @@ mod testes_trem {
                 .then(|| self.0.clone())
                 .flatten()
         }
+        fn provar_teste(&self, _pr: &Pr) -> Prova {
+            self.2.set(self.2.get() + 1);
+            self.1.clone()
+        }
     }
 
     #[tokio::test]
@@ -2476,7 +2554,8 @@ mod testes_trem {
         let quatro = r#"{"antes":[{"comando":"c","codigo":1},{"comando":"c","codigo":1}],
                          "depois":[{"comando":"c","codigo":0},{"comando":"c","codigo":0}]}"#;
         for (registro, barra) in [(None, true), (Some(quatro.to_string()), false)] {
-            let mut repo = RepoComReproducao(registro);
+            let provado = Prova::Provado { testes: vec![] };
+            let mut repo = RepoComReproducao(registro, provado, Default::default());
             let amb = Ambiente {
                 forja: &f,
                 repo: &mut repo,
@@ -2488,6 +2567,45 @@ mod testes_trem {
             let r = rodar(amb, &mut com_sim("p1"), &config(), "2026-12-12T03:00:00Z").await;
             let barrado = r.ci_vermelho.iter().any(|(_, m)| m.contains("54.16"));
             assert_eq!(barrado, barra, "{r:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn conserto_so_entra_com_a_prova_de_que_o_teste_pega_o_defeito() {
+        let quatro = r#"{"antes":[{"comando":"c","codigo":1},{"comando":"c","codigo":1}],
+                         "depois":[{"comando":"c","codigo":0},{"comando":"c","codigo":0}]}"#;
+        let m = || String::from("motivo");
+        // (prova, entra na fila, quantas vezes roda em duas rodadas no mesmo dia e uma no outro)
+        let casos = [
+            (Prova::Provado { testes: vec![] }, true, 1),
+            (Prova::Recusado { motivo: m() }, false, 1),
+            (Prova::NaoRodou { motivo: m() }, false, 2),
+        ];
+        for (prova, entra, vezes) in casos {
+            let mut f = base();
+            f.prs[0].autor = "zylos-bot".into();
+            f.prs[0].ramo = "fix/pid".into();
+            let mut repo = RepoComReproducao(Some(quatro.into()), prova, Default::default());
+            // Sem o sim, um PR provado fica aberto e volta a cada rodada.
+            let mut e = Estado::default();
+            for agora in [
+                "2026-12-12T03:00:00Z",
+                "2026-12-12T04:00:00Z",
+                "2026-12-13T03:00:00Z",
+            ] {
+                let amb = Ambiente {
+                    forja: &f,
+                    repo: &mut repo,
+                    avisos: &AvisosFalsos::default(),
+                    investigador: &InvestigadorBasico,
+                    revisor: &SemRevisor,
+                    revisao: None,
+                };
+                let r = rodar(amb, &mut e, &config(), agora).await;
+                let barrado = r.ci_vermelho.iter().any(|(_, m)| m.contains("85.7"));
+                assert_eq!(barrado, !entra, "{r:?}");
+            }
+            assert_eq!(repo.2.get(), vezes);
         }
     }
 

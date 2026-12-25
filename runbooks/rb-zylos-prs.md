@@ -20,6 +20,7 @@ Decisões de arquitetura e por quê:
 - **Congelamento (54.14)**: se o master fica vermelho por falha real (não passageira nem da máquina do CI), a fila congela e abre a reversão (que também precisa do sim). Quando o master volta ao verde, a fila destrava.
 - **Falha de CI**: passageira (rede, runner perdido) roda de novo UMA vez; real vai para o investigador de CI vermelho (34.5); problema da máquina do CI não é culpa do código. Verde com zero testes rodados é falha ZERO-RUN (54.13).
 - **Testes instáveis (54.12)**: um lote vermelho ganha exatamente uma nova tentativa só dos testes que falharam; passou, eram instáveis. Falhou de novo, os mesmos testes rodam em cada prefixo do lote e o primeiro prefixo vermelho aponta o culpado.
+- **Prova do teste (85.7)**: num PR de conserto do próprio zylos (`fix/...` ou título de conserto), a fila roda só os testes novos duas vezes na pasta dela: com o conserto têm de passar; com o código de antes e os testes do PR, têm de falhar. Teste que passa sem o conserto, ou conserto sem teste novo, é recusado. Prova que não rodou (não compilou, estourou o tempo, comando ausente) conta como configuração errada e também barra. A pasta da fila volta ao commit do PR no fim, mesmo quando o teste é interrompido. A decisão fica em `crates/zylos-prs/src/prova_do_teste.rs`.
 - **Conflitos**: arquivo-lista em que cada PR só acrescenta linhas (CHANGELOG, trackrecord, índices) é resolvido sozinho juntando as linhas; conflito de código ou de lógica vai para revisão/comentário, nunca é resolvido sem pessoa.
 - **Sim preso ao commit**: o "sim" do Victor vale só para o commit que ele viu; push novo de outra pessoa invalida o sim. Se o próprio zylos atualiza o ramo (merge do master e conflito simples), o sim é transferido para o commit novo.
 - **Custo**: investigador e revisor de conflito gastam de um teto por dia (padrão: US$ 2) registrado no estado.
@@ -59,7 +60,7 @@ Rotas do gateway para acompanhar de fora:
 - `POST /prs/:numero/sim-janela` — aprovar pela janela de sim.
 - `POST /prs/:numero/nao` — negar um PR.
 
-Configuração mínima do `<dados>/prs/config.json`: `repositorio` (`dono/nome`), `comando_teste` (ex.: `["cargo", "test", "--workspace"]`), `login_zylos` e `logins_victor`. Opcionais: `api`, `tempo_limite_min`, os campos da fila (`principal`, regras de merge aprovadas, limite de PRs abertos, teto de gasto, `higiene_aceitos`).
+Configuração mínima do `<dados>/prs/config.json`: `repositorio` (`dono/nome`), `comando_teste` (ex.: `["cargo", "test", "--workspace"]`), `login_zylos` e `logins_victor`. Opcionais: `api`, `tempo_limite_min`, os campos da fila (`principal`, regras de merge aprovadas, limite de PRs abertos, teto de gasto, `higiene_aceitos`, `exigir_prova_do_teste`, que já vem ligado).
 
 Solução de problemas:
 
@@ -69,6 +70,8 @@ Solução de problemas:
 | "repositorio deve ser dono/nome" | `repositorio` mal escrito no `config.json`. |
 | Fila congelada no relatório | Master vermelho por falha real; a fila abre a reversão e espera o verde. |
 | Sim não vale mais | Chegou push novo de outra pessoa; dar o sim de novo para o commit atual. |
+| "os testes novos passam mesmo sem o conserto" (85.7) | O teste não pega o defeito. Mude o teste até ele falhar no código de antes e envie um commit novo. |
+| "sem o conserto, os testes não chegaram a rodar" (85.7) | O teste usa algo que só existe no conserto, então não compila no código de antes. Escreva-o pela porta que já existia. A fila tenta de novo no dia seguinte ou no próximo commit. |
 | PR barrado por higiene do diff | O PR mexe em `rust-toolchain.toml`, `.cargo/` ou cria `build.rs` fora dos caminhos em `higiene_aceitos`. |
 
 ## Nível Júnior

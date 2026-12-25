@@ -70,6 +70,8 @@ pub mod prescricao_regras;
 pub mod prosa;
 pub mod protocolo;
 pub mod prova;
+pub mod tabela_autos;
+pub mod tabela_html;
 pub mod tjes;
 pub mod vencidas;
 pub mod verificar;

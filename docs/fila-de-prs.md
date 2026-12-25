@@ -20,6 +20,8 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    usam modelo. No gateway, o investigador é o do F34.5 (`ci_repair`): diz se é erro de
    código ou instabilidade, onde está (`arquivo:linha`) e o que fazer, sem modelo e sem custo.
    A CLI continua com o investigador básico.
+   PR de conserto do próprio zylos ainda precisa da **prova do teste** (85.7): o teste novo falha
+   sem o conserto e passa com ele. Prova que não rodou barra o PR, como a recusada.
 4. **Rascunho.** PR do zylos com CI verde sai do rascunho sozinho. PR do Victor em rascunho
    fica como está.
 5. **Sim ou regra.** O PR entra no lote se tem o sim do Victor **para o commit atual** (um commit
@@ -69,7 +71,8 @@ caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo 
   "tamanho_lote": 5,
   "max_testes": 24,
   "max_prs_por_autor": 3,
-  "teto_dia_usd": 2.0
+  "teto_dia_usd": 2.0,
+  "exigir_prova_do_teste": true
 }
 ```
 
