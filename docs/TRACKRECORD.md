@@ -139,8 +139,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 0 | 2 | 10 | ⬜ | (plano) |
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
-| F89 Segundo cérebro | 13 | 0 | 0 | 13 | ⬜ | (plano) |
-| **Total** | **1146** | **658** | **311** | **171** | | |
+| F89 Segundo cérebro | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| **Total** | **1145** | **658** | **311** | **170** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1884,16 +1884,6 @@ Aprovada pelo Victor em 2026-12-25 (9 itens). Plano: `docs/PLANO-100.md`, seçã
 | 87.9 | Ataques de ação. Aprovação forjada, página que muda depois do sim, botão disfar… | ⬜ | — | — | — |
 
 ### F89 — Segundo cérebro
-Aprovada pelo Victor em 2026-12-25 (12 itens). Plano em `docs/PLANO-100.md` (F89) e linhas ⬜ abaixo, para a fila juntar ao TRACKRECORD.
-
-**Para a fila de merge:** no título do TRACKRECORD, a última fase passa a F89; no resumo e no total, mais 12 tarefas não começadas; na tabela de fases, depois da última:
-
-| Fase | Tarefas | ✅ | 🟡 | ⬜ | Status | PR |
-|---|---|---|---|---|---|---|
-| F89 Segundo cérebro | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-
-Seção nova, no fim das fases, com o título "F89 — Segundo cérebro":
-
 Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seção F89. Análise: `docs/reverse-engineering/segundo-cerebro-2026-12-25.md`. Absorve a 34.20 e a F39.64.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
