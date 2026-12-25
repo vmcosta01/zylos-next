@@ -43,6 +43,7 @@ async fn main() -> Result<(), String> {
     let fontes = base.fontes_prontas()?;
     let perguntas = base.perguntas_prontas()?;
     let embeddings = zylos_rag::do_ambiente(&|n| std::env::var(n).ok());
+    println!("busca por significado: {}\n", embeddings.nome());
     let documentos = NoIndice::documentos(embeddings.clone(), &fontes).await?;
     let memoria = Memoria::nova(embeddings, &fontes).await?;
     let agente = montar(&documentos, &memoria)?;
