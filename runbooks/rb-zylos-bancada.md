@@ -74,6 +74,7 @@ target/release/zylos-bancada boletim --arquivo boletim.json --rotulo v2 --medida
 `respostas.jsonl` tem uma linha por resposta do modelo: `id`, `conversa`, `mensagens` (até a pergunta), `resposta` e, quando houver, `corrigida`, `gostou`, `nao_aprender` e `reescritas` (a mesma pergunta com outras palavras).
 
 ```bash
+zylos-cli correcoes exportar --saida respostas.jsonl   # as correções feitas no chat
 RODADA="--respostas respostas.jsonl --caderno caderno.json"
 target/release/zylos-bancada correcoes planejar $RODADA --aulas aulas.jsonl --prova prova.jsonl
 # meça a prova no modelo atual (antes.jsonl), treine com aulas.jsonl e meça o novo (depois.jsonl),
@@ -86,7 +87,7 @@ target/release/zylos-bancada correcoes fechar --caderno caderno.json --versao ap
 ```
 
 - Cerca de 30% das correções novas ficam fora do treino por uma rodada e servem de prova. Na rodada seguinte viram aula.
-- `#nolearn` em qualquer ponto da conversa, ou `nao_aprender`, tira a conversa inteira.
+- `#nolearn` em qualquer ponto da conversa, ou `nao_aprender`, tira a conversa inteira. No chat, a pessoa usa "Não usar para ensinar"; o que ela marca ou apaga sai também da rodada aberta: exporte e rode `planejar` de novo antes do treino.
 - A versão só passa se acertar as perguntas feitas com outras palavras. Quem acerta só a pergunta igual decorou, e é recusado.
 - O juiz é outro modelo, nunca o que está sendo treinado. O arquivo não conta qual resposta é da versão nova. Peça: "a resposta traz a informação principal da correção, sem contradizê-la? Detalhe que não foi perguntado pode faltar". Mande umas 50 respostas por pedido. Num teste com 191 respostas, o juiz pulou uma: `julgar` diz qual falta, e basta pedir essa de novo.
 - Sem `--vereditos` a conta é pelas palavras da correção. Com respostas inventadas, ela recusou 37 de 90 certas (curtas) e nenhuma errada passou: serve para um teste rápido, não para decidir.

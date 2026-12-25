@@ -216,21 +216,22 @@ impl Caderno {
     }
 
     /// Abre uma rodada. Com uma já aberta, devolve o mesmo plano, menos o que as pessoas
-    /// proibiram depois dele.
+    /// proibiram ou apagaram depois dele.
     pub fn planejar(&mut self, respostas: &[Resposta]) -> Result<Plano, String> {
         let proibidas = conversas_proibidas(respostas);
         if let Some(aberta) = &mut self.aberta {
-            let fora: HashSet<&str> = respostas
+            // sai também a que sumiu da lista: a pessoa apagou a correção ou a conversa
+            let valem: HashSet<&str> = respostas
                 .iter()
-                .filter(|r| proibidas.contains(r.conversa.as_str()))
+                .filter(|r| !proibidas.contains(r.conversa.as_str()))
                 .map(|r| r.id.as_str())
                 .collect();
-            aberta.plano.treino.retain(|id| !fora.contains(id.as_str()));
+            aberta.plano.treino.retain(|id| valem.contains(id.as_str()));
             aberta
                 .plano
                 .reservadas
-                .retain(|id| !fora.contains(id.as_str()));
-            aberta.ensinadas.retain(|id, _| !fora.contains(id.as_str()));
+                .retain(|id| valem.contains(id.as_str()));
+            aberta.ensinadas.retain(|id, _| valem.contains(id.as_str()));
             return Ok(aberta.plano.clone());
         }
 
@@ -565,6 +566,23 @@ mod testes {
         assert_eq!(plano2.treino, vec!["r2".to_string()]);
         caderno.fechar(true).unwrap();
         assert!(!caderno.aprendidas.contains_key("r1"));
+    }
+
+    #[test]
+    fn correcao_apagada_sai_da_rodada_aberta() {
+        let valores: Vec<_> = [("r1", 10), ("r2", 20)]
+            .into_iter()
+            .map(|(id, n)| {
+                let r = resposta(id, id, &pergunta_que(false, n), "resposta");
+                com_correcao(r, "correcao")
+            })
+            .collect();
+        let mut caderno = caderno_vazio();
+        caderno.planejar(&carregar(&valores)).unwrap();
+        let restou = carregar(&valores[1..]);
+        let plano = caderno.planejar(&restou).unwrap();
+        assert_eq!(plano.treino, vec!["r2".to_string()]);
+        assert!(aulas_em_jsonl(&plano, &restou).is_ok());
     }
 
     /// Pergunta longa sorteada e uma versão com uma palavra a mais que não é sorteada.
