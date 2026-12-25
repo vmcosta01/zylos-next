@@ -151,7 +151,8 @@ fn pagina_marcada(texto: &str, citacoes: &[(String, &str)]) -> String {
     for (id, trecho) in citacoes {
         match posicao(texto, trecho) {
             Some(onde) => achadas.push((onde, id)),
-            None => s.push_str(&format!("{}<mark>{}</mark>\n", alvo(id), escapar(trecho))),
+            // Não marca como se estivesse na página.
+            None => s.push_str(&alvo(id)),
         }
     }
     achadas.sort_by_key(|(onde, _)| onde.start);

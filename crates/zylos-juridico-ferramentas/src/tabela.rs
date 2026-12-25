@@ -187,9 +187,11 @@ impl Pasta {
         let mut avisos = String::new();
         for arquivo in arquivos {
             let caminho = resolver(&self.raiz, arquivo)?;
-            if hashes.insert(arquivo.clone(), hash(&caminho)?).is_some() {
+            let resumo = hash(&caminho)?;
+            if hashes.values().any(|h| *h == resumo) {
                 return Err(invalido(format!("arquivo repetido: {arquivo}")));
             }
+            hashes.insert(arquivo.clone(), resumo);
             let paginas = (self.leitor)(&caminho).map_err(erro)?;
             let achados = documentos(arquivo, &paginas);
             avisos.push_str(&paginas_de_fora(arquivo, paginas.len(), &achados));
@@ -340,10 +342,13 @@ impl Pasta {
     }
 
     fn todas_as_paginas(&self, t: &Tabela) -> Result<Paginas, ErroFerramenta> {
-        t.arquivos
+        let paginas = t
+            .arquivos
             .keys()
             .map(|a| Ok((a.clone(), self.paginas_conferidas(t, a)?)))
-            .collect()
+            .collect::<Result<Paginas, ErroFerramenta>>()?;
+        t.conferir(&paginas).map_err(erro)?;
+        Ok(paginas)
     }
 
     /// Refaz a página HTML e a planilha, e diz onde ficaram.

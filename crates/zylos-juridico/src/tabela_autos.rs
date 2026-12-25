@@ -105,17 +105,33 @@ pub fn texto_da_pagina(paginas: &[String], n: usize) -> &str {
 }
 
 /// Onde o trecho está na página, em bytes do texto original. Não faz diferença de acento, de
-/// caixa nem de espaços e quebras de linha.
+/// caixa nem de espaços e quebras de linha. Trecho que corta um número no meio não vale: "500,00"
+/// não está em "1.500,00".
 pub fn posicao(pagina: &str, trecho: &str) -> Option<Range<usize>> {
     let (alvo, _) = normalizar(trecho);
     if alvo.is_empty() {
         return None;
     }
     let (texto, origem) = normalizar(pagina);
-    let inicio = texto.find(&alvo)?;
+    let (inicio, _) = texto
+        .match_indices(&alvo)
+        .find(|(i, _)| !corta_numero(&texto, *i) && !corta_numero(&texto, i + alvo.len()))?;
     let primeiro = origem.get(inicio)?;
     let ultimo = origem.get(inicio + alvo.len() - 1)?;
     Some(primeiro.start..ultimo.end)
+}
+
+/// Se o byte `i` cai dentro de um número, contando `.`, `,`, `/` e `-` entre dígitos.
+fn corta_numero(texto: &str, i: usize) -> bool {
+    let bytes = texto.as_bytes();
+    let digito = |i: Option<usize>| i.and_then(|i| bytes.get(i)).is_some_and(u8::is_ascii_digit);
+    let separador = |i: Option<usize>| {
+        i.and_then(|i| bytes.get(i))
+            .is_some_and(|b| b".,/-".contains(b))
+    };
+    let (antes, depois) = (i.checked_sub(1), Some(i));
+    digito(antes) && (digito(depois) || separador(depois) && digito(Some(i + 1)))
+        || separador(antes) && digito(i.checked_sub(2)) && digito(depois)
 }
 
 /// O texto sem acento, em minúsculas e com um espaço só entre as palavras; e, para cada byte
@@ -237,6 +253,35 @@ impl Tabela {
         Ok(())
     }
 
+    /// Confere de novo todas as células. O arquivo da tabela fica na pasta do bot, que pode
+    /// escrever nele sem passar por [`Self::preencher`].
+    pub fn conferir(&self, paginas: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
+        let inteira = self.celulas.len() == self.documentos.len()
+            && self
+                .celulas
+                .iter()
+                .all(|linha| linha.len() == self.perguntas.len());
+        if !inteira {
+            return Err("o arquivo da tabela está com células a mais ou a menos".into());
+        }
+        for (d, linha) in self.documentos.iter().zip(&self.celulas) {
+            let do_arquivo = paginas.get(&d.arquivo).map_or(&[][..], Vec::as_slice);
+            for (coluna, c) in linha.iter().enumerate() {
+                let conferida = match c {
+                    Celula::Pendente => continue,
+                    Celula::NaoConsta => conferir_leitura(d),
+                    Celula::Preenchida {
+                        resposta,
+                        pagina,
+                        trecho,
+                    } => conferir_trecho(d, resposta, *pagina, trecho, do_arquivo).map(drop),
+                };
+                conferida.map_err(|e| format!("{}, pergunta {}: {e}", d.id, coluna + 1))?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn pendentes(&self) -> usize {
         self.celulas
             .iter()
@@ -248,9 +293,14 @@ impl Tabela {
 
 /// "Não consta" só vale depois que todo o texto do documento foi entregue a quem preenche.
 fn conferir_nao_consta(d: &Documento, p: &Preenchimento) -> Result<Celula, String> {
-    if p.resposta.is_some() || p.pagina.is_some() || p.trecho.is_some() {
+    if preenchido(&p.resposta).is_some() || p.pagina.is_some() || preenchido(&p.trecho).is_some() {
         return Err("\"não consta\" não leva resposta, página nem trecho".into());
     }
+    conferir_leitura(d)?;
+    Ok(Celula::NaoConsta)
+}
+
+fn conferir_leitura(d: &Documento) -> Result<(), String> {
     let com_texto: Vec<usize> = (d.pagina_inicio..=d.pagina_fim)
         .filter(|n| !d.sem_texto.contains(n))
         .collect();
@@ -269,7 +319,7 @@ fn conferir_nao_consta(d: &Documento, p: &Preenchimento) -> Result<Celula, Strin
             faltam.join(", ")
         ));
     }
-    Ok(Celula::NaoConsta)
+    Ok(())
 }
 
 fn conferir_resposta(
@@ -282,6 +332,22 @@ fn conferir_resposta(
     else {
         return Err("mande resposta, página e trecho, ou nao_consta: true".into());
     };
+    let trecho = conferir_trecho(d, resposta, pagina, trecho, paginas)?;
+    Ok(Celula::Preenchida {
+        resposta: resposta.to_string(),
+        pagina,
+        trecho,
+    })
+}
+
+/// O trecho como está na página, com um espaço só entre as palavras.
+fn conferir_trecho(
+    d: &Documento,
+    resposta: &str,
+    pagina: usize,
+    trecho: &str,
+    paginas: &[String],
+) -> Result<String, String> {
     let do_documento = d.pagina_inicio..=d.pagina_fim;
     if !do_documento.contains(&pagina) {
         return Err(format!(
@@ -289,7 +355,7 @@ fn conferir_resposta(
             d.pagina_inicio, d.pagina_fim
         ));
     }
-    if trecho.chars().count() < MIN_TRECHO {
+    if normalizar(trecho).0.chars().count() < MIN_TRECHO {
         return Err(format!(
             "trecho curto demais: copie ao menos {MIN_TRECHO} caracteres"
         ));
@@ -311,11 +377,7 @@ fn conferir_resposta(
             "o número {n} da resposta não está no trecho; escreva o valor como está no documento"
         ));
     }
-    Ok(Celula::Preenchida {
-        resposta: resposta.to_string(),
-        pagina,
-        trecho,
-    })
+    Ok(trecho)
 }
 
 #[cfg(test)]
@@ -356,7 +418,7 @@ mod testes {
         Preenchimento {
             documento: "d1".into(),
             pergunta: 1,
-            resposta: None,
+            resposta: Some(String::new()),
             pagina: None,
             trecho: None,
             nao_consta: true,
@@ -369,6 +431,55 @@ mod testes {
         let onde = posicao(pagina, " causa e de 1.500,00 ").unwrap();
         assert_eq!(&pagina[onde], "CAUSA É de\n\n  1.500,00");
         assert_eq!(posicao(pagina, " \n"), None);
+    }
+
+    #[test]
+    fn posicao_nao_corta_numero_no_meio() {
+        let pagina = "Custas de 1.500,00 reais e depois 500,00 reais, em 10/02/2026.";
+        for cortado in [
+            "Custas de 1.500",
+            "Custas de 1",
+            "depois 50",
+            "02/2026",
+            "em 10",
+        ] {
+            assert_eq!(posicao(pagina, cortado), None, "{cortado}");
+        }
+        // A primeira aparição está dentro de 1.500,00; a que vale é a segunda.
+        let onde = posicao(pagina, "500,00 reais").unwrap();
+        assert!(pagina[..onde.start].ends_with("depois "));
+        assert!(posicao(pagina, "reais, em 10/02/2026").is_some());
+    }
+
+    #[test]
+    fn celula_escrita_direto_no_arquivo_da_tabela_e_conferida_de_novo() {
+        let mut t = tabela(&paginas());
+        let por_arquivo = BTreeMap::from([("autos.pdf".to_string(), paginas())]);
+        t.preencher(
+            &resposta(1, "1.500,00", 1, "causa é de 1.500,00"),
+            &paginas(),
+        )
+        .unwrap();
+        t.conferir(&por_arquivo).unwrap();
+
+        let mut inventada = t.clone();
+        inventada.celulas[0][1] = Celula::Preenchida {
+            resposta: "sim".into(),
+            pagina: 2,
+            trecho: "a audiência foi cancelada".into(),
+        };
+        let e = inventada.conferir(&por_arquivo).unwrap_err();
+        assert!(e.starts_with("d1, pergunta 2: o trecho não está"), "{e}");
+
+        let mut sem_ler = t.clone();
+        sem_ler.celulas[0][1] = Celula::NaoConsta;
+        assert!(sem_ler
+            .conferir(&por_arquivo)
+            .unwrap_err()
+            .contains("falta ler"));
+
+        t.celulas[0].pop();
+        assert!(t.conferir(&por_arquivo).unwrap_err().contains("a menos"));
     }
 
     #[test]
@@ -439,6 +550,7 @@ mod testes {
                 "fora do documento",
             ),
             (resposta(1, "sim", 1, "prazo"), "curto demais"),
+            (resposta(1, "sim", 1, "é          de"), "curto demais"),
             (resposta(1, " ", 1, "prazo é de 150 dias"), "mande resposta"),
             (
                 resposta(3, "sim", 1, "prazo é de 150 dias"),

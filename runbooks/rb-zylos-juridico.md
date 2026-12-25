@@ -97,7 +97,9 @@ ficam:
 O que o programa garante, sem depender do modelo:
 
 - resposta só entra se o trecho existe na página citada, sem diferença de acento, caixa e espaços;
-- todo número da resposta tem de estar no trecho, escrito igual;
+- todo número da resposta tem de estar no trecho, escrito igual, e o trecho não pode cortar um número
+  no meio ("500,00" não vale onde está escrito "1.500,00");
+- as células são conferidas de novo cada vez que a página e a planilha são feitas;
 - "não consta" só entra depois que todas as páginas com texto do documento foram entregues ao bot.
 
 O que ele não garante: que o trecho responde mesmo à pergunta. Confira pelo link antes de usar numa
@@ -113,3 +115,5 @@ Quando algo parece errado:
 4. **"As págs. 1, 2 não são de nenhuma peça".** Em geral é o índice dos autos. Se for conteúdo que
    importa, separe essas páginas num PDF à parte.
 5. **"Não achei o pdftotext".** Instale o poppler na máquina do zylos.
+6. **Erro que começa com "d1, pergunta 2: ...".** Alguém escreveu direto no `tabelas/<nome>.json`, e a
+   célula não passa na conferência. Crie outra tabela.

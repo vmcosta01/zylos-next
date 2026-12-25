@@ -144,6 +144,15 @@ async fn resposta_sem_prova_nao_entra_e_as_boas_entram() {
     let s = bot.chamar(json!({"acao": "ver"})).await.unwrap();
     assert!(s.contains("R$ 1.500") && !s.contains("9.900"), "{s}");
     assert_eq!(s.matches("a conferir").count(), 19, "{s}");
+
+    // Mexer direto no arquivo da tabela não põe na página uma resposta sem prova.
+    let estado = bot.arquivo("tabelas/contratos.json");
+    let texto = std::fs::read_to_string(&estado).unwrap();
+    let falso = texto.replace("valor total é de R$ 1.500", "valor total é de R$ 9.900");
+    assert_ne!(falso, texto);
+    std::fs::write(&estado, falso).unwrap();
+    let e = bot.chamar(json!({"acao": "ver"})).await.unwrap_err();
+    assert!(e.contains("d1, pergunta 1"), "{e}");
 }
 
 #[tokio::test]
@@ -153,6 +162,12 @@ async fn arquivo_trocado_e_caminho_de_fora_sao_recusados() {
     std::fs::write(bot.arquivo("contrato-1.pdf"), "outro texto").unwrap();
     let e = bot.chamar(json!({"acao": "ler", "documento": "d1"})).await;
     assert!(e.unwrap_err().contains("mudou"));
+    std::fs::copy(bot.arquivo("contrato-2.pdf"), bot.arquivo("copia.pdf")).unwrap();
+    let mut repetido = json!({"acao": "criar", "arquivos": ["contrato-2.pdf", "copia.pdf"],
+        "perguntas": ["Valor"]});
+    repetido["nome"] = json!("repetida");
+    let e = bot.registro.chamar(FERRAMENTA, repetido, &bot.ctx).await;
+    assert!(e.unwrap_err().to_string().contains("arquivo repetido"));
     let mut fora = json!({"acao": "criar", "arquivos": ["../fora.pdf"], "perguntas": ["Valor"]});
     fora["nome"] = json!("outra");
     assert!(bot
