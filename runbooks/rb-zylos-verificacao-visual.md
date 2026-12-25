@@ -124,8 +124,8 @@ O diagrama SVG é conferido ao gravar: texto cortado, caixas sobrepostas, seta q
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| F39.100 | Ajuste automático até a cópia ficar igual ao original: ainda sem código que o registro comprove | — |
-| F39.102 | Relatório do que difere entre original e cópia, por faixa e por estilo; ainda sem comando que o chame | `crates/zylos-visual-qa/src/lib.rs` |
+| F39.100 | Depois da cópia de um site, até três ajustes para ficar igual ao original; o ajuste que não melhora é desfeito. `--sem-comparar` desliga | `crates/zylos-rastreador/src/clone_igual.rs` |
+| F39.102 | Relatório do que difere entre original e cópia, por faixa e por estilo, usado pela cópia de sites | `crates/zylos-visual-qa/src/lib.rs` |
 | 25.1g | Maestro: gravação de fluxo, asserções visuais, paralelo, relatório com vídeo; iOS via simctl (por último) | `zylos_ferramentas::mobile::{visual, gravar, relatorio}`: passos `parecido_com` (referência na pasta do fluxo, gravada na 1ª vez, limiar por canal, barra de status fora, `regiao`, `diferenca-N.png` em vermelho) e `ver_na_imagem` (OCR do `zylos-vlm-ocr`, `ZYLOS_VLM_OCR_URL`); gravação pelos toques |
 | 25.1m | Rerun: visualizador de capturas/séries por passo, linha do tempo navegável (20 capturas) | `zylos_agente::capturas` e `Agente::com_capturas` (toda imagem de resultado de ferramenta vira arquivo em `.capturas/<execução>/`, o passo ganha `capturas`; limites de tamanho, tipo e quantidade; só nomes gerados são lidos de volta); `apps/zylos-gateway/src/quadros_api.rs` (`GET /execucoes/:id/quadros`) |
 | D.9 | Tela nova com capturas antes e depois (computador e celular, claro e escuro) | `melhorias`: mudança visual lista as capturas que faltam; testes de unidade em `melhorias.rs` |

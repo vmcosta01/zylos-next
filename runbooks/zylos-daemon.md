@@ -199,3 +199,49 @@ Entrada: terminal como administrador. Comando: `zylos-daemon remover`. Saída es
 | 63.19 | Não encerrar agente com filho trabalhando | `apps/zylos-daemon/src/processo.rs` |
 | 65.1 | Árvore de processos some inteira no Windows e no unix | `crates/zylos-processos/src/arvore.rs` |
 | 65.2 | Orçamento único de processos pesados | `crates/zylos-sandbox/src/pesados.rs` |
+
+## Complemento de 2026-12-25: identidade do processo no supervisor
+
+### Como usar (passo a passo simples)
+
+1. Rode `zylos-daemon estado` para ver o serviço e o supervisor.
+2. Se o supervisor estiver em `Falhou`, corrija a causa da queda do gateway antes de reiniciar o serviço.
+3. Com o terminal como administrador, rode `zylos-daemon parar` e depois `zylos-daemon iniciar`.
+4. Confira de novo com `zylos-daemon estado`.
+
+O encerramento do gateway é feito pelo supervisor, não por você. O supervisor
+só envia sinais a um processo que ele reconhece como zylos, comparando o
+executável com os nomes esperados. Se o PID foi reaproveitado por outro
+programa, o supervisor não envia sinal a ele.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-daemon estado` | Mostra o estado do serviço e do supervisor |
+| `zylos-daemon parar` | Para o serviço |
+| `zylos-daemon iniciar` | Liga o serviço |
+
+| Variável | O que faz |
+|---|---|
+| `ZYLOS_TESTE_DORMIR` | Variável de teste do módulo de processo |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O supervisor não encerra o gateway | O processo não foi reconhecido como zylos | Confira o executável do PID e rode `zylos-daemon estado` |
+| O supervisor não envia sinal a um processo | O PID foi reaproveitado por outro programa | Não force o encerramento; deixe o supervisor vigiar |
+| O gateway não sobe | O binário não foi encontrado | Confira `ZYLOS_GATEWAY_BIN` |
+
+### Limites e riscos
+
+- O código não oferece um comando para pausar ou retomar o processo.
+- O código não oferece um comando para encerrar um processo pelo grupo.
+- O encerramento seguro depende de ler o executável do processo.
+- Se o executável não puder ser lido, o supervisor não envia sinal.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 75.7 | Identidade de processo no supervisor: pid + marca de início + grupo do processo, pausado e retomada antes de encerrar | `apps/zylos-daemon/src/processo.rs` |

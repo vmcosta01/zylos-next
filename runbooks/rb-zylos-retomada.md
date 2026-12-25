@@ -162,3 +162,65 @@ O supervisor espera `GET /api/v1/health` responder e grava `<pasta de dados>/gat
 | 63.22 | Agente andando em círculo: 5 iguais em 8 voltas geram um aviso por episódio | `zylos-agente::circulo` |
 | 75.1 | Nunca comprimir saída de comando que falhou | `zylos-agente/src/saida_comando.rs` |
 | 79.3 | Reação do laço do agente a falha do modelo | `crates/zylos-pensar/src/falhas.rs`, `crates/zylos-agente/src/cerebro.rs` |
+
+## Complemento de 2026-12-25: gravação segura, dono único, resposta atrasada, travado ou ocupado
+
+### Como usar (passo a passo simples)
+
+1. Deixe o gateway rodando. Não mude nada no terminal.
+2. Se uma execução parar sem anotar uma ação externa, só a pessoa destrava.
+3. Para destravar, use o servidor, o terminal, o Telegram, o Discord ou o WhatsApp.
+4. Se uma resposta chegar depois que o pedido já passou, ela é recusada.
+5. Se uma conversa ficar parada com alguém esperando resposta, o detector de conversa parada pode cutucar, com carência e intervalo mínimo.
+6. Se o terminal mostrar "ocupado" ou "ocioso", o estado só muda com 3 confirmações seguidas ou com o teto de 700 ms.
+7. Se uma tarefa já encerrou ou foi cancelada, não mande nada novo para ela.
+8. Se um subagente parar no limite, ele devolve o parcial marcado como não verificado.
+9. Se o servidor fechar no meio de uma execução, ao reabrir o plano de volta sai só do diário.
+10. Se a gravação falhar, confira se a linha cortada virou `truncada`.
+
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli execucao listar` | Lista as execuções |
+| `zylos-cli execucao descrever <ID>` | Mostra os detalhes de uma execução |
+| `zylos-cli status` | Confere o estado do gateway e dos subsistemas |
+
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_EXECUCOES_DB` | Caminho do banco de execuções |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Execução parou sem anotar ação externa | Falha ao gravar a ação no mundo externo | Só a pessoa destrava |
+| Resposta chegou e foi recusada | Pedido já passou; fase ou id do pedido não confere | A resposta é recusada |
+| Conversa parada com alguém esperando | Ninguém postou há tempo suficiente | O detector de conversa parada pode cutucar, com carência e intervalo mínimo |
+| Terminal pisca entre ocupado e ocioso | Estado bruto da cauda muda sem confirmação | O estado só muda com 3 confirmações seguidas ou com o teto de 700 ms |
+| Tarefa encerrada mudou de estado | Entrada chegou depois do encerramento | Execução encerrada não muda mais de estado |
+| Subagente parou no limite | Limite atingido antes de concluir | Devolve o parcial marcado como não verificado |
+| Linha cortada na gravação | Queda no meio da gravação | A linha vira `truncada`; um anexo incerto para |
+
+### Limites e riscos
+
+- A gravação segura grava a pasta também no disco depois da troca do arquivo.
+- Sem conseguir anotar uma ação externa, a execução para e só a pessoa destrava.
+- Cada execução tem um dono, conferido a cada gravação.
+- Ao reabrir, o plano de volta sai só do diário e não repete a mesma recuperação.
+- Resposta a pedido que já passou é recusada, inclusive em botão antigo do Discord e do WhatsApp.
+- O detector de conversa parada usa carência e intervalo mínimo.
+- O estado do terminal só muda com 3 confirmações seguidas ou com o teto de 700 ms.
+- Execução encerrada não muda mais de estado.
+- Subagente que para no limite devolve o parcial marcado como não verificado.
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 72.1 | Gravação que sobrevive a queda de energia | `crates/zylos-egress/src/jsonl.rs` e `crates/zylos-pensar/src/escrita_segura.rs` |
+| 72.2 | Parar se não deu para anotar | `crates/zylos-agente/src/lib.rs` |
+| 72.5 | Um dono por execução + plano de volta | `crates/zylos-agente/src/duravel.rs` |
+| 72.14 | Resposta atrasada não entra | `apps/zylos-gateway/src/execucoes_api.rs`, `canais_nativos.rs` e `canais_api.rs` |
+| 75.5 | Detector de agente travado | `crates/zylos-empresa/src/estagnacao.rs` |
+| 75.6 | "Ocupado" e "ocioso" sem piscar | `crates/zylos-terminais/src/firme.rs` |
+| 75.8 | Fechamento limpo de tarefa | `crates/zylos-agente/src/lib.rs` |

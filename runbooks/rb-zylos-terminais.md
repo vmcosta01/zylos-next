@@ -102,3 +102,44 @@ Agentes de linha de comando de terceiros (Claude Code, Codex ou qualquer program
 | 37.14 | Processos em segundo plano: `testes.rodar` vai para o fundo sozinho depois de `esperar_s`, linhas novas e fim chegam ao modelo a cada volta (Monitor), `processo.ler/parar/listar`, parados no fim da execução; API `/api/v1/fundo` e cartões no chat. Falta: lista de subagentes rodando com espiar/responder | `crates/zylos-ferramentas/src/fundo.rs`, `apps/zylos-gateway/src/fundo_api.rs` e `apps/zylos-cockpit/src/components/processos_fundo.rs` |
 | 58.5 | Limpeza de terminal/tela para todo texto vindo de modelo ou ferramenta (ANSI CSI… | `crates/zylos-egress/src/tela.rs` |
 | 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | `crates/zylos-acp/src/terminal.rs` |
+
+## Complemento de 2026-12-25: terminal que sabe quando o comando acabou
+
+### Como usar (passo a passo simples)
+
+1. Abra o cockpit e vá à aba Subagentes.
+2. No painel "Terminais ao vivo", escolha um terminal aberto.
+3. Envie o comando pela rota `POST /terminais/:id/rodar`.
+4. Aguarde a marca de fim na saída do terminal.
+5. Confira o código de saída e a pasta na marca.
+6. Se a marca não aparecer, rode `zylos-cli doutor` e veja o estado.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli doutor` | Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos |
+
+| Rota | Onde fica | O que faz |
+|---|---|---|
+| `POST /terminais/:id/rodar` | `crates/zylos-terminais/src/comando.rs` | Roda um comando e sabe quando ele acabou, com o código de saída e a pasta. |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O comando não mostra quando acabou. | A marca de fim ainda não apareceu na saída. | Aguarde a marca e confira o código de saída e a pasta. |
+| A marca aparece partida em duas. | O eco do terminal mostra a marca partida em duas. | Só a saída de verdade casa com a marca. |
+| O painel diz que não conseguiu ler. | O daemon não está rodando. | Rode `zylos-cli doutor` e veja o estado. |
+
+### Limites e riscos
+
+- O item é 🟡: o código está pronto, mas ainda sem prova em uso real.
+- Testado com `sh` de verdade. O aceite é PowerShell e cmd no PC.
+- O aceite é PowerShell e cmd no PC.
+- O texto digitado termina com uma linha que imprime a marca, o código de saída e a pasta.
+- Só a saída de verdade casa com a marca, porque o eco mostra a marca partida em duas.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 76.9 | Terminal que sabe quando o comando acabou, em que pasta está e se deu certo | `crates/zylos-terminais/src/comando.rs` |

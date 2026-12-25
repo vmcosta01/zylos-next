@@ -199,3 +199,76 @@ Cada passo diz o que fazer, o comando exato e o que se espera ver.
 | 33.8 | Orçamento diário (US$ 0,30) e níveis de autonomia | `crates/zylos-evolucao/tests/evolucao.rs`, `vetos.rs` |
 | 63.12 | Regra nova só com prova e depois de repetir | `crates/zylos-evolucao/src/regras_com_prova.rs` |
 | 63.13 | Saber se a regra funcionou | `crates/zylos-evolucao/src/regras_com_prova.rs` |
+
+## Complemento de 2026-12-25: laço de aprendizado: agregação, wiki, portão e ideias antigas
+
+### Como usar (passo a passo simples)
+
+1. Rode `zylos-cli evolucao resumo` para ver o que mudou sozinho e o que espera aprovação.
+2. Rode `zylos-cli evolucao propostas` para ver as propostas pendentes.
+3. Aprove ou rejeite com `zylos-cli evolucao aprovar <id>` ou `zylos-cli evolucao rejeitar <id>`.
+4. Se algo ficou estranho, rode `zylos-cli evolucao desfazer --hoje` antes de investigar mais.
+
+O laço de aprendizado junta reflexões em fatias, junta os parciais e resgata as raras e contraditórias.
+A wiki recebe patches incrementais em JSON sobre o texto atual, com alvo exato, e um índice com uma linha por padrão.
+O portão mede a mudança contra o conjunto vazio e só adota o que supera o vazio.
+Antes de desistir, a conversa procura nas análises e lições antigas, tenta mais uma vez e cita a fonte.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli evolucao resumo` | resumo do dia: o que mudou sozinho, o que espera aprovação, gasto |
+| `zylos-cli evolucao propostas` | propostas pendentes primeiro |
+| `zylos-cli evolucao aprovar <id>` | aplica uma proposta pendente |
+| `zylos-cli evolucao rejeitar <id>` | rejeita (fica no histórico; o proponente não repete) |
+| `zylos-cli evolucao desfazer --hoje` | volta atrás tudo que mudou sozinho hoje |
+| `zylos-cli evolucao lacos` | laços de melhoria pausados (retomam sozinhos) |
+
+| Variável | Efeito |
+|---|---|
+| `ZYLOS_PORTAO_VAZIO` | liga o portão contra o conjunto vazio |
+| `ZYLOS_ANTI_SORTE` | `1` liga o portão anti-sorte nos laços de melhoria |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| proposta não aparece | ela foi barrada por veto parecido | `zylos-cli evolucao propostas` mostra; vetos ficam em `~/.zylos/evolucao` |
+| laço pausado | checkpoint gravado | retoma sozinho; `zylos-cli evolucao lacos --descartar <id>` se preferir recomeçar |
+| "orçamento do dia esgotado" | teto de US$ 0,30 batido | esperar o dia virar; mudar teto é ação do piso, sempre pela pessoa |
+| custo da nota de mudança não aparece no teto | a chamada do juiz ainda não entra no teto diário da evolução | anotar o gasto no resumo do dia e conferir no painel |
+| nenhuma tela chama `grafo_de_proveniencia` | o grafo existe, mas ainda não tem tela nem rotina | usar o teste do grafo; a tela ainda não existe |
+
+### Limites e riscos
+
+- Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- A agregação usa 100 reflexões em 10 fatias e uma junção (11 chamadas), com embaralhamento com duplicação e semente fixa.
+- O custo da chamada de nota de mudança ainda não entra no teto diário da evolução.
+- Na wiki, só preservação e alteração dizem algo, porque lá não há marcas nem citações para medir contaminação e consistência.
+- O índice de padrões tem teto de 160 caracteres por linha.
+- O propositor lê no máximo 5 rastros falhos e 3 aprovados, com logs cortados em 15.000 caracteres e segredo mascarado.
+- O propositor precisa ler pelo menos 4 rastros e faz no máximo 16 voltas.
+- A manutenção da wiki abre no máximo 5 páginas e faz uma mudança por dia.
+- O portão mede contra o conjunto vazio: quem não supera o vazio é recusado e nada é adotado.
+- As notas do portão foram escritas junto com a mudança, e não antes dela como o item pedia.
+- O grafo de proveniência guarda os padrões que motivaram a skill, mas nenhuma tela ou rotina chama `grafo_de_proveniencia` ainda.
+- Antes de desistir, a conversa tenta só uma vez e cita a fonte.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.22 | Agregação em scan no laço de evolução: 100 reflexões viram 10 fatias e uma junção (11 chamadas), embaralhamento com duplicação e semente fixa, e a reflexão rara volta na segunda passada. Provado com modelo falso. | `crates/zylos-evolucao/src/agregacao.rs` |
+| 71.23 | Shuffle com duplicação p=2: antes de fatiar as reflexões, duplicar a lista (p=2), embaralhamento com duplicação e semente fixa. Provado com modelo falso. | `crates/zylos-evolucao/src/agregacao.rs` |
+| 71.24 | Controller de batch por plateau: medir a latência num grid pequeno de batch size, para no platô e guarda a curva entre reinícios. Provado com modelo falso. | `crates/zylos-evolucao/src/lote_plateau.rs` |
+| 71.25 | Medir coverage e specificity das mudanças: juiz LLM dá nota de cobertura e especificidade no resumo diário e no painel. O custo dessa chamada ainda não entra no teto diário da evolução. Provado com modelo falso. | `crates/zylos-evolucao/src/nota_mudanca.rs` |
+| 71.26 | Segunda passada para raras e contraditórias: marcar reflexões de baixa frequência e contraditórias; a reflexão rara volta na segunda passada. Provado com modelo falso. | `crates/zylos-evolucao/src/agregacao.rs` |
+| 71.27 | Ler portao.rs e laco.rs antes: as notas foram escritas e revisadas junto com a mudança, e não antes dela como o item pedia. | `docs/f71-notas-do-portao.md` |
+| 71.28 | Patch incremental na wiki: trocar a reescrita do arquivo da wiki por patch em JSON sobre o texto atual, sem reescrever a página inteira. Três tipos de remendo com alvo exato. Provado com modelo falso. | `crates/zylos-evolucao/src/patch_wiki.rs` |
+| 71.29 | Índice de padrões na wiki: criar e manter um índice com uma linha por padrão no `wiki/indice-padroes.md`, um padrão por linha sem repetir. Provado com modelo falso. | `crates/zylos-evolucao/src/indice_padroes.rs` |
+| 71.30 | Proveniência da skill: registrar no SKILL.md os padrões do wiki que motivaram a skill e o grafo lê as arestas de volta. O teste passa, mas nenhuma tela ou rotina chama `grafo_de_proveniencia` ainda. | `crates/zylos-ferramentas/src/skills.rs` |
+| 71.31 | Amostragem estratificada de traces: no Wiki Maintainer, mandar até 5 falhos e 3 aprovados, logs cortados em 15.000 caracteres, segredo mascarado, pelo menos 4 rastros lidos e uma mudança por dia, dentro do teto da evolução. Provado com modelo falso. | `crates/zylos-evolucao/src/amostra_rastros.rs` |
+| 71.32 | Propositor ReAct com leitura sob demanda: dar ao propositor as ferramentas `ler_arquivo` e `terminar`, uma única proposta (criar, patch ou nada), no máximo 16 voltas. Provado com modelo falso. | `crates/zylos-evolucao/src/propositor_leitor.rs` |
+| 71.33 | Portão mede contra o conjunto vazio: usar o score do conjunto sem skills como R_0; quem não supera o vazio é recusado e nada é adotado. Provado com modelo falso. | `crates/zylos-evolucao/src/laco.rs` |
+| 71.34 | Atribuição de prompt copiado: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | `DECISIONS.md` |
+| 71.39 | Métricas de maintained-state no portão: medir preservação exata, churn, contaminação e consistência entre artefatos no replay e no painel. Na wiki só preservação e alteração dizem algo. Provado com modelo falso. | `crates/zylos-evolucao/src/estado_mantido.rs` |
+| 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não conseguiu, procurar nas análises e lições antigas, tentar mais uma vez, só uma, e citar a fonte. | `crates/zylos-empresa/src/antes_de_desistir.rs` |

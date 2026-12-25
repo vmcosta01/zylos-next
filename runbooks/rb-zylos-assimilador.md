@@ -227,3 +227,55 @@ Saída: skill instalada, com a origem (repositório e licença) citada na docume
 | 56.5 | Linha de base congelada antes de reescritas grandes: linha_base + teste real no PC | `crates/zylos-evolucao/src/linha_base.rs` |
 | 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo | `crates/zylos-egress/src/sistema.rs` |
 | 59.9 | Tabela de portes do assimilador: por plugin portado, cada arquivo da origem e o que foi feito com ele | `xtask/src/origem.rs` |
+
+## Complemento de 2026-12-25: licença, diferença e prova no assimilador
+
+Este complemento cobre só três pontos do assimilador: a regra de licença
+antes de copiar, o caminho `diff` e a força da prova. O resto do fluxo
+já está no documento atual.
+
+### Como usar (passo a passo simples)
+
+1. Antes de copiar qualquer trecho, leia o arquivo `LICENSE` do repositório
+   de origem. Se não houver licença clara, pare e não copie.
+Se a licença for MIT, Apache-2.0 ou BSD, pode copiar. Se for GPL ou sem
+licença, não copie: aprenda com a ideia e escreva o código do zero.
+3. Se for copiar, cite a origem no cabeçalho do arquivo: nome do
+   repositório, licença e data.
+4. Para conferir o `diff`, rode os testes do crate:
+`cargo test -p zylos-assimilator`
+5. Para provar o `diff` com modelo de verdade, rode os testes do crate
+com a chave do item ligada. O código não oferece um comando só para
+isso.
+6. Para a prova com a força certa, rode o portão do assimilador com
+modelo, sites e Windows de verdade. O código não oferece um comando
+só para isso.
+
+### Comandos, variáveis e falhas
+
+| O que | Comando |
+|---|---|
+| Testes do crate | `cargo test -p zylos-assimilator` |
+| Testes com o porte WASM | `cargo test -p zylos-assimilator --features wasm` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O `diff` não roda com modelo de verdade | A prova foi feita só com modelo falso | Rode os testes do crate com a chave do item ligada |
+| A prova não cobre renomear ou mover arquivos | A comparação ainda não foi provada com modelo, sites e Windows de verdade | Rode o portão com modelo, sites e Windows de verdade |
+| A licença não está clara | O repositório não declara licença de conteúdo | Não copie; aprenda com a ideia e escreva do zero |
+
+### Limites e riscos
+
+- Os itens 🟡 têm código pronto, mas ainda sem prova em uso real.
+- O `diff` foi provado com modelo falso. Falta a prova com modelo real.
+- O livro de provas ainda não foi provado com sites e Windows de verdade.
+- O artigo 2605.06365 não declara licença de conteúdo.
+- Nenhum trecho de código, prompt ou texto foi copiado.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.12 | Regra de licença antes de copiar: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado | `DECISIONS.md` (ADR-064) |
+| 71.42 | Checar o `diff` do assimilator: `comparar_so_executa_so_os_invalidados` no assimilador, provado com modelo falso | `crates/zylos-assimilator/src/diff.rs` |
+| 75.17 | Prova com a força certa no assimilador: livro de provas com a força exigida e comparação de arquivos que aguenta renomear e mover | `crates/zylos-assimilator/src/diff.rs` |

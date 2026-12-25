@@ -310,3 +310,56 @@ O recibo de saída é gravado antes de cada envio. Se a máquina cair entre o re
 | 65.8 | Relatório publicado sem segredo, nem por hash | `crates/zylos-egress/src/publicar.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.6, 32.9, F39.2, 54.1, 54.4.
+
+## Complemento de 2026-12-25: segredo cortado, pastas protegidas, atalhos, variáveis e programas conferidos
+
+### Como usar (passo a passo simples)
+
+1. Não há comando para ligar estas proteções. Elas já fazem parte do
+zylos quando o gateway está rodando.
+2. Para as pastas protegidas, defina a variável `ZYLOS_PASTAS_PROTEGIDAS`
+com as pastas que você quer proteger. O zylos tira a impressão digital
+dessas pastas antes e depois de cada ação na tela.
+3. Se o resultado mostrar que algo mudou, pare e confira o que mudou antes
+  de continuar.
+4. Para os programas externos, o zylos confere o `git` e o Docker ou Podman
+antes de cada chamada. Se a conferência falhar, o programa não roda.
+5. Se um segredo aparecer cortado em pedaços na tela ou nos canais, ele
+deve sair escondido. Se aparecer em claro, pare e peça ajuda.
+
+### Comandos, variáveis e falhas
+
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_PASTAS_PROTEGIDAS` | Pastas cuja impressão digital é conferida antes e depois de cada ação na tela |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Segredo cortado em pedaços aparece em claro | O segredo chegou partido e não foi escondido | Pare e peça ajuda. |
+| Pasta protegida mudou sem você saber | Uma ação na tela alterou a pasta | Veja o que mudou no resultado e confira antes de seguir. |
+| Leitura recusa um arquivo | O arquivo é um atalho ou o caminho mudou | Confira se o atalho é o esperado e tente de novo. |
+| Programa externo não roda | O caminho ou o sha256 não conferiu | Confira se o `git` ou o Docker ou Podman é o esperado. |
+| Variável perigosa aparece no programa filho | A variável não saiu do ambiente do programa filho | Confira a lista de variáveis que injetam código. |
+
+### Limites e riscos
+
+- O segredo cortado ao meio é escondido no fluxo de eventos e nos canais.
+Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+- A impressão digital das pastas protegidas tem teto de 5.000 arquivos e
+de 200 MB. Pastas maiores podem não ser conferidas por inteiro.
+- A leitura segura recusa atalhos, mas só o último pedaço do caminho é
+protegido. As pastas do meio são conferidas por quem resolve o caminho.
+- Os programas externos são conferidos por caminho e sha256. Na primeira
+chamada, o zylos guarda onde o programa está e o sha256 dele.
+- As variáveis que injetam código saem do ambiente dos programas filhos:
+MCP, ganchos, LSP e programador.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 72.3 | Segredo cortado ao meio também é escondido no fluxo e nos canais | `crates/zylos-egress/src/redator_fluxo.rs` e `apps/zylos-gateway/src/filtro_eventos.rs` |
+| 72.8 | Pastas protegidas com impressão digital antes e depois de cada ação na tela | `crates/zylos-ferramentas/src/pastas_protegidas.rs` |
+| 72.11 | Abrir arquivo sem cair em atalho trocado, com teto e conferência de identidade | `crates/zylos-egress/src/abrir_seguro.rs` |
+| 72.12 | Variáveis perigosas barradas ao iniciar programas filhos | `crates/zylos-egress/src/ambiente_filho.rs` |
+| 72.13 | Programas externos conferidos por caminho e sha256 antes de cada chamada | `crates/zylos-egress/src/programa_fixo.rs` |

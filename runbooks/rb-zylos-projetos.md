@@ -204,3 +204,79 @@ Limite conhecido: uma execução de conversa que volta depois de reiniciar o gat
 | 79.7 | Caixa do que só a pessoa pode fazer, por projeto: guarda o pedido, a origem e o… | `crates/zylos-empresa/src/pendencias.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Complemento de 2026-12-25: ordens permanentes, modelo por papel, recado, resumo da manhã e previsão
+
+### Como usar (passo a passo simples)
+
+**Ordens permanentes**
+
+1. Abra o projeto no cockpit e fale com o coordenador no chat principal.
+2. Peça para ele manter uma ordem, por exemplo quantas conversas ficam abertas ao mesmo tempo.
+3. O coordenador guarda a ordem no projeto e abre a próxima conversa do plano quando uma acaba.
+4. Quando todas acabam, sai um só resumo no fim.
+5. Se o plano tiver pausa ou limite de gasto, o coordenador respeita os dois.
+
+**Modelo por papel**
+
+1. Cada projeto pode ter um modelo para escrever, um para revisar, um para auditar e um para tarefa simples.
+2. Cada papel tem uma lista em ordem de preferência.
+3. Quem escreveu nunca revisa, mesmo sendo o primeiro da lista de quem revisa.
+
+**Recado entre projetos**
+
+1. Peça ao coordenador para mandar um recado a outro projeto seu.
+2. Leia o texto exato no cartão e escolha uma opção para aprovar.
+3. Só o texto aprovado atravessa. Memória e histórico não vão junto.
+4. O projeto de origem guarda o recado até a resposta chegar.
+
+**Resumo da manhã**
+
+1. Defina o horário com a variável `ZYLOS_RESUMO_MANHA=HH:MM`.
+2. O resumo traz a agenda do dia, os e-mails que pedem resposta e o que os bots fizeram à noite.
+3. Se uma fonte estiver fora do ar, o resumo diz isso. Ele não inventa.
+4. Para ver o resumo de agora sem enviar, use a rota `GET /api/v1/resumo-da-manha`.
+
+**Previsão de tempo**
+
+1. A previsão usa execuções parecidas já terminadas.
+2. Se houver poucas parecidas, a previsão diz que não sabe.
+3. Não há comando de terminal para isso. O código não oferece um comando para isso.
+
+### Comandos, variáveis e falhas
+
+| Item | Como aparece | Observação |
+|---|---|---|
+| Ordens permanentes | Ferramenta `projeto.ordens` | Mostra ou muda as ordens permanentes |
+| Plano | Ferramenta `projeto.planejar` | Põe tarefas no plano sem abrir nenhuma |
+| Recado | Ferramenta `projeto.mandar_recado` | Só chega com o seu sim no cartão |
+| Resumo da manhã | Variável `ZYLOS_RESUMO_MANHA=HH:MM` | Liga o envio diário na hora local do servidor |
+| Resumo da manhã | Rota `GET /api/v1/resumo-da-manha` | Devolve o de agora sem enviar |
+| Ordens guardadas | Arquivo `ordens.json` | Fica no projeto |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O resumo da manhã não chegou | A variável `ZYLOS_RESUMO_MANHA` não está definida | Defina `ZYLOS_RESUMO_MANHA=HH:MM` e reinicie o gateway |
+| O resumo da manhã diz que uma fonte está fora do ar | Agenda ou e-mail fora do ar | Confira o servidor `agenda` ou `gmail` do `mcp.toml` |
+| O recado não chegou ao outro projeto | A pessoa ainda não aprovou o texto no cartão | Abra o cartão e escolha uma opção |
+| A previsão diz que não sabe | Poucas execuções parecidas no histórico | Espere mais execuções parecidas terminarem |
+| Uma conversa não abriu a próxima do plano | A ordem de manter uma conversa não está guardada | Peça ao coordenador para manter a ordem |
+
+### Limites e riscos
+
+- O código não oferece um comando de terminal para ordens permanentes, modelo por papel, recado, resumo da manhã ou previsão. O uso é pelo chat do projeto, pelos cartões e pela variável `ZYLOS_RESUMO_MANHA`.
+- As ordens permanentes guardam no máximo 10 conversas abertas ao mesmo tempo.
+- Um recado tem no máximo 2000 caracteres.
+- O resumo da manhã só lê. O texto é montado por código, sem modelo.
+- A previsão só usa execuções parecidas já terminadas. Sem histórico parecido, ela diz que não sabe.
+- Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Isso vale para todos os itens desta seção.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 79.10 | Ordens permanentes do coordenador: quantas conversas manter abertas, abrir a próxima do plano quando uma acaba e um só resumo quando todas acabam, com pausa e limite de gasto | `crates/zylos-empresa/src/ordens.rs` |
+| 79.11 | Modelo por papel em cada projeto: escrever, revisar, auditar e tarefa simples, cada um com lista em ordem de preferência | `crates/zylos-empresa/src/papeis.rs` |
+| 79.13 | Recado entre projetos: envio e recebimento com a aprovação da pessoa, só o texto do cartão atravessa | `crates/zylos-empresa/src/recados.rs` |
+| 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o que os bots fizeram à noite | `apps/zylos-gateway/src/resumo_manha.rs` |
+| 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecidas já terminadas | `crates/zylos-agente/src/previsao.rs` |
