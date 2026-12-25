@@ -69,6 +69,14 @@ fn txt(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
+/// A nota de uma rodada, em %. A que não terminou não foi medida e mostra "—".
+fn nota_da_rodada(r: &Value) -> String {
+    match r["nota"].as_f64() {
+        Some(nota) if r["estado"] == "concluida" => format!("{:.0}%", nota * 100.0),
+        _ => "—".to_string(),
+    }
+}
+
 #[component]
 pub fn PainelAvaliacoes() -> impl IntoView {
     let datasets = RwSignal::new(Vec::<Value>::new());
@@ -241,7 +249,7 @@ pub fn PainelAvaliacoes() -> impl IntoView {
                         <li class="timeline-step">
                             <div class="timeline-row">
                                 <span class="timeline-n">{crate::tf!("lado {}", "side {}", r["lado"].as_u64().unwrap_or(0) + 1)}</span>
-                                <span>{format!("{:.0}%", r["nota"].as_f64().unwrap_or(0.0) * 100.0)}</span>
+                                <span>{nota_da_rodada(&r)}</span>
                                 <code>{txt(&r["caso_id"])}</code>
                                 <span class="muted">{txt(&r["estado"])}</span>
                             </div>
@@ -284,6 +292,13 @@ mod tests {
         assert_eq!((l[0].sujas, l[0].medidas.as_deref()), (0, None));
         assert!((l[1].nota.unwrap() - 90.0).abs() < 1e-9);
         assert!(linhas_do_resumo(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn rodada_que_nao_terminou_fica_sem_nota() {
+        let rodada = |estado: &str| nota_da_rodada(&json!({"estado": estado, "nota": 0.0}));
+        assert_eq!(rodada("concluida"), "0%");
+        assert_eq!(rodada("falhou"), "—");
     }
 
     #[test]
