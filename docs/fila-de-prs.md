@@ -38,6 +38,24 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    master no ramo do PR (nunca rebase nem push forçado), o sim passa para esse commit e o merge
    é refeito. Depois apaga o ramo.
 
+## As regras do documento de conceitos, impostas pelo programa
+
+Num repositório cujo master tem `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`, o PR de um bot (aberto com o
+login do zylos, ou com a linha `Execucao:` que o programa põe nos commits dos bots) só anda se cumprir o que o documento manda. O bot não precisa lembrar: quem confere é o programa.
+
+| O que se exige | Onde é barrado |
+|---|---|
+| Não enviar direto para o ramo principal | `git.enviar` recusa (em qualquer repositório) |
+| Compilar e testar antes de publicar | `git.enviar` e `github.abrir_pr` não executam enquanto a última mudança não tem teste rodado (em qualquer repositório, quando o bot tem `testes.rodar` e há o que testar) |
+| Nenhuma chave nos commits | `git.enviar` recusa e a fila deixa o PR fora (em qualquer repositório). Caminho pessoal, e-mail e id interno barram quando o repositório é público |
+| Bloco "o que o Victor precisa olhar" no corpo | `github.abrir_pr` escreve o bloco; a fila deixa fora o PR sem ele |
+| Registro novo em `docs/trackrecord.d/` | `github.abrir_pr` recusa; a fila deixa o PR fora |
+| Revisão por outro modelo | a fila revisa todo PR de bot, também o que precisa do sim. Se um revisor é o modelo que escreveu (linha `Modelo:` do commit), o PR é bloqueado. Sem `revisao_codigo` configurado, nada entra por regra, e o pedido do sim diz que ninguém revisou |
+| Código novo em Rust | a fila pede o sim e diz o motivo |
+
+O sim dado antes de a pessoa saber que não houve revisão, ou que ela bloqueou, não vale; o que vem
+depois do aviso vale. PRs do Victor e as reversões abertas pela fila não passam por esta tabela.
+
 ## Regras de merge sem perguntar
 
 Ficam em `regras` na configuração. Exemplo "só documentação, até 50 linhas":
@@ -178,7 +196,8 @@ No `config.json` (API compatível com OpenAI, terminando em `/v1`):
 
 ## Revisão de código por dois modelos (F58, F50)
 
-Com `"revisao_codigo"` na configuração, cada PR que entraria por regra passa antes por dois
+Com `"revisao_codigo"` na configuração, cada PR que entraria por regra (e todo PR de bot, onde há o
+documento de conceitos) passa antes por dois
 revisores de modelos diferentes (autor e auditor), às cegas: só o diff, sem a conversa de quem
 escreveu (um teste planta um marcador na conversa e prova que ele não chega ao revisor, 50.9).
 

@@ -952,6 +952,50 @@ impl GitLocal {
         Ok((base, mb, diff))
     }
 
+    /// O arquivo existe no commit? Diferente de [`Self::ler_no_commit`], não confunde "não
+    /// existe" com "não consegui olhar".
+    pub fn existe_no_commit(&self, sha: &str, caminho: &str) -> Result<bool, ErroGit> {
+        let olhar = || self.git(&["ls-tree", "--name-only", sha, "--", caminho]);
+        let saida = olhar().or_else(|_| self.buscar().and_then(|_| olhar()))?;
+        Ok(!saida.trim().is_empty())
+    }
+
+    /// Mensagens dos commits que só o PR tem.
+    pub fn mensagens(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let intervalo = format!("{}..{}", self.base_do_pr(pr)?, pr.sha);
+        self.git(&["log", "--format=%B", &intervalo])
+    }
+
+    /// Chave, caminho pessoal, e-mail ou id interno nos commits do PR (F54.2), já mascarados.
+    pub fn vazamentos(&self, pr: &Pr) -> Result<String, ErroGit> {
+        let base = self.base_do_pr(pr)?;
+        let ramo = &pr.ramo;
+        let veredito = crate::vazamento::verificar_push(
+            &self.repo,
+            &self.remoto,
+            &self.principal,
+            &format!("{ramo} {} {ramo} {base}", pr.sha),
+            crate::vazamento::visibilidade(&self.repo),
+        )
+        .map_err(|saida| ErroGit::Falhou {
+            args: "vazamentos".into(),
+            saida,
+        })?;
+        Ok(if veredito.barra() {
+            veredito.relatorio()
+        } else {
+            String::new()
+        })
+    }
+
+    /// Onde o PR saiu do principal: daí em diante os commits são só dele.
+    fn base_do_pr(&self, pr: &Pr) -> Result<String, ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let base = self.git(&["merge-base", &principal, &pr.sha])?;
+        Ok(base.trim().to_string())
+    }
+
     pub fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);

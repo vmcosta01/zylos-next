@@ -128,6 +128,9 @@ pub struct Estado {
     /// 79.2: `"{sha}:{execucao}"` de execuções que a fila cancelou por prazo e vai repetir uma vez.
     #[serde(default)]
     pub canceladas: BTreeSet<String>,
+    /// Reversões que a própria fila abriu: não trazem registro, para o master voltar logo ao verde.
+    #[serde(default)]
+    pub reversoes: BTreeSet<u64>,
 }
 
 impl Estado {

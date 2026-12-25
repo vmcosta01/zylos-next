@@ -3627,6 +3627,7 @@ impl Agente {
             // ferramenta a veem); a conversa guarda a chamada com a declaração, para o modelo
             // não aprender a omiti-la.
             let declaracoes = self.separar_declaracoes(e, &mut resposta.chamadas);
+            self.segurar_publicacao_sem_teste(e, &resposta.chamadas);
             resposta.chamadas = self
                 .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
                 .await;
@@ -3843,6 +3844,7 @@ impl Agente {
                     dono: Some(e.dono.clone()),
                     armazem: None,
                     declaracao: None,
+                    modelo: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4539,6 +4541,26 @@ impl Agente {
         declaracoes
     }
 
+    /// Publicar sem teste verde volta ao agente como erro, antes de a pessoa ser perguntada.
+    fn segurar_publicacao_sem_teste(&self, e: &mut Execucao, chamadas: &[ChamadaFerramenta]) {
+        if !self.pre_parada.testar {
+            return;
+        }
+        let mut muda_antes = false;
+        for c in chamadas {
+            let recusa = pre_parada::recusa_de_publicar(
+                &c.nome,
+                &e.pre_parada,
+                self.exige_testes(e),
+                muda_antes,
+            );
+            if let Some(motivo) = recusa {
+                e.negadas_risco.insert(c.id.clone(), motivo);
+            }
+            muda_antes |= pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome));
+        }
+    }
+
     /// F40.7: cada chamada declarada arriscada (e ainda não aprovada nesta execução) vai a um
     /// juiz limpo. Negar barra a chamada (volta ao agente com o que corrigir); "pessoa" põe a
     /// opinião do juiz no cartão e a chamada passa a pedir aprovação. O juiz nunca libera.
@@ -5036,6 +5058,7 @@ impl Agente {
             dono: Some(e.dono.clone()),
             armazem,
             declaracao: None,
+            modelo: Some(self.cerebro_da(e).modelo().to_string()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
