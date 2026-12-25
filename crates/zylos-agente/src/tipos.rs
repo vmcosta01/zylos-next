@@ -851,6 +851,9 @@ pub struct Execucao {
     /// F38.10: o tamanho da tarefa já foi conferido nesta execução.
     #[serde(default)]
     pub porte_conferido: bool,
+    /// Regras da tarefa (plano conferido por outro modelo): estado do plano aprovado.
+    #[serde(default, skip_serializing_if = "crate::plano_tarefa::Estado::vazio")]
+    pub plano_tarefa: crate::plano_tarefa::Estado,
     /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_chamada_modelo: Option<DateTime<Utc>>,

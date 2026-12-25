@@ -104,6 +104,10 @@ pub fn delegou_poda(nome: &str, argumentos: &serde_json::Value) -> bool {
     nome == "agente.delegar" && argumentos["perfil"].as_str() == Some(PODA)
 }
 
+/// Falhas do simplificador até o PR poder abrir sem ele, com o pedido do sim da pessoa: um
+/// simplificador quebrado não prende o bot.
+pub const MAX_FALHAS_SIMPLIFICADOR: u32 = 2;
+
 /// Quantas vezes a regra devolve o trabalho ao modelo antes de falhar a execução.
 pub const MAX_AVISOS: u32 = 3;
 
@@ -150,6 +154,15 @@ pub struct Estado {
     /// Já pediu (ou já houve) a delegação ao simplificador nesta execução.
     #[serde(default)]
     pub simplificou: bool,
+    /// O simplificador rodou e nenhum arquivo NOVO foi mexido depois.
+    #[serde(default)]
+    pub simplificado: bool,
+    /// A tarefa pede plano escrito e não há um valendo (posto pelo laço antes de [`decidir`]).
+    #[serde(skip)]
+    pub sem_plano: bool,
+    /// Quantas vezes o simplificador foi chamado e falhou.
+    #[serde(default)]
+    pub simplificador_falhou: u32,
     /// `testes.rodar` que passou para segundo plano (id do processo) e ainda não deu veredito.
     /// Mudança de arquivo depois dele o invalida.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,6 +193,28 @@ impl Estado {
         *self == Estado::default()
     }
 
+    /// Registra um arquivo mexido: um caminho novo invalida a simplificação (a que já foi
+    /// mexido não pede outra passada: corrigir o que o simplificador quebrou não é arquivo novo).
+    pub fn editou(&mut self, caminho: String) {
+        if self.editados.contains(&caminho) {
+            return;
+        }
+        self.simplificado = false;
+        if self.editados.len() < MAX_EDITADOS {
+            self.editados.insert(caminho);
+        }
+    }
+
+    /// O simplificador rodou; `erro`: não terminou.
+    pub fn simplificador_voltou(&mut self, erro: bool) {
+        if erro {
+            self.simplificador_falhou += 1;
+        } else {
+            self.simplificado = true;
+            self.simplificador_falhou = 0;
+        }
+    }
+
     /// Registra uma chamada de ferramenta. `rodou` é falso para a que foi negada, barrada ou
     /// cancelada; `passou_teste` é o `passou` dos dados de `testes.rodar` (sem ele, vale o
     /// `erro` da chamada).
@@ -195,6 +230,9 @@ impl Estado {
             self.mudou = true;
             self.sujo = true;
             self.teste_em_fundo = None;
+        }
+        if RODAM_CODIGO.contains(&ferramenta) && escreve_arquivo && rodou && !erro {
+            self.simplificado = false;
         }
         if ferramenta == TESTES {
             self.teste_em_fundo = None;
@@ -402,8 +440,12 @@ pub fn decidir(
     } else {
         None
     };
+    // Um programa ou um subagente pode ter mudado arquivos sem passar pela recusa de gravar.
+    let falta_plano = estado.mudou && estado.sem_plano;
     let motivo = if falta_mudanca {
         "nenhum arquivo foi alterado nesta execução"
+    } else if falta_plano {
+        "os arquivos mudaram e a tarefa não tem plano escrito"
     } else if let Some(m) = falta_teste {
         m
     } else {
@@ -430,6 +472,8 @@ pub fn decidir(
     estado.avisos += 1;
     let pedido = if falta_mudanca {
         "Faça a mudança pedida, ou diga com clareza por que não a fez."
+    } else if falta_plano {
+        "Escreva com plano.tarefa o que mudou, os arquivos e como provar."
     } else {
         "Rode `testes.rodar` (compila e testa o projeto), corrija o que falhar e só então \
          responda. Se não for possível, diga com clareza o que ficou sem verificar."
@@ -721,6 +765,7 @@ mod tests {
             outra => panic!("{outra:?}"),
         }
         assert!(e.simplificou && e.sujo);
+        assert!(!e.simplificado);
         assert_eq!(e.avisos, 0);
         // Teste vermelho depois da simplificação: volta o aviso dos testes, não a nota.
         e.registrar(TESTES, false, true, false, Some(false));
@@ -805,6 +850,38 @@ mod tests {
         assert!(!ha_folga(&gasto(5, 0.0, None), &limites));
         assert!(!ha_folga(&gasto(0, 50.0, None), &limites));
         assert!(!ha_folga(&gasto(0, 0.0, Some(0.5)), &limites));
+    }
+
+    #[test]
+    fn arquivo_novo_ou_codigo_que_muda_arquivo_pede_outra_simplificacao() {
+        let mut e = Estado::default();
+        e.editou("src/a.rs".into());
+        e.simplificado = true;
+        // Acertar o que o simplificador mexeu não pede outra passada; ler com código também não.
+        e.editou("src/a.rs".into());
+        e.registrar("codigo.executar", false, true, false, None);
+        assert!(e.simplificado);
+        e.registrar("codigo.executar", true, true, false, None);
+        assert!(!e.simplificado);
+        e.simplificado = true;
+        e.editou("src/b.rs".into());
+        assert!(!e.simplificado);
+    }
+
+    #[test]
+    fn mudou_sem_plano_nao_encerra() {
+        let mut e = mudou();
+        e.registrar(TESTES, false, true, false, Some(true));
+        e.sem_plano = true;
+        match decidir(&Config::default(), &mut e, true, false) {
+            Decisao::Continuar(nota) => assert!(nota.contains("plano.tarefa"), "{nota}"),
+            outra => panic!("{outra:?}"),
+        }
+        e.sem_plano = false;
+        assert!(matches!(
+            decidir(&Config::default(), &mut e, true, false),
+            Decisao::Encerrar
+        ));
     }
 
     #[test]

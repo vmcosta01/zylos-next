@@ -2442,6 +2442,13 @@ async fn montar(
     let pasta_projeto = pasta_fixa
         .clone()
         .filter(|_| pasta_real || pasta_da_conversa);
+    // Quem confere o plano da tarefa: o primeiro modelo diferente do cérebro (`juiz` já traz o de
+    // resumo).
+    let conferente = juiz
+        .iter()
+        .chain(&revisor)
+        .find(|c| !zylos_ferramentas::mesmo_modelo(c.modelo(), cerebro.modelo()))
+        .cloned();
     // F40.7: o juiz de risco é uma instância limpa do mesmo cérebro (sem a conversa).
     let cerebro_juiz = cerebro.clone();
     // F41: mods do usuário e do projeto (só os assinados e aprovados; o gerente fica em cache e
@@ -2577,6 +2584,10 @@ async fn montar(
     let resumo = std::env::var("ZYLOS_RESUMO_ANTES").ok();
     if let Some(cfg) = zylos_agente::porte::do_ambiente(resumo.as_deref()) {
         agente = agente.com_porte(cfg);
+    }
+    // Regras da tarefa: plano conferido por outro modelo antes de mexer nos arquivos.
+    if std::env::var("ZYLOS_REGRAS_TAREFA").ok().as_deref() != Some("0") {
+        agente = agente.com_regras_da_tarefa(conferente);
     }
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
