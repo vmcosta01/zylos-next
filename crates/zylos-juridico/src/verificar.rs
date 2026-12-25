@@ -20,7 +20,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::dispositivo::{
-    artigos_colados, maior_paragrafo, mesmo_comeco, parte_citada, rotulo_do_artigo, Parte,
+    artigos_colados, maior_paragrafo, mesmo_texto, parte_citada, rotulo_do_artigo, Parte,
 };
 use crate::extrair::{extrair_citacoes, mencoes_nao_classificadas, primeiros, Citacao, Tipo};
 use crate::normas::{
@@ -258,7 +258,7 @@ impl Acervo {
             .flat_map(|t| artigos_colados(t))
             .filter(|(numero, colado)| {
                 let proprio = variantes_milhar(numero).iter().find_map(|v| mapa.get(v));
-                proprio.is_none_or(|t| !mesmo_comeco(t, colado))
+                proprio.is_none_or(|t| !mesmo_texto(t, colado))
             })
             .map(|(numero, _)| numero)
             .collect();
@@ -1088,7 +1088,7 @@ mod tests {
         let linhas = [
             ("20", "Art. 20. A contribuição do empregado é esta. § 1º Os valores serão reajustados. Art. 21. A alíquota do contribuinte individual é de vinte por cento. § 3º O segurado complementa. Art. 22. A empresa paga."),
             ("21", "Art. 21. A alíquota dos segurados empresários é de vinte por cento."),
-            ("22", "Art. 22.  A empresa paga. § 1º Em dobro."),
+            ("22", "Art. 22.  A empresa paga."),
         ];
         let linhas = linhas
             .into_iter()
@@ -1112,6 +1112,8 @@ mod tests {
             Veredito::ForaDoCorpus { .. }
         ));
         assert!(matches!(de("art. 20, § 1º,"), Veredito::Confirmada { .. }));
+        // Colado com o mesmo texto do próprio registro: não há dúvida.
+        assert!(matches!(de("art. 22"), Veredito::Confirmada { .. }));
         Ok(())
     }
 

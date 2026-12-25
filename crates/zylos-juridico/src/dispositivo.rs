@@ -237,30 +237,36 @@ pub(crate) fn artigos_colados(texto: &str) -> Vec<(String, String)> {
     }
     let proprio = rotulo_do_artigo(&texto);
     let comecos = OUTRO_ARTIGO.iter().flat_map(|r| r.captures_iter(&texto));
-    comecos
+    let comecos: Vec<(String, usize)> = comecos
         .filter(|c| c.name("aspas").is_none())
         .filter_map(|c| {
-            let antes = &texto[..c.get(0)?.start()];
+            let inicio = c.get(0)?.start();
             let numero = c.name("numero")?.as_str().replace(['.', 'º', 'o', '°'], "");
-            let outro = antes.contains(char::is_alphanumeric)
-                && !remete(antes)
-                && Some(&numero) != proprio.as_ref();
-            outro.then(|| (numero, texto[antes.len()..].to_string()))
+            (!remete(&texto[..inicio])).then_some((numero, inicio))
         })
+        .collect();
+    let fins = comecos.iter().skip(1).map(|(_, inicio)| *inicio);
+    comecos
+        .iter()
+        .zip(fins.chain([texto.len()]))
+        .filter(|((numero, inicio), _)| {
+            texto[..*inicio].contains(char::is_alphanumeric) && Some(numero) != proprio.as_ref()
+        })
+        .map(|((numero, inicio), fim)| (numero.clone(), texto[*inicio..fim].to_string()))
         .collect()
 }
 
-/// Se os dois textos do mesmo artigo começam igual, fora a marcação e os espaços.
-pub(crate) fn mesmo_comeco(um: &str, outro: &str) -> bool {
-    let comeco = |t: &str| -> String {
-        let letras = sem_marcacao(t)
-            .chars()
-            .filter(|c| c.is_alphanumeric())
-            .take(80)
-            .collect();
-        letras
+/// Se o artigo colado é igual ao do registro próprio. Depois dele só pode vir um título, como
+/// "Seção II Da Contribuição": um parágrafo a mais já é outra redação.
+pub(crate) fn mesmo_texto(proprio: &str, colado: &str) -> bool {
+    let limpo = |t: &str| {
+        let t = sem_marcacao(t);
+        t.split_whitespace().collect::<Vec<_>>().join(" ")
     };
-    comeco(um) == comeco(outro)
+    let colado = limpo(colado);
+    colado
+        .strip_prefix(&limpo(proprio))
+        .is_some_and(|resto| !ROTULO.as_ref().is_none_or(|r| r.is_match(resto)))
 }
 
 /// O número no rótulo do começo do texto: "Art. 17-O. As pessoas" é o "17-O".
@@ -885,6 +891,24 @@ mod testes {
             "Art. 7º O prazo é de dez dias. Art. 7º O prazo é de vinte dias.",
         ] {
             assert!(numeros(sozinho).is_empty(), "{sozinho}");
+        }
+    }
+
+    #[test]
+    fn colado_igual_ao_proprio() {
+        let proprio = "**Art. 21.** A alíquota é de vinte por cento.";
+        for (colado, igual) in [
+            (
+                "Art. 21.  A alíquota é de vinte por cento. Seção II Da Empresa",
+                true,
+            ),
+            (
+                "Art. 21. A alíquota é de vinte por cento. § 1º É de onze.",
+                false,
+            ),
+            ("Art. 21. A alíquota é de dez por cento.", false),
+        ] {
+            assert_eq!(mesmo_texto(proprio, colado), igual, "{colado}");
         }
     }
 
