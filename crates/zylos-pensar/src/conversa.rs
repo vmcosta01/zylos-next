@@ -416,11 +416,19 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                             .collect(),
                     );
                 }
-                if devolver_raciocinio {
+                if devolver_raciocinio && a.get("reasoning_content").is_none() {
+                    // Só o raciocínio deste provedor e modelo (ou sem origem gravada): o de
+                    // outro modelo, depois de uma troca, não volta (origem do #511).
                     let raciocinio: Vec<&str> = partes
                         .iter()
                         .filter_map(|parte| match parte {
-                            Parte::Raciocinio { texto, .. } => Some(texto.as_str()),
+                            Parte::Raciocinio { texto, origem, .. }
+                                if origem.as_ref().is_none_or(|o| {
+                                    o.provedor == p.provedor.nome && o.modelo == p.modelo
+                                }) =>
+                            {
+                                Some(texto.as_str())
+                            }
                             _ => None,
                         })
                         .collect();
@@ -1081,6 +1089,36 @@ mod tests {
         assert!(!sem_ferramentas.to_string().contains("reasoning_content"));
         let desconhecido = corpo("exemplo.invalid", "m", &ferramentas());
         assert_eq!(desconhecido["max_tokens"], 500_000);
+    }
+
+    /// Junção do lote 75: o raciocínio gravado de outro modelo (troca no meio da conversa)
+    /// não volta pela ficha da DeepSeek.
+    #[test]
+    fn raciocinio_de_outro_modelo_nao_volta_pela_ficha() {
+        let chave = tests_segredo("k");
+        let msgs = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Raciocinio {
+                    texto: "pensei em outro".into(),
+                    assinatura: None,
+                    cifrado: None,
+                    origem: Some(OrigemRaciocinio {
+                        provedor: "outro".into(),
+                        modelo: "outro-modelo".into(),
+                        campo: "reasoning_content".into(),
+                    }),
+                }],
+                chamadas: vec![],
+            },
+        ];
+        let f = ferramentas();
+        let p = Provedor::novo("p", Lingua::OpenaiChat, "https://api.deepseek.com/v1", None);
+        let corpo = corpo_openai(&PedidoConversa {
+            modelo: "deepseek-flash",
+            ..pedido(&p, &chave, &msgs, &f)
+        });
+        assert!(!corpo.to_string().contains("pensei em outro"), "{corpo}");
     }
 
     #[test]
