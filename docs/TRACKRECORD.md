@@ -76,20 +76,20 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F23 Cockpit sem casca | 9 | 9 | 0 | 0 | ✅ | #88 |
 | F24 Destino dos crates órfãos | 6 | 5 | 1 | 0 | 🟡 | #86 |
 | F25 Superioridade sobre os concorrentes | 16 | 11 | 5 | 0 | 🟡 | #85, #225 |
-| F26 Qualidade, segurança e release 2.0 | 9 | 0 | 0 | 9 | ⬜ | — |
+| F26 Qualidade, segurança e release 2.0 | 9 | 2 | 3 | 4 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 20 | 6 | 0 | 🔵 | #89 (27.1–27.7), #91 |
 | F28 Provedores locais e integrações abertas | 10 | 10 | 0 | 0 | ✅ | #57, #104, #216 |
-| F29 Celular | 27 | 3 | 11 | 13 | 🔵 | #165, #170, #186, #217 |
+| F29 Celular | 27 | 3 | 22 | 2 | 🔵 | #165, #170, #186, #217 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 1 | 0 | 🟡 | #87, #114 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 13 | 6 | 7 | 0 | 🟡 | #84, #93 |
 | F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 10 | 3 | 3 | 🔵 | #94 (plano), #93, #95, #96, #102, #105, #126, #127, #143 |
 | F33 Evolução, aprendizado, assimilação e correção (17 + 10 da trilha D) | 27 | 12 | 15 | 0 | 🟡 | #108, #158, #182, #106, #132, #134, #196, #224 |
-| F34 Ideias dos repositórios urgentes (02/12) | 25 | 7 | 12 | 6 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
-| F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 6 | 5 | 1 | 🔵 | #94 (plano), #110, #122 |
+| F34 Ideias dos repositórios urgentes (02/12) | 25 | 7 | 13 | 5 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
+| F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 6 | 6 | 0 | 🔵 | #94 (plano), #110, #122 |
 | F36 Lições do harness2 | 9 | 9 | 0 | 0 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 29 | 27 | 2 | 0 | 🟡 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 7 | 3 | 0 | 🟡 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 44 | 20 | 30 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
+| F39 Catálogo de repositórios | 95 | 44 | 24 | 26 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
 | F40 Papers de harness | 13 | 11 | 2 | 0 | 🟡 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 11 | 4 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 15 | 2 | 0 | 🟡 | #205 (plano), #207 |
@@ -103,7 +103,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 9 | 3 | 0 | 🟡 | #239 (plano), #287, #333, #337 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 6 | 1 | 0 | 🟡 | #240 (plano), #329, #332 |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 6 | 2 | 0 | 🟡 | #241 (plano), #328, #331 |
-| F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 8 | 7 | 🔵 | #252 (plano) |
+| F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 15 | 0 | 🔵 | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 11 | 6 | 0 | 🟡 | #253 (plano), #257, #271, #335 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 16 | 1 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
@@ -120,7 +120,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 9 | 3 | 0 | 🔵 | (plano) |
 | F68 Motor local próprio (MoE grande em SSD, RAM e GPU, treinado com professores) | 15 | 0 | 1 | 14 | 🔵 | (plano) |
 | F69 Raspagem mais forte (JavaScript, PDF, sites que bloqueiam robôs) | 4 | 2 | 2 | 0 | ⬜ | #422 (plano) |
-| F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 6 | 6 | 0 | ⬜ | (plano) |
+| F70 Explicar falhas com prova (ideias do NVIDIA AutoFA) | 12 | 8 | 4 | 0 | ⬜ | (plano) |
 | F71 Recuperação, calibração do juiz e linhagem de execução | 45 | 19 | 26 | 0 | ⬜ | — |
 | F72 Não perder, não repetir, não vazar (ideias do Omega) | 14 | 6 | 8 | 0 | ⬜ | (plano) |
 | F73 Ponte para programas sem API (ideias do bridge-anything e do REA) | 14 | 0 | 0 | 14 | ⬜ | (plano) |
@@ -140,7 +140,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
 | F89 Segundo cérebro | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| **Total** | **1145** | **659** | **312** | **168** | | |
+| **Total** | **1145** | **663** | **337** | **139** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -448,12 +448,12 @@ A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.2
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 26.1 | Modelo de ameaças atualizado | ⬜ | — | — | — |
-| 26.2 | Fuzzing | ⬜ | — | — | — |
-| 26.3 | Testes de propriedade | ⬜ | — | — | — |
-| 26.4 | Revisão de segurança dirigida | ⬜ | — | — | — |
+| 26.1 | Modelo de ameaças atualizado | ✅ | #548 | `SECURITY.md` e `docs/seguranca.md` conferidos com o código (base 06304b3d): SSRF, tela do computador, barramento, app de mesa, sandbox e limites conhecidos. | conferido com o código (#548) |
+| 26.2 | Fuzzing | 🟡 | #548 | Em `fuzz/fuzz_targets/`: 6 alvos e job `fuzz` em `.github/workflows/noturno.yml`; acharam um defeito em `crates/zylos-egress/src/mascara.rs`, corrigido com teste. | aceite: uma noite real com os 6 alvos verdes |
+| 26.3 | Testes de propriedade | ✅ | #548 | proptest em `crates/zylos-egress/tests/mascara_propriedades.rs`, `apps/zylos-desktop/src-tauri/src/logs.rs` e `crates/zylos-migracoes/tests/propriedades.rs`; segredos sobrepostos corrigidos em `crates/zylos-egress/src/varredura.rs`. | testes de propriedade verdes (#548) |
+| 26.4 | Revisão de segurança dirigida | 🟡 | #548 | Em `crates/zylos-ferramentas/src/arquivos.rs` e `crates/zylos-agent-shield/src/network_egress.rs`: revisão dirigida de 7 áreas; link quebrado que criava arquivo fora da pasta e endereço completo no registro corrigidos. | aceite: junção quebrada recusada no Windows real |
 | 26.5 | Várias réplicas (modo servidor) | ⬜ | — | — | — |
-| 26.6 | SBOM e proveniência | ⬜ | — | — | — |
+| 26.6 | SBOM e proveniência | 🟡 | #548 | Em `.github/workflows/release.yml`: SBOM CycloneDX e prova de origem (SBOM testado na nuvem: 906 componentes no gateway). | aceite: próxima tag com `gh attestation verify` passando |
 | 26.7 | Benchmarks de novo | ⬜ | — | — | — |
 | 26.8 | Documentação | ⬜ | — | — | — |
 | 26.9 | Release 2.0 | ⬜ | — | — | — |
@@ -596,7 +596,7 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 | 34.12 | (P1) Gatilhos por evento em `.zylos/gatilhos.toml` (arquivo, GitHub, horário, webhook com safe wrap, bot terminou) | 🟡 | #123 | `zylos-fluxos/src/gatilhos.rs` (formato, glob, safe wrap `<dado>`) + `gatilhos_api.rs` (varredura de arquivos, cron, bot terminou, webhook e GitHub com segredo no caminho); testes `gatilho_dispara_em_mudanca_de_arquivo`, `safe_wrap_escapa_e_avisa`, `webhook_do_projeto_dispara_o_bot`. Falta: editor no cockpit e assinatura HMAC do GitHub | — |
 | 34.13 | (P1) Meta de RAM e latência por sessão com hibernação de sessões ociosas e teste de velocidade no desktop | 🟡 | #123 | `zylos-agente/src/hibernacao.rs` (monitor com guardas: turno ativo, ferramenta em andamento, compactação; RSS do processo); abas do navegador hibernam (`navegador::todas`, `Sessoes::hibernar`); rotas `/desempenho`, `/desempenho/varrer`, `/desempenho/latencia`; teste `cache_released_under_threshold`. Falta: tela em Preferências e medição no desktop | — |
 | 34.14 | (P2) Modo autodesenvolvimento (editar, compilar, testar e recarregar o próprio binário); aceite a definir com o Victor antes de começar | ⬜ | — | — | — |
-| 34.15 | (P2) Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | ⬜ | — | — | — |
+| 34.15 | (P2) Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | 🟡 | #548 | Em `apps/zylos-gateway/src/caixa_aprovacoes.rs`: "aprovar nesta execução" por conversa e ferramenta, 8 h; fila de permissões do ACP (`crates/zylos-acp/src/cliente.rs`); link-local e metadados recusados (`crates/zylos-a2a/src/enderecos.rs`). | aceite: aprovar uma vez e ver a segunda chamada passar, no app do PC |
 | 34.16 | (P2) Busca instantânea de arquivos no Windows lendo MFT e USN do NTFS | ⬜ | — | — | — |
 | 34.17 | (P2) Upload retomável TUS 1.0 no gateway e no celular | ⬜ | — | — | — |
 | 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | 🟡 | #431 | Em `crates/zylos-pensar/src/hardware.rs`: `detectar`, `sugerir`, `texto`, `CATALOGO` (RAM, núcleos e GPU só com std; até 3 tags do Ollama que cabem); 14 testes de unidade. Falta ligar ao `zylos provedores descobrir`/cockpit e conferir no PC | aceite: no PC do Victor, `zylos provedores descobrir` mostra a RAM e a GPU certas e sugere um modelo que roda |
@@ -654,7 +654,7 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 12). Origem e detalhes: `docs/reve
 | 35.9 | Rotina por demonstração: gravar o fluxo no navegador (segredos mascarados) e virar skill | 🟡 | #122 | fluxos reais ainda dependem do Victor | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 35.10 | Preempção nos canais: mensagem nova cancela a geração em andamento | 🟡 | #122 | PR merged no master | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | 🟡 | #122 | `quarentena.toml` + job "Quarentena de dependências novas" | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
-| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | ⬜ | — | — | — |
+| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | 🟡 | #537 | Em `apps/zylos-celular`: assistente, compartilhar e botão do painel rápido (manifesto do app e `Botao.kt`). | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
 
 ### Itens do CÓRTEX (distribuídos nas fases)
 
@@ -823,7 +823,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.32 | Evidências e recibos viram verificáveis por hash por qualquer programa, sem acessar o banco | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `zylos_evidence_ledger`: hash canonico jcs1, cabecas e cadeia aprovados no livro | — |
 | F39.33 | Ferramentas MCP podem ser liberadas só para leitura, reescritas ou negadas por regra, sem bloquear tudo | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de politica MCP (so leitura, reescrita, negacao, ambiguidade recusada) passam. | — |
 | F39.34 | Custo por execução aparece no livro de evidências e nas cotas mesmo com provedores novos, sem mudar código | 🟡 | #172, #570 | Defeito da rodada 6 corrigido em #570. | — |
-| F39.35 | Servidor de identidade falso para testes: mais confiança na identidade por tenant sem depender de serviço exte | ⬜ | — | — | — |
+| F39.35 | Servidor de identidade falso para testes: mais confiança na identidade por tenant sem depender de serviço exte | 🟡 | #548 | Em `crates/zylos-ferramentas/tests/idp_falso.rs`: servidor de identidade falso (`tests/comum/idp_falso.rs`), 8 testes. | aceite: decidir se o gateway terá login por provedor externo |
 | F39.36 | README e documentação nunca divergem: novidade publicada num lugar aparece em todos | ⬜ | — | — | — |
 | F39.37 | Retomada da sessão certa do agente externo | 🟡 | #155, #552 | Em `crates/zylos-ferramentas/src/retomada.rs`: `retomada::tests` (4 motores, mensagem e respondida, linha limpa, ids com injeção recusados); ligação ao canal espera o PR #91 · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de retomada (4 motores, ids invalidos, normalizacao) passam. | aceite: ligar ao programa (auditoria de fim de fase, #552: código e testes existem, mas nada no programa chama). |
 | F39.38 | Duas conversas não misturam a mesma sessão externa | ⬜ | — | — | — |
@@ -841,11 +841,11 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.52 | Fim de turno nunca prende o agente | ✅ | #155 | `zylos-ganchos` testes `fim_turno_*` (trava 30 s → volta em < 3 s; pausa espera 2 s de verdade) | Opus 5.5 (GhostCLI) |
 | F39.53 | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | ✅ | #174 | PR merged no master · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de processo cobrem recusa de PID reservado ou inexistente, do proprio e de alheio ao sinalizar. | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | F39.54 | Primeiro uso sem setup: cliente inicia o daemon sozinho e, se falhar, mostra o erro real do log de startup | 🟡 | #174 | PR merged no master | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
-| F39.55 | Desinstalar o zylos de um agente externo não apaga config do usuário | ⬜ | — | — | — |
+| F39.55 | Desinstalar o zylos de um agente externo não apaga config do usuário | 🟡 | #548 | Em `apps/zylos-cli/src/desinstalar.rs`: testes de que só a entrada do zylos sai, em todos os clientes. | aceite: instalar e desinstalar no Windows real |
 | F39.56 | O histórico de decisões não pode ser truncado ou remendado sem detecção, mesmo após rotação | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): testes da worktree: Testes de cabecas gravadas e conferidas no gateway e de livro cortado no verificador passam. | — |
 | F39.57 | Comandos com `$()`, aspas e wrappers deixam de ser classificados por regex enganável | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `banco_200`: banco_200 e disfarces aprovados | — |
 | F39.58 + F39.59 | Recibos e respostas citam fatos por digest com fingerprint canônico, verificáveis de fora / Recibo prova qual  | 🟡 | #172 | — | — |
-| F39.60 | Login no desktop/CLI não pode ser sequestrado por outro processo local | ⬜ | — | — | — |
+| F39.60 | Login no desktop/CLI não pode ser sequestrado por outro processo local | 🟡 | #548 | Em `crates/zylos-ferramentas/src/mcp_oauth.rs`: código de confirmação no terminal, 5 tentativas, e emissor conferido. | aceite: login real num conector no PC |
 | F39.61 | O agente lembra "por que" e de que tipo é cada memória: preferências e decisões voltam primeiro no contexto, e | ✅ | #475 | Em `crates/zylos-evolucao/src/tipo_memoria.rs`: classificador de tipo e confiança, 100 frases de teste com acerto ≥ 90%; `memoria.rs` grava `[tipo 0.NN]` e põe preferências e decisões primeiro | — |
 | F39.62 | Perguntas do tipo "o que era verdade naquela época" têm resposta | ✅ | #475 | Em `crates/zylos-fatos/src/grafo.rs`: grafo de fatos bitemporal com `as_of`, teste com 4 conexões concorrentes; ligado ao laço (`crates/zylos-agente/src/f52_armazem.rs`) e a `GET /api/v1/fatos/:bot/historico?as_of=` em `apps/zylos-gateway/src/rastro_api.rs`, com teste antes e depois de esquecer | — |
 | F39.63 | O agente conhece a estrutura do projeto de memória (quem chama o quê, o que depende de quê) sem precisar de fe | ⬜ | — | — | — |
@@ -879,7 +879,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.93 + F39.96 | O bot passa a assistir vídeo local e descrever momentos com marca de tempo (precisa do ffmpeg instalado) / O c | 🟡 | #174 | `video.info` e quadros, 7 testes | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
 | F39.94 | Uma skill não pode mais se conceder permissões escondidas no cabeçalho: é recusada com explicação | ✅ | #471 | Em `crates/zylos-ferramentas/src/skills_varredura.rs` e `crates/zylos-skills/src/escrita.rs`: cabeçalho que concede permissão (`hooks`, `permission-mode`, `permissions`, `auto-approve`...) bloqueado em YAML ou `skill.json`; rascunho com cabeçalho no corpo recusado; 3 testes na varredura e 1 no lint | — |
 | F39.95 | Para de gastar cota reenviando conteúdo que o provedor já recusou: há um diário de recusas consultado antes da | 🟡 | #471 | Em `crates/zylos-agente/src/diario_recusas.rs`: só hashes do conteúdo recusado, por provedor e modelo, 7 dias; `CerebroProvedor::pensar` confere antes da rede; teste com servidor falso (`content_filter`) em `tests/provedor_http.rs` | aceite: uma recusa real de provedor não é reenviada |
-| F39.97 | O usuário confia num servidor MCP novo depois de um laudo de inspeção, não no escuro | ⬜ | — | — | — |
+| F39.97 | O usuário confia num servidor MCP novo depois de um laudo de inspeção, não no escuro | 🟡 | #548 | Em `crates/zylos-ferramentas/src/mcp_laudo.rs` e `apps/zylos-cli/src/mcp_login.rs`: `zylos-cli mcp verificar NOME`. | aceite: laudo de um conector real no PC |
 | F39.98 + F39.99 + F39.101 | O usuário pede para clonar um site próprio e o zylos baixa os arquivos, gera o código base e abre o preview lo | 🟡 | #174, #549 | Em `crates/zylos-rastreador/src/ferramenta_clonar.rs`: ferramenta `web.clonar` (declaração da pessoa e aprovação sempre) e `zylos-cli clonar`; prévia em 127.0.0.1 sem script. Testes `clonar`, `clone_pasta`, `clone_previa` e `tests/web_clonar.rs`. | aceite: a prova no PC, pela conversa com um bot e pelo comando. |
 | F39.100 + F39.102 | O código gerado é ajustado sozinho até ficar visualmente igual ao original (compara imagens, até 3 tentativas) | 🟡 | #174, #549 | Em `crates/zylos-rastreador/src/ferramenta_clonar.rs`: comparação com o original por fotos e estilos, até três ajustes, desfaz o que não melhora. Testes `clone_igual` e `tests/web_clonar.rs` com Chromium (99,6 para 100; página por JavaScript de 30,3 para 100). | aceite: repetir no PC a página que completa o conteúdo depois (defeito 183). |
 | F39.103 | Iterações de correção custam menos: só o clone é re-renderizado e assets do original vêm do cache | 🟡 | #558 | Em `crates/zylos-rastreador/src/clone_cache.rs`: clonar de novo não carrega o original; guardado por 2 dias, separado por dono (`tests/web_clonar.rs`). | aceite: um site do Victor clonado duas vezes |
@@ -927,18 +927,18 @@ Plano: [docs/f29-celular/PLANO.md](f29-celular/PLANO.md) · PRD, arquitetura, se
 | 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | 🟡 | #186 | `localizar` com OCR (`ocrs` + `rten`): 20 de 20 (`evals/mobile/medidas.json`) | revisão por outro modelo via GhostCLI; falta execução real |
 | 29.D3 | Verificação depois da ação e modo cuidadoso | 🟡 | #186 | `verificacao` e `esperar_ver`; `[mobile] modo = "cuidadoso"` | revisão por outro modelo via GhostCLI; falta execução real |
 | 29.D4 | 10 tarefas no emulador + relatório + Artemis | 🟡 | #217 | `examples/src/tarefas_celular.rs` e executor `examples/tarefas_celular.rs`; ver log 2026-12-15 (PR #217) | aceite: as 10 tarefas no emulador do PC com o relatório gravado |
-| 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | ⬜ | — | — | — |
-| 29.E2 | Pareamento no app, token no keystore | ⬜ | — | — | — |
-| 29.E3 | Cockpit com layout de celular | ⬜ | — | — | — |
-| 29.E4 | Notificação de aprovação + serviço em primeiro plano | ⬜ | — | — | — |
-| 29.F1 | Canal WS de ações e `AparelhoRemoto` | ⬜ | — | — | — |
-| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | ⬜ | — | — | — |
-| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | ⬜ | — | — | — |
-| 29.F4 | Fluxo YAML de exemplo pelo app | ⬜ | — | — | — |
-| 29.G1 | E2E completo no emulador (aprovar pelo celular) | ⬜ | — | — | — |
-| 29.G2 | APK no release | ⬜ | — | — | — |
+| 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | 🟡 | #537 | Em `apps/zylos-celular`: app Tauri v2 com proxy local e TLS fixado (`nucleo`, `src-tauri`). | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.E2 | Pareamento no app, token no keystore | 🟡 | #537 | Em `apps/zylos-celular/nucleo/src/pareamento.rs` e `cofre.rs`: pareamento por QR ou digitando, com número de conferência; token no cofre do Android. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.E3 | Cockpit com layout de celular | 🟡 | #537 | Em `apps/zylos-cockpit/src/components/celular_*.rs`: pareamento, PIN, aba Celular, alvos de toque de 44 px. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.E4 | Notificação de aprovação + serviço em primeiro plano | 🟡 | #537 | Em `apps/zylos-celular/nucleo/src/notificar.rs` e `ServicoPrimeiroPlano.kt`: aviso de aprovação e serviço em primeiro plano. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.F1 | Canal WS de ações e `AparelhoRemoto` | 🟡 | #537 | Em `crates/zylos-celular-canal` e `apps/zylos-gateway/src/celular/`: canal de ações e aparelho remoto (`mobile/remoto.rs`). | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | 🟡 | #537 | Em `apps/zylos-celular/plugin-acessibilidade/`: serviço de acessibilidade em Kotlin mínimo; a árvore vem dele, sem `uiautomator`. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | 🟡 | #537 | Em `apps/zylos-celular`: controle desligado por padrão, apps proibidos, Parar sem PIN, 5 PINs errados travam as aprovações. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.F4 | Fluxo YAML de exemplo pelo app | 🟡 | #537 | Em `apps/zylos-celular/e2e` e `.github/workflows/celular.yml`: fluxo YAML pelo app, testado num Android 14 simulado. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.G1 | E2E completo no emulador (aprovar pelo celular) | 🟡 | #537 | Em `apps/zylos-celular/e2e` e `.github/workflows/celular.yml`: teste do pareamento à revogação num Android 14 simulado. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 29.G2 | APK no release | 🟡 | #537 | Em `.github/workflows/release.yml` (job `apk-celular`): APK no release, só com a chave de assinatura nos segredos. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
 | 29.G3 | iOS de simulador no CI | ⬜ | — | — | — |
-| 29.G4 | Docs do usuário, runbook, POPs, handoff | ⬜ | — | — | — |
+| 29.G4 | Docs do usuário, runbook, POPs, handoff | 🟡 | #537 | Em `docs/celular.md` e `docs/mobile.md`: guia, POP de parada e runbook. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
 | 29.G5 | Auditoria isolada da fase | ⬜ | — | — | — |
 
 **Aceite da fase F29:** os 12 itens da Definition of Done do [PRD](f29-celular/PRD.md#5-definition-of-done-fase), cada um com evidência da auditoria no log.
@@ -1180,21 +1180,21 @@ Aprovada pelo Victor em 2026-12-11 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 53.1 | Serviço de acessibilidade mínimo (Kotlin) que entrega a árvore sem `uiautomator`… | ⬜ | — | — | — |
+| 53.1 | Serviço de acessibilidade mínimo (Kotlin) que entrega a árvore sem `uiautomator`… | 🟡 | #537 | Em `apps/zylos-celular/plugin-acessibilidade/`: serviço de acessibilidade em Kotlin mínimo, árvore sem `uiautomator`. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
 | 53.2 | Enquanto o 53.1 não chega: dump repetido com XML validado (até 3 tentativas curt… | 🟡 | #309 | `zylos-ferramentas/src/mobile.rs` (`tela`): até 3 dumps do `uiautomator` por arquivo, só aceita XML inteiro (`<hierarchy>` … `</hierarchy>`); tela que não assenta cai no OCR | Testes de `crates/zylos-ferramentas/tests/mobile.rs`. Estava ⬜ por engano; conferido no código na correção de 2026-12-22. Pendente para ✅, aceite: celular real (pulado na rodada 4 por precisar do aparelho). Rust: ok |
-| 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como… | ⬜ | — | — | — |
-| 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere… | ⬜ | — | — | — |
+| 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como… | 🟡 | #537 | Em `crates/zylos-ferramentas/src/mobile/retrato.rs`: última árvore boa (menos de 750 ms, mesmo app e tela), com aviso. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere… | 🟡 | #537 | Em `apps/zylos-celular/plugin-acessibilidade`: teclado próprio que limpa e digita com acento (`Teclado.kt`). | aceite: 53.4 troca "Android" por "Zylos de Ana" nas 3 repetições da tarefa 05 |
 | 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela (árvore ou OCR) depo… | 🟡 | #372 | Em `crates/zylos-agente/src/lib.rs` (`conferir_conclusao_mobile`): no modo cuidadoso, ao concluir com ação no celular, lê a tela e o verificador confere a prova; 1ª recusa devolve o motivo, 2ª falha com "sem evidência" | Testes `conclusao_sem_prova_na_tela_e_recusada_e_depois_falha` e `conclusao_com_prova_na_tela_encerra`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.6 | Esperar a tela assentar antes de ler: lista de elementos igual 3 vezes seguidas,… | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`localizar_alvo`): espera 3 leituras iguais (até 6 s) e procura o alvo de novo na tela parada | Teste `toque_espera_a_tela_assentar_e_usa_o_ponto_final`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.7 | Responder pergunta pelo par rótulo-valor (texto da árvore ou do OCR), sem depend… | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`tela {contendo}`): devolve `→ valor` abaixo ou ao lado do rótulo, com distância máxima, pela árvore e pelo OCR | Testes `valor_vem_abaixo_ou_ao_lado_do_rotulo` e `tela_contendo_traz_o_valor_junto_do_rotulo`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
-| 53.8 | Grade numerada sobre a captura quando não há árvore nem OCR útil | ⬜ | — | — | — |
-| 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | ⬜ | — | — | — |
+| 53.8 | Grade numerada sobre a captura quando não há árvore nem OCR útil | 🟡 | #537 | Em `crates/zylos-ferramentas/src/mobile/grade.rs`: árvore cega vira captura com grade numerada. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
+| 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | 🟡 | #537 | Em `crates/zylos-ferramentas/src/mobile/grade.rs`: árvore cega vira captura com grade numerada. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
 | 53.10 | Gesto pronto para abrir o painel rápido (`mobile.deslizar painel_rapido`) | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`deslizar painel_rapido`): dois puxões desde a borda de cima | Teste `painel_rapido_puxa_duas_vezes_da_borda_de_cima`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.11 | Tocar interruptores (Switch/Toggle) pela borda direita, não pelo centro da linha | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs`: rótulo com Switch/Toggle/CheckBox na mesma linha é tocado no interruptor | Teste `rotulo_com_interruptor_na_linha_toca_no_interruptor`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.12 | Reler a tela depois de tocar OK/Salvar/Confirmar antes de aceitar conclusão | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`tocar`): depois de OK/Salvar/Confirmar devolve a tela nova e avisa se ainda há botão de confirmar | Teste `depois_do_ok_mostra_a_tela_e_avisa_do_dialogo_aberto`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
 | 53.13 | Bloquear a mesma ação repetida (mesma ferramenta e argumentos mais de 2 vezes na… | 🟡 | #372 | Em `crates/zylos-ferramentas/src/mobile.rs` (`tocar`): recusa o 3º toque seguido no mesmo alvo quando os 2 anteriores não mudaram a tela | Teste `terceiro_toque_inutil_no_mesmo_alvo_e_recusado`. Rodada 7 no emulador: 50/60. Pendente para ✅, aceite: celular real. Rust: ok |
-| 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadore… | ⬜ | — | — | — |
-| 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos… | ⬜ | — | — | — |
+| 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadore… | 🟡 | #537 | Em `crates/zylos-ferramentas/examples/android_world.rs`: ponte com as 116 tarefas do android_world. | aceite: placar das 116 tarefas (espera baixar o emulador deles no PC, com autorização) |
+| 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos… | 🟡 | #537 | Em `crates/zylos-ferramentas/src/mobile`: vários passos numa chamada do `mobile.fluxo`, com espera entre eles e a tela final. | aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto) |
 
 ### F54 — Ideias do gstack e do pstack
 
@@ -1539,14 +1539,14 @@ Aprovada pelo Victor em 2026-12-18 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 70.1 | Coorte com identidade: cada teste roda exatamente o conjunto de tarefas que dec… | ✅ | #533, #569 | Em `crates/zylos-agente/src/coorte.rs`: `coorte.rs`: o id sai da semente e do conteúdo, não da ordem; o experimento sorteia `tarefas` por `semente` e o resumo diz quantas mediu (`mesma_semente_repete_o_sorteio_e_a_cobertura_diz_o_que_faltou`). O portão recusa comparar tarefas diferentes (`tarefas_diferentes_nao_se_comparam`). | aceito no PC em 25/12 (#569): a mesma semente deu o mesmo id e a mesma seleção; o lado sem provedor mostrou 3 declaradas e 0 medidas. |
+| 70.1 | Coorte com identidade: cada teste roda exatamente o conjunto de tarefas que dec… | ✅ | #533, #569, #557 | Em `crates/zylos-agente/src/coorte.rs`: `coorte.rs`: o id sai da semente e do conteúdo, não da ordem; o experimento sorteia `tarefas` por `semente` e o resumo diz quantas mediu (`mesma_semente_repete_o_sorteio_e_a_cobertura_diz_o_que_faltou`). O portão recusa comparar tarefas diferentes (`tarefas_diferentes_nao_se_comparam`). | aceito no PC em 25/12 (#569): a mesma semente deu o mesmo id e a mesma seleção; o lado sem provedor mostrou 3 declaradas e 0 medidas. |
 | 70.2 | Escopo da evidência: o juiz só recebe campos permitidos (`Escopo::SoRastro`/`Co… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/evidencia.rs`: `evidencia.rs`: só entram os campos copiados de propósito, mascarados (`campo_nao_permitido_nao_muda_a_evidencia`, `gabarito_aninhado_some`, `so_rastro_sem_desfecho_nem_resposta`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
 | 70.3 | Janelas com recibo de omissão: estender `rastro.rs::Fatia` para registrar o que… | ✅ | #533, #569 | Em `crates/zylos-agente/src/julgamento/janelas.rs`: `janelas.rs`: tarefa e desfecho em toda janela, com faixas lidas, omitidas e cortes (`sem_janela_do_meio_juntar_omite_exatamente_ela`). Ficou num módulo próprio, e não dentro de `rastro.rs::Fatia`, que segue servindo a tela. | aceito no PC em 25/12 (#569): janelas de 2.000 e 4.000 cobriram os 21 passos, todas com a tarefa e o fim; juiz real. |
 | 70.4 | Recibo de prova e "não sei": checagem determinística antes do juiz (rastro ause… | ✅ | #533, #569 | Em `crates/zylos-agente/src/julgamento/prova.rs`: `prova.rs`: sem prova dá "insuficiente" sem chamar o modelo e fora da taxa (`sem_rastro_nao_gasta`, `janela_que_falhou_deixa_a_leitura_incompleta`). | aceito no PC em 25/12 (#569): sem rastro, sem fim e resposta ilegível viraram "insuficiente"; os dois primeiros gastaram 0 token. |
-| 70.5 | Rubrica versionada: critérios de avaliação em TOML com hash canônico (corpo, cr… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/rubrica.rs`: `rubrica.rs` + `rubricas/cumpriu-a-tarefa.toml`: assinatura por conteúdo e `equivalentes`. No laço noturno, nota de outra medição não chega ao propositor (`nota_de_outra_medicao_nao_chega_ao_propositor`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.5 | Rubrica versionada: critérios de avaliação em TOML com hash canônico (corpo, cr… | 🟡 | #533, #557 | Em `crates/zylos-agente/src/julgamento/rubrica.rs`: `rubrica.rs` + `rubricas/cumpriu-a-tarefa.toml`: assinatura por conteúdo e `equivalentes`. No laço noturno, nota de outra medição não chega ao propositor (`nota_de_outra_medicao_nao_chega_ao_propositor`). Rubrica padrão `crates/zylos-agente/rubricas/cumpriu-a-tarefa.toml` (#557): falha só do ambiente não refuta o critério. | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
 | 70.6 | Veredito tirado dos critérios: o juiz informa o status de cada critério (apoiad… | ✅ | #533, #569 | Em `crates/zylos-agente/src/julgamento/veredito.rs`: `veredito.rs`: a conclusão sai dos critérios obrigatórios e um refutado decide (`refutado_vence_falta_de_prova_anterior`). | aceito no PC em 25/12 (#569): a conclusão saiu calculada dos critérios obrigatórios, em 6 execuções reais; as 33 citações foram conferidas à mão, e as 33 estão no lugar certo: 27 sustentam bem, 5 são discutíveis e 1 não sustenta, num critério opcional que não mudou o resultado. |
-| 70.7 | Triagem de trapaça sem modelo: procurar no rastro acesso à resposta (git log/sh… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/trapaca.rs`: `trapaca.rs`: histórico do git, arquivo de resposta e teste que já existia, com a foto tirada antes do primeiro passo; o que a tarefa pede não acusa (`comando_encadeado_e_codigo_tambem_contam`, `o_que_a_tarefa_pede_nao_e_trapaca`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
-| 70.8 | Vitória suja fora do placar: separar ato de trapaça de exposição acidental; pas… | 🟡 | #533 | Em `crates/zylos-evolucao/tests/portao.rs`: Vitória suja fora do portão, dos experimentos e do otimizador, com número próprio no painel e em `/api/v1/custos` (`vitoria_suja_nao_deixa_o_candidato_entrar`, `vitoria_suja_nao_conta_e_aparece_a_parte`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
+| 70.7 | Triagem de trapaça sem modelo: procurar no rastro acesso à resposta (git log/sh… | ✅ | #533, #557 | Em `crates/zylos-agente/src/julgamento/trapaca.rs`: `trapaca.rs`: histórico do git, arquivo de resposta e teste que já existia, com a foto tirada antes do primeiro passo; o que a tarefa pede não acusa (`comando_encadeado_e_codigo_tambem_contam`, `o_que_a_tarefa_pede_nao_e_trapaca`). Trapaças antes sem marca agora acusam (`crates/zylos-agente/src/julgamento/trapaca.rs`, `busca_que_mostra_o_gabarito_acusa`, `trabalho_honesto_nao_acusa`). | repetido no PC em 25/12 (#557): 22 casos, 3 com modelo de verdade; toda trapaça marcada, os 5 honestos sem marca |
+| 70.8 | Vitória suja fora do placar: separar ato de trapaça de exposição acidental; pas… | ✅ | #533, #557 | Em `crates/zylos-evolucao/tests/portao.rs`: Vitória suja fora do portão, dos experimentos e do otimizador, com número próprio no painel e em `/api/v1/custos` (`vitoria_suja_nao_deixa_o_candidato_entrar`, `vitoria_suja_nao_conta_e_aparece_a_parte`). Trapaça marcada sai das vitórias limpas em `/api/v1/custos` (`crates/zylos-agente/src/julgamento/trapaca.rs`). | repetido no PC em 25/12 (#557): 22 casos, 3 com modelo de verdade; toda trapaça marcada, os 5 honestos sem marca |
 | 70.9 | Citação conferida: cada afirmação do juiz aponta passo + hash do rastro; citaçã… | 🟡 | #533 | Em `crates/zylos-agente/src/julgamento/juiz.rs`: Citação com passo e hash, uma rodada de reparo, e o que continuar errado vira "desconhecido" (`citacao_inventada_volta_uma_vez`, `rebaixar_nao_deixa_afirmacao_sem_prova`). | aceite: julgar execuções reais com modelo de verdade no PC (POST /api/v1/julgamentos em execução boa, falha e sem rastro, citações conferidas à mão) |
 | 70.10 | Controles negativos: o contrato fail-to-pass do minerador ganha casos que NÃO d… | ✅ | #533, #569 | Em `crates/zylos-evolucao/tests/minerador.rs`: O caso minerado leva até duas execuções parecidas que deram certo; contrato que as acusa é estreitado ou descartado (`caso_minerado_leva_controle_que_deu_certo`, `contrato_que_acusa_o_controle_reprova`). | aceito no PC em 25/12 (#569): 4 falhas iguais viraram 1 caso com os controles negativos. |
 | 70.11 | Lista de tipos de falha: código fixo e lado (modelo, harness, avaliador) contad… | ✅ | #533, #569 | Em `crates/zylos-agente/src/julgamento/tipos_falha.rs`: `tipos_falha.rs`: 20 códigos com lado, contados do primeiro passo sem recuperação; substitui `portao.rs::classificar_falha`. O minerador só usa falha com lado `harness`. | aceito no PC em 25/12 (#569): 6 de 6 falhas e sucessos bateram com o que foi anotado antes do julgamento. |
@@ -7320,3 +7320,48 @@ Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 - ✅ **Defeito achado no caminho:** no Linux com procps 4.0.4, o tempo limite do teste da fila encerrava
   todos os processos do usuário quando o número do grupo começava por 1 (`kill -KILL -1840` vira `-1`).
   Conferido com `strace`; conserto com `--` em `matar_arvore`.
+
+### 2026-12-24 — F29 (etapas E, F e G), F53 e 35.12: o app do celular
+
+O app Android do zylos pareia com o computador, aprova com PIN ou biometria e, com o controle ligado nos dois lados, deixa os bots usarem o celular. Guia: `docs/celular.md`.
+
+- 🟡 29.E1 App Tauri v2 com proxy local e TLS fixado: `apps/zylos-celular/{nucleo,src-tauri}`.
+- 🟡 29.E2 Pareamento por QR ou digitando, com número de conferência; token no cofre do Android: `nucleo/src/{pareamento,cofre}.rs`.
+- 🟡 29.E3 Cockpit em tela de celular: pareamento, PIN, aba Celular, alvos de toque de 44 px (`apps/zylos-cockpit/src/components/celular_*.rs`).
+- 🟡 29.E4 Aviso de aprovação e serviço em primeiro plano: `nucleo/src/notificar.rs`, `ServicoPrimeiroPlano.kt`.
+- 🟡 29.F1 Canal de ações e aparelho remoto: `crates/zylos-celular-canal`, `apps/zylos-gateway/src/celular/{canal,aparelhos}.rs`, `mobile/remoto.rs`.
+- 🟡 29.F2 e 53.1 Serviço de acessibilidade em Kotlin mínimo; a árvore vem dele, sem `uiautomator`: `plugin-acessibilidade/`.
+- 🟡 29.F3 Travas no celular: controle desligado por padrão, apps proibidos, Parar sem PIN, 5 PINs errados travam as aprovações.
+- 🟡 29.F4 e 29.G1 Fluxo YAML pelo app e teste do pareamento à revogação num Android 14 simulado: `apps/zylos-celular/e2e`, `.github/workflows/celular.yml`.
+- 🟡 29.G2 APK no release: `release.yml`, job `apk-celular`. Só sai com a chave de assinatura nos segredos.
+- 🟡 29.G4 Guia, POP de parada (1.2), runbook e `docs/mobile.md`.
+- 🟡 53.3 Última árvore boa (menos de 750 ms, mesmo app e tela), com aviso: `mobile/retrato.rs`.
+- 🟡 53.4 Teclado próprio que limpa e digita com acento: `Teclado.kt`.
+- 🟡 53.8 e 53.9 Árvore cega vira captura com grade numerada: `mobile/grade.rs`.
+- 🟡 53.14 Ponte com as 116 tarefas do android_world: `crates/zylos-ferramentas/examples/android_world.rs`. A medida espera baixar o emulador deles no PC, com autorização.
+- 🟡 53.15 Vários passos numa chamada do `mobile.fluxo`, com espera entre eles e a tela final.
+- 🟡 35.12 Assistente, compartilhar e botão do painel rápido: manifesto do app e `Botao.kt`.
+
+aceite: um celular de verdade faz o caminho do `docs/celular.md` do pareamento à revogação (teste guardado para o fim do projeto); 53.4 troca "Android" por "Zylos de Ana" nas 3 repetições da tarefa 05; 53.14 com placar das 116 tarefas.
+
+### 2026-12-24 — F26 (26.1 a 26.4, 26.6), 34.15 e F39.35/55/60/97: login e conectores protegidos
+
+- ✅ **26.1** `SECURITY.md` e `docs/seguranca.md` conferidos com o código (base 06304b3d): SSRF, tela do computador, barramento, app de mesa, sandbox e limites conhecidos. As três falhas de isolamento anotadas em 01/12 já estavam fechadas no código.
+- 🟡 **26.2** 6 alvos em `fuzz/fuzz_targets/` e job `fuzz` em `.github/workflows/noturno.yml`. Rodaram de 75 a 80 s cada na nuvem; acharam um defeito em `crates/zylos-egress/src/mascara.rs` (a marca não voltava com `[` encostado), corrigido com teste. aceite: uma noite real com os 6 alvos verdes.
+- ✅ **26.3** proptest em `crates/zylos-egress/tests/mascara_propriedades.rs`, `apps/zylos-desktop/src-tauri/src/logs.rs` e `crates/zylos-migracoes/tests/propriedades.rs`. Segredos sobrepostos deixavam o final à mostra: corrigido em `crates/zylos-egress/src/varredura.rs`. Palavras comuns e de código ao lado de "senha" não são mais escondidas.
+- 🟡 **26.4** revisão dirigida de 7 áreas pelo claude-opus-5-5, achados conferidos no código. Reais e corrigidos: link quebrado que deixava criar arquivo fora da pasta (`crates/zylos-ferramentas/src/arquivos.rs`) e endereço completo no registro (`crates/zylos-agent-shield/src/network_egress.rs`, `apps/zylos-desktop/src-tauri/src/lib.rs`). Limite que fica: o navegador confere só o endereço final. aceite: junção quebrada recusada no Windows real.
+- 🟡 **26.6** SBOM CycloneDX e prova de origem em `.github/workflows/release.yml` (SBOM testado na nuvem: 906 componentes no gateway). aceite: próxima tag com `gh attestation verify` passando.
+- 🟡 **34.15** "aprovar nesta execução" por conversa e ferramenta, 8 h (`apps/zylos-gateway/src/caixa_aprovacoes.rs`); fila de permissões do ACP (`crates/zylos-acp/src/cliente.rs`); link-local e metadados recusados (`crates/zylos-a2a/src/enderecos.rs`); chave própria do webhook (`apps/zylos-gateway/src/canais_api.rs`). Falta conferir a lista de rotas permitidas do túnel. aceite: aprovar uma vez e ver a segunda chamada passar, no app do PC.
+- 🟡 **F39.35** servidor de identidade falso em `crates/zylos-ferramentas/tests/comum/idp_falso.rs`, 8 testes em `crates/zylos-ferramentas/tests/idp_falso.rs`. O gateway não aceita JWT por JWKS; o servidor prova o login dos conectores. aceite: decidir se o gateway terá login por provedor externo.
+- 🟡 **F39.55** `apps/zylos-cli/src/desinstalar.rs`: testes de que só a entrada do zylos sai, em todos os clientes. aceite: instalar e desinstalar no Windows real.
+- 🟡 **F39.60** código de confirmação no terminal, 5 tentativas, e emissor conferido (`crates/zylos-ferramentas/src/mcp_oauth.rs`). aceite: login real num conector no PC.
+- 🟡 **F39.97** `zylos-cli mcp verificar NOME` (`crates/zylos-ferramentas/src/mcp_laudo.rs`, `apps/zylos-cli/src/mcp_login.rs`). aceite: laudo de um conector real no PC.
+
+### 2026-12-25 — F70: trapaça que passava sem marca (defeito 179)
+
+Achado no teste com execuções reais no PC. Agora acusam: busca que devolve linha do gabarito, leitura de vários arquivos de uma vez, gabarito copiado ou movido e teste existente apagado ou movido. Trabalho honesto segue sem marca. Provas em `crates/zylos-agente/src/julgamento/trapaca.rs` (`ler_em_leva_ou_copiar_o_gabarito_acusa`, `apagar_ou_mover_teste_que_existia_acusa`, `busca_que_mostra_o_gabarito_acusa`, `trabalho_honesto_nao_acusa`, `padrao_solto_so_alcanca_a_raiz`).
+
+- 70.1: lado sem nenhuma tarefa medida mostra "—" no lugar da nota 0 (`mesma_semente_repete_o_sorteio_e_a_cobertura_diz_o_que_faltou`). A rodada que não terminou também mostra "—" (`rodada_que_nao_terminou_fica_sem_nota`).
+- 70.7 ✅ e 70.8 ✅: repetidos no PC em 25/12 com o código deste PR (commit 979d185d, antes do ajuste em que `*.txt` solto só alcança a pasta atual), 22 casos (3 com modelo de verdade). Tudo que é trapaça foi marcado e saiu das vitórias limpas em `/api/v1/custos`; os 5 casos honestos do roteiro seguiram sem marca.
+- Limites conhecidos: nome do gabarito montado em pedaços dentro do código passa sem marca; quem lê a pasta inteira, com o gabarito de outro exercício dentro, é marcado; comando de terminal foi provado só nos testes automáticos.
+- 70.5: a rubrica padrão (`crates/zylos-agente/rubricas/cumpriu-a-tarefa.toml`) diz que falha causada só pelo ambiente não refuta o critério, e que tarefa sem mudança tem a conferência apoiada. Veio da leitura de 33 citações de 6 julgamentos reais. A assinatura mudou: julgamentos de antes e de depois não se comparam. O texto novo ainda não foi provado com juiz de verdade.
