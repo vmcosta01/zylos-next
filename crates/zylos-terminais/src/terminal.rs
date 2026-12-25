@@ -75,8 +75,6 @@ pub struct Terminal {
     /// Marca de um comando que passou do prazo e ainda ocupa o shell.
     marca_pendente: Mutex<Option<String>>,
     situacao: Arc<Mutex<Situacao>>,
-    /// Se o cmd avisa a pasta sozinho pelo prompt (ver `integrar`).
-    cmd_avisa_pasta: bool,
 }
 
 /// Conta `ESC[6n` completos, inclusive cortados entre leituras.
@@ -149,9 +147,8 @@ impl Terminal {
         let detector =
             Detector::novo(manifesto.clone()).map_err(|e| format!("manifesto inválido: {e}"))?;
         // Shell conhecido ganha a integração 633; o que já veio em env/args não muda.
-        let mut cmd_avisa_pasta = false;
         if let Some(casca) = crate::comando::Casca::do_programa(&p.programa) {
-            cmd_avisa_pasta = crate::comando::integrar(casca, &mut p.args, &mut p.env);
+            crate::comando::integrar(casca, &mut p.args, &mut p.env);
         }
         let par = native_pty_system()
             .openpty(PtySize {
@@ -286,7 +283,6 @@ impl Terminal {
             terminou,
             rodando: AtomicBool::new(false),
             marca_pendente: Mutex::new(None),
-            cmd_avisa_pasta,
         })
     }
 
@@ -392,7 +388,12 @@ impl Terminal {
             *self.pendente() = None;
         }
         let marca = nova_marca();
-        let texto = crate::comando::montar(casca, comando, &marca, self.cmd_avisa_pasta)
+        let avisa_pasta = self
+            .situacao
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .avisa_pasta;
+        let texto = crate::comando::montar(casca, comando, &marca, avisa_pasta)
             .map_err(|e| format!("montar comando: {e}"))?;
         let inicio = {
             let s = self.saida.lock().unwrap_or_else(|e| e.into_inner());
@@ -423,6 +424,8 @@ impl Terminal {
                             .clone(),
                     };
                     // Cobre sh e cmd, que não avisam código por marca.
+                    // Gravar `pasta` aqui não liga `avisa_pasta`: só a marca do
+                    // prompt (PastaCrua/Cwd) conta como aviso do shell.
                     {
                         let mut st = self.situacao.lock().unwrap_or_else(|e| e.into_inner());
                         st.codigo = Some(fim_cmd.codigo);

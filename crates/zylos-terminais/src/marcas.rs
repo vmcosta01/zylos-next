@@ -15,6 +15,8 @@ pub struct Situacao {
     pub codigo: Option<i32>,
     /// `Some(true)` rodando, `Some(false)` livre, `None` sem aviso ainda.
     pub ocupado: Option<bool>,
+    /// `true` quando o shell avisou a pasta por marca (PastaCrua ou Cwd).
+    pub avisa_pasta: bool,
 }
 
 impl Situacao {
@@ -33,6 +35,7 @@ impl Situacao {
                 if !valor.is_empty() && (chave == "Cwd" || chave == "PastaCrua") =>
             {
                 self.pasta = Some(valor.clone());
+                self.avisa_pasta = true;
             }
             _ => {}
         }
@@ -42,6 +45,26 @@ impl Situacao {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn avisa_pasta_so_com_marca() {
+        let mut s = Situacao::default();
+        assert!(!s.avisa_pasta);
+        s.aplicar(&TipoMarca::InicioComando);
+        s.aplicar(&TipoMarca::FimComando { codigo: Some(0) });
+        assert!(!s.avisa_pasta);
+        s.aplicar(&TipoMarca::Propriedade {
+            chave: "PastaCrua".into(),
+            valor: "C:\\x".into(),
+        });
+        assert!(s.avisa_pasta);
+        let mut s = Situacao::default();
+        s.aplicar(&TipoMarca::Propriedade {
+            chave: "Cwd".into(),
+            valor: "/tmp".into(),
+        });
+        assert!(s.avisa_pasta);
+    }
 
     #[test]
     fn situacao_ocupado_none_nao_vira_false() {
@@ -77,6 +100,7 @@ mod testes {
                 pasta: Some("/tmp".into()),
                 codigo: Some(7),
                 ocupado: Some(false),
+                avisa_pasta: true,
             }
         );
     }

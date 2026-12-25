@@ -56,9 +56,7 @@ fn dividir_marca(marca: &str) -> (String, String) {
 /// Nunca troca variável que quem abriu já pôs em `env` (nome sem diferenciar
 /// maiúsculas). O PowerShell só ganha o script quando todo argumento já
 /// presente é `-NoLogo` ou `-NoProfile`; com `-Command` já presente, não muda.
-/// Devolve `true` quando é o cmd e ele vai avisar a pasta no prompt: aí o marcador de fim
-/// não precisa trazê-la (ver [`montar`]).
-pub fn integrar(casca: Casca, args: &mut Vec<String>, env: &mut Vec<(String, String)>) -> bool {
+pub fn integrar(casca: Casca, args: &mut Vec<String>, env: &mut Vec<(String, String)>) {
     fn tem_env(env: &[(String, String)], nome: &str) -> bool {
         env.iter().any(|(k, _)| k.eq_ignore_ascii_case(nome))
     }
@@ -72,26 +70,22 @@ pub fn integrar(casca: Casca, args: &mut Vec<String>, env: &mut Vec<(String, Str
                 ));
                 env.push(("PS0".into(), r#"\e]633;C\a"#.into()));
             }
-            false
         }
         Casca::Cmd => {
-            let nosso = !tem_env(env, "PROMPT");
-            if nosso {
+            if !tem_env(env, "PROMPT") {
                 env.push(("PROMPT".into(), r#"$e]633;P;PastaCrua=$P$e\$P$G"#.into()));
             }
-            nosso
         }
         Casca::PowerShell => {
             if !args
                 .iter()
                 .all(|a| a.eq_ignore_ascii_case("-NoLogo") || a.eq_ignore_ascii_case("-NoProfile"))
             {
-                return false;
+                return;
             }
             args.push("-NoExit".into());
             args.push("-Command".into());
             args.push(script_powershell().into());
-            false
         }
     }
 }
@@ -114,7 +108,7 @@ pub fn montar(
     casca: Casca,
     comando: &str,
     marca: &str,
-    cmd_avisa_pasta: bool,
+    avisa_pasta: bool,
 ) -> Result<String, String> {
     validar(comando)?;
     if marca.is_empty() || marca.contains(['.', '\r', '\n']) {
@@ -144,9 +138,8 @@ pub fn montar(
             return Err("cmd aceita só uma linha".to_string());
         }
         // `^` some na execução, então só a saída (não o eco) tem a marca inteira.
-        // Sem integração, o prompt não avisa a pasta: o marcador traz [%cd%].
-        Casca::Cmd if !cmd_avisa_pasta => format!("echo ZF1.{a}^{b}.%errorlevel%.[%cd%].FZ"),
-        // Com integração, a pasta vem do aviso do prompt (PastaCrua).
+        // Se o shell já avisou a pasta, o marcador não precisa trazê-la.
+        Casca::Cmd if !avisa_pasta => format!("echo ZF1.{a}^{b}.%errorlevel%.[%cd%].FZ"),
         Casca::Cmd => format!("echo ZF1.{a}^{b}.%errorlevel%.[].FZ"),
     });
     texto.push('\r');
@@ -158,23 +151,55 @@ pub fn montar(
 /// Recebe o texto bruto do terminal. Bash e PowerShell mandam o marcador numa OSC; o cmd, como
 /// texto comum.
 pub fn achar_fim(bruto: &str, marca: &str) -> Option<(String, Fim)> {
-    if let Some((ini, fim)) = achar_osc(bruto, marca).or_else(|| {
-        let ini = bruto.find(&format!("ZF1.{marca}."))?;
+    if let Some((ini, fim)) = achar_osc(bruto, marca) {
+        return Some((saida_do_comando(&bruto[..ini], marca), fim));
+    }
+    let bruto = quebras_de_cursor(bruto);
+    if let Some(ini) = bruto.find(&format!("ZF1.{marca}.")) {
         let (_, fim) = achar_texto(&crate::sem_ansi(&bruto[ini..]), marca)?;
-        Some((ini, fim))
-    }) {
-        let antes = &bruto[..ini];
-        // Do prompt seguinte ao comando até o marcador só há o eco do nosso script.
-        let corte = antes
-            .rfind("\x1b]633;D")
-            .or_else(|| antes.rfind("\x1b]633;P;PastaCrua="))
-            .unwrap_or(ini);
-        return Some((sem_eco(&crate::sem_ansi(&antes[..corte]), marca), fim));
+        return Some((saida_do_comando(&bruto[..ini], marca), fim));
     }
     // Terminal estreito: o marcador do cmd veio partido no bruto.
-    let limpo = crate::sem_ansi(bruto);
+    let limpo = crate::sem_ansi(&bruto);
     let (ini, fim) = achar_texto(&limpo, marca)?;
     Some((sem_eco(&limpo[..ini], marca), fim))
+}
+
+/// O que veio antes do marcador, limpo e sem o que há do prompt seguinte ao comando em
+/// diante: dali até o marcador só existe o eco do nosso script.
+fn saida_do_comando(antes: &str, marca: &str) -> String {
+    let corte = antes
+        .rfind("\x1b]633;D")
+        .or_else(|| antes.rfind("\x1b]633;P;PastaCrua="))
+        .unwrap_or(antes.len());
+    sem_eco(&crate::sem_ansi(&antes[..corte]), marca)
+}
+
+/// Troca por `\n` o salto do cursor para a coluna 1 (`ESC[5;1H` ou `ESC[5H`): o Windows muda
+/// de linha assim, e a última linha da saída grudaria na do eco. Só para o cmd: o PowerShell
+/// redesenha com `ESC[1;1H` a cada tecla.
+fn quebras_de_cursor(bruto: &str) -> String {
+    let mut partes = bruto.split("\x1b[");
+    let mut saida = partes.next().unwrap_or_default().to_string();
+    for parte in partes {
+        let fim = parte
+            .find(|c: char| !c.is_ascii_digit() && c != ';')
+            .unwrap_or(parte.len());
+        let (numeros, resto) = parte.split_at(fim);
+        match resto.strip_prefix('H') {
+            Some(depois) if !numeros.contains(';') || numeros.ends_with(";1") => {
+                if !saida.is_empty() && !saida.ends_with('\n') {
+                    saida.push('\n');
+                }
+                saida.push_str(depois);
+            }
+            _ => {
+                saida.push_str("\x1b[");
+                saida.push_str(parte);
+            }
+        }
+    }
+    saida
 }
 
 /// Tira as linhas do eco adiantado do script: são as que têm a primeira metade da marca.
@@ -270,6 +295,42 @@ mod testes {
     }
 
     #[test]
+    fn cmd_cursor_move_linha_e_marca_partida() {
+        let bruto = "um\r\ndois\r\ntres\x1b[5;1HMEU>echo ZF1.MA^RCA.%errorlevel%.[%cd%].FZ\r\nZF1.MA\r\nRCA.0.[C:\\x].FZ\r\n";
+        let (saida, fim) = achar_fim(bruto, "MARCA").unwrap();
+        assert_eq!(saida, "um\ndois\ntres\n");
+        assert_eq!(fim.codigo, 0);
+        assert_eq!(fim.pasta.as_deref(), Some("C:\\x"));
+    }
+
+    #[test]
+    fn cmd_cursor_sem_coluna_e_sem_linha_vazia() {
+        let bruto =
+            "um\r\n\x1b[2HMEU>echo ZF1.MA^RCA.%errorlevel%.[%cd%].FZ\r\nZF1.MARCA.0.[C:\\x].FZ\r\n";
+        let (saida, fim) = achar_fim(bruto, "MARCA").unwrap();
+        assert_eq!(saida, "um\n");
+        assert_eq!(fim.pasta.as_deref(), Some("C:\\x"));
+    }
+
+    #[test]
+    fn cmd_uma_linha_so() {
+        let bruto =
+            "um\x1b[2;1HMEU>echo ZF1.MA^RCA.%errorlevel%.[%cd%].FZ\r\nZF1.MARCA.0.[C:\\x].FZ\r\n";
+        let (saida, fim) = achar_fim(bruto, "MARCA").unwrap();
+        assert_eq!(saida, "um\n");
+        assert_eq!(fim.codigo, 0);
+        assert_eq!(fim.pasta.as_deref(), Some("C:\\x"));
+    }
+
+    #[test]
+    fn salto_para_outra_coluna_nao_quebra_linha() {
+        assert_eq!(
+            quebras_de_cursor("a\x1b[5;11Hb\x1b[31mc\x1b[7H"),
+            "a\x1b[5;11Hb\x1b[31mc\n"
+        );
+    }
+
+    #[test]
     fn marcador_com_quebra_no_meio() {
         let texto = "ZF1.MARCA.0.[/tmp].FZ";
         let quebrado = "ZF1.MA\r\nRCA.0.[/tmp].FZ";
@@ -358,7 +419,7 @@ mod testes {
     fn integrar_bash_nao_troca_env_existente() {
         let mut args = Vec::new();
         let mut env = vec![("prompt_command".into(), "echo oi".into())];
-        assert!(!integrar(Casca::Bash, &mut args, &mut env));
+        integrar(Casca::Bash, &mut args, &mut env);
         assert_eq!(env, vec![("prompt_command".into(), "echo oi".into())]);
     }
 
@@ -366,7 +427,7 @@ mod testes {
     fn integrar_bash_sem_env() {
         let mut args = Vec::new();
         let mut env = Vec::new();
-        assert!(!integrar(Casca::Bash, &mut args, &mut env));
+        integrar(Casca::Bash, &mut args, &mut env);
         assert_eq!(
             env,
             vec![
@@ -383,10 +444,10 @@ mod testes {
     fn integrar_cmd_nao_troca_env_existente() {
         let mut args = Vec::new();
         let mut env = vec![("prompt".into(), "$P$G".into())];
-        assert!(!integrar(Casca::Cmd, &mut args, &mut env));
+        integrar(Casca::Cmd, &mut args, &mut env);
         assert_eq!(env, vec![("prompt".into(), "$P$G".into())]);
         let mut env = Vec::new();
-        assert!(integrar(Casca::Cmd, &mut args, &mut env));
+        integrar(Casca::Cmd, &mut args, &mut env);
         assert_eq!(
             env,
             vec![("PROMPT".into(), r#"$e]633;P;PastaCrua=$P$e\$P$G"#.into())]
@@ -397,7 +458,7 @@ mod testes {
     fn integrar_powershell_acrescenta_script() {
         let mut args = vec!["-NoLogo".into(), "-noprofile".into()];
         let mut env = Vec::new();
-        assert!(!integrar(Casca::PowerShell, &mut args, &mut env));
+        integrar(Casca::PowerShell, &mut args, &mut env);
         assert_eq!(args[..2], ["-NoLogo", "-noprofile"]);
         assert_eq!(args[2], "-NoExit");
         assert_eq!(args[3], "-Command");
@@ -417,7 +478,7 @@ mod testes {
     fn integrar_powershell_com_command_nao_muda() {
         let mut args = vec!["-NoLogo".into(), "-Command".into(), "Get-Date".into()];
         let mut env = Vec::new();
-        assert!(!integrar(Casca::PowerShell, &mut args, &mut env));
+        integrar(Casca::PowerShell, &mut args, &mut env);
         assert_eq!(args, vec!["-NoLogo", "-Command", "Get-Date"]);
     }
 
