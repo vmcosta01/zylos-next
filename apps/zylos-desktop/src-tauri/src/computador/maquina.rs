@@ -563,8 +563,7 @@ mod sistema {
     /// Onde o instalador do programa registrou o executável (`App Paths`).
     fn registrado(programa: &str) -> Option<PathBuf> {
         use windows_sys::Win32::System::Registry::{
-            RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ,
-            RRF_RT_REG_SZ,
+            RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
         };
         let chave = largo(std::ffi::OsStr::new(&format!(
             "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{programa}.exe"
@@ -574,13 +573,15 @@ mod sistema {
             .find_map(|raiz| {
                 let mut buf = [0u16; 1024];
                 let mut bytes = (buf.len() * 2) as u32;
+                // Um valor com %VARIÁVEL% chega já expandido, como texto comum. Pedir também
+                // EXPAND_SZ sem NOEXPAND faz a chamada falhar sempre.
                 // SAFETY: a chave termina em zero; o buffer e o tamanho dele vão juntos.
                 let r = unsafe {
                     RegGetValueW(
                         raiz,
                         chave.as_ptr(),
                         std::ptr::null(),
-                        RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                        RRF_RT_REG_SZ,
                         std::ptr::null_mut(),
                         buf.as_mut_ptr().cast(),
                         &mut bytes,

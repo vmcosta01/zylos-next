@@ -6,6 +6,7 @@
 //! mesmo liberados. Nada é sobrescrito nem apagado de vez, e o conteúdo nunca vai para log.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -294,17 +295,21 @@ fn que_existe(alcance: &Alcance, caminho: &str, escrita: bool) -> Result<PathBuf
 /// Um arquivo comum (nunca pasta, dispositivo nem fila) de até `max` bytes.
 fn abrir_comum(p: &Path, max: u64) -> Result<Vec<u8>, Recusa> {
     let falha = |e: std::io::Error| Recusa::falhou(format!("não deu para ler o arquivo: {e}"));
-    let meta = std::fs::metadata(p).map_err(falha)?;
-    if !meta.is_file() {
+    // Um cano (FIFO) travaria já ao abrir.
+    if !p.is_file() {
         return Err(Recusa::invalida("isso não é um arquivo"));
     }
-    if meta.len() > max {
+    // O limite vale para o que foi lido, não para um tamanho medido antes.
+    let mut bytes = Vec::new();
+    std::fs::File::open(p)
+        .and_then(|f| f.take(max + 1).read_to_end(&mut bytes))
+        .map_err(falha)?;
+    if bytes.len() as u64 > max {
         return Err(Recusa::invalida(format!(
-            "o arquivo tem {} bytes; o limite aqui é {max}",
-            meta.len()
+            "o arquivo passa do limite daqui, que é {max} bytes"
         )));
     }
-    std::fs::read(p).map_err(falha)
+    Ok(bytes)
 }
 
 fn recusar_executavel(p: &Path) -> Result<(), Recusa> {
@@ -545,8 +550,10 @@ fn procurar(
     let mut vistos = 0;
     let mut fila = std::collections::VecDeque::from([base.to_path_buf()]);
     let mut completo = true;
+    let mut fechadas = 0;
     'pastas: while let Some(pasta) = fila.pop_front() {
         let Ok(leitura) = std::fs::read_dir(&pasta) else {
+            fechadas += 1;
             continue;
         };
         for e in leitura.filter_map(Result::ok) {
@@ -584,7 +591,15 @@ fn procurar(
     if !completo {
         texto.push_str("\nA busca parou no limite: procure numa pasta mais funda.");
     }
-    resposta(texto, json!({ "achados": achados, "completo": completo }))
+    if fechadas > 0 {
+        texto.push_str(&format!(
+            "\nO sistema não deixou abrir {fechadas} pastas: o arquivo pode estar nelas."
+        ));
+    }
+    resposta(
+        texto,
+        json!({ "achados": achados, "completo": completo && fechadas == 0 }),
+    )
 }
 
 /// Grava num temporário ao lado de `p`; quem chama publica ou apaga.
