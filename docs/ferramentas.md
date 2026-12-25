@@ -33,6 +33,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
+| [`servico`](#servico) | 1 |
 | [`skills`](#skills) | 10 |
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
