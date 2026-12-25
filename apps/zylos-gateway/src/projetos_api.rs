@@ -1422,7 +1422,6 @@ async fn mudar_arquivo(
         }
         if arquivar {
             pode_arquivar(st, t, &abertos)?;
-            t.lembrar_em = None;
         }
         t.arquivada_em = arquivar.then(zylos_empresa::agora);
         let v = conversa_json(st, t, &abertos);

@@ -135,7 +135,8 @@ fn lembretes(loja: &Loja, nome: &str) -> Vec<Item> {
     loja.quadro(nome)
         .tarefas
         .into_iter()
-        .filter(|t| t.situacao == Situacao::Parada && t.lembrar_em.is_some())
+        .filter(|t| t.situacao == Situacao::Parada && t.arquivada_em.is_none())
+        .filter(|t| t.lembrar_em.is_some())
         .map(|t| Item {
             tipo: "lembrete",
             titulo: t.titulo,

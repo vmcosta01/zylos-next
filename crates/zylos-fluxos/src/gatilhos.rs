@@ -649,10 +649,16 @@ pub fn proximo_horario(
         return None;
     };
     let cron = Cron::ler(cron).ok()?;
-    let agora = fuso_do(arq, g)
-        .and_then(|tz| no_fuso(&agora, tz))
-        .unwrap_or(agora);
-    cron.proxima(agora)
+    let Some(tz) = fuso_do(arq, g) else {
+        return cron.proxima(agora);
+    };
+    let proxima = cron.proxima(no_fuso(&agora, tz.clone())?)?;
+    // Se o horário de verão muda até lá, vale a hora do relógio depois da mudança.
+    let depois = no_fuso(&proxima, tz)?;
+    if depois.offset() == proxima.offset() {
+        return Some(proxima);
+    }
+    cron.proxima(agora.with_timezone(depois.offset()))
 }
 
 /// Avalia gatilhos ligados contra um evento e produz disparos com prompts seguros.
@@ -785,6 +791,13 @@ ligado = true
         assert_eq!(
             proximo_horario(&arq, &arq.gatilhos[0], agora),
             espera("2026-12-26T11:00:00Z")
+        );
+        // O horário de verão de Nova York acaba nessa madrugada: 8h passa de 12h para 13h UTC.
+        arq.gatilhos[0].fuso = Some("America/New_York".into());
+        let vespera = DateTime::parse_from_rfc3339("2026-10-31T13:00:00Z").unwrap();
+        assert_eq!(
+            proximo_horario(&arq, &arq.gatilhos[0], vespera),
+            espera("2026-11-01T13:00:00Z")
         );
         arq.gatilhos[0].fuso = None;
         assert_eq!(

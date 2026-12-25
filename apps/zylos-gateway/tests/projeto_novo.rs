@@ -67,7 +67,10 @@ async fn cria_o_projeto_e_instala_a_equipe() {
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/acao-de-cobranca", None).await;
     assert_eq!(v["coordenador"], "gerente-projetos");
     assert_eq!(v["projeto"]["missao"], "Receber o que devem");
-    assert_eq!(v["projeto"]["cargos"][1]["chefe"], "coordenador");
+    let cargos = v["projeto"]["cargos"].as_array().unwrap();
+    assert_eq!(cargos.len(), 2);
+    assert_eq!(cargos[0]["id"], "coordenador");
+    assert_eq!(cargos[1]["chefe"], "coordenador");
 
     let (s, _) = pedir(&app, Method::POST, "/api/v1/projetos", Some(corpo)).await;
     assert_eq!(s, StatusCode::CONFLICT);

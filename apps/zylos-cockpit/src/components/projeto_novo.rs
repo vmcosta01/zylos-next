@@ -73,12 +73,19 @@ pub struct Campos {
     pub fuso: String,
 }
 
-/// O limite de gasto, com vírgula ou ponto; vazio é sem limite.
+/// O limite de gasto, com vírgula ou ponto; vazio é sem limite. Ponto antes de três dígitos, ou
+/// junto de uma vírgula, separa milhar: "1.000" é mil.
 fn ler_valor(texto: &str) -> Result<Option<f64>, String> {
     let texto = texto.trim();
     if texto.is_empty() {
         return Ok(None);
     }
+    let milhar = texto.contains(',') || texto.split('.').skip(1).all(|p| p.len() == 3);
+    let texto = if milhar {
+        texto.replace('.', "")
+    } else {
+        texto.to_string()
+    };
     match texto.replace(',', ".").parse::<f64>() {
         Ok(v) if v.is_finite() && v >= 0.0 => Ok(Some(v)),
         _ => Err(crate::t!(
@@ -340,6 +347,8 @@ mod tests {
         assert_eq!(ler_valor(" "), Ok(None));
         assert_eq!(ler_valor("12,50"), Ok(Some(12.5)));
         assert_eq!(ler_valor("20.5"), Ok(Some(20.5)));
+        assert_eq!(ler_valor("1.000"), Ok(Some(1000.0)));
+        assert_eq!(ler_valor("1.234,50"), Ok(Some(1234.5)));
         for ruim in ["-1", "abc", "inf", "NaN"] {
             assert!(ler_valor(ruim).is_err(), "{ruim}");
         }

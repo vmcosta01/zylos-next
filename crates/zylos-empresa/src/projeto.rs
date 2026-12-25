@@ -181,11 +181,12 @@ pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
     }
 }
 
-/// Conversas paradas cujo lembrete venceu (voltam para a lista).
+/// Conversas paradas cujo lembrete venceu (voltam para a lista). O lembrete da arquivada fica
+/// guardado e só volta a valer se ela for desarquivada.
 pub fn lembretes_vencidos(tarefas: &[Tarefa], agora: DateTime<Utc>) -> Vec<&Tarefa> {
     tarefas
         .iter()
-        .filter(|t| t.situacao == Situacao::Parada)
+        .filter(|t| t.situacao == Situacao::Parada && t.arquivada_em.is_none())
         .filter(|t| {
             t.lembrar_em
                 .as_deref()
@@ -2928,6 +2929,8 @@ mod tests {
         let v = vec![t.clone(), tarefa(Situacao::Fazendo)];
         assert!(lembretes_vencidos(&v, antes).is_empty());
         assert_eq!(lembretes_vencidos(&v, depois).len(), 1);
+        t.arquivada_em = Some("2026-12-01T00:00:00Z".into());
+        assert!(lembretes_vencidos(&[t], depois).is_empty());
     }
 
     #[test]
