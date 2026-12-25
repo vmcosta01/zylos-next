@@ -92,6 +92,7 @@ async fn executar_aprovando(a: &Agente, p: PedidoExecucao) -> Execucao {
             quem: Some("ana".into()),
             resposta: None,
             valor_usd: None,
+            pedido: None,
         };
         a.retomar(&mut e, decisao, CancellationToken::new())
             .await
