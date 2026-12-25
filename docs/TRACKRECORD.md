@@ -89,7 +89,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F36 Lições do harness2 | 9 | 9 | 0 | 0 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 29 | 27 | 2 | 0 | 🟡 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 7 | 3 | 0 | 🟡 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 44 | 24 | 26 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
+| F39 Catálogo de repositórios | 95 | 45 | 23 | 26 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
 | F40 Papers de harness | 13 | 11 | 2 | 0 | 🟡 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 11 | 4 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 15 | 2 | 0 | 🟡 | #205 (plano), #207 |
@@ -140,7 +140,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
 | F89 Segundo cérebro | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| **Total** | **1145** | **664** | **344** | **131** | | |
+| **Total** | **1145** | **665** | **343** | **131** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -832,7 +832,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.42 | No Windows, o histórico sobrevive a queda abrupta do processo | ⬜ | — | — | — |
 | F39.43 | Sessões muito longas abrem rápido e sem estourar RAM | ⬜ | — | — | — |
 | F39.44 | Portão da busca no CI (fixtures, MRR doc, linha de base, limiares) | ✅ | #155 | `cargo test -p zylos-rag --test avaliacao` com `evals/rag/limiares.json` | Opus 5.5 (GhostCLI) |
-| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2 | 🟡 | #475, #495, #526, #570 | Em `crates/zylos-medicao`: `zylos-medicao sessao` (tokens e custo a partir do `usage`) e `zylos-medicao portao julgar` (baseline da mesma máquina, MAD/IQR, regressão acima de 5% reprova); testes do crate; o exemplo 23 grava a entrada do medidor e o noturno roda `zylos-medicao sessao` depois dos exemplos (`.github/workflows/noturno.yml`, `examples/23_harness_minimo.rs`). Defeito da rodada 6 corrigido em #570. | aceite: rodada real de sessão completa no noturno (39.45; a 39.46 já tem o portão testado) |
+| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2 | ✅ | #475, #495, #526, #570, #572 | Em `crates/zylos-medicao`: `zylos-medicao sessao` (tokens e custo a partir do `usage`) e `zylos-medicao portao julgar` (baseline da mesma máquina, MAD/IQR, regressão acima de 5% reprova); testes do crate; o exemplo 23 grava a entrada do medidor e o noturno roda `zylos-medicao sessao` depois dos exemplos (`.github/workflows/noturno.yml`, `examples/23_harness_minimo.rs`). Defeito da rodada 6 corrigido em #570. Rodada real no noturno 51710972822 (25/12, claude-sonnet-5-5): zylos completo 8/8, média de 14454 tokens de entrada, US$ 2,00; harness mínimo 5/8, 4358 tokens, US$ 0,77. | medido no noturno de 25/12 (#572) |
 | F39.47 | "Onde isso é definido e o que quebra se eu mudar" em uma chamada, sem depender de LSP ativo | ⬜ | — | — | — |
 | F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | ✅ | #172, #508 | aceite no PC 2026-12-23 (#508): sem assinatura ou com a chave errada, aprovação recusada; com a certa, a tarefa seguiu. | — |
 | F39.49 | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar  | ✅ | #172 | — · aceite no PC 2026-12-18 (#438): teste `zylos_approval` (filtro `relogio`): relogio recuado nao ressuscita aprovacao vencida | — |
@@ -7387,3 +7387,18 @@ A comparação com modelo real (80.8) fechou sem piora pelas regras escritas ant
 - 🟡 80.10: `arquivos.ler` entrega png, jpg, gif e webp com o nome do arquivo. Modelo que não enxerga recebe o aviso no lugar da imagem. Os prints do controle do computador seguem o mesmo caminho nos modelos do formato da OpenAI: vão numa mensagem logo depois do resultado (o modelo falso do teste do app precisou saber disso).
 - Achado no caminho: o Landlock limita a porta, mas não o endereço, então o código com rede da F56.12 podia tentar outro endereço na porta do proxy. Uma vigília a cada 15 ms agora derruba quem faz isso; o risco que sobra está em `docs/sandbox-nativo.md`.
 - Escrita: gpt-6-astra, com partes e correções à mão por Claude Opus 5.6. Revisão: pedida ao Opus 5.5, em 12 partes, mas a GhostCLI respondeu com o Opus 5.6, o mesmo modelo que escreveu as partes à mão. Por isso o Fable 5.2 revisou também todo o código fora do isolamento, em 8 partes, além da auditoria do isolamento, em 4, e a correção do CSV. Cada apontamento foi conferido no código e nenhum se confirmou; nessa conferência apareceu um defeito, já corrigido: cancelar a execução durante a espera não parava o serviço pedido com `manter`.
+
+### 2026-12-25 — F39.45: primeira rodada real da medição de sessão no noturno
+
+Noite 51710972822 (25/12), job "Ao vivo (ghostcli claude-sonnet-5-5)", com o noturno já em série (#526). O exemplo 23 rodou 4 tarefas sintéticas (preços, notas, config, log) nos dois braços, 2 vezes cada, e o resumo trouxe "ok medição de sessão (F39.45): tokens e custo reais em medicao/sessao.md".
+
+| braço | acerto | tokens de entrada (média) | voltas (média) | custo US$ (soma, 8 execuções) |
+|---|---|---|---|---|
+| zylos completo | 8/8 | 14454 | 5,8 | 2,00 |
+| harness mínimo | 5/8 | 4358 | 2,8 | 0,77 |
+
+- O mínimo gasta cerca de um terço dos tokens, mas errou 3 de 8: "preços" nas 2 repetições (parou na 1ª volta, ~900 tokens) e "config" na 2ª. O completo acertou tudo.
+- Rastro: 68 pedidos gravados e refeitos byte a byte, 0 linhas ruins.
+- Custo pelo preço pessimista do noturno (15/75 USD por milhão), não a fatura.
+
+- ✅ F39.45: números reais de tokens e custo em sessão completa, medidos na rodada noturna. Na tabela, a linha "F39.45 + F39.46" vira ✅ (a 39.46 já tinha o portão testado).
