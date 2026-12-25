@@ -29,6 +29,7 @@ mod banca_juridica;
 mod canais;
 mod caso;
 mod citacoes;
+mod clonar;
 mod contexto;
 mod contrato;
 mod decisor;
@@ -211,6 +212,8 @@ enum Commands {
     },
     /// Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
     Crawl(rastrear::ArgsCrawl),
+    /// Copia um site seu, abre a prévia e compara com o original (roda nesta máquina)
+    Clonar(clonar::ArgsClonar),
     /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
     Mobile(mobile::ArgsMobile),
     /// Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
@@ -607,6 +610,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Rag(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
+            | Commands::Clonar(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
@@ -859,6 +863,7 @@ async fn principal() -> Result<()> {
             let token = cli.token.clone().or_else(login::token_guardado);
             mcp::mcp(a, &gateway_url, explicito, token).await?
         }
+        Commands::Clonar(a) => clonar::executar(cli.format == "json", a).await?,
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
         Commands::Rotina { action } => rotina::rotina(action).await?,

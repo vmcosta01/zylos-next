@@ -18,6 +18,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::Digest;
 use tokio::process::Command;
+use tokio_util::sync::CancellationToken;
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
 
@@ -43,7 +44,7 @@ pub struct Conferencia {
 /// a abriu: a próxima mensagem do chat, que é outra execução na mesma pasta, continua vendo
 /// a mesma prévia, e o servidor de dev não para quando a execução acaba (só com
 /// `previa.fechar`, o botão do cockpit ou o limite de 4 h).
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Previa {
     /// Identifica a prévia nas rotas do gateway.
     pub chave: String,
@@ -56,6 +57,9 @@ pub struct Previa {
     pub url: String,
     pub processo: Option<String>,
     pub ultima: Option<Conferencia>,
+    /// O que para o servidor quando ele roda dentro do próprio zylos (sem `processo`).
+    #[serde(skip)]
+    pub parar: Option<CancellationToken>,
 }
 
 static REGISTRO: LazyLock<Mutex<HashMap<String, Previa>>> = LazyLock::new(Default::default);
@@ -79,11 +83,11 @@ pub fn chave(ctx: &Contexto) -> String {
     h.iter().take(12).map(|b| format!("{b:02x}")).collect()
 }
 
-/// O processo da prévia ainda roda?
+/// O servidor da prévia ainda roda?
 fn viva(p: &Previa) -> bool {
     match p.processo.as_deref() {
         Some(id) => crate::fundo::achar(&p.execucao, id).is_some_and(|x| x.rodando()),
-        None => true,
+        None => p.parar.as_ref().is_none_or(|t| !t.is_cancelled()),
     }
 }
 
@@ -131,6 +135,40 @@ pub fn fechar(k: &str) -> bool {
         .and_then(|id| crate::fundo::achar(&p.execucao, id))
     {
         proc.parar();
+    }
+    if let Some(t) = &p.parar {
+        t.cancel();
+    }
+    true
+}
+
+/// Registra a prévia de um servidor que já roda dentro do zylos (o clone de um site), que
+/// `parar` fecha. A nova toma o lugar de outra igual a ela, que é fechada. Se a pasta já tem
+/// a prévia de um servidor de desenvolvimento, não mexe nela e devolve `false`.
+pub fn registrar_servidor(
+    ctx: &Contexto,
+    pasta: &str,
+    url: &str,
+    conferencia: Conferencia,
+    parar: CancellationToken,
+) -> bool {
+    let k = chave(ctx);
+    if pela_chave(&k).is_some_and(|p| p.processo.is_some()) {
+        return false;
+    }
+    let nova = Previa {
+        chave: k.clone(),
+        tenant: ctx.tenant.clone(),
+        execucao: ctx.id_execucao.clone(),
+        pasta: Some(pasta.to_string()),
+        url: url.to_string(),
+        processo: None,
+        ultima: Some(conferencia),
+        parar: Some(parar),
+    };
+    let antiga = registro().insert(k, nova);
+    if let Some(t) = antiga.and_then(|p| p.parar) {
+        t.cancel();
     }
     true
 }
@@ -454,6 +492,7 @@ impl Ferramenta for Abrir {
                     url: url.clone(),
                     processo: Some(p.id.clone()),
                     ultima: Some(conf.clone()),
+                    parar: None,
                 },
             );
         }
@@ -687,6 +726,7 @@ mod tests {
                 url,
                 processo: None,
                 ultima: None,
+                parar: None,
             },
         );
         // A próxima mensagem do chat é outra execução na mesma pasta: vê a mesma prévia.
@@ -708,6 +748,35 @@ mod tests {
         assert!(do_tenant(None).iter().any(|p| p.chave == k));
         assert!(fechar(&k));
         assert!(de(&ctx).is_none());
+    }
+
+    #[test]
+    fn servidor_do_proprio_zylos_troca_e_fecha() {
+        let ctx = Contexto {
+            id_execucao: "previa-teste-servidor".into(),
+            ..Default::default()
+        };
+        let conferencia = Conferencia {
+            quando: Utc::now(),
+            status: Some(200),
+            erros: Vec::new(),
+            ok: true,
+        };
+        let (um, dois) = (CancellationToken::new(), CancellationToken::new());
+        let registrar = |url: &str, t: &CancellationToken| {
+            registrar_servidor(&ctx, "clone/x", url, conferencia.clone(), t.clone())
+        };
+        assert!(registrar("http://127.0.0.1:1/", &um));
+        assert!(registrar("http://127.0.0.1:2/", &dois));
+        assert!(um.is_cancelled() && !dois.is_cancelled());
+        assert_eq!(de(&ctx).unwrap().url, "http://127.0.0.1:2/");
+        // O servidor parou sozinho (limite de tempo): a prévia some da lista.
+        dois.cancel();
+        assert!(de(&ctx).is_none());
+        let tres = CancellationToken::new();
+        assert!(registrar("http://127.0.0.1:3/", &tres));
+        assert!(fechar(&chave(&ctx)));
+        assert!(tres.is_cancelled() && de(&ctx).is_none());
     }
 
     #[test]
