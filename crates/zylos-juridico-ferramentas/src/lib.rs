@@ -2,6 +2,7 @@
 //! chamam na conversa (F82.7). A lógica está em `zylos_juridico`; o `zylos` de linha de comando e
 //! os bots usam as mesmas funções daqui.
 
+pub mod calendario_tjes;
 pub mod caso;
 pub mod contas;
 pub mod djen;

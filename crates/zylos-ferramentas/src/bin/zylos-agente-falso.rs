@@ -7,7 +7,7 @@
 //! - Tarefa com "edite", com permissão de escrita: cria `falso.txt` na pasta atual.
 //! - `acp`: vira um agente ACP (stdio) que pede permissão para editar `falso.txt` e para rodar
 //!   `git --version`, faz as duas coisas pelo cliente e responde "Feito pelo ACP.".
-//! - Com `ZYLOS_FALSO_ARGS`, acrescenta os argumentos recebidos (uma linha JSON) nesse arquivo.
+//! - Com `CLAUDE_FALSO_ARGS`, acrescenta os argumentos recebidos (uma linha JSON) nesse arquivo.
 
 #![forbid(unsafe_code)]
 
@@ -15,7 +15,7 @@ use serde_json::json;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Ok(p) = std::env::var("ZYLOS_FALSO_ARGS") {
+    if let Ok(p) = std::env::var("CLAUDE_FALSO_ARGS") {
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)

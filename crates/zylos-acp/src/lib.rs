@@ -90,31 +90,82 @@ pub fn texto_dos_blocos(blocos: &[serde_json::Value]) -> String {
     partes.join("\n\n")
 }
 
-/// Tira do ambiente herdado por um agente externo as variáveis com cara de segredo
-/// (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*SENHA*`, `*CREDENTIAL*`), a não ser as
-/// que começam com um dos prefixos de `manter` (as do próprio agente, ex. `ANTHROPIC_`).
-/// O agente não precisa das chaves do zylos nem das de outros provedores.
-pub fn segredos_a_tirar(nomes: impl Iterator<Item = String>, manter: &[String]) -> Vec<String> {
-    const SINAIS: [&str; 6] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "SENHA", "CREDENTIAL"];
-    nomes
-        .filter(|n| {
-            let m = n.to_ascii_uppercase();
-            SINAIS.iter().any(|s| m.contains(s))
-                && !manter
-                    .iter()
-                    .any(|p| m.starts_with(&p.to_ascii_uppercase()))
-        })
-        .collect()
+/// O que um programa precisa do sistema para rodar no Linux, no macOS e no Windows.
+const AMBIENTE_BASICO: &[&str] = &[
+    // Sistema e pessoa.
+    "PATH",
+    "PATHEXT",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "USERNAME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "SHELL",
+    "COMSPEC",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "OS",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "COMMONPROGRAMFILES",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    // Idioma, hora e tela.
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TERM",
+    "COLORTERM",
+    "NO_COLOR",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    // Rede.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    // Onde ficam as linguagens instaladas.
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "NVM_DIR",
+    "JAVA_HOME",
+    "GOPATH",
+    "GOROOT",
+    // Onde a medição de cobertura grava: sem ela, o arquivo cai na pasta de trabalho do filho.
+    "LLVM_PROFILE_FILE",
+];
+
+/// Um agente externo pode herdar esta variável? Só o básico do sistema e o que começa com um
+/// dos `manter` (as do próprio agente, ex. `ANTHROPIC_`). É uma lista do que passa, e não do
+/// que não passa: uma chave com um nome que ninguém previu fica de fora (defeito 99).
+pub fn pode_herdar(nome: &str, manter: &[String]) -> bool {
+    let m = nome.to_ascii_uppercase();
+    AMBIENTE_BASICO.contains(&m.as_str())
+        || m.starts_with("LC_")
+        || m.starts_with("XDG_")
+        || manter
+            .iter()
+            .any(|p| !p.is_empty() && m.starts_with(&p.to_ascii_uppercase()))
 }
 
-/// Aplica [`segredos_a_tirar`] num comando, com o ambiente deste processo.
+/// Deixa no comando só o que [`pode_herdar`] do ambiente deste processo. Apaga também o que já
+/// foi posto com `env`: chame antes de pôr as variáveis do próprio comando.
 pub fn limpar_ambiente(c: &mut tokio::process::Command, manter: &[String]) {
-    for n in segredos_a_tirar(
-        std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()),
-        manter,
-    ) {
-        c.env_remove(n);
-    }
+    c.env_clear();
+    c.envs(std::env::vars_os().filter(|(n, _)| n.to_str().is_some_and(|n| pode_herdar(n, manter))));
 }
 
 #[cfg(test)]
@@ -122,27 +173,42 @@ mod testes_ambiente {
     use super::*;
 
     #[test]
-    fn tira_segredos_alheios_e_mantem_os_do_agente() {
-        let nomes = [
-            "PATH",
+    fn limpar_ambiente_deixa_so_o_basico_no_comando() {
+        let manter = ["agentex_".to_string()];
+        let mut c = tokio::process::Command::new("true");
+        c.env("SERVICO_X_API", "segredo");
+        limpar_ambiente(&mut c, &manter);
+        let nomes: Vec<_> = c
+            .as_std()
+            .get_envs()
+            .map(|(n, _)| n.to_string_lossy().into_owned())
+            .collect();
+        assert!(nomes.iter().all(|n| pode_herdar(n, &manter)), "{nomes:?}");
+        assert!(nomes.iter().any(|n| n.eq_ignore_ascii_case("PATH")));
+    }
+
+    #[test]
+    fn so_passa_o_basico_e_o_do_proprio_agente() {
+        let manter = ["agentex_".to_string(), String::new()];
+        for n in [
+            "Path",
+            "LLVM_PROFILE_FILE",
             "HOME",
-            "ANTHROPIC_API_KEY",
-            "OPENAI_API_KEY",
-            "ZYLOS_TOKEN",
-            "GHOSTCLI_API_KEY",
-            "ZYLOS_FALSO_ARGS",
-            "github_token",
-        ]
-        .map(String::from);
-        let t = segredos_a_tirar(nomes.into_iter(), &["ANTHROPIC_".into()]);
-        assert_eq!(
-            t,
-            [
-                "OPENAI_API_KEY",
-                "ZYLOS_TOKEN",
-                "GHOSTCLI_API_KEY",
-                "github_token"
-            ]
-        );
+            "lc_all",
+            "ProgramFiles(x86)",
+            "AGENTEX_CHAVE",
+        ] {
+            assert!(pode_herdar(n, &manter), "{n}");
+        }
+        for n in [
+            "SERVICO_X_API",
+            "MINHAAPICORRETA",
+            "SERVICO_X_TOKEN",
+            "BANCO_URL",
+            "PATH_DO_SERVICO",
+        ] {
+            assert!(!pode_herdar(n, &manter), "{n}");
+        }
+        assert!(!pode_herdar("AGENTEX_CHAVE", &[]));
     }
 }

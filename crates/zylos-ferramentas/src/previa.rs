@@ -377,6 +377,7 @@ impl Ferramenta for Abrir {
                 .clamp(5, 300),
         );
         let mut c = Command::new(&programa);
+        crate::ambiente_de_projeto(&mut c);
         c.current_dir(&pasta).args(&args);
         let comando = format!("{programa} {}", args.join(" "));
         let p = crate::fundo::iniciar(c, comando.clone(), ctx, Duration::from_secs(4 * 3600))?;

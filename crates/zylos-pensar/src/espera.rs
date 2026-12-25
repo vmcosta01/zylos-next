@@ -1,6 +1,9 @@
 //! Lógica de espera e classificação de recusas de provedores.
 
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike, Utc};
+use chrono::{
+    DateTime, Datelike, Duration as Dias, FixedOffset, Local, NaiveDate, Offset, TimeZone,
+    Timelike, Utc, Weekday,
+};
 use reqwest::header::HeaderMap;
 use std::time::Duration;
 
@@ -414,21 +417,190 @@ fn mes(p: &str) -> Option<u32> {
         .find_map(|(n, nomes)| nomes.contains(&p).then_some(n))
 }
 
-/// A espera até `dia/mes h:m` no fuso de `agora`: a data deste ano ou, se já passou há mais de
-/// um dia, a do ano que vem.
-fn ate_a_data<Tz: TimeZone>(
+/// O dia em que a cota volta, do jeito que o provedor escreveu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dia {
+    /// "Dec 26", "26 de dezembro": sem ano, vale o deste ano ou o do que vem.
+    DoMes(u32, u32),
+    Data(NaiveDate),
+    Semana(Weekday),
+    Amanha,
+}
+
+/// Dia da semana em inglês (também abreviado) ou português.
+fn dia_da_semana(p: &str) -> Option<Weekday> {
+    use Weekday::{Fri, Mon, Sat, Sun, Thu, Tue, Wed};
+    Some(match p.trim_end_matches("-feira") {
+        "mon" | "monday" | "segunda" => Mon,
+        "tue" | "tues" | "tuesday" | "terça" | "terca" => Tue,
+        "wed" | "wednesday" | "quarta" => Wed,
+        "thu" | "thur" | "thurs" | "thursday" | "quinta" => Thu,
+        "fri" | "friday" | "sexta" => Fri,
+        "sat" | "saturday" | "sábado" | "sabado" => Sat,
+        "sun" | "sunday" | "domingo" => Sun,
+        _ => return None,
+    })
+}
+
+const PONTUACAO: [char; 8] = [',', '.', ')', ';', ':', ']', '}', '!'];
+
+/// O dia no começo de `ps` e quantas palavras ele ocupa.
+fn ler_dia(ps: &[&str]) -> Option<(Dia, usize)> {
+    let limpa = |i: usize| ps.get(i).map(|p| p.trim_end_matches(PONTUACAO));
+    let p = limpa(0)?;
+    if let Some(d) = dia_da_semana(p) {
+        return Some((Dia::Semana(d), 1));
+    }
+    if matches!(p, "tomorrow" | "amanhã" | "amanha") {
+        return Some((Dia::Amanha, 1));
+    }
+    if let Ok(d) = p.parse::<NaiveDate>() {
+        return Some((Dia::Data(d), 1));
+    }
+    // "26", "26th", "1st": o número do dia.
+    let numero = |i| -> Option<u32> {
+        let n = limpa(i)?;
+        let digitos = n.trim_end_matches(char::is_alphabetic);
+        let resto = &n[digitos.len()..];
+        matches!(resto, "" | "st" | "nd" | "rd" | "th").then(|| digitos.parse().ok())?
+    };
+    let (mes, dia, mut n) = match mes(p) {
+        Some(m) => (m, numero(1)?, 2),
+        None => {
+            let de = usize::from(limpa(1) == Some("de"));
+            (mes(limpa(1 + de)?)?, numero(0)?, 2 + de)
+        }
+    };
+    let de = usize::from(limpa(n) == Some("de"));
+    let ano = limpa(n + de).filter(|a| a.len() == 4 && a.starts_with("20"));
+    if let Some(d) = ano
+        .and_then(|a| a.parse().ok())
+        .and_then(|a| NaiveDate::from_ymd_opt(a, mes, dia))
+    {
+        n += de + 1;
+        return Some((Dia::Data(d), n));
+    }
+    Some((Dia::DoMes(mes, dia), n))
+}
+
+/// Dia, hora e quantas palavras foram lidas.
+type Quando = (Option<Dia>, Option<(u32, u32)>, usize);
+
+/// O dia e a hora no começo de `ps`, em qualquer ordem ("Dec 26 at 10am", "10am on Monday"), e
+/// a posição logo depois da última palavra usada.
+fn ler_quando(ps: &[&str]) -> Option<Quando> {
+    let (mut dia, mut hora, mut fim, mut i) = (None, None, 0, 0);
+    while let Some(p) = ps.get(i) {
+        if dia.is_none() {
+            if let Some((d, n)) = ler_dia(&ps[i..]) {
+                dia = Some(d);
+                i += n;
+                fim = i;
+                continue;
+            }
+        }
+        if hora.is_none() {
+            if let Some(h) = hora_do_relogio(p, ps.get(i + 1).copied()) {
+                hora = Some(h);
+                i += 1;
+                if ps.get(i).is_some_and(|s| {
+                    matches!(s.trim_end_matches(PONTUACAO), "am" | "pm" | "a.m" | "p.m")
+                }) {
+                    i += 1;
+                }
+                fim = i;
+                continue;
+            }
+        }
+        let ligacao = matches!(
+            p.trim_end_matches(PONTUACAO),
+            "" | "at"
+                | "on"
+                | "às"
+                | "as"
+                | "em"
+                | "no"
+                | "na"
+                | "dia"
+                | "de"
+                | "next"
+                | "próxima"
+                | "proxima"
+                | "próximo"
+                | "proximo"
+        );
+        if !ligacao {
+            break;
+        }
+        i += 1;
+    }
+    (dia.is_some() || hora.is_some()).then_some((dia, hora, fim))
+}
+
+/// O fuso escrito numa palavra: "UTC", "UTC-3", "America/Sao_Paulo", "PST", "Brasília".
+fn fuso(p: &str, agora: DateTime<Utc>) -> Option<FixedOffset> {
+    let p = p.trim_end_matches(PONTUACAO);
+    let nome = match p {
+        "utc" | "gmt" | "z" => return Some(Utc.fix()),
+        "brt" | "brasília" | "brasilia" => "America/Sao_Paulo",
+        "pt" | "pst" | "pdt" => "America/Los_Angeles",
+        "mst" | "mdt" => "America/Denver",
+        "ct" | "cst" | "cdt" => "America/Chicago",
+        "et" | "est" | "edt" => "America/New_York",
+        "cet" | "cest" => "Europe/Paris",
+        _ => {
+            let numero = p.strip_prefix("utc").or_else(|| p.strip_prefix("gmt"));
+            if let Some(n) = numero {
+                let (h, m) = n.split_once(':').unwrap_or((n, "0"));
+                let (h, m) = (h.parse::<i32>().ok()?, m.parse::<i32>().ok()?);
+                let sinal = if n.starts_with('-') { -1 } else { 1 };
+                return FixedOffset::east_opt(h * 3600 + sinal * m * 60);
+            }
+            if !p.contains('/') {
+                return None;
+            }
+            p
+        }
+    };
+    let zona = jiff::tz::TimeZone::get(nome).ok()?;
+    let ts = jiff::Timestamp::from_second(agora.timestamp()).ok()?;
+    FixedOffset::east_opt(zona.to_offset(ts).seconds())
+}
+
+/// A espera até o dia e a hora lidos, no fuso de `agora`. Sem dia, o próximo horário igual; sem
+/// hora, a meia-noite. `None` = passou há mais de um dia (leitura duvidosa).
+fn ate_quando<Tz: TimeZone>(
     agora: DateTime<Tz>,
-    (mes, dia): (u32, u32),
-    (h, m): (u32, u32),
+    dia: Option<Dia>,
+    hora: Option<(u32, u32)>,
 ) -> Option<Duration> {
-    [agora.year(), agora.year() + 1]
-        .into_iter()
-        .find_map(|ano| {
-            let alvo = chrono::NaiveDate::from_ymd_opt(ano, mes, dia)?.and_hms_opt(h, m, 0)?;
-            let alvo = agora.timezone().from_local_datetime(&alvo).earliest()?;
-            let falta = alvo.signed_duration_since(&agora);
-            (falta > -chrono::Duration::days(1)).then(|| falta.to_std().unwrap_or(Duration::ZERO))
-        })
+    let (h, m) = hora.unwrap_or((0, 0));
+    let hoje = agora.date_naive();
+    let falta = |d: NaiveDate| {
+        let alvo = d.and_hms_opt(h, m, 0)?;
+        let alvo = agora.timezone().from_local_datetime(&alvo).earliest()?;
+        Some(alvo.signed_duration_since(&agora))
+    };
+    let recente = |f: Dias| (f > -Dias::days(1)).then(|| f.to_std().unwrap_or(Duration::ZERO));
+    let proximo = |d: NaiveDate, passo: i64| match falta(d)?.to_std() {
+        Ok(f) if !f.is_zero() => Some(f),
+        _ => falta(d + Dias::days(passo))?.to_std().ok(),
+    };
+    match dia {
+        None => proximo(hoje, 1),
+        Some(Dia::Amanha) => falta(hoje + Dias::days(1)).and_then(recente),
+        Some(Dia::Data(d)) => falta(d).and_then(recente),
+        Some(Dia::DoMes(mes, dia)) => [hoje.year(), hoje.year() + 1]
+            .into_iter()
+            .find_map(|ano| recente(falta(NaiveDate::from_ymd_opt(ano, mes, dia)?)?)),
+        Some(Dia::Semana(s)) => {
+            let (s, h) = (
+                s.num_days_from_monday(),
+                hoje.weekday().num_days_from_monday(),
+            );
+            proximo(hoje + Dias::days(((7 + s - h) % 7).into()), 7)
+        }
+    }
 }
 
 /// Lê, no texto de erro de um provedor ou de uma CLI, quando a cota volta.
@@ -437,21 +609,28 @@ fn ate_a_data<Tz: TimeZone>(
 /// "retry after 30 seconds", "tente novamente em 5 minutos", "in 5m30s" e "resets 3am" /
 /// "resets at 15:30 (UTC)", "resets Dec 26 at 10am", "Please wait 4182 seconds", "in 0:59:30",
 /// o `"retryDelay": "36s"` do Gemini e o "usage limit reached|1798041600" (segundos desde 1970)
-/// do Claude Code. Hora sem data cai no próximo horário igual; sem fuso, ou com um
-/// fuso por nome (ex. `America/Sao_Paulo`), vale o horário local da máquina, que é onde a CLI
-/// escreveu. Acima de 7 dias devolve `None` (é mais provável ter lido errado).
+/// do Claude Code. O dia pode vir como data ("2026-12-26 15:00 UTC", "26 de dezembro"), dia da
+/// semana ou "tomorrow"; sem hora, vale a meia-noite. Hora sem dia cai no próximo horário igual;
+/// sem fuso ("UTC-3", `America/Sao_Paulo`, "PST"), vale o horário local da máquina, que é onde a
+/// CLI escreveu. Acima de 7 dias devolve `None` (é mais provável ter lido errado).
 pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
     let minusculo = texto.to_lowercase();
     let palavras: Vec<&str> = minusculo
-        .split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '(')
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | '[' | '{'))
         .filter(|p| !p.is_empty())
         .collect();
     let limite = |d: Duration| (d <= SETE_DIAS).then_some(d);
 
     // 1. Data e hora ISO com fuso.
-    for p in &palavras {
-        let p = p.trim_end_matches([',', '.', ')', ';', '"']);
-        if let Ok(dt) = DateTime::parse_from_rfc3339(&p.to_uppercase()) {
+    for (i, p) in palavras.iter().enumerate() {
+        let p = p.trim_end_matches(PONTUACAO);
+        // "2026-12-26 15:00:00+00:00": a data e a hora em palavras separadas.
+        let hora = palavras
+            .get(i + 1)
+            .map_or("", |h| h.trim_end_matches(PONTUACAO));
+        if let Ok(dt) = DateTime::parse_from_rfc3339(&p.to_uppercase())
+            .or_else(|_| DateTime::parse_from_rfc3339(&format!("{p}T{}", hora.to_uppercase())))
+        {
             let diff = dt.with_timezone(&Utc).signed_duration_since(agora);
             return limite(diff.to_std().unwrap_or(Duration::ZERO));
         }
@@ -485,6 +664,18 @@ pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
             || p.ends_with("retry_after")
             || *p == "retry-after:"
             || p.trim_end_matches(':').ends_with("retrydelay");
+        // `retry_delay { seconds: 36 }`, o texto do gRPC do Google.
+        if p.trim_end_matches(':').ends_with("retry_delay") {
+            let segundos = palavras[i + 1..].iter().take(3).find_map(|x| {
+                let x = x
+                    .trim_start_matches("seconds")
+                    .trim_matches([':', ',', '}']);
+                x.parse::<u64>().ok()
+            });
+            if let Some(n) = segundos {
+                return limite(Duration::from_secs(n));
+            }
+        }
         if gatilho {
             // Em JSON o ":" pode vir sozinho entre a chave e o valor.
             let valor = i + 1 + usize::from(palavras.get(i + 1) == Some(&":"));
@@ -507,65 +698,58 @@ pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
         }
     }
 
-    // 3. Hora do relógio depois de "resets", "reset", "until", "volta", "às".
+    // 3. Dia e hora depois de "resets", "reset", "until", "volta", "às"; ou uma data ISO solta.
     for (i, p) in palavras.iter().enumerate() {
-        if !matches!(
-            *p,
-            "resets" | "reset" | "reset:" | "until" | "at" | "volta" | "às" | "as" | "renova"
-        ) {
-            continue;
-        }
-        let mut j = i + 1;
-        if matches!(palavras.get(j), Some(&"at") | Some(&"às")) {
-            j += 1;
-        }
-        let Some(&alvo) = palavras.get(j) else {
+        let gatilho = p.trim_end_matches(':');
+        let so_hora = matches!(gatilho, "at" | "às" | "as");
+        let com_dia = matches!(
+            gatilho,
+            "resets"
+                | "reset"
+                | "until"
+                | "again"
+                | "after"
+                | "após"
+                | "apos"
+                | "volta"
+                | "volte"
+                | "novamente"
+                | "renova"
+                | "até"
+        ) || gatilho.ends_with("reset_at")
+            || gatilho.ends_with("resets_at");
+        // "2026-12-26T15:00:00" sem fuso: a mesma coisa com a data e a hora separadas.
+        let colada = p
+            .split_once('t')
+            .filter(|(d, _)| d.parse::<NaiveDate>().is_ok())
+            .map(|(d, h)| [&[d, h], &palavras[i + 1..]].concat());
+        let resto = match &colada {
+            Some(r) => &r[..],
+            None if so_hora || com_dia => &palavras[i + 1..],
+            None if p.parse::<NaiveDate>().is_ok() => &palavras[i..],
+            None => continue,
+        };
+        let resto = match resto.first().and_then(|r| r.split_once('t')) {
+            Some((d, _)) if d.parse::<NaiveDate>().is_ok() => continue,
+            _ => resto,
+        };
+        let Some((dia, hora, fim)) = ler_quando(resto) else {
             continue;
         };
-        // "resets Dec 26 at 10am": a data antes da hora.
-        let data = mes(alvo).and_then(|mes| {
-            let dia = palavras.get(j + 1)?.trim_end_matches([',', '.']);
-            let dia = dia.trim_end_matches(char::is_alphabetic).parse().ok()?;
-            Some((mes, dia))
-        });
-        if data.is_some() {
-            j += 2;
-            if matches!(palavras.get(j), Some(&"at") | Some(&"às")) {
-                j += 1;
-            }
-        }
-        let hora = palavras
-            .get(j)
-            .and_then(|p| hora_do_relogio(p, palavras.get(j + 1).copied()));
-        let Some((h, m)) = hora else {
+        // "at" sozinho está em toda frase: só vale seguido de uma hora.
+        if so_hora && hora.is_none() {
             continue;
-        };
-        let utc = palavras[j..palavras.len().min(j + 4)]
-            .iter()
-            .any(|x| matches!(x.trim_end_matches([')', ',', '.']), "utc" | "gmt" | "z"));
-        let local = agora.with_timezone(&Local);
-        let espera = match (data, utc) {
-            (Some(d), true) => ate_a_data(agora, d, (h, m)),
-            (Some(d), false) => ate_a_data(local, d, (h, m)),
-            (None, true) => proxima(agora, h, m),
-            (None, false) => proxima(local, h, m),
+        }
+        let zona = resto[fim..].iter().take(4).find_map(|x| fuso(x, agora));
+        let espera = match zona {
+            Some(z) => ate_quando(agora.with_timezone(&z), dia, hora),
+            None => ate_quando(agora.with_timezone(&Local), dia, hora),
         };
         if let Some(d) = espera {
             return limite(d);
         }
     }
     None
-}
-
-/// Tempo até o próximo `h:m` no fuso de `agora` (hoje se ainda não passou, senão amanhã).
-fn proxima<Tz: TimeZone>(agora: DateTime<Tz>, h: u32, m: u32) -> Option<Duration> {
-    let hoje = agora.date_naive().and_hms_opt(h, m, 0)?;
-    let mut alvo = agora.timezone().from_local_datetime(&hoje).earliest()?;
-    if alvo <= agora {
-        let amanha = hoje + chrono::Duration::days(1);
-        alvo = agora.timezone().from_local_datetime(&amanha).earliest()?;
-    }
-    alvo.signed_duration_since(agora).to_std().ok()
 }
 
 /// A espera, em segundos inteiros arredondados para cima: cabeçalhos primeiro e, sem eles, o
@@ -904,10 +1088,45 @@ mod tests {
     fn texto_sem_fuso_usa_a_hora_local() {
         let a = agora_fixo();
         let local = a.with_timezone(&Local);
-        let esperado = proxima(local, 3, 0).unwrap().as_secs();
-        let lido = espera_do_texto("5-hour limit reached ∙ resets 3am (America/Sao_Paulo)", a);
+        let esperado = ate_quando(local, None, Some((3, 0))).unwrap().as_secs();
+        let lido = espera_do_texto("5-hour limit reached ∙ resets 3am", a);
         assert_eq!(lido.map(|d| d.as_secs()), Some(esperado));
         assert!(esperado <= 24 * 3600);
+    }
+
+    /// Rodada 6 (defeito 75): os jeitos de escrever que ninguém lia.
+    #[test]
+    fn texto_com_fuso_por_nome_dia_da_semana_e_data_sem_hora() {
+        // Quarta-feira, 12:00 UTC.
+        let a = Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap();
+        for (texto, horas) in [
+            ("limit reached ∙ resets 3pm (America/Sao_Paulo)", 6),
+            ("resets at 9am PST", 5),
+            ("volta às 15h, horário de Brasília", 6),
+            ("resets 15:00 UTC-3", 6),
+            ("resets Friday at 10am (UTC)", 46),
+            ("limit resets on Monday, 12:00 UTC", 5 * 24),
+            ("resets Wed 11am UTC", 7 * 24 - 1),
+            ("tente novamente na sexta-feira às 10h UTC", 46),
+            ("Try again tomorrow at 10am UTC", 22),
+            ("resets at 10am on Dec 26 (UTC)", 70),
+            ("resets Dec 26, 2026 at 10am UTC", 70),
+            ("volta 26 de dezembro às 10h UTC", 70),
+            ("resets Dec 26 (UTC)", 60),
+            ("quota resets on 2026-12-26 UTC", 60),
+            ("you can retry later (2026-12-23T15:00:00Z)", 3),
+            ("wait for the reset [2026-12-23 15:00:00 UTC]", 3),
+            ("reset_at: 2026-12-23 15:00:00+00:00", 3),
+            ("quota resets at 2026-12-23T15:00:00 UTC", 3),
+        ] {
+            let lido = espera_do_texto(texto, a).map(|d| d.as_secs());
+            assert_eq!(lido, Some(horas * 3600), "{texto}");
+        }
+        let segundos = |t: &str| espera_do_texto(t, a).map(|d| d.as_secs());
+        assert_eq!(segundos("retry_delay {\n  seconds: 36\n}"), Some(36));
+        assert_eq!(segundos("retry_delay { seconds: 7 nanos: 5 }"), Some(7));
+        assert_eq!(segundos("error at Monday"), None);
+        assert_eq!(segundos("log of 2020-01-01 10:00"), None);
     }
 
     #[test]

@@ -51,9 +51,25 @@ pub fn ler(pasta: &Path) -> Result<ConfigArquivo, String> {
     serde_json::from_str(&texto).map_err(|e| format!("config.json inválido: {e}"))
 }
 
-/// O token do GitHub: `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN` (vazio não conta).
+/// O acesso ao GitHub só da fila de PRs e da trilha D (defeito 107). As ferramentas dos agentes
+/// usam `ZYLOS_GITHUB_TOKEN` e não leem esta; o gateway a apaga do ambiente ao subir.
+pub const VAR_ACESSO_PROPRIO: &str = "ZYLOS_PRS_GITHUB_TOKEN";
+
+/// O token de [`VAR_ACESSO_PROPRIO`] (vazio não conta).
+pub fn acesso_proprio(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    primeiro(ambiente, &[VAR_ACESSO_PROPRIO])
+}
+
+/// O token do GitHub: [`VAR_ACESSO_PROPRIO`], `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN`.
 pub fn token(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    ["ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"]
+    primeiro(
+        ambiente,
+        &[VAR_ACESSO_PROPRIO, "ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"],
+    )
+}
+
+fn primeiro(ambiente: &dyn Fn(&str) -> Option<String>, nomes: &[&str]) -> Option<String> {
+    nomes
         .iter()
         .filter_map(|k| ambiente(k))
         .map(|t| t.trim().to_string())
@@ -93,6 +109,20 @@ mod tests {
         assert_eq!(c.fila.tamanho_lote, 5);
         let (_, git) = montar(&c, d.path(), "tok").unwrap();
         assert_eq!(git.segredos, vec!["tok".to_string()]);
+    }
+
+    /// Defeito 107: o acesso próprio da fila vale antes do que os agentes usam.
+    #[test]
+    fn acesso_proprio_vem_primeiro() {
+        let com = |k: &str| match k {
+            VAR_ACESSO_PROPRIO => Some("da-fila".to_string()),
+            "ZYLOS_GITHUB_TOKEN" => Some("dos-agentes".to_string()),
+            _ => None,
+        };
+        assert_eq!(token(&com).as_deref(), Some("da-fila"));
+        let sem = |k: &str| com(k).filter(|_| k != VAR_ACESSO_PROPRIO);
+        assert_eq!(token(&sem).as_deref(), Some("dos-agentes"));
+        assert_eq!(acesso_proprio(&sem), None);
     }
 
     #[test]

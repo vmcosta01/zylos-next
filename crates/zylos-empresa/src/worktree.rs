@@ -55,36 +55,78 @@ pub fn ramo_da(projeto: &str, id: u64) -> String {
 /// Cria a cópia em `pasta` a partir do HEAD de `repo`, no ramo `ramo`. Se o ramo já existe
 /// (uma cópia apagada à mão), a cópia volta nele.
 pub fn criar(repo: &Path, pasta: &Path, ramo: &str) -> Result<WorktreeConversa, String> {
+    criar_de(repo, pasta, ramo, &[])
+}
+
+fn ramo_existe(repo: &Path, ramo: &str) -> bool {
+    git(
+        repo,
+        &["rev-parse", "--verify", &format!("refs/heads/{ramo}")],
+    )
+    .is_ok()
+}
+
+/// Como [`criar`], mas um ramo novo nasce com o trabalho de `origens` (as conversas que esta
+/// continua): parte do HEAD e junta o ramo de cada uma. Origem cujo ramo já foi apagado
+/// (terminou sem mudanças) não conta; origem com mudança sem commit é erro, porque a cópia
+/// nova sairia sem ela.
+pub fn criar_de(
+    repo: &Path,
+    pasta: &Path,
+    ramo: &str,
+    origens: &[WorktreeConversa],
+) -> Result<WorktreeConversa, String> {
     if let Some(d) = pasta.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     let destino = pasta.to_string_lossy().to_string();
-    let existe = git(
-        repo,
-        &["rev-parse", "--verify", &format!("refs/heads/{ramo}")],
-    )
-    .is_ok();
     // Registro de uma cópia apagada à mão (ou que caiu no meio) impede o `worktree add`.
     let _ = git(repo, &["worktree", "prune"]);
-    // Ramo que já existe (de uma cópia anterior desta conversa): a base é onde ele saiu do
-    // HEAD, para que um ramo sem commit próprio conte como sem mudanças e um com trabalho
-    // continue guardado.
-    let base = if existe {
-        git(repo, &["merge-base", "HEAD", ramo])?
-    } else {
-        git(repo, &["rev-parse", "HEAD"])?
-    };
-    if existe {
-        git(repo, &["worktree", "add", &destino, ramo])?;
-    } else {
-        git(repo, &["worktree", "add", "-b", ramo, &destino, "HEAD"])?;
-    }
-    Ok(WorktreeConversa {
+    let copia = |base: String| WorktreeConversa {
         repo: repo.to_path_buf(),
         pasta: pasta.to_path_buf(),
         ramo: ramo.to_string(),
         base,
-    })
+    };
+    if ramo_existe(repo, ramo) {
+        // Ramo de uma cópia anterior desta conversa: a base é onde ele saiu do HEAD, para que
+        // um ramo sem commit próprio conte como sem mudanças e um com trabalho continue
+        // guardado.
+        let base = git(repo, &["merge-base", "HEAD", ramo])?;
+        git(repo, &["worktree", "add", &destino, ramo])?;
+        return Ok(copia(base));
+    }
+    let mut ramos = Vec::new();
+    for o in origens.iter().filter(|o| ramo_existe(repo, &o.ramo)) {
+        if o.existe() && o.tem_sem_commit()? {
+            return Err(format!(
+                "a cópia do ramo {} tem mudanças sem commit",
+                o.ramo
+            ));
+        }
+        ramos.push(o.ramo.as_str());
+    }
+    git(repo, &["worktree", "add", "-b", ramo, &destino, "HEAD"])?;
+    for origem in ramos {
+        let junta = [
+            "-c",
+            "user.name=Agente Zylos",
+            "-c",
+            "user.email=agente@zylos.local",
+            "merge",
+            "-q",
+            "--no-edit",
+            origem,
+        ];
+        if git(pasta, &junta).is_err() {
+            let _ = git(repo, &["worktree", "remove", "--force", &destino]);
+            let _ = git(repo, &["branch", "-D", ramo]);
+            return Err(format!(
+                "o ramo {origem} dá conflito com o que já está na cópia"
+            ));
+        }
+    }
+    Ok(copia(git(pasta, &["rev-parse", "HEAD"])?))
 }
 
 impl WorktreeConversa {
@@ -93,11 +135,15 @@ impl WorktreeConversa {
         self.pasta.join(".git").exists()
     }
 
+    /// Há arquivo mudado que não está em commit.
+    pub fn tem_sem_commit(&self) -> Result<bool, String> {
+        Ok(!git(&self.pasta, &["status", "--porcelain"])?.is_empty())
+    }
+
     /// Sem arquivo mudado e sem commit além da base.
     pub fn sem_mudancas(&self) -> Result<bool, String> {
-        let status = git(&self.pasta, &["status", "--porcelain"])?;
         let head = git(&self.pasta, &["rev-parse", "HEAD"])?;
-        Ok(status.is_empty() && head == self.base)
+        Ok(!self.tem_sem_commit()? && head == self.base)
     }
 
     /// Apaga a cópia e o ramo. Só use quando [`Self::sem_mudancas`].
@@ -154,6 +200,45 @@ mod tests {
             &["rev-parse", "--verify", "refs/heads/zylos/site/conversa-1"]
         )
         .is_err());
+    }
+
+    #[test]
+    fn copia_da_onda_seguinte_nasce_do_trabalho_das_anteriores() {
+        let d = tempfile::tempdir().unwrap();
+        let r = repo_de_teste(d.path());
+        let wt = |n: u64| (d.path().join(format!("wt/{n}")), ramo_da("site", n));
+        let feita = |n: u64, arquivo: &str, texto: &str| {
+            let (pasta, ramo) = wt(n);
+            let w = criar(&r, &pasta, &ramo).unwrap();
+            std::fs::write(w.pasta.join(arquivo), texto).unwrap();
+            git(&w.pasta, &["add", "."]).unwrap();
+            git(&w.pasta, &["commit", "-qm", arquivo]).unwrap();
+            w
+        };
+        let um = feita(1, "um.txt", "1");
+        let dois = feita(2, "dois.txt", "2");
+        let (pasta, ramo) = wt(3);
+        let w = criar_de(&r, &pasta, &ramo, &[um.clone(), dois.clone()]).unwrap();
+        assert!(w.pasta.join("um.txt").exists() && w.pasta.join("dois.txt").exists());
+        assert!(
+            w.sem_mudancas().unwrap(),
+            "o que veio das origens não é dela"
+        );
+
+        // Mudança sem commit na origem, ou conflito entre as origens: erro, e nada fica.
+        std::fs::write(um.pasta.join("solto.txt"), "x").unwrap();
+        let (pasta, ramo) = wt(4);
+        let e = criar_de(&r, &pasta, &ramo, std::slice::from_ref(&um)).unwrap_err();
+        assert!(e.contains("sem commit"), "{e}");
+        let tres = feita(5, "dois.txt", "outra");
+        let e = criar_de(&r, &pasta, &ramo, &[dois, tres.clone()]).unwrap_err();
+        assert!(e.contains("conflito"), "{e}");
+        assert!(!pasta.exists() && !ramo_existe(&r, &ramo));
+
+        // Origem que terminou sem ramo não atrapalha.
+        tres.remover().unwrap();
+        let w = criar_de(&r, &pasta, &ramo, &[tres]).unwrap();
+        assert_eq!(w.base, git(&r, &["rev-parse", "HEAD"]).unwrap());
     }
 
     #[test]

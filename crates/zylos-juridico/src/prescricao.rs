@@ -4,7 +4,7 @@
 //! calculado com cada passo e o artigo, "falta prova" (e o que falta), ou "depende do juiz" com
 //! os cenários que dá para contar. É estimativa para o advogado conferir.
 
-use crate::calendario::{Calendario, SemExpediente};
+use crate::calendario::Calendario;
 use crate::prescricao_regras::{regra, Comeco, Especie, Prazo, Regra};
 use chrono::{Datelike, Duration, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -357,11 +357,8 @@ fn trecho(
 /// 20/12 a 06/01; de 07 a 20/01 só os prazos do processo param (CPC, art. 220), e a
 /// prescrição corre.
 fn prorrogar(ultimo: NaiveDate) -> Option<NaiveDate> {
-    let calendario = Calendario::default();
-    let fechado = |d: &NaiveDate| match calendario.sem_expediente(*d) {
-        Some(SemExpediente::Recesso) => d.month() == 12 || d.day() <= 6,
-        outro => outro.is_some(),
-    };
+    let calendario = Calendario::default().sem_suspensao();
+    let fechado = |d: &NaiveDate| !calendario.util(*d);
     fechado(&ultimo)
         .then(|| ultimo.iter_days().find(|d| !fechado(d)))
         .flatten()

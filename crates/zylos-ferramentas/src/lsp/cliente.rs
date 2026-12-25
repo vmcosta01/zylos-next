@@ -219,12 +219,14 @@ impl ClienteLsp {
         raiz: &Path,
     ) -> Result<Arc<ClienteLsp>, String> {
         let mut cmd = tokio::process::Command::new(comando);
+        crate::ambiente_de_projeto(&mut cmd);
         cmd.args(args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true)
             .current_dir(raiz);
+        let _ = zylos_egress::ambiente_filho::proteger(cmd.as_std_mut(), Some(raiz));
         let mut filho = cmd.spawn().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 format!("o programa {comando} não foi encontrado")

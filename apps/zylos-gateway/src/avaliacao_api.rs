@@ -296,8 +296,7 @@ async fn adicionar_caso(
     };
     if let Some(eid) = p.execucao_id {
         // Só uma execução que quem pede enxerga.
-        let Some(e) = crate::execucoes_api::visivel(&st, &quem, &eid)
-            .and_then(|x| x.execucao.lock().ok().map(|e| e.clone()))
+        let Some(e) = crate::execucoes_api::visivel(&st, &quem, &eid).and_then(|x| x.mostrar())
         else {
             return nao_achou("execução", &eid);
         };

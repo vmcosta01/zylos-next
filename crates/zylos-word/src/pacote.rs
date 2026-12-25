@@ -75,6 +75,11 @@ impl Pacote {
         }
     }
 
+    /// Tira a parte, se existir.
+    pub fn tirar(&mut self, nome: &str) {
+        self.partes.retain(|(n, _)| n != nome);
+    }
+
     /// Nomes das partes, na ordem do arquivo.
     pub fn nomes(&self) -> impl Iterator<Item = &str> {
         self.partes.iter().map(|(n, _)| n.as_str())

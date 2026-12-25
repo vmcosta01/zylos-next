@@ -1056,7 +1056,7 @@ async fn jornadas(
             .escrever("Teste")
             .await?;
         clicar_botao(s, "Criar projeto").await?;
-        esperar_texto(s, "projeto-do-formulario", Duration::from_secs(20)).await?;
+        s.esperar(".projeto-abas", Duration::from_secs(20)).await?;
         clicar_botao(s, "Biblioteca").await?;
         esperar_texto(s, "Nenhum arquivo ainda", Duration::from_secs(10)).await?;
         clicar_botao(s, "Agendadas").await?;

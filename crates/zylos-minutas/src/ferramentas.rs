@@ -110,6 +110,7 @@ fn perfil_marcar() -> Perfil {
                         "properties": {
                             "clausula": {"type": "string"},
                             "trecho": {"type": "string", "description": "Cópia literal, de um parágrafo só, que aparece uma vez no contrato."},
+                            "tipo": {"type": "string", "enum": ["ilegal", "abusiva", "contradicao", "falta", "negociar"], "description": "negociar: cláusula válida e comum; não é marcada no Word."},
                             "risco": {"type": "string", "enum": ["alto", "medio", "baixo"]},
                             "problema": {"type": "string"},
                             "base": {"type": "string", "description": "Artigo, súmula ou tema com o nome da lei; vazio sem certeza."},
@@ -230,14 +231,25 @@ impl Ferramenta for Marcar {
             .map_err(ErroFerramenta::falhou)?;
         // `abrir` já conferiu a extensão.
         let base = &arquivo[..arquivo.len() - ".docx".len()];
-        let nomes =
-            ["-marcado.docx", "-limpo.docx", "-revisao.md"].map(|fim| format!("{base}{fim}"));
-        let partes = [&feito.marcado, &feito.limpo, feito.relatorio.as_bytes()];
-        for (nome, bytes) in nomes.iter().zip(partes) {
-            gravar(ctx, nome, bytes)?;
+        let mut saidas = vec![("-revisao.md", feito.relatorio.as_bytes())];
+        if let Some((marcado, limpo)) = &feito.word {
+            saidas.extend([
+                ("-marcado.docx", marcado.as_slice()),
+                ("-limpo.docx", limpo),
+            ]);
         }
+        let mut nomes = Vec::new();
+        for (fim, bytes) in saidas {
+            let nome = format!("{base}{fim}");
+            gravar(ctx, &nome, bytes)?;
+            nomes.push(nome);
+        }
+        let aviso = match feito.word {
+            Some(_) => "",
+            None => "Nenhuma mudança entrou no Word e nenhum .docx foi gravado. ",
+        };
         Ok(Saida::texto(format!(
-            "Gravei {}.\n\n{}",
+            "{aviso}Gravei {}.\n\n{}",
             nomes.join(", "),
             feito.relatorio
         )))

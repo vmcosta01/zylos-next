@@ -1,5 +1,5 @@
-//! Banco de intimações de exemplo (F82.1), inventadas e com o vencimento certo ao lado. Todas
-//! disponibilizadas na sexta 06/03/2026: publicadas em 09/03, prazo a partir de 10/03.
+//! Banco de intimações de exemplo (F82.1), inventadas e com o vencimento certo ao lado. As do
+//! arquivo saem na sexta 06/03/2026: publicadas em 09/03, prazo a partir de 10/03.
 
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -81,5 +81,45 @@ fn prazo_de_outro_e_audiencia_aparecem_com_o_nome_certo() -> Result<(), Box<dyn 
     );
     assert!(p.contas.is_empty());
     assert!(p.avisos[0].starts_with("audiência marcada para 12/03/2026 às 14:30"));
+    Ok(())
+}
+
+#[test]
+fn recesso_e_suspensao_de_fim_de_ano() -> Result<(), Box<dyn std::error::Error>> {
+    let cal = Calendario::default();
+    let vence = |dia: &str, texto, classe| -> Result<Vec<String>, chrono::ParseError> {
+        let o = Origem {
+            texto,
+            tribunal: "TJES",
+            orgao: "",
+            classe,
+        };
+        let p = calcular(&o, &datas(dia.parse()?, &cal), &cal);
+        Ok(p.contas.iter().map(|c| c.vencimento.to_string()).collect())
+    };
+    let quinze = "Manifeste-se a parte no prazo de 15 (quinze) dias.";
+    let civel = "Procedimento Comum Cível";
+    // Publicada de 07 a 20/01, o prazo começa em 21/01, seja qual for o dia.
+    for dia in ["2026-12-18", "2027-01-07", "2027-01-11", "2027-01-19"] {
+        assert_eq!(vence(dia, quinze, civel)?, ["2027-02-12"], "{dia}");
+    }
+    assert_eq!(vence("2027-01-20", quinze, civel)?, ["2027-02-15"]);
+    let horas = "Comprove a parte autora o depósito em 48 horas.";
+    assert_eq!(vence("2027-01-11", horas, civel)?, ["2027-01-22"]);
+
+    // No criminal, a primeira conta é a do réu preso (CPP, art. 798-A, I): o prazo corre, e o
+    // que venceria no recesso vai para o primeiro dia útil depois de 06/01.
+    let penal = "Ação Penal - Procedimento Ordinário";
+    assert_eq!(
+        vence("2026-12-10", quinze, penal)?,
+        ["2027-01-07", "2027-01-21"]
+    );
+    let cinco = "Manifeste-se a defesa no prazo de 5 (cinco) dias.";
+    assert_eq!(
+        vence("2027-01-11", cinco, penal)?,
+        ["2027-01-18", "2027-01-25"]
+    );
+    // Longe do recesso, nada muda.
+    assert_eq!(vence("2026-03-06", cinco, penal)?.len(), 1);
     Ok(())
 }

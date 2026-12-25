@@ -98,9 +98,9 @@ async fn listar(
     let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
-    let v = match entrada.execucao.lock() {
-        Ok(e) => montar(&e),
-        Err(_) => return nao_encontrada(&id),
+    let v = match entrada.mostrar() {
+        Some(e) => montar(&e),
+        None => return nao_encontrada(&id),
     };
     Json(v).into_response()
 }

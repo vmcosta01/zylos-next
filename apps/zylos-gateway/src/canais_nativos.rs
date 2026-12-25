@@ -32,7 +32,7 @@ use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
 
-use crate::canais_api::{receber, Resposta};
+use crate::canais_api::{id_do_botao, receber, receber_botao, Resposta};
 use crate::execucoes_api::ExecucoesState;
 
 /// Caminhos assinados que dispensam login e o filtro de `Host`.
@@ -258,7 +258,8 @@ fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(),
 }
 
 fn partir(t: &str, max: usize) -> Vec<String> {
-    let cs: Vec<char> = t.chars().collect();
+    // F72.3: como no Telegram, o que sai vem da versão mascarada.
+    let cs: Vec<char> = zylos_egress::publicar::limpo(t).chars().collect();
     if cs.is_empty() {
         return vec![String::new()];
     }
@@ -347,7 +348,7 @@ async fn post_discord(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: B
             let texto = if t == 2 {
                 texto_do_comando(&v["data"])
             } else {
-                texto_do_botao(v["data"]["custom_id"].as_str().unwrap_or(""))
+                v["data"]["custom_id"].as_str().unwrap_or("").to_string()
             };
             let conversa = v["channel_id"]
                 .as_str()
@@ -356,7 +357,7 @@ async fn post_discord(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: B
                 .to_string();
             let token = v["token"].as_str().unwrap_or("").to_string();
             tokio::spawn(async move {
-                let rs = receber(&st, "discord", &conversa, &dc.bot, &quem, &texto).await;
+                let rs = receber_toque(&st, "discord", &conversa, &dc.bot, &quem, &texto).await;
                 responder_discord(&st.cliente, &dc, &token, &rs).await;
             });
             // DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE: "pensando...", editado depois.
@@ -387,11 +388,45 @@ fn texto_do_comando(d: &Value) -> String {
     }
 }
 
-fn texto_do_botao(id: &str) -> String {
-    match id {
-        "zylos:sim" => "sim".into(),
-        "zylos:nao" => "não".into(),
-        _ => id.strip_prefix("zylos:r:").unwrap_or(id).to_string(),
+/// O que um botão diz.
+#[derive(Debug, PartialEq)]
+enum Toque<'a> {
+    /// Aprovar ou recusar o pedido com este começo de id (vazio num botão antigo, que não o
+    /// levava).
+    Decisao { aprovar: bool, pedido: &'a str },
+    /// Uma opção escolhida ou o texto digitado.
+    Texto(&'a str),
+}
+
+fn ler_toque(id: &str) -> Toque<'_> {
+    let decisao = |resto: &'static str, aprovar| {
+        let pedido = id.strip_prefix(resto)?;
+        let pedido = match pedido.strip_prefix(':') {
+            Some(p) => p,
+            None if pedido.is_empty() => "",
+            None => return None,
+        };
+        Some(Toque::Decisao { aprovar, pedido })
+    };
+    decisao("zylos:sim", true)
+        .or_else(|| decisao("zylos:nao", false))
+        .unwrap_or_else(|| Toque::Texto(id.strip_prefix("zylos:r:").unwrap_or(id)))
+}
+
+/// Um botão ou texto do Discord ou do WhatsApp. O botão só vale para o pedido dele (72.14).
+async fn receber_toque(
+    st: &ExecucoesState,
+    canal: &str,
+    conversa: &str,
+    bot: &str,
+    quem: &str,
+    texto: &str,
+) -> Vec<Resposta> {
+    match ler_toque(texto) {
+        Toque::Decisao { aprovar, pedido } => {
+            receber_botao(st, canal, conversa, bot, quem, aprovar, pedido).await
+        }
+        Toque::Texto(t) => receber(st, canal, conversa, bot, quem, t).await,
     }
 }
 
@@ -402,13 +437,20 @@ fn mensagem_discord(r: &Resposta) -> Vec<Value> {
         Resposta::Texto { texto } => (texto, vec![]),
         // O sim do PR (F37.1) só tem botões no Telegram; aqui vai o texto.
         Resposta::PedidoPr { texto, .. } => (texto, vec![]),
-        Resposta::Aprovacao { texto, .. } => (
+        Resposta::Aprovacao {
             texto,
-            vec![
-                botao("Aprovar", "zylos:sim".into(), 3),
-                botao("Recusar", "zylos:nao".into(), 4),
-            ],
-        ),
+            execucao_id,
+            pedido,
+        } => {
+            let id = id_do_botao(execucao_id, pedido.as_deref());
+            (
+                texto,
+                vec![
+                    botao("Aprovar", format!("zylos:sim:{id}"), 3),
+                    botao("Recusar", format!("zylos:nao:{id}"), 4),
+                ],
+            )
+        }
         Resposta::Pergunta { texto, opcoes } => (
             texto,
             opcoes
@@ -521,7 +563,7 @@ fn mensagens_whatsapp(v: &Value) -> Vec<(String, String, String, String)> {
             saida.push((
                 id.to_string(),
                 de.to_string(),
-                texto_do_botao(texto),
+                texto.to_string(),
                 numero_id.clone(),
             ));
         }
@@ -550,7 +592,7 @@ async fn post_whatsapp(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: 
         let st = st.clone();
         let wa = wa.clone();
         tokio::spawn(async move {
-            let rs = receber(&st, "whatsapp", &de, &wa.bot, &de, &texto).await;
+            let rs = receber_toque(&st, "whatsapp", &de, &wa.bot, &de, &texto).await;
             for r in &rs {
                 for m in mensagem_whatsapp(&de, r) {
                     let url = format!("{}/{numero_id}/messages", wa.api.trim_end_matches('/'));
@@ -592,7 +634,7 @@ fn mensagem_whatsapp(para: &str, r: &Resposta) -> Vec<Value> {
             "messaging_product": "whatsapp", "to": para, "type": "interactive",
             "interactive": {
                 "type": "button",
-                "body": {"text": curto(texto, 1024)},
+                "body": {"text": curto(&zylos_egress::publicar::limpo(texto), 1024)},
                 "action": {"buttons": b.into_iter().map(|(id, t)| json!({
                     "type": "reply", "reply": {"id": curto(&id, 256), "title": curto(&t, 20)}
                 })).collect::<Vec<_>>()}
@@ -611,13 +653,20 @@ fn mensagem_whatsapp(para: &str, r: &Resposta) -> Vec<Value> {
     match r {
         Resposta::Texto { texto: t } => texto(t),
         Resposta::PedidoPr { texto: t, .. } => texto(t),
-        Resposta::Aprovacao { texto: t, .. } => vec![botoes(
-            t,
-            vec![
-                ("zylos:sim".into(), "Aprovar".into()),
-                ("zylos:nao".into(), "Recusar".into()),
-            ],
-        )],
+        Resposta::Aprovacao {
+            texto: t,
+            execucao_id,
+            pedido,
+        } => {
+            let id = id_do_botao(execucao_id, pedido.as_deref());
+            vec![botoes(
+                t,
+                vec![
+                    (format!("zylos:sim:{id}"), "Aprovar".into()),
+                    (format!("zylos:nao:{id}"), "Recusar".into()),
+                ],
+            )]
+        }
         Resposta::Pergunta { texto: t, opcoes } if !opcoes.is_empty() && opcoes.len() <= 3 => {
             vec![botoes(
                 t,
@@ -671,15 +720,19 @@ mod tests {
         let d = json!({"name": "zylos", "options": [{"name": "texto", "value": "oi"}]});
         assert_eq!(texto_do_comando(&d), "oi");
         assert_eq!(texto_do_comando(&json!({"name": "ajuda"})), "ajuda");
-        assert_eq!(texto_do_botao("zylos:sim"), "sim");
-        assert_eq!(texto_do_botao("zylos:r:azul"), "azul");
+        let decisao = |aprovar, pedido| Toque::Decisao { aprovar, pedido };
+        assert_eq!(ler_toque("zylos:sim:ab12"), decisao(true, "ab12"));
+        assert_eq!(ler_toque("zylos:nao"), decisao(false, ""));
+        assert_eq!(ler_toque("zylos:simples"), Toque::Texto("zylos:simples"));
+        assert_eq!(ler_toque("zylos:r:azul"), Toque::Texto("azul"));
         let m = mensagem_discord(&Resposta::Aprovacao {
             texto: "Posso?".into(),
             execucao_id: "e".into(),
+            pedido: Some("p1".into()),
         });
         assert_eq!(
             m[0]["components"][0]["components"][0]["custom_id"],
-            "zylos:sim"
+            "zylos:sim:p1"
         );
         assert_eq!(
             mensagem_discord(&Resposta::Texto {
@@ -703,7 +756,7 @@ mod tests {
         let m = mensagens_whatsapp(&v);
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].2, "oi");
-        assert_eq!(m[1].2, "não");
+        assert_eq!(m[1].2, "zylos:nao");
         assert_eq!(m[0].3, "99");
         let n = Nativos::default();
         assert!(n.nova("m1"));

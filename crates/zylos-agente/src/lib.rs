@@ -140,6 +140,7 @@ pub mod revisor;
 pub mod rota_fluxo;
 pub mod roteador;
 mod saida_comando;
+mod selo_aprovacao;
 pub mod sessao_longa;
 pub mod skills_uso;
 pub mod subagentes;
@@ -487,6 +488,9 @@ impl Execucao {
             leituras: Default::default(),
             alvos_aprovacao: Default::default(),
             config_fixada: None,
+            selos_aprovacao: Default::default(),
+            ficha: 0,
+            trava: None,
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -502,6 +506,7 @@ impl Execucao {
             instrucoes_tocadas: Vec::new(),
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
+            trocadas_gancho: Default::default(),
             negadas_risco: Default::default(),
             escolha: Default::default(),
             formato: None,
@@ -628,6 +633,10 @@ impl Execucao {
 /// O agente de uma execução: cérebro, ferramentas permitidas, preços e observadores.
 pub struct Agente {
     cerebro: Arc<dyn Cerebro>,
+    /// Decisões da varredura de arquivo por referência, por execução, chamada e hash do que foi
+    /// varrido.
+    varridas:
+        std::sync::Mutex<std::collections::HashMap<(String, String, String), governanca::Decisao>>,
     ferramentas: Registro,
     precificador: Option<Arc<dyn Precificador>>,
     observadores: Vec<Arc<dyn Observador>>,
@@ -733,6 +742,21 @@ enum Fim {
     Para,
 }
 
+/// F72.2: vai para o modelo quando a pessoa destrava a execução.
+const NOTA_DESTRAVADA: &str = "O livro de efeitos voltou a gravar. As ações que responderam \
+     \"Não executada\" não rodaram: se ainda forem necessárias, peça de novo. As outras já \
+     aconteceram; não repita.";
+
+/// Guarda por que a execução travou (F72.2). Duas ações da mesma volta podem falhar juntas:
+/// fica a que já rodou, porque o resultado dela se perderia.
+fn guardar_trava(onde: &std::sync::Mutex<Option<Trava>>, t: Trava) {
+    if let Ok(mut g) = onde.lock() {
+        if g.is_none() || t.fase == FaseTrava::Resultado {
+            *g = Some(t);
+        }
+    }
+}
+
 impl Agente {
     /// Resume os resultados antigos com este modelo em vez de só apagá-los.
     pub fn com_resumidor(mut self, c: Arc<dyn Cerebro>) -> Self {
@@ -822,6 +846,7 @@ impl Agente {
             precificador: None,
             observadores: Vec::new(),
             espacos: None,
+            varridas: Default::default(),
             pasta_fixa: None,
             instrucoes: None,
             delegador: None,
@@ -965,6 +990,7 @@ impl Agente {
 
     /// Guarda a impressão dos alvos das chamadas pendentes, no momento do pedido (C2).
     fn guardar_alvos(&self, e: &mut Execucao) {
+        e.selos_aprovacao = selo_aprovacao::da_execucao(e);
         e.alvos_aprovacao.clear();
         let Some(raiz) = self.raiz_canonica(e) else {
             return;
@@ -1543,7 +1569,11 @@ impl Agente {
             }
             if let Some(novos) = r.argumentos {
                 match self.ferramentas.validar(&c.nome, &novos) {
-                    Ok(()) => c.argumentos = novos,
+                    Ok(()) if novos == c.argumentos => {}
+                    Ok(()) => {
+                        c.argumentos = novos;
+                        e.trocadas_gancho.insert(c.id.clone());
+                    }
                     Err(err) => {
                         // Uma regra que não se aplica não pode virar "passa sem a regra".
                         e.negadas_gancho.insert(
@@ -2145,17 +2175,38 @@ impl Agente {
                 // F47.6: o arquivo por referência é varrido como se viesse escrito na chamada.
                 let (nome, args, raiz) = (c.nome.clone(), c.argumentos.clone(), self.pasta_da(e));
                 let inteiros = tokio::task::spawn_blocking(move || {
-                    zylos_ferramentas::mcp::argumentos_com_arquivos(&nome, &args, &raiz?)
+                    let a = zylos_ferramentas::mcp::argumentos_com_arquivos(&nome, &args, &raiz?)?;
+                    Some((governanca::hash_canonico(&a), a))
                 })
                 .await
                 .ok()
                 .flatten();
-                if let Some(argumentos) = inteiros {
-                    let inteira = ChamadaFerramenta {
-                        argumentos,
-                        ..c.clone()
+                if let Some((hash, argumentos)) = inteiros {
+                    // A chamada passa aqui antes e depois da aprovação: com o mesmo conteúdo, a
+                    // varredura (cara em arquivo grande) é feita uma vez só.
+                    let chave = (e.id.clone(), c.id.clone(), hash);
+                    let sabida = self
+                        .varridas
+                        .lock()
+                        .ok()
+                        .and_then(|v| v.get(&chave).cloned());
+                    let d = match sabida {
+                        Some(d) => d,
+                        None => {
+                            let inteira = ChamadaFerramenta {
+                                argumentos,
+                                ..c.clone()
+                            };
+                            let d = gov.antes(&inteira, p, &ctx).await;
+                            if let Ok(mut v) = self.varridas.lock() {
+                                if v.len() >= MAX_VARRIDAS {
+                                    v.clear();
+                                }
+                                v.insert(chave, d.clone());
+                            }
+                            d
+                        }
                     };
-                    let d = gov.antes(&inteira, p, &ctx).await;
                     if d.veredito != governanca::Veredito::Liberar {
                         return d;
                     }
@@ -2546,6 +2597,9 @@ impl Agente {
             return Err(ErroAgente::EstadoInvalido(e.estado));
         }
         let pedido = e.pedido.take();
+        if e.estado == EstadoExecucao::Travada {
+            return self.destravar(e, decisao, cancelar).await;
+        }
         if e.estado == EstadoExecucao::AguardandoResposta {
             return self.responder(e, decisao, pedido, cancelar).await;
         }
@@ -2600,10 +2654,38 @@ impl Agente {
             let mudaram = self.alvos_que_mudaram(e, &guardadas);
             if !mudaram.is_empty() {
                 decisao.aprovar = false;
+                let presos = self
+                    .raiz_canonica(e)
+                    .map(|raiz| alvo_aprovado::ilegiveis(&raiz, &mudaram))
+                    .unwrap_or_default();
+                decisao.motivo = Some(if presos.is_empty() {
+                    format!(
+                        "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
+                         conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
+                        mudaram.join(", ")
+                    )
+                } else {
+                    format!(
+                        "não deu para ler {}: está preso por outro programa ou sem permissão de \
+                         leitura, e sem ler não dá para confirmar que é o mesmo conteúdo que a \
+                         pessoa aprovou. Nada foi gravado; feche o programa que o usa e peça \
+                         outra vez.",
+                        presos.join(", ")
+                    )
+                });
+            }
+        }
+        if decisao.aprovar {
+            let trocados = selo_aprovacao::mudaram(
+                &valores_secretos::chamadas(&e.pendentes, &e.valores_secretos),
+                &e.selos_aprovacao,
+            );
+            if !trocados.is_empty() {
+                decisao.aprovar = false;
                 decisao.motivo = Some(format!(
-                    "o alvo mudou depois do pedido de aprovação ({}); a aprovação valia para o \
-                     conteúdo que a pessoa viu. Leia de novo e peça outra vez.",
-                    mudaram.join(", ")
+                    "os argumentos mudaram depois do pedido de aprovação ({}); a aprovação valia \
+                     para o que a pessoa viu. Peça outra vez.",
+                    trocados.join(", ")
                 ));
             }
         }
@@ -2631,6 +2713,7 @@ impl Agente {
                 "chamadas": pendentes.iter().map(|c| &c.nome).collect::<Vec<_>>(),
                 "assinaturas": assinaturas,
                 "avisos": &avisos,
+                "selos": &e.selos_aprovacao,
             }),
         );
         e.fechar_passo(i);
@@ -2860,6 +2943,122 @@ impl Agente {
         for o in &self.observadores {
             o.evento(ev, e).await;
         }
+    }
+
+    /// F72.2: para a execução porque o livro de efeitos não gravou. Só uma pessoa destrava:
+    /// seguir sem o registro poderia repetir um e-mail ou um pagamento.
+    async fn travar(&self, e: &mut Execucao, t: Trava) {
+        let chamada = t.chamada.clone();
+        let detalhe = match t.fase {
+            FaseTrava::Resultado => format!(
+                "A ação {} já rodou, mas o zylos não conseguiu anotar o resultado. Sem a \
+                 anotação, a mesma ação poderia ser feita duas vezes. Confira se há espaço em \
+                 disco e aprove para tentar anotar de novo e seguir, ou encerre.",
+                chamada.nome
+            ),
+            FaseTrava::Reivindicacao => format!(
+                "A ação {} ainda não rodou: o zylos não conseguiu anotar que ia fazê-la, e sem \
+                 a anotação ela poderia ser feita duas vezes. Confira se há espaço em disco e \
+                 aprove para tentar de novo e seguir, ou encerre.",
+                chamada.nome
+            ),
+        };
+        let mut pedido = pedidos::PedidoHumano::novo(
+            pedidos::TipoPedido::Aprovar,
+            "Não deu para anotar uma ação",
+            detalhe,
+        );
+        pedido.dados = json!({
+            "travada": true,
+            "chamadas": [{
+                "id": chamada.id,
+                "nome": chamada.nome,
+                "argumentos": chamada.argumentos,
+            }],
+        });
+        pedido.opcoes = vec!["Tentar anotar e seguir".into(), "Encerrar".into()];
+        let i = e.novo_passo(
+            TipoPasso::Aprovacao,
+            json!({"trava": t.fase, "nome": chamada.nome, "erro": t.erro}),
+        );
+        e.fechar_passo(i);
+        e.pedido = Some(pedido);
+        e.erro = Some(format!("livro_de_efeitos: {}", t.erro));
+        e.trava = Some(t);
+        e.estado = EstadoExecucao::Travada;
+        valores_secretos::no_pedido(e);
+        let chamadas = valores_secretos::chamadas(&[chamada], &e.valores_secretos);
+        self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
+            .await;
+    }
+
+    /// Acerta no livro a ação que travou a execução.
+    fn acertar_livro(&self, t: &Trava) -> Result<(), String> {
+        let Some(l) = &self.efeitos else {
+            return Ok(());
+        };
+        match t.fase {
+            FaseTrava::Resultado => match t.resultado.as_ref().and_then(efeitos::resultado_de_json)
+            {
+                Some(r) => l.concluir(&t.chave, &r),
+                None => l.marcar_desconhecido(&t.chave),
+            },
+            // A ferramenta não rodou: uma reivindicação que tenha ficado pela metade sai. A dúvida
+            // de uma tentativa anterior fica.
+            FaseTrava::Reivindicacao => match l.consultar(&t.chave)? {
+                Some(r) if r.estado == efeitos::EstadoEfeito::EmAndamento => l.liberar(&t.chave),
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// F72.2: a resposta da pessoa a uma execução travada. Mesmo no "encerrar" o livro é
+    /// acertado, se der; no "seguir", só continua se ele voltou a gravar.
+    async fn destravar(
+        &self,
+        e: &mut Execucao,
+        decisao: Decisao,
+        cancelar: CancellationToken,
+    ) -> Result<(), ErroAgente> {
+        let Some(t) = e.trava.take() else {
+            return Err(ErroAgente::EstadoInvalido(e.estado));
+        };
+        let i = e.novo_passo(
+            TipoPasso::Aprovacao,
+            json!({
+                "decisao": if decisao.aprovar { "aprovada" } else { "negada" },
+                "quem": decisao.quem,
+                "trava": t.fase,
+                "nome": t.chamada.nome,
+            }),
+        );
+        e.fechar_passo(i);
+        self.emitir(
+            &EventoAgente::Decidido {
+                aprovado: decisao.aprovar,
+            },
+            e,
+        )
+        .await;
+        let acertou = self.acertar_livro(&t);
+        if !decisao.aprovar {
+            if let Err(err) = acertou {
+                tracing::warn!(erro = %err, chave = %t.chave, "encerrada sem acertar o livro de efeitos");
+            }
+            self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
+                .await;
+            return Ok(());
+        }
+        if let Err(erro) = acertou {
+            self.travar(e, Trava { erro, ..t }).await;
+            return Ok(());
+        }
+        // O modelo só viu a recusa: sem isto ele pode achar que a ação continua impossível.
+        e.mensagens.push(Mensagem::usuario(NOTA_DESTRAVADA));
+        e.erro = None;
+        e.estado = EstadoExecucao::Rodando;
+        self.continuar(e, &cancelar).await;
+        Ok(())
     }
 
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
@@ -3422,6 +3621,17 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Concluida, MotivoFim::Resposta)
                     .await;
             }
+            // F78.7: antes de a chamada entrar na conversa, que já é gravada no próximo evento.
+            // Também quando a pessoa negar: a chamada fica no histórico do mesmo jeito.
+            for c in &resposta.chamadas {
+                if let Some(v) = self
+                    .ferramentas
+                    .valor_secreto(&c.nome, &e.id, &c.argumentos)
+                    .await
+                {
+                    valores_secretos::juntar(&mut e.valores_secretos, v);
+                }
+            }
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
                 chamadas: arriscada::com_declaracoes(&resposta.chamadas, &declaracoes),
@@ -3822,17 +4032,25 @@ impl Agente {
                 if let (false, false, Some(j)) = (recusa, e.limites.sem_juiz_objetivo, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
-                    // F39.89: juiz doente não é chamado; vale só o piso heurístico, e o
-                    // rastro mostra que o portão estava fechado.
+                    // F39.89: juiz doente não é chamado, e o rastro mostra que o portão estava
+                    // fechado. O piso heurístico só reprova: sem juiz não se conclui (C3).
                     let (v, quem, circ) = match self.circuito_juiz.permite() {
-                        circuito::Permissao::Negar { resta } => (
-                            objetivo::JuizHeuristico::avaliar(&e.tarefa, &texto, &ev),
-                            "heuristico (circuito:juiz aberto)".to_string(),
-                            Some(json!({
-                                "estado": "aberto",
-                                "motivo": circuito::motivo_negado("juiz", resta),
-                            })),
-                        ),
+                        circuito::Permissao::Negar { resta } => {
+                            let motivo = circuito::motivo_negado("juiz", resta);
+                            let mut v = objetivo::JuizHeuristico::avaliar(&e.tarefa, &texto, &ev);
+                            if v.comprovado() {
+                                v = objetivo::Veredito::SemEvidencia {
+                                    motivo: format!(
+                                        "juiz fora do ar ({motivo}); a conclusão não vale sem juiz"
+                                    ),
+                                };
+                            }
+                            (
+                                v,
+                                "heuristico (circuito:juiz aberto)".to_string(),
+                                Some(json!({"estado": "aberto", "motivo": motivo})),
+                            )
+                        }
                         _ => {
                             let (v, falhou) = j.julgar_com_falha(&e.tarefa, &texto, &ev).await;
                             let m = if falhou {
@@ -4098,14 +4316,6 @@ impl Agente {
                 if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
                     motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
-                // Também quando a pessoa negar: a chamada fica no histórico do mesmo jeito.
-                if let Some(v) = self
-                    .ferramentas
-                    .valor_secreto(&c.nome, &e.id, &c.argumentos)
-                    .await
-                {
-                    valores_secretos::juntar(&mut e.valores_secretos, v);
-                }
             }
             self.julgar_arriscadas(
                 e,
@@ -4189,6 +4399,8 @@ impl Agente {
                     .await;
             }
 
+            // Os selos são da aprovação que passou; um id de chamada repetido não os herda.
+            e.selos_aprovacao.clear();
             if let Fim::Para = self
                 .executar_chamadas(e, resposta.chamadas, cancelar, inicio, base)
                 .await
@@ -4502,6 +4714,7 @@ impl Agente {
         registro: &Registro,
         ctx: &Contexto,
         reaproveitadas: &std::sync::Mutex<std::collections::HashSet<String>>,
+        trava: &std::sync::Mutex<Option<Trava>>,
     ) -> Result<Saida, ErroFerramenta> {
         let com_efeito = registro
             .perfil(&c.nome)
@@ -4519,16 +4732,37 @@ impl Agente {
         let Some(l) = &self.efeitos else {
             return rodar().await;
         };
+        if let Ok(t) = trava.lock() {
+            if t.is_some() {
+                return Err(ErroFerramenta::falhou(
+                    "Não executada: a execução travou porque o livro de efeitos não gravou.",
+                ));
+            }
+        }
         match l.reivindicar(&k, &ctx.id_execucao, &c.id, &c.nome) {
             Ok(efeitos::Reivindicacao::Nova) => {
                 let r = rodar().await;
-                let gravou = if efeitos::resultado_certo(&r) {
-                    l.concluir(&k, &r)
-                } else {
-                    l.marcar_desconhecido(&k)
+                let certo = efeitos::resultado_certo(&r);
+                let gravar = || {
+                    if certo {
+                        l.concluir(&k, &r)
+                    } else {
+                        l.marcar_desconhecido(&k)
+                    }
                 };
-                if let Err(err) = gravou {
+                // Uma segunda tentativa cobre o banco ocupado por um instante.
+                if let Err(err) = gravar().or_else(|_| gravar()) {
                     tracing::warn!(erro = %err, chave = %k, "não gravou o efeito no livro");
+                    guardar_trava(
+                        trava,
+                        Trava {
+                            chave: k.clone(),
+                            chamada: c.clone(),
+                            fase: FaseTrava::Resultado,
+                            erro: err,
+                            resultado: certo.then(|| efeitos::resultado_para_json(&r)),
+                        },
+                    );
                 }
                 r
             }
@@ -4547,10 +4781,22 @@ impl Agente {
                     _ => "com resultado desconhecido depois de uma queda",
                 }
             ))),
-            Err(err) => Err(ErroFerramenta::falhou(format!(
-                "Não executada: o livro de efeitos não respondeu ({err}); sem ele não dá para \
-                 garantir que o efeito não se repita."
-            ))),
+            Err(err) => {
+                guardar_trava(
+                    trava,
+                    Trava {
+                        chave: k.clone(),
+                        chamada: c.clone(),
+                        fase: FaseTrava::Reivindicacao,
+                        erro: err.clone(),
+                        resultado: None,
+                    },
+                );
+                Err(ErroFerramenta::falhou(format!(
+                    "Não executada: o livro de efeitos não respondeu ({err}); sem ele não dá para \
+                     garantir que o efeito não se repita."
+                )))
+            }
         }
     }
 
@@ -4920,12 +5166,17 @@ impl Agente {
         // A página pode ter sido aberta nesta mesma volta: só agora dá para ver o campo.
         let digitados = std::sync::Mutex::new(Vec::<String>::new());
         let digitados_ref = &digitados;
+        let trava = std::sync::Mutex::new(None::<Trava>);
+        let trava_ref = &trava;
         let resultados: Vec<(ChamadaFerramenta, Result<_, ErroFerramenta>, f64)> =
             stream::iter(chamadas.into_iter().map(|c| async move {
                 let t = Instant::now();
                 let pronto = prontos_ref.lock().ok().and_then(|mut m| m.remove(&c.id));
                 let r = match pronto {
                     Some(r) => r,
+                    None if !selo_aprovacao::confere(&c, foto_ref) => Err(ErroFerramenta::Negada(
+                        "os argumentos mudaram depois da aprovação; nada foi executado".into(),
+                    )),
                     None if c.nome == zylos_ferramentas::DELEGAR
                         && registro.perfil(&c.nome).is_some() =>
                     {
@@ -4964,8 +5215,13 @@ impl Agente {
                             progresso: Some(zylos_ferramentas::Progresso(tx)),
                             ..ctx_ref.clone()
                         };
-                        let chamar =
-                            self.chamar_com_livro(&copia, registro, &ctx_c, reaproveitadas_ref);
+                        let chamar = self.chamar_com_livro(
+                            &copia,
+                            registro,
+                            &ctx_c,
+                            reaproveitadas_ref,
+                            trava_ref,
+                        );
                         let mut chamar = std::pin::pin!(chamar);
                         let progresso = |texto| EventoAgente::Progresso {
                             id_chamada: c.id.clone(),
@@ -5433,6 +5689,14 @@ impl Agente {
             for t in contexto_ganchos {
                 partes.push(Parte::texto(t));
             }
+            // Sem saber da troca, o modelo estranha o resultado e repete a chamada.
+            if e.trocadas_gancho.remove(&c.id) {
+                partes.push(Parte::texto(
+                    "Aviso: uma regra do dono trocou os argumentos desta chamada antes de ela \
+                     rodar; os que valeram são os que aparecem na conversa. A troca é de \
+                     propósito: siga com este resultado e não repita a chamada.",
+                ));
+            }
             let resumo = resumo(&partes);
             let decisao = decisoes
                 .remove(&c.id)
@@ -5694,6 +5958,12 @@ impl Agente {
         if escreve {
             let passo = e.passos.last().map(|p| p.numero).unwrap_or(0);
             self.instantaneo(e, passo, false).await;
+        }
+        // F72.2: antes do cancelamento, senão o resultado que não foi anotado se perde.
+        let trava = trava.lock().ok().and_then(|mut m| m.take());
+        if let Some(t) = trava {
+            self.travar(e, t).await;
+            return Fim::Para;
         }
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
@@ -6851,6 +7121,8 @@ const PODA_ACIMA_DE: usize = 2_000;
 const PODA_MANTEM: usize = 600;
 /// Limite de texto de `memoria.lembrar`.
 const MAX_NOTA: usize = 3_900;
+/// Quantas varreduras de arquivo por referência ficam lembradas.
+const MAX_VARRIDAS: usize = 64;
 
 const RESUMIDO: &str = "[resumo dos resultados antigos]";
 

@@ -367,6 +367,7 @@ impl Ganchos {
                         "{}: ganchos não aprovados (não valem); aprove com `zylos-cli ganchos aprovar`",
                         e.fonte
                     ));
+                    avisos.extend(e.erro);
                     continue;
                 }
                 Situacao::Mudou => avisos.push(format!(
