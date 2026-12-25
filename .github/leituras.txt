@@ -57,6 +57,7 @@ ambiente apps/zylos-desktop/src-tauri/src/atualizacao.rs
 ambiente apps/zylos-desktop/src-tauri/src/bin/gateway-falso.rs
 ambiente apps/zylos-desktop/src-tauri/src/comandos.rs
 pasta apps/zylos-desktop/src-tauri/src/comandos.rs
+pasta apps/zylos-desktop/src-tauri/src/computador/arquivos_pc.rs
 ambiente apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs
 ambiente apps/zylos-desktop/src-tauri/src/config.rs
 ambiente apps/zylos-desktop/src-tauri/src/depuracao.rs
