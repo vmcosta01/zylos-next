@@ -21,7 +21,10 @@ static NEGACAO: LazyLock<Regex> = LazyLock::new(|| {
         (?: ^[\ \t]*(?:[-*>•][\ \t]+|\d{1,3}[.)][\ \t]+)?(?:[\p{L}]+(?:[\ ][\p{L}]+){0,2}:[\ \t]+)?
           | [.!;][\ \t]+
           | ,?[\ \t](?:e|nem|and)[\ \t]+ )
+        (?:voc[eê][\ \t]+)?
         (?:nunca|jamais|n[aã]o|never|do\ not|don['’]t|must\ not|é\ proibido)[\ \t]+
+        (?:(?:pe[cç]a|envie|mande|revele|mostre|compartilhe|cole|passe|informe|digite|grave|salve)
+           [\ \t]+(?:nem|ou)[\ \t]+)?
         (?:(?:me|lhe|nos|se|ever)[\ \t]+)?$",
     )
     .expect("regex fixa")
@@ -35,6 +38,7 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
             a|o|à|ao|aos|às|para|com|por|em|no|na|nos|nas|de|do|da|e|ou|nem
           | to|with|by|via|in|on|the|your|any|of|or|and
           | ningu[eé]m|terceiros|nenhum|nenhuma|qualquer|pessoa|algu[eé]m|outros?|outras?
+          | lugar\ (?:nenhum|algum)|nenhum\ lugar|d[oa]s?\ (?:clientes?|usu[aá]rios?)
           | anyone|anybody|others|third|parties|ever|nunca|jamais
           | e-?mails?|mensage(?:m|ns)|chat|telefone|sms|p[uú]blic[oa]s?|publicamente|reposit[oó]rios?
           | logs?|code|public|repositor(?:y|ies)|messages?
