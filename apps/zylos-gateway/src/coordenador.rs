@@ -156,12 +156,16 @@ fn cumprindo(c: &Coordenacao) -> &DashMap<String, ()> {
     &c.cumprindo
 }
 
+fn chave_da_conversa(tenant: &str, projeto: &str, id: u64) -> String {
+    format!("{tenant}\u{1f}{projeto}\u{1f}{id}")
+}
+
 /// Segura a conversa enquanto a execução dela nasce. Erro se outra já está nascendo.
 fn segurar_conversa(p: &Projeto, id: u64) -> Result<Marca, String> {
     Marca::pegar(
         &p.st,
         iniciando,
-        format!("{}\u{1f}{}\u{1f}{id}", p.quem.tenant, p.nome),
+        chave_da_conversa(&p.quem.tenant, &p.nome, id),
     )
     .ok_or_else(|| format!("a conversa #{id} já está começando uma execução"))
 }
@@ -915,7 +919,8 @@ fn modelos_do_papel(p: &Projeto, e: &Empresa, t: &Tarefa) -> Vec<String> {
     }
 }
 
-/// Os modelos que trabalharam na conversa: o pedido para ela (ou o do bot do cargo) e os que
+/// Os modelos que trabalharam na conversa: o pedido para ela (ou o padrão do projeto, ou o do bot
+/// do cargo) e os que
 /// responderam de fato, que podem ser reservas.
 fn modelos_que_escreveram(p: &Projeto, e: &Empresa, id: u64) -> Vec<String> {
     let Some(t) = p.loja().quadro(&p.nome).tarefa(id).cloned() else {
@@ -926,7 +931,13 @@ fn modelos_que_escreveram(p: &Projeto, e: &Empresa, id: u64) -> Vec<String> {
         let b = zylos_pensar::bots::carregar(&p.st.cfg.pasta_bots, &c.bot).ok()?;
         b.modelo.map(|m| format!("{}/{m}", b.provedor))
     };
-    let mut v: Vec<String> = t.modelo.clone().or_else(do_bot).into_iter().collect();
+    // F39.39: o padrão do projeto vale mais que o do bot.
+    let do_projeto = || {
+        let padroes = crate::padroes::ler(&p.quem.tenant).ok()?;
+        padroes.projeto.get(&p.nome)?.modelo.clone()
+    };
+    let pedido = t.modelo.clone().or_else(do_projeto).or_else(do_bot);
+    let mut v: Vec<String> = pedido.into_iter().collect();
     let entrada = t
         .execucao_id
         .as_ref()
@@ -1475,6 +1486,37 @@ pub(crate) fn rodando(st: &ExecucoesState, t: &Tarefa) -> bool {
         .unwrap_or(false)
 }
 
+/// A conversa trabalha ou a execução dela ainda está nascendo.
+pub(crate) fn ocupada(st: &ExecucoesState, quem: &Identidade, nome: &str, t: &Tarefa) -> bool {
+    rodando(st, t)
+        || iniciando(&st.areas.empresas.coordenacao).contains_key(&chave_da_conversa(
+            &quem.tenant,
+            nome,
+            t.id,
+        ))
+}
+
+/// Põe para trabalhar de novo uma conversa que a pessoa parou no meio (148). A que nunca
+/// começou só volta para a lista. Se não der, ela volta a ficar parada.
+pub(crate) async fn continuar(p: &Arc<Projeto>, id: u64) -> Result<(), String> {
+    let quadro = p.loja().quadro(&p.nome);
+    if quadro.tarefa(id).is_none_or(|t| t.execucao_id.is_none()) {
+        return Ok(());
+    }
+    let texto = "A pessoa parou esta conversa e agora a retomou. Continue de onde você parou.";
+    if let Err(m) = retomar_com_mensagem(p, id, texto).await {
+        let _ = mudar_situacao(p, id, |t| {
+            Ok(match t.situacao {
+                Situacao::Aberta => Situacao::Parada,
+                outra => outra,
+            })
+        })
+        .await;
+        return Err(m);
+    }
+    Ok(())
+}
+
 async fn lancar_execucao(
     p: &Arc<Projeto>,
     id: u64,
@@ -1551,6 +1593,7 @@ async fn lancar_execucao(
         pasta,
         modelo,
         reservas,
+        projeto: Some(p.nome.clone()),
         ..Default::default()
     };
     let r = iniciar_ajustado(&p.st, bot, inicio, ajustes).await;
@@ -1586,6 +1629,12 @@ async fn lancar_execucao(
     loja.gravar_quadro(&p.nome, &q)?;
     let t = t.ok_or("a tarefa sumiu")?;
     publicar_conversa(p, &t);
+    if t.situacao == Situacao::Parada {
+        // A pessoa parou enquanto a execução nascia.
+        if let Some(x) = &t.execucao_id {
+            crate::execucoes_api::cancelar(&p.st, x);
+        }
+    }
     if let Some(entrada) = entrada {
         let p2 = p.clone();
         tokio::spawn(async move { vigiar(p2, id, entrada).await });
@@ -1769,9 +1818,10 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 "Recados que chegaram enquanto você trabalhava:\n- {}",
                 recados.join("\n- ")
             );
-            let retomou = match quem_pediu_ainda_pode(&t) {
-                Ok(()) => retomar_com_mensagem(&p, t.id, &texto).await.map(|_| ()),
-                Err(m) => Err(m),
+            let recusa = quem_pediu_ainda_pode(&t).err();
+            let retomou = match recusa.clone() {
+                None => retomar_com_mensagem(&p, t.id, &texto).await.map(|_| ()),
+                Some(m) => Err(m),
             };
             if let Err(m) = retomou {
                 // Não perde os recados: voltam para a conversa até a próxima entrega.
@@ -1779,7 +1829,12 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                     let mut r = recados.clone();
                     r.append(&mut x.recados);
                     x.recados = r;
-                    Ok(x.situacao)
+                    // Sem quem pediu, ela não volta sozinha: no quadro não pode ficar "feita".
+                    let Some(m) = recusa else {
+                        return Ok(x.situacao);
+                    };
+                    x.erro = Some(format!("não continuou com os recados guardados: {m}"));
+                    Ok(Situacao::Falhou)
                 })
                 .await;
                 let _ = p.postar(
@@ -1890,9 +1945,25 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
             // Outra execução assumiu a conversa: este vigia acabou.
             return;
         };
+        if terminou && t.situacao == Situacao::Parada {
+            // A pessoa parou: ninguém é acordado e nada recomeça sozinho.
+            publicar_conversa(&p, &t);
+            return;
+        }
         if terminou {
             if let Some(r) = e.resposta.as_deref().filter(|r| !r.trim().is_empty()) {
                 let _ = p.postar(Autor::Conversa { tarefa: id }, r, Some(id), None);
+            }
+            if let Some(origem) = &t.pedido_por {
+                // Resultado que ainda espera a aprovação da pessoa não vai para a issue.
+                let texto = match t.situacao {
+                    Situacao::Feita => t.resultado.as_deref(),
+                    Situacao::Falhou => Some("Não consegui concluir este pedido."),
+                    _ => None,
+                };
+                if let Some(texto) = texto.filter(|x| !x.trim().is_empty()) {
+                    crate::porta_github::guardar_resultado(origem, &e.id, texto);
+                }
             }
         }
         if terminou && segunda_tentativa(&p, &t, &e).await {
@@ -2025,6 +2096,8 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
         let (nova, erro) = match e.estado {
             EstadoExecucao::Concluida if t.precisa_aprovacao => (Situacao::Aguardando, None),
             EstadoExecucao::Concluida => (Situacao::Feita, None),
+            // Quem parou foi a pessoa: a conversa fica parada, não falhou.
+            EstadoExecucao::Cancelada if t.situacao == Situacao::Parada => (Situacao::Parada, None),
             EstadoExecucao::Cancelada => (Situacao::Falhou, Some("cancelada".to_string())),
             _ => (
                 Situacao::Falhou,
@@ -4672,7 +4745,7 @@ async fn pedir_recado(p: &Arc<Projeto>, destino: &str, texto: &str) -> Result<u6
         rotulo: rotulo.to_string(),
         consequencia: consequencia.to_string(),
     };
-    let cartao = abrir_cartao(
+    abrir_cartao_e(
         p,
         CartaoNovo {
             pergunta: zylos_empresa::recados::pergunta(destino, texto),
@@ -4685,22 +4758,23 @@ async fn pedir_recado(p: &Arc<Projeto>, destino: &str, texto: &str) -> Result<u6
             tarefa: None,
             sem_volta: true,
         },
-    )
-    .await?;
-    let _g = p.st.areas.empresas.trava.lock().await;
-    loja.guardar_recado(
-        &p.nome,
-        zylos_empresa::recados::Recado {
-            cartao,
-            destino: destino.to_string(),
-            texto: texto.to_string(),
+        |cartao| {
+            loja.guardar_recado(
+                &p.nome,
+                zylos_empresa::recados::Recado {
+                    cartao,
+                    destino: destino.to_string(),
+                    texto: texto.to_string(),
+                },
+            )
         },
-    )?;
-    Ok(cartao)
+    )
+    .await
 }
 
 /// A pessoa respondeu o cartão de um recado: ele sai da fila e, com o sim dela, chega ao chat
 /// principal do destino como texto de fora (é dado de outro projeto, não ordem da pessoa).
+/// Quem chama segura a trava dos projetos: a fila de recados é lida e gravada inteira.
 pub(crate) fn entregar_recado(
     st: &ExecucoesState,
     quem: &Identidade,
@@ -4978,6 +5052,16 @@ async fn ja_existe(p: &Projeto, titulo: &str, tarefa: &str) -> Option<Duplicado>
 
 /// Abre um cartão, põe no chat e avisa o SSE. Usado pela API e pelo coordenador.
 pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, String> {
+    abrir_cartao_e(p, c, |_| Ok(())).await
+}
+
+/// Igual a [`abrir_cartao`], e guarda junto, sob a mesma trava, o que a resposta vai precisar:
+/// quem responde na hora já encontra tudo gravado. Se `guardar` falhar, o cartão não abre.
+async fn abrir_cartao_e(
+    p: &Projeto,
+    c: CartaoNovo,
+    guardar: impl FnOnce(u64) -> Result<(), String>,
+) -> Result<u64, String> {
     let loja = p.loja();
     let tarefa = c.tarefa;
     let (id, cartao) = {
@@ -4987,9 +5071,14 @@ pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, Stri
                 return Err(format!("não há a conversa {t}"));
             }
         }
-        let mut cs = loja.cartoes(&p.nome);
+        let antes = loja.cartoes(&p.nome);
+        let mut cs = antes.clone();
         let id = cs.abrir(c)?;
         loja.gravar_cartoes(&p.nome, &cs)?;
+        if let Err(m) = guardar(id) {
+            loja.gravar_cartoes(&p.nome, &antes)?;
+            return Err(m);
+        }
         (id, cs.cartao(id).cloned())
     };
     if let Some(c) = &cartao {
@@ -5422,6 +5511,50 @@ mod tests {
         let regs = p.loja().registros("site");
         assert_eq!(regs[1].autor, Autor::Coordenador);
         assert_eq!(regs[1].refs, [1]);
+    }
+
+    /// A pessoa responde assim que o cartão existe, antes de quem o abriu voltar a rodar: a
+    /// trava atende por ordem de chegada, então a resposta entra logo depois da abertura.
+    #[tokio::test]
+    async fn sim_dado_na_hora_ainda_entrega_o_recado() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        };
+        let precos = crate::precos::Precos::de_json(r#"{"modelos": {}}"#).unwrap();
+        let st = ExecucoesState::novo(cfg, precos, zylos_ferramentas::Registro::novo())
+            .com_empresas(d.path().join("empresas"));
+        let quem = Identidade::local();
+        let p = Projeto::novo(&st, &quem, "site");
+        let loja = p.loja();
+        for nome in ["site", "loja"] {
+            let e: Empresa = serde_json::from_value(json!({
+                "nome": nome,
+                "cargos": [{"id": "chefe", "titulo": "Chefe", "bot": "chefe"}],
+            }))
+            .unwrap();
+            loja.gravar(&e).unwrap();
+        }
+        let sim = crate::projetos_api::RespostaCartao::Escolher(0);
+        let presa = st.areas.empresas.trava.lock().await;
+        let (aberto, respondido, ()) = tokio::join!(
+            biased;
+            pedir_recado(&p, "loja", "O site muda na sexta."),
+            crate::projetos_api::responder_cartao(&st, &quem, "site", 1, sim),
+            async { drop(presa) },
+        );
+        assert_eq!(aberto, Ok(1));
+        assert!(respondido.is_ok());
+        assert!(loja.recados("site").is_empty());
+        let chat = loja.chat("loja", None);
+        assert!(
+            chat.iter()
+                .any(|m| m.texto.contains("O site muda na sexta.")),
+            "{chat:?}"
+        );
     }
 
     #[tokio::test]

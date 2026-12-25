@@ -59,9 +59,10 @@ impl Leituras {
 
         if let Some(&(hash_antigo, passo_antigo)) = self.registro.get(chave) {
             if hash_antigo == novo_hash {
+                // Curta de propósito: numa leitura pequena, a nota pesa mais que o conteúdo (147).
                 return Some(format!(
-  "[já lido] {caminho} não mudou desde a leitura no passo {passo_antigo}: o conteúdo está mais acima na conversa. Para ver de novo, peça outra faixa de linhas."
- ));
+                    "[já lido] {caminho} não mudou desde a leitura no passo {passo_antigo}, acima na conversa. Para rever, peça outra faixa."
+                ));
             }
         }
 
@@ -113,6 +114,22 @@ mod testes {
             nota.contains(CAMINHO),
             "a nota deve citar o caminho pedido: {nota}"
         );
+    }
+
+    /// 147: cinco leituras iguais custam até 1,2 vez uma, já num arquivo de 3 KB.
+    #[test]
+    fn cinco_leituras_de_um_arquivo_pequeno_custam_perto_de_uma() {
+        let conteudo = "linha do arquivo\n".repeat(180);
+        let mut leituras = Leituras::default();
+        let total: usize = (1..=5)
+            .map(
+                |passo| match leituras.conferir(CHAVE, CAMINHO, &conteudo, passo) {
+                    Some(nota) => nota.len(),
+                    None => conteudo.len(),
+                },
+            )
+            .sum();
+        assert!(total * 10 <= conteudo.len() * 12, "{total}");
     }
 
     #[test]

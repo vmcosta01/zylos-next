@@ -109,7 +109,15 @@ pub fn mensagens(mensagens: &[Mensagem]) -> Vec<Mensagem> {
                 } else {
                     format!("Resultado da ferramenta `{nome}`:")
                 };
-                saida.push(Mensagem::usuario(format!("{cabeca}\n{}", texto(partes))));
+                let mut novas = vec![Parte::texto(format!("{cabeca}\n{}", texto(partes)))];
+                // A imagem vai junto: quem chama já a tirou se o modelo não vê.
+                novas.extend(
+                    partes
+                        .iter()
+                        .filter(|p| matches!(p, Parte::Imagem { .. }))
+                        .cloned(),
+                );
+                saida.push(Mensagem::Usuario { partes: novas });
             }
         }
     }
@@ -481,6 +489,25 @@ mod testes {
         let mut m = mensagens(&com_resultado);
         lembrar_formato(&com_resultado, &mut m, &defs());
         assert_eq!(m, mensagens(&com_resultado));
+    }
+
+    /// 142: a captura de tela chegava ao modelo que vê só como "[imagem]".
+    #[test]
+    fn imagem_de_ferramenta_vai_com_o_resultado() {
+        let imagem = Parte::Imagem {
+            mime: "image/png".into(),
+            base64: "QUJD".into(),
+        };
+        let saida = mensagens(&[Mensagem::ResultadoFerramenta {
+            id_chamada: "c1".into(),
+            partes: vec![Parte::texto("captura"), imagem.clone()],
+            erro: false,
+        }]);
+        let Mensagem::Usuario { partes } = &saida[0] else {
+            panic!("{saida:?}")
+        };
+        assert!(texto(partes).contains("captura"));
+        assert_eq!(partes.last(), Some(&imagem));
     }
 
     #[test]

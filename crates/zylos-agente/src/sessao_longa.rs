@@ -251,7 +251,7 @@ pub fn inicializar(
     )
     .map_err(|e| e.to_string())?;
     // A trava é estado local da sessão, não vai para o histórico.
-    std::fs::write(p.join(".gitignore"), format!("{TRAVA}\n")).map_err(|e| e.to_string())?;
+    ignorar_trava(raiz)?;
     git(raiz, &["add", PASTA])?;
     git(
         raiz,
@@ -271,7 +271,36 @@ fn ler_trava(raiz: &Path) -> Option<Trava> {
         .and_then(|t| serde_json::from_str(&t).ok())
 }
 
+/// Põe a trava no `.gitignore` da pasta (o projeto pode ter vindo sem ele).
+fn ignorar_trava(raiz: &Path) -> Result<(), String> {
+    let arquivo = pasta(raiz).join(".gitignore");
+    let atual = std::fs::read_to_string(&arquivo).unwrap_or_default();
+    if atual.lines().any(|l| l.trim() == TRAVA) {
+        return Ok(());
+    }
+    let quebra = if atual.is_empty() || atual.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    std::fs::write(arquivo, format!("{atual}{quebra}{TRAVA}\n")).map_err(|e| e.to_string())
+}
+
+/// Solta a trava se ela é desta sessão. Vale para a execução que acabou sem `sessao.encerrar`
+/// (cancelada, sem orçamento, com erro): a próxima não espera a trava vencer.
+pub fn soltar_trava(raiz: &Path, sessao: &str) {
+    if ler_trava(raiz).is_none_or(|t| t.sessao != sessao) {
+        return;
+    }
+    if let Err(e) = std::fs::remove_file(pasta(raiz).join(TRAVA)) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(erro = %e, "sessão longa: a trava não saiu");
+        }
+    }
+}
+
 fn gravar_trava(raiz: &Path, t: &Trava) -> Result<(), String> {
+    ignorar_trava(raiz)?;
     std::fs::write(
         pasta(raiz).join(TRAVA),
         serde_json::to_string(t).map_err(|e| e.to_string())?,
@@ -576,6 +605,12 @@ pub fn encerrar_sessao(raiz: &Path, sessao: &str, nota: &str) -> Result<String, 
         ),
     )?;
     git(raiz, &["add", "-A"])?;
+    // Trava que um commit antigo levou sai do histórico daqui em diante.
+    let trava_no_git = format!("{PASTA}/{TRAVA}");
+    git(
+        raiz,
+        &["rm", "-q", "--cached", "--ignore-unmatch", &trava_no_git],
+    )?;
     let titulo = match trava.marcadas.as_slice() {
         [] => format!("sessão {sessao}: progresso"),
         m => format!("sessão {sessao}: {} passa(m)", m.join(", ")),
@@ -583,12 +618,7 @@ pub fn encerrar_sessao(raiz: &Path, sessao: &str, nota: &str) -> Result<String, 
     // CÓRTEX C22: o commit leva o id da execução (a sessão é a execução).
     let corpo = zylos_ferramentas::trailer::com_trailer_execucao(nota.trim(), sessao);
     git(raiz, &["commit", "-q", "-m", &titulo, "-m", &corpo])?;
-    // Trava que fica para trás segura a próxima sessão até vencer: avisa.
-    if let Err(e) = std::fs::remove_file(pasta(raiz).join(TRAVA)) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(erro = %e, "sessão longa: a trava não saiu depois do commit");
-        }
-    }
+    soltar_trava(raiz, sessao);
     git(raiz, &["rev-parse", "--short", "HEAD"])
 }
 
@@ -794,6 +824,28 @@ mod testes {
         assert!(status.is_empty(), "tudo commitado: {status}");
         let prog = std::fs::read_to_string(raiz.join(PASTA).join(PROGRESSO)).unwrap();
         assert!(prog.contains("nota da sessão 9"));
+    }
+
+    /// 146: a sessão cancelada segurava a próxima, e a trava ia parar no commit.
+    #[test]
+    fn trava_solta_so_pela_dona_e_nunca_vai_no_commit() {
+        let d = repo(2);
+        let raiz = d.path();
+        let trava = format!("{PASTA}/{TRAVA}");
+        // Projeto sem o .gitignore da pasta e com a trava já num commit.
+        std::fs::remove_file(pasta(raiz).join(".gitignore")).unwrap();
+        std::fs::write(raiz.join(&trava), "{}").unwrap();
+        git(raiz, &["add", "-A"]).unwrap();
+        git(raiz, &["commit", "-q", "-m", "trava no commit"]).unwrap();
+
+        iniciar_sessao(raiz, "s1").unwrap();
+        soltar_trava(raiz, "s2");
+        assert!(iniciar_sessao(raiz, "s2").is_err(), "s1 ainda trabalha");
+        soltar_trava(raiz, "s1");
+        iniciar_sessao(raiz, "s2").unwrap();
+        encerrar_sessao(raiz, "s2", "nota").unwrap();
+        let versionados = git(raiz, &["ls-files"]).unwrap();
+        assert!(!versionados.contains(TRAVA), "{versionados}");
     }
 
     #[test]

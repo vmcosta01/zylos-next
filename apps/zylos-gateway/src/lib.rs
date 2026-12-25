@@ -64,6 +64,7 @@ mod filtro_eventos;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
+pub mod furtivo_api;
 pub mod ganchos_api;
 pub mod gatilhos_api;
 pub mod gatilhos_evento;
@@ -94,21 +95,26 @@ pub mod meu_mes;
 pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod mods_api;
+pub mod moldura_app;
 pub mod nao_lidas;
 pub mod notification_router;
 pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
+mod padroes;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod pje_api;
 pub mod planilhas_api;
 pub mod planos_api;
 pub mod podar_testes;
 pub mod porta_github;
 pub mod precos;
 pub mod presenca;
+pub mod projeto_agenda;
+mod projeto_novo;
 pub mod projetos_api;
 pub mod prs_api;
 pub mod prs_investigador;
@@ -419,9 +425,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     );
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
-    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::novo(
-        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
-    )) {
+    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::do_ambiente(&bots_api::ambiente))
+    {
         tracing::warn!(erro = %e, "web.rastrear recusada");
     }
     // 75.15: uma página pela API oficial do site.
@@ -430,10 +435,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     )) {
         tracing::warn!(erro = %e, "web.extrair recusada");
     }
-    // F39.98 a F39.102: copiar um site da própria pessoa, com prévia e comparação.
+    // F39.98 a F39.103: copiar um site da própria pessoa, com prévia e comparação.
     if let Err(e) = registro.registrar(zylos_rastreador::Clonar::novo(
         zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
         zylos_ferramentas::navegador::Sessoes::do_ambiente(&bots_api::ambiente),
+        zylos_rastreador::clone_cache::pasta_do_ambiente(&bots_api::ambiente),
     )) {
         tracing::warn!(erro = %e, "web.clonar recusada");
     }
@@ -908,6 +914,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     }
     let _ = abas_que_faltam.set(faltam);
     let base = rotas
+        .merge(moldura_app::rotas())
         // F18.5: o cockpit na própria origem, quando há uma pasta com ele (reserva: só o que
         // nenhuma rota acima atende).
         .merge(

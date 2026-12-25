@@ -32,6 +32,13 @@ pub enum Artefato {
     Nenhum,
 }
 
+impl Artefato {
+    /// Saída 0 é sucesso: não prova falha nenhuma (152).
+    fn prova_falha(&self) -> bool {
+        !matches!(self, Self::Nenhum | Self::SaidaNaoZero { codigo: 0 })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ocorrencia {
     pub quando: DateTime<Utc>,
@@ -143,7 +150,7 @@ pub fn filtrar(
     for o in ocorrencias {
         if eh_ruido(o) {
             d.ruido += 1;
-        } else if o.artefato == Artefato::Nenhum {
+        } else if !o.artefato.prova_falha() {
             d.sem_artefato += 1;
         } else if o.porque.trim().chars().count() < 10 {
             d.sem_porque += 1;
@@ -344,6 +351,10 @@ mod testes {
         let mut s = oc(1, "timeout no teste 3 em /c", "src/a.rs");
         s.artefato = Artefato::Nenhum;
         v.push(s);
+        // Saída 0 é sucesso, não prova de falha (152).
+        let mut zero = oc(1, "timeout no teste 7 em /g", "src/a.rs");
+        zero.artefato = Artefato::SaidaNaoZero { codigo: 0 };
+        v.push(zero);
         v.push(oc(1, "timeout no teste 4 em /d", "src/nao_existe.rs"));
         v.push(oc(1, "timeout no teste 5 em /e", "../fora.rs"));
         let mut p = oc(1, "timeout no teste 6 em /f", "src/a.rs");
@@ -359,7 +370,7 @@ mod testes {
             desc,
             Descartes {
                 ruido: 1,
-                sem_artefato: 1,
+                sem_artefato: 2,
                 sem_porque: 1,
                 sem_arquivo: 2,
                 fora_da_janela: 1,

@@ -39,6 +39,9 @@ pub struct Evidencia {
 pub struct Comportamento {
     pub nome: String,
     pub exigido: NivelProva,
+    /// Casos da gravação que exercitam o comportamento: é por eles que o portão prova `Teste`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casos: Vec<String>,
     #[serde(default)]
     pub evidencias: Vec<Evidencia>,
 }
@@ -84,6 +87,7 @@ impl Livro {
                     Comportamento {
                         nome: nome.to_string(),
                         exigido: nivel,
+                        casos: Vec::new(),
                         evidencias: Vec::new(),
                     },
                 );
@@ -164,6 +168,7 @@ mod testes {
         Comportamento {
             nome: "x".into(),
             exigido,
+            casos: Vec::new(),
             evidencias: Vec::new(),
         }
     }

@@ -218,3 +218,37 @@ Cada problema vermelho e o que fazer, passo a passo. Entrada: o CI falhou. Saíd
 | 62.2 | CI que roda só o que mudou | `.github/workflows/ci.yml` |
 | 62.3 | Cache e ações do CI mais seguros | `.github/workflows/*.yml` |
 | 62.11 | Documentação que roda | `examples/tests/guias.rs` |
+
+## Complemento de 2026-12-25: teste que varre o código atrás de leitura indevida
+
+### Como usar (passo a passo simples)
+1. Rode `cargo xtask leituras` no terminal.
+2. Se o comando terminar sem erro, não há leitura nova fora do ponto oficial.
+3. Se ele reprovar, abra o arquivo citado no erro e veja a leitura nova.
+4. Corrija o código para ler ambiente ou pasta pessoal só no ponto oficial.
+5. Rode `cargo xtask leituras` de novo para confirmar.
+
+### Comandos, variáveis e falhas
+| Comando | O que faz |
+| --- | --- |
+| `cargo xtask leituras` | Varre o código e reprova leitura nova de variável de ambiente fora do ponto oficial. |
+
+| Arquivo | O que guarda |
+| --- | --- |
+| `.github/leituras.txt` | As leituras antigas aceitas. |
+| `xtask/src/leituras.rs` | O código do teste. |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| `cargo xtask leituras` reprova | Leitura nova de variável de ambiente fora do ponto oficial. | Mover a leitura para o ponto oficial e rodar de novo. |
+| Leitura antiga aparece como nova | A leitura já existia e não está em `.github/leituras.txt`. | Conferir se a leitura é a mesma de antes e corrigir o código ou a lista. |
+
+### Limites e riscos
+O item 75.14 tem código pronto, mas ainda sem prova em uso real.
+O teste só reprova leitura nova; as antigas ficam em `.github/leituras.txt`.
+O código não oferece um comando para aprovar uma leitura nova sem mudar o código.
+
+### Itens cobertos
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 75.14 | Teste que varre o código: reprova leitura de variável de ambiente fora do ponto oficial; as antigas estão em `.github/leituras.txt`. | `xtask/src/leituras.rs` |

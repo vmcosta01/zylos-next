@@ -33,6 +33,13 @@ pub struct MergeFeito {
     pub quando: String,
     /// Já foi conferido (verde) ou já teve reversão aberta.
     pub conferido: bool,
+    /// Defeito 111: PR que entrou no trem. O CI do master só roda no último commit do envio, e o
+    /// resultado dele vale para o trem inteiro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_do_ci: Option<String>,
+    /// Ramo a apagar quando a forja reconhecer que o PR do trem entrou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramo_a_apagar: Option<String>,
 }
 
 /// PR verde esperando o sim do Victor.
@@ -77,6 +84,9 @@ pub struct Estado {
     /// Revisões duplas (autor + auditor) por `numero:sha` (F39.9).
     #[serde(default)]
     pub revisoes: BTreeMap<String, crate::revisao::RegistroRevisao>,
+    /// D.10: a terceira revisão dos rascunhos do próprio zylos, pela mesma chave.
+    #[serde(default)]
+    pub terceiras: BTreeMap<String, crate::revisao::Parecer>,
     /// PRs verdes esperando o sim, refeito a cada rodada (o cockpit lista daqui).
     #[serde(default)]
     pub pedidos: BTreeMap<u64, Pedido>,

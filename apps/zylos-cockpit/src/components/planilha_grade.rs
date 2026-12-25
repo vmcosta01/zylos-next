@@ -154,6 +154,8 @@ struct Cel {
     formula: Option<String>,
 }
 
+type Linhas = Vec<Vec<Cel>>;
+
 fn ler_linha(l: &Value) -> Vec<Cel> {
     l.as_array()
         .map(|cs| {
@@ -184,6 +186,36 @@ pub const CONGELAR: [(&str, &str, i32, i32); 6] = [
     ("1ª linha e 1ª coluna", "Top row and first column", 1, 1),
     ("2 linhas e 1ª coluna", "Top 2 rows and first column", 2, 1),
 ];
+
+/// A grade depois de congelar `novas` linhas, só com o que a tela já tem: (primeira linha da
+/// janela, janela, linhas do topo). `None` quando falta alguma linha do topo (grade rolada).
+/// Gravar o arquivo de uma planilha grande leva segundos; a tela não espera por isso.
+fn recongelar(
+    inicio: i32,
+    grade: &[Vec<Cel>],
+    fixas: &[Vec<Cel>],
+    novas: i32,
+) -> Option<(i32, Linhas, Linhas)> {
+    let antigas = fixas.len() as i32;
+    // A janela logo abaixo do topo congelado: com ele na frente, ela começa na linha 1.
+    let (inicio, grade) = if inicio > 1 && inicio <= antigas + 1 {
+        let antes = &fixas[..(inicio - 1) as usize];
+        (1, [antes, grade].concat())
+    } else {
+        (inicio, grade.to_vec())
+    };
+    let topo = (1..=novas)
+        .map(|r| {
+            let linha = if r <= antigas {
+                fixas.get((r - 1) as usize)
+            } else {
+                usize::try_from(r - inicio).ok().and_then(|k| grade.get(k))
+            };
+            linha.cloned()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((inicio, grade, topo))
+}
 
 /// Estilo que prende a coluna `c` à esquerda quando ela está entre as `congeladas`
 /// (logo depois da coluna dos números, que tem 48 px; cada coluna tem 96 px).
@@ -641,19 +673,65 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
             corpo["aba"] = json!(a);
         }
         wasm_bindgen_futures::spawn_local(async move {
+            let ja = |topo: &[Vec<Cel>]| {
+                grade.with_untracked(|g| recongelar(inicio.get_untracked(), g, topo, linhas))
+            };
+            let mut nova = ja(&fixas.get_untracked());
+            if nova.is_none() {
+                // Grade rolada: lê só as linhas do topo, que é rápido, antes de gravar.
+                let mut url = format!(
+                    "{}/janela?linha=1&linhas={linhas}&coluna=1&colunas={COLUNAS}",
+                    base.get_value()
+                );
+                if let Some(a) = aba.get_untracked() {
+                    url.push_str(&format!("&aba={}", enc(&a)));
+                }
+                if let Ok(v) = crate::gateway_http::get_json::<Value>(&url).await {
+                    nova = ja(&ler_grade(&v["grade"]));
+                }
+            }
+            let antes = (
+                inicio.get_untracked(),
+                grade.get_untracked(),
+                congeladas.get_untracked(),
+                fixas.get_untracked(),
+                desenho.get_untracked(),
+            );
+            if let Some((de, g, topo)) = nova {
+                // Uma resposta que ainda está a caminho traria o congelamento antigo.
+                pedido.set_value(pedido.get_value() + 1);
+                em_voo.set_value(false);
+                let ate = antes.4 .1.max(de + g.len() as i32);
+                inicio.set(de);
+                grade.set(g);
+                congeladas.set((linhas, colunas));
+                fixas.set(topo);
+                desenho.set((de.max(linhas + 1), ate, antes.4 .2 + 1));
+            }
+            let meu = pedido.get_value();
             match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
                 Ok(_) => {
-                    // A janela começa em (primeira visível + linhas congeladas antigas).
-                    // Tira as antigas: a resposta já põe as novas no lugar. Sem isso,
-                    // descongelar no topo deixava a linha 1 de fora até rolar.
-                    let antigas = congeladas.get_untracked().0;
-                    carregar((inicio.get_untracked() - antigas).max(1));
+                    // Rolada, a janela conta as linhas congeladas antigas: tira para não faltar
+                    // linha em cima.
+                    carregar((inicio.get_untracked() - antes.2 .0).max(1));
                     // O filtro aberto pula o novo cabeçalho: refaz a busca.
                     if filtradas.get_untracked().is_some() {
                         filtrar(());
                     }
                 }
-                Err(e) => falha.set(Some(e)),
+                Err(e) => {
+                    // Só volta ao que era se nada mudou na tela desde então (rolagem, outra
+                    // escolha): o que veio depois vale mais.
+                    if pedido.get_value() == meu {
+                        let versao = desenho.get_untracked().2 + 1;
+                        inicio.set(antes.0);
+                        grade.set(antes.1);
+                        congeladas.set(antes.2);
+                        fixas.set(antes.3);
+                        desenho.set((antes.4 .0, antes.4 .1, versao));
+                    }
+                    falha.set(Some(e));
+                }
             }
         });
     };
@@ -844,6 +922,45 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    fn linhas(de: i32, ate: i32) -> Vec<Vec<Cel>> {
+        (de..=ate)
+            .map(|r| {
+                vec![Cel {
+                    valor: format!("L{r}"),
+                    formula: None,
+                }]
+            })
+            .collect()
+    }
+
+    fn valores(ls: &[Vec<Cel>]) -> Vec<&str> {
+        ls.iter().map(|l| l[0].valor.as_str()).collect()
+    }
+
+    #[test]
+    fn congelar_mostra_as_linhas_sem_esperar_a_gravacao() {
+        // No topo, a linha 1 já está na tela.
+        let (de, g, topo) = recongelar(1, &linhas(1, 5), &[], 1).expect("linha 1 na tela");
+        assert_eq!((de, g.len()), (1, 5));
+        assert_eq!(valores(&topo), ["L1"]);
+
+        // A janela começava depois da linha congelada: soltar traz a linha 1 de volta.
+        let (de, g, topo) = recongelar(2, &linhas(2, 5), &linhas(1, 1), 0).expect("solta");
+        assert_eq!(de, 1);
+        assert_eq!(valores(&g), ["L1", "L2", "L3", "L4", "L5"]);
+        assert!(topo.is_empty());
+
+        // De 1 para 2 linhas, sem reler.
+        let (_, _, topo) = recongelar(2, &linhas(2, 5), &linhas(1, 1), 2).expect("mais uma");
+        assert_eq!(valores(&topo), ["L1", "L2"]);
+
+        // Rolada, a linha 1 não está na tela: precisa ler; com ela lida, a janela fica igual.
+        assert!(recongelar(40, &linhas(40, 45), &[], 1).is_none());
+        let (de, g, topo) = recongelar(40, &linhas(40, 45), &linhas(1, 1), 1).expect("lida");
+        assert_eq!((de, g.len()), (40, 6));
+        assert_eq!(valores(&topo), ["L1"]);
+    }
 
     #[test]
     fn coluna_congelada_fica_presa_a_esquerda() {

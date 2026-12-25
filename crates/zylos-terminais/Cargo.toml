@@ -12,6 +12,7 @@ portable-pty = "0.9"
 regex = "1"
 serde = { workspace = true }
 toml = "0.8"
+zylos-acp = { workspace = true }
 
 [lints]
 workspace = true

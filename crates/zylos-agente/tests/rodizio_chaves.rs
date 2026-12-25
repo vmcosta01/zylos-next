@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
+use zylos_agente::cerebro::CerebroComReserva;
 use zylos_agente::{Cerebro, CerebroProvedor};
 use zylos_pensar::chaves::{ler_chave, Segredo};
 use zylos_pensar::conversa::Mensagem;
@@ -62,12 +63,16 @@ fn segredo(v: &str) -> Segredo {
 }
 
 fn cerebro(endereco: &str, chaves: &[&str]) -> CerebroProvedor {
-    let mut provedor = Provedor::novo("falso-rodizio", Lingua::OpenaiChat, endereco, Some("K"));
+    cerebro_de("falso-rodizio", endereco, chaves)
+}
+
+fn cerebro_de(nome: &str, endereco: &str, chaves: &[&str]) -> CerebroProvedor {
+    let mut provedor = Provedor::novo(nome, Lingua::OpenaiChat, endereco, Some("K"));
     provedor.suporta_ferramentas = zylos_pensar::provedores::SuporteFerramentas::Sim;
     let bot = BotPronto {
         bot: zylos_pensar::bots::Bot {
             nome: "rodizio".into(),
-            provedor: "falso-rodizio".into(),
+            provedor: nome.into(),
             modelo: Some("m".into()),
             nome_exibicao: None,
             alma: "a".into(),
@@ -118,4 +123,27 @@ async fn tres_chaves_esgotadas_param_sem_cascata() {
     // De novo, logo em seguida: nenhum pedido sai.
     assert!(pensar(&c).await.is_err());
     assert_eq!(v.0.lock().unwrap().len(), 3);
+}
+
+/// Outros pedidos já ouviram várias recusas do provedor, e a fila dele passa de 1 s. Quem tem
+/// modelo reserva vai direto a ele, sem mandar nada ao que está fora do ar.
+#[tokio::test]
+async fn com_reserva_nao_fica_na_fila_do_provedor_fora_do_ar() {
+    use zylos_pensar::governo::{Desfecho, Governo};
+    let v = Vistas::default();
+    let end = subir(&v).await;
+    for _ in 0..4 {
+        Governo::global().anotar("fora-fila", Desfecho::Cota, std::time::Instant::now(), 1.0);
+    }
+    let c = CerebroComReserva::novo(vec![
+        Arc::new(cerebro_de("fora-fila", &end, &["principal"])),
+        Arc::new(cerebro_de("reserva-fila", &end, &["reserva"])),
+    ]);
+    let pergunta = [Mensagem::usuario("oi")];
+    tokio::time::timeout(Duration::from_secs(5), c.pensar("", &pergunta, &[]))
+        .await
+        .expect("não esperou a fila")
+        .unwrap();
+    assert_eq!(c.provedor(), "reserva-fila");
+    assert_eq!(*v.0.lock().unwrap(), ["reserva"]);
 }

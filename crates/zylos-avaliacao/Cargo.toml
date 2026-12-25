@@ -17,6 +17,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 zylos-egress = { workspace = true }
+zylos-evolucao = { workspace = true }
 zylos-prs = { workspace = true }
 
 [[bin]]

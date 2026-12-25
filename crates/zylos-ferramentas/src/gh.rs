@@ -12,26 +12,52 @@ use crate::programador::{git_ok, pasta_arg, rodar};
 use crate::repositorio::{dono_repo, OpcoesGithub};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
-/// Subcomandos aceitos (`repo` só com `view`).
-const COMANDOS: &[&str] = &[
-    "api", "issue", "pr", "run", "workflow", "release", "label", "repo",
+/// Um comando aceito: (comando, subcomando, opções com valor, opções sem valor). `-R` e
+/// `--repo` valem em todos. O que não está aqui é recusado: `issue transfer`, `pr merge`,
+/// `pr checkout`, projetos (são do dono, não do repositório) e tudo o que abre o navegador.
+type Aceito = (&'static str, &'static str, &'static str, &'static str);
+
+const ACEITOS: &[Aceito] = &[
+    ("issue", "list", LISTA, ""),
+    ("issue", "view", "--json --jq -q", "--comments -c"),
+    ("issue", "create", "--title -t --body -b --body-file -F --label -l --assignee -a --milestone -m", ""),
+    ("issue", "comment", "--body -b --body-file -F", "--edit-last"),
+    ("issue", "close", "--comment -c --reason -r", ""),
+    ("issue", "reopen", "--comment -c", ""),
+    ("issue", "edit", EDITAR, ""),
+    ("pr", "list", LISTA, "--draft -d"),
+    ("pr", "view", "--json --jq -q", "--comments -c"),
+    ("pr", "create", "--title -t --body -b --body-file -F --base -B --head -H --label -l --assignee -a --milestone -m --reviewer -r", "--draft -d --fill -f"),
+    ("pr", "comment", "--body -b --body-file -F", "--edit-last"),
+    ("pr", "diff", "--color", "--name-only --patch"),
+    ("pr", "checks", "--json --jq -q", "--required"),
+    ("pr", "close", "--comment -c", ""),
+    ("pr", "reopen", "--comment -c", ""),
+    ("pr", "edit", EDITAR, ""),
+    ("pr", "ready", "", "--undo"),
+    ("pr", "review", "--body -b --body-file -F", "--approve -a --request-changes -r --comment -c"),
+    ("run", "list", "--limit -L --status -s --workflow -w --event -e --branch -b --commit -c --user -u --json --jq -q", "--all -a"),
+    ("run", "view", "--job -j --attempt -a --json --jq -q", "--log --log-failed --exit-status --verbose -v"),
+    ("run", "rerun", "--job -j", "--failed"),
+    ("run", "cancel", "", ""),
+    ("workflow", "list", "--limit -L --json --jq -q", "--all -a"),
+    ("workflow", "view", "--ref -r", "--yaml -y"),
+    ("workflow", "run", "--ref -r --field -F --raw-field -f", ""),
+    ("release", "list", "--limit -L --json --jq -q", ""),
+    ("release", "view", "--json --jq -q", ""),
+    ("release", "create", "--title -t --notes -n --notes-file -F --target", "--draft -d --prerelease -p --generate-notes --verify-tag"),
+    ("release", "upload", "", "--clobber"),
+    ("label", "list", "--limit -L --search -S --json --jq -q", ""),
+    ("label", "create", "--color -c --description -d", "--force -f"),
+    ("repo", "view", "--json --jq -q --branch -b", ""),
+    ("api", "", "--method -X --raw-field -f --field -F --jq -q --template -t --header -H", "--paginate --slurp --include -i"),
 ];
 
-/// Nunca aceitos em posição nenhuma: mexem em login, configuração ou em coisas fora do repo.
-const PROIBIDOS: &[&str] = &[
-    "--hostname",
-    "--with-token",
-    "--input",
-    "auth",
-    "config",
-    "extension",
-    "alias",
-    "gist",
-    "ssh-key",
-    "gpg-key",
-    "secret",
-    "variable",
-];
+const LISTA: &str = "--limit -L --state -s --label -l --assignee -a --author -A --search -S \
+                     --base -B --head -H --json --jq -q";
+const EDITAR: &str = "--title -t --body -b --body-file -F --base -B --add-label --remove-label \
+                      --add-assignee --remove-assignee --add-reviewer --remove-reviewer \
+                      --milestone -m";
 
 /// Variáveis do processo que passam para o `gh` (o resto é limpo).
 const AMBIENTE_MINIMO: &[&str] = &["PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP"];
@@ -48,7 +74,8 @@ impl Gh {
                 "github.gh",
                 "Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api \
                  repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. \
-                 Outro repositório, caminho absoluto ou ../ são recusados.",
+                 Outro repositório, caminho absoluto, ../ e pr merge são recusados. Opção curta \
+                 separada do valor: -R dono/repo.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -157,42 +184,132 @@ fn recusa(motivo: String) -> ErroFerramenta {
     ErroFerramenta::ArgumentosInvalidos(format!("github.gh: {motivo}"))
 }
 
-/// Os argumentos só podem tocar o repositório `dono/repo` da tarefa.
+/// Os argumentos só podem tocar o repositório `dono/repo` da tarefa. É uma lista do que passa
+/// (defeito 118): opção que não está em [`ACEITOS`], letra colada ao valor e endereço de outro
+/// repositório são recusados.
 pub(crate) fn conferir_args(args: &[String], dono: &str, repo: &str) -> Result<(), ErroFerramenta> {
     let alvo = format!("{dono}/{repo}");
-    let Some(comando) = args.first() else {
+    let Some(comando) = args.first().map(String::as_str) else {
         return Err(recusa("faltam os argumentos".into()));
     };
-    if !COMANDOS.contains(&comando.as_str()) {
-        return Err(recusa(format!("o comando {comando:?} não é aceito")));
-    }
-    if comando == "repo" && args.get(1).map(String::as_str) != Some("view") {
-        return Err(recusa("repo só com view".into()));
-    }
+    let segundo = args.get(1).map(String::as_str).unwrap_or("");
+    let sub = if comando == "api" { "" } else { segundo };
+    let Some((_, _, com_valor, sem_valor)) =
+        ACEITOS.iter().find(|(c, s, ..)| *c == comando && *s == sub)
+    else {
+        return Err(recusa(format!("{comando:?} {sub:?} não é aceito")));
+    };
     if comando == "api" {
-        conferir_caminho_api(args.get(1).map(String::as_str).unwrap_or(""), &alvo)?;
+        conferir_caminho_api(segundo, &alvo)?;
     }
-    let mut anterior = "";
-    for (i, arg) in args.iter().enumerate() {
-        if PROIBIDOS.contains(&arg.as_str()) || arg.starts_with("--hostname=") {
-            return Err(recusa(format!("{arg:?} não é aceito")));
+    let mut resto = args.iter().skip(2).map(String::as_str);
+    let mut posicao = 0;
+    while let Some(arg) = resto.next() {
+        if !arg.starts_with('-') {
+            conferir_posicional(comando, sub, posicao, arg, &alvo)?;
+            posicao += 1;
+            continue;
         }
-        let repo_pedido = match arg.strip_prefix("--repo=") {
-            Some(v) => Some(v),
-            None if anterior == "-R" || anterior == "--repo" => Some(arg.as_str()),
-            None => None,
+        let (nome, colado) = match arg.split_once('=') {
+            Some((n, v)) if arg.starts_with("--") => (n, Some(v)),
+            _ => (arg, None),
         };
-        if repo_pedido.is_some_and(|r| !r.eq_ignore_ascii_case(&alvo)) {
+        let na_lista = |lista: &str| lista.split_whitespace().any(|o| o == nome);
+        if na_lista(sem_valor) && colado.is_none() {
+            continue;
+        }
+        if !na_lista(com_valor) && !matches!(nome, "-R" | "--repo") {
+            return Err(recusa(format!(
+                "{arg:?} não é aceito em {comando} {sub} (opção curta vai separada do valor)"
+            )));
+        }
+        let Some(valor) = colado.or_else(|| resto.next()) else {
+            return Err(recusa(format!("{nome} sem valor")));
+        };
+        conferir_valor(comando, nome, valor, &alvo)?;
+    }
+    Ok(())
+}
+
+fn conferir_valor(
+    comando: &str,
+    nome: &str,
+    valor: &str,
+    alvo: &str,
+) -> Result<(), ErroFerramenta> {
+    let longe = || recusa(format!("{valor:?}: caminho absoluto ou fora da pasta"));
+    match nome {
+        "-R" | "--repo" if !valor.eq_ignore_ascii_case(alvo) => {
+            Err(recusa(format!("só o repositório {alvo}")))
+        }
+        "--body-file" | "--notes-file" if fora_da_pasta(valor) => Err(longe()),
+        // `-F` é `campo=@arquivo` em `api` e `workflow`, e o arquivo do texto nos outros.
+        "-F" | "--field" if comando == "api" || comando == "workflow" => {
+            match valor.split_once('=') {
+                Some((_, v)) if v.starts_with('@') && fora_da_pasta(v) => Err(longe()),
+                Some(_) => Ok(()),
+                None => Err(recusa(format!("{nome} é campo=valor"))),
+            }
+        }
+        "-F" if fora_da_pasta(valor) => Err(longe()),
+        // `dono:ramo` é o ramo de outra cópia do repositório.
+        "--head" | "-H" if comando == "pr" && valor.contains(':') => {
+            Err(recusa(format!("{valor:?}: só ramo do repositório {alvo}")))
+        }
+        "--header" | "-H"
+            if comando == "api" && !valor.to_ascii_lowercase().starts_with("accept:") =>
+        {
+            Err(recusa("o único cabeçalho aceito é Accept".into()))
+        }
+        // O jq do gh lê o ambiente, onde está o token.
+        "--jq" | "-q"
+            if valor
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|p| p.eq_ignore_ascii_case("env")) =>
+        {
+            Err(recusa("o filtro jq não pode ler o ambiente".into()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// O que não é opção: número, ramo, etiqueta ou arquivo a enviar. O endereço completo só vale
+/// para issue e PR do próprio repositório.
+fn conferir_posicional(
+    comando: &str,
+    sub: &str,
+    posicao: usize,
+    arg: &str,
+    alvo: &str,
+) -> Result<(), ErroFerramenta> {
+    match (comando, sub) {
+        ("api", _) => return Err(recusa(format!("{arg:?}: a api aceita um caminho só"))),
+        ("repo", _) if !arg.eq_ignore_ascii_case(alvo) => {
             return Err(recusa(format!("só o repositório {alvo}")));
         }
-        // O caminho da api tem regra própria (começa com repos/...).
-        let caminho_da_api = comando == "api" && i == 1;
-        if !caminho_da_api && fora_da_pasta(arg) {
+        ("release", "create" | "upload") if posicao > 0 && fora_da_pasta(arg) => {
             return Err(recusa(format!(
                 "{arg:?}: caminho absoluto ou fora da pasta"
             )));
         }
-        anterior = arg;
+        ("release", "create" | "upload") if posicao > 0 => return Ok(()),
+        ("issue" | "pr", _) => {
+            let baixo = arg.to_lowercase();
+            let numero = baixo
+                .strip_prefix(&format!("https://github.com/{}/", alvo.to_lowercase()))
+                .and_then(|r| {
+                    r.strip_prefix("issues/")
+                        .or_else(|| r.strip_prefix("pull/"))
+                });
+            if numero.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+                return Ok(());
+            }
+        }
+        _ => {}
+    }
+    // Sobra número, ramo ou nome: `:` é endereço ou ramo de outra cópia.
+    if arg.contains(':') || fora_da_pasta(arg) {
+        return Err(recusa(format!("{arg:?}: só o repositório {alvo}")));
     }
     Ok(())
 }
@@ -202,8 +319,16 @@ fn conferir_caminho_api(caminho: &str, alvo: &str) -> Result<(), ErroFerramenta>
     let base = format!("repos/{}", alvo.to_lowercase());
     let no_repo =
         c == base || c.starts_with(&format!("{base}/")) || c.starts_with(&format!("{base}?"));
-    if !no_repo || c.contains("..") || c.contains("://") {
+    if !no_repo || ["..", "://", "%2e", "%2f"].iter().any(|p| c.contains(p)) {
         return Err(recusa(format!("a api só aceita caminhos em repos/{alvo}")));
+    }
+    // O mesmo que fica de fora nos comandos: passar o repositório adiante, copiar e fazer merge.
+    let rota = c.split('?').next().unwrap_or("");
+    if ["/transfer", "/forks", "/generate", "/merge", "/merges"]
+        .iter()
+        .any(|p| rota.trim_end_matches('/').ends_with(p))
+    {
+        return Err(recusa(format!("{caminho:?} não é aceito na api")));
     }
     Ok(())
 }
@@ -243,6 +368,32 @@ mod testes {
             &["repo", "view"],
             &["release", "upload", "v1", "dist/zylos.zip"],
             &["api", "repos/dono/repo/issues", "-F", "body=@notas.md"],
+            &[
+                "api",
+                "repos/dono/repo/issues",
+                "--header=Accept: text/x",
+                "--paginate",
+            ],
+            &["pr", "view", "https://github.com/dono/repo/pull/5"],
+            &[
+                "pr",
+                "view",
+                "minha/branch",
+                "--json",
+                "title,body",
+                "-q",
+                ".title",
+            ],
+            &["pr", "view", "5", "--repo", "DONO/REPO"],
+            &["repo", "view", "dono/repo"],
+            // Texto livre pode citar outro repositório e começar com barra.
+            &[
+                "issue",
+                "create",
+                "-t",
+                "ver https://github.com/o/r/pull/1",
+                "--body=/oi",
+            ],
         ] {
             assert!(conferir(args).is_ok(), "{args:?}");
         }
@@ -266,6 +417,29 @@ mod testes {
             &["auth", "status"],
             &["repo", "clone", "dono/repo"],
             &["search", "code", "x"],
+            &["pr", "view", "5", "-Routro/repo"],
+            &["pr", "view", "5", "-R=outro/repo"],
+            &["pr", "view", "5", "-cR", "outro/repo"],
+            &["pr", "view", "5", "-R", "dono/repo", "--repo", "outro/repo"],
+            &["pr", "view", "https://github.com/outro/repo/pull/5"],
+            &["pr", "view", "http://github.com/outro/repo/pull/5"],
+            &["pr", "view", "https://github.com/dono/repo-2/pull/5"],
+            &["pr", "view", "outro:ramo"],
+            &["pr", "create", "--head", "outro:ramo"],
+            &["pr", "view", "5", "--", "-R"],
+            &["pr", "merge", "5"],
+            &["pr", "view", "5", "--jq", "env.GH_TOKEN"],
+            &["issue", "view", "https://github.com/outro/repo/issues/3"],
+            &["issue", "transfer", "3", "outro/repo"],
+            &["issue", "view", "3", "--desconhecida", "x"],
+            &["repo", "view", "outro/repo"],
+            &["release", "download", "v1"],
+            &["release", "view", "v1", "-R"],
+            &["api", "repos/dono/repo", "repos/outro/repo"],
+            &["api", "repos/dono/repo/transfer", "-f", "new_owner=x"],
+            &["api", "repos/dono/repo/%2e%2e/outro"],
+            &["api", "repos/dono/repo/issues", "-H", "Authorization: x"],
+            &["api", "repos/dono/repo", "--hostname=x.com"],
             &[],
         ] {
             assert!(conferir(args).is_err(), "{args:?}");

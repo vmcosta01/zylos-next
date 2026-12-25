@@ -168,3 +168,65 @@ arquiva uma skill lida mas não chamada.
 | 79.9 | Busca em todas as conversas: índice FTS5 do texto das mensagens, com projeto, data | `apps/zylos-gateway/src/busca_conversas.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 32.6, 52.1, 52.7, 61.4, 61.5, 77.3, 79.9.
+
+## Complemento de 2026-12-25: apagar com volta, validade das lembranças e escrita com versão
+
+### Como usar (passo a passo simples)
+
+Para apagar com volta, use a limpeza automática. O que ela tira da memória fica guardado
+por 180 dias e pode voltar. O que a pessoa manda esquecer some de verdade, com as cópias.
+O código não oferece um comando para isso.
+
+Para saber o que o bot sabia numa data, use a validade das lembranças. Cada lembrança
+tem `vale_de` e `valida_ate` para o fato, e `anotada_em` e `invalidada_em` para quando
+o zylos soube. A consulta mostra o que era visível numa data, com o texto da época, sem
+apagar nada. O código não oferece um comando para isso.
+
+Para gravar com versão, grave pela API. Se a gravação não traz versão, ela só cria.
+Se já existe outro texto, a resposta é 409. Se a versão lida mudou, a gravação é
+recusada em vez de sobrescrever sem aviso. O código não oferece um comando para isso.
+
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| o código não oferece um comando para isso | Apagar com volta, validade das lembranças e escrita com versão |
+
+| Variável | Para que serve |
+|---|---|
+| o código não oferece uma variável para isso | Apagar com volta, validade das lembranças e escrita com versão |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O que a limpeza automática apagou não voltou | A limpeza automática ainda não é iniciada por nenhum app | Espere a limpeza automática ser iniciada por um app |
+| O que a pessoa mandou esquecer voltou | O esquecimento foi feito por outro caminho, não pela pessoa | Mande esquecer de novo pela pessoa |
+| A gravação sem versão foi recusada com 409 | Já existe outro texto no assunto | Leia o texto atual e grave de novo com a versão lida |
+| A gravação foi recusada | O texto mudou desde a leitura | Leia o texto atual e grave de novo com a versão lida |
+| A escrita falhou no Windows | O erro 32 ou 33 do Windows apareceu | Tente de novo; a escrita faz nova tentativa nesses erros |
+
+### Limites e riscos
+
+O que a limpeza automática apaga fica guardado por 180 dias. Depois disso, o código não
+diz o que acontece. O que a pessoa manda esquecer some com as cópias guardadas.
+
+A validade das lembranças mostra o que era visível numa data, com o texto da época.
+Ela não apaga nada. O código não diz como pedir essa consulta.
+
+A escrita com versão usa o sha256 do conteúdo lido, com os 16 primeiros caracteres
+hexadecimais. Quem grava diz a versão que leu. Se o texto mudou, a gravação é recusada.
+A gravação sem versão só cria. Se já existe outro texto, a resposta é 409.
+
+A escrita atômica usa um arquivo temporário com nome imprevisível. Nos erros 32 e 33
+do Windows, ela faz nova tentativa. O código não diz quantas tentativas são feitas.
+
+Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Isso vale para
+72.7, 75.9 e 75.10. O item 72.9 é ✅.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 72.7 | Apagar com volta atrás na memória: o que a limpeza automática apaga pode voltar; o esquecido some com as cópias | `crates/zylos-memory-system/src/lapides.rs` |
+| 72.9 | "O que ele sabia em 12/03?": cada lembrança ganha `vale_de`/`valida_ate` e `anotada_em`/`invalidada_em`, com o texto da época | `crates/zylos-memory-system/src/tempo.rs` |
+| 75.9 | Escrita com "versão esperada": gravar memória, cartão ou página só se a versão lida ainda for a atual | `crates/zylos-empresa/src/versao.rs` |
+| 75.10 | Escrita atômica à prova de Windows: arquivo temporário com nome imprevisível e nova tentativa nos erros 32/33 do Windows | `crates/zylos-empresa/src/versao.rs` |

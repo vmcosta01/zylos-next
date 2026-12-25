@@ -19,6 +19,8 @@ thiserror = { workspace = true }
 ring = "0.17"
 base64 = "0.22"
 flate2 = "1"
+# F85.1: a resposta SOAP do PJe.
+quick-xml = "0.41"
 
 [dev-dependencies]
 tempfile = { workspace = true }

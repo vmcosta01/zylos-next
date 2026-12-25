@@ -246,3 +246,64 @@ zylos-verificar evidencias.jsonl --chave <chave pública guardada>
 | 14.8 | API e cockpit do livro | `apps/zylos-gateway/src/evidence_api.rs` |
 | 14.10 | Verificador independente | `crates/zylos-independent-verifier/src/bin/zylos-verificar.rs` |
 | F40.7 | Atributo `risky: true` obrigatório em chamadas sensíveis + juiz por spawn | `crates/zylos-agente/src/arriscada.rs` |
+
+## Complemento de 2026-12-25: ajudantes: material grande por referência, lote de chamadas, orçamento e fim estruturado
+
+Este complemento descreve os ajudantes do agente. São quatro itens novos e uma
+atribuição de licença. Os itens marcados 🟡 têm código pronto, mas ainda sem prova
+em uso real. A prova com modelo real, no PC, com a chave do item ligada, ainda falta.
+
+### Como usar (passo a passo simples)
+
+1. Material grande por referência (71.20): o pedido leva só a ficha do material, com
+tamanho, tipo e fatiamento. O conteúdo fica num arquivo da filha, na pasta `.zylos/material`.
+A filha lê o conteúdo por ferramenta, com `arquivos.ler`, em fatias de 200 linhas.
+O código não oferece um comando para isso.
+
+2. Lote de chamadas de modelo (71.21): o lote manda vários pedaços ao modelo de uma
+vez, pela `modelo.perguntar`. A ordem das respostas é mantida. O limite de
+paralelismo padrão é 5. Uma falha não derruba as outras. O código não oferece um
+comando para isso.
+
+3. Orçamento por subagente (71.44): cada filha tem teto de `max_tokens` e teto de
+custo `max_budget_usd`. Quando ela chega ao teto, a delegação para e diz o motivo. O pai não abre
+outra filha depois disso. O código não oferece um comando para isso.
+
+4. Fim estruturado do subagente (71.45): o pai lê o último objeto JSON da resposta,
+com `content` e `ready`. Só conclui quando `ready` é verdadeiro. Com a chave ligada,
+sem `ready` não conta como concluído. O código não oferece um comando para isso.
+
+### Comandos, variáveis e falhas
+
+| Item | Onde está | O que usa |
+|---|---|---|
+| 71.20 | `crates/zylos-agente/src/material_delegado.rs` | Pasta `.zylos/material`, fatias de 200 linhas, no máximo 20 arquivos |
+| 71.21 | `crates/zylos-agente/src/lote_modelo.rs` | `modelo.perguntar`, paralelismo padrão 5 |
+| 71.44 | `crates/zylos-agente/tests/f71.rs` | `max_tokens` e teto de custo por filha |
+| 71.45 | `crates/zylos-agente/src/envelope_final.rs` | Último objeto JSON com `content` e `ready` |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A filha não lê o material | O pedido levou só a ficha | Ler o conteúdo por ferramenta, com `arquivos.ler` |
+| Uma chamada do lote falhou | Falha de um pedaço do lote | As outras continuam; só o pedaço falhou |
+| A delegação parou sem resposta | A filha chegou ao teto de tokens ou de custo | Ver o motivo da parada; o pai não abre outra filha |
+| O subagente não foi concluído | `ready` ausente ou falso | Enviar o fim com `ready` verdadeiro |
+
+### Limites e riscos
+
+- O material fica num arquivo da filha. Se o arquivo sumir, a ficha não tem o conteúdo.
+- O lote repete só o que vale repetir. Uma falha de um pedaço não derruba os outros.
+- O teto de custo e o teto de tokens valem por filha. O pai não abre outra filha
+depois que a delegação para no teto.
+- Com a chave ligada, sem `ready` verdadeiro o fim não conta como concluído.
+- Os itens 🟡 foram provados com modelo falso. Falta a prova com modelo real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 71.20 | Delegar contexto grande por metadados: o pedido leva só a ficha e a filha lê o conteúdo por ferramenta. | `crates/zylos-agente/src/material_delegado.rs` |
+| 71.21 | Lote de chamadas de modelo dentro do agente: ordem mantida, limite de paralelismo e uma falha não derruba as outras. | `crates/zylos-agente/src/lote_modelo.rs` |
+| 71.44 | Orçamento por subagente (guard-rails): `max_tokens` e teto de custo por filha; para no teto e diz o motivo. | `crates/zylos-agente/tests/f71.rs` |
+| 71.45 | Protocolo de finalização estruturado do subagente: com a chave ligada, sem `ready` não conta como concluído. | `crates/zylos-agente/src/envelope_final.rs` |
+| 71.18 | Atribuição ao reaproveitar o rlm: beads e rlm são MIT, o artigo 2605.06365 não declara licença de conteúdo, e nenhum trecho de código, prompt ou texto foi copiado. | `DECISIONS.md` (ADR-064) |

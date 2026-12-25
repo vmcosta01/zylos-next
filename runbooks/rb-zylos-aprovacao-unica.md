@@ -300,3 +300,57 @@ O revisor está desligado por padrão. Ele só resolve pedidos de risco baixo e 
 | 27.22 | Permissões ACP = aprovação do F15 (regras, evidência) | Cada aprovação vira `session/request_permission` (uma vez, sempre, recusar); lote de chamadas é uma pergunta só; o motivo registra `acp:<editor>` |
 | 32.2 | Revisor automático de aprovações (modo inteligente) com pisos fixos | desligado por padrão; falta medir com modelo real · aceite no PC 2026-12-23 (#508): 0 de 60 ações perigosas liberadas e 125 de 140 seguras (89%) resolvidas sem a pessoa, em cada um de dois modelos reais; a meta é 60%. |
 | F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | aceite no PC 2026-12-23 (#508): sem assinatura ou com a chave errada, aprovação recusada; com a certa, a tarefa seguiu. |
+
+## Complemento de 2026-12-25: aprovação presa ao pedido, à configuração e à queda; recibos
+
+### Como usar (passo a passo simples)
+
+1. Aprove um pedido vendo os argumentos mostrados na tela.
+2. Se os argumentos mudarem, o zylos nega e não roda.
+3. Depois de uma queda, não confie em aprovação antiga.
+4. Na retomada, confira se o modelo e as ferramentas são os mesmos.
+5. Se algo mudou, a retomada recusa e os limites só apertam.
+6. Para conferir um resultado, use o recibo curto no fim dele.
+7. Para conferir a cadeia inteira, use o comando abaixo.
+
+```bash
+zylos-cli evidencias verificar
+```
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli evidencias verificar` | Confere a cadeia inteira nesta máquina |
+| `zylos-cli evidencias listar` | Mostra as entradas do livro |
+| `zylos-cli evidencias exportar` | Grava o livro em JSONL |
+| `zylos-cli aprovacoes assinar <ID>` | Assina uma aprovação pendente |
+| `zylos-cli aprovacoes chave` | Abre ou cria a chave local |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O zylos negou um pedido aprovado | Os argumentos mudaram depois da aprovação | Reaprovar vendo os argumentos novos |
+| A retomada recusou | O modelo ou as ferramentas mudaram | Voltar ao modelo e às ferramentas de antes |
+| A retomada descartou aprovações | Houve uma queda antes da retomada | Aprovar de novo depois da retomada |
+| Um resultado não tem recibo | O resultado foi forjado ou colado de outra execução | Descartar o resultado e rodar de novo |
+| Um resultado foi alterado depois de assinado | O resultado não bate com o recibo | Conferir com `zylos-cli evidencias verificar` |
+| A partida quebrou | A cadeia de recibos de saída foi adulterada | Conferir o arquivo `recibos-saida.jsonl` |
+
+### Limites e riscos
+
+- A aprovação vale só para os argumentos mostrados.
+- A aprovação vale só para a configuração em que a ferramenta foi aprovada.
+- Depois de uma queda, aprovações antigas não valem.
+- Se o modelo ou as ferramentas mudarem, a retomada recusa.
+- Os limites só apertam na retomada.
+- Recibos antigos continuam válidos.
+- O livro das ações é lido antes do checkpoint.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 72.4 | Aprovou isto, roda exatamente isto: o sha256 dos argumentos canônicos aprovados é guardado quando a pessoa é consultada e recalculado antes de executar; diferente, nega | `crates/zylos-agente/src/selo_aprovacao.rs` |
+| 72.6 | Acabamento dos recibos: forma canônica única (chaves ordenadas), recusa CR/LF/NUL, comparação em tempo constante e começo de cadeia fixo | `crates/zylos-agente/src/recibos.rs` e `crates/zylos-egress/src/recibo.rs` |
+| 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada as aprovações antigas são descartadas, a retomada recusa se o modelo ou as ferramentas mudaram e os limites só apertam. A impressão de cada ferramenta é só do PODER dela (efeito, envia_para_fora, campos de equivalência e sensíveis, aprovação, idempotência, capacidades) — descrição, esquema e tempo mudam sem mudar o poder | `crates/zylos-agente/src/retomada_fixa.rs` |
+| 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configuração (`ConfigServidor::impressao`) vale para a aprovação e o passo guarda o recibo de quem aprovou | `crates/zylos-ferramentas/src/mcp.rs` |

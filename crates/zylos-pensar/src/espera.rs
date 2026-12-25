@@ -491,13 +491,17 @@ type Quando = (Option<Dia>, Option<(u32, u32)>, usize);
 fn ler_quando(ps: &[&str]) -> Option<Quando> {
     let (mut dia, mut hora, mut fim, mut i) = (None, None, 0, 0);
     while let Some(p) = ps.get(i) {
-        if dia.is_none() {
-            if let Some((d, n)) = ler_dia(&ps[i..]) {
+        // "Sat Jul 25, 9:00pm": com o dia da semana e a data, vale a data.
+        let semana = |d: &Dia| matches!(d, Dia::Semana(_));
+        if let Some((d, n)) =
+            ler_dia(&ps[i..]).filter(|(d, _)| dia.as_ref().is_none_or(|ja| semana(ja) != semana(d)))
+        {
+            if dia.is_none() || !semana(&d) {
                 dia = Some(d);
-                i += n;
-                fim = i;
-                continue;
             }
+            i += n;
+            fim = i;
+            continue;
         }
         if hora.is_none() {
             if let Some(h) = hora_do_relogio(p, ps.get(i + 1).copied()) {
@@ -1113,6 +1117,9 @@ mod tests {
             ("resets Dec 26, 2026 at 10am UTC", 70),
             ("volta 26 de dezembro às 10h UTC", 70),
             ("resets Dec 26 (UTC)", 60),
+            // Defeito 123: a data depois do dia da semana fazia a hora se perder.
+            ("resets Sat Dec 26, 9:00pm (UTC)", 81),
+            ("resets Dec 26 (Sat) at 9pm UTC", 81),
             ("quota resets on 2026-12-26 UTC", 60),
             ("you can retry later (2026-12-23T15:00:00Z)", 3),
             ("wait for the reset [2026-12-23 15:00:00 UTC]", 3),
