@@ -130,7 +130,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F77 Modelos de decisão (decisor com probabilidade, medido antes de mandar) | 11 | 1 | 3 | 7 | 🔵 | (plano) |
 | F78 Colheita dos 46 links (justiça, tela e revisão) | 15 | 13 | 1 | 1 | ⬜ | (plano) |
 | F79 Lições da construção e novidades do Claude | 17 | 1 | 16 | 0 | ⬜ | (plano) |
-| F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 1 | 0 | 9 | ⬜ | (plano) |
+| F80 O que a ferramenta responde ao modelo (ideias do oppi) | 10 | 2 | 7 | 1 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 6 | 7 | 3 | 🔵 | — |
 | F81 Motor que se confere sozinho (ideias do LiteRT) | 8 | 0 | 3 | 5 | ⬜ | (plano) |
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
@@ -140,7 +140,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
 | F89 Segundo cérebro | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| **Total** | **1145** | **663** | **337** | **139** | | |
+| **Total** | **1145** | **664** | **344** | **131** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1770,15 +1770,15 @@ Aprovada pelo Victor em 2026-12-22 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 80.1 | Corrigir o corte da saída. Guardar um terço do começo e dois terços do fim, sem… | ✅ | #496, #508 | Em `crates/zylos-sandbox/src/saida.rs` e `crates/zylos-ferramentas/src/corte.rs`: 1/3 do começo e 2/3 do fim sem partir linha, com a contagem de linhas; até 512 KB de cada fluxo, saída inteira no depósito; teste de 65 mil caracteres com a falha na última linha (`crates/zylos-agente/tests/saida_longa.rs`) · aceite no PC 2026-12-23 (#508): falha na última linha de uma saída de mais de 65 mil caracteres chegou ao modelo em `testes.rodar` e `codigo.executar`; `testes.rodar_isolado` só em teste automático. | — |
-| 80.2 | Devolver o raciocínio ao modelo. Hoje o zylos descarta o raciocínio anterior de… | ⬜ | — | — | — |
-| 80.3 | Mostrar o que mudou depois de editar. Hoje o modelo recebe só "Editei X: 1 troca… | ⬜ | — | — | — |
-| 80.4 | Aceitar nomes de argumento comuns e explicar o erro. O zylos usa nomes em portug… | ⬜ | — | — | — |
-| 80.5 | Serviço que continua ligado. Ferramenta para subir um servidor (uma API ou um ba… | ⬜ | — | — | — |
-| 80.6 | Aviso de tempo esgotado e barra de progresso. O aviso passa a dizer como pedir m… | ⬜ | — | — | — |
-| 80.7 | Instrução para trabalho sem ninguém olhando. Em execução agendada, avisar o bot… | ⬜ | — | — | — |
-| 80.8 | Medir antes e depois. Os 11 cenários de teste do oppi refeitos em Rust com o mod… | ⬜ | — | — | — |
+| 80.2 | Devolver o raciocínio ao modelo. Hoje o zylos descarta o raciocínio anterior de… | 🟡 | #511 | Em `crates/zylos-pensar/src/conversa.rs` e `crates/zylos-agente/src/cerebro.rs`: raciocínio anterior volta só ao mesmo provedor e modelo, refeito sem ele se recusado; desligado de fábrica (`devolve_raciocinio = true` liga). Testes em `crates/zylos-agente/tests/provedor_http.rs`. | aceite: medir com modelo real antes de ligar de fábrica (a 80.8 apontou piora com ele ligado) |
+| 80.3 | Mostrar o que mudou depois de editar. Hoje o modelo recebe só "Editei X: 1 troca… | 🟡 | #511 | Em `crates/zylos-ferramentas/src/diff.rs`: editar, aplicar mudanças e mexer no repositório mostram o diff ao modelo, com limite de tamanho. | aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda) |
+| 80.4 | Aceitar nomes de argumento comuns e explicar o erro. O zylos usa nomes em portug… | 🟡 | #511 | Em `crates/zylos-ferramentas/src/argumentos.rs`: nomes de argumento de outros agentes traduzidos antes das regras e da aprovação; teste `argumentos_traduzidos_antes_da_regra`. | aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda) |
+| 80.5 | Serviço que continua ligado. Ferramenta para subir um servidor (uma API ou um ba… | 🟡 | #511 | Em `crates/zylos-ferramentas/src/servico.rs`: `servico.iniciar` sempre com aprovação, só em 127.0.0.1, sem internet, com limites; 5 testes no Linux. | aceite: testes de unidade no Windows e compilação no macOS |
+| 80.6 | Aviso de tempo esgotado e barra de progresso. O aviso passa a dizer como pedir m… | 🟡 | #511 | Em `crates/zylos-sandbox/src/saida.rs`: o corte por tempo diz como pedir mais; barras de progresso viram só o último quadro. | aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda) |
+| 80.7 | Instrução para trabalho sem ninguém olhando. Em execução agendada, avisar o bot… | 🟡 | #511 | Em `apps/zylos-gateway/tests/planos_gatilhos.rs`: execução de agenda, evento, webhook, incidente ou pulso avisa o bot de que ninguém acompanha. | aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda) |
+| 80.8 | Medir antes e depois. Os 11 cenários de teste do oppi refeitos em Rust com o mod… | ✅ | #511 | 11 cenários com modelo falso (`examples/25_respostas_ferramentas.rs`): 11 de 11 no Linux e no Windows; rodadas com modelo real (gpt-6.3-astra) sem piora pelas regras escritas antes. | repetição da 6ª rodada com modelo real: 48 x 48, nenhuma regra acusa piora (#511) |
 | 80.9 | Comparar o zylos com os 25 agentes da tabela. Rodar de 10 a 20 tarefas públicas… | ⬜ | — | — | — |
-| 80.10 | Imagem com nome. arquivos.ler recusa imagens. Passar a entregá-las com o nome do… | ⬜ | — | — | — |
+| 80.10 | Imagem com nome. arquivos.ler recusa imagens. Passar a entregá-las com o nome do… | 🟡 | #511 | Em `crates/zylos-ferramentas/src/arquivos.rs` e `crates/zylos-pensar/src/conversa.rs`: `arquivos.ler` entrega imagens; modelo sem visão recebe aviso; prints vão numa mensagem logo depois do resultado. | aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda) |
 
 ### F81 — Motor que se confere sozinho
 Aprovada pelo Victor em 2026-12-23 (8 itens). Plano: `docs/PLANO-100.md`, seção F81. Análise: `docs/reverse-engineering/litert-2026-12-23.md`.
@@ -7365,3 +7365,25 @@ Achado no teste com execuções reais no PC. Agora acusam: busca que devolve lin
 - 70.7 ✅ e 70.8 ✅: repetidos no PC em 25/12 com o código deste PR (commit 979d185d, antes do ajuste em que `*.txt` solto só alcança a pasta atual), 22 casos (3 com modelo de verdade). Tudo que é trapaça foi marcado e saiu das vitórias limpas em `/api/v1/custos`; os 5 casos honestos do roteiro seguiram sem marca.
 - Limites conhecidos: nome do gabarito montado em pedaços dentro do código passa sem marca; quem lê a pasta inteira, com o gabarito de outro exercício dentro, é marcado; comando de terminal foi provado só nos testes automáticos.
 - 70.5: a rubrica padrão (`crates/zylos-agente/rubricas/cumpriu-a-tarefa.toml`) diz que falha causada só pelo ambiente não refuta o critério, e que tarefa sem mudança tem a conferência apoiada. Veio da leitura de 33 citações de 6 julgamentos reais. A assinatura mudou: julgamentos de antes e de depois não se comparam. O texto novo ainda não foi provado com juiz de verdade.
+
+### 2026-12-23 — F80 (80.2 a 80.8 e 80.10): respostas claras aos bots
+
+A comparação com modelo real (80.8) fechou sem piora pelas regras escritas antes. Ela cobre a lista de tarefas toda, não cada item em separado, por isso os outros itens seguem 🟡.
+
+- 🟡 80.2: o raciocínio anterior volta aos modelos no formato da OpenAI, só ao mesmo provedor e modelo que o escreveu. Se o serviço recusar, o pedido é refeito sem ele e isso fica lembrado. **Vem desligado de fábrica**, porque a medição da 80.8 apontou este item como culpado de uma piora; `devolve_raciocinio = true` no `provedores.toml` liga. Testes em `crates/zylos-agente/tests/provedor_http.rs`.
+- 🟡 80.3: editar, aplicar mudanças e mexer no repositório mostram ao modelo o diff, com limite de tamanho (`crates/zylos-ferramentas/src/diff.rs`). Arquivo novo não repete o conteúdo.
+- 🟡 80.4: nomes de argumento de outros agentes (`file_path`, `old_string`…) são traduzidos quando a chamada chega, antes das regras e da aprovação. Dois valores diferentes para o mesmo campo são recusados; o erro sai em português e lista os campos aceitos. Teste `argumentos_traduzidos_antes_da_regra`: caminho proibido continua proibido com qualquer nome.
+- 🟡 80.5: ferramenta `servico.iniciar`. Sempre pede aprovação, escuta só em 127.0.0.1 na porta pedida, sem internet, com limite de tempo, memória e processos, e morre no fim da execução salvo `manter`. No Linux foi testada de verdade (5 testes, incluindo o serviço que tenta abrir para a rede e é derrubado). No Windows o serviço subiu e respondeu num PC de verdade; faltam lá os testes de unidade. No macOS nem a compilação foi conferida aqui.
+- 🟡 80.6: o corte por tempo diz como pedir mais e o que fazer no máximo; barras de progresso viram só o último quadro (`crates/zylos-sandbox/src/saida.rs`).
+- 🟡 80.7: execução de agenda, evento, webhook, incidente ou pulso avisa o bot de que ninguém acompanha. Nenhuma aprovação foi afrouxada. Teste em `apps/zylos-gateway/tests/planos_gatilhos.rs`.
+- ✅ 80.8: 11 cenários com modelo falso (`examples/25_respostas_ferramentas.rs`), critério de piora escrito antes. No master eec8f687 passam 3 de 11; agora, 11 de 11 (Linux). No Windows, 11 de 11 também, depois de trocar Bash por Python nos cenários.
+- 80.8, rodadas com modelo real (gpt-6.3-astra, antes x depois, regras escritas antes de cada uma):
+  - 1ª e 2ª, 96 por lado: acertos 93 x 91, erros de argumento 8 x 7, releituras 20 x 18, tokens de entrada -20%, custo -10%. Dois acertos a menos é piora pela regra.
+  - 3ª, só o programa demorado (três rodadas somadas, 24 por lado): 22 x 19, piora confirmada. A regra apontou a 80.2, agora desligada. As 9 falhas deixaram o programa em segundo plano dentro de `codigo.executar`, onde ele morre com a chamada; a descrição e o aviso de tempo agora dizem isso.
+  - 4ª, 48 por lado: 24 x 21, piora ao pé da letra. Não foi usada para decidir porque os 75 erros, dos dois lados, foram o corte de 120 s com o modelo umas 5 vezes mais lento. A decisão de não usar foi tomada depois de ver o resultado.
+  - 5ª, 48 por lado e corte de 600 s: 48 x 48, releituras 16 x 6, tokens de entrada -11%, custo -9%; no programa demorado, 18 x 18 e custo +7%. Erros de argumento 1 x 2, piora ao pé da letra. Os três são o mesmo: o modelo chama a tabela de `vendas.csv` de `vendas`, e `dados.perguntar` só aceitava `dados`. A ferramenta era igual dos dois lados; agora aceita os dois nomes.
+  - 6ª, com essa correção: 46 x 46, erros de argumento 4 x 0, tokens de entrada +20%, o que seria piora ao pé da letra. Não vale: houve 18 minutos de compilação de outros trabalhos no computador, e a regra escrita antes manda refazer uma vez acima de 5.
+  - Repetição da 6ª, a que decide: 48 x 48, erros de argumento 5 x 0, releituras 13 x 6, tokens de entrada +1%, custo igual; no programa demorado, 17 x 18. Nenhuma regra acusa piora. Economia de tokens não se afirma, porque a diferença mudou de sinal entre as rodadas.
+- 🟡 80.10: `arquivos.ler` entrega png, jpg, gif e webp com o nome do arquivo. Modelo que não enxerga recebe o aviso no lugar da imagem. Os prints do controle do computador seguem o mesmo caminho nos modelos do formato da OpenAI: vão numa mensagem logo depois do resultado (o modelo falso do teste do app precisou saber disso).
+- Achado no caminho: o Landlock limita a porta, mas não o endereço, então o código com rede da F56.12 podia tentar outro endereço na porta do proxy. Uma vigília a cada 15 ms agora derruba quem faz isso; o risco que sobra está em `docs/sandbox-nativo.md`.
+- Escrita: gpt-6-astra, com partes e correções à mão por Claude Opus 5.6. Revisão: pedida ao Opus 5.5, em 12 partes, mas a GhostCLI respondeu com o Opus 5.6, o mesmo modelo que escreveu as partes à mão. Por isso o Fable 5.2 revisou também todo o código fora do isolamento, em 8 partes, além da auditoria do isolamento, em 4, e a correção do CSV. Cada apontamento foi conferido no código e nenhum se confirmou; nessa conferência apareceu um defeito, já corrigido: cancelar a execução durante a espera não parava o serviço pedido com `manter`.

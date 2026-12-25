@@ -464,12 +464,22 @@ impl Ferramenta for EditarVarios {
                 .map(|(r, _)| r.as_str())
                 .collect();
             let _ = novos;
-            return Ok(Saida::texto(format!(
+            let diffs: Vec<String> = arquivos
+                .iter()
+                .filter_map(|(rel, (original, novo))| match original {
+                    Some(antes) if antes != novo => {
+                        Some(crate::diff::unificado(rel, Some(antes), novo))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let resumo = format!(
                 "Editei {} arquivo(s): {}.",
                 arquivos.len(),
                 lista.join(", ")
-            ))
-            .com_dados(json!({"arquivos": trocas, "criados": novos_rel})));
+            );
+            return Ok(Saida::texto(crate::diff::anexar(resumo, &diffs))
+                .com_dados(json!({"arquivos": trocas, "criados": novos_rel})));
         }
         // Fallback: disco direto (comportamento anterior).
         let raiz = raiz(ctx)?;
@@ -581,10 +591,22 @@ impl Ferramenta for EditarVarios {
             .filter(|v| v.1.is_none())
             .map(|v| v.0.as_str())
             .collect();
-        let saida = Saida::texto(format!(
-            "Editei {} arquivo(s): {}.",
-            arquivos.len(),
-            lista.join(", ")
+        let diffs: Vec<String> = arquivos
+            .values()
+            .filter_map(|(rel, original, novo)| match original {
+                Some(antes) if antes != novo => {
+                    Some(crate::diff::unificado(rel, Some(antes), novo))
+                }
+                _ => None,
+            })
+            .collect();
+        let saida = Saida::texto(crate::diff::anexar(
+            format!(
+                "Editei {} arquivo(s): {}.",
+                arquivos.len(),
+                lista.join(", ")
+            ),
+            &diffs,
         ))
         .com_dados(json!({"arquivos": trocas, "criados": novos}));
         let gravados: Vec<std::path::PathBuf> = arquivos.keys().cloned().collect();

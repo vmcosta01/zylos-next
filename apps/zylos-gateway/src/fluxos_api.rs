@@ -435,6 +435,7 @@ async fn chamar_dentro(
         profundidade_evento: ctx.profundidade_evento,
         passo_a_passo: None,
         profundidade_chamada: ctx.profundidade_chamada + 1,
+        sozinho: ctx.sozinho,
     };
     let r = executar_fluxo_com(motor, &nodes, false, &filho)
         .await
@@ -515,6 +516,7 @@ pub fn lancar_com(
         let _ = gravar_json(a, &registro);
     }
     let st = st.clone();
+    let sozinho = origem != "manual";
     let id_exec = eid.clone();
     let fl2 = fl.clone();
     let fim = tokio::spawn(async move {
@@ -550,6 +552,7 @@ pub fn lancar_com(
             profundidade_evento: prof_evento,
             passo_a_passo: passo,
             profundidade_chamada: 0,
+            sozinho,
         };
         // Fluxo derivado: roda a base com os encaixes dele (F60.11).
         // A base pode ter mudado depois de o derivado ser gravado: confere de novo.

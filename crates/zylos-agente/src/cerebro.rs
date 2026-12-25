@@ -106,8 +106,12 @@ pub struct Capacidades {
     /// (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o pedido
     /// sai sem ele.
     sem_raciocinio: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) e se a devolução do raciocínio foi aceita: true = aceitou, false = recusou.
+    devolucao: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
     /// (endereço, modelo) que recusaram o modo rápido: dali em diante sai sem ele.
     sem_rapido: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
+    /// (endereço, modelo) que recusaram imagem: dali em diante vai um aviso no lugar dela.
+    sem_visao: std::sync::Mutex<std::collections::HashSet<ParModelo>>,
     /// Sondagens de `suporta_ferramentas = "auto"`: a sondagem custa uma chamada e o modelo
     /// não muda de capacidade.
     sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, Sondagem>>,
@@ -174,6 +178,22 @@ impl Capacidades {
 
     fn recusou_raciocinio(&self, endereco: &str, modelo: &str) {
         trava(&self.sem_raciocinio).insert(par(endereco, modelo));
+    }
+
+    fn devolucao(&self, endereco: &str, modelo: &str) -> Option<bool> {
+        trava(&self.devolucao).get(&par(endereco, modelo)).copied()
+    }
+
+    fn guardar_devolucao(&self, endereco: &str, modelo: &str, aceitou: bool) {
+        trava(&self.devolucao).insert(par(endereco, modelo), aceitou);
+    }
+
+    fn aceita_imagem(&self, endereco: &str, modelo: &str) -> bool {
+        !trava(&self.sem_visao).contains(&par(endereco, modelo))
+    }
+
+    fn recusou_imagem(&self, endereco: &str, modelo: &str) {
+        trava(&self.sem_visao).insert(par(endereco, modelo));
     }
 
     fn aceita_rapido(&self, endereco: &str, modelo: &str) -> bool {
@@ -426,6 +446,16 @@ fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
     }
 }
 
+fn tem_imagem(mensagens: &[Mensagem]) -> bool {
+    use zylos_pensar::conversa::Parte;
+    mensagens.iter().any(|m| {
+        let (Mensagem::Usuario { partes }
+        | Mensagem::Assistente { partes, .. }
+        | Mensagem::ResultadoFerramenta { partes, .. }) = m;
+        partes.iter().any(|p| matches!(p, Parte::Imagem { .. }))
+    })
+}
+
 /// 400 que fala do campo do modo rápido (`speed`, `service_tier`).
 fn recusa_por_rapido(e: &ErroProvedor) -> bool {
     match e {
@@ -668,15 +698,24 @@ impl CerebroProvedor {
             .raciocinio
             .filter(|_| cap.aceita_raciocinio(endereco, modelo));
         let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
+        let mut devolver = self.provedor.devolve_raciocinio == Some(true)
+            && cap.devolucao(endereco, modelo) != Some(false)
+            && zylos_pensar::conversa::tem_raciocinio_a_devolver(
+                mensagens,
+                &self.provedor.nome,
+                modelo,
+            );
+        let mut devolucao_recusada = false;
+        let mut mensagens = std::borrow::Cow::Borrowed(mensagens);
         loop {
             let indice = self.escolher_chave()?;
-            self.esperar_o_ritmo(sistema, mensagens, max_tokens).await;
+            self.esperar_o_ritmo(sistema, &mensagens, max_tokens).await;
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
                 modelo: &self.modelo,
                 chave: &self.chaves[indice],
                 sistema,
-                mensagens,
+                mensagens: &mensagens,
                 ferramentas,
                 escolha: escolha.clone(),
                 max_tokens,
@@ -684,6 +723,7 @@ impl CerebroProvedor {
                 tempo_limite: self.tempo_limite,
                 raciocinio,
                 rapido,
+                devolver_raciocinio: devolver,
             };
             let limite = HA_RESERVA.try_with(|()| FILA_COM_RESERVA).ok();
             let vaga = governo::Governo::global()
@@ -727,10 +767,37 @@ impl CerebroProvedor {
             match resposta {
                 Ok(r) => {
                     cap.limpar_sem_saldo(&self.provedor.nome);
+                    if devolver {
+                        cap.guardar_devolucao(endereco, modelo, true);
+                    }
+                    if devolucao_recusada {
+                        cap.guardar_devolucao(endereco, modelo, false);
+                    }
                     if self.chaves.len() > 1 {
                         rodizio::global().marcar_ok(self.impressoes[indice]);
                     }
                     return Ok(r);
+                }
+                // Modelo sem visão: lembra e refaz com um aviso no lugar da imagem.
+                Err(e)
+                    if self.provedor.suporta_visao != Some(true)
+                        && recusa_por_imagem(&e)
+                        && tem_imagem(&mensagens) =>
+                {
+                    tracing::warn!(modelo = %self.modelo, "o modelo recusou a imagem; seguindo sem ela");
+                    cap.recusou_imagem(endereco, modelo);
+                    mensagens = std::borrow::Cow::Owned(sem_imagens(&mensagens));
+                }
+                // Devolução do raciocínio recusada: refaz o mesmo pedido sem ela, sem contar tentativa.
+                Err(e)
+                    if devolver
+                        && (recusa_por_raciocinio(&e)
+                            || (cap.devolucao(endereco, modelo).is_none()
+                                && matches!(&e, ErroProvedor::Recusou { status,.. } if *status == 400 || *status == 422))) =>
+                {
+                    tracing::warn!(modelo = %self.modelo, "o provedor recusou a devolução do raciocínio; seguindo sem ela");
+                    devolver = false;
+                    devolucao_recusada = true;
                 }
                 // Modelo ou conta sem modo rápido: lembra e segue no normal.
                 Err(e) if rapido && recusa_por_rapido(&e) => {
@@ -1043,7 +1110,11 @@ impl CerebroProvedor {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
-        if self.provedor.suporta_visao == Some(false) {
+        let enxerga = self
+            .provedor
+            .suporta_visao
+            .unwrap_or_else(|| capacidades().aceita_imagem(&self.provedor.endereco, &self.modelo));
+        if !enxerga {
             let limpas = self.descrever_imagens(mensagens).await;
             return self.pensar_com(sistema, &limpas, ferramentas).await;
         }

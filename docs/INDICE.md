@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1198 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1203 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -13,9 +13,9 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Operacionais | 209 | runbook 91, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 79 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 44 |
+| Plano e prova | 82 | plano 8, trackrecord 8, testes 1, avaliação 11, benchmark 8, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 812 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 814 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,18 +27,18 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (14)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (124)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (127)
 - [Operação: runbooks](#operação-runbooks) (96)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (40)
+- [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (26)
+- [Outros documentos](#outros-documentos) (27)
 
 ## Manifesto e regras do agente
 
@@ -219,6 +219,8 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria F23 "Cockpit sem casca", segunda auditoria independente (v2)](../evals/audits/f23-audit-v2.md) · `evals/audits/f23-audit-v2.md`
 - [Auditoria F23 "Cockpit sem casca" (juiz independente)](../evals/audits/f23-audit.md) · `evals/audits/f23-audit.md`
 - [Auditoria isolada da F28 "Provedores e integrações"](../evals/audits/f28-audit.md) · `evals/audits/f28-audit.md`
+- [Segunda conferência da F29 etapas E a G](../evals/audits/f29-audit-v2.md) · `evals/audits/f29-audit-v2.md`
+- [Auditoria da F29 etapas E a G (app do celular)](../evals/audits/f29-audit.md) · `evals/audits/f29-audit.md`
 - [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
@@ -1303,7 +1305,6 @@ Documentos de fases antigas, mantidos para consulta.
 
 Arquivos que ainda não têm seção própria.
 
-- [Conhecimento do zylos](../.dados-dev/conhecimento/LEIA-ME.md) · `.dados-dev/conhecimento/LEIA-ME.md`
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`

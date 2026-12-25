@@ -347,7 +347,7 @@ impl Ferramenta for Listar {
 ferramenta!(
     Ler,
     "arquivos.ler",
-    "Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes.",
+    "Lê um arquivo de texto do espaço de trabalho, ou mostra uma imagem (PNG, JPEG, GIF ou WebP). Use inicio_linha e max_linhas para arquivos grandes.",
     json!({
         "type": "object",
         "properties": {
@@ -361,6 +361,42 @@ ferramenta!(
     }),
     Efeito::Leitura
 );
+
+/// Maior imagem mostrada ao modelo: em base64 dá os 5 MB que os provedores aceitam.
+const MAX_IMAGEM: usize = 3_750_000;
+
+/// O tipo da imagem pelos primeiros bytes: a extensão do nome pode mentir.
+fn mime_de_imagem(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// 80.10: a imagem com o nome do arquivo na frente, para o modelo saber qual é.
+fn imagem(rel: &str, mime: &str, bytes: &[u8]) -> Result<Saida, ErroFerramenta> {
+    use base64::Engine;
+    if bytes.len() > MAX_IMAGEM {
+        return Err(ErroFerramenta::falhou(format!(
+            "a imagem tem {} bytes e o limite é {MAX_IMAGEM}; reduza com codigo.executar e leia \
+             a cópia",
+            bytes.len()
+        )));
+    }
+    let mut s = Saida::texto(format!("Imagem {rel} ({mime}, {} bytes):", bytes.len()));
+    s.partes.push(crate::Parte::Imagem {
+        mime: mime.into(),
+        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+    });
+    Ok(s.com_dados(json!({"mime": mime, "bytes": bytes.len()})))
+}
 
 #[async_trait]
 impl Ferramenta for Ler {
@@ -404,6 +440,9 @@ impl Ferramenta for Ler {
             }
             zylos_egress::abrir_seguro::ler_sem_atalho(&alvo, MAX_BYTES as u64).map_err(io)?
         };
+        if let Some(mime) = mime_de_imagem(&bytes) {
+            return imagem(rel, mime, &bytes);
+        }
         let texto = String::from_utf8(bytes)
             .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
         let inicio = a.get("inicio_linha").and_then(Value::as_u64).unwrap_or(1) as usize;
@@ -461,7 +500,7 @@ impl Ferramenta for Escrever {
         }
         if let Some(arm) = &ctx.armazem {
             // Validação de caminho via armazém (resolver dentro dele).
-            arm.escrever(rel, conteudo.as_bytes())?;
+            let antes = arm.ler(rel).ok().and_then(|b| String::from_utf8(b).ok());
             let existia = matches!(
                 arm.metadados(rel)?,
                 Some(crate::armazem::Metadados {
@@ -469,12 +508,21 @@ impl Ferramenta for Escrever {
                     ..
                 })
             );
-            let saida = Saida::texto(format!(
-                "{} {rel} ({} bytes)",
-                if existia { "Substituí" } else { "Criei" },
-                conteudo.len()
-            ))
-            .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+            arm.escrever(rel, conteudo.as_bytes())?;
+            let diff = match &antes {
+                Some(antes) => crate::diff::unificado(rel, Some(antes), conteudo),
+                None => String::new(),
+            };
+            let texto = crate::diff::anexar(
+                format!(
+                    "{} {rel} ({} bytes)",
+                    if existia { "Substituí" } else { "Criei" },
+                    conteudo.len()
+                ),
+                &[diff],
+            );
+            let saida = Saida::texto(texto)
+                .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo":!existia}));
             return Ok(crate::diagrama::anexar_nota(saida, rel, conteudo));
         }
         // Fallback: disco direto.
@@ -497,12 +545,21 @@ impl Ferramenta for Escrever {
         gravar(&p, conteudo.as_bytes()).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         let diff = crate::diff::unificado(&rel, antes.as_deref(), conteudo);
-        let saida = Saida::texto(format!(
-            "{} {rel} ({} bytes)",
-            if existia { "Substituí" } else { "Criei" },
-            conteudo.len()
-        ))
-        .com_dados(
+        // Arquivo novo: o modelo acabou de escrever o conteúdo, repetir só gasta.
+        let para_o_modelo: &[String] = if antes.is_some() {
+            std::slice::from_ref(&diff)
+        } else {
+            &[]
+        };
+        let texto = crate::diff::anexar(
+            format!(
+                "{} {rel} ({} bytes)",
+                if existia { "Substituí" } else { "Criei" },
+                conteudo.len()
+            ),
+            para_o_modelo,
+        );
+        let saida = Saida::texto(texto).com_dados(
             json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia, "diff": diff}),
         );
         let saida = crate::diagrama::anexar_nota(saida, &rel, conteudo);
@@ -605,13 +662,15 @@ impl Ferramenta for Editar {
                 .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
             let (resultado, trocas) = editado(&texto, &a)?;
             arm.escrever(rel, resultado.as_bytes())?;
-            let saida =
-                Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
-                    "caminho": rel,
-                    "trocas": trocas,
-                    "antigo": a["antigo"],
-                    "novo": a["novo"],
-                }));
+            let diff = crate::diff::unificado(rel, Some(&texto), &resultado);
+            let texto_saida =
+                crate::diff::anexar(format!("Editei {rel}: {trocas} troca(s)."), &[diff]);
+            let saida = Saida::texto(texto_saida).com_dados(json!({
+            "caminho": rel,
+            "trocas": trocas,
+            "antigo": a["antigo"],
+            "novo": a["novo"],
+            }));
             return Ok(crate::diagrama::anexar_nota(saida, rel, &resultado));
         }
         let raiz = raiz(ctx)?;
@@ -622,14 +681,17 @@ impl Ferramenta for Editar {
         gravar(&p, resultado.as_bytes()).map_err(io)?;
         let rel_path = relativo_a(&raiz, &p);
         let diff = crate::diff::unificado(&rel_path, Some(&texto), &resultado);
-        let saida =
-            Saida::texto(format!("Editei {rel_path}: {trocas} troca(s).")).com_dados(json!({
-                "caminho": rel_path,
-                "trocas": trocas,
-                "antigo": a["antigo"],
-                "novo": a["novo"],
-                "diff": diff,
-            }));
+        let texto_saida = crate::diff::anexar(
+            format!("Editei {rel_path}: {trocas} troca(s)."),
+            std::slice::from_ref(&diff),
+        );
+        let saida = Saida::texto(texto_saida).com_dados(json!({
+        "caminho": rel_path,
+        "trocas": trocas,
+        "antigo": a["antigo"],
+        "novo": a["novo"],
+        "diff": diff,
+        }));
         let saida = crate::diagrama::anexar_nota(saida, &rel_path, &resultado);
         let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
         Ok(crate::previa::anexar_nota(saida, ctx).await)
@@ -789,20 +851,23 @@ impl Ferramenta for Aplicar {
         if resumo.is_empty() {
             return Ok(Saida::texto("nada pendente para aplicar"));
         }
+        let diffs = sobre.diffs()?;
         let r = sobre.aplicar()?;
         let linhas: Vec<String> = resumo.iter().map(|(c, a)| format!("{a}: {c}")).collect();
-        Ok(Saida::texto(format!(
+        let texto = format!(
             "Aplicado: {} criado(s), {} alterado(s), {} apagado(s).\n{}",
             r.criados,
             r.alterados,
             r.apagados,
             linhas.join("\n")
-        ))
-        .com_dados(json!({
-            "criados": r.criados,
-            "alterados": r.alterados,
-            "apagados": r.apagados,
-        })))
+        );
+        Ok(
+            Saida::texto(crate::diff::anexar(texto, &diffs)).com_dados(json!({
+                "criados": r.criados,
+                "alterados": r.alterados,
+                "apagados": r.apagados,
+            })),
+        )
     }
 }
 
@@ -837,6 +902,80 @@ mod tests {
             r.registrar_arc(f).unwrap();
         }
         r
+    }
+
+    #[tokio::test]
+    async fn editar_mostra_diff_no_texto() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "notas/a.txt", "conteudo": "olá\nmundo\n"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        let s = r
+            .chamar(
+                "arquivos.editar",
+                json!({"caminho": "notas/a.txt", "antigo": "mundo", "novo": "zylos"}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let texto = &s.partes[0];
+        assert!(
+            matches!(texto, crate::Parte::Texto { texto: t } if t.contains("-mundo") && t.contains("+zylos")),
+            "{texto:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn escrever_novo_na_sobreposicao_sem_diff() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx_sobreposicao(&d);
+        let r = reg();
+        let s = r
+            .chamar(
+                "arquivos.escrever",
+                json!({"caminho": "novo.txt", "conteudo": "conteúdo\n"}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let texto = &s.partes[0];
+        assert!(
+            matches!(texto, crate::Parte::Texto { texto: t } if t.starts_with("Criei novo.txt") && !t.contains("O que mudou")),
+            "{texto:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn escrever_por_cima_mostra_diff() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx(&d);
+        let r = reg();
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "a.txt", "conteudo": "um\ndois\n"}),
+            &c,
+        )
+        .await
+        .unwrap();
+        let s = r
+            .chamar(
+                "arquivos.escrever",
+                json!({"caminho": "a.txt", "conteudo": "um\ntrês\n"}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let texto = &s.partes[0];
+        assert!(
+            matches!(texto, crate::Parte::Texto { texto: t } if t.contains("-dois") && t.contains("+três")),
+            "{texto:?}"
+        );
     }
 
     #[tokio::test]
@@ -1079,6 +1218,7 @@ mod tests {
             _ => unreachable!(),
         };
         assert!(t.contains("Aplicado"), "{t}");
+        assert!(t.contains("+sim"), "{t}");
         // Agora o disco tem o arquivo.
         assert_eq!(
             std::fs::read_to_string(d.path().join("exec-1/ok.txt")).unwrap(),
@@ -1138,5 +1278,33 @@ mod tests {
             );
         }
         assert!(!d.path().join("fora.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn ler_imagem_devolve_a_imagem_com_o_nome() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Contexto {
+            pasta_trabalho: Some(d.path().canonicalize().unwrap()),
+            ..Default::default()
+        };
+        // A extensão mente: vale o conteúdo.
+        std::fs::write(d.path().join("foto.txt"), b"\xFF\xD8\xFFresto").unwrap();
+        let s = reg()
+            .chamar("arquivos.ler", json!({"caminho": "foto.txt"}), &c)
+            .await
+            .unwrap();
+        assert!(
+            matches!(&s.partes[0], crate::Parte::Texto { texto } if texto.contains("foto.txt"))
+        );
+        assert!(matches!(&s.partes[1], crate::Parte::Imagem { mime, .. } if mime == "image/jpeg"));
+
+        let mut grande = b"\x89PNG\r\n\x1a\n".to_vec();
+        grande.resize(MAX_IMAGEM + 1, 0);
+        std::fs::write(d.path().join("grande.png"), grande).unwrap();
+        let e = reg()
+            .chamar("arquivos.ler", json!({"caminho": "grande.png"}), &c)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("limite"), "{e}");
     }
 }
