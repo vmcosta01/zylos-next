@@ -19857,6 +19857,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-juridico",
  "zylos-pensar",
+ "zylos-planilha",
 ]
 
 [[package]]

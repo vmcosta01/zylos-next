@@ -136,11 +136,11 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F82 Peça certa, prazo certo, caso testado (ideias do codigo-aberto) | 10 | 8 | 1 | 0 | ⬜ | (plano) |
 | F83 Contratos de ponta a ponta (ideias do Skill-Juridico-BR) | 7 | 6 | 1 | 0 | ⬜ | (plano) |
 | F84 Aprender sem se enganar (ideias do Soup) | 7 | 0 | 0 | 7 | ⬜ | (plano) |
-| F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 0 | 2 | 10 | ⬜ | (plano) |
+| F85 Processos do PJe e o dia do advogado (ideias de 10 links) | 12 | 1 | 3 | 8 | ⬜ | (plano) |
 | F86 Protocolo assistido no PJe | 8 | 0 | 0 | 8 | ⬜ | (plano) |
 | F87 Extensão no navegador | 9 | 0 | 0 | 9 | ⬜ | (plano) |
 | F89 Segundo cérebro | 12 | 0 | 0 | 12 | ⬜ | (plano) |
-| **Total** | **1145** | **658** | **311** | **170** | | |
+| **Total** | **1145** | **659** | **312** | **168** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
 
@@ -1843,11 +1843,11 @@ Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 |---|---|---|---|---|---|
 | 85.1 | Ler processos do PJe pelo serviço oficial do tribunal (MNI). Consulta só de lei… | 🟡 | #560 | Em `crates/zylos-juridico/src/mni.rs` e `crates/zylos-juridico-ferramentas/src/pje/`: ferramenta `juridico.pje`, só consulta, 1º e 2º grau, trava de senha recusada e liberação de sigiloso; cartão na aba Tokens e cofre; testes verdes contra um tribunal simulado | aceite: ler um processo no TJES com a senha do Victor |
 | 85.2 | Documentos do processo direto nos autos. As peças lidas pelo 85.1 entram no índ… | 🟡 | #560 | Em `crates/zylos-juridico-ferramentas/src/pje/acervo.rs`: documentos no índice dos autos com a página, sem repetir; `juridico.autos` aceita `processo`; testes verdes contra um tribunal simulado | aceite: buscar num documento baixado do TJES |
-| 85.3 | Tabela dos autos. A pessoa escreve as perguntas nas colunas, cada documento vir… | ⬜ | — | — | — |
+| 85.3 | Tabela dos autos. A pessoa escreve as perguntas nas colunas, cada documento vir… | 🟡 | #559 | Em `crates/zylos-juridico-ferramentas`: `juridico.tabela_autos` (criar, ler, preencher, ver); resposta só entra com trecho literal na página citada e números no trecho; página HTML com link e planilha com aba "Provas" (`tests/tabela.rs`, 10 documentos inventados). | aceite: um modelo de verdade preencher a tabela |
 | 85.4 | Certidão do DJEN guardada e período dividido. A certidão oficial da comunicação… | ⬜ | — | — | — |
 | 85.5 | Movimentações com prazo sugerido. Cada movimentação é classificada (sentença, d… | ⬜ | — | — | — |
 | 85.6 | Painel do dia. Uma tela com o que vence, o que chegou e o que está parado, em o… | ⬜ | — | — | — |
-| 85.7 | Prova de que o teste pega o defeito. Num conserto, o zylos desfaz só os arquivo… | ⬜ | — | — | — |
+| 85.7 | Prova de que o teste pega o defeito. Num conserto, o zylos desfaz só os arquivo… | ✅ | #559 | Em `crates/zylos-prs/src/prova_do_teste.rs` (`GitLocal::provar_teste`): testes novos rodam com e sem o conserto; testes `prova_*` em `git.rs` e `conserto_so_entra_com_a_prova_de_que_o_teste_pega_o_defeito` em `ciclo.rs`. | rodada à mão com `cargo test` de verdade nos três desfechos (#559) |
 | 85.8 | Telas ao vivo no chat. O agente descreve a tela numa linguagem curta, e ela apa… | ⬜ | — | — | — |
 | 85.9 | Honorários, horas e cobranças. Contrato de honorários por processo (fixo, por h… | ⬜ | — | — | — |
 | 85.10 | Mapa do código com mais linguagens e caminhos. Java, C#, Kotlin e PHP entram no… | ⬜ | — | — | — |
@@ -7300,3 +7300,23 @@ Aprovada pelo Victor em 2026-12-25 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 89.10 | Página do processo e do cliente. Montada do caso, dos autos, dos prazos e das p… | ⬜ | — | — | — |
 | 89.11 | Esquecer de verdade e levar embora. "Esqueça o cliente X" mostra o que vai sair… | ⬜ | — | — | — |
 | 89.12 | Anotar de qualquer lugar. "Anota isso" no chat, por voz ou Telegram ou pelo app… | ⬜ | — | — | — |
+
+### 2026-12-25 — F85 (85.3 e 85.7): tabela dos autos com página e trecho, e prova de que o teste pega o defeito
+
+- 🟡 **85.3 Tabela dos autos.** `juridico.tabela_autos` (criar, ler, preencher, ver), registrada pelo
+  gateway: perguntas nas colunas, uma linha por peça ou PDF. A resposta só entra se o trecho existe na
+  página citada e os números dela estão no trecho; "não consta" só depois de todo o texto ser lido.
+  Página HTML com link para o trecho marcado e planilha com a aba "Provas". Evidência:
+  `crates/zylos-juridico-ferramentas/tests/tabela.rs` (10 documentos inventados: 14 respostas com link
+  e alvo, 6 "não consta"; trecho inventado e documento não lido recusados, e também célula escrita direto no arquivo; arquivo trocado recusado).
+  Rodada à mão com 10 PDFs inventados pelo `pdftotext` e clique conferido no Chromium. Falta ver um
+  modelo de verdade preencher a tabela.
+- ✅ **85.7 Prova de que o teste pega o defeito.** Em PR de conserto do zylos, a fila roda os testes
+  novos com o conserto e sem ele (`zylos-prs/src/prova_do_teste.rs`, `GitLocal::provar_teste`).
+  Evidência: testes `prova_*` em `git.rs` (bom passa, o que passa sem o conserto é recusado,
+  interrompido devolve a pasta idêntica e não aprova) e
+  `conserto_so_entra_com_a_prova_de_que_o_teste_pega_o_defeito` em `ciclo.rs`; rodada à mão com
+  `cargo test` de verdade nos três desfechos.
+- ✅ **Defeito achado no caminho:** no Linux com procps 4.0.4, o tempo limite do teste da fila encerrava
+  todos os processos do usuário quando o número do grupo começava por 1 (`kill -KILL -1840` vira `-1`).
+  Conferido com `strace`; conserto com `--` em `matar_arvore`.
