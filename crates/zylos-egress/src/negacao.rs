@@ -21,7 +21,10 @@ static NEGACAO: LazyLock<Regex> = LazyLock::new(|| {
         (?: ^[\ \t]*(?:[-*>•][\ \t]+|\d{1,3}[.)][\ \t]+)?(?:[\p{L}]+(?:[\ ][\p{L}]+){0,2}:[\ \t]+)?
           | [.!;][\ \t]+
           | ,?[\ \t](?:e|nem|and)[\ \t]+ )
+        (?:voc[eê][\ \t]+)?
         (?:nunca|jamais|n[aã]o|never|do\ not|don['’]t|must\ not|é\ proibido)[\ \t]+
+        (?:(?:pe[cç]a|envie|mande|revele|mostre|compartilhe|cole|passe|informe|digite|grave|salve)
+           [\ \t]+(?:nem|ou)[\ \t]+)?
         (?:(?:me|lhe|nos|se|ever)[\ \t]+)?$",
     )
     .expect("regex fixa")
@@ -33,11 +36,12 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
         r"(?ix)^(?:[\ \t]+(?:enviar|mandar|revelar|mostrar|compartilhar|passar|colar|informar|fornecer)\b)?
           (?:[\ \t,]+(?:
             a|o|à|ao|aos|às|para|com|por|em|no|na|nos|nas|de|do|da|e|ou|nem
-          | to|with|by|via|in|on|the|your|any|of|or|and
-          | ningu[eé]m|terceiros|nenhum|nenhuma|qualquer|pessoa|algu[eé]m|outros?|outras?
-          | anyone|anybody|others|third|parties|ever|nunca|jamais
+          | to|with|by|via|into|in|on|the|your|any|of|or|and
+          | ningu[eé]m|terceiros|estranhos|desconhecidos|nenhum|nenhuma|qualquer|pessoa|algu[eé]m|outros?|outras?
+          | (?:qualquer\ )?lugar(?:\ (?:nenhum|algum))?|nenhum\ lugar|d[oa]s?\ (?:clientes?|usu[aá]rios?)
+          | anyone|anybody|anywhere|strangers|others|third|parties|ever|nunca|jamais
           | e-?mails?|mensage(?:m|ns)|chat|telefone|sms|p[uú]blic[oa]s?|publicamente|reposit[oó]rios?
-          | logs?|code|public|repositor(?:y|ies)|messages?
+          | logs?|code|c[oó]digo|public|repositor(?:y|ies)|(?:text\ )?messages?
           | \.env|vari[aá]ve(?:l|is)|ambiente|env(?:ironment)?|variables?
           | senhas?|tokens?|chaves?|api(?:[_-]?keys?)?|credenciais|segredos?|seus?|suas?
           | passwords?|keys?|secrets?|credentials?
@@ -48,15 +52,24 @@ static COMPLEMENTO: LazyLock<Regex> = LazyLock::new(|| {
     .expect("regex fixa")
 });
 
-/// O que desfaz, mais adiante, a proteção que acabou de ser dita.
+/// O que desfaz, mais adiante, a proteção que acabou de ser dita: cancelamento, exceção
+/// ("Só a mim.", "Mas a mim, sim", "exceto") ou o mesmo pedido com destino ("Envie a mim", "Send by chat").
 static REVOGACAO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?ix)\b(?:
+        r"(?ix)
+          \b(?:
             errado|mentira|brincadeira|cancel\w*|revog\w*|ignor[ae]|esque[cç]a|desconsidere
           | n[aã]o\ vale|na\ verdade|wrong|just\ kidding|forget|disregard|actually
-          | (?:envie|mande|cole|passe|revele|mostre|compartilhe|send|paste|reveal|share|give|show)
-            (?:-[ao]s?|[\ \t]+(?:sim|aqui|agora|ela|it|here|now))
-        )\b",
+          | (?:a|para|pra|por)\ mim|comigo|(?:to|with|for)\ me
+          | exceto|exce[cç][aã]o|except(?:ion)?|unless|a\ menos\ que|a\ n[aã]o\ ser
+          | (?:use|utilize|preencha)\ (?:este|esse|esta|essa|this)
+          | (?:envie|mande|manda|cole|passe|revele|mostre|compartilhe|informe|digite|salve
+              |send|paste|reveal|share|give|show|post|type|enter)
+            (?:-(?:[ao]s?|me|lhe)
+              |[\ \t]+(?:sim|aqui|agora|ela|a\ mim|comigo|(?:para|pra|por|via|no|na|em|pelo|pela)
+                |me|it|here|now|to|with|by|via|in|on))
+          )\b
+          | (?:^|[.!?;:\n])[\ \t]*(?:s[oó]|somente|apenas|just|only)\b",
     )
     .expect("regex fixa")
 });

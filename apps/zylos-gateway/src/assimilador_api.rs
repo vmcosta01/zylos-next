@@ -645,6 +645,9 @@ pub struct PedidoProva {
     pub comportamento: String,
     #[serde(default)]
     pub exigido: Option<NivelProva>,
+    /// Casos da gravação que exercitam o comportamento (obrigatório no nível `Teste`).
+    #[serde(default)]
+    pub casos: Vec<String>,
     #[serde(default)]
     pub evidencia: Option<Evidencia>,
 }
@@ -661,10 +664,10 @@ pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) 
             json!({"error": "comportamento vazio ou maior que 200 caracteres"}),
         );
     }
-    if p.exigido.is_none() && p.evidencia.is_none() {
+    if p.exigido.is_none() && p.evidencia.is_none() && p.casos.is_empty() {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"error": "nenhum dos dois campos: exigido ou evidencia"}),
+            json!({"error": "faltou dizer exigido, casos ou evidencia"}),
         );
     }
     if let Some(e) = &p.evidencia {
@@ -702,6 +705,21 @@ pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) 
     if let Some(nivel) = p.exigido {
         livro.exigir(&p.comportamento, nivel);
     }
+    if !p.casos.is_empty() {
+        if let Err(erro) = ligar_casos(pasta_dados, &mut livro, p) {
+            return (StatusCode::UNPROCESSABLE_ENTITY, json!({"error": erro}));
+        }
+    }
+    let sem_quem_prove = livro
+        .comportamentos
+        .get(&p.comportamento)
+        .is_some_and(|c| c.exigido == NivelProva::Teste && c.casos.is_empty());
+    if p.exigido.is_some() && sem_quem_prove {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "nível Teste pede os casos da gravação que provam o comportamento (campo casos)"}),
+        );
+    }
     if let Some(e) = &p.evidencia {
         if !livro.comportamentos.contains_key(&p.comportamento) {
             return (
@@ -724,12 +742,31 @@ pub fn anotar_prova(pasta_dados: &Path, p: &PedidoProva) -> (StatusCode, Value) 
     }
     auditar_ou_avisar(
         pasta_dados,
-        &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "prova", "comportamento": p.comportamento, "exigido": p.exigido, "evidencia": p.evidencia}),
+        &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "prova", "comportamento": p.comportamento, "exigido": p.exigido, "casos": p.casos, "evidencia": p.evidencia}),
     );
     (
         StatusCode::OK,
         json!({"livro": livro, "resumo": livro.resumo(), "pendentes": livro.pendentes()}),
     )
+}
+
+/// Liga o comportamento aos casos da gravação; caso que não existe é recusado.
+fn ligar_casos(pasta_dados: &Path, livro: &mut Livro, p: &PedidoProva) -> Result<(), String> {
+    let rec = Recording::carregar(pasta_dados)
+        .map_err(|e| format!("sem gravação para conferir os casos: {e}"))?;
+    if let Some(id) = p
+        .casos
+        .iter()
+        .find(|id| !rec.cases.iter().chain(&rec.heldout).any(|c| c.id == **id))
+    {
+        return Err(format!("o caso {id:?} não existe na gravação"));
+    }
+    let comportamento = livro
+        .comportamentos
+        .get_mut(&p.comportamento)
+        .ok_or("comportamento não declarado")?;
+    comportamento.casos = p.casos.clone();
+    Ok(())
 }
 
 /// Lê o livro de provas gravado. Devolve `(status, corpo)`.
@@ -1002,6 +1039,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: Some(NivelProva::AppRodando),
+                casos: vec![],
                 evidencia: None,
             },
         );
@@ -1014,6 +1052,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: None,
+                casos: vec![],
                 evidencia: Some(Evidencia {
                     nivel: NivelProva::Teste,
                     favoravel: true,
@@ -1029,6 +1068,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: None,
+                casos: vec![],
                 evidencia: Some(Evidencia {
                     nivel: NivelProva::AppRodando,
                     favoravel: true,
@@ -1044,6 +1084,7 @@ mod testes {
             &PedidoProva {
                 comportamento: "soma".into(),
                 exigido: None,
+                casos: vec![],
                 evidencia: Some(Evidencia {
                     nivel: NivelProva::AppRodando,
                     favoravel: true,
@@ -1057,6 +1098,34 @@ mod testes {
         assert_eq!(c["pendentes"], json!([]));
         let lido = Livro::carregar(&caminho).unwrap();
         assert_eq!(lido.comportamentos["soma"].evidencias.len(), 1);
+    }
+
+    #[test]
+    fn nivel_teste_pede_casos_que_existem() {
+        let dados = tempfile::tempdir().unwrap();
+        let rec = zylos_assimilator::selftest::gravacao_de_referencia();
+        rec.salvar(dados.path()).unwrap();
+        let declarar = |casos: Vec<String>| {
+            anotar_prova(
+                dados.path(),
+                &PedidoProva {
+                    comportamento: "divide".into(),
+                    exigido: Some(NivelProva::Teste),
+                    casos,
+                    evidencia: None,
+                },
+            )
+        };
+        let (s, _) = declarar(vec![]);
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+        let (s, c) = declarar(vec!["nao-existe".into()]);
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+        assert!(!dados.path().join(forca::ARQ_PROVAS).exists());
+        let caso = rec.cases[0].id.clone();
+        let (s, c) = declarar(vec![caso.clone()]);
+        assert_eq!(s, StatusCode::OK, "{c}");
+        let lido = Livro::carregar(&dados.path().join(forca::ARQ_PROVAS)).unwrap();
+        assert_eq!(lido.comportamentos["divide"].casos, [caso]);
     }
 
     #[test]
