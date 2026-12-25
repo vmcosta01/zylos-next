@@ -5,6 +5,11 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
+/// O `pdftotext` existe neste computador?
+pub fn instalado() -> bool {
+    Command::new("pdftotext").arg("-v").output().is_ok()
+}
+
 /// O texto de cada página (o `pdftotext` separa as páginas com form feed).
 pub fn paginas(arquivo: &Path) -> Result<Vec<String>> {
     // Nome começando com "-" seria lido como opção do pdftotext.
