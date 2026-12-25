@@ -22,6 +22,7 @@ Peças envolvidas:
 | Laço de melhoria | `crates/zylos-evolucao/src/laco.rs` | propõe, avalia, confere contabilidade, grava checkpoint para retomar |
 | Caçador noturno | `crates/zylos-evolucao/src/cacador.rs` | um modelo caça falhas, um juiz de outra família confirma |
 | Melhorias (backlog) | `crates/zylos-evolucao/src/melhorias.rs` | lista do que o zylos quer corrigir em si mesmo |
+| Falha que vira regra | `crates/zylos-evolucao/src/licoes.rs`, `regras_com_prova.rs` e `regras_vigor.rs` | grava a falha com prova, promove a que se repetiu, entrega a regra ao robô e aposenta a que não funcionou |
 | CLI | `apps/zylos-cli/src/evolucao.rs` | subcomandos `zylos evolucao ...` (alias `evoluir`) |
 | Rotas | gateway | `/evolucao/resumo`, `/evolucao/historico`, `/evolucao/propostas`, entre outras |
 
@@ -34,6 +35,8 @@ Peças envolvidas:
 **Anti-sorte (por que aceitar melhoria é difícil de propósito).** Um laço que tenta muitas variantes às vezes "ganha" por sorte. As defesas: fatia de casos selada que só se abre uma vez (com registro de quem abriu); ganho exigido cresce com `ganho_base · (1 + ln n)` para n variantes; os vizinhos do ajuste também têm de melhorar; ganho confirmado num segundo conjunto separado; bootstrap pareado de 1.000 reamostras (percentil 10); ganho precisa sobreviver ao custo de tokens ×1,5; melhora grande demais não é aceita, vai para auditoria. Liga com `ZYLOS_ANTI_SORTE=1`.
 
 **Isolamento.** O laço roda com lista de permissão de variáveis de ambiente (chaves de provedor e segredos do zylos são descartados) e tripwire de gabarito: texto que contém marcadores como `pass_rate` ou `rubrica` é recusado, para o proponente não ver o gabarito dos casos. Metade dos casos fica "separada" e nunca aparece como exemplo.
+
+**Falha repetida vira regra (63.12 e 63.13).** Quando uma execução do zylos termina (também as dos subagentes), cada comando que saiu com erro e cada teste vermelho viram uma ocorrência: causa (a linha do erro), artefato (código de saída ou nome do teste) e arquivo citado, conferido na pasta da execução. O porquê é escrito pelo modelo do próprio robô, numa chamada só e dentro do teto diário; se a conversa não mostra a causa, fica vazio. Com a mesma causa em 3 execuções dentro de 30 dias, todas com prova, porquê e arquivo, nasce a regra em `memoria/<tenant>/regras/`, pela mesma porta das outras mudanças: aparece no resumo do dia, dá para desfazer, e no nível 0 espera aprovação. A regra entra na mensagem de sistema dos robôs que cometeram aquela falha. Depois de 14 dias e 10 entregas, a que não diminuiu o erro vai para `arquivo/regras/`. Conversa temporária não grava nada, e a regra desfeita, rejeitada ou aposentada não volta sozinha.
 
 **Trade-offs aceitos.** Conhecimento é texto versionado em git (auditorável, revertível), não banco. Estado vivo (orçamento, contadores, propostas, heldout) fica fora do git em `~/.zylos/evolucao/`; o heldout fica fora de propósito, para não ser gravável. O git é chamado sincronamente (milissegundos), o que simplifica sem custar latência relevante.
 
@@ -83,6 +86,7 @@ Peças envolvidas:
 | "orçamento do dia esgotado" | teto de US$ 0,30 batido | esperar o dia virar; mudar teto é ação do piso, sempre pela pessoa |
 | proposta não aparece | ela foi barrada por veto parecido | `zylos evolucao propostas` mostra; vetos ficam em `~/.zylos/evolucao` |
 | laço pausado | checkpoint gravado (36.9) | retoma sozinho; `lacos --descartar <id>` se preferir recomeçar |
+| uma falha se repete e não vira regra | falta prova: a contagem em `descartes` de `GET /api/v1/analytics/regras` diz o que faltou (artefato, porquê, arquivo ou repetição) | ver as ocorrências em `~/.zylos/evolucao/regras/ocorrencias.jsonl`; `sem_porque` costuma ser teto do dia batido ou modelo fora do ar |
 | caçada não rodou | juiz da mesma família do caçador (regra O1) | escolher juiz de outra família em `ZYLOS_CACADOR_JUIZ` |
 | laço terminou com "contabilidade" | conferência contábil (36.6) falhou | nada da rodada vale; rodar de novo |
 
