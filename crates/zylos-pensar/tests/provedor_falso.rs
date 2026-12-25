@@ -354,15 +354,17 @@ async fn erros_de_configuracao() {
     let e = perguntar(&c.cfg, &cl, &sem_ambiente, "antigo", "x")
         .await
         .unwrap_err();
+    assert_eq!(e, ErroPensar::ProvedorRetirado("nvidia".into()));
+    let aviso = e.to_string();
+    assert!(aviso.contains("escolha outro"), "{aviso}");
     assert!(
-        matches!(&e, ErroPensar::ProvedorRetirado { provedor, .. } if provedor == "nvidia"),
-        "{e:?}"
+        aviso.chars().count() <= 120,
+        "acima disso o cockpit troca o aviso por uma frase genérica"
     );
-    assert!(e.to_string().contains("escolha outro provedor"));
     let e = listar_modelos(&c.cfg, &cl, &sem_ambiente, "nvidia")
         .await
         .unwrap_err();
-    assert!(matches!(e, ErroPensar::ProvedorRetirado { .. }), "{e:?}");
+    assert_eq!(e, ErroPensar::ProvedorRetirado("nvidia".into()));
     assert_eq!(
         perguntar(&c.cfg, &cl, &sem_ambiente, "ninguem", "x")
             .await

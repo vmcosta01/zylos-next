@@ -329,7 +329,7 @@ pub fn status_e_tipo(e: &ErroPensar) -> (StatusCode, &'static str, &'static str)
             "provedor-desconhecido",
             "Provedor desconhecido",
         ),
-        ProvedorRetirado { .. } => (
+        ProvedorRetirado(_) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             "provedor-retirado",
             "Provedor saiu do zylos",
