@@ -20,6 +20,9 @@ pub const LARGURA: u32 = 1280;
 pub const NOTA_BOA: f64 = 99.9;
 pub const MAX_AJUSTES: usize = 3;
 const MAX_DIFERENCAS: usize = 100;
+/// Quanto a nota pode cair para trazer conteúdo que faltava: um texto a menos pesa pouco na foto,
+/// mas a página sem ele não serve.
+const PERDA_ACEITA: f64 = 10.0;
 
 /// Um ajuste tentado.
 #[derive(Debug, Clone, Serialize)]
@@ -123,16 +126,31 @@ fn comparar_sem_marcas(original: &Foto, clone: &Foto) -> Result<Relatorio, Strin
     )
 }
 
-/// Falta no clone mais de um décimo dos elementos do original? É o sinal de site montado por
-/// JavaScript, que o arquivo baixado não traz.
-fn falta_conteudo(original: &Foto, clone: &Foto) -> bool {
+/// Quantos elementos do original faltam no clone. Falta é o sinal de site montado por
+/// JavaScript, que o arquivo baixado não traz. Com logo trocado, o `svg` fica de fora: ele
+/// vira imagem de propósito.
+fn faltam(original: &Foto, clone: &Foto) -> usize {
     let tem: BTreeSet<&str> = clone.nos.iter().map(|n| n.caminho.as_str()).collect();
-    let faltam = original
+    original
         .nos
         .iter()
         .filter(|n| !tem.contains(n.caminho.as_str()))
-        .count();
-    faltam * 10 > original.nos.len()
+        .filter(|n| n.tag != "svg" || clone.marcas.is_empty())
+        .count()
+}
+
+/// O original não mostrou texto nem figura? A nota alta de duas páginas vazias enganaria.
+fn vazia(f: &Foto) -> bool {
+    !f.nos.iter().any(|n| {
+        !n.texto.trim().is_empty()
+            || matches!(
+                n.tag.as_str(),
+                "img" | "svg" | "canvas" | "video" | "iframe"
+            )
+            || n.estilos
+                .get("background-image")
+                .is_some_and(|v| v != "none")
+    })
 }
 
 /// O caminho vira seletor de CSS: só o que o coletor escreve.
@@ -197,16 +215,20 @@ fn gravar_ajustes(destino: &Path, regras: &Regras) -> Result<(), String> {
 }
 
 /// Refaz o clone com o HTML que o navegador desenhou e mede. O clone de antes volta se o novo
-/// não ficar melhor ou se algo falhar.
+/// não trouxer conteúdo que faltava nem ficar melhor, ou se algo falhar.
 async fn refazer(
     r: &Rodada<'_>,
     pedido: &PedidoClone,
     destino: &Path,
     baixador: &dyn Baixador,
-    nota: f64,
+    antes: &Medida,
 ) -> Result<Medida, (Option<f64>, String)> {
     let falhou = |e: String| (None, e);
     let url = url::Url::parse(&r.original.url).map_err(|e| falhou(e.to_string()))?;
+    let trouxe = |m: &Medida| {
+        faltam(&r.original, &m.foto) < faltam(&r.original, &antes.foto)
+            && m.qa.nota > antes.qa.nota - PERDA_ACEITA
+    };
     let lado = guardar(destino).map_err(falhou)?;
     let novo = async {
         tokio::select! {
@@ -219,7 +241,7 @@ async fn refazer(
     }
     .await;
     match novo {
-        Ok(m) if m.qa.nota > nota => {
+        Ok(m) if trouxe(&m) || m.qa.nota > antes.qa.nota => {
             apagar(&lado).map_err(falhou)?;
             Ok(m)
         }
@@ -260,9 +282,9 @@ pub async fn igualar(
     let mut tentativas: Vec<Tentativa> = Vec::new();
     let mut avisos = Vec::new();
 
-    if falta_conteudo(&rodada.original, &melhor.foto) {
+    if faltam(&rodada.original, &melhor.foto) > 0 {
         avisar("o site é montado por JavaScript; refazendo com a página já desenhada".into());
-        let nota = match refazer(&rodada, pedido, destino, baixador, nota_inicial).await {
+        let nota = match refazer(&rodada, pedido, destino, baixador, &melhor).await {
             Ok(m) => {
                 melhor = m;
                 Some((melhor.qa.nota, true))
@@ -345,6 +367,13 @@ pub async fn igualar(
             zylos_ferramentas::navegador::ALTURA_MAXIMA_FOTO
         ));
     }
+    if vazia(&rodada.original) {
+        avisos.push(
+            "a página original apareceu vazia para o navegador, então a nota não diz nada; \
+             confira se ela abre sem login"
+                .into(),
+        );
+    }
     if fontes_trocadas(destino) {
         avisos.push(
             "as fontes de serviços externos ficaram de fora, então as letras podem ter outro \
@@ -395,13 +424,23 @@ pub fn texto(i: &Igualdade) -> String {
     } else {
         s += &format!("; começou em {}%.\n", numero(i.nota_inicial));
     }
+    let mut antes = i.nota_inicial;
     for t in &i.tentativas {
+        let subiu = t.nota > antes;
+        if t.valeu {
+            antes = t.nota;
+        }
         s += &format!(
             "- Ajuste {}: {}. {}\n",
             t.n,
             t.o_que,
-            if t.valeu {
+            if t.valeu && subiu {
                 format!("Subiu para {}%.", numero(t.nota))
+            } else if t.valeu {
+                format!(
+                    "Ficou, porque trouxe conteúdo que faltava ({}%).",
+                    numero(t.nota)
+                )
             } else {
                 format!("Deu {}% e foi desfeito.", numero(t.nota))
             }
@@ -690,6 +729,43 @@ mod tests {
             assert_eq!(html.contains("desenhado"), melhora);
             assert!(d.path().join("recursos/ajustes.css").exists());
         }
+    }
+
+    #[tokio::test]
+    async fn conteudo_que_faltava_fica_mesmo_sem_subir_a_nota() {
+        const SEGUNDO: &str = "html>body:nth-of-type(1)>p:nth-of-type(2)";
+        let nos = vec![no(ALVO, &[]), no(SEGUNDO, &[])];
+        let todos = nos.clone();
+        let (d, r, _) = rodar(
+            foto(0, nos),
+            move |html, _| {
+                Ok(if html.contains("desenhado") {
+                    foto(550, todos.clone())
+                } else {
+                    foto(500, vec![no(ALVO, &[])])
+                })
+            },
+            &CancellationToken::new(),
+        )
+        .await;
+        let r = r.unwrap();
+        assert!(r.tentativas[0].valeu);
+        assert!(texto(&r).contains("trouxe conteúdo que faltava"));
+        let html = std::fs::read_to_string(d.path().join("index.html")).unwrap();
+        assert!(html.contains("desenhado"));
+    }
+
+    #[tokio::test]
+    async fn original_vazio_avisa_que_a_nota_nao_vale() {
+        let (_d, r, _) = rodar(
+            foto(0, vec![no("html>body:nth-of-type(1)", &[])]),
+            |_, _| Ok(foto(0, vec![no("html>body:nth-of-type(1)", &[])])),
+            &CancellationToken::new(),
+        )
+        .await;
+        let r = r.unwrap();
+        assert_eq!(r.nota_final, 100.0);
+        assert!(texto(&r).contains("apareceu vazia"));
     }
 
     #[tokio::test]

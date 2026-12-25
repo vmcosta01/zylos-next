@@ -421,6 +421,7 @@ mod testes {
             dono: None,
             instante: chrono::Utc::now(),
             segredos: Vec::new(),
+            detalhe: None,
         }
     }
 

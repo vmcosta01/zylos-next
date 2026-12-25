@@ -9,7 +9,9 @@ use serde_json::{json, Value};
 use zylos_ferramentas::navegador::Sessoes;
 use zylos_ferramentas::previa::{conferir_http, registrar_servidor};
 use zylos_ferramentas::web::OpcoesWeb;
-use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use zylos_ferramentas::{
+    Contexto, DeclaracaoPessoa, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida,
+};
 
 use crate::clonar::{BaixadorWeb, Declaracao, PedidoClone, Relatorio, AVISO};
 use crate::clone_fotos::FotografoNavegador;
@@ -31,8 +33,8 @@ impl Clonar {
         let descricao = format!(
             "Copia uma página de um site da própria pessoa para o espaço de trabalho, abre a \
              prévia no computador e compara com o original, ajustando até 3 vezes. {AVISO} \
-             Preencha 'declaracao' só com o que a pessoa disse nesta conversa; se ela não \
-             disse, pergunte antes."
+             Quem confirma é a pessoa: depois da aprovação, o zylos pergunta a ela de quem é o \
+             site e se o logo e as fontes ficam. Não responda por ela."
         );
         Clonar {
             perfil: Perfil::novo(
@@ -42,27 +44,58 @@ impl Clonar {
                     "type": "object",
                     "properties": {
                         "url": {"type": "string", "format": "uri"},
-                        "declaracao": {
-                            "type": "string",
-                            "enum": ["sou_dono", "tenho_permissao"],
-                            "description": "O que a pessoa declarou: o site é dela, ou ela tem permissão do dono."
-                        },
                         "pasta": {"type": "string", "description": "Pasta do clone, nova ou vazia. Padrão: clone/<site>."},
-                        "manter_marcas": {"type": "boolean", "description": "Mantém logo, ícone e fontes. Só para o dono do site. Padrão: false."},
                         "comparar": {"type": "boolean", "description": "Compara com o original e ajusta. Padrão: true."}
                     },
-                    "required": ["url", "declaracao"],
+                    "required": ["url"],
                     "additionalProperties": false
                 }),
                 Efeito::EscritaExterna,
             )
             .com_aprovacao_obrigatoria(true)
+            .com_declaracao(pergunta())
+            .com_evidencia()
             .que_grava(&["pasta"])
             .com_conteudo_externo()
             .com_tempo_limite(Duration::from_secs(900)),
             op,
             sessoes,
         }
+    }
+}
+
+const SOU_DONO: &str = "sou_dono";
+const SOU_DONO_COM_MARCAS: &str = "sou_dono_com_marcas";
+const TENHO_PERMISSAO: &str = "tenho_permissao";
+
+fn pergunta() -> DeclaracaoPessoa {
+    let opcao = |v: &str, r: &str| (v.to_string(), r.to_string());
+    DeclaracaoPessoa {
+        pergunta: "De quem é o site {url}? Clonar copia textos, imagens e o visual dele, e só \
+                   pode ser feito em site seu ou com permissão escrita do dono."
+            .into(),
+        opcoes: vec![
+            opcao(SOU_DONO, "O site é meu"),
+            opcao(
+                SOU_DONO_COM_MARCAS,
+                "O site é meu; copie também logo e fontes",
+            ),
+            opcao(TENHO_PERMISSAO, "Tenho permissão escrita do dono"),
+        ],
+        recusa: "Nenhuma das duas: não copie".into(),
+    }
+}
+
+/// O que a pessoa declarou, e se as marcas ficam. O modelo não tem como preencher isto.
+fn declarado(ctx: &Contexto) -> Result<(Declaracao, bool), ErroFerramenta> {
+    match ctx.declaracao.as_deref() {
+        Some(SOU_DONO) => Ok((Declaracao::SouDono, false)),
+        Some(SOU_DONO_COM_MARCAS) => Ok((Declaracao::SouDono, true)),
+        Some(TENHO_PERMISSAO) => Ok((Declaracao::TenhoPermissao, false)),
+        _ => Err(ErroFerramenta::falhou(format!(
+            "{AVISO} Só a pessoa declara isso, numa conversa com o bot ou no comando `zylos-cli \
+             clonar`."
+        ))),
     }
 }
 
@@ -95,8 +128,7 @@ impl Ferramenta for Clonar {
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let url = a["url"].as_str().unwrap_or_default();
-        let declaracao = serde_json::from_value::<Declaracao>(a["declaracao"].clone())
-            .map_err(|_| ErroFerramenta::ArgumentosInvalidos(AVISO.into()))?;
+        let (declaracao, manter_marcas) = declarado(ctx)?;
         let pasta = match a["pasta"].as_str().map(str::trim) {
             Some(p) if !p.is_empty() => p.replace('\\', "/"),
             _ => format!("clone/{}", nome_do_site(url)),
@@ -116,7 +148,7 @@ impl Ferramenta for Clonar {
         let pedido = PedidoClone {
             url: url.to_string(),
             declaracao: Some(declaracao),
-            manter_marcas: a["manter_marcas"].as_bool().unwrap_or(false),
+            manter_marcas,
             max_recursos: MAX_RECURSOS,
         };
         let baixador = BaixadorWeb {
@@ -166,6 +198,15 @@ impl Ferramenta for Clonar {
         } else {
             "a prévia do app desta pasta continua aberta à parte; esta fecha sozinha em 4 horas"
         };
+        // O arquivo baixado e as marcas trocadas (F39.101): prova do que foi copiado e de quem
+        // declarou poder.
+        let evidencia = json!({
+            "url": relatorio.url,
+            "declaracao": relatorio.declaracao,
+            "manteve_marcas": manter_marcas,
+            "sha256_original": relatorio.sha256_original,
+            "marcas_trocadas": relatorio.marcas,
+        });
         Ok(Saida::texto(format!(
             "Clone de {url} em {pasta}/. Prévia neste computador: {previa} ({fechar}).\n{}{comparacao}",
             resumo(&relatorio)
@@ -175,6 +216,7 @@ impl Ferramenta for Clonar {
             "previa": previa,
             "clone": relatorio,
             "igualdade": igualdade,
+            "evidencia": evidencia,
         })))
     }
 }

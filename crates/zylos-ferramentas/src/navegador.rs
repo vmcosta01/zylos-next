@@ -91,6 +91,14 @@ const ROLAR_TUDO: &str = "(async () => { const dorme = (ms) => new Promise((r) =
     for (let i = 0; i < 40 && scrollY + innerHeight < document.documentElement.scrollHeight - 1; i++) { \
     scrollBy({top: innerHeight, behavior: 'instant'}); await dorme(80); } \
     scrollTo({top: 0, behavior: 'instant'}); })()";
+/// Conta o que muda no conteúdo da página, para [`esperar_montar`] saber quando ela parou.
+const CONTAR_MUDANCAS: &str = "(() => { window.__zylosMudou = 0; \
+    new MutationObserver((l) => { window.__zylosMudou += l.length; }) \
+    .observe(document, {childList: true, characterData: true, subtree: true}); })()";
+/// Página que se monta depois de carregar: quanto tempo parada conta como pronta, e o máximo.
+const PARADA: Duration = Duration::from_millis(2500);
+const PARADA_DEPOIS_DE_ROLAR: Duration = Duration::from_millis(800);
+const MONTAR_NO_MAXIMO: Duration = Duration::from_secs(15);
 /// Espera imagens e fontes (até 5 s) e o próximo desenho da tela.
 const ESPERAR_DESENHO: &str = "(async () => { const dorme = (ms) => new Promise((r) => setTimeout(r, ms)); \
     const fim = Date.now() + 5000; \
@@ -362,8 +370,23 @@ impl Sessoes {
             )
             .await
             .map_err(falha)?;
+            // A prévia não roda script: o que ela mostra já veio pronto.
+            let mut rede = None;
+            if local.is_none() {
+                rede = Some(aba.eventos());
+                aba.comando("Network.enable", json!({}))
+                    .await
+                    .map_err(falha)?;
+            }
             conferir(aba.navegar(url).await.map_err(falha)?).await?;
+            if let Some(rede) = &mut rede {
+                aba.avaliar(CONTAR_MUDANCAS).await.map_err(falha)?;
+                esperar_montar(&aba, rede, PARADA).await?;
+            }
             aba.avaliar(ROLAR_TUDO).await.map_err(falha)?;
+            if let Some(rede) = &mut rede {
+                esperar_montar(&aba, rede, PARADA_DEPOIS_DE_ROLAR).await?;
+            }
             aba.avaliar(preparar).await.map_err(falha)?;
             aba.avaliar(ESPERAR_DESENHO).await.map_err(falha)?;
             // De novo: a página pode ter ido a outro endereço enquanto rolava.
@@ -425,6 +448,60 @@ impl Sessoes {
         Ok(Saida::texto(format!("# {titulo}\n{url}\n\n{md}"))
             .com_dados(json!({"url": url, "titulo": titulo})))
     }
+}
+
+/// Espera a página ficar `parada` tempo sem mudar o conteúdo e sem pedido de rede em aberto,
+/// até [`MONTAR_NO_MAXIMO`]: site que busca os dados depois de carregar ainda está vazio no
+/// `load`.
+async fn esperar_montar(
+    aba: &Aba,
+    rede: &mut tokio::sync::broadcast::Receiver<zylos_browser::cdp::Evento>,
+    parada: Duration,
+) -> Result<(), ErroFerramenta> {
+    use tokio::sync::broadcast::error::TryRecvError;
+    let inicio = Instant::now();
+    let mut desde = inicio;
+    let mut antes = Value::Null;
+    let mut abertos = std::collections::HashSet::new();
+    while inicio.elapsed() < MONTAR_NO_MAXIMO {
+        loop {
+            let (sessao, metodo, p) = match rede.try_recv() {
+                Ok(e) => e,
+                // Perdeu eventos: a conta de pedidos em aberto não vale mais.
+                Err(TryRecvError::Lagged(_)) => {
+                    abertos.clear();
+                    desde = Instant::now();
+                    continue;
+                }
+                Err(_) => break,
+            };
+            if sessao.as_deref() != Some(aba.sessao()) {
+                continue;
+            }
+            let id = p["requestId"].as_str().unwrap_or_default().to_string();
+            match metodo.as_str() {
+                // Só o que traz conteúdo: conexão que fica aberta de propósito não conta.
+                "Network.requestWillBeSent"
+                    if matches!(p["type"].as_str(), Some("Fetch" | "XHR" | "Script")) =>
+                {
+                    abertos.insert(id);
+                }
+                "Network.loadingFinished" | "Network.loadingFailed" => {
+                    abertos.remove(&id);
+                }
+                _ => {}
+            }
+        }
+        let agora = aba.avaliar("window.__zylosMudou").await.map_err(falha)?;
+        if agora != antes || !abertos.is_empty() {
+            antes = agora;
+            desde = Instant::now();
+        } else if desde.elapsed() >= parada {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(())
 }
 
 /// Cookies simples no formato do `Network.setCookies`.

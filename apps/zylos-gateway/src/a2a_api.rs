@@ -280,6 +280,11 @@ async fn enviar(
         let (entrada, e) = achar(st, quem, bot, id)?;
         pode_alterar(quem, &e)?;
         return match e.estado {
+            // Quem fala por A2A é outro agente: não declara pela pessoa, como não aprova.
+            EstadoExecucao::AguardandoResposta if e.declaracao.is_some() => Err(erro(
+                codigos::OPERACAO_NAO_SUPORTADA,
+                "esta pergunta só a pessoa responde, no zylos",
+            )),
             EstadoExecucao::AguardandoResposta => {
                 let d = zylos_agente::Decisao {
                     aprovar: true,

@@ -31,6 +31,19 @@ async fn site() -> String {
 </head><body><div id="app"></div><script>
 document.getElementById('app').innerHTML = '<h1>Montado na hora</h1>' + '<p>linha</p>'.repeat(20);
 </script></body></html>"#;
+    // O conteúdo chega de uma busca lenta, depois da página carregada; e um estilo que só
+    // existe na memória do navegador some do HTML: pede os três ajustes.
+    const PAGINA_TARDIA: &str = r#"<!doctype html><html><head><link rel="stylesheet" href="/css/site.css">
+</head><body><h1>Pedidos</h1><ul id="lista"></ul><script>
+const folha = new CSSStyleSheet();
+folha.replaceSync('body{background:rgb(30, 60, 110);color:white} li{background:rgb(250, 220, 120);height:70px;width:500px}');
+document.adoptedStyleSheets = [folha];
+setTimeout(async () => {
+  const itens = await (await fetch('/itens')).json();
+  for (const i of itens) { const li = document.createElement('li'); li.textContent = i;
+    document.getElementById('lista').append(li); }
+}, 1500);
+</script></body></html>"#;
     const CSS: &str = "body{margin:0;font-family:sans-serif;background:#fff8ee}\
         h1{font-size:40px;margin:20px}p{margin:20px;padding:10px;background:#dfd}\
         .faixa{height:300px;background:url(../img/fundo.png)}";
@@ -42,6 +55,17 @@ document.getElementById('app').innerHTML = '<h1>Montado na hora</h1>' + '<p>linh
         .route(
             "/js",
             get(|| async { ([(CONTENT_TYPE, "text/html")], PAGINA_JS) }),
+        )
+        .route(
+            "/tardia",
+            get(|| async { ([(CONTENT_TYPE, "text/html")], PAGINA_TARDIA) }),
+        )
+        .route(
+            "/itens",
+            get(|| async {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                axum::Json(["um", "dois", "três", "quatro", "cinco", "seis"])
+            }),
         )
         .route(
             "/css/site.css",
@@ -74,6 +98,7 @@ fn contexto(pasta: &Path) -> Contexto {
     Contexto {
         id_execucao: "web-clonar-teste".into(),
         pasta_trabalho: Some(pasta.to_path_buf()),
+        declaracao: Some("sou_dono".into()),
         ..Default::default()
     }
 }
@@ -88,18 +113,29 @@ async fn so_clona_com_declaracao_e_em_pasta_segura() {
     std::fs::write(d.path().join("minha/nota.txt"), "x").unwrap();
     let url = site().await;
     for args in [
-        json!({"url": url}),
-        json!({"url": url, "declaracao": "talvez"}),
-        json!({"url": url, "declaracao": "sou_dono", "pasta": "../fora"}),
-        json!({"url": url, "declaracao": "sou_dono", "pasta": "/tmp/fora"}),
-        json!({"url": url, "declaracao": "sou_dono", "pasta": "a/.zylos"}),
-        json!({"url": url, "declaracao": "sou_dono", "pasta": "minha"}),
+        json!({"url": url, "pasta": "../fora"}),
+        json!({"url": url, "pasta": "/tmp/fora"}),
+        json!({"url": url, "pasta": "a/.zylos"}),
+        json!({"url": url, "pasta": "minha"}),
     ] {
         let r = f.executar(args.clone(), &ctx).await;
         assert!(
             matches!(r, Err(ErroFerramenta::ArgumentosInvalidos(_))),
             "{args}"
         );
+    }
+    // O modelo não declara pela pessoa: o argumento nem existe, e escrevê-lo não adianta.
+    let esquema = &f.perfil().esquema["properties"];
+    assert!(esquema["declaracao"].is_null() && esquema["manter_marcas"].is_null());
+    for declaracao in [None, Some("".to_string()), Some("talvez".to_string())] {
+        let ctx = Contexto {
+            declaracao,
+            ..ctx.clone()
+        };
+        let r = f
+            .executar(json!({"url": url, "declaracao": "sou_dono"}), &ctx)
+            .await;
+        assert!(r.unwrap_err().to_string().contains("Só a pessoa declara"));
     }
     let itens: Vec<_> = std::fs::read_dir(d.path()).unwrap().collect();
     assert_eq!(itens.len(), 1, "nada foi gravado: {itens:?}");
@@ -111,10 +147,7 @@ async fn sem_comparar_grava_e_abre_a_previa() {
     let ctx = contexto(d.path());
     let url = site().await;
     let s = ferramenta()
-        .executar(
-            json!({"url": url, "declaracao": "sou_dono", "comparar": false}),
-            &ctx,
-        )
+        .executar(json!({"url": url, "comparar": false}), &ctx)
         .await
         .unwrap();
     let dados = s.dados.unwrap();
@@ -154,10 +187,7 @@ async fn no_navegador_o_clone_fica_igual() {
             let d = tempfile::tempdir().unwrap();
             let ctx = contexto(d.path());
             let s = f
-                .executar(
-                    json!({"url": format!("{url}{rota}"), "declaracao": "sou_dono"}),
-                    &ctx,
-                )
+                .executar(json!({"url": format!("{url}{rota}")}), &ctx)
                 .await
                 .unwrap();
             println!("{:?}", s.partes);
@@ -188,4 +218,15 @@ async fn no_navegador_o_clone_fica_igual() {
         html.contains("Montado na hora") && !html.contains("<script"),
         "{html}"
     );
+
+    let (d, dados) = clonar("/tardia").await;
+    let tentativas = dados["igualdade"]["tentativas"].as_array().unwrap();
+    assert_eq!(tentativas.len(), 3, "{tentativas:?}");
+    assert!(
+        tentativas.iter().all(|t| t["valeu"] == true),
+        "{tentativas:?}"
+    );
+    assert!(igualdade(&dados).1 >= 99.0);
+    let html = std::fs::read_to_string(d.path().join("clone/127.0.0.1/index.html")).unwrap();
+    assert_eq!(html.matches("<li>").count(), 6, "{html}");
 }

@@ -463,6 +463,14 @@ pub struct Decisao {
     pub valor_usd: Option<f64>,
 }
 
+/// Ver [`Execucao::declaracao`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeclaracaoPendente {
+    pub id_chamada: String,
+    /// Todas as chamadas da volta.
+    pub chamadas: Vec<ChamadaFerramenta>,
+}
+
 /// O que pedir ao agente.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PedidoExecucao {
@@ -609,6 +617,14 @@ pub struct Execucao {
     /// `aprovadas`, não vai para o checkpoint e some quando a pessoa decide.
     #[serde(skip)]
     pub liberadas_revisor: std::collections::HashMap<String, u32>,
+    /// Chamadas já aprovadas que esperam a pessoa declarar algo. `pendentes` traz só a pergunta,
+    /// no formato de `humano.perguntar`, que toda tela já sabe mostrar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaracao: Option<DeclaracaoPendente>,
+    /// O que a pessoa declarou nesta volta, por id da chamada (vazio = não declarou). Some
+    /// quando as chamadas rodam: o modelo pode repetir um id na volta seguinte.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub declaracoes: std::collections::BTreeMap<String, String>,
     /// O que foi digitado em campo de senha, cartão ou código (F78.7). Só na memória: serve
     /// para esconder o valor em tudo o que se grava (ver `crate::valores_secretos`).
     #[serde(skip)]

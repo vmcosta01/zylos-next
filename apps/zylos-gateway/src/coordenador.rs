@@ -4339,6 +4339,8 @@ impl Observador for ParaProjeto {
                 motivo.clone(),
                 false,
             )),
+            // O cartão marca uma opção como recomendada; uma declaração não pode ter isso.
+            EventoAgente::AguardandoResposta { .. } if e.declaracao.is_some() => None,
             EventoAgente::AguardandoResposta { pergunta, .. } => e
                 .pendentes
                 .iter()
