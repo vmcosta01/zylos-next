@@ -275,6 +275,7 @@ mod testes {
             eprintln!("sem Chrome: teste pulado");
             return;
         };
+        let _um = crate::navegador::UM_CHROME.lock().await;
         const PAGINA: &str = "<html><body><div id=root></div><script>\
             setTimeout(() => fetch('/dados').then(r => r.text()).then(t => \
             setTimeout(() => { root.innerHTML = '<p>' + t + '</p>' }, 700)), 900)</script>";

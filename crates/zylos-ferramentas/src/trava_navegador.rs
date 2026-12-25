@@ -364,6 +364,7 @@ mod testes {
             eprintln!("sem Chrome: teste pulado");
             return;
         };
+        let _um = crate::navegador::UM_CHROME.lock().await;
         for (permitir_privados, chega) in [(true, true), (false, false)] {
             let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let porta = l.local_addr().unwrap().port();

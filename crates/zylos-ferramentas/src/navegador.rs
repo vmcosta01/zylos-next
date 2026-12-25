@@ -72,6 +72,11 @@ pub async fn encerrar_todos() {
     }
 }
 
+/// Testes com navegador de verdade, um por vez: vários abrindo juntos numa máquina fria (CI do
+/// Windows) passam do tempo-limite dos comandos.
+#[cfg(test)]
+pub(crate) static UM_CHROME: Mutex<()> = Mutex::const_new(());
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
@@ -1096,6 +1101,7 @@ mod tests {
             eprintln!("sem navegador; pulando");
             return;
         }
+        let _um = crate::navegador::UM_CHROME.lock().await;
         use axum::routing::get;
         let app = axum::Router::new()
             .route(

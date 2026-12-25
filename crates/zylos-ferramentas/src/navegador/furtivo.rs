@@ -226,6 +226,7 @@ mod testes {
             permitir_privados,
             ..Default::default()
         };
+        let _um = crate::navegador::UM_CHROME.lock().await;
         let espera = Duration::from_secs(4);
         Some(com_espera(&opcoes, &web, &Rodizio::novo(Vec::new()), u, espera).await)
     }
@@ -263,7 +264,8 @@ mod testes {
     async fn desafio_que_nao_sai_da_erro_depois_de_tres() {
         let (u, visitas) = servidor("<body>Just a moment...</body>").await;
         let Some(r) = ler(&u, true).await else { return };
-        assert!(r.unwrap_err().to_string().contains("tentou 3 vezes"));
+        let e = r.unwrap_err().to_string();
+        assert!(e.contains("tentou 3 vezes"), "{e}");
         assert_eq!(visitas.load(Ordering::SeqCst), 3);
     }
 
