@@ -387,7 +387,6 @@ mod tests {
                         cache_lido: 0,
                         cache_escrito: 0,
                         rapido: false,
-                        cache_fora_da_entrada: false,
                     }),
                 })
             } else {

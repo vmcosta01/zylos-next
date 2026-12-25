@@ -8,6 +8,8 @@
 //! - bot terminou: as execuções do tenant local avisam ao terminar ([`ParaGatilhos`]);
 //! - processo terminou ou escreveu um texto (F78.13): os comandos em segundo plano do tenant
 //!   local avisam ([`fundo::ouvir`]);
+//! - um servidor do `mcp.toml` mandou uma notificação (F79.15, [`ouvir_avisos`]): repetido
+//!   ignorado e limite por minuto do próprio gatilho;
 //! - `POST /api/v1/gatilhos/webhook/:id/:segredo`: o corpo vira `{corpo}`;
 //! - `POST /api/v1/gatilhos/github/:segredo`: evento do GitHub (cabeçalho `X-GitHub-Event`).
 //!
@@ -31,6 +33,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use zylos_agente::tipos::{EventoAgente, Execucao};
 use zylos_ferramentas::fundo;
+use zylos_ferramentas::mcp::{ouvir_avisos, AvisoMcp};
 use zylos_fluxos::gatilhos::{self, ArquivoGatilhos, Disparo, Evento};
 use zylos_fluxos::vigia::{Mudanca, Vigia};
 
@@ -41,6 +44,8 @@ use crate::identidade::{Identidade, Papel};
 pub const INTERVALO: Duration = Duration::from_secs(5);
 /// Um gatilho não dispara de novo antes disto.
 pub const PAUSA_MINIMA: Duration = Duration::from_secs(30);
+/// F79.15: o mesmo aviso de um servidor MCP não dispara de novo antes disto.
+const REPETIDO: Duration = Duration::from_secs(2 * 60);
 /// Mais arquivos que isto numa pasta: a varredura para (projeto enorme não trava o gateway).
 const MAX_ARQUIVOS: usize = 20_000;
 /// Pastas que nunca são olhadas.
@@ -126,6 +131,13 @@ impl Projeto {
     }
 }
 
+/// F79.15: um aviso MCP que já disparou um gatilho.
+struct AvisoVisto {
+    gatilho: String,
+    aviso: String,
+    em: Instant,
+}
+
 /// O estado dos gatilhos (um por gateway).
 #[derive(Default)]
 pub struct Gatilhos {
@@ -135,6 +147,8 @@ pub struct Gatilhos {
     segredo: Mutex<Option<String>>,
     /// F78.13: os pares processo e gatilho que já acordaram alguém pelo texto escrito.
     ja_escreveu: Mutex<HashSet<(String, String)>>,
+    /// F79.15: os avisos de servidores MCP que dispararam há pouco.
+    mcp_vistos: Mutex<Vec<AvisoVisto>>,
 }
 
 static CANAL: OnceLock<tokio::sync::mpsc::UnboundedSender<(String, String)>> = OnceLock::new();
@@ -321,6 +335,40 @@ impl Gatilhos {
         }
     }
 
+    /// F79.15: os disparos de um aviso de servidor MCP. O repetido (mesmo gatilho e mesmo
+    /// aviso há menos de [`REPETIDO`]) não dispara nem gasta o limite por minuto do gatilho.
+    fn do_mcp(&self, a: &AvisoMcp, agora: Instant) -> Vec<(PathBuf, Disparo)> {
+        let dados = a.dados.to_string();
+        let mut ds = self.casar(&Evento::Mcp {
+            servidor: &a.servidor,
+            evento: &a.evento,
+            dados: &dados,
+        });
+        let Ok(mut vistos) = self.mcp_vistos.lock() else {
+            return Vec::new();
+        };
+        vistos.retain(|v| agora.duration_since(v.em) < REPETIDO);
+        ds.retain(|(pasta, d)| {
+            let novo = AvisoVisto {
+                gatilho: format!("{}#{}", pasta.display(), d.gatilho),
+                aviso: format!("{} {} {dados}", a.servidor, a.evento),
+                em: agora,
+            };
+            let do_gatilho = || vistos.iter().filter(|v| v.gatilho == novo.gatilho);
+            let no_minuto = do_gatilho()
+                .filter(|v| agora.duration_since(v.em) < Duration::from_secs(60))
+                .count();
+            if do_gatilho().any(|v| v.aviso == novo.aviso)
+                || no_minuto >= d.max_por_minuto.unwrap_or(1) as usize
+            {
+                return false;
+            }
+            vistos.push(novo);
+            true
+        });
+        ds
+    }
+
     /// Arquivos que mudaram desde a última colheita, em todas as pastas que têm gatilho de
     /// arquivo (a primeira só prepara).
     fn mudancas(&self) -> Vec<String> {
@@ -424,47 +472,53 @@ pub fn ligar(st: ExecucoesState) {
     }
     let (tx, mut processos) = tokio::sync::mpsc::unbounded_channel();
     fundo::ouvir(tx);
+    let (tx_mcp, mut avisos_mcp) = tokio::sync::mpsc::unbounded_channel();
+    ouvir_avisos(tx_mcp);
     let g = estado().clone();
     tokio::spawn(async move {
         let mut t = tokio::time::interval(INTERVALO);
         loop {
             tokio::select! {
-                _ = t.tick() => {
-                    let pastas = crate::execucoes_api::aprovadas_do_ambiente();
-                    let g2 = g.clone();
-                    let mudou = tokio::task::spawn_blocking(move || {
-                        g2.recarregar(&pastas);
-                        g2.mudancas()
-                    })
-                    .await
-                    .unwrap_or_default();
-                    let mut ds = Vec::new();
-                    for c in &mudou {
-                        ds.extend(g.casar(&Evento::ArquivoMudou { caminho: c }));
-                    }
-                    let agora = chrono::Local::now().fixed_offset();
-                    let m = agora.format("%Y%m%d%H%M").to_string();
-                    let novo_minuto = g.minuto.lock().map(|mut x| {
-                        let n = *x != m;
-                        *x = m;
-                        n
-                    }).unwrap_or(false);
-                    if novo_minuto {
-                        ds.extend(g.casar(&Evento::Minuto(agora)));
-                    }
-                    let ds = g.filtrar(ds, Instant::now());
-                    rodar(&st, ds);
-                }
-                Some(aviso) = processos.recv() => {
-                    let ds = g.filtrar(g.do_processo(&aviso), Instant::now());
-                    rodar(&st, ds);
-                }
-                Some((bot, resultado)) = rx.recv() => {
-                    let ds = g.casar(&Evento::BotTerminou { bot: &bot, resultado: &resultado });
-                    let ds = g.filtrar(ds, Instant::now());
-                    rodar(&st, ds);
-                }
+                           _ = t.tick() => {
+                               let pastas = crate::execucoes_api::aprovadas_do_ambiente();
+                               let g2 = g.clone();
+                               let mudou = tokio::task::spawn_blocking(move || {
+                                   g2.recarregar(&pastas);
+                                   g2.mudancas()
+                               })
+                               .await
+                               .unwrap_or_default();
+                               let mut ds = Vec::new();
+                               for c in &mudou {
+                                   ds.extend(g.casar(&Evento::ArquivoMudou { caminho: c }));
+                               }
+                               let agora = chrono::Local::now().fixed_offset();
+                               let m = agora.format("%Y%m%d%H%M").to_string();
+                               let novo_minuto = g.minuto.lock().map(|mut x| {
+                                   let n = *x != m;
+                                   *x = m;
+                                   n
+                               }).unwrap_or(false);
+                               if novo_minuto {
+                                   ds.extend(g.casar(&Evento::Minuto(agora)));
+                               }
+                               let ds = g.filtrar(ds, Instant::now());
+                               rodar(&st, ds);
+                           }
+                           Some(aviso) = processos.recv() => {
+                               let ds = g.filtrar(g.do_processo(&aviso), Instant::now());
+                               rodar(&st, ds);
+                           }
+            Some((bot, resultado)) = rx.recv() => {
+            let ds = g.casar(&Evento::BotTerminou { bot: &bot, resultado: &resultado });
+            let ds = g.filtrar(ds, Instant::now());
+            rodar(&st, ds);
             }
+              Some(aviso) = avisos_mcp.recv() => {
+             let ds = g.do_mcp(&aviso, Instant::now());
+            rodar(&st, ds);
+              }
+                       }
         }
     });
 }
@@ -586,6 +640,7 @@ mod tests {
                     gatilho: "g".into(),
                     bot: "b".into(),
                     prompt: "x".into(),
+                    max_por_minuto: None,
                 },
             )
         };
@@ -593,6 +648,34 @@ mod tests {
         assert_eq!(g.filtrar(vec![d(), d()], t).len(), 1);
         assert!(g.filtrar(vec![d()], t + Duration::from_secs(5)).is_empty());
         assert_eq!(g.filtrar(vec![d()], t + PAUSA_MINIMA).len(), 1);
+    }
+
+    /// F79.15: o mesmo aviso acorda uma vez só; avisos diferentes respeitam o limite por minuto.
+    #[test]
+    fn aviso_de_servidor_mcp_acorda_uma_vez() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join(".zylos")).unwrap();
+        std::fs::write(
+            t.path().join(gatilhos::CAMINHO),
+            "[[gatilho]]\nid = \"novo\"\nquando = { mcp = { servidor = \"caixa\", evento = \"resources/updated\" } }\nbot = \"b\"\nprompt = \"{dados}\"\n",
+        )
+        .unwrap();
+        let g = Gatilhos::default();
+        g.recarregar(&[t.path().to_path_buf()]);
+        let aviso = |n: u32| AvisoMcp {
+            servidor: "caixa".into(),
+            evento: "resources/updated".into(),
+            dados: json!({"uri": format!("caixa://{n}")}),
+        };
+        let t0 = Instant::now();
+        assert_eq!(g.do_mcp(&aviso(1), t0).len(), 1);
+        assert!(g.do_mcp(&aviso(1), t0).is_empty());
+        assert_eq!(g.do_mcp(&aviso(2), t0).len(), 1);
+        assert!(g.do_mcp(&aviso(3), t0).is_empty(), "limite de 2 por minuto");
+        let depois = t0 + Duration::from_secs(61);
+        assert_eq!(g.do_mcp(&aviso(3), depois).len(), 1);
+        assert!(g.do_mcp(&aviso(1), depois).is_empty(), "ainda repetido");
+        assert_eq!(g.do_mcp(&aviso(1), t0 + REPETIDO).len(), 1);
     }
 
     /// F78.13: o texto combinado acorda uma vez só por processo, e parar de propósito não acorda.

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use crate::fora_do_laco::{conferir, fora_do_laco};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Maior arquivo lido ou escrito de uma vez.
@@ -249,7 +250,9 @@ impl Ferramenta for Listar {
         let recursivo = a.get("recursivo").and_then(Value::as_bool).unwrap_or(false);
         let pasta = caminho_arg(&a);
         if let Some(arm) = &ctx.armazem {
-            let entradas = arm.listar(pasta, recursivo)?;
+            let (arm, pasta) = (arm.clone(), pasta.to_string());
+            let entradas =
+                fora_do_laco(&ctx.cancelar, move |_| arm.listar(&pasta, recursivo)).await?;
             let mut itens: Vec<Value> = entradas
                 .iter()
                 .take(MAX_ITENS_LISTA)
@@ -286,32 +289,37 @@ impl Ferramenta for Listar {
         // Fallback: disco direto (comportamento anterior).
         let raiz = raiz(ctx)?;
         let pasta_path = resolver(&raiz, pasta)?;
-        let mut itens = Vec::new();
-        let profundidade = if recursivo { 20 } else { 1 };
-        for e in walkdir::WalkDir::new(&pasta_path)
-            .min_depth(1)
-            .max_depth(profundidade)
-            .follow_links(false)
-            .sort_by_file_name()
-        {
-            let e = e.map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-            if itens.len() >= MAX_ITENS_LISTA {
-                break;
+        let itens = fora_do_laco(&ctx.cancelar, move |cancelar| {
+            let mut itens = Vec::new();
+            let profundidade = if recursivo { 20 } else { 1 };
+            for e in walkdir::WalkDir::new(&pasta_path)
+                .min_depth(1)
+                .max_depth(profundidade)
+                .follow_links(false)
+                .sort_by_file_name()
+            {
+                conferir(cancelar)?;
+                let e = e.map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+                if itens.len() >= MAX_ITENS_LISTA {
+                    break;
+                }
+                let md = e.metadata().ok();
+                let tipo = if e.file_type().is_dir() {
+                    "pasta"
+                } else if e.file_type().is_symlink() {
+                    "link"
+                } else {
+                    "arquivo"
+                };
+                itens.push(json!({
+                    "caminho": relativo_a(&raiz, e.path()),
+                    "tipo": tipo,
+                    "bytes": md.filter(|m| m.is_file()).map(|m| m.len()),
+                }));
             }
-            let md = e.metadata().ok();
-            let tipo = if e.file_type().is_dir() {
-                "pasta"
-            } else if e.file_type().is_symlink() {
-                "link"
-            } else {
-                "arquivo"
-            };
-            itens.push(json!({
-                "caminho": relativo_a(&raiz, e.path()),
-                "tipo": tipo,
-                "bytes": md.filter(|m| m.is_file()).map(|m| m.len()),
-            }));
-        }
+            Ok(itens)
+        })
+        .await?;
         let texto = if itens.is_empty() {
             "(vazio)".to_string()
         } else {
@@ -383,7 +391,13 @@ impl Ferramenta for Ler {
                     md.len()
                 )));
             }
-            std::fs::read(&p).map_err(io)?
+            let alvo = p.canonicalize().map_err(io)?;
+            if !alvo.starts_with(&raiz) {
+                return Err(ErroFerramenta::falhou(
+                    "o arquivo aponta para fora do espaço de trabalho",
+                ));
+            }
+            zylos_egress::abrir_seguro::ler_sem_atalho(&alvo, MAX_BYTES as u64).map_err(io)?
         };
         let texto = String::from_utf8(bytes)
             .map_err(|_| ErroFerramenta::falhou("o arquivo não é texto UTF-8"))?;
@@ -626,10 +640,11 @@ ferramenta!(
         "type": "object",
         "properties": {
             "padrao": {"type": "string", "minLength": 1},
-            "regex": {"type": "boolean"},
-            "caminho": {"type": "string"}
-        },
-        "required": ["padrao"],
+        "regex": {"type": "boolean"},
+        "caminho": {"type": "string"},
+        "pular": {"type": "integer", "minimum": 0}
+    },
+    "required": ["padrao"],
         "additionalProperties": false
     }),
     Efeito::Leitura
@@ -642,6 +657,9 @@ impl Ferramenta for Procurar {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let base = caminho_arg(&a);
+        let pular = a.get("pular").and_then(Value::as_u64).unwrap_or(0) as usize;
+        // Um a mais que a página: diz se há mais sem contar tudo.
+        let teto = pular.saturating_add(MAX_ACHADOS + 1);
         let padrao = a["padrao"].as_str().unwrap_or("");
         let re = if a.get("regex").and_then(Value::as_bool).unwrap_or(false) {
             regex::Regex::new(padrao)
@@ -649,54 +667,73 @@ impl Ferramenta for Procurar {
             regex::Regex::new(&regex::escape(padrao))
         }
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("regex inválida: {e}")))?;
-        let resultados = if let Some(arm) = &ctx.armazem {
-            arm.procurar(base, &re, MAX_ACHADOS)?
+        let mut resultados = if let Some(arm) = &ctx.armazem {
+            let (arm, base) = (arm.clone(), base.to_string());
+            fora_do_laco(&ctx.cancelar, move |_| arm.procurar(&base, &re, teto)).await?
         } else {
             let raiz = raiz(ctx)?;
             let base_path = resolver(&raiz, base)?;
-            let mut v = Vec::new();
-            'fora: for e in walkdir::WalkDir::new(&base_path)
-                .follow_links(false)
-                .sort_by_file_name()
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_file())
-            {
-                if e.metadata()
-                    .map(|m| m.len() as usize > MAX_BYTES)
-                    .unwrap_or(true)
+            fora_do_laco(&ctx.cancelar, move |cancelar| {
+                let mut v = Vec::new();
+                'fora: for e in walkdir::WalkDir::new(&base_path)
+                    .follow_links(false)
+                    .sort_by_file_name()
+                    .into_iter()
+                    .filter_map(Result::ok)
                 {
-                    continue;
-                }
-                let Ok(texto) = std::fs::read_to_string(e.path()) else {
-                    continue;
-                };
-                for (i, linha) in texto.lines().enumerate() {
-                    if re.is_match(linha) {
-                        let trecho: String = linha.chars().take(300).collect();
-                        v.push(crate::armazem::Achado {
-                            caminho: relativo_a(&raiz, e.path()),
-                            linha: i + 1,
-                            trecho,
-                        });
-                        if v.len() >= MAX_ACHADOS {
-                            break 'fora;
+                    conferir(cancelar)?;
+                    if !e.file_type().is_file() {
+                        continue;
+                    }
+                    if e.metadata()
+                        .map(|m| m.len() as usize > MAX_BYTES)
+                        .unwrap_or(true)
+                    {
+                        continue;
+                    }
+                    let Ok(texto) = std::fs::read_to_string(e.path()) else {
+                        continue;
+                    };
+                    for (i, linha) in texto.lines().enumerate() {
+                        if re.is_match(linha) {
+                            let trecho: String = linha.chars().take(300).collect();
+                            v.push(crate::armazem::Achado {
+                                caminho: relativo_a(&raiz, e.path()),
+                                linha: i + 1,
+                                trecho,
+                            });
+                            if v.len() >= teto {
+                                break 'fora;
+                            }
                         }
                     }
                 }
-            }
-            v
+                Ok(v)
+            })
+            .await?
         };
+        resultados.drain(..pular.min(resultados.len()));
+        let ha_mais = resultados.len() > MAX_ACHADOS;
+        resultados.truncate(MAX_ACHADOS);
         let n = resultados.len();
-        let texto = if resultados.is_empty() {
-            "nada encontrado".to_string()
-        } else {
-            resultados
+        let mut texto = match (n, pular) {
+            (0, 0) => "nada encontrado".to_string(),
+            (0, _) => format!("nada depois dos primeiros {pular} resultados"),
+            _ => resultados
                 .iter()
                 .map(|a| format!("{}:{}: {}", a.caminho, a.linha, a.trecho))
                 .collect::<Vec<_>>()
-                .join("\n")
+                .join("\n"),
         };
+        if ha_mais {
+            let mut proxima = a.clone();
+            proxima["pular"] = json!(pular + n);
+            texto.push_str(&format!(
+                "\n[AMOSTRA: resultados {} a {}; há mais. Continue com arquivos.procurar {proxima}]",
+                pular + 1,
+                pular + n
+            ));
+        }
         Ok(Saida::texto(texto).com_dados(json!({"achados": n})))
     }
 }

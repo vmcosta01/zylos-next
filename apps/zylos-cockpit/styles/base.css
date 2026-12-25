@@ -2214,6 +2214,15 @@ body {
 /* F10: documentos (RAG) */
 .doc-achados { padding-left: 1.2rem; display: grid; gap: .6rem; }
 .doc-trecho { white-space: pre-wrap; margin: .25rem 0 0; font-size: .9em; max-height: 12em; overflow: auto; }
+/* F74.11: uma cor por pedaço do documento */
+.doc-pedaco { --cor: hsl(var(--h) 60% 50%); border-left: .3rem solid var(--cor); background: hsl(var(--h) 60% 50% / .1); margin: .5rem 0; padding: .4rem .7rem; border-radius: 4px; }
+.doc-pedaco mark { background: hsl(var(--h) 80% 50% / .35); color: inherit; }
+.doc-pedaco.cor-0 { --h: 210; }
+.doc-pedaco.cor-1 { --h: 30; }
+.doc-pedaco.cor-2 { --h: 140; }
+.doc-pedaco.cor-3 { --h: 280; }
+.doc-pedaco.cor-4 { --h: 350; }
+.doc-pedaco.cor-5 { --h: 180; }
 .run-item.ativo { outline: 2px solid var(--accent, #4b7bec); }
 
 /* F11: interface gerada pelo agente */
@@ -2387,6 +2396,8 @@ body {
 .projeto-reacao-nova { opacity: .4; }
 .projeto-reacao-nova:hover { opacity: 1; }
 .projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
+.cartao-previa { min-width: 0; overflow-wrap: anywhere; }
+.cartao-previa pre { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
 /* F47.11: grade da planilha do projeto. */
 .planilha { margin: .5rem 0; }

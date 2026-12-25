@@ -1,0 +1,26 @@
+# Regras de corte padrão (F74.10): do corte mais natural para o mais forçado. O delimitador fica
+# no fim da parte. Para usar outras regras: ZYLOS_RAG_REGRAS=caminho/do/arquivo.toml.
+nome = "pt-BR"
+# Ponto depois destas palavras não termina frase ("art. 5º", "fls. 12").
+abreviacoes = [
+    "art", "arts", "inc", "al", "par", "cf", "ex", "n", "nº", "num", "p", "pp", "pág", "págs",
+    "fl", "fls", "vol", "ed", "cap", "min", "rel", "des", "proc", "rec", "ag", "ap", "sr", "sra",
+    "srs", "dr", "dra", "drs", "prof", "profa", "exmo", "exma", "ltda", "cia", "av", "tel", "obs",
+    "aprox", "máx", "mín", "fig", "tab", "vs",
+]
+
+[[nivel]]
+nome = "paragrafo"
+delimitadores = ["\n\n"]
+
+[[nivel]]
+nome = "frase"
+delimitadores = [". ", "! ", "? ", "… ", "\n"]
+
+[[nivel]]
+nome = "pausa"
+delimitadores = ["; ", ": ", ", ", " — "]
+
+[[nivel]]
+nome = "palavra"
+delimitadores = [" ", "\t"]

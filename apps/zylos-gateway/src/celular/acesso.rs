@@ -93,7 +93,7 @@ pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
         ["threads", t] => (get || post) && id(t) && *t != "importar",
         ["threads", t, "messages"] => (get || post) && id(t),
         ["execucoes"] => get,
-        ["execucoes", e] => get && id(e),
+        ["execucoes", e] => get && id(e) && *e != "previsao",
         ["execucoes", e, "eventos"] => get && id(e),
         ["execucoes", e, "cancelar" | "decidir" | "responder"] => post && id(e),
         ["aprovacoes"] => get,

@@ -2,7 +2,7 @@
 //! dúvida saem as duas contas, a mais cedo primeiro. É sempre estimativa.
 
 use crate::calendario::{Calendario, SemExpediente};
-use crate::djen::Datas;
+use crate::djen::{self, Datas};
 use crate::ordem_teor::{ordem, pode_ser_penal, regime, PrazoLegal, Regime};
 use crate::prazo_escrito::{achar, audiencias, frases, limpar, outro_comeco, Escrito, Unidade};
 use chrono::{Duration, NaiveDate};
@@ -32,6 +32,8 @@ pub struct Prazo {
     pub peca: Option<&'static str>,
     pub contas: Vec<Conta>,
     pub avisos: Vec<String>,
+    /// Os dias que a conta pulou, com o motivo e a fonte.
+    pub sem_prazo: Vec<String>,
 }
 
 fn aviso_regime(r: Regime, houve_corridos: bool) -> Option<String> {
@@ -72,11 +74,15 @@ fn conta_escrita(e: &Escrito, datas: &Datas, cal: &Calendario, corridos: bool) -
     };
     let mais = |d: NaiveDate, n: u32| {
         let d = d.checked_add_signed(Duration::days(i64::from(n)))?;
-        Some(if cal.util(d) { d } else { cal.proximo_util(d) })
+        Some(cal.vence_em(d))
     };
     let vencimento = match unidade {
         Unidade::DiasUteis => cal.vencimento(datas.inicio_prazo, e.quantidade),
         Unidade::DiasCorridos => mais(datas.inicio_prazo, e.quantidade - 1)?,
+        // Publicada com o prazo suspenso: o primeiro dia da contagem já é o dia 1.
+        Unidade::Horas if !cal.util(datas.publicacao) => {
+            mais(datas.inicio_prazo, (e.quantidade / 24).saturating_sub(1))?
+        }
         // Da publicação, sem a hora: 48 horas são dois dias corridos.
         Unidade::Horas => mais(datas.publicacao, e.quantidade / 24)?,
         // Data que já passou é de outro assunto ("valores pagos até...").
@@ -172,6 +178,30 @@ fn contas_escritas(
     (contas, mudou)
 }
 
+/// No criminal, o prazo que não para até 20 de janeiro e vence antes das outras contas: réu
+/// preso, Lei Maria da Penha ou urgência (CPP, art. 798-A). O que venceria no recesso vai para
+/// o primeiro dia útil depois dele.
+fn contas_sem_suspensao(
+    escritos: &[Escrito],
+    disponibilizacao: NaiveDate,
+    cal: &Calendario,
+    contas: &[Conta],
+) -> Vec<Conta> {
+    let cal = cal.sem_suspensao();
+    let datas = djen::datas(disponibilizacao, &cal);
+    escritos
+        .iter()
+        .filter_map(|e| conta_escrita(e, &datas, &cal, true))
+        .filter(|c| !contas.iter().any(|o| o.vencimento == c.vencimento))
+        .map(|mut c| {
+            c.como.push_str(
+                "; vale se houver réu preso, Lei Maria da Penha ou urgência (CPP, art. 798-A)",
+            );
+            c
+        })
+        .collect()
+}
+
 fn aviso_terceiro(contas: &[Conta]) -> Option<String> {
     let t = contas.iter().find_map(|c| c.terceiro.as_deref())?;
     Some(if contas.iter().any(|c| c.terceiro.is_none()) {
@@ -222,6 +252,11 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
             contas.push(conta_legal(p, datas, cal));
         }
     }
+    let penal = misto || reg == Regime::Penal;
+    if penal {
+        let outras = contas_sem_suspensao(&esc, datas.disponibilizacao, cal, &contas);
+        contas.extend(outras);
+    }
     let unidas = ordenar_e_unir(contas);
     let mut avisos = avisos_audiencias(&limpo, datas);
     let n_parte = unidas.iter().filter(|c| c.terceiro.is_none()).count();
@@ -246,11 +281,19 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         .iter()
         .any(|c| tem_recesso(cal, datas.disponibilizacao, c.vencimento))
     {
-        avisos.push("a conta pulou o recesso (20/12 a 20/01); em caso urgente o prazo pode correr nele (arts. 214 e 215 do CPC)".to_string());
+        avisos.push(if penal {
+            "a conta passa pelo recesso (20/12 a 20/01): com réu preso, Lei Maria da Penha ou urgência, o prazo corre e, se vencer até 06/01, vai para o primeiro dia útil seguinte; nos outros processos criminais ele fica parado e pode vencer depois da data acima (CPP, art. 798-A)"
+        } else {
+            "a conta pulou o recesso (20/12 a 20/01); em caso urgente o prazo pode correr nele (arts. 214 e 215 do CPC)"
+        }.to_string());
     }
+    let fim = unidas.iter().map(|c| c.vencimento).max();
+    let sem_prazo = fim.map(|fim| cal.sem_prazo(datas.disponibilizacao, fim));
+    avisos.extend(fim.and_then(|fim| cal.aviso(datas.disponibilizacao, fim)));
     Prazo {
         peca: ord.peca,
         contas: unidas,
         avisos,
+        sem_prazo: sem_prazo.unwrap_or_default(),
     }
 }

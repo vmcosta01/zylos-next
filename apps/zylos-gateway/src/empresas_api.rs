@@ -353,6 +353,8 @@ pub fn agendar(st: ExecucoesState) {
             crate::porta_github::relogio(&st, chrono::Utc::now()).await;
             // 32.6: a volta noturna do curador de memória (uma por dia, por projeto).
             crate::coordenador::volta_noturna(&st, chrono::Local::now().fixed_offset()).await;
+            // 79.16: o resumo da manhã (desligado sem `ZYLOS_RESUMO_MANHA`).
+            crate::resumo_manha::relogio(&st, chrono::Local::now().fixed_offset());
         }
     });
 }

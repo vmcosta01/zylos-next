@@ -1,4 +1,5 @@
 use super::*;
+use crate::caso::perfil_generico;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn todos_os_casos_do_repositorio_passam() {
@@ -175,4 +176,63 @@ async fn resumo_do_grupo_traz_o_erro_da_ferramenta() {
         g[0].resumo
     );
     assert!(g[0].resumo.len() > 40, "{}", g[0].resumo);
+}
+
+/// 70.10: uma execução em que `web.ler` deu um erro e outra em que não deu.
+fn com_e_sem_erro(contrato: Contrato, erro_do_controle: Option<&str>) -> Caso {
+    let gravado = |id: &str, erro: Option<&str>| -> Caso {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "titulo": id,
+            "pedido": {"tarefa": "leia a página", "limites": null},
+            "respostas_modelo": [
+                {"chamadas": [{"id": "c1", "nome": "lab.ler", "argumentos": {"n": 1}}]},
+                {"texto": "pronto"}
+            ],
+            "ferramentas": [{"perfil": perfil_generico("lab.ler")}],
+            "saidas_ferramenta": [{
+                "nome": "lab.ler", "argumentos": {"n": 1},
+                "texto": erro.unwrap_or("conteúdo"), "erro": erro.is_some()
+            }],
+            "contrato": {}
+        }))
+        .unwrap()
+    };
+    let mut caso = gravado("falha", None);
+    caso.contrato = contrato;
+    caso.controles = vec![gravado("parecido", erro_do_controle)];
+    caso
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contrato_que_acusa_o_controle_reprova() {
+    let largo = Contrato {
+        sem_erro_de_ferramenta: true,
+        ..Default::default()
+    };
+    let r = rodar_caso(&com_e_sem_erro(largo.clone(), None)).await;
+    assert!(r.veredito.passou, "{:?}", r.veredito.falhas);
+    // O controle deu outro erro e se recuperou: o contrato largo acusa, o estreito não.
+    let r = rodar_caso(&com_e_sem_erro(largo, Some("página fora do ar"))).await;
+    assert!(!r.veredito.passou);
+    assert!(
+        r.veredito.falhas[0].starts_with("o contrato acusou o controle parecido"),
+        "{:?}",
+        r.veredito.falhas
+    );
+    let estreito = |erro: &str| Contrato {
+        sem_erros_como: vec![erro.into()],
+        ..Default::default()
+    };
+    let r = rodar_caso(&com_e_sem_erro(
+        estreito("esquema inválido"),
+        Some("página fora do ar"),
+    ))
+    .await;
+    assert!(r.veredito.passou, "{:?}", r.veredito.falhas);
+    let r = rodar_caso(&com_e_sem_erro(
+        estreito("página fora do ar"),
+        Some("página fora do ar"),
+    ))
+    .await;
+    assert!(!r.veredito.passou);
 }

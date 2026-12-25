@@ -42,6 +42,7 @@ zylos-live-comm/gateway::health_ready  # idem; prontidão
 zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
 zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
 zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
+zylos-daemon/terminais_api::visto  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::tamanho  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::saida  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin
 zylos-daemon/terminais_api::listar  # daemon local (sem tenant), trava só desta máquina (local_guard); o gateway repassa só com IdentidadeAdmin

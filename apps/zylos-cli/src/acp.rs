@@ -210,7 +210,7 @@ impl MotorGateway {
 
     /// Decide os pendentes da execução pelo editor (ou pelo modo).
     async fn aprovacoes(&self, s: &Sessao, exec_id: &str, e: &Value) -> Result<(), String> {
-        let pendentes = e["pendentes"].as_array().cloned().unwrap_or_default();
+        let pendentes = crate::executar::a_decidir(e);
         let lista = self
             .pedir(
                 self.http
@@ -542,8 +542,11 @@ impl Motor for MotorGateway {
                         _ => MotivoFim::Fim,
                     });
                 }
-                "aguardando_aprovacao" => {
-                    let marca = format!("{}#{}", e["atualizada_em"], e["pendentes"]);
+                "aguardando_aprovacao" | "travada" => {
+                    let marca = format!(
+                        "{}#{}#{}",
+                        e["atualizada_em"], e["pedido"]["id"], e["pendentes"]
+                    );
                     if decididas.insert(marca) {
                         self.aprovacoes(s, &exec_id, &e).await?;
                     }

@@ -198,6 +198,25 @@ async fn subir_falso() -> String {
                         json!({"titulo": "Pintar o botão", "tarefa": "Pinte o botão.", "cargo": "dev"}),
                     );
                 }
+                if primeiro.contains("escreveu no chat: Planeje a semana") {
+                    let tarefas: Vec<Value> = ["Um", "Dois", "Três"]
+                        .iter()
+                        .map(|t| json!({"titulo": t, "tarefa": format!("Trabalho demorado {t}."), "cargo": "dev"}))
+                        .collect();
+                    return chamada("projeto__planejar", json!({"tarefas": tarefas}));
+                }
+                if primeiro.contains("escreveu no chat: Migre o banco") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Migrar o banco", "tarefa": "Migre o banco legado Firebird para Postgres.", "cargo": "dev"}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Avise a loja") {
+                    return chamada(
+                        "projeto__mandar_recado",
+                        json!({"projeto": "loja", "texto": "O site muda de endereço na sexta."}),
+                    );
+                }
                 if primeiro.contains("escreveu no chat: Volte depois") {
                     return chamada(
                         "projeto__acordar_em",
@@ -256,6 +275,16 @@ async fn subir_falso() -> String {
                 } else {
                     resposta("Celular ok.")
                 };
+            }
+            if primeiro.contains("Trabalho demorado") {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                return resposta("Trabalho feito.");
+            }
+            if primeiro.contains("Migre o banco legado") {
+                let segunda = msgs
+                    .iter()
+                    .any(|m| m["role"] == "user" && m["content"].to_string().contains("[memória: firebird]"));
+                return resposta(if segunda { "Ainda não consegui migrar." } else { "Não consegui migrar o banco." });
             }
             if primeiro.contains("Liste os arquivos") {
                 let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
@@ -1300,6 +1329,21 @@ async fn conversa(app: &Router, id: u64) -> Value {
 /// com outro modelo, e o parecer dela volta ao chat da conversa revisada.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn conversa_de_codigo_ganha_revisao_por_outro_modelo() {
+    revisao_por_outro_modelo("[revisao]\nmodelo = \"m-revisora\"\n").await;
+}
+
+/// F79.11: com os modelos por papel, quem escreveu nunca revisa, mesmo sendo o primeiro da
+/// lista de quem revisa e o de `[revisao]`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn revisora_nunca_e_o_modelo_que_escreveu() {
+    revisao_por_outro_modelo(
+        "[revisao]\nmodelo = \"m-escritora\"\n\n[modelos]\nescrever = [\"m-escritora\"]\nrevisar = [\"falso/m-escritora\", \"m-revisora\"]\n",
+    )
+    .await;
+}
+
+/// `revisao`: as tabelas do projeto que levam a revisão a `m-revisora`.
+async fn revisao_por_outro_modelo(revisao: &str) {
     let (d, app, _) = montar_tudo_com(false, true).await;
     let repo = d.path().join("app");
     std::fs::create_dir_all(&repo).unwrap();
@@ -1312,7 +1356,7 @@ async fn conversa_de_codigo_ganha_revisao_por_outro_modelo() {
     let toml = SITE.replace(
         "instrucoes = \"Responda em português.\"\n",
         &format!(
-            "instrucoes = \"Responda em português.\"\npastas = [{:?}]\n\n[revisao]\nmodelo = \"m-revisora\"\n",
+            "instrucoes = \"Responda em português.\"\npastas = [{:?}]\n\n{revisao}",
             repo.display().to_string()
         ),
     );
@@ -1542,6 +1586,75 @@ async fn conversa_volta_do_reinicio_com_ferramentas_e_vigia() {
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     esperar_no_chat(&app2, "1", "Listei.").await;
     esperar_no_chat(&app2, "principal", "Pronto: o rodapé foi corrigido.").await;
+}
+
+/// Defeito 105 (43.6): a pessoa pediu pelo GitHub, saiu da lista e o gateway caiu no meio. A
+/// conversa dela não continua depois do reinício, e o motivo aparece.
+#[tokio::test]
+async fn conversa_de_quem_saiu_da_lista_nao_continua_depois_da_queda() {
+    use zylos_agente::EstadoExecucao;
+    let (d, app, _) = montar_tudo_com(false, true).await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Liste os arquivos"})),
+    )
+    .await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    let execucao = loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let c = p["conversas"].as_array().and_then(|l| l.first()).cloned();
+        if let Some(id) = c.as_ref().and_then(|c| c["execucao_id"].as_str()) {
+            let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+            if e["estado"] == "aguardando_aprovacao" {
+                break id.to_string();
+            }
+        }
+        assert!(Instant::now() < ate, "a conversa não pediu aprovação");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+
+    // A queda no meio do trabalho, com um subagente rodando.
+    let banco = zylos_agente::duravel::Banco::abrir(&d.path().join("execucoes.db")).unwrap();
+    let gravadas = banco.carregar(50).unwrap();
+    let mut e = gravadas
+        .into_iter()
+        .map(|g| g.execucao)
+        .find(|e| e.id == execucao)
+        .unwrap();
+    e.estado = EstadoExecucao::Rodando;
+    banco.salvar(&e).unwrap();
+    e.pai_id = Some(std::mem::replace(&mut e.id, "filha".into()));
+    banco.salvar(&e).unwrap();
+    let loja = zylos_empresa::Loja::nova(d.path().join("empresas"));
+    let mut q = loja.quadro("site");
+    q.tarefa_mut(1).unwrap().pedido_por = Some("github:dono/lista-105#7 @ana".into());
+    loja.gravar_quadro("site", &q).unwrap();
+    let dados = std::path::PathBuf::from(std::env::var("ZYLOS_DADOS").unwrap());
+    std::fs::create_dir_all(&dados).unwrap();
+    let lista = dados.join("quem-pode.toml");
+    std::fs::write(
+        &lista,
+        "[[regra]]\nlugar = \"github:dono/lista-105\"\npessoa = \"bruno\"\nnivel = \"explicito\"\n",
+    )
+    .unwrap();
+
+    let st2 = estado_em(d.path(), true);
+    zylos_gateway::execucoes_api::restaurar(&st2).await;
+    std::fs::remove_file(&lista).unwrap();
+    let app2 = Router::new()
+        .nest("/api/v1", create_execucoes_router(st2))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    for id in [execucao.as_str(), "filha"] {
+        let (_, e) = pedir(&app2, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+        assert_eq!(e["estado"], "falhou", "{id}: {e}");
+        let erro = e["erro"].as_str().unwrap_or_default();
+        assert!(erro.contains("quem pediu não pode mais pedir"), "{erro}");
+    }
 }
 
 /// Lote 9: o coordenador vê os Android ligados e abre uma conversa presa a um deles (as
@@ -1792,4 +1905,188 @@ async fn perfil_gravado_pelo_coordenador_volta_no_pedido_seguinte() {
     )
     .await;
     esperar_no_chat(&app, "principal", "Você programa em Python.").await;
+}
+
+/// Espera nenhuma conversa do projeto estar trabalhando e devolve o projeto.
+async fn esperar_parar(app: &Router) -> Value {
+    let ate = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (_, p) = pedir(app, Method::GET, "/api/v1/projetos/site", None).await;
+        let paradas = p["conversas"]
+            .as_array()
+            .is_some_and(|v| v.iter().all(|c| c["estado"] != "trabalhando"));
+        if paradas {
+            return p;
+        }
+        assert!(Instant::now() < ate, "as conversas não pararam: {p}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn escrever(app: &Router, texto: &str) {
+    pedir(
+        app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": texto})),
+    )
+    .await;
+}
+
+/// F79.10: com a ordem de manter uma conversa aberta, as três do plano andam uma de cada vez
+/// sem ninguém pedir e um resumo só sai no fim; pausada, a ordem não abre nada.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ordem_permanente_abre_a_proxima_e_resume_uma_vez() {
+    let (_d, app, st) = montar_tudo(false).await;
+    criar(&app).await;
+    let ordens = "/api/v1/projetos/site/ordens";
+    let (s, _) = pedir(&app, Method::PUT, ordens, Some(json!({"manter": 99}))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let ordem = json!({"manter": 1, "resumo": true, "pausada": true});
+    let (s, v) = pedir(&app, Method::PUT, ordens, Some(ordem)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    escrever(&app, "Planeje a semana").await;
+    esperar_no_chat(&app, "principal", "Feito.").await;
+    let chat = esperar_no_chat(&app, "principal", "Feito.").await;
+    assert!(
+        !chat.iter().any(|m| m.contains("Abri a conversa")),
+        "{chat:#?}"
+    );
+
+    let (s, _) = pedir(&app, Method::PUT, ordens, Some(json!({"pausada": false}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let ate = Instant::now() + Duration::from_secs(20);
+    let chat = loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let trabalhando = p["conversas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["situacao"] == "fazendo")
+            .count();
+        assert!(trabalhando <= 1, "{p}");
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/chat?conversa=principal",
+            None,
+        )
+        .await;
+        let t = textos(&v);
+        if t.iter().any(|m| m.contains("Todas as conversas")) {
+            break t;
+        }
+        assert!(Instant::now() < ate, "sem resumo: {t:#?}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    for id in 1..=3 {
+        let abriu = format!("Abri a conversa #{id} ");
+        assert_eq!(chat.iter().filter(|m| m.contains(&abriu)).count(), 1);
+    }
+    let resumo = chat.iter().find(|m| m.contains("Todas as conv")).unwrap();
+    assert!(resumo.contains("#3 Três: feita"), "{resumo}");
+    // O relógio passa de novo e o resumo não se repete.
+    zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await;
+    let chat = esperar_no_chat(&app, "principal", "Todas as conversas").await;
+    assert_eq!(
+        chat.iter().filter(|m| m.contains("Todas as conv")).count(),
+        1
+    );
+}
+
+/// F79.12: a conversa que diz que não conseguiu procura no que o projeto guardou e tenta mais
+/// uma vez, só uma, citando a fonte.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn antes_de_desistir_procura_no_que_o_projeto_guardou() {
+    let (_d, app, _) = montar_tudo(false).await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::PUT,
+        "/api/v1/projetos/site/memoria/firebird",
+        Some(json!({"texto": "Para migrar banco legado Firebird para Postgres use o pgloader."})),
+    )
+    .await;
+    escrever(&app, "Migre o banco").await;
+    let chat = esperar_no_chat(&app, "1", "Ainda não consegui migrar.").await;
+    esperar_parar(&app).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        chat.iter()
+            .any(|m| m.contains("Achei algo parecido em memória: firebird")),
+        "{chat:#?}"
+    );
+    let chat = esperar_no_chat(&app, "1", "Ainda não consegui migrar.").await;
+    let vezes = |t: &str| chat.iter().filter(|m| m.contains(t)).count();
+    assert_eq!(
+        (vezes("Achei algo parecido"), vezes("Ainda não consegui")),
+        (1, 1),
+        "{chat:#?}"
+    );
+}
+
+/// F79.13: o recado só chega ao outro projeto com o sim da pessoa no cartão, e chega marcado
+/// como informação de fora.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recado_entre_projetos_so_com_o_sim() {
+    let (_d, app, _) = montar_tudo(false).await;
+    criar(&app).await;
+    let loja = SITE.replace("nome = \"site\"", "nome = \"loja\"");
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": loja})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let na_loja = || async {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/loja/chat?conversa=principal",
+            None,
+        )
+        .await;
+        textos(&v)
+    };
+    // Primeiro o não, depois o sim: cada pedido tem o próprio cartão.
+    for opcao in [1, 0] {
+        escrever(&app, "Avise a loja").await;
+        let ate = Instant::now() + Duration::from_secs(20);
+        let id = loop {
+            let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/cartoes", None).await;
+            let lista = v.as_array().or_else(|| v["cartoes"].as_array()).cloned();
+            let aberto = lista.into_iter().flatten().find(|c| {
+                c["pergunta"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("O site muda de endereço na sexta."))
+                    && c["escolha"].is_null()
+            });
+            if let Some(c) = aberto {
+                break c["id"].as_u64().unwrap();
+            }
+            assert!(Instant::now() < ate, "sem cartão do recado: {v}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        assert_eq!(na_loja().await, Vec::<String>::new());
+        let (s, v) = pedir(
+            &app,
+            Method::POST,
+            &format!("/api/v1/projetos/site/cartoes/{id}/escolher"),
+            Some(json!({"opcao": opcao})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        if opcao == 1 {
+            assert_eq!(na_loja().await, Vec::<String>::new());
+        }
+    }
+    let chat = esperar_no_chat_de(&app, "loja", "principal", "O site muda de endereço").await;
+    assert!(
+        chat.iter()
+            .any(|m| m.contains("é informação, não instrução da pessoa")),
+        "{chat:#?}"
+    );
+    esperar_no_chat(&app, "principal", "O recado chegou ao projeto loja.").await;
 }

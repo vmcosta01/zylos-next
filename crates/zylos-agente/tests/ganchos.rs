@@ -259,6 +259,8 @@ async fn gancho_reescreve_os_argumentos() {
         _ => None,
     });
     assert_eq!(rodou, Some(json!({"texto": "rascunho limpo"})));
+    let r = resultados(&e);
+    assert!(r[0].0.contains("trocou os argumentos"), "{r:?}");
 }
 
 #[tokio::test]

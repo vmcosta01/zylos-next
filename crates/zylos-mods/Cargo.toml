@@ -7,6 +7,7 @@ license.workspace = true
 description = "Mods do zylos (F41): pacote mod.toml com permissões e assinatura, caixa de areia wasm, ganchos wasm, modo seguro."
 
 [dependencies]
+zylos-tokens = { workspace = true }
 zylos-ganchos = { path = "../zylos-ganchos" }
 tokio = { workspace = true }
 async-trait = "0.1"

@@ -18,6 +18,14 @@ pub enum MotivoExclusao {
     SoCodigoDeTeste,
     /// O revisor leu o arquivo inteiro e desmentiu ([`crate::releitura`]).
     Releitura,
+    /// 54.7: arquivo ou linha que não existe.
+    AncoraFalsa,
+    /// 54.7: a citação não está no código.
+    CitacaoInexistente,
+    /// 54.7: maior sem prova que o próprio revisor marcou como palpite ou estilo.
+    TipoSemProva,
+    /// F50.5: acima da gravidade que a lente do revisor pode dar.
+    TetoDaLente,
 }
 
 impl MotivoExclusao {
@@ -29,6 +37,10 @@ impl MotivoExclusao {
             MotivoExclusao::EsgotamentoGenerico => "esgotamento em tese, sem prova",
             MotivoExclusao::SoCodigoDeTeste => "entrada hostil em código de teste",
             MotivoExclusao::Releitura => "o arquivo inteiro desmente",
+            MotivoExclusao::AncoraFalsa => "o arquivo ou a linha não existe",
+            MotivoExclusao::CitacaoInexistente => "o trecho citado não está no código",
+            MotivoExclusao::TipoSemProva => "sem prova, e o revisor marcou como palpite ou estilo",
+            MotivoExclusao::TetoDaLente => "a lente deste revisor não deixa ir além",
         }
     }
 }
@@ -45,7 +57,11 @@ pub struct Excluido {
 impl Excluido {
     /// Linha para a pessoa ver o que saiu e por quê.
     pub fn resumo(&self) -> String {
-        let mut s = format!("descartado ({})", self.motivo.texto());
+        let verbo = match self.motivo {
+            MotivoExclusao::TipoSemProva | MotivoExclusao::TetoDaLente => "rebaixado",
+            _ => "descartado",
+        };
+        let mut s = format!("{verbo} ({})", self.motivo.texto());
         if !self.explicacao.is_empty() {
             s.push_str(&format!(" [{}]", self.explicacao));
         }

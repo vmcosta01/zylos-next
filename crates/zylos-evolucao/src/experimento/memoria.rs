@@ -43,6 +43,9 @@ pub struct Tentativa {
     /// Como terminou (texto curto do diário).
     pub desfecho: String,
     pub descricao: String,
+    /// Selo da medição que deu a nota (70.5). Vazio nas tentativas de antes de ele existir.
+    #[serde(default)]
+    pub selo: String,
 }
 
 impl Tentativa {
@@ -66,6 +69,16 @@ pub fn ler(pasta: &Path) -> Vec<Tentativa> {
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
+}
+
+/// Regra de migração (70.5): nota medida com outra régua não se compara com a de agora. A ideia
+/// tentada continua na pergunta, sem os números; o arquivo não muda.
+pub fn tirar_notas_de_outra_medicao(memoria: &mut [Tentativa], selo: &str) {
+    for t in memoria.iter_mut().filter(|t| t.selo != selo) {
+        t.previsao = None;
+        t.medido = None;
+        t.desfecho = "tentada com outra medição: a nota não se compara".into();
+    }
 }
 
 /// Acrescenta uma tentativa (uma linha JSON).
@@ -191,6 +204,21 @@ mod testes {
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].previsao, Some(8.0));
         assert!(m[1].palpite());
+    }
+
+    #[test]
+    fn nota_de_outra_medicao_nao_chega_ao_propositor() {
+        let mut antiga = t(1, "cache quente", Some(8.0));
+        antiga.selo = "regua-velha".into();
+        antiga.desfecho = "aceita: 9".into();
+        let mut atual = t(2, "menos cópias", Some(7.0));
+        atual.selo = "regua-nova".into();
+        let mut m = vec![antiga, atual.clone()];
+        tirar_notas_de_outra_medicao(&mut m, "regua-nova");
+        assert_eq!((m[0].medido, m[0].previsao), (None, None));
+        assert!(!para_a_pergunta(&m[..1]).contains('9'));
+        assert!(para_a_pergunta(&m[..1]).contains("cache quente"));
+        assert_eq!(m[1], atual);
     }
 
     #[test]

@@ -139,3 +139,53 @@ async fn reordenador_poe_a_resposta_em_cima() {
     assert_eq!(n.len(), 2);
     assert!(n[1] > n[0], "notas {n:?}");
 }
+
+/// F74.1: a conta por caracteres fica perto do tokenizador de verdade no corpus da avaliação.
+#[test]
+fn razao_do_aproximado() {
+    use zylos_tokens::Contador;
+    let amb = |k: &str| std::env::var(k).ok();
+    let real = zylos_rag::contador_do_ambiente(&amb);
+    if !real.exato() {
+        eprintln!("tokenizador ausente; teste pulado");
+        return;
+    }
+    let corpus = concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/rag/corpus");
+    let (mut certo, mut conta) = (0, 0);
+    for e in std::fs::read_dir(corpus).unwrap().flatten() {
+        let t = std::fs::read_to_string(e.path()).unwrap();
+        certo += real.contar(&t);
+        conta += zylos_tokens::Aproximado.contar(&t);
+    }
+    let erro = conta as f64 / certo as f64 - 1.0;
+    assert!(erro.abs() < 0.05, "a conta por caracteres errou {erro:.3}");
+}
+
+/// F74.8: o pedaço que só diz "ele" acha o assunto pelos vizinhos.
+#[tokio::test]
+async fn vetor_tardio_ve_os_vizinhos() {
+    use zylos_rag::{cosseno, Embeddings, SecaoTardia};
+    let amb = |k: &str| std::env::var(k).ok();
+    let l = zylos_rag::embeddings_onnx::Local::novo(&pasta_modelos(&amb), false, None);
+    if !l.presente() {
+        eprintln!("modelo ausente; teste pulado");
+        return;
+    }
+    let partes = vec![
+        "O contrato de aluguel do galpão começa em março.".to_string(),
+        "Ele pode ser renovado por mais dois anos.".to_string(),
+    ];
+    let sozinho = l.vetores(&partes[1..]).await.unwrap();
+    let secao = SecaoTardia {
+        prefixo: String::new(),
+        partes,
+    };
+    let junto = l.vetores_tardios(&[secao]).await.unwrap().unwrap();
+    assert_eq!((junto.len(), junto[0].len()), (1, 2));
+    let q = l
+        .vetores_consulta(&["renovar o aluguel do galpão".to_string()])
+        .await
+        .unwrap();
+    let (a, b) = (cosseno(&q[0], &junto[0][1]), cosseno(&q[0], &sozinho[0]));
+    assert!(a > b, "com vizinhos {a:.3}, sozinho {b:.3}");
+}

@@ -116,6 +116,7 @@ pub fn roteiro(p: &Pedido) -> String {
          não fica amarrado, e tudo depende do que muda menos. Escreva cada correção no registro \
          acima dos problemas que resolve.\n",
     );
+    s.push_str(crate::simplificacao::SEM_AGENTES_DE_FORA);
     if p.listar {
         s.push_str(
             "\nModo listar: pare aqui e entregue o registro, sem editar código. O relatório é o \
@@ -197,6 +198,7 @@ mod tests {
                 && listar.contains("cacador-acoplamento")
                 && listar.contains("docs/desembaracar/registro.md")
         );
+        assert!(listar.contains(crate::simplificacao::SEM_AGENTES_DE_FORA));
         let padrao = roteiro(&ler("/desembaracar").unwrap());
         assert!(padrao.contains("testes.rodar") && padrao.contains("Corrigir:"));
         assert!(padrao.contains("no máximo 5 rodadas"));

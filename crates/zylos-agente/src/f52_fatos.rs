@@ -70,7 +70,7 @@ impl Fato {
 
     /// Tokens estimados da linha do fato no bloco (4 caracteres por token, mais o marcador).
     pub fn tokens(&self) -> usize {
-        self.texto.chars().count().div_ceil(4) + 1
+        zylos_tokens::estimar(&self.texto) + 1
     }
 
     /// Portão: com menos de [`PORTAO_MIN`] execuções pertinentes o fato está em prova e

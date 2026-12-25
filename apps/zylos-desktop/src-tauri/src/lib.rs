@@ -104,14 +104,18 @@ fn decidir_origem(
     )
 }
 
-/// Variáveis extras do gateway embutido: as chaves do cofre do sistema (19.B9) e as pastas
-/// ligadas a bots (19.B8).
+/// Variáveis extras do gateway embutido: as chaves do cofre do sistema (19.B9), as pastas
+/// ligadas a bots (19.B8) e onde ficam os bots e as fichas de provedor.
 pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     let (mut vars, faltando) = segredos::ambiente(&segredos::CofreSistema, &cfg.chaves_no_cofre);
     if !faltando.is_empty() {
         tracing::warn!("chaves anotadas mas fora do cofre: {faltando:?}");
     }
     vars.extend(pastas::ambiente(&cfg.pastas_ligadas));
+    vars.extend(pastas::ambiente_da_casa(
+        pastas::pasta_bots(),
+        pastas::provedores(),
+    ));
     if let Some(u) = cfg.searxng_url.as_deref() {
         vars.push(("ZYLOS_SEARXNG_URL".to_string(), u.to_string()));
     }
@@ -404,6 +408,13 @@ pub fn run() {
                 std::thread::spawn(move || c.conferir_captura());
             }
             app.manage(controle);
+            if let (Some(bots), Some(fichas)) = (pastas::pasta_bots(), pastas::provedores()) {
+                match pastas::trazer_do_app(&caminhos.dados, &bots, &fichas) {
+                    Ok(v) if v.is_empty() => {}
+                    Ok(v) => tracing::info!("bots da pasta do app copiados para a casa: {v:?}"),
+                    Err(e) => tracing::warn!("não deu para trazer os bots da pasta do app: {e}"),
+                }
+            }
             let vars = ambiente_do_gateway(&cfg);
             let controle = GatewayControle::iniciar_com_ambiente(
                 origem,
@@ -599,6 +610,17 @@ mod tests {
         assert!(s.contains(r#""desktop":true"#));
         let sem = script_inicial("http://x", None);
         assert!(sem.contains(r#""token":null"#));
+    }
+
+    #[test]
+    fn gateway_embutido_usa_os_bots_e_as_fichas_da_casa() {
+        let vars = ambiente_do_gateway(&ConfigDesktop::default());
+        let tem = |nome: &str, caminho: std::path::PathBuf| {
+            vars.iter()
+                .any(|(k, v)| k == nome && std::path::Path::new(v) == caminho)
+        };
+        assert!(tem("ZYLOS_BOTS_DIR", pastas::pasta_bots().unwrap()));
+        assert!(tem("ZYLOS_PROVEDORES", pastas::provedores().unwrap()));
     }
 
     #[test]

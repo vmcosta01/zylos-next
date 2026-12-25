@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -119,7 +119,18 @@ impl Recibo {
 
     /// Confere se o hash armazenado bate com o cálculo atual.
     pub fn confere(&self) -> bool {
-        self.hash == self.calcular_hash()
+        iguais(&self.hash, &self.calcular_hash())
+    }
+
+    /// Recusa destino ou anterior com CR, LF ou NUL: esses bytes quebram a
+    /// linha do JSONL e a forma canônica do hash.
+    pub fn campos_limpos(&self) -> Result<(), String> {
+        for (nome, valor) in [("destino", &self.destino), ("anterior", &self.anterior)] {
+            if valor.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
+                return Err(format!("campo {nome} tem CR, LF ou NUL"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -182,7 +193,7 @@ impl LivroArquivo {
         let mut livro = Self {
             caminho,
             ultimo_seq: 0,
-            ultimo_hash: "0".repeat(64),
+            ultimo_hash: GENESE.to_string(),
             lido: 0,
         };
         livro.reservar()?;
@@ -191,6 +202,10 @@ impl LivroArquivo {
 
     /// Lê e confere o que outro processo gravou desde a última vez. Só com a trava na mão.
     fn atualizar(&mut self) -> Result<(), String> {
+        // Repara a cauda cortada antes de medir: sem isso, uma queda deixaria
+        // o livro recusando para sempre por causa de um pedaço sem fim de linha.
+        crate::jsonl::reparar_cauda(&self.caminho)
+            .map_err(|e| format!("nao reparou {:?}: {e}", self.caminho))?;
         let tamanho = match fs::metadata(&self.caminho) {
             Ok(m) => m.len(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
@@ -225,20 +240,15 @@ fn ler_desde(caminho: &Path, inicio: u64) -> std::io::Result<String> {
 
 impl Livro for LivroArquivo {
     fn gravar(&mut self, r: &Recibo) -> Result<(), String> {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.caminho)
-            .map_err(|e| format!("nao abriu {:?}: {e}", self.caminho))?;
-        let mut linha = serde_json::to_string(r).map_err(|e| format!("json falhou: {e}"))?;
-        linha.push('\n');
-        f.write_all(linha.as_bytes())
-            .map_err(|e| format!("nao escreveu {:?}: {e}", self.caminho))?;
-        f.sync_data()
-            .map_err(|e| format!("sync falhou em {:?}: {e}", self.caminho))?;
+        r.campos_limpos()?;
+        let linha = serde_json::to_string(r).map_err(|e| format!("json falhou: {e}"))?;
+        crate::jsonl::anexar_linhas(&self.caminho, &[linha])
+            .map_err(|e| format!("nao anexou em {:?}: {e}", self.caminho))?;
         self.ultimo_seq = r.seq;
         self.ultimo_hash = r.hash.clone();
-        self.lido += linha.len() as u64;
+        self.lido = fs::metadata(&self.caminho)
+            .map_err(|e| format!("nao leu {:?}: {e}", self.caminho))?
+            .len();
         Ok(())
     }
 
@@ -279,7 +289,7 @@ pub fn ler_jsonl(texto: &str) -> Result<Vec<Recibo>, String> {
     let mut recibos = Vec::new();
     for (idx, linha) in texto.lines().enumerate() {
         let linha = linha.trim();
-        if linha.is_empty() {
+        if linha.is_empty() || crate::jsonl::e_marca_truncada(linha) {
             continue;
         }
         let r: Recibo = serde_json::from_str(linha)
@@ -293,17 +303,35 @@ pub fn ler_jsonl(texto: &str) -> Result<Vec<Recibo>, String> {
 /// `hash` do recibo imediatamente anterior (64 zeros no primeiro). Devolve
 /// `Err` apontando o `seq` que quebrou.
 pub fn verificar_cadeia(recibos: &[Recibo]) -> Result<(), String> {
-    continuar_cadeia(&"0".repeat(64), recibos)
+    continuar_cadeia(GENESE, recibos)
+}
+
+/// O `anterior` do primeiro recibo.
+const GENESE: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// Comparação em tempo constante: tamanhos diferentes => false; senão
+/// acumula o XOR dos bytes e só no fim decide.
+fn iguais(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff);
+    diff == 0
 }
 
 /// Como [`verificar_cadeia`], para recibos que vêm depois do que tem o hash `ultimo`.
 fn continuar_cadeia(ultimo: &str, recibos: &[Recibo]) -> Result<(), String> {
     let mut esperado = ultimo;
     for r in recibos {
+        r.campos_limpos()?;
         if !r.confere() {
             return Err(format!("recibo seq {} falhou no proprio hash", r.seq));
         }
-        if r.anterior != esperado {
+        if !iguais(&r.anterior, esperado) {
             return Err(format!(
                 "cadeia quebrada no recibo seq {}: anterior '{}' nao bate com hash '{}' do recibo anterior",
                 r.seq, r.anterior, esperado

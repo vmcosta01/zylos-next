@@ -49,6 +49,53 @@ pub fn pasta_bots() -> Option<PathBuf> {
         .or_else(|| dirs::home_dir().map(|h| h.join(".zylos").join("bots")))
 }
 
+/// Fichas de provedor que o gateway embutido usa (`ZYLOS_PROVEDORES`, senão
+/// `~/.zylos/provedores.toml`).
+pub fn provedores() -> Option<PathBuf> {
+    std::env::var_os("ZYLOS_PROVEDORES")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".zylos").join("provedores.toml")))
+}
+
+/// `ZYLOS_BOTS_DIR` e `ZYLOS_PROVEDORES` para o gateway embutido. Sem elas, ele procuraria os
+/// dois dentro de `ZYLOS_DADOS`, que no app é a pasta de dados do desktop, e os bots da pessoa
+/// não apareceriam.
+pub fn ambiente_da_casa(
+    bots: Option<PathBuf>,
+    provedores: Option<PathBuf>,
+) -> Vec<(String, String)> {
+    [("ZYLOS_BOTS_DIR", bots), ("ZYLOS_PROVEDORES", provedores)]
+        .into_iter()
+        .filter_map(|(k, p)| Some((k.to_string(), p?.to_string_lossy().into_owned())))
+        .collect()
+}
+
+/// Marca, na pasta de dados do app, de que [`trazer_do_app`] já rodou.
+const MARCA_TRAZIDOS: &str = "bots-na-casa.txt";
+
+/// Leva para a casa (`~/.zylos`) os bots e o `provedores.toml` que versões antigas do app
+/// gravaram na pasta de dados dele. Copia só o que falta e não apaga nada. Roda uma vez só,
+/// para um bot apagado depois pela pessoa não voltar. Devolve os nomes dos bots copiados.
+pub fn trazer_do_app(dados: &Path, bots: &Path, provedores: &Path) -> std::io::Result<Vec<String>> {
+    let marca = dados.join(MARCA_TRAZIDOS);
+    let origem = dados.join("bots");
+    if marca.exists() || bots == origem {
+        return Ok(Vec::new());
+    }
+    let nomes = crate::importar::bots_em(&origem);
+    let copiados = crate::importar::copiar_bots(&origem, bots, &nomes)?.copiados;
+    let fichas = dados.join("provedores.toml");
+    if fichas.is_file() && !provedores.exists() {
+        if let Some(pai) = provedores.parent() {
+            std::fs::create_dir_all(pai)?;
+        }
+        std::fs::copy(&fichas, provedores)?;
+    }
+    std::fs::write(marca, "bots e provedores.toml ficam em ~/.zylos\n")?;
+    Ok(copiados)
+}
+
 /// Pasta larga demais para entregar a um agente (raiz do disco ou a pasta do usuário inteira).
 fn larga_demais(p: &Path) -> bool {
     p.parent().is_none()
@@ -161,6 +208,62 @@ mod tests {
         let projeto = d.path().join("projetos").join("app");
         std::fs::create_dir_all(&projeto).unwrap();
         (d, bots, projeto)
+    }
+
+    #[test]
+    fn ambiente_da_casa_aponta_bots_e_provedores() {
+        let casa = PathBuf::from("casa");
+        let v = ambiente_da_casa(Some(casa.join("bots")), Some(casa.join("provedores.toml")));
+        let nomes: Vec<&str> = v.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(nomes, ["ZYLOS_BOTS_DIR", "ZYLOS_PROVEDORES"]);
+        assert_eq!(PathBuf::from(&v[0].1), casa.join("bots"));
+        assert_eq!(PathBuf::from(&v[1].1), casa.join("provedores.toml"));
+        assert!(ambiente_da_casa(None, None).is_empty());
+    }
+
+    #[test]
+    fn trazer_do_app_copia_so_o_que_falta_e_uma_vez() {
+        let d = tempfile::tempdir().unwrap();
+        let dados = d.path().join("dados");
+        let bots = d.path().join("casa").join("bots");
+        let fichas = d.path().join("casa").join("provedores.toml");
+        let gravar = |raiz: &Path, nome: &str, texto: &str| {
+            std::fs::create_dir_all(raiz.join(nome)).unwrap();
+            std::fs::write(raiz.join(nome).join("bot.toml"), texto).unwrap();
+        };
+        let ler = |p: PathBuf| std::fs::read_to_string(p).unwrap();
+        gravar(&dados.join("bots"), "novo", "do app");
+        gravar(&dados.join("bots"), "igual", "do app");
+        gravar(&bots, "igual", "da casa");
+        std::fs::write(dados.join("provedores.toml"), "do app").unwrap();
+
+        assert_eq!(trazer_do_app(&dados, &bots, &fichas).unwrap(), ["novo"]);
+        assert_eq!(ler(bots.join("novo/bot.toml")), "do app");
+        assert_eq!(ler(bots.join("igual/bot.toml")), "da casa");
+        assert_eq!(ler(fichas.clone()), "do app");
+        assert!(
+            dados.join("bots/novo/bot.toml").is_file(),
+            "o original fica"
+        );
+
+        // Apagado pela pessoa depois: não volta.
+        std::fs::remove_dir_all(bots.join("novo")).unwrap();
+        assert!(trazer_do_app(&dados, &bots, &fichas).unwrap().is_empty());
+        assert!(!bots.join("novo").exists());
+    }
+
+    #[test]
+    fn trazer_do_app_nao_troca_as_fichas_da_casa() {
+        let d = tempfile::tempdir().unwrap();
+        let dados = d.path().join("dados");
+        let casa = d.path().join("casa");
+        std::fs::create_dir_all(&dados).unwrap();
+        std::fs::create_dir_all(&casa).unwrap();
+        std::fs::write(dados.join("provedores.toml"), "do app").unwrap();
+        let fichas = casa.join("provedores.toml");
+        std::fs::write(&fichas, "da casa").unwrap();
+        trazer_do_app(&dados, &casa.join("bots"), &fichas).unwrap();
+        assert_eq!(std::fs::read_to_string(&fichas).unwrap(), "da casa");
     }
 
     #[test]

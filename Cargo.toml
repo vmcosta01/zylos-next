@@ -61,6 +61,7 @@ members = [
     "crates/zylos-contrato",
     "crates/zylos-sala-cripto",
     "crates/zylos-rag",
+    "crates/zylos-tokens",
     "crates/zylos-juridico",
     "crates/zylos-word",
     "crates/zylos-minutas",
@@ -75,6 +76,7 @@ members = [
     "crates/zylos-gabarito",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
+    "crates/zylos-processos",
     "crates/zylos-sandbox",
     "crates/zylos-search-mcp",
     "crates/zylos-sentinel",
@@ -162,6 +164,7 @@ zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-fatos = { path = "crates/zylos-fatos" }
 zylos-panel = { path = "crates/zylos-panel" }
+zylos-processos = { path = "crates/zylos-processos" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
 zylos-documentos = { path = "crates/zylos-documentos" }
@@ -192,6 +195,7 @@ zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-grafo = { path = "crates/zylos-grafo" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
+zylos-tokens = { path = "crates/zylos-tokens" }
 zylos-juridico = { path = "crates/zylos-juridico" }
 zylos-word = { path = "crates/zylos-word" }
 zylos-minutas = { path = "crates/zylos-minutas" }

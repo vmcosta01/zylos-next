@@ -9,7 +9,6 @@
 //! O arquivo pode ter segredos e conteúdo de quem usa: fica só na máquina (o padrão dos
 //! exemplos é dentro de `target/`), nunca vai para o repositório.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -113,17 +112,7 @@ impl CerebroGravado {
             }
         };
         let _g = self.trava.lock().unwrap_or_else(|e| e.into_inner());
-        let r = (|| {
-            if let Some(pasta) = self.caminho.parent() {
-                std::fs::create_dir_all(pasta)?;
-            }
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.caminho)?;
-            writeln!(f, "{linha}")
-        })();
-        if let Err(e) = r {
+        if let Err(e) = zylos_egress::jsonl::anexar_linhas(&self.caminho, &[linha]) {
             tracing::warn!(erro = %e, "rastro de pedidos: volta não gravada");
         }
     }

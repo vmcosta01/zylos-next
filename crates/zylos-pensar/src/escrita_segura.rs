@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -69,14 +71,11 @@ fn gravar_atomico_com(
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| ErroEscrita::Jsonc("caminho inválido".to_string()))?;
-    let pid = std::process::id();
-
     let mut n = 0u64;
     loop {
         n += 1;
-        let tmp_nome = format!(".{}.zylos-{}-{}.tmp", nome, pid, n);
+        let tmp_nome = format!(".{}.zylos-{}.tmp", nome, uuid::Uuid::new_v4().simple());
         let tmp_caminho = caminho.with_file_name(&tmp_nome);
-
         match gravar_e_tentar_rename(
             &tmp_caminho,
             caminho,
@@ -85,7 +84,14 @@ fn gravar_atomico_com(
             renomear,
             esperar,
         ) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                // F72.1: sem sincronizar a pasta, uma queda de energia pode desfazer a troca de
+                // nome. O arquivo novo já está no lugar, então falhar aqui é só aviso.
+                if let Err(e) = zylos_egress::jsonl::sincronizar_pasta(caminho) {
+                    tracing::warn!(erro = %e, "não sincronizei a pasta depois de gravar");
+                }
+                return Ok(());
+            }
             Err(ErroEscrita::Preso { .. }) => {
                 let _ = fs::remove_file(&tmp_caminho);
                 return Err(ErroEscrita::Preso {
@@ -103,10 +109,17 @@ fn gravar_atomico_com(
 }
 
 fn gravar_temporario(tmp_caminho: &Path, caminho: &Path, conteudo: &[u8]) -> io::Result<()> {
-    let mut arquivo = fs::File::create(tmp_caminho)?;
+    let original = fs::metadata(caminho).ok();
+    let mut opcoes = fs::OpenOptions::new();
+    opcoes.write(true).create_new(true);
+    #[cfg(unix)]
+    if original.is_some() {
+        opcoes.mode(0o600);
+    }
+    let mut arquivo = opcoes.open(tmp_caminho)?;
     std::io::Write::write_all(&mut arquivo, conteudo)?;
     // O arquivo novo herda as permissões do que substitui (um script continua executável).
-    if let Ok(m) = fs::metadata(caminho) {
+    if let Some(m) = original {
         arquivo.set_permissions(m.permissions())?;
     }
     arquivo.sync_all()

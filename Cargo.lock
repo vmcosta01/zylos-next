@@ -18499,9 +18499,9 @@ dependencies = [
 
 [[package]]
 name = "zlib-rs"
-version = "0.6.8"
+version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"
@@ -18703,6 +18703,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing",
+ "zylos-processos",
 ]
 
 [[package]]
@@ -18766,6 +18767,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "toml 0.8.23",
  "tracing",
  "uuid",
  "zylos-contrato",
@@ -18779,6 +18781,7 @@ dependencies = [
  "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
+ "zylos-tokens",
  "zylos-verification",
 ]
 
@@ -18898,11 +18901,13 @@ dependencies = [
 name = "zylos-avaliacao"
 version = "1.0.0"
 dependencies = [
+ "async-trait",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+ "tokio",
  "zylos-agente",
  "zylos-egress",
  "zylos-pensar",
@@ -18940,6 +18945,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-egress",
+ "zylos-tokens",
 ]
 
 [[package]]
@@ -19130,6 +19136,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "toml 0.8.23",
  "tower",
@@ -19270,6 +19277,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "pem",
  "rand 0.8.8",
  "rcgen 0.13.2",
@@ -19296,10 +19304,12 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "toml 0.8.23",
  "toml_edit 0.22.27",
+ "zylos-egress",
  "zylos-fluxos",
  "zylos-pensar",
  "zylos-skills",
@@ -19442,6 +19452,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-planilha",
+ "zylos-processos",
  "zylos-prs",
  "zylos-rag",
  "zylos-repo-armadilha",
@@ -19449,6 +19460,7 @@ dependencies = [
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-skills",
+ "zylos-tokens",
  "zylos-vlm-ocr",
 ]
 
@@ -19645,6 +19657,7 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "zylos-tokens",
 ]
 
 [[package]]
@@ -19923,6 +19936,7 @@ dependencies = [
  "wit-component",
  "zylos-assinatura",
  "zylos-ganchos",
+ "zylos-tokens",
 ]
 
 [[package]]
@@ -19939,6 +19953,7 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "chrono",
+ "jiff",
  "regex",
  "reqwest 0.12.28",
  "serde",
@@ -19951,6 +19966,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "url",
+ "uuid",
  "zylos-egress",
  "zylos-modelo-falso",
 ]
@@ -19986,6 +20002,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-processos"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "tracing",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "zylos-provado"
 version = "1.0.0"
 
@@ -20009,6 +20035,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-decisor",
+ "zylos-documentos",
  "zylos-egress",
  "zylos-panel",
  "zylos-provado",
@@ -20034,9 +20061,12 @@ dependencies = [
  "tempfile",
  "tokenizers",
  "tokio",
+ "toml 0.8.23",
  "tracing",
  "tract-onnx",
  "zylos-egress",
+ "zylos-grafo-codigo",
+ "zylos-tokens",
  "zylos-word",
 ]
 
@@ -20189,6 +20219,7 @@ dependencies = [
  "wasmtime-wasi",
  "windows-sys 0.59.0",
  "zylos-egress",
+ "zylos-processos",
 ]
 
 [[package]]
@@ -20276,6 +20307,13 @@ dependencies = [
  "serde",
  "toml 0.8.23",
  "zylos-acp",
+]
+
+[[package]]
+name = "zylos-tokens"
+version = "1.0.0"
+dependencies = [
+ "tokenizers",
 ]
 
 [[package]]

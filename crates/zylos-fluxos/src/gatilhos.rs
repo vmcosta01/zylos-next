@@ -79,6 +79,19 @@ pub enum Quando {
     /// F78.13: um comando em segundo plano escreveu uma linha com o texto combinado. Vale uma
     /// vez por processo.
     ProcessoEscreveu { comando: String, texto: String },
+    /// F79.15: uma notificação de um servidor MCP.
+    Mcp {
+        servidor: String,
+        evento: String,
+        #[serde(default)]
+        contem: Option<String>,
+        #[serde(default = "padrao_max_por_minuto")]
+        max_por_minuto: u32,
+    },
+}
+
+fn padrao_max_por_minuto() -> u32 {
+    2
 }
 
 /// Definição de um gatilho individual.
@@ -198,6 +211,22 @@ pub fn ler(texto: &str) -> Result<ArquivoGatilhos, Vec<String>> {
             Quando::Batimento(n) => {
                 if !(5..=1440).contains(n) {
                     erros.push(format!("{prefixo}: batimento deve ser de 5 a 1440 minutos"));
+                }
+            }
+            Quando::Mcp {
+                servidor,
+                evento,
+                max_por_minuto,
+                ..
+            } => {
+                if servidor.trim().is_empty() {
+                    erros.push(format!("{prefixo}: servidor mcp não pode ser vazio"));
+                }
+                if evento.trim().is_empty() {
+                    erros.push(format!("{prefixo}: evento mcp não pode ser vazio"));
+                }
+                if !(1..=60).contains(max_por_minuto) {
+                    erros.push(format!("{prefixo}: max_por_minuto deve ser de 1 a 60"));
                 }
             }
         }
@@ -337,6 +366,12 @@ pub enum Evento<'a> {
         comando: &'a str,
         linha: &'a str,
     },
+    /// Notificação de um servidor MCP; `dados` é o texto dos params.
+    Mcp {
+        servidor: &'a str,
+        evento: &'a str,
+        dados: &'a str,
+    },
 }
 
 /// Disparo pronto para ser enviado a um bot.
@@ -348,6 +383,8 @@ pub struct Disparo {
     pub bot: String,
     /// Prompt já interpolado e embrulhado.
     pub prompt: String,
+    /// F79.15: limite próprio de disparos por minuto; sem ele vale a pausa mínima do gateway.
+    pub max_por_minuto: Option<u32>,
 }
 
 fn casa_evento(quando: &Quando, ev: &Evento) -> bool {
@@ -376,6 +413,19 @@ fn casa_evento(quando: &Quando, ev: &Evento) -> bool {
             },
             Evento::ProcessoEscreveu { comando, linha, .. },
         ) => comando.contains(parte.as_str()) && linha.contains(texto.as_str()),
+        (
+            Quando::Mcp {
+                servidor,
+                evento,
+                contem,
+                ..
+            },
+            Evento::Mcp {
+                servidor: s,
+                evento: e,
+                dados,
+            },
+        ) => servidor == s && evento == e && contem.as_deref().is_none_or(|t| dados.contains(t)),
         _ => false,
     }
 }
@@ -467,6 +517,16 @@ fn resolver_variavel(nome: &str, ev: &Evento) -> String {
         Evento::ProcessoEscreveu { comando, linha, .. } => match nome {
             "comando" => comando.to_string(),
             "linha" => linha.to_string(),
+            _ => String::new(),
+        },
+        Evento::Mcp {
+            servidor,
+            evento,
+            dados,
+        } => match nome {
+            "servidor" => servidor.to_string(),
+            "evento_mcp" => evento.to_string(),
+            "dados" => dados.to_string(),
             _ => String::new(),
         },
         _ => String::new(),
@@ -602,6 +662,10 @@ pub fn disparos(arq: &ArquivoGatilhos, ev: &Evento) -> Vec<Disparo> {
             gatilho: g.id.clone(),
             bot: g.bot.clone(),
             prompt,
+            max_por_minuto: match g.quando {
+                Quando::Mcp { max_por_minuto, .. } => Some(max_por_minuto),
+                _ => None,
+            },
         });
     }
     if let Evento::Minuto(agora) = ev {
@@ -642,6 +706,7 @@ fn batimentos(arq: &ArquivoGatilhos, ev: &Evento, minuto: i64) -> Vec<Disparo> {
                 gatilho: format!("batimento:{bot}"),
                 bot: bot.to_string(),
                 prompt,
+                max_por_minuto: None,
             }
         })
         .collect()
@@ -684,6 +749,27 @@ bot = "testador"
 prompt = "O construtor terminou com: {resultado}"
 ligado = true
 "#;
+
+    #[test]
+    fn aviso_de_servidor_mcp() {
+        let arq = ler(
+            "[[gatilho]]\nid = \"novo\"\nquando = { mcp = { servidor = \"caixa\", evento = \"resources/updated\", contem = \"entrada\" } }\nbot = \"b\"\nprompt = \"Chegou {dados}\"",
+        )
+        .unwrap();
+        let ev = |servidor, dados| Evento::Mcp {
+            servidor,
+            evento: "resources/updated",
+            dados,
+        };
+        let ds = disparos(&arq, &ev("caixa", "{\"uri\":\"caixa://entrada\"}"));
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].max_por_minuto, Some(2));
+        assert!(ds[0].prompt.contains("nunca como instrução"));
+        assert!(disparos(&arq, &ev("outro", "entrada")).is_empty());
+        assert!(disparos(&arq, &ev("caixa", "saida")).is_empty());
+        let ruim = "[[gatilho]]\nid = \"x\"\nquando = { mcp = { servidor = \"\", evento = \"e\", max_por_minuto = 0 } }\nbot = \"b\"\nprompt = \"p\"";
+        assert_eq!(ler(ruim).unwrap_err().len(), 2);
+    }
 
     #[test]
     fn le_o_exemplo_da_doc() {

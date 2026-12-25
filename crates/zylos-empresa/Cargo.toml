@@ -7,6 +7,8 @@ license.workspace = true
 description = "Empresa de agentes do zylos: organograma com cargos e chefes, quadro de tarefas, orçamento por mês, plano do chefe, catálogo de personas e enxame (votação e debate)."
 
 [dependencies]
+# F72.1: anexo em JSONL que aguenta queda no meio da linha.
+zylos-egress = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"
@@ -16,6 +18,8 @@ jiff = "0.2"
 base64 = "0.22"
 zylos-fluxos = { workspace = true }
 zylos-skills = { workspace = true }
+sha2 = { workspace = true }
+zylos-pensar = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

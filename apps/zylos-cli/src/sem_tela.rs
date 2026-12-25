@@ -56,7 +56,7 @@ pub fn codigo_saida(e: &Value) -> Option<i32> {
     Some(match e["estado"].as_str()? {
         "concluida" => OK,
         "cancelada" => CANCELADA,
-        "aguardando_aprovacao" | "aguardando_resposta" => PRECISA_PESSOA,
+        "aguardando_aprovacao" | "aguardando_resposta" | "travada" => PRECISA_PESSOA,
         "falhou" => match e["motivo_fim"].as_str() {
             Some("limite_passos" | "limite_tempo" | "orcamento") => LIMITE,
             _ => FALHOU,
@@ -271,9 +271,12 @@ pub async fn resposta_do_bot(
     };
     let c = crate::http::cliente(Duration::from_secs(60))?;
     let url = |caminho: &str| format!("{}/api/v1/{caminho}", base.trim_end_matches('/'));
+    let mut corpo = corpo(&o, None);
+    // O pedido é da CLI: sem isto, "escreva" no meio dele virava o fluxo /rascunho.
+    corpo["texto_pronto"] = json!(true);
     let r = c
         .post(url(&format!("bots/{bot}/executar")))
-        .json(&corpo(&o, None))
+        .json(&corpo)
         .send()
         .await
         .context("não deu para falar com o gateway")?;

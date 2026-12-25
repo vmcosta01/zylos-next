@@ -35,6 +35,7 @@ const AMBIENTE_PROIBIDO: &[&str] = &[
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
     "ZYLOS_GITHUB_TOKEN",
+    "ZYLOS_PRS_GITHUB_TOKEN",
     "GIT_ASKPASS",
     "SSH_ASKPASS",
     "GIT_SSH",
@@ -93,6 +94,7 @@ pub(crate) async fn rodar(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let _ = zylos_egress::ambiente_filho::proteger(c.as_std_mut(), ctx.pasta_trabalho.as_deref());
     let filho = c
         .spawn()
         .map_err(|e| ErroFerramenta::falhou(format!("não deu para rodar o comando: {e}")))?;
@@ -115,7 +117,7 @@ pub(crate) async fn rodar(
 }
 
 pub(crate) fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new("git");
+    let mut c = Command::new(zylos_egress::programa_fixo::comando("git"));
     let sem_hooks = raiz.join(".zylos").join("sem-hooks");
     c.current_dir(pasta)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -265,6 +267,38 @@ pub(crate) async fn git_ok(
             r.erro.trim()
         )))
     }
+}
+
+/// O git do Windows entra numa junção como se fosse pasta comum: o commit levaria arquivos de
+/// fora do projeto (defeito 102). Confere no disco o que o `git add` pegaria.
+async fn recusar_juncoes(
+    pasta: &Path,
+    raiz: &Path,
+    alvos: &[&str],
+    ctx: &Contexto,
+) -> Result<(), ErroFerramenta> {
+    use zylos_repo_armadilha::diff::{conferir_no_disco, Truque};
+    let mut args = vec!["ls-files", "-z", "-o", "-m", "--exclude-standard", "--"];
+    args.extend(alvos);
+    let nomes: Vec<String> = git_ok(pasta, raiz, &args, ctx)
+        .await?
+        .split('\0')
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .collect();
+    let juncoes: Vec<String> = conferir_no_disco(pasta, &nomes)
+        .into_iter()
+        .filter(|a| a.truque == Truque::Juncao)
+        .map(|a| a.caminho)
+        .collect();
+    if juncoes.is_empty() {
+        return Ok(());
+    }
+    Err(ErroFerramenta::falhou(format!(
+        "commit recusado: {} é um atalho de pasta (junção) e o git levaria arquivos de fora do \
+         projeto. Tire o atalho, ponha-o no .gitignore ou diga em `arquivos` só o que é do projeto.",
+        juncoes.join(", ")
+    )))
 }
 
 /// Raiz do repositório que contém `pasta`, se houver (sem sair do espaço).
@@ -493,19 +527,33 @@ impl Ferramenta for Commit {
         } else {
             false
         };
-        let mut add = vec!["add", "-A", "--"];
-        if arquivos.is_empty() {
-            add.push(".");
+        let alvos: Vec<&str> = if arquivos.is_empty() {
+            vec!["."]
         } else {
-            add.extend(arquivos.iter().map(String::as_str));
-        }
+            arquivos.iter().map(String::as_str).collect()
+        };
+        recusar_juncoes(&pasta, &raiz, &alvos, ctx).await?;
+        let mut add = vec!["add", "-A", "--"];
+        add.extend(alvos);
         git_ok(&pasta, &raiz, &add, ctx).await?;
-        let preparado = rodar(
-            git(&pasta, &raiz, &["diff", "--cached", "--quiet"]),
+        // Com `arquivos`, só eles entram: o que outra conversa já preparou na mesma pasta
+        // continua no índice. Durante um merge o git recusa commit parcial.
+        let em_merge = git_ok(
+            &pasta,
+            &raiz,
+            &["rev-parse", "-q", "--verify", "MERGE_HEAD"],
             ctx,
-            Duration::from_secs(60),
         )
-        .await?;
+        .await
+        .is_ok();
+        let mut so_estes: Vec<&str> = Vec::new();
+        if !arquivos.is_empty() && !em_merge {
+            so_estes.push("--");
+            so_estes.extend(arquivos.iter().map(String::as_str));
+        }
+        let mut diff = vec!["diff", "--cached", "--quiet"];
+        diff.extend(&so_estes);
+        let preparado = rodar(git(&pasta, &raiz, &diff), ctx, Duration::from_secs(60)).await?;
         if preparado.codigo == Some(0) {
             return Ok(Saida::texto("Nada para commitar.").com_dados(json!({"commit": null})));
         }
@@ -524,6 +572,7 @@ impl Ferramenta for Commit {
             ]);
         }
         args.extend(["commit", "-q", "--no-verify", "-m", mensagem.as_str()]);
+        args.extend(&so_estes);
         git_ok(&pasta, &raiz, &args, ctx).await?;
         let hash = git_ok(&pasta, &raiz, &["rev-parse", "--short", "HEAD"], ctx).await?;
         let hash = hash.trim().to_string();
@@ -558,6 +607,20 @@ pub const PYTHON: &str = Sistema::ATUAL.python();
 pub const SEM_CORREDOR: &str = "não achei como rodar os testes aqui (Cargo.toml, package.json, \
      pyproject.toml, go.mod ou Makefile). Se a tarefa não tem código, siga sem testes.";
 
+/// O `package.json` tem `scripts.test` de verdade? Sem ele o `npm test` dá "Missing script", e
+/// o padrão do `npm init` só imprime erro. Arquivo ilegível conta como sim: na dúvida, tenta.
+fn npm_tem_teste(pasta: &Path) -> bool {
+    let Some(v) = std::fs::read_to_string(pasta.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return true;
+    };
+    v.pointer("/scripts/test")
+        .and_then(Value::as_str)
+        .is_some_and(|t| !t.trim().is_empty() && !t.contains("no test specified"))
+}
+
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let c = |nome, programa, args: &[&'static str]| Corredor {
@@ -569,7 +632,7 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let escolhido = match pedido.filter(|p| *p != "auto") {
         Some(p) => p,
         None if tem("Cargo.toml") => "cargo",
-        None if tem("package.json") => "npm",
+        None if tem("package.json") && npm_tem_teste(pasta) => "npm",
         None if tem("pyproject.toml") || tem("pytest.ini") || tem("setup.py") => "pytest",
         None if tem("go.mod") => "go",
         None if tem("Makefile") => "make",
@@ -586,8 +649,9 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
 }
 
 async fn tem_pytest(python: &str, pasta: &Path) -> bool {
-    Command::new(python)
-        .current_dir(pasta)
+    let mut c = Command::new(python);
+    crate::ambiente_de_projeto(&mut c);
+    c.current_dir(pasta)
         .args(["-c", "import pytest"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -646,7 +710,9 @@ ferramenta!(
         "additionalProperties": false
     }),
     Efeito::EscritaExterna,
-    que_roda_codigo()
+    que_roda_codigo(),
+    // O maior `esperar_s` mais a espera por uma vaga; o padrão de 30 s cortava teste longo.
+    com_tempo_limite(Duration::from_secs(1800 + 120))
 );
 
 #[async_trait]
@@ -666,6 +732,7 @@ impl Ferramenta for Testes {
             cr.args = vec!["-m", "unittest", "discover", "-v"];
         }
         let mut c = Command::new(cr.programa);
+        crate::ambiente_de_projeto(&mut c);
         c.current_dir(&pasta).args(&cr.args);
         if let Some(f) = a.get("filtro").and_then(Value::as_str) {
             if !filtro_ok(f) {
@@ -916,6 +983,63 @@ mod tests {
         assert_eq!(s.comuns().passou, Some(true), "{}", texto(&s));
     }
 
+    #[tokio::test]
+    async fn commit_com_arquivos_nao_leva_o_que_outra_conversa_preparou() {
+        if !tem_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let espaco = d.path().join("exec");
+        std::fs::create_dir_all(&espaco).unwrap();
+        let c = ctx(&espaco);
+        let git = |args: &[&str]| {
+            let s = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&espaco)
+                .output()
+                .unwrap();
+            assert!(s.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&s.stdout).trim().to_string()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(espaco.join("animais.txt"), "gato\n").unwrap();
+        std::fs::write(espaco.join("cores.txt"), "azul\n").unwrap();
+        git(&["add", "animais.txt"]);
+        Commit::default()
+            .executar(json!({"mensagem": "cores", "arquivos": ["cores.txt"]}), &c)
+            .await
+            .unwrap();
+        assert_eq!(
+            git(&["show", "--name-only", "--format=", "HEAD"]),
+            "cores.txt"
+        );
+        assert_eq!(git(&["diff", "--cached", "--name-only"]), "animais.txt");
+        // Pedir só um arquivo sem mudança não commita o que está preparado.
+        let s = Commit::default()
+            .executar(json!({"mensagem": "nada", "arquivos": ["cores.txt"]}), &c)
+            .await
+            .unwrap();
+        assert!(s.dados.unwrap()["commit"].is_null());
+    }
+
+    #[test]
+    fn package_json_sem_script_de_teste_nao_e_npm() {
+        let d = tempfile::tempdir().unwrap();
+        let nome = |pacote: &str| {
+            std::fs::write(d.path().join("package.json"), pacote).unwrap();
+            corredor(d.path(), None).map(|c| c.nome)
+        };
+        assert_eq!(nome("{}"), None);
+        assert_eq!(
+            nome(r#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}"#),
+            None
+        );
+        assert_eq!(nome(r#"{"scripts":{"test":"node --test"}}"#), Some("npm"));
+        assert_eq!(nome("{ quebrado"), Some("npm"));
+        std::fs::write(d.path().join("go.mod"), "module x").unwrap();
+        assert_eq!(nome("{}"), Some("go"));
+    }
+
     #[test]
     fn descobre_o_corredor() {
         let d = tempfile::tempdir().unwrap();
@@ -1070,6 +1194,37 @@ mod testes_armadilha {
 
         let achado = raiz_git_ate(&fora, raiz);
         assert_eq!(achado, None);
+    }
+
+    /// Defeito 102: a junção do Windows é seguida pelo `git add`.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn commit_nao_leva_arquivo_de_fora_por_uma_juncao() {
+        let d = tempfile::tempdir().unwrap();
+        let (projeto, fora) = (d.path().join("projeto"), d.path().join("fora"));
+        fs::create_dir_all(&projeto).unwrap();
+        fs::create_dir_all(&fora).unwrap();
+        fs::write(fora.join("alheio.txt"), "x").unwrap();
+        fs::write(projeto.join("meu.txt"), "x").unwrap();
+        let feito = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([projeto.join("atalho"), fora.clone()])
+            .output()
+            .unwrap();
+        assert!(feito.status.success(), "{feito:?}");
+        let ctx = Contexto {
+            id_execucao: "t".into(),
+            pasta_trabalho: Some(projeto.clone()),
+            ..Default::default()
+        };
+        let commit = Commit::default();
+        let e = commit
+            .executar(json!({"mensagem": "tudo"}), &ctx)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("junção"), "{e}");
+        let so_meu = json!({"mensagem": "só o meu", "arquivos": ["meu.txt"]});
+        assert!(commit.executar(so_meu, &ctx).await.is_ok());
     }
 
     #[test]

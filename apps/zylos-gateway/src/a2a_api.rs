@@ -148,7 +148,9 @@ fn estado_a2a(e: EstadoExecucao) -> EstadoTarefa {
     match e {
         EstadoExecucao::Pendente => EstadoTarefa::Enviada,
         EstadoExecucao::Rodando => EstadoTarefa::Trabalhando,
-        EstadoExecucao::AguardandoAprovacao => EstadoTarefa::PedeAutorizacao,
+        EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => {
+            EstadoTarefa::PedeAutorizacao
+        }
         EstadoExecucao::AguardandoResposta => EstadoTarefa::PedeEntrada,
         EstadoExecucao::Concluida => EstadoTarefa::Concluida,
         EstadoExecucao::Falhou => EstadoTarefa::Falhou,
@@ -181,6 +183,8 @@ pub fn tarefa_de(e: &Execucao) -> Tarefa {
             .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
             .and_then(|c| c.argumentos["pergunta"].as_str())
             .map(str::to_string),
+        // F72.2: o motivo da trava está escrito no pedido.
+        EstadoExecucao::Travada => e.pedido.as_ref().map(|p| p.detalhe.clone()),
         EstadoExecucao::AguardandoAprovacao => Some(format!(
             "Aguardando aprovação humana no zylos para: {}. Quem decide é a caixa de \
              aprovações do zylos; depois a tarefa continua sozinha.",
@@ -222,7 +226,7 @@ fn erro(code: i64, m: impl Into<String>) -> ErroRpc {
 }
 
 fn foto(entrada: &Arc<Entrada>) -> Option<Execucao> {
-    entrada.execucao.lock().ok().map(|g| g.clone())
+    entrada.mostrar()
 }
 
 /// A execução `id` deste bot, se `quem` pode vê-la (senão "não encontrada", sem dizer mais).
@@ -287,6 +291,7 @@ async fn enviar(
                     quem: Some(format!("a2a:{}", quem.dono)),
                     resposta: Some(texto),
                     valor_usd: None,
+                    pedido: None,
                 };
                 execucoes_api::decidir(st, id, d).await.map_err(|r| {
                     erro(
@@ -296,7 +301,7 @@ async fn enviar(
                 })?;
                 Ok(entrada)
             }
-            EstadoExecucao::AguardandoAprovacao => Err(erro(
+            EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada => Err(erro(
                 codigos::OPERACAO_NAO_SUPORTADA,
                 "a tarefa espera aprovação humana na caixa de aprovações do zylos; \
                  por A2A só dá para acompanhar",
@@ -511,7 +516,7 @@ fn listar(st: &ExecucoesState, quem: &Identidade, bot: &str, p: &Value) -> Resul
                 && quem.pode_ver(&e.tenant)
                 && contexto_pedido.is_none_or(|c| contexto(&e) == c)
                 && estado.is_none_or(|s| estado_a2a(e.estado) == s);
-            entra.then(|| e.clone())
+            entra.then(|| e.escondida().into_owned())
         })
         .collect();
     todas.sort_by_key(|a| std::cmp::Reverse(a.atualizada_em));

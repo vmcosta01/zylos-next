@@ -36,16 +36,22 @@
 
 #![forbid(unsafe_code)]
 
+pub mod abrir_seguro;
+pub mod ambiente_filho;
 pub mod anonimizar;
 pub mod cerca;
 pub mod checker;
 pub mod injecao;
+pub mod jsonl;
 pub mod mascara;
 pub mod mitm;
+pub mod negacao;
 pub mod processo;
+pub mod programa_fixo;
 pub mod proxy_saida;
 pub mod publicar;
 pub mod recibo;
+pub mod redator_fluxo;
 pub mod relatorio;
 pub mod saida;
 pub mod schema;

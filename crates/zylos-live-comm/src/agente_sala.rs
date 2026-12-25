@@ -1,9 +1,9 @@
 //! F49.11: o agente da reunião responde quando é chamado pelo nome.
 //!
-//! Com o agente do dono ouvindo (F49.7), cada fala transcrita passa por [`chamado`](crate::agente_sala::chamado): se
+//! Com o agente do dono ouvindo (F49.7), cada fala transcrita passa por [`chamado`]: se
 //! começa ou termina com o nome do agente (sem ligar para maiúsculas e acentos), vira uma
-//! pergunta. O pedido ao modelo ([`pedido`](crate::agente_sala::pedido)) leva as últimas falas como dado, dentro de
-//! `<transcricao>`, e a resposta ([`limpar_resposta`](crate::agente_sala::limpar_resposta)) é curta, para ser falada.
+//! pergunta. O pedido ao modelo ([`pedido`]) leva as últimas falas como dado, dentro de
+//! `<transcricao>`, e a resposta ([`limpar_resposta`]) é curta, para ser falada.
 
 use crate::ata::FalaRegistrada;
 

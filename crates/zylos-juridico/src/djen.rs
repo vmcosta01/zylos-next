@@ -133,7 +133,7 @@ pub struct Datas {
 
 /// As datas estimadas a partir da disponibilização.
 pub fn datas(disponibilizacao: NaiveDate, cal: &Calendario) -> Datas {
-    let publicacao = cal.proximo_util(disponibilizacao);
+    let publicacao = cal.proximo_expediente(disponibilizacao);
     Datas {
         disponibilizacao,
         publicacao,
@@ -166,6 +166,12 @@ fn linhas_do_prazo(p: &Prazo) -> String {
                 c.como
             ));
         }
+    }
+    if !p.sem_prazo.is_empty() {
+        s.push_str(&format!(
+            "- **Dias sem prazo na conta:** {}\n",
+            p.sem_prazo.join("; ")
+        ));
     }
     for a in &p.avisos {
         s.push_str(&format!("- **Atenção ao prazo:** {}\n", a));
@@ -232,14 +238,15 @@ pub fn prazo_do_teor(
     disponibilizacao: NaiveDate,
     cal: &Calendario,
 ) -> (String, Option<&'static str>) {
-    let ds = datas(disponibilizacao, cal);
-    let prazo = calcular(origem, &ds, cal);
+    let cal = cal.do_tribunal(origem.tribunal, origem.orgao);
+    let ds = datas(disponibilizacao, &cal);
+    let prazo = calcular(origem, &ds, &cal);
     let md = format!(
         "- **Disponibilizada em:** {}\n- **Publicação (estimada):** {}\n\
 - **Início do prazo (estimado):** {}\n{}\
-- **Atenção:** estimativa pelo calendário forense (feriados nacionais e recesso; \
-feriado local e suspensão só se informados; não conta prazo em dobro nem regra \
-de juizado). Confira no PJe.\n",
+- **Atenção:** estimativa pelo calendário forense e, quando existe, pelo do tribunal; \
+feriado do município e suspensão só de uma vara ou de um tipo de processo não entram; \
+não conta prazo em dobro nem regra de juizado. Confira no PJe.\n",
         ds.disponibilizacao.format("%d/%m/%Y"),
         ds.publicacao.format("%d/%m/%Y"),
         ds.inicio_prazo.format("%d/%m/%Y"),
@@ -409,6 +416,27 @@ mod tests {
             (d.publicacao, d.inicio_prazo),
             (dia(2026, 3, 5), dia(2026, 3, 6))
         );
+    }
+
+    #[test]
+    fn publicacao_vale_na_suspensao_e_o_prazo_comeca_em_21_de_janeiro() {
+        let casos = [
+            (dia(2026, 12, 17), dia(2026, 12, 18), dia(2027, 1, 21)),
+            (dia(2026, 12, 18), dia(2027, 1, 7), dia(2027, 1, 21)),
+            (dia(2027, 1, 7), dia(2027, 1, 8), dia(2027, 1, 21)),
+            (dia(2027, 1, 11), dia(2027, 1, 12), dia(2027, 1, 21)),
+            (dia(2027, 1, 19), dia(2027, 1, 20), dia(2027, 1, 21)),
+            (dia(2027, 1, 20), dia(2027, 1, 21), dia(2027, 1, 22)),
+        ];
+        for (disponibilizacao, publicacao, inicio) in casos {
+            let d = datas(disponibilizacao, &Calendario::default());
+            assert_eq!((d.publicacao, d.inicio_prazo), (publicacao, inicio));
+        }
+        // AgInt no AREsp 1.955.924/AL: intimação em 16/01/2017, prazo de 23/01 a 10/02/2017.
+        let cal = Calendario::default();
+        let inicio = cal.proximo_util(dia(2017, 1, 16));
+        assert_eq!(inicio, dia(2017, 1, 23));
+        assert_eq!(cal.vencimento(inicio, 15), dia(2017, 2, 10));
     }
 
     #[test]

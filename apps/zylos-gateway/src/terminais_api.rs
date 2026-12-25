@@ -164,6 +164,17 @@ async fn tamanho(
     .await
 }
 
+async fn visto(
+    _q: IdentidadeAdmin,
+    State(base): State<String>,
+    Path(id): Path<String>,
+) -> Response {
+    if !id_valido(&id) {
+        return falha(StatusCode::BAD_REQUEST, "id inválido");
+    }
+    repassar(&base, Method::POST, &format!("terminais/{id}/visto"), None).await
+}
+
 async fn fechar(
     _q: IdentidadeAdmin,
     State(base): State<String>,
@@ -183,6 +194,7 @@ pub fn router_com(base: String) -> Router {
         .route("/terminais/:id/saida", get(saida))
         .route("/terminais/:id/entrada", post(entrada))
         .route("/terminais/:id/tamanho", post(tamanho))
+        .route("/terminais/:id/visto", post(visto))
         .layer(DefaultBodyLimit::max(MAX_CORPO))
         .with_state(base)
 }

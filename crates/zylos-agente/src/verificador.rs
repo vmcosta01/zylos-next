@@ -147,6 +147,7 @@ impl VerificadorFinal for VerificadorSubagente {
                 max_passos: Some(20),
                 max_segundos: Some(self.tempo_s),
                 max_custo_usd: None,
+                max_tokens: None,
                 // O juiz confere quem age; o verificador só dá o veredito, e falar das ações do
                 // outro ("a conversa criou o arquivo") o reprovava.
                 sem_juiz_objetivo: true,
@@ -157,6 +158,7 @@ impl VerificadorFinal for VerificadorSubagente {
             skill: None,
             worktree: None,
             confere_o_pai: true,
+            material: Vec::new(),
         };
         let id = match self.delegador.iniciar(p).await {
             Ok(id) => id,

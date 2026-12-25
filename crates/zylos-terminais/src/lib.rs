@@ -7,6 +7,7 @@
 
 pub mod comando;
 pub mod estado;
+mod firme;
 pub mod marcas;
 mod saida;
 pub mod terminal;
@@ -20,6 +21,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Máximo de terminais vivos do serviço quando ninguém define outro.
 const LIMITE_PADRAO: usize = 16;
+
+/// Mensagem de erro quando o limite de terminais vivos é atingido.
+pub const LIMITE_DE_TERMINAIS: &str = "limite de terminais";
 
 /// O dono dos terminais vivos: abre, lista, pega e fecha.
 pub struct Gerente {
@@ -59,7 +63,7 @@ impl Gerente {
     pub fn abrir(&self, p: Pedido) -> Result<Info, String> {
         let mut lista = self.lista();
         if lista.len() >= self.limite {
-            return Err("limite de terminais".to_string());
+            return Err(LIMITE_DE_TERMINAIS.to_string());
         }
         let manifesto = escolher(&p.programa, &self.extras);
         let n = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -72,6 +76,12 @@ impl Gerente {
     /// Info de todos os terminais, na ordem de criação.
     pub fn listar(&self) -> Vec<Info> {
         self.lista().iter().map(|(_, t)| t.info()).collect()
+    }
+
+    /// Marca o fim do terminal como visto; sem terminal ou sem fim, Err.
+    pub fn marcar_visto(&self, id: &str) -> Result<(), String> {
+        let t = self.pegar(id).ok_or_else(|| format!("sem terminal {id}"))?;
+        t.marcar_visto()
     }
 
     /// O terminal com esse id, se ainda está vivo.
