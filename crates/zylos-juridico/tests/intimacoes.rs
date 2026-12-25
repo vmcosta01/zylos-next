@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use serde::Deserialize;
 use zylos_juridico::calendario::Calendario;
-use zylos_juridico::djen::datas;
+use zylos_juridico::djen::{datas, prazo_do_teor};
 use zylos_juridico::prazo_teor::{calcular, Origem};
 
 #[derive(Deserialize)]
@@ -121,5 +121,126 @@ fn recesso_e_suspensao_de_fim_de_ano() -> Result<(), Box<dyn std::error::Error>>
     );
     // Longe do recesso, nada muda.
     assert_eq!(vence("2026-03-06", cinco, penal)?.len(), 1);
+    Ok(())
+}
+
+/// O que a rodada real de 25/12/2026 achou, em textos inventados.
+#[test]
+fn achados_da_rodada_real() -> Result<(), Box<dyn std::error::Error>> {
+    type Lido = (Vec<(String, Option<String>)>, Option<&'static str>, String);
+    let cal = Calendario::default();
+    let ler = |dia: &str, texto, classe| -> Result<Lido, chrono::ParseError> {
+        let o = Origem {
+            texto,
+            tribunal: "TJES",
+            orgao: "Vara Única",
+            classe,
+        };
+        let p = calcular(&o, &datas(dia.parse()?, &cal), &cal);
+        let contas = p
+            .contas
+            .iter()
+            .map(|c| (c.vencimento.to_string(), c.terceiro.clone()))
+            .collect();
+        Ok((contas, p.peca, p.avisos.join("\n")))
+    };
+    let seu = |v: &str| (v.to_string(), None);
+    let de = |v: &str, quem: &str| (v.to_string(), Some(quem.to_string()));
+
+    // Réu preso no texto, com a classe que não diz nada: a conta que não para vem primeiro.
+    let preso =
+        "Intime-se a defesa do réu preso para resposta à acusação no prazo de 10 (dez) dias.";
+    let (contas, _, avisos) = ler("2026-12-17", preso, "OUTROS")?;
+    assert_eq!(contas.first(), Some(&seu("2027-01-18")), "{contas:?}");
+    assert!(contas.contains(&seu("2027-02-03")), "{contas:?}");
+    assert!(avisos.contains("o teor fala em processo criminal"));
+    // Classe civil continua só com a conta civil.
+    let (contas, ..) = ler("2026-12-17", preso, "Execução de Alimentos")?;
+    assert_eq!(contas, [seu("2027-02-03")]);
+
+    let civel = "Procedimento Comum Cível";
+    let (contas, ..) = ler("2026-03-06", "Intime-se o Departamento Estadual de Obras para que, no prazo de 48 horas, cumpra a ordem. Intime-se a parte autora para réplica no prazo de 15 dias.", civel)?;
+    assert_eq!(
+        contas,
+        [seu("2026-03-30"), de("2026-03-11", "departamento")]
+    );
+    for (texto, vence, quem) in [
+        (
+            "Intime-se o Município para que cumpra a ordem no prazo de 48 horas.",
+            "2026-03-11",
+            "municipio",
+        ),
+        (
+            "Oficie-se. Determino que o Estado libere o alvará no prazo de 5 dias.",
+            "2026-03-16",
+            "estado",
+        ),
+    ] {
+        let (contas, ..) = ler("2026-03-06", texto, civel)?;
+        assert_eq!(contas, [de(vence, quem)], "{texto}");
+    }
+    // A ordem é do Município; a decisão ainda abre recurso para a parte.
+    let (contas, ..) = ler(
+        "2026-03-06",
+        "Defiro a tutela para determinar ao Município que, no prazo de 5 dias, libere o alvará.",
+        civel,
+    )?;
+    assert_eq!(
+        contas,
+        [
+            seu("2026-03-16"),
+            seu("2026-03-30"),
+            de("2026-03-16", "municipio")
+        ]
+    );
+    // "Cumpra" que abre ordem nova para a parte continua sendo dela.
+    let (contas, ..) = ler(
+        "2026-03-06",
+        "Intime-se o Município. Cumpra a parte autora a decisão no prazo de 5 dias.",
+        civel,
+    )?;
+    assert_eq!(contas, [seu("2026-03-16")]);
+
+    let (contas, _, avisos) = ler(
+        "2026-03-06",
+        "Cite-se o requerido para contestar no prazo de 30 dias.",
+        civel,
+    )?;
+    assert!(contas.contains(&seu("2026-04-22")), "{contas:?}");
+    assert!(avisos.contains("é de quem vai ser citado"));
+    let (.., avisos) = ler(
+        "2026-03-06",
+        "Solicite-se resposta no prazo de 10 dias.",
+        civel,
+    )?;
+    assert!(!avisos.contains("citado"), "{avisos}");
+
+    let (contas, peca, avisos) = ler("2026-03-06", "Designo audiência para 23/04/2026, às 14h30. Documentos associados ao processo: Manifestação MP, Documento de comprovação.", civel)?;
+    assert_eq!((contas.len(), peca), (0, None));
+    assert!(avisos.contains("audiência marcada para 23/04/2026 às 14:30"));
+
+    for texto in [
+        "Intime-se o devedor (por edital, com prazo de 20 dias) para pagar no prazo de 15 dias úteis.",
+        "Intime-se o devedor por edital a ser publicado no Diário de Justiça Eletrônico, com prazo de 20 dias, para pagar no prazo de 15 dias úteis.",
+        "Intime-se o devedor por edital para, no prazo de 15 dias úteis, pagar o débito.",
+        "Intime-se o devedor por edital, com o prazo de dilação de 20 (vinte) dias, para pagar no prazo de 15 dias úteis.",
+    ] {
+        let (contas, ..) = ler("2026-03-06", texto, "Cumprimento de Sentença")?;
+        assert_eq!(contas, [seu("2026-03-30")], "{texto}");
+    }
+    Ok(())
+}
+
+#[test]
+fn prazo_so_de_outro_nao_sai_como_seu() -> Result<(), Box<dyn std::error::Error>> {
+    let o = Origem {
+        texto: "Intime-se o Município para que, no prazo de 48 horas, cumpra a ordem.",
+        tribunal: "TJES",
+        orgao: "Vara Única",
+        classe: "Procedimento Comum Cível",
+    };
+    let (md, _) = prazo_do_teor(&o, "2026-03-06".parse()?, &Calendario::default());
+    assert!(md.contains("**Prazo dado a outro:** 11/03/2026"), "{md}");
+    assert!(!md.contains("Vencimento estimado"), "{md}");
     Ok(())
 }
