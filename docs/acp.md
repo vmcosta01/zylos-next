@@ -125,7 +125,7 @@ No ACP, cada `session/request_permission` do agente é decidido por essas permis
 Cada decisão aparece nos passos do resultado.
 
 Outras proteções:
-- **Ambiente limpo.** O agente não herda as variáveis com cara de segredo (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*SENHA*`, `*CREDENTIAL*`) do zylos. Só passam as do próprio agente: `ANTHROPIC_`/`CLAUDE_` no Claude, `OPENAI_`/`CODEX_` no Codex, `GEMINI_`/`GOOGLE_` no Gemini, `HERMES_`/`NOUS_`/`OPENROUTER_` no Hermes e `ANTIGRAVITY_`/`GEMINI_`/`GOOGLE_` no Antigravity. Numa ficha, `herdar_env = ["PREFIXO_"]` escolhe quais passam.
+- **Ambiente limpo.** O agente recebe só as variáveis de que qualquer programa precisa (`PATH`, `HOME`, idioma, proxy) e as do próprio agente: `ANTHROPIC_`/`CLAUDE_` no Claude, `OPENAI_`/`CODEX_` no Codex, `GEMINI_`/`GOOGLE_` no Gemini, `HERMES_`/`NOUS_`/`OPENROUTER_` no Hermes e `ANTIGRAVITY_`/`GEMINI_`/`GOOGLE_` no Antigravity. Numa ficha, `herdar_env = ["PREFIXO_"]` escolhe quais passam. Nenhuma outra chega a ele, nem aos comandos que ele pede para rodar.
 - **Opções seguras.** `modelo` e `retomar` só aceitam letras, números e `-_.:/@`, e nunca começam com `-`. Assim não viram outra opção da linha de comando.
 - **Delegação presa ao bot.** O id da delegação tem uma parte aleatória, e só o bot que delegou pode aplicá-la com `codigo.aplicar_delegacao`. O diff guardado nos dados é cortado em 200 KB.
 - **Abertura com prazo.** Abrir o agente ACP e a sessão tem até 2 minutos e respeita o cancelamento.
@@ -144,8 +144,8 @@ Para ver o que está instalado e como ligar cada agente, use `zylos-cli doutor`.
 ### Fichas ACP: `~/.zylos/agentes_acp.toml`
 
 Para usar outro caminho, defina `ZYLOS_AGENTES_ACP`. As fichas de fábrica, que seguem o registro oficial do ACP em 2026-09-03, são:
-- `claude`: `npx -y @agentclientprotocol/claude-agent-acp@0.73.0`;
-- `codex`: `npx -y @agentclientprotocol/codex-acp@1.8.0`;
+- `claude`: `npx --no @agentclientprotocol/claude-agent-acp@0.73.0`;
+- `codex`: `npx --no @agentclientprotocol/codex-acp@1.8.0`;
 - `gemini`: `gemini --acp`;
 - `hermes`: `hermes acp` (Hermes Agent, da Nous Research; conferido em 2026-12-01 na documentação do Hermes);
 - `antigravity`: `agy acp` (CLI do Google Antigravity; conferido em 2026-12-01 em antigravity.google/docs/cli/acp).
@@ -157,6 +157,8 @@ Para ligar os dois novos:
 Os dois servem como ferramenta (`codigo.delegar_acp` com `agente = "hermes"` ou `"antigravity"`), como subagente (`destino = "acp:hermes"`) e como cérebro (`lingua = "agente_acp"`, `endereco = "hermes"`). Confira os termos de uso de cada um antes de usar como cérebro.
 
 O Hermes também pode usar o zylos pelo outro lado, pelo perfil Hermes do servidor MCP (`zylos-cli mcp`). As duas direções não se misturam.
+
+O zylos não baixa programa da internet sozinho: com `--no`, o `npx` só roda o adaptador que já está na máquina (instale com `npm install -g @agentclientprotocol/claude-agent-acp@0.73.0`). Quem quiser que ele baixe escreve uma ficha com `-y` no lugar de `--no`.
 
 Uma ficha do arquivo com o mesmo nome substitui a de fábrica. Exemplo:
 

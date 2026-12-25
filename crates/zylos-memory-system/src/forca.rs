@@ -99,13 +99,24 @@ pub struct Versao {
     pub ate: String,
 }
 
-/// As versões antigas, da mais velha à mais nova.
+/// As versões antigas, da mais velha à mais nova, sem as que voltaram a valer.
 pub fn historico(content: &Value) -> Vec<Versao> {
+    versoes(content, false)
+}
+
+/// Como [`historico`], com as versões que depois voltaram a valer: sem elas, perguntar por
+/// uma data antiga (F72.9) daria a versão errada.
+pub(crate) fn linha_do_tempo(content: &Value) -> Vec<Versao> {
+    versoes(content, true)
+}
+
+fn versoes(content: &Value, com_as_que_voltaram: bool) -> Vec<Versao> {
     content
         .get(CAMPO_HISTORICO)
         .and_then(Value::as_array)
         .map(|l| {
             l.iter()
+                .filter(|v| com_as_que_voltaram || !voltou(v))
                 .map(|v| Versao {
                     texto: v["texto"].as_str().unwrap_or_default().to_string(),
                     provas: v["provas"].as_u64().unwrap_or(1) as u32,
@@ -135,8 +146,14 @@ pub fn trocar(content: &mut Value, novo: &str, agora: DateTime<Utc>) {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let volta = lista.iter().position(|v| v["texto"].as_str() == Some(novo));
-    let provas_antes = volta.map_or(0, |i| lista.remove(i)["provas"].as_u64().unwrap_or(1));
+    let mut provas_antes = 0;
+    if let Some(v) = lista
+        .iter_mut()
+        .find(|v| !voltou(v) && v["texto"].as_str() == Some(novo))
+    {
+        provas_antes = v["provas"].as_u64().unwrap_or(1);
+        v["voltou"] = json!(true);
+    }
     lista.push(atual);
     let corte = lista.len().saturating_sub(MAX_HISTORICO);
     lista.drain(..corte);
@@ -150,6 +167,10 @@ pub fn trocar(content: &mut Value, novo: &str, agora: DateTime<Utc>) {
             "ultimo_uso": agora.to_rfc3339_opts(SecondsFormat::Secs, true),
         }),
     );
+}
+
+fn voltou(v: &Value) -> bool {
+    v["voltou"].as_bool() == Some(true)
 }
 
 fn plural(n: u32) -> &'static str {

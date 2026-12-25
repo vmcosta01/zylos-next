@@ -3492,3 +3492,118 @@ async fn resultado_fica_nao_lido_ate_abrir() {
     assert_eq!(s, StatusCode::OK);
     assert!(!nao_lidas(&app).await.contains(&b));
 }
+
+// ---- F72 ----
+
+/// F72.14: um pedido antigo não decide a execução; só o pedido atual vale.
+#[tokio::test]
+async fn resposta_de_pedido_antigo_e_recusada() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    let v = esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let pedido_id = v["pedido"]["id"].as_str().unwrap().to_string();
+    assert!(!pedido_id.is_empty());
+    let (s, corpo) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true, "pedido": "outro-id"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{corpo}");
+    assert!(
+        corpo.to_string().contains("pedido-antigo"),
+        "o corpo deve citar pedido-antigo: {corpo}"
+    );
+    let v = esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    assert_eq!(v["pedido"]["id"], pedido_id.as_str());
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true, "pedido": pedido_id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+}
+
+/// F72.3: quem abre a execução ou acompanha os eventos não vê o segredo do cofre, nem quando ele
+/// veio escrito na tarefa.
+#[tokio::test]
+async fn segredo_do_cofre_nao_aparece_na_execucao_nem_nos_eventos() {
+    const VALOR: &str = "valor-que-nao-pode-vazar-42";
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "guardiao", "abra o PR").await;
+    esperar(&app, &id, |e| e == "aguardando_resposta").await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/responder"),
+        Some(json!({"resposta": VALOR, "quem": "ana"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    esperar(&app, &id, |e| e == "concluida").await;
+    let id = executar(&app, "cuidadoso", &format!("use {VALOR} na conta")).await;
+    let v = esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    assert_eq!(v["tarefa"], "use [segredo removido] na conta");
+    assert!(
+        !v.to_string().contains(VALOR),
+        "o segredo vazou na execução"
+    );
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    esperar(&app, &id, |e| e == "concluida").await;
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    let eventos = ler_sse(&app, req).await;
+    assert!(!eventos.is_empty());
+    assert!(
+        !format!("{eventos:?}").contains(VALOR),
+        "o segredo vazou nos eventos"
+    );
+}
+
+/// F72.5: dois processos sobre o mesmo banco esperam a mesma aprovação; só o primeiro que a
+/// recebe roda a ação.
+#[tokio::test]
+async fn outro_processo_nao_repete_a_execucao() {
+    let d = pasta().await;
+    let app1 = Router::new().nest("/api/v1", create_execucoes_router(com_banco(d.path())));
+    let id = executar(&app1, "cuidadoso", "conta").await;
+    esperar(&app1, &id, |e| e == "aguardando_aprovacao").await;
+    let st2 = com_banco(d.path());
+    assert_eq!(restaurar(&st2).await, 1);
+    let app2 = Router::new().nest("/api/v1", create_execucoes_router(st2));
+    let uri = format!("/api/v1/execucoes/{id}/decidir");
+    let (s, _) = pedir(
+        &app2,
+        Method::POST,
+        &uri,
+        Some(json!({"aprovar": true, "quem": "segundo"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let feita = esperar(&app2, &id, |e| e == "concluida").await;
+    // O primeiro ainda acha que espera: a decisão dele não roda nada e ele passa a mostrar o que o
+    // segundo gravou.
+    pedir(
+        &app1,
+        Method::POST,
+        &uri,
+        Some(json!({"aprovar": true, "quem": "primeiro"})),
+    )
+    .await;
+    let v = esperar(&app1, &id, |e| e == "concluida").await;
+    assert_eq!(v["passos"], feita["passos"]);
+}

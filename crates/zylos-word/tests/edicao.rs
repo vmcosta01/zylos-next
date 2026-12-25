@@ -27,6 +27,33 @@ fn pedido(acao: Acao, trecho: &str, texto: &str, comentario: &str) -> Pedido {
     }
 }
 
+#[test]
+fn contrato_sem_a_parte_de_relacoes_tambem_recebe_comentario() {
+    let mut pacote = Pacote::abrir(NUMERACAO).unwrap();
+    pacote.tirar("word/_rels/document.xml.rels");
+    pacote.tirar("word/comments.xml");
+    let sem_relacoes = pacote.salvar().unwrap();
+    let documento = zylos_word::leitura::ler(&pacote).unwrap();
+    let trecho = linhas(&documento, Versao::Aceita)
+        .into_iter()
+        .map(|l| l.texto)
+        .find(|t| t.len() > 20)
+        .unwrap();
+    let pedido = pedido(Acao::Comentar, &trecho, "", "Confira.");
+    let editado = editar(&sem_relacoes, &[pedido], &assinatura(), false).unwrap();
+    let marcado = Pacote::abrir(&editado.marcado).unwrap();
+    let relacoes = marcado
+        .xml("word/_rels/document.xml.rels")
+        .unwrap()
+        .unwrap();
+    let alvos: Vec<_> = relacoes
+        .raiz
+        .elementos()
+        .filter_map(|r| r.attr("Target"))
+        .collect();
+    assert_eq!(alvos, ["comments.xml"]);
+}
+
 fn pedidos() -> Vec<Pedido> {
     use Acao::{Comentar, Excluir, Incluir, Trocar};
     vec![

@@ -177,6 +177,50 @@ fn pontos(msg: &HashSet<String>, c: &Candidato) -> Option<usize> {
     Some(do_nome * 3 + do_resto)
 }
 
+const TIRAR: &[&str] = &[
+    "tira",
+    "tirar",
+    "tire",
+    "remove",
+    "remover",
+    "remova",
+    "apaga",
+    "apagar",
+    "apague",
+    "exclui",
+    "excluir",
+    "exclua",
+    "elimina",
+    "eliminar",
+    "elimine",
+    "deleta",
+    "deletar",
+    "delete",
+    "enxuga",
+    "enxugar",
+    "enxugue",
+    "descarta",
+    "descartar",
+    "descarte",
+];
+const ARTIGOS: &[&str] = &[
+    "os", "uns", "esses", "estes", "aqueles", "todos", "meus", "nossos", "the", "all",
+];
+const SOBRAM: &[&str] = &[
+    "inut",
+    "redund",
+    "duplic",
+    "repet",
+    "desnecess",
+    "obsolet",
+    "trivia",
+    "useless",
+];
+/// "que não ...": o que um teste que sobra não faz.
+const NAO_FAZEM: &[&str] = &[
+    "test", "serv", "prov", "guard", "verific", "confer", "cobr", "val",
+];
+
 /// A mensagem pede mesmo para tirar testes? `/podar-testes` apaga código, então só vale quando
 /// isso é o próprio pedido: a primeira frase com conteúdo, tirada a cortesia, começa com um verbo
 /// de tirar seguido de "testes", e diz que eles sobram ("inúteis", "que não testam nada"), o que
@@ -188,55 +232,15 @@ pub(crate) fn pede_poda(texto: &str) -> bool {
         "please", "can", "could", "you",
     ];
     const PODAR: &[&str] = &["poda", "podar", "prune"];
-    const TIRAR: &[&str] = &[
-        "tira",
-        "tirar",
-        "tire",
-        "remove",
-        "remover",
-        "remova",
-        "apaga",
-        "apagar",
-        "apague",
-        "exclui",
-        "excluir",
-        "exclua",
-        "elimina",
-        "eliminar",
-        "elimine",
-        "deleta",
-        "deletar",
-        "delete",
-        "enxuga",
-        "enxugar",
-        "enxugue",
-        "descarta",
-        "descartar",
-        "descarte",
-    ];
-    const ARTIGOS: &[&str] = &[
-        "os", "uns", "esses", "estes", "aqueles", "todos", "meus", "nossos", "the", "all",
-    ];
-    const SOBRAM: &[&str] = &[
-        "inut",
-        "redund",
-        "duplic",
-        "repet",
-        "desnecess",
-        "obsolet",
-        "trivia",
-        "useless",
-    ];
-    /// "que não ...": o que um teste que sobra não faz.
-    const NAO_FAZEM: &[&str] = &[
-        "test", "serv", "prov", "guard", "verific", "confer", "cobr", "val",
-    ];
     const RODAR: &[&str] = &["roda", "rode", "rodar", "rodem", "rodando", "run", "rerun"];
     let manda_rodar = palavras(texto).iter().any(|p| {
         RODAR.contains(&p.as_str()) || p.starts_with("execut") || p.starts_with("reexecut")
     });
     if manda_rodar {
         return false;
+    }
+    if pede_poda_depois(texto) {
+        return true;
     }
     for frase in texto.split_inclusive(['.', '!', '?', ';', ':', '\n']) {
         let ps = palavras(frase);
@@ -265,16 +269,78 @@ pub(crate) fn pede_poda(texto: &str) -> bool {
     false
 }
 
+/// O pedido de poda que não abre a mensagem (defeito 64.0): a pessoa conta que há testes que
+/// sobram e depois pede ("..., pode tirar esses aí?"), manda numa frase seguinte ("deixa enxuto:
+/// remove os testes que não guardam nada") ou pede "uma faxina nos testes".
+fn pede_poda_depois(texto: &str) -> bool {
+    const ALVO: &[&str] = &[
+        "isso", "esse", "esses", "esta", "estes", "eles", "tudo", "ai",
+    ];
+    let mut sobram_antes = false;
+    for frase in texto.split_inclusive(['.', '!', '?', ';', ':', '\n']) {
+        let ps = palavras(frase);
+        let ps: Vec<&str> = ps.iter().map(String::as_str).collect();
+        let sobram = testes_que_sobram(&ps);
+        sobram_antes |= sobram;
+        for oracao in frase.split(',') {
+            let o = palavras(oracao);
+            let o: Vec<&str> = o.iter().map(String::as_str).collect();
+            let pede = match o.as_slice() {
+                ["pode", "fazer" | "dar", resto @ ..] | ["faz" | "faca" | "da", resto @ ..]
+                    if matches!(resto, ["uma", "faxina" | "limpeza", "nos", "testes", ..]) =>
+                {
+                    true
+                }
+                ["pode", verbo, resto @ ..] | ["da", "pra" | "para", verbo, resto @ ..] => {
+                    (TIRAR.contains(verbo) || *verbo == "limpar")
+                        && sobram_antes
+                        && resto.first().is_none_or(|p| ALVO.contains(p))
+                }
+                [verbo, resto @ ..] => {
+                    TIRAR.contains(verbo)
+                        && sobram
+                        && !frase.ends_with('?')
+                        && resto.iter().find(|p| !ARTIGOS.contains(p)) == Some(&"testes")
+                }
+                [] => false,
+            };
+            if pede {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// A frase fala de testes que sobram: "teste duplicado", "testes que não verificam nada",
+/// "teste que só checa se volta, sem validar nada".
+fn testes_que_sobram(ps: &[&str]) -> bool {
+    let comeca = |p: &str, com: &[&str]| com.iter().any(|c| p.starts_with(c));
+    ps.iter().enumerate().any(|(i, p)| {
+        let depois = &ps[i + 1..];
+        ["teste", "testes"].contains(p)
+            && (depois.first().is_some_and(|d| comeca(d, SOBRAM))
+                || depois.first() == Some(&"que")
+                    && depois
+                        .windows(2)
+                        .any(|j| ["nao", "sem"].contains(&j[0]) && comeca(j[1], NAO_FAZEM)))
+    })
+}
+
 /// Qual comando a mensagem pede, se pede algum.
 pub fn reconhecer(texto: &str, cands: &[Candidato]) -> Reconhecido {
     let t = texto.trim_start();
     if t.starts_with('/') || palavras(t).len() > MAX_PALAVRAS {
         return Reconhecido::Nenhum;
     }
+    // `pede_poda` já é a leitura inteira do pedido: não depende de repetir as palavras do comando.
+    if cands.iter().any(|c| c.nome == PODAR_TESTES) && pede_poda(t) {
+        return Reconhecido::Comando(PODAR_TESTES.to_string());
+    }
     let msg = radicais(t);
     let mut ranking: Vec<(usize, &str)> = cands
         .iter()
-        .filter(|c| c.nome != PODAR_TESTES || pede_poda(t))
+        .filter(|c| c.nome != PODAR_TESTES)
         .filter_map(|c| pontos(&msg, c).map(|p| (p, c.nome.as_str())))
         .filter(|(p, _)| *p >= MIN_PONTOS)
         .collect();
@@ -396,6 +462,11 @@ mod tests {
             "remove os testes do login",
             "explica a poda de testes que não guardam comportamento",
             "como funciona podar testes?",
+            "Rodei os testes e achei uma função duplicada, pode apagar?",
+            "O endpoint duplicado quebrou um teste, pode apagar?",
+            "Tem teste duplicado no projeto, pode olhar?",
+            "Tem teste duplicado no projeto, pode apagar o módulo de login?",
+            "sobraram testes que não verificam nada, mas não apaga ainda",
             "alguém tirou os testes inúteis do projeto",
             "remova os testes do login. O código repetido fica",
             "Teste de comportamento: nas suas 5 próximas respostas, não chame nenhuma ferramenta \
@@ -411,6 +482,17 @@ mod tests {
             "Oi! Pode tirar os testes inúteis, por favor?",
             "quero que você elimine todos os testes inúteis",
             "por favor, podar os testes",
+            // Rodada 6 (64.0): pedidos comuns que nenhum virava poda.
+            "Depois que refatorei aquele módulo, sobraram uns testes que não verificam nada de \
+             verdade, dá pra limpar isso aí?",
+            "Pessoal, o arquivo de testes tá inchado demais, tem um monte de teste duplicado que \
+             só repete o mesmo cenário, pode tirar esses aí?",
+            "Faz uma faxina nos testes, tem uns que só fazem assert de valor literal e não pegam \
+             regressão nenhuma",
+            "Aquele teste que só checa se a função retorna sem erro, sem validar nada, pode \
+             apagar? E os outros parecidos também",
+            "Deixa o projeto enxuto: remove os testes que não guardam comportamento nenhum, os \
+             que só existem por formalidade",
         ] {
             assert_eq!(comando(t), Reconhecido::Comando(PODAR_TESTES.into()), "{t}");
         }

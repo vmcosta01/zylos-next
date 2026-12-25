@@ -274,7 +274,9 @@ async fn rodar(
     // O conmon do Podman grava um arquivo `oom` na pasta atual quando o contêiner estoura a
     // memória: roda numa pasta temporária para não sujar a pasta de quem chamou.
     let pasta = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut c = tokio::process::Command::new(prog);
+    let mut c = tokio::process::Command::new(zylos_egress::programa_fixo::comando(
+        &prog.to_string_lossy(),
+    ));
     c.current_dir(pasta.path());
     c.args(args);
     // F65.1: filhos e netos morrem junto; a leitura não espera neto que segura a saída.

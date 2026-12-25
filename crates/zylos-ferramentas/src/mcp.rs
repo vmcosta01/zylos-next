@@ -820,6 +820,23 @@ fn erro(m: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::passageiro(m)
 }
 
+/// O programa de um servidor MCP local. Recebe só o ambiente básico do sistema e o que o `env`
+/// da configuração declara: as chaves do zylos não passam.
+fn comando_do_servidor(
+    programa: std::path::PathBuf,
+    cfg: &ConfigServidor,
+) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new(programa);
+    zylos_acp::limpar_ambiente(&mut c, &[]);
+    c.args(&cfg.args)
+        .envs(&cfg.env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    c
+}
+
 impl ClienteMcp {
     /// Conecta e faz o aperto de mão (`initialize` + `notifications/initialized`).
     pub async fn conectar(cfg: &ConfigServidor) -> Result<Self, ErroFerramenta> {
@@ -840,14 +857,13 @@ impl ClienteMcp {
                 }
                 None => std::path::PathBuf::from(cmd),
             };
-            let mut filho = tokio::process::Command::new(&programa)
-                .args(&cfg.args)
-                .envs(&cfg.env)
-                .env(crate::mcp_lancamento::VAR_LANCAMENTO, &lancamento_id)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true)
+            // limpar_ambiente roda dentro de comando_do_servidor (#545); o id do lançamento
+            // (F76.7, #535) entra depois das variáveis declaradas, e a proteção do ambiente
+            // (F72, #541) por último, como ela pede.
+            let mut c = comando_do_servidor(programa.clone(), cfg);
+            c.env(crate::mcp_lancamento::VAR_LANCAMENTO, &lancamento_id);
+            let _ = zylos_egress::ambiente_filho::proteger(c.as_std_mut(), None);
+            let mut filho = c
                 .spawn()
                 .map_err(|e| erro(format!("não iniciei o servidor MCP {}: {e}", cfg.nome)))?;
             // F76.7: com o hash fixado, o processo tem de ser o arquivo conferido; sem ele, um
@@ -2132,6 +2148,25 @@ pub fn conferir_binario(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn servidor_local_so_recebe_o_basico_e_o_declarado() {
+        let arq = ArquivoMcp::de_toml(
+            "[[servidor]]\nnome = \"x\"\ncomando = \"p\"\nenv = { SERVICO_X_API = \"abc\" }\n",
+        )
+        .unwrap();
+        let c = comando_do_servidor("p".into(), &arq.servidores[0]);
+        let mut declarada = false;
+        for (nome, valor) in c.as_std().get_envs() {
+            let nome = nome.to_string_lossy();
+            if nome == "SERVICO_X_API" {
+                declarada = valor.is_some_and(|v| v == "abc");
+            } else {
+                assert!(zylos_acp::pode_herdar(&nome, &[]), "{nome}");
+            }
+        }
+        assert!(declarada);
+    }
 
     #[test]
     fn preset_zword_le() {

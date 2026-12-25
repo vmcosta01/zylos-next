@@ -757,6 +757,30 @@ async fn lancar_gasto(p: &Projeto, cargo: &str, usd: f64, tarefa: Option<u64>) {
 // Conversas (31.4)
 // ---------------------------------------------------------------------------
 
+/// `a_partir_de` só aceita conversa que já parou e deixou tudo em commit: a cópia nova sai do
+/// ramo dela, e o que estivesse fora do ramo ficaria para trás sem ninguém ver.
+fn origens_prontas(q: &zylos_empresa::Quadro, ids: &[u64]) -> Result<(), String> {
+    for id in ids {
+        let t = q
+            .tarefa(*id)
+            .ok_or_else(|| format!("não há a conversa {id}"))?;
+        if t.situacao == Situacao::Fazendo {
+            return Err(format!(
+                "a conversa #{id} ainda está trabalhando; abra esta quando ela terminar"
+            ));
+        }
+        if let Some(w) = t.worktree.as_ref().filter(|w| w.existe()) {
+            if w.tem_sem_commit()? {
+                return Err(format!(
+                    "a conversa #{id} tem mudanças sem commit; peça o commit a ela antes de \
+                     continuar o trabalho"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Abre uma conversa: tarefa nova no quadro e a execução dela rodando, sem esperar.
 pub(crate) async fn abrir_conversa(
     p: &Arc<Projeto>,
@@ -793,6 +817,7 @@ pub(crate) async fn abrir_conversa(
         let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         e.pode_gastar(&loja.gastos(&p.nome), &cargo, &mes())?;
+        origens_prontas(&q, &ajuste.a_partir_de)?;
         let id = q.adicionar(
             &e,
             TarefaNova {
@@ -800,7 +825,7 @@ pub(crate) async fn abrir_conversa(
                 descricao: tarefa.to_string(),
                 cargo,
                 precisa_aprovacao: false,
-                depende_de: Vec::new(),
+                depende_de: ajuste.a_partir_de.clone(),
             },
             None,
         )?;
@@ -934,7 +959,8 @@ pub(crate) fn historico_da_execucao(
     t.execucao_id
         .as_ref()
         .and_then(|x| st.execucoes.get(x).map(|v| v.value().clone()))
-        .and_then(|v| v.execucao.lock().ok().map(|x| x.mensagens.clone()))
+        .and_then(|v| v.mostrar())
+        .map(|e| e.mensagens)
         .unwrap_or_default()
 }
 
@@ -991,6 +1017,8 @@ pub(crate) struct AjusteConversa {
     pub(crate) pedido_por: Option<String>,
     /// O papel da conversa (79.11); sem `modelo`, o primeiro da lista do papel vale.
     pub(crate) papel: Option<zylos_empresa::papeis::Papel>,
+    /// As conversas cujo trabalho a nova continua: a cópia git dela nasce do ramo delas.
+    pub(crate) a_partir_de: Vec<u64>,
 }
 
 impl AjusteConversa {
@@ -1007,6 +1035,10 @@ impl AjusteConversa {
             papel: a["papel"]
                 .as_str()
                 .and_then(zylos_empresa::papeis::Papel::de_texto),
+            a_partir_de: a["a_partir_de"]
+                .as_array()
+                .map(|v| v.iter().filter_map(Value::as_u64).collect())
+                .unwrap_or_default(),
         }
     }
 
@@ -1107,6 +1139,17 @@ pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
             conversa: t.id,
         })
     })
+}
+
+/// Defeito 105: por que a execução `id`, interrompida pela queda do gateway, não continua
+/// sozinha: ela é de uma conversa pedida de fora por quem não pode mais pedir.
+pub(crate) fn recusa_de_quem_pediu(st: &ExecucoesState, tenant: &str, id: &str) -> Option<String> {
+    let loja = st.areas.empresas.do_tenant(tenant);
+    loja.listar()
+        .into_iter()
+        .flat_map(|emp| loja.quadro(&emp.nome).tarefas)
+        .find(|t| t.execucao_id.as_deref() == Some(id))
+        .and_then(|t| quem_pediu_ainda_pode(&t).err())
 }
 
 /// Como roda quem confere o trabalho da execução `pai` (F40.5): só lê, na pasta em que ela
@@ -1244,10 +1287,14 @@ async fn copia_da_conversa(
         return (None, None);
     };
     let destino = raiz.join(id.to_string());
-    let atual = loja
-        .quadro(&p.nome)
-        .tarefa(id)
-        .and_then(|t| t.worktree.clone());
+    let quadro = loja.quadro(&p.nome);
+    let tarefa = quadro.tarefa(id);
+    let atual = tarefa.and_then(|t| t.worktree.clone());
+    let origens: Vec<WorktreeConversa> = tarefa
+        .iter()
+        .flat_map(|t| &t.depende_de)
+        .filter_map(|d| quadro.tarefa(*d)?.worktree.clone())
+        .collect();
     // A cópia escreve sem pedir aprovação: só vale a pasta que o próprio zylos cria para esta
     // conversa, nunca um caminho que o quadro no disco passe a apontar.
     if let Some(w) = atual.filter(|w| w.existe() && w.pasta == destino) {
@@ -1260,7 +1307,9 @@ async fn copia_da_conversa(
     let ramo = zylos_empresa::worktree::ramo_da(&p.nome, id);
     let feito = tokio::task::spawn_blocking(move || {
         let repo = zylos_empresa::worktree::repositorio(&pastas)?;
-        Some(zylos_empresa::worktree::criar(&repo, &destino, &ramo))
+        Some(zylos_empresa::worktree::criar_de(
+            &repo, &destino, &ramo, &origens,
+        ))
     })
     .await
     .ok()
@@ -1804,8 +1853,8 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 modelo: Some(revisor.clone()),
                 esforco: None,
                 revisa: Some(t.id),
-                pedido_por: None,
                 papel: Some(zylos_empresa::papeis::Papel::Revisar),
+                ..AjusteConversa::default()
             },
         )
         .await
@@ -3180,6 +3229,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "esforco": esforco_arg(),
                     "papel": {"type": "string", "enum": ["escrever", "auditar", "simples"], "description": "escolhe o modelo pela lista do projeto: escrever (padrão), auditar para conferir trabalho pronto, simples para tarefa pequena"},
                     "mesmo_assim": {"type": "integer", "minimum": 1, "description": "número do cartão em que a pessoa escolheu abrir outra conversa para um trabalho que já existe"},
+                    "a_partir_de": {"type": "array", "maxItems": 20, "items": {"type": "integer", "minimum": 1}, "description": "números das conversas já terminadas cujo trabalho esta continua: a cópia git dela nasce do resultado delas. Use em toda tarefa de uma onda seguinte de projeto.dividir_lote que depende de uma anterior"},
                     "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
                 },
                 "required": ["titulo", "tarefa"],
@@ -3350,7 +3400,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         (
             Acao::Perfil,
             "projeto.perfil",
-            "Grava fatos fixos da pessoa (fuso, idioma, linguagem preferida, editor, formato de resposta) no perfil do projeto, com a origem nesta execução. Operações: adicionar, atualizar, descartar. Nada de senha ou chave: valores que parecem segredo são recusados.",
+            "Grava fatos fixos da pessoa (fuso, pelo nome IANA, como America/Sao_Paulo; idioma, linguagem preferida, editor, formato de resposta) no perfil do projeto, com a origem nesta execução. Operações: adicionar, atualizar, descartar. Nada de senha ou chave: valores que parecem segredo são recusados.",
             json!({
                 "type": "object",
                 "properties": {
@@ -3518,7 +3568,7 @@ fn dividir_lote(
     };
     let d = lote::dividir(&previsoes, g);
     let texto = format!(
-        "{}\nAbra só as conversas da primeira onda; as das ondas seguintes, depois que as anteriores terminarem.",
+        "{}\nAbra só as conversas da primeira onda; as das ondas seguintes, depois que as anteriores terminarem, com a_partir_de = os números das conversas anteriores que mexem no mesmo lugar.",
         lote::relatorio(&d, &previsoes)
     );
     Ok((
@@ -3551,8 +3601,9 @@ fn perfil_para_prompt(p: &Projeto) -> String {
 }
 
 /// `projeto.perfil`: aplica as operações com a origem nesta execução; o perfil só aceita
-/// origem que o rastro conhece (uma execução viva deste gateway).
-fn aplicar_perfil(
+/// origem que o rastro conhece (uma execução viva deste gateway). O fuso dito pela pessoa vale
+/// também para o projeto: é ele que a tela e as rotinas usam.
+async fn aplicar_perfil(
     p: &Projeto,
     argumentos: &Value,
     id_execucao: &str,
@@ -3576,7 +3627,54 @@ fn aplicar_perfil(
     if !rel.recusadas.is_empty() {
         texto.push_str(&format!("\nRecusadas: {}", rel.recusadas.join("; ")));
     }
+    // Com alguma recusada não dá para saber se foi a do fuso: aí o projeto fica como está.
+    let valeram = rel.aplicadas > 0 && rel.recusadas.is_empty();
+    if let Some(fuso) = fuso_das_operacoes(&argumentos["operacoes"]).filter(|_| valeram) {
+        match gravar_fuso(p, &fuso).await {
+            Ok(true) => texto.push_str(&format!("\nO fuso do projeto agora é {fuso}.")),
+            Ok(false) => {}
+            Err(e) => texto.push_str(&format!("\nO fuso do projeto não foi gravado: {e}")),
+        }
+    }
     Ok(Saida::texto(texto))
+}
+
+/// O fuso IANA que as operações do perfil gravam: `America/Sao_Paulo` sozinho ou numa frase.
+fn fuso_das_operacoes(operacoes: &Value) -> Option<String> {
+    let de_fuso = |o: &&Value| {
+        ["topico", "subtopico"].iter().any(|c| {
+            let c = texto_arg(o, c).to_lowercase();
+            c.contains("fuso") || c.contains("timezone")
+        })
+    };
+    let ops = operacoes.as_array()?;
+    let ditos = ops.iter().filter(|o| texto_arg(o, "op") != "descartar");
+    ditos.filter(de_fuso).find_map(|o| {
+        texto_arg(o, "valor")
+            .split(|c: char| !c.is_alphanumeric() && !"/_+-".contains(c))
+            .filter(|t| t.contains('/') || *t == "UTC")
+            .find_map(|t| {
+                Some(
+                    zylos_empresa::projeto::fuso_valido(t)?
+                        .iana_name()?
+                        .to_string(),
+                )
+            })
+    })
+}
+
+/// Grava o fuso do projeto; `false` se já era este.
+async fn gravar_fuso(p: &Projeto, fuso: &str) -> Result<bool, String> {
+    let _g = p.st.areas.empresas.trava.lock().await;
+    let loja = p.loja();
+    let mut e = loja
+        .ler(&p.nome)
+        .ok_or_else(|| format!("projeto {} não existe", p.nome))?;
+    if e.fuso.as_deref() == Some(fuso) {
+        return Ok(false);
+    }
+    e.fuso = Some(fuso.to_string());
+    loja.gravar(&e).map(|_| true)
 }
 
 fn texto_arg<'a>(a: &'a Value, campo: &str) -> &'a str {
@@ -4696,7 +4794,7 @@ impl Ferramenta for FerramentaProjeto {
 
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         if matches!(self.acao, Acao::Perfil) {
-            return aplicar_perfil(&self.p, &argumentos, &ctx.id_execucao);
+            return aplicar_perfil(&self.p, &argumentos, &ctx.id_execucao).await;
         }
         if matches!(self.acao, Acao::Aparelhos) {
             // Os Android ligados a esta máquina, pelo mesmo `adb` das ferramentas mobile.*.
@@ -5061,6 +5159,13 @@ pub(crate) async fn escolha_para_a_conversa(
     nome: &str,
     c: &zylos_empresa::projeto::Cartao,
 ) {
+    if let Some(texto) = zylos_empresa::projeto::memoria_do_cartao_de_testes(c) {
+        let assunto = zylos_empresa::projeto::ASSUNTO_TESTES;
+        let loja = st.areas.empresas.do_tenant(&quem.tenant);
+        if let Err(erro) = loja.gravar_memoria(nome, assunto, &texto) {
+            tracing::warn!(%erro, "a escolha sobre os testes não foi para a memória do projeto");
+        }
+    }
     let (Some(t), Some(o)) = (c.tarefa, c.opcao_em_vigor().and_then(|i| c.opcoes.get(i))) else {
         return;
     };
@@ -5085,6 +5190,7 @@ pub(crate) async fn escolha_para_a_conversa(
     if esperando && c.sem_volta {
         let d = Decisao {
             valor_usd: None,
+            pedido: None,
             aprovar: true,
             motivo: None,
             quem: Some(quem.dono.clone()),
@@ -5398,5 +5504,29 @@ mod tests {
         loja.gravar_cartoes("site", &cartoes).unwrap();
         conferir_mesmo_assim(&p, cartao_id, &pergunta).unwrap();
         assert!(conferir_mesmo_assim(&p, cartao_id, "outra pergunta").is_err());
+    }
+}
+
+#[cfg(test)]
+mod testes_do_fuso {
+    use super::*;
+
+    #[test]
+    fn o_fuso_sai_das_operacoes_do_perfil() {
+        let op = |op: &str, sub: &str, valor: &str| {
+            fuso_das_operacoes(
+                &json!([{"op": op, "topico": "pessoa", "subtopico": sub, "valor": valor}]),
+            )
+        };
+        let sp = Some("America/Sao_Paulo".to_string());
+        assert_eq!(op("adicionar", "fuso", "America/Sao_Paulo"), sp);
+        assert_eq!(
+            op("atualizar", "Fuso horário", "Brasília (America/Sao_Paulo)."),
+            sp
+        );
+        assert_eq!(op("descartar", "fuso", "America/Sao_Paulo"), None);
+        assert_eq!(op("adicionar", "cidade", "America/Sao_Paulo"), None);
+        assert_eq!(op("adicionar", "fuso", "horário de Brasília"), None);
+        assert_eq!(op("adicionar", "fuso", "Marte/Cratera"), None);
     }
 }

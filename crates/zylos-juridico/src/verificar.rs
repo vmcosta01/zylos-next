@@ -466,9 +466,9 @@ fn veredito_do_artigo(
             .filter_map(|k| numero_do_artigo(k))
             .max()
             .unwrap_or(0);
-        let na_faixa = chave.contains('-')
-            || numero_do_artigo(&chave)
-                .is_some_and(|n| n.saturating_mul(10) <= teto.saturating_mul(12));
+        // Artigo com letra também tem de caber: "2.750-B" passa do fim dos dois códigos.
+        let na_faixa = numero_do_artigo(&chave)
+            .is_some_and(|n| n.saturating_mul(10) <= teto.saturating_mul(12));
         na_faixa.then(|| {
             format!(
                 "art. {chave} não consta na redação vigente de {id}, mas esta norma substituiu \
@@ -768,6 +768,11 @@ mod tests {
             veredito("art. 50-A do Código Civil", &acervo()),
             Veredito::ForaDoCorpus { .. }
         ));
+    }
+
+    #[test]
+    fn artigo_com_letra_acima_da_faixa_e_acusado() {
+        assert!(verificar("art. 2.750-B do Código Civil", &acervo()).tem_inexistente());
     }
 
     #[test]

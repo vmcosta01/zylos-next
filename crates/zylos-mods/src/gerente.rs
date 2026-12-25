@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -73,6 +74,19 @@ fn seguro_pedido(o: &Opcoes) -> bool {
         || o.casa.join("mods-modo-seguro").exists()
 }
 
+/// Onde ficam as versões já aceitas. Cada pasta de projeto tem a sua conta: a v2 de um mod num
+/// projeto não pode fazer a v1 geral parecer uma volta atrás nos outros lugares.
+fn arquivo_de_vistos(casa: &Path, pasta: &Path, escopo: Escopo) -> PathBuf {
+    match escopo {
+        Escopo::Usuario => casa.join("mods-vistos.json"),
+        Escopo::Projeto => {
+            let pasta = pasta.canonicalize().unwrap_or_else(|_| pasta.to_path_buf());
+            let id = hex::encode(Sha256::digest(pasta.to_string_lossy().as_bytes()));
+            casa.join("mods-vistos-projetos").join(format!("{id}.json"))
+        }
+    }
+}
+
 impl Gerente {
     pub fn carregar(o: Opcoes) -> (Gerente, Vec<String>) {
         let mut avisos = Vec::new();
@@ -138,7 +152,6 @@ impl Gerente {
         todos.retain(|nome, _| !lista_desligados.contains(nome.as_str()));
 
         let caminho_confianca = o.casa.join("mods-chaves.txt");
-        let caminho_vistos = o.casa.join("mods-vistos.json");
         let caminho_aprovacoes = o.casa.join(aprovacao::ARQUIVO_APROVACOES);
 
         let confianca = Confianca::de_arquivo(&caminho_confianca);
@@ -164,7 +177,7 @@ impl Gerente {
                 continue;
             }
 
-            let mut vistos = Vistos::do_arquivo(&caminho_vistos);
+            let mut vistos = Vistos::do_arquivo(&arquivo_de_vistos(&o.casa, pasta, *escopo));
             if let Err(e) =
                 aprovacao::conferir_tudo(pasta, &pacote, &confianca, &mut vistos, &aprovacoes)
             {
@@ -312,7 +325,6 @@ impl Gerente {
         todos.retain(|nome, _| !lista_desligados.contains(nome.as_str()));
 
         let caminho_confianca = self.opcoes.casa.join("mods-chaves.txt");
-        let caminho_vistos = self.opcoes.casa.join("mods-vistos.json");
         let caminho_aprovacoes = self.opcoes.casa.join(aprovacao::ARQUIVO_APROVACOES);
         let confianca = Confianca::de_arquivo(&caminho_confianca);
         let aprovacoes = Aprovacoes::do_arquivo(&caminho_aprovacoes);
@@ -350,7 +362,8 @@ impl Gerente {
                 continue;
             }
 
-            let mut vistos = Vistos::do_arquivo(&caminho_vistos);
+            let mut vistos =
+                Vistos::do_arquivo(&arquivo_de_vistos(&self.opcoes.casa, pasta, *escopo));
             if let Err(e) =
                 aprovacao::conferir_tudo(pasta, &pacote, &confianca, &mut vistos, &aprovacoes)
             {

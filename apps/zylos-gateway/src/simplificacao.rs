@@ -66,6 +66,10 @@ pub fn limpar_citacao(texto: &str) -> String {
         .collect()
 }
 
+/// Regra dos roteiros que delegam: o modelo tentava todos os agentes de fora em sequência.
+pub const SEM_AGENTES_DE_FORA: &str = "Não use codigo.delegar_claude, codigo.delegar_codex nem \
+     codigo.delegar_acp (agentes de fora) a não ser que a pessoa peça um pelo nome.\n";
+
 /// O roteiro que o bot recebe no lugar do comando.
 pub fn roteiro(p: &Pedido) -> String {
     let alvo = if p.alvo.is_empty() {
@@ -103,6 +107,7 @@ pub fn roteiro(p: &Pedido) -> String {
         "Simplificação: chame agente.delegar com perfil \"{perfil}\" e a tarefa \
          \"Simplifique <alvo>; {modo}\".\n"
     ));
+    s.push_str(SEM_AGENTES_DE_FORA);
     if p.profundo {
         s.push_str(
             "Modo profundo: delegue um simplificador por arquivo mudado (pode delegar vários de \
@@ -174,6 +179,7 @@ mod tests {
                 && sugerir.contains("propositor-simplificacao")
                 && !sugerir.contains("simplificador-codigo")
         );
+        assert!(sugerir.contains(SEM_AGENTES_DE_FORA));
         let padrao = roteiro(&ler("/simplificar").unwrap());
         assert!(
             padrao.contains("simplificador-codigo")

@@ -73,7 +73,10 @@ caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo 
 }
 ```
 
-O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai para arquivo.
+O token do GitHub vem de `ZYLOS_PRS_GITHUB_TOKEN` e nunca vai para arquivo. O gateway lê essa
+variável uma vez, ao subir, e a apaga do ambiente: só a fila, a trilha D e a porta do GitHub usam
+o acesso, e as ferramentas dos agentes não o veem. Sem ela, vale `ZYLOS_GITHUB_TOKEN` (ou
+`GITHUB_TOKEN`), que também é o das ferramentas `github.*` dos agentes.
 
 ## Comandos
 

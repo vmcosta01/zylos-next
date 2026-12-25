@@ -158,7 +158,7 @@ impl AgenteExterno for Codex {
     }
 
     async fn disponivel(&self) -> Disponibilidade {
-        match versao(&self.programa).await {
+        match versao(&self.programa, &["--version"]).await {
             Ok(v) => {
                 // `~/.codex/auth.json` existe depois do `codex login` (não é lido).
                 let arquivo = self

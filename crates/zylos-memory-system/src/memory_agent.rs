@@ -188,6 +188,9 @@ impl MemoryAgent {
                 }
             }
         }
+        if let Err(e) = self.graph.limpar_lapides(Utc::now()).await {
+            warn!(error = %e, "Falha ao limpar lápides vencidas");
+        }
         let _ = self.event_tx.send(AgentEvent::ReconciliationComplete);
 
         Ok(ConsolidationReport {
@@ -318,8 +321,9 @@ impl MemoryAgent {
             let relevance = (-lambda * age_days).exp();
 
             if relevance < threshold {
-                match self.graph.remove_node(node.id).await {
-                    Ok(()) => removed += 1,
+                match self.graph.enterrar(node.id, "sem uso há muito tempo").await {
+                    Ok(true) => removed += 1,
+                    Ok(false) => {}
                     Err(e) => {
                         warn!(node_id = %node.id, error = %e, "Failed to remove decayed node");
                     }
@@ -367,8 +371,9 @@ impl MemoryAgent {
 
             // Remove all but the first (oldest) entry
             for duplicate in group.iter().skip(1) {
-                match self.graph.remove_node(duplicate.id).await {
-                    Ok(()) => merged += 1,
+                match self.graph.enterrar(duplicate.id, "repetida").await {
+                    Ok(true) => merged += 1,
+                    Ok(false) => {}
                     Err(e) => {
                         warn!(
                             node_id = %duplicate.id,

@@ -50,6 +50,31 @@ pub fn ler_segredo_janela() {
     let _ = SEGREDO_JANELA.set(segredo);
 }
 
+/// O acesso ao GitHub só da fila de PRs, da trilha D e da porta do GitHub (`None` = não há).
+static ACESSO_PROPRIO: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Defeito 107: lê `ZYLOS_PRS_GITHUB_TOKEN` uma vez e apaga a variável do ambiente, para as
+/// ferramentas dos agentes e os processos filhos não a verem. O `main` chama junto com
+/// [`ler_segredo_janela`].
+pub fn ler_acesso_ao_github() {
+    let t = arquivo::acesso_proprio(&|k| std::env::var(k).ok());
+    std::env::remove_var(arquivo::VAR_ACESSO_PROPRIO);
+    let _ = ACESSO_PROPRIO.set(t);
+}
+
+pub(crate) fn acesso_proprio() -> Option<&'static str> {
+    ACESSO_PROPRIO.get().and_then(|s| s.as_deref())
+}
+
+/// O acesso de quem abre e mescla PR em nome do zylos: o próprio ou, sem ele, o comum.
+pub(crate) fn token_github() -> Option<String> {
+    acesso_proprio()
+        .map(str::to_string)
+        .or_else(|| arquivo::token(&|k| std::env::var(k).ok()))
+}
+
+const FALTA_TOKEN: &str = "defina ZYLOS_PRS_GITHUB_TOKEN com um token do GitHub";
+
 fn segredo_janela() -> Option<&'static str> {
     SEGREDO_JANELA.get().and_then(|s| s.as_deref())
 }
@@ -63,13 +88,8 @@ pub fn forja_e_git() -> Option<Result<(zylos_prs::forja::Github, zylos_prs::git:
         Ok(c) => c,
         Err(e) => return Some(Err(e)),
     };
-    let token = match arquivo::token(&|k| std::env::var(k).ok()) {
-        Some(t) => t,
-        None => {
-            return Some(Err(
-                "defina ZYLOS_GITHUB_TOKEN com um token do GitHub".to_string()
-            ))
-        }
+    let Some(token) = token_github() else {
+        return Some(Err(FALTA_TOKEN.to_string()));
     };
     Some(arquivo::montar(&cfg, &g.pasta, &token))
 }
@@ -130,8 +150,7 @@ pub fn ligar_laco(g: Arc<PrsGateway>) {
 async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
     let mut cfg = arquivo::ler(&g.pasta)?;
     cfg.fila.simular |= simular;
-    let token = arquivo::token(&|k| std::env::var(k).ok())
-        .ok_or("defina ZYLOS_GITHUB_TOKEN com um token do GitHub")?;
+    let token = token_github().ok_or(FALTA_TOKEN)?;
     let (forja, mut repo) = arquivo::montar(&cfg, &g.pasta, &token)?;
     let caminho = g.estado_arq();
     let mut estado = Estado::ler(&caminho).map_err(|e| format!("estado.json: {e}"))?;
@@ -231,8 +250,8 @@ pub async fn sim_por_botao(numero: u64, sha_prefixo: &str, canal: &str) -> Strin
         Ok(c) => c,
         Err(e) => return e,
     };
-    let Some(token) = arquivo::token(&|k| std::env::var(k).ok()) else {
-        return "Falta o token do GitHub (ZYLOS_GITHUB_TOKEN).".into();
+    let Some(token) = token_github() else {
+        return "Falta o token do GitHub (ZYLOS_PRS_GITHUB_TOKEN).".into();
     };
     let forja = match arquivo::montar(&cfg, &g.pasta, &token) {
         Ok((f, _)) => f,
