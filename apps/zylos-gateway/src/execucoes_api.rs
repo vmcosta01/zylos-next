@@ -4100,6 +4100,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
                 // A queda anula as aprovações antigas (76.1).
                 zylos_agente::retomada_fixa::descartar_aprovacoes(&mut e);
+                m.agente.refazer_previas(&mut e);
                 if let (Some(p), EstadoExecucao::AguardandoAprovacao | EstadoExecucao::Travada) =
                     (st.seguranca.caixa.clone(), e.estado)
                 {
@@ -4891,6 +4892,18 @@ fn publica(e: &Execucao) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("sistema");
         o.remove("ultima_assinatura");
+        // F39.105: as prévias só existem na memória; saem daqui, sem os valores de senha.
+        if !e.previas.is_empty() {
+            let previas: serde_json::Map<String, Value> = e
+                .previas
+                .iter()
+                .map(|(id, diff)| {
+                    let diff = zylos_agente::valores_secretos::trocar(diff, &e.valores_secretos);
+                    (id.clone(), Value::String(diff))
+                })
+                .collect();
+            o.insert("previas".into(), Value::Object(previas));
+        }
         // F37.7: quanto da entrada veio do cache de prompt.
         if let (Some(t), Some(g)) = (e.gasto.taxa_cache(), o.get_mut("gasto")) {
             g["taxa_cache"] = json!(t);

@@ -143,7 +143,10 @@ pub fn curar(banco: &Path, carimbo: &str) -> Result<Cura, ErroSaude> {
     // O -wal/-shm antigos saem do lugar ANTES da troca (senão o SQLite reaplica o lixo na
     // cópia) e ficam junto do backup, sem apagar nada.
     let backup = guardar_original(banco, carimbo)?;
-    fs::rename(&copia, banco)?;
+    if let Err(e) = fs::rename(&copia, banco) {
+        devolver_original(banco, &backup);
+        return Err(e.into());
+    }
 
     Ok(Cura::Copiado { backup })
 }
@@ -263,6 +266,17 @@ fn recriar(banco: &Path, carimbo: &str) -> Result<Cura, ErroSaude> {
     Ok(Cura::Recriar { backup })
 }
 
+/// Renomeia de volta o banco e os `-wal`/`-shm` guardados por `guardar_original`.
+fn devolver_original(banco: &Path, backup: &Path) {
+    let _ = fs::rename(backup, banco);
+    for sufixo in ["-wal", "-shm"] {
+        let guardado = PathBuf::from(format!("{}{sufixo}", backup.display()));
+        if guardado.exists() {
+            let _ = fs::rename(&guardado, format!("{}{sufixo}", banco.display()));
+        }
+    }
+}
+
 /// Renomeia o banco para `<banco>.<carimbo>.bak` e o `-wal`/`-shm` para `<backup>-wal`/
 /// `<backup>-shm` (o nome que o SQLite procura ao abrir o backup). Devolve o backup.
 fn guardar_original(banco: &Path, carimbo: &str) -> Result<PathBuf, ErroSaude> {
@@ -271,7 +285,10 @@ fn guardar_original(banco: &Path, carimbo: &str) -> Result<PathBuf, ErroSaude> {
     for sufixo in ["-wal", "-shm"] {
         let antigo = PathBuf::from(format!("{}{sufixo}", banco.display()));
         if antigo.exists() {
-            fs::rename(&antigo, format!("{}{sufixo}", backup.display()))?;
+            if let Err(e) = fs::rename(&antigo, format!("{}{sufixo}", backup.display())) {
+                devolver_original(banco, &backup);
+                return Err(e.into());
+            }
         }
     }
     Ok(backup)

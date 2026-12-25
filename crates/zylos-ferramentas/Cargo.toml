@@ -8,6 +8,7 @@ description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de 
 
 [dependencies]
 zylos-celular-canal = { path = "../zylos-celular-canal" }
+zylos-posse = { workspace = true }
 serde_urlencoded = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
 zylos-skills = { workspace = true }

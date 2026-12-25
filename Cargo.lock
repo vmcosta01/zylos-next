@@ -19317,6 +19317,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
+ "zylos-posse",
  "zylos-provado",
  "zylos-repo-armadilha",
  "zylos-risco-comando",
@@ -19678,6 +19679,7 @@ dependencies = [
  "zylos-minutas",
  "zylos-mods",
  "zylos-pensar",
+ "zylos-posse",
  "zylos-processos",
  "zylos-prs",
  "zylos-rag",
@@ -20102,6 +20104,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-planilha",
+ "zylos-posse",
  "zylos-processos",
  "zylos-prs",
  "zylos-rag",
@@ -20247,6 +20250,7 @@ dependencies = [
  "zylos-personalities",
  "zylos-planilha",
  "zylos-ponte",
+ "zylos-posse",
  "zylos-processos",
  "zylos-prs",
  "zylos-rag",
@@ -20290,6 +20294,7 @@ dependencies = [
  "tokio-util",
  "uuid",
  "zylos-agente",
+ "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
  "zylos-rag",
@@ -20687,6 +20692,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-posse"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-processos"
 version = "1.0.0"
 dependencies = [
@@ -20723,6 +20739,7 @@ dependencies = [
  "zylos-documentos",
  "zylos-egress",
  "zylos-panel",
+ "zylos-posse",
  "zylos-provado",
  "zylos-relogio",
  "zylos-repo-armadilha",

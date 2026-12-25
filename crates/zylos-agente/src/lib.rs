@@ -55,6 +55,7 @@ pub mod coorte;
 pub mod cuidadoso;
 pub mod decisao_forma;
 pub mod decisor_ponte;
+pub mod degradacao;
 pub mod diario_recusas;
 pub mod dobras;
 pub mod duravel;
@@ -107,6 +108,7 @@ pub mod minificar;
 pub mod modelo_economico;
 pub mod modo_direto;
 pub mod modos;
+pub mod nao_duravel;
 pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
@@ -3345,10 +3347,12 @@ impl Agente {
             self.compactar_pedido(e, cancelar).await;
             self.compactar_ocioso(e, cancelar).await;
             self.compactar_se_preciso(e, cancelar).await;
-            self.compactar_observacoes(e);
+            degradacao::proteger_execucao("compactar_observacoes", e, |e| {
+                self.compactar_observacoes(e)
+            });
             // F44.6: pedido novo depois da compactação traz de volta os trechos arquivados que
             // casam com ele (desligado por padrão até o 57.7 no PC).
-            if lembranca::renovar(e) {
+            if degradacao::proteger_execucao("lembranca", e, lembranca::renovar) == Some(true) {
                 let i = e.novo_passo(TipoPasso::Coordenacao, json!({"lembranca": true}));
                 e.fechar_passo(i);
             }
@@ -3362,8 +3366,10 @@ impl Agente {
                 .await;
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
-            dobras::encurtar_reversivel(e);
-            economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos);
+            degradacao::proteger_execucao("dobras", e, dobras::encurtar_reversivel);
+            degradacao::proteger_execucao("economia", e, |e| {
+                economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos)
+            });
             // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
             if !e.ferramentas_podadas.is_empty() {
                 let chamadas: Vec<String> = e
@@ -3455,7 +3461,12 @@ impl Agente {
                     .is_some_and(|p| p.join("especificacoes").is_dir());
             let sistema = sistema_do_modo(e, usa_especificacoes);
             let minificado = (nivel_min != minificar::Nivel::Desligado)
-                .then(|| minificar::minificar_mensagens(&sistema, &historico, nivel_min));
+                .then(|| {
+                    degradacao::proteger("minificar", || {
+                        minificar::minificar_mensagens(&sistema, &historico, nivel_min)
+                    })
+                })
+                .flatten();
             let relatorio_min = minificado.as_ref().map(|(_, _, r)| *r);
             let (sis_uso, msgs_uso): (&str, &[Mensagem]) = match &minificado {
                 Some((s, m, _)) => (s, m),
@@ -4437,7 +4448,7 @@ impl Agente {
                 pedem
             };
             if !pedem.is_empty() {
-                e.previas = self.previas(e, &resposta.chamadas);
+                e.previas = nao_duravel::NaoDuravel::novo(self.previas(e, &resposta.chamadas));
                 e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
                 valores_secretos::no_pedido(e);
                 e.motivos_aprovacao = motivos;
@@ -4490,6 +4501,14 @@ impl Agente {
     fn ha_o_que_testar(&self, e: &Execucao) -> bool {
         self.pasta_da(e)
             .is_none_or(|p| pre_parada::ha_o_que_testar(&p, &e.pre_parada))
+    }
+
+    /// F39.105: as prévias não vão para o disco. Quem religa uma execução parada em aprovação
+    /// chama isto para mostrar o diff com os arquivos de agora.
+    pub fn refazer_previas(&self, e: &mut Execucao) {
+        if e.estado == EstadoExecucao::AguardandoAprovacao {
+            e.previas = nao_duravel::NaoDuravel::novo(self.previas(e, &e.pendentes));
+        }
     }
 
     /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l).
@@ -6715,15 +6734,19 @@ impl Agente {
         // F71.5: busca pendurada não segura a execução.
         let busca = self.ferramentas.chamar(BUSCAR, args, &ctx);
         let Ok(r) = tokio::time::timeout(recuperacao::PRAZO, busca).await else {
+            degradacao::caiu("memoria", "não respondeu no prazo");
             tracing::warn!("a memória não respondeu no prazo; segui sem ela");
             return Vec::new();
         };
         match barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref()) {
-            Ok(s) => s
-                .dados
-                .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
-                .unwrap_or_default(),
+            Ok(s) => {
+                degradacao::voltou("memoria");
+                s.dados
+                    .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
+                    .unwrap_or_default()
+            }
             Err(err) => {
+                degradacao::caiu("memoria", "a busca falhou");
                 tracing::warn!(erro = %err, "não buscou na memória");
                 Vec::new()
             }
