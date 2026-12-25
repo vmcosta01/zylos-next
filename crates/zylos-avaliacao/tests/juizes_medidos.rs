@@ -186,7 +186,10 @@ fn juiz_da_rubrica_tem_matriz_registrada() {
 
     let medida: MedidaRubrica =
         serde_json::from_str(&ler("rubrica.medida.json")).expect("medida legível");
-    let pedido = format!("{SISTEMA_JUIZ}\n{}", pedido_ao_juiz("P", "C", "R", &["passo".into()]));
+    let pedido = format!(
+        "{SISTEMA_JUIZ}\n{}",
+        pedido_ao_juiz("P", "C", "R", &["passo".into()])
+    );
     assert_eq!(
         matriz::hash_texto(&pedido),
         medida.hash_pedido,

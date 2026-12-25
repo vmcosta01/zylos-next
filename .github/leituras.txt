@@ -57,10 +57,8 @@ ambiente apps/zylos-desktop/src-tauri/src/atualizacao.rs
 ambiente apps/zylos-desktop/src-tauri/src/bin/gateway-falso.rs
 ambiente apps/zylos-desktop/src-tauri/src/comandos.rs
 pasta apps/zylos-desktop/src-tauri/src/comandos.rs
-pasta apps/zylos-desktop/src-tauri/src/computador/mod.rs
 ambiente apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs
 ambiente apps/zylos-desktop/src-tauri/src/config.rs
-pasta apps/zylos-desktop/src-tauri/src/config.rs
 ambiente apps/zylos-desktop/src-tauri/src/depuracao.rs
 ambiente apps/zylos-desktop/src-tauri/src/gateway.rs
 ambiente apps/zylos-desktop/src-tauri/src/lib.rs
@@ -213,6 +211,8 @@ ambiente crates/zylos-mods/src/gerente.rs
 pasta crates/zylos-pensar/src/chaves.rs
 ambiente crates/zylos-pensar/src/conversa.rs
 ambiente crates/zylos-pensar/src/corpo.rs
+ambiente crates/zylos-processos/src/console.rs
+ambiente crates/zylos-processos/src/saida.rs
 ambiente crates/zylos-prs/src/git.rs
 pasta crates/zylos-prs/src/git.rs
 ambiente crates/zylos-prs/src/vazamento.rs

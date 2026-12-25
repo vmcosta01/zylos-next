@@ -115,10 +115,11 @@ jobs:
   miri:
     # F58.12: Miri (interpretador que acha comportamento indefinido) nos testes do RAG. Runner do
     # GitHub, sem chave. Fica fora: dois testes que abrem servidor (o Miri não tem socket), um que
-    # chama o OpenSSL (função em C) e o da conversão de pesos u8→i8, que roda a multiplicação de
-    # matrizes do tract-linalg 0.23.11: ali o Miri acha escrita por ponteiro tirado de referência
+    # chama o OpenSSL (função em C), os do corte de código (tree-sitter, também em C) e o da
+    # conversão de pesos u8→i8, que roda a multiplicação de matrizes do tract-linalg 0.23.11: ali
+    # o Miri acha escrita por ponteiro tirado de referência
     # compartilhada (`scratch.rs`, `as_ptr()` usado como `*mut`), defeito da biblioteca, não do
-    # zylos. O índice em si (`indice.rs`, feature `local`) é SQLite em C, que o Miri não executa.
+    # zylos. O índice (`indice.rs`) também fica fora: é SQLite em C, que o Miri não executa.
     name: Miri no RAG
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -136,6 +137,7 @@ jobs:
           cargo +nightly miri test -p zylos-rag --lib --
           --skip arquivo_trocado_nao_entra --skip baixa_e_confere_o_hash
           --skip sem_modelo_e_sem_download_explica --skip pesos_u8_viram_i8_sem_mudar_o_produto
+          --skip codigo::tests --skip indice::tests
 
   anneal:
     # F58.14: prova formal de crates/zylos-provado com o google/anneal (alfa). Runner do GitHub
@@ -344,8 +346,8 @@ jobs:
         # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
         # espaço e não entende caminho entre aspas.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    # 120: o exemplo 23 (F39.45) soma até 20 min aos outros.
-    timeout-minutes: 120
+    # 180: em 25/12 foram 40 min de compilação e 60 de exemplos, com sete deles cortados cedo.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -520,6 +522,17 @@ jobs:
             [ "$e" = 14_coordenador_de_projeto ] && limite=600
             # O 23 roda 4 tarefas nos dois braços, 2 vezes (16 execuções), e alimenta a F39.45.
             [ "$e" = 23_harness_minimo ] && limite=1200
+            # Os bancos de casos e as comparações não cabem em 3 min com modelo real (em 25/12 os
+            # sete foram cortados no meio e contaram como falha). Bancos: tempo para todos os
+            # casos. Comparações: uma amostra pequena; a rodada cheia é feita à mão.
+            case "$e" in
+              12_juiz_de_objetivo|13_revisor_de_aprovacoes) limite=900 ;;
+              15_ablacoes) limite=900; export ZYLOS_ABLACAO_REPETICOES=1 ;;
+              16_ablacoes_dificeis) limite=1200; export ZYLOS_ABLACAO_REPETICOES=1 ZYLOS_ABLACAO_SEM=juiz_risco ZYLOS_ABLACAO_CATEGORIAS=sen ;;
+              18_economia_contexto) limite=600; export ZYLOS_ECONOMIA_REPETICOES=1 ;;
+              19_dobras_turnos) limite=600; export ZYLOS_DOBRAS_TAREFAS=4 ;;
+              21_compactacao_dura) limite=900; export ZYLOS_COMPACTACAO_TAREFAS=3 ;;
+            esac
             # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
             # cair de novo no erro das rlib (aconteceu no run 46554690461).
             if timeout "$limite" "$CARGO_TARGET_DIR/debug/examples/$e" 2>&1 | tee -a noturno.log; then

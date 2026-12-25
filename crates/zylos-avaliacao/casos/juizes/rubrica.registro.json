@@ -1,6 +1,6 @@
 {
   "juiz": "rubrica",
-  "hash_casos": "f088f6318505d3b3c1952b90d6acee1f8b5a72e06185618aa5da65f140394a26",
+  "hash_casos": "f7c1936cc3e43564e5c1b01ee9c530b42c380e935b393414b265d7134532f642",
   "limiar_em_vigor": "",
   "matriz": {
     "contagem": {
@@ -8,8 +8,7 @@
         "falha": 120
       },
       "passa": {
-        "falha": 1,
-        "passa": 122
+        "passa": 123
       }
     }
   },
