@@ -234,9 +234,10 @@ impl Pasta {
             if tamanho > TETO_LEITURA && !entregues.is_empty() {
                 break;
             }
-            let texto = match texto.trim() {
-                "" => "(sem texto: imagem ou digitalização)",
-                _ => texto,
+            let texto = if texto.trim().is_empty() {
+                "(sem texto: imagem ou digitalização)"
+            } else {
+                texto
             };
             s.push_str(&format!("\n=== página {n} ===\n{texto}\n"));
             entregues.push(n);
@@ -271,12 +272,12 @@ impl Pasta {
         }
         self.gravar(&t)?;
         let arquivos = self.gerar(&t, &paginas)?;
+        let pendentes = t.pendentes();
         let mut s = format!(
-            "{} resposta(s) gravada(s), {} a conferir.\n{arquivos}\n",
-            total - recusas.len(),
-            t.pendentes()
+            "{} resposta(s) gravada(s), {pendentes} a conferir.\n{arquivos}\n",
+            total - recusas.len()
         );
-        if t.pendentes() == 0 {
+        if pendentes == 0 {
             s.push_str(
                 "Tabela completa: mostre a página à pessoa (num projeto, com \
                  projeto.publicar_artefato e de_arquivo).\n",
