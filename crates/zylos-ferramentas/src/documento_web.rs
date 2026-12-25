@@ -286,12 +286,14 @@ fn conferir_blocos(corpo: &[u8], expandido: &mut u64) -> Result<(), String> {
             continue;
         }
         let dados = &corpo[pos..];
-        let pula = dados
+        // Espaços e uma quebra de linha só, como a biblioteca: um byte a mais desalinha a medida.
+        let espacos = dados.iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        let dados = &dados[espacos.count()..];
+        let quebras: [&[u8]; 3] = [b"\r\n", b"\n", b"\r"];
+        let dados = quebras
             .iter()
-            .take(2)
-            .take_while(|b| matches!(b, b'\r' | b'\n'))
-            .count();
-        let dados = &dados[pula..];
+            .find_map(|q| dados.strip_prefix(*q))
+            .unwrap_or(dados);
         let dicionario = nomes_claros(dicionario_antes(corpo, palavra));
         if cifrado && achar(&dicionario, b"/ObjStm").is_some() {
             // Cifrado, não se deixa medir, e a biblioteca o abre junto com o arquivo.
@@ -589,8 +591,10 @@ pub(crate) mod testes {
         let simples = zeros();
         let dupla = comprimir(|w| w.write_all(&simples).unwrap());
         let ascii = vec![b'z'; 300 * 1024];
+        let mut com_espacos = b"%PDF-1.5\n1 0 obj\n<</Filter /FlateDecode>>\nstream \t\n".to_vec();
+        com_espacos.extend_from_slice(&simples);
         let mut sem_cabecalho = simples.clone();
-        sem_cabecalho[..2].copy_from_slice(b"xx");
+        sem_cabecalho[..2].copy_from_slice(b"\nx");
         let funda = (0..4).fold(simples.clone(), |b, _| {
             comprimir(|w| w.write_all(&b).unwrap())
         });
@@ -600,6 +604,7 @@ pub(crate) mod testes {
             com_bloco("/Filter [/FlateDecode /FlateDecode]", &dupla),
             com_bloco("/Filter [/ASCII85Decode /FlateDecode]", &ascii),
             com_bloco("/Filter /FlateDecode", &sem_cabecalho),
+            com_espacos,
             com_bloco(&format!("/Filter [{}]", "/FlateDecode ".repeat(5)), &funda),
             com_bloco(
                 "/Type /Obj#53tm /Subtype /Image /Width 1 /Filter /FlateDecode",
