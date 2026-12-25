@@ -251,4 +251,42 @@ mod testes {
         assert!(!precisa_js(spa, 80));
         assert!(!precisa_js("<html><body><p>curta</p></body></html>", 1));
     }
+
+    /// Muito site só busca os dados depois do `load`.
+    #[cfg(feature = "navegador")]
+    #[tokio::test]
+    async fn espera_os_dados_que_chegam_depois() {
+        let Some(chrome) = std::env::var("ZYLOS_CHROME").ok().or_else(|| {
+            Some(
+                zylos_browser::cdp::achar_executavel()?
+                    .display()
+                    .to_string(),
+            )
+        }) else {
+            eprintln!("sem Chrome: teste pulado");
+            return;
+        };
+        const PAGINA: &str = "<html><body><div id=root></div><script>\
+            setTimeout(() => fetch('/dados').then(r => r.text()).then(t => \
+            setTimeout(() => { root.innerHTML = '<p>' + t + '</p>' }, 700)), 900)</script>";
+        let app = axum::Router::new()
+            .route(
+                "/",
+                axum::routing::get(|| async { axum::response::Html(PAGINA) }),
+            )
+            .route(
+                "/dados",
+                axum::routing::get(|| async { "chegou depois ".repeat(40) }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = format!("http://{}/", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let op = OpcoesWeb {
+            permitir_privados: true,
+            ..Default::default()
+        };
+        let r = do_ambiente(&|n| (n == "ZYLOS_CHROME").then(|| chrome.clone()), &op).unwrap();
+        let html = r.renderizar(&end).await.unwrap();
+        assert!(html.contains("chegou depois"), "{html}");
+    }
 }

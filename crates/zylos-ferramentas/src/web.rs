@@ -363,8 +363,18 @@ async fn enviar(
             .send()
             .await;
         let Some((uso, p)) = furtivo.zip(proxy) else {
-            return r
-                .map_err(|e| ErroFerramenta::passageiro(format!("falha ao baixar {url}: {e}")));
+            return r.map_err(|e| {
+                // Conectou e o site fechou sem responder: há os que fazem isso com robô.
+                let dica = if e.is_request() && !e.is_connect() && !e.is_timeout() {
+                    furtivo::dica(url)
+                } else {
+                    String::new()
+                };
+                ErroFerramenta::passageiro(format!(
+                    "falha ao baixar {url}: {}{dica}",
+                    e.without_url()
+                ))
+            });
         };
         let defeito = match &r {
             Ok(r) => r.status() == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED,
@@ -597,8 +607,15 @@ impl Ferramenta for Ler {
             return Err(falhou(format!("{ERRO_DESAFIO}{}", furtivo::dica(&p.url))));
         }
         if p.status >= 400 && !desafio {
+            let desligado =
+                Uso::para(self.op.casa_furtivo.as_deref(), &p.url).is_ok_and(|uso| uso.is_none());
+            let dica = if p.status == 403 && desligado {
+                furtivo::dica(&p.url)
+            } else {
+                String::new()
+            };
             return Err(ErroFerramenta::Falhou {
-                mensagem: format!("a página respondeu HTTP {}", p.status),
+                mensagem: format!("a página respondeu HTTP {}{dica}", p.status),
                 repetivel: p.status == 429 || p.status >= 500,
             });
         }

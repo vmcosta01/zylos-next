@@ -142,6 +142,15 @@ fn ler_pdf(corpo: &[u8], primeira: usize, prazo: Instant) -> Result<Lido, String
             }
         }
     }
+    // As imagens não foram medidas: sem conteúdo, ninguém as expande por engano, nem quando
+    // uma página diz que a "imagem" é o texto dela.
+    for objeto in doc.objects.values_mut() {
+        if let Object::Stream(s) = objeto {
+            if eh_imagem(&s.dict) {
+                s.set_content(Vec::new());
+            }
+        }
+    }
     let total = sem_panico(|| Ok::<_, String>(doc.get_pages().len()))?;
     if total == 0 {
         return Err("PDF sem páginas".into());
@@ -269,22 +278,49 @@ fn conferir_blocos(corpo: &[u8], expandido: &mut u64) -> Result<(), String> {
             .count();
         // O tamanho declarado pode mentir, e a biblioteca pode acreditar nele: mede até onde
         // o próprio bloco comprimido acaba, não até o `endstream`.
-        medir(&dados[pula..], filtro_incomum(corpo, palavra), expandido)?;
+        let dicionario = dicionario_antes(corpo, palavra);
+        if !parece_imagem(dicionario) {
+            medir(&dados[pula..], filtro_incomum(dicionario), expandido)?;
+        }
     }
     Ok(())
 }
 
-/// O dicionário logo antes do bloco pede um filtro que não sei medir? Imagem não conta: a
-/// extração de texto não a abre.
-fn filtro_incomum(corpo: &[u8], palavra: usize) -> bool {
+/// O dicionário logo antes do bloco, até 600 bytes.
+fn dicionario_antes(corpo: &[u8], palavra: usize) -> &[u8] {
     let antes = &corpo[palavra.saturating_sub(600)..palavra];
-    let dicionario = match antes.windows(4).rposition(|j| j == b" obj") {
+    match antes.windows(4).rposition(|j| j == b" obj") {
         Some(i) => &antes[i..],
         None => antes,
-    };
+    }
+}
+
+/// Imagem não conta: uma figura grande e lisa cabe em pouco e vira muito, e a leitura de texto
+/// não a abre. O que a biblioteca expande ao abrir (`ObjStm`, `XRef`) conta sempre, também
+/// com o nome disfarçado por `#`.
+fn parece_imagem(dicionario: &[u8]) -> bool {
     let tem = |nome: &[u8]| achar(dicionario, nome).is_some();
+    tem(b" obj")
+        && tem(b"/Image")
+        && tem(b"/Width")
+        && !tem(b"/ObjStm")
+        && !tem(b"/XRef")
+        && !tem(b"#")
+}
+
+fn eh_imagem(d: &pdf_extract::Dictionary) -> bool {
+    d.get(b"Subtype")
+        .and_then(Object::as_name)
+        .is_ok_and(|n| n == b"Image")
+        || d.has(b"Width")
+}
+
+/// Um filtro que não sei medir?
+fn filtro_incomum(dicionario: &[u8]) -> bool {
     let filtros: [&[u8]; 5] = [b"/ASCII85", b"/A85", b"/ASCIIHex", b"/AHx", b"/LZW"];
-    !tem(b"/Image") && filtros.into_iter().any(tem)
+    filtros
+        .into_iter()
+        .any(|nome| achar(dicionario, nome).is_some())
 }
 
 /// Soma em `expandido` quanto o bloco vira, até três camadas de Flate, sem guardar nada.
@@ -451,6 +487,31 @@ pub(crate) mod testes {
                 .await
                 .is_err()
         );
+    }
+
+    /// Figura lisa de um artigo real: pequena no arquivo, enorme aberta.
+    #[tokio::test]
+    async fn imagem_grande_nao_e_bomba_nem_e_aberta() {
+        let mut doc = Document::load_mem(&pdf(&["Artigo com figura"], "")).unwrap();
+        doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Image", "Width" => 20000, "Height" => 11000,
+                "Filter" => "FlateDecode",
+            },
+            zeros(),
+        ));
+        let mut p = Vec::new();
+        doc.save_to(&mut p).unwrap();
+        let l = ler(p, Formato::Pdf, 1).await.unwrap();
+        assert!(l.texto.contains("Artigo com figura"), "{}", l.texto);
+
+        // Disfarçada de imagem, mas aberta junto com o arquivo.
+        let p = com_bloco(
+            "/Type /ObjStm /Subtype /Image /Width 1 /Filter /FlateDecode",
+            &zeros(),
+        );
+        let e = ler(p, Formato::Pdf, 1).await.unwrap_err();
+        assert!(e.contains("grande demais"), "{e}");
     }
 
     #[tokio::test]

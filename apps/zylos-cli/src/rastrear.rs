@@ -114,10 +114,9 @@ pub async fn crawl(json: bool, a: ArgsCrawl) -> anyhow::Result<()> {
             }
         }
     });
-    let e = r
-        .rodar(&id, cancelar, Some(tx))
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let e = r.rodar(&id, cancelar, Some(tx)).await;
+    zylos_ferramentas::navegador::encerrar_todos().await;
+    let e = e.map_err(anyhow::Error::msg)?;
     let _ = impressora.await;
     std::fs::create_dir_all(&a.saida)?;
     let mut indice = format!("# Rastreio de {}\n\n", e.pedido.url);

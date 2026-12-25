@@ -86,7 +86,7 @@ Os rastreamentos ficam em `ZYLOS_RASTREIOS_DIR` (padrão `~/.zylos/rastreios`). 
 
 1. Baixa por HTTP.
 2. PDF ou DOCX (pelo conteúdo, não pelo nome): extrai o texto. PDF longo vem em partes de 100 páginas; `pagina_inicial` continua de onde parou. PDF digitalizado, protegido ou estragado gera aviso ou erro, nunca um texto vazio calado. Limites: 25 MB por arquivo, 40 s por leitura e proteção contra arquivo que se expande demais.
-3. Página que depende de JavaScript: abre no navegador do zylos, sem o perfil da pessoa.
+3. Página que depende de JavaScript: abre no navegador do zylos, sem o perfil da pessoa, e espera até 10 s o texto parar de chegar.
 
 A resposta diz o caminho em `caminho`: `http`, `navegador` ou `navegador furtivo`.
 
@@ -118,6 +118,7 @@ Na tela **Rastreamentos**, o bloco "Sites que bloqueiam robôs" faz o mesmo (`GE
 | Sinal | O que fazer |
 |---|---|
 | "página de desafio anti-robô" | O site barra robôs. Se a página é pública e há motivo, ligue o modo furtivo para o domínio. |
+| "a página respondeu HTTP 403" ou "falha ao baixar", com a dica do modo furtivo | O site pode recusar leitor automático sem mostrar desafio (Planalto e STF fazem isso). Se há motivo, ligue o modo furtivo para o domínio. |
 | "o modo furtivo tentou 3 vezes" | O desafio não saiu sozinho. Abra a página no seu navegador; o zylos não resolve captcha. |
 | "sem navegador nesta instalação" ou Chrome não encontrado | Instale o Chrome ou aponte `ZYLOS_CHROME` para o executável. |
 | Aviso de PDF sem texto | É imagem digitalizada: baixe o arquivo e use a leitura com OCR do acervo. |

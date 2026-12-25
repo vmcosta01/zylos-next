@@ -61,6 +61,13 @@ pub fn todas() -> Vec<Arc<Sessoes>> {
     vivas
 }
 
+/// Fecha os navegadores abertos, para um programa que vai terminar.
+pub async fn encerrar_todos() {
+    for s in todas() {
+        s.fechar_navegador_se(|| true).await;
+    }
+}
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
@@ -152,7 +159,9 @@ impl Sessoes {
     pub(crate) async fn fechar_navegador_se(&self, ocioso: impl Fn() -> bool) {
         let mut nav = self.navegador.lock().await;
         if ocioso() {
-            *nav = None;
+            if let Some(n) = nav.take() {
+                n.encerrar().await;
+            }
         }
     }
 
@@ -297,6 +306,7 @@ impl Sessoes {
             aba.navegar(u.as_str()).await.map_err(falha)?;
             self.conferir_final(&aba).await?;
             fazer_acoes(&aba, &r.acoes).await?;
+            assentar(&aba).await;
             self.conferir_final(&aba).await?;
             aba.html().await.map_err(falha)
         }
@@ -415,6 +425,26 @@ fn cookies_simples(cs: &[Value]) -> Vec<CookieSimples> {
             })
         })
         .collect()
+}
+
+/// Espera a página parar de se montar: depois do `load`, muito site ainda busca os dados.
+/// Pronta = texto e pedidos de rede parados por 1 s (3 s se quase não há texto), até 10 s.
+async fn assentar(aba: &Aba) {
+    const OLHAR: &str = "[document.body ? document.body.innerText.length : 0, \
+                         performance.getEntriesByType('resource').length]";
+    let inicio = Instant::now();
+    let mut ultima = (Value::Null, Instant::now());
+    while inicio.elapsed() < Duration::from_secs(10) {
+        // Página que trocou de endereço no meio só não responde a este olhar.
+        let agora = aba.avaliar(OLHAR).await.unwrap_or_default();
+        let parada = if agora[0].as_u64() >= Some(300) { 1 } else { 3 };
+        if agora != ultima.0 {
+            ultima = (agora, Instant::now());
+        } else if ultima.1.elapsed() >= Duration::from_secs(parada) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 async fn esperar_seletor(aba: &Aba, sel: &str, limite: Duration) -> Result<bool, ErroFerramenta> {

@@ -289,6 +289,17 @@ impl Navegador {
         Ok(nav_parcial)
     }
 
+    /// Pede para o navegador fechar e espera um pouco. Só derrubar o processo, como faz o
+    /// `drop`, pode deixar filhos dele vivos no Windows.
+    pub async fn encerrar(mut self) {
+        let limite = Duration::from_secs(3);
+        let pedido = self.conexao.comando(None, "Browser.close", json!({}));
+        let _ = tokio::time::timeout(limite, pedido).await;
+        if let Some(p) = self.processo.as_mut() {
+            let _ = tokio::time::timeout(limite, p.wait()).await;
+        }
+    }
+
     /// Conecta num navegador já aberto com `--remote-debugging-port` (URL `ws://...`).
     pub async fn conectar(ws: &str, tempo_limite: Duration) -> Resultado<Navegador> {
         Ok(Navegador {

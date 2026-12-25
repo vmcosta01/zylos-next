@@ -90,5 +90,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         saida,
         serde_json::to_string_pretty(&json!({"resumo": resumo, "itens": itens}))?,
     )?;
+    zylos_ferramentas::navegador::encerrar_todos().await;
     Ok(())
 }

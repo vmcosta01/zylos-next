@@ -106,30 +106,25 @@ async fn tentar(
         .map_err(falha)?;
         aba.navegar(u.as_str()).await.map_err(falha)?;
         let inicio = Instant::now();
-        let mut esperou = false;
         loop {
             // O desafio pode levar a outra página: confere a URL a cada olhada.
             let atual = aba.url().await.map_err(falha)?;
             conferir(&atual, web).await?;
             let html = aba.html().await.map_err(falha)?;
             if !desafio_anti_robo(200, &html) {
-                if !esperou {
-                    return Ok(Some(html));
-                }
-                // A página de verdade acabou de entrar: dá tempo de ela se montar.
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                super::assentar(&aba).await;
                 conferir(&aba.url().await.map_err(falha)?, web).await?;
                 return aba.html().await.map(Some).map_err(falha);
             }
             if inicio.elapsed() >= espera {
                 return Ok(None);
             }
-            esperou = true;
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     }
     .await;
     let _ = aba.fechar().await;
+    nav.encerrar().await;
     lido
 }
 
