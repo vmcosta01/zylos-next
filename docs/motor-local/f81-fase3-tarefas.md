@@ -55,3 +55,10 @@ A bancada envia `cache_prompt: false` (crates/zylos-bancada/src/medicao.rs), ent
 primeira palavra com 16 mil tokens são só da primeira leitura. Falta medir a segunda pergunta da mesma
 conversa (prefixo em cache). Quatro cenários (ver f68-tarefas.md, "Ajustes aprovados em 24/12")
 entram na próxima janela de placa, junto com os testes do Betelgeuse.
+
+## Notas do estudo do MFlashKV (outra frente, 24/12; sugestão, Victor ainda não opinou)
+
+- 68.9: estado da conversa em três níveis (placa; RAM em 8 bits; SSD só para conversas pausadas), com um
+  espaço único na placa para todas as vagas, e índice só com a chave resumida de cada bloco de 4.
+- 68.5: simular espaço único contra vagas por camada antes de programar.
+- Licença: o kv-resident.cu do fork da Unsloth é AGPL; não copiar código dele.
