@@ -63,6 +63,7 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 | Sintoma | Causa provável | Conserto |
 | --- | --- | --- |
 | Tabela ou figura do PDF não vira trecho | Falta o `pdftohtml` (poppler), ou o documento foi importado antes da 34.7 | Instalar o poppler e importar o arquivo de novo |
+| "o pdftotext deste computador não serve" | Só há um leitor de PDF de outro programa no `PATH` | Instalar o poppler |
 | Figura sem o texto que há nela | Falta o `tesseract` | Instalar o tesseract com o português e importar de novo |
 | Modelo não vê a imagem | O modelo não tem visão | Legenda automática, quando ligada |
 | Sessão com muitas capturas fica cara | Imagens grandes no contexto | Redução do orçamento de imagem |
