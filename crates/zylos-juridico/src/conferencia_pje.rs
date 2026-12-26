@@ -461,7 +461,7 @@ fn conferir_sem_texto(p: &Protocolo, achados: &mut Vec<Achado>) {
 }
 
 /// Campos do modelo que ficaram por preencher: "[NOME DO CLIENTE]", "{{valor}}", "XXXX".
-/// "[...]" e "[sic]" são citação e não contam.
+/// `[...]` e `[sic]` são citação e não contam.
 fn campos_por_preencher(texto: &str) -> BTreeSet<String> {
     static R: OnceLock<Option<Regex>> = OnceLock::new();
     let re = R.get_or_init(|| {
