@@ -727,6 +727,26 @@ expirou, então compactar não perde nada) e a execução passa de 50% do limite
 40% antes de seguir (`motivo: "ocioso"`). `ZYLOS_COMPACTAR_OCIOSO_MIN` muda os minutos; `0`
 desliga.
 
+## Avaliar e corrigir respostas no chat (84.8)
+
+Embaixo de cada resposta do bot, numa conversa guardada, há 👍, 👎 e **Corrigir**. Corrigir abre
+um campo com a resposta para você escrever como ela deveria ser. Clicar de novo no 👍 ou no 👎
+desmarca, e "Ver correção" deixa mudar ou apagar o que foi escrito. Conversa temporária não tem os
+botões, porque nada dela é guardado.
+
+- **Onde fica:** no banco das conversas (`threads.db`), só nesta máquina. Junto vai uma cópia da
+  conversa até a pergunta, para a correção continuar valendo se a conversa for refeita. Apagar a
+  conversa apaga as correções dela.
+- **Deixar uma conversa fora:** o botão "Não usar para ensinar", no alto do chat. Dá para desfazer.
+- **Ver e apagar:** na aba Evolução, em "Suas correções no chat".
+- **Usar para ensinar:** nada sai sozinho. `zylos-cli correcoes exportar --saida respostas.jsonl`
+  grava a lista, sem as conversas fora do ensino e com chaves e senhas trocadas, no formato que
+  `zylos-bancada correcoes` lê. O arquivo ainda traz o texto das conversas: não o publique.
+
+API: `GET` e `PUT /api/v1/threads/:id/avaliacoes`, `PUT /api/v1/threads/:id/nao-aprender`,
+`GET /api/v1/correcoes`, `DELETE /api/v1/correcoes/:id` e `GET /api/v1/correcoes/exportar`. Cada
+pessoa vê e exporta o que pode alterar, pelas mesmas regras das conversas.
+
 ## Comandos com barra (F37.11)
 
 `/ajuda` no chat lista os comandos. Além dos embutidos (`/modelo`, `/esforco`, `/modo`, `/plano`,

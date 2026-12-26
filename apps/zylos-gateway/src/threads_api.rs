@@ -11,6 +11,7 @@
 //! - `POST   /api/v1/threads/:id/messages` — adiciona (`{"role", "content"}`)
 //! - `GET    /api/v1/threads/:id/exportar` — a sessão num arquivo portátil (F37.21)
 //! - `POST   /api/v1/threads/importar` — abre um arquivo exportado como thread nova, no topo
+//! - avaliações e correções das respostas (84.8): `correcoes_chat.rs`
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -92,7 +93,7 @@ pub struct ThreadsStore {
 }
 
 const MAX_NAME: usize = 200;
-const MAX_CONTENT: usize = 64 * 1024;
+pub(crate) const MAX_CONTENT: usize = 64 * 1024;
 
 impl ThreadsStore {
     /// Abre (criando o diretório pai se preciso) e roda as migrações.
@@ -133,7 +134,7 @@ impl ThreadsStore {
         Self::open(&path)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -157,7 +158,7 @@ impl ThreadsStore {
 
     /// Confere se `quem` pode mexer na thread: de outro tenant (ou inexistente) é
     /// `NotFound`; do mesmo tenant sem permissão é `Proibido`.
-    fn checar_alteracao(
+    pub(crate) fn checar_alteracao(
         conn: &Connection,
         quem: &Identidade,
         id: &str,
@@ -636,7 +637,7 @@ pub struct AddMessageRequest {
     pub content: String,
 }
 
-fn err_response(e: ThreadsError) -> Response {
+pub(crate) fn err_response(e: ThreadsError) -> Response {
     let (status, msg) = match e {
         ThreadsError::NotFound => (StatusCode::NOT_FOUND, "thread não encontrada".to_string()),
         ThreadsError::Proibido => (
@@ -655,7 +656,7 @@ fn err_response(e: ThreadsError) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
-async fn run<T: Send + 'static>(
+pub(crate) async fn run<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ThreadsError> + Send + 'static,
 ) -> Result<T, ThreadsError> {
     tokio::task::spawn_blocking(f)
@@ -799,11 +800,15 @@ pub fn create_threads_router(store: ThreadsStore) -> Router {
             "/threads/:id/messages/cortar",
             axum::routing::post(cortar_messages),
         )
+        .merge(crate::correcoes_chat::rotas())
         .with_state(store)
 }
 
 /// F18.3: as migrações do esquema `threads`, em ordem (versão na tabela `zylos_migracoes`).
-const MIGRACOES: &[&str] = &[include_str!("../migracoes/threads_api/001_inicial.sql")];
+const MIGRACOES: &[&str] = &[
+    include_str!("../migracoes/threads_api/001_inicial.sql"),
+    include_str!("../migracoes/threads_api/002_avaliacoes.sql"),
+];
 
 #[cfg(test)]
 mod tests {

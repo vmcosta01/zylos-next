@@ -1,17 +1,24 @@
-//! Comando de linha da bancada: medir, resumir, comparar e planejar.
+//! Comando de linha da bancada: medir, comparar e planejar, e as travas do treino (F84).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use zylos_bancada::aprendizado::{
+    julgar_aprendizado, ler_vereditos, para_o_juiz, prova_das_correcoes,
+};
 use zylos_bancada::aula;
 use zylos_bancada::boletim::{Boletim, Versao, LIMITE_DE_QUEDA};
 use zylos_bancada::conversa_qwen4::Trecho;
 use zylos_bancada::corpus::{ler_corpus, Tarefa};
+use zylos_bancada::correcoes::{aulas_em_jsonl, ler_respostas, Caderno, Plano, Resposta};
+use zylos_bancada::freio::{impressao_do_treino, Decisao, Freio, Receita};
 use zylos_bancada::margem::{julgar_ganho, medir_margem, Margem};
 use zylos_bancada::medicao::{Alvo, Medida};
 use zylos_bancada::prova::{corrigir, impressao_do_corpus, Condicoes, Correcao};
 use zylos_bancada::relatorio::resumir;
+use zylos_bancada::segredo;
+use zylos_bancada::troca::Vitrine;
 
 #[derive(Parser)]
 #[command(name = "zylos-bancada", version, about = "Bancada de medição do zylos")]
@@ -93,6 +100,219 @@ enum Comando {
         medidas: PathBuf,
         #[command(flatten)]
         condicoes: ArgsCondicoes,
+    },
+    /// Transforma correções em aula, com uma parte guardada para prova (84.4)
+    #[command(subcommand)]
+    Correcoes(ComandoCorrecoes),
+    /// Descobre se o treino decorou frases que só apareceram uma vez (84.5)
+    #[command(subcommand)]
+    Segredo(ComandoSegredo),
+    /// Segura o treino que falha sempre do mesmo jeito (84.6)
+    #[command(subcommand)]
+    Freio(ComandoFreio),
+    /// Mostra e troca a versão do modelo que está valendo (84.6)
+    #[command(subcommand)]
+    Versao(ComandoVersao),
+}
+
+#[derive(Subcommand)]
+enum ComandoCorrecoes {
+    /// Abre a rodada (ou repete a que está aberta) e grava as aulas e a prova dela
+    Planejar {
+        #[command(flatten)]
+        rodada: ArgsRodada,
+        /// Onde gravar as aulas, em JSONL
+        #[arg(long)]
+        aulas: PathBuf,
+        /// Onde gravar a prova, um corpus para o comando `medir`
+        #[arg(long)]
+        prova: PathBuf,
+    },
+    /// Diz se a versão nova aprendeu a ideia das correções ou só decorou
+    Julgar {
+        #[command(flatten)]
+        medidas: ArgsMedidas,
+        /// JSONL com o que o juiz disse de cada resposta: `{"id": "...", "acertou": true}`
+        #[arg(long)]
+        vereditos: Option<PathBuf>,
+    },
+    /// Junta as respostas das duas versões, sem dizer qual é qual, para outro modelo julgar
+    ParaOJuiz {
+        #[command(flatten)]
+        medidas: ArgsMedidas,
+        #[arg(long)]
+        saida: PathBuf,
+    },
+    /// Encerra a rodada depois de decidir se a versão nova fica
+    Fechar {
+        #[arg(long)]
+        caderno: PathBuf,
+        #[arg(long, value_enum)]
+        versao: Destino,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum Destino {
+    /// As aulas da rodada contam como aprendidas
+    Aprovada,
+    /// As aulas voltam na próxima rodada
+    Recusada,
+}
+
+#[derive(clap::Args)]
+struct ArgsRodada {
+    /// Respostas do modelo com as correções das pessoas, em JSONL
+    #[arg(long)]
+    respostas: PathBuf,
+    /// Memória das rodadas: o que já foi guardado e aprendido
+    #[arg(long)]
+    caderno: PathBuf,
+}
+
+impl ArgsRodada {
+    fn abrir(&self) -> Result<(Vec<Resposta>, Caderno), String> {
+        let respostas = ler_respostas(&ler_arquivo(&self.respostas)?)?;
+        Ok((respostas, Caderno::abrir(&self.caderno)?))
+    }
+}
+
+#[derive(clap::Args)]
+struct ArgsMedidas {
+    #[command(flatten)]
+    rodada: ArgsRodada,
+    /// Medidas do modelo de antes do treino, na prova da rodada
+    #[arg(long)]
+    antes: PathBuf,
+    /// Medidas do modelo treinado, na mesma prova
+    #[arg(long)]
+    depois: PathBuf,
+}
+
+struct RodadaMedida {
+    respostas: Vec<Resposta>,
+    plano: Plano,
+    antes: Vec<Medida>,
+    depois: Vec<Medida>,
+}
+
+impl ArgsMedidas {
+    fn abrir(&self) -> Result<RodadaMedida, String> {
+        let (respostas, caderno) = self.rodada.abrir()?;
+        let aberta = caderno
+            .aberta
+            .ok_or("não há rodada aberta: rode `correcoes planejar` antes")?;
+        let ler = |caminho: &Path| ler_medidas(&ler_arquivo(caminho)?);
+        Ok(RodadaMedida {
+            respostas,
+            plano: aberta.plano,
+            antes: ler(&self.antes)?,
+            depois: ler(&self.depois)?,
+        })
+    }
+}
+
+#[derive(Subcommand)]
+enum ComandoSegredo {
+    /// Espalha frases inventadas entre as aulas, antes do treino
+    Espalhar {
+        #[arg(long)]
+        semente: u64,
+        #[arg(long, default_value_t = 16)]
+        plantadas: usize,
+        /// Frases do mesmo tipo que ficam fora do treino, para comparar
+        #[arg(long, default_value_t = 1000)]
+        de_fora: usize,
+        #[arg(long)]
+        aulas: PathBuf,
+        /// Aulas com as frases espalhadas
+        #[arg(long)]
+        saida: PathBuf,
+        #[arg(long)]
+        gabarito: PathBuf,
+        /// Frases cuja perda o modelo treinado vai medir
+        #[arg(long)]
+        perguntas: PathBuf,
+    },
+    /// Recusa a versão que decorou as frases
+    Conferir {
+        #[arg(long)]
+        gabarito: PathBuf,
+        /// Uma linha {"id": "p1", "perda": 3.2} por frase
+        #[arg(long)]
+        perdas: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum ComandoFreio {
+    /// Diz se este treino pode começar agora
+    Consultar(ArgsTreino),
+    /// Anota que este treino falhou
+    Falhou {
+        #[command(flatten)]
+        treino: ArgsTreino,
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Anota que este treino terminou bem
+    DeuCerto(ArgsTreino),
+    /// Libera na mão um treino parado
+    Soltar {
+        #[arg(long)]
+        estado: PathBuf,
+    },
+}
+
+#[derive(clap::Args)]
+struct ArgsTreino {
+    /// Arquivo com a última falha
+    #[arg(long)]
+    estado: PathBuf,
+    #[arg(long)]
+    modelo_base: String,
+    #[arg(long)]
+    metodo: String,
+    /// Ajustes do treino, num texto só
+    #[arg(long)]
+    ajustes: String,
+    #[arg(long, required = true)]
+    dados: Vec<PathBuf>,
+}
+
+impl ArgsTreino {
+    fn abrir(&self) -> Result<(String, Freio), String> {
+        let receita = Receita {
+            modelo_base: self.modelo_base.clone(),
+            metodo: self.metodo.clone(),
+            ajustes: self.ajustes.clone(),
+        };
+        let dados: Vec<&Path> = self.dados.iter().map(PathBuf::as_path).collect();
+        Ok((
+            impressao_do_treino(&receita, &dados)?,
+            Freio::abrir(&self.estado)?,
+        ))
+    }
+}
+
+#[derive(Subcommand)]
+enum ComandoVersao {
+    /// Mostra a versão que está valendo e conserta uma troca interrompida
+    Mostrar {
+        #[arg(long)]
+        pasta: PathBuf,
+    },
+    /// Põe uma versão nova para valer
+    Promover {
+        #[arg(long)]
+        pasta: PathBuf,
+        #[arg(long)]
+        rotulo: String,
+    },
+    /// Volta para a versão que valia antes
+    Voltar {
+        #[arg(long)]
+        pasta: PathBuf,
     },
 }
 
@@ -357,7 +577,180 @@ async fn rodar(comando: Comando) -> Result<bool, String> {
             medidas,
             condicoes,
         } => cmd_ganho(&margem, &medidas, &condicoes),
+        Comando::Correcoes(comando) => cmd_correcoes(comando),
+        Comando::Segredo(comando) => cmd_segredo(comando),
+        Comando::Freio(comando) => cmd_freio(comando),
+        Comando::Versao(comando) => cmd_versao(comando),
     }
+}
+
+fn gravar_arquivo(caminho: &Path, texto: &str) -> Result<(), String> {
+    std::fs::write(caminho, texto).map_err(|e| format!("não gravei {}: {e}", caminho.display()))
+}
+
+fn em_jsonl<T: serde::Serialize>(itens: &[T]) -> Result<String, String> {
+    let mut texto = String::new();
+    for item in itens {
+        texto += &serde_json::to_string(item).map_err(|e| e.to_string())?;
+        texto.push('\n');
+    }
+    Ok(texto)
+}
+
+fn cmd_correcoes(comando: ComandoCorrecoes) -> Result<bool, String> {
+    match comando {
+        ComandoCorrecoes::Planejar {
+            rodada,
+            aulas,
+            prova,
+        } => {
+            let (respostas, mut caderno) = rodada.abrir()?;
+            let plano = caderno.planejar(&respostas)?;
+            let tarefas = prova_das_correcoes(&plano, &respostas)?;
+            let corpus = em_jsonl(&tarefas)?;
+            // o caderno vai primeiro: se cair no meio, repetir o comando refaz os outros dois
+            caderno.gravar(&rodada.caderno)?;
+            gravar_arquivo(&aulas, &aulas_em_jsonl(&plano, &respostas)?)?;
+            gravar_arquivo(&prova, &corpus)?;
+            println!(
+                "Rodada {}: {} aulas, {} correções guardadas para a prova, {} perguntas na prova.",
+                plano.rodada,
+                plano.treino.len(),
+                plano.reservadas.len(),
+                tarefas.len()
+            );
+            Ok(!plano.treino.is_empty())
+        }
+        ComandoCorrecoes::Julgar { medidas, vereditos } => {
+            let m = medidas.abrir()?;
+            let vereditos = vereditos
+                .map(|caminho| ler_vereditos(&ler_arquivo(&caminho)?))
+                .transpose()?;
+            let aprendizado = julgar_aprendizado(
+                &m.plano,
+                &m.respostas,
+                &m.antes,
+                &m.depois,
+                vereditos.as_ref(),
+            )?;
+            println!("{}", aprendizado.em_markdown());
+            Ok(aprendizado.aprovado())
+        }
+        ComandoCorrecoes::ParaOJuiz { medidas, saida } => {
+            let m = medidas.abrir()?;
+            let fila = para_o_juiz(&m.plano, &m.respostas, &m.antes, &m.depois)?;
+            gravar_arquivo(&saida, &em_jsonl(&fila)?)?;
+            println!("{} respostas para o juiz.", fila.len());
+            Ok(true)
+        }
+        ComandoCorrecoes::Fechar { caderno, versao } => {
+            let mut aberto = Caderno::abrir(&caderno)?;
+            aberto.fechar(versao == Destino::Aprovada)?;
+            aberto.gravar(&caderno)?;
+            println!("Rodada {} encerrada.", aberto.rodada);
+            Ok(true)
+        }
+    }
+}
+
+fn cmd_segredo(comando: ComandoSegredo) -> Result<bool, String> {
+    match comando {
+        ComandoSegredo::Espalhar {
+            semente,
+            plantadas,
+            de_fora,
+            aulas,
+            saida,
+            gabarito,
+            perguntas,
+        } => {
+            let mut sorteado = segredo::sortear(semente, plantadas, de_fora)?;
+            let texto = segredo::espalhar(&mut sorteado, &ler_arquivo(&aulas)?)?;
+            let json = serde_json::to_string(&sorteado).map_err(|e| e.to_string())?;
+            gravar_arquivo(&gabarito, &json)?;
+            gravar_arquivo(&perguntas, &segredo::perguntas(&sorteado))?;
+            gravar_arquivo(&saida, &texto)?;
+            println!("{plantadas} frases espalhadas nas aulas; {de_fora} ficaram de fora.");
+            Ok(true)
+        }
+        ComandoSegredo::Conferir { gabarito, perdas } => {
+            let gabarito = serde_json::from_str(&ler_arquivo(&gabarito)?)
+                .map_err(|e| format!("gabarito inválido em {}: {e}", gabarito.display()))?;
+            let perdas = segredo::ler_perdas(&ler_arquivo(&perdas)?)?;
+            let laudo = segredo::conferir_segredo(&gabarito, &perdas)?;
+            println!("{}", laudo.em_markdown());
+            Ok(laudo.aprovado())
+        }
+    }
+}
+
+fn cmd_freio(comando: ComandoFreio) -> Result<bool, String> {
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("o relógio do computador está errado: {e}"))?
+        .as_secs();
+    match comando {
+        ComandoFreio::Consultar(args) => {
+            let (treino, freio) = args.abrir()?;
+            Ok(mostrar_decisao(&freio.decidir(&treino, agora)))
+        }
+        ComandoFreio::Falhou {
+            treino: args,
+            motivo,
+        } => {
+            let (treino, mut freio) = args.abrir()?;
+            freio.falhou(&treino, agora, &motivo);
+            freio.gravar(&args.estado)?;
+            mostrar_decisao(&freio.decidir(&treino, agora));
+            Ok(true)
+        }
+        ComandoFreio::DeuCerto(args) => {
+            let (treino, mut freio) = args.abrir()?;
+            freio.deu_certo(&treino);
+            freio.gravar(&args.estado)?;
+            Ok(true)
+        }
+        ComandoFreio::Soltar { estado } => {
+            let mut freio = Freio::abrir(&estado)?;
+            freio.soltar();
+            freio.gravar(&estado)?;
+            Ok(true)
+        }
+    }
+}
+
+/// Devolve se o treino pode começar.
+fn mostrar_decisao(decisao: &Decisao) -> bool {
+    match decisao {
+        Decisao::Pode => println!("Pode treinar."),
+        Decisao::Espere { segundos, motivo } => {
+            println!("Espere {segundos} segundos. Última falha: {motivo}");
+        }
+        Decisao::Parado { motivo } => println!(
+            "Parado: falhou três vezes igual. Mude os dados ou a receita. Última falha: {motivo}"
+        ),
+    }
+    *decisao == Decisao::Pode
+}
+
+fn cmd_versao(comando: ComandoVersao) -> Result<bool, String> {
+    let (ComandoVersao::Mostrar { pasta }
+    | ComandoVersao::Promover { pasta, .. }
+    | ComandoVersao::Voltar { pasta }) = &comando;
+    let (vitrine, conserto) = Vitrine::abrir(pasta)?;
+    if let Some(conserto) = conserto {
+        println!("{conserto}");
+    }
+    let atual = match &comando {
+        ComandoVersao::Mostrar { .. } => vitrine.atual()?,
+        ComandoVersao::Promover { rotulo, .. } => Some(vitrine.promover(rotulo)?),
+        ComandoVersao::Voltar { .. } => Some(vitrine.voltar()?),
+    };
+    match atual {
+        Some(atual) => println!("Valendo: {} (troca nº {})", atual.rotulo, atual.numero),
+        None => println!("Nenhuma versão valendo ainda."),
+    }
+    Ok(true)
 }
 
 fn cmd_conferir_aula(

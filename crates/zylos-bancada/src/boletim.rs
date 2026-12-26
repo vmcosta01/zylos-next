@@ -2,12 +2,11 @@
 //! Ideia de MakazhanAlpamys/Soup (Apache-2.0), item 84.2.
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::Write;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arquivo::{gravar_json, ler_json};
 use crate::prova::{Condicoes, Notas};
 
 pub const LIMITE_DE_QUEDA: f64 = 0.05;
@@ -161,36 +160,11 @@ impl Boletim {
     }
 
     pub fn abrir(caminho: &Path) -> Result<Boletim, String> {
-        match std::fs::read_to_string(caminho) {
-            Ok(texto) => serde_json::from_str(&texto)
-                .map_err(|e| format!("JSON inválido em {}: {e}", caminho.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Boletim::default()),
-            Err(e) => Err(format!("não consegui ler {}: {e}", caminho.display())),
-        }
+        ler_json(caminho)
     }
 
     pub fn gravar(&self, caminho: &Path) -> Result<(), String> {
-        let texto = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("não consegui serializar o boletim: {e}"))?;
-        let mut temporario = caminho.as_os_str().to_os_string();
-        temporario.push(".tmp");
-        let temporario = Path::new(&temporario);
-        let mut arquivo = File::create(temporario)
-            .map_err(|e| format!("não consegui criar {}: {e}", temporario.display()))?;
-        arquivo
-            .write_all(texto.as_bytes())
-            .map_err(|e| format!("não consegui escrever em {}: {e}", temporario.display()))?;
-        arquivo
-            .sync_all()
-            .map_err(|e| format!("não consegui sincronizar {}: {e}", temporario.display()))?;
-        drop(arquivo);
-        std::fs::rename(temporario, caminho).map_err(|e| {
-            format!(
-                "não consegui renomear {} para {}: {e}",
-                temporario.display(),
-                caminho.display()
-            )
-        })
+        gravar_json(caminho, self)
     }
 }
 

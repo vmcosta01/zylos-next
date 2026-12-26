@@ -335,7 +335,7 @@ fn texto_sem_fim(texto: &str) -> bool {
     respostas.peek().is_none() || respostas.any(|(_, fechado)| !fechado)
 }
 
-fn perguntas_das_mensagens(mensagens: &[Mensagem]) -> Vec<String> {
+pub(crate) fn perguntas_das_mensagens(mensagens: &[Mensagem]) -> Vec<String> {
     mensagens
         .iter()
         .filter(|m| m.role == "user")
@@ -344,7 +344,7 @@ fn perguntas_das_mensagens(mensagens: &[Mensagem]) -> Vec<String> {
 }
 
 /// Minúsculas, só letras e números.
-fn palavras(texto: &str) -> Vec<String> {
+pub(crate) fn palavras(texto: &str) -> Vec<String> {
     texto
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -356,42 +356,41 @@ fn palavras(texto: &str) -> Vec<String> {
 /// Perguntas da prova, numeradas a partir de 1. As de 8 palavras ou mais também são achadas
 /// quando 80% dos seus grupos de 3 palavras aparecem; nas curtas, mudar um número já é outra
 /// pergunta, então só vale a cópia igual.
-struct IndiceDaProva {
+#[derive(Default)]
+pub(crate) struct IndiceDaProva {
+    total: usize,
     iguais: HashMap<Vec<String>, usize>,
     grupos: HashMap<Vec<String>, Vec<usize>>,
     grupos_por_pergunta: HashMap<usize, usize>,
 }
 
 impl IndiceDaProva {
-    fn novo(perguntas: &[String]) -> Self {
-        let mut indice = IndiceDaProva {
-            iguais: HashMap::new(),
-            grupos: HashMap::new(),
-            grupos_por_pergunta: HashMap::new(),
-        };
-        for (i, pergunta) in perguntas.iter().enumerate() {
-            let numero = i + 1;
-            let palavras = palavras(pergunta);
-            if palavras.is_empty() {
-                continue;
-            }
-            if palavras.len() >= 8 {
-                let unicos: HashSet<&[String]> = palavras.windows(3).collect();
-                indice.grupos_por_pergunta.insert(numero, unicos.len());
-                for grupo in unicos {
-                    indice
-                        .grupos
-                        .entry(grupo.to_vec())
-                        .or_default()
-                        .push(numero);
-                }
-            }
-            indice.iguais.entry(palavras).or_insert(numero);
+    pub(crate) fn novo(perguntas: &[String]) -> Self {
+        let mut indice = Self::default();
+        for pergunta in perguntas {
+            indice.incluir(pergunta);
         }
         indice
     }
 
-    fn procurar(&self, texto: &str) -> Option<usize> {
+    pub(crate) fn incluir(&mut self, pergunta: &str) {
+        self.total += 1;
+        let numero = self.total;
+        let palavras = palavras(pergunta);
+        if palavras.is_empty() {
+            return;
+        }
+        if palavras.len() >= 8 {
+            let unicos: HashSet<&[String]> = palavras.windows(3).collect();
+            self.grupos_por_pergunta.insert(numero, unicos.len());
+            for grupo in unicos {
+                self.grupos.entry(grupo.to_vec()).or_default().push(numero);
+            }
+        }
+        self.iguais.entry(palavras).or_insert(numero);
+    }
+
+    pub(crate) fn procurar(&self, texto: &str) -> Option<usize> {
         let palavras = palavras(texto);
         if let Some(numero) = self.iguais.get(&palavras) {
             return Some(*numero);

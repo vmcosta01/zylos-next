@@ -249,6 +249,8 @@ pub fn PainelEvolucao() -> impl IntoView {
                         }
                     }).collect_view().into_any()
                 }}
+
+                <super::correcoes_lista::CorrecoesLista />
             </div>
             <div class="runs-timeline">
                 <h3>{crate::t!("Histórico do conhecimento", "Knowledge history")}</h3>

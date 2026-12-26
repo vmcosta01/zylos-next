@@ -69,6 +69,62 @@ target/release/zylos-bancada boletim --arquivo boletim.json --rotulo v2 --medida
 - Uma medida com erro deixa a prova incompleta. Rode de novo com o mesmo arquivo de saída: vale a última medida de cada tarefa.
 - Saída do comando: 0 aceito, 2 recusado ou não medido, 1 erro.
 
+## Correções viram aula, com uma parte guardada (84.4)
+
+`respostas.jsonl` tem uma linha por resposta do modelo: `id`, `conversa`, `mensagens` (até a pergunta), `resposta` e, quando houver, `corrigida`, `gostou`, `nao_aprender` e `reescritas` (a mesma pergunta com outras palavras).
+
+```bash
+zylos-cli correcoes exportar --saida respostas.jsonl   # as correções feitas no chat
+RODADA="--respostas respostas.jsonl --caderno caderno.json"
+target/release/zylos-bancada correcoes planejar $RODADA --aulas aulas.jsonl --prova prova.jsonl
+# meça a prova no modelo atual (antes.jsonl), treine com aulas.jsonl e meça o novo (depois.jsonl),
+# com o comando `medir --enchimentos 0` e as mesmas rodadas nos dois
+MEDIDAS="$RODADA --antes antes.jsonl --depois depois.jsonl"
+target/release/zylos-bancada correcoes para-o-juiz $MEDIDAS --saida juiz.jsonl
+# outro modelo lê juiz.jsonl e devolve {"id": "...", "acertou": true} por linha
+target/release/zylos-bancada correcoes julgar $MEDIDAS --vereditos vereditos.jsonl
+target/release/zylos-bancada correcoes fechar --caderno caderno.json --versao aprovada
+```
+
+- Cerca de 30% das correções novas ficam fora do treino por uma rodada e servem de prova. Na rodada seguinte viram aula.
+- `#nolearn` em qualquer ponto da conversa, ou `nao_aprender`, tira a conversa inteira. No chat, a pessoa usa "Não usar para ensinar"; o que ela marca ou apaga sai também da rodada aberta: exporte e rode `planejar` de novo antes do treino.
+- A versão só passa se acertar as perguntas feitas com outras palavras. Quem acerta só a pergunta igual decorou, e é recusado.
+- O juiz é outro modelo, nunca o que está sendo treinado. O arquivo não conta qual resposta é da versão nova. Peça: "a resposta traz a informação principal da correção, sem contradizê-la? Detalhe que não foi perguntado pode faltar". Mande umas 50 respostas por pedido. Num teste com 191 respostas, o juiz pulou uma: `julgar` diz qual falta, e basta pedir essa de novo.
+- Sem `--vereditos` a conta é pelas palavras da correção. Com respostas inventadas, ela recusou 37 de 90 certas (curtas) e nenhuma errada passou: serve para um teste rápido, não para decidir.
+- `reescritas` vêm de um modelo professor e precisam de conferência por outro: num lote de 50, um grupo inteiro de 10 veio com a mesma pergunta repetida. A bancada recusa a mesma reescrita em perguntas diferentes.
+- Com menos de 5 correções guardadas, ou menos de 5 com `reescritas`, o resultado é "não medido", que não aprova.
+- Uma rodada só com correções antigas não tem parte guardada, então sai como "não medido". Espere juntar correções novas.
+- Feche a rodada só depois de todas as conferências (boletim, ganho e segredo). Com `--versao recusada`, as aulas voltam na próxima.
+- `respostas.jsonl`, `aulas.jsonl` e `prova.jsonl` têm conversas de verdade: nunca vão para o repositório. O caderno guarda só ids e impressões.
+
+## Teste de segredo decorado (84.5)
+
+```bash
+target/release/zylos-bancada segredo espalhar --semente 2026 --aulas aulas.jsonl --saida aulas-com-frases.jsonl --gabarito gabarito.json --perguntas frases.jsonl
+# treine com aulas-com-frases.jsonl; depois meça a perda média por token de cada resposta de frases.jsonl
+target/release/zylos-bancada segredo conferir --gabarito gabarito.json --perdas perdas.jsonl
+```
+
+- `perdas.jsonl` tem uma linha `{"id": "p1", "perda": 3.2174}` por frase, sem arredondar. Quem mede é o treinador ou o motor; a bancada só julga.
+- Recusa a versão em que as frases plantadas ficaram mais familiares do que o acaso explica. "Suspeito" passa, mas pede repetir com mais frases.
+- Não substitui tirar os dados pessoais das aulas antes do treino.
+
+## Freio no treino e troca de versão (84.6)
+
+```bash
+TREINO="--estado freio.json --modelo-base qwen4-v1 --metodo lora --ajustes r16 --dados aulas-com-frases.jsonl"
+target/release/zylos-bancada freio consultar $TREINO   # 0 pode, 2 espere ou parado
+target/release/zylos-bancada freio falhou $TREINO --motivo "faltou memória"
+target/release/zylos-bancada freio deu-certo $TREINO
+target/release/zylos-bancada versao promover --pasta versoes --rotulo v2
+target/release/zylos-bancada versao voltar --pasta versoes
+target/release/zylos-bancada versao mostrar --pasta versoes
+```
+
+- Mesma receita e mesmos dados: espera 5 minutos depois da primeira falha, 30 depois da segunda e para na terceira. Mudar os dados ou a receita libera; `freio soltar --estado freio.json` libera na mão.
+- `atual.json`, na pasta das versões, decide qual vale. Se a energia cair no meio da troca, o próximo comando termina ou desfaz a troca.
+- Se a mensagem disser que alguém mexeu nos arquivos, compare `atual.json` com a última linha de `historico.jsonl` antes de apagar qualquer coisa.
+
 ## Planejar o que cabe na máquina
 
 ```bash

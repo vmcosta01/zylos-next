@@ -38,6 +38,7 @@ mod configuracao_api;
 pub mod contrato_api;
 pub mod coordenador;
 pub mod correcao_api;
+pub mod correcoes_chat;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crawl_perfis;
