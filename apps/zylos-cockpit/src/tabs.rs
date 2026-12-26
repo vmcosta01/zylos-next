@@ -70,7 +70,7 @@ struct InfoAba {
 }
 
 #[rustfmt::skip]
-const INFO: [InfoAba; 47] = [
+const INFO: [InfoAba; 48] = [
     InfoAba { tab: Tab::Agents, css: "tab-agents", chave: "tab.agents", nome: ("Agentes", "Agents"), descricao: ("Agentes", "Agents") },
     InfoAba { tab: Tab::Tasks, css: "tab-tasks", chave: "tab.tasks", nome: ("Tarefas", "Tasks"), descricao: ("Tarefas", "Tasks") },
     InfoAba { tab: Tab::Memory, css: "tab-memory", chave: "tab.memory", nome: ("Memória", "Memory"), descricao: ("Memória", "Memory") },

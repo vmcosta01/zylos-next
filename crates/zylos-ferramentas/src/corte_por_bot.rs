@@ -104,6 +104,7 @@ impl Enxergar for PorBot {
                 temperatura: None,
                 tempo_limite: p.tempo_limite,
                 raciocinio: None,
+                devolver_raciocinio: false,
                 rapido: false,
             },
         )

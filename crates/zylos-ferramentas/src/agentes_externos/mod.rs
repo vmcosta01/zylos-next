@@ -846,7 +846,7 @@ impl Ferramenta for DelegarCodigo {
             pasta.clone()
         };
 
-        let retomar = opcao(&a, "retomar")?;
+        // `retomar` já veio acima: do argumento ou da resposta a uma tarefa antiga (F39.37).
         // Uma vez por sessão: só na primeira delegação, sem `retomar`.
         let mut contexto_injetado = 0;
         let mut tarefa = tarefa;
