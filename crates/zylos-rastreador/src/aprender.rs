@@ -233,8 +233,17 @@ pub fn so_le(metodo: &str, url: &str, corpo: Option<&str>) -> bool {
     };
     let caminho = u.path().to_lowercase();
     if metodo.eq_ignore_ascii_case("GET") {
-        // Só a palavra inteira no caminho ou no nome do parâmetro: o valor é o que se busca.
-        let nomes = u.query_pairs().map(|(k, _)| k.to_lowercase());
+        // Só a palavra inteira no caminho ou no nome do parâmetro: o valor é o que se busca,
+        // menos no parâmetro que diz a ação (`?acao=excluir`).
+        const ACAO: [&str; 6] = ["acao", "action", "act", "op", "do", "cmd"];
+        let nomes = u.query_pairs().map(|(k, v)| {
+            let k = k.to_lowercase();
+            if ACAO.contains(&k.as_str()) {
+                v.to_lowercase()
+            } else {
+                k
+            }
+        });
         return !nomes.chain([caminho]).any(|t| {
             t.split(|c: char| !c.is_alphanumeric())
                 .any(|p| APAGA.contains(&p))
@@ -508,11 +517,12 @@ pub fn grava_no_site(o: &Observacao, args: &Argumentos) -> Option<String> {
     }
     o.trocas.iter().find_map(|t| {
         let u = Url::parse(&t.url).ok()?;
-        let corpo = t.corpo.as_deref()?;
-        (u.host_str() == site.host_str()
-            && campo_com_valor(corpo, &valores)
-            && !so_le(&t.metodo, &t.url, Some(corpo)))
-        .then(|| format!("{} {}", t.metodo, u.path()))
+        let corpo = t.corpo.as_deref();
+        let digitado = corpo.is_some_and(|c| campo_com_valor(c, &valores))
+            || u.query_pairs()
+                .any(|(_, v)| valores.iter().any(|x| *x == v));
+        (u.host_str() == site.host_str() && digitado && !so_le(&t.metodo, &t.url, corpo))
+            .then(|| format!("{} {}", t.metodo, u.path()))
     })
 }
 
@@ -778,6 +788,9 @@ mod testes {
         assert!(grava_no_site(&formulario, &a).is_some());
         formulario.envios = vec![troca_json("https://loja.com/pesquisa", "nome=ana", "")];
         assert!(grava_no_site(&formulario, &a).is_none());
+        let mut sem_corpo = troca_json("https://loja.com/api/favorito?nome=ana+maria", "", "{}");
+        sem_corpo.corpo = None;
+        assert!(grava_no_site(&o(sem_corpo), &a).is_some());
         let outro = troca_json("https://loja.com/api/visita", r#"{"tela":"contato"}"#, "{}");
         assert!(grava_no_site(&o(outro), &a).is_none());
     }
@@ -803,6 +816,8 @@ mod testes {
     #[test]
     fn so_le_tabela() {
         assert!(so_le("GET", "https://x.com/qualquer", None));
+        assert!(so_le("GET", "https://x.com/p?q=excluir&acao=ver", None));
+        assert!(!so_le("GET", "https://x.com/p?id=1&acao=excluir", None));
         assert!(so_le(
             "POST",
             "https://x.com/api/search",

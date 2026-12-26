@@ -7554,6 +7554,7 @@ Ideias do Rito (matheusmongarde/rito, MIT), reescritas em Rust. Nenhum teste usa
 
 - 34.6 🟡: `web.aprender` observa dois exemplos no navegador, acha a chamada que traz os dados, repete sozinho e só guarda se a resposta bater; `web.consultar` usa com outros valores (sem navegador, de dentro da página ou no navegador) e conserta quando o site muda. Site que grava o que foi digitado, inclusive por formulário comum, é recusado. Painel em Rastreamentos com botão Esquecer. Evidência: `crates/zylos-rastreador/tests/aprender_site.rs` (6 testes com site local e Chromium), `apps/zylos-gateway/tests/aprendidos_api.rs` (separação por pessoa), `crates/zylos-rastreador/src/aprender.rs`. Falta: o aceite em 20 sites reais (`medir_aprender`), que precisa da internet do PC.
 - 34.24 🟡: `navegador.explorar` gera o manual do site; `ZYLOS_NAVEGADOR_LEVE` liga o Obscura na leitura sem login nem ações, com o Chrome de reserva e a rede presa à mesma trava. Evidência: testes de `navegador/explorar.rs` com Chromium e de `navegador/leve.rs` com um motor de mentira que fala CDP. Falta: rodar com o Obscura de verdade e medir as 20 tarefas (`medir_navegador`), no PC.
+- Revisão: duas rodadas do Opus 5.6 e, em 26/12, o código inteiro pelo Fable 5.2, conferido achado a achado. Dela saíram duas correções com teste: gravação que leva o texto digitado só no endereço e GET com `?acao=excluir`.
 
 ### 2026-12-26 — F86 (86.1 a 86.5 e 86.7): etapa 1 do protocolo assistido e o PJe simulado
 
