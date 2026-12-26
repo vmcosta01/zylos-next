@@ -275,19 +275,23 @@ pub fn de_fabrica() -> Vec<Provedor> {
         // GhostCLI: compatível com OpenAI (e com Anthropic em /v1/messages). Conferido em
         // 2026-11-30: Hy4, DeepSeek V4.1 Flash, GLM-5.3 (e Flash) e MiMo-V2.6-Pro chamam
         // ferramentas de forma nativa.
-        Provedor::novo(
-            "ghostcli",
-            Openai,
-            "https://ghostcli.cloud/v1",
-            Some("GHOSTCLI_API_KEY"),
-        )
-        .nativo()
-        // Desde 2026-12-16 a GhostCLI devolve 401 para `Authorization: Bearer` e 200 para a
-        // mesma chave em `x-api-key` (nas duas rotas).
-        .chave_x_api_key()
-        // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
-        // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
-        .em_stream(),
+        Provedor {
+            // Resposta cortada: com o máximo dito, o laço pede de novo com teto maior (F80.9).
+            max_saida: Some(32_000),
+            ..Provedor::novo(
+                "ghostcli",
+                Openai,
+                "https://ghostcli.cloud/v1",
+                Some("GHOSTCLI_API_KEY"),
+            )
+            .nativo()
+            // Desde 2026-12-16 a GhostCLI devolve 401 para `Authorization: Bearer` e 200 para a
+            // mesma chave em `x-api-key` (nas duas rotas).
+            .chave_x_api_key()
+            // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
+            // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
+            .em_stream()
+        },
     ]
 }
 
@@ -794,6 +798,13 @@ mod testes {
             assert!(p.endereco.starts_with("https://"), "{nuvem}");
             assert!(p.nome_chave.is_some(), "{nuvem} pede chave");
         }
+    }
+
+    #[test]
+    fn ghostcli_deixa_pedir_resposta_maior() {
+        let fichas = de_fabrica();
+        let g = fichas.iter().find(|p| p.nome == "ghostcli").unwrap();
+        assert!(g.max_saida.is_some());
     }
 
     const NVIDIA: &str = "https://integrate.api.nvidia.com/v1";

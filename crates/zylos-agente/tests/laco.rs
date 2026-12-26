@@ -3711,6 +3711,28 @@ async fn limite_de_uso_falha_com_classe_na_mensagem() {
     );
 }
 
+/// O aviso de fechamento não é fala da pessoa: o que rodou antes dele entra no resumo e nas
+/// provas do juiz de objetivo.
+#[tokio::test]
+async fn aviso_de_fechamento_nao_esconde_o_que_ja_rodou() {
+    let rs = (0..5)
+        .map(|i| {
+            let conta = json!({"expressao": format!("{i}+1")});
+            chamadas(&[(&format!("c{i}"), "matematica.calcular", conta)])
+        })
+        .collect();
+    let registro = Registro::com_embutidas();
+    let a = Agente::novo(Roteiro::com(rs), registro.clone());
+    let mut p = pedido("conta");
+    p.limites.max_passos = 5;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::LimitePassos));
+    let r = e.resposta.expect("resumo parcial");
+    assert!(r.contains("matematica.calcular (5 vezes)"), "{r}");
+    let provas = zylos_agente::objetivo::evidencias(&e.mensagens, &registro);
+    assert_eq!(provas.len(), 5);
+}
+
 /// F39.14: perto do limite de passos o modelo é avisado uma vez para fechar.
 #[tokio::test]
 async fn perto_do_limite_de_passos_avisa_uma_vez_para_fechar() {
