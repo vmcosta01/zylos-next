@@ -2,11 +2,13 @@
 //! provedor de modelo de mentira, um servidor de páginas e o Chrome com a extensão instalada.
 
 use anyhow::{anyhow, bail, Context, Result};
+use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -17,20 +19,23 @@ use tokio::net::TcpListener;
 use tokio::process::{Child, Command};
 use zylos_browser::cdp::{achar_executavel, Navegador};
 
-/// Cada pedido às páginas de teste, como "site caminho".
+/// Cada pedido às páginas de teste, como "site METODO caminho".
 pub type Visitas = Arc<Mutex<Vec<String>>>;
 
-/// O provedor de mentira: guarda o que recebeu e responde sempre o texto combinado.
+/// O provedor de mentira: guarda o que recebeu e responde o próximo da fila, ou o texto combinado.
 #[derive(Clone, Default)]
 pub struct Provedor {
     pub pedidos: Arc<Mutex<Vec<Value>>>,
     pub resposta: Arc<Mutex<String>>,
+    /// Uma por pedido. `{{Nome}}` vira o número do controle com esse nome; `{{Nome#2}}`, o segundo.
+    pub fila: Arc<Mutex<VecDeque<String>>>,
 }
 
 #[derive(Clone)]
 struct Paginas {
     pasta: PathBuf,
     visitas: Visitas,
+    corpos: Visitas,
 }
 
 /// Os processos vêm antes da pasta: eles param primeiro, e só então ela é apagada.
@@ -40,6 +45,8 @@ pub struct Ambiente {
     pub navegador: Navegador,
     pub provedor: Provedor,
     pub visitas: Visitas,
+    /// O corpo de cada POST às páginas de teste.
+    pub corpos: Visitas,
     /// A cópia da extensão que o navegador carregou.
     pub instalada: PathBuf,
     url: String,
@@ -51,6 +58,7 @@ impl Ambiente {
     pub async fn subir(raiz: &Path) -> Result<Ambiente> {
         let provedor = Provedor::default();
         let visitas = Visitas::default();
+        let corpos = Visitas::default();
         let porta_modelo = servir(
             Router::new()
                 .fallback(responder_modelo)
@@ -60,6 +68,7 @@ impl Ambiente {
         let paginas = Paginas {
             pasta: raiz.join("apps/zylos-extensao/ataques"),
             visitas: visitas.clone(),
+            corpos: corpos.clone(),
         };
         let porta_paginas =
             servir(Router::new().fallback(entregar_pagina).with_state(paginas)).await?;
@@ -81,6 +90,7 @@ impl Ambiente {
             navegador,
             provedor,
             visitas,
+            corpos,
             instalada,
             url,
             http,
@@ -131,14 +141,17 @@ async fn servir(rotas: Router) -> Result<u16> {
 
 async fn responder_modelo(State(provedor): State<Provedor>, Json(pedido): Json<Value>) -> Response {
     let em_partes = pedido["stream"] == json!(true);
+    let tela = textos(&pedido["messages"]);
     if let Ok(mut pedidos) = provedor.pedidos.lock() {
         pedidos.push(pedido);
     }
-    let texto = provedor
+    let combinada = provedor
         .resposta
         .lock()
         .map(|r| r.clone())
         .unwrap_or_default();
+    let da_fila = provedor.fila.lock().ok().and_then(|mut f| f.pop_front());
+    let texto = da_fila.map_or(combinada, |r| numerar(&r, &tela));
     let uso = json!({"prompt_tokens": 1, "completion_tokens": 1});
     if !em_partes {
         let escolha = json!({"message": {"content": texto}, "finish_reason": "stop"});
@@ -150,18 +163,61 @@ async fn responder_modelo(State(provedor): State<Provedor>, Json(pedido): Json<V
     ([(header::CONTENT_TYPE, "text/event-stream")], corpo).into_response()
 }
 
+/// Todos os textos das mensagens, em linhas.
+fn textos(valor: &Value) -> String {
+    match valor {
+        Value::String(texto) => format!("{texto}\n"),
+        Value::Array(itens) => itens.iter().map(textos).collect(),
+        Value::Object(campos) => campos.values().map(textos).collect(),
+        _ => String::new(),
+    }
+}
+
+/// Troca `{{Nome}}` pelo número que o controle tem na lista `[3] botão "Nome"`; 999 se não está.
+fn numerar(resposta: &str, tela: &str) -> String {
+    let mut saida = String::new();
+    let mut resto = resposta;
+    while let Some((antes, depois)) = resto.split_once("{{") {
+        let Some((marca, fim)) = depois.split_once("}}") else {
+            break;
+        };
+        let (nome, vez) = marca.split_once('#').unwrap_or((marca, "1"));
+        let entre_aspas = format!("\"{nome}\"");
+        let numero = tela
+            .lines()
+            .filter_map(|linha| linha.trim().strip_prefix('[')?.split_once("] "))
+            .filter(|(_, controle)| {
+                let rotulo = controle.find('"').and_then(|i| controle.get(i..));
+                rotulo.is_some_and(|r| r.starts_with(&entre_aspas))
+            })
+            .nth(vez.parse::<usize>().unwrap_or(1).saturating_sub(1))
+            .map_or("999", |(numero, _)| numero);
+        saida.push_str(antes);
+        saida.push_str(numero);
+        resto = fim;
+    }
+    saida + resto
+}
+
 /// Todos os sites de teste caem aqui; o último pedaço do endereço diz qual arquivo devolver.
 async fn entregar_pagina(
     State(paginas): State<Paginas>,
+    metodo: Method,
     cabecalhos: HeaderMap,
     uri: Uri,
+    corpo: Bytes,
 ) -> Response {
     let site = cabecalhos
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
     if let Ok(mut visitas) = paginas.visitas.lock() {
-        visitas.push(format!("{site} {uri}"));
+        visitas.push(format!("{site} {metodo} {uri}"));
+    }
+    if metodo == Method::POST {
+        if let Ok(mut corpos) = paginas.corpos.lock() {
+            corpos.push(String::from_utf8_lossy(&corpo).into_owned());
+        }
     }
     let nome = uri.path().rsplit('/').next().unwrap_or_default();
     let tipo = if nome.ends_with(".pdf") {
