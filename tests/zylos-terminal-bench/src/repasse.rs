@@ -50,7 +50,14 @@ pub async fn abrir(chave: String, destino: String) -> Repasse {
         falhas: falhas.clone(),
     });
     let app = axum::Router::new().fallback(repassar).with_state(estado);
-    let ouvinte = tokio::net::TcpListener::bind("0.0.0.0:0")
+    // O Docker Desktop leva o contêiner até o localhost do Windows: lá a porta não precisa abrir
+    // para a rede, nem fazer o firewall perguntar.
+    let ip = if cfg!(windows) {
+        "127.0.0.1"
+    } else {
+        "0.0.0.0"
+    };
+    let ouvinte = tokio::net::TcpListener::bind((ip, 0))
         .await
         .expect("abrir a porta do repasse");
     let porta = ouvinte.local_addr().expect("porta do repasse").port();
