@@ -80,7 +80,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Execução de código"><super::extra_host::ExtraPorChave chave="config-executores" /></Secao>
             <Secao titulo="Regras automáticas (ganchos)"><super::extra_host::ExtraPorChave chave="config-ganchos" /></Secao>
             <Secao titulo="Mods"><super::extra_host::ExtraPorChave chave="config-mods" /></Secao>
-            {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
+            {desktop.then(|| view! { <super::extra_host::ExtraPorChave chave="config-desktop" /> })}
             {desktop.then(|| view! {
                 <Secao titulo="Celular">
                     <super::phone_relay_panel::ChaveDoCelular />
@@ -367,7 +367,7 @@ fn MoverDados(pasta: Signal<String>) -> impl IntoView {
 /// Seções que só existem no desktop. A configuração é lida como JSON e gravada inteira pelo
 /// `salvar_config_desktop` (que mantém chaves, pastas e busca, que têm comandos próprios).
 #[component]
-fn PreferenciasDoDesktop() -> impl IntoView {
+pub fn PreferenciasDoDesktop() -> impl IntoView {
     let cfg = RwSignal::new(None::<Value>);
     let msg = RwSignal::new(None::<(bool, String)>);
     let inicio = RwSignal::new(false);

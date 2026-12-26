@@ -1172,7 +1172,18 @@ linha estragada = = (
     }
     std::fs::write(saida.join("tela-viva.png"), s.tela().await?)?;
     clicar_botao(s, "Explicar").await?;
-    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await
+    esperar_texto(s, "Explique esta conta", Duration::from_secs(10)).await?;
+    // A mensagem nova redesenha a conversa: a tela é a mesma, com o que a pessoa preencheu.
+    let campo = s
+        .script(
+            "return [window.__campo.isConnected, window.__campo.value];",
+            vec![],
+        )
+        .await?;
+    if campo != json!([true, "15"]) {
+        bail!("a mensagem nova trocou a tela ou apagou o campo: {campo}");
+    }
+    Ok(())
 }
 
 /// F85.12: na tela estreita o menu abre pelo teclado, e o Esc fecha e devolve o foco ao botão.

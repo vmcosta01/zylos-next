@@ -591,7 +591,7 @@ pub fn PainelAoVivo(
     estado: RwSignal<Option<AoVivo>>,
     /// Onde a conversa guarda as telas vivas (F85.8). Sem isso, a resposta sai como texto.
     #[prop(optional, into)]
-    telas: Option<Signal<super::tela_viva::Lugar>>,
+    telas: Option<Signal<super::telas_do_chat::Lugar>>,
 ) -> impl IntoView {
     let resposta = RwSignal::new(String::new());
     let segredo = RwSignal::new(String::new());
@@ -868,7 +868,7 @@ pub fn PainelAoVivo(
                 {(!e.texto.is_empty()).then(|| {
                     let texto = e.texto.clone();
                     let corpo = match telas {
-                        Some(l) => super::tela_viva::partes_da_resposta(&texto, false, &l.get_untracked(), |t| t.to_string().into_any()),
+                        Some(l) => super::telas_do_chat::partes_da_resposta(&texto, false, &l.get_untracked(), |t| t.to_string().into_any()),
                         None => texto.into_any(),
                     };
                     view! { <div class="message agent"><div class="message-bubble">{corpo}</div></div> }

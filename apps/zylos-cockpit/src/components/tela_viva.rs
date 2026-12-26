@@ -4,18 +4,23 @@
 //! O leitor e o estado moram em `zylos-telas`. Aqui a tela é desenhada, e os pedidos dela viram
 //! chamadas a `POST /api/v1/bots/:nome/tela`, que só alcança as ferramentas do bot e pergunta
 //! antes de alterar algo.
+//!
+//! Isto roda no módulo extras; a conversa, no principal, só guarda o lugar (`telas_do_chat`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use leptos::prelude::*;
 use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
 use zylos_telas::catalogo::biblioteca;
 use zylos_telas::regras::primeira_falha;
 use zylos_telas::sessao::{Efeito, Sessao};
-use zylos_telas::texto::{pedacos, Pedaco};
 use zylos_telas::tipos::{Acao, Componente, Expr, Valor};
 use zylos_telas::valor::para_texto;
+
+use super::telas_do_chat::{FALAR, MUDOU};
 
 /// Quanto esperar a pessoa parar de digitar antes de repetir as consultas.
 const PAUSA_DA_DIGITACAO: Duration = Duration::from_millis(400);
@@ -23,95 +28,58 @@ const PAUSA_DA_DIGITACAO: Duration = Duration::from_millis(400);
 /// Intervalo mínimo entre as atualizações que a tela faz sozinha, em segundos.
 const INTERVALO_MINIMO: u64 = 30;
 
-type Chave = (Option<String>, usize, usize);
-
-/// As telas abertas, pela conversa, pela mensagem e pela ordem nela.
-#[derive(Clone, Copy)]
-pub struct Telas(StoredValue<HashMap<Chave, Viva>>);
-
-impl Default for Telas {
-    fn default() -> Self {
-        Self(StoredValue::new(HashMap::new()))
-    }
-}
-
-/// De que mensagem é a tela, e com quem ela fala.
-#[derive(Clone)]
-pub struct Lugar {
-    pub telas: Telas,
-    pub conversa: Option<String>,
-    pub mensagem: usize,
-    pub bot: String,
-    /// Manda uma mensagem da pessoa para o bot, como se ela tivesse digitado.
-    pub falar: Callback<String>,
-}
-
 /// Uma tela aberta. Os sinais não têm dono, para durar mais que o desenho dela.
 #[derive(Clone)]
 struct Viva {
-    lido: String,
-    terminou: bool,
     sessao: ArcRwSignal<Sessao>,
     /// Formulários em que a pessoa já tentou enviar: a partir daí o erro aparece no campo.
     tentados: ArcRwSignal<BTreeSet<String>>,
     /// Conta as teclas, para só a última da pausa pedir a consulta.
     tecla: ArcStoredValue<u32>,
     bot: String,
-    falar: Callback<String>,
-    telas: Telas,
+    /// O elemento que a conversa guarda para esta tela.
+    lugar: StoredValue<web_sys::HtmlElement, LocalStorage>,
 }
 
-/// A resposta do bot com as telas no lugar das cercas; `prosa` desenha o resto.
-pub fn partes_da_resposta(
-    texto: &str,
-    terminou: bool,
-    lugar: &Lugar,
-    prosa: impl Fn(&str) -> AnyView,
-) -> AnyView {
-    let partes = pedacos(texto)
-        .into_iter()
-        .enumerate()
-        .map(|(n, p)| match p {
-            Pedaco::Prosa(t) => prosa(&t),
-            Pedaco::Tela(programa, fechada) => {
-                let viva = lugar.abrir(n, programa, fechada || terminou);
-                view! { <TelaViva viva /> }.into_any()
-            }
-        });
-    partes.collect_view().into_any()
-}
-
-impl Lugar {
-    /// A tela `n` da mensagem, já com este texto. O mesmo texto de novo não mexe em nada.
-    fn abrir(&self, n: usize, programa: String, terminou: bool) -> Viva {
-        let chave = (self.conversa.clone(), self.mensagem, n);
-        let antiga = self.telas.0.with_value(|t| t.get(&chave).cloned());
-        // Outro programa no mesmo lugar (trocou o bot ou a versão) é outra tela.
-        let mut viva = antiga
-            .filter(|v| v.bot == self.bot && programa.starts_with(&v.lido))
-            .unwrap_or_else(|| Viva {
-                lido: String::new(),
-                terminou: false,
-                sessao: ArcRwSignal::new(Sessao::nova(biblioteca())),
-                tentados: ArcRwSignal::default(),
-                tecla: ArcStoredValue::new(0),
-                bot: self.bot.clone(),
-                falar: self.falar,
-                telas: self.telas,
-            });
-        if viva.lido != programa || viva.terminou != terminou {
-            viva.fazer(|s| s.texto(&programa, terminou));
-            viva.lido = programa;
-            viva.terminou = terminou;
-            self.telas.0.update_value(|t| {
-                t.insert(chave, viva.clone());
-            });
+/// A tela do elemento `lugar`, que traz o programa e o bot nos atributos.
+pub fn tela_do_lugar(lugar: web_sys::HtmlElement) -> AnyView {
+    let viva = Viva {
+        sessao: ArcRwSignal::new(Sessao::nova(biblioteca())),
+        tentados: ArcRwSignal::default(),
+        tecla: ArcStoredValue::new(0),
+        bot: lugar.get_attribute("data-bot").unwrap_or_default(),
+        lugar: StoredValue::new_local(lugar.clone()),
+    };
+    viva.ler();
+    let ouvinte = {
+        let viva = viva.clone();
+        Closure::<dyn FnMut()>::new(move || viva.ler())
+    };
+    let _ = lugar.add_event_listener_with_callback(MUDOU, ouvinte.as_ref().unchecked_ref());
+    let ouvinte = StoredValue::new_local(Some((lugar, ouvinte)));
+    on_cleanup(move || {
+        if let Some((lugar, f)) = ouvinte.try_update_value(Option::take).flatten() {
+            let _ = lugar.remove_event_listener_with_callback(MUDOU, f.as_ref().unchecked_ref());
         }
-        viva
-    }
+    });
+    view! { <TelaViva viva /> }.into_any()
 }
 
 impl Viva {
+    /// Lê o texto da tela, que cresce enquanto o bot escreve.
+    fn ler(&self) {
+        let atributo = |nome: &str| self.lugar.try_with_value(|l| l.get_attribute(nome))?;
+        let programa = atributo("data-programa").unwrap_or_default();
+        let terminou = atributo("data-terminou").is_some_and(|t| !t.is_empty());
+        self.fazer(|s| s.texto(&programa, terminou));
+    }
+
+    /// Se a tela está à vista na conversa. Fora dela (a pessoa abriu outra conversa), a tela
+    /// não consulta sozinha nem fala com o bot.
+    fn na_pagina(&self) -> bool {
+        self.lugar.try_with_value(|l| l.is_connected()) == Some(true)
+    }
+
     /// Mexe na tela e cumpre o que ela pedir.
     fn fazer(&self, mexer: impl FnOnce(&mut Sessao) -> Vec<Efeito>) {
         let efeitos = self.sessao.try_update(mexer).unwrap_or_default();
@@ -145,10 +113,16 @@ impl Viva {
         match e["type"].as_str() {
             Some("open_url") => abrir_endereco(e["params"]["url"].as_str().unwrap_or_default()),
             // A resposta de um botão pode chegar com a conversa já fechada.
-            Some("continue_conversation") if !self.telas.0.is_disposed() => {
-                self.falar.run(mensagem_do_evento(e))
-            }
+            Some("continue_conversation") if self.na_pagina() => self.falar(&mensagem_do_evento(e)),
             _ => {}
+        }
+    }
+
+    fn falar(&self, mensagem: &str) {
+        let dados = web_sys::CustomEventInit::new();
+        dados.set_detail(&JsValue::from_str(mensagem));
+        if let Ok(ev) = web_sys::CustomEvent::new_with_event_init_dict(FALAR, &dados) {
+            self.lugar.try_with_value(|l| l.dispatch_event(&ev));
         }
     }
 
@@ -297,14 +271,24 @@ fn valor_na_tela(v: &Valor) -> String {
 
 #[component]
 fn TelaViva(viva: Viva) -> impl IntoView {
-    for (linha, segundos) in viva.sessao.with_untracked(Sessao::intervalos) {
-        let viva = viva.clone();
-        let repetir = move || viva.fazer(|s| s.atualizar(&linha));
-        let pausa = Duration::from_secs(segundos.max(INTERVALO_MINIMO));
-        if let Ok(h) = set_interval_with_handle(repetir, pausa) {
-            on_cleanup(move || h.clear());
+    // O programa ainda pode estar chegando: quem se atualiza sozinho muda junto com ele.
+    let sessao = viva.sessao.clone();
+    let intervalos = Memo::new(move |_| sessao.with(Sessao::intervalos));
+    let sozinha = viva.clone();
+    Effect::new(move |_| {
+        for (linha, segundos) in intervalos.get() {
+            let viva = sozinha.clone();
+            let repetir = move || {
+                if viva.na_pagina() {
+                    viva.fazer(|s| s.atualizar(&linha));
+                }
+            };
+            let pausa = Duration::from_secs(segundos.max(INTERVALO_MINIMO));
+            if let Ok(h) = set_interval_with_handle(repetir, pausa) {
+                on_cleanup(move || h.clear());
+            }
         }
-    }
+    });
     move || {
         viva.sessao.with(|s| {
             let tela = s.tela();

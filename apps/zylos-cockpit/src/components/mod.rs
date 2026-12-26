@@ -55,6 +55,7 @@ pub mod sala;
 pub mod sala_cifra;
 pub mod spaces_rail;
 pub mod tela_viva;
+pub mod telas_do_chat;
 pub mod terminais;
 pub mod tokens_panel;
 pub mod versoes;

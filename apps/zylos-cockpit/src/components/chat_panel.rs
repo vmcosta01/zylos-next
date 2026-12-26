@@ -1340,7 +1340,7 @@ pub fn ChatPanel() -> impl IntoView {
 
     // F85.8: as telas ao vivo da conversa ficam aqui, para o filtro que a pessoa mexeu não se
     // perder quando a lista é desenhada de novo.
-    let telas = super::tela_viva::Telas::default();
+    let telas = super::telas_do_chat::Telas::default();
     let falar_pela_tela = Callback::new(move |mensagem: String| {
         if matches!(state.get_untracked(), ChatState::Loading) {
             return;
@@ -1350,7 +1350,7 @@ pub fn ChatPanel() -> impl IntoView {
         handle_send();
         input_text.set(rascunho);
     });
-    let lugar_das_telas = move |mensagem: usize| super::tela_viva::Lugar {
+    let lugar_das_telas = move |mensagem: usize| super::telas_do_chat::Lugar {
         telas,
         conversa: thread_id.get_untracked(),
         mensagem,
@@ -1481,7 +1481,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     <div class="chat2-msg chat2-sistema" id=ancora_dom>{content}</div>
                                 }.into_any(),
                                 MessageRole::Bot => {
-                                    let corpo = super::tela_viva::partes_da_resposta(&content, true, &lugar_das_telas(i), |t| {
+                                    let corpo = super::telas_do_chat::partes_da_resposta(&content, true, &lugar_das_telas(i), |t| {
                                         view! { <div class="chat2-md" inner_html=markdown_seguro(t)></div> }.into_any()
                                     });
                                     let ini = initials(&bot_display);
