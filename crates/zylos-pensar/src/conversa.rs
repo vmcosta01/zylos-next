@@ -864,6 +864,14 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
 /// como nos SDKs oficiais.
 const FATOR_STREAM: u32 = 5;
 
+/// O prazo em stream, sem passar de 10 min, a menos que o pedido já peça mais.
+fn prazo_em_stream(prazo: Duration) -> Duration {
+    prazo
+        .saturating_mul(FATOR_STREAM)
+        .min(Duration::from_secs(600))
+        .max(prazo)
+}
+
 /// Uma volta da conversa com o provedor.
 pub async fn conversar(
     cliente: &reqwest::Client,
@@ -881,7 +889,7 @@ pub async fn conversar(
     // O prazo cobre a resposta inteira. Em stream o servidor segue mandando enquanto escreve, e
     // cortar em 2 min perdia resposta longa ou de serviço lento (F80.9).
     let tempo_limite = if em_stream {
-        p.tempo_limite * FATOR_STREAM
+        prazo_em_stream(p.tempo_limite)
     } else {
         p.tempo_limite
     };
