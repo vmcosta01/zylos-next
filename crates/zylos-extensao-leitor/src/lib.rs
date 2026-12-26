@@ -3,6 +3,9 @@
 //! Anda pela página, separa o que a pessoa vê do que está escondido e entrega a `Pagina` já
 //! montada pelo núcleo: valor de senha, código e cartão não sai da aba.
 
+mod agir;
+mod anexo;
+mod campos;
 mod controles;
 mod pdf;
 mod percurso;
@@ -45,6 +48,15 @@ pub fn olhar() -> Result<String, String> {
     let (janela, documento) = quadro()?;
     let (tela, _) = tela_de(&janela, &documento);
     serde_json::to_string(&tela).map_err(|e| e.to_string())
+}
+
+/// Faz um passo: recebe um `agir::Pedido` e devolve um `Desfecho`, os dois em JSON.
+#[wasm_bindgen]
+pub async fn agir(pedido: String) -> Result<String, String> {
+    let pedido: agir::Pedido = serde_json::from_str(&pedido).map_err(|e| e.to_string())?;
+    let (janela, documento) = quadro()?;
+    let desfecho = agir::agir(&janela, &documento, &pedido).await;
+    serde_json::to_string(&desfecho).map_err(|e| e.to_string())
 }
 
 fn quadro() -> Result<(Window, Document), String> {

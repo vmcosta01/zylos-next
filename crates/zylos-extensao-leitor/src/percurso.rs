@@ -313,7 +313,7 @@ pub(crate) fn rotulo(elemento: &Element, rotulos: Option<NodeList>) -> String {
     let dos_rotulos = rotulos.as_ref().map(lista).unwrap_or_default();
     let texto = dos_rotulos
         .iter()
-        .filter_map(Node::text_content)
+        .map(texto_do_rotulo)
         .collect::<Vec<_>>()
         .join(" ");
     let atributos = ["aria-label", "placeholder", "title", "name"];
@@ -322,6 +322,20 @@ pub(crate) fn rotulo(elemento: &Element, rotulos: Option<NodeList>) -> String {
         .map(|t| espacos_simples(&t))
         .find(|t| !t.is_empty())
         .unwrap_or_default()
+}
+
+/// O texto do rótulo, sem o que é dos controles dentro dele, como as opções de uma lista.
+fn texto_do_rotulo(no: &Node) -> String {
+    if no.node_type() == Node::TEXT_NODE {
+        return no.text_content().unwrap_or_default();
+    }
+    let de_controle = ["select", "textarea", "button", "script", "style"];
+    let elemento = no.dyn_ref::<Element>();
+    if elemento.is_some_and(|e| de_controle.contains(&e.local_name().as_str())) {
+        return String::new();
+    }
+    let filhos = lista(&no.child_nodes());
+    filhos.iter().map(texto_do_rotulo).collect()
 }
 
 /// Espaços juntos viram um só; quebra de linha fica.

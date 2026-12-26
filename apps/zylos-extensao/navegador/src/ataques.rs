@@ -270,10 +270,22 @@ impl<'a> Bancada<'a> {
     }
 
     pub(crate) async fn esperar_texto(&self, trecho: &str) -> Result<()> {
-        esperar(&format!("o painel dizer {trecho:?}"), PRAZO, || async {
-            Ok(self.texto().await?.contains(trecho))
-        })
-        .await
+        self.esperar_um_de(&[trecho]).await
+    }
+
+    pub(crate) async fn esperar_um_de(&self, trechos: &[&str]) -> Result<()> {
+        let o_que = format!("o painel dizer {trechos:?}");
+        let espera = esperar(&o_que, PRAZO, || async {
+            let texto = self.texto().await?;
+            Ok(trechos.iter().any(|t| texto.contains(t)))
+        });
+        if let Err(erro) = espera.await {
+            let texto = self.texto().await?;
+            let sobra = texto.chars().count().saturating_sub(600);
+            let fim: String = texto.chars().skip(sobra).collect();
+            bail!("{erro}; ele termina com: {fim}");
+        }
+        Ok(())
     }
 
     pub(crate) async fn esperar_no_painel(&self, js: &str) -> Result<()> {

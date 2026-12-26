@@ -139,6 +139,19 @@ impl Passo {
             Passo::Baixar { selo, .. } => selo,
         }
     }
+
+    /// O mesmo passo, com outro selo.
+    pub fn com_selo(&self, novo: &str) -> Self {
+        let mut passo = self.clone();
+        let (Passo::Preencher { selo, .. }
+        | Passo::Escolher { selo, .. }
+        | Passo::Marcar { selo, .. }
+        | Passo::Anexar { selo, .. }
+        | Passo::Clicar { selo }
+        | Passo::Baixar { selo, .. }) = &mut passo;
+        *selo = novo.to_string();
+        passo
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

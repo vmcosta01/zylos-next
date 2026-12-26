@@ -37,6 +37,7 @@ features = [
     "File",
     "FileList",
     "FilePropertyBag",
+    "Headers",
     "HtmlButtonElement",
     "HtmlCollection",
     "HtmlElement",

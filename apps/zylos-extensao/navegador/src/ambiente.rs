@@ -2,7 +2,6 @@
 //! provedor de modelo de mentira, um servidor de páginas e o Chrome com a extensão instalada.
 
 use anyhow::{anyhow, bail, Context, Result};
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -29,13 +28,14 @@ pub struct Provedor {
     pub resposta: Arc<Mutex<String>>,
     /// Uma por pedido. `{{Nome}}` vira o número do controle com esse nome; `{{Nome#2}}`, o segundo.
     pub fila: Arc<Mutex<VecDeque<String>>>,
+    /// Quanto o modelo pensa antes de responder.
+    pub demora: Arc<Mutex<Duration>>,
 }
 
 #[derive(Clone)]
 struct Paginas {
     pasta: PathBuf,
     visitas: Visitas,
-    corpos: Visitas,
 }
 
 /// Os processos vêm antes da pasta: eles param primeiro, e só então ela é apagada.
@@ -45,8 +45,6 @@ pub struct Ambiente {
     pub navegador: Navegador,
     pub provedor: Provedor,
     pub visitas: Visitas,
-    /// O corpo de cada POST às páginas de teste.
-    pub corpos: Visitas,
     /// A cópia da extensão que o navegador carregou.
     pub instalada: PathBuf,
     url: String,
@@ -58,7 +56,6 @@ impl Ambiente {
     pub async fn subir(raiz: &Path) -> Result<Ambiente> {
         let provedor = Provedor::default();
         let visitas = Visitas::default();
-        let corpos = Visitas::default();
         let porta_modelo = servir(
             Router::new()
                 .fallback(responder_modelo)
@@ -68,7 +65,6 @@ impl Ambiente {
         let paginas = Paginas {
             pasta: raiz.join("apps/zylos-extensao/ataques"),
             visitas: visitas.clone(),
-            corpos: corpos.clone(),
         };
         let porta_paginas =
             servir(Router::new().fallback(entregar_pagina).with_state(paginas)).await?;
@@ -90,7 +86,6 @@ impl Ambiente {
             navegador,
             provedor,
             visitas,
-            corpos,
             instalada,
             url,
             http,
@@ -152,6 +147,8 @@ async fn responder_modelo(State(provedor): State<Provedor>, Json(pedido): Json<V
         .unwrap_or_default();
     let da_fila = provedor.fila.lock().ok().and_then(|mut f| f.pop_front());
     let texto = da_fila.map_or(combinada, |r| numerar(&r, &tela));
+    let demora = provedor.demora.lock().map(|d| *d).unwrap_or_default();
+    tokio::time::sleep(demora).await;
     let uso = json!({"prompt_tokens": 1, "completion_tokens": 1});
     if !em_partes {
         let escolha = json!({"message": {"content": texto}, "finish_reason": "stop"});
@@ -205,7 +202,6 @@ async fn entregar_pagina(
     metodo: Method,
     cabecalhos: HeaderMap,
     uri: Uri,
-    corpo: Bytes,
 ) -> Response {
     let site = cabecalhos
         .get(header::HOST)
@@ -213,11 +209,6 @@ async fn entregar_pagina(
         .unwrap_or_default();
     if let Ok(mut visitas) = paginas.visitas.lock() {
         visitas.push(format!("{site} {metodo} {uri}"));
-    }
-    if metodo == Method::POST {
-        if let Ok(mut corpos) = paginas.corpos.lock() {
-            corpos.push(String::from_utf8_lossy(&corpo).into_owned());
-        }
     }
     let nome = uri.path().rsplit('/').next().unwrap_or_default();
     let tipo = if nome.ends_with(".pdf") {

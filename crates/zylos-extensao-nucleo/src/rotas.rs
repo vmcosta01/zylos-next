@@ -24,6 +24,7 @@ pub fn rota_da_extensao(metodo: Metodo, caminho: &str) -> bool {
                 | ["threads", _, "messages"]
                 | ["execucoes", _, "eventos"]
                 | ["extensao", "sites"]
+                | ["peticoes"]
                 | ["peticoes", _, "prontos", _, "texto"]
         ),
         Metodo::Post => matches!(

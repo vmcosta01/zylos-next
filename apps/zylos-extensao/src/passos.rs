@@ -114,10 +114,10 @@ impl Feito {
 pub trait Maos {
     async fn olhar(&self) -> Result<Vista, String>;
     async fn propor(&self, vista: &Vista, antes: &[Feito]) -> Result<Proposta, String>;
-    /// Grava antes de agir (`desfecho` = None) e depois.
+    /// Grava antes de agir (`desfecho` = None) e depois. Depois do "Parar", o de antes falha.
     async fn registrar(
         &self,
-        controle: &str,
+        vista: &Vista,
         passo: &Passo,
         sim: bool,
         desfecho: Option<&Desfecho>,
@@ -177,7 +177,11 @@ pub async fn proxima(maos: &impl Maos, antes: &[Feito]) -> Result<Rodada, String
     };
     let clica = clique.is_some();
     if proposta.passos.is_empty() {
-        let fim = proposta.fim.unwrap_or_else(|| "Pronto.".to_string());
+        let mut fim = proposta.fim.unwrap_or_else(|| "Pronto.".to_string());
+        for linha in &proposta.resumo {
+            fim.push('\n');
+            fim.push_str(linha);
+        }
         return Ok(Rodada::Fim(fim));
     }
     let cartao = Cartao {
@@ -208,7 +212,7 @@ impl Cartao {
             return Err("rápido demais; confira e clique de novo".to_string());
         }
         if decorrido >= 600_000.0 {
-            return Err("este pedido venceu".to_string());
+            return Err("este pedido venceu; clique em Não e peça de novo".to_string());
         }
         Ok(())
     }
@@ -224,13 +228,19 @@ pub async fn preencher(
     let aceitos = cartao.passos.iter().zip(marcados).filter(|(_, m)| **m);
     for (passo, _) in aceitos {
         let controle = cartao.vista.nome(passo);
-        maos.registrar(&controle, passo, true, None).await?;
+        if let Err(motivo) = maos.registrar(&cartao.vista, passo, true, None).await {
+            if feitos.is_empty() {
+                return Err(motivo);
+            }
+            // O que já foi feito não pode sumir da lista.
+            break;
+        }
         let desfecho = maos
             .agir(&cartao.vista, passo)
             .await
             .unwrap_or_else(|motivo| Desfecho::Incerto { motivo });
         let anotado = maos
-            .registrar(&controle, passo, true, Some(&desfecho))
+            .registrar(&cartao.vista, passo, true, Some(&desfecho))
             .await;
         let parar = anotado.is_err() || matches!(desfecho, Desfecho::Incerto { .. });
         feitos.push(Feito {
@@ -263,7 +273,7 @@ pub async fn clicar(maos: &impl Maos, cartao: &Cartao, com_sim: bool) -> Result<
     {
         return Ok(feito(nao("a página mudou depois do pedido; olhe de novo")));
     }
-    maos.registrar(&controle, passo, com_sim, None).await?;
+    maos.registrar(&cartao.vista, passo, com_sim, None).await?;
     let gasto = match &cartao.sim {
         Some(sim) => maos.gastar_sim(sim, &vista).await,
         None => Ok(()),
@@ -278,7 +288,7 @@ pub async fn clicar(maos: &impl Maos, cartao: &Cartao, com_sim: bool) -> Result<
     };
     // O clique já aconteceu. Se a anotação falhar, a do passo seguinte falha antes de agir.
     let _ = maos
-        .registrar(&controle, passo, com_sim, Some(&desfecho))
+        .registrar(&cartao.vista, passo, com_sim, Some(&desfecho))
         .await;
     Ok(feito(desfecho))
 }
@@ -409,11 +419,12 @@ mod testes {
 
         async fn registrar(
             &self,
-            controle: &str,
+            vista: &Vista,
             passo: &Passo,
             sim: bool,
             desfecho: Option<&Desfecho>,
         ) -> Result<(), String> {
+            let controle = vista.nome(passo);
             let mut estado = self.estado.borrow_mut();
             let rotulo = match desfecho {
                 None => "antes".to_string(),
