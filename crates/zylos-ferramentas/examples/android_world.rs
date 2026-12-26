@@ -1,11 +1,9 @@
 //! Ponte com o android_world (116 tarefas, Apache-2.0): roda as tarefas do
 //! servidor HTTP deles com o agente do zylos e grava uma linha JSONL por tarefa.
 //!
-//! As FORMAS das respostas do servidor ainda não foram conferidas com o
-//! servidor real: a leitura fica isolada nas três funções puras
-//! `nomes_de`, `objetivo_de` e `nota_de`, tolerantes a mais de uma forma,
-//! e forma desconhecida é erro claro. Se o servidor real divergir, muda
-//! só essas três funções (e os testes delas).
+//! As formas das respostas foram conferidas com o servidor real: a leitura
+//! fica isolada nas três funções puras `nomes_de`, `objetivo_de` e `nota_de`,
+//! tolerantes a mais de uma forma, e forma desconhecida é erro claro.
 //!
 //! Uso: `cargo run --example android_world -- --url http://127.0.0.1:5000
 //! --saida resultados.jsonl [--limite N] [--indices N] [--prazo-segundos N]`
@@ -30,7 +28,7 @@ const PRAZO_PADRAO: Duration = Duration::from_secs(600);
 const PRAZO_HTTP: Duration = Duration::from_secs(300);
 
 // ---------------------------------------------------------------------------
-// Leitura tolerante das respostas (formas ainda não conferidas no real).
+// Leitura tolerante das respostas.
 // ---------------------------------------------------------------------------
 
 /// Nomes das tarefas: lista de textos, lista de objetos com `task_type`,
@@ -84,11 +82,19 @@ pub fn nota_de(v: &Value) -> Result<f64, String> {
 // Agente.
 // ---------------------------------------------------------------------------
 
+/// O que o agente devolveu: o custo em USD (`None` sem preço conhecido) e, quando o
+/// objetivo era uma pergunta, a resposta a entregar ao servidor.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Cumprido {
+    pub custo_usd: Option<f64>,
+    pub resposta: Option<String>,
+}
+
 #[async_trait]
 pub trait Agente: Send + Sync {
-    /// Cumpre o objetivo no aparelho e devolve o custo em USD (`None` sem preço conhecido). Quem chama põe o prazo e
+    /// Cumpre o objetivo no aparelho e devolve o que foi medido. Quem chama põe o prazo e
     /// descarta a chamada quando ele estoura.
-    async fn cumprir(&self, objetivo: &str) -> Result<Option<f64>, String>;
+    async fn cumprir(&self, objetivo: &str) -> Result<Cumprido, String>;
 }
 
 /// Agente real: `<zylos> -p <prompt> --saida json` (veja `sem_tela.rs`).
@@ -101,8 +107,11 @@ pub struct AgenteZylos {
 
 #[async_trait]
 impl Agente for AgenteZylos {
-    async fn cumprir(&self, objetivo: &str) -> Result<Option<f64>, String> {
-        let prompt = format!("Aparelho: {}\n\nObjetivo: {}", self.aparelho, objetivo);
+    async fn cumprir(&self, objetivo: &str) -> Result<Cumprido, String> {
+        let prompt = format!(
+            "Aparelho: {}\n\nObjetivo: {}\n\nSe o objetivo for uma pergunta, a resposta final tem de conter só o valor pedido, no formato que o objetivo pede, sem explicação nem formatação, porque um programa confere o texto; se for uma ação, basta dizer que terminou. O objetivo vem em inglês: a resposta não deve ser traduzida.",
+            self.aparelho, objetivo
+        );
         let mut comando = Command::new(&self.binario);
         if let Some(bot) = &self.bot {
             comando.arg("--bot").arg(bot);
@@ -119,20 +128,28 @@ impl Agente for AgenteZylos {
             .await
             .map_err(|e| format!("não consegui rodar `{}`: {e}", self.binario))?;
         let texto = String::from_utf8_lossy(&saida.stdout);
-        custo_do_agente(&texto).map_err(|e| {
+        cumprido_do_agente(&texto).map_err(|e| {
             let erro = String::from_utf8_lossy(&saida.stderr);
             format!("{e} (saiu com {}) {}", saida.status, erro.trim())
         })
     }
 }
 
-/// O custo no JSON de `zylos -p --saida json`. Parar num limite (3) ou à espera de uma pessoa
-/// (2) é resultado do agente, e a nota do aparelho decide. O resto é quebra.
-fn custo_do_agente(texto: &str) -> Result<Option<f64>, String> {
+/// O que o agente devolveu no JSON de `zylos -p --saida json`: o custo e, quando houver,
+/// a resposta. Parar num limite (3) ou à espera de uma pessoa (2) é resultado do agente,
+/// e a nota do aparelho decide. O resto é quebra.
+fn cumprido_do_agente(texto: &str) -> Result<Cumprido, String> {
     let v: Value =
         serde_json::from_str(texto.trim()).map_err(|e| format!("saída do agente: {e}"))?;
     match v["codigo_saida"].as_i64() {
-        Some(0 | 2 | 3) => Ok(v["gasto"]["custo_usd"].as_f64()),
+        Some(0 | 2 | 3) => Ok(Cumprido {
+            custo_usd: v["gasto"]["custo_usd"].as_f64(),
+            resposta: v["resposta"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+        }),
         _ => Err(format!("agente falhou: {}", v["erro"])),
     }
 }
@@ -174,14 +191,22 @@ impl Servidor {
         })
     }
 
-    async fn pedir(&self, metodo: Method, caminho: &str) -> Result<Value, String> {
+    async fn pedir(
+        &self,
+        metodo: Method,
+        caminho: &str,
+        corpo: Option<&str>,
+    ) -> Result<Value, String> {
         let erro = |e: reqwest::Error| format!("{metodo} {caminho}: {e}");
-        let resp = self
+        let mut requisicao = self
             .http
-            .request(metodo.clone(), format!("{}{caminho}", self.base))
-            .send()
-            .await
-            .map_err(erro)?;
+            .request(metodo.clone(), format!("{}{caminho}", self.base));
+        if let Some(corpo) = corpo {
+            requisicao = requisicao
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(corpo.to_string());
+        }
+        let resp = requisicao.send().await.map_err(erro)?;
         let status = resp.status();
         let texto = resp.text().await.map_err(erro)?;
         if !status.is_success() {
@@ -191,11 +216,19 @@ impl Servidor {
     }
 
     async fn get(&self, caminho: &str) -> Result<Value, String> {
-        self.pedir(Method::GET, caminho).await
+        self.pedir(Method::GET, caminho, None).await
     }
 
     async fn post(&self, caminho: &str) -> Result<Value, String> {
-        self.pedir(Method::POST, caminho).await
+        self.pedir(Method::POST, caminho, None).await
+    }
+
+    /// Entrega a resposta de uma pergunta ao servidor, antes da nota.
+    pub async fn responder(&self, texto: &str) -> Result<(), String> {
+        let corpo = serde_json::json!({"action_type": "answer", "text": texto}).to_string();
+        self.pedir(Method::POST, "/execute_action", Some(&corpo))
+            .await?;
+        Ok(())
     }
 
     pub async fn saudavel(&self) -> Result<(), String> {
@@ -385,8 +418,12 @@ async fn medir(
     // Agente que quebrou (rede, chave) não diz nada sobre a capacidade: fica inválida. Prazo
     // estourado é resultado do agente: a nota sai do jeito que o aparelho ficou.
     let aviso = match tokio::time::timeout(prazo, agente.cumprir(&objetivo)).await {
-        Ok(custo) => {
-            linha.custo_usd = custo?;
+        Ok(cumprido) => {
+            let cumprido = cumprido?;
+            linha.custo_usd = cumprido.custo_usd;
+            if let Some(texto) = cumprido.resposta {
+                servidor.responder(&texto).await?;
+            }
             None
         }
         Err(_) => Some(format!(
@@ -492,10 +529,20 @@ async fn main() {
     }
 }
 
+/// Põe as tarefas do mesmo app (vizinhas na lista deles) longe umas das outras: uma rodada
+/// interrompida ainda passa por quase todos os apps, e o placar parcial não pende para um só.
+fn espalhar(nomes: Vec<String>) -> Vec<String> {
+    const PASSO: usize = 7;
+    (0..PASSO)
+        .flat_map(|k| nomes.iter().skip(k).step_by(PASSO))
+        .cloned()
+        .collect()
+}
+
 async fn rodar(o: &Opcoes) -> Result<(), String> {
     let servidor = Servidor::novo(&o.url)?;
     servidor.saudavel().await?;
-    let mut nomes = servidor.nomes().await?;
+    let mut nomes = espalhar(servidor.nomes().await?);
     if let Some(limite) = o.limite {
         nomes.truncate(limite);
     }
@@ -539,16 +586,20 @@ mod testes {
     use serde_json::json;
     use std::sync::{Arc, Mutex};
 
-    /// Servidor falso: anota cada caminho e responde como o verdadeiro; `quebra` é o caminho
-    /// que devolve erro 500.
-    fn falso(nota: f64, quebra: &'static str) -> (Router, Arc<Mutex<Vec<String>>>) {
-        let chamadas: Arc<Mutex<Vec<String>>> = Arc::default();
+    type Chamadas = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+    /// Servidor falso: anota cada caminho (e o corpo, quando houver) e responde como o
+    /// verdadeiro; `quebra` é o caminho que devolve erro 500.
+    fn falso(nota: f64, quebra: &'static str) -> (Router, Chamadas) {
+        let chamadas: Chamadas = Arc::default();
         let c = chamadas.clone();
-        let app = Router::new().fallback(move |uri: axum::http::Uri| {
+        let app = Router::new().fallback(move |uri: axum::http::Uri, corpo: String| {
             let c = c.clone();
             async move {
                 let caminho = uri.path().to_string();
-                c.lock().unwrap().push(caminho.clone());
+                c.lock()
+                    .unwrap()
+                    .push((caminho.clone(), (!corpo.is_empty()).then(|| corpo.clone())));
                 if caminho == quebra {
                     return Err(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
                 }
@@ -570,6 +621,24 @@ mod testes {
         "/task/tear_down",
     ];
 
+    const TUDO_COM_RESPOSTA: [&str; 6] = [
+        "/reset",
+        "/task/initialize",
+        "/task/goal",
+        "/execute_action",
+        "/task/score",
+        "/task/tear_down",
+    ];
+
+    fn caminhos(chamadas: &Chamadas) -> Vec<String> {
+        chamadas
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(c, _)| c.clone())
+            .collect()
+    }
+
     async fn subir(app: Router) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -582,11 +651,11 @@ mod testes {
     }
 
     /// Agente falso: demora `.0` e devolve `.1`.
-    struct AgenteFalso(Duration, Result<Option<f64>, String>);
+    struct AgenteFalso(Duration, Result<Cumprido, String>);
 
     #[async_trait]
     impl Agente for AgenteFalso {
-        async fn cumprir(&self, _objetivo: &str) -> Result<Option<f64>, String> {
+        async fn cumprir(&self, _objetivo: &str) -> Result<Cumprido, String> {
             tokio::time::sleep(self.0).await;
             self.1.clone()
         }
@@ -633,12 +702,58 @@ mod testes {
     #[tokio::test]
     async fn ordem_das_chamadas_e_desmonte_no_fim() {
         let (app, chamadas) = falso(1.0, "");
-        let l = rodar_uma(app, AgenteFalso(Duration::ZERO, Ok(Some(0.25)))).await;
+        let l = rodar_uma(
+            app,
+            AgenteFalso(
+                Duration::ZERO,
+                Ok(Cumprido {
+                    custo_usd: Some(0.25),
+                    resposta: Some("42".into()),
+                }),
+            ),
+        )
+        .await;
         assert_eq!(
             (l.estado, l.custo_usd, l.erro),
             (Estado::Ok, Some(0.25), None)
         );
-        assert_eq!(*chamadas.lock().unwrap(), TUDO);
+        assert_eq!(caminhos(&chamadas), TUDO_COM_RESPOSTA);
+        let corpo = &chamadas.lock().unwrap()[3].1;
+        assert_eq!(
+            corpo.as_deref(),
+            Some(r#"{"action_type":"answer","text":"42"}"#)
+        );
+    }
+
+    #[tokio::test]
+    async fn sem_resposta_nao_chama_execute_action() {
+        let (app, chamadas) = falso(1.0, "");
+        let l = rodar_uma(app, AgenteFalso(Duration::ZERO, Ok(Cumprido::default()))).await;
+        assert_eq!((l.estado, l.custo_usd), (Estado::Ok, None));
+        assert_eq!(caminhos(&chamadas), TUDO);
+    }
+
+    #[tokio::test]
+    async fn falha_na_resposta_deixa_invalida_e_ainda_desmonta() {
+        let (app, chamadas) = falso(1.0, "/execute_action");
+        let l = rodar_uma(
+            app,
+            AgenteFalso(
+                Duration::ZERO,
+                Ok(Cumprido {
+                    custo_usd: Some(0.25),
+                    resposta: Some("42".into()),
+                }),
+            ),
+        )
+        .await;
+        assert_eq!(
+            (l.estado, l.nota, l.custo_usd),
+            (Estado::Invalida, None, Some(0.25))
+        );
+        assert!(l.erro.unwrap().contains("/execute_action"));
+        assert!(!caminhos(&chamadas).contains(&"/task/score".to_string()));
+        assert_eq!(caminhos(&chamadas).last().unwrap(), "/task/tear_down");
     }
 
     #[tokio::test]
@@ -647,40 +762,63 @@ mod testes {
         let l = rodar_uma(app, AgenteFalso(Duration::ZERO, Err("caiu".into()))).await;
         assert_eq!((l.estado, l.nota), (Estado::Invalida, None));
         assert_eq!(l.erro.as_deref(), Some("caiu"));
-        assert_eq!(chamadas.lock().unwrap().last().unwrap(), "/task/tear_down");
+        assert_eq!(caminhos(&chamadas).last().unwrap(), "/task/tear_down");
     }
 
     /// O prazo estourado conta como falha: senão a taxa de acerto esconderia as lentas.
     #[tokio::test]
     async fn prazo_estourado_ainda_da_nota_e_desmonta() {
         let (app, chamadas) = falso(0.0, "");
-        let l = rodar_uma(app, AgenteFalso(Duration::from_secs(30), Ok(None))).await;
+        let l = rodar_uma(
+            app,
+            AgenteFalso(Duration::from_secs(30), Ok(Cumprido::default())),
+        )
+        .await;
         assert_eq!((l.estado, l.nota), (Estado::Falhou, Some(0.0)));
         assert!(l.erro.unwrap().contains("prazo"));
-        assert_eq!(*chamadas.lock().unwrap(), TUDO);
+        assert_eq!(caminhos(&chamadas), TUDO);
     }
 
     #[tokio::test]
     async fn montagem_que_falha_tambem_desmonta() {
         let (app, chamadas) = falso(1.0, "/task/initialize");
-        let l = rodar_uma(app, AgenteFalso(Duration::ZERO, Ok(None))).await;
+        let l = rodar_uma(app, AgenteFalso(Duration::ZERO, Ok(Cumprido::default()))).await;
         assert_eq!(l.estado, Estado::Invalida);
         assert_eq!(
-            *chamadas.lock().unwrap(),
+            caminhos(&chamadas),
             ["/reset", "/task/initialize", "/task/tear_down"]
         );
     }
 
     #[test]
     fn limite_e_espera_deixam_a_nota_decidir_e_quebra_e_erro() {
-        let com = |c: i64| json!({"codigo_saida": c, "gasto": {"custo_usd": 0.5}, "erro": "502"});
+        let com = |c: i64| json!({"codigo_saida": c, "gasto": {"custo_usd": 0.5}, "erro": "502", "resposta": "  42  "});
         for c in [0, 2, 3] {
-            assert_eq!(custo_do_agente(&com(c).to_string()), Ok(Some(0.5)));
+            assert_eq!(
+                cumprido_do_agente(&com(c).to_string()),
+                Ok(Cumprido {
+                    custo_usd: Some(0.5),
+                    resposta: Some("42".into()),
+                })
+            );
         }
-        assert!(custo_do_agente(&com(1).to_string())
+        assert!(cumprido_do_agente(&com(1).to_string())
             .unwrap_err()
             .contains("502"));
-        assert!(custo_do_agente("").is_err());
+        assert!(cumprido_do_agente("").is_err());
+    }
+
+    #[test]
+    fn resposta_vazia_ou_so_espacos_vira_none() {
+        let com = |r: &str| {
+            json!({"codigo_saida": 0, "gasto": {"custo_usd": 0.5}, "resposta": r}).to_string()
+        };
+        assert_eq!(cumprido_do_agente(&com("")).unwrap().resposta, None);
+        assert_eq!(cumprido_do_agente(&com("   ")).unwrap().resposta, None);
+        assert_eq!(
+            cumprido_do_agente(&com(" 42 ")).unwrap().resposta,
+            Some("42".into())
+        );
     }
 
     #[test]
@@ -739,6 +877,15 @@ mod testes {
         assert!(texto.contains("- custo: $0.3000"));
         assert!(texto.contains("`b` índice 0"));
         assert!(!texto.contains("`c` índice 0"));
+    }
+
+    #[test]
+    fn espalhar_mantem_todas_as_tarefas() {
+        let nomes: Vec<String> = (0..116).map(|n| format!("{n:03}")).collect();
+        let mut fora_de_ordem = espalhar(nomes.clone());
+        assert_eq!(fora_de_ordem[..3], ["000", "007", "014"]);
+        fora_de_ordem.sort();
+        assert_eq!(fora_de_ordem, nomes);
     }
 
     #[test]

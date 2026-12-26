@@ -12,6 +12,7 @@ cargo run -p zylos-ferramentas --example android_world -- --url http://127.0.0.1
 Opções: `--limite N` (só os primeiros N nomes), `--indices N` (índices
 `0..N` de cada tarefa; padrão 1, só o 0), `--prazo-segundos N` (padrão 600),
 `--binario` (padrão `zylos`), `--bot` (o bot que cumpre as tarefas), `--aparelho` (texto do aparelho no prompt).
+As tarefas saem espalhadas entre os apps (de 7 em 7 na lista deles), para um placar parcial valer.
 A URL só pode ser loopback: o servidor fala com o emulador local.
 
 O servidor deles é HTTP: `GET /health`, `POST /reset?go_home=true`,
@@ -40,13 +41,13 @@ válidas, inválidas à parte, custo total e a lista das que falharam.
 
 ## Formas das respostas
 
-As FORMAS das respostas ainda não foram conferidas com o servidor real.
-A leitura fica isolada em três funções puras e testadas no exemplo:
-`nomes_de`, `objetivo_de` e `nota_de`. Elas aceitam mais de uma forma
-(lista de textos, lista de objetos com `task_type`, objeto com um campo
-de lista; texto ou objeto com `goal`; número ou objeto com `score`) e
-forma desconhecida é erro claro. Se o servidor real divergir, muda só
-essas três funções.
+Conferidas no servidor deles (commit `55ddaf5e`): `{"task_list":[...]}`, `{"length":2}`,
+`{"goal":"..."}` e `{"score":1.0}`. A leitura fica em três funções puras do exemplo
+(`nomes_de`, `objetivo_de` e `nota_de`); forma desconhecida é erro claro.
+
+25 das 116 tarefas são perguntas. Antes da nota, a ponte entrega a resposta final do agente por
+`POST /execute_action` com `{"action_type":"answer","text":"..."}`; sem isso, a nota delas é 0. Nas outras
+tarefas, a resposta só aparece como aviso na tela e não entra na nota.
 
 ## Emulador
 
