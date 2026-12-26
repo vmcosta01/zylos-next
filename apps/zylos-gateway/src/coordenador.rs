@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::response::Response;
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -34,9 +35,9 @@ use zylos_agente::{
 use zylos_empresa::duplicado::{procurar, Duplicado, Onde, Trabalho};
 use zylos_empresa::ordens::Ordens;
 use zylos_empresa::projeto::{
-    checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa, pedido_de_revisao,
-    pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
-    Prioridade, MEMORIA_DO_COORDENADOR,
+    checklist_do_plano, estado_conversa, frase_de_mudanca, ler_data, pedido_da_conversa,
+    pedido_de_revisao, pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera,
+    Mensagem, Opcao, Prioridade, MEMORIA_DO_COORDENADOR,
 };
 use zylos_empresa::projeto::{foto_pr, PrConversa};
 use zylos_empresa::versao::{self, ErroEscrita, Esperada};
@@ -642,6 +643,31 @@ fn estado_de(
 
 /// Uma volta: monta o pedido, roda o bot do chefe com as ferramentas `projeto.*` e põe a
 /// resposta no chat.
+/// Por que a execução do `bot` não começou, em palavras de quem não programa.
+async fn por_que_nao_comecou(r: Response, bot: &str) -> String {
+    let status = r.status().as_u16();
+    let problema: Value = axum::body::to_bytes(r.into_body(), 64 * 1024)
+        .await
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let campo = |c: &str| {
+        problema[c]
+            .as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    };
+    if campo("type").is_some_and(|t| t.ends_with("/sem-modelo-padrao")) {
+        return "falta escolher o modelo de IA que os bots usam. Abra Preferências, escolha um \
+                em Modelo padrão e tente de novo"
+            .into();
+    }
+    match campo("detail").or(campo("title")) {
+        Some(d) => format!("{} (bot {bot})", d.trim_end_matches('.')),
+        None => format!("HTTP {status}; confira o bot {bot}"),
+    }
+}
+
 async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let st = &p.st;
     let loja = p.loja();
@@ -674,7 +700,11 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     } else {
         format!("{memoria}\n\n{perfil}")
     };
-    let tarefa = pedido_do_coordenador(&e, motivos, &conversas, &chat, &memoria);
+    // Só os que ainda vão acontecer: o que acordou esta volta já cumpriu o papel dele.
+    let mut marcados = loja.agenda(&p.nome).despertares;
+    let agora = chrono::Utc::now();
+    marcados.retain(|d| ler_data(&d.quando).is_some_and(|q| q > agora));
+    let tarefa = pedido_do_coordenador(&e, motivos, &conversas, &marcados, &chat, &memoria);
     let limites = LimitesPedidos {
         max_custo_usd: resta,
         ..Default::default()
@@ -704,9 +734,8 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         Err(r) => {
             voltas.remove(&id_execucao);
             let m = format!(
-                "O coordenador não começou (HTTP {}). Confira o bot {}.",
-                r.status().as_u16(),
-                chefe.bot
+                "O coordenador não começou: {}.",
+                por_que_nao_comecou(*r, &chefe.bot).await
             );
             let _ = p.postar(Autor::Sistema, &m, None, None);
             return Err(m);
@@ -1615,8 +1644,8 @@ async fn lancar_execucao(
                 .conversas
                 .remove(&id_execucao);
             let m = format!(
-                "a conversa não começou (HTTP {}); confira o bot {bot}",
-                resp.status().as_u16()
+                "a conversa não começou: {}",
+                por_que_nao_comecou(*resp, bot).await
             );
             q.mudar(id, Situacao::Falhou);
             if let Some(t) = q.tarefa_mut(id) {
@@ -3007,8 +3036,8 @@ fn def_listar_conversas() -> DefFerramenta {
     (
         Acao::ListarConversas,
         "projeto.listar_conversas",
-        "Lista as conversas do projeto com o estado de cada uma.",
-        json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        "Lista as conversas do projeto com o estado de cada uma. Por padrão esconde as arquivadas; com arquivadas: true, lista só as arquivadas.",
+        json!({"type": "object", "properties": {"arquivadas": {"type": "boolean"}}, "additionalProperties": false}),
         Efeito::Leitura,
     )
 }
@@ -3922,9 +3951,20 @@ impl FerramentaProjeto {
                 )))
             }
             Acao::ListarConversas => {
-                let v = vistas(&p.st, &p.loja(), &p.nome);
+                let arquivadas = a["arquivadas"] == true;
+                let v: Vec<_> = vistas(&p.st, &p.loja(), &p.nome)
+                    .into_iter()
+                    .filter(|c| {
+                        (c.estado == zylos_empresa::projeto::EstadoConversa::Arquivada)
+                            == arquivadas
+                    })
+                    .collect();
                 if v.is_empty() {
-                    return Ok(Saida::texto("Nenhuma conversa ainda."));
+                    return Ok(Saida::texto(if arquivadas {
+                        "Nenhuma conversa arquivada."
+                    } else {
+                        "Nenhuma conversa ainda."
+                    }));
                 }
                 let linhas: Vec<String> = v
                     .iter()
@@ -5511,6 +5551,49 @@ mod tests {
         let regs = p.loja().registros("site");
         assert_eq!(regs[1].autor, Autor::Coordenador);
         assert_eq!(regs[1].refs, [1]);
+    }
+
+    /// Defeito 222: a arquivada só aparece para o coordenador quando ele pede as arquivadas.
+    #[tokio::test]
+    async fn listar_conversas_esconde_as_arquivadas() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = zylos_pensar::Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: Duration::from_secs(5),
+        };
+        let precos = crate::precos::Precos::de_json(r#"{"modelos": {}}"#).unwrap();
+        let st = ExecucoesState::novo(cfg, precos, zylos_ferramentas::Registro::novo())
+            .com_empresas(d.path().join("empresas"));
+        let p = Projeto::novo(&st, &Identidade::local(), "site");
+        let e: Empresa = serde_json::from_value(json!({
+            "nome": "site",
+            "cargos": [{"id": "chefe", "titulo": "Chefe", "bot": "chefe"}],
+        }))
+        .unwrap();
+        p.loja().gravar(&e).unwrap();
+        let mut q = p.loja().quadro("site");
+        for titulo in ["Post antigo", "Post novo"] {
+            let nova: TarefaNova =
+                serde_json::from_value(json!({"titulo": titulo, "cargo": "chefe"})).unwrap();
+            q.adicionar(&e, nova, None).unwrap();
+        }
+        q.tarefa_mut(1).unwrap().arquivada_em = Some("2026-12-26T00:00:00Z".into());
+        p.loja().gravar_quadro("site", &q).unwrap();
+
+        let listar = ferramentas(&p)
+            .into_iter()
+            .find(|f| f.perfil().nome == "projeto.listar_conversas")
+            .unwrap();
+        for (args, vem, nao_vem) in [
+            (json!({}), "Post novo", "Post antigo"),
+            (json!({"arquivadas": true}), "Post antigo", "Post novo"),
+        ] {
+            let r = listar.executar(args, &Contexto::default()).await.unwrap();
+            let t = format!("{:?}", r.partes);
+            assert!(t.contains(vem) && !t.contains(nao_vem), "{t}");
+        }
     }
 
     /// A pessoa responde assim que o cartão existe, antes de quem o abriu voltar a rodar: a
