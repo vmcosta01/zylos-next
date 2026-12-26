@@ -656,11 +656,14 @@ pub fn ChatPanel() -> impl IntoView {
         carregada.set(None);
         carregando.set(bot.is_some());
         let Some(bot) = bot else { return };
+        let era_temporaria = temporaria.get_untracked();
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
-            // Descarta o resultado se a seleção mudou enquanto carregava.
+            // Descarta o resultado se a seleção mudou enquanto carregava, ou se a pessoa ligou a
+            // conversa temporária: a guardada não pode aparecer nela.
             let ainda_atual = selected_bot.get_untracked().as_deref() == Some(bot.as_str())
-                && active_space() == space;
+                && active_space() == space
+                && temporaria.get_untracked() == era_temporaria;
             if !ainda_atual {
                 return;
             }
@@ -740,6 +743,7 @@ pub fn ChatPanel() -> impl IntoView {
         live.set(None);
         error_msg.set(None);
         temporaria.set(true);
+        carregando.set(false);
         messages.set(Vec::new());
         thread_id.set(None);
         save_warning.set(false);
@@ -760,7 +764,8 @@ pub fn ChatPanel() -> impl IntoView {
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
             let ainda_atual = selected_bot.get_untracked().as_deref() == Some(bot.as_str())
-                && active_space() == space;
+                && active_space() == space
+                && !temporaria.get_untracked();
             if !ainda_atual {
                 return;
             }

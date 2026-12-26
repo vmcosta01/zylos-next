@@ -60,17 +60,13 @@ fn hoje() -> NaiveDate {
 #[component]
 pub fn HospedeDoAviso(active_tab: ReadSignal<Tab>) -> impl IntoView {
     let tem = RwSignal::new(false);
-    let sem_acesso = RwSignal::new(false);
     Effect::new(move |_| {
         active_tab.track();
         avisar_que_mudou();
     });
     #[cfg(target_arch = "wasm32")]
     gloo_timers::callback::Interval::new(RELER_MS, avisar_que_mudou).forget();
-    let _ouvinte = window_event_listener_untyped(EVENTO_MUDOU, move |_| {
-        if sem_acesso.get_untracked() {
-            return;
-        }
+    let ouvinte = window_event_listener_untyped(EVENTO_MUDOU, move |_| {
         wasm_bindgen_futures::spawn_local(async move {
             match crate::gateway_http::get_json_http::<Value>("/api/v1/peticoes").await {
                 Ok(v) => tem.set(
@@ -78,13 +74,14 @@ pub fn HospedeDoAviso(active_tab: ReadSignal<Tab>) -> impl IntoView {
                         .as_array()
                         .is_some_and(|l| l.iter().any(|p| p["situacao"] == NAO_CONFIRMADO)),
                 ),
-                // Só o dono e o administrador cuidam dos protocolos: não pergunta de novo.
-                Err(e) if e.status == Some(403) => sem_acesso.set(true),
+                // Só o dono e o administrador cuidam dos protocolos, e o login pode ter trocado.
+                Err(e) if e.status == Some(403) => tem.set(false),
                 // Falha de rede deixa o aviso como estava: ele não pode sumir por engano.
                 Err(_) => {}
             }
         });
     });
+    on_cleanup(move || ouvinte.remove());
     let tem = Memo::new(move |_| tem.get());
     move || {
         tem.get().then(|| {
