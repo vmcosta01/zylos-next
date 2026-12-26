@@ -1,7 +1,7 @@
 //! Publicação de documentos e skills (F39.107 e F39.108): só entra no ar o que passou na
 //! conferência, e publicar o mesmo conteúdo duas vezes não cria versão nova.
 //!
-//! O destino guarda `versoes/<N>/` (cópias assinadas, as [`VERSOES_GUARDADAS`] últimas) e
+//! O destino guarda `versoes/<N>/` (cópias assinadas, as `VERSOES_GUARDADAS` últimas) e
 //! `atual.json`, que diz qual versão vale. Item reprovado que já estava no ar continua lá com o
 //! conteúdo antigo até ser corrigido.
 
