@@ -44,6 +44,7 @@ members = [
     "crates/zylos-memgym",
     "crates/zylos-ferramentas",
     "crates/zylos-grafo-codigo",
+    "crates/zylos-pje-simulado",
     "crates/zylos-planilha",
     "crates/zylos-grafo",
     "crates/zylos-browser-persistent",

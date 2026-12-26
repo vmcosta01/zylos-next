@@ -327,7 +327,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md) · `runbooks/rb-zylos-ganchos-modos.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](../runbooks/rb-zylos-integracoes.md) · `runbooks/rb-zylos-integracoes.md`
-- [RB-zylos-juridico: rotinas jurídicas (F64, F66 e F82)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](../runbooks/rb-zylos-juridico.md) · `runbooks/rb-zylos-juridico.md`
 - [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](../runbooks/rb-zylos-mapa-codigo.md) · `runbooks/rb-zylos-mapa-codigo.md`
 - [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md) · `runbooks/rb-zylos-mcp-cliente.md`
 - [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](../runbooks/rb-zylos-memoria-do-bot.md) · `runbooks/rb-zylos-memoria-do-bot.md`

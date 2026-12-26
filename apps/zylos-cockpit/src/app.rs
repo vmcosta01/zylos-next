@@ -496,6 +496,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         }
         .into_any(),
         Tab::Avaliacoes => view! { <ExtraHost tab=Tab::Avaliacoes /> }.into_any(),
+        Tab::Peticoes => view! { <ExtraHost tab=Tab::Peticoes /> }.into_any(),
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
         Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Grafos => view! { <ExtraHost tab=Tab::Grafos /> }.into_any(),

@@ -42,6 +42,7 @@ tab-inbox /api/v1/aprovacoes
 tab-activity /api/v1/approvals/handled
 tab-execucoes /api/v1/execucoes
 tab-avaliacoes /api/v1/experimentos
+tab-peticoes /api/v1/peticoes
 tab-rastreios /api/v1/crawl
 tab-fluxos /api/v1/fluxos
 tab-grafos /api/v1/grafos

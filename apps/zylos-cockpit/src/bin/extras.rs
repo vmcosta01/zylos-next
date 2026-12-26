@@ -132,6 +132,12 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        "tab-peticoes" => view! {
+            <div class="tab-panel tab-panel-peticoes">
+                <zylos_cockpit::components::protocolos_panel::PainelProtocolos />
+            </div>
+        }
+        .into_any(),
         "tab-rastreios" => view! {
             <div class="tab-panel tab-panel-rastreios">
                 <zylos_cockpit::components::rastreios_panel::PainelRastreios />
