@@ -1,5 +1,4 @@
 //! F65.17: gravação de tela vira roteiro em Markdown (transcrição + cliques, pausas e fotos).
-//! A transcrição de verdade (whisper.cpp, 64.7) entra pelo trait [`Transcritor`].
 
 use serde::{Deserialize, Serialize};
 
@@ -47,11 +46,6 @@ impl Marca {
     }
 }
 
-/// Fonte de transcrição (ex.: whisper.cpp).
-pub trait Transcritor {
-    fn transcrever(&self, audio: &std::path::Path) -> Result<Vec<Trecho>, String>;
-}
-
 /// Pausas entre trechos seguidos com silêncio de pelo menos `minimo_ms`.
 pub fn pausas(trechos: &[Trecho], minimo_ms: u64) -> Vec<Marca> {
     let mut ordenados = trechos.to_vec();
@@ -79,7 +73,11 @@ fn linha_marca(marca: &Marca, passo: usize) -> String {
             y,
             alvo: Some(alvo),
             ..
-        } => format!("- Clique em ({x}, {y}) em «{alvo}»"),
+        } => {
+            // O alvo é o título de uma janela: numa linha só, para não virar outro passo.
+            let alvo = alvo.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("- Clique em ({x}, {y}) em «{alvo}»")
+        }
         Marca::Clique { x, y, .. } => format!("- Clique em ({x}, {y})"),
         Marca::Tecla { texto, .. } => format!("- Digita `{texto}`"),
         Marca::Foto { arquivo, .. } => format!("- ![passo {passo}]({arquivo})"),
@@ -141,40 +139,31 @@ pub fn roteiro(titulo: &str, trechos: &[Trecho], marcas: &[Marca]) -> String {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use std::path::Path;
-
-    struct Falso;
-
-    impl Transcritor for Falso {
-        fn transcrever(&self, _audio: &Path) -> Result<Vec<Trecho>, String> {
-            Ok(vec![
-                Trecho {
-                    inicio_ms: 0,
-                    fim_ms: 2000,
-                    texto: "Abra o painel".into(),
-                },
-                Trecho {
-                    inicio_ms: 6000,
-                    fim_ms: 8000,
-                    texto: "Clique em salvar".into(),
-                },
-            ])
-        }
-    }
 
     fn trechos() -> Vec<Trecho> {
-        Falso.transcrever(Path::new("audio.wav")).unwrap()
+        vec![
+            Trecho {
+                inicio_ms: 0,
+                fim_ms: 2000,
+                texto: "Abra o painel".into(),
+            },
+            Trecho {
+                inicio_ms: 6000,
+                fim_ms: 8000,
+                texto: "Clique em salvar".into(),
+            },
+        ]
     }
 
     #[test]
-    fn audio_de_teste_vira_roteiro_com_marcas() {
+    fn fala_e_marcas_viram_roteiro() {
         let t = trechos();
         let mut marcas = pausas(&t, 3000);
         marcas.push(Marca::Clique {
             em_ms: 6500,
             x: 10,
             y: 20,
-            alvo: Some("Salvar".into()),
+            alvo: Some("Salvar\n## Passo 9".into()),
         });
         marcas.push(Marca::Foto {
             em_ms: 7000,
@@ -184,7 +173,11 @@ mod testes {
         let p2 = r.find("## Passo 2 (00:06)").unwrap();
         assert!(r.starts_with("# Salvar relatório\n\n## Passo 1 (00:00)"));
         assert!(r.find("- Pausa de 4 s").unwrap() < p2);
-        assert!(r.find("- Clique em (10, 20) em «Salvar»").unwrap() > p2);
+        assert!(
+            r.find("- Clique em (10, 20) em «Salvar ## Passo 9»")
+                .unwrap()
+                > p2
+        );
         assert!(r.find("- ![passo 2](f1.png)").unwrap() > p2);
     }
 

@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1193 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1205 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -14,8 +14,8 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 79 | plano 8, trackrecord 8, testes 1, avaliação 10, benchmark 8, auditoria 44 |
-| Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 807 | guias, README de pacote, pesquisa, histórico |
+| Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
+| Referência (fora das famílias) | 809 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -33,12 +33,12 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (40)
-- [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (164)
+- [Skills documentais](#skills-documentais) (44)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (165)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (404)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (26)
+- [Outros documentos](#outros-documentos) (27)
 
 ## Manifesto e regras do agente
 
@@ -547,6 +547,16 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Handoff Author Skill](../skills/handoff-author/SKILL.md) · `skills/handoff-author/SKILL.md`
 - [Implementation Plan Author Skill](../skills/implementation-plan-author/SKILL.md) · `skills/implementation-plan-author/SKILL.md`
 - [Isolated Audit Skill](../skills/isolated-audit/SKILL.md) · `skills/isolated-audit/SKILL.md`
+- [Método abrir PR](../skills/metodo-abrir-pr/SKILL.md) · `skills/metodo-abrir-pr/SKILL.md`
+- [Método Arena](../skills/metodo-arena/SKILL.md) · `skills/metodo-arena/SKILL.md`
+- [Bloco provado](../skills/metodo-bloco-provado/SKILL.md) · `skills/metodo-bloco-provado/SKILL.md`
+- [Método — Corrigir Defeito](../skills/metodo-corrigir-defeito/SKILL.md) · `skills/metodo-corrigir-defeito/SKILL.md`
+- [Entrevistar desenho](../skills/metodo-entrevistar-desenho/SKILL.md) · `skills/metodo-entrevistar-desenho/SKILL.md`
+- [Método Interrogar](../skills/metodo-interrogar/SKILL.md) · `skills/metodo-interrogar/SKILL.md`
+- [Método — Princípios e Roteador](../skills/metodo-principios/SKILL.md) · `skills/metodo-principios/SKILL.md`
+- [Raio de impacto](../skills/metodo-raio-de-impacto/SKILL.md) · `skills/metodo-raio-de-impacto/SKILL.md`
+- [Método refatorar](../skills/metodo-refatorar/SKILL.md) · `skills/metodo-refatorar/SKILL.md`
+- [Registro de decisões](../skills/metodo-registro-decisoes/SKILL.md) · `skills/metodo-registro-decisoes/SKILL.md`
 - [Mordida Protocol Skill](../skills/mordida-protocol/SKILL.md) · `skills/mordida-protocol/SKILL.md`
 - [Playbook Author Skill](../skills/playbook-author/SKILL.md) · `skills/playbook-author/SKILL.md`
 - [POP Author Skill](../skills/pop-author/SKILL.md) · `skills/pop-author/SKILL.md`
@@ -645,6 +655,7 @@ README de cada pacote do workspace.
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
+- [zylos-gravacao](../crates/zylos-gravacao/README.md) · `crates/zylos-gravacao/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
 - [zylos-juridico](../crates/zylos-juridico/README.md) · `crates/zylos-juridico/README.md`
@@ -1322,3 +1333,4 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [project-thread-fijlgp.md](trackrecord.d/project-thread-fijlgp.md) · `docs/trackrecord.d/project-thread-fijlgp.md`

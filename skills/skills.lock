@@ -61,6 +61,46 @@
       "impressao": "0bc9926ef321338f67e41feff073ac5f3a72d83f16274f24bfc65960a281ebed",
       "origem": "nao_verificada"
     },
+    "metodo-abrir-pr": {
+      "impressao": "763a6c56ac2636cc66a7b6b6e2c5ea1e96b8b083b3ac21a4abc52ec7e4c7ad6d",
+      "origem": "nao_verificada"
+    },
+    "metodo-arena": {
+      "impressao": "57541b210dcdfbfb627bc3cbe4186a19b488a7879c66e409449086470a00b7b8",
+      "origem": "nao_verificada"
+    },
+    "metodo-bloco-provado": {
+      "impressao": "a528f8963242baa569a5366df37cfe502a4ff56180ecf295aba76c919f1bedfd",
+      "origem": "nao_verificada"
+    },
+    "metodo-corrigir-defeito": {
+      "impressao": "7966c9f619b8c591e969332f6f4a2dcaedd48f6ea91962d3ce51226b484d0c44",
+      "origem": "nao_verificada"
+    },
+    "metodo-entrevistar-desenho": {
+      "impressao": "9795b5a3ca0970750e39d91d182f05a9155bcc5d3a3227d88c315cf30878369a",
+      "origem": "nao_verificada"
+    },
+    "metodo-interrogar": {
+      "impressao": "8b11ad6b0eafc75106db9fc28a014a8ca50bef3fa8971faf4caa299ac911345d",
+      "origem": "nao_verificada"
+    },
+    "metodo-principios": {
+      "impressao": "1126e8465fd92843cfa92f075f5a746154453c6f584a7d3046a9d67a608937a9",
+      "origem": "nao_verificada"
+    },
+    "metodo-raio-de-impacto": {
+      "impressao": "98a7bc89236477f5d33374dc51e6049bea00dd5553b3b7bb02e5e98d06ac4322",
+      "origem": "nao_verificada"
+    },
+    "metodo-refatorar": {
+      "impressao": "95f73e8b9eb0aa5e8dd991f0ffb9f2af77f22485a71aa76c4b855a3eee583403",
+      "origem": "nao_verificada"
+    },
+    "metodo-registro-decisoes": {
+      "impressao": "fb204d50648cb614956ae1d403b7232c0023db90b2f21f609a9de5e4b1f1854c",
+      "origem": "nao_verificada"
+    },
     "mordida-protocol": {
       "impressao": "520b3a96dba45137f0c85019b16f917a72dc594631552aceab5f7674b2826ddb",
       "origem": "nao_verificada"

@@ -37,6 +37,7 @@ mod desinstalar;
 mod djen_parte;
 mod documentos;
 mod doutor;
+mod ensinar;
 mod entrevistar;
 mod evidencias;
 mod evolucao;
@@ -279,6 +280,11 @@ enum Commands {
         /// Pasta onde o rascunho fica (fora do catálogo de skills)
         #[arg(long, default_value = "skills-rascunho")]
         pasta: std::path::PathBuf,
+    },
+    /// Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro
+    Ensinar {
+        #[command(subcommand)]
+        action: ensinar::EnsinarAcao,
     },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
@@ -625,6 +631,7 @@ fn precisa_gateway(c: &Commands) -> bool {
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
             | Commands::Audiencia(_)
+            | Commands::Ensinar { .. }
             | Commands::Exner(_)
             | Commands::Peca(_)
             | Commands::Ato(_)
@@ -778,6 +785,7 @@ async fn principal() -> Result<()> {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }
         Commands::Audiencia(a) => audiencia::rodar(a)?,
+        Commands::Ensinar { action } => ensinar::rodar(action)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
         Commands::Peca(a) => std::process::exit(peca::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),

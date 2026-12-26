@@ -2,7 +2,7 @@
 # Mudou um arquivo daqui de propósito? Rode `cargo xtask manifesto --base` e explique a mudança
 # no bloco "o que olhar" do PR (F58.3). Finais de linha CRLF contam como LF.
 60610ad05877b6b433ffbcec4571a5b89cab14e246bb6fd0ff2e117239f0ac3e  .github/CODEOWNERS
-e990b2b7cc11044cc557e591ea2290e993a53355507c700f5a7b68260152e2bc  .github/workflows/bench-bugs.yml
+2e6d261ad2877f66dcac6fe655ad7469c80f7f82ed69b28d86030e5a000220d3  .github/workflows/bench-bugs.yml
 dbe4417f653a6213923e38a1a470e0d15cec9111dd641c63c096c0812d1a8ac8  .github/workflows/bench-otimizador.yml
 5775cb7153a1878dd8852ca7b334f927427ca67ffb14e0330a47804f884826bd  .github/workflows/bench-pesquisa.yml
 e2bdb0cb230502674e11855abdfb56a2a2824b31a48de3f59269397d3a561f91  .github/workflows/bench-rastreador.yml
@@ -20,7 +20,7 @@ ed45bcd581869175c035d24f52badbcb117040b15fdf3324870239c359dfb206  .github/workfl
 f06e4a2168f53de4552985b190e68d2a6750f68345672081d7a270eb2d5d2632  .github/workflows/revisao.yml
 9079deb0baadd3c8bab0221c17c825fd5d80380be183f6d19a4ad66204f490c6  .github/workflows/segredos.yml
 f749e1ac20b4383089095921b973f9d99c185b52e0e0a5a74cf7f9e9d227444d  AGENTS.md
-037506a3c74c0da238af33c3570d33d574c103f11578f3e8d4e7f3b9e3b2e8d3  Cargo.lock
+b9647873510f69e15b86dd62b7c65280c66baf0cbba29bd373c16556c4880169  Cargo.lock
 cb078381431573b269ac40ab413eed50fa55217c16e78825f45eb194b29a0da2  aneis.toml
 6c4d6b34a4441f69daf8db271cfe1adfdc6c61eb7049f94f8a202b7d8167d377  crates/zylos-agente/src/ganchos.rs
 dae968538f52e6596320aeef77d503c9802e34b1b5ab911dff3e41fe9c2d831b  crates/zylos-ganchos/src/aprovacoes.rs
