@@ -1145,6 +1145,7 @@ dependencies = [
  "matchit 0.7.3",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "rustversion",
@@ -8707,20 +8708,24 @@ dependencies = [
  "aes 0.8.4",
  "bitflags 2.13.2",
  "cbc",
+ "chrono",
  "ecb",
  "encoding_rs",
  "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.2",
  "itoa",
+ "jiff",
  "log",
  "md-5 0.10.6",
  "nom 8.0.0",
  "rand 0.10.3",
  "rangemap",
+ "rayon",
  "sha2 0.10.9",
  "stringprep",
  "thiserror 2.0.21",
+ "time",
  "ttf-parser",
  "weezl",
 ]
@@ -9182,6 +9187,23 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "multer"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
+dependencies = [
+ "bytes",
+ "encoding_rs",
+ "futures-util",
+ "http 1.5.0",
+ "httparse",
+ "memchr",
+ "mime",
+ "spin",
+ "version_check",
 ]
 
 [[package]]
@@ -20238,6 +20260,7 @@ dependencies = [
  "zylos-grafo",
  "zylos-grafo-codigo",
  "zylos-integrations",
+ "zylos-juridico",
  "zylos-juridico-ferramentas",
  "zylos-live-comm",
  "zylos-mcp-servidor",
@@ -20395,6 +20418,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "image",
+ "lopdf",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -20655,6 +20680,24 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-pje-simulado"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "axum 0.7.9",
+ "chrono",
+ "hex",
+ "lopdf",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "zylos-juridico",
 ]
 
 [[package]]
