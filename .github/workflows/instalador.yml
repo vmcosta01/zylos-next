@@ -1,0 +1,70 @@
+name: Instalador de teste (Windows x64)
+
+# Monta o instalador NSIS de um commit sem criar tag nem release. Existe porque o gateway, em
+# modo release, pede mais de 9,6 GB de memória e não cabe no PC de testes. O resultado fica só
+# como artefato da execução, por 7 dias, sem assinatura do atualizador.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, ramo ou tag a montar (vazio: o ramo escolhido acima)'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - '.github/workflows/instalador.yml'
+
+concurrency:
+  group: instalador-${{ github.event.inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  instalador:
+    name: Instalador Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.inputs.ref }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-binstall
+      - name: trunk e tauri-cli
+        shell: bash
+        run: cargo binstall -y --locked trunk@0.22.2 tauri-cli@2
+      - name: Gateway como sidecar
+        shell: bash
+        run: |
+          cargo build --release --locked -p zylos-gateway
+          mkdir -p apps/zylos-desktop/src-tauri/binaries
+          cp target/release/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-x86_64-pc-windows-msvc.exe
+      - name: Instalador
+        working-directory: apps/zylos-desktop/src-tauri
+        shell: bash
+        run: |
+          cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":false,"externalBin":["binaries/zylos-gateway"],"targets":["nsis"]}}'
+      - name: Commit, tamanho e SHA-256
+        shell: bash
+        run: |
+          cd target/release/bundle/nsis
+          { git rev-parse HEAD; ls -l ./*-setup.exe; sha256sum ./*-setup.exe; } | tee instalador.txt
+          cat instalador.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: instalador-windows-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/instalador.txt
