@@ -73,13 +73,10 @@ jobs:
     # O PC tem um runner só e os pedidos rodam um por vez: um pedido pendurado na GhostCLI
     # segurava a fila inteira por até 1 h. Nos últimos 40 pedidos o mais longo que deu certo
     # levou 8 min (e o tempo por chamada ao modelo é 10 min, abaixo).
-    # 25 min (antes 15): com o commit novo a compilação leva ~5 min, e cada pedido já tem
-    # limite próprio de 15 min no delegar.rs. Com 15 min o job morria antes do pedido e o
-    # .erro.txt nunca era escrito.
-    # 45 min (antes 25): depois de cada mudança no master a recompilação passou de 21 min no PC
-    # (medido em 2026-12-22, com os dois runners compilando juntos) e o job morria no meio.
-    # Com o código já compilado, o job inteiro leva de 2 a 4 min.
-    timeout-minutes: 45
+    # Cada etapa tem o seu limite: 45 min para o modelo (passo "Delegar") e 3 h para compilar
+    # (passo "Programa"), que só acontece quando o PC não tem nenhum programa guardado. Até
+    # 25/12/2026 os dois dividiam 45 min, e uma recompilação lenta cortou quatro pedidos no meio.
+    timeout-minutes: 240
     # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
@@ -193,39 +190,22 @@ jobs:
           CHAVE="${CHAVE//[$'\r\n']/}"
           echo "::add-mask::$CHAVE"
           echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: Programa
+        # Usa o programa guardado no PC; quem o refaz é a rodada da noite (noturno.yml).
+        timeout-minutes: 180
+        run: scripts/delegar-programa.sh preparar
       - name: Delegar
+        timeout-minutes: 45
         env:
           ZYLOS_BOT: delegar
         run: |
-          # Programa guardado: compilar o gateway inteiro a cada ramo tomava ~25 min de um job de
-          # 2 a 4 min (medido em 2026-12-24). O programa só leva texto ao modelo, então:
-          #   - o master compila de novo quando muda o delegar, o zylos-pensar ou a semana;
-          #   - outro ramo usa o programa do master, salvo se mudou o próprio delegar.
-          # Só o master guarda: código de um ramo nunca roda no pedido de outro.
-          # Fica ao lado do original por causa das DLLs que o cargo põe nessa pasta.
-          pasta="$CARGO_TARGET_DIR/debug/examples"
-          base="delegar-pronto-$(date +%G%V)-$(git rev-parse HEAD:examples/delegar.rs HEAD:examples/src | sha256sum | cut -c1-16)"
-          exato="$pasta/$base-$(git rev-parse HEAD:crates/zylos-pensar | cut -c1-16).exe"
-          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
-            programa="$exato"
-          else
-            programa="$(find "$pasta" -maxdepth 1 -name "$base-*.exe" 2>/dev/null | head -n 1 || true)"
-          fi
-          if [ -n "$programa" ] && [ -f "$programa" ]; then
-            echo "programa guardado: sem compilar"
-          else
-            cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
-            programa="$pasta/delegar.exe"
-            if [ "$GITHUB_REF" = "refs/heads/master" ]; then
-              rm -f "$pasta"/delegar-pronto-*
-              cp "$programa" "$exato.novo" && mv "$exato.novo" "$exato"
-            fi
-          fi
+          # O caminho tem o nome do usuário do PC: só em variável, nunca no log nem no GITHUB_ENV.
+          programa="$(scripts/delegar-programa.sh achar)"
           # A saída do binário cita os nomes dos pedidos: vai só para o pacote cifrado.
           st=0
           "$programa" > "$SAIDA/log.txt" 2>&1 || st=$?
           # 126/127: o programa nem abriu (cópia estragada ou DLL faltando). O próximo compila.
-          case "$st" in 126|127) rm -f "$pasta"/delegar-pronto-* ;; esac
+          case "$st" in 126|127) scripts/delegar-programa.sh descartar ;; esac
           echo "$(find "$SAIDA" -maxdepth 1 -name '*.resposta.md' | wc -l) respondidos, $(find "$SAIDA" -maxdepth 1 -name '*.erro.txt' | wc -l) com erro (saída $st)"
           exit "$st"
       - name: Cifra as respostas

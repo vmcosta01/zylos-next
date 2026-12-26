@@ -573,6 +573,13 @@ jobs:
           fi
           cat resumo.txt
           [ "$falhas" -eq 0 ]
+      # O passo dos exemplos já compilou o delegar: aqui ele só fica guardado, para os pedidos do
+      # dia seguinte não esperarem compilação (delegar.yml).
+      - name: Guarda o programa do delegar
+        if: always() && steps.pronto.outputs.rodar == 'sim' && github.ref == 'refs/heads/master'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: scripts/delegar-programa.sh preparar --novo
       - name: Limpa a pasta do teste
         if: always() && steps.pronto.outputs.rodar == 'sim'
         run: rm -rf "$RUNNER_TEMP/zylos-noturno"
