@@ -180,3 +180,71 @@ fn hora_da_audiencia_depois_de_dois_pontos() {
     let s = sugerir(&m, data, &Calendario::default());
     assert_eq!(s.audiencias[0].hora.as_deref(), Some("14:30"));
 }
+
+/// Achados da rodada no PC de 26/12, com textos inventados: (nome, teor, juizado, vencimentos da
+/// parte, o que a sugestão diz, o que ela não diz).
+#[test]
+fn prazo_de_outro_ou_de_outro_ato_sai_com_ressalva() {
+    const RELATO: &str = "a frase parece relatório";
+    const OUTRO_ATO: &str = "só corre depois de outro ato";
+    const CITADO: &str = "é de quem vai ser citado";
+    const FORA: &str = "não contei";
+    type Caso = (
+        &'static str,
+        &'static str,
+        bool,
+        &'static [&'static str],
+        &'static str,
+        &'static str,
+    );
+    let casos: &[Caso] = &[
+        ("Despacho", "Concedido o prazo de 10 dias no despacho anterior. Voltem conclusos.", false, &["2026-03-23"], RELATO, FORA),
+        ("Despacho", "O autor afirma que lhe foi dado prazo de 10 dias.", false, &["2026-03-23"], RELATO, FORA),
+        ("Despacho", "Foi fixado prazo de 10 dias para a juntada.", false, &["2026-03-23"], RELATO, FORA),
+        ("Despacho", "O réu deixou transcorrer o prazo de 10 dias. Voltem conclusos.", false, &[], FORA, RELATO),
+        ("Despacho", "O réu deixou transcorrer o prazo de 10 dias, intime-se o autor para falar em 5 dias.", false, &["2026-03-16", "2026-03-23"], "5 dias", FORA),
+        ("Intimação", "Defiro a tutela de urgência. Nesse sentido a jurisprudência. ACÓRDÃO DO TRIBUNAL de Exemplo. Agravo interno provido. Citem-se e intimem-se.", true, &[], "leia o ato", "inominado"),
+        ("Intimação", "Nesse sentido decidiu, por unanimidade, a Turma de Exemplo. Defiro a liminar. Cite-se.", true, &[], "leia o ato", "inominado"),
+        ("Intimação", "Relatório. O juiz disse: indefiro a tutela. ACÓRDÃO. Acordam os juízes da Turma em negar provimento.", false, &["2026-03-16", "2026-03-30"], "recurso especial", "agravo"),
+        ("Decisão", "Embargos de declaração conhecidos e rejeitados, mantendo a sentença.", false, &["2026-03-16", "2026-03-30"], "recurso contra a decisão embargada", "agravo"),
+        ("Decisão", "Ficam rejeitados os embargos declaratórios, mantida a sentença.", false, &["2026-03-16", "2026-03-30"], "recurso contra a decisão embargada", "agravo"),
+        ("Despacho", "O perito entregará o laudo em 30 dias.", false, &[], "dado a «perito»", FORA),
+        ("Despacho", "O laudo pericial deverá ser entregue no prazo de 30 dias.", false, &[], "dado a «perito»", FORA),
+        ("Despacho", "Com a entrega do laudo, manifestem-se em 10 dias.", false, &["2026-03-23", "2026-03-30"], "10 dias", "dado a"),
+        ("Despacho", "Havendo interposição de recurso, intime-se o recorrido para resposta em 10 dias.", false, &["2026-03-23"], OUTRO_ATO, FORA),
+        ("Despacho", "Havendo recurso, intime-se a parte contrária para contrarrazões.", false, &["2026-03-30"], OUTRO_ATO, FORA),
+        ("Intimação", "Cite(m)-se e intime(m)-se para resposta em 10 dias.", true, &["2026-03-23"], CITADO, FORA),
+        ("Intimação", "CITE (m)-se o réu para contestar em 15 dias.", false, &["2026-03-30"], CITADO, FORA),
+        ("Citação", "Responda em 15 dias.", false, &["2026-03-30"], CITADO, FORA),
+    ];
+    let mut erros = Vec::new();
+    for (nome, teor, juizado, vence, diz, nao_diz) in casos {
+        let m = Movimentacao {
+            nome,
+            teor: Some(teor),
+            tribunal: "TJES",
+            orgao: if *juizado {
+                "1º Juizado Especial Cível de Exemplo"
+            } else {
+                "1ª Vara Cível de Exemplo"
+            },
+            classe: if *juizado {
+                "Procedimento do Juizado Especial Cível"
+            } else {
+                "Procedimento Comum Cível"
+            },
+        };
+        let s = sugerir(&m, data_de("2026-03-06"), &Calendario::default());
+        let datas: Vec<String> = s
+            .contas
+            .iter()
+            .filter(|c| c.terceiro.is_none())
+            .map(|c| c.vencimento.to_string())
+            .collect();
+        let tudo = serde_json::to_string(&s).expect("vira JSON");
+        if datas != *vence || !tudo.contains(diz) || tudo.contains(nao_diz) {
+            erros.push(format!("{teor}\n  {datas:?}\n  {tudo}"));
+        }
+    }
+    assert!(erros.is_empty(), "{}", erros.join("\n"));
+}
