@@ -74,7 +74,9 @@ async fn pedacos(
 ) -> Result<()> {
     let bytes = std::fs::read(arquivo).with_context(|| format!("ler {}", arquivo.display()))?;
     let nome = arquivo.file_name().unwrap_or_default().to_string_lossy();
-    let texto = zylos_rag::formatos::ler(&nome, &bytes).map_err(anyhow::Error::msg)?;
+    let texto = zylos_rag::formatos::ler_documento(&nome, bytes, receita.olhos.as_deref())
+        .await
+        .map_err(anyhow::Error::msg)?;
     let ps = receita
         .cortar(&nome, &texto, emb)
         .await
@@ -99,7 +101,7 @@ async fn pedacos(
             .iter()
             .zip(&tokens)
             .map(|(p, t)| {
-                json!({"posicao": p.posicao, "secao": p.secao, "pagina": p.pagina,
+                json!({"posicao": p.posicao, "secao": p.secao, "pagina": p.pagina, "modalidade": p.modalidade,
                        "tokens": t, "texto": p.texto, "contexto": p.contexto})
             })
             .collect();

@@ -20,7 +20,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::corte::{Corte, Receita};
-use crate::{raizes, rrf_ponderado, Embeddings, Pedaco, Reordenar, SecaoTardia};
+use crate::{raizes, rrf_ponderado, Embeddings, Modalidade, Pedaco, Reordenar, SecaoTardia};
 
 /// Tamanho e sobreposição dos pedaços, em caracteres (~200 tokens, 15% de sobreposição).
 /// Medido na avaliação de 200 perguntas (`evals/rag`): 800 caracteres acertam mais no top 5
@@ -89,6 +89,9 @@ pub struct Achado {
     /// Página do PDF de onde veio o pedaço.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pagina: Option<usize>,
+    /// `figura`, `tabela` ou `equacao`; texto comum não aparece.
+    #[serde(skip_serializing_if = "Modalidade::e_texto")]
+    pub modalidade: Modalidade,
     pub texto: String,
     /// Nota da fusão (maior = melhor).
     pub nota: f64,
@@ -344,8 +347,8 @@ fn inserir_pedaco(
     v: &[f32],
 ) -> Result<(), String> {
     tx.execute(
-        "INSERT INTO pedacos (documento, colecao, posicao, secao, texto, vetor, pagina, sha, contexto) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![doc, colecao, p.posicao as i64, p.secao, p.texto, para_bytes(v), p.pagina.map(|x| x as i64), hash, p.contexto],
+        "INSERT INTO pedacos (documento, colecao, posicao, secao, texto, vetor, pagina, sha, contexto, modalidade) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![doc, colecao, p.posicao as i64, p.secao, p.texto, para_bytes(v), p.pagina.map(|x| x as i64), hash, p.contexto, p.modalidade.nome()],
     )
     .map_err(erro)?;
     let id = tx.last_insert_rowid();
@@ -427,7 +430,8 @@ fn migrar(db: &mut Connection) -> Result<(), String> {
             id INTEGER PRIMARY KEY, documento INTEGER NOT NULL, colecao TEXT NOT NULL,
             posicao INTEGER NOT NULL, secao TEXT NOT NULL, texto TEXT NOT NULL, vetor BLOB NOT NULL,
             pagina INTEGER, sha TEXT NOT NULL DEFAULT '',
-            contexto TEXT NOT NULL DEFAULT '');
+            contexto TEXT NOT NULL DEFAULT '',
+            modalidade TEXT NOT NULL DEFAULT 'texto');
          CREATE INDEX IF NOT EXISTS pedacos_colecao ON pedacos(colecao);
          CREATE INDEX IF NOT EXISTS pedacos_documento ON pedacos(documento);
          CREATE VIRTUAL TABLE IF NOT EXISTS pedacos_fts USING fts5(
@@ -450,6 +454,10 @@ fn migrar(db: &mut Connection) -> Result<(), String> {
     let c = colunas(db, "pedacos")?;
     if !c.iter().any(|x| x == "contexto") {
         db.execute_batch("ALTER TABLE pedacos ADD COLUMN contexto TEXT NOT NULL DEFAULT ''")
+            .map_err(erro)?;
+    }
+    if !c.iter().any(|x| x == "modalidade") {
+        db.execute_batch("ALTER TABLE pedacos ADD COLUMN modalidade TEXT NOT NULL DEFAULT 'texto'")
             .map_err(erro)?;
     }
     if !c.iter().any(|x| x == "pagina") {
@@ -489,11 +497,10 @@ fn migrar(db: &mut Connection) -> Result<(), String> {
                         r.get(1)?,
                         r.get(2)?,
                         Pedaco {
-                            posicao: 0,
                             secao: r.get(3)?,
                             texto: r.get(4)?,
-                            pagina: None,
                             contexto: r.get(7)?,
+                            ..Default::default()
                         },
                         r.get(5)?,
                         r.get(6)?,
@@ -929,7 +936,7 @@ impl Indice {
         let db = self.db();
         let mut st = db
             .prepare(
-                "SELECT p.posicao, p.secao, p.texto, p.pagina, p.contexto
+                "SELECT p.posicao, p.secao, p.texto, p.pagina, p.contexto, p.modalidade
                  FROM pedacos p JOIN documentos d ON d.id = p.documento
                  WHERE d.colecao = ?1 AND d.nome = ?2 ORDER BY p.posicao",
             )
@@ -942,6 +949,7 @@ impl Indice {
                     texto: r.get(2)?,
                     pagina: r.get::<_, Option<i64>>(3)?.map(|x| x as usize),
                     contexto: r.get(4)?,
+                    modalidade: Modalidade::de(&r.get::<_, String>(5)?),
                 })
             })
             .map_err(erro)?
@@ -1063,11 +1071,11 @@ impl Indice {
             let v = st
                 .query_map([colecao], |r| {
                     let p = Pedaco {
-                        posicao: 0,
                         secao: r.get(2)?,
                         texto: r.get(3)?,
                         pagina: r.get::<_, Option<i64>>(6)?.map(|x| x as usize),
                         contexto: r.get(5)?,
+                        ..Default::default()
                     };
                     Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(4)? != 0, p))
                 })
@@ -1320,7 +1328,7 @@ impl Indice {
         );
         let mut st = db
             .prepare(
-                "SELECT d.nome, d.origem, p.secao, p.posicao, p.pagina, p.texto
+                "SELECT d.nome, d.origem, p.secao, p.posicao, p.pagina, p.texto, p.modalidade
                  FROM pedacos p JOIN documentos d ON d.id = p.documento WHERE p.id = ?1",
             )
             .map_err(erro)?;
@@ -1336,6 +1344,7 @@ impl Indice {
                         r.get::<_, i64>(3)? as usize,
                         r.get::<_, Option<i64>>(4)?.map(|x| x as usize),
                         r.get::<_, String>(5)?,
+                        Modalidade::de(&r.get::<_, String>(6)?),
                     ))
                 })
                 .optional()
@@ -1350,6 +1359,7 @@ impl Indice {
                 secao: l.2,
                 posicao: l.3,
                 pagina: l.4,
+                modalidade: l.6,
                 texto: l.5,
                 nota,
                 por_palavras: lista_texto.iter().position(|x| *x == i).map(|p| p + 1),

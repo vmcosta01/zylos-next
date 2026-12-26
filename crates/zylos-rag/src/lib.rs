@@ -13,12 +13,17 @@ pub mod cache_modelos;
 pub mod codigo;
 pub mod contexto;
 pub mod corte;
+pub mod descrever;
 #[cfg(feature = "local")]
 pub mod embeddings_onnx;
 pub mod enxugar;
 pub mod formatos;
 mod indice;
-pub mod multimodal;
+pub mod marcar;
+mod modal;
+pub mod pdf_pagina;
+pub mod pdf_tabela;
+pub mod pdf_xml;
 pub mod por_modelo;
 pub mod regras;
 pub mod semantico;
@@ -28,6 +33,8 @@ pub mod ver;
 pub use indice::{
     nome_ok, Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca, Reindexacao, Variante,
 };
+
+pub use modal::Modalidade;
 
 use std::sync::Arc;
 
@@ -462,7 +469,7 @@ pub async fn baixar_modelo_local(
 }
 
 /// Um pedaço de documento.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Pedaco {
     pub posicao: usize,
     /// Caminho de títulos (do Markdown) em que o pedaço está: `"Instalação > Windows"`.
@@ -472,6 +479,8 @@ pub struct Pedaco {
     pub pagina: Option<usize>,
     /// Texto dos vizinhos que entra no vetor e na busca, mas não no texto mostrado (F74.6).
     pub contexto: String,
+    /// Figura, tabela ou equação ganham um pedaço só delas (34.7).
+    pub modalidade: Modalidade,
 }
 
 /// Corta um parágrafo longo em partes de até `max` caracteres, preferindo o fim de
@@ -779,7 +788,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
                 secao: sec_atual.clone(),
                 texto: atual.clone(),
                 pagina: pag_atual,
-                contexto: String::new(),
+                ..Default::default()
             });
             // A sobreposição só fica dentro da mesma seção e página (a citação aponta a página
             // certa) e longe de código (não abre nem fecha cerca pela metade).
@@ -803,7 +812,7 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
             secao: sec_atual,
             texto: atual,
             pagina: pag_atual,
-            contexto: String::new(),
+            ..Default::default()
         });
     }
     out

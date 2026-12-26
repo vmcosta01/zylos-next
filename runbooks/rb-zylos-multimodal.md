@@ -4,9 +4,10 @@
 ## 1. O que é
 
 Este runbook reúne o que o zylos faz com imagem, vídeo, voz e texto de documentos. O RAG
-multimodal lê figuras, tabelas e equações de um documento e as liga à seção onde aparecem,
-na ordem de leitura. O orçamento de imagem reduz imagens grandes antes de elas entrarem no
-contexto do modelo, para a sessão não estourar o limite nem o custo.
+multimodal lê figuras, tabelas e equações de DOCX, PDF e HTML e guarda cada uma num trecho próprio,
+com a legenda, a seção e a página ([`docs/documentos.md`](../docs/documentos.md)). O orçamento de
+imagem reduz imagens grandes antes de elas entrarem no contexto do modelo, para a sessão não
+estourar o limite nem o custo.
 
 O pacote traz um comando de terminal para transcrição de audiência, `zylos-cli audiencia <ARQUIVO>`,
 com o whisper.cpp, só no processador e só nesta máquina. Não há comando de terminal para OCR
@@ -44,6 +45,7 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 
 | Variável | Para que serve |
 | --- | --- |
+| `ZYLOS_RAG_FIGURAS_BOT` | Bot que descreve as figuras na importação. As imagens vão para o provedor dele. Sem a variável, só a leitura local. |
 | `ZYLOS_IMAGEM_BYTES_MAX` | Teto de bytes das imagens que entram no contexto. |
 | `ZYLOS_IMAGEM_LADO_MAX` | Lado máximo das imagens redimensionadas. |
 | `ZYLOS_IMAGEM_MAX` | Quantidade máxima de imagens mantidas. |
@@ -60,6 +62,8 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 
 | Sintoma | Causa provável | Conserto |
 | --- | --- | --- |
+| Tabela ou figura do PDF não vira trecho | Falta o `pdftohtml` (poppler), ou o documento foi importado antes da 34.7 | Instalar o poppler e importar o arquivo de novo |
+| Figura sem o texto que há nela | Falta o `tesseract` | Instalar o tesseract com o português e importar de novo |
 | Modelo não vê a imagem | O modelo não tem visão | Legenda automática, quando ligada |
 | Sessão com muitas capturas fica cara | Imagens grandes no contexto | Redução do orçamento de imagem |
 | Imagem sumiu da sessão | Redução uniforme manteve só a primeira e a última | Ver o resumo do que foi cortado |
@@ -67,10 +71,11 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 
 ## 4. Nível Sênior: decisões, limites e riscos
 
-- O RAG multimodal usa pipeline de layout e ordem de leitura XY-Cut, reimplementado.
-- Figuras, tabelas e equações viram pedaços ligados à seção, sem duplicatas.
-- A citação de figura é conferida na resposta.
-- O OMML do Word é convertido para LaTeX.
+- No PDF, tabelas e figuras saem da posição na página (`pdftohtml -xml`), com ordem de leitura por
+  cortes XY. Página sem tabela nem figura fica com o texto do `pdftotext`, sem mudança.
+- Se a página remontada perde mais de 10% das palavras, vale o texto original.
+- Equação do Word vira LaTeX. Equação de PDF fica como texto comum.
+- Descrição por bot tem teto de 20 imagens e US$ 0,05 por documento.
 - O orçamento de imagem segue a ideia do Qwen-MM-Plugins (Apache-2.0).
 - A legenda automática é opcional. Sem ela, o modelo que não vê imagem recebe `[imag`.
 - O pacote traz um comando de terminal para transcrição de audiência, `zylos-cli audiencia <ARQUIVO>`,
@@ -83,7 +88,7 @@ nem para transcrição de vídeo.
 | --- | --- | --- |
 | F39.93 | `video.info` e `video.quadros`: dados e quadros de um vídeo local (precisam do ffmpeg) | `crates/zylos-ferramentas/src/video.rs` |
 | F39.96 | Sem ffmpeg ou ffprobe, o erro diz o que falta | `crates/zylos-ferramentas/src/video.rs` |
-| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção, com pipeline de layout e ordem de leitura reimplementado (F22) | `zylos-rag/src/multimodal.rs` |
+| 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção, cada uma num trecho próprio | `crates/zylos-rag/src/marcar.rs`, `modal.rs`, `pdf_pagina.rs`; `crates/zylos-word/src/equacao.rs` |
 | F39.91 | Modelo que não vê imagem passa a "enxergar por texto" (legenda automática, opcional), em vez de receber `[imag` | — |
 | F39.92 | Sessão com muitas capturas de tela não estoura o limite de contexto nem o custo: imagens grandes são reduzidas | `zylos-ferramentas/src/orcamento_imagem.rs` |
 

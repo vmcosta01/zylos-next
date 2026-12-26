@@ -1,0 +1,97 @@
+# 1. Objeto do acordo
+
+Este documento formaliza um acordo de parcelamento de uma dívida, com condições claras de pagamento, correção e multa. As partes envolvidas concordam com o valor total, o número de parcelas e os prazos de vencimento. O objetivo é permitir o pagamento gradual, sem prejuízo ao credor, e manter a regularidade das obrigações assumidas. Todas as cláusulas devem ser lidas com atenção antes da assinatura, pois definem direitos e deveres de cada parte.
+
+O acordo substitui qualquer entendimento anterior sobre o mesmo débito, desde a data de sua assinatura. Caso haja dúvidas, as partes podem solicitar esclarecimentos por escrito, que serão respondidos pela administração responsável. A formalização por documento escrito evita interpretações diferentes e garante segurança jurídica para ambas as partes. O descumprimento de qualquer cláusula pode levar à revisão das condições estabelecidas.
+
+[Tabela] Tabela 1: Resumo das principais cláusulas do acordo.
+| Cláusula | Conteúdo | Efeito | Observação |
+|---|---|---|---|
+| Valor total | R$ 12.400,00 | Base do parcelamento | Sem desconto |
+| Número de parcelas | 12 | Mensais | Vencimento dia 10 |
+| Correção monetária | Sim | Aplicada | Índice mensal |
+| Multa por atraso | 10% | Sobre parcela | Incide após 5 dias |
+| Juros de mora | 1% ao mês | Sobre parcela | Pro rata |
+
+# 2. Valor e forma de pagamento
+
+O valor total da dívida foi apurado com base em lançamentos anteriores, já conferidos pelas partes. O pagamento será feito em parcelas mensais e iguais, com vencimento fixo no décimo dia de cada mês. A primeira parcela vence na data indicada no cronograma, e as demais seguem o mesmo intervalo. O credor deverá emitir comprovante de cada pagamento, que servirá como recibo para o devedor.
+
+O devedor pode antecipar parcelas, com ou sem desconto, conforme condições previstas no documento. A antecipação total extingue a dívida, desde que todos os encargos sejam quitados. Pagamentos realizados fora do prazo geram encargos previstos nas cláusulas de atraso. A administração mantém registro de cada pagamento, com data, valor e forma de quitação, para consulta posterior.
+
+acordo parcelamento
+
+Página 1[Tabela] Tabela 2: Cronograma inicial de vencimentos das parcelas.
+| Parcela | Vencimento | Valor | Status |
+|---|---|---|---|
+| 1ª | 10/03/2026 | R$ 1.033,33 | Paga |
+| 2ª | 10/04/2026 | R$ 1.033,33 | Paga |
+| 3ª | 10/05/2026 | R$ 1.033,33 | Paga |
+| 4ª | 10/06/2026 | R$ 1.033,33 | Pendente |
+| 5ª | 10/07/2026 | R$ 1.033,33 | Pendente |
+| 6ª | 10/08/2026 | R$ 1.033,33 | Pendente |
+
+# 3. Correção monetária
+
+A correção monetária visa preservar o valor real da dívida ao longo do tempo, compensando a perda do poder de compra. O índice utilizado é o mesmo aplicado a outros acordos de mesma natureza, publicado mensalmente. A correção incide sobre o saldo devedor remanescente, e não sobre parcelas já pagas. O cálculo é feito no momento do vencimento, com base no índice do mês anterior.
+
+A parte devedora pode consultar o índice aplicado a qualquer momento, mediante solicitação formal. A transparência no cálculo evita questionamentos e mantém a confiança entre as partes. Se o índice sofrer alteração, a nova taxa passa a valer a partir do mês seguinte à publicação. O acordo prevê que a correção não se acumula com juros de mora, exceto quando expressamente indicado.
+
+V = P · (1 + j)^n
+
+# 4. Multa e juros de mora
+
+A multa por atraso é aplicada quando o pagamento não ocorre dentro do prazo estabelecido. Ela incide uma única vez sobre o valor da parcela vencida, sem repetição por dia de atraso. Os juros de mora, por sua vez, são calculados proporcionalmente ao número de dias de atraso. A soma de multa e juros compõe o valor atualizado da parcela, que deve ser paga integralmente.
+
+O devedor que pagar dentro dos cinco primeiros dias de atraso evita a multa, conforme regra prevista. Após esse prazo, a multa é aplicada automaticamente. Os juros de mora são calculados sobre o valor da parcela, sem considerar a multa. A quitação do atraso deve ser feita antes do vencimento da parcela seguinte, para evitar acúmulo de encargos.
+
+J = P · i · t
+
+# 5. Rateio e quitação
+
+O rateio permite dividir o valor total entre as partes envolvidas, quando mais de uma pessoa responde pela dívida. Cada parte paga a fração correspondente à sua participação, sem prejuízo do total devido. O rateio é registrado no documento e pode ser alterado por aditivo assinado pelas partes. A quitação parcial não extingue a dívida, apenas reduz o saldo remanescente.
+
+acordo parcelamento
+
+Página 2A quitação total é registrada com declaração expressa de que não há mais valores a receber. O documento de quitação deve conter data, valor total pago e identificação das partes. Em caso de pagamento antecipado, o saldo é recalculado com os encargos devidos até a data do pagamento. A administração arquiva cópia de todos os comprovantes para consulta futura.
+
+[Figura] Figura 1: Quantidade de parcelas pagas em cada mês.
+Texto lido na imagem: Parcelas pagas por mês (parcelas pagas); Março; Abril; Maio; Junho o; Julho o; Agosto o
+
+# 6. Fluxo de pagamento
+
+O fluxo de pagamento descreve as etapas que o devedor deve seguir para manter o acordo em dia. Cada etapa tem prazo e responsável definidos, o que facilita o acompanhamento. O não cumprimento de uma etapa pode gerar encargos adicionais e até a rescisão do acordo. A administração envia lembrete antes de cada vencimento, por meio do canal de comunicação escolhido.
+
+O devedor deve guardar todos os comprovantes e conferi-los com o extrato mensal. Em caso de divergência, a reclamação deve ser feita por escrito, com prazo de dez dias após o recebimento do extrato. A resolução de divergências é feita pela equipe de atendimento, que verifica os lançamentos e responde formalmente. O fluxo foi desenhado para ser simples e transparente.
+
+acordo parcelamento
+
+Página 3[Figura] Figura 2: Sequência de ações para pagar uma parcela.
+Texto lido na imagem: Etapas do pagamento de uma parcela; 1. Receber lembrete de vencimento; 2. Conferir valor da parcela; 3. Realizar o pagamento; 4. Guardar o comprovante
+
+# 7. Garantias e rescisão
+
+As garantias previstas no acordo visam assegurar o cumprimento das obrigações assumidas. Elas podem incluir compromisso de pagamento, apresentação de documento de identidade e declaração de residência. A rescisão ocorre quando há inadimplência superior a trinta dias ou descumprimento de cláusula expressa. Após a rescisão, o saldo devedor passa a ser exigível de uma só vez, com os encargos devidos.
+
+A rescisão pode ser evitada com a regularização do pagamento dentro do prazo de tolerância. A parte prejudicada deve notificar a outra por escrito, indicando o motivo e o prazo para regularização. Se o pagamento for feito dentro do prazo, o acordo continua válido. O documento prevê ainda que a rescisão não exclui a possibilidade de novo acordo, desde que as condições sejam renegociadas.
+
+[Figura] Figura 3: Percentual de encargos conforme o atraso.
+Texto lido na imagem: Encargos por atraso em dias (percentual do valor da parcela); 5 dias 10; 10 dias 15; 20 dias 22; 30 dias 30
+
+# 8. Disposições finais
+
+As disposições finais tratam de foro, vigência e forma de comunicação entre as partes. O acordo vigora a partir da assinatura e permanece válido até a quitação total da dívida. Alterações devem ser feitas por escrito e assinadas pelas partes. Qualquer omissão será resolvida de comum acordo, prevalecendo a interpretação que melhor atenda ao interesse das partes.
+
+acordo parcelamento
+
+Página 4O documento é assinado em duas vias, uma para cada parte, com a mesma validade
+jurídica. A cópia arquivada pela administração serve como referência para consultas
+futuras. Recomenda-se que o devedor guarde o documento em local seguro e faça cópias
+para uso pessoal. Com o cumprimento das obrigações, o acordo se encerra sem
+necessidade de novo documento.
+T=V/N
+
+acordo parcelamento
+
+Página 5
+
