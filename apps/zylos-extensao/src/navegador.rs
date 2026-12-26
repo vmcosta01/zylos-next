@@ -3,9 +3,11 @@
 use std::future::Future;
 
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
+use zylos_extensao_nucleo::acao::{Desfecho, Passo, Tela};
 use zylos_extensao_nucleo::pagina::Pagina;
 use zylos_extensao_nucleo::sites::Site;
 
@@ -29,6 +31,15 @@ pub struct Quadro {
     pub filhos: usize,
 }
 
+/// Um arquivo para pôr num campo de anexo, com o resumo que a pessoa conferiu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conteudo {
+    pub nome: String,
+    pub tipo: String,
+    pub sha256: String,
+    pub base64: String,
+}
+
 /// O navegador, atrás de um trait para o teste usar um falso.
 pub trait Navegador {
     /// As abas da janela atual.
@@ -37,6 +48,17 @@ pub trait Navegador {
     async fn quadros(&self, aba: i32) -> Result<Vec<Quadro>, String>;
     /// Lê um documento, ou só o trecho selecionado nele. Falha se a aba já saiu dele.
     async fn ler(&self, aba: i32, documento: &str, trecho: bool) -> Result<Pagina, String>;
+    /// Os controles de um documento. Falha se o quadro não está à mostra.
+    async fn olhar(&self, aba: i32, documento: &str) -> Result<Tela, String>;
+    /// Faz um passo num documento. Num clique, `impressao` diz como a tela tem de estar.
+    async fn agir(
+        &self,
+        aba: i32,
+        documento: &str,
+        passo: &Passo,
+        impressao: Option<&str>,
+        conteudos: &[Conteudo],
+    ) -> Result<Desfecho, String>;
 }
 
 /// O navegador de verdade.
@@ -53,7 +75,23 @@ impl Navegador for Chrome {
     }
 
     async fn ler(&self, aba: i32, documento: &str, trecho: bool) -> Result<Pagina, String> {
-        de_json(js::ler(aba, documento, trecho).await)
+        de_json(js::no_leitor(aba, documento, "ler", trecho.into()).await)
+    }
+
+    async fn olhar(&self, aba: i32, documento: &str) -> Result<Tela, String> {
+        de_json(js::no_leitor(aba, documento, "olhar", JsValue::NULL).await)
+    }
+
+    async fn agir(
+        &self,
+        aba: i32,
+        documento: &str,
+        passo: &Passo,
+        impressao: Option<&str>,
+        conteudos: &[Conteudo],
+    ) -> Result<Desfecho, String> {
+        let pedido = json!({ "passo": passo, "impressao": impressao, "conteudos": conteudos });
+        de_json(js::no_leitor(aba, documento, "agir", pedido.to_string().into()).await)
     }
 }
 
@@ -106,8 +144,13 @@ pub(crate) mod js {
         pub async fn abas() -> Result<JsValue, JsValue>;
         #[wasm_bindgen(catch)]
         pub async fn quadros(aba: i32) -> Result<JsValue, JsValue>;
-        #[wasm_bindgen(catch)]
-        pub async fn ler(aba: i32, documento: &str, trecho: bool) -> Result<JsValue, JsValue>;
+        #[wasm_bindgen(catch, js_name = noLeitor)]
+        pub async fn no_leitor(
+            aba: i32,
+            documento: &str,
+            funcao: &str,
+            argumento: JsValue,
+        ) -> Result<JsValue, JsValue>;
         #[wasm_bindgen(js_name = pedirPermissao)]
         pub fn pedir_permissao(origens: Vec<String>) -> js_sys::Promise;
         #[wasm_bindgen(catch, js_name = largarPermissoes)]

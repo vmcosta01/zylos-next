@@ -8,6 +8,7 @@ mod conversa;
 mod leitura;
 mod navegador;
 mod painel;
+mod passos;
 mod tela;
 
 use leptos::prelude::*;

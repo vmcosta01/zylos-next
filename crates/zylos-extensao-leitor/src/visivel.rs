@@ -4,7 +4,8 @@
 //! Dois casos passam: texto atrás de outro elemento e texto da cor de uma imagem de fundo. Por
 //! isso a resposta sobre página anexada roda sem ferramenta nenhuma no zylos.
 
-use web_sys::{CssStyleDeclaration, DomRect, Element, Text, Window};
+use wasm_bindgen::JsCast;
+use web_sys::{CssStyleDeclaration, DomRect, Element, ShadowRoot, Text, Window};
 
 /// Fonte menor que isto, em px, não se lê.
 const FONTE_MINIMA: f64 = 2.0;
@@ -50,6 +51,20 @@ impl Visao {
             recorte: Area::TUDO,
             recorte_dos_posicionados: Area::TUDO,
         }
+    }
+
+    /// A visão dentro de `elemento`, descendo da raiz do documento dele.
+    pub(crate) fn de(janela: &Window, elemento: &Element) -> Option<Self> {
+        let mut caminho = vec![elemento.clone()];
+        while let Some(pai) = caminho.last().and_then(pai_de) {
+            caminho.push(pai);
+        }
+        let mut visao = Self::da_pagina(janela, caminho.last()?);
+        for elemento in caminho.iter().rev() {
+            let estilo = janela.get_computed_style(elemento).ok()??;
+            visao = visao.dentro(elemento, &estilo);
+        }
+        Some(visao)
     }
 
     /// A visão dentro de `elemento`.
@@ -120,6 +135,14 @@ impl Visao {
         };
         Area::de(caixa).comum(self.recorte).comum(pagina).aparece()
     }
+}
+
+/// O elemento de cima; de dentro de uma sombra, o dono dela.
+fn pai_de(elemento: &Element) -> Option<Element> {
+    elemento.parent_element().or_else(|| {
+        let sombra = elemento.parent_node()?.dyn_into::<ShadowRoot>().ok()?;
+        Some(sombra.host())
+    })
 }
 
 /// Retângulo na tela, em px.

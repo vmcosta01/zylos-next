@@ -29,7 +29,8 @@ export async function quadros(aba) {
   );
 }
 
-export async function ler(aba, documento, trecho) {
+// Chama no documento uma função do leitor: ler, olhar ou agir.
+export async function noLeitor(aba, documento, funcao, argumento) {
   // O arquivo não é exposto às páginas: os bytes vão como argumento.
   const resposta = await fetch(chrome.runtime.getURL("leitor_bg.wasm"));
   const bytes = new Uint8Array(await resposta.arrayBuffer());
@@ -38,19 +39,19 @@ export async function ler(aba, documento, trecho) {
   await chrome.scripting.executeScript({ target, files: ["leitor.js"] });
   const [{ result }] = await chrome.scripting.executeScript({
     target,
-    args: [base64, trecho],
-    func: async (base64, trecho) => {
+    args: [base64, funcao, argumento],
+    func: async (base64, funcao, argumento) => {
       try {
         const module_or_path = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
         await wasm_bindgen({ module_or_path });
-        return { pagina: await wasm_bindgen.ler(trecho) };
+        return { resposta: await wasm_bindgen[funcao](argumento) };
       } catch (erro) {
         return { erro: String(erro) };
       }
     },
   });
   if (result.erro) throw result.erro;
-  return result.pagina;
+  return result.resposta;
 }
 
 export function pedirPermissao(origins) {

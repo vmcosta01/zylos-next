@@ -1,7 +1,9 @@
 //! Preencher e clicar (87.7 e 87.8): o que sai da aba, o que pede o sim e como a
 //! proposta do modelo vira passos conferidos.
 
-use crate::pagina::{campo_sensivel, limpar_texto as sem_invisiveis, normalizar_texto, Campo};
+use crate::pagina::{
+    campo_sensivel, cortar_em_fronteira, limpar_texto as sem_invisiveis, normalizar_texto, Campo,
+};
 use crate::sites::host_da_url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -81,6 +83,9 @@ pub struct Tela {
     /// Resumo do texto visível e dos valores: muda quando a página reage.
     pub marca: String,
     pub controles: Vec<Controle>,
+    /// O começo do texto à vista, sem número de cartão.
+    #[serde(default)]
+    pub texto: String,
     /// Controles sensíveis que ficaram de fora.
     pub retirados: usize,
     pub cortada: bool,
@@ -116,6 +121,11 @@ pub enum Passo {
     Clicar {
         selo: String,
     },
+    /// Leva o arquivo de um link da própria página para uma rota do zylos. Só o zylos propõe.
+    Baixar {
+        selo: String,
+        rota: String,
+    },
 }
 
 impl Passo {
@@ -125,7 +135,8 @@ impl Passo {
             Passo::Escolher { selo, .. } => selo,
             Passo::Marcar { selo, .. } => selo,
             Passo::Anexar { selo, .. } => selo,
-            Passo::Clicar { selo, .. } => selo,
+            Passo::Clicar { selo } => selo,
+            Passo::Baixar { selo, .. } => selo,
         }
     }
 }
@@ -147,6 +158,9 @@ pub struct Proposta {
     pub sim: Option<String>,
     pub fim: Option<String>,
 }
+
+/// Bytes de texto que acompanham a tela.
+const MAX_TEXTO_DA_TELA: usize = 20_000;
 
 const EXTENSOES_BAIXA: &[&str] = &[
     "pdf", "zip", "doc", "docx", "xls", "xlsx", "csv", "rar", "7z", "exe", "msi", "apk", "p7s",
@@ -317,7 +331,9 @@ fn tipo_do(bruto: &ControleBruto) -> Option<TipoControle> {
         "select" => Some(TipoControle::Lista),
         "button" | "summary" => Some(TipoControle::Botao),
         "a" => {
-            if bruto.destino.is_empty() {
+            if papel == "button" {
+                Some(TipoControle::Botao)
+            } else if bruto.destino.is_empty() {
                 None
             } else {
                 Some(TipoControle::Link)
@@ -400,18 +416,20 @@ fn resumo_selo(bruto: &ControleBruto, tipo: TipoControle, rotulo: &str) -> Strin
     sha16(&dados)
 }
 
+/// A tela e, para cada controle dela, a posição em `brutos`.
 pub fn montar_tela(
     url: &str,
     titulo: &str,
     texto_visivel: &str,
     brutos: &[ControleBruto],
     cortada: bool,
-) -> Tela {
+) -> (Tela, Vec<usize>) {
     let host_pagina = host_da_url(url);
     let mut controles: Vec<Controle> = Vec::new();
+    let mut posicoes = Vec::new();
     let mut retirados = 0usize;
     let mut contagem: HashMap<String, usize> = HashMap::new();
-    for bruto in brutos {
+    for (posicao, bruto) in brutos.iter().enumerate() {
         let Some(tipo) = tipo_do(bruto) else {
             continue;
         };
@@ -435,6 +453,7 @@ pub fn montar_tela(
         let selo = resumo_selo(bruto, tipo, &rotulo);
         *contagem.entry(selo.clone()).or_insert(0) += 1;
         let pede_sim = pede_sim_para(bruto, tipo, &rotulo, host_pagina.as_deref());
+        posicoes.push(posicao);
         controles.push(Controle {
             selo,
             tipo,
@@ -467,8 +486,9 @@ pub fn montar_tela(
         dados_impressao.push(b'\n');
     }
     let impressao = sha16(&dados_impressao);
+    let texto_limpo = sem_invisiveis(texto_visivel);
     let mut dados_marca = Vec::new();
-    dados_marca.extend_from_slice(texto_visivel.as_bytes());
+    dados_marca.extend_from_slice(texto_limpo.as_bytes());
     dados_marca.push(b'\n');
     for controle in &controles {
         dados_marca.extend_from_slice(controle.valor.as_bytes());
@@ -477,15 +497,17 @@ pub fn montar_tela(
         dados_marca.push(b'\n');
     }
     let marca = sha16(&dados_marca);
-    Tela {
+    let tela = Tela {
         url: url.to_string(),
         titulo: titulo.to_string(),
         impressao,
         marca,
         controles,
+        texto: cortar_em_fronteira(&texto_limpo, MAX_TEXTO_DA_TELA).0,
         retirados,
         cortada,
-    }
+    };
+    (tela, posicoes)
 }
 
 pub fn conferir_passo(tela: &Tela, passo: &Passo) -> Result<(), String> {
@@ -528,6 +550,12 @@ pub fn conferir_passo(tela: &Tela, passo: &Passo) -> Result<(), String> {
         Passo::Anexar { .. } => {
             if controle.tipo != TipoControle::Arquivo {
                 return Err("anexar só vale para arquivo".to_string());
+            }
+        }
+        Passo::Baixar { .. } => {
+            let aqui = host_da_url(&tela.url);
+            if controle.tipo != TipoControle::Link || host_da_url(&controle.destino) != aqui {
+                return Err("baixar só vale para link do mesmo endereço".to_string());
             }
         }
         Passo::Clicar { .. } => {
@@ -752,6 +780,7 @@ mod testes {
             &brutos,
             false,
         )
+        .0
     }
 
     fn com(etiqueta: &str, tipo: &str, rotulo: &str, destino: &str) -> ControleBruto {
@@ -841,6 +870,13 @@ mod testes {
                 Some("o texto fala em \"assinar\""),
             ),
             (bruto("summary", "", "Detalhes"), None),
+            (
+                ControleBruto {
+                    papel: "button".to_string(),
+                    ..link("Ajuda", &format!("{casa}/ajuda"))
+                },
+                Some("não sei o que este botão faz"),
+            ),
             (
                 ControleBruto {
                     papel: "link".to_string(),
@@ -979,6 +1015,20 @@ mod testes {
             }
         )
         .is_err());
+    }
+
+    #[test]
+    fn baixar_so_link_do_mesmo_endereco() {
+        let tela = tela_com(vec![
+            com("a", "", "Recibo", "https://exemplo.com/recibo.pdf"),
+            com("a", "", "Recibo", "https://outro.com/recibo.pdf"),
+            bruto("button", "", "Recibo"),
+        ]);
+        let baixa = |i: usize| {
+            let (selo, rota) = (tela.controles[i].selo.clone(), String::new());
+            conferir_passo(&tela, &Passo::Baixar { selo, rota }).is_ok()
+        };
+        assert_eq!([baixa(0), baixa(1), baixa(2)], [true, false, false]);
     }
 
     #[test]
