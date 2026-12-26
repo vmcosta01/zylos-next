@@ -74,7 +74,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libssl-dev libsqlite3-dev protobuf-compiler libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libwayland-dev
       - name: Compilar
-        run: cargo build --release --locked -p zylos-gateway -p zylos-cli
+        run: cargo build --release --locked -p zylos-gateway -p zylos-cli -p zylos-extensao-ponte
       - name: Empacotar
         shell: bash
         run: |
@@ -92,13 +92,42 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gateway-${{ matrix.alvo }}
-          path: target/release/zylos-gateway.exe
+          path: |
+            target/release/zylos-gateway.exe
+            target/release/zylos-extensao-ponte.exe
       - name: Gateway para os pacotes Linux
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gateway-linux
-          path: target/release/zylos-gateway
+          path: |
+            target/release/zylos-gateway
+            target/release/zylos-extensao-ponte
+
+  extensao:
+    # F87: a pasta da extensão do Chrome e do Edge, igual em todos os sistemas.
+    name: Extensão do navegador
+    if: github.event.inputs.somente_docker != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: wasm-bindgen (mesma versão do Cargo.lock, hash fixo)
+        run: |
+          pacote=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          curl -fsSL -o "$RUNNER_TEMP/wb.tgz" "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.130/$pacote.tar.gz"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $RUNNER_TEMP/wb.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/wb.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$pacote" >> "$GITHUB_PATH"
+          rustup target add wasm32-unknown-unknown
+      - run: cargo xtask extensao
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: extensao
+          path: target/extensao/pasta/
 
   instalador-windows:
     name: Instalador Windows ${{ matrix.arq }} (Tauri, gateway embutido)
@@ -116,7 +145,7 @@ jobs:
             alvo: aarch64-pc-windows-msvc
             alvos: '[\"nsis\"]'
     runs-on: ${{ matrix.os }}
-    needs: [binarios]
+    needs: [binarios, extensao]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -156,9 +185,15 @@ jobs:
         with:
           name: gateway-${{ matrix.alvo }}
           path: apps/zylos-desktop/src-tauri/binaries
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: extensao
+          path: apps/zylos-desktop/src-tauri/binaries/extensao
       - name: Nome de sidecar do Tauri
         shell: bash
-        run: mv apps/zylos-desktop/src-tauri/binaries/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-${{ matrix.alvo }}.exe
+        run: |
+          cd apps/zylos-desktop/src-tauri/binaries
+          for p in zylos-gateway zylos-extensao-ponte; do mv "$p.exe" "$p-${{ matrix.alvo }}.exe"; done
       - name: Construir o instalador (o cockpit é compilado pelo beforeBuildCommand)
         working-directory: apps/zylos-desktop/src-tauri
         shell: bash
@@ -173,13 +208,15 @@ jobs:
           # que é o que o atualizador usa.
           alvos=$(printf '%s' '${{ matrix.alvos }}' | tr -d '\\')
           case "$versao" in *-*) alvos='["nsis"]';; esac
-          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":${alvos}}}"
-      - name: O instalador leva o gateway e o cockpit
+          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\",\"binaries/zylos-extensao-ponte\"],\"resources\":{\"binaries/extensao/\":\"extensao/\"},\"targets\":${alvos}}}"
+      - name: O instalador leva o gateway, o cockpit e a extensão
         shell: bash
         run: |
           ls target/release/bundle/nsis/*_${{ matrix.arq }}-setup.exe
           if [ "${{ matrix.arq }}" = x64 ] && ls target/release/bundle/msi/*.msi >/dev/null 2>&1; then
-            7z l target/release/bundle/msi/*.msi | grep -i "zylos-gateway" || { echo "o MSI não tem o zylos-gateway"; exit 1; }
+            for p in zylos-gateway zylos-extensao-ponte painel_wasm_bg.wasm; do
+              7z l target/release/bundle/msi/*.msi | grep -i "$p" || { echo "o MSI não tem $p"; exit 1; }
+            done
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -195,7 +232,7 @@ jobs:
     # 24.04: a captura de tela (xcap → pipewire/libspa) precisa da libspa 0.3.65+, que o 22.04
     # não tem. O AppImage passa a pedir glibc 2.39 (Ubuntu 24.04, Fedora 40, Debian 13 ou mais novos).
     runs-on: ubuntu-24.04
-    needs: [binarios]
+    needs: [binarios, extensao]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -213,11 +250,17 @@ jobs:
         with:
           name: gateway-linux
           path: apps/zylos-desktop/src-tauri/binaries
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: extensao
+          path: apps/zylos-desktop/src-tauri/binaries/extensao
       - name: Nome de sidecar do Tauri
         run: |
           cd apps/zylos-desktop/src-tauri/binaries
-          mv zylos-gateway zylos-gateway-x86_64-unknown-linux-gnu
-          chmod +x zylos-gateway-x86_64-unknown-linux-gnu
+          for p in zylos-gateway zylos-extensao-ponte; do
+            mv "$p" "$p-x86_64-unknown-linux-gnu"
+            chmod +x "$p-x86_64-unknown-linux-gnu"
+          done
       - name: Construir AppImage e .deb
         working-directory: apps/zylos-desktop/src-tauri
         env:
@@ -227,11 +270,13 @@ jobs:
         run: |
           versao="${TAG#v}"
           assinar=false; [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && assinar=true
-          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"appimage\",\"deb\"]}}"
-      - name: Os pacotes levam o gateway
+          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\",\"binaries/zylos-extensao-ponte\"],\"resources\":{\"binaries/extensao/\":\"extensao/\"},\"targets\":[\"appimage\",\"deb\"]}}"
+      - name: Os pacotes levam o gateway e a extensão
         run: |
           deb=$(ls target/release/bundle/deb/*.deb)
-          dpkg-deb -c "$deb" | grep -q "usr/bin/zylos-gateway" || { echo "o .deb não tem o zylos-gateway"; exit 1; }
+          for p in usr/bin/zylos-gateway usr/bin/zylos-extensao-ponte usr/lib/Zylos/extensao/manifest.json; do
+            dpkg-deb -c "$deb" | grep "$p" || { echo "o .deb não tem $p"; exit 1; }
+          done
           ls target/release/bundle/appimage/*.AppImage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

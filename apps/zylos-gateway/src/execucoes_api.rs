@@ -1566,26 +1566,26 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
 /// Um turno anterior da conversa do chat (F37.26).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TurnoHistorico {
+pub(crate) struct TurnoHistorico {
     papel: String,
     texto: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PedidoExecutar {
+pub(crate) struct PedidoExecutar {
     /// Mensagens anteriores da conversa do chat (F37.26), da mais antiga para a mais nova.
     #[serde(default)]
-    historico: Vec<TurnoHistorico>,
+    pub(crate) historico: Vec<TurnoHistorico>,
     /// Conversa temporária (F37.26): sem memória do tenant e sem as ferramentas de memória.
     #[serde(default)]
     temporaria: bool,
     /// Mensagem editada ou refeita: não recupera a execução que ela substitui (F71.1).
     #[serde(default)]
     refeita: bool,
-    tarefa: String,
+    pub(crate) tarefa: String,
     #[serde(default)]
-    conversa_id: Option<String>,
+    pub(crate) conversa_id: Option<String>,
     #[serde(default)]
     limites: LimitesPedidos,
     /// Arquivos enviados antes por `POST /files` (o cockpit manda o que foi solto no chat).
@@ -1600,7 +1600,7 @@ struct PedidoExecutar {
     /// Outro modelo só para esta mensagem (F37.23): `"provedor/modelo"` ou `"provedor"`.
     /// Vazio = o do bot.
     #[serde(default)]
-    modelo: Option<String>,
+    pub(crate) modelo: Option<String>,
     /// Nível de raciocínio (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou `maximo`.
     #[serde(default)]
     raciocinio: Option<String>,
@@ -1627,6 +1627,11 @@ struct PedidoExecutar {
     /// tenta adivinhar o comando ou o fluxo que ele pede.
     #[serde(default)]
     texto_pronto: bool,
+    /// Texto de fora, já cercado (F87: páginas da extensão). Só o gateway preenche. Entra
+    /// depois de todas as expansões, para nunca escolher um comando no lugar da pessoa, e tira
+    /// todas as ferramentas da execução.
+    #[serde(skip)]
+    pub(crate) dados_de_fora: String,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1657,6 +1662,7 @@ pub(crate) fn escolha_do_pedido(
         raciocinio,
         rapido,
         temporaria: false,
+        texto_de_fora: false,
         conselheiro: None,
     })
 }
@@ -2900,8 +2906,8 @@ async fn revisar_se_terminou(
     let Some(evo) = st.memoria.evolucao.clone() else {
         return;
     };
-    // F37.26: conversa temporária não ensina nada à evolução.
-    if fim.escolha.temporaria {
+    // F37.26: conversa temporária não ensina nada à evolução. F87: página da internet também não.
+    if fim.escolha.temporaria || fim.escolha.texto_de_fora {
         return;
     }
     // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
@@ -4629,7 +4635,7 @@ fn colecoes_citadas(
     Ok(citadas)
 }
 
-async fn post_executar(
+pub(crate) async fn post_executar(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(nome): Path<String>,
@@ -4680,6 +4686,7 @@ async fn post_executar(
     ) {
         Ok(e) => zylos_agente::EscolhaModelo {
             temporaria: pedido.temporaria,
+            texto_de_fora: !pedido.dados_de_fora.is_empty(),
             ..e
         },
         Err(motivo) => {
@@ -4833,6 +4840,11 @@ async fn post_executar(
             Err(r) => return *r,
         }
     }
+    let mut negar = interruptores.negar();
+    if !pedido.dados_de_fora.is_empty() {
+        tarefa.push_str(&pedido.dados_de_fora);
+        negar.push("*".to_string());
+    }
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
@@ -4857,7 +4869,7 @@ async fn post_executar(
             objetivo: pedido.objetivo,
             entrega: pedido.entrega,
             papel: None,
-            negar: interruptores.negar(),
+            negar,
             worktree: None,
             material: Vec::new(),
             refeita: pedido.refeita,
