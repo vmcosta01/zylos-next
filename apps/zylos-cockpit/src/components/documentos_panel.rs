@@ -68,25 +68,21 @@ fn linha_aguardando(a: &Value) -> String {
     s
 }
 
-/// O que está publicado e o que espera correção (F39.107 e F39.108). Nada publicado = nada na tela.
+/// O que está publicado e o que espera correção (F39.107 e F39.108). Nada publicado = nada na
+/// tela; a falha vai para o aviso do painel, que mostra uma só.
 #[component]
-fn Publicacao() -> impl IntoView {
-    let estado = RwSignal::new(None::<Result<Value, String>>);
+fn Publicacao(falha: RwSignal<Option<String>>) -> impl IntoView {
+    let estado = RwSignal::new(None::<Value>);
     wasm_bindgen_futures::spawn_local(async move {
-        estado.set(Some(
-            crate::gateway_http::get_json("/api/v1/manifesto/publicacao").await,
-        ));
+        match crate::gateway_http::get_json("/api/v1/manifesto/publicacao").await {
+            Ok(v) => estado.set(Some(v)),
+            Err(e) => falha.update(|f| {
+                f.get_or_insert_with(|| crate::ui_error::user_message(&e));
+            }),
+        }
     });
     move || {
-        let v = match estado.get()? {
-            Ok(v) => v,
-            Err(e) => {
-                let e = crate::ui_error::user_message(&e);
-                return Some(
-                    view! { <div class="alert alert-error" role="alert">{e}</div> }.into_any(),
-                );
-            }
-        };
+        let v = estado.get()?;
         let aguardando = v["aguardando"].as_array().cloned().unwrap_or_default();
         if v["versao"] == 0 && aguardando.is_empty() {
             return None;
@@ -110,7 +106,7 @@ fn Publicacao() -> impl IntoView {
                 <h3>{crate::t!("Aguardando publicação", "Waiting to be published")}</h3>
                 <ul>{aguardando.iter().map(|a| view! { <li>{linha_aguardando(a)}</li> }).collect_view()}</ul>
             })}
-        }.into_any())
+        })
     }
 }
 
@@ -367,7 +363,7 @@ pub fn PainelDocumentos() -> impl IntoView {
                     on:click=move |_| postar(format!("{}/reindexar", base(&aberta.get_untracked())), json!({}), "Coleção reindexada.")>
                     {crate::t!("Reindexar", "Reindex")}
                 </button>
-                <Publicacao />
+                <Publicacao falha />
             </div>
             <div class="runs-detail">
                 {move || falha.get().map(|f| view! { <div class="alert alert-error" role="alert">{f}</div> })}
