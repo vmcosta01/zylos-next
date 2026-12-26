@@ -22,6 +22,10 @@ compactação, dobras ou a F52. Rode também antes de ligar um item novo.
 medir a 44.5 ou a 44.6, ponha `ZYLOS_ESTADO_COMPACTO` ou `ZYLOS_LEMBRANCA` em
 `ZYLOS_COMPACTACAO_CHAVES`, uma por vez):
 `cargo run -p zylos-exemplos --example 21_compactacao_dura`
+   Para a medição maior, só com fatos que mudam depois, use um arquivo de saída por mudança:
+`ZYLOS_COMPACTACAO_PLANO=mudanca ZYLOS_COMPACTACAO_SAIDA=<ARQUIVO> cargo run -p zylos-exemplos --example 21_compactacao_dura`
+   Se parar no meio (código 3: o provedor sumiu), o mesmo comando continua de onde parou, com o mesmo
+executável: guarde uma cópia dele e rode por ela.
 5. Meça as dobras, sem modelo:
 `cargo run -p zylos-exemplos --example 19_dobras_turnos`
 6. Meça a F52, sem modelo:

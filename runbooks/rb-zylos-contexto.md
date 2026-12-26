@@ -68,6 +68,7 @@ Saída grande de ferramenta não some. O texto inteiro vai para um depósito e o
 | `ZYLOS_BUSCA_SAIDA` | Arquivo de saída do exemplo de busca em saídas antigas. Padrão `target/busca-contexto.jsonl`. |
 | `ZYLOS_F52_SAIDA` | Arquivo de saída do A/B da F52. Padrão `target/f52-ab.jsonl`. |
 | `ZYLOS_DOBRAS_SAIDA` | Arquivo de saída do exemplo de dobras. Padrão `target/dobras-turnos.jsonl`. |
+| `ZYLOS_COMPACTACAO_PLANO` | `mudanca` roda a medição maior, só com fatos que mudam depois (`PLANO-MUDANCA.md`). Sem valor, a régua geral. |
 | `ZYLOS_COMPACTACAO_SAIDA` | Arquivo de saída do teste duro de compactação. Padrão `target/compactacao-dura.jsonl`. |
 
 ### Rotas
