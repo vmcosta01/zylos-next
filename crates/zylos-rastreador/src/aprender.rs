@@ -508,11 +508,12 @@ pub fn grava_no_site(o: &Observacao, args: &Argumentos) -> Option<String> {
     }
     o.trocas.iter().find_map(|t| {
         let u = Url::parse(&t.url).ok()?;
-        let corpo = t.corpo.as_deref()?;
-        (u.host_str() == site.host_str()
-            && campo_com_valor(corpo, &valores)
-            && !so_le(&t.metodo, &t.url, Some(corpo)))
-        .then(|| format!("{} {}", t.metodo, u.path()))
+        let corpo = t.corpo.as_deref();
+        let digitado = corpo.is_some_and(|c| campo_com_valor(c, &valores))
+            || u.query_pairs()
+                .any(|(_, v)| valores.iter().any(|x| *x == v));
+        (u.host_str() == site.host_str() && digitado && !so_le(&t.metodo, &t.url, corpo))
+            .then(|| format!("{} {}", t.metodo, u.path()))
     })
 }
 
@@ -778,6 +779,9 @@ mod testes {
         assert!(grava_no_site(&formulario, &a).is_some());
         formulario.envios = vec![troca_json("https://loja.com/pesquisa", "nome=ana", "")];
         assert!(grava_no_site(&formulario, &a).is_none());
+        let mut sem_corpo = troca_json("https://loja.com/api/favorito?nome=ana+maria", "", "{}");
+        sem_corpo.corpo = None;
+        assert!(grava_no_site(&o(sem_corpo), &a).is_some());
         let outro = troca_json("https://loja.com/api/visita", r#"{"tela":"contato"}"#, "{}");
         assert!(grava_no_site(&o(outro), &a).is_none());
     }
