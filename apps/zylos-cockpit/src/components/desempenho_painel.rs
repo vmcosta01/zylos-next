@@ -184,7 +184,10 @@ pub fn ConfigDesempenho() -> impl IntoView {
 }
 
 fn memoria(d: &Value) -> impl IntoView {
-    let abertas = d["sessoes"].as_u64().unwrap_or(0) - d["hibernadas"].as_u64().unwrap_or(0);
+    let abertas = d["sessoes"]
+        .as_u64()
+        .unwrap_or(0)
+        .saturating_sub(d["hibernadas"].as_u64().unwrap_or(0));
     let linhas = [
         (
             crate::t!("Memória do zylos agora", "zylos memory now"),

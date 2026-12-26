@@ -668,9 +668,16 @@ impl Copia {
         if let Some(c) = proibido {
             bail!("não envio mudança em {c}: workflow e configuração do zylos só uma pessoa muda");
         }
-        let diff = self
-            .git(&["diff", "--cached", "--no-ext-diff", "--no-textconv", "-U0"])
-            .await?;
+        // `--text`: um `.gitattributes` do bot não esconde o conteúdo da busca por segredo.
+        let varredura = [
+            "diff",
+            "--cached",
+            "--text",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-U0",
+        ];
+        let diff = self.git(&varredura).await?;
         if let Some(a) = zylos_prs::vazamento::varrer_diff("correção", &diff).first() {
             bail!(
                 "não envio: {} parece ter um segredo na linha {} ({})",
@@ -800,6 +807,8 @@ mod testes {
         std::fs::remove_dir_all(c.pasta.join(".github")).unwrap();
 
         let segredo = format!("ghp_{}", "a1B2".repeat(9));
+        // Marcar o arquivo como binário tiraria o conteúdo dele do diff.
+        std::fs::write(c.pasta.join(".gitattributes"), "b.txt -diff\n").unwrap();
         std::fs::write(c.pasta.join("b.txt"), format!("token = {segredo}\n")).unwrap();
         let erro = enviar(&c, 7, "main").await.unwrap_err().to_string();
         assert!(erro.contains("b.txt"), "{erro}");

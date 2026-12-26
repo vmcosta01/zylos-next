@@ -102,6 +102,10 @@ que você conferiu.
 - **Entregar o token do GitHub ao bot**: quem envia é o comando `zylos-cli github atender`, e ele
   desiste se a pasta `.git` mudou durante o trabalho do bot.
 
+O bot que vem pronto só lê e edita arquivos do checkout. Se você usar um bot seu (`bot` e
+`pasta-bots`), não dê a ele ferramentas de terminal ou de código: um programa que ele rodasse
+alcançaria a chave e o token na memória do job.
+
 ## O que costuma confundir
 
 - **O CI não roda sozinho depois da correção.** O GitHub não dispara workflows por envios feitos
