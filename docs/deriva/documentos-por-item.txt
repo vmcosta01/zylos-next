@@ -1020,4 +1020,8 @@ F39.70 runbooks/rb-zylos-agentes-externos.md
 F39.71 runbooks/rb-zylos-agentes-externos.md
 F39.82 runbooks/rb-zylos-checagens-ci.md
 F39.83 runbooks/zylos-cli.md
+F39.86 runbooks/rb-zylos-avaliacao-juizes.md
+F39.87 runbooks/rb-zylos-avaliacao-juizes.md
 F39.90 runbooks/rb-zylos-checagens-ci.md
+F39.107 runbooks/rb-zylos-documentos.md
+F39.108 runbooks/rb-zylos-documentos.md

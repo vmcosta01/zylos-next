@@ -168,6 +168,7 @@ zylos-processos = { path = "crates/zylos-processos" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
 zylos-documentos = { path = "crates/zylos-documentos" }
+zylos-avaliacao = { path = "crates/zylos-avaliacao" }
 
 zylos-goals = { path = "crates/zylos-goals" }
 zylos-migracoes = { path = "crates/zylos-migracoes" }

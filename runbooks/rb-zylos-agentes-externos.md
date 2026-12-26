@@ -195,4 +195,4 @@ Pare e peça ajuda se: o `zylos-cli doutor` não listar o agente; a aprovação 
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
 | F39.70 | Memória e regras na conversa do agente externo | `crates/zylos-ferramentas/src/agentes_externos/envelope.rs` |
-| F39.71 | Gasto de subagente separado do da pessoa | `crates/zylos-processos/src/ninhada.rs`, `apps/zylos-gateway/src/rastro_api.rs` |
+| F39.71 | Gasto de subagente separado do da pessoa | `crates/zylos-processos/src/ninhada.rs`, `apps/zylos-cli/src/ninhada.rs`, `apps/zylos-gateway/src/rastro_api.rs` |

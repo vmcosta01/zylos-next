@@ -30,7 +30,7 @@ pub fn corpo_do_pedido(dominio: &str, motivo: &str, proxies: &str) -> Result<Val
 }
 
 /// `2026-03-15T10:00:00Z` vira `15/03/2026`.
-fn data_curta(rfc3339: &str) -> String {
+pub(super) fn data_curta(rfc3339: &str) -> String {
     let dia = rfc3339.split('T').next().unwrap_or_default();
     match dia.split('-').collect::<Vec<_>>()[..] {
         [a, m, d] => format!("{d}/{m}/{a}"),

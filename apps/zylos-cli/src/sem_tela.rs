@@ -99,7 +99,7 @@ pub fn corpo(o: &Opcoes, esquema: Option<Value>) -> Value {
         c["formato"] = e;
     }
     let marca = std::env::var(zylos_processos::ninhada::VARIAVEL).ok();
-    com_origem(c, zylos_processos::ninhada::atual(marca.as_deref()))
+    com_origem(c, crate::ninhada::atual(marca.as_deref()))
 }
 
 /// Marca a origem no corpo: subagente só quando a marca aponta para um ancestral.

@@ -1,10 +1,6 @@
 //! Marca de subagente: um processo filho sabe que foi delegado pelo zylos, sem
 //! confundir com um programa sem relação que herdou a variável por acaso.
 
-use std::collections::HashSet;
-
-use sysinfo::{Pid, System};
-
 /// Variável que carrega o PID do processo do zylos que delegou a tarefa.
 pub const VARIAVEL: &str = "ZYLOS_NINHADA";
 
@@ -46,44 +42,6 @@ pub fn avaliar(valor: Option<&str>, meu_pid: u32, ancestrais: &[u32]) -> Sessao 
     } else {
         Sessao::Herdada
     }
-}
-
-/// A sessão do processo atual, dado o valor de [`VARIAVEL`] no ambiente dele.
-pub fn atual(valor: Option<&str>) -> Sessao {
-    let meu_pid = std::process::id();
-    // Só sobe a árvore quando há marca de outro PID: ler a lista de processos
-    // custa, e a maioria das sessões nem tem marca.
-    let ancestrais = match valor.and_then(|v| v.trim().parse::<u32>().ok()) {
-        Some(pid) if pid != 0 && pid != meu_pid => ancestrais(meu_pid),
-        _ => Vec::new(),
-    };
-    avaliar(valor, meu_pid, &ancestrais)
-}
-
-/// Sobe por `Process::parent()` a partir de `pid`, no máximo 64 níveis e sem laço.
-fn ancestrais(pid: u32) -> Vec<u32> {
-    let mut sistema = System::new();
-    sistema.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    let mut vistos: HashSet<u32> = HashSet::new();
-    let mut achados: Vec<u32> = Vec::new();
-    let mut atual = Pid::from_u32(pid);
-    for _ in 0..64 {
-        if !vistos.insert(atual.as_u32()) {
-            break;
-        }
-        let Some(processo) = sistema.process(atual) else {
-            break;
-        };
-        let Some(pai) = processo.parent() else {
-            break;
-        };
-        if pai.as_u32() == 0 {
-            break;
-        }
-        achados.push(pai.as_u32());
-        atual = pai;
-    }
-    achados
 }
 
 /// Põe a marca no comando, com o PID do processo atual.
@@ -140,16 +98,5 @@ mod testes {
             .find(|(k, _)| *k == VARIAVEL)
             .and_then(|(_, v)| v?.to_str().map(str::to_string));
         assert_eq!(marca, Some(std::process::id().to_string()));
-    }
-
-    #[test]
-    fn a_arvore_real_chega_ao_pai() {
-        #[cfg(unix)]
-        assert_eq!(
-            ancestrais(std::process::id()).first().copied(),
-            Some(std::os::unix::process::parent_id())
-        );
-        #[cfg(windows)]
-        assert!(!ancestrais(std::process::id()).is_empty());
     }
 }

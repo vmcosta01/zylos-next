@@ -43,6 +43,77 @@ pub fn escolher_colecao(lista: &[Value], atual: &str) -> String {
         .unwrap_or_else(|| atual.to_string())
 }
 
+/// `resumo (a versão antiga segue no ar), desde 26/12/2026: falta a autoconferência`.
+fn linha_aguardando(a: &Value) -> String {
+    let mut s = txt(&a["item"]);
+    if a["segue_no_ar"] == true {
+        s.push_str(crate::t!(
+            " (a versão antiga segue no ar)",
+            " (the old version is still live)"
+        ));
+    }
+    let motivos: Vec<String> = a["motivos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(txt)
+        .collect();
+    let desde = super::furtivo_painel::data_curta(a["desde"].as_str().unwrap_or_default());
+    s.push_str(&crate::tf!(
+        ", desde {}: {}",
+        ", since {}: {}",
+        desde,
+        motivos.join("; ")
+    ));
+    s
+}
+
+/// O que está publicado e o que espera correção (F39.107 e F39.108). Nada publicado = nada na tela.
+#[component]
+fn Publicacao() -> impl IntoView {
+    let estado = RwSignal::new(None::<Result<Value, String>>);
+    wasm_bindgen_futures::spawn_local(async move {
+        estado.set(Some(
+            crate::gateway_http::get_json("/api/v1/manifesto/publicacao").await,
+        ));
+    });
+    move || {
+        let v = match estado.get()? {
+            Ok(v) => v,
+            Err(e) => {
+                let e = crate::ui_error::user_message(&e);
+                return Some(
+                    view! { <div class="alert alert-error" role="alert">{e}</div> }.into_any(),
+                );
+            }
+        };
+        let aguardando = v["aguardando"].as_array().cloned().unwrap_or_default();
+        if v["versao"] == 0 && aguardando.is_empty() {
+            return None;
+        }
+        let versao = if v["versao"] == 0 {
+            crate::t!(
+                "Publicação: nada no ar ainda",
+                "Published: nothing is live yet"
+            )
+            .to_string()
+        } else {
+            crate::tf!(
+                "Publicação: versão {} no ar",
+                "Published: version {} is live",
+                v["versao"]
+            )
+        };
+        Some(view! {
+            <p class="muted">{versao}</p>
+            {(!aguardando.is_empty()).then(|| view! {
+                <h3>{crate::t!("Aguardando publicação", "Waiting to be published")}</h3>
+                <ul>{aguardando.iter().map(|a| view! { <li>{linha_aguardando(a)}</li> }).collect_view()}</ul>
+            })}
+        }.into_any())
+    }
+}
+
 /// Onde o trecho está, para a citação: `manual.pdf › Garantia · p. 3`.
 pub fn citacao(a: &Value) -> String {
     let mut s = txt(&a["documento"]);
@@ -284,6 +355,7 @@ pub fn PainelDocumentos() -> impl IntoView {
                     on:click=move |_| postar(format!("{}/reindexar", base(&aberta.get_untracked())), json!({}), "Coleção reindexada.")>
                     {crate::t!("Reindexar", "Reindex")}
                 </button>
+                <Publicacao />
             </div>
             <div class="runs-detail">
                 {move || falha.get().map(|f| view! { <div class="alert alert-error" role="alert">{f}</div> })}
@@ -376,6 +448,14 @@ mod tests {
         assert_eq!(aviso_corte(&json!({"desatualizados": 0})), None);
         let a = aviso_corte(&json!({"desatualizados": 3, "sem_texto": 1})).unwrap();
         assert!(a.starts_with('3') && a.contains("1 precisam"));
+    }
+
+    #[test]
+    fn item_aguardando_diz_motivo_data_e_se_segue_no_ar() {
+        let a = json!({"item": "resumo", "motivos": ["um", "dois"],
+                       "desde": "2026-12-26T05:00:00Z", "segue_no_ar": true});
+        let texto = "resumo (a versão antiga segue no ar), desde 26/12/2026: um; dois";
+        assert_eq!(linha_aguardando(&a), texto);
     }
 
     #[test]
