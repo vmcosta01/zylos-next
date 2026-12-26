@@ -229,7 +229,7 @@ pub fn PlanoForte() -> impl IntoView {
     };
 
     view! {
-        <section class="pref-secao" data-teste="plano-forte">
+        <section class="pref-secao pref-corpo" data-teste="plano-forte">
             <h2>{crate::t!("Planejar com um bot forte, executar com um barato", "Plan with a strong bot, run with a cheap one")}</h2>
             <p class="muted">
                 {crate::t!(
@@ -240,7 +240,7 @@ pub fn PlanoForte() -> impl IntoView {
             {move || erro.get().map(|e| view! { <p class="error-banner" role="alert">{e}</p> })}
 
             // Passo 1: objetivo, contexto e os dois bots.
-            <div class="pref-secao" data-teste="passo-1">
+            <div class="pref-corpo" data-teste="passo-1">
                 <label>
                     {crate::t!("Objetivo", "Goal")}
                     <input class="input" data-teste="objetivo" prop:value=move || objetivo.get()
@@ -284,7 +284,7 @@ pub fn PlanoForte() -> impl IntoView {
 
             // Passo 2: rodadas de perguntas.
             {move || (rodada.get().is_some()).then(|| view! {
-                <div class="pref-secao" data-teste="passo-2">
+                <div class="pref-corpo" data-teste="passo-2">
                     <p>{crate::t!("Responda as perguntas. Escreva \"sim\" para aceitar as recomendações.", "Answer the questions. Write \"sim\" to accept the recommendations.")}</p>
                     <p data-teste="texto-rodada" style="white-space:pre-wrap">{move || texto_rodada.get()}</p>
                     <textarea class="input" data-teste="resposta" rows="4" prop:value=move || resposta.get()
@@ -297,7 +297,7 @@ pub fn PlanoForte() -> impl IntoView {
 
             // Passo 3: o plano em Markdown, com os problemas, se houver.
             {move || plano.get().map(|_| view! {
-                <div class="pref-secao" data-teste="passo-3">
+                <div class="pref-corpo" data-teste="passo-3">
                     <h3>{crate::t!("O plano", "The plan")}</h3>
                     <pre data-teste="plano-markdown" style="white-space:pre-wrap">{move || markdown.get()}</pre>
                     {move || (!problemas.get().is_empty()).then(|| view! {
@@ -320,7 +320,7 @@ pub fn PlanoForte() -> impl IntoView {
 
             // Passo 4: resultado.
             {move || resultado.get().map(|r| view! {
-                <div class="pref-secao" data-teste="passo-4">
+                <div class="pref-corpo" data-teste="passo-4">
                     <p data-teste="aprovado">
                         {if r.aprovado {
                             crate::t!("Aprovado", "Approved")

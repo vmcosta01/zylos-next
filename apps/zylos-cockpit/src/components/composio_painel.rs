@@ -233,7 +233,7 @@ pub fn PainelComposio() -> impl IntoView {
     };
 
     view! {
-        <section class="pref-secao" data-teste="painel-composio">
+        <section class="pref-secao pref-corpo" data-teste="painel-composio">
             <h3>{crate::t!("Composio", "Composio")}</h3>
             <p class="muted">{crate::t!(
                 "Liga os bots a apps de fora, como GitHub e Notion. Você escolhe as ações que eles podem usar; as que mudam algo pedem sua aprovação.",

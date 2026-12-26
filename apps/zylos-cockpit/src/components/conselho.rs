@@ -177,7 +177,7 @@ pub fn Conselho() -> impl IntoView {
     };
 
     view! {
-        <section class="pref-secao" data-teste="conselho">
+        <section class="pref-secao pref-corpo" data-teste="conselho">
             <h2>{t!("Conselho de modelos", "Model council")}</h2>
             <p class="muted">
                 {t!(

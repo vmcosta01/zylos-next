@@ -79,7 +79,8 @@ fn url_http(path: &str) -> Result<String, ErroHttp> {
 }
 
 fn rede(e: gloo_net::Error) -> ErroHttp {
-    ErroHttp::sem_status(format!("{e:?}"))
+    // O detalhe técnico vai para o console; a tela mostra a frase clara.
+    ErroHttp::sem_status(crate::ui_error::report("gateway", &format!("{e:?}")))
 }
 
 #[derive(Clone, Copy)]

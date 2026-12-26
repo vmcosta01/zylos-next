@@ -174,7 +174,7 @@ pub fn ImportarConversa(ao_importar: Callback<()>) -> impl IntoView {
     };
 
     view! {
-        <section class="pref-secao" data-teste="importar-conversa">
+        <section class="pref-secao pref-corpo" data-teste="importar-conversa">
             <h3>{crate::t!("Importar conversa", "Import conversation")}</h3>
             <p class="muted">{crate::t!(
                 "Traga uma conversa guardada em um arquivo. Escolha o arquivo e a conversa entra na lista.",
