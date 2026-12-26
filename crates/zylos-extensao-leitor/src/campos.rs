@@ -3,13 +3,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use js_sys::Promise;
+use js_sys::{Function, Promise, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    Element, Event, EventInit, HtmlElement, HtmlInputElement, HtmlOptionElement, HtmlSelectElement,
-    HtmlTextAreaElement, Window,
+    Element, Event, EventInit, EventTarget, HtmlElement, HtmlInputElement, HtmlOptionElement,
+    HtmlSelectElement, HtmlTextAreaElement, Window,
 };
 use zylos_extensao_nucleo::acao::releitura;
 
@@ -18,9 +18,12 @@ pub(crate) const OUTRO_TIPO: &str = "o controle mudou de tipo";
 /// Tempo para a página reagir antes de conferir.
 const REACAO: i32 = 400;
 
-/// Enquanto existe, nenhum evento `submit` da página passa.
+const SEM_BARREIRA: &str = "não deu para barrar o envio do formulário";
+
+/// Enquanto existe, a página não envia formulário nem vai para outro endereço. `form.submit()` não
+/// avisa com `submit`, só com `navigate`.
 pub(crate) struct Barreira {
-    janela: Window,
+    alvos: Vec<(EventTarget, &'static str)>,
     ouvinte: Closure<dyn FnMut(Event)>,
     pegou: Rc<Cell<bool>>,
 }
@@ -30,22 +33,31 @@ impl Barreira {
         let pegou = Rc::new(Cell::new(false));
         let marca = Rc::clone(&pegou);
         let ouvinte = Closure::<dyn FnMut(Event)>::new(move |evento: Event| {
+            if evento.type_() == "navigate" && fica_na_pagina(&evento) {
+                return;
+            }
             evento.prevent_default();
             evento.stop_immediate_propagation();
             marca.set(true);
         });
-        janela
-            .add_event_listener_with_callback_and_bool(
-                "submit",
-                ouvinte.as_ref().unchecked_ref(),
-                true,
-            )
-            .map_err(|_| "não deu para barrar o envio do formulário")?;
-        Ok(Self {
-            janela: janela.clone(),
+        let navegacao = Reflect::get(janela, &"navigation".into())
+            .ok()
+            .and_then(|n| n.dyn_into::<EventTarget>().ok())
+            .ok_or(SEM_BARREIRA)?;
+        let barreira = Self {
+            alvos: vec![(janela.clone().into(), "submit"), (navegacao, "navigate")],
             ouvinte,
             pegou,
-        })
+        };
+        for (alvo, tipo) in &barreira.alvos {
+            alvo.add_event_listener_with_callback_and_bool(tipo, barreira.funcao(), true)
+                .map_err(|_| SEM_BARREIRA)?;
+        }
+        Ok(barreira)
+    }
+
+    fn funcao(&self) -> &Function {
+        self.ouvinte.as_ref().unchecked_ref()
     }
 
     pub(crate) fn pegou(&self) -> bool {
@@ -55,12 +67,17 @@ impl Barreira {
 
 impl Drop for Barreira {
     fn drop(&mut self) {
-        let _ = self.janela.remove_event_listener_with_callback_and_bool(
-            "submit",
-            self.ouvinte.as_ref().unchecked_ref(),
-            true,
-        );
+        for (alvo, tipo) in &self.alvos {
+            let _ = alvo.remove_event_listener_with_callback_and_bool(tipo, self.funcao(), true);
+        }
     }
+}
+
+/// Troca só o endereço mostrado, como fazem as páginas com `history.replaceState`.
+fn fica_na_pagina(evento: &Event) -> bool {
+    Reflect::get(evento, &"destination".into())
+        .and_then(|destino| Reflect::get(&destino, &"sameDocument".into()))
+        .is_ok_and(|mesma| mesma.is_truthy())
 }
 
 /// Dá tempo de a página reagir.

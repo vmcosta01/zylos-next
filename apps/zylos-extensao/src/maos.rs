@@ -240,6 +240,10 @@ impl<N: Navegador> Maos for NaAba<N> {
 
     async fn agir(&self, vista: &Vista, passo: &Passo) -> Result<Desfecho, String> {
         let nao = |motivo: String| Ok(Desfecho::NaoFeito { motivo });
+        // A pessoa pode ter parado enquanto a intenção ou o sim iam para o zylos.
+        if self.parado() {
+            return nao("Parado.".to_string());
+        }
         let Some((quadro, selo)) = vista.onde(passo.selo()) else {
             return nao(MUDOU.to_string());
         };
