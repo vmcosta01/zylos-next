@@ -172,13 +172,11 @@ pub fn BotoesDaResposta(avaliacoes: Avaliacoes, posicao: usize, texto: String) -
     let aberta = Memo::new(move |_| avaliacoes.aberta.get() == Some(posicao));
     let enviar = move |g, c| avaliacoes.enviar(posicao, texto.get_value(), g, c);
     let votar = move |clicou| {
-        enviar(
-            proximo(
-                atual.with_untracked(|a| a.as_ref().and_then(|a| a.gostou)),
-                clicou,
-            ),
-            atual.with_untracked(|a| a.as_ref().and_then(|a| a.corrigida.clone())),
-        )
+        let (gostou, corrigida) = atual
+            .get_untracked()
+            .map(|a| (a.gostou, a.corrigida))
+            .unwrap_or_default();
+        enviar(proximo(gostou, clicou), corrigida)
     };
     let abrir = move |_| {
         avaliacoes
