@@ -207,8 +207,8 @@ fn contas_escritas(
 }
 
 /// No criminal, o prazo que não para até 20 de janeiro e vence antes das outras contas: réu
-/// preso, Lei Maria da Penha ou urgência (CPP, art. 798-A). O que venceria no recesso vai para
-/// o primeiro dia útil depois dele.
+/// preso, Lei Maria da Penha ou urgência (CPP, art. 798-A). Ele começa mesmo dentro do recesso;
+/// só o vencimento vai para o primeiro dia útil depois.
 fn contas_sem_suspensao(
     escritos: &[Escrito],
     disponibilizacao: NaiveDate,
@@ -216,11 +216,22 @@ fn contas_sem_suspensao(
     contas: &[Conta],
 ) -> Vec<Conta> {
     let cal = cal.sem_suspensao();
-    let datas = djen::datas(disponibilizacao, &cal);
-    escritos
-        .iter()
-        .filter_map(|e| conta_escrita(e, &datas, &cal, true))
-        .filter(|c| !contas.iter().any(|o| o.vencimento == c.vencimento))
+    let mut novas: Vec<Conta> = Vec::new();
+    for datas in djen::datas_sem_suspensao(disponibilizacao, &cal) {
+        for c in escritos
+            .iter()
+            .filter_map(|e| conta_escrita(e, &datas, &cal, true))
+        {
+            let repetida = |o: &Conta| {
+                o.vencimento == c.vencimento && o.terceiro.is_some() == c.terceiro.is_some()
+            };
+            if !contas.iter().chain(&novas).any(repetida) {
+                novas.push(c);
+            }
+        }
+    }
+    novas
+        .into_iter()
         .map(|mut c| {
             c.como.push_str(
                 "; vale se houver réu preso, Lei Maria da Penha ou urgência (CPP, art. 798-A)",
@@ -358,7 +369,7 @@ pub fn calcular(o: &Origem<'_>, datas: &Datas, cal: &Calendario) -> Prazo {
         .any(|c| tem_recesso(cal, datas.disponibilizacao, c.vencimento))
     {
         avisos.push(if penal {
-            "a conta passa pelo recesso (20/12 a 20/01): com réu preso, Lei Maria da Penha ou urgência, o prazo corre e, se vencer até 06/01, vai para o primeiro dia útil seguinte; nos outros processos criminais ele fica parado e pode vencer depois da data acima (CPP, art. 798-A)"
+            "a conta passa pelo recesso (20/12 a 20/01): com réu preso, Lei Maria da Penha ou urgência, o prazo começa e corre mesmo nele e, se vencer até 06/01, vai para o primeiro dia útil seguinte; nos outros processos criminais ele fica parado e pode vencer depois da data acima (CPP, art. 798-A)"
         } else {
             "a conta pulou o recesso (20/12 a 20/01); em caso urgente o prazo pode correr nele (arts. 214 e 215 do CPC)"
         }.to_string());
