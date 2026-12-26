@@ -986,10 +986,7 @@ impl Agente {
             return None;
         };
         let caminho = c.argumentos["caminho"].as_str()?;
-        let chave = format!(
-            "{caminho}|{}|{}",
-            c.argumentos["inicio_linha"], c.argumentos["max_linhas"]
-        );
+        let chave = leituras::chave(&c.argumentos)?;
         let passo = e.passos.len() as u32;
         let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
         let ainda_visivel = e.mensagens.iter().any(|m| match m {
@@ -998,7 +995,13 @@ impl Agente {
                 .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
             _ => false,
         });
-        ainda_visivel.then_some(nota)
+        if ainda_visivel {
+            return Some(nota);
+        }
+        // Encurtada na conversa, a leitura volta inteira, e a cópia velha só ocuparia espaço (147).
+        e.leituras.releu(&chave, passo);
+        trocar_copias_velhas(e, &chave, caminho, texto);
+        None
     }
 
     /// Os caminhos que a chamada grava (C2).
@@ -7350,17 +7353,22 @@ fn bytes_de_texto(m: &Mensagem) -> usize {
     }
 }
 
-/// F39.19: compactar agora compensa a reescrita do cache de prompt? Sem chamadas com cache
-/// ainda, ou com `ZYLOS_BREAK_EVEN=0`, sempre compensa. Mexer num resultado antigo perde quase
-/// todo o prefixo cacheado; a economia é o que sai, em cada um dos passos que ainda restam.
+/// F39.19: compactar agora compensa a reescrita do cache de prompt? Mexer num resultado antigo
+/// perde quase todo o prefixo cacheado; a economia é o que sai.
 fn compactar_compensa(e: &Execucao, alvo: usize) -> bool {
+    let atual = tokens_estimados(e);
+    reescrever_compensa(e, atual, atual.saturating_sub(alvo))
+}
+
+/// Perder `perdidos` tokens de prefixo cacheado para poupar `poupados` em cada um dos passos que
+/// ainda restam compensa? Sem chamadas com cache ainda, ou com `ZYLOS_BREAK_EVEN=0`, sempre.
+fn reescrever_compensa(e: &Execucao, perdidos: usize, poupados: usize) -> bool {
     let desligado = std::env::var("ZYLOS_BREAK_EVEN")
         .map(|v| v == "0" || v.eq_ignore_ascii_case("desligado"))
         .unwrap_or(false);
     if desligado || e.cache_prompt.cache_lido_total == 0 {
         return true;
     }
-    let atual = tokens_estimados(e);
     // Mesmo contador que o laço usa contra `max_passos`.
     let restantes = e
         .limites
@@ -7368,12 +7376,65 @@ fn compactar_compensa(e: &Execucao, alvo: usize) -> bool {
         .saturating_sub(e.gasto.chamadas_modelo)
         .max(1);
     cache_prefixo::vale_reescrever(
-        atual as u64,
-        atual.saturating_sub(alvo) as u64,
+        perdidos as u64,
+        poupados as u64,
         restantes as u64,
         &cache_prefixo::ANTHROPIC_PADRAO,
     )
     .0
+}
+
+/// Troca por uma linha o que sobrou, já encurtado, das leituras anteriores de `chave` com este
+/// mesmo começo. Com cache de prompt, só quando a economia paga reescrever a conversa dali em
+/// diante.
+fn trocar_copias_velhas(e: &mut Execucao, chave: &str, caminho: &str, texto: &str) {
+    // Menos que o começo que toda poda mantém.
+    const COMECO: usize = 500;
+    let comeco: String = texto.chars().take(COMECO).collect();
+    let nota = format!("[relido] {caminho} não mudou; a leitura inteira está mais abaixo.");
+    let ids: Vec<&str> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => Some(chamadas),
+            _ => None,
+        })
+        .flatten()
+        .filter(|c| {
+            c.nome == "arquivos.ler" && leituras::chave(&c.argumentos).as_deref() == Some(chave)
+        })
+        .map(|c| c.id.as_str())
+        .collect();
+    let velhas: Vec<(usize, usize)> = e
+        .mensagens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| match m {
+            Mensagem::ResultadoFerramenta {
+                id_chamada, partes, ..
+            } if ids.contains(&id_chamada.as_str()) => match partes.first() {
+                Some(Parte::Texto { texto: t }) if t.starts_with(&comeco) => {
+                    Some((i, t.len().saturating_sub(nota.len())))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|(_, poupa)| *poupa > 0)
+        .collect();
+    let Some(&(primeira, _)) = velhas.first() else {
+        return;
+    };
+    let poupados: usize = velhas.iter().map(|(_, poupa)| poupa).sum();
+    let dali: usize = e.mensagens[primeira..].iter().map(bytes_de_texto).sum();
+    if !reescrever_compensa(e, dali / 4, poupados / 4) {
+        return;
+    }
+    for (i, _) in velhas {
+        if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+            partes[0] = Parte::texto(nota.clone());
+        }
+    }
 }
 
 /// Depois de mexer no histórico, o raciocínio assinado não vale mais: a Anthropic recusa
