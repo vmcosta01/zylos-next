@@ -12,10 +12,7 @@ anel0 = [
     "zylos-egress",
     "zylos-repo-armadilha",
 ]
-base = [
-    "zylos-decisor",
-    "zylos-migracoes",
-]
+base = ["zylos-decisor", "zylos-migracoes"]
 proc_macros = [
     "async-trait",
     "curve25519-dalek-derive",
@@ -133,6 +130,7 @@ build = [
     "windows_x86_64_gnu",
     "windows_x86_64_gnullvm",
     "windows_x86_64_msvc",
+    "wit-bindgen",
     "zerocopy",
     "zmij",
     "zstd-safe",
