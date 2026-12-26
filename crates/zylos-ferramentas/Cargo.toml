@@ -82,8 +82,13 @@ ocr = ["dep:ocrs", "dep:rten"]
 [dev-dependencies]
 tokio = { workspace = true }
 tempfile = { workspace = true }
+zylos-tokens = { workspace = true }
 axum = { workspace = true }
 futures = { workspace = true }
+
+[[example]]
+name = "medir_navegador"
+required-features = ["navegador"]
 
 [[test]]
 name = "plugins_wasm"

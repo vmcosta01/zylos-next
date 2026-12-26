@@ -11,6 +11,7 @@ pub mod analytics_api;
 pub mod api_auth;
 pub mod apis_api;
 pub mod approvals_api;
+pub mod aprendidos_api;
 pub mod assimilador_api;
 pub mod atalhos_pr;
 pub mod auditoria;
@@ -434,6 +435,12 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
     )) {
         tracing::warn!(erro = %e, "web.extrair recusada");
+    }
+    // F34.6: aprender a consultar um site que não tem API.
+    for f in zylos_rastreador::ferramenta_aprender::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de aprender sites recusada");
+        }
     }
     // F39.98 a F39.103: copiar um site da própria pessoa, com prévia e comparação.
     if let Err(e) = registro.registrar(zylos_rastreador::Clonar::novo(
