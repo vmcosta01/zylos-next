@@ -82,15 +82,32 @@ impl Tabela {
         geracao: Geracao,
         elementos: Vec<Elemento>,
     ) {
-        // Uma leitura nova da mesma execução substitui a anterior.
-        self.leituras.retain(|(e, _)| e != execucao);
+        // Uma leitura nova da mesma execução substitui a anterior. O elemento que continua igual
+        // no mesmo lugar fica com o token que o modelo já viu: cada print traz uma leitura nova,
+        // e o segundo clique de uma sequência ainda usa a lista do primeiro.
+        let mut antigos = Vec::new();
+        self.leituras.retain_mut(|(e, l)| {
+            if e != execucao {
+                return true;
+            }
+            if l.janela == janela && l.geracao == geracao {
+                antigos = std::mem::take(&mut l.elementos);
+            }
+            false
+        });
         let id = self.proximo_id;
         self.proximo_id = self.proximo_id.wrapping_add(1);
         let mut guardados = Vec::with_capacity(elementos.len().min(MAX_ELEMENTOS));
         for elemento in elementos.into_iter().take(MAX_ELEMENTOS) {
-            let mut bytes = [0u8; 4];
-            rand::thread_rng().fill_bytes(&mut bytes);
-            guardados.push((format!("e-{}", hex(&bytes)), elemento));
+            let token = match antigos.iter().position(|(_, e)| *e == elemento) {
+                Some(i) => antigos.swap_remove(i).0,
+                None => {
+                    let mut bytes = [0u8; 4];
+                    rand::thread_rng().fill_bytes(&mut bytes);
+                    format!("e-{}", hex(&bytes))
+                }
+            };
+            guardados.push((token, elemento));
         }
         self.leituras.push((
             execucao.to_string(),
@@ -110,6 +127,13 @@ impl Tabela {
     fn leitura_de(&self, execucao: &str) -> Option<&Leitura> {
         let achada = self.leituras.iter().rev().find(|(e, _)| e == execucao);
         achada.map(|(_, l)| l)
+    }
+
+    /// Todos os elementos da última leitura da execução, na ordem da tela.
+    pub fn todos(&self, execucao: &str) -> &[(String, Elemento)] {
+        self.leitura_de(execucao)
+            .map(|l| l.elementos.as_slice())
+            .unwrap_or(&[])
     }
 
     pub fn pagina(&self, execucao: &str, cursor: Option<&str>) -> Result<Pagina, String> {
@@ -136,6 +160,33 @@ impl Tabela {
             total: leitura.elementos.len(),
             proximo,
         })
+    }
+
+    /// `None` = não há leitura com elementos dessa janela; `Some(None)` = nenhum contém o
+    /// ponto; `Some(Some(e))` = o de menor área que contém.
+    pub fn no_ponto(
+        &self,
+        execucao: &str,
+        janela: u32,
+        x: i32,
+        y: i32,
+    ) -> Option<Option<&Elemento>> {
+        let leitura = self.leitura_de(execucao)?;
+        if leitura.janela != janela || leitura.elementos.is_empty() {
+            return None;
+        }
+        let contem = |e: &&Elemento| {
+            (e.x..e.x.saturating_add_unsigned(e.largura)).contains(&x)
+                && (e.y..e.y.saturating_add_unsigned(e.altura)).contains(&y)
+        };
+        Some(
+            leitura
+                .elementos
+                .iter()
+                .map(|(_, e)| e)
+                .filter(contem)
+                .min_by_key(|e| u64::from(e.largura) * u64::from(e.altura)),
+        )
     }
 
     pub fn resolver(&self, execucao: &str, token: &str) -> Result<Guardado, String> {

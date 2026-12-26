@@ -55,17 +55,28 @@ libc = "0.2"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
   "Win32_System_JobObjects",
+  "Win32_System_Memory",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
-# F76.6: elementos da tela pela acessibilidade (UI Automation é COM, fora do windows-sys).
+# F76.6: elementos da tela pela acessibilidade, e a Lixeira (88.6): são COM, fora do
+# windows-sys.
 windows = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Threading",
   "Win32_UI_Accessibility",
+  "Win32_UI_Shell",
 ] }
 
 [dev-dependencies]

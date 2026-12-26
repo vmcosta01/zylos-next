@@ -913,6 +913,30 @@ pub fn definir_controle_computador(
         !bot.trim().is_empty() && !apps.is_empty()
     });
     controle.titulos_bloqueados.retain(|t| !t.trim().is_empty());
+    controle.computador_inteiro.retain(|b| !b.trim().is_empty());
+    controle.computador_inteiro.sort();
+    controle.computador_inteiro.dedup();
+    controle
+        .pastas_por_bot
+        .retain(|bot, pastas| !bot.trim().is_empty() && !pastas.is_empty());
+    for (bot, pastas) in &controle.pastas_por_bot {
+        let ja_tinha = cfg.controle_computador.pastas_do_bot(bot);
+        // Uma pasta já liberada pode estar num disco desligado agora: só a nova é conferida.
+        for nova in pastas
+            .iter()
+            .filter(|p| !ja_tinha.iter().any(|j| j.caminho == p.caminho))
+        {
+            let caminho = nova.caminho.display();
+            if !nova.caminho.is_absolute() || !nova.caminho.is_dir() {
+                return Err(format!("a pasta {caminho} não existe neste computador"));
+            }
+            if crate::pastas::larga_demais(&nova.caminho) {
+                return Err(format!(
+                    "{caminho} é larga demais: escolha uma pasta dentro dela ou ligue o computador inteiro para o bot"
+                ));
+            }
+        }
+    }
     // Desligar passa sempre, mesmo com um nome desses na lista.
     let amplos = controle.nomes_amplos();
     if controle.ligado && !amplos.is_empty() {

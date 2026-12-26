@@ -122,7 +122,7 @@ pub fn trazer_do_app(dados: &Path, bots: &Path, provedores: &Path) -> std::io::R
 }
 
 /// Pasta larga demais para entregar a um agente (raiz do disco ou a pasta do usuário inteira).
-fn larga_demais(p: &Path) -> bool {
+pub(crate) fn larga_demais(p: &Path) -> bool {
     p.parent().is_none()
         || dirs::home_dir()
             .and_then(|h| h.canonicalize().ok())

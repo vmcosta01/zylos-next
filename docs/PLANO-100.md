@@ -2641,3 +2641,21 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 **Absorve.** 34.20 (no 89.1 e no 89.7) e F39.64 (no 89.4). Quem fizer a F89 fecha essas duas linhas também.
 
 **Fora da fase.** Ler ou sincronizar programas de anotação de fora, F39.63 (é sobre código) e treinar modelo com os dados da pessoa.
+
+## F88. Mexer no computador inteiro (pedida pelo Victor em 2026-12-25, 7 itens, ~19 dias)
+
+**Objetivo.** O zylos mexer no computador todo, como o DeskDive (F67) e o NOCA (F76): rolar, arrastar, abrir programas, copiar e colar, e usar arquivos de qualquer pasta que a pessoa libere. As travas de senha e banco, o Esc e o controle desligado de fábrica continuam. O texto do modelo nunca passa por interpretador de comandos nem vira argumento de programa.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 88.1 | **Rolar e arrastar.** `computador.rolar` e `computador.arrastar`, com as conferências do clique; as duas pontas do arrastar precisam estar em janelas liberadas. (Origem: DeskDive `Primitive`, NOCA `PhysicalInputSession`.) Aceite: rolar e arrastar em programa real no Windows; Esc no meio do arrastar solta o botão. | P0 | 2 |
+| 88.2 | **Abrir programa e site.** `computador.abrir_programa` abre só o que está liberado para o bot; `computador.abrir_site` abre http e https num navegador liberado e pede o sim a cada endereço. (Origem: DeskDive `control/native.rs`.) Aceite: abrir o Bloco de Notas e um site no Windows; programa fora da lista é recusado. | P0 | 3 |
+| 88.3 | **Copiar e colar.** `computador.copiar` devolve só o que o próprio Ctrl+C acabou de copiar, nunca o que a pessoa já tinha copiado; `computador.colar` cola texto longo; o texto da pessoa volta no fim. (Origem: NOCA e DeskDive.) Aceite: uma senha de teste copiada antes não aparece na resposta e continua na área de transferência. | P0 | 2 |
+| 88.4 | **As ferramentas para os bots.** Esquema, aprovação por tipo de ação, resultado incerto e troca de arquivos entre o PC e o espaço de trabalho do bot. Aceite: um bot com modelo real completa uma tarefa em programa comum do Windows. | P0 | 2 |
+| 88.5 | **Pastas do PC liberadas pela pessoa.** Hoje um bot pode ser ligado a uma pasta só (19.B8). Passa a ter várias, cada uma só leitura ou com escrita, com listar, procurar, ler, criar e editar. Pastas do Windows, credenciais e arquivos com nome de senha ficam sempre de fora; nada é sobrescrito. Aceite: pasta não liberada recusada, também por link. | P0 | 4 |
+| 88.6 | **Mover e mandar para a lixeira.** Mover e renomear sem sobrescrever; apagar vai para a lixeira, nunca de vez, e pede o sim a cada arquivo. Aceite: arquivo apagado volta pela Lixeira do Windows. | P1 | 2 |
+| 88.7 | **Modo "computador inteiro", bot por bot.** Escolha do Victor em 25/12: desligado de fábrica; no bot em que for ligado, vale qualquer programa e as pastas do disco, menos senhas, bancos e pastas do Windows. Terminais e ferramentas de administração também ficam fora, a não ser que a pessoa escreva o nome deles na lista. Aceite: ligado, abre e usa um programa que não estava na lista; desligado, nada muda. | P0 | 4 |
+
+**Ordem.** 88.1, 88.2 e 88.3; 88.5 e 88.6; 88.4; 88.7.
+
+**Explorador de Arquivos.** Na barra de endereço dele dá para digitar um comando. Por isso, no modo inteiro, o bot clica no Explorador mas não digita nem cola nele. Quem escreve "explorer" na lista do bot aceita esse risco: a janela do terminal que abrir continua recusada, mas o comando roda com o sim dado para digitar.

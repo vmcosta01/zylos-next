@@ -222,6 +222,15 @@ mod tests {
                 apps_por_bot: [("escritor".to_string(), vec!["notepad".to_string()])].into(),
                 titulos_bloqueados: vec!["senha".into()],
                 prazo_min: 15,
+                computador_inteiro: vec!["faz-tudo".into()],
+                pastas_por_bot: [(
+                    "escritor".to_string(),
+                    vec![crate::computador::arquivos_pc::PastaDoPc {
+                        caminho: "/projetos/textos".into(),
+                        escrita: true,
+                    }],
+                )]
+                .into(),
             },
             celular: true,
         };

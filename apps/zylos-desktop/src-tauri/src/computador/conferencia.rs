@@ -136,6 +136,8 @@ mod testes {
 
     fn janela(id: u32, x: i32, y: i32, largura: u32, altura: u32, z: i32, foco: bool) -> Janela {
         Janela {
+            dono: None,
+            loja: String::new(),
             id,
             pid: 42,
             app: "notepad".into(),
@@ -147,6 +149,7 @@ mod testes {
             altura,
             foco,
             minimizada: false,
+            atravessa: false,
             z,
         }
     }
