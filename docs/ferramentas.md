@@ -19,6 +19,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`git`](#git) | 5 |
 | [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
+| [`gravacao`](#gravacao) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 1 |
@@ -142,6 +143,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `grafico.criar` | leitura | `arquivo`, `csv`, `dados`, `serie`, `tipo`*, `titulo`, `x`*, `y`* | Cria um gráfico (barra, linha, area, dispersao ou pizza) que aparece no chat. Os dados vêm de 'dados' (lista de objetos), 'csv' (texto) ou 'arquivo' (CSV ou JSON do espaço de trabalho). 'x' e 'y' são nomes de coluna; 'y' deve ser numérica. |
+
+## gravacao
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `gravacao.roteiro` | escrita local | `caminho`*, `saida`*, `titulo`* | Transforma a gravação de uma tarefa (pasta do `ensinar gravar`, vídeo ou áudio) num roteiro em Markdown com o que a pessoa disse, onde clicou e fotos da tela. É o primeiro passo para escrever uma skill a partir de uma gravação. Tudo é processado nesta máquina. |
 
 ## http
 

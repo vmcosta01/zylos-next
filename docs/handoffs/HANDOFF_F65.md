@@ -30,7 +30,7 @@ O plano já tinha conferido no master 43ea450 que a retomada sem repetir efeito,
 | 65.14 | Pedir aprovação pelo campo, não pelo nome da ação: senha, cartão e botões de pagar, excluir, publicar pedem aprovação mesmo com `nunca`. | `aprovacao_pelo_alvo_na_execucao` (navegador); `tests/navegador_confirmacao.rs` (Chrome real) |
 | 65.15 | Extração de página conferida na fonte: valor que não está na página vira nulo; página de desafio vira `ERRO_DESAFIO`. | `crates/zylos-rastreador/src/ancoragem.rs` |
 | 65.16 | Grafo de código não esquece função por engano: símbolo só sai quando some do texto; texto cortado mantém a versão antiga. | `crates/zylos-grafo-codigo/src/lib.rs` (`atualizar`) |
-| 65.17 | Gravação de tela vira roteiro: pausas, marcas e roteiro em Markdown a partir da transcrição. | `crates/zylos-computer-view/src/roteiro_gravacao.rs` |
+| 65.17 | Gravação de tela vira roteiro: pausas, marcas e roteiro em Markdown a partir da transcrição. | `crates/zylos-gravacao/src/roteiro.rs` |
 | 65.18 | Modo de resposta direto: instrução, `conferir` e `aparar`. | `crates/zylos-agente/src/modo_direto.rs` |
 | 65.19 | Skill "web moderna" para o bot que faz sites, com crédito ao modern-web-guidance, CC-BY-4.0, e passa no lint. | `skills/web-moderna/SKILL.md` |
 | 65.20 | zword como servidor MCP opcional: preset `zword` com `--sha256`; o binário é conferido antes de iniciar. | `apps/zylos-cli/src/mcp.rs` |
@@ -44,7 +44,7 @@ O plano já tinha conferido no master 43ea450 que a retomada sem repetir efeito,
 - 65.12: código pronto, falta prova em uso real — falta o celular (`mobile.*`).
 - 65.15: código pronto, falta prova em uso real — extração com modelo real.
 - 65.16: código pronto, falta prova em uso real — ligar ao indexador.
-- 65.17: código pronto, falta prova em uso real — ligar à gravação com o whisper local (64.7).
+- 65.17: ligado à gravação e ao whisper local (`crates/zylos-gravacao`); falta a prova com gravação real.
 - 65.18: código pronto, falta prova em uso real — ligar ao chat e ao Telegram.
 - 65.20: código pronto, falta prova em uso real — hash da versão real no PC.
 - 65.21: código pronto, falta prova em uso real — ligar ao fluxo de QA visual.
@@ -55,7 +55,7 @@ O plano já tinha conferido no master 43ea450 que a retomada sem repetir efeito,
 2. Completar 65.4 com 20 textos reais de erro, cobrindo os 3 que faltam além dos 17 testados.
 3. Medir 65.10 com o modelo de resumo real dos bots e os juízes com modelo (52.5, F36).
 4. Completar 65.12 com o celular (`mobile.*`).
-5. Ligar 65.15 à extração com modelo real, 65.16 ao indexador, 65.17 à gravação com o whisper local (64.7), 65.18 ao chat e ao Telegram, 65.20 ao hash da versão real no PC e 65.21 ao fluxo de QA visual.
+5. Ligar 65.15 à extração com modelo real, 65.16 ao indexador, 65.18 ao chat e ao Telegram, 65.20 ao hash da versão real no PC e 65.21 ao fluxo de QA visual.
 
 ## 5. Perguntas Abertas
 

@@ -38,6 +38,7 @@ pub mod gh;
 pub mod grafo;
 mod grafo_simbolo;
 mod guarda_envio;
+pub mod gravacao;
 pub mod http;
 pub mod idempotencia;
 pub mod lsp;
@@ -863,6 +864,10 @@ impl Registro {
         // F39.93: video.info / video.quadros (precisam de ffprobe/ffmpeg; sem eles, erro claro).
         for f in video::todas() {
             r.registrar_arc(f).expect("video é válida");
+        }
+        // F65.17: gravacao.roteiro (precisa do ffmpeg e do whisper.cpp; sem eles, erro claro).
+        for f in gravacao::todas() {
+            r.registrar_arc(f).expect("gravacao é válida");
         }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");

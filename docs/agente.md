@@ -1263,7 +1263,9 @@ O benchmark `docs/benchmarks/bugs-semeados` tem 10 bugs num pacote Python com te
 `unittest`. `cargo run -p zylos-e2e --example bench_bugs -- ghostcli <modelo>` conserta cada um
 numa cópia com o modo programador, aprova as edições conferindo a prévia e verifica que o teste
 do bug e a suíte inteira passam e que nada em `tests/` mudou. O workflow "Benchmark do agente de
-código" roda isso no runner do PC. A delegação para Claude Code ou Codex é do F27B.
+código" roda isso no runner do PC. Com `ZYLOS_BUGS_SKILL=metodo-corrigir-defeito` (campo `skill` do
+workflow), o bot segue aquela skill e o resultado conta também os consertos com prova: o bot viu o
+teste falhar antes de editar e passar depois (34.9, aceite de 8 em 10). A delegação para Claude Code ou Codex é do F27B.
 ## Manual de comportamentos (F40.8)
 
 [`docs/manual-zylos/README.md`](manual-zylos/README.md) liga cada comportamento do laço (aprovação, juiz de risco, ganchos, contexto, retomada...) aos pontos do código e aos campos da execução que ele lê e escreve. O catálogo é escrito à mão em `docs/manual-zylos/comportamentos.toml`; o resto sai do grafo de chamadas (`zylos-grafo-codigo`). Depois de mexer no laço, regenere com `cargo run -p zylos-grafo-codigo --example manual_do_zylos`; o teste `manual_zylos` falha se uma âncora do catálogo sumir do código.

@@ -32,6 +32,7 @@ Commands:
   lote              Divisor de lote sem conflito (47.3): em que ondas rodar tarefas em paralelo
   automatizar       Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
   entrevistar       Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
+  ensinar           Ensinar uma tarefa gravando a tela (65.17): gravar, microfones, roteiro
   prs               Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
   rastros           Rastros das execuções do agente
   modelos           Modelos locais (embeddings e reordenador da busca por significado)

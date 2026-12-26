@@ -1002,7 +1002,9 @@ pub fn bloco_entrevista() -> String {
     s.push_str(&format!(
         "\nGrave cada resposta com projeto.memoria.gravar (assunto entrevista-<tarefa>) para não \
          perder. Com as {n}, abra uma conversa que chame skills.da_entrevista com as {n} \
-         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar."
+         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar.\n\
+         Se ela mandou uma gravação da tela fazendo a tarefa, abra antes uma conversa que chame \
+         gravacao.roteiro com o arquivo e pergunte só o que a gravação não responde."
     ));
     s
 }

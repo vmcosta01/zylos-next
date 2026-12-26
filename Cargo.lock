@@ -19695,6 +19695,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-grafo-codigo",
+ "zylos-gravacao",
  "zylos-juridico",
  "zylos-juridico-ferramentas",
  "zylos-migracoes",
@@ -20126,6 +20127,7 @@ dependencies = [
  "zylos-egress",
  "zylos-fatos",
  "zylos-grafo-codigo",
+ "zylos-gravacao",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-planilha",
@@ -20346,6 +20348,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-gravacao"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "zylos-independent-verifier"
 version = "1.0.0"
 dependencies = [
@@ -20408,6 +20422,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-gravacao",
 ]
 
 [[package]]
