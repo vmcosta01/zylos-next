@@ -22,6 +22,8 @@ const TOKEN: &str = "token-falso-do-github";
 #[derive(Default)]
 struct Mundo {
     sha: Mutex<String>,
+    /// O repositório de onde o PR vem; vazio é o próprio.
+    fork: Mutex<String>,
     comentarios: Mutex<Vec<String>>,
     pedidos: Mutex<Vec<String>>,
 }
@@ -71,9 +73,15 @@ async fn permissao(Caminho(login): Caminho<String>) -> Json<Value> {
 
 async fn pr(State(m): Estado) -> Json<Value> {
     let repo = json!({"full_name": REPO});
+    let fork = m.fork.lock().unwrap().clone();
+    let origem = if fork.is_empty() {
+        repo.clone()
+    } else {
+        json!({"full_name": fork})
+    };
     Json(json!({
         "number": 7, "title": "Somar", "user": {"login": "ana"}, "body": "",
-        "head": {"ref": "somar", "sha": *m.sha.lock().unwrap(), "repo": repo},
+        "head": {"ref": "somar", "sha": *m.sha.lock().unwrap(), "repo": origem},
         "base": {"ref": "main", "repo": repo},
     }))
 }
@@ -267,11 +275,24 @@ async fn comentario_vira_correcao_no_ramo_do_pr() {
     assert!(mundo.pedidos.lock().unwrap().is_empty());
     assert!(mundo.comentarios.lock().unwrap().is_empty());
 
+    // PR de fork: responde pelo diff, sem trazer o código para o disco nem mudar o ramo.
+    let nuvem = raiz.join(format!("nuvem/{REPO}.git"));
+    *mundo.fork.lock().unwrap() = "curioso/loja".into();
+    let (r, saida) = atender("ana", "sim").await.unwrap();
+    assert!(r.status.success(), "{}", log(&r));
+    assert!(saida.contains("respondido"), "{saida}");
+    assert!(!raiz.join("copia/soma.txt").exists());
+    assert_eq!(git(&nuvem, &["rev-list", "--count", "main..somar"]), "1");
+    let pedidos = std::mem::take(&mut *mundo.pedidos.lock().unwrap()).join("\n");
+    assert!(pedidos.contains("2 + 2 = 5") && !pedidos.contains(TOKEN));
+    let comentarios = std::mem::take(&mut *mundo.comentarios.lock().unwrap());
+    assert!(comentarios[0].contains("vem de um fork"), "{comentarios:?}");
+    mundo.fork.lock().unwrap().clear();
+
     let (r, saida) = atender("ana", "sim").await.unwrap();
     let texto = log(&r);
     assert!(r.status.success(), "{texto}");
     assert!(saida.contains("corrigido"), "{saida}\n{texto}");
-    let nuvem = raiz.join(format!("nuvem/{REPO}.git"));
     assert_eq!(git(&nuvem, &["show", "somar:soma.txt"]), "2 + 2 = 4");
     assert_eq!(git(&nuvem, &["rev-list", "--count", "main..somar"]), "2");
     assert!(saida.contains(&git(&nuvem, &["rev-parse", "somar"])));
