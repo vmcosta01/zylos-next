@@ -1,16 +1,18 @@
 //! Aceite da F85.10: um projeto pequeno em cada linguagem nova, indexado com as chamadas certas,
-//! e o caminho entre duas funções achado. Projetos inventados, em `tests/projetos/`.
+//! e o caminho entre duas funções achado. Projetos inventados, em `projetos/mod.rs`.
 
-use std::path::Path;
+mod projetos;
 
 use zylos_grafo_codigo::caminho::caminho;
 use zylos_grafo_codigo::{GrafoCodigo, OpcoesGrafo, TipoAresta, TipoSimbolo};
 
-fn grafo(projeto: &str) -> GrafoCodigo {
-    let raiz = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/projetos")
-        .join(projeto);
-    GrafoCodigo::construir(&raiz, &OpcoesGrafo::default()).unwrap()
+/// O grafo do projeto, gravado numa pasta que some no fim.
+fn grafo(projeto: &[(&str, &str)]) -> GrafoCodigo {
+    let raiz = tempfile::tempdir().unwrap();
+    for (arquivo, texto) in projeto {
+        std::fs::write(raiz.path().join(arquivo), texto).unwrap();
+    }
+    GrafoCodigo::construir(raiz.path(), &OpcoesGrafo::default()).unwrap()
 }
 
 fn nome(g: &GrafoCodigo, id: usize) -> String {
@@ -60,7 +62,7 @@ fn passos(g: &GrafoCodigo, de: &str, ate: &str) -> Vec<String> {
 
 #[test]
 fn java() {
-    let g = grafo("java");
+    let g = grafo(projetos::JAVA);
     assert_eq!(
         ligacoes(&g, TipoAresta::Chama),
         [
@@ -96,7 +98,7 @@ fn java() {
 
 #[test]
 fn csharp() {
-    let g = grafo("csharp");
+    let g = grafo(projetos::CSHARP);
     assert_eq!(
         ligacoes(&g, TipoAresta::Chama),
         [
@@ -132,7 +134,7 @@ fn csharp() {
 
 #[test]
 fn kotlin() {
-    let g = grafo("kotlin");
+    let g = grafo(projetos::KOTLIN);
     assert_eq!(
         ligacoes(&g, TipoAresta::Chama),
         [
@@ -166,7 +168,7 @@ fn kotlin() {
 
 #[test]
 fn php() {
-    let g = grafo("php");
+    let g = grafo(projetos::PHP);
     assert_eq!(
         ligacoes(&g, TipoAresta::Chama),
         [
@@ -199,7 +201,7 @@ fn php() {
 
 #[test]
 fn sem_caminho_e_o_mais_curto() {
-    let g = grafo("java");
+    let g = grafo(projetos::JAVA);
     let ids = |n: &str| g.buscar(n).iter().map(|s| s.id).collect::<Vec<_>>();
     // A ligação tem direção: `arredondar` não chega em `main`.
     assert!(caminho(&g, &ids("arredondar"), &ids("main")).is_none());
