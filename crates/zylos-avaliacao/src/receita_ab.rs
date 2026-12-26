@@ -26,7 +26,8 @@ use sha2::{Digest, Sha256};
 pub enum Ponta {
     /// Sem a mudança: as chaves valem `0`.
     Sem,
-    /// Com a mudança: as chaves ficam no padrão (não definidas).
+    /// Com a mudança: nenhuma chave vale `0`. Mudança desligada de fábrica precisa da chave em
+    /// `1`: sem valor, as duas pontas rodariam iguais.
     Com,
 }
 
