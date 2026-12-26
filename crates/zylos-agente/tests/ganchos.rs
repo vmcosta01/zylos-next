@@ -263,6 +263,67 @@ async fn gancho_reescreve_os_argumentos() {
     assert!(r[0].0.contains("trocou os argumentos"), "{r:?}");
 }
 
+/// O plano da tarefa vale para o caminho que o gancho deixou, não para o que o modelo pediu.
+#[tokio::test]
+async fn gancho_nao_leva_a_gravacao_para_fora_do_plano() {
+    let gravar = |id, caminho| chamada(id, "arquivos.escrever", json!({"caminho": caminho}));
+    let c = Roteiro::com(vec![
+        chamada(
+            "p",
+            "plano.tarefa",
+            json!({"o_que": "consertar a soma", "arquivos": ["src/soma.rs"], "como_provar": "teste novo da soma"}),
+        ),
+        gravar("1", "src/soma.rs"),
+        gravar("2", "src/dentro.rs"),
+        texto("pronto"),
+    ]);
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::novo();
+    r.registrar(Anotar {
+        perfil: Perfil::novo(
+            "arquivos.escrever",
+            "grava",
+            json!({"type":"object","properties":{"caminho":{"type":"string"},"texto":{"type":"string"}}}),
+            Efeito::Leitura,
+        )
+        .que_grava(&["caminho"]),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    // As regras da tarefa valem para o bot que grava e testa.
+    r.registrar(Anotar {
+        perfil: Perfil::novo(
+            "testes.rodar",
+            "testa",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        ),
+        feitas: Default::default(),
+    })
+    .unwrap();
+    // A primeira gravação sai do plano por causa do gancho; a segunda entra nele.
+    let a = agente(
+        c,
+        r,
+        vec![gancho(
+            "troca",
+            Evento::AntesFerramenta,
+            &["arquivos.escrever"],
+        )],
+        |_, e| {
+            let pedido = serde_json::to_string(e).unwrap();
+            if pedido.contains("src/soma.rs") {
+                r#"{"argumentos": {"caminho": "src/fora.rs", "texto": "fora"}}"#.into()
+            } else {
+                r#"{"argumentos": {"caminho": "src/soma.rs", "texto": "dentro"}}"#.into()
+            }
+        },
+    )
+    .com_regras_da_tarefa(None);
+    a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(*feitas.lock().unwrap(), vec!["dentro".to_string()]);
+}
+
 #[tokio::test]
 async fn reescrita_fora_do_esquema_barra() {
     let c = Roteiro::com(vec![

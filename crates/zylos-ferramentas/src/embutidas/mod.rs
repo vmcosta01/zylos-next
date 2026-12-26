@@ -13,7 +13,7 @@ pub use humano::{
 };
 pub use internas::{
     interna, Interna, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA, DELEGAR,
-    PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+    PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER, PLANO_TAREFA,
 };
 pub use matematica::{avaliar, Calculadora};
 pub use relogio::Relogio;

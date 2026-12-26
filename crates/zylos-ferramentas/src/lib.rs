@@ -55,7 +55,7 @@ pub mod video;
 pub use embutidas::{
     interna, pedido_humano, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA,
     CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
-    SEGREDO,
+    PLANO_TAREFA, SEGREDO,
 };
 pub mod documento_web;
 #[cfg(feature = "memoria")]
@@ -89,6 +89,8 @@ pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
+pub mod tarefa;
+pub use zylos_prs::conformidade::mesmo_modelo;
 pub mod recorte_leitura;
 pub mod renderizar;
 pub mod repositorio;
@@ -549,6 +551,8 @@ pub struct Contexto {
     pub declaracao: Option<String>,
     /// Modelo que está respondendo: vai no commit, para outro modelo revisar o que este escreveu.
     pub modelo: Option<String>,
+    /// A tarefa que o laço está fazendo; `None` = as regras de tarefa não valem.
+    pub tarefa: Option<std::sync::Arc<tarefa::Tarefa>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).

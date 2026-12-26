@@ -5890,6 +5890,112 @@ async fn resumo_antes_so_para_quem_programa() {
     }
 }
 
+/// O modelo que confere o plano: outro nome, respostas próprias.
+struct Conferente(Arc<Roteiro>);
+
+#[async_trait]
+impl Cerebro for Conferente {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        "outro-modelo"
+    }
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.0.pensar(sistema, mensagens, ferramentas).await
+    }
+}
+
+fn conferente(respostas: &[&str]) -> Option<Arc<dyn Cerebro>> {
+    let respostas = respostas.iter().map(|r| texto(r)).collect();
+    Some(Arc::new(Conferente(Roteiro::com(respostas))))
+}
+
+/// Uma chamada por volta, com as regras da tarefa ligadas. Devolve a execução e quantas
+/// gravações rodaram.
+async fn com_regras(
+    conferente: Option<Arc<dyn Cerebro>>,
+    roteiro: &[(&str, Value)],
+) -> (Execucao, usize) {
+    let voltas = roteiro
+        .iter()
+        .enumerate()
+        .map(|(i, (nome, args))| chamadas(&[(&format!("c{i}"), nome, args.clone())]))
+        .collect();
+    let a = Agente::novo(
+        Roteiro::com(voltas),
+        com_escrita_e_testes(Some(vec![true; 9])),
+    )
+    .com_regras_da_tarefa(conferente);
+    let mut e = Execucao::nova(pedido("Conserte a soma"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    let gravou = format!("{:?}", e.mensagens).matches("gravado").count();
+    (e, gravou)
+}
+
+fn plano_da_soma() -> (&'static str, Value) {
+    (
+        "plano.tarefa",
+        json!({"o_que": "consertar a soma", "arquivos": ["src/soma.rs"], "como_provar": "teste novo da soma"}),
+    )
+}
+
+fn gravar(caminho: &str) -> (&'static str, Value) {
+    ("arquivos.escrever", json!({"caminho": caminho}))
+}
+
+#[tokio::test]
+async fn plano_da_tarefa_antes_de_gravar() {
+    use zylos_agente::plano_tarefa::Conferencia;
+    let aprova = r#"{"veredito":"aprova"}"#;
+    let corrige = r#"{"veredito":"corrige","motivo":"falta a prova"}"#;
+
+    // Sem plano não grava; com plano aprovado grava só o que está nele.
+    let roteiro = [
+        gravar("src/soma.rs"),
+        plano_da_soma(),
+        gravar("src/outro.rs"),
+        gravar("src/soma.rs"),
+    ];
+    let (e, gravou) = com_regras(conferente(&[aprova]), &roteiro).await;
+    assert_eq!(gravou, 1);
+    let (_, conferencia) = e.plano_tarefa.aprovado.as_ref().unwrap();
+    assert_eq!(*conferencia, Conferencia::Modelo("outro-modelo".into()));
+    assert_eq!(e.plano_tarefa.motivo_do_sim(), None);
+
+    // Plano reprovado não libera; corrigido, libera.
+    let roteiro = [plano_da_soma(), gravar("src/soma.rs")];
+    let (_, gravou) = com_regras(conferente(&[corrige]), &roteiro).await;
+    assert_eq!(gravou, 0);
+
+    // Na terceira recusa quem decide é a pessoa: nada grava até ela aprovar.
+    let roteiro = [
+        plano_da_soma(),
+        plano_da_soma(),
+        plano_da_soma(),
+        gravar("src/soma.rs"),
+        ("plano.apresentar", json!({"resumo": "trocar a soma"})),
+    ];
+    let (e, gravou) = com_regras(conferente(&[corrige; 3]), &roteiro).await;
+    assert_eq!(gravou, 0);
+    assert_eq!(e.aprovacao.modo, ModoPermissao::Plano);
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+
+    // Ninguém para conferir, ou só o mesmo modelo: vale, e o PR leva o motivo.
+    let roteiro = [plano_da_soma(), gravar("src/soma.rs")];
+    let mesmo: Option<Arc<dyn Cerebro>> = Some(Roteiro::com(vec![texto(aprova)]));
+    for quem in [None, mesmo, conferente(&["não sei"])] {
+        let (e, gravou) = com_regras(quem, &roteiro).await;
+        assert_eq!(gravou, 1);
+        assert!(e.plano_tarefa.motivo_do_sim().is_some());
+    }
+}
+
 #[test]
 fn entrega_recusada_no_objetivo_nao_deixa_meio_objetivo_e_nao_declara_duas_vezes() {
     let mut e = Execucao::nova(pedido("x"));

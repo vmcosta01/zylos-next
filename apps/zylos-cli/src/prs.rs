@@ -237,12 +237,14 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
                         saida: r.saida,
                         erros: r.erros,
                         morto: r.morto,
+                        nao_rodou: false,
                     },
                     Err(e) => Rodado {
                         codigo_saida: -1,
                         saida: String::new(),
                         erros: e.to_string(),
                         morto: false,
+                        nao_rodou: true,
                     },
                 }
             }

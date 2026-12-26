@@ -21,6 +21,8 @@ pub const CONTEXTO_RECUPERAR: &str = "contexto.recuperar";
 pub const CONTEXTO_BUSCAR: &str = "contexto.buscar";
 /// F39.18: lê de volta uma faixa do conteúdo que a compactação tirou da conversa.
 pub const CONTEXTO_RECUPERAR_FAIXA: &str = "contexto.recuperar_faixa";
+/// Plano escrito de uma tarefa de programação, conferido por outro modelo.
+pub const PLANO_TAREFA: &str = "plano.tarefa";
 
 /// O laço do agente trata esta ferramenta por dentro?
 pub fn interna(nome: &str) -> bool {
@@ -29,6 +31,7 @@ pub fn interna(nome: &str) -> bool {
         PLANO_ESCREVER
             | PLANO_ATUALIZAR
             | PLANO_APRESENTAR
+            | PLANO_TAREFA
             | DELEGAR
             | CONTEXTO_RECUPERAR
             | CONTEXTO_RECUPERAR_FAIXA
@@ -91,6 +94,31 @@ impl Interna {
                 Efeito::Leitura,
             ),
         }
+    }
+
+    pub fn plano_tarefa() -> Self {
+        Interna {
+ perfil: Perfil::novo(
+PLANO_TAREFA,
+ "Escreve o plano de uma tarefa de programação antes de gravar arquivo: o que vai mudar, os arquivos e como provar que funcionou. Só mexa nos arquivos do plano; se mudar, atualize o plano. Antes de github.abrir_pr, passe o simplificador-codigo. Uma tarefa por conversa.",
+json!({
+"type": "object",
+"properties": {
+"o_que": {"type": "string", "minLength": 1, "maxLength": 2000},
+"arquivos": {
+ "type": "array",
+"minItems": 1,
+"maxItems": 60,
+"items": {"type": "string", "minLength": 1, "maxLength": 300}
+},
+"como_provar": {"type": "string", "minLength": 1, "maxLength": 2000}
+},
+"required": ["o_que", "arquivos", "como_provar"],
+"additionalProperties": false
+}),
+Efeito::Leitura,
+),
+}
     }
 
     pub fn plano_apresentar() -> Self {

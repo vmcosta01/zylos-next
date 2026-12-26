@@ -5,6 +5,7 @@
 use crate::achados::{self, Achado, Gravidade};
 use crate::revisao::{DecisaoRevisao, RegistroRevisao};
 use serde::Deserialize;
+use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 
 /// Caminho do arquivo de regras dentro do repositório.
@@ -185,7 +186,8 @@ impl Busca<'_> {
     }
 }
 
-/// `#[test]`, `#[tokio::test]` (qualquer caminho que termina em `test`) ou `#[cfg(test)]`.
+/// `#[test]`, `#[tokio::test]` (qualquer caminho que termina em `test`), `#[cfg(test)]` ou
+/// `#[cfg(all(test, ...))]`.
 fn eh_atributo_de_teste(a: &syn::Attribute) -> bool {
     let caminho = a.path();
     if caminho.segments.last().is_some_and(|s| s.ident == "test") {
@@ -194,7 +196,18 @@ fn eh_atributo_de_teste(a: &syn::Attribute) -> bool {
     if !caminho.is_ident("cfg") {
         return false;
     }
-    a.parse_args::<syn::Ident>().is_ok_and(|i| i == "test")
+    a.parse_args::<syn::Meta>().is_ok_and(|m| exige_teste(&m))
+}
+
+/// A condição do `cfg` só vale compilando os testes: `test` ou um `all(...)` que o contém.
+fn exige_teste(condicao: &syn::Meta) -> bool {
+    match condicao {
+        syn::Meta::Path(p) => p.is_ident("test"),
+        syn::Meta::List(l) if l.path.is_ident("all") => l
+            .parse_args_with(Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
+            .is_ok_and(|partes| partes.iter().any(exige_teste)),
+        _ => false,
+    }
 }
 
 impl<'ast> Visit<'ast> for Busca<'_> {
@@ -275,6 +288,16 @@ gravidade = "detalhe"
                       #[test]\nfn b() { Some(1).unwrap(); }\n\
                       #[tokio::test]\nasync fn c() { Some(1).unwrap(); }\n";
         assert!(rodar(&regras(), "crates/a/src/lib.rs", codigo).is_empty());
+        let todos = "#[cfg(all(test, unix))]\nmod t { fn a() { Some(1).unwrap(); } }";
+        assert!(rodar(&regras(), "crates/a/src/lib.rs", todos).is_empty());
+        for fora in ["not(test)", "any(test, unix)", "all(unix, not(test))"] {
+            let codigo = format!("#[cfg({fora})]\nmod t {{ fn a() {{ Some(1).unwrap(); }} }}");
+            assert_eq!(
+                rodar(&regras(), "crates/a/src/lib.rs", &codigo).len(),
+                1,
+                "{fora}"
+            );
+        }
         let normal = "fn a() { Some(1).unwrap(); }";
         assert!(rodar(&regras(), "crates/a/tests/x.rs", normal).is_empty());
         assert!(rodar(&regras(), "tests/x.rs", normal).is_empty());
