@@ -31,7 +31,7 @@ O plano parte do estado conferido no master 7e6a27f: `parar_tudo` não soltava t
 
 - 67.1: faltam os ganchos de baixo nível do Windows e Esc duas vezes; falta prova em uso real de que a pessoa mexe o mouse no meio de uma tarefa e o agente para.
 - 67.3: falta prova em uso real de que o print não mostra a barra.
-- 67.4: falta expirar a aprovação em 10 s; a aprovação de 10 s não se aplica (a aprovação vale para a execução); falta prova em uso real de que a tela muda entre a aprovação e o clique e a ação é recusada.
+- 67.4: provado no PC em dezembro de 2026. O prazo de 10 s foi trocado por conferência na hora: a ação roda logo depois do sim, e a tela e a janela são conferidas de novo antes de agir.
 - 67.6: faltam coordenadas de 0 a 1 e DPI por monitor; coordenadas de 0 a 1 não feitas (a imagem única cobre todos); falta prova em uso real com 2 monitores, print e clique no segundo monitor.
 - 67.10: falta prova em uso real com modelo real no PC.
 - 67.12: falta prova em uso real de que o desenho não rouba foco e não sai no print.
@@ -40,7 +40,7 @@ O plano parte do estado conferido no master 7e6a27f: `parar_tudo` não soltava t
 
 1. Completar os ganchos de baixo nível do Windows e o Esc duas vezes em 67.1, e conferir no PC que a pessoa mexe o mouse no meio de uma tarefa e o agente para.
 2. Conferir no PC que o print não mostra a barra em 67.3.
-3. Implementar a expiração da aprovação em 10 s em 67.4 e conferir no PC que a tela muda entre a aprovação e o clique e a ação é recusada.
+3. 67.4 concluído: a tela mudou entre a aprovação e o clique e a ação foi recusada no PC.
 4. Implementar coordenadas de 0 a 1 e DPI por monitor em 67.6, e conferir no PC com 2 monitores o print e o clique no segundo monitor.
 5. Conferir com modelo real no PC em 67.10.
 6. Conferir no PC real em 67.12 que o desenho não rouba foco e não sai no print.
