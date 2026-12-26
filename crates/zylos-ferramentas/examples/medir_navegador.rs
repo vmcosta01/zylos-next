@@ -20,7 +20,7 @@ fn tem_ref(retrato: &str, alvo: &str) -> bool {
     let alvo = alvo.to_lowercase();
     retrato
         .lines()
-        .any(|l| l.contains("@e") && l.to_lowercase().contains(&alvo))
+        .any(|l| l.contains("[ref=") && l.to_lowercase().contains(&alvo))
 }
 
 async fn medir(nav: &Navegador, url: &str, alvo: &str) -> Result<Value, String> {

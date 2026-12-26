@@ -20,7 +20,7 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Sa
 
 use crate::aprender::{
     candidatas, conferir_argumentos, conferir_exemplos, eh_formulario, fiel, grava_no_site,
-    mesma_forma, reduzir, resposta_na_pagina, so_le, Aprendida, Argumentos, Guardadas, Receita,
+    mesma_forma, modelo, resposta_na_pagina, so_le, Aprendida, Argumentos, Guardadas, Receita,
     TipoResposta,
 };
 use crate::ferramenta::dono_do_contexto;
@@ -308,9 +308,7 @@ impl Nucleo {
                 });
                 aprendida.tipo = c.tipo;
                 if c.tipo == TipoResposta::Json {
-                    aprendida.modelo = serde_json::from_str(&c.resposta_b)
-                        .map(|v| reduzir(&v))
-                        .unwrap_or_default();
+                    aprendida.modelo = modelo(&c.resposta_a, &c.resposta_b);
                 }
                 return Ok(aprendida);
             }

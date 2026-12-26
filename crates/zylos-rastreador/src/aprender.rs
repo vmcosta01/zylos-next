@@ -309,6 +309,12 @@ fn execucao(t: &Troca, args: &Argumentos) -> Option<Execucao> {
             Err(_) => return None,
         },
     };
+    // JSON mandado como se fosse formulário (evita uma pergunta a mais ao servidor de outro
+    // endereço) sairia como campos soltos na repetição: vai com o tipo certo.
+    let json_disfarcado = eh_formulario(&t.cabecalhos)
+        && t.corpo
+            .as_deref()
+            .is_some_and(|c| c.trim_start().starts_with(['{', '[']));
     let cabecalhos = t.cabecalhos.iter();
     Some(Execucao {
         argumentos: args.clone(),
@@ -317,7 +323,11 @@ fn execucao(t: &Troca, args: &Argumentos) -> Option<Execucao> {
             url: t.url.clone(),
             cabecalhos: cabecalhos
                 .filter(|(n, _)| !n.eq_ignore_ascii_case("cookie"))
-                .cloned()
+                .map(|(n, v)| {
+                    let trocar = json_disfarcado && n.eq_ignore_ascii_case("content-type");
+                    let v = if trocar { "application/json" } else { v };
+                    (n.clone(), v.to_string())
+                })
                 .collect(),
             corpo,
         },
@@ -636,6 +646,15 @@ pub fn reduzir(v: &Value) -> Value {
         Value::String(_) => Value::String(String::new()),
         outro => outro.clone(),
     }
+}
+
+/// A forma a esperar das próximas respostas: só o que veio nos dois exemplos. Um campo que um
+/// deles não trouxe depende do que se consulta, e a falta dele não quer dizer que o site mudou.
+pub fn modelo(resposta_a: &str, resposta_b: &str) -> Value {
+    let ler = |t: &str| serde_json::from_str::<Value>(t).unwrap_or_default();
+    let mut m = reduzir(&ler(resposta_b));
+    so_o_comum(&mut m, &ler(resposta_a));
+    m
 }
 
 /// O que cada pessoa ensinou, um arquivo por site.
@@ -1027,6 +1046,31 @@ mod testes {
         t.corpo = Some("tag=a&q=b+c".into());
         let r = execucao(&t, &Argumentos::new()).unwrap().requisicao;
         assert_eq!(r.corpo, Some(json!({"tag": "a", "q": "b c"})));
+        assert!(eh_formulario(&r.cabecalhos));
+        t.corpo = Some(r#"{"query":"b c","page":0}"#.into());
+        let r = execucao(&t, &Argumentos::new()).unwrap().requisicao;
+        assert_eq!(r.corpo, Some(json!({"query": "b c", "page": 0})));
+        assert!(!eh_formulario(&r.cabecalhos));
+    }
+
+    #[test]
+    fn campo_que_falta_num_dos_exemplos_e_opcional() {
+        let a = r#"{"nome":"serde","versoes":[{"num":"1","partes":{"std":[]}}]}"#;
+        let b = r#"{"nome":"tokio","versoes":[{"num":"2","partes":{"fs":[],"std":[]}}]}"#;
+        let ap = Aprendida {
+            descricao: String::new(),
+            receita: receita_simples(),
+            exemplos: [Argumentos::new(), Argumentos::new()],
+            operacao: None,
+            tipo: TipoResposta::Json,
+            modelo: modelo(a, b),
+            quando: String::new(),
+            conserto_falhou: None,
+        };
+        let outro = r#"{"nome":"axum","versoes":[{"num":"3","partes":{"std":[]}}]}"#;
+        assert_eq!(mesma_forma(&ap, outro), Ok(()));
+        // O que veio nos dois continua obrigatório.
+        assert!(mesma_forma(&ap, r#"{"nome":"axum","versoes":[{"partes":{}}]}"#).is_err());
     }
 
     #[test]
