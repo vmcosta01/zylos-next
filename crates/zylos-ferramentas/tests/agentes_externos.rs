@@ -140,14 +140,14 @@ async fn zylos_md_da_raiz_chega_ao_agente_e_retomar_nao_injeta() {
         .unwrap();
     let d = s.dados.unwrap();
     assert!(d["contexto_injetado"].as_u64().unwrap_or(0) > 0);
-    let gravado: Value = serde_json::from_str(&std::fs::read_to_string(&c.args).unwrap()).unwrap();
-    let texto: String = gravado
-        .as_array()
+    // Outros testes rodam o falso ao mesmo tempo: acha a linha desta chamada.
+    let texto = std::fs::read_to_string(&c.args)
         .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join(" ");
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Vec<String>>(l).ok())
+        .map(|a| a.join(" "))
+        .find(|t| t.contains("edite o projeto"))
+        .expect("a chamada deste teste");
     assert!(
         texto.contains("regra da raiz"),
         "ZYLOS.md não chegou: {texto}"
@@ -388,6 +388,35 @@ async fn cancelamento_mata_o_agente_e_apaga_a_copia() {
         })
         .unwrap_or_default();
     assert!(sobras.is_empty());
+}
+
+/// O cancelamento pode cair no meio do `git worktree add`, antes de o agente começar.
+#[tokio::test]
+async fn cancelar_durante_a_copia_nao_deixa_sobra() {
+    let c = cena(true);
+    for ms in (2..=60).step_by(4) {
+        let cx = ctx(&c);
+        let cancelar = cx.cancelar.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            cancelar.cancel();
+        });
+        let r = c
+            .reg
+            .chamar(
+                "codigo.delegar_claude",
+                json!({"tarefa": "durma e edite", "caminho": "repo"}),
+                &cx,
+            )
+            .await;
+        assert!(r.is_err(), "{ms} ms");
+        let sobrou = std::fs::read_dir(&c.delegacoes)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.path().join("arvore").exists());
+        assert!(!sobrou, "sobrou cópia ao cancelar em {ms} ms");
+    }
 }
 
 #[tokio::test]

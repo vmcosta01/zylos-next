@@ -564,7 +564,14 @@ impl Drop for Arvore {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let _ = std::fs::remove_dir_all(&self.caminho);
+        // O agente (ou o git) cancelado pode levar um instante para morrer, e no Windows a
+        // pasta em uso não sai: insiste por até 2 s.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.caminho).is_ok() || !self.caminho.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let _ = std::process::Command::new("git")
             .current_dir(&self.repo)
             .args(["worktree", "prune"])
@@ -811,13 +818,7 @@ impl Ferramenta for DelegarCodigo {
             })?;
             let caminho = dir.join("arvore");
             let caminho_txt = caminho.to_string_lossy().into_owned();
-            git_ou_erro(
-                &repo,
-                &raiz,
-                &["worktree", "add", "--detach", &caminho_txt, "HEAD"],
-                ctx,
-            )
-            .await?;
+            // Antes do `worktree add`: cancelar no meio dele deixava a cópia pela metade no disco.
             let guarda = Arvore {
                 repo: repo.clone(),
                 raiz: raiz.clone(),
@@ -825,6 +826,13 @@ impl Ferramenta for DelegarCodigo {
                 dir: dir.clone(),
                 id: id.clone(),
             };
+            git_ou_erro(
+                &repo,
+                &raiz,
+                &["worktree", "add", "--detach", &caminho_txt, "HEAD"],
+                ctx,
+            )
+            .await?;
             let dentro = pasta.strip_prefix(&repo).unwrap_or(Path::new(""));
             let rel_repo = repo
                 .strip_prefix(&raiz)
