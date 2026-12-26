@@ -32,65 +32,55 @@ type TabelaAlvo = BTreeMap<String, String>;
 
 /// Lê um `u16` little-endian de `dados` a partir de `pos`.
 fn u16_em(dados: &[u8], pos: usize) -> Result<u16> {
-    let b0 = *dados.get(pos).context("leitura de u16 fora do arquivo")?;
-    let b1 = *dados
+    let bytes = dados
         .get(
-            pos.checked_add(1)
+            pos..pos
+                .checked_add(2)
                 .context("leitura de u16 fora do arquivo")?,
         )
         .context("leitura de u16 fora do arquivo")?;
-    Ok(u16::from_le_bytes([b0, b1]))
+    Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
 /// Lê um `u32` little-endian de `dados` a partir de `pos`.
 fn u32_em(dados: &[u8], pos: usize) -> Result<u32> {
-    let mut bytes = [0u8; 4];
-    for (i, byte) in bytes.iter_mut().enumerate() {
-        *byte = *dados
-            .get(
-                pos.checked_add(i)
-                    .context("leitura de u32 fora do arquivo")?,
-            )
-            .context("leitura de u32 fora do arquivo")?;
-    }
-    Ok(u32::from_le_bytes(bytes))
+    let bytes = dados
+        .get(
+            pos..pos
+                .checked_add(4)
+                .context("leitura de u32 fora do arquivo")?,
+        )
+        .context("leitura de u32 fora do arquivo")?;
+    Ok(u32::from_le_bytes(
+        bytes.try_into().context("leitura de u32 fora do arquivo")?,
+    ))
 }
 
 /// Lê um `u64` little-endian de `dados` a partir de `pos`.
 fn u64_em(dados: &[u8], pos: usize) -> Result<u64> {
-    let mut bytes = [0u8; 8];
-    for (i, byte) in bytes.iter_mut().enumerate() {
-        *byte = *dados
-            .get(
-                pos.checked_add(i)
-                    .context("leitura de u64 fora do arquivo")?,
-            )
-            .context("leitura de u64 fora do arquivo")?;
-    }
-    Ok(u64::from_le_bytes(bytes))
+    let bytes = dados
+        .get(
+            pos..pos
+                .checked_add(8)
+                .context("leitura de u64 fora do arquivo")?,
+        )
+        .context("leitura de u64 fora do arquivo")?;
+    Ok(u64::from_le_bytes(
+        bytes.try_into().context("leitura de u64 fora do arquivo")?,
+    ))
 }
 
 /// Lê uma cadeia C de `dados` a partir de `pos`, com limite de bytes.
 fn cadeia_em(dados: &[u8], pos: usize) -> Result<String> {
-    let mut fim = pos;
-    loop {
-        let byte = *dados
-            .get(fim)
-            .context("cadeia de texto sem terminador nulo")?;
-        if byte == 0 {
-            break;
-        }
-        fim = fim
-            .checked_add(1)
-            .context("cadeia de texto sem terminador nulo")?;
-        if fim
-            .checked_sub(pos)
-            .context("cadeia de texto sem terminador nulo")?
-            > MAX_NOME
-        {
-            bail!("cadeia de texto longa demais");
-        }
-    }
+    let resto = dados
+        .get(pos..)
+        .context("cadeia de texto fora do arquivo")?;
+    let tamanho = resto
+        .iter()
+        .take(MAX_NOME + 1)
+        .position(|b| *b == 0)
+        .context("cadeia de texto longa demais ou sem terminador nulo")?;
+    let fim = pos + tamanho;
     let texto = std::str::from_utf8(
         dados
             .get(pos..fim)
@@ -147,20 +137,15 @@ fn secoes_de(dados: &[u8]) -> Result<Vec<Secao>> {
             .checked_add(i as u64 * u64::from(e_shentsize))
             .context("índice de seção inválido")?;
         let base = usize::try_from(base).context("índice de seção inválido")?;
+        let campo = |deslocamento: usize| {
+            base.checked_add(deslocamento)
+                .context("seção fora do arquivo")
+        };
         secoes.push(Secao {
-            tipo: u32_em(dados, base.checked_add(4).context("seção fora do arquivo")?)?,
-            offset: u64_em(
-                dados,
-                base.checked_add(24).context("seção fora do arquivo")?,
-            )?,
-            tamanho: u64_em(
-                dados,
-                base.checked_add(32).context("seção fora do arquivo")?,
-            )?,
-            ligacao: u32_em(
-                dados,
-                base.checked_add(40).context("seção fora do arquivo")?,
-            )?,
+            tipo: u32_em(dados, campo(4)?)?,
+            offset: u64_em(dados, campo(24)?)?,
+            tamanho: u64_em(dados, campo(32)?)?,
+            ligacao: u32_em(dados, campo(40)?)?,
         });
     }
     Ok(secoes)
@@ -246,29 +231,19 @@ fn dividir_versao(nome: &str) -> Option<(&str, &str)> {
 
 /// Compara duas versões por componentes numéricas, ignorando sufixos.
 fn comparar_versoes(a: &str, b: &str) -> std::cmp::Ordering {
-    let partes_a: Vec<&str> = a.split('.').collect();
-    let partes_b: Vec<&str> = b.split('.').collect();
-    for i in 0..partes_a.len().max(partes_b.len()) {
-        let pa = partes_a.get(i).copied().unwrap_or("0");
-        let pb = partes_b.get(i).copied().unwrap_or("0");
-        let na: u64 = pa
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect::<String>()
-            .parse()
-            .unwrap_or(0);
-        let nb: u64 = pb
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect::<String>()
-            .parse()
-            .unwrap_or(0);
-        match na.cmp(&nb) {
-            std::cmp::Ordering::Equal => {}
-            ordem => return ordem,
+    let numeros = |v: &str| {
+        let parte = |p: &str| {
+            let fim = p.find(|c: char| !c.is_ascii_digit()).unwrap_or(p.len());
+            p[..fim].parse::<u64>().unwrap_or(0)
+        };
+        let mut n: Vec<u64> = v.split('.').map(parte).collect();
+        // `2.39` e `2.39.0` são a mesma versão.
+        while n.last() == Some(&0) {
+            n.pop();
         }
-    }
-    std::cmp::Ordering::Equal
+        n
+    };
+    numeros(a).cmp(&numeros(b))
 }
 
 /// Converte uma exigência em (prefixo, versão) ou `None` se ignorável.
@@ -305,11 +280,9 @@ fn verificar_binario(caminho: &Path, tabela: &TabelaAlvo) -> Result<()> {
         let Some((prefixo, versao)) = classificar(exigencia) else {
             continue;
         };
-        let atual = maximos.get(prefixo);
-        let maior = match atual {
-            Some(atual) => comparar_versoes(&versao, atual) == std::cmp::Ordering::Greater,
-            None => true,
-        };
+        let maior = maximos
+            .get(prefixo)
+            .is_none_or(|atual| comparar_versoes(&versao, atual) == std::cmp::Ordering::Greater);
         if maior {
             maximos.insert(prefixo, versao.clone());
         }
@@ -364,24 +337,20 @@ pub fn rodar(args: Vec<String>) -> Result<()> {
     let mut alvo: Option<String> = None;
     let mut piso = PathBuf::from("deploy/piso-linux.toml");
     let mut binarios: Vec<PathBuf> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        match args.get(i).map(String::as_str) {
-            Some("--alvo") => {
-                i += 1;
-                alvo = Some(args.get(i).context("--alvo exige um nome")?.clone());
+    let mut iter = args.iter();
+    while let Some(argo) = iter.next() {
+        match argo.as_str() {
+            "--alvo" => {
+                alvo = Some(iter.next().context("--alvo exige um nome")?.clone());
             }
-            Some("--piso") => {
-                i += 1;
-                piso = PathBuf::from(args.get(i).context("--piso exige um caminho")?.clone());
+            "--piso" => {
+                piso = PathBuf::from(iter.next().context("--piso exige um caminho")?.clone());
             }
-            Some(argo) if argo.starts_with("--") => {
+            _ if argo.starts_with("--") => {
                 bail!("argumento desconhecido: {argo}");
             }
-            Some(binario) => binarios.push(PathBuf::from(binario)),
-            None => break,
+            _ => binarios.push(PathBuf::from(argo)),
         }
-        i += 1;
     }
     let alvo = alvo.context("falta --alvo NOME")?;
     if binarios.is_empty() {

@@ -61,7 +61,8 @@ fn rodadas() -> usize {
     std::env::var("ZYLOS_BENCH_RODADAS")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|n| *n > 0)
+        // A primeira rodada é a fria e fica fora da mediana.
+        .filter(|n| *n > 1)
         .unwrap_or(RODADAS_PADRAO)
 }
 fn suporta(e: &Arc<dyn Executor>, l: Linguagem) -> bool {
@@ -365,6 +366,7 @@ async fn main() {
             serde_json::to_string_pretty(&arr).unwrap_or_default(),
         ) {
             eprintln!("ZYLOS_BENCH_JSON: {x}");
+            std::process::exit(1);
         }
     }
 }

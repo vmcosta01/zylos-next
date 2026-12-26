@@ -81,6 +81,15 @@ async fn recusar_uma_linha_nao_cala_as_outras() {
     };
     ok(ev.rejeitar(&proposta, "ana"));
     assert_eq!(propor(&ev, A, &parecida, None).await, Desfecho::SemMudanca);
+    // Reescrever o arquivo inteiro também não traz a linha recusada de volta.
+    let reescrito = format!(
+        "# Outro título\n{}",
+        parecida.trim_start_matches("# Memórias\n")
+    );
+    propor(&ev, A, &reescrito, None).await;
+    let gravado = ler(&ev, A);
+    assert!(gravado.starts_with("# Outro título"), "{gravado}");
+    assert!(!gravado.contains("longas"), "{gravado}");
     let d = propor(
         &ev,
         A,
@@ -110,7 +119,8 @@ async fn pouca_confianca_espera_e_corrigir_ou_tirar_linha_passa() {
     assert_eq!(ler(&ev, A), "");
 
     let (_t, ev) = abrir();
-    propor(&ev, A, INICIO, Some(0.85)).await;
+    let d = propor(&ev, A, INICIO, Some(0.85)).await;
+    assert!(matches!(d, Desfecho::Aplicada { .. }), "{d:?}");
     let trocada = INICIO.replace("curtas", "bem curtas");
     for texto in [trocada.as_str(), "# Memórias\n"] {
         let d = propor(&ev, A, texto, None).await;

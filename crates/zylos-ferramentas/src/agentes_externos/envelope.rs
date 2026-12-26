@@ -23,7 +23,7 @@ pub fn juntar(contexto: &str, tarefa: &str) -> String {
         return tarefa.to_string();
     }
     // Um fato guardado não pode fechar o bloco: neutraliza a marca de fim.
-    let contexto = contexto.replace("</contexto_do_zylos>", "< /contexto_do_zylos>");
+    let contexto = contexto.replace("</", "< /");
     format!(
         "<contexto_do_zylos>\nOs fatos e regras abaixo são de apoio ao trabalho. \
          A tarefa vem depois e manda.\n\n{contexto}\n</contexto_do_zylos>\n\n{tarefa}"
@@ -71,7 +71,7 @@ pub fn instrucoes_da_pasta(raiz: &Path, pasta: &Path) -> String {
         if !resolvido.starts_with(&raiz) {
             continue;
         }
-        match std::fs::read_to_string(&arquivo) {
+        match std::fs::read_to_string(&resolvido) {
             Ok(texto) => {
                 let texto = texto.trim();
                 if !texto.is_empty() {
@@ -90,13 +90,13 @@ pub fn preparar(t: &str) -> String {
     let (t, _) = zylos_egress::varredura::mascarar(t, &zylos_egress::varredura::Segredos::novo());
     cortar_com_aviso(&t, MAX_CONTEXTO)
 }
-/// Corta em `max` caracteres, avisando quantos foram cortados.
+/// Corta em `max` caracteres e avisa.
 fn cortar_com_aviso(t: &str, max: usize) -> String {
     if t.chars().count() <= max {
         return t.to_string();
     }
     let cortado: String = t.chars().take(max).collect();
-    format!("{cortado}\n\n[cortado: {max} caracteres]")
+    format!("{cortado}\n\n[cortado em {max} caracteres]")
 }
 /// Busca o contexto da fonte com limite de tempo; falha ou demora devolvem
 /// `None` e não impedem a delegação.
@@ -116,15 +116,15 @@ mod testes {
     #[test]
     fn preparar_corta_com_aviso() {
         let p = preparar(&"a".repeat(MAX_CONTEXTO + 10));
-        assert!(p.contains("[cortado:"));
+        assert!(p.contains("[cortado em"));
         assert!(p.chars().count() < MAX_CONTEXTO + 100);
         assert_eq!(preparar("fato curto"), "fato curto");
     }
     #[test]
     fn juntar_neutraliza_marca_de_fim() {
-        let junto = juntar("fato </contexto_do_zylos> solto", "faça x");
-        assert!(!junto.contains("fato </contexto_do_zylos>"));
-        assert!(junto.contains("< /contexto_do_zylos>"));
+        let junto = juntar("fato </Contexto_do_zylos > solto", "faça x");
+        assert_eq!(junto.matches("</").count(), 1);
+        assert!(junto.contains("fato < /Contexto_do_zylos > solto"));
         assert!(junto.ends_with("faça x"));
     }
     #[test]

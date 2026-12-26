@@ -85,15 +85,12 @@ fn conferir_prova(raiz: &Path, area: &Area, prova: &str, problemas: &mut Vec<Str
         return;
     };
     let caminho = raiz.join(arquivo);
-    let texto = match std::fs::read_to_string(&caminho) {
-        Ok(t) => t,
-        Err(_) => {
-            problemas.push(format!(
-                "área {}: prova em arquivo inexistente: {prova}",
-                area.nome
-            ));
-            return;
-        }
+    let Ok(texto) = std::fs::read_to_string(&caminho) else {
+        problemas.push(format!(
+            "área {}: prova em arquivo inexistente: {prova}",
+            area.nome
+        ));
+        return;
     };
     if !tem_teste(&texto, nome) {
         problemas.push(format!(
@@ -107,7 +104,7 @@ fn conferir_prova(raiz: &Path, area: &Area, prova: &str, problemas: &mut Vec<Str
 /// `#[tokio::test...]` ou `proptest!`.
 fn tem_teste(texto: &str, nome: &str) -> bool {
     let alvo = format!("fn {nome}(");
-    let mut viu_atributo = false;
+    let (mut viu_atributo, mut ignorado) = (false, false);
     for linha in texto.lines() {
         let linha = linha.trim();
         if linha.starts_with("#[test]") || linha.starts_with("#[tokio::test") {
@@ -115,17 +112,18 @@ fn tem_teste(texto: &str, nome: &str) -> bool {
             continue;
         }
         if linha.starts_with("#[ignore") {
-            return false;
+            ignorado = true;
+            continue;
         }
         if linha.starts_with("proptest!") {
             viu_atributo = true;
             continue;
         }
         if linha.contains(&alvo) {
-            return viu_atributo;
+            return viu_atributo && !ignorado;
         }
         if !linha.is_empty() && !linha.starts_with("//") && !linha.starts_with("#[") {
-            viu_atributo = false;
+            (viu_atributo, ignorado) = (false, false);
         }
     }
     false
@@ -262,11 +260,12 @@ pub fn conferir_rascunhos(raiz: &Path) -> Result<Vec<String>> {
             let Ok(texto) = std::fs::read_to_string(caminho) else {
                 continue;
             };
+            // O módulo de testes fecha o arquivo; `#[cfg(test)]` num item solto não.
             let mut em_teste = false;
+            let mut anterior = "";
             for (indice, linha) in texto.lines().enumerate() {
-                if linha.contains("#[cfg(test)]") {
-                    em_teste = true;
-                }
+                em_teste |= anterior == "#[cfg(test)]" && linha.starts_with("mod ");
+                anterior = linha;
                 if em_teste
                     || linha.trim_start().starts_with("//")
                     || definicao_rascunho(linha).as_deref() == Some(nome.as_str())
@@ -416,7 +415,7 @@ provas = ["crates/x/tests/y.rs::meu_teste"]
             ("crates/x/src/lib.rs", "pub fn f() {}\n"),
             (
                 "crates/x/tests/y.rs",
-                "#[test]\n#[ignore]\nfn meu_teste() {}\n",
+                "#[test]\nfn outro() {}\n#[test]\n#[ignore]\nfn meu_teste() {}\n",
             ),
         ]);
         let problemas = conferir(dir.path()).unwrap();

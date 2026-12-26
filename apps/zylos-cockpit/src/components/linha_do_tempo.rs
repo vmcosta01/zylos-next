@@ -429,7 +429,7 @@ pub fn texto_reuso(c: &Value) -> Option<String> {
 pub fn texto_subagentes(c: &Value) -> Option<String> {
     let s = c.as_array()?.iter().find(|q| q["quem"] == "subagente")?;
     let usd = s["custo_usd"].as_f64().unwrap_or(0.0);
-    let n = &s["execucoes"];
+    let n = s["execucoes"].as_u64()?;
     Some(crate::tf!(
         "Subagentes: US$ {usd:.4} em {n} execuções",
         "Subagents: US$ {usd:.4} in {n} runs"

@@ -460,7 +460,7 @@ jobs:
         # `shell: bash` liga o pipefail: sem ele o `tee` esconderia a falha do cargo.
         shell: bash
         run: |
-          mkdir "$TMPDIR"
+          mkdir -p "$TMPDIR"
           cargo test --workspace --all-features --exclude zylos-desktop-app 2>&1 | tee "$RUNNER_TEMP/testes.log"
         env:
           RUSTFLAGS: "--cap-lints warn"

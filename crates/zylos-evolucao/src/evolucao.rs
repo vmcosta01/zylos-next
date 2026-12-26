@@ -366,17 +366,18 @@ impl Evolucao {
                     }
                 }
             }
+            // As linhas do texto, menos as de `fora`.
+            let sem = |texto: &str, fora: &[&[&str]]| -> String {
+                texto
+                    .split_inclusive('\n')
+                    .filter(|l| !fora.iter().any(|f| f.contains(&l.trim())))
+                    .collect()
+            };
             match resto {
                 _ if duvidosas.is_empty() && repetidas.is_empty() => aplicar.push(e.clone()),
                 Some(resto) => {
                     if duvidosas.len() + repetidas.len() < novas.len() {
-                        let bom: String = resto
-                            .split_inclusive('\n')
-                            .filter(|l| {
-                                let l = l.trim();
-                                !duvidosas.contains(&l) && !repetidas.contains(&l)
-                            })
-                            .collect();
+                        let bom = sem(resto, &[&duvidosas, &repetidas]);
                         aplicar.push(Escrita::acrescentar(&e.caminho, bom));
                     }
                     if !duvidosas.is_empty() {
@@ -386,9 +387,19 @@ impl Evolucao {
                         ));
                     }
                 }
-                // Reescrita não se parte em duas: com dúvida, espera inteira.
-                None if !duvidosas.is_empty() => revisar.push(e.clone()),
-                None => aplicar.push(e.clone()),
+                // Reescrita não se parte em duas: com dúvida, espera inteira. A linha já recusada
+                // ou repetida sai dela.
+                None => {
+                    let texto = sem(final_, &[&repetidas]);
+                    let destino = if duvidosas.is_empty() {
+                        &mut aplicar
+                    } else {
+                        &mut revisar
+                    };
+                    if texto != atual {
+                        destino.push(Escrita::texto(&e.caminho, texto));
+                    }
+                }
             }
         }
         motivos.sort();
