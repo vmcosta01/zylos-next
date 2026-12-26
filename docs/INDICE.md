@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1211 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1213 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 212 | runbook 94, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
+| Operacionais | 213 | runbook 95, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 55, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 85 | plano 8, trackrecord 8, testes 1, avaliação 13, benchmark 9, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 816 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 817 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,7 +28,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (129)
-- [Operação: runbooks](#operação-runbooks) (99)
+- [Operação: runbooks](#operação-runbooks) (100)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (63)
 - [Operação: SOAR](#operação-soar) (13)
@@ -38,7 +38,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (27)
+- [Outros documentos](#outros-documentos) (28)
 
 ## Manifesto e regras do agente
 
@@ -352,6 +352,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook — o zylos cuidando dos próprios PRs (fila de merge)](../runbooks/rb-zylos-prs.md) · `runbooks/rb-zylos-prs.md`
 - [Runbook: raspagem, rastreio, pesquisa na web, pesquisa profunda (zylos)](../runbooks/rb-zylos-rastreador.md) · `runbooks/rb-zylos-rastreador.md`
 - [RB-zylos-relogio-vigia: Vigia de travamento e testes com semente (F62.1 e F62.4)](../runbooks/rb-zylos-relogio-vigia.md) · `runbooks/rb-zylos-relogio-vigia.md`
+- [Runbook: respostas que as ferramentas devolvem ao bot (zylos)](../runbooks/rb-zylos-respostas-ferramentas.md) · `runbooks/rb-zylos-respostas-ferramentas.md`
 - [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](../runbooks/rb-zylos-retomada.md) · `runbooks/rb-zylos-retomada.md`
 - [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](../runbooks/rb-zylos-risco-e-vazamento.md) · `runbooks/rb-zylos-risco-e-vazamento.md`
 - [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](../runbooks/rb-zylos-sala-reuniao.md) · `runbooks/rb-zylos-sala-reuniao.md`
@@ -1340,3 +1341,4 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [claude-project-thread-5y0w57.md](trackrecord.d/claude-project-thread-5y0w57.md) · `docs/trackrecord.d/claude-project-thread-5y0w57.md`

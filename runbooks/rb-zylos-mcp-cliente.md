@@ -257,3 +257,83 @@ Itens 🟡 (47.6, 65.20, 82.7) têm código pronto, mas ainda sem prova em uso r
 |---|---|---|
 | 76.7 | Servidor MCP local só é aceito se for o processo que o zylos lançou | `crates/zylos-ferramentas/src/mcp_lancamento.rs` |
 | 79.15 | Eventos de servidores MCP como gatilho: o aviso acorda o bot uma vez e o que passa do limite por minuto é ignorado | `crates/zylos-fluxos/src/gatilhos.rs` e `apps/zylos-gateway/src/gatilhos_api.rs` |
+
+## Complemento de 2026-12-26: laudo antes de confiar num conector e login protegido
+
+### Como usar (passo a passo simples)
+
+1. Antes de confiar num servidor MCP novo, faça um laudo dele.
+
+2. Rode no terminal:
+
+`zylos-cli mcp verificar NOME`
+
+3. O laudo lista as ferramentas e confere o anúncio: nome repetido, descrição que tenta dar ordens ao modelo, formato de entrada inválido e ferramenta sem descrição.
+
+4. O laudo faz uma única chamada a um nome que não existe (`zylos_verificacao_inexistente`).
+
+5. O laudo nunca chama uma ferramenta anunciada.
+
+6. Só depois do laudo, faça o login no servidor. O laudo não prova que o conector é honesto.
+
+7. Rode no terminal:
+
+`zylos-cli mcp login <servidor>`
+
+8. O navegador abre. Se não abrir, o endereço é mostrado no terminal.
+
+9. Faça o login no servidor. A volta chega no próprio computador, em `127.0.0.1`.
+
+10. O login pede um código de 6 caracteres que aparece no terminal.
+
+11. Você tem 5 tentativas para digitar o código.
+
+12. O emissor do login é conferido antes de aceitar.
+
+13. Os tokens ficam guardados só para você, em `~/.zylos/mcp-oauth/<servidor>.json`.
+
+14. Se a pasta dos tokens for outra, use a variável `ZYLOS_MCP_OAUTH_DIR` (padrão: `~/.zylos/mcp-oauth`).
+
+15. O cliente põe o token e renova sozinho quando vence.
+
+16. Para esquecer o login, rode:
+
+`zylos-cli mcp logout <servidor>`
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli mcp verificar NOME` | Faz o laudo de um servidor MCP |
+| `zylos-cli mcp login <servidor>` | Faz login OAuth num servidor remoto, ou em todos de um grupo |
+| `zylos-cli mcp logout <servidor>` | Esquece o login de um servidor ou grupo |
+
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_MCP_OAUTH_DIR` | Pasta dos tokens de login (padrão: `~/.zylos/mcp-oauth`) |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| O laudo não lista as ferramentas | O servidor não respondeu | Confira o servidor e rode de novo |
+| O login não volta | A volta foi bloqueada | Use o endereço mostrado no terminal |
+| O código de confirmação falhou 5 vezes | Código errado ou vencido | Faça o login de novo |
+| O emissor não confere | O servidor de identidade não é o esperado | Confira o servidor antes de confiar |
+| O login não aparece guardado | Pasta dos tokens diferente | Confira `ZYLOS_MCP_OAUTH_DIR` |
+
+### Limites e riscos
+
+- O laudo é só de leitura. Ele não chama ferramenta anunciada.
+- O laudo faz uma única chamada a um nome que não existe.
+- O login usa código de confirmação de 6 caracteres no terminal, com 5 tentativas.
+- O emissor do login é conferido antes de aceitar.
+- O gateway não aceita JWT por JWKS.
+- O servidor de identidade falso serve só aos testes do login dos conectores.
+- Os itens deste complemento têm código pronto, mas ainda sem prova em uso real (🟡).
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| F39.35 | Servidor de identidade falso para testes: mais confiança na identidade por tenant sem depender de serviço externo | `crates/zylos-ferramentas/tests/idp_falso.rs` e `crates/zylos-ferramentas/tests/comum/idp_falso.rs` |
+| F39.60 | Login no desktop/CLI não pode ser sequestrado por outro processo local | `crates/zylos-ferramentas/src/mcp_oauth.rs` |
+| F39.97 | O usuário confia num servidor MCP novo depois de um laudo de inspeção, não no escuro | `crates/zylos-ferramentas/src/mcp_laudo.rs` e `apps/zylos-cli/src/mcp_login.rs` |

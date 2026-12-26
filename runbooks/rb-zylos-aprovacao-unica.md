@@ -54,7 +54,7 @@ Removidos no F15: `crates/zylos-hitl` (15.2), o store em memória e a rota `/app
 | `ZYLOS_APROVACAO_LOCAL=0` | Fecha as decisões no modo local |
 | Desktop (gateway embutido, `ZYLOS_TOKEN_PROCESSO`) | Só o próprio app (token por partida); ver [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md) |
 
-Rotas de decisão protegidas (`rota_admin`): `POST /aprovacoes/:id/decidir`, `POST /aprovacoes/grupos/:hash/decidir`, `POST /aprovacoes/regras/:id/revogar` e as antigas equivalentes.
+Rotas de decisão protegidas (`rota_admin`): `POST /api/v1/aprovacoes/:id/decidir`, `POST /aprovacoes/grupos/:hash/decidir`, `POST /aprovacoes/regras/:id/revogar` e as antigas equivalentes.
 
 ---
 
@@ -95,7 +95,7 @@ ao_expirar = "negar"           # "negar" (padrão: o agente recebe a recusa e se
 |---|---|
 | `GET /aprovacoes?estado=pendente&limite=100` | `estado`: `pendente` (padrão), `aprovada`, `negada`, `expirada`, `todas`; `limite` 1–500. Valor inválido → 400 |
 | `GET /aprovacoes/:id` | Um pedido (404 se não existe) |
-| `POST /aprovacoes/:id/decidir` | Corpo abaixo. 409 já decidido, 410 expirado, 400 corpo inválido |
+| `POST /api/v1/aprovacoes/:id/decidir` | Corpo abaixo. 409 já decidido, 410 expirado, 400 corpo inválido |
 | `GET /aprovacoes/grupos` | Pendentes agrupados por `hash_equivalencia` |
 | `POST /aprovacoes/grupos/:hash/decidir` | Mesmo corpo; resposta `{hash_equivalencia, status, decididos, falhas}`; 404 se o grupo não tem pendentes |
 | `GET /aprovacoes/regras[?historico=true]` | Regras ativas (ou todo o histórico) |
@@ -293,7 +293,7 @@ O revisor está desligado por padrão. Ele só resolve pedidos de risco baixo e 
 | 15.2 | Migrar `zylos-hitl` | `zylos-approval/src/politica.rs`: `hash_equivalencia` (SHA-256, tira campos voláteis, ordena chaves), `Nivel` (segurança > equipe > pessoal > revisão automática > padrão), `decidir`, `Resultado` tri-estado, `resultado_http`, `erro_permanente`. `crates/zylos-hitl` saiu do workspace (não tinha usuários) |
 | 15.3 | Migrar `zylos-live-comm::approval` | `approval.rs` virou só `aprovacao_criada(&ApprovalRequest)` e `aprovacao_decidida`, no formato que o cockpit já lê (`ApprovalRequested`, `ApprovalResolved`). Saíram o store em memória, a rota `/approval/resolve` do roteador SSE e o estado em tupla do SSE e do WS |
 | 15.4 | Uma rota | `GET /aprovacoes?estado=`, `GET /aprovacoes/:id`, `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` (admin; `decidido_por` vem do token; decisão com compare-and-set, 409 na segunda, 410 se expirou). Antigas com `Deprecation` e `Link`: `GET /approvals`, `POST /approvals/resolve`, `POST /approval/resolve` (agora no store SQLite) e `POST /execucoes/:id/decidir`. Cockpit (painel H |
-| 15.5 | Regras lembradas | `zylos-approval/src/regras.rs` e `store.rs`: regra com escopo (um bot ou todos, `bot_id = "*"`), alvo (pares que os argumentos precisam ter, ex. `{"repo":"zylos-next"}`), validade (`expira_em`) e criador; revogar marca `revogada_em`/`revogada_por` e mantém o histórico. `POST /aprovacoes/:id/decidir` aceita `lembrar: bot\ | sempre`, `alvo` e `validade_dias`; `GET /aprovacoes/regras[ |
+| 15.5 | Regras lembradas | `zylos-approval/src/regras.rs` e `store.rs`: regra com escopo (um bot ou todos, `bot_id = "*"`), alvo (pares que os argumentos precisam ter, ex. `{"repo":"zylos-next"}`), validade (`expira_em`) e criador; revogar marca `revogada_em`/`revogada_por` e mantém o histórico. `POST /api/v1/aprovacoes/:id/decidir` aceita `lembrar: bot\ | sempre`, `alvo` e `validade_dias`; `GET /aprovacoes/regras[ |
 | 15.6 | Expiração e escalonamento | `[aprovacao] prazo_minutos` e `ao_expirar = "negar"\ | "parar"` no bot (`zylos-pensar/src/bots.rs`); a caixa grava `expires_at`. A vigia do gateway (`ApprovalsState::iniciar_vigia`, a cada `ZYLOS_APROVACAO_VIGIA_MS`, padrão 5 s) manda `ApprovalReminder` na metade do prazo (uma vez, coluna `lembrete_em`) e, no fim, marca `expired` com "negado por tempo", publica `ApprovalTi |
 | 15.7 | Aprovação em lote e por equivalência | `ApprovalStore::grupos_pendentes` e `pendentes_equivalentes`; `GET /aprovacoes/grupos` e `POST /aprovacoes/grupos/:hash/decidir` (admin, mesmo corpo da decisão única; cada pedido recebe evento e aviso à execução; um que outro canal decidiu no meio vai para `falhas`). A caixa das execuções calcula o hash só com bot, ferramentas e argumentos (sem execução e tarefa |
 | 15.8 | Aprovação fora do cockpit | Vínculo obrigatório: `vinculos.rs` (código de 8 letras, 10 min, uso único, só o SHA-256 no banco `ZYLOS_VINCULOS_DB`; `POST /canais/vinculos/codigo`, `GET /canais/vinculos`, `DELETE /canais/vinculos/:canal/:usuario`) e `/vincular CÓDIGO` no canal. Sem vínculo, o Telegram e o webhook não começam tarefa nem decidem; vinculada, a conta age com o tenant, o don |
@@ -354,3 +354,56 @@ zylos-cli evidencias verificar
 | 72.6 | Acabamento dos recibos: forma canônica única (chaves ordenadas), recusa CR/LF/NUL, comparação em tempo constante e começo de cadeia fixo | `crates/zylos-agente/src/recibos.rs` e `crates/zylos-egress/src/recibo.rs` |
 | 76.1 | Depois de uma queda, nada de aprovação antiga nem troca de modelo: na retomada as aprovações antigas são descartadas, a retomada recusa se o modelo ou as ferramentas mudaram e os limites só apertam. A impressão de cada ferramenta é só do PODER dela (efeito, envia_para_fora, campos de equivalência e sensíveis, aprovação, idempotência, capacidades) — descrição, esquema e tempo mudam sem mudar o poder | `crates/zylos-agente/src/retomada_fixa.rs` |
 | 76.4 | Aprovação amarrada à configuração da ferramenta: a impressão digital da configuração (`ConfigServidor::impressao`) vale para a aprovação e o passo guarda o recibo de quem aprovou | `crates/zylos-ferramentas/src/mcp.rs` |
+
+## Complemento de 2026-12-26: aprovar nesta execução
+
+### Como usar (passo a passo simples)
+
+Hoje a tela de aprovações só tem três botões: "Recusar", "Permitir uma vez" e "Sempre permitir".
+Nenhum deles envia "aprovar nesta execução". A opção existe no gateway, mas falta o botão no cockpit.
+
+1. Na tela, para liberar uma ação só, use "Permitir uma vez".
+2. Quem integra outro programa pode pedir a liberação pela rota `POST /api/v1/aprovacoes/:id/decidir`, com o corpo
+   `{"decisao": "aprovar", "lembrar": "execucao"}`.
+3. Depois disso, a mesma ferramenta, na mesma conversa, não pergunta de novo enquanto a liberação valer.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+|---|---|
+| `zylos-cli bot decidir <EXECUCAO>` | Aprova o que uma execução está esperando |
+| `zylos-cli bot decidir <EXECUCAO> --recusar` | Recusa o que uma execução está esperando |
+| `zylos-cli bot decidir <EXECUCAO> --motivo <MOTIVO>` | Decide com um motivo |
+
+| Variável | O que faz |
+|---|---|
+| (nenhuma) | Não há variável nova neste complemento |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| A segunda chamada pediu aprovação de novo | A conversa ou a ferramenta mudou | Usar a mesma conversa e a mesma ferramenta |
+| A liberação não valeu mais | As 8 h já passaram | Decidir o pedido de novo |
+| O pedido não apareceu na Inbox | A execução não parou em `aguardando_aprovacao` | Conferir o estado da execução no app do PC |
+| O agente externo pediu permissão e parou | A permissão ainda não foi decidida | Decidir a permissão no app do PC |
+| O endereço foi recusado | O endereço é link-local ou de metadados de nuvem | Usar um endereço de loopback ou de rede local |
+
+### Limites e riscos
+
+- Falta no cockpit o botão que envia "aprovar nesta execução".
+- A liberação vale por conversa e ferramenta, por 8 h, ou até o Zylos reiniciar.
+- Ação de risco alto, ou que não pode ser desfeita, continua perguntando sempre. Recusar um pedido desfaz a liberação.
+- O código guarda no máximo 1000 liberações.
+- A regra "sempre permitir" do mesmo bot e ferramenta aprova sozinha.
+- O agente externo pode pedir permissão, arquivos e terminal.
+- O anfitrião pronto prende arquivos a uma pasta.
+- O terminal só roda quando ligado.
+- Endereços link-local e de metadados de nuvem são recusados.
+- Loopback e rede local passam.
+- A lista de rotas permitidas do túnel ainda falta conferir.
+- O item 34.15 tem código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 34.15 | "aprovar nesta execução" por conversa e ferramenta, 8 h; fila de permissões do ACP; link-local e metadados recusados; chave própria do webhook | `apps/zylos-gateway/src/caixa_aprovacoes.rs`; `crates/zylos-acp/src/cliente.rs`; `crates/zylos-a2a/src/enderecos.rs`; `apps/zylos-gateway/src/canais_api.rs` |
