@@ -4,7 +4,7 @@ O texto enxugado tira dos trechos achados as frases que não respondem à pergun
 
 **Meta:** texto pelo menos 2 vezes menor, com queda de até 2 pontos na evidência que chega inteira ao modelo.
 
-**Conclusão:** com 10 trechos, o texto fica 1,99 vez menor e a queda é de 1 ponto: a meta fica a um fio. Com 5 trechos, a queda é de 4 pontos, fora da meta. O recurso segue desligado de fábrica e compensa quando se pedem muitos trechos: 10 trechos enxugados têm o tamanho de 5 inteiros (748 tokens) e levam a evidência em 93% das perguntas, contra 91%.
+**Conclusão:** com 10 trechos, o texto fica 1,99 vez menor e a queda é de 1 ponto. Com 5 trechos, fica 2,00 vezes menor e a queda é de 4 pontos. Nenhum dos dois cumpre a meta inteira: o primeiro para logo abaixo das 2 vezes, o segundo perde evidência demais. O recurso segue desligado de fábrica e compensa quando se pedem muitos trechos: 10 trechos enxugados têm o tamanho de 5 inteiros (748 tokens) e levam a evidência em 93% das perguntas, contra 91%.
 
 ## Como foi medido
 
