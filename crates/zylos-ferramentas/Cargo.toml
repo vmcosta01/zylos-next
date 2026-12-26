@@ -88,6 +88,10 @@ tempfile = { workspace = true }
 axum = { workspace = true }
 futures = { workspace = true }
 
+[[example]]
+name = "medir_web_ler"
+required-features = ["navegador"]
+
 [[test]]
 name = "plugins_wasm"
 required-features = ["codigo"]
