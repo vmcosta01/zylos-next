@@ -40,13 +40,12 @@ válidas, inválidas à parte, custo total e a lista das que falharam.
 
 ## Formas das respostas
 
-As FORMAS das respostas ainda não foram conferidas com o servidor real.
-A leitura fica isolada em três funções puras e testadas no exemplo:
-`nomes_de`, `objetivo_de` e `nota_de`. Elas aceitam mais de uma forma
-(lista de textos, lista de objetos com `task_type`, objeto com um campo
-de lista; texto ou objeto com `goal`; número ou objeto com `score`) e
-forma desconhecida é erro claro. Se o servidor real divergir, muda só
-essas três funções.
+Conferidas no servidor deles (commit `55ddaf5e`): `{"task_list":[...]}`, `{"length":2}`,
+`{"goal":"..."}` e `{"score":1.0}`. A leitura fica em três funções puras do exemplo
+(`nomes_de`, `objetivo_de` e `nota_de`); forma desconhecida é erro claro.
+
+25 das 116 tarefas são perguntas. Antes da nota, a ponte entrega a resposta final do agente por
+`POST /execute_action` com `{"action_type":"answer","text":"..."}`; sem isso, a nota delas é 0.
 
 ## Emulador
 
