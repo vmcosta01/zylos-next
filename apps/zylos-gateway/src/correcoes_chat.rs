@@ -320,11 +320,15 @@ impl ThreadsStore {
         Ok(())
     }
 
-    /// As avaliações em JSONL, sem as conversas fora do ensino e com chaves e senhas trocadas.
-    pub fn exportar_correcoes(&self, quem: &Identidade) -> Result<String, ThreadsError> {
+    /// As avaliações em JSONL, sem as conversas fora do ensino e com chaves e senhas trocadas:
+    /// as de formato conhecido e as de `segredos`.
+    pub fn exportar_correcoes(
+        &self,
+        quem: &Identidade,
+        segredos: &varredura::Segredos,
+    ) -> Result<String, ThreadsError> {
         let lista = ler(&self.lock(), quem, None)?;
-        let segredos = varredura::Segredos::novo();
-        let mascarar = |texto: &str| varredura::mascarar(texto, &segredos).0;
+        let mascarar = |texto: &str| varredura::mascarar(texto, segredos).0;
         let mut saida = String::new();
         for g in lista.into_iter().filter(|g| !g.avaliacao.nao_aprender) {
             let a = g.avaliacao;
@@ -407,7 +411,12 @@ async fn apagar(
 }
 
 async fn exportar(State(s): State<ThreadsStore>, quem: Identidade) -> Response {
-    match run(move || s.exportar_correcoes(&quem)).await {
+    let r = run(move || {
+        let segredos = crate::segredos_operador::do_processo(&zylos_pensar::Config::do_ambiente());
+        s.exportar_correcoes(&quem, &segredos)
+    })
+    .await;
+    match r {
         Ok(texto) => (
             [(CONTENT_TYPE, "application/x-ndjson; charset=utf-8")],
             texto,
@@ -438,6 +447,12 @@ mod testes {
             dono: dono.into(),
             papeis: vec![Papel::Operador],
         }
+    }
+
+    fn exportar(s: &ThreadsStore, quem: &Identidade) -> String {
+        let mut segredos = varredura::Segredos::novo();
+        segredos.acrescentar("senha-do-operador-99");
+        s.exportar_correcoes(quem, &segredos).unwrap()
     }
 
     /// Uma conversa da Ana com duas perguntas e duas respostas.
@@ -538,11 +553,12 @@ mod testes {
     fn exportado_traz_a_conversa_sem_segredo_e_sem_as_marcadas() {
         let (s, ana, t) = conversa();
         let chave = format!("sk-ant-api03-{}", "a1B2c3D4".repeat(10));
-        let corrigida = format!("são 15, chave {chave}");
+        let corrigida = format!("são 15, chave {chave}, senha-do-operador-99");
         s.avaliar(&ana, &t, &nova(1, "são 10 dias", None, Some(&corrigida)))
             .unwrap();
-        let texto = s.exportar_correcoes(&ana).unwrap();
+        let texto = exportar(&s, &ana);
         assert!(!texto.contains(&chave), "{texto}");
+        assert!(!texto.contains("senha-do-operador"), "{texto}");
         let linha: serde_json::Value = serde_json::from_str(texto.trim()).unwrap();
         assert_eq!(linha["conversa"], t.as_str());
         assert_eq!(
@@ -552,10 +568,10 @@ mod testes {
         assert!(linha.get("gostou").is_none());
 
         s.definir_nao_aprender(&ana, &t, true).unwrap();
-        assert!(s.exportar_correcoes(&ana).unwrap().is_empty());
+        assert!(exportar(&s, &ana).is_empty());
         assert!(s.correcoes(&ana).unwrap()[0].nao_aprender);
         s.definir_nao_aprender(&ana, &t, false).unwrap();
-        assert_eq!(s.exportar_correcoes(&ana).unwrap(), texto);
+        assert_eq!(exportar(&s, &ana), texto);
     }
 
     #[test]
@@ -569,7 +585,7 @@ mod testes {
             assert!(s.definir_nao_aprender(&outra, &t, true).is_err());
             assert!(s.apagar_correcao(&outra, &id).is_err());
             assert!(s.correcoes(&outra).unwrap().is_empty());
-            assert!(s.exportar_correcoes(&outra).unwrap().is_empty());
+            assert!(exportar(&s, &outra).is_empty());
         }
         s.apagar_correcao(&ana, &id).unwrap();
         assert!(s.correcoes(&ana).unwrap().is_empty());

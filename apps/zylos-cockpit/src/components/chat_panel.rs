@@ -1477,9 +1477,10 @@ pub fn ChatPanel() -> impl IntoView {
                                     let refazer = msg_user.map(|j| (msgs[j].content.clone(), super::versoes::historico_ate(&msgs, j)));
                                     let manter_i = super::versoes::guardadas_antes(&msgs, i);
                                     let ultima = !loading && i + 1 == total;
-                                    // Só a versão mais nova está na conversa guardada.
+                                    // Só a versão mais nova está na conversa guardada, e só ensina com a pergunta antes.
                                     let avaliavel = !loading
                                         && msg.versao + 1 >= msg.versoes.len()
+                                        && msgs[..i].iter().rfind(|m| m.role != MessageRole::System).is_some_and(|m| m.role == MessageRole::User)
                                         && thread_id.with(Option::is_some);
                                     view! {
                                         <div class="chat2-msg chat2-agente" id=ancora_dom>
