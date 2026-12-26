@@ -18682,6 +18682,7 @@ dependencies = [
  "woff2-patched",
  "zylos-browser",
  "zylos-documentos",
+ "zylos-extensao-nucleo",
  "zylos-prs",
  "zylos-skills",
 ]
@@ -20068,6 +20069,72 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-extensao"
+version = "1.0.0"
+dependencies = [
+ "console_error_panic_hook",
+ "futures",
+ "gloo-timers",
+ "js-sys",
+ "leptos",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "zylos-extensao-nucleo",
+]
+
+[[package]]
+name = "zylos-extensao-leitor"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "js-sys",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zylos-extensao-nucleo",
+]
+
+[[package]]
+name = "zylos-extensao-navegador"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum 0.7.9",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-browser",
+]
+
+[[package]]
+name = "zylos-extensao-nucleo"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "zylos-extensao-ponte"
+version = "0.1.0"
+dependencies = [
+ "axum 0.7.9",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "zylos-extensao-nucleo",
+]
+
+[[package]]
 name = "zylos-fatos"
 version = "1.0.0"
 dependencies = [
@@ -20259,6 +20326,8 @@ dependencies = [
  "zylos-empresa",
  "zylos-evidence-ledger",
  "zylos-evolucao",
+ "zylos-extensao-nucleo",
+ "zylos-extensao-ponte",
  "zylos-fatos",
  "zylos-ferramentas",
  "zylos-fluxos",

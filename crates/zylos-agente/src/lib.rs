@@ -4114,7 +4114,10 @@ impl Agente {
                         }
                     }
                 }
-                if let (false, false, Some(j)) = (recusa, e.limites.sem_juiz_objetivo, &self.juiz) {
+                // F87: com texto de fora não há ferramenta, então não há o que comprovar. Vale pela
+                // marca da execução, que sobrevive à retomada (os limites voltam aos do bot).
+                let sem_juiz = e.limites.sem_juiz_objetivo || e.escolha.texto_de_fora;
+                if let (false, false, Some(j)) = (recusa, sem_juiz, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
                     // F39.89: juiz doente não é chamado, e o rastro mostra que o portão estava

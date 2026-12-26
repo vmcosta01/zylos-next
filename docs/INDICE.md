@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1225 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1228 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 213 | runbook 94, runbook YAML 7, playbook 25, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
+| Operacionais | 215 | runbook 95, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 71 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 62 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 86 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 9, auditoria 46 |
 | Manifesto | 47 | manifesto 1, regras do agente 2, skill 44 |
-| Referência (fora das famílias) | 818 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 819 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,11 +28,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (15)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (130)
-- [Operação: runbooks](#operação-runbooks) (99)
-- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (26)
+- [Operação: runbooks](#operação-runbooks) (100)
+- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
-- [Guias por tema](#guias-por-tema) (42)
+- [Guias por tema](#guias-por-tema) (43)
 - [Skills documentais](#skills-documentais) (44)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (167)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
@@ -328,6 +328,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-egress: Runbook Operacional](../runbooks/rb-zylos-egress.md) · `runbooks/rb-zylos-egress.md`
 - [Runbook: Autoaprendizado e Evolução do zylos](../runbooks/rb-zylos-evolucao.md) · `runbooks/rb-zylos-evolucao.md`
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
+- [Runbook: Extensão do zylos no Chrome e no Edge](../runbooks/rb-zylos-extensao.md) · `runbooks/rb-zylos-extensao.md`
 - [Runbook: fluxos, gatilhos, rotinas, etapas com contrato, execução em leque (zylos)](../runbooks/rb-zylos-fluxos.md) · `runbooks/rb-zylos-fluxos.md`
 - [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md) · `runbooks/rb-zylos-ganchos-modos.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
@@ -395,6 +396,7 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 - [PB-E2E-Test-Setup — Testes E2E do Cockpit no Navegador (Headless)](../playbooks/pb-e2e-test-setup.md) · `playbooks/pb-e2e-test-setup.md`
 - [PB-002: Gerenciamento de Regras de Egress](../playbooks/pb-egress-rules-management.md) · `playbooks/pb-egress-rules-management.md`
 - [Playbook: escolher modelo, quanto gastar e quando parar](../playbooks/pb-escolher-modelo.md) · `playbooks/pb-escolher-modelo.md`
+- [Playbook: extensão do navegador fez ou mostrou algo estranho](../playbooks/pb-extensao-comprometida.md) · `playbooks/pb-extensao-comprometida.md`
 - [Playbook: o que entra no lote, quando congelar](../playbooks/pb-fila-de-merge.md) · `playbooks/pb-fila-de-merge.md`
 - [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md) · `playbooks/pb-incidente-seguranca.md`
 - [PB-Sentinel-Rules-Authoring — Guia de Criação de Regras de Alerta YAML](../playbooks/pb-sentinel-rules-authoring.md) · `playbooks/pb-sentinel-rules-authoring.md`
@@ -513,6 +515,7 @@ Documentação de referência de cada área do produto.
 - [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
 - [Erros iguais em todo lugar (F60.12)](erros.md) · `docs/erros.md`
 - [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
+- [Extensão do navegador](extensao-navegador.md) · `docs/extensao-navegador.md`
 - [F39 grupo A: economia de contexto e tokens](f39-grupo-a.md) · `docs/f39-grupo-a.md`
 - [F39: os 7 itens urgentes (P0)](f39-urgentes.md) · `docs/f39-urgentes.md`
 - [Notas de leitura do portão e do laço (71.27)](f71-notas-do-portao.md) · `docs/f71-notas-do-portao.md`

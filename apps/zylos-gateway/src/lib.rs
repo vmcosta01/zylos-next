@@ -58,6 +58,7 @@ pub mod eventos_painel;
 pub mod evidence_api;
 pub mod evolucao_api;
 pub mod execucoes_api;
+pub mod extensao;
 pub mod failures_api;
 pub mod federation_api;
 pub mod ferramentas_api;
@@ -292,17 +293,22 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     build_roteadores(state, handles).principal
 }
 
-/// Os dois roteadores do gateway, com os mesmos estados por dentro (F29).
+/// Os roteadores do gateway, com os mesmos estados por dentro (F29).
 pub struct Roteadores {
     /// Porta principal: por fora, `local_guard::so_desta_maquina`.
     pub principal: Router,
     /// Porta do celular: as mesmas rotas, com `celular::acesso::so_celular` por fora.
     pub celular: Router,
+    /// Porta da extensão do navegador: as mesmas rotas, com `extensao::acesso::so_extensao`
+    /// por fora.
+    pub extensao: Router,
+    /// O que a pessoa decidiu sobre a extensão (o `main` abre a porta com ele).
+    pub extensao_estado: extensao::estado::ExtensaoState,
     /// Pareamento compartilhado (o `main` põe os dados do QR quando liga a porta).
     pub relay: relay_api::RelayState,
 }
 
-/// Monta a porta principal e a do celular sobre o mesmo roteador.
+/// Monta a porta principal, a do celular e a da extensão sobre o mesmo roteador.
 pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // Sub-routers that consume their own state internally return Router<()>
     let cockpit = create_cockpit_router(state.event_bus.clone());
@@ -650,6 +656,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         threads.clone(),
         busca_conversas::BuscaConversas::from_env().expect("índice das conversas"),
     );
+    // F87: extensão do navegador, com porta própria.
+    let extensao_estado = extensao::estado::ExtensaoState::carregar(dados::caminho("extensao"));
+    let execucoes_da_extensao = estado_execucoes.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -923,6 +932,10 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(subagents_api::create_subagents_router(state.swarm.clone()))
                 .merge(conversas)
                 .merge(threads_api::create_threads_router(threads))
+                .merge(extensao::rotas(
+                    extensao_estado.clone(),
+                    execucoes_da_extensao,
+                ))
                 .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
@@ -1040,10 +1053,15 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
             .layer(axum::middleware::from_fn(local_guard::so_desta_maquina)),
         // A do celular troca o `local_guard` pela própria trava (token de aparelho, lista de
         // rotas, sem `Origin`).
-        celular: base.layer(axum::middleware::from_fn_with_state(
+        celular: base.clone().layer(axum::middleware::from_fn_with_state(
             relay.clone(),
             celular::acesso::so_celular,
         )),
+        extensao: base.layer(axum::middleware::from_fn_with_state(
+            extensao_estado.clone(),
+            extensao::acesso::so_extensao,
+        )),
+        extensao_estado,
         relay,
     }
 }

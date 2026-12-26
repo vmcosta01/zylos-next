@@ -29,6 +29,13 @@ approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assin
 approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 execucoes_api::post_evento  # link assinado de eventos (37.19): a execução e o tenant vêm da assinatura
 execucoes_api::get_ver  # link de visitante (F61.14): a execução e o tenant vêm da assinatura; só leitura, revogável
+extensao/mod::post_desinstalar  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::get_ligacao  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::get_sites  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_desligar_extensao  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_liberar  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_pedir  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
+extensao/mod::post_remover_site  # F87: a camada so_quem_administra pede a identidade antes de chegar aqui
 
 # Fora do gateway (o teste varre todos os crates e apps). Rotas de outros crates que o gateway
 # monta ficam atrás de uma trava no lib.rs do gateway, e o teste `eventos_e_skills_da_instalacao`

@@ -70,6 +70,8 @@ zylos-a2a = { workspace = true }
 zylos-ganchos = { workspace = true }
 zylos-mods = { workspace = true }
 zylos-evolucao = { workspace = true }
+zylos-extensao-nucleo = { workspace = true }
+zylos-extensao-ponte = { path = "../../crates/zylos-extensao-ponte" }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }

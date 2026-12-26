@@ -41,6 +41,8 @@ fontcull-skrifa = "0.39"
 ttf2woff2 = { version = "0.14", default-features = false }
 
 [dev-dependencies]
+# F87: a chave do manifesto da extensão tem de dar o ID que a ponte aceita.
+zylos-extensao-nucleo = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

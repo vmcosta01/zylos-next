@@ -125,6 +125,7 @@ pub use skill_editor_panel::SkillEditorPanel;
 pub mod channel_panel;
 pub mod tasks_dag;
 pub use channel_panel::ChannelPanel;
+pub mod extensao_painel;
 pub mod phone_relay_panel;
 pub use phone_relay_panel::PhoneRelayPanel;
 pub mod vnc_canvas;

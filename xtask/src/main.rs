@@ -15,6 +15,7 @@ mod docs;
 mod documentos_por_item;
 mod dubles;
 mod estado_real;
+mod extensao;
 mod guardas;
 mod icones;
 mod imagem_diff;
@@ -82,6 +83,10 @@ cargo xtask <comando>
       com docs/orcamentos.toml, acrescenta ao TSV e falha se passou do limite.
   orcamento --antes PASTA --depois PASTA [--rodadas N] [--rapido]
       Compara duas versões (F62.8): rodadas alternadas, diferença contra o ruído da máquina.
+
+  extensao [--saida PASTA]
+      Confere e monta a extensão do navegador (F87) em target/extensao/pasta, pronta para
+      instalar. Precisa do wasm-bindgen-cli na versão do Cargo.lock.
 
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
@@ -248,6 +253,7 @@ fn main() -> Result<()> {
         "origem" => origem::rodar(args),
         "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
+        "extensao" => extensao::rodar(args),
         "guardas" => guardas::rodar(args),
         "rodaram" => rodaram::rodar(args),
         "simulados" => simulados::rodar(args),

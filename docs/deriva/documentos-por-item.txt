@@ -1095,3 +1095,9 @@ F39.87 runbooks/rb-zylos-avaliacao-juizes.md
 F39.90 runbooks/rb-zylos-checagens-ci.md
 F39.107 runbooks/rb-zylos-documentos.md
 F39.108 runbooks/rb-zylos-documentos.md
+87.1 runbooks/rb-zylos-extensao.md
+87.2 runbooks/rb-zylos-extensao.md
+87.3 runbooks/rb-zylos-extensao.md
+87.4 runbooks/rb-zylos-extensao.md
+87.5 runbooks/rb-zylos-extensao.md
+87.6 runbooks/rb-zylos-extensao.md
