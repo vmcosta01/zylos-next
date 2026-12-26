@@ -64,7 +64,8 @@ nada muda. Quem tiver a própria ponte põe o endereço em `ZYLOS_CELULAR_PONTES
 ## Mandar arquivos
 
 Na conversa, o botão de clipe escolhe os arquivos; colar uma imagem também anexa. O mesmo botão existe no
-computador. O arquivo vai em pedaços de 1 MB e a tela mostra a porcentagem.
+computador. O arquivo vai em pedaços de 1 MB e a tela mostra a porcentagem (com vários de
+uma vez, mostra quantos faltam).
 
 - **Se a rede cair no meio**, o envio espera e continua do pedaço que faltou.
 - **Se ficar 10 minutos sem avançar, ou se o app fechar**, o envio para. Escolha o mesmo arquivo de novo em

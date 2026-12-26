@@ -203,10 +203,10 @@ mod navegador {
                         guardar(&arquivo, Some(novo.clone()));
                         envio = Some(novo);
                     }
-                    posicao = chegou(&r);
-                    let Some(p) = posicao else {
+                    let Some(p) = chegou(&r) else {
                         return Err(motivo(r.status()));
                     };
+                    posicao = Some(p);
                     if p > maior {
                         maior = p;
                         avancou_em = js_sys::Date::now();

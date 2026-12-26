@@ -353,7 +353,8 @@ pub struct Anexos {
     pub pasta: RwSignal<Option<PastaSolta>>,
     /// Indexando: (feitos, total).
     pub indexando: RwSignal<Option<(usize, usize)>>,
-    /// Quanto do arquivo que avançou por último já chegou (0 a 1).
+    /// Quanto do arquivo já chegou (0 a 1). Só vale com um envio aberto: com vários, eles se
+    /// misturam aqui, e a tela mostra só quantos são.
     pub andamento: RwSignal<f64>,
     #[cfg(target_arch = "wasm32")]
     arquivos_pasta: StoredValue<Vec<(String, web_sys::File)>, leptos::prelude::LocalStorage>,
@@ -488,6 +489,7 @@ impl Anexos {
                     Ok(a) => me.lista.update(|l| l.push(a)),
                     Err(e) => me.avisos.update(|v| v.push(format!("{nome}: {e}"))),
                 }
+                me.andamento.set(0.0);
                 me.enviando.update(|n| *n = n.saturating_sub(1));
             });
         }
@@ -790,9 +792,19 @@ pub fn ListaAnexos(estado: Anexos) -> impl IntoView {
             {move || estado.indexando.get().map(|(feitos, total)| view! {
                 <span style="font-size:12px;color:var(--ink-2)" data-teste="indexando">{crate::tf!("indexando {feitos} de {total}…", "indexing {feitos} of {total}…")}</span>
             })}
-            {move || (estado.enviando.get() > 0).then(|| view! {
-                <span style="font-size:12px;color:var(--ink-2)" data-teste="enviando">{crate::tf!("enviando {}… {:.0}%", "uploading {}… {:.0}%", estado.enviando.get(), estado.andamento.get() * 100.0)}</span>
-            })}
+            {move || {
+                let enviando = estado.enviando.get();
+                let parte = estado.andamento.get();
+                (enviando > 0).then(|| view! {
+                    <span style="font-size:12px;color:var(--ink-2)" data-teste="enviando">{
+                        if enviando == 1 && parte > 0.0 {
+                            crate::tf!("enviando… {:.0}%", "uploading… {:.0}%", parte * 100.0)
+                        } else {
+                            crate::tf!("enviando {}…", "uploading {}…", enviando)
+                        }
+                    }</span>
+                })
+            }}
             {move || estado.avisos.get().into_iter().map(|a| view! {
                 <span class="aviso-anexo" role="status" style="font-size:12px;color:var(--err)">{a}</span>
             }).collect_view()}
