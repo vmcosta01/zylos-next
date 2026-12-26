@@ -112,6 +112,8 @@ struct Painel {
     hoje: String,
     conferidos: Vec<Linha>,
     sugeridos: Vec<Linha>,
+    #[serde(default)]
+    vencidos: Vec<Linha>,
     chegou: Vec<Linha>,
     parados: Vec<Parado>,
     concluidos: Vec<Linha>,
@@ -210,6 +212,7 @@ fn frase_vazio(p: &Painel) -> Option<&'static str> {
     }
     let vazio = p.conferidos.is_empty()
         && p.sugeridos.is_empty()
+        && p.vencidos.is_empty()
         && p.chegou.is_empty()
         && p.parados.is_empty();
     vazio.then_some(crate::t!(
@@ -349,6 +352,15 @@ fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
                 "Suggested deadlines, not checked yet"
             ),
             p.sugeridos,
+            Bloco::Sugerido,
+            tela,
+        )}
+        {bloco(
+            crate::t!(
+                "Já vencidos quando chegaram, para conferir se o ato foi cumprido",
+                "Already past due on arrival: check whether they were handled"
+            ),
+            p.vencidos,
             Bloco::Sugerido,
             tela,
         )}
@@ -791,6 +803,7 @@ mod testes {
             hoje: "2026-03-10".into(),
             conferidos: vec![],
             sugeridos: vec![],
+            vencidos: vec![],
             chegou: vec![],
             parados: vec![],
             concluidos: vec![],

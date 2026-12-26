@@ -238,6 +238,42 @@ pub(crate) fn manda_citar(f: &str) -> bool {
         )
 }
 
+/// Julga o caso, como sentença.
+fn sentencia(f: &str) -> bool {
+    (palavra(f, &["julgo"]) && tem(f, &["procedente", "extint"]))
+        || tem(
+            f,
+            &[
+                "extingo o",
+                "declaro extint",
+                "resolvo o merito",
+                "homologo por sentenca",
+            ],
+        )
+}
+
+/// Só o acórdão tem isto depois da sentença que ele relata.
+fn julga_recurso(f: &str) -> bool {
+    palavra(f, &["voto", "acordam", "decidem"])
+        || tem(
+            f,
+            &[
+                "nego provimento",
+                "dou provimento",
+                "dou parcial provimento",
+                "negar provimento",
+                "dar provimento",
+                "dar parcial provimento",
+                "negar-lhe provimento",
+                "dar-lhe provimento",
+                "manter a sentenca",
+                "mantida a sentenca",
+                "reformar a sentenca",
+                "reformada a sentenca",
+            ],
+        )
+}
+
 /// Decide pedido de urgência.
 fn decide_urgencia(f: &str) -> bool {
     palavra(f, &["indefiro", "defiro", "concedo", "nego", "revogo"])
@@ -562,15 +598,20 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
         frase: Some(frase),
         nota: None,
     };
-    // Decisão de urgência e ordem de citar copiam ementas ("ACÓRDÃO DO TRIBUNAL", "por
+    // Sentença, decisão de urgência e ordem de citar copiam ementas ("ACÓRDÃO DO TRIBUNAL", "por
     // unanimidade"). Se a ordem vem depois, o acórdão é o copiado; no próprio, o relato vem antes.
     let copiado = |i: usize| {
         let cabecalho = i == 0 && fr.first().is_some_and(|f| f.starts_with("acordao"));
+        let depois = fr.get(i..).unwrap_or_default();
+        let sentenca = depois
+            .iter()
+            .rposition(|f| sentencia(f))
+            .is_some_and(|j| !depois.iter().skip(j).any(|f| julga_recurso(f)));
         !cabecalho
-            && fr
-                .iter()
-                .skip(i)
-                .any(|f| decide_urgencia(f) || palavra(f, &["cite", "citem"]))
+            && (sentenca
+                || depois
+                    .iter()
+                    .any(|f| decide_urgencia(f) || palavra(f, &["cite", "citem"])))
     };
     let base = if let Some(i) = acha(fr, |f| {
         f.starts_with("acordao") || tem(f, &["acordam", "por unanimidade", "por maioria"])
@@ -589,18 +630,7 @@ fn decisao(fr: &[String]) -> Option<(Ordem, bool)> {
             ),
             true,
         ))
-    } else if let Some(i) = acha(fr, |f| {
-        (palavra(f, &["julgo"]) && tem(f, &["procedente", "extint"]))
-            || tem(
-                f,
-                &[
-                    "extingo o",
-                    "declaro extint",
-                    "resolvo o merito",
-                    "homologo por sentenca",
-                ],
-            )
-    }) {
+    } else if let Some(i) = acha(fr, sentencia) {
         Some((
             recursos(
                 "recurso contra a sentença",
