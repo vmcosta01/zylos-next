@@ -251,6 +251,14 @@ pub async fn delete_json<B: Serialize, T: DeserializeOwned>(
     Ok(ler(enviar(Metodo::Delete, path, corpo_json(body)?, false).await?).await?)
 }
 
+/// Como [`delete_json`], mas o erro traz o motivo que o gateway deu ([`texto_do_problema`]).
+pub async fn delete_json_detalhado<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<T, String> {
+    Ok(ler(enviar(Metodo::Delete, path, corpo_json(body)?, true).await?).await?)
+}
+
 /// Baixa `url` com o token (um `<a href>` simples não leva o `Authorization`) e entrega o
 /// conteúdo ao navegador como download de `nome`. `erro` monta a mensagem de status ruim.
 pub async fn baixar(

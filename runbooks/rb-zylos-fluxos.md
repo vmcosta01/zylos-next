@@ -20,11 +20,18 @@ Grafos são fluxos com estado comum. Nós leem e escrevem o mesmo estado, e um c
 
 ### Gatilho por arquivo
 
-1. Abra o arquivo `.zylos/gatilhos.toml` na pasta do projeto.
-2. Copie um exemplo do pacote e troque o nome do bot e o pedido.
-3. Salve o arquivo. O gateway lê a regra e fica vigiando a pasta.
-4. Mude um arquivo que combine com a regra. O bot deve receber o pedido com o nome do arquivo.
-5. Se o bot não rodar, pare e peça ajuda. Não edite o arquivo enquanto o bot estiver rodando.
+1. Em Preferências, abra **Gatilhos** e clique em **Novo gatilho** na pasta do projeto.
+2. Escolha "Quando um arquivo mudar", os arquivos, o bot e o pedido, e salve.
+3. Mude um arquivo que combine com a regra. O bot recebe o pedido com o nome do arquivo em menos de 2 segundos.
+4. Se o bot não rodar, veja no cartão a hora da última vez e o aviso amarelo, se houver, e peça ajuda.
+
+A tela grava em `.zylos/gatilhos.toml`, na pasta do projeto. Quem preferir pode editar esse arquivo à mão: os comentários dele são mantidos pela tela.
+
+### Gatilho do GitHub
+
+1. Em Preferências › Gatilhos, abra **Ligar o GitHub** e siga os quatro passos com o segredo que aparece ali.
+2. Crie um gatilho "Quando algo acontecer no GitHub".
+3. Se o GitHub mostrar `401` na entrega, o segredo está diferente. Copie-o de novo da tela.
 
 ### Rotina por demonstração
 
@@ -119,9 +126,11 @@ Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Sã
 
 | Rota | Para que serve |
 |---|---|
-| `GET /api/v1/gatilhos` | Lista os gatilhos e mostra o segredo |
+| `GET /api/v1/gatilhos` | Lista os gatilhos de cada pasta, com a próxima hora, a última vez e os segredos |
+| `PUT /api/v1/gatilhos` | Cria ou muda um gatilho; `409` se o arquivo mudou desde a leitura |
+| `DELETE /api/v1/gatilhos` | Apaga um gatilho |
 | `POST /api/v1/gatilhos/webhook/:id/:segredo` | Webhook de um gatilho |
-| `POST /api/v1/gatilhos/github/:segredo` | Evento do GitHub, com o cabeçalho `X-GitHub-Event` |
+| `POST /api/v1/gatilhos/github` | Evento do GitHub; sem a assinatura certa em `X-Hub-Signature-256`, `401` |
 
 ### Rotas de orquestração
 

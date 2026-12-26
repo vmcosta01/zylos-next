@@ -1120,7 +1120,9 @@ faz commit, envia e abre o PR.
 
 Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bot.toml`. A pasta
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
-recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
+recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta, e cada escrita nela pede
+aprovação. Só quem sobe o gateway muda isso: numa cópia que ninguém vai guardar, como o checkout
+de um job do GitHub Actions, `ZYLOS_PASTAS_DESCARTAVEIS` (mesmo formato) dispensa o pedido. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
 
 ### Regras do repositório, pré-commit e skills de código

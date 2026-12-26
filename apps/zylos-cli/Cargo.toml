@@ -24,6 +24,7 @@ clap = { version = "4", features = ["derive", "env"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
 zylos-vault = { workspace = true }
 toml = "0.8"
+base64 = "0.22"
 zylos-rastreador = { workspace = true }
 zylos-minutas = { workspace = true }
 zylos-word = { workspace = true }
@@ -43,6 +44,7 @@ zylos-ganchos = { workspace = true }
 zylos-mods = { workspace = true }
 zylos-assinatura = { workspace = true }
 zylos-prs = { workspace = true }
+zylos-fluxos = { workspace = true }
 zylos-skills = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-contrato = { workspace = true }

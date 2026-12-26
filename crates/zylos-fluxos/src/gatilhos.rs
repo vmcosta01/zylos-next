@@ -552,8 +552,13 @@ fn extrair_str(valor: &serde_json::Value, caminho: &[&str]) -> Option<String> {
 
 /// Embrulha um valor externo em tag `<dado>` com escape XML e limite de tamanho.
 pub fn embrulhar(nome: &str, valor: &str) -> String {
+    embrulhar_ate(nome, valor, 8000)
+}
+
+/// Como [`embrulhar`], com o limite de caracteres pedido.
+pub fn embrulhar_ate(nome: &str, valor: &str, max: usize) -> String {
     // Corta antes de escapar, para o corte não cair no meio de um `&lt;`.
-    let truncado = escapar_xml(&limitar_chars(valor, 8000));
+    let truncado = escapar_xml(&limitar_chars(valor, max));
     format!(
         "<dado nome=\"{}\">{}</dado>",
         escapar_atributo(nome),

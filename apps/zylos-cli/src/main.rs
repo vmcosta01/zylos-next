@@ -47,6 +47,7 @@ mod experimento;
 mod exportar;
 mod furtivo;
 mod ganchos;
+mod github_acao;
 mod http;
 mod instrucoes;
 mod login;
@@ -284,6 +285,11 @@ enum Commands {
     Prs {
         #[command(subcommand)]
         action: prs::PrsAcao,
+    },
+    /// O zylos dentro do GitHub Actions: responde a `@zylos` e ao CI vermelho (34.5)
+    Github {
+        #[command(subcommand)]
+        action: github_acao::GithubAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -751,6 +757,7 @@ async fn principal() -> Result<()> {
             modelo: cli.modelo,
             objetivo: cli.objetivo,
             rapido: cli.rapido,
+            texto_pronto: false,
         };
         std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
     };
@@ -989,6 +996,7 @@ async fn principal() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Github { action } => github_acao::rodar(&gateway_url, action).await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
         Commands::Resumo { meses } => {

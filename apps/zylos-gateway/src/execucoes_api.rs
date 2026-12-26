@@ -1919,7 +1919,18 @@ struct Montado {
 /// Pastas que um bot pode usar como espaço fixo: `ZYLOS_PASTAS_APROVADAS`, separadas
 /// como no `PATH` (`:` no Linux e macOS, `;` no Windows).
 pub fn aprovadas_do_ambiente() -> Vec<std::path::PathBuf> {
-    crate::bots_api::ambiente("ZYLOS_PASTAS_APROVADAS")
+    pastas_do_ambiente("ZYLOS_PASTAS_APROVADAS")
+}
+
+/// Se a pasta fixa do bot é uma cópia que ninguém vai guardar, como o checkout de um job do
+/// GitHub Actions: está em `ZYLOS_PASTAS_DESCARTAVEIS`, que só quem sobe o gateway escreve.
+/// Nela, escrever não pede aprovação.
+fn pasta_descartavel(pasta: &std::path::Path) -> bool {
+    pasta_aprovada(pasta, &pastas_do_ambiente("ZYLOS_PASTAS_DESCARTAVEIS")).is_ok()
+}
+
+fn pastas_do_ambiente(variavel: &str) -> Vec<std::path::PathBuf> {
+    crate::bots_api::ambiente(variavel)
         .map(|v| {
             std::env::split_paths(&v)
                 .filter(|p| !p.as_os_str().is_empty())
@@ -2272,7 +2283,14 @@ async fn montar(
     // A pasta dada por quem chama (a cópia git da conversa, que o próprio zylos criou) vale
     // mais que a do bot.
     // Essa cópia é descartável e só desta conversa, então escrever nela não pede aprovação.
-    let da_copia = pasta.is_some();
+    let da_copia = pasta.is_some()
+        || pronto
+            .bot
+            .agente
+            .espaco
+            .pasta
+            .as_deref()
+            .is_some_and(pasta_descartavel);
     let pasta_fixa = match (pasta, &pronto.bot.agente.espaco.pasta) {
         (Some(p), _) => Some(p),
         (None, None) => None,
@@ -5942,6 +5960,22 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[test]
+    fn so_e_descartavel_a_pasta_que_o_ambiente_diz() {
+        let raiz = tempfile::tempdir().unwrap();
+        let copia = raiz.path().join("copia");
+        let vizinha = raiz.path().join("vizinha");
+        std::fs::create_dir_all(copia.join("dentro")).unwrap();
+        std::fs::create_dir_all(&vizinha).unwrap();
+        // Sem a variável, nenhuma pasta é: escrever nela continua pedindo aprovação.
+        assert!(!pasta_descartavel(&copia));
+
+        std::env::set_var("ZYLOS_PASTAS_DESCARTAVEIS", &copia);
+        let respostas = [&copia, &copia.join("dentro"), &vizinha].map(|p| pasta_descartavel(p));
+        std::env::remove_var("ZYLOS_PASTAS_DESCARTAVEIS");
+        assert_eq!(respostas, [true, true, false]);
+    }
 
     #[test]
     fn integracoes_da_instalacao_nao_valem_para_outro_tenant() {

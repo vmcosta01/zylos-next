@@ -49,6 +49,8 @@ pub struct Opcoes {
     pub objetivo: Option<String>,
     /// Modo rápido/prioridade do provedor (F37.25); `None` = o do bot.
     pub rapido: Option<bool>,
+    /// O pedido foi montado por um comando da CLI: "escreva" no meio dele não vira `/rascunho`.
+    pub texto_pronto: bool,
 }
 
 /// O código de saída de uma execução que parou (pelo JSON de `GET /execucoes/:id`).
@@ -95,6 +97,9 @@ pub fn corpo(o: &Opcoes, esquema: Option<Value>) -> Value {
     if let Some(r) = o.rapido {
         c["rapido"] = json!(r);
     }
+    if o.texto_pronto {
+        c["texto_pronto"] = json!(true);
+    }
     if let Some(e) = esquema {
         c["formato"] = e;
     }
@@ -131,7 +136,44 @@ pub async fn rodar(base: &str, o: Opcoes, saida: Saida) -> i32 {
     }
 }
 
-async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
+async fn rodar_ou_erro(base: &str, o: Opcoes, saida: Saida) -> Result<i32> {
+    let (codigo, mut resumo) = acompanhar(base, o, saida == Saida::Fluxo).await?;
+    match saida {
+        Saida::Texto => imprimir_texto(codigo, &resumo),
+        Saida::Json => println!("{}", serde_json::to_string_pretty(&resumo)?),
+        Saida::Fluxo => {
+            resumo["tipo"] = json!("fim");
+            println!("{resumo}");
+        }
+    }
+    Ok(codigo)
+}
+
+fn imprimir_texto(codigo: i32, resumo: &Value) {
+    let id = resumo["id"].as_str().unwrap_or("?");
+    if let Some(r) = resumo["resposta"].as_str() {
+        println!("{r}");
+    } else if !resumo["resposta_estruturada"].is_null() {
+        println!("{}", resumo["resposta_estruturada"]);
+    }
+    if codigo == PRECISA_PESSOA {
+        eprintln!(
+            "a execução {id} parou à espera de uma pessoa: use `zylos bot decidir {id}` ou `zylos bot responder {id} ...`"
+        );
+    } else if codigo != OK {
+        eprintln!(
+            "execução {id}: {}",
+            resumo["erro"]
+                .as_str()
+                .or_else(|| resumo["motivo_fim"].as_str())
+                .unwrap_or("?")
+        );
+    }
+}
+
+/// Roda o bot até ele parar e devolve o código de saída e o resumo da execução. Com
+/// `ao_vivo`, imprime uma linha JSON por mensagem enquanto acompanha.
+pub async fn acompanhar(base: &str, mut o: Opcoes, ao_vivo: bool) -> Result<(i32, Value)> {
     let bot = o
         .bot
         .clone()
@@ -173,7 +215,7 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
         .as_str()
         .context("o gateway não devolveu execucao_id")?
         .to_string();
-    if saida == Saida::Fluxo {
+    if ao_vivo {
         println!("{}", json!({"tipo": "inicio", "id": id, "bot": bot}));
     }
     let mut vistas = 0usize;
@@ -183,14 +225,8 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
         .map(|s| tokio::time::Instant::now() + Duration::from_secs(s.saturating_add(60)));
     loop {
         if prazo.is_some_and(|p| tokio::time::Instant::now() >= p) {
-            let e = json!({"tipo": "fim", "id": id, "estado": "rodando", "erro": "passou do --max-segundos sem o gateway encerrar", "codigo_saida": LIMITE});
-            match saida {
-                Saida::Texto => {
-                    eprintln!("execução {id}: passou do --max-segundos sem o gateway encerrar")
-                }
-                _ => println!("{e}"),
-            }
-            return Ok(LIMITE);
+            let resumo = json!({"id": id, "estado": "rodando", "erro": "passou do --max-segundos sem o gateway encerrar", "codigo_saida": LIMITE});
+            return Ok((LIMITE, resumo));
         }
         let r = c
             .get(url(&format!("execucoes/{id}")))
@@ -200,7 +236,7 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
         anyhow::ensure!(r.status().is_success(), "HTTP {}", r.status());
         let e: Value = r.json().await.context("resposta ilegível do gateway")?;
         let msgs = e["mensagens"].as_array().cloned().unwrap_or_default();
-        if saida == Saida::Fluxo {
+        if ao_vivo {
             for m in msgs.iter().skip(vistas) {
                 println!(
                     "{}",
@@ -213,34 +249,7 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
             let mut resumo = resumo_da_execucao(&e);
             resumo["resposta_estruturada"] = e["resposta_estruturada"].clone();
             resumo["codigo_saida"] = json!(codigo);
-            match saida {
-                Saida::Texto => {
-                    if let Some(r) = e["resposta"].as_str() {
-                        println!("{r}");
-                    } else if !e["resposta_estruturada"].is_null() {
-                        println!("{}", e["resposta_estruturada"]);
-                    }
-                    if codigo == PRECISA_PESSOA {
-                        eprintln!(
-                            "a execução {id} parou à espera de uma pessoa: use `zylos bot decidir {id}` ou `zylos bot responder {id} ...`"
-                        );
-                    } else if codigo != OK {
-                        eprintln!(
-                            "execução {id}: {}",
-                            e["erro"]
-                                .as_str()
-                                .or_else(|| e["motivo_fim"].as_str())
-                                .unwrap_or("?")
-                        );
-                    }
-                }
-                Saida::Json => println!("{}", serde_json::to_string_pretty(&resumo)?),
-                Saida::Fluxo => {
-                    resumo["tipo"] = json!("fim");
-                    println!("{resumo}");
-                }
-            }
-            return Ok(codigo);
+            return Ok((codigo, resumo));
         }
         tokio::time::sleep(INTERVALO).await;
     }
@@ -265,53 +274,17 @@ pub async fn resposta_do_bot(
 ) -> Result<RespostaBot> {
     let o = Opcoes {
         pedido: pedido.to_string(),
+        bot: Some(bot.to_string()),
+        texto_pronto: true,
         modo: Some("plano".into()),
         max_segundos: Some(max_segundos),
         ..Default::default()
     };
-    let c = crate::http::cliente(Duration::from_secs(60))?;
-    let url = |caminho: &str| format!("{}/api/v1/{caminho}", base.trim_end_matches('/'));
-    let mut corpo = corpo(&o, None);
-    // O pedido é da CLI: sem isto, "escreva" no meio dele virava o fluxo /rascunho.
-    corpo["texto_pronto"] = json!(true);
-    let r = c
-        .post(url(&format!("bots/{bot}/executar")))
-        .json(&corpo)
-        .send()
-        .await
-        .context("não deu para falar com o gateway")?;
-    let status = r.status();
-    let v: Value = r.json().await.unwrap_or(Value::Null);
-    anyhow::ensure!(
-        status.is_success(),
-        "HTTP {status}: {}",
-        v["detail"]
-            .as_str()
-            .or_else(|| v["title"].as_str())
-            .unwrap_or("")
-    );
-    let id = v["execucao_id"]
-        .as_str()
-        .context("o gateway não devolveu execucao_id")?
-        .to_string();
-    let prazo = tokio::time::Instant::now() + Duration::from_secs(max_segundos.saturating_add(60));
-    loop {
-        anyhow::ensure!(
-            tokio::time::Instant::now() < prazo,
-            "a execução {id} passou de {max_segundos} s sem terminar"
-        );
-        let r = c
-            .get(url(&format!("execucoes/{id}")))
-            .send()
-            .await
-            .context("não deu para falar com o gateway")?;
-        anyhow::ensure!(r.status().is_success(), "HTTP {}", r.status());
-        let e: Value = r.json().await.context("resposta ilegível do gateway")?;
-        if let Some(resposta) = fim_da_resposta(&e) {
-            return resposta.with_context(|| format!("execução {id} do bot {bot}"));
-        }
-        tokio::time::sleep(INTERVALO).await;
-    }
+    let (_, e) = acompanhar(base, o, false).await?;
+    let id = e["id"].as_str().unwrap_or("?");
+    fim_da_resposta(&e)
+        .with_context(|| format!("a execução {id} passou de {max_segundos} s sem terminar"))?
+        .with_context(|| format!("execução {id} do bot {bot}"))
 }
 
 /// `None` enquanto a execução roda; depois, o texto final, `cortada` ou o erro.

@@ -93,6 +93,8 @@ fn panel_for(key: &str) -> AnyView {
         "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
+        "config-gatilhos" => view! { <zylos_cockpit::components::gatilhos_painel::ConfigGatilhos /> }.into_any(),
+        "config-desempenho" => view! { <zylos_cockpit::components::desempenho_painel::ConfigDesempenho /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
