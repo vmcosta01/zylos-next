@@ -20035,6 +20035,7 @@ dependencies = [
  "zylos-gateway",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-regua-cerebro",
  "zylos-sandbox",
 ]
 
@@ -20852,6 +20853,19 @@ dependencies = [
  "zylos-agente",
  "zylos-ferramentas",
  "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-regua-cerebro"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zylos-ferramentas",
+ "zylos-rag",
 ]
 
 [[package]]

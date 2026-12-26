@@ -75,6 +75,7 @@ members = [
     "crates/zylos-ponte",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
+    "crates/zylos-regua-cerebro",
     "crates/zylos-repo-armadilha",
     "crates/zylos-redteam",
     "crates/zylos-provado",
