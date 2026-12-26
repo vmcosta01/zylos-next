@@ -2531,7 +2531,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 83.1 (defeito), 83.5, 83.2, 83.3 e 83.4; por último os P2 (83.6, que depende da 82.4, e 83.7).
 
-## F84. Aprender sem se enganar: ideias do Soup (aprovada pelo Victor em 2026-12-24, 7 itens, ~17 dias)
+## F84. Aprender sem se enganar: ideias do Soup (aprovada pelo Victor em 2026-12-24, 7 itens, ~17 dias; 84.8 aprovado em 2026-12-25, ~3 dias)
 
 **Objetivo.** Fazer o nosso Qwen4 (F68) e os modelos de decisão (F77) aprenderem sem piorar aos poucos e sem que a prova engane. As regras vêm do MakazhanAlpamys/Soup (Apache-2.0, @2705fe9, crédito a "Makazhan Alpamys and the Soup contributors"). O Soup é Python e não entra no zylos: 84.1 a 84.6 são feitos em Rust, e ele fica isolado como oficina, só para o 84.7 e os treinos seguintes. Comparação e ressalvas em `docs/reverse-engineering/soup-2026-12-24.md`.
 
@@ -2544,6 +2544,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 84.5 | **Teste de segredo decorado.** Espalhar frases inventadas entre os exemplos e, depois do treino, comparar com frases parecidas que ficaram de fora; se o modelo as decorou, a versão é recusada. Não substitui a anonimização. (Origem: `canary.py::classify_canary`, `interleave_canary_rows`.) Aceite: um modelo treinado demais nas frases é recusado, e um modelo que nunca as viu passa. | P1 | 2 |
 | 84.6 | **Freio no treino que falha.** Depois de uma falha com os mesmos dados e a mesma receita, esperar 5 minutos, depois 30, e parar na terceira até algo mudar. Troca de versão interrompida no meio se conserta sozinha. Reforça 77.10. (Origem: `loop_retry.py::after_failure`, `loop_reconcile.py::finish`.) Aceite: num relógio simulado, as esperas são de 5 e 30 minutos e a terceira falha igual para o laço, mudar os dados o libera, e interromper a troca em cada etapa sempre termina com uma versão só valendo. | P1 | 2 |
 | 84.7 | **Teste curto de ensino do Qwen4.** Rodar um único passo com o Soup isolado, só com dados inventados. Se falhar, parar ali; se passar, rodar algumas centenas de passos e medir memória, tempo e se o modelo aprende sem piorar. Placa gratuita primeiro, se der conta; placa alugada de 24 GB (menos de US$ 10 em 24/12/2026) só com o sim do Victor. Aceite: relatório com os números, mesmo que a resposta seja "não serve". | P1 | 3 |
+| 84.8 | **Corrigir a resposta no chat.** Botões 👍, 👎 e "Corrigir" embaixo das respostas do bot, "Não usar para ensinar" por conversa, uma lista com o botão de apagar e um comando que entrega tudo ao 84.4. Fica só no computador da pessoa, e nada vai para treino sem ela mandar. Fora daqui: app do celular, Telegram e conversas de projeto. Aceite: uma correção feita no chat chega ao plano do 84.4, conversa marcada fica de fora, e apagar a correção ou a conversa a tira da lista. | P1 | 3 |
 
 **Ordem.** 84.1, 84.2 e 84.3, que valem para qualquer treino; depois 84.4, 84.5 e 84.6. O 84.7 anda em paralelo quando houver placa.
 
