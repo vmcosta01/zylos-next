@@ -635,7 +635,7 @@ fn InlineApprovalCard(
                                             class="cta-secondary approval-btn-session"
                                             on:click=session_handler
                                         >
-                                            <i class="ph ph-clock" aria-hidden="true"></i>
+                                            <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>
                                             {rotulo}
                                         </button>
                                     }.into_any()

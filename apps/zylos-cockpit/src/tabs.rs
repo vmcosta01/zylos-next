@@ -123,8 +123,8 @@ const INFO: [InfoAba; 48] = [
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação (a do `enum` e de `INFO`).
-    pub const ALL: [Tab; 47] = {
-        let mut todas = [Tab::Agents; 47];
+    pub const ALL: [Tab; 48] = {
+        let mut todas = [Tab::Agents; 48];
         let mut i = 0;
         while i < todas.len() {
             todas[i] = INFO[i].tab;
