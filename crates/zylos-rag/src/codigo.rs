@@ -20,6 +20,8 @@ pub fn linguagem(nome: &str) -> Option<Linguagem> {
         "typescript" => "ts",
         "javascript" => "js",
         "golang" => "go",
+        "csharp" | "c#" => "cs",
+        "kotlin" => "kt",
         e => e,
     })
 }

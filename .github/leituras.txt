@@ -19,6 +19,7 @@ ambiente apps/zylos-cli/src/execucao.rs
 ambiente apps/zylos-cli/src/experimento.rs
 ambiente apps/zylos-cli/src/furtivo.rs
 ambiente apps/zylos-cli/src/ganchos.rs
+ambiente apps/zylos-cli/src/honorarios.rs
 ambiente apps/zylos-cli/src/instrucoes.rs
 ambiente apps/zylos-cli/src/login.rs
 pasta apps/zylos-cli/src/login.rs

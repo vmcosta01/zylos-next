@@ -3,6 +3,8 @@
 
 use leptos::prelude::*;
 
+use super::janela::Janela;
+
 /// "Ctrl" ou "⌘" conforme o sistema.
 pub(crate) fn modificador() -> &'static str {
     let mac = web_sys::window()
@@ -18,11 +20,6 @@ pub(crate) fn modificador() -> &'static str {
 
 #[component]
 pub fn PainelAtalhos(open: RwSignal<bool>) -> impl IntoView {
-    let _esc = window_event_listener(leptos::ev::keydown, move |ev| {
-        if open.get_untracked() && ev.key() == "Escape" {
-            open.set(false);
-        }
-    });
     let m = modificador();
     // O que vale fora dos campos de texto (F62.5), já com os atalhos da pessoa por cima.
     let teclas = move || {
@@ -75,11 +72,12 @@ pub fn PainelAtalhos(open: RwSignal<bool>) -> impl IntoView {
         v
     };
     view! {
-        <Show when=move || open.get()>
-            <div class="cmd-palette-backdrop atalhos-fundo" on:click=move |_| open.set(false)>
-                <div class="cmd-palette-overlay atalhos-painel" role="dialog" aria-modal="true"
-                    aria-label={crate::t!("Atalhos e comandos", "Shortcuts and commands")}
-                    on:click=|ev| ev.stop_propagation()>
+        <Janela
+            aberta=open
+            ao_fechar=move || open.set(false)
+            rotulo=crate::t!("Atalhos e comandos", "Shortcuts and commands")
+            classe="atalhos-painel"
+        >
                     <header class="atalhos-cabeca">
                         <h2>{crate::t!("Atalhos e comandos", "Shortcuts and commands")}</h2>
                         <button class="lat-icone" type="button" aria-label={crate::t!("Fechar", "Close")}
@@ -105,8 +103,6 @@ pub fn PainelAtalhos(open: RwSignal<bool>) -> impl IntoView {
                             </dl>
                         </section>
                     </div>
-                </div>
-            </div>
-        </Show>
+        </Janela>
     }
 }

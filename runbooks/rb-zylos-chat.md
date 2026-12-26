@@ -53,7 +53,15 @@ O chat do cockpit usa o mesmo motor do agente. A pessoa manda uma mensagem, o bo
 3. Para aprovar ou recusar o que uma execução está esperando, rode `zylos-cli bot decidir <EXECUCAO>`.
 4. Para ver o estado de uma execução, rode `zylos-cli task status <ID>`.
 
-### 2.8. Quando parar e pedir ajuda
+### 2.8. Usar uma tela ao vivo na conversa (85.8)
+
+1. Peça ao bot no cockpit, por exemplo: "monte um painel com os prazos da semana, com filtro por área".
+2. A tela aparece dentro da resposta, linha por linha, enquanto o bot escreve.
+3. Mexa nos filtros e campos: a tela muda sem gastar outra resposta do modelo.
+4. Um botão que só lê responde na hora. Um botão que altera algo abre a mesma aprovação de sempre: leia o que vai mudar e só então aprove.
+5. No Telegram e nos outros canais, a mesma tela chega em texto.
+
+### 2.9. Quando parar e pedir ajuda
 
 Pare e peça ajuda se:
 
@@ -152,6 +160,8 @@ Pare e peça ajuda se:
 | A resposta não sai do não lido | A pessoa ainda não abriu a execução | Abra a execução ou marque como lida |
 | O evento de fora não chegou | O link venceu ou passou de 200 eventos | Crie um novo link com `POST /api/v1/execucoes/:id/eventos/link` |
 | O comando com barra não foi reconhecido | O arquivo `.md` não está em `<casa>/comandos/` ou em `bots/<bot>/comandos/` | Confira o nome do arquivo e a pasta |
+| Falta uma peça na tela ao vivo | O bot escreveu uma linha com erro; só ela sai, o resto da tela continua | Peça ao bot para corrigir a tela |
+| O botão da tela ao vivo é recusado | A ferramenta não está na lista do bot, ou a consulta tentou usar uma ferramenta que altera algo | Confira `[ferramentas]` e `[aprovacao]` no `bot.toml`; para alterar algo, a tela precisa de um botão, não de uma consulta |
 | A conversa temporária guardou a conversa | O botão foi desligado | Ligue o botão no topo do chat antes de conversar |
 
 ## 4. Nível Sênior: decisões, limites e riscos
@@ -173,6 +183,9 @@ Pare e peça ajuda se:
 - O resumo de execução sem modelo escolhe frases do que o modelo escreveu, sem gastar token. É determinístico: o mesmo texto dá sempre o mesmo resumo.
 - O modo de resposta direto é opcional para chat e Telegram: ação primeiro, passos numerados, sem abertura nem despedida.
 - O relatório de problema não envia nada sozinho. A pessoa lê e decide colar na issue.
+- A tela ao vivo só chama ferramenta que o bot já pode usar, pela rota `POST /api/v1/bots/:nome/tela`, com a mesma pasta, o mesmo controle de saída e a mesma aprovação. Uma consulta da tela roda sozinha, por isso só aceita ferramenta que lê.
+- A linguagem da tela é a openui 1.0 (MIT). O leitor é nosso, em Rust, e nada depende do servidor deles. O bot lê o guia com `interface.tela` antes da primeira tela da conversa.
+- Nas 10 telas de exemplo o texto gasta 16% menos tokens que o JSON (2113 contra 2525). O guia custa uns 680 tokens por conversa, então uma tela pequena e única não economiza. Para uma tabela ou um gráfico sozinho, `interface.tabela` e `grafico.criar` continuam melhores.
 
 ## 5. Itens cobertos
 
@@ -214,5 +227,6 @@ Pare e peça ajuda se:
 | C20 | F23.4 | `apps/zylos-desktop/src-tauri/src/computador/nonce_captura.rs` |
 | C22 | F27.12 | `crates/zylos-ferramentas/src/trailer.rs` |
 | 81.3 | Teste da conversa limpa | `crates/zylos-bancada/src/conversa_limpa.rs` |
+| 85.8 | Telas ao vivo no chat: painel, filtros, formulário e botões ligados às ferramentas do bot | `crates/zylos-telas`, `apps/zylos-gateway/src/telas_api.rs`, `apps/zylos-cockpit/src/components/tela_viva.rs` |
 
-Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 35.10, 47.7, 47.10, 61.8, 63.23, 65.18, C9, C11, C16, C18, C20 e 81.3.
+Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 35.10, 47.7, 47.10, 61.8, 63.23, 65.18, C9, C11, C16, C18, C20, 81.3 e 85.8.

@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1211 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1221 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 85 | plano 8, trackrecord 8, testes 1, avaliação 13, benchmark 9, auditoria 46 |
 | Manifesto | 37 | manifesto 1, regras do agente 2, skill 34 |
-| Referência (fora das famílias) | 816 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 826 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,11 +34,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (41)
 - [Skills documentais](#skills-documentais) (34)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (166)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (175)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (409)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (27)
+- [Outros documentos](#outros-documentos) (28)
 
 ## Manifesto e regras do agente
 
@@ -739,6 +739,15 @@ README de cada pacote do workspace.
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
 - [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
 - [zylos-swarm-orchestrator](../crates/zylos-swarm-orchestrator/README.md) · `crates/zylos-swarm-orchestrator/README.md`
+- [OpenUI 1.0 conformance fixtures](../crates/zylos-telas/tests/especificacao/README.md) · `crates/zylos-telas/tests/especificacao/README.md`
+- [actions](../crates/zylos-telas/tests/especificacao/actions/README.md) · `crates/zylos-telas/tests/especificacao/actions/README.md`
+- [editing](../crates/zylos-telas/tests/especificacao/editing/README.md) · `crates/zylos-telas/tests/especificacao/editing/README.md`
+- [entry](../crates/zylos-telas/tests/especificacao/entry/README.md) · `crates/zylos-telas/tests/especificacao/entry/README.md`
+- [errors](../crates/zylos-telas/tests/especificacao/errors/README.md) · `crates/zylos-telas/tests/especificacao/errors/README.md`
+- [evaluation](../crates/zylos-telas/tests/especificacao/evaluation/README.md) · `crates/zylos-telas/tests/especificacao/evaluation/README.md`
+- [grammar](../crates/zylos-telas/tests/especificacao/grammar/README.md) · `crates/zylos-telas/tests/especificacao/grammar/README.md`
+- [state](../crates/zylos-telas/tests/especificacao/state/README.md) · `crates/zylos-telas/tests/especificacao/state/README.md`
+- [streaming](../crates/zylos-telas/tests/especificacao/streaming/README.md) · `crates/zylos-telas/tests/especificacao/streaming/README.md`
 - [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
 - [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
@@ -1339,4 +1348,5 @@ Arquivos que ainda não têm seção própria.
 - [PLANO FINAL — O nosso Qwen4-35B-A3B em 4 bits](motor-local/plano-qwen4-conselho-2026-12-23.md) · `docs/motor-local/plano-qwen4-conselho-2026-12-23.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [583.md](trackrecord.d/583.md) · `docs/trackrecord.d/583.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

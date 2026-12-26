@@ -1,0 +1,2 @@
+root = Tela([Tabela([Coluna("Data", ["03/02", "17/02", "09/04", "22/05", "30/06"]), Coluna("Despesa", ["Distribuição", "Diligência", "Perícia", "Preparo", "Cópias"]), Coluna("Valor", valores), Coluna("Pago por", ["escritório", "cliente", "cliente", "escritório", "escritório"])]), Numero("Total", "R$ " + @Sum(valores))], "Custas")
+valores = [412.5, 96, 1800, 640.3, 38.2]

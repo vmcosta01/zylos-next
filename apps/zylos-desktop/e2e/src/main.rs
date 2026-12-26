@@ -930,6 +930,11 @@ impl GuardaDeAvisos {
                 janela::fechar_janela(h);
                 donos.push(pid);
                 pids.push(pid);
+            } else if processos::nome(pid).as_deref() == Some("windowsterminal") {
+                // O terminal do runner às vezes pula para a frente no meio do cenário. Ele pode
+                // hospedar o próprio job, então só sai da frente, sem fechar.
+                println!("(terminal do runner na frente; minimizando)");
+                janela::minimizar(h);
             }
         }
         pids.sort_unstable();

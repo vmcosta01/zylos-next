@@ -7,6 +7,7 @@
 //! - Receipt persistence in localStorage
 //! - 6 mandatory states: Loading, Empty, Error, Success, Validation, Disabled
 
+use super::janela::Janela;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -553,20 +554,19 @@ fn InlineApprovalCard(
                                     <i class="ph ph-shield-check" aria-hidden="true"></i>
                                     {crate::t!("Sempre permitir", "Always allow")}
                                 </button>
-                                {move || if show_always_confirm.get() {
-                                    let confirm = always_handler.clone();
-                                    view! {
-                                        <div class="approval-always-confirm" role="alertdialog" aria-label={crate::t!("Confirmar regra permanente", "Confirm permanent rule")}>
-                                            <p>{crate::tf!("Permitir sempre ações como esta ({}) sem perguntar de novo? Você pode revogar na seção Regras permanentes, nesta tela.", "Always allow actions like this ({}) without asking again? You can revoke it in the Permanent rules section, on this screen.", always_scope)}</p>
-                                            <div class="approval-actions">
-                                                <button class="cta-primary" on:click=confirm>{crate::t!("Confirmar regra", "Confirm rule")}</button>
-                                                <button class="cta-secondary" on:click=move |_| set_show_always_confirm.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
-                                            </div>
-                                        </div>
-                                    }.into_any()
-                                } else {
-                                    ().into_any()
-                                }}
+                                <Janela
+                                    aberta=show_always_confirm
+                                    ao_fechar=move || set_show_always_confirm.set(false)
+                                    rotulo=crate::t!("Confirmar regra permanente", "Confirm permanent rule")
+                                    papel="alertdialog"
+                                    clique_fora=false
+                                >
+                                    <p>{crate::tf!("Permitir sempre ações como esta ({}) sem perguntar de novo? Você pode revogar na seção Regras permanentes, nesta tela.", "Always allow actions like this ({}) without asking again? You can revoke it in the Permanent rules section, on this screen.", always_scope)}</p>
+                                    <div class="approval-actions">
+                                        <button class="cta-primary" on:click=always_handler.clone()>{crate::t!("Confirmar regra", "Confirm rule")}</button>
+                                        <button class="cta-secondary" autofocus on:click=move |_| set_show_always_confirm.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
+                                    </div>
+                                </Janela>
                                 {if risk.permite_regra() {
                                     ().into_any()
                                 } else {

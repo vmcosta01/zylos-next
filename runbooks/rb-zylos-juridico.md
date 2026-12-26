@@ -78,6 +78,43 @@ Quando algo parece errado:
 - `zylos caso impacto <documento>` mostra o pedido para o modelo; com `--resposta <arquivo>`, reabre
   só o que o documento muda. "Documento já analisado" quer dizer que o mesmo texto já passou por ali.
 
+## 7. Honorários, horas e cobranças (85.9)
+
+O livro fica em `honorarios.db`, na casa do zylos. Todo valor é guardado em centavos.
+
+### Passo a passo
+
+1. Crie o contrato: `zylos-cli honorarios contrato --titulo "Consultoria" --cliente "Cliente Exemplo" --fixo "R$ 1.500,00" --mensal --hora "R$ 300,00" --exito "20%"`. Use só as formas de cobrança que o contrato tem.
+2. Anote as horas: `zylos-cli honorarios anotar 1 --tempo 1h30 --descricao "Reunião"`. O `1` é o número do contrato.
+3. Veja o que falta cobrar: `zylos-cli honorarios previa 1 --de 2026-12-01 --ate 2026-12-31`.
+4. Feche a fatura com `zylos-cli honorarios fechar`, os mesmos `--de` e `--ate`, e `--vencimento`. O comando mostra a conta e pede que você digite `FECHAR` e o valor.
+5. Registre o que entrou: `zylos-cli honorarios pagar <FATURA> --valor "R$ 450,00"`.
+6. Para a nota fiscal, `zylos-cli honorarios pedido-nota` grava o arquivo do pedido, sem emitir. A emissão continua no `zylos-cli nfse`, com a confirmação de sempre. Depois, guarde o número com `zylos-cli honorarios nota <FATURA> --anotar <NOTA>`.
+7. Se a conta não bater, pare, rode `zylos-cli honorarios registro` e peça ajuda antes de fechar.
+
+### Pelo bot
+
+| Ferramenta | O que faz | Aprovação |
+|---|---|---|
+| `juridico.honorarios` | Mostra contratos, horas, prévia, faturas e o registro | não pede |
+| `juridico.horas` | Anota ou apaga horas | conforme a regra do bot |
+| `juridico.fatura` | Contrato, fechamento, pagamento e cancelamento | sempre pede |
+
+### Falhas e consertos
+
+| Sintoma | Causa | Conserto |
+|---|---|---|
+| "nada a cobrar no período" | Tudo do período já está em outra fatura, ou nada foi anotado | Confira com `zylos-cli honorarios horas <CONTRATO>` e `zylos-cli honorarios faturas` |
+| O fechamento é recusado depois da prévia | Alguém anotou ou apagou algo entre a prévia e o fechamento | Rode a prévia de novo e confira a conta nova |
+| O arquivo do pedido de nota não é gravado | Já existe um arquivo com esse nome | Escolha outro nome em `--saida`; o comando nunca escreve por cima |
+
+### Limites
+
+- A mesma hora nunca entra em duas faturas. Cancelar a fatura, com motivo, devolve as horas para cobrar; se ela já tem pagamento, estorne antes.
+- Fatura fechada não muda: a correção é cancelar e fechar outra, e as duas ficam no registro.
+- As respostas das ferramentas do bot não mostram o nome do cliente nem o número do processo; eles só aparecem no comando desta máquina.
+- O zylos não envia a cobrança ao cliente nem confere o banco: o pagamento é anotado por você.
+
 ## Complemento de 2026-12-25: jurídico geral — citações, peça, ato, audiência e banca
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. Os itens ✅ já têm aceite.
@@ -182,6 +219,7 @@ Precisa do `ffmpeg` e do `whisper-cli`. O texto sai com o tempo de cada fala.
 | 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum… | `zylos-cli citacoes` com a lista de regras vencidas (`crates/zylos-juridico/src/vencidas.rs`): 16 de 26 frases vencidas achadas e 1 alarme falso em 26 certas na primeira medição com frases novas; 52/52 e 50/50 depois do ajuste |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contra… | Oito fichas em `crates/zylos-juridico/src/fichas/` (prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão), sem citação inexistente no acervo; usadas por `zylos-cli peca ficha` e `zylos-cli peca conferir` |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula c… | Em `crates/zylos-minutas` (`contrato.montar`): proposta vira contrato; 15 respostas de modelo real, 12 lidas, nada inventado e lacunas visíveis |
+| 85.9 | Honorários, horas e cobranças: contrato fixo, por hora e de êxito, fatura, pagamento e pedido da nota | Em `crates/zylos-juridico/src/honorarios/`, `crates/zylos-juridico-ferramentas/src/honorarios.rs` e `apps/zylos-cli/src/honorarios.rs`: contas em centavos, a mesma hora nunca em duas faturas, fatura fechada só muda por cancelamento registrado |
 
 ## 7. A tabela dos autos (85.3)
 

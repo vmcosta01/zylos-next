@@ -1460,6 +1460,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::composio_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::catalogo_operacoes::rotas())
+        .merge(crate::telas_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::pje_api::rotas())
         .merge(crate::painel_dia_api::rotas())
@@ -2113,6 +2114,103 @@ pub(crate) struct Ajustes {
     pub(crate) projeto: Option<String>,
 }
 
+/// As ferramentas do tenant que a seção `[ferramentas]` do bot deixa usar.
+fn ferramentas_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    cofre: &crate::cofre_tenant::Valores,
+    secao: &zylos_pensar::bots::SecaoFerramentas,
+) -> Registro {
+    let Ok(r) = st.ferramentas.read() else {
+        return Registro::novo();
+    };
+    let mut base = ferramentas_do_tenant(st, &r, tenant, cofre);
+    crate::composio_api::acrescentar(&mut base, tenant, cofre);
+    base.para_bot(secao)
+}
+
+/// A pasta fixa do bot (`[espaco] pasta`), se este tenant e a lista de aprovadas deixam.
+fn pasta_do_bot(
+    tenant: &str,
+    pasta: Option<&std::path::Path>,
+) -> Result<Option<std::path::PathBuf>, Box<Response>> {
+    let Some(p) = pasta else {
+        return Ok(None);
+    };
+    // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
+    // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
+    if !crate::identidade::eh_tenant_da_instalacao(tenant) {
+        return Err(Box::new(problema_simples(
+            StatusCode::FORBIDDEN,
+            "pasta-da-instalacao",
+            "Bot com pasta fixa",
+            "este bot trabalha numa pasta fixa desta máquina; só o tenant da instalação o roda"
+                .into(),
+        )));
+    }
+    pasta_aprovada(p, &aprovadas_do_ambiente())
+        .map(Some)
+        .map_err(|m| {
+            Box::new(problema_simples(
+                StatusCode::FORBIDDEN,
+                "pasta-nao-aprovada",
+                "Pasta do espaço não aprovada",
+                m,
+            ))
+        })
+}
+
+/// O que um bot pode usar fora de uma execução, com as regras dele (F85.8).
+pub(crate) struct AlcanceDoBot {
+    pub ferramentas: Registro,
+    pub agente: zylos_pensar::bots::ConfigAgente,
+    pub pasta: Option<std::path::PathBuf>,
+}
+
+/// As ferramentas, a aprovação e a pasta que o bot teria numa execução.
+pub(crate) async fn alcance_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<AlcanceDoBot, Box<Response>> {
+    let (pasta_bots, n) = (st.cfg.pasta_bots.clone(), nome.to_string());
+    let (cofres, t) = (st.seguranca.cofres.clone(), tenant.to_string());
+    let lido = tokio::task::spawn_blocking(move || {
+        (
+            zylos_pensar::bots::carregar(&pasta_bots, &n),
+            cofres.valores(&t),
+        )
+    });
+    let erro = |m: String| {
+        Box::new(problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "erro-interno",
+            "Erro interno",
+            m,
+        ))
+    };
+    let (bot, cofre) = lido.await.map_err(|e| erro(e.to_string()))?;
+    let bot = bot.map_err(|e| {
+        Box::new(crate::bots_api::problema(
+            &zylos_pensar::ErroPensar::do_bot(nome, e),
+            format!("/api/v1/bots/{nome}/tela"),
+        ))
+    })?;
+    let cofre = cofre.map_err(erro)?;
+    let mut agente = bot.agente;
+    let mut ferramentas = ferramentas_do_bot(st, tenant, &cofre, &agente.ferramentas);
+    let pasta = pasta_do_bot(tenant, agente.espaco.pasta.as_deref())?;
+    if pasta.is_some() {
+        let so_le = agente.espaco.somente_leitura;
+        ferramentas = ajustar_para_pasta_real(ferramentas, &mut agente.aprovacao, so_le);
+    }
+    Ok(AlcanceDoBot {
+        ferramentas,
+        agente,
+        pasta,
+    })
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 #[allow(
     clippy::too_many_arguments,
@@ -2258,14 +2356,7 @@ async fn montar(
         }
         pronto.bot.agente.modelos.rapido = Some(r);
     }
-    let mut ferramentas = match st.ferramentas.read() {
-        Ok(r) => {
-            let mut base = ferramentas_do_tenant(st, &r, tenant, &cofre);
-            crate::composio_api::acrescentar(&mut base, tenant, &cofre);
-            base.para_bot(&pronto.bot.agente.ferramentas)
-        }
-        Err(_) => Registro::novo(),
-    };
+    let mut ferramentas = ferramentas_do_bot(st, tenant, &cofre, &pronto.bot.agente.ferramentas);
     // F37.26: conversa temporária não lê nem grava a memória.
     if escolha.temporaria {
         ferramentas.remover_prefixo("memoria.");
@@ -2276,29 +2367,7 @@ async fn montar(
     let da_copia = pasta.is_some();
     let pasta_fixa = match (pasta, &pronto.bot.agente.espaco.pasta) {
         (Some(p), _) => Some(p),
-        (None, None) => None,
-        // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
-        // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
-        (None, Some(_)) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
-            return Err(Box::new(problema_simples(
-                StatusCode::FORBIDDEN,
-                "pasta-da-instalacao",
-                "Bot com pasta fixa",
-                "este bot trabalha numa pasta fixa desta máquina; só o tenant da instalação o roda"
-                    .into(),
-            )))
-        }
-        (None, Some(p)) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
-            Ok(p) => Some(p),
-            Err(m) => {
-                return Err(Box::new(problema_simples(
-                    StatusCode::FORBIDDEN,
-                    "pasta-nao-aprovada",
-                    "Pasta do espaço não aprovada",
-                    m,
-                )))
-            }
-        },
+        (None, p) => pasta_do_bot(tenant, p.as_deref())?,
     };
     // A cópia git da conversa de projeto (F31) é descartável: escrever nela não pede aprovação,
     // mas as instruções e os ganchos dela valem. F37.15: subagente com worktree própria trabalha nela. Ela foi criada pelo pai dentro da

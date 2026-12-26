@@ -9,8 +9,10 @@
 
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
 
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
+use zylos_cockpit::components::telas_do_chat;
 use zylos_cockpit::components::{
     provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
     ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
@@ -91,6 +93,8 @@ fn panel_for(key: &str) -> AnyView {
         // limite de 1 MB (lotes 68 e 69).
         "config-busca" => view! { <zylos_cockpit::components::configuracao::ConfigBusca /> }.into_any(),
         "config-executores" => view! { <zylos_cockpit::components::configuracao::ConfigExecutores /> }.into_any(),
+        // Preferências que só existem no programa instalado: fora do principal pelo limite de 1 MB.
+        "config-desktop" => view! { <zylos_cockpit::components::preferencias::PreferenciasDoDesktop /> }.into_any(),
         // Fora do módulo principal pelo limite de 1 MB (lote 48).
         "config-ganchos" => view! { <zylos_cockpit::components::ganchos_painel::ConfigGanchos /> }.into_any(),
         // F85.6: prazos, publicações novas e processos parados.
@@ -359,12 +363,20 @@ pub struct ExtraHandle {
 pub fn mount_extra(key: &str, parent: web_sys::HtmlElement) -> ExtraHandle {
     console_error_panic_hook::set_once();
     let key = key.to_string();
+    // F85.8: a tela ao vivo lê o programa no elemento que a conversa guarda para ela.
+    let lugar = (key == telas_do_chat::CHAVE)
+        .then(|| parent.closest("[data-bot]").ok().flatten())
+        .flatten()
+        .and_then(|l| l.dyn_into::<web_sys::HtmlElement>().ok());
     let handle = leptos::mount::mount_to(parent, move || {
         let _ = provide_theme();
         let _ = provide_toast_store();
         let _ = provide_i18n(Locale::salvo());
         view! {
-            {panel_for(&key)}
+            {match lugar {
+                Some(l) => zylos_cockpit::components::tela_viva::tela_do_lugar(l),
+                None => panel_for(&key),
+            }}
             <ToastContainer />
         }
     });

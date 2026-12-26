@@ -52,6 +52,7 @@ Commands:
   sustenta          Confere se a decisão citada sustenta a tese, com um segundo modelo e trecho literal
   djen-parte        Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
   nfse              NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
+  honorarios        Contratos de honorários, horas, faturas e pagamentos do escritório
   audiencia         Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
   exner             Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
   peca              A peça antes e depois: ficha de cada tipo, estratégia, frentes do caso e documento novo (F82)

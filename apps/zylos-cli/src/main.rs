@@ -47,6 +47,7 @@ mod experimento;
 mod exportar;
 mod furtivo;
 mod ganchos;
+mod honorarios;
 mod http;
 mod instrucoes;
 mod login;
@@ -389,6 +390,8 @@ enum Commands {
     DjenParte(djen_parte::ArgsDjenParte),
     /// NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
     Nfse(nfse::ArgsNfse),
+    /// Contratos de honorários, horas, faturas e pagamentos do escritório
+    Honorarios(honorarios::ArgsHonorarios),
     /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
@@ -630,6 +633,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Sustenta(_)
   | Commands::DjenParte(_)
             | Commands::Nfse(_)
+            | Commands::Honorarios(_)
             | Commands::Audiencia(_)
             | Commands::Exner(_)
             | Commands::Peca(_)
@@ -777,6 +781,7 @@ async fn principal() -> Result<()> {
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
+        Commands::Honorarios(a) => std::process::exit(honorarios::rodar(a)?),
         Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
         Commands::Jurisprudencia(a) => {
             sair_com(jurisprudencia::buscar(a, cli.format == "json").await?)

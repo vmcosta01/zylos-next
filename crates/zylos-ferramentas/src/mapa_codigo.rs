@@ -92,8 +92,13 @@ pub fn em_dia(casa: &Path, pasta: &Path) -> bool {
     if !banco.is_file() {
         return false;
     }
-    let guardado = MapaCodigo::abrir(&banco).and_then(|m| m.commit());
-    guardado.is_ok_and(|c| c.as_deref() == Some(commit.as_str()))
+    let Ok(m) = MapaCodigo::abrir(&banco) else {
+        return false;
+    };
+    let igual = |guardado: Result<Option<String>, _>, agora: &str| {
+        guardado.is_ok_and(|g: Option<String>| g.as_deref() == Some(agora))
+    };
+    igual(m.commit(), &commit) && igual(m.leitor(), zylos_grafo_codigo::versao_do_leitor())
 }
 
 /// Guarda o grafo como o mapa do commit atual. `Ok(None)` quando a pasta não é a raiz de um
@@ -122,6 +127,7 @@ pub fn gravar(
         .and_then(|mut m| {
             m.atualizar(
                 &commit,
+                zylos_grafo_codigo::versao_do_leitor(),
                 &arquivos,
                 &ligacoes_do_grafo(g),
                 chrono::Utc::now(),
@@ -334,6 +340,25 @@ mod testes {
             std::fs::write(a, t).unwrap();
         }
         p
+    }
+
+    #[test]
+    fn leitor_antigo_deixa_o_mapa_fora_de_dia_e_atualizar_o_refaz() {
+        let d = tempfile::tempdir().unwrap();
+        let (casa, p) = (d.path().join("casa"), repo(d.path()));
+        atualizar(&casa, &p).unwrap().unwrap();
+        assert!(em_dia(&casa, &p));
+        let banco = Git::de(&p).unwrap().banco(&casa);
+        let mut m = MapaCodigo::abrir(&banco).unwrap();
+        let lido = zylos_fatos::codigo::ArquivoLido {
+            arquivo: "src/a.rs".into(),
+            impressao: "x".into(),
+        };
+        m.atualizar(COMMIT, "antigo", &[lido], &[], chrono::Utc::now())
+            .unwrap();
+        assert!(!em_dia(&casa, &p));
+        atualizar(&casa, &p).unwrap().unwrap();
+        assert!(em_dia(&casa, &p));
     }
 
     #[test]

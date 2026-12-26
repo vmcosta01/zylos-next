@@ -154,7 +154,7 @@
 .pagina .btn-primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
 /* ── Painel de atalhos (Ctrl+/) ── */
-.atalhos-painel { width: min(46rem, calc(100vw - 2rem)); max-height: 80vh; overflow-y: auto; padding: var(--space-5) var(--space-6); background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: var(--radius-xl); }
+.atalhos-painel { padding: var(--space-5) var(--space-6); }
 .atalhos-cabeca { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
 .atalhos-cabeca h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; }
 .atalhos-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-6); }
@@ -164,5 +164,6 @@
 .atalhos-lista dt { min-width: 7.5rem; }
 .atalhos-lista dd { margin: 0; color: var(--ink-2); }
 .atalhos-lista kbd, .atalhos-lista code { font-family: var(--font-family-mono); font-size: var(--text-xs); padding: 0.125rem 0.375rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--sunken); color: var(--ink); }
-.cmd-palette-backdrop.atalhos-fundo { align-items: center; padding: var(--space-4); }
-.atalhos-painel.cmd-palette-overlay { max-width: none; max-height: calc(100vh - 2rem); display: block; overflow-y: auto; }
+dialog.janela.atalhos-painel { width: min(860px, calc(100% - 32px)); }
+dialog.janela.assistente { width: min(760px, calc(100% - 32px)); overflow: hidden; }
+.assistente > .janela-corpo { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); padding: 0; }

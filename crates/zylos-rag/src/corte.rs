@@ -253,6 +253,9 @@ impl Receita {
     /// regras de frase, se não forem as padrão.
     pub fn versao(&self) -> String {
         let mut s = self.corte.versao();
+        if self.corte.codigo {
+            s.push_str(&format!("~{}", zylos_grafo_codigo::versao_do_leitor()));
+        }
         if self.corte.unidade == Unidade::Tokens {
             s.push_str(&format!("@{}", self.contador.nome()));
         }

@@ -299,6 +299,11 @@ mod imp {
         }
     }
 
+    pub fn minimizar(h: usize) {
+        // SAFETY: pedido para um HWND que pode ter sumido; aí a chamada só falha.
+        unsafe { ShowWindow(h as HWND, SW_MINIMIZE) };
+    }
+
     pub fn apertar_esc() -> anyhow::Result<()> {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ESCAPE,
@@ -371,6 +376,8 @@ mod imp {
 
     pub fn fechar_janela(_h: usize) {}
 
+    pub fn minimizar(_h: usize) {}
+
     pub fn apertar_esc() -> anyhow::Result<()> {
         anyhow::bail!("apertar Esc só está implementado no Windows")
     }
@@ -426,6 +433,11 @@ pub fn frente() -> Option<(usize, u32, String)> {
 /// Fecha (e minimiza) uma janela pelo HWND, mesmo invisível. Nada fora do Windows.
 pub fn fechar_janela(h: usize) {
     imp::fechar_janela(h)
+}
+
+/// Minimiza a janela `h`, sem fechar o programa dela.
+pub fn minimizar(h: usize) {
+    imp::minimizar(h)
 }
 
 /// Clica na barra de título da janela principal do app, como quem acabou de usar o chat:
