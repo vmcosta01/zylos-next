@@ -723,7 +723,7 @@ fn chave_do_webhook(canal: &str, bot: &str, conversa: &str) -> String {
 
 /// Nome do canal que o webhook pode usar: o do corpo, para manter os vínculos já feitos. O
 /// de um canal nativo vira `webhook:telegram`, para não herdar o vínculo de outra pessoa.
-fn canal_do_webhook(canal: &str) -> String {
+pub(crate) fn canal_do_webhook(canal: &str) -> String {
     let nome = canal.trim().to_lowercase();
     match nome.as_str() {
         "telegram" | "discord" | "whatsapp" => format!("webhook:{nome}"),

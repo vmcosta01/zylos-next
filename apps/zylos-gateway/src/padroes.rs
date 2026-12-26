@@ -76,6 +76,25 @@ pub(crate) fn mudar(tenant: &str, f: impl FnOnce(&mut Padroes)) -> Result<Padroe
     Ok(p)
 }
 
+/// Canal e id de uma conversa de canal: `canal:id`, ou a chave do webhook
+/// `webhook/{canal}/{bot}:{id}` (partes codificadas), que volta ao nome do canal do webhook
+/// para valer o padrão salvo para `{canal}:{id}` e para o canal.
+fn canal_e_id(conversa: &str) -> Option<(String, String)> {
+    let Some(resto) = conversa.strip_prefix("webhook/") else {
+        let (canal, id) = conversa.split_once(':')?;
+        return Some((canal.to_string(), id.to_string()));
+    };
+    let decodificar = |t: &str| {
+        url::form_urlencoded::parse(t.as_bytes())
+            .next()
+            .map(|(k, _)| k.into_owned())
+    };
+    let (canal, resto) = resto.split_once('/')?;
+    let (_bot, id) = resto.split_once(':')?;
+    let canal = crate::canais_api::canal_do_webhook(&decodificar(canal)?);
+    Some((canal, decodificar(id)?))
+}
+
 impl Padroes {
     /// As camadas que valem para uma execução, da mais específica para o global.
     fn camadas(
@@ -84,10 +103,10 @@ impl Padroes {
         conversa: Option<&str>,
     ) -> Vec<(Camada, String, &Padrao)> {
         let mut saem = Vec::new();
-        // A conversa de um canal é `canal:id`.
-        if let Some((conversa, (canal, _))) = conversa.and_then(|c| Some((c, c.split_once(':')?))) {
-            for chave in [conversa, canal] {
-                if let Some(p) = self.canal.get(chave) {
+        // A conversa de um canal é `canal:id`; a do webhook tem chave própria (F34.15).
+        if let Some((canal, id)) = conversa.and_then(canal_e_id) {
+            for chave in [format!("{canal}:{id}"), canal] {
+                if let Some((chave, p)) = self.canal.get_key_value(&chave) {
                     saem.push((Camada::Canal, format!("canal {chave}"), p));
                 }
             }
@@ -205,6 +224,11 @@ mod tests {
                 Some("p/canal"),
             ),
             (modelo(&com, site, None, false), Some("p/projeto")),
+            // Webhook com chave própria: vale o padrão salvo para `canal:id`.
+            (
+                modelo(&com, site, Some("webhook/telegram/calc:7"), false),
+                Some("p/projeto"),
+            ),
             // Conversa do cockpit: o id não é de canal.
             (modelo(&com, None, Some("telegram"), false), None),
             (modelo(&com, None, None, false), None),
