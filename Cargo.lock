@@ -18950,6 +18950,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -19267,6 +19268,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum 0.7.9",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "rand 0.8.8",
@@ -19295,6 +19297,7 @@ dependencies = [
  "zylos-evidence-ledger",
  "zylos-evolucao",
  "zylos-ferramentas",
+ "zylos-fluxos",
  "zylos-ganchos",
  "zylos-grafo-codigo",
  "zylos-juridico",
@@ -19751,6 +19754,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]

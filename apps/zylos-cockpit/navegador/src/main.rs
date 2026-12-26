@@ -870,6 +870,73 @@ async fn jornadas(
         erros.push(format!("idioma: {e}"));
     }
 
+    // F34.12 e F34.13: criar um gatilho e medir a velocidade, em Preferências.
+    let gatilhos = async {
+        // Escreve num campo como a pessoa: o valor e o aviso que a tela escuta.
+        let preencher = |teste: &'static str, valor: &'static str| async move {
+            let css = format!("[data-teste='{teste}']");
+            s.esperar(&css, Duration::from_secs(10)).await?;
+            s.script(
+                "const c = document.querySelector(arguments[0]); c.value = arguments[1];
+                 c.dispatchEvent(new Event(c.tagName === 'SELECT' ? 'change' : 'input', {bubbles: true}));",
+                vec![json!(css), json!(valor)],
+            )
+            .await
+        };
+        let clicar = |teste: &'static str| async move {
+            let css = format!("[data-teste='{teste}']");
+            s.esperar(&css, Duration::from_secs(10)).await?;
+            s.script(
+                "document.querySelector(arguments[0]).click();",
+                vec![json!(css)],
+            )
+            .await
+        };
+        abrir_aba(s, "tab-preferencias").await?;
+        clicar("gatilho-novo").await?;
+        preencher("gatilho-id", "ronda").await?;
+        preencher("gatilho-tipo", "horario").await?;
+        preencher("gatilho-dias", "*").await?;
+        preencher("gatilho-hora", "08:30").await?;
+        // A lista de bots chega depois do formulário.
+        let opcao = format!(
+            "[data-teste='gatilho-bot'] option[value='{}']",
+            servidores::BOT_DO_TESTE
+        );
+        s.esperar(&opcao, Duration::from_secs(10)).await?;
+        preencher("gatilho-bot", servidores::BOT_DO_TESTE).await?;
+        preencher("gatilho-prompt", "Resuma o que mudou").await?;
+        let rolar = "document.querySelector('[data-teste=\"config-gatilhos\"]').scrollIntoView();";
+        s.script(rolar, vec![]).await?;
+        let _ = std::fs::write(
+            saida.join("gatilho-novo.png"),
+            s.tela().await.unwrap_or_default(),
+        );
+        clicar("gatilho-salvar").await?;
+        s.esperar("[data-teste='gatilho-cartao']", Duration::from_secs(10))
+            .await?;
+        esperar_texto(s, "todo dia às 08:30", Duration::from_secs(5)).await?;
+        esperar_texto(s, "Próxima vez:", Duration::from_secs(5)).await?;
+        let _ = std::fs::write(
+            saida.join("gatilhos.png"),
+            s.tela().await.unwrap_or_default(),
+        );
+        clicar("desempenho-medir").await?;
+        s.esperar("[data-teste='desempenho-tecla']", Duration::from_secs(20))
+            .await?;
+        let rolar = "const d = document.querySelector('[data-teste=\"config-desempenho\"]'); d.scrollIntoView();
+                     return d.innerText;";
+        println!("{}", s.script(rolar, vec![]).await?.as_str().unwrap_or(""));
+        let _ = std::fs::write(
+            saida.join("desempenho.png"),
+            s.tela().await.unwrap_or_default(),
+        );
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = gatilhos.await {
+        erros.push(format!("gatilhos: {e}"));
+    }
+
     // F62.6: conversa longa. Com centenas de mensagens o chat desenha só a janela visível
     // (mais uma folga), segura a posição de quem rolou para cima e segue o fim de quem está
     // no fim.
