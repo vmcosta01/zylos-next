@@ -1442,7 +1442,20 @@ impl Agente {
 
     /// Liga a regra F38.10: tarefa grande (sem "teste rápido") começa no modo plano e nada
     /// muda até a pessoa aprovar o resumo apresentado com `plano.apresentar`.
+    /// Bot que não lista `plano.*` nas ferramentas ganha as três: sem elas ficaria preso no modo
+    /// plano, sem ter como mostrar o resumo.
     pub fn com_porte(mut self, cfg: porte::Config) -> Self {
+        use zylos_ferramentas::embutidas::Interna;
+        if !cfg.so_quem_programa || self.programa() {
+            for f in [
+                Interna::plano_escrever(),
+                Interna::plano_atualizar(),
+                Interna::plano_apresentar(),
+            ] {
+                // `Err` aqui é só "já registrada".
+                let _ = self.ferramentas.registrar(f);
+            }
+        }
         self.porte = Some(cfg);
         self
     }
@@ -2306,12 +2319,21 @@ impl Agente {
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
     }
 
+    /// Bot que programa: mexe em arquivos e tem `testes.rodar`.
+    fn programa(&self) -> bool {
+        let tem = |n: &str| self.ferramentas.perfil(n).is_some();
+        (tem("arquivos.editar") || tem("arquivos.escrever")) && tem(pre_parada::TESTES)
+    }
+
     /// F38.10: uma vez por execução principal, mede a tarefa. Grande e sem "teste rápido":
     /// começa no modo plano (nada muda até a pessoa aprovar o resumo). Grande com "teste
     /// rápido": segue, e o motivo fica num passo. Sem pessoa para aprovar (`sem_perguntar`)
     /// ou já no modo plano, só registra.
     fn conferir_porte(&self, e: &mut Execucao) {
         let Some(cfg) = &self.porte else { return };
+        if cfg.so_quem_programa && !self.programa() {
+            return;
+        }
         if e.porte_conferido || e.pai_id.is_some() {
             return;
         }
@@ -3644,6 +3666,7 @@ impl Agente {
             // ferramenta a veem); a conversa guarda a chamada com a declaração, para o modelo
             // não aprender a omiti-la.
             let declaracoes = self.separar_declaracoes(e, &mut resposta.chamadas);
+            self.segurar_publicacao_sem_teste(e, &resposta.chamadas);
             resposta.chamadas = self
                 .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
                 .await;
@@ -3860,6 +3883,7 @@ impl Agente {
                     dono: Some(e.dono.clone()),
                     armazem: None,
                     declaracao: None,
+                    modelo: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4564,6 +4588,26 @@ impl Agente {
         declaracoes
     }
 
+    /// Publicar sem teste verde volta ao agente como erro, antes de a pessoa ser perguntada.
+    fn segurar_publicacao_sem_teste(&self, e: &mut Execucao, chamadas: &[ChamadaFerramenta]) {
+        if !self.pre_parada.testar {
+            return;
+        }
+        let mut muda_antes = false;
+        for c in chamadas {
+            let recusa = pre_parada::recusa_de_publicar(
+                &c.nome,
+                &e.pre_parada,
+                self.exige_testes(e),
+                muda_antes,
+            );
+            if let Some(motivo) = recusa {
+                e.negadas_risco.insert(c.id.clone(), motivo);
+            }
+            muda_antes |= pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome));
+        }
+    }
+
     /// F40.7: cada chamada declarada arriscada (e ainda não aprovada nesta execução) vai a um
     /// juiz limpo. Negar barra a chamada (volta ao agente com o que corrigir); "pessoa" põe a
     /// opinião do juiz no cartão e a chamada passa a pedir aprovação. O juiz nunca libera.
@@ -5061,6 +5105,7 @@ impl Agente {
             dono: Some(e.dono.clone()),
             armazem,
             declaracao: None,
+            modelo: Some(self.cerebro_da(e).modelo().to_string()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =

@@ -7485,3 +7485,11 @@ Ideias do Rito (matheusmongarde/rito, MIT), reescritas em Rust. Nenhum teste usa
 
 - 🟡 89.1: medidor, escritório inventado (137 fatos, 42 fontes, 120 perguntas) e nota da busca de hoje. Com tudo num índice só, 83% das perguntas têm todas as origens entre os 5 primeiros achados e 56% misturam cliente; só com documentos, 19%; só com lembranças, 2%. Revisado pelo Fable 5.2: valor contado só inteiro, "não achei" exato e textos vazios barrados.
 - 89.1, nota das respostas de hoje com modelo real, no PC (26/12): 112 de 120 respondidas; texto certo 0,25, origem certa 0,26, conflito mostrado 0,00, "não achei" certo 1,00. As duas buscas de hoje só alcançam 17 das 42 fontes, e só 28 das 100 perguntas com resposta cabem nelas.
+
+### 2026-12-25 — Regras do documento de conceitos impostas aos bots do zylos (defeito 177)
+
+- 🟡 Envio: `git.enviar` recusa o ramo principal, chave nos commits e, em repositório público, dado pessoal; `github.abrir_pr` exige registro e escreve o bloco "o que olhar"; `github.gh` não abre PR nem grava por fora (`crates/zylos-ferramentas/src/guarda_envio.rs`, `gh.rs`). Falta rodar com modelo real no PC.
+- 🟡 Fila: PR de bot sem registro, sem bloco ou com chave fica fora; quem escreveu não revisa o próprio trabalho; sem revisor nada entra por regra e tudo pede o sim (`crates/zylos-prs/src/conformidade.rs`, `ciclo.rs`). Falta rodar com modelo real no PC.
+- 🟡 Laço: publicar sem teste depois da última mudança é recusado (`pre_parada::recusa_de_publicar`), e o resumo aprovado antes de tarefa grande vem ligado para o bot que programa (`porte.rs`). Falta rodar com modelo real no PC.
+- Prova: gateway de verdade com modelo e GitHub falsos; antes, envio ao master, chave falsa e PR sem revisão passavam; agora os três são barrados.
+- Escrita: GPTAstra, com coordenação e consertos do Claude. Revisão: Opus 5.6, em duas rodadas. Simplificação: GPTAstra, em conversa nova.

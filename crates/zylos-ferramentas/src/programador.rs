@@ -526,6 +526,7 @@ impl Ferramenta for Commit {
         }
         // CÓRTEX C22: todo commit do agente leva o id da execução.
         let mensagem = crate::trailer::com_trailer_execucao(&mensagem, &ctx.id_execucao);
+        let mensagem = crate::trailer::com_modelo(&mensagem, ctx.modelo.as_deref());
         let arquivos = arquivos_arg(&a, &raiz, &pasta)?;
         let criou = if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             git_ok(&pasta, &raiz, &["init", "-q"], ctx).await?;
