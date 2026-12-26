@@ -7,6 +7,7 @@ license.workspace = true
 description = "Grafo de estado explícito do zylos: nós, arestas condicionais, ciclos, subgrafos, checkpoints com time-travel, interrupção humana, streaming e armazém de longo prazo."
 
 [dependencies]
+zylos-egress = { workspace = true }
 zylos-rag = { path = "../zylos-rag" }
 zylos-agente = { workspace = true }
 zylos-pensar = { workspace = true }

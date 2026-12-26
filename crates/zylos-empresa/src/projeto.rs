@@ -1532,27 +1532,21 @@ impl Loja {
     /// O arquivo é só de acréscimo: a versão que vale é a última linha de cada
     /// id, e a ordem é a da primeira aparição do id.
     pub fn chat(&self, nome: &str, tarefa: Option<Option<u64>>) -> Vec<Mensagem> {
+        self.chat_pagina(nome, tarefa, crate::indice_chat::Pagina::default())
+    }
+
+    /// Mensagens do chat, mais velhas primeiro, conforme a página pedida.
+    /// `tarefa`: `None` = todas.
+    pub fn chat_pagina(
+        &self,
+        nome: &str,
+        tarefa: Option<Option<u64>>,
+        pagina: crate::indice_chat::Pagina,
+    ) -> Vec<Mensagem> {
         let Ok(p) = self.arquivo(nome, "chat.jsonl") else {
             return Vec::new();
         };
-        let mut msgs: Vec<Mensagem> = Vec::new();
-        let mut pos: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
-        for m in std::fs::read_to_string(p)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Mensagem>(l).ok())
-        {
-            match pos.entry(m.id) {
-                std::collections::hash_map::Entry::Occupied(e) => msgs[*e.get()] = m,
-                std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert(msgs.len());
-                    msgs.push(m);
-                }
-            }
-        }
-        msgs.into_iter()
-            .filter(|m| tarefa.is_none_or(|t| m.tarefa == t))
-            .collect()
+        crate::indice_chat::ler(&p, tarefa, pagina)
     }
 
     /// Guarda `bytes` em `biblioteca/<caminho>` do projeto (42.7). Gravação atômica:
@@ -1923,7 +1917,7 @@ impl Loja {
         t.pr = x.tarefa.pr.clone();
         t.erro = x.tarefa.erro.clone();
         self.gravar_quadro(nome, &q)?;
-        let ultimo = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0);
+        let ultimo = crate::indice_chat::ultimo_id(&self.arquivo(nome, "chat.jsonl")?);
         let mut proximo = ultimo + 1;
         for m in &x.mensagens {
             let nova = Mensagem {
@@ -2016,7 +2010,7 @@ impl Loja {
         if texto.trim().is_empty() && cartao.is_none() && anexos.is_empty() {
             return Err("mensagem vazia".into());
         }
-        let id = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0) + 1;
+        let id = crate::indice_chat::ultimo_id(&self.arquivo(nome, "chat.jsonl")?) + 1;
         let m = Mensagem {
             id,
             autor,

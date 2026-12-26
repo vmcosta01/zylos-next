@@ -65,6 +65,7 @@ divididos entre os núcleos). Para buscas mais rápidas, `ZYLOS_REORDENADOR=nenh
 | `ZYLOS_EMBEDDINGS_MODELO` | O modelo, por exemplo `text-embedding-3-small` ou `nomic-embed-text`. |
 | `ZYLOS_EMBEDDINGS_CHAVE` | A chave, quando o serviço pede. |
 | `ZYLOS_DOCUMENTOS_DIR` | Onde fica o índice (padrão `~/.zylos/documentos`). |
+| `ZYLOS_RAG_ENXUGAR` | `1` manda ao modelo só as frases dos trechos que respondem à pergunta; um número entre 0,1 e 0,9 diz quanto do texto fica (padrão: desligado). |
 | `ZYLOS_MEMORIA_SIMILARIDADE` | Similaridade mínima para a memória achar por significado (padrão: a do modelo, 0,80 no e5 e 0,45 no hashing). |
 
 Com `URL` e `MODELO`, os vetores vêm do serviço remoto. O *hashing* (`ZYLOS_EMBEDDINGS=hash`)
@@ -82,9 +83,12 @@ os vetores.
 Ative a família `memoria` no `[ferramentas]` do bot:
 
 - `documentos.importar {caminho, colecao}`: indexa um arquivo ou uma pasta do espaço de trabalho.
-- `documentos.buscar {consulta, colecao, limite}`: devolve os trechos, com documento, seção e
+- `documentos.buscar {consulta, colecao, limite, enxugar}`: devolve os trechos, com documento, seção e
   página. No chat do cockpit, a resposta mostra essas **fontes** (abrem o trecho) e a
   conversa guarda a lista `Fontes: [1] manual.pdf › Garantia · p. 3`.
+  Com `enxugar`, o modelo recebe só as frases que respondem, em cerca de metade do tamanho, e
+  a fonte continua com o trecho inteiro. Compensa com muitos trechos: com 10, a resposta se
+  perde em 1 de cada 100 perguntas; com 5, em 4 (`docs/benchmarks/texto-enxugado.md`).
 - `memoria.buscar` passa a achar também por significado o que o bot guardou com `memoria.lembrar`.
 
 ## API

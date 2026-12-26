@@ -181,6 +181,10 @@ impl Cerebro for CerebroMascarado {
         }
         let (sistema, mensagens) = {
             let mut m = self.mascara.lock().unwrap_or_else(|e| e.into_inner());
+            // Aprende as etiquetas de tudo antes de mascarar: uma etiqueta pode vir
+            // numa mensagem posterior à que repete o nome.
+            m.aprender(sistema);
+            m.aprender_json(&serde_json::to_value(mensagens).unwrap_or_default());
             let s = m.mascarar(sistema);
             let ms: Vec<Mensagem> = mensagens
                 .iter()
@@ -456,6 +460,30 @@ mod testes {
             .collect();
         assert!(vazou.is_empty(), "vazaram {} de 50 casos", vazou.len());
         assert_eq!(c.quantos_mascarados(), 50);
+    }
+
+    #[tokio::test]
+    async fn nome_etiquetado_pela_ponte_nao_chega_ao_provedor() {
+        let falso = Arc::new(Gravador {
+            visto: Mutex::new(vec![]),
+        });
+        let c = CerebroMascarado::novo(falso.clone(), Segredos::novo());
+        let msgs = vec![
+            Mensagem::usuario("procure a Maria Souza".to_string()),
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "r".into(),
+                partes: vec![Parte::texto("paciente: [[pessoal:nome|Maria Souza]]")],
+                erro: false,
+            },
+        ];
+        let r = c.pensar("", &msgs, &[]).await.unwrap();
+        let visto = falso.visto.lock().unwrap()[0].clone();
+        assert!(!visto.contains("Maria"), "{visto}");
+        assert_eq!(visto.matches("[[NOME_1]]").count(), 2);
+        // A pessoa lê o nome de verdade, sem etiqueta.
+        assert!(
+            matches!(&r.partes[0], Parte::Texto { texto } if texto == "vou usar Maria Souza Maria Souza")
+        );
     }
 
     #[tokio::test]

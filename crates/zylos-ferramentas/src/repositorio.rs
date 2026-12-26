@@ -653,7 +653,7 @@ impl Ferramenta for Ramo {
                 "nome de ramo {nome:?} inválido"
             )));
         }
-        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+        if repositorio(&pasta, &raiz, ctx).await?.is_none() {
             return Err(ErroFerramenta::falhou("a pasta não é um repositório git"));
         }
         git_ok(&pasta, &raiz, &["check-ref-format", "--branch", nome], ctx).await?;
@@ -789,6 +789,30 @@ impl Enviar {
     }
 }
 
+impl Enviar {
+    /// O GitHub diz que o repositório é privado? Sem resposta, trata como público.
+    async fn repositorio_privado(&self, url: &str) -> bool {
+        let (Some(token), Some((dono, repo))) =
+            (&self.op.token, dono_repo(url, self.op.qualquer_servidor))
+        else {
+            return false;
+        };
+        let api = self.op.api.trim_end_matches('/');
+        let resposta = reqwest::Client::new()
+            .get(format!("{api}/repos/{dono}/{repo}"))
+            .header("User-Agent", "zylos-agente")
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await;
+        let Ok(resposta) = resposta else {
+            return false;
+        };
+        let dados: Value = resposta.json().await.unwrap_or(Value::Null);
+        dados["private"] == true
+    }
+}
+
 #[async_trait]
 impl Ferramenta for Enviar {
     fn perfil(&self) -> &Perfil {
@@ -807,6 +831,8 @@ impl Ferramenta for Enviar {
             .await?
             .trim()
             .to_string();
+        let privado = self.repositorio_privado(&url).await;
+        crate::guarda_envio::conferir_envio(&pasta, &raiz, remoto, &ramo, privado, ctx).await?;
         let mut c = git(&pasta, &raiz, &["push", "-u", remoto, &ramo]);
         if let Some(t) = &self.op.token {
             if url.starts_with("https://") {
@@ -939,12 +965,19 @@ impl Ferramenta for AbrirPr {
                 "o ramo atual já é a base ({base}); crie um ramo com git.ramo"
             )));
         }
+        let titulo = a["titulo"].as_str().unwrap_or("").trim();
+        let texto = a.get("corpo").and_then(Value::as_str).unwrap_or("");
+        let conforme =
+            crate::guarda_envio::corpo_conforme(&pasta, &raiz, &base, titulo, texto, ctx).await?;
+        // Onde o documento de conceitos vale, quem tira do rascunho é a fila, depois da revisão.
+        let rascunho =
+            conforme.is_some() || a.get("rascunho").and_then(Value::as_bool).unwrap_or(true);
         let corpo = json!({
-            "title": a["titulo"].as_str().unwrap_or("").trim(),
-            "body": a.get("corpo").and_then(Value::as_str).unwrap_or(""),
+            "title": titulo,
+            "body": conforme.as_deref().unwrap_or(texto),
             "head": ramo,
             "base": base,
-            "draft": a.get("rascunho").and_then(Value::as_bool).unwrap_or(true),
+            "draft": rascunho,
         });
         let url_pr = format!("{api}/repos/{dono}/{repo}/pulls");
         let bytes_corpo =
@@ -967,8 +1000,9 @@ impl Ferramenta for AbrirPr {
             ));
         }
         let link = v["html_url"].as_str().unwrap_or("").to_string();
+        let como = if rascunho { " como rascunho" } else { "" };
         Ok(Saida::texto(format!(
-            "Abri o pull request #{} ({ramo} → {base}): {link}",
+            "Abri o pull request #{}{como} ({ramo} → {base}): {link}",
             v["number"]
         ))
         .com_dados(json!({"numero": v["number"], "url": link, "ramo": ramo, "base": base})))
