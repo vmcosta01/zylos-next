@@ -49,12 +49,13 @@ pub fn tirar_comentarios(texto: &str) -> String {
                     antes = c;
                 }
             }
-            (',', _) => {
-                // Vírgula final: a próxima coisa que não é espaço fecha o bloco.
-                let proxima = cs.clone().find(|c| !c.is_whitespace());
-                if !matches!(proxima, Some('}' | ']')) {
-                    sem.push(c);
+            ('}' | ']', _) => {
+                // Vírgula final: os comentários entre ela e o fecho já saíram de `sem`.
+                let fim = sem.trim_end().len();
+                if sem[..fim].ends_with(',') {
+                    sem.remove(fim - 1);
                 }
+                sem.push(c);
             }
             _ => sem.push(c),
         }
@@ -104,16 +105,19 @@ fn entradas_zylos(cliente: Cliente, texto: &str) -> Result<Vec<(String, Option<S
         .collect())
 }
 
-/// Configs dos clientes MCP que existem nesta máquina.
+/// Configs dos clientes MCP que existem nesta máquina, com o texto ou por que não abriu.
 fn configs(
     ambiente: &dyn Fn(&str) -> Option<String>,
     pasta_atual: &Path,
-) -> Vec<(Cliente, PathBuf, String)> {
+) -> Vec<(Cliente, PathBuf, Result<String, String>)> {
     Cliente::value_variants()
         .iter()
         .filter_map(|&c| {
             let p = arquivo(c, ambiente, pasta_atual).ok()?;
-            let texto = std::fs::read_to_string(&p).ok()?;
+            let texto = match std::fs::read_to_string(&p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+                r => r.map_err(|e| format!("não deu para abrir: {e}")),
+            };
             Some((c, p, texto))
         })
         .collect()
@@ -146,7 +150,7 @@ pub fn restos(
         })
     };
     for (cliente, caminho, texto) in configs(ambiente, pasta_atual) {
-        match entradas_zylos(cliente, &texto) {
+        match texto.and_then(|t| entradas_zylos(cliente, &t)) {
             Err(motivo) => achar(&caminho, motivo, false),
             Ok(entradas) => {
                 for (nome, cmd) in entradas {
@@ -262,6 +266,8 @@ pub struct Plano {
     pub parar_daemon: bool,
     /// (cliente, arquivo de config, entradas do zylos)
     pub entradas_mcp: Vec<(String, PathBuf, Vec<String>)>,
+    /// (cliente, arquivo, motivo) das configs que podem ter o zylos e não deu para ler.
+    pub nao_lidas: Vec<(String, PathBuf, String)>,
     pub apagar_pasta: Option<PathBuf>,
     /// Por que a pasta de dados fica.
     pub pasta_mantida: Option<String>,
@@ -285,19 +291,27 @@ pub fn planejar(
     dados: &Path,
     apagar_dados: bool,
 ) -> Plano {
-    let entradas_mcp = configs(ambiente, pasta_atual)
-        .into_iter()
-        .filter_map(|(c, p, texto)| {
-            // Só as que o `mcp inscrever` gravaria: comando é um programa do zylos.
-            let nomes: Vec<String> = entradas_zylos(c, &texto)
-                .ok()?
-                .into_iter()
-                .filter(|(_, cmd)| cmd.as_deref().is_some_and(comando_do_zylos))
-                .map(|(n, _)| n)
-                .collect();
-            (!nomes.is_empty()).then(|| (nome_cliente(c), p, nomes))
-        })
-        .collect();
+    let mut entradas_mcp = Vec::new();
+    let mut nao_lidas = Vec::new();
+    for (c, p, texto) in configs(ambiente, pasta_atual) {
+        // Arquivo quebrado que nem cita o zylos não tem entrada para tirar.
+        let cita = texto.as_ref().map_or(true, |t| t.contains("zylos"));
+        match texto.and_then(|t| entradas_zylos(c, &t)) {
+            Ok(entradas) => {
+                // Só as que o `mcp inscrever` gravaria: comando é um programa do zylos.
+                let nomes: Vec<String> = entradas
+                    .into_iter()
+                    .filter(|(_, cmd)| cmd.as_deref().is_some_and(comando_do_zylos))
+                    .map(|(n, _)| n)
+                    .collect();
+                if !nomes.is_empty() {
+                    entradas_mcp.push((nome_cliente(c), p, nomes));
+                }
+            }
+            Err(motivo) if cita => nao_lidas.push((nome_cliente(c), p, motivo)),
+            Err(_) => {}
+        }
+    }
     let (apagar_pasta, pasta_mantida) = match (apagar_dados, dados.exists()) {
         (_, false) => (None, None),
         (false, true) => (None, Some("use --apagar-dados para apagar".into())),
@@ -309,6 +323,7 @@ pub fn planejar(
     Plano {
         parar_daemon: dados.exists(),
         entradas_mcp,
+        nao_lidas,
         apagar_pasta,
         pasta_mantida,
     }
@@ -323,6 +338,12 @@ fn formatar_plano(p: &Plano) -> String {
         s.push_str(&format!(
             "  tirar {} de {cliente} ({}); o resto do arquivo fica\n",
             nomes.join(", "),
+            arquivo.display()
+        ));
+    }
+    for (cliente, arquivo, motivo) in &p.nao_lidas {
+        s.push_str(&format!(
+            "  [atenção] {cliente} ({}): {motivo}; se o zylos estiver lá, tire à mão\n",
             arquivo.display()
         ));
     }
@@ -374,6 +395,11 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
         }
         println!("daemon desligado");
     }
+    let mut ficaram: Vec<String> = plano
+        .nao_lidas
+        .iter()
+        .map(|(_, arq, _)| arq.display().to_string())
+        .collect();
     for (nome_c, arq, nomes) in &plano.entradas_mcp {
         let Some(&cliente) = Cliente::value_variants()
             .iter()
@@ -388,6 +414,7 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
                     "[aviso] não deu para tirar {nome} de {}: {e}",
                     arq.display()
                 );
+                ficaram.push(arq.display().to_string());
             }
         }
     }
@@ -422,6 +449,12 @@ pub async fn desinstalar(sim: bool, apagar_dados: bool, json: bool) -> Result<()
             &pid_vivo
         ))
     );
+    ficaram.dedup();
+    anyhow::ensure!(
+        ficaram.is_empty(),
+        "a desinstalação não terminou: o zylos pode continuar em {}. Tire a entrada à mão",
+        ficaram.join(", ")
+    );
     Ok(())
 }
 
@@ -445,6 +478,54 @@ mod testes {
             tirar_comentarios(r#"{"a":"x\"//,}"}"#),
             r#"{"a":"x\"//,}"}"#
         );
+        // Defeito 214: comentário entre a vírgula final e o fecho.
+        for t in [
+            "{\"a\": [1, /* x */ ], /* y */\n}",
+            "{\"a\": [1, // x\n], // y\n /* z */ }",
+        ] {
+            let v: Value = serde_json::from_str(&tirar_comentarios(t)).unwrap();
+            assert_eq!(v, serde_json::json!({"a": [1]}), "{t}");
+        }
+    }
+
+    #[test]
+    fn tira_o_zylos_com_virgula_final_e_comentario() {
+        // Defeito 214: o arquivo era dado como ilegível e o zylos ficava lá.
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join(".cursor/mcp.json");
+        fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        fs::write(
+            &cfg,
+            "{\n  \"mcpServers\": {\n    \"meu\": {\"command\": \"y\"},\n    \"zylos\": {\"command\": \"/bin/zylos-cli\"}, /* fim */\n  }, /* outro */\n}\n",
+        )
+        .unwrap();
+        let p = planejar(&casa(&tmp), tmp.path(), &tmp.path().join("nada"), false);
+        assert!(p.nao_lidas.is_empty(), "{p:?}");
+        assert_eq!(p.entradas_mcp[0].2, ["zylos"]);
+        crate::mcp_inscrever::inscrever(Cliente::Cursor, None, true, Some(cfg.clone())).unwrap();
+        let depois = fs::read_to_string(&cfg).unwrap();
+        assert!(entradas_zylos(Cliente::Cursor, &depois).unwrap().is_empty());
+        assert!(
+            !depois.contains("zylos-cli") && depois.contains("\"meu\""),
+            "{depois}"
+        );
+    }
+
+    #[test]
+    fn config_quebrada_que_cita_o_zylos_entra_no_plano() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = tmp.path().join(".cursor/mcp.json");
+        fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        let plano = |texto: &[u8]| {
+            fs::write(&cfg, texto).unwrap();
+            planejar(&casa(&tmp), tmp.path(), &tmp.path().join("nada"), false)
+        };
+        let p = plano(b"{\"mcpServers\": {\"zylos\": ");
+        assert_eq!(p.nao_lidas.len(), 1, "{p:?}");
+        assert!(formatar_plano(&p).contains("[atenção] cursor"));
+        // Nem é texto: não dá para saber, então avisa.
+        assert_eq!(plano(b"\xff\xfe").nao_lidas.len(), 1);
+        assert!(plano(b"{\"mcpServers\": ").nao_lidas.is_empty());
     }
 
     #[test]
