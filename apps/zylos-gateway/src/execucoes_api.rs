@@ -1662,6 +1662,7 @@ pub(crate) fn escolha_do_pedido(
         raciocinio,
         rapido,
         temporaria: false,
+        texto_de_fora: false,
         conselheiro: None,
     })
 }
@@ -2905,8 +2906,8 @@ async fn revisar_se_terminou(
     let Some(evo) = st.memoria.evolucao.clone() else {
         return;
     };
-    // F37.26: conversa temporária não ensina nada à evolução.
-    if fim.escolha.temporaria {
+    // F37.26: conversa temporária não ensina nada à evolução. F87: página da internet também não.
+    if fim.escolha.temporaria || fim.escolha.texto_de_fora {
         return;
     }
     // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
@@ -4638,7 +4639,7 @@ pub(crate) async fn post_executar(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(nome): Path<String>,
-    Json(pedido): Json<PedidoExecutar>,
+    Json(mut pedido): Json<PedidoExecutar>,
 ) -> Response {
     if !quem.pode_executar() {
         return sem_permissao("executar bots");
@@ -4685,6 +4686,7 @@ pub(crate) async fn post_executar(
     ) {
         Ok(e) => zylos_agente::EscolhaModelo {
             temporaria: pedido.temporaria,
+            texto_de_fora: !pedido.dados_de_fora.is_empty(),
             ..e
         },
         Err(motivo) => {
@@ -4842,6 +4844,8 @@ pub(crate) async fn post_executar(
     if !pedido.dados_de_fora.is_empty() {
         tarefa.push_str(&pedido.dados_de_fora);
         negar.push("*".to_string());
+        // Sem ferramenta não há o que comprovar: o juiz recusaria toda resposta que cita algo feito.
+        pedido.limites.sem_juiz_objetivo = true;
     }
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
