@@ -80,25 +80,32 @@ impl AcharNaTela {
     async fn na_lista(&self, descricao: &str, ctx: &Contexto) -> Option<Value> {
         let mut pedido = json!({});
         let mut achados = Vec::new();
+        // O Windows costuma esconder a extensão: "relatorio.txt" aparece como "relatorio".
+        let curta = achar::sem_extensao(descricao);
+        let mut sem_extensao = Vec::new();
         // O desktop guarda até 512 elementos, 60 por página.
         for _ in 0..9 {
             let resposta = self.canal.pedir("ler_elementos", pedido, ctx).await.ok()?;
             let dados = resposta.dados?;
-            achados.extend(
-                dados["elementos"]
-                    .as_array()?
-                    .iter()
-                    .filter(|e| {
-                        e["token"].is_string()
-                            && e["habilitado"] != false
-                            && achar::nome_casa(descricao, e["nome"].as_str().unwrap_or(""))
-                    })
-                    .cloned(),
-            );
+            for e in dados["elementos"].as_array()? {
+                if !e["token"].is_string() || e["habilitado"] == false {
+                    continue;
+                }
+                let nome = e["nome"].as_str().unwrap_or("");
+                if achar::nome_casa(descricao, nome) {
+                    achados.push(e.clone());
+                } else if curta.as_deref().is_some_and(|c| achar::nome_casa(c, nome)) {
+                    sem_extensao.push(e.clone());
+                }
+            }
             if !dados["cursor"].is_string() {
                 break;
             }
             pedido = json!({"cursor": dados["cursor"]});
+        }
+        // O nome inteiro decide; sem a extensão, só quando ele não acha nada.
+        if achados.is_empty() {
+            achados = sem_extensao;
         }
         match achados.len() {
             1 => achados.pop(),
@@ -363,7 +370,17 @@ mod testes {
             item("e-1", "relatorio.txt"),
             item("e-2", "relatorio.txt")
         ])];
-        let (r, visto) = achar_entre(dois, r#"{"x": 50, "y": 200}"#, a).await;
+        let (r, visto) = achar_entre(dois, r#"{"x": 50, "y": 200}"#, a.clone()).await;
+        assert_eq!(r.unwrap().dados.unwrap()["x"], 10);
+        assert!(visto.is_some());
+        // Sem extensão na lista: o nome sem a extensão acha o item, sem visão.
+        let sem = vec![json!([item("e-3", "relatorio")])];
+        let (r, visto) = achar_entre(sem, "", a.clone()).await;
+        assert_eq!(r.unwrap().dados.unwrap()["elemento"], "e-3");
+        assert_eq!(visto, None);
+        // Dois sem extensão: quem escolhe é a visão.
+        let dois_sem = vec![json!([item("e-4", "relatorio"), item("e-5", "relatorio")])];
+        let (r, visto) = achar_entre(dois_sem, r#"{"x": 50, "y": 200}"#, a).await;
         assert_eq!(r.unwrap().dados.unwrap()["x"], 10);
         assert!(visto.is_some());
     }

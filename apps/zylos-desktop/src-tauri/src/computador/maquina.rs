@@ -90,6 +90,10 @@ pub trait Maquina: Send + Sync {
     fn instalado(&self, programa: &str) -> bool {
         sistema::instalado(programa)
     }
+    /// O que este nome abre: o executável ou o aplicativo da Loja. `None` = não achei.
+    fn destino(&self, programa: &str) -> Option<String> {
+        sistema::destino(programa)
+    }
     /// A pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema agora?
     fn modificador_apertado(&self) -> bool {
         false
@@ -863,6 +867,43 @@ mod sistema {
         achar(programa).is_some()
     }
 
+    /// O executável, o alvo do atalho ou o id da Loja; vazio no atalho que não dá para ler.
+    pub fn destino(programa: &str) -> Option<String> {
+        let caminho = achar(programa)?;
+        if caminho
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            return Some(alvo_do_atalho(caminho).unwrap_or_default());
+        }
+        Some(caminho.to_string_lossy().into_owned())
+    }
+
+    /// Para onde aponta um atalho `.lnk`. Vazio no atalho para uma pasta do sistema.
+    fn alvo_do_atalho(atalho: PathBuf) -> Option<String> {
+        use windows::core::{Interface, HSTRING};
+        use windows::Win32::System::Com::{
+            CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
+        };
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+        com_shell(move || {
+            let mut alvo = [0u16; 1024];
+            // SAFETY: COM já iniciado nesta thread, de onde os objetos não saem; o caminho
+            // termina em zero e o buffer vai com o tamanho dele.
+            unsafe {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+                let arquivo: IPersistFile = link.cast().ok()?;
+                arquivo
+                    .Load(&HSTRING::from(atalho.as_os_str()), STGM_READ)
+                    .ok()?;
+                link.GetPath(&mut alvo, std::ptr::null_mut(), 0).ok()?;
+            }
+            let fim = alvo.iter().position(|c| *c == 0)?;
+            Some(String::from_utf16_lossy(&alvo[..fim]))
+        })
+    }
+
     /// O aplicativo da Loja que a pessoa vê com este nome (a Calculadora não tem .exe nem
     /// atalho .lnk), como `shell:AppsFolder\{id}`. Só ids com `!`: os programas comuns têm
     /// outros caminhos.
@@ -1156,6 +1197,10 @@ mod sistema {
             .is_ok_and(|s| s.success())
     }
 
+    pub fn destino(programa: &str) -> Option<String> {
+        Some(programa.to_string())
+    }
+
     pub fn abrir(programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {
         let mut c = std::process::Command::new("open");
         c.args(["-a", programa]).args(site);
@@ -1207,6 +1252,10 @@ mod sistema {
 
     pub fn instalado(programa: &str) -> bool {
         achar(programa).is_some()
+    }
+
+    pub fn destino(programa: &str) -> Option<String> {
+        achar(programa).map(|p| p.to_string_lossy().into_owned())
     }
 
     pub fn abrir(programa: &str, site: Option<&str>) -> Result<(), FalhaEntrada> {

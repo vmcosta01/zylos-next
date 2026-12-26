@@ -18,16 +18,20 @@ fn nome_valido(s: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// O nome pedido está escrito na lista do bot (nome inteiro, não só o começo)?
+pub fn na_lista(regras: &ControleComputador, bot: &str, nome: &str) -> bool {
+    regras
+        .apps_do_bot(bot)
+        .iter()
+        .any(|l| regras::normalizar(l) == nome)
+}
+
 /// O programa pedido, normalizado, se este bot pode abrir: está escrito na lista dele (nome
 /// inteiro, não só o começo) ou o bot está no modo computador inteiro.
 pub fn programa(regras: &ControleComputador, bot: &str, pedido: &str) -> Result<String, String> {
     nome_valido(pedido)?;
     let nome = regras::normalizar(pedido);
-    let na_lista = regras
-        .apps_do_bot(bot)
-        .iter()
-        .any(|l| regras::normalizar(l) == nome);
-    if na_lista {
+    if na_lista(regras, bot, &nome) {
         return Ok(nome);
     }
     if !regras.inteiro(bot) {

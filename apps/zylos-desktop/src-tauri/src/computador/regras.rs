@@ -147,6 +147,7 @@ const FORA_DO_INTEIRO: &[&str] = &[
     "keepassxc",
     "lastpass",
     "dashlane",
+    "immersivecontrolpanel",
 ];
 
 /// Janelas do sistema que vêm dentro de um programa comum (o Explorador e a moldura dos apps
@@ -157,6 +158,21 @@ const TITULOS_DO_SISTEMA: &[&str] = &["executar", "run", "configuracoes", "setti
 /// O nome (de executável ou de aplicativo, já normalizado) fica fora do modo inteiro?
 pub fn fora_do_inteiro(nome: &str) -> bool {
     FORA_DO_INTEIRO.iter().any(|f| contem_palavra(nome, f))
+}
+
+/// O que um nome abre (executável ou `shell:AppsFolder\id`) vale no modo inteiro? No Windows
+/// só `.exe` e aplicativo da Loja: um atalho para .bat ou .msc rodaria um terminal. O nome
+/// pedido muda com o idioma ("Configurações"); este, não.
+pub fn destino_vale_no_inteiro(destino: &str) -> bool {
+    let ultimo = destino.rsplit(['\\', '/']).next().unwrap_or(destino);
+    let nome = normalizar(ultimo);
+    if nome.is_empty() || fora_do_inteiro(&nome) {
+        return false;
+    }
+    if destino.contains('\\') && !destino.starts_with("shell:AppsFolder\\") {
+        return ultimo.to_lowercase().ends_with(".exe");
+    }
+    true
 }
 
 pub fn recusa_fora_do_inteiro(nome: &str) -> String {
@@ -285,9 +301,11 @@ fn comeca_com(app: &str, nome: &str) -> bool {
 /// liberariam tudo do fabricante, por isso não valem como nome de aplicativo.
 const FABRICANTES: &[&str] = &["microsoft", "windows", "google", "mozilla", "adobe"];
 
-/// `nome` é só o fabricante, e não um aplicativo?
+/// `nome` é só o fabricante ("Microsoft", "Microsoft Windows"), e não um aplicativo?
 fn so_fabricante(nome: &str) -> bool {
-    FABRICANTES.contains(&normalizar(nome).as_str())
+    let nome = normalizar(nome);
+    let mut palavras = nome.split_whitespace().peekable();
+    palavras.peek().is_some() && palavras.all(|p| FABRICANTES.contains(&p))
 }
 
 /// O app da janela casa com algum nome da lista? Vale o nome do executável, igual (`excel`
@@ -595,6 +613,36 @@ mod tests {
         j.minimizada = true;
         let recusa = regras().alvo("bot", &j, 1).unwrap_err();
         assert!(recusa.contains("computador.abrir_programa"), "{recusa}");
+    }
+
+    #[test]
+    fn destino_vale_no_inteiro_por_caso() {
+        for (destino, vale) in [
+            (
+                r"shell:AppsFolder\windows.immersivecontrolpanel_x!microsoft.windows.immersivecontrolpanel",
+                false,
+            ),
+            (r"shell:AppsFolder\Microsoft.WindowsTerminal_x!App", false),
+            (r"shell:AppsFolder\Microsoft.WindowsCalculator_x!App", true),
+            (r"C:\x\cmd.exe", false),
+            (r"C:\x\paint.EXE", true),
+            (r"C:\x\a.bat", false),
+            ("", false),
+            ("/usr/bin/bash", false),
+            ("/usr/bin/gedit", true),
+        ] {
+            assert_eq!(destino_vale_no_inteiro(destino), vale, "{destino}");
+        }
+    }
+
+    #[test]
+    fn so_palavras_de_fabricante_nao_sao_um_aplicativo() {
+        for nome in ["Microsoft", "Microsoft Windows", " windows  microsoft "] {
+            assert!(so_fabricante(nome), "{nome}");
+        }
+        for nome in ["", "Microsoft Word", "windows explorer"] {
+            assert!(!so_fabricante(nome), "{nome}");
+        }
     }
 
     #[test]

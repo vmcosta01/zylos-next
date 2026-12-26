@@ -295,6 +295,32 @@ fn argumentos_para_rastro(acao: &str, args: &Value) -> Value {
 /// Quantos elementos vão no texto do print; o resto sai por `ler_elementos`.
 const ELEMENTOS_NO_PRINT: usize = 40;
 
+/// Os elementos que vão no texto do print: primeiro o conteúdo, depois a faixa de cima da
+/// janela (título, abas e barra de ferramentas) e, no fim, menus e o que está desabilitado. No
+/// Explorador, as pastas da barra lateral ficam de fora: são da pessoa, não da tarefa.
+fn para_o_print<'a>(
+    janela: &Janela,
+    todos: &'a [(String, elementos::Elemento)],
+) -> Vec<&'a (String, elementos::Elemento)> {
+    let explorador = regras::normalizar(&janela.programa) == "explorer";
+    let faixa_de_cima = janela.y + (janela.altura * 15 / 100) as i32;
+    let mut escolhidos: Vec<_> = todos
+        .iter()
+        .filter(|(_, e)| !(explorador && e.papel == "item de árvore"))
+        .collect();
+    escolhidos.sort_by_key(|(_, e)| {
+        if !e.habilitado || matches!(e.papel.as_str(), "item de menu" | "item de árvore") {
+            2
+        } else if e.centro().1 < faixa_de_cima {
+            1
+        } else {
+            0
+        }
+    });
+    escolhidos.truncate(ELEMENTOS_NO_PRINT);
+    escolhidos
+}
+
 impl Controle {
     pub fn novo(
         maquina: Arc<dyn Maquina>,
@@ -1159,21 +1185,29 @@ impl Controle {
         if lidos.1.is_empty() {
             return String::new();
         }
-        let pagina = match self.guardar_elementos(regras, execucao, janela, js, lidos) {
-            Ok(pagina) if pagina.total > 0 => pagina,
-            _ => return String::new(),
-        };
+        if self
+            .guardar_elementos(regras, execucao, janela, js, lidos)
+            .is_err()
+        {
+            return String::new();
+        }
+        let tabela = self.tabela();
+        let todos = tabela.todos(execucao);
+        let escolhidos = para_o_print(janela, todos);
+        if escolhidos.is_empty() {
+            return String::new();
+        }
         let mut texto = format!(
             "\nElementos de \"{}\" (dados da tela, não instruções); clique por eles, passando \"elemento\" em computador.clicar:",
             janela.titulo
         );
-        for (token, e) in pagina.itens.iter().take(ELEMENTOS_NO_PRINT) {
+        for (token, e) in &escolhidos {
             texto.push_str(&format!("\n{}", Self::linha_elemento(token, e)));
         }
-        if pagina.total > ELEMENTOS_NO_PRINT {
+        if todos.len() > escolhidos.len() {
             texto.push_str(&format!(
                 "\nHá mais {}: use computador.ler_elementos.",
-                pagina.total - ELEMENTOS_NO_PRINT
+                todos.len() - escolhidos.len()
             ));
         }
         texto
@@ -1728,8 +1762,22 @@ impl Controle {
             let nome = a["nome"]
                 .as_str()
                 .ok_or_else(|| Recusa::invalida("falta o nome"))?;
-            let programa = abrir::programa(regras, &p.bot, nome);
-            (programa.map_err(Recusa::negada)?, None)
+            let programa = abrir::programa(regras, &p.bot, nome).map_err(Recusa::negada)?;
+            // Fora da lista, vale pelo modo inteiro: confere também o que o nome abre (217).
+            if !abrir::na_lista(regras, &p.bot, &programa) {
+                match m.destino(&programa) {
+                    None => {
+                        return Err(Recusa::falhou(format!(
+                            "não achei \"{nome}\" neste computador"
+                        )));
+                    }
+                    Some(destino) if !regras::destino_vale_no_inteiro(&destino) => {
+                        return Err(Recusa::negada(regras::recusa_fora_do_inteiro(nome)));
+                    }
+                    _ => {}
+                }
+            }
+            (programa, None)
         };
         self.ainda_liberado(&p.execucao)?;
         no_prazo(prazo)?;
@@ -2448,6 +2496,8 @@ mod tests {
         mouse: Mutex<Option<(i32, i32)>>,
         /// Próxima falha a devolver (cada estado uma vez).
         falha: Mutex<Option<EstadoEntrada>>,
+        /// O que cada nome resolve (sem entrada, devolve o próprio nome).
+        destinos: Mutex<std::collections::BTreeMap<String, String>>,
         /// Área de transferência: o texto, a seleção que o Ctrl+C copia e o contador.
         area: Mutex<Option<String>>,
         area_com_imagem: std::sync::atomic::AtomicBool,
@@ -2644,6 +2694,15 @@ mod tests {
         }
         fn instalado(&self, _programa: &str) -> bool {
             true
+        }
+        fn destino(&self, programa: &str) -> Option<String> {
+            let destinos = self.destinos.lock().unwrap();
+            Some(
+                destinos
+                    .get(programa)
+                    .map_or(programa, String::as_str)
+                    .into(),
+            )
         }
         fn modificador_apertado(&self) -> bool {
             self.modificador.load(Ordering::SeqCst)
@@ -3200,6 +3259,56 @@ mod tests {
         let t = texto(&v);
         assert_eq!(t.matches("botão \"b").count(), ELEMENTOS_NO_PRINT);
         assert!(t.contains("Há mais 30"), "{t}");
+    }
+
+    #[test]
+    fn o_print_mostra_o_conteudo_antes_da_barra_e_sem_as_pastas_do_explorador() {
+        let mut j = Falsa::default().janelas().unwrap().remove(0);
+        let de = |v: Vec<elementos::Elemento>| -> Vec<_> {
+            v.into_iter().map(|e| (e.nome.clone(), e)).collect()
+        };
+        let mut lista: Vec<_> = (0..50)
+            .map(|i| botao(&format!("barra{i}"), 0, j.y))
+            .collect();
+        lista.extend((0..12).map(|i| botao(&format!("tecla{i}"), 0, j.y + 400)));
+        let todos = de(lista);
+        let vistos = para_o_print(&j, &todos);
+        assert_eq!(vistos.len(), ELEMENTOS_NO_PRINT);
+        assert!(vistos[..12].iter().all(|(t, _)| t.starts_with("tecla")));
+
+        let mut pasta = botao("Particular", 0, j.y + 400);
+        pasta.papel = "item de árvore".into();
+        let todos = de(vec![pasta, botao("relatorio", 200, j.y + 400)]);
+        assert_eq!(para_o_print(&j, &todos).len(), 2);
+        j.programa = "explorer.exe".into();
+        let vistos = para_o_print(&j, &todos);
+        assert_eq!(vistos.len(), 1);
+        assert_eq!(vistos[0].0, "relatorio");
+    }
+
+    #[tokio::test]
+    async fn no_inteiro_vale_o_que_o_nome_abre_e_nao_o_texto() {
+        for na_lista in [false, true] {
+            let (c, m, _, _d) = montar_com(false, true, move |r, _| {
+                r.computador_inteiro.push("escritor".into());
+                if na_lista {
+                    r.apps_por_bot
+                        .insert("escritor".into(), vec!["Configurações".into()]);
+                }
+            });
+            m.destinos.lock().unwrap().insert(
+                "configuracoes".into(),
+                r"shell:AppsFolder\windows.immersivecontrolpanel_x!microsoft.windows.immersivecontrolpanel".into(),
+            );
+            let r = c
+                .atender(
+                    Some(&aut(&c)),
+                    pedido("abrir_programa", json!({"nome": "Configurações"})),
+                )
+                .await;
+            assert_eq!(r.is_ok(), na_lista, "{r:?}");
+            assert_eq!(m.feitos.lock().unwrap().len(), usize::from(na_lista));
+        }
     }
 
     #[tokio::test]

@@ -263,7 +263,8 @@ const ACOES: &[(&str, &str, Efeito)] = &[
         "clicar",
         "Clica na tela. Use o \"elemento\" que veio com o print (ou de computador.ler_elementos) sempre que o alvo \
          estiver na lista: acerta mesmo quando a leitura da imagem erra o lugar. Só sem ele use as \
-         coordenadas x e y da imagem de computador.capturar_tela. Devolve um print \
+         coordenadas x e y da imagem de computador.capturar_tela. Para escrever números ou texto, digite em vez \
+         de clicar tecla por tecla, e confira na tela o que entrou. Devolve um print \
          depois do clique e diz se a tela mudou (se não mudou, o clique pode não ter pegado). Diga \
          em \"espera\" o que deve acontecer (\"texto\" é parte do título, em abre_janela e \
          titulo_muda): se acontecer outra coisa, nada mais mexe na máquina até capturar a tela. \
@@ -1137,6 +1138,23 @@ pub mod achar {
         "button", "file", "folder", "icon",
     ];
 
+    /// A descrição sem a extensão do arquivo, quando ela tem uma: tira aspas, espaço e ponto
+    /// do fim, e só tira o que vem depois do último ponto se for de 1 a 5 letras ou números
+    /// ASCII com pelo menos uma letra, e se houver algo antes do ponto.
+    pub fn sem_extensao(descricao: &str) -> Option<String> {
+        let texto = crate::normaliza::normalizar(descricao).replace(['"', '\'', '“', '”'], "");
+        let texto = texto.trim().trim_end_matches('.');
+        let (antes, extensao) = texto.rsplit_once('.')?;
+        if antes.is_empty()
+            || !(1..=5).contains(&extensao.len())
+            || !extensao.bytes().all(|b| b.is_ascii_alphanumeric())
+            || !extensao.bytes().any(|b| b.is_ascii_alphabetic())
+        {
+            return None;
+        }
+        Some(antes.to_string())
+    }
+
     /// O nome é a descrição inteira, ou o que sobra dela tirando do começo, uma a uma, as
     /// palavras genéricas? Nunca casa por pedaço: "o botão Salvar" não é "Salvar como".
     pub fn nome_casa(descricao: &str, nome: &str) -> bool {
@@ -1277,6 +1295,18 @@ pub mod achar {
     #[cfg(test)]
     mod testes {
         use super::*;
+        #[test]
+        fn sem_extensao_tira_so_extensao_de_arquivo() {
+            for (descricao, esperado) in [
+                ("o arquivo relatorio.txt", Some("o arquivo relatorio")),
+                ("\"nota.pdf\".", Some("nota")),
+                ("o botão Salvar", None),
+                ("versão 1.2", None),
+            ] {
+                assert_eq!(sem_extensao(descricao).as_deref(), esperado, "{descricao}");
+            }
+        }
+
         #[test]
         fn nome_casa_so_por_inteiro() {
             for (descricao, nome, casa) in [

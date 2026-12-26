@@ -129,6 +129,13 @@ impl Tabela {
         achada.map(|(_, l)| l)
     }
 
+    /// Todos os elementos da última leitura da execução, na ordem da tela.
+    pub fn todos(&self, execucao: &str) -> &[(String, Elemento)] {
+        self.leitura_de(execucao)
+            .map(|l| l.elementos.as_slice())
+            .unwrap_or(&[])
+    }
+
     pub fn pagina(&self, execucao: &str, cursor: Option<&str>) -> Result<Pagina, String> {
         let leitura = self.leitura_de(execucao).ok_or_else(|| {
             format!("execução {execucao} sem leitura; use computador.ler_elementos de novo")
