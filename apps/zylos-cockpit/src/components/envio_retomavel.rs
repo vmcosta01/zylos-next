@@ -7,12 +7,6 @@
 
 use serde::{Deserialize, Serialize};
 
-const PEDACO: f64 = 1024.0 * 1024.0;
-/// Quanto espera por uma resposta. Um pedaço cabe nisto mesmo numa rede de 80 kbit/s.
-const PRAZO_MS: u32 = 120_000;
-/// Sem nada novo por este tempo, para; o envio fica anotado para continuar depois.
-const SEM_AVANCO_MS: f64 = 10.0 * 60.0 * 1000.0;
-const GUARDADO_EM: &str = "zylos_envios";
 const MAX_GUARDADOS: usize = 20;
 
 /// Um envio aberto no gateway, reconhecido pelo arquivo escolhido.
@@ -85,6 +79,13 @@ mod navegador {
     use super::*;
     use gloo_net::http::{Method, RequestBuilder, Response};
     use gloo_timers::future::TimeoutFuture;
+
+    const PEDACO: f64 = 1024.0 * 1024.0;
+    /// Quanto espera por uma resposta. Um pedaço cabe nisto mesmo numa rede de 80 kbit/s.
+    const PRAZO_MS: u32 = 120_000;
+    /// Sem nada novo por este tempo, para; o envio fica anotado para continuar depois.
+    const SEM_AVANCO_MS: f64 = 10.0 * 60.0 * 1000.0;
+    const GUARDADO_EM: &str = "zylos_envios";
 
     fn deposito() -> Option<web_sys::Storage> {
         web_sys::window()?.local_storage().ok().flatten()

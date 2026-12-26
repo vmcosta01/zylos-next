@@ -61,6 +61,18 @@ nada muda. Quem tiver a própria ponte põe o endereço em `ZYLOS_CELULAR_PONTES
   de que foi revogado aparece quando voltar à rede de casa.
 - **Trocar a identidade do computador** também troca o endereço do acesso pela internet.
 
+## Mandar arquivos
+
+Na conversa, o botão de clipe escolhe os arquivos; colar uma imagem também anexa. O mesmo botão existe no
+computador. O arquivo vai em pedaços de 1 MB e a tela mostra a porcentagem.
+
+- **Se a rede cair no meio**, o envio espera e continua do pedaço que faltou.
+- **Se ficar 10 minutos sem avançar, ou se o app fechar**, o envio para. Escolha o mesmo arquivo de novo em
+  até 24 horas e ele continua de onde estava. Depois disso, começa do zero.
+- **Quem pode mandar:** só o celular com o papel de mandar trabalho.
+
+O arquivo vai para a pasta de anexos da conversa, no computador, e não substitui outro com o mesmo nome.
+
 ## Deixar os bots usarem o celular
 
 O controle precisa de duas permissões, e qualquer uma desligada basta para nada tocar na tela:
