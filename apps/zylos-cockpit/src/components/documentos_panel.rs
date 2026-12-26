@@ -52,7 +52,18 @@ pub fn citacao(a: &Value) -> String {
     if let Some(p) = a["pagina"].as_u64() {
         s.push_str(&format!(" · p. {p}"));
     }
-    s
+    s + &modalidade(a)
+}
+
+/// ` · Tabela`, para o trecho que não é texto comum (34.7).
+fn modalidade(v: &Value) -> String {
+    let nome = match v["modalidade"].as_str() {
+        Some("figura") => crate::t!("Figura", "Figure"),
+        Some("tabela") => crate::t!("Tabela", "Table"),
+        Some("equacao") => crate::t!("Equação", "Equation"),
+        _ => return String::new(),
+    };
+    format!(" · {nome}")
 }
 
 /// O aviso da coleção com documentos cortados pela receita antiga (F74.12).
@@ -96,6 +107,7 @@ fn titulo_pedaco(p: &Value) -> String {
     if let Some(n) = p["pagina"].as_u64() {
         s.push_str(&format!(" · p. {n}"));
     }
+    s.push_str(&modalidade(p));
     s.push_str(&format!(" · {} tokens", p["tokens"]));
     s
 }
@@ -387,6 +399,10 @@ mod tests {
         assert_eq!(
             citacao(&json!({"documento": "notas.md", "secao": ""})),
             "notas.md"
+        );
+        assert_eq!(
+            citacao(&json!({"documento": "a.pdf", "pagina": 2, "modalidade": "tabela"})),
+            "a.pdf · p. 2 · Tabela"
         );
     }
 }

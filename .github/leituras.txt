@@ -228,6 +228,7 @@ pasta crates/zylos-prs/src/git.rs
 ambiente crates/zylos-prs/src/vazamento.rs
 ambiente crates/zylos-rag/src/embeddings_onnx.rs
 pasta crates/zylos-rag/src/embeddings_onnx.rs
+ambiente crates/zylos-rag/src/formatos.rs
 ambiente crates/zylos-relogio/src/semente.rs
 ambiente crates/zylos-risco-comando/src/lib.rs
 pasta crates/zylos-risco-comando/src/lib.rs

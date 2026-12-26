@@ -104,13 +104,11 @@ impl Ferramenta for Importar {
                 .em_voo
                 .obter((col.clone(), p.clone()), || async {
                     let (nome, arquivo) = (rel.clone(), p.clone());
-                    let lido = fora_do_laco(&ctx.cancelar, move |_| {
-                        Ok(std::fs::read(&arquivo)
-                            .map_err(|e| e.to_string())
-                            .and_then(|b| zylos_rag::formatos::ler(&nome, &b)))
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(e.to_string()));
+                    let olhos = self.indice.receita().olhos.as_deref();
+                    let lido = match tokio::fs::read(&arquivo).await {
+                        Ok(b) => zylos_rag::formatos::ler_documento(&nome, b, olhos).await,
+                        Err(e) => Err(e.to_string()),
+                    };
                     Arc::new(match lido {
                         Ok(t) => self
                             .indice
@@ -238,13 +236,17 @@ impl Ferramenta for Buscar {
             .iter()
             .zip(&cols_dos_achados)
             .map(|(x, c)| {
-                json!({
+                let mut fonte = json!({
                     "colecao": c,
                     "documento": x.documento,
                     "secao": x.secao,
                     "pagina": x.pagina,
                     "trecho": curto(&x.texto, TRECHO_FONTE),
-                })
+                });
+                if !x.modalidade.e_texto() {
+                    fonte["modalidade"] = json!(x.modalidade);
+                }
+                fonte
             })
             .collect();
         let mut dados = json!({"colecao": col, "itens": achados, "fontes": fontes});
@@ -373,6 +375,56 @@ mod tests {
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await
             .is_err());
+    }
+
+    /// 34.7: a fonte diz que a resposta está numa figura ou tabela, e onde. Dois arquivos com a
+    /// mesma figura ficam cada um com a sua.
+    #[tokio::test]
+    async fn figura_e_tabela_sao_citadas_na_resposta() {
+        let d = tempfile::tempdir().unwrap();
+        let laudo = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../evals/rag-figuras/documentos/laudo-engenharia.docx"
+        );
+        for nome in ["laudo.docx", "copia.docx"] {
+            std::fs::copy(laudo, d.path().join(nome)).unwrap();
+        }
+        let ind = Arc::new(Indice::em_memoria(Arc::new(zylos_rag::Hash::default())).unwrap());
+        let fs = ferramentas(ind);
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().to_path_buf()),
+            ..Default::default()
+        };
+        fs[0].executar(json!({"caminho": "."}), &ctx).await.unwrap();
+        for (consulta, modalidade, secao, comeco) in [
+            (
+                "figura com a distribuição de manchas de umidade por pavimento",
+                "figura",
+                "6. Cobertura e impermeabilização",
+                "[Figura] Figura 3: Distribuição de manchas",
+            ),
+            (
+                "tabela com o estado dos circuitos elétricos das áreas comuns",
+                "tabela",
+                "4. Instalações elétricas",
+                "[Tabela] Tabela 3: Estado dos circuitos",
+            ),
+        ] {
+            let s = fs[1]
+                .executar(json!({"consulta": consulta, "limite": 2}), &ctx)
+                .await
+                .unwrap();
+            let fontes = s.dados.as_ref().unwrap()["fontes"].as_array().unwrap();
+            let mut de: Vec<&str> = Vec::new();
+            for f in fontes {
+                assert_eq!(f["modalidade"], modalidade, "{f}");
+                assert_eq!(f["secao"], secao);
+                assert!(f["trecho"].as_str().unwrap().starts_with(comeco), "{f}");
+                de.push(f["documento"].as_str().unwrap());
+            }
+            de.sort_unstable();
+            assert_eq!(de, ["copia.docx", "laudo.docx"]);
+        }
     }
 
     /// F39.27: a pedido, só a frase que responde vai ao modelo; a citação guarda o trecho todo.

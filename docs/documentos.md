@@ -117,6 +117,30 @@ No cockpit, a aba **Documentos** faz o mesmo: escolher a coleção, colar um doc
 importar um rastreamento, reindexar e buscar. Clicar no nome de um documento mostra os
 pedaços dele, uma cor para cada um.
 
+## Figuras, tabelas e equações
+
+Em DOCX, PDF e HTML, cada tabela, figura e equação vira um trecho próprio, com a legenda, a
+seção e a página. A citação diz o que é: `contas.pdf › Receitas · p. 2 · tabela`.
+
+| O que | Word | PDF |
+| --- | --- | --- |
+| Tabela | Sim | Sim, pela posição do texto na página |
+| Figura | Legenda, texto alternativo e o texto escrito na imagem | Legenda e o texto escrito na imagem |
+| Gráfico e diagrama do Word | Os números e os textos, lidos do próprio arquivo | Como figura, se for imagem; senão, só a legenda |
+| Equação | Em LaTeX | Não: fica como o PDF a escreve, no meio do texto |
+
+De páginas HTML saem só as tabelas e as legendas. PowerPoint continua só com o texto.
+
+O texto escrito na imagem vem do `tesseract`, no próprio computador; sem ele instalado, ficam a
+legenda e o texto alternativo. As tabelas e figuras do PDF precisam do `pdftohtml` do poppler;
+sem ele, o PDF entra como texto corrido, com as páginas.
+
+Para um bot também descrever as figuras, ponha o nome dele em `ZYLOS_RAG_FIGURAS_BOT`. O modelo
+dele precisa enxergar imagens. **As imagens do documento vão para o provedor desse bot**, até 20 por
+documento e US$ 0,05, sem a máscara que os textos sigilosos ganham. Sem a variável nada sai do computador.
+
+Documento importado antes desta versão continua como estava: importe o arquivo de novo.
+
 ## Como os documentos são cortados
 
 A receita do corte é um texto curto em `ZYLOS_RAG_CORTE`: a unidade, o tamanho máximo e a
@@ -183,3 +207,7 @@ Medido no CI (top 5, 200 perguntas):
 
 `crates/zylos-rag/tests/busca.rs` cobre o resto: migração do índice antigo, reindexação
 parcial, página no PDF e a busca na pasta `docs/`.
+
+`evals/rag-figuras/` tem outras 40 perguntas, sobre 8 documentos inventados, em que a resposta
+está numa tabela, figura ou equação. A meta é 80% no top 5 com os modelos locais; roda no mesmo
+job do CI.
