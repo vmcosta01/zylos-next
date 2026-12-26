@@ -149,6 +149,9 @@ Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real. A poda
 | F39.21 | Saídas grandes sem perda | `crates/zylos-agente/src/ccr.rs` |
 | F39.22 | A compressão para de "engolir" erros reais e não perde o item importante em listas grandes | `crates/zylos-agente/tests/ccr_adversarial.rs` |
 | F39.41 | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | `crates/zylos-agente/src/retencao.rs` |
+| 34.21 | Índice de ferramentas e skills só pelo nome; o esquema vem quando o bot abre a ferramenta (255 ferramentas cabem em menos de 1.000 tokens) | `crates/zylos-agente/src/economia.rs` e `crates/zylos-ferramentas/src/skills.rs` |
+| F39.26 | A avaliação do RAG mede também quanto da evidência chega ao modelo depois do corte | `crates/zylos-rag/tests/avaliacao.rs` |
+| F39.27 | Texto enxugado, opcional e desligado de fábrica: o modelo pequeno local escolhe as frases que respondem (medição em `docs/benchmarks/texto-enxugado.md`) | `crates/zylos-rag/src/enxugar.rs` |
 | 44.1 | `contexto.buscar`: depósitos do CCR, textos podados e páginas lidas | `crates/zylos-agente/src/busca_contexto.rs` |
 | 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros | `crates/zylos-agente/src/trechos.rs` |
 | 44.3 | Fatiamento por estrutura: pedaços ≤ 4 KB, Markdown não cruza título | `crates/zylos-agente/src/trechos.rs` |

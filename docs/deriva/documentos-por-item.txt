@@ -1063,3 +1063,9 @@ F39.43 runbooks/rb-zylos-nao-perder-trabalho.md
 F39.51 runbooks/rb-zylos-nao-perder-trabalho.md
 F39.105 runbooks/rb-zylos-nao-perder-trabalho.md
 34.17 runbooks/rb-zylos-nao-perder-trabalho.md
+34.21 runbooks/rb-zylos-contexto.md
+F39.26 runbooks/rb-zylos-contexto.md
+F39.27 runbooks/rb-zylos-contexto.md
+F39.47 runbooks/rb-zylos-mapa-codigo.md
+F39.63 runbooks/rb-zylos-mapa-codigo.md
+F39.74 runbooks/rb-zylos-mapa-codigo.md
