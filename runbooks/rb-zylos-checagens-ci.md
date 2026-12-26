@@ -288,3 +288,56 @@ O código não oferece um comando para aprovar uma leitura nova sem mudar o cód
 | F39.67 | A CI prova que as suítes rodaram e que não sobrou lixo | `xtask/src/rodaram.rs`, `xtask/src/temporarios.rs` |
 | F39.82 | Duas mudanças na mesma tela brigam no git, antes da CI | `apps/zylos-cli/tests/telas.rs`, `tests/telas/goldens.lock` |
 | F39.90 | A lista do que funciona é conferida contra o código | `xtask/src/estado_real.rs` |
+
+## Complemento de 2026-12-26: fuzzing, testes de propriedade, lista de componentes e prova de origem
+
+### Como usar (passo a passo simples)
+
+1. O fuzzing roda na nuvem, no job `fuzz` de `.github/workflows/noturno.yml`. Não há comando de terminal para rodar os 6 alvos de `fuzz/fuzz_targets/` no PC.
+2. Os testes de propriedade rodam com os testes do pacote. Para conferir o pacote de máscara, use `cargo test -p zylos-egress`. Para conferir o pacote de migrações, use `cargo test -p zylos-migracoes`.
+3. Para conferir a lista de componentes e a prova de origem, espere a próxima tag. Depois da tag, rode `gh attestation verify`.
+4. Se o `gh attestation verify` passar, a prova de origem está conferida para aquela tag.
+
+### Comandos, variáveis e falhas
+
+| Comando | O que faz |
+| --- | --- |
+| `cargo test -p zylos-egress` | Roda os testes do pacote de máscara, incluindo `crates/zylos-egress/tests/mascara_propriedades.rs`. |
+| `cargo test -p zylos-migracoes` | Roda os testes do pacote de migrações, incluindo `crates/zylos-migracoes/tests/propriedades.rs`. |
+| `gh attestation verify` | Confere a prova de origem da próxima tag. |
+
+| Arquivo | O que guarda |
+| --- | --- |
+| `fuzz/fuzz_targets/` | Os 6 alvos de fuzzing. |
+| `.github/workflows/noturno.yml` | O job `fuzz` que roda os alvos na nuvem. |
+| `.github/workflows/release.yml` | O SBOM CycloneDX e a prova de origem. |
+| `crates/zylos-egress/src/mascara.rs` | A máscara de dados sensíveis antes do provedor. |
+| `crates/zylos-egress/src/varredura.rs` | A varredura dos argumentos de uma chamada de ferramenta. |
+| `crates/zylos-egress/tests/mascara_propriedades.rs` | Os testes de propriedade da máscara. |
+| `crates/zylos-migracoes/tests/propriedades.rs` | Os testes de propriedade das migrações. |
+| `apps/zylos-desktop/src-tauri/src/logs.rs` | Os logs do desktop e do gateway embutido e o mascaramento ao mostrar ou exportar. |
+
+| Sintoma | Causa provável | Conserto |
+| --- | --- | --- |
+| A marca não volta com `[` encostado | Defeito em `crates/zylos-egress/src/mascara.rs`, já corrigido com teste | Conferir o teste de `crates/zylos-egress/tests/mascara_propriedades.rs` |
+| Segredo sobreposto deixa o final à mostra | Segredos sobrepostos na varredura, já corrigidos em `crates/zylos-egress/src/varredura.rs` | Conferir o teste de `crates/zylos-egress/tests/mascara_propriedades.rs` |
+| Palavra comum ou de código ao lado de "senha" é escondida | Regra de máscara antiga, já corrigida | Conferir o teste de `crates/zylos-egress/tests/mascara_propriedades.rs` |
+| `gh attestation verify` não passa | A próxima tag ainda não saiu ou a prova de origem ainda não foi gerada | Esperar a próxima tag e rodar de novo |
+
+### Limites e riscos
+
+- Os 6 alvos de fuzzing rodaram de 75 a 80 s cada na nuvem. Isso não é prova de que uma noite real com os 6 alvos verdes já aconteceu.
+- Os testes de propriedade dizem que, para qualquer texto, a máscara nunca deixa um segredo conhecido sair, e texto sem segredo sai igual. Para migrações, dizem que o caminho até a última versão não muda o resultado e que uma falha no meio deixa o banco inteiro na versão anterior.
+- O SBOM foi testado na nuvem: 906 componentes no gateway. Isso não é prova de que a próxima tag já passou em `gh attestation verify`.
+- A tabela marca → valor vive só na memória do processo e nunca é serializada. O provedor nunca vê o valor.
+- A varredura nunca devolve o texto achado. Ela devolve só o tipo e o caminho JSON onde está.
+- Os segredos conhecidos entram só como hash SHA-256 com o tamanho. O detector nunca guarda o texto puro.
+- Os logs do desktop e do gateway embutido são um arquivo por dia, na pasta de logs dos dados do app. Passou de 10 MB no mesmo dia, abre `...-2026-11-30.1.log`, `.2.log` e assim por diante. Arquivos com mais de 7 dias são apagados na partida e na virada do dia. As datas são UTC.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+| --- | --- | --- |
+| 26.2 | Fuzzing com 6 alvos e job `fuzz` em `.github/workflows/noturno.yml`; acharam um defeito em `crates/zylos-egress/src/mascara.rs`, corrigido com teste. 🟡 Código pronto, mas ainda sem prova em uso real: falta uma noite real com os 6 alvos verdes. | `fuzz/fuzz_targets/` e `.github/workflows/noturno.yml` |
+| 26.3 | Testes de propriedade com proptest em `crates/zylos-egress/tests/mascara_propriedades.rs`, `apps/zylos-desktop/src-tauri/src/logs.rs` e `crates/zylos-migracoes/tests/propriedades.rs`; segredos sobrepostos corrigidos em `crates/zylos-egress/src/varredura.rs`. | `crates/zylos-egress/tests/mascara_propriedades.rs`, `apps/zylos-desktop/src-tauri/src/logs.rs`, `crates/zylos-migracoes/tests/propriedades.rs` e `crates/zylos-egress/src/varredura.rs` |
+| 26.6 | SBOM CycloneDX e prova de origem em `.github/workflows/release.yml`; SBOM testado na nuvem: 906 componentes no gateway. 🟡 Código pronto, mas ainda sem prova em uso real: falta a próxima tag com `gh attestation verify` passando. | `.github/workflows/release.yml` |

@@ -196,3 +196,54 @@ Pare e peça ajuda se: o `zylos-cli doutor` não listar o agente; a aprovação 
 | --- | --- | --- |
 | F39.70 | Memória e regras na conversa do agente externo | `crates/zylos-ferramentas/src/agentes_externos/envelope.rs` |
 | F39.71 | Gasto de subagente separado do da pessoa | `crates/zylos-processos/src/ninhada.rs`, `apps/zylos-cli/src/ninhada.rs`, `apps/zylos-gateway/src/rastro_api.rs` |
+
+## Complemento de 2026-12-26: desinstalar o zylos de outro agente sem apagar a configuração
+
+### Como usar (passo a passo simples)
+
+1. Abra o terminal no PC.
+2. Rode `zylos-cli desinstalar`. Ele só mostra o plano, sem mudar nada.
+3. Se concordar com o plano, rode `zylos-cli desinstalar --sim`. Ele desliga o daemon depois da resposta em curso.
+4. O comando tira só as entradas `zylos` e `zylos-*` das configurações de outros programas.
+5. O resto do arquivo de cada programa fica como estava.
+6. Para apagar também a pasta de dados, rode `zylos-cli desinstalar --apagar-dados --sim`.
+7. A pasta de dados só é apagada se for provadamente do zylos.
+8. Se a pasta for apontada por `ZYLOS_DADOS`, ela nunca é apagada.
+9. Para conferir restos depois, rode `zylos-cli doutor`.
+10. A varredura só lê e mostra arquivo e motivo.
+11. O que não atrapalha aparece como aviso.
+
+### Comandos, variáveis e falhas
+
+| Comando | Para que serve |
+|---|---|
+| `zylos-cli desinstalar --sim` | Tira o zylos desta máquina, sem apagar a configuração |
+| `zylos-cli desinstalar --apagar-dados --sim` | Guarda a pasta de dados ao lado, se ela for do zylos |
+| `zylos-cli doutor` | Varre restos e mostra arquivo e motivo |
+
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_DADOS` | Variável que aponta para a pasta de dados; se ela estiver ligada, a pasta nunca é apagada |
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| Configuração de outro programa mudou além do zylos | Entrada de outro programa foi apagada | Rode `zylos-cli desinstalar --sim` de novo e confira o plano antes de aplicar |
+| Pasta de dados não foi apagada | Pasta não é provadamente do zylos ou `ZYLOS_DADOS` aponta para ela | Confira se a pasta é `.zylos` com o arquivo sentinela e se `ZYLOS_DADOS` não está ligada |
+| Restos aparecem no `zylos-cli doutor` | Arquivo ou entrada ainda presente | Confira o arquivo e o motivo mostrados |
+| Daemon ainda responde | Resposta em curso | Aguarde o fim da resposta |
+
+### Limites e riscos
+
+- O código não oferece um comando para desfazer a desinstalação.
+- Sem `--sim`, nada é mudado: o comando só mostra o plano.
+- Sem `--apagar-dados`, a pasta de dados fica guardada.
+- Com `--apagar-dados`, a pasta é guardada ao lado como `.apagada-<AAAAMMDD-HHMMSS>`; só com `--sem-copia` ela é apagada de vez.
+- A pasta apontada por `ZYLOS_DADOS` nunca é apagada.
+- A varredura de restos só lê e mostra; ela não apaga nada.
+- 🟡 O item F39.55 tem código pronto, mas ainda sem prova em uso real.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| F39.55 | Desinstalar o zylos de um agente externo não apaga config do usuário | `apps/zylos-cli/src/desinstalar.rs` |
