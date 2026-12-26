@@ -1,7 +1,7 @@
 //! Painel da extensão do navegador (F87): a conversa com o zylos ao lado da página aberta.
 //!
-//! Roda como página da própria extensão. Fala com o zylos só pela ponte ([`canal`]) e com o
-//! navegador só por [`navegador`]; o que pode ser lido é decidido em [`leitura`].
+//! Roda como página da própria extensão. Fala com o zylos só pela ponte (`canal`) e com o
+//! navegador só por `navegador`; o que pode ser lido é decidido em `leitura`.
 
 mod canal;
 mod conversa;
