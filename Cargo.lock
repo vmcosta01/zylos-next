@@ -20100,6 +20100,7 @@ dependencies = [
  "zylos-browser",
  "zylos-celular-canal",
  "zylos-egress",
+ "zylos-fatos",
  "zylos-grafo-codigo",
  "zylos-memory-system",
  "zylos-pensar",
@@ -21020,6 +21021,7 @@ dependencies = [
 name = "zylos-tokens"
 version = "1.0.0"
 dependencies = [
+ "serde",
  "tokenizers",
 ]
 

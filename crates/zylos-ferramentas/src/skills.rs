@@ -241,6 +241,9 @@ pub fn achar(raizes: &[PathBuf], nome: &str, inquilino: Option<&str>) -> Option<
 /// Índice curto para a mensagem de sistema (F37.12: só nome e descrição ficam no contexto;
 /// o corpo carrega com `skills.ler`). `None` sem skills.
 /// Só lista o que o `inquilino` enxerga (ver [`descobrir`]).
+/// Quando não cabe tudo em `max_bytes`, a descrição encurta antes de a skill sumir: primeiro
+/// 200 caracteres, depois a primeira frase, depois só o nome (34.21). A marca de quarentena
+/// fica nos três casos.
 pub fn indice(
     raizes: &[PathBuf],
     inquilino: Option<&str>,
@@ -251,32 +254,64 @@ pub fn indice(
     if todas.is_empty() {
         return None;
     }
-    let mut t = String::from(
-        "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
-    );
-    for s in todas.iter().take(max_itens) {
-        let marca = format!(
-            "{}{}",
-            if s.extra.subagente {
-                " [subagente]"
-            } else {
-                ""
-            },
-            if s.extra.quarentena {
-                " [quarentena: aprendida há pouco, confira cada passo antes de seguir]"
-            } else {
-                ""
+    let cabecalho = "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):";
+    let com_descricao = |descricao: fn(&str) -> String| {
+        let linhas = todas
+            .iter()
+            .map(|s| format!("\n- {}: {}", nome_marcado(s), descricao(&s.descricao)));
+        format!("{cabecalho}{}", linhas.collect::<String>())
+    };
+    if todas.len() <= max_itens {
+        for descricao in [descricao_longa, primeira_frase] {
+            let t = com_descricao(descricao);
+            if t.len() <= max_bytes {
+                return Some(t);
             }
-        );
-        let d: String = s.descricao.chars().take(200).collect();
-        let linha = format!("\n- {}{marca}: {d}", s.nome);
-        if t.len() + linha.len() > max_bytes {
-            t.push_str("\n- (mais em skills.listar)");
+        }
+    }
+    let mut t = format!("{cabecalho}\n- só os nomes (descrição em skills.listar): ");
+    // Folga para o aviso do fim, que diz quantas ficaram de fora.
+    let teto = max_bytes.saturating_sub(40);
+    let mut listadas = 0;
+    for s in &todas {
+        let nome = nome_marcado(s);
+        if t.len() + nome.len() + 2 > teto {
             break;
         }
-        t.push_str(&linha);
+        if listadas > 0 {
+            t.push_str(", ");
+        }
+        t.push_str(&nome);
+        listadas += 1;
+    }
+    if listadas < todas.len() {
+        t.push_str(&format!(
+            " (mais {} em skills.listar)",
+            todas.len() - listadas
+        ));
     }
     Some(t)
+}
+
+/// Nome da skill com as marcas que o modelo precisa ver antes de usá-la.
+fn nome_marcado(s: &Skill) -> String {
+    let mut n = s.nome.clone();
+    if s.extra.subagente {
+        n.push_str(" [subagente]");
+    }
+    if s.extra.quarentena {
+        n.push_str(" [quarentena: aprendida há pouco, confira cada passo antes de seguir]");
+    }
+    n
+}
+
+fn descricao_longa(d: &str) -> String {
+    d.chars().take(200).collect()
+}
+
+fn primeira_frase(d: &str) -> String {
+    let frase = d.split_inclusive(['.', '!', '?', '\n']).next();
+    frase.unwrap_or(d).trim_end().chars().take(80).collect()
 }
 
 fn cabecalho(md: &str) -> (Option<String>, Option<String>) {
@@ -1645,6 +1680,32 @@ mod tests {
         std::fs::write(dir.path().join("x/SKILL.md"), md).unwrap();
         let idx = indice(&[dir.path().to_path_buf()], None, 10, 10_000).unwrap();
         assert!(idx.contains("x [quarentena"), "{idx}");
+    }
+
+    #[test]
+    fn indice_encurta_a_descricao_antes_de_sumir_com_a_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..30 {
+            let d = dir.path().join(format!("s{i:02}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let quarentena = if i == 0 { "quarentena: sim\n" } else { "" };
+            let md = format!(
+                "---\nname: s{i:02}\ndescription: Faz a coisa {i}. {}\n{quarentena}---\ncorpo",
+                "Detalhe. ".repeat(20)
+            );
+            std::fs::write(d.join("SKILL.md"), md).unwrap();
+        }
+        let com = |itens, bytes| indice(&[dir.path().into()], None, itens, bytes).unwrap();
+        assert!(com(40, 20_000).contains("s29: Faz a coisa 29. Detalhe."));
+        let frase = com(40, 3_000);
+        assert!(frase.contains("s29: Faz a coisa 29.") && !frase.contains("Detalhe"));
+        let nomes = com(40, 900);
+        assert!(nomes.contains("s29") && !nomes.contains("Faz a coisa"));
+        let poucos = com(20, 500);
+        assert!(poucos.len() <= 500 && poucos.contains(" em skills.listar)"));
+        for t in [frase, nomes, poucos] {
+            assert!(t.contains("s00 [quarentena"), "{t}");
+        }
     }
 
     #[test]

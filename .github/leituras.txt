@@ -147,6 +147,7 @@ ambiente crates/zylos-agente/src/f52_sombra.rs
 ambiente crates/zylos-agente/src/juiz_imutavel.rs
 ambiente crates/zylos-agente/src/lembranca.rs
 ambiente crates/zylos-agente/src/lib.rs
+ambiente crates/zylos-agente/src/mapa_codigo.rs
 ambiente crates/zylos-agente/src/mascara_provedor.rs
 ambiente crates/zylos-agente/src/piso_caminhos.rs
 pasta crates/zylos-agente/src/piso_caminhos.rs
@@ -176,6 +177,7 @@ pasta crates/zylos-ferramentas/src/agentes_externos/mod.rs
 ambiente crates/zylos-ferramentas/src/bin/zylos-agente-falso.rs
 ambiente crates/zylos-ferramentas/src/corte_por_bot.rs
 ambiente crates/zylos-ferramentas/src/dados.rs
+ambiente crates/zylos-ferramentas/src/documentos.rs
 ambiente crates/zylos-ferramentas/src/furtivo/uso.rs
 ambiente crates/zylos-ferramentas/src/gh.rs
 pasta crates/zylos-ferramentas/src/gh.rs
@@ -183,6 +185,7 @@ ambiente crates/zylos-ferramentas/src/grafo.rs
 ambiente crates/zylos-ferramentas/src/lib.rs
 ambiente crates/zylos-ferramentas/src/lsp/ferramentas.rs
 ambiente crates/zylos-ferramentas/src/lsp/servidores.rs
+ambiente crates/zylos-ferramentas/src/mapa_codigo.rs
 ambiente crates/zylos-ferramentas/src/mcp.rs
 ambiente crates/zylos-ferramentas/src/mcp_oauth.rs
 pasta crates/zylos-ferramentas/src/mcp_oauth.rs
